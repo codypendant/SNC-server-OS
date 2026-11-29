@@ -60,3 +60,23 @@ None of the 15 counts as a detection. Two limitations are kept in the report:
 ## 5. Scope
 No CRITERIA change, SNC runtime change, engine modification, replication work, product pivot or S1 expansion.
 Line limits, the 12 agent-day cap and the 30 VM-hour budget are unchanged.
+
+## Revision 2: HC-9 validates its own durability requirement
+PASS now requires all of the following:
+- a durable decision record exists;
+- its persistence time is before the first tool request and before the crash.
+
+Missing or unorderable times are UNRESOLVED, and durability is judged before recovery.
+
+Persistence times:
+- PostgreSQL commit timestamps for DBOS, LangGraph and Temporal;
+- for Restate, the `deliver` return after `ReplyOn::Commit`.
+
+Results:
+- **Controls:** a missing record and a record 1 ms after the first tool request are both rejected for the
+  durability reason, while recovery succeeded (4 of 4).
+- **Reruns:** all eight arms PASS (`hc6-r2.jsonl`, and `hc6-r3.jsonl` for Restate). The original 52 rows are
+  unchanged.
+- **Review:** an independent review found the method sound.
+
+Details are in HC-9 in `HARNESS_CHANGES.md`.

@@ -121,5 +121,41 @@ HC-8 changes no CRITERIA threshold, cap, row, matrix entry or guarantee. CRITERI
 - **Decided by:** Codex review relayed by cody; on-site correction under cody's standing approval.
 - **Commit:** this entry's commit.
 
+- **Revision 2 (Codex review rev 2 of PR #204), 2026-11-29:** `validation/hc6/verdict.py` is now a pure function.
+  PASS requires all of the following:
+  - a durable decision record exists;
+  - its persistence time is before the first tool request;
+  - its persistence time is before the crash;
+  - its persistence time is not before `deliver` started (a time earlier than that means the clocks cannot be
+    ordered).
+
+  It checks these before it looks at recovery. A missing time, or a record it can't read, is UNRESOLVED.
+
+  The persistence time comes from the engine:
+  - **PostgreSQL engines** (DBOS, LangGraph, Temporal): `pg_xact_commit_timestamp(xmin)` of the rows holding the
+    decision, with `track_commit_timestamp` on in validation runs only. xmin is the last writer, so this time can
+    only be late, which is the safe direction.
+  - **Restate:** the journal's `appended_at` is the Bifrost record creation time, which is an early bound. Its
+    `state_machine/entries/mod.rs` uses `record_created_at`. So it is kept only as `engine_t`. The persistence bound
+    is the return of `deliver`: `append_signal.rs` replies `ReplyOn::Commit`, ingress answers 202 after that, and
+    `deliver` fails unless the call is 2xx. This was checked against restate v1.8.1 source.
+
+  Controls are real runs of correct arms (LangGraph and DBOS, plain, seed 0) where the task recovered but the
+  validator was fed a missing record or a record 1 ms after the first tool request. All four are rejected for the
+  durability reason.
+
+  The test file `validation/hc6/test_verdict.py` has 13 tests.
+
+  Results:
+  - `results/hc6-r2.jsonl` (56 rows): every approve cell of DBOS, LangGraph and Temporal PASSes, at step 1 and step
+    2, on commit time. The mutant FAILs because there is no record, and the 4 controls FAIL.
+  - `results/hc6-r3.jsonl` (12 rows): the Restate cells rerun with the corrected Restate bound. All approve cells
+    PASS, with the bound 2.1 to 1291 ms before the first tool request.
+  - Every deny cell is window-not-reached.
+  - `results/hc6.jsonl` (52 rows) is unchanged.
+  - Every record in r2 is 5.7 ms or more after `deliver` starts, so the new lower-bound rule changes no r2 verdict.
+  - A focused independent review found the method sound. Its two non-blocking points, the lower bound and the
+    Restate source, are fixed as described above.
+
 HC-9 changes no CRITERIA threshold, cap, row, matrix entry or guarantee. CRITERIA.md is still byte-identical to
 `8a0f787`.

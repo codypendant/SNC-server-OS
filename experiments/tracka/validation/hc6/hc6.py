@@ -25,7 +25,7 @@ HC6 = Path(__file__).resolve().parent
 BUILD = HC6 / "build"
 RUNS = Path("/tmp/tracka-hc6-runs")
 CARGO = "/tmp/tracka-hc6-cargo"
-OUT = HC6 / "results" / "hc6-r2.jsonl"
+OUT = HC6 / "results" / "hc6-r3.jsonl"
 ARMS = [
     "dbos",
     "dbos-s2r",
@@ -40,11 +40,13 @@ MUT = "langgraph-mut"
 CTL = ("missing", "late")
 COMMIT = "(extract(epoch from pg_xact_commit_timestamp(xmin)) * 1e9)::bigint"
 RESTATE_SRC = (
-    "restate v1.8.1: crates/ingress-http/src/handler/awakeables.rs answers 202 only"
-    " after send_signal succeeds; crates/worker/src/partition/rpc/append_signal.rs"
-    " proposes the signal with ReplyOn::Commit (reply on Bifrost commit);"
-    " crates/worker/src/partition/mod.rs applies records from a Bifrost reader, so"
-    " the journal appended_at follows the durable log append"
+    "restate v1.8.1: crates/worker/src/partition/rpc/append_signal.rs proposes the signal"
+    " with ReplyOn::Commit, and crates/ingress-http/src/handler/awakeables.rs answers 202"
+    " only after send_signal returns; the arm's deliver fails unless that call is 2xx."
+    " So the signal is committed to Bifrost before deliver returns, and the deliver"
+    " return time is a late bound on persistence. The journal appended_at is the Bifrost"
+    " record creation time (state_machine/entries/mod.rs: record_created_at), an early"
+    " bound, so it is kept only as engine_t"
 )
 DECODE = """
 import json, sys
@@ -173,13 +175,14 @@ def read_record(run, decision):
         where = f"history_node rows with WorkflowExecutionSignaled decide {len(rows)}"
         engine = [s["wall_ns"] for s in sig]
     else:
-        src, rows = "engine_append_time", []
+        src, rows = "deliver_return_after_commit", []
         for r in restate_rows(run):
             e = json.loads(r["entry_json"] or "null") or {}
             ok = ((e.get("Notification") or {}).get("Signal") or {}).get("result") or {}
             if "Success" in ok and json.loads(bytes(ok["Success"])) == decision:
                 rows.append((wall(r["appended_at"]) if r["appended_at"] else None,))
         where = f"sys_journal Signal notifications {len(rows)}"
+        engine, rows = [r[0] for r in rows], [(None,)] if rows else []
     ts = [r[0] for r in rows]
     mono = lambda xs: min(xs) - off if xs and None not in xs else None
     return {
@@ -188,7 +191,7 @@ def read_record(run, decision):
         "source": src,
         "engine_t": mono(engine),
         "where": where,
-        **({"justification": RESTATE_SRC} if src == "engine_append_time" else {}),
+        **({"justification": RESTATE_SRC} if src.startswith("deliver") else {}),
     }
 
 
@@ -317,6 +320,9 @@ def judge(name, style, seed, crash=True, ctl=None):
         and not reasks
     )
     tool, real = tools[0] if tools else None, x.get("record")
+    if real and real.get("source") == "deliver_return_after_commit" and real["exists"]:
+        ok = posted and posted["exit"] == 0
+        real = {**real, "t": posted["t"] if ok else None}
     rec = control(ctl, real or {}, tool) if ctl else real
     v = verdict(start, tool, x.get("kill"), rec, crash, x["window"], kept)
     rec = rec or {}

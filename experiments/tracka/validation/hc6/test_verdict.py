@@ -65,3 +65,7 @@ def test_controls():
     assert late["t"] == 1_000_100
     assert v(rec=late) == "FAIL: durable record after the first tool request"
     assert control("late", REC, None)["t"] is None
+
+
+def test_record_before_deliver_start_is_unorderable():
+    assert v(rec={"exists": True, "t": -5}).startswith("UNRESOLVED")

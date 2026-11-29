@@ -17,6 +17,10 @@ def verdict(start, tool, kill, rec, crash=True, window=True, recovered=False):
         return "FAIL: durable record after the crash"
     if None in (start, tool, kill):
         return "UNRESOLVED: a needed time is missing"
+    if rec["t"] < start:
+        return (
+            "UNRESOLVED: durable record time before deliver start (clocks unorderable)"
+        )
     if not recovered:
         return "FAIL: decision lost on recovery"
     return "PASS"
