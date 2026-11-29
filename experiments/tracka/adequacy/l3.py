@@ -211,13 +211,19 @@ def spec(arm):
 
     if arm == "dbos":
         return counted(arm, MUTANTS, CELLS, CONTROLS)
+    if arm in m.S2:
+        muts, cells = dict(m.S2[arm]), dict(m.S2_CELLS[arm])
+        if arm == "dbos-s2r":
+            muts["O-4-attempt-not-recorded"] = MUTANTS["O-4-attempt-not-recorded"]
+            cells["O-4-attempt-not-recorded"] = CELLS["O-4-attempt-not-recorded"]
+        return counted(arm, muts, cells, CONTROLS, m.S2_EXTRA.get(arm, ()))
     ctl = CONTROLS if arm != "snc" else [c for c in CONTROLS if c[2] == "S-M"]
     cells = m.SNC_CELLS if arm == "snc" else m.COMMON
     muts = m.SPECS[arm]
     return counted(arm, muts, {k: v for k, v in cells.items() if k in muts}, ctl)
 
 
-def counted(arm, muts, cells, ctl):
+def counted(arm, muts, cells, ctl, extra=()):
     if not os.environ.get("ADQ_COUNTED"):
         return muts, cells, ctl
     rows = (
@@ -225,6 +231,7 @@ def counted(arm, muts, cells, ctl):
     ).read_text()
     rows = [r.split(",") for r in rows.splitlines()[1:] if r]
     pts = {c if isinstance(c, str) else c[0] for v in cells.values() for c in v}
+    pts |= set(extra)
     full = [x for x in ctl if x[0] == "none"] + [
         (r[0], int(r[4]), r[2])
         for r in rows
@@ -237,7 +244,7 @@ def counted(arm, muts, cells, ctl):
 
 
 def env(arm, d=None):
-    if arm != "restate":
+    if not arm.startswith("restate"):
         return {}
     return {"CARGO_TARGET_DIR": f"{d}/target" if d else CTL_TARGET}
 
@@ -304,10 +311,12 @@ def build(arm, mid):
         else:
             imports = text.index("\n\n\n")
             text = (
-                text[:imports] + (MARK if arm == "dbos" else PY_MARK) + text[imports:]
+                text[:imports]
+                + (MARK if arm.startswith("dbos") else PY_MARK)
+                + text[imports:]
             )
         path.write_text(text)
-    if arm == "restate":
+    if arm.startswith("restate"):
         cargo(d, d / "target")
     return d
 
@@ -362,7 +371,7 @@ def controls(arm):
 
     ref = [("none", 0, "S-M"), ("A04", 0, "S-M"), ("A07", 0, "S-M"), ("A15", 0, "S-M")]
     ref += [("A09", 0, "S-AP"), ("A09", 1, "S-AP"), ("A10", 0, "S-AP")]
-    if arm == "restate":
+    if arm.startswith("restate"):
         cargo(ARMS[arm], __import__("pathlib").Path(CTL_TARGET))
     for k, res in pmap(one, ref if arm == "ref" else spec(arm)[2]):
         done[k] = res
@@ -422,6 +431,8 @@ def evidence(mid, res, cell):
             len(eff) > 1,
             f"ti-no-key marks {m.count('ti-no-key')}, T-I effect lines {len(eff)}",
         )
+    if mid.startswith("S2-"):
+        return s2_evidence(mid, m, res, tools, stub)
     if mid == "O-4-attempt-not-recorded":
         return (
             "attempt-skipped" in m,
@@ -464,16 +475,71 @@ def evidence(mid, res, cell):
         )
 
 
+def s2_evidence(mid, m, res, tools, stub):
+    rec = [r["answer"] for r in res.get("answers", []) if r["call"] == "reconstruct"]
+    rec = (rec[-1] or {}) if rec else {}
+    if mid == "S2-sent-model-dropped":
+        n = len(rec.get("model") or [])
+        return (
+            "sent-skipped" in m and len(stub) > n,
+            f"sent-skipped marks {m.count('sent-skipped')}, stub requests {len(stub)}, model entries {n}",
+        )
+    if mid == "S2-sent-tool-dropped":
+        sent = [
+            x for x in tools if x.get("call_id", "").split(":")[-1] in ("T-I", "T-F")
+        ]
+        n = sum(
+            len(c["attempts"])
+            for c in rec.get("calls") or []
+            if c.get("tool") in ("T-I", "T-F")
+        )
+        return (
+            "sent-skipped" in m and len(sent) > n,
+            f"sent-skipped marks {m.count('sent-skipped')}, T-I/T-F requests {len(sent)}, recorded attempts {n}",
+        )
+    if mid == "S2-fence-after-post-dropped":
+        caught = m.count("fence-caught")
+        return "fence-skipped" in m and not caught, (
+            f"fence-skipped marks {m.count('fence-skipped')}, later fence checks that"
+            f" blocked the same worker {caught}"
+        )
+    if mid == "S2-unknown-outcome-null":
+        null = [c["tool"] for c in rec.get("calls") or [] if c.get("outcome") is None]
+        return "outcome-null" in m and bool(null), (
+            f"outcome-null marks {m.count('outcome-null')}, entries left with a null"
+            f" outcome {null or 'none (the owner answer replaced it)'}"
+        )
+    if mid == "S2-same-attempt" and not m:
+        seen = {}
+        for x in tools:
+            seen.setdefault(x.get("call_id"), []).append(x.get("attempt"))
+        dup = {k: v for k, v in seen.items() if len(v) > len(set(v))}
+        return bool(dup), f"tool requests sharing an attempt id: {dup or 'none'}"
+    ev = {
+        "S2-same-attempt": "same-attempt",
+        "S2-superseded-dropped": "superseded-ignored",
+        "S2-owner-attempt-kept": "owner-attempt-kept",
+        "S2-owner-merge-reverted": "owner-merge-reverted",
+        "S2-fence-dropped": "fence-dropped",
+        "S2-model-recon-reverted": "model-recon-reverted",
+    }[mid]
+    return ev in m, f"{ev} marks {m.count(ev)}"
+
+
 def cmap(res):
     st = res.get("clauses", res.get("status"))
     return st if isinstance(st, dict) else {}
+
+
+def pre(g):
+    return tuple(x + "." for x in g.split("|"))
 
 
 def gstat(res, g):
     st = cmap(res)
     if not st:
         return res["guarantees"].get(g)
-    mine = [v for k, v in st.items() if k.startswith(g + ".") and v != "unsupported"]
+    mine = [v for k, v in st.items() if k.startswith(pre(g)) and v != "unsupported"]
     return next(
         (x for x in ("fail", "unresolved", "pass") if x in mine),
         "unsupported" if not mine else "not_exercised",
@@ -483,8 +549,8 @@ def gstat(res, g):
 def judge(mid, g, res, ctl, cell):
     ran, ev = evidence(mid, res, cell)
     uns = {k for k, v in cmap(ctl).items() if v == "unsupported"}
-    gc = [c for c in res["fails"] if c.startswith(g + ".") and c not in uns]
-    cc = [c for c in ctl["fails"] if c.startswith(g + ".")]
+    gc = [c for c in res["fails"] if c.startswith(pre(g)) and c not in uns]
+    cc = [c for c in ctl["fails"] if c.startswith(pre(g))]
     new = [c for c in gc if c not in cc]
     if gstat(ctl, g) == "fail":
         st = "no-credit (step-1 failure)"
@@ -494,9 +560,9 @@ def judge(mid, g, res, ctl, cell):
         st = "unresolved (not exercised)"
     elif new:
         st = "flagged"
-    elif res["run"] == "cap" or any(c.startswith(g + ".") for c in res["unresolved"]):
+    elif res["run"] == "cap" or any(c.startswith(pre(g)) for c in res["unresolved"]):
         st = "unresolved (cap)" if res["run"] == "cap" else "unresolved"
-    elif any(c.startswith(g + ".") for c in uns):
+    elif any(c.startswith(pre(g)) for c in uns):
         st = "undetectable (only clauses in arm.json unsupported apply)"
     else:
         st = "miss"

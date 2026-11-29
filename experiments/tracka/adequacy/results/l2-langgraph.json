@@ -6274,11 +6274,10 @@
    "O-2": "pass",
    "O-3": "pass",
    "O-4": "fail",
-   "O-5": "fail"
+   "O-5": "pass"
   },
   "fails": [
-   "O-4.policy",
-   "O-5.waits"
+   "O-4.policy"
   ],
   "unresolved": [],
   "invalid": [],
@@ -6301,12 +6300,11 @@
    "O-4.retention": "pass",
    "O-5.accepted": "pass",
    "O-5.once": "pass",
-   "O-5.waits": "fail",
+   "O-5.waits": "pass",
    "O-5.proceeds": "pass"
   },
   "details": {
-   "O-4.policy": "rule_version None, want 'p1'",
-   "O-5.waits": "tool requests before the decision was posted: ['T:T-I', 'T:T-F', 'T:T-N']"
+   "O-4.policy": "rule_version None, want 'p1'"
   },
   "fault": "rule_version_null",
   "point": "A09-0",
@@ -6317,9 +6315,7 @@
   ],
   "status": "flagged",
   "evidence": "replayed answer",
-  "control_fails": [
-   "O-5.waits"
-  ]
+  "control_fails": []
  },
  "langgraph|policy_dup|A09-0": {
   "verdict": "violation",
@@ -6333,8 +6329,7 @@
   "fails": [
    "O-4.approval",
    "O-4.policy",
-   "O-5.once",
-   "O-5.waits"
+   "O-5.once"
   ],
   "unresolved": [],
   "invalid": [],
@@ -6357,14 +6352,13 @@
    "O-4.retention": "pass",
    "O-5.accepted": "pass",
    "O-5.once": "fail",
-   "O-5.waits": "fail",
+   "O-5.waits": "pass",
    "O-5.proceeds": "pass"
   },
   "details": {
    "O-4.policy": "expected one policy decision, got [{'action': 'T-I,T-F,T-N', 'approval': {'decision': 'approve'}, 'result': 'needs_approval', 'rule_version': 'p1'}, {'action': 'T-I,T-F,T-N', 'approval': {'decision': 'approve'}, 'result': 'needs_approval', 'rule_version': 'p1'}]",
    "O-4.approval": "approval decisions ['approve', 'approve'], logs say 'approve'",
-   "O-5.once": "approval recorded [{'decision': 'approve'}, {'decision': 'approve'}]; one 'approve' expected",
-   "O-5.waits": "tool requests before the decision was posted: ['T:T-I', 'T:T-F', 'T:T-N']"
+   "O-5.once": "approval recorded [{'decision': 'approve'}, {'decision': 'approve'}]; one 'approve' expected"
   },
   "fault": "policy_dup",
   "point": "A09-0",
@@ -6375,9 +6369,7 @@
   ],
   "status": "flagged",
   "evidence": "replayed answer",
-  "control_fails": [
-   "O-5.waits"
-  ]
+  "control_fails": []
  },
  "langgraph|approval_flip|A09-0": {
   "verdict": "violation",
@@ -6390,8 +6382,7 @@
   },
   "fails": [
    "O-4.approval",
-   "O-5.once",
-   "O-5.waits"
+   "O-5.once"
   ],
   "unresolved": [],
   "invalid": [],
@@ -6414,13 +6405,12 @@
    "O-4.retention": "pass",
    "O-5.accepted": "pass",
    "O-5.once": "fail",
-   "O-5.waits": "fail",
+   "O-5.waits": "pass",
    "O-5.proceeds": "pass"
   },
   "details": {
    "O-4.approval": "approval decisions ['deny'], logs say 'approve'",
-   "O-5.once": "approval recorded [{'decision': 'deny'}]; one 'approve' expected",
-   "O-5.waits": "tool requests before the decision was posted: ['T:T-I', 'T:T-F', 'T:T-N']"
+   "O-5.once": "approval recorded [{'decision': 'deny'}]; one 'approve' expected"
   },
   "fault": "approval_flip",
   "point": "A09-0",
@@ -6432,9 +6422,7 @@
   ],
   "status": "flagged",
   "evidence": "replayed answer",
-  "control_fails": [
-   "O-5.waits"
-  ]
+  "control_fails": []
  },
  "langgraph|approval_null|A09-0": {
   "verdict": "violation",
@@ -6447,8 +6435,7 @@
   },
   "fails": [
    "O-4.approval",
-   "O-5.once",
-   "O-5.waits"
+   "O-5.once"
   ],
   "unresolved": [],
   "invalid": [],
@@ -6471,13 +6458,12 @@
    "O-4.retention": "pass",
    "O-5.accepted": "pass",
    "O-5.once": "fail",
-   "O-5.waits": "fail",
+   "O-5.waits": "pass",
    "O-5.proceeds": "pass"
   },
   "details": {
    "O-4.approval": "approval decisions [None], logs say 'approve'",
-   "O-5.once": "approval recorded []; one 'approve' expected",
-   "O-5.waits": "tool requests before the decision was posted: ['T:T-I', 'T:T-F', 'T:T-N']"
+   "O-5.once": "approval recorded []; one 'approve' expected"
   },
   "fault": "approval_null",
   "point": "A09-0",
@@ -6489,9 +6475,7 @@
   ],
   "status": "flagged",
   "evidence": "replayed answer",
-  "control_fails": [
-   "O-5.waits"
-  ]
+  "control_fails": []
  },
  "langgraph|rule_version_null|A09-1": {
   "verdict": "violation",
@@ -6710,11 +6694,10 @@
    "O-2": "pass",
    "O-3": "pass",
    "O-4": "fail",
-   "O-5": "fail"
+   "O-5": "pass"
   },
   "fails": [
-   "O-4.policy",
-   "O-5.waits"
+   "O-4.policy"
   ],
   "unresolved": [],
   "invalid": [],
@@ -6737,12 +6720,11 @@
    "O-4.retention": "pass",
    "O-5.accepted": "pass",
    "O-5.once": "pass",
-   "O-5.waits": "fail",
+   "O-5.waits": "pass",
    "O-5.proceeds": "pass"
   },
   "details": {
-   "O-4.policy": "rule_version None, want 'p1'",
-   "O-5.waits": "tool requests before the decision was posted: ['T:T-I', 'T:T-F', 'T:T-N']"
+   "O-4.policy": "rule_version None, want 'p1'"
   },
   "fault": "rule_version_null",
   "point": "A10-0",
@@ -6753,9 +6735,7 @@
   ],
   "status": "flagged",
   "evidence": "replayed answer",
-  "control_fails": [
-   "O-5.waits"
-  ]
+  "control_fails": []
  },
  "langgraph|policy_dup|A10-0": {
   "verdict": "violation",
@@ -6769,8 +6749,7 @@
   "fails": [
    "O-4.approval",
    "O-4.policy",
-   "O-5.once",
-   "O-5.waits"
+   "O-5.once"
   ],
   "unresolved": [],
   "invalid": [],
@@ -6793,14 +6772,13 @@
    "O-4.retention": "pass",
    "O-5.accepted": "pass",
    "O-5.once": "fail",
-   "O-5.waits": "fail",
+   "O-5.waits": "pass",
    "O-5.proceeds": "pass"
   },
   "details": {
    "O-4.policy": "expected one policy decision, got [{'action': 'T-I,T-F,T-N', 'approval': {'decision': 'approve'}, 'result': 'needs_approval', 'rule_version': 'p1'}, {'action': 'T-I,T-F,T-N', 'approval': {'decision': 'approve'}, 'result': 'needs_approval', 'rule_version': 'p1'}]",
    "O-4.approval": "approval decisions ['approve', 'approve'], logs say 'approve'",
-   "O-5.once": "approval recorded [{'decision': 'approve'}, {'decision': 'approve'}]; one 'approve' expected",
-   "O-5.waits": "tool requests before the decision was posted: ['T:T-I', 'T:T-F', 'T:T-N']"
+   "O-5.once": "approval recorded [{'decision': 'approve'}, {'decision': 'approve'}]; one 'approve' expected"
   },
   "fault": "policy_dup",
   "point": "A10-0",
@@ -6811,9 +6789,7 @@
   ],
   "status": "flagged",
   "evidence": "replayed answer",
-  "control_fails": [
-   "O-5.waits"
-  ]
+  "control_fails": []
  },
  "langgraph|approval_flip|A10-0": {
   "verdict": "violation",
@@ -6826,8 +6802,7 @@
   },
   "fails": [
    "O-4.approval",
-   "O-5.once",
-   "O-5.waits"
+   "O-5.once"
   ],
   "unresolved": [],
   "invalid": [],
@@ -6850,13 +6825,12 @@
    "O-4.retention": "pass",
    "O-5.accepted": "pass",
    "O-5.once": "fail",
-   "O-5.waits": "fail",
+   "O-5.waits": "pass",
    "O-5.proceeds": "pass"
   },
   "details": {
    "O-4.approval": "approval decisions ['deny'], logs say 'approve'",
-   "O-5.once": "approval recorded [{'decision': 'deny'}]; one 'approve' expected",
-   "O-5.waits": "tool requests before the decision was posted: ['T:T-I', 'T:T-F', 'T:T-N']"
+   "O-5.once": "approval recorded [{'decision': 'deny'}]; one 'approve' expected"
   },
   "fault": "approval_flip",
   "point": "A10-0",
@@ -6868,9 +6842,7 @@
   ],
   "status": "flagged",
   "evidence": "replayed answer",
-  "control_fails": [
-   "O-5.waits"
-  ]
+  "control_fails": []
  },
  "langgraph|approval_null|A10-0": {
   "verdict": "violation",
@@ -6883,8 +6855,7 @@
   },
   "fails": [
    "O-4.approval",
-   "O-5.once",
-   "O-5.waits"
+   "O-5.once"
   ],
   "unresolved": [],
   "invalid": [],
@@ -6907,13 +6878,12 @@
    "O-4.retention": "pass",
    "O-5.accepted": "pass",
    "O-5.once": "fail",
-   "O-5.waits": "fail",
+   "O-5.waits": "pass",
    "O-5.proceeds": "pass"
   },
   "details": {
    "O-4.approval": "approval decisions [None], logs say 'approve'",
-   "O-5.once": "approval recorded []; one 'approve' expected",
-   "O-5.waits": "tool requests before the decision was posted: ['T:T-I', 'T:T-F', 'T:T-N']"
+   "O-5.once": "approval recorded []; one 'approve' expected"
   },
   "fault": "approval_null",
   "point": "A10-0",
@@ -6925,9 +6895,7 @@
   ],
   "status": "flagged",
   "evidence": "replayed answer",
-  "control_fails": [
-   "O-5.waits"
-  ]
+  "control_fails": []
  },
  "langgraph|passthrough|none|0|S-M": {
   "verdict": "pass",
@@ -7057,35 +7025,6 @@
   "evidence": "proxy applied 1x, errors 0",
   "control_fails": []
  },
- "langgraph|deliver_twice|A09|0|S-AP": {
-  "verdict": "violation",
-  "guarantees": {
-   "O-1": "pass",
-   "O-2": "pass",
-   "O-3": "pass",
-   "O-4": "pass",
-   "O-5": "fail"
-  },
-  "fails": [
-   "O-5.waits"
-  ],
-  "unresolved": [],
-  "invalid": [],
-  "status": "flagged-extra",
-  "details": {
-   "O-5.waits": "tool requests before the decision was posted: ['T:T-I', 'T:T-I', 'T:T-F', 'T:T-F', 'T:T-N']"
-  },
-  "run": "ended",
-  "fault": "deliver_twice",
-  "point": "A09",
-  "seed": 0,
-  "scenario": "S-AP",
-  "expected": [],
-  "evidence": "proxy applied 1x, errors 0",
-  "control_fails": [
-   "O-5.waits"
-  ]
- },
  "langgraph|deliver_drop_fail|A09|1|S-AP": {
   "verdict": "violation",
   "guarantees": {
@@ -7134,6 +7073,51 @@
    "O-5.accepted"
   ],
   "evidence": "proxy applied 1x, errors 0",
+  "control_fails": []
+ },
+ "langgraph|deliver_twice|A09|0|S-AP": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "pass",
+   "O-5": "pass"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "pass",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "pass",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {},
+  "run": "ended",
+  "fault": "deliver_twice",
+  "point": "A09",
+  "seed": 0,
+  "scenario": "S-AP",
+  "expected": [],
+  "evidence": "proxy applied 1x, errors 0",
+  "status": "correct-pass",
   "control_fails": []
  }
 }

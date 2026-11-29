@@ -1,0 +1,16 @@
+{
+ "point": "A17",
+ "scenario": "S-M",
+ "kind": "zombie_takeover",
+ "boundary": "T-N",
+ "varies": "new_first",
+ "seed": 6,
+ "seed_string": "tracka:8a0f787304e6b9df2fdf3a2a93f24ab83f34db84:A17:6",
+ "arm": "restate-s2r",
+ "ports": {
+  "pg": 28326,
+  "svc": 28327,
+  "arm": 28328
+ },
+ "unsupported": []
+}

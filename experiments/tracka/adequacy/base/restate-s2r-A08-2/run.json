@@ -1,0 +1,16 @@
+{
+ "point": "A08",
+ "scenario": "S-M",
+ "kind": "kill_after_reply",
+ "boundary": "T-N",
+ "varies": "delay_ms=5",
+ "seed": 2,
+ "seed_string": "tracka:8a0f787304e6b9df2fdf3a2a93f24ab83f34db84:A08:2",
+ "arm": "restate-s2r",
+ "ports": {
+  "pg": 31846,
+  "svc": 31847,
+  "arm": 31848
+ },
+ "unsupported": []
+}

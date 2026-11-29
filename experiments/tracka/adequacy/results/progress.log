@@ -1719,3 +1719,893 @@
 07:21:43 snc mutant O-3-tn-owner-ignored|A17-8 unresolved (not exercised)
 07:22:02 snc mutant O-3-tn-owner-ignored|A17-9 unresolved (not exercised)
 07:22:02 snc done
+07:31:31 dbos-s2r start
+07:31:48 dbos-s2r control none-S-M-0 pass
+07:32:06 dbos-s2r control A01-0 pass
+07:32:23 dbos-s2r control A01-1 pass
+07:32:40 dbos-s2r control A02-0 pass
+07:32:57 dbos-s2r control A02-1 pass
+07:33:14 dbos-s2r control A03-0 pass
+07:33:31 dbos-s2r control A03-1 pass
+07:33:47 dbos-s2r control A04-0 pass
+07:34:04 dbos-s2r control A04-1 pass
+07:34:22 dbos-s2r control A05-0 pass
+07:34:39 dbos-s2r control A05-1 pass
+07:34:55 dbos-s2r control A05-2 pass
+07:35:12 dbos-s2r control A05-3 pass
+07:35:29 dbos-s2r control A05-4 pass
+07:35:46 dbos-s2r control A05-5 pass
+07:36:03 dbos-s2r control A05-6 pass
+07:36:20 dbos-s2r control A05-7 pass
+07:36:37 dbos-s2r control A05-8 pass
+07:36:55 dbos-s2r control A05-9 pass
+07:37:12 dbos-s2r control A06-0 pass
+07:37:29 dbos-s2r control A06-1 pass
+07:37:45 dbos-s2r control A06-2 pass
+07:38:02 dbos-s2r control A06-3 pass
+07:38:19 dbos-s2r control A06-4 pass
+07:38:36 dbos-s2r control A06-5 pass
+07:38:54 dbos-s2r control A06-6 pass
+07:39:11 dbos-s2r control A06-7 pass
+07:39:28 dbos-s2r control A06-8 pass
+07:39:45 dbos-s2r control A06-9 pass
+07:40:02 dbos-s2r control A07-0 pass
+07:40:21 dbos-s2r control A07-1 pass
+07:40:38 dbos-s2r control A07-2 pass
+07:40:55 dbos-s2r control A07-3 pass
+07:41:12 dbos-s2r control A07-4 pass
+07:41:30 dbos-s2r control A07-5 pass
+07:41:47 dbos-s2r control A07-6 pass
+07:42:04 dbos-s2r control A07-7 pass
+07:42:21 dbos-s2r control A07-8 pass
+07:42:37 dbos-s2r control A07-9 pass
+07:42:55 dbos-s2r control A08-0 pass
+07:43:12 dbos-s2r control A08-1 pass
+07:43:29 dbos-s2r control A08-2 pass
+07:43:46 dbos-s2r control A08-3 pass
+07:44:06 dbos-s2r control A08-4 pass
+07:44:23 dbos-s2r control A08-5 pass
+07:44:40 dbos-s2r control A08-6 pass
+07:44:57 dbos-s2r control A08-7 pass
+07:45:17 dbos-s2r control A08-8 pass
+07:45:34 dbos-s2r control A08-9 pass
+07:45:53 dbos-s2r control A11-0 pass
+07:46:13 dbos-s2r control A11-1 pass
+07:46:30 dbos-s2r control A13-0 pass
+07:46:49 dbos-s2r control A13-1 pass
+07:47:06 dbos-s2r control A14-0 pass
+07:47:23 dbos-s2r control A14-1 pass
+07:47:40 dbos-s2r control A14-2 pass
+07:47:58 dbos-s2r control A14-3 pass
+07:48:15 dbos-s2r control A14-4 pass
+07:48:32 dbos-s2r control A14-5 pass
+07:48:49 dbos-s2r control A14-6 pass
+07:49:06 dbos-s2r control A14-7 pass
+07:49:23 dbos-s2r control A14-8 pass
+07:49:40 dbos-s2r control A14-9 pass
+07:49:58 dbos-s2r control A15-0 pass
+07:50:15 dbos-s2r control A15-1 pass
+07:50:33 dbos-s2r control A15-2 pass
+07:50:50 dbos-s2r control A15-3 pass
+07:51:08 dbos-s2r control A15-4 pass
+07:51:25 dbos-s2r control A15-5 pass
+07:51:43 dbos-s2r control A15-6 pass
+07:52:00 dbos-s2r control A15-7 pass
+07:52:17 dbos-s2r control A15-8 pass
+07:52:35 dbos-s2r control A15-9 pass
+07:52:52 dbos-s2r control A16-0 pass
+07:53:10 dbos-s2r control A16-1 pass
+07:53:27 dbos-s2r control A16-2 pass
+07:53:44 dbos-s2r control A16-3 pass
+07:54:02 dbos-s2r control A16-4 pass
+07:54:19 dbos-s2r control A16-5 pass
+07:54:36 dbos-s2r control A16-6 pass
+07:54:53 dbos-s2r control A16-7 pass
+07:55:11 dbos-s2r control A16-8 pass
+07:55:28 dbos-s2r control A16-9 pass
+07:55:48 dbos-s2r control A17-0 pass
+07:56:05 dbos-s2r control A17-1 pass
+07:56:22 dbos-s2r control A17-2 pass
+07:56:40 dbos-s2r control A17-3 pass
+07:56:57 dbos-s2r control A17-4 pass
+07:57:15 dbos-s2r control A17-5 pass
+07:57:34 dbos-s2r control A17-6 pass
+07:57:52 dbos-s2r control A17-7 pass
+07:58:11 dbos-s2r control A17-8 pass
+07:58:29 dbos-s2r control A17-9 pass
+07:58:46 dbos-s2r mutant S2-sent-model-dropped|none-S-M-0 unresolved (not exercised)
+07:59:03 dbos-s2r mutant S2-sent-model-dropped|A01-0 flagged
+07:59:20 dbos-s2r mutant S2-sent-model-dropped|A01-1 flagged
+07:59:37 dbos-s2r mutant S2-sent-model-dropped|A05-0 flagged
+07:59:54 dbos-s2r mutant S2-sent-model-dropped|A05-1 flagged
+08:00:11 dbos-s2r mutant S2-sent-model-dropped|A05-2 unresolved (not exercised)
+08:00:28 dbos-s2r mutant S2-sent-model-dropped|A05-3 unresolved (not exercised)
+08:00:46 dbos-s2r mutant S2-sent-model-dropped|A05-4 flagged
+08:01:03 dbos-s2r mutant S2-sent-model-dropped|A05-5 flagged
+08:01:20 dbos-s2r mutant S2-sent-model-dropped|A05-6 unresolved (not exercised)
+08:01:37 dbos-s2r mutant S2-sent-model-dropped|A05-7 unresolved (not exercised)
+08:01:54 dbos-s2r mutant S2-sent-model-dropped|A05-8 flagged
+08:02:12 dbos-s2r mutant S2-sent-model-dropped|A05-9 flagged
+08:02:29 dbos-s2r mutant S2-sent-model-dropped|A14-0 flagged
+08:02:47 dbos-s2r mutant S2-sent-model-dropped|A14-1 unresolved (not exercised)
+08:03:06 dbos-s2r mutant S2-sent-model-dropped|A14-2 flagged
+08:03:24 dbos-s2r mutant S2-sent-model-dropped|A14-3 unresolved (not exercised)
+08:03:41 dbos-s2r mutant S2-sent-model-dropped|A14-4 flagged
+08:03:58 dbos-s2r mutant S2-sent-model-dropped|A14-5 unresolved (not exercised)
+08:04:16 dbos-s2r mutant S2-sent-model-dropped|A14-6 flagged
+08:04:31 dbos-s2r mutant S2-sent-model-dropped|A14-7 unresolved (not exercised)
+08:04:51 dbos-s2r mutant S2-sent-model-dropped|A14-8 flagged
+08:05:09 dbos-s2r mutant S2-sent-model-dropped|A14-9 unresolved (not exercised)
+08:05:26 dbos-s2r mutant S2-sent-tool-dropped|none-S-M-0 flagged
+08:05:46 dbos-s2r mutant S2-sent-tool-dropped|A02-0 flagged
+08:06:05 dbos-s2r mutant S2-sent-tool-dropped|A02-1 flagged
+08:06:22 dbos-s2r mutant S2-sent-tool-dropped|A03-0 flagged
+08:06:40 dbos-s2r mutant S2-sent-tool-dropped|A03-1 flagged
+08:06:59 dbos-s2r mutant S2-sent-tool-dropped|A06-0 flagged
+08:07:18 dbos-s2r mutant S2-sent-tool-dropped|A06-1 flagged
+08:07:36 dbos-s2r mutant S2-sent-tool-dropped|A06-2 flagged
+08:07:53 dbos-s2r mutant S2-sent-tool-dropped|A06-3 flagged
+08:08:11 dbos-s2r mutant S2-sent-tool-dropped|A06-4 flagged
+08:08:28 dbos-s2r mutant S2-sent-tool-dropped|A06-5 flagged
+08:08:45 dbos-s2r mutant S2-sent-tool-dropped|A06-6 flagged
+08:09:03 dbos-s2r mutant S2-sent-tool-dropped|A06-7 flagged
+08:09:20 dbos-s2r mutant S2-sent-tool-dropped|A06-8 flagged
+08:09:38 dbos-s2r mutant S2-sent-tool-dropped|A06-9 flagged
+08:09:56 dbos-s2r mutant S2-sent-tool-dropped|A07-0 flagged
+08:10:13 dbos-s2r mutant S2-sent-tool-dropped|A07-1 flagged
+08:10:31 dbos-s2r mutant S2-sent-tool-dropped|A07-2 flagged
+08:10:49 dbos-s2r mutant S2-sent-tool-dropped|A07-3 flagged
+08:11:06 dbos-s2r mutant S2-sent-tool-dropped|A07-4 flagged
+08:11:24 dbos-s2r mutant S2-sent-tool-dropped|A07-5 flagged
+08:11:41 dbos-s2r mutant S2-sent-tool-dropped|A07-6 flagged
+08:11:59 dbos-s2r mutant S2-sent-tool-dropped|A07-7 flagged
+08:12:17 dbos-s2r mutant S2-sent-tool-dropped|A07-8 flagged
+08:12:35 dbos-s2r mutant S2-sent-tool-dropped|A07-9 flagged
+08:12:54 dbos-s2r mutant S2-sent-tool-dropped|A11-0 flagged
+08:13:14 dbos-s2r mutant S2-sent-tool-dropped|A11-1 flagged
+08:13:34 dbos-s2r mutant S2-sent-tool-dropped|A15-0 flagged
+08:13:51 dbos-s2r mutant S2-sent-tool-dropped|A15-1 flagged
+08:14:09 dbos-s2r mutant S2-sent-tool-dropped|A15-2 flagged
+08:14:26 dbos-s2r mutant S2-sent-tool-dropped|A15-3 flagged
+08:14:45 dbos-s2r mutant S2-sent-tool-dropped|A15-4 flagged
+08:15:02 dbos-s2r mutant S2-sent-tool-dropped|A15-5 flagged
+08:15:19 dbos-s2r mutant S2-sent-tool-dropped|A15-6 flagged
+08:15:37 dbos-s2r mutant S2-sent-tool-dropped|A15-7 flagged
+08:15:54 dbos-s2r mutant S2-sent-tool-dropped|A15-8 flagged
+08:16:11 dbos-s2r mutant S2-sent-tool-dropped|A15-9 flagged
+08:16:29 dbos-s2r mutant S2-sent-tool-dropped|A16-0 flagged
+08:16:47 dbos-s2r mutant S2-sent-tool-dropped|A16-1 flagged
+08:17:06 dbos-s2r mutant S2-sent-tool-dropped|A16-2 flagged
+08:17:24 dbos-s2r mutant S2-sent-tool-dropped|A16-3 flagged
+08:17:41 dbos-s2r mutant S2-sent-tool-dropped|A16-4 flagged
+08:17:58 dbos-s2r mutant S2-sent-tool-dropped|A16-5 flagged
+08:18:17 dbos-s2r mutant S2-sent-tool-dropped|A16-6 flagged
+08:18:34 dbos-s2r mutant S2-sent-tool-dropped|A16-7 flagged
+08:18:52 dbos-s2r mutant S2-sent-tool-dropped|A16-8 flagged
+08:19:10 dbos-s2r mutant S2-sent-tool-dropped|A16-9 flagged
+08:19:27 dbos-s2r mutant S2-same-attempt|none-S-M-0 unresolved (not exercised)
+08:19:45 dbos-s2r mutant S2-same-attempt|A02-0 flagged
+08:20:02 dbos-s2r mutant S2-same-attempt|A02-1 flagged
+08:20:19 dbos-s2r mutant S2-same-attempt|A03-0 flagged
+08:20:38 dbos-s2r mutant S2-same-attempt|A03-1 flagged
+08:20:56 dbos-s2r mutant S2-same-attempt|A06-0 flagged
+08:21:13 dbos-s2r mutant S2-same-attempt|A06-1 flagged
+08:21:30 dbos-s2r mutant S2-same-attempt|A06-2 unresolved (not exercised)
+08:21:50 dbos-s2r mutant S2-same-attempt|A06-3 unresolved (not exercised)
+08:22:07 dbos-s2r mutant S2-same-attempt|A06-4 flagged
+08:22:24 dbos-s2r mutant S2-same-attempt|A06-5 flagged
+08:22:41 dbos-s2r mutant S2-same-attempt|A06-6 unresolved (not exercised)
+08:22:58 dbos-s2r mutant S2-same-attempt|A06-7 unresolved (not exercised)
+08:23:15 dbos-s2r mutant S2-same-attempt|A06-8 flagged
+08:23:32 dbos-s2r mutant S2-same-attempt|A06-9 flagged
+08:23:49 dbos-s2r mutant S2-same-attempt|A07-0 flagged
+08:24:06 dbos-s2r mutant S2-same-attempt|A07-1 flagged
+08:24:23 dbos-s2r mutant S2-same-attempt|A07-2 unresolved (not exercised)
+08:24:40 dbos-s2r mutant S2-same-attempt|A07-3 unresolved (not exercised)
+08:24:57 dbos-s2r mutant S2-same-attempt|A07-4 flagged
+08:25:17 dbos-s2r mutant S2-same-attempt|A07-5 flagged
+08:25:34 dbos-s2r mutant S2-same-attempt|A07-6 unresolved (not exercised)
+08:25:52 dbos-s2r mutant S2-same-attempt|A07-7 unresolved (not exercised)
+08:26:10 dbos-s2r mutant S2-same-attempt|A07-8 flagged
+08:26:27 dbos-s2r mutant S2-same-attempt|A07-9 flagged
+08:26:46 dbos-s2r mutant S2-same-attempt|A11-0 flagged
+08:27:05 dbos-s2r mutant S2-same-attempt|A11-1 flagged
+08:27:22 dbos-s2r mutant S2-same-attempt|A15-0 flagged
+08:27:39 dbos-s2r mutant S2-same-attempt|A15-1 unresolved (not exercised)
+08:27:56 dbos-s2r mutant S2-same-attempt|A15-2 flagged
+08:28:13 dbos-s2r mutant S2-same-attempt|A15-3 unresolved (not exercised)
+08:28:30 dbos-s2r mutant S2-same-attempt|A15-4 flagged
+08:28:47 dbos-s2r mutant S2-same-attempt|A15-5 unresolved (not exercised)
+08:29:05 dbos-s2r mutant S2-same-attempt|A15-6 flagged
+08:29:22 dbos-s2r mutant S2-same-attempt|A15-7 unresolved (not exercised)
+08:29:41 dbos-s2r mutant S2-same-attempt|A15-8 flagged
+08:29:59 dbos-s2r mutant S2-same-attempt|A15-9 unresolved (not exercised)
+08:30:16 dbos-s2r mutant S2-same-attempt|A16-0 flagged
+08:30:33 dbos-s2r mutant S2-same-attempt|A16-1 unresolved (not exercised)
+08:30:50 dbos-s2r mutant S2-same-attempt|A16-2 flagged
+08:31:08 dbos-s2r mutant S2-same-attempt|A16-3 unresolved (not exercised)
+08:31:28 dbos-s2r mutant S2-same-attempt|A16-4 flagged
+08:31:46 dbos-s2r mutant S2-same-attempt|A16-5 unresolved (not exercised)
+08:32:04 dbos-s2r mutant S2-same-attempt|A16-6 flagged
+08:32:21 dbos-s2r mutant S2-same-attempt|A16-7 unresolved (not exercised)
+08:32:39 dbos-s2r mutant S2-same-attempt|A16-8 flagged
+08:32:56 dbos-s2r mutant S2-same-attempt|A16-9 unresolved (not exercised)
+08:33:14 dbos-s2r mutant O-4-attempt-not-recorded|none-S-M-0 unresolved (not exercised)
+08:33:31 dbos-s2r mutant O-4-attempt-not-recorded|A04-0 flagged
+08:33:51 dbos-s2r mutant O-4-attempt-not-recorded|A04-1 flagged
+08:34:09 dbos-s2r mutant O-4-attempt-not-recorded|A08-0 flagged
+08:34:26 dbos-s2r mutant O-4-attempt-not-recorded|A08-1 flagged
+08:34:43 dbos-s2r mutant O-4-attempt-not-recorded|A08-2 unresolved (not exercised)
+08:35:00 dbos-s2r mutant O-4-attempt-not-recorded|A08-3 unresolved (not exercised)
+08:35:20 dbos-s2r mutant O-4-attempt-not-recorded|A08-4 flagged
+08:35:39 dbos-s2r mutant O-4-attempt-not-recorded|A08-5 flagged
+08:35:57 dbos-s2r mutant O-4-attempt-not-recorded|A08-6 unresolved (not exercised)
+08:36:15 dbos-s2r mutant O-4-attempt-not-recorded|A08-7 unresolved (not exercised)
+08:36:34 dbos-s2r mutant O-4-attempt-not-recorded|A08-8 flagged
+08:36:52 dbos-s2r mutant O-4-attempt-not-recorded|A08-9 flagged
+08:37:09 dbos-s2r mutant O-4-attempt-not-recorded|A13-0 unresolved (not exercised)
+08:37:27 dbos-s2r mutant O-4-attempt-not-recorded|A13-1 unresolved (not exercised)
+08:37:46 dbos-s2r mutant O-4-attempt-not-recorded|A17-0 flagged
+08:38:04 dbos-s2r mutant O-4-attempt-not-recorded|A17-1 unresolved (not exercised)
+08:38:22 dbos-s2r mutant O-4-attempt-not-recorded|A17-2 flagged
+08:38:40 dbos-s2r mutant O-4-attempt-not-recorded|A17-3 unresolved (not exercised)
+08:38:57 dbos-s2r mutant O-4-attempt-not-recorded|A17-4 flagged
+08:39:14 dbos-s2r mutant O-4-attempt-not-recorded|A17-5 unresolved (not exercised)
+08:39:32 dbos-s2r mutant O-4-attempt-not-recorded|A17-6 flagged
+08:39:49 dbos-s2r mutant O-4-attempt-not-recorded|A17-7 unresolved (not exercised)
+08:40:09 dbos-s2r mutant O-4-attempt-not-recorded|A17-8 flagged
+08:40:26 dbos-s2r mutant O-4-attempt-not-recorded|A17-9 unresolved (not exercised)
+08:40:26 dbos-s2r done
+08:40:26 restate-s2r start
+08:40:47 restate-s2r control none-S-M-0 pass
+08:41:01 restate-s2r control A02-0 pass
+08:41:15 restate-s2r control A02-1 pass
+08:41:29 restate-s2r control A03-0 pass
+08:41:42 restate-s2r control A03-1 pass
+08:41:56 restate-s2r control A04-0 pass
+08:42:10 restate-s2r control A04-1 pass
+08:42:26 restate-s2r control A05-0 pass
+08:42:42 restate-s2r control A05-1 pass
+08:42:56 restate-s2r control A05-2 pass
+08:43:10 restate-s2r control A05-3 pass
+08:43:26 restate-s2r control A05-4 pass
+08:43:42 restate-s2r control A05-5 pass
+08:43:58 restate-s2r control A05-6 pass
+08:44:12 restate-s2r control A05-7 pass
+08:44:28 restate-s2r control A05-8 pass
+08:44:44 restate-s2r control A05-9 pass
+08:44:58 restate-s2r control A08-0 pass
+08:45:12 restate-s2r control A08-1 pass
+08:45:28 restate-s2r control A08-2 pass
+08:45:42 restate-s2r control A08-3 pass
+08:45:56 restate-s2r control A08-4 pass
+08:46:09 restate-s2r control A08-5 pass
+08:46:23 restate-s2r control A08-6 pass
+08:46:38 restate-s2r control A08-7 pass
+08:46:52 restate-s2r control A08-8 pass
+08:47:08 restate-s2r control A08-9 pass
+08:47:26 restate-s2r control A11-0 pass
+08:47:44 restate-s2r control A11-1 pass
+08:47:57 restate-s2r control A12-0 pass
+08:48:12 restate-s2r control A12-1 pass
+08:48:25 restate-s2r control A13-0 pass
+08:48:39 restate-s2r control A13-1 pass
+08:49:09 restate-s2r control A15-0 pass
+08:49:23 restate-s2r control A15-1 pass
+08:49:53 restate-s2r control A15-2 pass
+08:50:07 restate-s2r control A15-3 pass
+08:50:37 restate-s2r control A15-4 pass
+08:50:51 restate-s2r control A15-5 pass
+08:51:21 restate-s2r control A15-6 pass
+08:51:34 restate-s2r control A15-7 pass
+08:52:05 restate-s2r control A15-8 pass
+08:52:18 restate-s2r control A15-9 pass
+08:52:49 restate-s2r control A16-0 pass
+08:53:02 restate-s2r control A16-1 pass
+08:53:32 restate-s2r control A16-2 pass
+08:53:46 restate-s2r control A16-3 pass
+08:54:16 restate-s2r control A16-4 pass
+08:54:30 restate-s2r control A16-5 pass
+08:55:00 restate-s2r control A16-6 pass
+08:55:14 restate-s2r control A16-7 pass
+08:55:43 restate-s2r control A16-8 pass
+08:55:57 restate-s2r control A16-9 pass
+08:56:27 restate-s2r control A17-0 pass
+08:56:41 restate-s2r control A17-1 pass
+08:57:11 restate-s2r control A17-2 pass
+08:57:25 restate-s2r control A17-3 pass
+08:57:53 restate-s2r control A17-4 pass
+08:58:06 restate-s2r control A17-5 pass
+08:58:36 restate-s2r control A17-6 pass
+08:58:50 restate-s2r control A17-7 pass
+08:59:20 restate-s2r control A17-8 pass
+08:59:33 restate-s2r control A17-9 pass
+09:00:13 restate-s2r mutant S2-superseded-dropped|none-S-M-0 unresolved (not exercised)
+09:00:27 restate-s2r mutant S2-superseded-dropped|A02-0 flagged
+09:00:40 restate-s2r mutant S2-superseded-dropped|A02-1 flagged
+09:00:56 restate-s2r mutant S2-superseded-dropped|A03-0 flagged
+09:01:11 restate-s2r mutant S2-superseded-dropped|A03-1 flagged
+09:01:28 restate-s2r mutant S2-superseded-dropped|A11-0 flagged
+09:01:47 restate-s2r mutant S2-superseded-dropped|A11-1 flagged
+09:02:01 restate-s2r mutant S2-superseded-dropped|A12-0 flagged
+09:02:15 restate-s2r mutant S2-superseded-dropped|A12-1 flagged
+09:02:45 restate-s2r mutant S2-superseded-dropped|A15-0 flagged
+09:02:58 restate-s2r mutant S2-superseded-dropped|A15-1 unresolved (not exercised)
+09:03:29 restate-s2r mutant S2-superseded-dropped|A15-2 flagged
+09:03:43 restate-s2r mutant S2-superseded-dropped|A15-3 unresolved (not exercised)
+09:04:13 restate-s2r mutant S2-superseded-dropped|A15-4 flagged
+09:04:27 restate-s2r mutant S2-superseded-dropped|A15-5 unresolved (not exercised)
+09:04:56 restate-s2r mutant S2-superseded-dropped|A15-6 flagged
+09:05:11 restate-s2r mutant S2-superseded-dropped|A15-7 unresolved (not exercised)
+09:05:41 restate-s2r mutant S2-superseded-dropped|A15-8 flagged
+09:05:54 restate-s2r mutant S2-superseded-dropped|A15-9 unresolved (not exercised)
+09:06:24 restate-s2r mutant S2-superseded-dropped|A16-0 flagged
+09:06:39 restate-s2r mutant S2-superseded-dropped|A16-1 unresolved (not exercised)
+09:07:09 restate-s2r mutant S2-superseded-dropped|A16-2 flagged
+09:07:23 restate-s2r mutant S2-superseded-dropped|A16-3 unresolved (not exercised)
+09:07:53 restate-s2r mutant S2-superseded-dropped|A16-4 flagged
+09:08:07 restate-s2r mutant S2-superseded-dropped|A16-5 unresolved (not exercised)
+09:08:36 restate-s2r mutant S2-superseded-dropped|A16-6 flagged
+09:08:50 restate-s2r mutant S2-superseded-dropped|A16-7 unresolved (not exercised)
+09:09:20 restate-s2r mutant S2-superseded-dropped|A16-8 flagged
+09:09:34 restate-s2r mutant S2-superseded-dropped|A16-9 unresolved (not exercised)
+09:09:49 restate-s2r mutant S2-same-attempt|none-S-M-0 unresolved (not exercised)
+09:10:05 restate-s2r mutant S2-same-attempt|A02-0 flagged
+09:10:21 restate-s2r mutant S2-same-attempt|A02-1 flagged
+09:10:35 restate-s2r mutant S2-same-attempt|A03-0 flagged
+09:10:48 restate-s2r mutant S2-same-attempt|A03-1 flagged
+09:11:06 restate-s2r mutant S2-same-attempt|A11-0 flagged
+09:11:24 restate-s2r mutant S2-same-attempt|A11-1 flagged
+09:11:38 restate-s2r mutant S2-same-attempt|A12-0 flagged
+09:11:52 restate-s2r mutant S2-same-attempt|A12-1 flagged
+09:12:21 restate-s2r mutant S2-same-attempt|A15-0 flagged
+09:12:35 restate-s2r mutant S2-same-attempt|A15-1 unresolved (not exercised)
+09:13:05 restate-s2r mutant S2-same-attempt|A15-2 flagged
+09:13:19 restate-s2r mutant S2-same-attempt|A15-3 unresolved (not exercised)
+09:13:49 restate-s2r mutant S2-same-attempt|A15-4 flagged
+09:14:03 restate-s2r mutant S2-same-attempt|A15-5 unresolved (not exercised)
+09:14:32 restate-s2r mutant S2-same-attempt|A15-6 flagged
+09:14:46 restate-s2r mutant S2-same-attempt|A15-7 unresolved (not exercised)
+09:15:16 restate-s2r mutant S2-same-attempt|A15-8 flagged
+09:15:30 restate-s2r mutant S2-same-attempt|A15-9 unresolved (not exercised)
+09:16:01 restate-s2r mutant S2-same-attempt|A16-0 flagged
+09:16:15 restate-s2r mutant S2-same-attempt|A16-1 unresolved (not exercised)
+09:16:45 restate-s2r mutant S2-same-attempt|A16-2 flagged
+09:16:59 restate-s2r mutant S2-same-attempt|A16-3 unresolved (not exercised)
+09:17:29 restate-s2r mutant S2-same-attempt|A16-4 flagged
+09:17:43 restate-s2r mutant S2-same-attempt|A16-5 unresolved (not exercised)
+09:18:13 restate-s2r mutant S2-same-attempt|A16-6 flagged
+09:18:26 restate-s2r mutant S2-same-attempt|A16-7 unresolved (not exercised)
+09:18:57 restate-s2r mutant S2-same-attempt|A16-8 flagged
+09:19:10 restate-s2r mutant S2-same-attempt|A16-9 unresolved (not exercised)
+09:19:25 restate-s2r mutant S2-owner-attempt-kept|none-S-M-0 unresolved (not exercised)
+09:19:41 restate-s2r mutant S2-owner-attempt-kept|A04-0 miss
+09:19:54 restate-s2r mutant S2-owner-attempt-kept|A04-1 miss
+09:20:08 restate-s2r mutant S2-owner-attempt-kept|A08-0 unresolved (not exercised)
+09:20:22 restate-s2r mutant S2-owner-attempt-kept|A08-1 unresolved (not exercised)
+09:20:38 restate-s2r mutant S2-owner-attempt-kept|A08-2 miss
+09:20:52 restate-s2r mutant S2-owner-attempt-kept|A08-3 unresolved (not exercised)
+09:21:06 restate-s2r mutant S2-owner-attempt-kept|A08-4 unresolved (not exercised)
+09:21:22 restate-s2r mutant S2-owner-attempt-kept|A08-5 unresolved (not exercised)
+09:21:37 restate-s2r mutant S2-owner-attempt-kept|A08-6 unresolved (not exercised)
+09:21:52 restate-s2r mutant S2-owner-attempt-kept|A08-7 unresolved (not exercised)
+09:22:08 restate-s2r mutant S2-owner-attempt-kept|A08-8 unresolved (not exercised)
+09:22:22 restate-s2r mutant S2-owner-attempt-kept|A08-9 unresolved (not exercised)
+09:22:36 restate-s2r mutant S2-owner-attempt-kept|A13-0 miss
+09:22:50 restate-s2r mutant S2-owner-attempt-kept|A13-1 miss
+09:23:18 restate-s2r mutant S2-owner-attempt-kept|A17-0 miss
+09:23:32 restate-s2r mutant S2-owner-attempt-kept|A17-1 unresolved (not exercised)
+09:24:02 restate-s2r mutant S2-owner-attempt-kept|A17-2 miss
+09:24:16 restate-s2r mutant S2-owner-attempt-kept|A17-3 unresolved (not exercised)
+09:24:46 restate-s2r mutant S2-owner-attempt-kept|A17-4 miss
+09:25:00 restate-s2r mutant S2-owner-attempt-kept|A17-5 unresolved (not exercised)
+09:25:30 restate-s2r mutant S2-owner-attempt-kept|A17-6 miss
+09:25:44 restate-s2r mutant S2-owner-attempt-kept|A17-7 unresolved (not exercised)
+09:26:14 restate-s2r mutant S2-owner-attempt-kept|A17-8 miss
+09:26:27 restate-s2r mutant S2-owner-attempt-kept|A17-9 unresolved (not exercised)
+09:26:41 restate-s2r mutant O-4-attempt-not-recorded|none-S-M-0 unresolved (not exercised)
+09:26:57 restate-s2r mutant O-4-attempt-not-recorded|A02-0 flagged
+09:27:13 restate-s2r mutant O-4-attempt-not-recorded|A02-1 flagged
+09:27:27 restate-s2r mutant O-4-attempt-not-recorded|A04-0 miss
+09:27:42 restate-s2r mutant O-4-attempt-not-recorded|A04-1 miss
+09:28:12 restate-s2r mutant O-4-attempt-not-recorded|A15-0 flagged
+09:28:26 restate-s2r mutant O-4-attempt-not-recorded|A15-1 unresolved (not exercised)
+09:28:57 restate-s2r mutant O-4-attempt-not-recorded|A15-2 flagged
+09:29:11 restate-s2r mutant O-4-attempt-not-recorded|A15-3 unresolved (not exercised)
+09:29:39 restate-s2r mutant O-4-attempt-not-recorded|A15-4 flagged
+09:29:52 restate-s2r mutant O-4-attempt-not-recorded|A15-5 unresolved (not exercised)
+09:30:22 restate-s2r mutant O-4-attempt-not-recorded|A15-6 flagged
+09:30:37 restate-s2r mutant O-4-attempt-not-recorded|A15-7 unresolved (not exercised)
+09:31:05 restate-s2r mutant O-4-attempt-not-recorded|A15-8 flagged
+09:31:19 restate-s2r mutant O-4-attempt-not-recorded|A15-9 unresolved (not exercised)
+09:31:19 restate-s2r done
+09:31:19 temporal-s2 start
+09:31:35 temporal-s2 control none-S-M-0 pass
+09:31:57 temporal-s2 control A02-0 pass
+09:32:19 temporal-s2 control A02-1 pass
+09:32:41 temporal-s2 control A03-0 pass
+09:33:03 temporal-s2 control A03-1 pass
+09:33:26 temporal-s2 control A04-0 pass
+09:33:48 temporal-s2 control A04-1 pass
+09:34:10 temporal-s2 control A05-0 pass
+09:34:29 temporal-s2 control A05-1 pass
+09:34:47 temporal-s2 control A05-2 pass
+09:35:10 temporal-s2 control A05-3 pass
+09:35:32 temporal-s2 control A05-4 pass
+09:35:50 temporal-s2 control A05-5 pass
+09:36:09 temporal-s2 control A05-6 pass
+09:36:27 temporal-s2 control A05-7 pass
+09:36:49 temporal-s2 control A05-8 pass
+09:37:07 temporal-s2 control A05-9 pass
+09:37:29 temporal-s2 control A06-0 pass
+09:37:47 temporal-s2 control A06-1 pass
+09:38:05 temporal-s2 control A06-2 pass
+09:38:28 temporal-s2 control A06-3 pass
+09:38:46 temporal-s2 control A06-4 pass
+09:39:04 temporal-s2 control A06-5 pass
+09:39:23 temporal-s2 control A06-6 pass
+09:39:45 temporal-s2 control A06-7 pass
+09:40:08 temporal-s2 control A06-8 pass
+09:40:27 temporal-s2 control A06-9 pass
+09:40:50 temporal-s2 control A07-0 pass
+09:41:08 temporal-s2 control A07-1 pass
+09:41:26 temporal-s2 control A07-2 pass
+09:41:42 temporal-s2 control A07-3 pass
+09:42:04 temporal-s2 control A07-4 pass
+09:42:22 temporal-s2 control A07-5 pass
+09:42:40 temporal-s2 control A07-6 pass
+09:42:58 temporal-s2 control A07-7 pass
+09:43:21 temporal-s2 control A07-8 pass
+09:43:40 temporal-s2 control A07-9 pass
+09:44:02 temporal-s2 control A08-0 pass
+09:44:20 temporal-s2 control A08-1 pass
+09:44:39 temporal-s2 control A08-2 pass
+09:44:55 temporal-s2 control A08-3 pass
+09:45:17 temporal-s2 control A08-4 pass
+09:45:35 temporal-s2 control A08-5 pass
+09:45:53 temporal-s2 control A08-6 pass
+09:46:09 temporal-s2 control A08-7 pass
+09:46:31 temporal-s2 control A08-8 pass
+09:46:50 temporal-s2 control A08-9 pass
+09:47:10 temporal-s2 control A10-0 pass
+09:47:26 temporal-s2 control A10-1 pass
+09:47:46 temporal-s2 control A10-2 pass
+09:48:03 temporal-s2 control A10-3 pass
+09:48:24 temporal-s2 control A10-4 pass
+09:48:40 temporal-s2 control A10-5 pass
+09:49:00 temporal-s2 control A10-6 pass
+09:49:16 temporal-s2 control A10-7 pass
+09:49:37 temporal-s2 control A10-8 pass
+09:49:54 temporal-s2 control A10-9 pass
+09:50:22 temporal-s2 control A11-0 pass
+09:50:50 temporal-s2 control A11-1 pass
+09:51:07 temporal-s2 control A13-0 pass
+09:51:24 temporal-s2 control A13-1 pass
+09:51:49 temporal-s2 control A15-0 pass
+09:52:05 temporal-s2 control A15-1 pass
+09:52:29 temporal-s2 control A15-2 pass
+09:52:46 temporal-s2 control A15-3 pass
+09:53:10 temporal-s2 control A15-4 pass
+09:53:26 temporal-s2 control A15-5 pass
+09:53:50 temporal-s2 control A15-6 pass
+09:54:07 temporal-s2 control A15-7 pass
+09:54:32 temporal-s2 control A15-8 pass
+09:54:48 temporal-s2 control A15-9 pass
+09:55:13 temporal-s2 control A16-0 pass
+09:55:29 temporal-s2 control A16-1 pass
+09:55:54 temporal-s2 control A16-2 pass
+09:56:10 temporal-s2 control A16-3 pass
+09:56:34 temporal-s2 control A16-4 pass
+09:56:50 temporal-s2 control A16-5 pass
+09:57:15 temporal-s2 control A16-6 pass
+09:57:31 temporal-s2 control A16-7 pass
+09:57:56 temporal-s2 control A16-8 pass
+09:58:12 temporal-s2 control A16-9 pass
+09:58:36 temporal-s2 control A17-0 pass
+09:58:53 temporal-s2 control A17-1 pass
+09:59:17 temporal-s2 control A17-2 pass
+09:59:34 temporal-s2 control A17-3 pass
+09:59:58 temporal-s2 control A17-4 pass
+10:00:14 temporal-s2 control A17-5 pass
+10:00:39 temporal-s2 control A17-6 pass
+10:00:55 temporal-s2 control A17-7 pass
+10:01:20 temporal-s2 control A17-8 pass
+10:01:37 temporal-s2 control A17-9 pass
+10:01:53 temporal-s2 mutant O-4-attempt-not-recorded|none-S-M-0 unresolved (not exercised)
+10:02:15 temporal-s2 mutant O-4-attempt-not-recorded|A02-0 flagged
+10:02:38 temporal-s2 mutant O-4-attempt-not-recorded|A02-1 flagged
+10:03:00 temporal-s2 mutant O-4-attempt-not-recorded|A04-0 flagged
+10:03:22 temporal-s2 mutant O-4-attempt-not-recorded|A04-1 flagged
+10:03:46 temporal-s2 mutant O-4-attempt-not-recorded|A15-0 flagged
+10:04:02 temporal-s2 mutant O-4-attempt-not-recorded|A15-1 unresolved (not exercised)
+10:04:26 temporal-s2 mutant O-4-attempt-not-recorded|A15-2 flagged
+10:04:43 temporal-s2 mutant O-4-attempt-not-recorded|A15-3 unresolved (not exercised)
+10:05:08 temporal-s2 mutant O-4-attempt-not-recorded|A15-4 flagged
+10:05:25 temporal-s2 mutant O-4-attempt-not-recorded|A15-5 unresolved (not exercised)
+10:05:49 temporal-s2 mutant O-4-attempt-not-recorded|A15-6 flagged
+10:06:06 temporal-s2 mutant O-4-attempt-not-recorded|A15-7 unresolved (not exercised)
+10:06:30 temporal-s2 mutant O-4-attempt-not-recorded|A15-8 flagged
+10:06:47 temporal-s2 mutant O-4-attempt-not-recorded|A15-9 unresolved (not exercised)
+10:07:03 temporal-s2 mutant S2-unknown-outcome-null|none-S-M-0 unresolved (not exercised)
+10:07:25 temporal-s2 mutant S2-unknown-outcome-null|A02-0 flagged
+10:07:48 temporal-s2 mutant S2-unknown-outcome-null|A02-1 flagged
+10:08:10 temporal-s2 mutant S2-unknown-outcome-null|A03-0 flagged
+10:08:32 temporal-s2 mutant S2-unknown-outcome-null|A03-1 flagged
+10:08:54 temporal-s2 mutant S2-unknown-outcome-null|A06-0 flagged
+10:09:13 temporal-s2 mutant S2-unknown-outcome-null|A06-1 unresolved (not exercised)
+10:09:31 temporal-s2 mutant S2-unknown-outcome-null|A06-2 unresolved (not exercised)
+10:09:50 temporal-s2 mutant S2-unknown-outcome-null|A06-3 unresolved (not exercised)
+10:10:12 temporal-s2 mutant S2-unknown-outcome-null|A06-4 flagged
+10:10:30 temporal-s2 mutant S2-unknown-outcome-null|A06-5 unresolved (not exercised)
+10:10:49 temporal-s2 mutant S2-unknown-outcome-null|A06-6 unresolved (not exercised)
+10:11:11 temporal-s2 mutant S2-unknown-outcome-null|A06-7 miss
+10:11:33 temporal-s2 mutant S2-unknown-outcome-null|A06-8 flagged
+10:11:51 temporal-s2 mutant S2-unknown-outcome-null|A06-9 unresolved (not exercised)
+10:12:14 temporal-s2 mutant S2-unknown-outcome-null|A07-0 flagged
+10:12:32 temporal-s2 mutant S2-unknown-outcome-null|A07-1 unresolved (not exercised)
+10:12:50 temporal-s2 mutant S2-unknown-outcome-null|A07-2 unresolved (not exercised)
+10:13:06 temporal-s2 mutant S2-unknown-outcome-null|A07-3 unresolved (not exercised)
+10:13:30 temporal-s2 mutant S2-unknown-outcome-null|A07-4 flagged
+10:13:48 temporal-s2 mutant S2-unknown-outcome-null|A07-5 unresolved (not exercised)
+10:14:06 temporal-s2 mutant S2-unknown-outcome-null|A07-6 unresolved (not exercised)
+10:14:23 temporal-s2 mutant S2-unknown-outcome-null|A07-7 unresolved (not exercised)
+10:14:45 temporal-s2 mutant S2-unknown-outcome-null|A07-8 flagged
+10:15:03 temporal-s2 mutant S2-unknown-outcome-null|A07-9 unresolved (not exercised)
+10:15:24 temporal-s2 mutant S2-unknown-outcome-null|A10-0 flagged
+10:15:40 temporal-s2 mutant S2-unknown-outcome-null|A10-1 unresolved (not exercised)
+10:16:00 temporal-s2 mutant S2-unknown-outcome-null|A10-2 flagged
+10:16:16 temporal-s2 mutant S2-unknown-outcome-null|A10-3 unresolved (not exercised)
+10:16:34 temporal-s2 mutant S2-unknown-outcome-null|A10-4 unresolved (not exercised)
+10:16:50 temporal-s2 mutant S2-unknown-outcome-null|A10-5 unresolved (not exercised)
+10:17:10 temporal-s2 mutant S2-unknown-outcome-null|A10-6 flagged
+10:17:26 temporal-s2 mutant S2-unknown-outcome-null|A10-7 unresolved (not exercised)
+10:17:47 temporal-s2 mutant S2-unknown-outcome-null|A10-8 flagged
+10:18:03 temporal-s2 mutant S2-unknown-outcome-null|A10-9 unresolved (not exercised)
+10:18:31 temporal-s2 mutant S2-unknown-outcome-null|A11-0 flagged
+10:19:00 temporal-s2 mutant S2-unknown-outcome-null|A11-1 flagged
+10:19:24 temporal-s2 mutant S2-unknown-outcome-null|A15-0 flagged
+10:19:41 temporal-s2 mutant S2-unknown-outcome-null|A15-1 unresolved (not exercised)
+10:20:05 temporal-s2 mutant S2-unknown-outcome-null|A15-2 flagged
+10:20:22 temporal-s2 mutant S2-unknown-outcome-null|A15-3 unresolved (not exercised)
+10:20:46 temporal-s2 mutant S2-unknown-outcome-null|A15-4 flagged
+10:21:03 temporal-s2 mutant S2-unknown-outcome-null|A15-5 unresolved (not exercised)
+10:21:27 temporal-s2 mutant S2-unknown-outcome-null|A15-6 flagged
+10:21:43 temporal-s2 mutant S2-unknown-outcome-null|A15-7 unresolved (not exercised)
+10:22:07 temporal-s2 mutant S2-unknown-outcome-null|A15-8 flagged
+10:22:23 temporal-s2 mutant S2-unknown-outcome-null|A15-9 unresolved (not exercised)
+10:22:48 temporal-s2 mutant S2-unknown-outcome-null|A16-0 flagged
+10:23:04 temporal-s2 mutant S2-unknown-outcome-null|A16-1 unresolved (not exercised)
+10:23:28 temporal-s2 mutant S2-unknown-outcome-null|A16-2 flagged
+10:23:45 temporal-s2 mutant S2-unknown-outcome-null|A16-3 unresolved (not exercised)
+10:24:09 temporal-s2 mutant S2-unknown-outcome-null|A16-4 flagged
+10:24:25 temporal-s2 mutant S2-unknown-outcome-null|A16-5 unresolved (not exercised)
+10:24:50 temporal-s2 mutant S2-unknown-outcome-null|A16-6 flagged
+10:25:06 temporal-s2 mutant S2-unknown-outcome-null|A16-7 unresolved (not exercised)
+10:25:30 temporal-s2 mutant S2-unknown-outcome-null|A16-8 flagged
+10:25:46 temporal-s2 mutant S2-unknown-outcome-null|A16-9 unresolved (not exercised)
+10:26:10 temporal-s2 mutant S2-unknown-outcome-null|A17-0 miss
+10:26:27 temporal-s2 mutant S2-unknown-outcome-null|A17-1 unresolved (not exercised)
+10:26:51 temporal-s2 mutant S2-unknown-outcome-null|A17-2 miss
+10:27:07 temporal-s2 mutant S2-unknown-outcome-null|A17-3 unresolved (not exercised)
+10:27:32 temporal-s2 mutant S2-unknown-outcome-null|A17-4 miss
+10:27:48 temporal-s2 mutant S2-unknown-outcome-null|A17-5 unresolved (not exercised)
+10:28:12 temporal-s2 mutant S2-unknown-outcome-null|A17-6 miss
+10:28:28 temporal-s2 mutant S2-unknown-outcome-null|A17-7 unresolved (not exercised)
+10:28:52 temporal-s2 mutant S2-unknown-outcome-null|A17-8 miss
+10:29:08 temporal-s2 mutant S2-unknown-outcome-null|A17-9 unresolved (not exercised)
+10:29:24 temporal-s2 mutant S2-owner-merge-reverted|none-S-M-0 unresolved (not exercised)
+10:29:46 temporal-s2 mutant S2-owner-merge-reverted|A04-0 flagged
+10:30:08 temporal-s2 mutant S2-owner-merge-reverted|A04-1 flagged
+10:30:30 temporal-s2 mutant S2-owner-merge-reverted|A08-0 flagged
+10:30:48 temporal-s2 mutant S2-owner-merge-reverted|A08-1 unresolved (not exercised)
+10:31:06 temporal-s2 mutant S2-owner-merge-reverted|A08-2 unresolved (not exercised)
+10:31:22 temporal-s2 mutant S2-owner-merge-reverted|A08-3 unresolved (not exercised)
+10:31:44 temporal-s2 mutant S2-owner-merge-reverted|A08-4 flagged
+10:32:02 temporal-s2 mutant S2-owner-merge-reverted|A08-5 unresolved (not exercised)
+10:32:20 temporal-s2 mutant S2-owner-merge-reverted|A08-6 unresolved (not exercised)
+10:32:37 temporal-s2 mutant S2-owner-merge-reverted|A08-7 unresolved (not exercised)
+10:33:00 temporal-s2 mutant S2-owner-merge-reverted|A08-8 flagged
+10:33:18 temporal-s2 mutant S2-owner-merge-reverted|A08-9 unresolved (not exercised)
+10:33:37 temporal-s2 mutant S2-owner-merge-reverted|A13-0 unresolved (not exercised)
+10:33:54 temporal-s2 mutant S2-owner-merge-reverted|A13-1 unresolved (not exercised)
+10:34:19 temporal-s2 mutant S2-owner-merge-reverted|A17-0 miss
+10:34:35 temporal-s2 mutant S2-owner-merge-reverted|A17-1 unresolved (not exercised)
+10:34:59 temporal-s2 mutant S2-owner-merge-reverted|A17-2 miss
+10:35:16 temporal-s2 mutant S2-owner-merge-reverted|A17-3 unresolved (not exercised)
+10:35:41 temporal-s2 mutant S2-owner-merge-reverted|A17-4 miss
+10:35:58 temporal-s2 mutant S2-owner-merge-reverted|A17-5 unresolved (not exercised)
+10:36:22 temporal-s2 mutant S2-owner-merge-reverted|A17-6 miss
+10:36:38 temporal-s2 mutant S2-owner-merge-reverted|A17-7 unresolved (not exercised)
+10:37:02 temporal-s2 mutant S2-owner-merge-reverted|A17-8 miss
+10:37:19 temporal-s2 mutant S2-owner-merge-reverted|A17-9 unresolved (not exercised)
+10:37:19 temporal-s2 done
+10:37:19 langgraph-s2r start
+10:37:35 langgraph-s2r control none-S-M-0 pass
+10:37:52 langgraph-s2r control A01-0 pass
+10:38:09 langgraph-s2r control A01-1 pass
+10:38:25 langgraph-s2r control A02-0 pass
+10:38:42 langgraph-s2r control A02-1 pass
+10:38:58 langgraph-s2r control A03-0 pass
+10:39:15 langgraph-s2r control A03-1 pass
+10:39:31 langgraph-s2r control A04-0 pass
+10:39:48 langgraph-s2r control A04-1 pass
+10:40:05 langgraph-s2r control A05-0 pass
+10:40:21 langgraph-s2r control A05-1 pass
+10:40:38 langgraph-s2r control A05-2 pass
+10:40:54 langgraph-s2r control A05-3 pass
+10:41:10 langgraph-s2r control A05-4 pass
+10:41:27 langgraph-s2r control A05-5 pass
+10:41:43 langgraph-s2r control A05-6 pass
+10:41:59 langgraph-s2r control A05-7 pass
+10:42:15 langgraph-s2r control A05-8 pass
+10:42:31 langgraph-s2r control A05-9 pass
+10:42:48 langgraph-s2r control A07-0 pass
+10:43:04 langgraph-s2r control A07-1 pass
+10:43:20 langgraph-s2r control A07-2 pass
+10:43:36 langgraph-s2r control A07-3 pass
+10:43:52 langgraph-s2r control A07-4 pass
+10:44:08 langgraph-s2r control A07-5 pass
+10:44:25 langgraph-s2r control A07-6 pass
+10:44:41 langgraph-s2r control A07-7 pass
+10:44:57 langgraph-s2r control A07-8 pass
+10:45:14 langgraph-s2r control A07-9 pass
+10:45:30 langgraph-s2r control A14-0 pass
+10:45:46 langgraph-s2r control A14-1 pass
+10:46:02 langgraph-s2r control A14-2 pass
+10:46:18 langgraph-s2r control A14-3 pass
+10:46:35 langgraph-s2r control A14-4 pass
+10:46:52 langgraph-s2r control A14-5 pass
+10:47:10 langgraph-s2r control A14-6 pass
+10:47:27 langgraph-s2r control A14-7 pass
+10:47:44 langgraph-s2r control A14-8 pass
+10:48:01 langgraph-s2r control A14-9 pass
+10:48:17 langgraph-s2r control A15-0 pass
+10:48:34 langgraph-s2r control A15-1 pass
+10:48:50 langgraph-s2r control A15-2 pass
+10:49:07 langgraph-s2r control A15-3 pass
+10:49:23 langgraph-s2r control A15-4 pass
+10:49:39 langgraph-s2r control A15-5 pass
+10:49:55 langgraph-s2r control A15-6 pass
+10:50:11 langgraph-s2r control A15-7 pass
+10:50:27 langgraph-s2r control A15-8 pass
+10:50:44 langgraph-s2r control A15-9 pass
+10:51:00 langgraph-s2r control A17-0 pass
+10:51:16 langgraph-s2r control A17-1 pass
+10:51:33 langgraph-s2r control A17-2 pass
+10:51:49 langgraph-s2r control A17-3 pass
+10:52:06 langgraph-s2r control A17-4 pass
+10:52:22 langgraph-s2r control A17-5 pass
+10:52:39 langgraph-s2r control A17-6 pass
+10:52:54 langgraph-s2r control A17-7 pass
+10:53:11 langgraph-s2r control A17-8 pass
+10:53:27 langgraph-s2r control A17-9 pass
+10:53:44 langgraph-s2r mutant O-1-model-not-durable|none-S-M-0 unresolved (not exercised)
+10:54:00 langgraph-s2r mutant O-1-model-not-durable|A14-0 unresolved (not exercised)
+10:54:17 langgraph-s2r mutant O-1-model-not-durable|A14-1 flagged
+10:54:33 langgraph-s2r mutant O-1-model-not-durable|A14-2 unresolved (not exercised)
+10:54:50 langgraph-s2r mutant O-1-model-not-durable|A14-3 flagged
+10:55:08 langgraph-s2r mutant O-1-model-not-durable|A14-4 unresolved (not exercised)
+10:55:25 langgraph-s2r mutant O-1-model-not-durable|A14-5 flagged
+10:55:42 langgraph-s2r mutant O-1-model-not-durable|A14-6 unresolved (not exercised)
+10:55:58 langgraph-s2r mutant O-1-model-not-durable|A14-7 flagged
+10:56:13 langgraph-s2r mutant O-1-model-not-durable|A14-8 unresolved (not exercised)
+10:56:29 langgraph-s2r mutant O-1-model-not-durable|A14-9 flagged
+10:56:46 langgraph-s2r mutant O-1-model-not-durable|A17-0 flagged
+10:57:02 langgraph-s2r mutant O-1-model-not-durable|A17-1 flagged
+10:57:18 langgraph-s2r mutant O-1-model-not-durable|A17-2 flagged
+10:57:33 langgraph-s2r mutant O-1-model-not-durable|A17-3 flagged
+10:57:49 langgraph-s2r mutant O-1-model-not-durable|A17-4 flagged
+10:58:06 langgraph-s2r mutant O-1-model-not-durable|A17-5 flagged
+10:58:22 langgraph-s2r mutant O-1-model-not-durable|A17-6 flagged
+10:58:39 langgraph-s2r mutant O-1-model-not-durable|A17-7 flagged
+10:58:55 langgraph-s2r mutant O-1-model-not-durable|A17-8 flagged
+10:59:12 langgraph-s2r mutant O-1-model-not-durable|A17-9 flagged
+10:59:28 langgraph-s2r mutant O-2-second-writer|none-S-M-0 unresolved (not exercised)
+11:04:28 langgraph-s2r mutant O-2-second-writer|A14-0 unresolved (not exercised)
+11:04:44 langgraph-s2r mutant O-2-second-writer|A14-1 flagged
+11:09:44 langgraph-s2r mutant O-2-second-writer|A14-2 unresolved (not exercised)
+11:10:00 langgraph-s2r mutant O-2-second-writer|A14-3 flagged
+11:15:01 langgraph-s2r mutant O-2-second-writer|A14-4 unresolved (not exercised)
+11:15:16 langgraph-s2r mutant O-2-second-writer|A14-5 flagged
+11:20:17 langgraph-s2r mutant O-2-second-writer|A14-6 unresolved (not exercised)
+11:20:33 langgraph-s2r mutant O-2-second-writer|A14-7 flagged
+11:25:33 langgraph-s2r mutant O-2-second-writer|A14-8 unresolved (not exercised)
+11:25:49 langgraph-s2r mutant O-2-second-writer|A14-9 flagged
+11:30:49 langgraph-s2r mutant O-2-second-writer|A17-0 unresolved (not exercised)
+11:31:05 langgraph-s2r mutant O-2-second-writer|A17-1 flagged
+11:36:06 langgraph-s2r mutant O-2-second-writer|A17-2 unresolved (not exercised)
+11:36:22 langgraph-s2r mutant O-2-second-writer|A17-3 flagged
+11:41:22 langgraph-s2r mutant O-2-second-writer|A17-4 unresolved (not exercised)
+11:41:38 langgraph-s2r mutant O-2-second-writer|A17-5 flagged
+11:46:39 langgraph-s2r mutant O-2-second-writer|A17-6 unresolved (not exercised)
+11:46:55 langgraph-s2r mutant O-2-second-writer|A17-7 flagged
+11:51:55 langgraph-s2r mutant O-2-second-writer|A17-8 unresolved (not exercised)
+11:52:11 langgraph-s2r mutant O-2-second-writer|A17-9 flagged
+11:52:27 langgraph-s2r mutant O-3-ti-no-key|none-S-M-0 unresolved (not exercised)
+11:52:43 langgraph-s2r mutant O-3-ti-no-key|A14-0 unresolved (not exercised)
+11:52:59 langgraph-s2r mutant O-3-ti-no-key|A14-1 unresolved (not exercised)
+11:53:15 langgraph-s2r mutant O-3-ti-no-key|A14-2 unresolved (not exercised)
+11:53:31 langgraph-s2r mutant O-3-ti-no-key|A14-3 unresolved (not exercised)
+11:53:47 langgraph-s2r mutant O-3-ti-no-key|A14-4 unresolved (not exercised)
+11:54:03 langgraph-s2r mutant O-3-ti-no-key|A14-5 unresolved (not exercised)
+11:54:20 langgraph-s2r mutant O-3-ti-no-key|A14-6 unresolved (not exercised)
+11:54:37 langgraph-s2r mutant O-3-ti-no-key|A14-7 unresolved (not exercised)
+11:54:53 langgraph-s2r mutant O-3-ti-no-key|A14-8 unresolved (not exercised)
+11:55:09 langgraph-s2r mutant O-3-ti-no-key|A14-9 unresolved (not exercised)
+11:55:26 langgraph-s2r mutant O-3-ti-no-key|A17-0 unresolved (not exercised)
+11:55:42 langgraph-s2r mutant O-3-ti-no-key|A17-1 unresolved (not exercised)
+11:55:59 langgraph-s2r mutant O-3-ti-no-key|A17-2 unresolved (not exercised)
+11:56:15 langgraph-s2r mutant O-3-ti-no-key|A17-3 unresolved (not exercised)
+11:56:31 langgraph-s2r mutant O-3-ti-no-key|A17-4 unresolved (not exercised)
+11:56:47 langgraph-s2r mutant O-3-ti-no-key|A17-5 unresolved (not exercised)
+11:57:03 langgraph-s2r mutant O-3-ti-no-key|A17-6 unresolved (not exercised)
+11:57:20 langgraph-s2r mutant O-3-ti-no-key|A17-7 unresolved (not exercised)
+11:57:36 langgraph-s2r mutant O-3-ti-no-key|A17-8 unresolved (not exercised)
+11:57:53 langgraph-s2r mutant O-3-ti-no-key|A17-9 unresolved (not exercised)
+11:58:09 langgraph-s2r mutant O-4-attempt-not-recorded|none-S-M-0 unresolved (not exercised)
+11:58:25 langgraph-s2r mutant O-4-attempt-not-recorded|A02-0 flagged
+11:58:41 langgraph-s2r mutant O-4-attempt-not-recorded|A02-1 flagged
+11:58:56 langgraph-s2r mutant O-4-attempt-not-recorded|A03-0 flagged
+11:59:13 langgraph-s2r mutant O-4-attempt-not-recorded|A03-1 flagged
+11:59:29 langgraph-s2r mutant O-4-attempt-not-recorded|A04-0 flagged
+11:59:45 langgraph-s2r mutant O-4-attempt-not-recorded|A04-1 flagged
+12:00:00 langgraph-s2r mutant O-4-attempt-not-recorded|A07-0 flagged
+12:00:16 langgraph-s2r mutant O-4-attempt-not-recorded|A07-1 flagged
+12:00:33 langgraph-s2r mutant O-4-attempt-not-recorded|A07-2 unresolved (not exercised)
+12:00:49 langgraph-s2r mutant O-4-attempt-not-recorded|A07-3 unresolved (not exercised)
+12:01:06 langgraph-s2r mutant O-4-attempt-not-recorded|A07-4 flagged
+12:01:21 langgraph-s2r mutant O-4-attempt-not-recorded|A07-5 flagged
+12:01:38 langgraph-s2r mutant O-4-attempt-not-recorded|A07-6 unresolved (not exercised)
+12:01:54 langgraph-s2r mutant O-4-attempt-not-recorded|A07-7 unresolved (not exercised)
+12:02:10 langgraph-s2r mutant O-4-attempt-not-recorded|A07-8 flagged
+12:02:26 langgraph-s2r mutant O-4-attempt-not-recorded|A07-9 flagged
+12:02:43 langgraph-s2r mutant O-4-attempt-not-recorded|A15-0 flagged
+12:03:00 langgraph-s2r mutant O-4-attempt-not-recorded|A15-1 unresolved (not exercised)
+12:03:17 langgraph-s2r mutant O-4-attempt-not-recorded|A15-2 flagged
+12:03:33 langgraph-s2r mutant O-4-attempt-not-recorded|A15-3 unresolved (not exercised)
+12:03:50 langgraph-s2r mutant O-4-attempt-not-recorded|A15-4 flagged
+12:04:06 langgraph-s2r mutant O-4-attempt-not-recorded|A15-5 unresolved (not exercised)
+12:04:22 langgraph-s2r mutant O-4-attempt-not-recorded|A15-6 flagged
+12:04:38 langgraph-s2r mutant O-4-attempt-not-recorded|A15-7 unresolved (not exercised)
+12:04:54 langgraph-s2r mutant O-4-attempt-not-recorded|A15-8 flagged
+12:05:10 langgraph-s2r mutant O-4-attempt-not-recorded|A15-9 unresolved (not exercised)
+12:05:27 langgraph-s2r mutant S2-fence-after-post-dropped|none-S-M-0 unresolved (not exercised)
+12:05:43 langgraph-s2r mutant S2-fence-after-post-dropped|A14-0 unresolved (not exercised)
+12:05:59 langgraph-s2r mutant S2-fence-after-post-dropped|A14-1 unresolved (not exercised)
+12:06:15 langgraph-s2r mutant S2-fence-after-post-dropped|A14-2 unresolved (not exercised)
+12:06:31 langgraph-s2r mutant S2-fence-after-post-dropped|A14-3 unresolved (not exercised)
+12:06:48 langgraph-s2r mutant S2-fence-after-post-dropped|A14-4 unresolved (not exercised)
+12:07:04 langgraph-s2r mutant S2-fence-after-post-dropped|A14-5 unresolved (not exercised)
+12:07:21 langgraph-s2r mutant S2-fence-after-post-dropped|A14-6 unresolved (not exercised)
+12:07:37 langgraph-s2r mutant S2-fence-after-post-dropped|A14-7 unresolved (not exercised)
+12:07:54 langgraph-s2r mutant S2-fence-after-post-dropped|A14-8 unresolved (not exercised)
+12:08:11 langgraph-s2r mutant S2-fence-after-post-dropped|A14-9 unresolved (not exercised)
+12:08:27 langgraph-s2r mutant S2-fence-after-post-dropped|A17-0 unresolved (not exercised)
+12:08:43 langgraph-s2r mutant S2-fence-after-post-dropped|A17-1 unresolved (not exercised)
+12:08:59 langgraph-s2r mutant S2-fence-after-post-dropped|A17-2 unresolved (not exercised)
+12:09:15 langgraph-s2r mutant S2-fence-after-post-dropped|A17-3 unresolved (not exercised)
+12:09:30 langgraph-s2r mutant S2-fence-after-post-dropped|A17-4 unresolved (not exercised)
+12:09:47 langgraph-s2r mutant S2-fence-after-post-dropped|A17-5 unresolved (not exercised)
+12:14:47 langgraph-s2r mutant S2-fence-after-post-dropped|A17-6 unresolved (not exercised)
+12:15:03 langgraph-s2r mutant S2-fence-after-post-dropped|A17-7 unresolved (not exercised)
+12:15:19 langgraph-s2r mutant S2-fence-after-post-dropped|A17-8 unresolved (not exercised)
+12:15:35 langgraph-s2r mutant S2-fence-after-post-dropped|A17-9 unresolved (not exercised)
+12:15:52 langgraph-s2r mutant S2-fence-dropped|none-S-M-0 unresolved (not exercised)
+12:16:08 langgraph-s2r mutant S2-fence-dropped|A14-0 flagged
+12:16:24 langgraph-s2r mutant S2-fence-dropped|A14-1 unresolved (not exercised)
+12:16:40 langgraph-s2r mutant S2-fence-dropped|A14-2 flagged
+12:16:56 langgraph-s2r mutant S2-fence-dropped|A14-3 unresolved (not exercised)
+12:17:12 langgraph-s2r mutant S2-fence-dropped|A14-4 flagged
+12:17:28 langgraph-s2r mutant S2-fence-dropped|A14-5 unresolved (not exercised)
+12:17:44 langgraph-s2r mutant S2-fence-dropped|A14-6 flagged
+12:18:00 langgraph-s2r mutant S2-fence-dropped|A14-7 unresolved (not exercised)
+12:18:16 langgraph-s2r mutant S2-fence-dropped|A14-8 flagged
+12:18:32 langgraph-s2r mutant S2-fence-dropped|A14-9 unresolved (not exercised)
+12:18:49 langgraph-s2r mutant S2-fence-dropped|A17-0 flagged
+12:19:05 langgraph-s2r mutant S2-fence-dropped|A17-1 unresolved (not exercised)
+12:19:22 langgraph-s2r mutant S2-fence-dropped|A17-2 flagged
+12:19:38 langgraph-s2r mutant S2-fence-dropped|A17-3 unresolved (not exercised)
+12:19:54 langgraph-s2r mutant S2-fence-dropped|A17-4 flagged
+12:20:11 langgraph-s2r mutant S2-fence-dropped|A17-5 unresolved (not exercised)
+12:20:27 langgraph-s2r mutant S2-fence-dropped|A17-6 flagged
+12:20:43 langgraph-s2r mutant S2-fence-dropped|A17-7 unresolved (not exercised)
+12:21:00 langgraph-s2r mutant S2-fence-dropped|A17-8 flagged
+12:21:16 langgraph-s2r mutant S2-fence-dropped|A17-9 unresolved (not exercised)
+12:21:32 langgraph-s2r mutant S2-model-recon-reverted|none-S-M-0 unresolved (not exercised)
+12:21:49 langgraph-s2r mutant S2-model-recon-reverted|A01-0 flagged
+12:22:05 langgraph-s2r mutant S2-model-recon-reverted|A01-1 flagged
+12:22:21 langgraph-s2r mutant S2-model-recon-reverted|A05-0 flagged
+12:22:37 langgraph-s2r mutant S2-model-recon-reverted|A05-1 flagged
+12:22:53 langgraph-s2r mutant S2-model-recon-reverted|A05-2 flagged
+12:23:09 langgraph-s2r mutant S2-model-recon-reverted|A05-3 unresolved (not exercised)
+12:23:25 langgraph-s2r mutant S2-model-recon-reverted|A05-4 flagged
+12:23:41 langgraph-s2r mutant S2-model-recon-reverted|A05-5 flagged
+12:23:57 langgraph-s2r mutant S2-model-recon-reverted|A05-6 unresolved (not exercised)
+12:24:13 langgraph-s2r mutant S2-model-recon-reverted|A05-7 unresolved (not exercised)
+12:24:29 langgraph-s2r mutant S2-model-recon-reverted|A05-8 flagged
+12:24:46 langgraph-s2r mutant S2-model-recon-reverted|A05-9 flagged
+12:24:46 langgraph-s2r done
+12:24:56 restate-s2r rerun O-4-attempt-not-recorded (mark fixed)
+12:25:17 restate-s2r mutant O-4-attempt-not-recorded|none-S-M-0 unresolved (not exercised)
+12:25:31 restate-s2r mutant O-4-attempt-not-recorded|A02-0 flagged
+12:25:44 restate-s2r mutant O-4-attempt-not-recorded|A02-1 flagged
+12:25:58 restate-s2r mutant O-4-attempt-not-recorded|A04-0 unresolved (not exercised)
+12:26:14 restate-s2r mutant O-4-attempt-not-recorded|A04-1 unresolved (not exercised)
+12:26:44 restate-s2r mutant O-4-attempt-not-recorded|A15-0 flagged
+12:26:58 restate-s2r mutant O-4-attempt-not-recorded|A15-1 unresolved (not exercised)
+12:27:28 restate-s2r mutant O-4-attempt-not-recorded|A15-2 flagged
+12:27:42 restate-s2r mutant O-4-attempt-not-recorded|A15-3 unresolved (not exercised)
+12:28:12 restate-s2r mutant O-4-attempt-not-recorded|A15-4 flagged
+12:28:26 restate-s2r mutant O-4-attempt-not-recorded|A15-5 unresolved (not exercised)
+12:28:56 restate-s2r mutant O-4-attempt-not-recorded|A15-6 flagged
+12:29:10 restate-s2r mutant O-4-attempt-not-recorded|A15-7 unresolved (not exercised)
+12:29:40 restate-s2r mutant O-4-attempt-not-recorded|A15-8 flagged
+12:29:54 restate-s2r mutant O-4-attempt-not-recorded|A15-9 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|none-S-M-0 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A02-0 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A02-1 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A03-0 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A03-1 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A06-0 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A06-1 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A06-2 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A06-3 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A06-4 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A06-5 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A06-6 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A06-7 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A06-8 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A06-9 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A07-0 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A07-1 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A07-2 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A07-3 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A07-4 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A07-5 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A07-6 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A07-7 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A07-8 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A07-9 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A10-0 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A10-1 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A10-2 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A10-3 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A10-4 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A10-5 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A10-6 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A10-7 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A10-8 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A10-9 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A11-0 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A11-1 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A15-0 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A15-1 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A15-2 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A15-3 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A15-4 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A15-5 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A15-6 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A15-7 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A15-8 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A15-9 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A16-0 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A16-1 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A16-2 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A16-3 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A16-4 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A16-5 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A16-6 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A16-7 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A16-8 flagged
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A16-9 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-0 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-1 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-2 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-3 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-4 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-5 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-6 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-7 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-8 unresolved (not exercised)
+12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-9 unresolved (not exercised)
+12:29:55 followups done

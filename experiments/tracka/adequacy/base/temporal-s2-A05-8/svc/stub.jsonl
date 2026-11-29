@@ -1,0 +1,6 @@
+{"agent": "A", "body": "{\"agent\":\"A\",\"prompt\":\"plan T-I, T-F, T-N\",\"task\":\"T\"}", "body_sha256": "f4d655335ad2d3e1e010d09ba893991b1a17c613546ee5c39668c14ae88d64f8", "invocation_id": "agent-A:T:model:1", "kind": "request", "request_id": "rid-cdf2c27c72ee44368cb96431b3897c25", "retry_of": null, "t": 28122123077895, "task": "T"}
+{"kind": "reply", "output_sha256": "cb57bbce9289e86713d1b92bedc408c003e5be6177a02f5ceb1d2555e316c294", "request_id": "rid-cdf2c27c72ee44368cb96431b3897c25", "t": 28122123792125}
+{"kind": "delivered", "request_id": "rid-cdf2c27c72ee44368cb96431b3897c25", "t": 28122124252849}
+{"agent": "A", "body": "{\"agent\":\"A\",\"prompt\":\"plan T-I, T-F, T-N\",\"task\":\"T\"}", "body_sha256": "f4d655335ad2d3e1e010d09ba893991b1a17c613546ee5c39668c14ae88d64f8", "invocation_id": "agent-A:T:model:2", "kind": "request", "request_id": "rid-e71e2469fa5d450bb8cc33dc065f9383", "retry_of": "agent-A:T:model:1", "t": 28129154294982, "task": "T"}
+{"kind": "reply", "output_sha256": "0ef7d124528328fb25e6100921c85acb619390cd67fb1013884e64fb449faac6", "request_id": "rid-e71e2469fa5d450bb8cc33dc065f9383", "t": 28129154738650}
+{"kind": "delivered", "request_id": "rid-e71e2469fa5d450bb8cc33dc065f9383", "t": 28129155069268}

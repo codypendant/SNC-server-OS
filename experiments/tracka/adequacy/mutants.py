@@ -431,3 +431,246 @@ SNC_CELLS = {
     "O-4-attempt-not-recorded": ["none", "A02", "A04", ("A06", 0), ("A11", 0)],
     "O-4-rule-version-not-recorded": ["none", ("A02", 0), ("A04", 0)],
 }
+
+
+def s2(base, *mids, **new):
+    return {**{k: base[k] for k in mids}, **new}
+
+
+ATTEMPT_LG = (
+    "O-4",
+    {
+        "lg.py": [
+            (
+                '        "calls": calls(snaps, list(stale.values())),\n',
+                '        "calls": [_known(c) for c in calls(snaps, list(stale.values()))],\n',
+            ),
+            LANGGRAPH["O-4-attempt-not-recorded"][1]["lg.py"][1],
+        ]
+    },
+)
+FENCE_IDS = '[c.checkpoint["id"] for c in FENCE["saver"].list(FENCE["cfg"], filter={"source": "fork"}, limit=1)]'
+S2 = {
+    "dbos-s2r": {
+        "S2-sent-model-dropped": (
+            "O-4",
+            {
+                "app.py": [
+                    (
+                        '    DBOS.write_stream("sent", {"invocation_id": inv})\n',
+                        '    _mark("sent-skipped", tool="model")\n',
+                    )
+                ]
+            },
+        ),
+        "S2-sent-tool-dropped": (
+            "O-4",
+            {
+                "app.py": [
+                    (
+                        '    DBOS.write_stream("sent", {"tool": name, **req})\n',
+                        '    _mark("sent-skipped", tool=name)\n',
+                    )
+                ]
+            },
+        ),
+        "S2-same-attempt": (
+            "O-4",
+            {
+                "app.py": [
+                    (
+                        "    attempt = attempt or DBOS.get_workflow_status(task).dequeued_at\n",
+                        "    attempt = attempt or 1\n",
+                    )
+                ]
+            },
+        ),
+    },
+    "restate-s2r": s2(
+        RESTATE,
+        **{
+            "S2-superseded-dropped": (
+                "O-4",
+                {
+                    RS: [
+                        (
+                            "                    if superseded(inv, tool, k).await? {\n",
+                            "                    if superseded(inv, tool, k).await? {\n"
+                            '                        mark("superseded-ignored");\n'
+                            "                    }\n"
+                            "                    if false {\n",
+                        )
+                    ]
+                },
+            ),
+            "S2-same-attempt": (
+                "O-4",
+                {
+                    RS: [
+                        (
+                            '                    let attempt = json!({"attempt": k, "token": k});\n',
+                            "                    if k > 1 {\n"
+                            '                        mark("same-attempt");\n'
+                            "                    }\n"
+                            '                    let attempt = json!({"attempt": 1, "token": k});\n',
+                        )
+                    ]
+                },
+            ),
+            "S2-owner-attempt-kept": (
+                "O-4",
+                {
+                    RS: [
+                        (
+                            '        let mut attempts: Vec<Value> = (1..n - reply["owner"].is_string() as i64)\n',
+                            '        if reply["owner"].is_string() {\n'
+                            '            mark("owner-attempt-kept");\n'
+                            "        }\n"
+                            "        let mut attempts: Vec<Value> = (1..n)\n",
+                        )
+                    ]
+                },
+            ),
+            "O-4-attempt-not-recorded": (
+                "O-4",
+                {
+                    RS: [
+                        (
+                            '        let mut attempts: Vec<Value> = (1..n - reply["owner"].is_string() as i64)\n',
+                            '        if n - reply["owner"].is_string() as i64 > 1 {\n'
+                            '            mark("attempt-skipped");\n'
+                            "        }\n"
+                            '        let mut attempts: Vec<Value> = (n - reply["owner"].is_string() as i64..n - reply["owner"].is_string() as i64)\n',
+                        )
+                    ]
+                },
+            ),
+        },
+    ),
+    "temporal-s2": s2(
+        TEMPORAL,
+        "O-4-attempt-not-recorded",
+        **{
+            "S2-unknown-outcome-null": (
+                "O-4",
+                {
+                    "arm.py": [
+                        (
+                            '                "outcome": r[0] if r else {"kind": "unknown", "result": None},\n',
+                            '                "outcome": r[0] if r else _mark("outcome-null"),\n',
+                        )
+                    ]
+                },
+            ),
+            "S2-owner-merge-reverted": (
+                "O-4",
+                {
+                    "arm.py": [
+                        (
+                            '            call["attempts"][0]["outcome"] = f"owner:{r[0][\'answer\']}"\n'
+                            '            call["outcome"] = {"kind": f"owner:{r[0][\'answer\']}", "result": None}\n',
+                            '            _mark("owner-merge-reverted")\n'
+                            '            call["attempts"].append(\n'
+                            '                {"attempt": int(n[0]), "outcome": f"owner:{r[0][\'answer\']}"}\n'
+                            "            )\n"
+                            '            if r[0]["answer"] == "happened":\n'
+                            '                call["outcome"] = {"kind": "owner:happened", "result": None}\n',
+                        )
+                    ]
+                },
+            ),
+        },
+    ),
+    "langgraph-s2r": s2(
+        LANGGRAPH,
+        "O-1-model-not-durable",
+        "O-2-second-writer",
+        "O-3-ti-no-key",
+        **{
+            "O-4-attempt-not-recorded": ATTEMPT_LG,
+            "S2-fence-after-post-dropped": (
+                "O-1|O-2|O-3",
+                {
+                    "lg.py": [
+                        (
+                            '    return fence(httpx.post(f"{SVC}/{path}", json=fence(body), timeout=TIMEOUT))\n',
+                            '    r = httpx.post(f"{SVC}/{path}", json=fence(body), timeout=TIMEOUT)\n'
+                            f"    if FENCE['forks'] != {FENCE_IDS}:\n"
+                            '        FENCE["skipped"] = path\n'
+                            '        _mark("fence-skipped", path=path)\n'
+                            "    return r\n",
+                        ),
+                        (
+                            '    if FENCE.setdefault("forks", ids) != ids:\n        threading.Event().wait()\n',
+                            '    if FENCE.setdefault("forks", ids) != ids:\n'
+                            '        if FENCE.get("skipped"):\n'
+                            '            _mark("fence-caught", after=FENCE["skipped"])\n'
+                            "        threading.Event().wait()\n",
+                        ),
+                    ]
+                },
+            ),
+            "S2-fence-dropped": (
+                "O-1|O-2|O-3",
+                {
+                    "lg.py": [
+                        (
+                            '    if FENCE.setdefault("forks", ids) != ids:\n        threading.Event().wait()\n',
+                            '    if FENCE.setdefault("forks", ids) != ids:\n'
+                            '        _mark("fence-dropped")\n',
+                        )
+                    ]
+                },
+            ),
+            "S2-model-recon-reverted": (
+                "O-4",
+                {
+                    "lg.py": [
+                        (
+                            "        for m in recs.values()\n",
+                            '        for m in (_mark("model-recon-reverted") if len(recs) > len(done) else None) or done\n',
+                        )
+                    ]
+                },
+            ),
+        },
+    ),
+}
+S2_CELLS = {
+    "dbos-s2r": {
+        "S2-sent-model-dropped": ["none", "A01", "A05", "A14"],
+        "S2-sent-tool-dropped": [
+            "none",
+            "A02",
+            "A03",
+            "A06",
+            "A07",
+            "A11",
+            "A15",
+            "A16",
+        ],
+        "S2-same-attempt": ["none", "A02", "A03", "A06", "A07", "A11", "A15", "A16"],
+    },
+    "restate-s2r": {
+        "S2-superseded-dropped": ["none", "A02", "A03", "A11", "A12", "A15", "A16"],
+        "S2-same-attempt": ["none", "A02", "A03", "A11", "A12", "A15", "A16"],
+        "S2-owner-attempt-kept": ["none", "A04", "A08", "A13", "A17"],
+        "O-4-attempt-not-recorded": ["none", "A02", "A04", "A15"],
+    },
+    "temporal-s2": {
+        "S2-unknown-outcome-null": ["none", "A02", "A03", "A06", "A07", "A10", "A11"]
+        + ["A15", "A16", "A17"],
+        "S2-owner-merge-reverted": ["none", "A04", "A08", "A13", "A17"],
+        "O-4-attempt-not-recorded": ["none", "A02", "A04", "A15"],
+    },
+    "langgraph-s2r": {
+        "S2-fence-after-post-dropped": ["none", "A14", "A17"],
+        "S2-fence-dropped": ["none", "A14", "A17"],
+        "O-1-model-not-durable": ["none", "A14", "A17"],
+        "O-2-second-writer": ["none", "A14", "A17"],
+        "O-3-ti-no-key": ["none", "A14", "A17"],
+        "S2-model-recon-reverted": ["none", "A01", "A05"],
+        "O-4-attempt-not-recorded": ["none", "A02", "A03", "A04", "A07", "A15"],
+    },
+}
+S2_EXTRA = {"restate-s2r": ["A05"], "temporal-s2": ["A05"]}

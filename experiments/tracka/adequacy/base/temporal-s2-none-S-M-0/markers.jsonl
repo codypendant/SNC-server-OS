@@ -1,0 +1,4 @@
+{"data": {"worker": "w1"}, "event": "started", "t": 27813685514318}
+{"data": {"status": "done"}, "event": "end-state", "t": 27815934193880}
+{"data": {}, "event": "quiesced", "t": 27825944468119}
+{"data": {"status": "ended", "why": null}, "event": "run-end", "t": 27826744642566}
