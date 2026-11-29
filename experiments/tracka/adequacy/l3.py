@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import sys
 
@@ -209,11 +210,30 @@ def spec(arm):
     from . import mutants as m
 
     if arm == "dbos":
-        return MUTANTS, CELLS, CONTROLS
+        return counted(arm, MUTANTS, CELLS, CONTROLS)
     ctl = CONTROLS if arm != "snc" else [c for c in CONTROLS if c[2] == "S-M"]
     cells = m.SNC_CELLS if arm == "snc" else m.COMMON
     muts = m.SPECS[arm]
-    return muts, {k: v for k, v in cells.items() if k in muts}, ctl
+    return counted(arm, muts, {k: v for k, v in cells.items() if k in muts}, ctl)
+
+
+def counted(arm, muts, cells, ctl):
+    if not os.environ.get("ADQ_COUNTED"):
+        return muts, cells, ctl
+    rows = (
+        TRACKA.parent.parent / "docs/DIRECTION_COMPARISON_TRACK_A_MATRIX.csv"
+    ).read_text()
+    rows = [r.split(",") for r in rows.splitlines()[1:] if r]
+    pts = {c if isinstance(c, str) else c[0] for v in cells.values() for c in v}
+    full = [x for x in ctl if x[0] == "none"] + [
+        (r[0], int(r[4]), r[2])
+        for r in rows
+        if r[0] in pts and (arm != "snc" or r[2] == "S-M")
+    ]
+    cells = {
+        k: [c if isinstance(c, str) else c[0] for c in v] for k, v in cells.items()
+    }
+    return muts, cells, full
 
 
 def env(arm, d=None):
@@ -337,6 +357,7 @@ def controls(arm):
             return k, done[k]
         res = execute(ARMS[arm], arm, cell, keep=BASE / f"{arm}-{k}", extra=env(arm))
         log("control", arm, k, res["verdict"], res["fails"], res["unresolved"])
+        progress(arm, "control", k, res["verdict"])
         return k, res
 
     ref = [("none", 0, "S-M"), ("A04", 0, "S-M"), ("A07", 0, "S-M"), ("A15", 0, "S-M")]
@@ -346,6 +367,16 @@ def controls(arm):
     for k, res in pmap(one, ref if arm == "ref" else spec(arm)[2]):
         done[k] = res
         save(f"controls-{arm}", done)
+
+
+def progress(arm, *a):
+    from .common import RESULTS
+
+    with open(RESULTS / "progress.log", "a") as f:
+        f.write(
+            " ".join([__import__("time").strftime("%H:%M:%S"), arm, *map(str, a)])
+            + "\n"
+        )
 
 
 def reqs(res, svc):
@@ -489,6 +520,7 @@ def mutants(arm, *only):
         res.update(judge(mid, muts[mid][0], res, ctls[tail(cell)], cell))
         res.update(mutant=mid, guarantee=muts[mid][0], cell=tail(cell))
         log("mutant", k, res["status"], res["fails"], res["evidence"])
+        progress(arm, "mutant", k, res["status"])
         return k, res
 
     for k, res in pmap(one, jobs):
