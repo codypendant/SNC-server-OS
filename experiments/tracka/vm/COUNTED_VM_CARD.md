@@ -2,11 +2,11 @@
 
 This card is for cody. It runs Track A's counted step-1 matrices, then the counted step-2 matrices. It runs under cody's P-A and the frozen `bench/results/dc1-tracka/CRITERIA.md` (`8a0f787`).
 
-**DRAFT.** It is not ready to run yet. Two things are still missing: Codex's sign-off and a frozen commit. Both `FREEZE` placeholders are filled in at that point.
+**Ready to run.** Codex approved PR #204 (revision 3, 2026-11-29), and the campaign implementation is frozen at the merge commit below. The freeze and its component hashes are recorded in `bench/results/dc1-tracka/FREEZES.md`.
 
 | Item | Value |
 |---|---|
-| Frozen commit | `FREEZE` |
+| Frozen commit | `69b7fc951d2856bf92798eb67e9e234c97354d2e` |
 | Arms, in order | Step 1: SNC (94 S-M runs, because A09 and A10 cannot run on it), DBOS, Restate, Temporal, LangGraph (114 runs each). Step 2: dbos-s2r, restate-s2r, temporal-s2, langgraph-s2r (114 runs each) |
 | Seeds | Every row of the frozen matrix (sha256 `73b285ff…`), in order. The seed string is `tracka:<frozen commit>:<point>:<i>`. Nothing is reselected; an invalid run is repeated once with the same seed |
 | Caps | 5 min per run and 3 h per arm. The **30 VM-hour hard budget** is counted from the moment the VM ledger is written (first line below), minus a 0.5 h margin. When it runs out, every remaining row is UNRESOLVED |
@@ -39,13 +39,13 @@ apt-get update -q && apt-get install -y -q git curl bzip2 xz-utils build-essenti
 id pgrun >/dev/null 2>&1 || useradd -m pgrun
 command -v rustup >/dev/null || curl -sSf https://sh.rustup.rs | sh -s -- -y -q --default-toolchain none
 cd /srv && { [ -d snc ] || git clone -q https://github.com/codypendant/SNC-server-OS.git snc; }
-cd /srv/snc && git fetch -q origin && git checkout -q FREEZE && git log --oneline -1
+cd /srv/snc && git fetch -q origin && git checkout -q 69b7fc951d2856bf92798eb67e9e234c97354d2e && git log --oneline -1
 [ -x /opt/ar1/bin/postgres ] || AR1_ENV=/opt/ar1 bash experiments/ar1/setup.sh
 for D in experiments/tracka/arms/dbos experiments/tracka/arms/dbos-s2r; do [ -x $D/.venv/bin/python ] || { /opt/ar1/bin/python3 -m venv $D/.venv && $D/.venv/bin/pip install -q --require-hashes -r $D/requirements.lock; }; done
 git status --porcelain experiments bench; echo "(nothing above this line means clean)"
 cat > /srv/tracka.sh <<'EOF'
 #!/bin/bash
-export TRACKA_FREEZE_EXPECT=FREEZE TRACKA_RUNS=/srv/tracka-runs HOME=/root PATH=/root/.cargo/bin:$PATH
+export TRACKA_69b7fc951d2856bf92798eb67e9e234c97354d2e_EXPECT=69b7fc951d2856bf92798eb67e9e234c97354d2e TRACKA_RUNS=/srv/tracka-runs HOME=/root PATH=/root/.cargo/bin:$PATH
 cd /srv/snc/experiments/tracka && exec /opt/ar1/bin/python3 -m tracka.campaign /srv/tracka-out /srv/tracka-budget.json >> /srv/tracka.log 2>&1
 EOF
 chmod +x /srv/tracka.sh && tmux new -d -s tracka /srv/tracka.sh && echo started
