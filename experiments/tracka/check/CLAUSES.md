@@ -91,7 +91,11 @@ The clauses that rely on the deterministic-causality table, directly or through 
 7. Exactly one policy decision per task. O-5 "once" means exactly one recorded approval.
 8. Waiting is judged against the `start` of the `posted` line: the time the harness began running `deliver`
    (HC-6). An arm whose `deliver` runs the task itself (LangGraph's `Command(resume)` then `invoke`) acts before
-   `deliver` returns, and still waited for the decision.
+   `deliver` returns, and still waited for the decision. Limit: from the service logs alone, O-5.waits cannot
+   tell whether the decision was durable before a tool request sent while `deliver` was running. A run where the
+   decision is lost after such a request ends at the cap, which is UNRESOLVED. That property is checked separately,
+   before the counted runs, by the crash-in-window validation (`validation/hc6`, HC-9). An arm that fails it has
+   O-5 failed for Track A.
 9. Retention must be recorded in both answers, with the same value.
 10. Takeover is decided from markers alone: release 60 s or more after the stop counts as no takeover. For
     `zombie_first` the release is immediate, so this clause passes.

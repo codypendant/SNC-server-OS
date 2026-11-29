@@ -90,3 +90,36 @@ byte-identical to `8a0f787`.
 - **Commit:** this entry's commit (`tracka/campaign.py`, `tracka/batch.py`, `tracka/run.py`, `tests/test_campaign.py`, `vm/COUNTED_VM_CARD.md`, `VM_BUDGET.json`).
 
 HC-8 changes no CRITERIA threshold, cap, row, matrix entry or guarantee. CRITERIA.md is still byte-identical to `8a0f787`.
+
+## HC-9, 2026-11-29 (Codex review of PR #204, item 2): crash-in-window check of durable approval
+- **Change:** `experiments/tracka/validation/hc6/hc6.py` adds a validation that every competitor arm must pass
+  before its counted runs. It does not change the checker or the matrix. The test runs as follows:
+  - start an S-AP run, plain or with the A09 or A10 setup;
+  - hold the first tool request after `deliver` starts at receipt;
+  - SIGKILL every arm process, `deliver` included; the decision is not re-delivered (HC-3);
+  - restart the engines;
+  - read the engine's own durable record of the decision: DBOS notifications and recv output, LangGraph checkpoints
+    and writes, the Temporal signal event in history, the Restate journal signal;
+  - start one fresh worker.
+
+  The arm passes only if the record exists, was written before the first tool request, and the task proceeds on
+  the decision without asking again. A negative control, LangGraph with `durability="exit"` on the resume, must
+  fail.
+- **Result (52 cells, `validation/hc6/results/hc6.jsonl`):**
+  - Eight frozen arms were tested: DBOS, Restate, Temporal and LangGraph, each at step 1 and step 2. All eight pass
+    at every approve seed in all three setups. The durable record always comes before the first tool request,
+    including for LangGraph, whose tools run inside `deliver`.
+  - Deny seeds send no tool request, so they never reach the window.
+  - The negative control fails at both approve seeds. The decision is lost after a tool request, and the new worker
+    asks again and waits until the cap.
+- **Limit found, stated rather than hidden:** the checker alone passes the negative control when it is not
+  crashed. When it is crashed, only the kill's own O-5.accepted failure shows. So O-5.waits under HC-6 does not
+  establish durability before tool requests. This validation does, and CLAUSES reading 8 now says so. A failed
+  validation fails that arm's O-5 for Track A. A changed arm must pass the validation again before counted runs.
+- **Reason:** Codex's review of PR #204, item 2: "Demonstrate that no tool is executed before the approval becomes
+  durable ... Do not silently weaken O-5."
+- **Decided by:** Codex review relayed by cody; on-site correction under cody's standing approval.
+- **Commit:** this entry's commit.
+
+HC-9 changes no CRITERIA threshold, cap, row, matrix entry or guarantee. CRITERIA.md is still byte-identical to
+`8a0f787`.
