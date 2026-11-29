@@ -16,13 +16,16 @@ from pathlib import Path
 import psycopg
 
 from tracka import jlog
+
+from .verdict import control, verdict
+import tracka.run
 from tracka.run import HERE, Run
 
 HC6 = Path(__file__).resolve().parent
 BUILD = HC6 / "build"
 RUNS = Path("/tmp/tracka-hc6-runs")
 CARGO = "/tmp/tracka-hc6-cargo"
-OUT = HC6 / "results" / "hc6.jsonl"
+OUT = HC6 / "results" / "hc6-r2.jsonl"
 ARMS = [
     "dbos",
     "dbos-s2r",
@@ -34,11 +37,20 @@ ARMS = [
     "langgraph-s2r",
 ]
 MUT = "langgraph-mut"
+CTL = ("missing", "late")
+COMMIT = "(extract(epoch from pg_xact_commit_timestamp(xmin)) * 1e9)::bigint"
+RESTATE_SRC = (
+    "restate v1.8.1: crates/ingress-http/src/handler/awakeables.rs answers 202 only"
+    " after send_signal succeeds; crates/worker/src/partition/rpc/append_signal.rs"
+    " proposes the signal with ReplyOn::Commit (reply on Bifrost commit);"
+    " crates/worker/src/partition/mod.rs applies records from a Bifrost reader, so"
+    " the journal appended_at follows the durable log append"
+)
 DECODE = """
 import json, sys
 from temporalio.api.history.v1 import History
 out = []
-for h in json.load(sys.stdin):
+for i, h in enumerate(json.load(sys.stdin)):
     x = History()
     x.ParseFromString(bytes.fromhex(h))
     for e in x.events:
@@ -46,9 +58,21 @@ for h in json.load(sys.stdin):
             a = e.workflow_execution_signaled_event_attributes
             if a.signal_name == "decide":
                 args = [json.loads(p.data) for p in a.input.payloads]
-                out.append({"event_id": e.event_id, "wall_ns": e.event_time.ToNanoseconds(), "args": args})
+                out.append({"row": i, "wall_ns": e.event_time.ToNanoseconds(), "args": args})
 print(json.dumps(out))
 """
+
+
+class CommitTsPG(tracka.run.PG):
+    def start(self):
+        conf = self.data / "postgresql.conf"
+        if "\ntrack_commit_timestamp = on" not in conf.read_text():
+            with open(conf, "a") as f:
+                f.write("track_commit_timestamp = on\n")
+        super().start()
+
+
+tracka.run.PG = CommitTsPG
 
 
 def arm_dir(name):
@@ -74,80 +98,98 @@ def value(text):
             return text
 
 
+def restate_rows(run):
+    port = int(run.base_env["TRACKA_PORTS"]) + 1
+    q = (
+        "select j.appended_at, j.entry_json from sys_journal j"
+        " join sys_invocation i on j.id = i.id where i.target_handler_name = 'run'"
+    )
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/query",
+        json.dumps({"query": q}).encode(),
+        {"content-type": "application/json", "accept": "application/json"},
+    )
+    for _ in range(60):
+        try:
+            return json.load(urllib.request.urlopen(req, timeout=30))["rows"]
+        except OSError:
+            time.sleep(0.5)
+    raise RuntimeError("restate /query failed for 30 s")
+
+
 def probe(run, decision):
+    try:
+        return read_record(run, decision)
+    except Exception as e:
+        return {"error": repr(e)[:300]}
+
+
+def read_record(run, decision):
     off = time.time_ns() - time.monotonic_ns()
     pg, fam, d = run.pg.url, run.arm.split("-")[0], decision.encode()
+    src, engine = "pg_xact_commit_timestamp", []
     if fam == "dbos":
-        q = " where destination_uuid = 'T' and topic = 'approval'"
-        a = sql(pg, "select created_at_epoch_ms, message from dbos.notifications" + q)
-        q = " where workflow_uuid = 'T' and function_name = 'DBOS.recv'"
-        b = sql(
-            pg, "select completed_at_epoch_ms, output from dbos.operation_outputs" + q
-        )
-        a, b = [r for r in a if value(r[1]) == decision], [
-            r for r in b if value(r[1]) == decision
-        ]
-        ts = [r[0] * 1_000_000 for r in a + b if r[0]]
+        q = f"select {COMMIT}, created_at_epoch_ms, message from dbos.notifications"
+        a = sql(pg, q + " where destination_uuid = 'T' and topic = 'approval'")
+        q = f"select {COMMIT}, completed_at_epoch_ms, output from dbos.operation_outputs"
+        b = sql(pg, q + " where workflow_uuid = 'T' and function_name = 'DBOS.recv'")
+        a = [r for r in a if value(r[2]) == decision]
+        b = [r for r in b if value(r[2]) == decision]
         where = f"dbos.notifications {len(a)}, operation_outputs DBOS.recv {len(b)}"
-        a = a + b
+        rows = a + b
+        engine = [r[1] * 1_000_000 for r in rows if r[1]]
     elif fam == "langgraph":
         a = sql(
             pg,
-            "select c.checkpoint->>'ts' from checkpoints c left join checkpoint_blobs b"
-            " on b.thread_id = c.thread_id and b.checkpoint_ns = c.checkpoint_ns"
-            " and b.channel = 'decision'"
-            " and b.version = c.checkpoint->'channel_versions'->>'decision'"
-            " where c.thread_id = 'T' and (position(%s in b.blob) > 0"
-            " or c.checkpoint->'channel_values'->>'decision' = %s)",
-            d,
+            f"select {COMMIT}, checkpoint->>'ts' from checkpoints where thread_id = 'T'"
+            " and checkpoint->'channel_values'->>'decision' = %s",
             decision,
         )
         b = sql(
             pg,
-            "select channel from checkpoint_writes where thread_id = 'T'"
+            f"select {COMMIT} from checkpoint_blobs where thread_id = 'T'"
+            " and channel = 'decision' and position(%s in blob) > 0",
+            d,
+        )
+        c = sql(
+            pg,
+            f"select {COMMIT} from checkpoint_writes where thread_id = 'T'"
             " and channel in ('__resume__', 'decision') and position(%s in blob) > 0",
             d,
         )
-        ts = [wall(r[0]) for r in a]
-        where = f"checkpoints holding decision {len(a)}, pending writes {len(b)}"
-        a = a + b
+        where = f"checkpoints {len(a)}, checkpoint_blobs {len(b)}, checkpoint_writes {len(c)}"
+        rows = a + b + c
+        engine = [wall(r[1]) for r in a]
     elif fam == "temporal":
         url = pg.rsplit("/", 1)[0] + "/temporal"
-        rows = sql(url, "select data from history_node")
+        hist = sql(url, f"select {COMMIT}, data from history_node")
         py = str(run.dir / ".venv" / "bin" / "python")
-        hexes = json.dumps([bytes(r[0]).hex() for r in rows])
+        hexes = json.dumps([bytes(r[1]).hex() for r in hist])
         p = subprocess.run(
-            [py, "-c", DECODE], input=hexes, capture_output=True, text=True
+            [py, "-c", DECODE], input=hexes, capture_output=True, text=True, check=True
         )
-        a = [s for s in json.loads(p.stdout or "[]") if s["args"][2] == decision]
-        ts = [s["wall_ns"] for s in a]
-        where = f"history_node WorkflowExecutionSignaled decide {len(a)}"
+        sig = [s for s in json.loads(p.stdout) if s["args"][2] == decision]
+        rows = [hist[s["row"]] for s in sig]
+        where = f"history_node rows with WorkflowExecutionSignaled decide {len(rows)}"
+        engine = [s["wall_ns"] for s in sig]
     else:
-        port = int(run.base_env["TRACKA_PORTS"]) + 1
-        q = (
-            "select j.appended_at, j.entry_json from sys_journal j"
-            " join sys_invocation i on j.id = i.id where i.target_handler_name = 'run'"
-        )
-        req = urllib.request.Request(
-            f"http://127.0.0.1:{port}/query",
-            json.dumps({"query": q}).encode(),
-            {"content-type": "application/json", "accept": "application/json"},
-        )
-        for i in range(60):
-            try:
-                rows = json.load(urllib.request.urlopen(req, timeout=30))["rows"]
-                break
-            except OSError:
-                time.sleep(0.5)
-        a = []
-        for r in rows:
+        src, rows = "engine_append_time", []
+        for r in restate_rows(run):
             e = json.loads(r["entry_json"] or "null") or {}
             ok = ((e.get("Notification") or {}).get("Signal") or {}).get("result") or {}
             if "Success" in ok and json.loads(bytes(ok["Success"])) == decision:
-                a.append(r)
-        ts = [wall(r["appended_at"]) for r in a if r["appended_at"]]
-        where = f"sys_journal Signal notifications {len(a)} of {len(rows)} entries"
-    return {"exists": bool(a), "t": min(ts) - off if ts else None, "where": where}
+                rows.append((wall(r["appended_at"]) if r["appended_at"] else None,))
+        where = f"sys_journal Signal notifications {len(rows)}"
+    ts = [r[0] for r in rows]
+    mono = lambda xs: min(xs) - off if xs and None not in xs else None
+    return {
+        "exists": bool(rows),
+        "t": mono(ts),
+        "source": src,
+        "engine_t": mono(engine),
+        "where": where,
+        **({"justification": RESTATE_SRC} if src == "engine_append_time" else {}),
+    }
 
 
 class Crash(Run):
@@ -241,8 +283,10 @@ def check(R):
     return json.loads(p.stdout)
 
 
-def judge(name, style, seed, crash=True):
+def judge(name, style, seed, crash=True, ctl=None):
     r = Crash(name, style, seed, crash)
+    if ctl:
+        r.R = r.R.with_name(f"{r.R.name}-ctl-{ctl}")
     if name.startswith("restate"):
         os.environ["CARGO_TARGET_DIR"] = f"{CARGO}-{name}"
     h = r.execute()
@@ -272,29 +316,28 @@ def judge(name, style, seed, crash=True):
         status in (("done", "stopped_in_doubt") if dec == "approve" else ("denied",))
         and not reasks
     )
-    if tools and start and tools[0] < start:
-        v = "FAIL: tool request before deliver start"
-    elif not x["window"] and crash:
-        v = "window-not-reached"
-    elif not crash:
-        v = "no-crash"
-    elif not kept:
-        v = "FAIL: decision lost after the tool request was logged"
-    else:
-        v = "PASS"
-    rec = x.get("record") or {}
+    tool, real = tools[0] if tools else None, x.get("record")
+    rec = control(ctl, real or {}, tool) if ctl else real
+    v = verdict(start, tool, x.get("kill"), rec, crash, x["window"], kept)
+    rec = rec or {}
     res = {
         "arm": name,
         "style": style,
         "seed": seed,
         "decision": dec,
         "result": v,
+        "control": ctl,
+        "recovered": kept,
         "ms_from_deliver_start": {
             "deliver_end": rel(posted and posted["t"]),
             "first_tool_request": rel(tools[0] if tools else None),
             "kill": rel(x.get("kill")),
             "decision_record": rel(rec.get("t")),
+            "engine_record_time": rel(rec.get("engine_t")),
         },
+        "record_source": rec.get("source"),
+        "record_error": rec.get("error"),
+        "real_record": real if ctl else None,
         "deliver_exit": posted and posted["exit"],
         "tool_before_deliver_return": bool(tools and posted and tools[0] < posted["t"]),
         "record": rec.get("where"),
@@ -369,6 +412,7 @@ def suite(jobs=2):
         (a, s, i, True) for a in ARMS for s in ("plain", "A09", "A10") for i in (0, 1)
     ]
     cells += [(MUT, "plain", i, True) for i in (0, 1, 2)] + [(MUT, "plain", 0, False)]
+    cells += [(a, "plain", 0, True, k) for a in ("langgraph", "dbos") for k in CTL]
 
     def one(c):
         argv = [sys.executable, "-m", "validation.hc6.hc6", "one", *map(str, c)]
@@ -383,7 +427,8 @@ def suite(jobs=2):
 def main():
     cmd, *a = sys.argv[1:]
     if cmd == "one":
-        print(json.dumps(judge(a[0], a[1], int(a[2]), a[3:4] != ["False"])))
+        crash, ctl = a[3:4] != ["False"], (a[4:5] or [None])[0]
+        print(json.dumps(judge(a[0], a[1], int(a[2]), crash, ctl)))
     elif cmd == "build":
         build()
     else:
