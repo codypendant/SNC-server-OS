@@ -21,6 +21,7 @@ REPO = HERE.parent.parent
 MATRIX = REPO / "docs" / "DIRECTION_COMPARISON_TRACK_A_MATRIX.csv"
 RUNS = Path(os.environ.get("TRACKA_RUNS", "/tmp/tracka-runs"))
 FROZEN = "8a0f787304e6b9df2fdf3a2a93f24ab83f34db84"
+SEED_PREFIX = os.environ.get("TRACKA_SEED_PREFIX", f"tracka:{FROZEN}")
 RUN_CAP, QUIESCE, TAKEOVER_T, POLL, CMD_T = 300, 10, 60, 2, 60
 MAX_WORKERS = 20
 SVC = {
@@ -500,7 +501,7 @@ class Run:
                 for k in ("point", "scenario", "kind", "boundary", "varies")
             },
             "seed": self.seed,
-            "seed_string": f"tracka:{FROZEN}:{self.row['point']}:{self.seed}",
+            "seed_string": f"{SEED_PREFIX}:{self.row['point']}:{self.seed}",
             "arm": self.arm,
             "ports": ports,
             "unsupported": self.cfg.get("unsupported", []),

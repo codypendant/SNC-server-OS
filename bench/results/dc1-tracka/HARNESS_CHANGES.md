@@ -77,3 +77,16 @@ to `8a0f787`.
 
 Neither HC-6 nor HC-7 changes a CRITERIA threshold, cap, row, matrix entry, guarantee or seed. CRITERIA.md is still
 byte-identical to `8a0f787`.
+
+## HC-8, 2026-11-29 (Codex review of PR #204, item 3): fail-closed runner, VM budget, counted seeds
+- **Change:**
+  - `tracka/campaign.py` replaces `vm/step1.sh`. It runs `tracka.batch` for each step-1 and step-2 arm. It keeps every arm's exit status and compares each arm's rows with the frozen matrix. A missing row counts as UNRESOLVED, and an arm that failed or is missing rows is incomplete. The final line is `done` only when every arm is complete; otherwise it is `INCOMPLETE`, with exit 1. `summary.json` records all of this.
+  - `tracka.batch` refuses a matrix whose sha256 is not the frozen `73b285ff…`.
+  - The 30 VM-hour hard budget is enforced as an absolute deadline. The deadline is `vm_started` from the VM's ledger `/srv/tracka-budget.json` plus the hours left in `bench/results/dc1-tracka/VM_BUDGET.json` (cap 30 h, VM hours already spent 0, margin 0.5 h). `batch` stops at the earlier of the deadline and the 3 h set cap. Rows not run are UNRESOLVED, and an arm is not built once the deadline has passed. The ledger is written at the first login, survives reboots, and is shared with every later Track A VM run. Downtime counts against the budget.
+  - **Seeds:** for a counted run, `batch` sets the seed string to `tracka:<frozen commit>:<point>:<i>`, which is CRITERIA's `seed(point, i, "tracka:<frozen SHA>")`. The structural choice for seed `i` is the frozen matrix row: delay, release order, approve or deny. Every row runs once in matrix order, and an invalid run is repeated with the same seed, so no seed is reselected after results are seen. Uncounted runs keep the prefix `tracka:8a0f787…` (the CRITERIA freeze), so they never share a seed string with a counted run. The prefix is recorded in the manifest and in each `run.json`.
+- **Not counted as VM hours:** bring-up, development runs and checker adequacy so far ran in the cloud development session, not on a rented VM. That includes about 10.3 h of counted-scale adequacy runs on 2026-11-29. They are listed here so that nobody has to infer them.
+- **Reason:** Codex's review of PR #204, item 3.
+- **Decided by:** Codex review relayed by cody; the corrections are on-site fixes under cody's standing approval.
+- **Commit:** this entry's commit (`tracka/campaign.py`, `tracka/batch.py`, `tracka/run.py`, `tests/test_campaign.py`, `vm/COUNTED_VM_CARD.md`, `VM_BUDGET.json`).
+
+HC-8 changes no CRITERIA threshold, cap, row, matrix entry or guarantee. CRITERIA.md is still byte-identical to `8a0f787`.

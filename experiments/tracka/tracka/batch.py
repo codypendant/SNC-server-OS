@@ -19,6 +19,8 @@ BUILD_T = 1800
 LOG_CAP = 4 << 20
 KEEP = {"run.json", "markers.jsonl", "svc", "answers.jsonl", "check.json", "logs"}
 FROZEN = ("experiments/tracka", str(MATRIX), "bench/results/dc1-tracka/CRITERIA.md")
+MATRIX_SHA256 = "73b285ff8bea1308941ef18d874db9409df40065519a80b6090c57a9fcf0f047"
+DEADLINE = float(os.environ.get("TRACKA_DEADLINE", "inf"))
 
 
 def sh(*a):
@@ -48,6 +50,10 @@ def manifest(arm):
     dirty = sh("git", "status", "--porcelain", "--", *FROZEN).splitlines()
     if want and (dirty or not head.startswith(want)):
         sys.exit(f"freeze check failed: HEAD {head}, expected {want}, dirty {dirty}")
+    if sha(MATRIX) != MATRIX_SHA256:
+        sys.exit(f"matrix hash {sha(MATRIX)} is not the frozen {MATRIX_SHA256}")
+    if want:
+        os.environ["TRACKA_SEED_PREFIX"] = f"tracka:{head}"
     return {
         "arm": arm,
         "commit": head,
@@ -68,6 +74,7 @@ def manifest(arm):
         },
         "arm_json": json.loads((HERE / "arms" / arm / "arm.json").read_text()),
         "caps_s": {"run": RUN_CAP, "run_set": SET_CAP},
+        "seed_prefix": os.environ.get("TRACKA_SEED_PREFIX"),
         "versions": {
             "python": sys.version,
             "postgres": subprocess.run(
@@ -156,7 +163,9 @@ def one(arm, row, left):
         os.killpg(p.pid, signal.SIGKILL)
         out, err = p.communicate()
         why = (
-            "run-set cap" if left < RUN_TIMEOUT else f"run.py exceeded {RUN_TIMEOUT} s"
+            "run-set or VM-budget cap"
+            if left < RUN_TIMEOUT
+            else f"run.py exceeded {RUN_TIMEOUT} s"
         )
         harness = {"status": "cap", "why": why}
     except (IndexError, ValueError):
@@ -212,7 +221,8 @@ def main():
         done.setdefault((r["point"], r["seed"]), []).append(r["verdict"])
     prefix = f"{RUNS}/{arm}-"
     kill_strays(lambda v: v.startswith(prefix), f"-D {prefix}")
-    build(arm, out)
+    if DEADLINE > time.time():
+        build(arm, out)
     for row in matrix():
         if points and row["point"] not in points:
             continue
@@ -223,7 +233,7 @@ def main():
                 old = R.with_name(f"{R.name}.invalid{len(vs)}")
                 shutil.rmtree(old, ignore_errors=True)
                 R.rename(old)
-            left = started + SET_CAP - time.time()
+            left = min(started + SET_CAP, DEADLINE) - time.time()
             if left > 0:
                 res = one(arm, row, left)
             else:
@@ -233,7 +243,7 @@ def main():
                     "seed": int(row["seed"]),
                     "verdict": "unresolved",
                 }
-                res["harness"] = {"status": "cap", "why": "run-set cap"}
+                res["harness"] = {"status": "cap", "why": "run-set or VM-budget cap"}
             append(out, res)
             vs.append(res["verdict"])
             print(
