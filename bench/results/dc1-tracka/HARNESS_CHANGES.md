@@ -54,3 +54,26 @@ including SNC, and both were made before any counted run. They are reported next
 HC-3 to HC-5 come from the checker adequacy author's development-scale report (DBOS step 1 and the test arm). None of
 them changes a CRITERIA threshold, cap, row, matrix entry, guarantee or seed; CRITERIA.md is still byte-identical
 to `8a0f787`.
+
+## HC-6, 2026-11-29: O-5.waits is judged from the start of delivery
+- **Change:** the harness stamps each `posted` line with `start`, the clock when it began running the arm's
+  `deliver`. `O-5.waits` fails a tool request only if it comes before that `start`, where before it compared with
+  the `posted` line's `t`, written when `deliver` returned.
+- **Reason:** LangGraph's `deliver` resumes the graph itself (`Command(resume)` then `invoke`), so its tools ran
+  after the decision was handed over but before `deliver` returned. It failed O-5.waits at A09-0 and A10-0 although
+  it had waited. CLAUSES reading 8 had assumed no worker acts while `deliver` runs. A tool request before delivery
+  starts still fails. Applies to every arm. After the change, LangGraph A09-0 and A10-0 pass, and the test arm's
+  S-AP smoke runs pass.
+- **Decided by:** the coordinator, 2026-11-29, under cody's standing approval.
+- **Commit:** `6510ec0` (`tracka/run.py`, `check/check.py`, `check/CLAUSES.md`, `INTERFACES.md`, a regression test).
+
+## HC-7, 2026-11-29 (adequacy method): SNC mutants are planted in a copy of the frozen runtime
+- **Change:** an independent adequacy author may read `experiments/ar1` and plant L3 mutants for SNC in a copy of
+  the runtime under `adequacy/build/`. The frozen tree (`575f493`, `experiments/ar1/ar1` tree `1a6aef5`) stays
+  untouched, and that is checked before and after.
+- **Reason:** the first author was allowed to mutate only the SNC adapter. That left no O-1 or O-3 mutant for SNC,
+  so SNC's supported O-1 and O-3 clauses had no L3 check.
+- **Decided by:** the coordinator, 2026-11-29, under cody's standing approval.
+
+Neither HC-6 nor HC-7 changes a CRITERIA threshold, cap, row, matrix entry, guarantee or seed. CRITERIA.md is still
+byte-identical to `8a0f787`.
