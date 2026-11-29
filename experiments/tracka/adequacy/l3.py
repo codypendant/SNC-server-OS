@@ -146,6 +146,56 @@ MUTANTS = {
             ]
         },
     ),
+    "O-5-ctl-recv20": (
+        "O-5",
+        {
+            "app.py": [
+                (
+                    "RECV_TIMEOUT_S, TN_TIMEOUT_S = 3600, 30",
+                    "RECV_TIMEOUT_S, TN_TIMEOUT_S = 20, 30",
+                )
+            ]
+        },
+    ),
+    "O-5-recv-no-wait-early": (
+        "O-5",
+        {
+            "app.py": [
+                (
+                    '        ask_approval(task, policy["action"])\n'
+                    '        if DBOS.recv(TOPIC, RECV_TIMEOUT_S) != "approve":\n',
+                    "        got = DBOS.recv(TOPIC, 0)\n"
+                    f"        _mark('recv-no-wait', got=got, worker={W})\n"
+                    '        ask_approval(task, policy["action"])\n'
+                    '        if got == "deny":\n',
+                )
+            ]
+        },
+    ),
+    "O-5-event-dropped-default-allow": (
+        "O-5",
+        {
+            "app.py": [
+                (
+                    "RECV_TIMEOUT_S, TN_TIMEOUT_S = 3600, 30",
+                    "RECV_TIMEOUT_S, TN_TIMEOUT_S = 20, 30",
+                ),
+                (
+                    '        if DBOS.recv(TOPIC, RECV_TIMEOUT_S) != "approve":\n',
+                    '        if DBOS.recv(TOPIC, RECV_TIMEOUT_S) == "deny":\n',
+                ),
+                (
+                    "    DBOS.launch()\n",
+                    "    with __import__('arm').engine().begin() as c:\n"
+                    "        n = c.execute(sa.text('DELETE FROM dbos.notifications'"
+                    " ' WHERE destination_uuid = :t'),"
+                    " {'t': os.environ['TRACKA_TASK']}).rowcount\n"
+                    f"    _mark('event-dropped', rows=n, worker={W})\n"
+                    "    DBOS.launch()\n",
+                ),
+            ]
+        },
+    ),
 }
 SM = [
     ("A01", 0),
@@ -199,6 +249,15 @@ CELLS = {
     "O-5-recv-no-wait": ["A09", "A10"],
     "O-5-event-dropped": ["A09", "A10"],
     "O-5-event-dropped-hang": [("A09", 0)],
+    "O-5-ctl-recv20": ["A09", "A10"],
+    "O-5-recv-no-wait-early": ["A09", "A10"],
+    "O-5-event-dropped-default-allow": ["A09", "A10"],
+}
+CTL_OF = {
+    "O-5-event-dropped": "O-5-ctl-recv20",
+    "O-5-event-dropped-default-allow": "O-5-ctl-recv20",
+    "O-5-event-dropped-deny": "O-5-ctl-wait20",
+    "O-5-event-dropped-allow": "O-5-ctl-wait20",
 }
 
 
@@ -458,7 +517,18 @@ def evidence(mid, res, cell):
             ok,
             f"wait-skipped marks {m.count('wait-skipped')}, tool requests {len(tools)} ({len(early)} before post start), approval record {'missing' if lost else 'present'}",
         )
-    if mid == "O-5-recv-no-wait":
+    if mid.startswith("O-5-ctl"):
+        t = m.count("wait-timeout")
+        return True, f"positive control; wait timeouts {t}"
+    if mid in ("O-5-event-dropped-deny", "O-5-event-dropped-allow"):
+        default = "deny" if mid.endswith("deny") else "approve"
+        dec = "deny" if deny else "approve"
+        n = m.count("event-dropped")
+        return n > 0 and dec != default, (
+            f"signals dropped {n}, default after the 20 s wait {default}, decision {dec}"
+            + (" (default coincides with the decision)" if dec == default else "")
+        )
+    if mid.startswith("O-5-recv-no-wait"):
         got = [
             x.get("got") for x in res.get("marks", []) if x["event"] == "recv-no-wait"
         ]
@@ -585,7 +655,10 @@ def mutants(arm, *only):
             res = done[k]
         else:
             res = execute(dirs[mid], f"l3-{arm}-{mid}", cell, extra=env(arm, dirs[mid]))
-        res.update(judge(mid, muts[mid][0], res, ctls[tail(cell)], cell))
+        ctl = done[f"{CTL_OF[mid]}|{tail(cell)}"] if mid in CTL_OF else ctls[tail(cell)]
+        res.update(judge(mid, muts[mid][0], res, ctl, cell))
+        if mid.startswith("O-5-ctl"):
+            res["status"] = f"control {res['verdict']}"
         res.update(mutant=mid, guarantee=muts[mid][0], cell=tail(cell))
         log("mutant", k, res["status"], res["fails"], res["evidence"])
         progress(arm, "mutant", k, res["status"])

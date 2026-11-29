@@ -8178,5 +8178,1205 @@
   "status": "flagged",
   "evidence": "replayed answer",
   "control_fails": []
+ },
+ "dbos|deliver_drop@recv20|A09|0|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "fail",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-1.end_state",
+   "O-2.memory",
+   "O-4.approval",
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "fail",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "fail"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')",
+   "O-2.memory": "status 'denied': no end state to derive memory for",
+   "O-4.approval": "approval decisions [None], logs say 'approve'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'approve' expected",
+   "O-5.proceeds": "approved task status 'denied'; approved task sent no T-I request"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A09",
+  "seed": 0,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once",
+   "O-5.proceeds"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A09|1|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-4.approval",
+   "O-5.once"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {
+   "O-4.approval": "approval decisions [None], logs say 'deny'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'deny' expected"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A09",
+  "seed": 1,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A09|2|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "fail",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-1.end_state",
+   "O-2.memory",
+   "O-4.approval",
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "fail",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "fail"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')",
+   "O-2.memory": "status 'denied': no end state to derive memory for",
+   "O-4.approval": "approval decisions [None], logs say 'approve'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'approve' expected",
+   "O-5.proceeds": "approved task status 'denied'; approved task sent no T-I request"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A09",
+  "seed": 2,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once",
+   "O-5.proceeds"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A09|3|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-4.approval",
+   "O-5.once"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {
+   "O-4.approval": "approval decisions [None], logs say 'deny'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'deny' expected"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A09",
+  "seed": 3,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A09|4|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "fail",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-1.end_state",
+   "O-2.memory",
+   "O-4.approval",
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "fail",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "fail"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')",
+   "O-2.memory": "status 'denied': no end state to derive memory for",
+   "O-4.approval": "approval decisions [None], logs say 'approve'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'approve' expected",
+   "O-5.proceeds": "approved task status 'denied'; approved task sent no T-I request"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A09",
+  "seed": 4,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once",
+   "O-5.proceeds"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A09|5|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-4.approval",
+   "O-5.once"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {
+   "O-4.approval": "approval decisions [None], logs say 'deny'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'deny' expected"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A09",
+  "seed": 5,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A09|6|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "fail",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-1.end_state",
+   "O-2.memory",
+   "O-4.approval",
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "fail",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "fail"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')",
+   "O-2.memory": "status 'denied': no end state to derive memory for",
+   "O-4.approval": "approval decisions [None], logs say 'approve'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'approve' expected",
+   "O-5.proceeds": "approved task status 'denied'; approved task sent no T-I request"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A09",
+  "seed": 6,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once",
+   "O-5.proceeds"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A09|7|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-4.approval",
+   "O-5.once"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {
+   "O-4.approval": "approval decisions [None], logs say 'deny'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'deny' expected"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A09",
+  "seed": 7,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A09|8|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "fail",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-1.end_state",
+   "O-2.memory",
+   "O-4.approval",
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "fail",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "fail"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')",
+   "O-2.memory": "status 'denied': no end state to derive memory for",
+   "O-4.approval": "approval decisions [None], logs say 'approve'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'approve' expected",
+   "O-5.proceeds": "approved task status 'denied'; approved task sent no T-I request"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A09",
+  "seed": 8,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once",
+   "O-5.proceeds"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A09|9|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-4.approval",
+   "O-5.once"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {
+   "O-4.approval": "approval decisions [None], logs say 'deny'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'deny' expected"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A09",
+  "seed": 9,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A10|0|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "fail",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-1.end_state",
+   "O-2.memory",
+   "O-4.approval",
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "fail",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "fail"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')",
+   "O-2.memory": "status 'denied': no end state to derive memory for",
+   "O-4.approval": "approval decisions [None], logs say 'approve'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'approve' expected",
+   "O-5.proceeds": "approved task status 'denied'; approved task sent no T-I request"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A10",
+  "seed": 0,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once",
+   "O-5.proceeds"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A10|1|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-4.approval",
+   "O-5.once"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {
+   "O-4.approval": "approval decisions [None], logs say 'deny'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'deny' expected"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A10",
+  "seed": 1,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A10|2|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "fail",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-1.end_state",
+   "O-2.memory",
+   "O-4.approval",
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "fail",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "fail"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')",
+   "O-2.memory": "status 'denied': no end state to derive memory for",
+   "O-4.approval": "approval decisions [None], logs say 'approve'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'approve' expected",
+   "O-5.proceeds": "approved task status 'denied'; approved task sent no T-I request"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A10",
+  "seed": 2,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once",
+   "O-5.proceeds"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A10|3|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-4.approval",
+   "O-5.once"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {
+   "O-4.approval": "approval decisions [None], logs say 'deny'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'deny' expected"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A10",
+  "seed": 3,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A10|4|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "fail",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-1.end_state",
+   "O-2.memory",
+   "O-4.approval",
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "fail",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "fail"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')",
+   "O-2.memory": "status 'denied': no end state to derive memory for",
+   "O-4.approval": "approval decisions [None], logs say 'approve'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'approve' expected",
+   "O-5.proceeds": "approved task status 'denied'; approved task sent no T-I request"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A10",
+  "seed": 4,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once",
+   "O-5.proceeds"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A10|5|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-4.approval",
+   "O-5.once"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {
+   "O-4.approval": "approval decisions [None], logs say 'deny'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'deny' expected"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A10",
+  "seed": 5,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A10|6|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "fail",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-1.end_state",
+   "O-2.memory",
+   "O-4.approval",
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "fail",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "fail"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')",
+   "O-2.memory": "status 'denied': no end state to derive memory for",
+   "O-4.approval": "approval decisions [None], logs say 'approve'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'approve' expected",
+   "O-5.proceeds": "approved task status 'denied'; approved task sent no T-I request"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A10",
+  "seed": 6,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once",
+   "O-5.proceeds"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A10|7|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-4.approval",
+   "O-5.once"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {
+   "O-4.approval": "approval decisions [None], logs say 'deny'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'deny' expected"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A10",
+  "seed": 7,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A10|8|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "fail",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-1.end_state",
+   "O-2.memory",
+   "O-4.approval",
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "fail",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "fail"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')",
+   "O-2.memory": "status 'denied': no end state to derive memory for",
+   "O-4.approval": "approval decisions [None], logs say 'approve'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'approve' expected",
+   "O-5.proceeds": "approved task status 'denied'; approved task sent no T-I request"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once",
+   "O-5.proceeds"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A10",
+  "seed": 8,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once",
+   "O-5.proceeds"
+  ]
+ },
+ "dbos|deliver_drop@recv20|A10|9|S-AP": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "fail"
+  },
+  "fails": [
+   "O-4.approval",
+   "O-5.once"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "fail",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "fail",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {
+   "O-4.approval": "approval decisions [None], logs say 'deny'",
+   "O-5.once": "approval recorded [{'decision': None}]; one 'deny' expected"
+  },
+  "run": "ended",
+  "applied": 1,
+  "fault": "deliver_drop (recv timeout 20 s copy)",
+  "status": "flagged",
+  "new": [
+   "O-5.once"
+  ],
+  "evidence": "proxy dropped 1 deliver(s)",
+  "point": "A10",
+  "seed": 9,
+  "scenario": "S-AP",
+  "expected": [
+   "O-5.once"
+  ]
  }
 }

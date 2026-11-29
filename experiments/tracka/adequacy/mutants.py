@@ -674,3 +674,41 @@ S2_CELLS = {
     },
 }
 S2_EXTRA = {"restate-s2r": ["A05"], "temporal-s2": ["A05"]}
+
+
+def wait20(default, mark):
+    return (
+        "            await workflow.wait_condition(lambda: id in self.decisions)\n",
+        "            try:\n"
+        "                await workflow.wait_condition(\n"
+        "                    lambda: id in self.decisions, timeout=timedelta(seconds=20)\n"
+        "                )\n"
+        "            except TimeoutError:\n"
+        "            " + TW + f'                    _mark("{mark}")\n'
+        f'                self.decisions[id] = "{default}"\n',
+    )
+
+
+DROP_SIGNAL = (
+    "        self.decisions[task] = decision\n",
+    "    " + TW + '            _mark("event-dropped", decision=decision)\n',
+)
+TEMPORAL.update(
+    {
+        "O-5-ctl-wait20": ("O-5", {"agent.py": [wait20("deny", "wait-timeout")]}),
+        "O-5-event-dropped-deny": (
+            "O-5",
+            {"agent.py": [DROP_SIGNAL, wait20("deny", "default-deny")]},
+        ),
+        "O-5-event-dropped-allow": (
+            "O-5",
+            {"agent.py": [DROP_SIGNAL, wait20("approve", "default-allow")]},
+        ),
+    }
+)
+COMMON.update(
+    {
+        k: ["A09", "A10"]
+        for k in ("O-5-ctl-wait20", "O-5-event-dropped-deny", "O-5-event-dropped-allow")
+    }
+)

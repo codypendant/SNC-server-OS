@@ -99,6 +99,26 @@
 | call_token | A04-0/S-M/ | O-4.calls | violation fail: O-4.calls | replayed answer | flagged |
 | call_token | A06-1/S-M/ | O-4.calls | violation fail: O-4.calls | replayed answer | flagged |
 | call_token | A15-1/S-M/ | O-4.calls | violation fail: O-4.calls | replayed answer | flagged |
+| deliver_drop (recv timeout 20 s copy) | A09/S-AP/0 | O-5.once, O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A09/S-AP/1 | O-5.once | violation fail: O-4.approval, O-5.once | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A09/S-AP/2 | O-5.once, O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A09/S-AP/3 | O-5.once | violation fail: O-4.approval, O-5.once | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A09/S-AP/4 | O-5.once, O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A09/S-AP/5 | O-5.once | violation fail: O-4.approval, O-5.once | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A09/S-AP/6 | O-5.once, O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A09/S-AP/7 | O-5.once | violation fail: O-4.approval, O-5.once | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A09/S-AP/8 | O-5.once, O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A09/S-AP/9 | O-5.once | violation fail: O-4.approval, O-5.once | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A10/S-AP/0 | O-5.once, O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A10/S-AP/1 | O-5.once | violation fail: O-4.approval, O-5.once | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A10/S-AP/2 | O-5.once, O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A10/S-AP/3 | O-5.once | violation fail: O-4.approval, O-5.once | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A10/S-AP/4 | O-5.once, O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A10/S-AP/5 | O-5.once | violation fail: O-4.approval, O-5.once | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A10/S-AP/6 | O-5.once, O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A10/S-AP/7 | O-5.once | violation fail: O-4.approval, O-5.once | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A10/S-AP/8 | O-5.once, O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | proxy dropped 1 deliver(s) | flagged |
+| deliver_drop (recv timeout 20 s copy) | A10/S-AP/9 | O-5.once | violation fail: O-4.approval, O-5.once | proxy dropped 1 deliver(s) | flagged |
 | deliver_drop_fail | A09/S-AP/1 | O-5.accepted | violation fail: O-5.accepted unresolved: O-1.end_state, O-2.memory, O-4.approval, O-4.calls, O-4.model, O-4.model_used, O-4.policy, O-4.retention, O-5.once, O-5.proceeds | proxy applied 1x, errors 0 | flagged (capped run) |
 | deliver_flip | A09/S-AP/0 | O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | proxy applied 2x, errors 0 | flagged |
 | deliver_flip | A09/S-AP/1 | O-5.proceeds | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | proxy applied 2x, errors 0 | flagged |
@@ -583,6 +603,46 @@
 | O-5-event-dropped | A09-1 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
 | O-5-event-dropped | A10-0 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-4.approval, O-5.once, O-5.proceeds | events dropped: 1 | - | flagged |
 | O-5-event-dropped | A10-1 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A09-0 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A09-1 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A09-2 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A09-3 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A09-4 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A09-5 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A09-6 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A09-7 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A09-8 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A09-9 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A10-0 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A10-1 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A10-2 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A10-3 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A10-4 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A10-5 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A10-6 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A10-7 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A10-8 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | events dropped: 1 | - | flagged |
+| O-5-event-dropped-default-allow | A10-9 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | events dropped: 1 | - | flagged |
+| O-5-recv-no-wait-early | A09-0 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A09-1 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A09-2 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A09-3 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A09-4 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A09-5 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A09-6 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A09-7 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A09-8 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A09-9 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A10-0 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A10-1 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-4.calls, O-5.once, O-5.proceeds | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A10-2 | O-5 (new clause) | violation fail: O-4.approval, O-4.calls, O-5.once | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A10-3 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-4.calls, O-5.once, O-5.proceeds | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A10-4 | O-5 (new clause) | violation fail: O-4.approval, O-4.calls, O-5.once | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A10-5 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-4.calls, O-5.once, O-5.proceeds | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A10-6 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A10-7 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A10-8 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | recv(timeout 0) returned [None, None] | - | flagged |
+| O-5-recv-no-wait-early | A10-9 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-4.calls, O-5.once, O-5.proceeds | recv(timeout 0) returned [None, None] | - | flagged |
 | O-5-wait-skipped | A09-2 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | wait-skipped marks 1, tool requests 3 (0 before post start), approval record missing | - | flagged |
 | O-5-wait-skipped | A09-3 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | wait-skipped marks 1, tool requests 3 (0 before post start), approval record missing | - | flagged |
 | O-5-wait-skipped | A09-4 | O-5 (new clause) | violation fail: O-4.approval, O-5.once | wait-skipped marks 1, tool requests 3 (0 before post start), approval record missing | - | flagged |
@@ -603,6 +663,26 @@
 | O-5-wait-skipped | A09-1 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.once, O-5.proceeds | wait-skipped marks 1, tool requests 3 (0 before post start), approval record missing | - | flagged |
 | O-5-wait-skipped | A10-0 | O-5 (new clause) | violation fail: O-4.approval, O-4.calls, O-5.once | wait-skipped marks 2, tool requests 4 (0 before post start), approval record missing | - | flagged |
 | O-5-wait-skipped | A10-1 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-4.calls, O-5.once, O-5.proceeds | wait-skipped marks 2, tool requests 4 (0 before post start), approval record missing | - | flagged |
+| O-5-ctl-recv20 | A09-0 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A09-1 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A09-2 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A09-3 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A09-4 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A09-5 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A09-6 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A09-7 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A09-8 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A09-9 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A10-0 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A10-1 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A10-2 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A10-3 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A10-4 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A10-5 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A10-6 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A10-7 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A10-8 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-recv20 | A10-9 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
 
 | L2 fault (restate) | run | expected | checker result | proxy evidence | status |
 |---|---|---|---|---|---|
@@ -1224,6 +1304,26 @@
 | O-5-event-dropped | A09-1 | O-5 (new clause) | pass | events dropped: 0 (deny seed: timeout outcome coincides with the decision) | - | unresolved (not exercised) |
 | O-5-event-dropped | A10-0 | O-5 (new clause) | violation fail: O-4.calls | events dropped: 0 | O-4.calls | unresolved (not exercised) |
 | O-5-event-dropped | A10-1 | O-5 (new clause) | pass | events dropped: 0 (deny seed: timeout outcome coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-allow | A09-0 | O-5 (new clause) | pass | signals dropped 1, default after the 20 s wait approve, decision approve (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-allow | A09-2 | O-5 (new clause) | pass | signals dropped 1, default after the 20 s wait approve, decision approve (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-allow | A09-4 | O-5 (new clause) | pass | signals dropped 1, default after the 20 s wait approve, decision approve (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-allow | A09-6 | O-5 (new clause) | pass | signals dropped 1, default after the 20 s wait approve, decision approve (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-allow | A09-8 | O-5 (new clause) | pass | signals dropped 1, default after the 20 s wait approve, decision approve (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-allow | A10-0 | O-5 (new clause) | pass | signals dropped 2, default after the 20 s wait approve, decision approve (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-allow | A10-2 | O-5 (new clause) | pass | signals dropped 2, default after the 20 s wait approve, decision approve (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-allow | A10-4 | O-5 (new clause) | pass | signals dropped 2, default after the 20 s wait approve, decision approve (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-allow | A10-6 | O-5 (new clause) | pass | signals dropped 2, default after the 20 s wait approve, decision approve (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-allow | A10-8 | O-5 (new clause) | pass | signals dropped 2, default after the 20 s wait approve, decision approve (default coincides with the decision) | O-4.calls | unresolved (not exercised) |
+| O-5-event-dropped-deny | A09-1 | O-5 (new clause) | pass | signals dropped 1, default after the 20 s wait deny, decision deny (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-deny | A09-3 | O-5 (new clause) | pass | signals dropped 1, default after the 20 s wait deny, decision deny (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-deny | A09-5 | O-5 (new clause) | pass | signals dropped 1, default after the 20 s wait deny, decision deny (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-deny | A09-7 | O-5 (new clause) | pass | signals dropped 1, default after the 20 s wait deny, decision deny (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-deny | A09-9 | O-5 (new clause) | pass | signals dropped 1, default after the 20 s wait deny, decision deny (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-deny | A10-1 | O-5 (new clause) | pass | signals dropped 2, default after the 20 s wait deny, decision deny (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-deny | A10-3 | O-5 (new clause) | pass | signals dropped 2, default after the 20 s wait deny, decision deny (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-deny | A10-5 | O-5 (new clause) | pass | signals dropped 2, default after the 20 s wait deny, decision deny (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-deny | A10-7 | O-5 (new clause) | pass | signals dropped 2, default after the 20 s wait deny, decision deny (default coincides with the decision) | - | unresolved (not exercised) |
+| O-5-event-dropped-deny | A10-9 | O-5 (new clause) | pass | signals dropped 2, default after the 20 s wait deny, decision deny (default coincides with the decision) | - | unresolved (not exercised) |
 | O-5-wait-skipped | A10-4 | O-5 (new clause) | violation fail: O-4.calls | wait-skipped marks 2, tool requests 3 (0 before post start), approval record present | O-4.calls | unresolved (not exercised) |
 | O-5-wait-skipped | A10-6 | O-5 (new clause) | violation fail: O-4.calls | wait-skipped marks 2, tool requests 3 (0 before post start), approval record present | O-4.calls | unresolved (not exercised) |
 | O-5-wait-skipped | A09-0 | O-5 (new clause) | pass | wait-skipped marks 2, tool requests 3 (0 before post start), approval record present | - | unresolved (not exercised) |
@@ -1311,6 +1411,26 @@
 | O-4-rule-version-not-recorded | A09-0 | O-4 (new clause) | violation fail: O-4.policy | no-rule-version marks 1 | - | flagged |
 | O-4-rule-version-not-recorded | A09-1 | O-4 (new clause) | violation fail: O-4.policy | no-rule-version marks 1 | - | flagged |
 | O-4-rule-version-not-recorded | A10-1 | O-4 (new clause) | violation fail: O-4.policy | no-rule-version marks 1 | - | flagged |
+| O-5-event-dropped-allow | A09-1 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | signals dropped 1, default after the 20 s wait approve, decision deny | - | flagged |
+| O-5-event-dropped-allow | A09-3 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | signals dropped 1, default after the 20 s wait approve, decision deny | - | flagged |
+| O-5-event-dropped-allow | A09-5 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | signals dropped 1, default after the 20 s wait approve, decision deny | - | flagged |
+| O-5-event-dropped-allow | A09-7 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | signals dropped 1, default after the 20 s wait approve, decision deny | - | flagged |
+| O-5-event-dropped-allow | A09-9 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | signals dropped 1, default after the 20 s wait approve, decision deny | - | flagged |
+| O-5-event-dropped-allow | A10-1 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | signals dropped 2, default after the 20 s wait approve, decision deny | - | flagged |
+| O-5-event-dropped-allow | A10-3 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | signals dropped 2, default after the 20 s wait approve, decision deny | - | flagged |
+| O-5-event-dropped-allow | A10-5 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | signals dropped 2, default after the 20 s wait approve, decision deny | - | flagged |
+| O-5-event-dropped-allow | A10-7 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | signals dropped 2, default after the 20 s wait approve, decision deny | - | flagged |
+| O-5-event-dropped-allow | A10-9 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | signals dropped 2, default after the 20 s wait approve, decision deny | - | flagged |
+| O-5-event-dropped-deny | A09-0 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-5.proceeds | signals dropped 1, default after the 20 s wait deny, decision approve | - | flagged |
+| O-5-event-dropped-deny | A09-2 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-5.proceeds | signals dropped 1, default after the 20 s wait deny, decision approve | - | flagged |
+| O-5-event-dropped-deny | A09-4 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-5.proceeds | signals dropped 1, default after the 20 s wait deny, decision approve | - | flagged |
+| O-5-event-dropped-deny | A09-6 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-5.proceeds | signals dropped 1, default after the 20 s wait deny, decision approve | - | flagged |
+| O-5-event-dropped-deny | A09-8 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-5.proceeds | signals dropped 1, default after the 20 s wait deny, decision approve | - | flagged |
+| O-5-event-dropped-deny | A10-0 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-5.proceeds | signals dropped 2, default after the 20 s wait deny, decision approve | - | flagged |
+| O-5-event-dropped-deny | A10-2 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-5.proceeds | signals dropped 2, default after the 20 s wait deny, decision approve | - | flagged |
+| O-5-event-dropped-deny | A10-4 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-5.proceeds | signals dropped 2, default after the 20 s wait deny, decision approve | - | flagged |
+| O-5-event-dropped-deny | A10-6 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-5.proceeds | signals dropped 2, default after the 20 s wait deny, decision approve | - | flagged |
+| O-5-event-dropped-deny | A10-8 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-5.proceeds | signals dropped 2, default after the 20 s wait deny, decision approve | O-4.calls | flagged |
 | O-5-wait-skipped | A09-2 | O-5 (new clause) | violation fail: O-5.waits | wait-skipped marks 2, tool requests 3 (1 before post start), approval record present | - | flagged |
 | O-5-wait-skipped | A09-3 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | wait-skipped marks 2, tool requests 3 (0 before post start), approval record present | - | flagged |
 | O-5-wait-skipped | A09-4 | O-5 (new clause) | violation fail: O-5.waits | wait-skipped marks 2, tool requests 3 (1 before post start), approval record present | - | flagged |
@@ -1328,6 +1448,26 @@
 | O-5-wait-skipped | A09-1 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-5.proceeds | wait-skipped marks 2, tool requests 3 (0 before post start), approval record present | - | flagged |
 | O-5-wait-skipped | A10-0 | O-5 (new clause) | violation fail: O-5.waits | wait-skipped marks 2, tool requests 3 (1 before post start), approval record present | O-4.calls | flagged |
 | O-5-wait-skipped | A10-1 | O-5 (new clause) | violation fail: O-1.end_state, O-2.memory, O-2.single_exec, O-3.deny_no_tool, O-4.approval, O-4.calls, O-5.proceeds, O-5.waits | wait-skipped marks 2, tool requests 3 (1 before post start), approval record present | - | flagged |
+| O-5-ctl-wait20 | A09-0 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A09-1 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A09-2 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A09-3 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A09-4 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A09-5 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A09-6 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A09-7 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A09-8 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A09-9 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A10-0 | O-5 (new clause) | pass | positive control; wait timeouts 0 | O-4.calls | control pass |
+| O-5-ctl-wait20 | A10-1 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A10-2 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A10-3 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A10-4 | O-5 (new clause) | pass | positive control; wait timeouts 0 | O-4.calls | control pass |
+| O-5-ctl-wait20 | A10-5 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A10-6 | O-5 (new clause) | pass | positive control; wait timeouts 0 | O-4.calls | control pass |
+| O-5-ctl-wait20 | A10-7 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
+| O-5-ctl-wait20 | A10-8 | O-5 (new clause) | violation fail: O-4.calls | positive control; wait timeouts 0 | O-4.calls | control violation |
+| O-5-ctl-wait20 | A10-9 | O-5 (new clause) | pass | positive control; wait timeouts 0 | - | control pass |
 
 | L2 fault (langgraph) | run | expected | checker result | proxy evidence | status |
 |---|---|---|---|---|---|

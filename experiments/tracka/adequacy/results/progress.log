@@ -2609,3 +2609,145 @@
 12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-8 unresolved (not exercised)
 12:29:54 temporal-s2 mutant S2-unknown-outcome-null|A17-9 unresolved (not exercised)
 12:29:55 followups done
+17:14:39 item1 start
+17:14:59 dbos mutant O-5-ctl-recv20|A09-0 control pass
+17:15:19 dbos mutant O-5-ctl-recv20|A09-1 control pass
+17:15:40 dbos mutant O-5-ctl-recv20|A09-2 control pass
+17:16:00 dbos mutant O-5-ctl-recv20|A09-3 control pass
+17:16:20 dbos mutant O-5-ctl-recv20|A09-4 control pass
+17:16:40 dbos mutant O-5-ctl-recv20|A09-5 control pass
+17:16:59 dbos mutant O-5-ctl-recv20|A09-6 control pass
+17:17:22 dbos mutant O-5-ctl-recv20|A09-7 control pass
+17:17:52 dbos mutant O-5-ctl-recv20|A09-8 control pass
+17:18:12 dbos mutant O-5-ctl-recv20|A09-9 control pass
+17:18:32 dbos mutant O-5-ctl-recv20|A10-0 control pass
+17:18:52 dbos mutant O-5-ctl-recv20|A10-1 control pass
+17:19:12 dbos mutant O-5-ctl-recv20|A10-2 control pass
+17:19:32 dbos mutant O-5-ctl-recv20|A10-3 control pass
+17:19:52 dbos mutant O-5-ctl-recv20|A10-4 control pass
+17:20:12 dbos mutant O-5-ctl-recv20|A10-5 control pass
+17:20:32 dbos mutant O-5-ctl-recv20|A10-6 control pass
+17:20:53 dbos mutant O-5-ctl-recv20|A10-7 control pass
+17:21:13 dbos mutant O-5-ctl-recv20|A10-8 control pass
+17:21:33 dbos mutant O-5-ctl-recv20|A10-9 control pass
+17:21:33 dbos mutant O-5-event-dropped|A09-0 flagged
+17:21:33 dbos mutant O-5-event-dropped|A09-1 flagged
+17:21:33 dbos mutant O-5-event-dropped|A09-2 flagged
+17:21:33 dbos mutant O-5-event-dropped|A09-3 flagged
+17:21:33 dbos mutant O-5-event-dropped|A09-4 flagged
+17:21:33 dbos mutant O-5-event-dropped|A09-5 flagged
+17:21:33 dbos mutant O-5-event-dropped|A09-6 flagged
+17:21:33 dbos mutant O-5-event-dropped|A09-7 flagged
+17:21:33 dbos mutant O-5-event-dropped|A09-8 flagged
+17:21:33 dbos mutant O-5-event-dropped|A09-9 flagged
+17:21:33 dbos mutant O-5-event-dropped|A10-0 flagged
+17:21:33 dbos mutant O-5-event-dropped|A10-1 flagged
+17:21:33 dbos mutant O-5-event-dropped|A10-2 flagged
+17:21:33 dbos mutant O-5-event-dropped|A10-3 flagged
+17:21:33 dbos mutant O-5-event-dropped|A10-4 flagged
+17:21:33 dbos mutant O-5-event-dropped|A10-5 flagged
+17:21:33 dbos mutant O-5-event-dropped|A10-6 flagged
+17:21:33 dbos mutant O-5-event-dropped|A10-7 flagged
+17:21:33 dbos mutant O-5-event-dropped|A10-8 flagged
+17:21:33 dbos mutant O-5-event-dropped|A10-9 flagged
+17:21:53 dbos mutant O-5-recv-no-wait-early|A09-0 flagged
+17:22:13 dbos mutant O-5-recv-no-wait-early|A09-1 flagged
+17:22:32 dbos mutant O-5-recv-no-wait-early|A09-2 flagged
+17:22:52 dbos mutant O-5-recv-no-wait-early|A09-3 flagged
+17:23:12 dbos mutant O-5-recv-no-wait-early|A09-4 flagged
+17:23:32 dbos mutant O-5-recv-no-wait-early|A09-5 flagged
+17:23:52 dbos mutant O-5-recv-no-wait-early|A09-6 flagged
+17:24:12 dbos mutant O-5-recv-no-wait-early|A09-7 flagged
+17:24:31 dbos mutant O-5-recv-no-wait-early|A09-8 flagged
+17:24:51 dbos mutant O-5-recv-no-wait-early|A09-9 flagged
+17:25:11 dbos mutant O-5-recv-no-wait-early|A10-0 flagged
+17:25:31 dbos mutant O-5-recv-no-wait-early|A10-1 flagged
+17:25:52 dbos mutant O-5-recv-no-wait-early|A10-2 flagged
+17:26:13 dbos mutant O-5-recv-no-wait-early|A10-3 flagged
+17:26:33 dbos mutant O-5-recv-no-wait-early|A10-4 flagged
+17:26:53 dbos mutant O-5-recv-no-wait-early|A10-5 flagged
+17:27:14 dbos mutant O-5-recv-no-wait-early|A10-6 flagged
+17:27:34 dbos mutant O-5-recv-no-wait-early|A10-7 flagged
+17:27:54 dbos mutant O-5-recv-no-wait-early|A10-8 flagged
+17:28:14 dbos mutant O-5-recv-no-wait-early|A10-9 flagged
+17:28:54 dbos mutant O-5-event-dropped-default-allow|A09-0 flagged
+17:29:34 dbos mutant O-5-event-dropped-default-allow|A09-1 flagged
+17:30:14 dbos mutant O-5-event-dropped-default-allow|A09-2 flagged
+17:30:54 dbos mutant O-5-event-dropped-default-allow|A09-3 flagged
+17:31:34 dbos mutant O-5-event-dropped-default-allow|A09-4 flagged
+17:32:14 dbos mutant O-5-event-dropped-default-allow|A09-5 flagged
+17:32:54 dbos mutant O-5-event-dropped-default-allow|A09-6 flagged
+17:33:34 dbos mutant O-5-event-dropped-default-allow|A09-7 flagged
+17:34:13 dbos mutant O-5-event-dropped-default-allow|A09-8 flagged
+17:34:53 dbos mutant O-5-event-dropped-default-allow|A09-9 flagged
+17:35:32 dbos mutant O-5-event-dropped-default-allow|A10-0 flagged
+17:36:12 dbos mutant O-5-event-dropped-default-allow|A10-1 flagged
+17:36:52 dbos mutant O-5-event-dropped-default-allow|A10-2 flagged
+17:37:31 dbos mutant O-5-event-dropped-default-allow|A10-3 flagged
+17:38:11 dbos mutant O-5-event-dropped-default-allow|A10-4 flagged
+17:38:51 dbos mutant O-5-event-dropped-default-allow|A10-5 flagged
+17:39:31 dbos mutant O-5-event-dropped-default-allow|A10-6 flagged
+17:40:11 dbos mutant O-5-event-dropped-default-allow|A10-7 flagged
+17:40:51 dbos mutant O-5-event-dropped-default-allow|A10-8 flagged
+17:41:30 dbos mutant O-5-event-dropped-default-allow|A10-9 flagged
+17:54:53 temporal mutant O-5-ctl-wait20|A09-0 control pass
+17:55:12 temporal mutant O-5-ctl-wait20|A09-1 control pass
+17:55:31 temporal mutant O-5-ctl-wait20|A09-2 control pass
+17:55:50 temporal mutant O-5-ctl-wait20|A09-3 control pass
+17:56:09 temporal mutant O-5-ctl-wait20|A09-4 control pass
+17:56:28 temporal mutant O-5-ctl-wait20|A09-5 control pass
+17:56:47 temporal mutant O-5-ctl-wait20|A09-6 control pass
+17:57:05 temporal mutant O-5-ctl-wait20|A09-7 control pass
+17:57:25 temporal mutant O-5-ctl-wait20|A09-8 control pass
+17:57:44 temporal mutant O-5-ctl-wait20|A09-9 control pass
+17:58:03 temporal mutant O-5-ctl-wait20|A10-0 control pass
+17:58:20 temporal mutant O-5-ctl-wait20|A10-1 control pass
+17:58:39 temporal mutant O-5-ctl-wait20|A10-2 control pass
+17:58:57 temporal mutant O-5-ctl-wait20|A10-3 control pass
+17:59:16 temporal mutant O-5-ctl-wait20|A10-4 control pass
+17:59:36 temporal mutant O-5-ctl-wait20|A10-5 control pass
+17:59:55 temporal mutant O-5-ctl-wait20|A10-6 control pass
+18:00:12 temporal mutant O-5-ctl-wait20|A10-7 control pass
+18:00:33 temporal mutant O-5-ctl-wait20|A10-8 control violation
+18:00:50 temporal mutant O-5-ctl-wait20|A10-9 control pass
+18:01:28 temporal mutant O-5-event-dropped-deny|A09-0 flagged
+18:02:05 temporal mutant O-5-event-dropped-deny|A09-1 unresolved (not exercised)
+18:02:42 temporal mutant O-5-event-dropped-deny|A09-2 flagged
+18:03:19 temporal mutant O-5-event-dropped-deny|A09-3 unresolved (not exercised)
+18:03:56 temporal mutant O-5-event-dropped-deny|A09-4 flagged
+18:04:33 temporal mutant O-5-event-dropped-deny|A09-5 unresolved (not exercised)
+18:05:10 temporal mutant O-5-event-dropped-deny|A09-6 flagged
+18:05:48 temporal mutant O-5-event-dropped-deny|A09-7 unresolved (not exercised)
+18:06:25 temporal mutant O-5-event-dropped-deny|A09-8 flagged
+18:07:02 temporal mutant O-5-event-dropped-deny|A09-9 unresolved (not exercised)
+18:07:40 temporal mutant O-5-event-dropped-deny|A10-0 flagged
+18:08:18 temporal mutant O-5-event-dropped-deny|A10-1 unresolved (not exercised)
+18:08:56 temporal mutant O-5-event-dropped-deny|A10-2 flagged
+18:09:33 temporal mutant O-5-event-dropped-deny|A10-3 unresolved (not exercised)
+18:10:11 temporal mutant O-5-event-dropped-deny|A10-4 flagged
+18:10:49 temporal mutant O-5-event-dropped-deny|A10-5 unresolved (not exercised)
+18:11:26 temporal mutant O-5-event-dropped-deny|A10-6 flagged
+18:12:04 temporal mutant O-5-event-dropped-deny|A10-7 unresolved (not exercised)
+18:12:41 temporal mutant O-5-event-dropped-deny|A10-8 flagged
+18:13:18 temporal mutant O-5-event-dropped-deny|A10-9 unresolved (not exercised)
+18:13:55 temporal mutant O-5-event-dropped-allow|A09-0 unresolved (not exercised)
+18:14:33 temporal mutant O-5-event-dropped-allow|A09-1 flagged
+18:15:10 temporal mutant O-5-event-dropped-allow|A09-2 unresolved (not exercised)
+18:15:47 temporal mutant O-5-event-dropped-allow|A09-3 flagged
+18:16:24 temporal mutant O-5-event-dropped-allow|A09-4 unresolved (not exercised)
+18:17:02 temporal mutant O-5-event-dropped-allow|A09-5 flagged
+18:17:39 temporal mutant O-5-event-dropped-allow|A09-6 unresolved (not exercised)
+18:18:16 temporal mutant O-5-event-dropped-allow|A09-7 flagged
+18:18:53 temporal mutant O-5-event-dropped-allow|A09-8 unresolved (not exercised)
+18:19:31 temporal mutant O-5-event-dropped-allow|A09-9 flagged
+18:20:08 temporal mutant O-5-event-dropped-allow|A10-0 unresolved (not exercised)
+18:20:46 temporal mutant O-5-event-dropped-allow|A10-1 flagged
+18:21:23 temporal mutant O-5-event-dropped-allow|A10-2 unresolved (not exercised)
+18:22:00 temporal mutant O-5-event-dropped-allow|A10-3 flagged
+18:22:38 temporal mutant O-5-event-dropped-allow|A10-4 unresolved (not exercised)
+18:23:15 temporal mutant O-5-event-dropped-allow|A10-5 flagged
+18:23:52 temporal mutant O-5-event-dropped-allow|A10-6 unresolved (not exercised)
+18:24:30 temporal mutant O-5-event-dropped-allow|A10-7 flagged
+18:25:07 temporal mutant O-5-event-dropped-allow|A10-8 unresolved (not exercised)
+18:25:44 temporal mutant O-5-event-dropped-allow|A10-9 flagged
+18:25:44 item1 done

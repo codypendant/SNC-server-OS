@@ -49,10 +49,10 @@ CASES = [
 ]
 
 
-def wrapper(arm, fault):
-    real = ARMS[arm]
+def wrapper(arm, fault, real=None, tag=""):
+    real = real or ARMS[arm]
     cfg = json.loads((real / "arm.json").read_text())
-    d = BUILD / "arms" / f"l2-{arm}-{fault}"
+    d = BUILD / "arms" / f"l2-{arm}-{fault}{tag}"
     d.mkdir(parents=True, exist_ok=True)
     px = [PY, str(ADQ / "proxy.py"), fault, str(real)]
     for k in CMDS:
@@ -198,10 +198,59 @@ def replay(arm):
     save(f"l2-{arm}", {**done, **out})
 
 
+def short(arm="dbos", mid="O-5-ctl-recv20"):
+    from . import l3
+
+    ctls = load(f"l3-{arm}")
+    done = load(f"l2-{arm}") or {}
+    d = wrapper(arm, "deliver_drop", l3.build(arm, mid), "-recv20")
+    jobs = [c for c in l3.spec(arm)[2] if c[0] in ("A09", "A10")]
+
+    def go(cell):
+        key = f"{arm}|deliver_drop@recv20|{cell[0]}|{cell[1]}|{cell[2]}"
+        if key in done and done[key]["run"] in ("ended", "cap"):
+            res = done[key]
+        else:
+            out = run(d, f"l2-{arm}-deliver_drop-recv20", *cell)
+            res = check(out["R"]) if out.get("R") else {"verdict": "driver-error"}
+            notes = read(f"{out['R']}/logs/adequacy.jsonl") if out.get("R") else []
+            res.update(run=out.get("status"), applied=len(notes), fault="deliver_drop")
+            shutil.rmtree(out["R"], ignore_errors=True)
+        ctl = ctls[f"{mid}|{l3.tail(cell)}"]
+        new = [c for c in res.get("fails", []) if c.startswith("O-5.")]
+        new = [c for c in new if c not in ctl["fails"]]
+        ok = ctl["verdict"] == "pass"
+        res["status"] = (
+            f"no-credit (control {ctl['verdict']})"
+            if not ok
+            else (
+                "unresolved (proxy not applied)"
+                if not res.get("applied")
+                else (
+                    "flagged"
+                    if new and res["run"] == "ended"
+                    else "unresolved (cap)" if res["run"] == "cap" else "miss"
+                )
+            )
+        )
+        exp = ["O-5.once"] + (["O-5.proceeds"] if cell[1] % 2 == 0 else [])
+        res.update(point=cell[0], seed=cell[1], scenario=cell[2], expected=exp)
+        res.update(fault="deliver_drop (recv timeout 20 s copy)", new=new)
+        res["evidence"] = f"proxy dropped {res.get('applied', 0)} deliver(s)"
+        log(key, res["status"], res.get("fails"), res["evidence"])
+        return key, res
+
+    for key, res in pmap(go, jobs):
+        done[key] = res
+        save(f"l2-{arm}", done)
+
+
 def main():
     arm = sys.argv[1]
     if sys.argv[2:] == ["replay"]:
         return replay(arm)
+    if sys.argv[2:] == ["short"]:
+        return short(arm)
     only = set(sys.argv[2:])
     cases = CASES if arm == "dbos" else LIVE if arm != "snc" else LIVE[:1]
     jobs = [
