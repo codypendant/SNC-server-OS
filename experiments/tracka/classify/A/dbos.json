@@ -1,0 +1,916 @@
+{
+ "arm": "dbos",
+ "tree": "ec71cbed268463a4817a721fd0d4c7dea8c8fc15",
+ "files": {
+  "app.py": {
+   "1": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "2": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "3": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "4": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "5": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "7": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "8": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "10": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "12": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "14": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "17": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "18": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "19": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "20": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "21": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "22": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "23": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "24": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "25": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "26": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "27": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "30": {
+    "label": "not N",
+    "why": "model call as a DBOS step; input derived, not stored"
+   },
+   "31": {
+    "label": "not N",
+    "why": "model call as a DBOS step; input derived, not stored"
+   },
+   "32": {
+    "label": "not N",
+    "why": "model call as a DBOS step; input derived, not stored"
+   },
+   "33": {
+    "label": "not N",
+    "why": "model call as a DBOS step; input derived, not stored"
+   },
+   "34": {
+    "label": "not N",
+    "why": "model call as a DBOS step; input derived, not stored"
+   },
+   "35": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "38": {
+    "label": "not N",
+    "why": "policy decision as a DBOS step"
+   },
+   "39": {
+    "label": "not N",
+    "why": "policy decision as a DBOS step"
+   },
+   "40": {
+    "label": "not N",
+    "why": "policy decision as a DBOS step"
+   },
+   "41": {
+    "label": "not N",
+    "why": "policy decision as a DBOS step"
+   },
+   "42": {
+    "label": "not N",
+    "why": "policy decision as a DBOS step"
+   },
+   "43": {
+    "label": "not N",
+    "why": "policy decision as a DBOS step"
+   },
+   "44": {
+    "label": "not N",
+    "why": "policy decision as a DBOS step"
+   },
+   "45": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "48": {
+    "label": "not N",
+    "why": "approval request as a DBOS step"
+   },
+   "49": {
+    "label": "not N",
+    "why": "approval request as a DBOS step"
+   },
+   "50": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "53": {
+    "label": "not N",
+    "why": "tool call as a DBOS step; T-F token from engine dequeued_at"
+   },
+   "54": {
+    "label": "not N",
+    "why": "tool call as a DBOS step; T-F token from engine dequeued_at"
+   },
+   "55": {
+    "label": "not N",
+    "why": "tool call as a DBOS step; T-F token from engine dequeued_at"
+   },
+   "56": {
+    "label": "not N",
+    "why": "tool call as a DBOS step; T-F token from engine dequeued_at"
+   },
+   "57": {
+    "label": "not N",
+    "why": "tool call as a DBOS step; T-F token from engine dequeued_at"
+   },
+   "58": {
+    "label": "not N",
+    "why": "tool call as a DBOS step; T-F token from engine dequeued_at"
+   },
+   "59": {
+    "label": "not N",
+    "why": "tool call as a DBOS step; T-F token from engine dequeued_at"
+   },
+   "60": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "63": {
+    "label": "not N",
+    "why": "owner call as a DBOS step"
+   },
+   "64": {
+    "label": "not N",
+    "why": "owner call as a DBOS step"
+   },
+   "65": {
+    "label": "not N",
+    "why": "owner call as a DBOS step"
+   },
+   "66": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "69": {
+    "label": "not N",
+    "why": "child workflow with max_recovery_attempts, engine feature"
+   },
+   "70": {
+    "label": "not N",
+    "why": "child workflow with max_recovery_attempts, engine feature"
+   },
+   "71": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "74": {
+    "label": "not N",
+    "why": "T-N retry/owner logic inside workflow code (scenario logic, not a scan)"
+   },
+   "75": {
+    "label": "not N",
+    "why": "T-N retry/owner logic inside workflow code (scenario logic, not a scan)"
+   },
+   "76": {
+    "label": "not N",
+    "why": "T-N retry/owner logic inside workflow code (scenario logic, not a scan)"
+   },
+   "77": {
+    "label": "not N",
+    "why": "T-N retry/owner logic inside workflow code (scenario logic, not a scan)"
+   },
+   "78": {
+    "label": "not N",
+    "why": "T-N retry/owner logic inside workflow code (scenario logic, not a scan)"
+   },
+   "79": {
+    "label": "not N",
+    "why": "T-N retry/owner logic inside workflow code (scenario logic, not a scan)"
+   },
+   "80": {
+    "label": "not N",
+    "why": "T-N retry/owner logic inside workflow code (scenario logic, not a scan)"
+   },
+   "81": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "84": {
+    "label": "not N",
+    "why": "app-table write of agent memory and task status (application data)"
+   },
+   "85": {
+    "label": "not N",
+    "why": "app-table write of agent memory and task status (application data)"
+   },
+   "86": {
+    "label": "not N",
+    "why": "app-table write of agent memory and task status (application data)"
+   },
+   "87": {
+    "label": "not N",
+    "why": "app-table write of agent memory and task status (application data)"
+   },
+   "88": {
+    "label": "not N",
+    "why": "app-table write of agent memory and task status (application data)"
+   },
+   "89": {
+    "label": "not N",
+    "why": "app-table write of agent memory and task status (application data)"
+   },
+   "90": {
+    "label": "not N",
+    "why": "app-table write of agent memory and task status (application data)"
+   },
+   "91": {
+    "label": "not N",
+    "why": "app-table write of agent memory and task status (application data)"
+   },
+   "92": {
+    "label": "not N",
+    "why": "app-table write of agent memory and task status (application data)"
+   },
+   "93": {
+    "label": "not N",
+    "why": "app-table write of agent memory and task status (application data)"
+   },
+   "94": {
+    "label": "not N",
+    "why": "app-table write of agent memory and task status (application data)"
+   },
+   "95": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "98": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "99": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "100": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "101": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "102": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "103": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "104": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "105": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "106": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "107": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "108": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "109": {
+    "label": "not N",
+    "why": "DBOS workflow body; recv for approval (engine feature)"
+   },
+   "110": {
+    "label": "not N",
+    "why": "scenario logic"
+   },
+   "113": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration, process stays up"
+   },
+   "114": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration, process stays up"
+   },
+   "115": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration, process stays up"
+   },
+   "116": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration, process stays up"
+   },
+   "117": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration, process stays up"
+   },
+   "120": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration, process stays up"
+   },
+   "121": {
+    "label": "not N",
+    "why": "scenario logic"
+   }
+  },
+  "arm.json": {
+   "1": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "2": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "3": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "4": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "5": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "6": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "7": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "8": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "9": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "10": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "11": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "12": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "13": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "14": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "15": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "16": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "17": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "18": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "19": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "20": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "21": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "22": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "23": {
+    "label": "not N",
+    "why": "configuration manifest"
+   },
+   "24": {
+    "label": "not N",
+    "why": "configuration manifest"
+   }
+  },
+  "arm.py": {
+   "1": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "2": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "3": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "4": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "5": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "7": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "9": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "10": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "11": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "12": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "15": {
+    "label": "not N",
+    "why": "canonical JSON and deterministic model input (no stored copy)"
+   },
+   "16": {
+    "label": "not N",
+    "why": "canonical JSON and deterministic model input (no stored copy)"
+   },
+   "19": {
+    "label": "not N",
+    "why": "canonical JSON and deterministic model input (no stored copy)"
+   },
+   "20": {
+    "label": "not N",
+    "why": "canonical JSON and deterministic model input (no stored copy)"
+   },
+   "23": {
+    "label": "not N",
+    "why": "engine and DBOS client construction"
+   },
+   "24": {
+    "label": "not N",
+    "why": "engine and DBOS client construction"
+   },
+   "27": {
+    "label": "not N",
+    "why": "engine and DBOS client construction"
+   },
+   "28": {
+    "label": "not N",
+    "why": "engine and DBOS client construction"
+   },
+   "30": {
+    "label": "not N",
+    "why": "engine and DBOS client construction"
+   },
+   "33": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "34": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "36": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "37": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "38": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "39": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "40": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "41": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "42": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "43": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "44": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "45": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "46": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "47": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "48": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "49": {
+    "label": "not N",
+    "why": "DBOS migrations plus DDL for agent memory and task tables (application data)"
+   },
+   "52": {
+    "label": "not N",
+    "why": "enqueue on a partitioned DBOS queue (engine feature)"
+   },
+   "53": {
+    "label": "not N",
+    "why": "enqueue on a partitioned DBOS queue (engine feature)"
+   },
+   "54": {
+    "label": "not N",
+    "why": "enqueue on a partitioned DBOS queue (engine feature)"
+   },
+   "55": {
+    "label": "not N",
+    "why": "enqueue on a partitioned DBOS queue (engine feature)"
+   },
+   "56": {
+    "label": "not N",
+    "why": "enqueue on a partitioned DBOS queue (engine feature)"
+   },
+   "57": {
+    "label": "not N",
+    "why": "enqueue on a partitioned DBOS queue (engine feature)"
+   },
+   "58": {
+    "label": "not N",
+    "why": "enqueue on a partitioned DBOS queue (engine feature)"
+   },
+   "59": {
+    "label": "not N",
+    "why": "enqueue on a partitioned DBOS queue (engine feature)"
+   },
+   "60": {
+    "label": "not N",
+    "why": "enqueue on a partitioned DBOS queue (engine feature)"
+   },
+   "61": {
+    "label": "not N",
+    "why": "enqueue on a partitioned DBOS queue (engine feature)"
+   },
+   "62": {
+    "label": "not N",
+    "why": "enqueue on a partitioned DBOS queue (engine feature)"
+   },
+   "65": {
+    "label": "not N",
+    "why": "DBOS send with idempotency key (engine feature)"
+   },
+   "66": {
+    "label": "not N",
+    "why": "DBOS send with idempotency key (engine feature)"
+   },
+   "69": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "70": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "71": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "72": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "73": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "74": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "75": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "76": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "77": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "78": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "79": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "80": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "81": {
+    "label": "not N",
+    "why": "state read from app tables (application data)"
+   },
+   "84": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "85": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "86": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "87": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "88": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "89": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "90": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "91": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "92": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "93": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "94": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "95": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "96": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "97": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "98": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "99": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "100": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "101": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "102": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "103": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "104": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "105": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "106": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "107": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "108": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "109": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "110": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "111": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "112": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "113": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "114": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "115": {
+    "label": "not N",
+    "why": "reconstruct from DBOS step outputs (engine history)"
+   },
+   "118": {
+    "label": "not N",
+    "why": "reconstruct helper reading child workflow steps and inputs (engine history)"
+   },
+   "119": {
+    "label": "not N",
+    "why": "reconstruct helper reading child workflow steps and inputs (engine history)"
+   },
+   "120": {
+    "label": "not N",
+    "why": "reconstruct helper reading child workflow steps and inputs (engine history)"
+   },
+   "121": {
+    "label": "not N",
+    "why": "reconstruct helper reading child workflow steps and inputs (engine history)"
+   },
+   "122": {
+    "label": "not N",
+    "why": "reconstruct helper reading child workflow steps and inputs (engine history)"
+   },
+   "123": {
+    "label": "not N",
+    "why": "reconstruct helper reading child workflow steps and inputs (engine history)"
+   },
+   "124": {
+    "label": "not N",
+    "why": "reconstruct helper reading child workflow steps and inputs (engine history)"
+   },
+   "125": {
+    "label": "not N",
+    "why": "reconstruct helper reading child workflow steps and inputs (engine history)"
+   },
+   "128": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "129": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "130": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "131": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "133": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "134": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "135": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "136": {
+    "label": "not N",
+    "why": "command dispatch"
+   }
+  }
+ }
+}

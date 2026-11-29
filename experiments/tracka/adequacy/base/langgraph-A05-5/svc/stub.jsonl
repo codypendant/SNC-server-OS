@@ -1,0 +1,6 @@
+{"agent": "A", "body": "{\"agent\":\"A\",\"prompt\":\"plan T\",\"task\":\"T\"}", "body_sha256": "a9a5b217367b5b2918e709c9630d333cde6c5aa440743cca2cf4f7668b73d27d", "invocation_id": "T:model:1", "kind": "request", "request_id": "rid-7eaa38c0b92747e7943f06afe58051ca", "retry_of": null, "t": 14014504638829, "task": "T"}
+{"kind": "reply", "output_sha256": "f567b7daa729c5973326e0eebba41608d8b0bed53aef9aee7025f637cc7917d3", "request_id": "rid-7eaa38c0b92747e7943f06afe58051ca", "t": 14014505390514}
+{"kind": "delivered", "request_id": "rid-7eaa38c0b92747e7943f06afe58051ca", "t": 14014505871727}
+{"agent": "A", "body": "{\"agent\":\"A\",\"prompt\":\"plan T\",\"task\":\"T\"}", "body_sha256": "a9a5b217367b5b2918e709c9630d333cde6c5aa440743cca2cf4f7668b73d27d", "invocation_id": "T:model:2", "kind": "request", "request_id": "rid-51b3dd647519406f9ca1469678620b33", "retry_of": "T:model:1", "t": 14015025883930, "task": "T"}
+{"kind": "reply", "output_sha256": "9781bb7a159d941df1e9bcaf98d97f70506c11293e101de2906a6af5a57ae7a9", "request_id": "rid-51b3dd647519406f9ca1469678620b33", "t": 14015026417676}
+{"kind": "delivered", "request_id": "rid-51b3dd647519406f9ca1469678620b33", "t": 14015026740710}

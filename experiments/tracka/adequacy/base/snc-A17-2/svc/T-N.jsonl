@@ -1,0 +1,6 @@
+{"agent": "A", "args": {"op": "perform T-N", "task": "T", "tool": "T-N"}, "attempt": 1, "call_id": "TN.e1", "epoch": 1, "key": "A:T:T-N", "kind": "request", "t": 18206558717428, "task": null, "token": 1}
+{"agent": "A", "args": {"op": "perform T-N", "task": "T", "tool": "T-N"}, "attempt": 2, "call_id": "TN.e1", "epoch": 2, "key": "A:T:T-N", "kind": "request", "t": 18220620992712, "task": null, "token": 2}
+{"attempt": 2, "call_id": "TN.e1", "key": "A:T:T-N", "kind": "effect", "result": {"effect": "T-N-1"}, "t": 18220621357152, "token": 2}
+{"attempt": 2, "call_id": "TN.e1", "key": "A:T:T-N", "kind": "delivered", "t": 18220621647589}
+{"attempt": 1, "call_id": "TN.e1", "key": "A:T:T-N", "kind": "effect", "result": {"effect": "T-N-2"}, "t": 18220625534596, "token": 1}
+{"attempt": 1, "call_id": "TN.e1", "key": "A:T:T-N", "kind": "delivered", "t": 18220625971765}

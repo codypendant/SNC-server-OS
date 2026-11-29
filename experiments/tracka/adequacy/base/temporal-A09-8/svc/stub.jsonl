@@ -1,0 +1,3 @@
+{"agent": "A", "body": "{\"agent\":\"A\",\"prompt\":\"plan T-I, T-F, T-N\",\"task\":\"T\"}", "body_sha256": "f4d655335ad2d3e1e010d09ba893991b1a17c613546ee5c39668c14ae88d64f8", "invocation_id": "agent-A:T:model:1", "kind": "request", "request_id": "rid-aa695b772efc40ce8a4fa0073a66f278", "retry_of": null, "t": 11538124336452, "task": "T"}
+{"kind": "reply", "output_sha256": "7c7158c1855fae04d974e6684ee7517674ccae33b112799fdc5041b62b6e5d28", "request_id": "rid-aa695b772efc40ce8a4fa0073a66f278", "t": 11538124974212}
+{"kind": "delivered", "request_id": "rid-aa695b772efc40ce8a4fa0073a66f278", "t": 11538125408456}

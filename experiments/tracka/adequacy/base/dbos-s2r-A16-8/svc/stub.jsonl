@@ -1,0 +1,3 @@
+{"agent": "A", "body": "{\"agent\":\"A\",\"prompt\":\"Plan task T for A.\",\"task\":\"T\"}", "body_sha256": "fdf47af41515ecaad3a616b40495a85b48c29bdad223b4f3c5eb6d61a5391244", "invocation_id": "T:model", "kind": "request", "request_id": "rid-410fbe607fa64464875dfcd39538dbd4", "retry_of": null, "t": 22030017648240, "task": "T"}
+{"kind": "reply", "output_sha256": "4c406e07b5201d41585898486bd1bdb385f6b5bae72abd180a357a4c4a344c07", "request_id": "rid-410fbe607fa64464875dfcd39538dbd4", "t": 22030018358244}
+{"kind": "delivered", "request_id": "rid-410fbe607fa64464875dfcd39538dbd4", "t": 22030018866891}

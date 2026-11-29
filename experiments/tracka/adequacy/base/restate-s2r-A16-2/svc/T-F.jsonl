@@ -1,0 +1,5 @@
+{"agent": "A", "args": {"reply": "rid-e1a6f53147c0432a8667cf2cb9971f2c", "ti": "T-I-1"}, "attempt": 1, "call_id": "T:T-F", "key": "T:T-F", "kind": "request", "t": 25516640595866, "task": "T", "token": 1}
+{"agent": "A", "args": {"reply": "rid-e1a6f53147c0432a8667cf2cb9971f2c", "ti": "T-I-1"}, "attempt": 2, "call_id": "T:T-F", "key": "T:T-F", "kind": "request", "t": 25532962508304, "task": "T", "token": 2}
+{"attempt": 2, "call_id": "T:T-F", "key": "T:T-F", "kind": "effect", "result": {"effect": "T-F-1"}, "t": 25532963011490, "token": 2}
+{"attempt": 2, "call_id": "T:T-F", "key": "T:T-F", "kind": "delivered", "t": 25532963561141}
+{"attempt": 1, "call_id": "T:T-F", "key": "T:T-F", "kind": "rejected_stale", "result": {"highest": 2}, "t": 25532970055979, "token": 1}

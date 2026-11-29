@@ -1,0 +1,51 @@
+{
+ "dbos-s2r": {
+  "lines": {
+   "python": 212,
+   "json": 21
+  },
+  "N": {
+   "python": 18
+  },
+  "agree_on_N": 0.9473684210526315,
+  "missing_labels": [],
+  "either_N": 19,
+  "both_N": 18
+ },
+ "restate-s2r": {
+  "lines": {
+   "toml": 10,
+   "json": 19,
+   "shell": 20,
+   "rust": 280
+  },
+  "N": {},
+  "agree_on_N": null,
+  "missing_labels": [],
+  "either_N": 0,
+  "both_N": 0
+ },
+ "langgraph-s2r": {
+  "lines": {
+   "json": 20,
+   "python": 256
+  },
+  "N": {},
+  "agree_on_N": null,
+  "missing_labels": [],
+  "either_N": 0,
+  "both_N": 0
+ },
+ "temporal-s2": {
+  "lines": {
+   "python": 310,
+   "json": 26,
+   "shell": 15
+  },
+  "N": {},
+  "agree_on_N": null,
+  "missing_labels": [],
+  "either_N": 0,
+  "both_N": 0
+ }
+}

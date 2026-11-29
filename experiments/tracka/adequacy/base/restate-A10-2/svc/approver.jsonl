@@ -1,0 +1,5 @@
+{"action": "T-I,T-F,T-N", "awakeable": "sign_15bQJVy0-hTdPQRx2U_aOiZYfu9s8oqqcAAAAEQ", "kind": "request", "t": 9170464980556, "task": "T"}
+{"action": "T-I,T-F,T-N", "decision": "approve", "exit": 0, "kind": "posted", "start": 9170465936462, "t": 9170485198822, "task": "T"}
+{"action": "T-I,T-F,T-N", "kind": "delivered", "t": 9170486988112, "task": "T"}
+{"action": "T-I,T-F,T-N", "awakeable": "sign_15bQJVy0-hTdPQRx2U_aOiZYfu9s8oqqcAAAAEQ", "kind": "request", "t": 9171764660867, "task": "T"}
+{"action": "T-I,T-F,T-N", "kind": "delivered", "t": 9171768923019, "task": "T"}

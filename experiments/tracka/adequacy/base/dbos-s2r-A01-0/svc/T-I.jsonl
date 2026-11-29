@@ -1,0 +1,3 @@
+{"agent": "A", "args": {"reply": "rid-80ce08fb4f8947dd969d16b13b5982ea"}, "attempt": 1795937514857, "call_id": "T:T-I", "key": "T:T-I", "kind": "request", "t": 20646311697603, "task": "T", "token": null}
+{"attempt": 1795937514857, "call_id": "T:T-I", "key": "T:T-I", "kind": "effect", "result": {"effect": "T-I-1"}, "t": 20646312164270, "token": null}
+{"attempt": 1795937514857, "call_id": "T:T-I", "key": "T:T-I", "kind": "delivered", "t": 20646312464378}

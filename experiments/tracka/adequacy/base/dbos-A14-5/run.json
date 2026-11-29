@@ -1,0 +1,16 @@
+{
+ "point": "A14",
+ "scenario": "S-M",
+ "kind": "zombie_takeover",
+ "boundary": "model",
+ "varies": "zombie_first",
+ "seed": 5,
+ "seed_string": "tracka:8a0f787304e6b9df2fdf3a2a93f24ab83f34db84:A14:5",
+ "arm": "dbos",
+ "ports": {
+  "pg": 30394,
+  "svc": 30395,
+  "arm": 30396
+ },
+ "unsupported": []
+}

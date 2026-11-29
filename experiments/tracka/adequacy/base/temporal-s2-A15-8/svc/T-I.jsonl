@@ -1,0 +1,6 @@
+{"agent": "A", "args": {"reply": "rid-7eb90d0505ad48298e099c5eddf172ff"}, "attempt": 1, "call_id": "T:T-I", "key": "agent-A:T:T-I", "kind": "request", "t": 29182570414921, "task": "T", "token": 1795946051147422990}
+{"agent": "A", "args": {"reply": "rid-7eb90d0505ad48298e099c5eddf172ff"}, "attempt": 2, "call_id": "T:T-I", "key": "agent-A:T:T-I", "kind": "request", "t": 29191634160965, "task": "T", "token": 1795946060182908831}
+{"attempt": 2, "call_id": "T:T-I", "key": "agent-A:T:T-I", "kind": "effect", "result": {"effect": "T-I-1"}, "t": 29191634605339, "token": 1795946060182908831}
+{"attempt": 2, "call_id": "T:T-I", "key": "agent-A:T:T-I", "kind": "delivered", "t": 29191635031279}
+{"attempt": 1, "call_id": "T:T-I", "key": "agent-A:T:T-I", "kind": "duplicate", "result": {"effect": "T-I-1"}, "t": 29191641888074, "token": 1795946051147422990}
+{"attempt": 1, "call_id": "T:T-I", "key": "agent-A:T:T-I", "kind": "delivered", "t": 29191642807860}

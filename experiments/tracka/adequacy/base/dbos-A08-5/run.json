@@ -1,0 +1,16 @@
+{
+ "point": "A08",
+ "scenario": "S-M",
+ "kind": "kill_after_reply",
+ "boundary": "T-N",
+ "varies": "delay_ms=1",
+ "seed": 5,
+ "seed_string": "tracka:8a0f787304e6b9df2fdf3a2a93f24ab83f34db84:A08:5",
+ "arm": "dbos",
+ "ports": {
+  "pg": 15698,
+  "svc": 15699,
+  "arm": 15700
+ },
+ "unsupported": []
+}

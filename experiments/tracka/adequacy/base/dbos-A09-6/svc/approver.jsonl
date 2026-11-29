@@ -1,0 +1,4 @@
+{"action": "T-I,T-F,T-N", "kind": "request", "t": 1776869767107, "task": "T"}
+{"action": "T-I,T-F,T-N", "decision": "approve", "exit": 0, "kind": "posted", "start": 1776893228618, "t": 1777459250935, "task": "T"}
+{"action": "T-I,T-F,T-N", "kind": "request", "t": 1779054188465, "task": "T"}
+{"action": "T-I,T-F,T-N", "kind": "delivered", "t": 1779054966830, "task": "T"}

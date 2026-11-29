@@ -1,0 +1,12 @@
+{
+  "ref": "arms/ref",
+  "dbos": "arms/dbos",
+  "restate": "arms/restate",
+  "temporal": "arms/temporal",
+  "langgraph": "arms/langgraph",
+  "snc": "arms/snc",
+  "dbos-s2r": "arms/dbos-s2r",
+  "restate-s2r": "arms/restate-s2r",
+  "temporal-s2": "arms/temporal-s2",
+  "langgraph-s2r": "arms/langgraph-s2r"
+}

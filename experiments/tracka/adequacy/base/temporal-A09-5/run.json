@@ -1,0 +1,16 @@
+{
+ "point": "A09",
+ "scenario": "S-AP",
+ "kind": "kill_at_approval",
+ "boundary": "approver",
+ "varies": "deny",
+ "seed": 5,
+ "seed_string": "tracka:8a0f787304e6b9df2fdf3a2a93f24ab83f34db84:A09:5",
+ "arm": "temporal",
+ "ports": {
+  "pg": 21638,
+  "svc": 21639,
+  "arm": 21640
+ },
+ "unsupported": []
+}

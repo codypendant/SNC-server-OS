@@ -1,0 +1,916 @@
+{
+ "arm": "dbos",
+ "tree": "ec71cbe",
+ "files": {
+  "app.py": {
+   "1": {
+    "label": "not N",
+    "why": "imports, constants, DBOS datasource handle"
+   },
+   "2": {
+    "label": "not N",
+    "why": "imports, constants, DBOS datasource handle"
+   },
+   "3": {
+    "label": "not N",
+    "why": "imports, constants, DBOS datasource handle"
+   },
+   "4": {
+    "label": "not N",
+    "why": "imports, constants, DBOS datasource handle"
+   },
+   "5": {
+    "label": "not N",
+    "why": "imports, constants, DBOS datasource handle"
+   },
+   "7": {
+    "label": "not N",
+    "why": "imports, constants, DBOS datasource handle"
+   },
+   "8": {
+    "label": "not N",
+    "why": "imports, constants, DBOS datasource handle"
+   },
+   "10": {
+    "label": "not N",
+    "why": "imports, constants, DBOS datasource handle"
+   },
+   "12": {
+    "label": "not N",
+    "why": "imports, constants, DBOS datasource handle"
+   },
+   "14": {
+    "label": "not N",
+    "why": "imports, constants, DBOS datasource handle"
+   },
+   "17": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "18": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "19": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "20": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "21": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "22": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "23": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "24": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "25": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "26": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "27": {
+    "label": "not N",
+    "why": "HTTP helper for the shared services (scenario logic)"
+   },
+   "30": {
+    "label": "not N",
+    "why": "DBOS step: model call; output is a DBOS step output"
+   },
+   "31": {
+    "label": "not N",
+    "why": "DBOS step: model call; output is a DBOS step output"
+   },
+   "32": {
+    "label": "not N",
+    "why": "DBOS step: model call; output is a DBOS step output"
+   },
+   "33": {
+    "label": "not N",
+    "why": "DBOS step: model call; output is a DBOS step output"
+   },
+   "34": {
+    "label": "not N",
+    "why": "DBOS step: model call; output is a DBOS step output"
+   },
+   "35": {
+    "label": "not N",
+    "why": "DBOS step: model call; output is a DBOS step output"
+   },
+   "38": {
+    "label": "not N",
+    "why": "DBOS step: policy decision (scenario logic)"
+   },
+   "39": {
+    "label": "not N",
+    "why": "DBOS step: policy decision (scenario logic)"
+   },
+   "40": {
+    "label": "not N",
+    "why": "DBOS step: policy decision (scenario logic)"
+   },
+   "41": {
+    "label": "not N",
+    "why": "DBOS step: policy decision (scenario logic)"
+   },
+   "42": {
+    "label": "not N",
+    "why": "DBOS step: policy decision (scenario logic)"
+   },
+   "43": {
+    "label": "not N",
+    "why": "DBOS step: policy decision (scenario logic)"
+   },
+   "44": {
+    "label": "not N",
+    "why": "DBOS step: policy decision (scenario logic)"
+   },
+   "45": {
+    "label": "not N",
+    "why": "DBOS step: policy decision (scenario logic)"
+   },
+   "48": {
+    "label": "not N",
+    "why": "DBOS step: approval request"
+   },
+   "49": {
+    "label": "not N",
+    "why": "DBOS step: approval request"
+   },
+   "50": {
+    "label": "not N",
+    "why": "DBOS step: approval request"
+   },
+   "53": {
+    "label": "not N",
+    "why": "DBOS step: tool call; T-F token from engine workflow status (dequeued_at)"
+   },
+   "54": {
+    "label": "not N",
+    "why": "DBOS step: tool call; T-F token from engine workflow status (dequeued_at)"
+   },
+   "55": {
+    "label": "not N",
+    "why": "DBOS step: tool call; T-F token from engine workflow status (dequeued_at)"
+   },
+   "56": {
+    "label": "not N",
+    "why": "DBOS step: tool call; T-F token from engine workflow status (dequeued_at)"
+   },
+   "57": {
+    "label": "not N",
+    "why": "DBOS step: tool call; T-F token from engine workflow status (dequeued_at)"
+   },
+   "58": {
+    "label": "not N",
+    "why": "DBOS step: tool call; T-F token from engine workflow status (dequeued_at)"
+   },
+   "59": {
+    "label": "not N",
+    "why": "DBOS step: tool call; T-F token from engine workflow status (dequeued_at)"
+   },
+   "60": {
+    "label": "not N",
+    "why": "DBOS step: tool call; T-F token from engine workflow status (dequeued_at)"
+   },
+   "63": {
+    "label": "not N",
+    "why": "DBOS step: owner call (scenario's required owner call)"
+   },
+   "64": {
+    "label": "not N",
+    "why": "DBOS step: owner call (scenario's required owner call)"
+   },
+   "65": {
+    "label": "not N",
+    "why": "DBOS step: owner call (scenario's required owner call)"
+   },
+   "66": {
+    "label": "not N",
+    "why": "DBOS step: owner call (scenario's required owner call)"
+   },
+   "69": {
+    "label": "not N",
+    "why": "child workflow for T-N, max_recovery_attempts config (engine feature)"
+   },
+   "70": {
+    "label": "not N",
+    "why": "child workflow for T-N, max_recovery_attempts config (engine feature)"
+   },
+   "71": {
+    "label": "not N",
+    "why": "child workflow for T-N, max_recovery_attempts config (engine feature)"
+   },
+   "74": {
+    "label": "not N",
+    "why": "workflow-code resend rule for T-N via engine child workflows and owner answer (scenario logic, inside the workflow)"
+   },
+   "75": {
+    "label": "not N",
+    "why": "workflow-code resend rule for T-N via engine child workflows and owner answer (scenario logic, inside the workflow)"
+   },
+   "76": {
+    "label": "not N",
+    "why": "workflow-code resend rule for T-N via engine child workflows and owner answer (scenario logic, inside the workflow)"
+   },
+   "77": {
+    "label": "not N",
+    "why": "workflow-code resend rule for T-N via engine child workflows and owner answer (scenario logic, inside the workflow)"
+   },
+   "78": {
+    "label": "not N",
+    "why": "workflow-code resend rule for T-N via engine child workflows and owner answer (scenario logic, inside the workflow)"
+   },
+   "79": {
+    "label": "not N",
+    "why": "workflow-code resend rule for T-N via engine child workflows and owner answer (scenario logic, inside the workflow)"
+   },
+   "80": {
+    "label": "not N",
+    "why": "workflow-code resend rule for T-N via engine child workflows and owner answer (scenario logic, inside the workflow)"
+   },
+   "81": {
+    "label": "not N",
+    "why": "workflow-code resend rule for T-N via engine child workflows and owner answer (scenario logic, inside the workflow)"
+   },
+   "84": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "85": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "86": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "87": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "88": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "89": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "90": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "91": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "92": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "93": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "94": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "95": {
+    "label": "not N",
+    "why": "datasource transaction writing agent memory and task status (application data)"
+   },
+   "98": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "99": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "100": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "101": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "102": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "103": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "104": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "105": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "106": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "107": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "108": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "109": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "110": {
+    "label": "not N",
+    "why": "the task workflow: steps, DBOS.recv for approval (engine features, scenario logic)"
+   },
+   "113": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration with partition_concurrency, keep process alive"
+   },
+   "114": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration with partition_concurrency, keep process alive"
+   },
+   "115": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration with partition_concurrency, keep process alive"
+   },
+   "116": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration with partition_concurrency, keep process alive"
+   },
+   "117": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration with partition_concurrency, keep process alive"
+   },
+   "120": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration with partition_concurrency, keep process alive"
+   },
+   "121": {
+    "label": "not N",
+    "why": "DBOS launch, queue registration with partition_concurrency, keep process alive"
+   }
+  },
+  "arm.json": {
+   "1": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "2": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "3": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "4": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "5": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "6": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "7": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "8": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "9": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "10": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "11": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "12": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "13": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "14": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "15": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "16": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "17": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "18": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "19": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "20": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "21": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "22": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "23": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "24": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   }
+  },
+  "arm.py": {
+   "1": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "2": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "3": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "4": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "5": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "7": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "9": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "10": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "11": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "12": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "15": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "16": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "19": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "20": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "23": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "24": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "27": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "28": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "30": {
+    "label": "not N",
+    "why": "imports, config, canonical JSON, deterministic model input, client helpers"
+   },
+   "33": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "34": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "36": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "37": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "38": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "39": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "40": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "41": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "42": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "43": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "44": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "45": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "46": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "47": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "48": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "49": {
+    "label": "not N",
+    "why": "setup: DBOS migrations; agent and task app tables (application data: agent memory and task state)"
+   },
+   "52": {
+    "label": "not N",
+    "why": "submit: enqueue on DBOS partitioned queue with workflow id (engine feature)"
+   },
+   "53": {
+    "label": "not N",
+    "why": "submit: enqueue on DBOS partitioned queue with workflow id (engine feature)"
+   },
+   "54": {
+    "label": "not N",
+    "why": "submit: enqueue on DBOS partitioned queue with workflow id (engine feature)"
+   },
+   "55": {
+    "label": "not N",
+    "why": "submit: enqueue on DBOS partitioned queue with workflow id (engine feature)"
+   },
+   "56": {
+    "label": "not N",
+    "why": "submit: enqueue on DBOS partitioned queue with workflow id (engine feature)"
+   },
+   "57": {
+    "label": "not N",
+    "why": "submit: enqueue on DBOS partitioned queue with workflow id (engine feature)"
+   },
+   "58": {
+    "label": "not N",
+    "why": "submit: enqueue on DBOS partitioned queue with workflow id (engine feature)"
+   },
+   "59": {
+    "label": "not N",
+    "why": "submit: enqueue on DBOS partitioned queue with workflow id (engine feature)"
+   },
+   "60": {
+    "label": "not N",
+    "why": "submit: enqueue on DBOS partitioned queue with workflow id (engine feature)"
+   },
+   "61": {
+    "label": "not N",
+    "why": "submit: enqueue on DBOS partitioned queue with workflow id (engine feature)"
+   },
+   "62": {
+    "label": "not N",
+    "why": "submit: enqueue on DBOS partitioned queue with workflow id (engine feature)"
+   },
+   "65": {
+    "label": "not N",
+    "why": "deliver: DBOS send with idempotency key (engine feature)"
+   },
+   "66": {
+    "label": "not N",
+    "why": "deliver: DBOS send with idempotency key (engine feature)"
+   },
+   "69": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "70": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "71": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "72": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "73": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "74": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "75": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "76": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "77": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "78": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "79": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "80": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "81": {
+    "label": "not N",
+    "why": "state: read agent memory and task status from app tables"
+   },
+   "84": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "85": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "86": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "87": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "88": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "89": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "90": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "91": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "92": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "93": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "94": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "95": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "96": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "97": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "98": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "99": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "100": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "101": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "102": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "103": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "104": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "105": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "106": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "107": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "108": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "109": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "110": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "111": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "112": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "113": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "114": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "115": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "118": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "119": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "120": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "121": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "122": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "123": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "124": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "125": {
+    "label": "not N",
+    "why": "reconstruct: read DBOS workflow inputs and step outputs via DBOSClient (engine history), recompute deterministic model input"
+   },
+   "128": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "129": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "130": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "131": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "133": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "134": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "135": {
+    "label": "not N",
+    "why": "command dispatch"
+   },
+   "136": {
+    "label": "not N",
+    "why": "command dispatch"
+   }
+  }
+ }
+}

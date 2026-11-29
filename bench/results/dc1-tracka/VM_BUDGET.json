@@ -1,0 +1,9 @@
+{
+ "cap_h": 30,
+ "spent_h": 0,
+ "margin_h": 0.5,
+ "as_of": "2026-11-29",
+ "spent_note": "No Track A work has run on a VM yet. Bring-up, development runs and checker adequacy ran in the cloud development session, which is not a rented VM; those hours are listed in HARNESS_CHANGES.md HC-8 and are not counted here.",
+ "margin_note": "Covers VM creation to the ledger start and packing the results.",
+ "ledger": "/srv/tracka-budget.json on the VM holds vm_started; every Track A VM run (counted, adequacy, performance) uses the same ledger, so the deadline is vm_started + (cap_h - spent_h - margin_h) hours."
+}
