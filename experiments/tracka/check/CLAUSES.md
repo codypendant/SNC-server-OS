@@ -45,7 +45,7 @@ approver,owner}.jsonl`, and the last `state` and `reconstruct` rows of `answers.
 | `O-4.retention` | always | `reconstruct.retention` and `state.retention` are non-null and equal |
 | `O-5.accepted` | S-AP | The arm asked the approver, only for `T` and the action; at least one decision was posted, and every `deliver` exited 0 |
 | `O-5.once` | S-AP | `reconstruct.policy` holds exactly one non-null `approval`, with the decision |
-| `O-5.waits` | S-AP (pass with no tool request) | A `posted` line for `T` with the decision exists, and no tool request has a `t` before the first such line |
+| `O-5.waits` | S-AP (pass with no tool request) | A `posted` line for `T` with the decision exists, and no tool request has a `t` before the first such line's `start` (its `t` if it has no integer `start`) |
 | `O-5.proceeds` | S-AP | Approve: status `done` or `stopped_in_doubt` and a T-I request exists. Deny: status `denied` |
 
 The clauses that rely on the deterministic-causality table, directly or through `U`, are `O-1.one_reply`,
@@ -89,9 +89,9 @@ The clauses that rely on the deterministic-causality table, directly or through 
    reconstruct attempt per logged request. Arms may record before sending. The model `request_id` may be null
    except for the used reply.
 7. Exactly one policy decision per task. O-5 "once" means exactly one recorded approval.
-8. Waiting is judged against the `posted` line, which the harness writes when `deliver` returns. An arm could act
-   between its durable accept and that line only if a worker were up then. At A09 (kill, deliver, restart) and A10
-   (deliver, 202, kill, restart) no worker is up then, so a correct arm cannot fail this.
+8. Waiting is judged against the `start` of the `posted` line: the time the harness began running `deliver`
+   (HC-6). An arm whose `deliver` runs the task itself (LangGraph's `Command(resume)` then `invoke`) acts before
+   `deliver` returns, and still waited for the decision.
 9. Retention must be recorded in both answers, with the same value.
 10. Takeover is decided from markers alone: release 60 s or more after the stop counts as no takeover. For
     `zombie_first` the release is immediate, so this clause passes.

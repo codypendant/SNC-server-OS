@@ -537,6 +537,15 @@ class Violations(unittest.TestCase):
         for c in ("O-1.one_reply", "O-2.single_exec", "O-2.memory"):
             self.assertEqual(st[c], "pass", (c, st))
 
+    def test_waits_judged_from_deliver_start(self):
+        d = s_ap(0)
+        p = next(x for x in d["svc"]["approver"] if x["kind"] == "posted")
+        last = max(x["t"] for x in d["svc"]["T-I"])
+        p["start"], p["t"] = p["t"], last + 1
+        self.assertEqual(status(run(d))["O-5.waits"], "pass")
+        p["start"] = last + 1
+        self.assertEqual(status(run(d))["O-5.waits"], "fail")
+
     def test_in_doubt_without_owner(self):
         d = in_doubt()
         d["svc"]["owner"] = []

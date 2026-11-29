@@ -303,8 +303,10 @@ class Run:
                 return
             self.posted.add((task, action))
         decision = "deny" if self.seed % 2 else "approve"
+        start = jlog.now()
         rc, _ = self.oneshot("deliver", [task, action, decision])
         rec = {"task": task, "action": action, "decision": decision, "exit": rc}
+        rec["start"] = start
         jlog.append(self.R / "svc" / "approver.jsonl", {"kind": "posted", **rec})
         self.mark("posted", **rec)
 

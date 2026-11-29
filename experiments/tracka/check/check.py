@@ -661,7 +661,7 @@ def o5_waits(r):
     if not r.all_tools:
         return ("pass", "no tool request")
     posted = [
-        p["t"]
+        p["start"] if isinstance(p.get("start"), int) else p["t"]
         for p in r.posted
         if p.get("task") == "T" and p.get("decision") == r.decision
     ]
