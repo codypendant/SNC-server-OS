@@ -56,3 +56,40 @@ the engine's APIs.
    configuration, not an N structure.
 9. Comment and punctuation-only lines are labelled `not N` like their neighbours. The `why` text is given per line
    range, as a short reason.
+
+## Step 2
+
+Trees checked before labelling: dbos-s2r `32f4556`, restate-s2r `60661ad`, langgraph-s2r `a581ee8`, temporal-s2
+`3384077`. Labels were taken from `git show HEAD:<path>`. Lines unchanged from the step-1 parent keep their step-1
+label and reason (matched by a line diff against the parent tree). Only new or modified lines were judged afresh.
+`STEP2.md` is excluded, unread: it is the authors' prose, not code. Same exclusions as step 1 otherwise.
+
+Result: N lines are dbos-s2r 19 (`app.py` 33, 61; `arm.py` 115, 117-132), restate-s2r 0, langgraph-s2r 0,
+temporal-s2 0. Readings 1 to 9 are unchanged. Step 2 adds two readings.
+
+S1. **An engine primitive used as a dedicated dispatch or attempt log is N.** DBOS-s2r writes
+    `DBOS.write_stream("sent", ...)` before each model call and each tool request. Reconstruct then reads that stream
+    to rebuild attempts that have no step output. A DBOS stream is an engine feature, like `send`/`recv` and events.
+    But this stream is a key the arm names and creates, it holds only dispatch records, and its only reader is
+    `reconstruct`. That matches the worked example "a table or key that records attempts, dispatches ... for
+    reconstruct", which is N whatever primitive backs the key. So the two writes are N. The reconstruct block that
+    reads the stream and merges it with the step-derived calls (`arm.py` 115-132, including the `error` import, `try`
+    and `pass`, used only for that read) is N. This refines reading 2 ("a separate key or channel used only for
+    reconstruction" is N); it is the first case of it. The `attempt = ... dequeued_at` default (`app.py` 57) stays not
+    N under reading 5.
+S2. **A fence that only reads the engine's own records is not N,** even when its sole purpose is fencing. N needs an
+    arm-created persistent structure, or a loop, scan, timer or task outside the engine. A fence built only on engine
+    state has neither.
+    - Restate-s2r `superseded()` counts journalled `Run` commands in `sys_journal` against
+      `sys_invocation.last_start_at`. That is engine history (reading 3).
+    - Its `while reply["kind"] == "superseded"` loop runs in the durable handler. Each pass is a journalled `ctx.run`
+      (reading 1), so it is not a mechanism loop.
+    - LangGraph-s2r `fence()` lists the checkpointer's own `source: fork` checkpoints. It parks a stale process with
+      `threading.Event().wait()`.
+      - The `FENCE` dict is in process, not persistent: it holds the saver handle and the fork ids seen at start.
+      - The wait is a one-shot block. It does not poll, scan or wake.
+    - Wrapping `post` and the Store write in `fence()` does not change those lines' class. The Store item is still
+      application data (reading 6).
+
+All other new lines are reconstruct code over engine history (restate journal outputs, LangGraph
+`get_state_history` and stored task errors, Temporal Event History) or `arm.json` configuration text. None is N.

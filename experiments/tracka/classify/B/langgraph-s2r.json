@@ -1,0 +1,1242 @@
+{
+ "arm": "langgraph-s2r",
+ "tree": "a581ee8",
+ "files": {
+  "arm.json": {
+   "1": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "2": {
+    "label": "not N",
+    "why": "arm name (configuration)"
+   },
+   "3": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "4": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "5": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "6": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "7": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "8": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "9": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "10": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "11": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "12": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "13": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "14": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "15": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "16": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "17": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "18": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "19": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "20": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "21": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "22": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "23": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   }
+  },
+  "lg.py": {
+   "1": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "2": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "3": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "4": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "5": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "6": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "7": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "8": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "9": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "11": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "12": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "13": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "14": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "15": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "16": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "17": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "18": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "19": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "21": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "22": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "23": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "24": {
+    "label": "not N",
+    "why": "imports and constants"
+   },
+   "25": {
+    "label": "not N",
+    "why": "in-process dict holding the checkpointer handle and fork ids; not persistent (reading S2)"
+   },
+   "28": {
+    "label": "not N",
+    "why": "graph state schema (application/task state channels)"
+   },
+   "29": {
+    "label": "not N",
+    "why": "graph state schema (application/task state channels)"
+   },
+   "30": {
+    "label": "not N",
+    "why": "graph state schema (application/task state channels)"
+   },
+   "31": {
+    "label": "not N",
+    "why": "graph state schema (application/task state channels)"
+   },
+   "32": {
+    "label": "not N",
+    "why": "graph state schema (application/task state channels)"
+   },
+   "33": {
+    "label": "not N",
+    "why": "graph state schema (application/task state channels)"
+   },
+   "34": {
+    "label": "not N",
+    "why": "graph state schema (application/task state channels)"
+   },
+   "35": {
+    "label": "not N",
+    "why": "graph state schema (application/task state channels)"
+   },
+   "36": {
+    "label": "not N",
+    "why": "graph state schema (application/task state channels)"
+   },
+   "37": {
+    "label": "not N",
+    "why": "graph state schema (application/task state channels)"
+   },
+   "38": {
+    "label": "not N",
+    "why": "graph state schema (application/task state channels)"
+   },
+   "41": {
+    "label": "not N",
+    "why": "helpers"
+   },
+   "42": {
+    "label": "not N",
+    "why": "helpers"
+   },
+   "45": {
+    "label": "not N",
+    "why": "fence(): reads the engine's own fork checkpoints and parks the stale process; no arm-created structure, no loop or timer (reading S2)"
+   },
+   "46": {
+    "label": "not N",
+    "why": "fence(): reads the engine's own fork checkpoints and parks the stale process; no arm-created structure, no loop or timer (reading S2)"
+   },
+   "47": {
+    "label": "not N",
+    "why": "fence(): reads the engine's own fork checkpoints and parks the stale process; no arm-created structure, no loop or timer (reading S2)"
+   },
+   "48": {
+    "label": "not N",
+    "why": "fence(): reads the engine's own fork checkpoints and parks the stale process; no arm-created structure, no loop or timer (reading S2)"
+   },
+   "49": {
+    "label": "not N",
+    "why": "fence(): reads the engine's own fork checkpoints and parks the stale process; no arm-created structure, no loop or timer (reading S2)"
+   },
+   "50": {
+    "label": "not N",
+    "why": "fence(): reads the engine's own fork checkpoints and parks the stale process; no arm-created structure, no loop or timer (reading S2)"
+   },
+   "53": {
+    "label": "not N",
+    "why": "helpers"
+   },
+   "54": {
+    "label": "not N",
+    "why": "HTTP helper wrapped by the engine-checkpoint fence (reading S2)"
+   },
+   "57": {
+    "label": "not N",
+    "why": "helpers"
+   },
+   "58": {
+    "label": "not N",
+    "why": "helpers"
+   },
+   "61": {
+    "label": "not N",
+    "why": "helpers"
+   },
+   "62": {
+    "label": "not N",
+    "why": "helpers"
+   },
+   "65": {
+    "label": "not N",
+    "why": "attempt count from injected context plus node_attempt (engine features)"
+   },
+   "66": {
+    "label": "not N",
+    "why": "attempt count from injected context plus node_attempt (engine features)"
+   },
+   "69": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "70": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "71": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "72": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "73": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "74": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "75": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "76": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "77": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "78": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "79": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "80": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "81": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "82": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "83": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "84": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "85": {
+    "label": "not N",
+    "why": "model node; model record is the node's state update, persisted by the checkpointer (step output)"
+   },
+   "88": {
+    "label": "not N",
+    "why": "policy node (scenario logic)"
+   },
+   "89": {
+    "label": "not N",
+    "why": "policy node (scenario logic)"
+   },
+   "90": {
+    "label": "not N",
+    "why": "policy node (scenario logic)"
+   },
+   "91": {
+    "label": "not N",
+    "why": "policy node (scenario logic)"
+   },
+   "92": {
+    "label": "not N",
+    "why": "policy node (scenario logic)"
+   },
+   "93": {
+    "label": "not N",
+    "why": "policy node (scenario logic)"
+   },
+   "94": {
+    "label": "not N",
+    "why": "policy node (scenario logic)"
+   },
+   "95": {
+    "label": "not N",
+    "why": "policy node (scenario logic)"
+   },
+   "96": {
+    "label": "not N",
+    "why": "policy node (scenario logic)"
+   },
+   "97": {
+    "label": "not N",
+    "why": "policy node (scenario logic)"
+   },
+   "100": {
+    "label": "not N",
+    "why": "@task approval request and interrupt() (engine features)"
+   },
+   "101": {
+    "label": "not N",
+    "why": "@task approval request and interrupt() (engine features)"
+   },
+   "102": {
+    "label": "not N",
+    "why": "@task approval request and interrupt() (engine features)"
+   },
+   "105": {
+    "label": "not N",
+    "why": "@task approval request and interrupt() (engine features)"
+   },
+   "106": {
+    "label": "not N",
+    "why": "@task approval request and interrupt() (engine features)"
+   },
+   "107": {
+    "label": "not N",
+    "why": "@task approval request and interrupt() (engine features)"
+   },
+   "110": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "111": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "112": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "113": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "114": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "115": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "116": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "117": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "118": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "119": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "120": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "121": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "122": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "123": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "124": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "125": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "126": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "127": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "128": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "129": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "130": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "131": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "132": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "133": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "134": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "135": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "136": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "137": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "139": {
+    "label": "not N",
+    "why": "tool node: T-F token from langgraph_step, owner call, state update (scenario logic, step output)"
+   },
+   "142": {
+    "label": "not N",
+    "why": "remember node: memory in the LangGraph Store (application data)"
+   },
+   "143": {
+    "label": "not N",
+    "why": "remember node: memory in the LangGraph Store (application data)"
+   },
+   "144": {
+    "label": "not N",
+    "why": "remember node: memory in the LangGraph Store (application data)"
+   },
+   "145": {
+    "label": "not N",
+    "why": "remember node: memory in the LangGraph Store (application data)"
+   },
+   "146": {
+    "label": "not N",
+    "why": "remember node: memory in the LangGraph Store (application data)"
+   },
+   "147": {
+    "label": "not N",
+    "why": "remember node: memory in the LangGraph Store (application data)"
+   },
+   "148": {
+    "label": "not N",
+    "why": "remember node: memory in the LangGraph Store (application data)"
+   },
+   "149": {
+    "label": "not N",
+    "why": "remember node: memory in the LangGraph Store (application data)"
+   },
+   "150": {
+    "label": "not N",
+    "why": "remember node: memory in the LangGraph Store (application data)"
+   },
+   "151": {
+    "label": "not N",
+    "why": "Store write of agent memory (application data), fenced (reading S2)"
+   },
+   "152": {
+    "label": "not N",
+    "why": "remember node: memory in the LangGraph Store (application data)"
+   },
+   "155": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "156": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "157": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "158": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "159": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "160": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "161": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "162": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "163": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "164": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "165": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "166": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "167": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "168": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "169": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "170": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "171": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "172": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "173": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "174": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "175": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "176": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "177": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "178": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "179": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "180": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "181": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "182": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "183": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "184": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "185": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "186": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "187": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "188": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "189": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "190": {
+    "label": "not N",
+    "why": "graph construction, RetryPolicy (engine features)"
+   },
+   "193": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "194": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "197": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "198": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "199": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "200": {
+    "label": "not N",
+    "why": "hands checkpointer handle to the in-process fence (reading S2)"
+   },
+   "201": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "204": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "205": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "206": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "207": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "208": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "209": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "210": {
+    "label": "not N",
+    "why": "invoke helper: attempt counts from checkpoint history (engine history)"
+   },
+   "213": {
+    "label": "not N",
+    "why": "reconstruct helper over get_state_history (reading 3)"
+   },
+   "214": {
+    "label": "not N",
+    "why": "reconstruct helper over get_state_history (reading 3)"
+   },
+   "217": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "218": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "219": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "220": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "221": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "222": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "223": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "224": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "225": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "226": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "227": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "228": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "229": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "230": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "231": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "232": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "233": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "234": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "235": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "236": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "237": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "238": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "239": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "240": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "241": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "242": {
+    "label": "not N",
+    "why": "reconstruct calls from checkpoint history and engine-stored task errors (readings 3, 4)"
+   },
+   "245": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "246": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "247": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "248": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "249": {
+    "label": "not N",
+    "why": "reconstruct model attempts from checkpoint history (reading 3)"
+   },
+   "250": {
+    "label": "not N",
+    "why": "reconstruct model attempts from checkpoint history (reading 3)"
+   },
+   "251": {
+    "label": "not N",
+    "why": "reconstruct model attempts from checkpoint history (reading 3)"
+   },
+   "252": {
+    "label": "not N",
+    "why": "reconstruct model attempts from checkpoint history (reading 3)"
+   },
+   "253": {
+    "label": "not N",
+    "why": "reconstruct model attempts from checkpoint history (reading 3)"
+   },
+   "254": {
+    "label": "not N",
+    "why": "reconstruct model attempts from checkpoint history (reading 3)"
+   },
+   "255": {
+    "label": "not N",
+    "why": "reconstruct model attempts from checkpoint history (reading 3)"
+   },
+   "256": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "257": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "258": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "259": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "260": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "261": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (reading 3)"
+   },
+   "262": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "263": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "264": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (reading 3)"
+   },
+   "265": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "266": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "267": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "268": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "269": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "270": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "271": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "272": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "273": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "274": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "275": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "276": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (reading 3)"
+   },
+   "277": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "278": {
+    "label": "not N",
+    "why": "reconstruct from checkpoint history (engine history)"
+   },
+   "281": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "282": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "283": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "284": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "285": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "286": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "287": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "288": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "289": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "290": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "291": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "292": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "293": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "294": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "295": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "296": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "297": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "298": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "299": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "300": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "301": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "302": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "303": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "304": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "305": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "306": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "307": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "308": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "309": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "310": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "311": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "312": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "313": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "314": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "315": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "316": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "317": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "318": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "319": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "320": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "321": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "322": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "323": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "324": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "325": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "326": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "327": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "328": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "331": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   },
+   "332": {
+    "label": "not N",
+    "why": "commands: checkpointer/store setup, re-invoke thread with fork (engine recovery API), Command(resume), state"
+   }
+  }
+ }
+}

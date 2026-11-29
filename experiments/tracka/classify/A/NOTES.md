@@ -43,3 +43,36 @@ loop of its own.
 8. **Deriving the T-F token from engine values is not N.** The arms use DBOS `dequeued_at`, Restate
    `last_start_at`, Temporal `workflow.time_ns()` and LangGraph `langgraph_step`. These are values the engine already
    keeps, so no fencing record is created.
+
+## Step 2
+
+Labelled the frozen step-2 trees dbos-s2r `32f4556`, restate-s2r `60661ad`, langgraph-s2r `a581ee8` and temporal-s2
+`3384077`, judged from the code and the plan only (no STEP2.md, no B labels). Lines unchanged from the step-1 parent
+keep their step-1 label (mapped by a line diff against arms/<parent>); only added or modified lines got a new label.
+`STEP2.md` is not labelled (prose, not code, and not a counted language). Readings 1 to 8 above still hold.
+
+**Result.** dbos-s2r: 18 N lines (app.py 33, 61; arm.py 115, 117-121, 123-132). restate-s2r, langgraph-s2r and
+temporal-s2: no N lines.
+
+9. **A dedicated DBOS stream used as a dispatch log is N.** dbos-s2r writes `DBOS.write_stream("sent", ...)` before
+   each model and tool request (app.py 33, 61) and reconstruct reads that stream back to list sends whose step never
+   recorded an output (arm.py 115-132). Streams are an engine feature, but the worked examples make "a table or key
+   that records attempts, dispatches ... for reconstruct" N whatever store holds it, and reading 1 already said that a
+   key whose only content is attempts or inputs would be N. The "sent" stream has no other content and no other
+   reader, so it is the arm's own dispatch log. Within reconstruct, the read (115, 117-121), the loops over its
+   records (123-131) and the line that puts those records into the output (132) are N; line 122, an index over the
+   engine's step outputs, is not N.
+10. **An in-process fence that reads the engine's own checkpoints is not N.** langgraph-s2r `fence()` (lg.py 25,
+    45-50, wired in at 54, 151, 200) lists the checkpointer's fork checkpoints and parks a run that has been superseded
+    by a newer fork. The data it reads belong to the engine (reading 2), the `FENCE` dict is in memory and never
+    persisted, and the check runs once per call inside a graph node rather than as a loop, scan or timer. The
+    indefinite `threading.Event().wait()` blocks a superseded run; it does not poll. Not N.
+11. **The Restate `superseded` check and its re-run loop are not N.** `superseded()` (main.rs 54-59) counts the
+    journalled `Run` commands of the tool that were appended before the current attempt's `last_start_at` in
+    `sys_journal`/`sys_invocation`: engine introspection (reading 2), with no arm-created structure. The `while` loop
+    (120-147) re-issues the tool as another `ctx.run` inside the Virtual Object handler; each iteration is a journalled
+    engine step, so reading 3 applies. Attempt and token taken from the journal position k (129) fall under reading 8.
+12. **Reconstruct rewrites that only reshape engine history are not N.** This covers langgraph-s2r `tried`, `calls` and
+    the model-record padding (lg.py 213-276, from `get_state_history` and the checkpointer's task errors), restate-s2r
+    per-attempt call records (main.rs 331, 340-352, from the journal) and temporal-s2 (arm.py 226-231, Event History).
+    dbos-s2r `attempt = attempt or ... dequeued_at` (app.py 57) is reading 8.

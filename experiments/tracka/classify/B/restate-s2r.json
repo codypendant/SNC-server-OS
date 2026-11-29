@@ -1,0 +1,1594 @@
+{
+ "arm": "restate-s2r",
+ "tree": "60661ad",
+ "files": {
+  "Cargo.toml": {
+   "1": {
+    "label": "not N",
+    "why": "package manifest and dependencies"
+   },
+   "2": {
+    "label": "not N",
+    "why": "package manifest and dependencies"
+   },
+   "3": {
+    "label": "not N",
+    "why": "package manifest and dependencies"
+   },
+   "4": {
+    "label": "not N",
+    "why": "package manifest and dependencies"
+   },
+   "6": {
+    "label": "not N",
+    "why": "package manifest and dependencies"
+   },
+   "7": {
+    "label": "not N",
+    "why": "package manifest and dependencies"
+   },
+   "8": {
+    "label": "not N",
+    "why": "package manifest and dependencies"
+   },
+   "9": {
+    "label": "not N",
+    "why": "package manifest and dependencies"
+   },
+   "10": {
+    "label": "not N",
+    "why": "package manifest and dependencies"
+   },
+   "11": {
+    "label": "not N",
+    "why": "package manifest and dependencies"
+   }
+  },
+  "arm.json": {
+   "1": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "2": {
+    "label": "not N",
+    "why": "arm name (configuration)"
+   },
+   "3": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "4": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "5": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "6": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "7": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "8": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "9": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "10": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "11": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "12": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "13": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "14": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "15": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "16": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "17": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "18": {
+    "label": "not N",
+    "why": "declared token semantics (configuration text)"
+   },
+   "19": {
+    "label": "not N",
+    "why": "declared owner-timeout semantics (configuration text)"
+   },
+   "20": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "21": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   },
+   "22": {
+    "label": "not N",
+    "why": "arm manifest: commands and engine configuration"
+   }
+  },
+  "build.sh": {
+   "1": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   },
+   "2": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   },
+   "3": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   },
+   "4": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   },
+   "5": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   },
+   "6": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   },
+   "7": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   },
+   "8": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   },
+   "9": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   },
+   "10": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   },
+   "11": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   },
+   "12": {
+    "label": "not N",
+    "why": "build: fetch pinned restate-server, cargo build"
+   }
+  },
+  "restate.sh": {
+   "1": {
+    "label": "not N",
+    "why": "engine start with port and base-dir configuration"
+   },
+   "2": {
+    "label": "not N",
+    "why": "engine start with port and base-dir configuration"
+   },
+   "3": {
+    "label": "not N",
+    "why": "engine start with port and base-dir configuration"
+   },
+   "4": {
+    "label": "not N",
+    "why": "engine start with port and base-dir configuration"
+   },
+   "5": {
+    "label": "not N",
+    "why": "engine start with port and base-dir configuration"
+   },
+   "6": {
+    "label": "not N",
+    "why": "engine start with port and base-dir configuration"
+   },
+   "7": {
+    "label": "not N",
+    "why": "engine start with port and base-dir configuration"
+   },
+   "8": {
+    "label": "not N",
+    "why": "engine start with port and base-dir configuration"
+   }
+  },
+  "src/main.rs": {
+   "1": {
+    "label": "not N",
+    "why": "imports, type alias, constants"
+   },
+   "2": {
+    "label": "not N",
+    "why": "imports, type alias, constants"
+   },
+   "3": {
+    "label": "not N",
+    "why": "imports, type alias, constants"
+   },
+   "4": {
+    "label": "not N",
+    "why": "imports, type alias, constants"
+   },
+   "5": {
+    "label": "not N",
+    "why": "imports, type alias, constants"
+   },
+   "7": {
+    "label": "not N",
+    "why": "imports, type alias, constants"
+   },
+   "9": {
+    "label": "not N",
+    "why": "imports, type alias, constants"
+   },
+   "10": {
+    "label": "not N",
+    "why": "imports, type alias, constants"
+   },
+   "11": {
+    "label": "not N",
+    "why": "imports, type alias, constants"
+   },
+   "12": {
+    "label": "not N",
+    "why": "imports, type alias, constants"
+   },
+   "14": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "15": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "16": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "17": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "19": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "20": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "21": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "22": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "23": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "25": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "26": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "27": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "28": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "29": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "31": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "32": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "33": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "35": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "36": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "37": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "38": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "39": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "40": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "41": {
+    "label": "not N",
+    "why": "helpers: addresses, HTTP post, tool request body, ids, deterministic args"
+   },
+   "43": {
+    "label": "not N",
+    "why": "attempt/token derivation by querying Restate's own sys_invocation/sys_journal tables (engine introspection, no arm-created structure)"
+   },
+   "44": {
+    "label": "not N",
+    "why": "attempt/token derivation by querying Restate's own sys_invocation/sys_journal tables (engine introspection, no arm-created structure)"
+   },
+   "45": {
+    "label": "not N",
+    "why": "attempt/token derivation by querying Restate's own sys_invocation/sys_journal tables (engine introspection, no arm-created structure)"
+   },
+   "46": {
+    "label": "not N",
+    "why": "attempt/token derivation by querying Restate's own sys_invocation/sys_journal tables (engine introspection, no arm-created structure)"
+   },
+   "47": {
+    "label": "not N",
+    "why": "attempt/token derivation by querying Restate's own sys_invocation/sys_journal tables (engine introspection, no arm-created structure)"
+   },
+   "48": {
+    "label": "not N",
+    "why": "attempt/token derivation by querying Restate's own sys_invocation/sys_journal tables (engine introspection, no arm-created structure)"
+   },
+   "49": {
+    "label": "not N",
+    "why": "attempt/token derivation by querying Restate's own sys_invocation/sys_journal tables (engine introspection, no arm-created structure)"
+   },
+   "50": {
+    "label": "not N",
+    "why": "attempt/token derivation by querying Restate's own sys_invocation/sys_journal tables (engine introspection, no arm-created structure)"
+   },
+   "51": {
+    "label": "not N",
+    "why": "attempt/token derivation by querying Restate's own sys_invocation/sys_journal tables (engine introspection, no arm-created structure)"
+   },
+   "52": {
+    "label": "not N",
+    "why": "closing brace of attempt() (diff artifact)"
+   },
+   "54": {
+    "label": "not N",
+    "why": "superseded(): fence that queries the engine's own sys_journal/sys_invocation; no arm-created structure (readings 3, S2)"
+   },
+   "55": {
+    "label": "not N",
+    "why": "superseded(): fence that queries the engine's own sys_journal/sys_invocation; no arm-created structure (readings 3, S2)"
+   },
+   "56": {
+    "label": "not N",
+    "why": "superseded(): fence that queries the engine's own sys_journal/sys_invocation; no arm-created structure (readings 3, S2)"
+   },
+   "57": {
+    "label": "not N",
+    "why": "superseded(): fence that queries the engine's own sys_journal/sys_invocation; no arm-created structure (readings 3, S2)"
+   },
+   "58": {
+    "label": "not N",
+    "why": "superseded(): fence that queries the engine's own sys_journal/sys_invocation; no arm-created structure (readings 3, S2)"
+   },
+   "59": {
+    "label": "not N",
+    "why": "superseded(): fence that queries the engine's own sys_journal/sys_invocation; no arm-created structure (readings 3, S2)"
+   },
+   "60": {
+    "label": "not N",
+    "why": "attempt/token derivation by querying Restate's own sys_invocation/sys_journal tables (engine introspection, no arm-created structure)"
+   },
+   "62": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "64": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "65": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "66": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "67": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "68": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "69": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "70": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "71": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "72": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "73": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "74": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "75": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "76": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "77": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "78": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "79": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "80": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "81": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "82": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "83": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "84": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "85": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "86": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "87": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "88": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "89": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "90": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "91": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "92": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "93": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "94": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "95": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "96": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "97": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "98": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "99": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "100": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "101": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "102": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "103": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "104": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "105": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "106": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "107": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "108": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "109": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "110": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "111": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "112": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "113": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "114": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "115": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "116": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "117": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "118": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "119": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "120": {
+    "label": "not N",
+    "why": "resend loop in durable handler code; each iteration is a journalled ctx.run (reading 1)"
+   },
+   "121": {
+    "label": "not N",
+    "why": "resend loop in durable handler code; each iteration is a journalled ctx.run (reading 1)"
+   },
+   "122": {
+    "label": "not N",
+    "why": "resend loop in durable handler code; each iteration is a journalled ctx.run (reading 1)"
+   },
+   "123": {
+    "label": "not N",
+    "why": "resend loop in durable handler code; each iteration is a journalled ctx.run (reading 1)"
+   },
+   "124": {
+    "label": "not N",
+    "why": "ctx.run call (engine feature)"
+   },
+   "125": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "126": {
+    "label": "not N",
+    "why": "stale-attempt fence via engine journal query (reading S2)"
+   },
+   "127": {
+    "label": "not N",
+    "why": "stale-attempt fence via engine journal query (reading S2)"
+   },
+   "128": {
+    "label": "not N",
+    "why": "stale-attempt fence via engine journal query (reading S2)"
+   },
+   "129": {
+    "label": "not N",
+    "why": "attempt/token = journalled Run index k, an engine-derived value (reading 5)"
+   },
+   "130": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "131": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "132": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "133": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "134": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "135": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "136": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "137": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "138": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "139": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "140": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "141": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "142": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "143": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "144": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "145": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "146": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "147": {
+    "label": "not N",
+    "why": "end of resend loop (reading 1)"
+   },
+   "148": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "149": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "150": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "151": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "152": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "153": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "154": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "155": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "156": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "157": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "158": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "159": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "160": {
+    "label": "not N",
+    "why": "Virtual Object handler: ctx.run steps, awakeable for approval, K/V memory and task state (engine features, application data)"
+   },
+   "162": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "163": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "164": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "165": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "166": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "167": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "168": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "170": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "171": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "172": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "173": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "174": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "175": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "176": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "177": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "178": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "179": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "180": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "181": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "183": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "184": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "185": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "186": {
+    "label": "not N",
+    "why": "endpoint server and admin API/SQL helpers (engine APIs)"
+   },
+   "188": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "189": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "190": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "191": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "192": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "193": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "194": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "195": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "196": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "197": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "198": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "199": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "200": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "201": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "202": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "203": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "204": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "205": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "206": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "207": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "208": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "209": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "210": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "211": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "212": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "213": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "214": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "215": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "216": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "217": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "218": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "219": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "220": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "221": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "222": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "223": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "224": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "225": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "226": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "227": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "228": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "229": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "230": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "231": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "232": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "233": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "234": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "235": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "236": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "237": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "238": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "239": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "240": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "241": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "242": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "243": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "244": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "245": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "246": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "247": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "248": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "249": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "250": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "251": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "252": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "253": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "254": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "255": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "256": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "257": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "258": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "259": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "260": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "261": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "262": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "263": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "264": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "265": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "266": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "267": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "268": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "269": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "270": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "271": {
+    "label": "not N",
+    "why": "commands: ready, deployment registration, worker endpoint, submit with idempotency key, awakeable resolve, state from K/V"
+   },
+   "273": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "274": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "275": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "276": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "278": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "279": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "280": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "281": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "282": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "283": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "284": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "285": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "286": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "287": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "288": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "289": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "290": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "291": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "292": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "293": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "294": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "295": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "296": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "297": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "298": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "299": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "300": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "301": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "302": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "303": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "304": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "305": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "306": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "307": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "308": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "309": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "310": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "311": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "312": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "313": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "314": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "315": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "316": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "317": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "318": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "319": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "320": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "321": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "322": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "323": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "324": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "325": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "326": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "327": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "328": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "329": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "330": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "331": {
+    "label": "not N",
+    "why": "reconstruct from engine journal outputs (reading 3)"
+   },
+   "332": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "333": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "334": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "335": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "336": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "337": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "338": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "339": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "340": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "341": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "342": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "343": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "344": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "345": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "346": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "347": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "348": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "349": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "350": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "351": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "352": {
+    "label": "not N",
+    "why": "reconstruct: one call record per attempt from journalled Run outputs (reading 3)"
+   },
+   "353": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "354": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "355": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   },
+   "356": {
+    "label": "not N",
+    "why": "reconstruct from Restate's journal (engine history)"
+   }
+  },
+  "tracka.sh": {
+   "1": {
+    "label": "not N",
+    "why": "wrapper to the arm binary"
+   },
+   "2": {
+    "label": "not N",
+    "why": "wrapper to the arm binary"
+   },
+   "3": {
+    "label": "not N",
+    "why": "wrapper to the arm binary"
+   }
+  }
+ }
+}
