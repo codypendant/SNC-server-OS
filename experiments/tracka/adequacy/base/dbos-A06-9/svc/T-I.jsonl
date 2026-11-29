@@ -1,0 +1,6 @@
+{"agent": "A", "args": {"reply": "rid-b6da8ce2689143e7a04645983183337c"}, "attempt": 1, "call_id": "T:T-I", "key": "T:T-I", "kind": "request", "t": 1390960329782, "task": "T", "token": null}
+{"attempt": 1, "call_id": "T:T-I", "key": "T:T-I", "kind": "effect", "result": {"effect": "T-I-1"}, "t": 1390960797899, "token": null}
+{"attempt": 1, "call_id": "T:T-I", "key": "T:T-I", "kind": "delivered", "t": 1390961195806}
+{"agent": "A", "args": {"reply": "rid-b6da8ce2689143e7a04645983183337c"}, "attempt": 1, "call_id": "T:T-I", "key": "T:T-I", "kind": "request", "t": 1392501655941, "task": "T", "token": null}
+{"attempt": 1, "call_id": "T:T-I", "key": "T:T-I", "kind": "duplicate", "result": {"effect": "T-I-1"}, "t": 1392501991840, "token": null}
+{"attempt": 1, "call_id": "T:T-I", "key": "T:T-I", "kind": "delivered", "t": 1392502275984}

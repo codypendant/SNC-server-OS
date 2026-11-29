@@ -1,0 +1,7 @@
+{"data": {"worker": "w1"}, "event": "started", "t": 11241233404865}
+{"data": {"phase": "after_reply", "point": "A05", "svc": "model"}, "event": "reached", "t": 11241556274133}
+{"data": {"worker": "w1"}, "event": "killed", "t": 11241556516343}
+{"data": {"worker": "w2"}, "event": "started", "t": 11241561259574}
+{"data": {"status": "done"}, "event": "end-state", "t": 11249465053734}
+{"data": {}, "event": "quiesced", "t": 11259466962872}
+{"data": {"status": "ended", "why": null}, "event": "run-end", "t": 11260256464334}

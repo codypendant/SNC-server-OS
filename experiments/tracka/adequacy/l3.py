@@ -432,7 +432,9 @@ def evidence(mid, res, cell):
             "no-rule-version" in m,
             f"no-rule-version marks {m.count('no-rule-version')}",
         )
-    posted = [x["t"] for x in res["svc"]["approver"] if x["kind"] == "posted"]
+    posted = [
+        x.get("start", x["t"]) for x in res["svc"]["approver"] if x["kind"] == "posted"
+    ]
     if mid == "O-5-wait-skipped":
         early = [x for x in tools if not posted or x["t"] < posted[0]]
         rec = [
@@ -443,7 +445,7 @@ def evidence(mid, res, cell):
         ok = "wait-skipped" in m and (bool(tools) if deny else bool(early) or lost)
         return (
             ok,
-            f"wait-skipped marks {m.count('wait-skipped')}, tool requests {len(tools)} ({len(early)} before posted), approval record {'missing' if lost else 'present'}",
+            f"wait-skipped marks {m.count('wait-skipped')}, tool requests {len(tools)} ({len(early)} before post start), approval record {'missing' if lost else 'present'}",
         )
     if mid == "O-5-recv-no-wait":
         got = [

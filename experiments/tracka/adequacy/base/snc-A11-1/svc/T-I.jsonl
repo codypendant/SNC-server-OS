@@ -1,0 +1,4 @@
+{"agent": "A", "args": {"op": "perform T-I", "task": "T", "tool": "T-I"}, "attempt": 1, "call_id": "TI.e1", "epoch": 1, "key": "A:T:T-I", "kind": "request", "t": 18034405855749, "task": null, "token": 1}
+{"attempt": 1, "call_id": "TI.e1", "key": "A:T:T-I", "kind": "effect", "result": {"effect": "T-I-1"}, "t": 18034414396911, "token": 1}
+{"found": true, "key": "A:T:T-I", "kind": "status", "result": {"effect": "T-I-1"}, "t": 18035261326324}
+{"found": true, "key": "A:T:T-I", "kind": "status", "result": {"effect": "T-I-1"}, "t": 18036106043027}

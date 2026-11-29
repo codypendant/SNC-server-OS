@@ -1,0 +1,8 @@
+{"data": {"worker": "w1"}, "event": "started", "t": 14450144820597}
+{"data": {"phase": "approval", "point": "A10", "svc": "approver"}, "event": "reached", "t": 14450807547907}
+{"data": {"action": "T-I,T-F,T-N", "decision": "approve", "exit": 0, "start": 14450807712738, "task": "T"}, "event": "posted", "t": 14451625479724}
+{"data": {"worker": "w1"}, "event": "killed", "t": 14451636197087}
+{"data": {"worker": "w2"}, "event": "started", "t": 14451648146076}
+{"data": {"status": "done"}, "event": "end-state", "t": 14452911588256}
+{"data": {}, "event": "quiesced", "t": 14462916824876}
+{"data": {"status": "ended", "why": null}, "event": "run-end", "t": 14464678052674}

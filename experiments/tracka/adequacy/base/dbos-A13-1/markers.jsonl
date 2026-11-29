@@ -1,0 +1,6 @@
+{"data": {"worker": "w1"}, "event": "started", "t": 2038787575336}
+{"data": {"phase": "receipt", "point": "A13", "svc": "T-N"}, "event": "reached", "t": 2041302788935}
+{"data": {"engine": "pg"}, "event": "engine-restarted", "t": 2041520120643}
+{"data": {"status": "done"}, "event": "end-state", "t": 2043105035504}
+{"data": {}, "event": "quiesced", "t": 2053106017489}
+{"data": {"status": "ended", "why": null}, "event": "run-end", "t": 2054249774708}

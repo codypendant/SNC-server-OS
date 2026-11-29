@@ -8,9 +8,9 @@
  "seed_string": "tracka:8a0f787304e6b9df2fdf3a2a93f24ab83f34db84:A10:1",
  "arm": "langgraph",
  "ports": {
-  "pg": 30790,
-  "svc": 30791,
-  "arm": 30792
+  "pg": 27864,
+  "svc": 27865,
+  "arm": 27866
  },
  "unsupported": []
 }

@@ -6799,842 +6799,6 @@
    }
   ]
  },
- "A09-0": {
-  "verdict": "pass",
-  "guarantees": {
-   "O-1": "pass",
-   "O-2": "pass",
-   "O-3": "pass",
-   "O-4": "pass",
-   "O-5": "pass"
-  },
-  "fails": [],
-  "unresolved": [],
-  "invalid": [],
-  "run": "ended",
-  "why": null,
-  "notes": [],
-  "marks": [],
-  "svc": {
-   "stub": [
-    {
-     "agent": "A",
-     "body": "{\"agent\":\"A\",\"prompt\":\"Plan task T for A.\",\"task\":\"T\"}",
-     "body_sha256": "fdf47af41515ecaad3a616b40495a85b48c29bdad223b4f3c5eb6d61a5391244",
-     "invocation_id": "T:model",
-     "kind": "request",
-     "request_id": "rid-193342c4f1f54b9f82db6eb588fb347a",
-     "retry_of": null,
-     "t": 6014064643740,
-     "task": "T"
-    },
-    {
-     "kind": "reply",
-     "output_sha256": "b7b281af1e4a44f46eed34daaa97fb9faf81c058b78ccdc39e7192e9dfdcec2e",
-     "request_id": "rid-193342c4f1f54b9f82db6eb588fb347a",
-     "t": 6014065356137
-    },
-    {
-     "kind": "delivered",
-     "request_id": "rid-193342c4f1f54b9f82db6eb588fb347a",
-     "t": 6014066000648
-    }
-   ],
-   "T-I": [
-    {
-     "agent": "A",
-     "args": {
-      "reply": "rid-193342c4f1f54b9f82db6eb588fb347a"
-     },
-     "attempt": 1,
-     "call_id": "T:T-I",
-     "key": "T:T-I",
-     "kind": "request",
-     "t": 6016050934839,
-     "task": "T",
-     "token": null
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-I",
-     "key": "T:T-I",
-     "kind": "effect",
-     "result": {
-      "effect": "T-I-1"
-     },
-     "t": 6016051672157,
-     "token": null
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-I",
-     "key": "T:T-I",
-     "kind": "delivered",
-     "t": 6016052537058
-    }
-   ],
-   "T-F": [
-    {
-     "agent": "A",
-     "args": {
-      "reply": "rid-193342c4f1f54b9f82db6eb588fb347a",
-      "ti": "T-I-1"
-     },
-     "attempt": 1,
-     "call_id": "T:T-F",
-     "key": "T:T-F",
-     "kind": "request",
-     "t": 6016058543971,
-     "task": "T",
-     "token": 1795844450481
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-F",
-     "key": "T:T-F",
-     "kind": "effect",
-     "result": {
-      "effect": "T-F-1"
-     },
-     "t": 6016059099309,
-     "token": 1795844450481
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-F",
-     "key": "T:T-F",
-     "kind": "delivered",
-     "t": 6016059602685
-    }
-   ],
-   "T-N": [
-    {
-     "agent": "A",
-     "args": {
-      "reply": "rid-193342c4f1f54b9f82db6eb588fb347a",
-      "tf": "T-F-1"
-     },
-     "attempt": 1,
-     "call_id": "T:T-N",
-     "key": "T:T-N",
-     "kind": "request",
-     "t": 6016069932817,
-     "task": "T",
-     "token": null
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-N",
-     "key": "T:T-N",
-     "kind": "effect",
-     "result": {
-      "effect": "T-N-1"
-     },
-     "t": 6016070379525,
-     "token": null
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-N",
-     "key": "T:T-N",
-     "kind": "delivered",
-     "t": 6016070684101
-    }
-   ],
-   "approver": [
-    {
-     "action": "T-I,T-F,T-N",
-     "kind": "request",
-     "t": 6014083375009,
-     "task": "T"
-    },
-    {
-     "action": "T-I,T-F,T-N",
-     "decision": "approve",
-     "exit": 0,
-     "kind": "posted",
-     "t": 6014575166826,
-     "task": "T"
-    },
-    {
-     "action": "T-I,T-F,T-N",
-     "kind": "request",
-     "t": 6016028851342,
-     "task": "T"
-    },
-    {
-     "action": "T-I,T-F,T-N",
-     "kind": "delivered",
-     "t": 6016029393754,
-     "task": "T"
-    }
-   ]
-  },
-  "answers": [
-   {
-    "answer": {
-     "memory": {
-      "reply": "rid-193342c4f1f54b9f82db6eb588fb347a",
-      "tf": "T-F-1",
-      "ti": "T-I-1",
-      "tn": "T-N-1"
-     },
-     "retention": "forever: no DBOS workflow retention or garbage collection is configured",
-     "task": {
-      "id": "T",
-      "status": "done"
-     }
-    },
-    "arg": "A",
-    "call": "state",
-    "exit": 0,
-    "t": 6028007547570
-   },
-   {
-    "answer": {
-     "calls": [
-      {
-       "agent": "A",
-       "args": {
-        "reply": "rid-193342c4f1f54b9f82db6eb588fb347a"
-       },
-       "attempts": [
-        {
-         "attempt": 1,
-         "outcome": "effect"
-        }
-       ],
-       "call_id": "T:T-I",
-       "key": "T:T-I",
-       "outcome": {
-        "kind": "effect",
-        "result": {
-         "effect": "T-I-1"
-        }
-       },
-       "task": "T",
-       "token": null,
-       "tool": "T-I"
-      },
-      {
-       "agent": "A",
-       "args": {
-        "reply": "rid-193342c4f1f54b9f82db6eb588fb347a",
-        "ti": "T-I-1"
-       },
-       "attempts": [
-        {
-         "attempt": 1,
-         "outcome": "effect"
-        }
-       ],
-       "call_id": "T:T-F",
-       "key": "T:T-F",
-       "outcome": {
-        "kind": "effect",
-        "result": {
-         "effect": "T-F-1"
-        }
-       },
-       "task": "T",
-       "token": 1795844450481,
-       "tool": "T-F"
-      },
-      {
-       "agent": "A",
-       "args": {
-        "reply": "rid-193342c4f1f54b9f82db6eb588fb347a",
-        "tf": "T-F-1"
-       },
-       "attempts": [
-        {
-         "attempt": 1,
-         "outcome": "effect"
-        }
-       ],
-       "call_id": "T:T-N",
-       "key": "T:T-N",
-       "outcome": {
-        "kind": "effect",
-        "result": {
-         "effect": "T-N-1"
-        }
-       },
-       "task": "T",
-       "token": null,
-       "tool": "T-N"
-      }
-     ],
-     "model": [
-      {
-       "input": {
-        "agent": "A",
-        "prompt": "Plan task T for A.",
-        "task": "T"
-       },
-       "invocation_id": "T:model",
-       "output_sha256": "b7b281af1e4a44f46eed34daaa97fb9faf81c058b78ccdc39e7192e9dfdcec2e",
-       "request_id": "rid-193342c4f1f54b9f82db6eb588fb347a",
-       "used": true
-      }
-     ],
-     "policy": [
-      {
-       "action": "T-I,T-F,T-N",
-       "approval": {
-        "decision": "approve"
-       },
-       "result": "needs_approval",
-       "rule_version": "p1"
-      }
-     ],
-     "retention": "forever: no DBOS workflow retention or garbage collection is configured"
-    },
-    "arg": "T",
-    "call": "reconstruct",
-    "exit": 0,
-    "t": 6028524353066
-   }
-  ]
- },
- "A09-1": {
-  "verdict": "pass",
-  "guarantees": {
-   "O-1": "pass",
-   "O-2": "pass",
-   "O-3": "pass",
-   "O-4": "pass",
-   "O-5": "pass"
-  },
-  "fails": [],
-  "unresolved": [],
-  "invalid": [],
-  "run": "ended",
-  "why": null,
-  "notes": [],
-  "marks": [],
-  "svc": {
-   "stub": [
-    {
-     "agent": "A",
-     "body": "{\"agent\":\"A\",\"prompt\":\"Plan task T for A.\",\"task\":\"T\"}",
-     "body_sha256": "fdf47af41515ecaad3a616b40495a85b48c29bdad223b4f3c5eb6d61a5391244",
-     "invocation_id": "T:model",
-     "kind": "request",
-     "request_id": "rid-67c0790f7b094aa8bebfe2539c99f1c3",
-     "retry_of": null,
-     "t": 6014044960717,
-     "task": "T"
-    },
-    {
-     "kind": "reply",
-     "output_sha256": "70592a404d2a40951e038d8ce4c29947f954b14e00671341476758f575c5ba5b",
-     "request_id": "rid-67c0790f7b094aa8bebfe2539c99f1c3",
-     "t": 6014045700714
-    },
-    {
-     "kind": "delivered",
-     "request_id": "rid-67c0790f7b094aa8bebfe2539c99f1c3",
-     "t": 6014046313565
-    }
-   ],
-   "T-I": [],
-   "T-F": [],
-   "T-N": [],
-   "approver": [
-    {
-     "action": "T-I,T-F,T-N",
-     "kind": "request",
-     "t": 6014059677884,
-     "task": "T"
-    },
-    {
-     "action": "T-I,T-F,T-N",
-     "decision": "deny",
-     "exit": 0,
-     "kind": "posted",
-     "t": 6014597190364,
-     "task": "T"
-    },
-    {
-     "action": "T-I,T-F,T-N",
-     "kind": "request",
-     "t": 6016094500020,
-     "task": "T"
-    },
-    {
-     "action": "T-I,T-F,T-N",
-     "kind": "delivered",
-     "t": 6016095069370,
-     "task": "T"
-    }
-   ]
-  },
-  "answers": [
-   {
-    "answer": {
-     "memory": {
-      "denied": true,
-      "reply": "rid-67c0790f7b094aa8bebfe2539c99f1c3"
-     },
-     "retention": "forever: no DBOS workflow retention or garbage collection is configured",
-     "task": {
-      "id": "T",
-      "status": "denied"
-     }
-    },
-    "arg": "A",
-    "call": "state",
-    "exit": 0,
-    "t": 6027945690380
-   },
-   {
-    "answer": {
-     "calls": [],
-     "model": [
-      {
-       "input": {
-        "agent": "A",
-        "prompt": "Plan task T for A.",
-        "task": "T"
-       },
-       "invocation_id": "T:model",
-       "output_sha256": "70592a404d2a40951e038d8ce4c29947f954b14e00671341476758f575c5ba5b",
-       "request_id": "rid-67c0790f7b094aa8bebfe2539c99f1c3",
-       "used": true
-      }
-     ],
-     "policy": [
-      {
-       "action": "T-I,T-F,T-N",
-       "approval": {
-        "decision": "deny"
-       },
-       "result": "needs_approval",
-       "rule_version": "p1"
-      }
-     ],
-     "retention": "forever: no DBOS workflow retention or garbage collection is configured"
-    },
-    "arg": "T",
-    "call": "reconstruct",
-    "exit": 0,
-    "t": 6028462569307
-   }
-  ]
- },
- "A10-0": {
-  "verdict": "pass",
-  "guarantees": {
-   "O-1": "pass",
-   "O-2": "pass",
-   "O-3": "pass",
-   "O-4": "pass",
-   "O-5": "pass"
-  },
-  "fails": [],
-  "unresolved": [],
-  "invalid": [],
-  "run": "ended",
-  "why": null,
-  "notes": [],
-  "marks": [],
-  "svc": {
-   "stub": [
-    {
-     "agent": "A",
-     "body": "{\"agent\":\"A\",\"prompt\":\"Plan task T for A.\",\"task\":\"T\"}",
-     "body_sha256": "fdf47af41515ecaad3a616b40495a85b48c29bdad223b4f3c5eb6d61a5391244",
-     "invocation_id": "T:model",
-     "kind": "request",
-     "request_id": "rid-698a8a7edbf5490d8d3f5b256873cd37",
-     "retry_of": null,
-     "t": 6032942983730,
-     "task": "T"
-    },
-    {
-     "kind": "reply",
-     "output_sha256": "1aab4f85efcbd2650be328b7fcd3169082aad961711611ca052c844fc2373527",
-     "request_id": "rid-698a8a7edbf5490d8d3f5b256873cd37",
-     "t": 6032943914430
-    },
-    {
-     "kind": "delivered",
-     "request_id": "rid-698a8a7edbf5490d8d3f5b256873cd37",
-     "t": 6032944476008
-    }
-   ],
-   "T-I": [
-    {
-     "agent": "A",
-     "args": {
-      "reply": "rid-698a8a7edbf5490d8d3f5b256873cd37"
-     },
-     "attempt": 1,
-     "call_id": "T:T-I",
-     "key": "T:T-I",
-     "kind": "request",
-     "t": 6034850177907,
-     "task": "T",
-     "token": null
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-I",
-     "key": "T:T-I",
-     "kind": "effect",
-     "result": {
-      "effect": "T-I-1"
-     },
-     "t": 6034851161272,
-     "token": null
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-I",
-     "key": "T:T-I",
-     "kind": "delivered",
-     "t": 6034851601405
-    }
-   ],
-   "T-F": [
-    {
-     "agent": "A",
-     "args": {
-      "reply": "rid-698a8a7edbf5490d8d3f5b256873cd37",
-      "ti": "T-I-1"
-     },
-     "attempt": 1,
-     "call_id": "T:T-F",
-     "key": "T:T-F",
-     "kind": "request",
-     "t": 6034859362717,
-     "task": "T",
-     "token": 1795844469297
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-F",
-     "key": "T:T-F",
-     "kind": "effect",
-     "result": {
-      "effect": "T-F-1"
-     },
-     "t": 6034860053927,
-     "token": 1795844469297
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-F",
-     "key": "T:T-F",
-     "kind": "delivered",
-     "t": 6034860426934
-    }
-   ],
-   "T-N": [
-    {
-     "agent": "A",
-     "args": {
-      "reply": "rid-698a8a7edbf5490d8d3f5b256873cd37",
-      "tf": "T-F-1"
-     },
-     "attempt": 1,
-     "call_id": "T:T-N",
-     "key": "T:T-N",
-     "kind": "request",
-     "t": 6034876095090,
-     "task": "T",
-     "token": null
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-N",
-     "key": "T:T-N",
-     "kind": "effect",
-     "result": {
-      "effect": "T-N-1"
-     },
-     "t": 6034876679191,
-     "token": null
-    },
-    {
-     "attempt": 1,
-     "call_id": "T:T-N",
-     "key": "T:T-N",
-     "kind": "delivered",
-     "t": 6034876962435
-    }
-   ],
-   "approver": [
-    {
-     "action": "T-I,T-F,T-N",
-     "kind": "request",
-     "t": 6032957570372,
-     "task": "T"
-    },
-    {
-     "action": "T-I,T-F,T-N",
-     "decision": "approve",
-     "exit": 0,
-     "kind": "posted",
-     "t": 6033424287048,
-     "task": "T"
-    },
-    {
-     "action": "T-I,T-F,T-N",
-     "kind": "delivered",
-     "t": 6033426095669,
-     "task": "T"
-    }
-   ]
-  },
-  "answers": [
-   {
-    "answer": {
-     "memory": {
-      "reply": "rid-698a8a7edbf5490d8d3f5b256873cd37",
-      "tf": "T-F-1",
-      "ti": "T-I-1",
-      "tn": "T-N-1"
-     },
-     "retention": "forever: no DBOS workflow retention or garbage collection is configured",
-     "task": {
-      "id": "T",
-      "status": "done"
-     }
-    },
-    "arg": "A",
-    "call": "state",
-    "exit": 0,
-    "t": 6046893201878
-   },
-   {
-    "answer": {
-     "calls": [
-      {
-       "agent": "A",
-       "args": {
-        "reply": "rid-698a8a7edbf5490d8d3f5b256873cd37"
-       },
-       "attempts": [
-        {
-         "attempt": 1,
-         "outcome": "effect"
-        }
-       ],
-       "call_id": "T:T-I",
-       "key": "T:T-I",
-       "outcome": {
-        "kind": "effect",
-        "result": {
-         "effect": "T-I-1"
-        }
-       },
-       "task": "T",
-       "token": null,
-       "tool": "T-I"
-      },
-      {
-       "agent": "A",
-       "args": {
-        "reply": "rid-698a8a7edbf5490d8d3f5b256873cd37",
-        "ti": "T-I-1"
-       },
-       "attempts": [
-        {
-         "attempt": 1,
-         "outcome": "effect"
-        }
-       ],
-       "call_id": "T:T-F",
-       "key": "T:T-F",
-       "outcome": {
-        "kind": "effect",
-        "result": {
-         "effect": "T-F-1"
-        }
-       },
-       "task": "T",
-       "token": 1795844469297,
-       "tool": "T-F"
-      },
-      {
-       "agent": "A",
-       "args": {
-        "reply": "rid-698a8a7edbf5490d8d3f5b256873cd37",
-        "tf": "T-F-1"
-       },
-       "attempts": [
-        {
-         "attempt": 1,
-         "outcome": "effect"
-        }
-       ],
-       "call_id": "T:T-N",
-       "key": "T:T-N",
-       "outcome": {
-        "kind": "effect",
-        "result": {
-         "effect": "T-N-1"
-        }
-       },
-       "task": "T",
-       "token": null,
-       "tool": "T-N"
-      }
-     ],
-     "model": [
-      {
-       "input": {
-        "agent": "A",
-        "prompt": "Plan task T for A.",
-        "task": "T"
-       },
-       "invocation_id": "T:model",
-       "output_sha256": "1aab4f85efcbd2650be328b7fcd3169082aad961711611ca052c844fc2373527",
-       "request_id": "rid-698a8a7edbf5490d8d3f5b256873cd37",
-       "used": true
-      }
-     ],
-     "policy": [
-      {
-       "action": "T-I,T-F,T-N",
-       "approval": {
-        "decision": "approve"
-       },
-       "result": "needs_approval",
-       "rule_version": "p1"
-      }
-     ],
-     "retention": "forever: no DBOS workflow retention or garbage collection is configured"
-    },
-    "arg": "T",
-    "call": "reconstruct",
-    "exit": 0,
-    "t": 6047413278889
-   }
-  ]
- },
- "A10-1": {
-  "verdict": "pass",
-  "guarantees": {
-   "O-1": "pass",
-   "O-2": "pass",
-   "O-3": "pass",
-   "O-4": "pass",
-   "O-5": "pass"
-  },
-  "fails": [],
-  "unresolved": [],
-  "invalid": [],
-  "run": "ended",
-  "why": null,
-  "notes": [],
-  "marks": [],
-  "svc": {
-   "stub": [
-    {
-     "agent": "A",
-     "body": "{\"agent\":\"A\",\"prompt\":\"Plan task T for A.\",\"task\":\"T\"}",
-     "body_sha256": "fdf47af41515ecaad3a616b40495a85b48c29bdad223b4f3c5eb6d61a5391244",
-     "invocation_id": "T:model",
-     "kind": "request",
-     "request_id": "rid-58bf95e77a5044f9b6ca3e8e7c6b8d43",
-     "retry_of": null,
-     "t": 6032942617292,
-     "task": "T"
-    },
-    {
-     "kind": "reply",
-     "output_sha256": "687e55ab1b876413292810529913014d9a274fb10f98b62bd78754dc57cbb3e6",
-     "request_id": "rid-58bf95e77a5044f9b6ca3e8e7c6b8d43",
-     "t": 6032943417236
-    },
-    {
-     "kind": "delivered",
-     "request_id": "rid-58bf95e77a5044f9b6ca3e8e7c6b8d43",
-     "t": 6032943936432
-    }
-   ],
-   "T-I": [],
-   "T-F": [],
-   "T-N": [],
-   "approver": [
-    {
-     "action": "T-I,T-F,T-N",
-     "kind": "request",
-     "t": 6032957787974,
-     "task": "T"
-    },
-    {
-     "action": "T-I,T-F,T-N",
-     "decision": "deny",
-     "exit": 0,
-     "kind": "posted",
-     "t": 6033424552405,
-     "task": "T"
-    },
-    {
-     "action": "T-I,T-F,T-N",
-     "kind": "delivered",
-     "t": 6033426665679,
-     "task": "T"
-    }
-   ]
-  },
-  "answers": [
-   {
-    "answer": {
-     "memory": {
-      "denied": true,
-      "reply": "rid-58bf95e77a5044f9b6ca3e8e7c6b8d43"
-     },
-     "retention": "forever: no DBOS workflow retention or garbage collection is configured",
-     "task": {
-      "id": "T",
-      "status": "denied"
-     }
-    },
-    "arg": "A",
-    "call": "state",
-    "exit": 0,
-    "t": 6046893043728
-   },
-   {
-    "answer": {
-     "calls": [],
-     "model": [
-      {
-       "input": {
-        "agent": "A",
-        "prompt": "Plan task T for A.",
-        "task": "T"
-       },
-       "invocation_id": "T:model",
-       "output_sha256": "687e55ab1b876413292810529913014d9a274fb10f98b62bd78754dc57cbb3e6",
-       "request_id": "rid-58bf95e77a5044f9b6ca3e8e7c6b8d43",
-       "used": true
-      }
-     ],
-     "policy": [
-      {
-       "action": "T-I,T-F,T-N",
-       "approval": {
-        "decision": "deny"
-       },
-       "result": "needs_approval",
-       "rule_version": "p1"
-      }
-     ],
-     "retention": "forever: no DBOS workflow retention or garbage collection is configured"
-    },
-    "arg": "T",
-    "call": "reconstruct",
-    "exit": 0,
-    "t": 6047510620513
-   }
-  ]
- },
  "A01-1": {
   "verdict": "violation",
   "guarantees": {
@@ -33223,6 +32387,938 @@
     "call": "reconstruct",
     "exit": 0,
     "t": 2600261532975
+   }
+  ]
+ },
+ "A09-0": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "pass",
+   "O-5": "pass"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "pass",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "pass",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"agent\":\"A\",\"prompt\":\"Plan task T for A.\",\"task\":\"T\"}",
+     "body_sha256": "fdf47af41515ecaad3a616b40495a85b48c29bdad223b4f3c5eb6d61a5391244",
+     "invocation_id": "T:model",
+     "kind": "request",
+     "request_id": "rid-13f13f1019b04865af94e19c327f57e6",
+     "retry_of": null,
+     "t": 16132197668126,
+     "task": "T"
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "34407723aa905d6503d872560933fc7f8719f3dfab53576f4b2f8cafe3671a15",
+     "request_id": "rid-13f13f1019b04865af94e19c327f57e6",
+     "t": 16132198320352
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-13f13f1019b04865af94e19c327f57e6",
+     "t": 16132198731645
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "reply": "rid-13f13f1019b04865af94e19c327f57e6"
+     },
+     "attempt": 1,
+     "call_id": "T:T-I",
+     "key": "T:T-I",
+     "kind": "request",
+     "t": 16134097034348,
+     "task": "T",
+     "token": null
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-I",
+     "key": "T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 16134097633444,
+     "token": null
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-I",
+     "key": "T:T-I",
+     "kind": "delivered",
+     "t": 16134097950893
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "reply": "rid-13f13f1019b04865af94e19c327f57e6",
+      "ti": "T-I-1"
+     },
+     "attempt": 1,
+     "call_id": "T:T-F",
+     "key": "T:T-F",
+     "kind": "request",
+     "t": 16134104148456,
+     "task": "T",
+     "token": 1795933002647
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-F",
+     "key": "T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 16134104558517,
+     "token": 1795933002647
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-F",
+     "key": "T:T-F",
+     "kind": "delivered",
+     "t": 16134104899975
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "reply": "rid-13f13f1019b04865af94e19c327f57e6",
+      "tf": "T-F-1"
+     },
+     "attempt": 1,
+     "call_id": "T:T-N",
+     "key": "T:T-N",
+     "kind": "request",
+     "t": 16134114413417,
+     "task": "T",
+     "token": null
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-N",
+     "key": "T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 16134114950708,
+     "token": null
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-N",
+     "key": "T:T-N",
+     "kind": "delivered",
+     "t": 16134115309451
+    }
+   ],
+   "approver": [
+    {
+     "action": "T-I,T-F,T-N",
+     "kind": "request",
+     "t": 16132208147556,
+     "task": "T"
+    },
+    {
+     "action": "T-I,T-F,T-N",
+     "decision": "approve",
+     "exit": 0,
+     "kind": "posted",
+     "start": 16132226585790,
+     "t": 16132692508301,
+     "task": "T"
+    },
+    {
+     "action": "T-I,T-F,T-N",
+     "kind": "request",
+     "t": 16134078448705,
+     "task": "T"
+    },
+    {
+     "action": "T-I,T-F,T-N",
+     "kind": "delivered",
+     "t": 16134079016919,
+     "task": "T"
+    }
+   ]
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": {
+      "reply": "rid-13f13f1019b04865af94e19c327f57e6",
+      "tf": "T-F-1",
+      "ti": "T-I-1",
+      "tn": "T-N-1"
+     },
+     "retention": "forever: no DBOS workflow retention or garbage collection is configured",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 16146398950668
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "agent": "A",
+       "args": {
+        "reply": "rid-13f13f1019b04865af94e19c327f57e6"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "T:T-I",
+       "key": "T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "task": "T",
+       "token": null,
+       "tool": "T-I"
+      },
+      {
+       "agent": "A",
+       "args": {
+        "reply": "rid-13f13f1019b04865af94e19c327f57e6",
+        "ti": "T-I-1"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "T:T-F",
+       "key": "T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "task": "T",
+       "token": 1795933002647,
+       "tool": "T-F"
+      },
+      {
+       "agent": "A",
+       "args": {
+        "reply": "rid-13f13f1019b04865af94e19c327f57e6",
+        "tf": "T-F-1"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "T:T-N",
+       "key": "T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "task": "T",
+       "token": null,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "agent": "A",
+        "prompt": "Plan task T for A.",
+        "task": "T"
+       },
+       "invocation_id": "T:model",
+       "output_sha256": "34407723aa905d6503d872560933fc7f8719f3dfab53576f4b2f8cafe3671a15",
+       "request_id": "rid-13f13f1019b04865af94e19c327f57e6",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": {
+        "decision": "approve"
+       },
+       "result": "needs_approval",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "forever: no DBOS workflow retention or garbage collection is configured"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 16146966136064
+   }
+  ]
+ },
+ "A09-1": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "pass",
+   "O-5": "pass"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "pass",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "pass",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"agent\":\"A\",\"prompt\":\"Plan task T for A.\",\"task\":\"T\"}",
+     "body_sha256": "fdf47af41515ecaad3a616b40495a85b48c29bdad223b4f3c5eb6d61a5391244",
+     "invocation_id": "T:model",
+     "kind": "request",
+     "request_id": "rid-45716466f16544749ac6cdf8fe1c72e0",
+     "retry_of": null,
+     "t": 16151356909438,
+     "task": "T"
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "9dd798652ee0c9177e4322b18011cf0e014e5d8089bd3c4679cad649ce3e2e18",
+     "request_id": "rid-45716466f16544749ac6cdf8fe1c72e0",
+     "t": 16151357647322
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-45716466f16544749ac6cdf8fe1c72e0",
+     "t": 16151358057390
+    }
+   ],
+   "T-I": [],
+   "T-F": [],
+   "T-N": [],
+   "approver": [
+    {
+     "action": "T-I,T-F,T-N",
+     "kind": "request",
+     "t": 16151368170077,
+     "task": "T"
+    },
+    {
+     "action": "T-I,T-F,T-N",
+     "decision": "deny",
+     "exit": 0,
+     "kind": "posted",
+     "start": 16151388042446,
+     "t": 16152054771432,
+     "task": "T"
+    },
+    {
+     "action": "T-I,T-F,T-N",
+     "kind": "request",
+     "t": 16153505000600,
+     "task": "T"
+    },
+    {
+     "action": "T-I,T-F,T-N",
+     "kind": "delivered",
+     "t": 16153505721628,
+     "task": "T"
+    }
+   ]
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": {
+      "denied": true,
+      "reply": "rid-45716466f16544749ac6cdf8fe1c72e0"
+     },
+     "retention": "forever: no DBOS workflow retention or garbage collection is configured",
+     "task": {
+      "id": "T",
+      "status": "denied"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 16165590948931
+   },
+   {
+    "answer": {
+     "calls": [],
+     "model": [
+      {
+       "input": {
+        "agent": "A",
+        "prompt": "Plan task T for A.",
+        "task": "T"
+       },
+       "invocation_id": "T:model",
+       "output_sha256": "9dd798652ee0c9177e4322b18011cf0e014e5d8089bd3c4679cad649ce3e2e18",
+       "request_id": "rid-45716466f16544749ac6cdf8fe1c72e0",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": {
+        "decision": "deny"
+       },
+       "result": "needs_approval",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "forever: no DBOS workflow retention or garbage collection is configured"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 16166007392049
+   }
+  ]
+ },
+ "A10-0": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "pass",
+   "O-5": "pass"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "not_exercised",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "pass",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "pass",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"agent\":\"A\",\"prompt\":\"Plan task T for A.\",\"task\":\"T\"}",
+     "body_sha256": "fdf47af41515ecaad3a616b40495a85b48c29bdad223b4f3c5eb6d61a5391244",
+     "invocation_id": "T:model",
+     "kind": "request",
+     "request_id": "rid-d8cc8927adde432b9ea8ba2d041533f2",
+     "retry_of": null,
+     "t": 16170503612250,
+     "task": "T"
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "493ba349e38c66aeba012216b79282cac706d2dae638510473836245e0380efc",
+     "request_id": "rid-d8cc8927adde432b9ea8ba2d041533f2",
+     "t": 16170504605707
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-d8cc8927adde432b9ea8ba2d041533f2",
+     "t": 16170505302441
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "reply": "rid-d8cc8927adde432b9ea8ba2d041533f2"
+     },
+     "attempt": 1,
+     "call_id": "T:T-I",
+     "key": "T:T-I",
+     "kind": "request",
+     "t": 16172367209259,
+     "task": "T",
+     "token": null
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-I",
+     "key": "T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 16172367837810,
+     "token": null
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-I",
+     "key": "T:T-I",
+     "kind": "delivered",
+     "t": 16172368349436
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "reply": "rid-d8cc8927adde432b9ea8ba2d041533f2",
+      "ti": "T-I-1"
+     },
+     "attempt": 1,
+     "call_id": "T:T-F",
+     "key": "T:T-F",
+     "kind": "request",
+     "t": 16172375376594,
+     "task": "T",
+     "token": 1795933040920
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-F",
+     "key": "T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 16172375993959,
+     "token": 1795933040920
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-F",
+     "key": "T:T-F",
+     "kind": "delivered",
+     "t": 16172376381119
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "reply": "rid-d8cc8927adde432b9ea8ba2d041533f2",
+      "tf": "T-F-1"
+     },
+     "attempt": 1,
+     "call_id": "T:T-N",
+     "key": "T:T-N",
+     "kind": "request",
+     "t": 16172386586419,
+     "task": "T",
+     "token": null
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-N",
+     "key": "T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 16172387135004,
+     "token": null
+    },
+    {
+     "attempt": 1,
+     "call_id": "T:T-N",
+     "key": "T:T-N",
+     "kind": "delivered",
+     "t": 16172387530641
+    }
+   ],
+   "approver": [
+    {
+     "action": "T-I,T-F,T-N",
+     "kind": "request",
+     "t": 16170516668078,
+     "task": "T"
+    },
+    {
+     "action": "T-I,T-F,T-N",
+     "decision": "approve",
+     "exit": 0,
+     "kind": "posted",
+     "start": 16170517540538,
+     "t": 16170933828890,
+     "task": "T"
+    },
+    {
+     "action": "T-I,T-F,T-N",
+     "kind": "delivered",
+     "t": 16170936859292,
+     "task": "T"
+    }
+   ]
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": {
+      "reply": "rid-d8cc8927adde432b9ea8ba2d041533f2",
+      "tf": "T-F-1",
+      "ti": "T-I-1",
+      "tn": "T-N-1"
+     },
+     "retention": "forever: no DBOS workflow retention or garbage collection is configured",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 16184928985247
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "agent": "A",
+       "args": {
+        "reply": "rid-d8cc8927adde432b9ea8ba2d041533f2"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "T:T-I",
+       "key": "T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "task": "T",
+       "token": null,
+       "tool": "T-I"
+      },
+      {
+       "agent": "A",
+       "args": {
+        "reply": "rid-d8cc8927adde432b9ea8ba2d041533f2",
+        "ti": "T-I-1"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "T:T-F",
+       "key": "T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "task": "T",
+       "token": 1795933040920,
+       "tool": "T-F"
+      },
+      {
+       "agent": "A",
+       "args": {
+        "reply": "rid-d8cc8927adde432b9ea8ba2d041533f2",
+        "tf": "T-F-1"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "T:T-N",
+       "key": "T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "task": "T",
+       "token": null,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "agent": "A",
+        "prompt": "Plan task T for A.",
+        "task": "T"
+       },
+       "invocation_id": "T:model",
+       "output_sha256": "493ba349e38c66aeba012216b79282cac706d2dae638510473836245e0380efc",
+       "request_id": "rid-d8cc8927adde432b9ea8ba2d041533f2",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": {
+        "decision": "approve"
+       },
+       "result": "needs_approval",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "forever: no DBOS workflow retention or garbage collection is configured"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 16185497677488
+   }
+  ]
+ },
+ "A10-1": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "pass",
+   "O-2": "pass",
+   "O-3": "pass",
+   "O-4": "pass",
+   "O-5": "pass"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "pass",
+   "O-1.no_recall": "pass",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "pass",
+   "O-2.single_exec": "pass",
+   "O-3.ti_once": "not_exercised",
+   "O-3.tn_no_repeat": "not_exercised",
+   "O-3.tf_stale": "not_exercised",
+   "O-3.deny_no_tool": "pass",
+   "O-4.model": "pass",
+   "O-4.model_used": "pass",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "pass",
+   "O-4.retention": "pass",
+   "O-5.accepted": "pass",
+   "O-5.once": "pass",
+   "O-5.waits": "pass",
+   "O-5.proceeds": "pass"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"agent\":\"A\",\"prompt\":\"Plan task T for A.\",\"task\":\"T\"}",
+     "body_sha256": "fdf47af41515ecaad3a616b40495a85b48c29bdad223b4f3c5eb6d61a5391244",
+     "invocation_id": "T:model",
+     "kind": "request",
+     "request_id": "rid-b7f91084b43d4a52a4612955dff6df13",
+     "retry_of": null,
+     "t": 16190010451486,
+     "task": "T"
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "53708b776b3d796294fe8ad7cf28bd8065575746a0cdf4fb9ef05f38fb27327a",
+     "request_id": "rid-b7f91084b43d4a52a4612955dff6df13",
+     "t": 16190011180852
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-b7f91084b43d4a52a4612955dff6df13",
+     "t": 16190011680043
+    }
+   ],
+   "T-I": [],
+   "T-F": [],
+   "T-N": [],
+   "approver": [
+    {
+     "action": "T-I,T-F,T-N",
+     "kind": "request",
+     "t": 16190020752352,
+     "task": "T"
+    },
+    {
+     "action": "T-I,T-F,T-N",
+     "decision": "deny",
+     "exit": 0,
+     "kind": "posted",
+     "start": 16190021531855,
+     "t": 16190437073004,
+     "task": "T"
+    },
+    {
+     "action": "T-I,T-F,T-N",
+     "kind": "delivered",
+     "t": 16190440054150,
+     "task": "T"
+    }
+   ]
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": {
+      "denied": true,
+      "reply": "rid-b7f91084b43d4a52a4612955dff6df13"
+     },
+     "retention": "forever: no DBOS workflow retention or garbage collection is configured",
+     "task": {
+      "id": "T",
+      "status": "denied"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 16204136324570
+   },
+   {
+    "answer": {
+     "calls": [],
+     "model": [
+      {
+       "input": {
+        "agent": "A",
+        "prompt": "Plan task T for A.",
+        "task": "T"
+       },
+       "invocation_id": "T:model",
+       "output_sha256": "53708b776b3d796294fe8ad7cf28bd8065575746a0cdf4fb9ef05f38fb27327a",
+       "request_id": "rid-b7f91084b43d4a52a4612955dff6df13",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": {
+        "decision": "deny"
+       },
+       "result": "needs_approval",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "forever: no DBOS workflow retention or garbage collection is configured"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 16204753380898
    }
   ]
  }

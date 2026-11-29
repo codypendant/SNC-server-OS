@@ -8,9 +8,9 @@
  "seed_string": "tracka:8a0f787304e6b9df2fdf3a2a93f24ab83f34db84:A10:0",
  "arm": "temporal",
  "ports": {
-  "pg": 11166,
-  "svc": 11167,
-  "arm": 11168
+  "pg": 14906,
+  "svc": 14907,
+  "arm": 14908
  },
  "unsupported": []
 }
