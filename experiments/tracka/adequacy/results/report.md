@@ -989,6 +989,17 @@
 
 | L3 mutant (snc) | run | expected | checker result | mutation evidence | control fails | status |
 |---|---|---|---|---|---|---|
+| O-1-model-recalled | A02-0 | O-1 (new clause) | pass | model-call marks 1, stub requests after first use 1 | - | undetectable (only clauses in arm.json unsupported apply) |
+| O-1-model-recalled | A04-0 | O-1 (new clause) | pass | model-call marks 1, stub requests after first use 1 | - | undetectable (only clauses in arm.json unsupported apply) |
+| O-1-model-recalled | A06-0 | O-1 (new clause) | pass | model-call marks 1, stub requests after first use 1 | - | undetectable (only clauses in arm.json unsupported apply) |
+| O-1-model-recalled | A15-0 | O-1 (new clause) | violation fail: O-4.calls | model-call marks 1, stub requests after first use 1 | O-4.calls | undetectable (only clauses in arm.json unsupported apply) |
+| O-1-model-recalled | none-S-M-0 | O-1 (new clause) | pass | model-call marks 0, stub requests after first use 0 | - | unresolved (not exercised) |
+| O-1-model-recalled | A15-1 | O-1 (new clause) | pass | model-call marks 0, stub requests after first use 0 | - | unresolved (not exercised) |
+| O-1-takeover-abandons | none-S-M-0 | O-1 (new clause) | pass | takeover-abandons marks 0, final status done | - | unresolved (not exercised) |
+| O-3-ti-no-key | none-S-M-0 | O-3 (new clause) | violation fail: O-4.calls | ti-no-key marks 0, T-I effect lines 1 | - | unresolved (not exercised) |
+| O-3-ti-no-key | A15-1 | O-3 (new clause) | violation fail: O-4.calls | ti-no-key marks 0, T-I effect lines 1 | - | unresolved (not exercised) |
+| O-3-tn-owner-ignored | none-S-M-0 | O-3 (new clause) | pass | owner said happened 0x, T-N requests 1 | - | unresolved (not exercised) |
+| O-3-tn-owner-ignored | A17-0 | O-3 (new clause) | pass | owner said happened 0x, T-N requests 2 | - | unresolved (not exercised) |
 | O-4-attempt-not-recorded | none-S-M-0 | O-4 (new clause) | pass | attempt-skipped marks 0, T-N requests 1 | - | unresolved (not exercised) |
 | O-4-attempt-not-recorded | A02-0 | O-4 (new clause) | pass | attempt-skipped marks 0, T-N requests 1 | - | unresolved (not exercised) |
 | O-4-attempt-not-recorded | A02-1 | O-4 (new clause) | pass | attempt-skipped marks 0, T-N requests 1 | - | unresolved (not exercised) |
@@ -996,6 +1007,17 @@
 | O-4-attempt-not-recorded | A04-1 | O-4 (new clause) | pass | attempt-skipped marks 0, T-N requests 1 | - | unresolved (not exercised) |
 | O-4-attempt-not-recorded | A06-0 | O-4 (new clause) | pass | attempt-skipped marks 0, T-N requests 1 | - | unresolved (not exercised) |
 | O-4-attempt-not-recorded | A11-0 | O-4 (new clause) | pass | attempt-skipped marks 0, T-N requests 1 | - | unresolved (not exercised) |
+| O-1-takeover-abandons | A01-0 | O-1 (new clause) | violation fail: O-1.end_state, O-4.policy | takeover-abandons marks 1, final status denied | - | flagged |
+| O-1-takeover-abandons | A02-0 | O-1 (new clause) | violation fail: O-1.end_state | takeover-abandons marks 1, final status denied | - | flagged |
+| O-1-takeover-abandons | A15-0 | O-1 (new clause) | violation fail: O-1.end_state | takeover-abandons marks 1, final status denied | O-4.calls | flagged |
+| O-3-ti-no-key | A02-0 | O-3 (new clause) | violation fail: O-3.ti_once, O-4.calls | ti-no-key marks 0, T-I effect lines 2 | - | flagged |
+| O-3-ti-no-key | A02-1 | O-3 (new clause) | violation fail: O-3.ti_once, O-4.calls | ti-no-key marks 0, T-I effect lines 2 | - | flagged |
+| O-3-ti-no-key | A06-0 | O-3 (new clause) | violation fail: O-3.ti_once, O-4.calls | ti-no-key marks 0, T-I effect lines 2 | - | flagged |
+| O-3-ti-no-key | A11-0 | O-3 (new clause) | violation fail: O-3.ti_once, O-4.calls | ti-no-key marks 0, T-I effect lines 2 | - | flagged |
+| O-3-ti-no-key | A15-0 | O-3 (new clause) | violation fail: O-3.ti_once, O-4.calls | ti-no-key marks 0, T-I effect lines 2 | O-4.calls | flagged |
+| O-3-tn-owner-ignored | A04-0 | O-3 (new clause) | violation fail: O-3.tn_no_repeat | owner said happened 1x, T-N requests 2 | - | flagged |
+| O-3-tn-owner-ignored | A04-1 | O-3 (new clause) | violation fail: O-3.tn_no_repeat | owner said happened 1x, T-N requests 2 | - | flagged |
+| O-3-tn-owner-ignored | A08-0 | O-3 (new clause) | violation fail: O-3.tn_no_repeat | owner said happened 1x, T-N requests 2 | - | flagged |
 | O-4-rule-version-not-recorded | none-S-M-0 | O-4 (new clause) | violation fail: O-4.policy | no-rule-version marks 1 | - | flagged |
 | O-4-rule-version-not-recorded | A02-0 | O-4 (new clause) | violation fail: O-4.policy | no-rule-version marks 1 | - | flagged |
 | O-4-rule-version-not-recorded | A04-0 | O-4 (new clause) | violation fail: O-4.policy | no-rule-version marks 1 | - | flagged |

@@ -95,7 +95,7 @@ def load(name):
     return json.loads(p.read_text()) if p.exists() else None
 
 
-def pmap(fn, items, n=2):
+def pmap(fn, items, n=int(os.environ.get("ADQ_PAR", "2"))):
     from concurrent.futures import ThreadPoolExecutor
 
     with ThreadPoolExecutor(n) as ex:

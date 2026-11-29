@@ -5,6 +5,7 @@ from .common import RESULTS, load
 
 ORDER = (
     "miss",
+    "undetectable",
     "false-positive",
     "checker-crash",
     "harness-error",

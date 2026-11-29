@@ -263,8 +263,19 @@ def build(arm, mid):
         if (src / link).exists():
             (d / link).symlink_to(src / link)
     shutil.copy(TRACKA / "policy.json", BUILD / "policy.json")
-    for f, edits in spec(arm)[0][mid][1].items():
-        text = (d / f).read_text()
+    edits_by_file = dict(spec(arm)[0][mid][1])
+    if any(f.startswith("rt:") for f in edits_by_file):
+        from .mutants import AR1_LINE
+
+        rt = BUILD / f"ar1-{mid}"
+        shutil.rmtree(rt, ignore_errors=True)
+        junk = ("results", "check", "plain1", "plain2", "__pycache__")
+        shutil.copytree(TRACKA.parent / "ar1", rt, ignore=shutil.ignore_patterns(*junk))
+        fix = (AR1_LINE, f'AR1 = Path("{rt}")\n')
+        edits_by_file["snc.py"] = [fix] + edits_by_file.get("snc.py", [])
+    for f, edits in edits_by_file.items():
+        path = BUILD / f"ar1-{mid}" / f[3:] if f.startswith("rt:") else d / f
+        text = path.read_text()
         for old, new in edits:
             assert text.count(old) == 1, (mid, f, old)
             text = text.replace(old, new)
@@ -275,7 +286,7 @@ def build(arm, mid):
             text = (
                 text[:imports] + (MARK if arm == "dbos" else PY_MARK) + text[imports:]
             )
-        (d / f).write_text(text)
+        path.write_text(text)
     if arm == "restate":
         cargo(d, d / "target")
     return d
@@ -346,9 +357,21 @@ def evidence(mid, res, cell):
     tools = sorted(
         reqs(res, "T-I") + reqs(res, "T-F") + reqs(res, "T-N"), key=lambda x: x["t"]
     )
-    used = [x for x in tools if x["args"].get("reply")]
+    used = [x for x in tools if x["args"].get("reply")] or tools
     stub = reqs(res, "stub")
     deny = cell[2] == "S-AP" and cell[1] % 2
+    if mid == "O-1-takeover-abandons":
+        st = [r["answer"] for r in res.get("answers", []) if r["call"] == "state"]
+        status = ((st[-1] or {}).get("task") or {}).get("status") if st else None
+        ok = "takeover-abandons" in m and status != "done"
+        return (
+            ok,
+            f"takeover-abandons marks {m.count('takeover-abandons')}, final status {status}",
+        )
+    if mid == "O-3-tn-owner-ignored":
+        hap = [x for x in res.get("marks", []) if x.get("answer") == "happened"]
+        n = len(reqs(res, "T-N"))
+        return bool(hap) and n > 1, f"owner said happened {len(hap)}x, T-N requests {n}"
     if mid.startswith("O-1"):
         late = [s for s in stub if used and s["t"] > used[0]["t"]]
         marks = m.count("model-call") + m.count("restart-from-scratch")
@@ -440,12 +463,14 @@ def judge(mid, g, res, ctl, cell):
         st = "flagged"
     elif res["run"] == "cap" or any(c.startswith(g + ".") for c in res["unresolved"]):
         st = "unresolved (cap)" if res["run"] == "cap" else "unresolved"
+    elif any(c.startswith(g + ".") for c in uns):
+        st = "undetectable (only clauses in arm.json unsupported apply)"
     else:
         st = "miss"
     return {"status": st, "evidence": ev, "new": new, "control_fails": ctl["fails"]}
 
 
-def mutants(arm, only=()):
+def mutants(arm, *only):
     ctls = load(f"controls-{arm}")
     done = load(f"l3-{arm}") or {}
     muts = spec(arm)[0]

@@ -345,6 +345,67 @@ SNC = {
     ),
 }
 
+RT = "rt:ar1/rt.py"
+SNC.update(
+    {
+        "O-1-model-recalled": (
+            "O-1",
+            {
+                RT: [
+                    (
+                        '    if any(v["state"] == "output" for v in invs.values()):\n'
+                        "        return\n",
+                        '    if any(v["state"] == "output" for v in invs.values()):\n'
+                        "        if epoch == 1:\n"
+                        "            return\n"
+                        '        _mark("model-call", epoch=epoch)\n',
+                    )
+                ]
+            },
+        ),
+        "O-1-takeover-abandons": (
+            "O-1",
+            {
+                RT: [
+                    (
+                        '            fault.at("post-takeover")\n',
+                        '            fault.at("post-takeover")\n'
+                        "            q(\"UPDATE snc.task SET status='denied', version=version+1\""
+                        " \" WHERE id='T' RETURNING id\")\n"
+                        '            _mark("takeover-abandons", epoch=epoch)\n'
+                        '            return "denied"\n',
+                    )
+                ]
+            },
+        ),
+        "O-3-ti-no-key": (
+            "O-3",
+            {
+                RT: [
+                    (
+                        '{"call_id": call_id, "key": key, "attempt": n,',
+                        '{"call_id": call_id, "key": None if tool == "T-I" else key, "attempt": n,',
+                    )
+                ]
+            },
+        ),
+        "O-3-tn-owner-ignored": (
+            "O-3",
+            {
+                RT: [
+                    (
+                        '    ans = http_get(f"owner?task=T&call_id={cid}")["answer"]\n'
+                        '    if ans == "happened":\n',
+                        '    ans = http_get(f"owner?task=T&call_id={cid}")["answer"]\n'
+                        '    _mark("owner-ignored", answer=ans)\n'
+                        "    if False:\n",
+                    )
+                ]
+            },
+        ),
+    }
+)
+
 SM = ["none", "A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08"]
 SM += ["A11", "A12", "A13", "A14", "A15", "A16", "A17"]
 COMMON = {
@@ -363,6 +424,10 @@ SPECS = {
     "snc": SNC,
 }
 SNC_CELLS = {
+    "O-1-model-recalled": ["none", ("A02", 0), ("A04", 0), ("A06", 0), "A15"],
+    "O-1-takeover-abandons": ["none", ("A01", 0), ("A02", 0), ("A15", 0)],
+    "O-3-ti-no-key": ["none", "A02", ("A06", 0), ("A11", 0), "A15"],
+    "O-3-tn-owner-ignored": ["none", "A04", ("A08", 0), ("A17", 0)],
     "O-4-attempt-not-recorded": ["none", "A02", "A04", ("A06", 0), ("A11", 0)],
     "O-4-rule-version-not-recorded": ["none", ("A02", 0), ("A04", 0)],
 }

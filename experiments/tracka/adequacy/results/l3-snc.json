@@ -3046,5 +3046,7638 @@
   "mutant": "O-4-rule-version-not-recorded",
   "guarantee": "O-4",
   "cell": "A04-0"
+ },
+ "O-1-model-recalled|none-S-M-0": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-945b90cf556c41c1843365e0c122e528",
+     "retry_of": null,
+     "t": 342163524065,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "73687c103201affcc85f3754f95230670defa7ae60ba96e2eaf680cf1b049ef0",
+     "request_id": "rid-945b90cf556c41c1843365e0c122e528",
+     "t": 342164463928
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-945b90cf556c41c1843365e0c122e528",
+     "t": 342164995783
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 342302323572,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 342303176155,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 342303656893
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "epoch": 1,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 342360145418,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 342360910080,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 342361255784
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "epoch": 1,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 342416823591,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 342417593214,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 342417939106
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 354318546818
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e1",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "73687c103201affcc85f3754f95230670defa7ae60ba96e2eaf680cf1b049ef0",
+       "request_id": "rid-945b90cf556c41c1843365e0c122e528",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 354735549032
+   }
+  ],
+  "status": "unresolved (not exercised)",
+  "evidence": "model-call marks 0, stub requests after first use 0",
+  "new": [],
+  "control_fails": [],
+  "mutant": "O-1-model-recalled",
+  "guarantee": "O-1",
+  "cell": "none-S-M-0"
+ },
+ "O-1-model-recalled|A02-0": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [
+   {
+    "t": 360736000789,
+    "event": "model-call",
+    "epoch": 2
+   }
+  ],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-ff858afb20884c73b3610bbd736a2252",
+     "retry_of": null,
+     "t": 359878730811,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "ce3ca1065a2c6f619b595d902e552d947af729d22d1b91c666709ad5266fb6be",
+     "request_id": "rid-ff858afb20884c73b3610bbd736a2252",
+     "t": 359880214148
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-ff858afb20884c73b3610bbd736a2252",
+     "t": 359880739448
+    },
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 2,
+     "invocation_id": "inv.e2.2",
+     "kind": "request",
+     "request_id": "rid-8870dbdfe43d4abd974e0e173a93fa44",
+     "retry_of": null,
+     "t": 360782348017,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "cb9d81707624bbb93dadd83d4682750107fc1b9d07c3142c294bd997b74ba8f4",
+     "request_id": "rid-8870dbdfe43d4abd974e0e173a93fa44",
+     "t": 360782851541
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-8870dbdfe43d4abd974e0e173a93fa44",
+     "t": 360783383791
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 359984247460,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 359993798751,
+     "token": 1
+    },
+    {
+     "found": true,
+     "key": "A:T:T-I",
+     "kind": "status",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 360848159586
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "epoch": 2,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 360911962034,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 360912882890,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 360913180794
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "epoch": 2,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 360955636096,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 360956345511,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 360956643567
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 371803911112
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e2",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e2",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "ce3ca1065a2c6f619b595d902e552d947af729d22d1b91c666709ad5266fb6be",
+       "request_id": "rid-ff858afb20884c73b3610bbd736a2252",
+       "used": true
+      },
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e2.2",
+       "output_sha256": "cb9d81707624bbb93dadd83d4682750107fc1b9d07c3142c294bd997b74ba8f4",
+       "request_id": "rid-8870dbdfe43d4abd974e0e173a93fa44",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 372220667234
+   }
+  ],
+  "status": "undetectable (only clauses in arm.json unsupported apply)",
+  "evidence": "model-call marks 1, stub requests after first use 1",
+  "new": [],
+  "control_fails": [],
+  "mutant": "O-1-model-recalled",
+  "guarantee": "O-1",
+  "cell": "A02-0"
+ },
+ "O-1-model-recalled|A04-0": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [
+   {
+    "t": 378586613283,
+    "event": "model-call",
+    "epoch": 2
+   }
+  ],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-c30d583a365b4869ae5f8864ab436f9e",
+     "retry_of": null,
+     "t": 377458538620,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "d2af6619297bab7b12010b11edb6501631ca03eb676071be9a1741aafd65caaa",
+     "request_id": "rid-c30d583a365b4869ae5f8864ab436f9e",
+     "t": 377459556915
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-c30d583a365b4869ae5f8864ab436f9e",
+     "t": 377460174772
+    },
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 2,
+     "invocation_id": "inv.e2.2",
+     "kind": "request",
+     "request_id": "rid-27c4e214c7a447068fa1e0474c54ebec",
+     "retry_of": null,
+     "t": 378654284630,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "b8326faff513a1376c0eba0b80673121bf74b0beaf4ce143f7590afcc00d0c64",
+     "request_id": "rid-27c4e214c7a447068fa1e0474c54ebec",
+     "t": 378654834339
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-27c4e214c7a447068fa1e0474c54ebec",
+     "t": 378655215233
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 377566755847,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 377567553328,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 377568274637
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "epoch": 1,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 377628450100,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 377629294080,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 377629752699
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "epoch": 1,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 377684313671,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 377694149009,
+     "token": 1
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 403415750193
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e1",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "owner:happened"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "owner:happened",
+        "result": {
+         "owner": "happened"
+        }
+       },
+       "token": 1,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "d2af6619297bab7b12010b11edb6501631ca03eb676071be9a1741aafd65caaa",
+       "request_id": "rid-c30d583a365b4869ae5f8864ab436f9e",
+       "used": true
+      },
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e2.2",
+       "output_sha256": "b8326faff513a1376c0eba0b80673121bf74b0beaf4ce143f7590afcc00d0c64",
+       "request_id": "rid-27c4e214c7a447068fa1e0474c54ebec",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 403883112054
+   }
+  ],
+  "status": "undetectable (only clauses in arm.json unsupported apply)",
+  "evidence": "model-call marks 1, stub requests after first use 1",
+  "new": [],
+  "control_fails": [],
+  "mutant": "O-1-model-recalled",
+  "guarantee": "O-1",
+  "cell": "A04-0"
+ },
+ "O-1-model-recalled|A06-0": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [
+   {
+    "t": 410855304567,
+    "event": "model-call",
+    "epoch": 2
+   }
+  ],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-caafb9aa1b7b4c6e93e38240e4a43a71",
+     "retry_of": null,
+     "t": 409627231787,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "0e23d2e2c3c8c1b61c2c4b21207fb5eaf6a3fe3c75f5310293a0c09d55f96ac2",
+     "request_id": "rid-caafb9aa1b7b4c6e93e38240e4a43a71",
+     "t": 409628118850
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-caafb9aa1b7b4c6e93e38240e4a43a71",
+     "t": 409628592146
+    },
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 2,
+     "invocation_id": "inv.e2.2",
+     "kind": "request",
+     "request_id": "rid-6c2e5f2ed9214475ad19571468a4f44c",
+     "retry_of": null,
+     "t": 410898289194,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "089306f6260434be68755971b63a419d0b6295ba4cfc41cb9bfb7c9a39f93b68",
+     "request_id": "rid-6c2e5f2ed9214475ad19571468a4f44c",
+     "t": 410898627274
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-6c2e5f2ed9214475ad19571468a4f44c",
+     "t": 410898905429
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 409783716175,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 409784540000,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 409784956618
+    },
+    {
+     "found": true,
+     "key": "A:T:T-I",
+     "kind": "status",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 410952189831
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "epoch": 2,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 411007738532,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 411009294369,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 411009754765
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "epoch": 2,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 411070659626,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 411071449920,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 411071937966
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 423341121037
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e2",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e2",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "0e23d2e2c3c8c1b61c2c4b21207fb5eaf6a3fe3c75f5310293a0c09d55f96ac2",
+       "request_id": "rid-caafb9aa1b7b4c6e93e38240e4a43a71",
+       "used": true
+      },
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e2.2",
+       "output_sha256": "089306f6260434be68755971b63a419d0b6295ba4cfc41cb9bfb7c9a39f93b68",
+       "request_id": "rid-6c2e5f2ed9214475ad19571468a4f44c",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 424060286873
+   }
+  ],
+  "status": "undetectable (only clauses in arm.json unsupported apply)",
+  "evidence": "model-call marks 1, stub requests after first use 1",
+  "new": [],
+  "control_fails": [],
+  "mutant": "O-1-model-recalled",
+  "guarantee": "O-1",
+  "cell": "A06-0"
+ },
+ "O-1-model-recalled|A15-0": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-4.calls"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "pass",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "fail",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-4.calls": "T-I 'TI.e1' attempt 1: outcome 'duplicate', logged 'effect'; T-I 'TI.e1' attempt 2: outcome 'effect', logged 'duplicate'"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [
+   {
+    "t": 431082299612,
+    "event": "model-call",
+    "epoch": 2
+   }
+  ],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-2172b45ea237455884cc108c81062d8c",
+     "retry_of": null,
+     "t": 430215229144,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "fb3811d0786c673aa09f227e5f67f5bbd454df42b1528663225dbf4ceaac9fb4",
+     "request_id": "rid-2172b45ea237455884cc108c81062d8c",
+     "t": 430215800275
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-2172b45ea237455884cc108c81062d8c",
+     "t": 430216246151
+    },
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 2,
+     "invocation_id": "inv.e2.2",
+     "kind": "request",
+     "request_id": "rid-d7eb0ed353db4319b16034f2ae0573ef",
+     "retry_of": null,
+     "t": 431123803146,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "a7d9ca63b40d0b0512b1ba450ba2aec3917838a347ad37302cd6b75b11c63712",
+     "request_id": "rid-d7eb0ed353db4319b16034f2ae0573ef",
+     "t": 431124337229
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-d7eb0ed353db4319b16034f2ae0573ef",
+     "t": 431124704828
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 430295430460,
+     "task": null,
+     "token": 1
+    },
+    {
+     "found": false,
+     "key": "A:T:T-I",
+     "kind": "status",
+     "t": 431205872356
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 431209797760,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 431210456635
+    },
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "epoch": 2,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 431233409475,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "duplicate",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 431233795358,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 431234356787
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "epoch": 2,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 431301178711,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 431301646624,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 431301940410
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "epoch": 2,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 431347612215,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 431348247009,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 431348608836
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 442415255830
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e2",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "duplicate"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "duplicate",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 2,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e2",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "fb3811d0786c673aa09f227e5f67f5bbd454df42b1528663225dbf4ceaac9fb4",
+       "request_id": "rid-2172b45ea237455884cc108c81062d8c",
+       "used": true
+      },
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e2.2",
+       "output_sha256": "a7d9ca63b40d0b0512b1ba450ba2aec3917838a347ad37302cd6b75b11c63712",
+       "request_id": "rid-d7eb0ed353db4319b16034f2ae0573ef",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 442834665448
+   }
+  ],
+  "status": "undetectable (only clauses in arm.json unsupported apply)",
+  "evidence": "model-call marks 1, stub requests after first use 1",
+  "new": [],
+  "control_fails": [
+   "O-4.calls"
+  ],
+  "mutant": "O-1-model-recalled",
+  "guarantee": "O-1",
+  "cell": "A15-0"
+ },
+ "O-1-model-recalled|A15-1": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "pass",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-238b40c5a9f84c75b0121e55c7747c20",
+     "retry_of": null,
+     "t": 449195668470,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "858320e328b5972ac3e80b7e89801356eeca368d0c28faea4ba676a8abd17713",
+     "request_id": "rid-238b40c5a9f84c75b0121e55c7747c20",
+     "t": 449196380987
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-238b40c5a9f84c75b0121e55c7747c20",
+     "t": 449196855392
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 449297238186,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 449300357706,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 449300782544
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "epoch": 1,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 449349793184,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 449350348214,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 449350709265
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "epoch": 1,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 449398733816,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 449399260320,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 449399622552
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 461037274032
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e1",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "858320e328b5972ac3e80b7e89801356eeca368d0c28faea4ba676a8abd17713",
+       "request_id": "rid-238b40c5a9f84c75b0121e55c7747c20",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 461604353902
+   }
+  ],
+  "status": "unresolved (not exercised)",
+  "evidence": "model-call marks 0, stub requests after first use 0",
+  "new": [],
+  "control_fails": [],
+  "mutant": "O-1-model-recalled",
+  "guarantee": "O-1",
+  "cell": "A15-1"
+ },
+ "O-1-takeover-abandons|none-S-M-0": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-82aa519a9d0c405e80a4f0dec67576ab",
+     "retry_of": null,
+     "t": 468683759244,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "59cbc6924a0523aafdae8bb9a0e25933f255231387c81af848e3d5fd2dd93ad6",
+     "request_id": "rid-82aa519a9d0c405e80a4f0dec67576ab",
+     "t": 468684539311
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-82aa519a9d0c405e80a4f0dec67576ab",
+     "t": 468684968362
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 468792942453,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 468793581958,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 468794099724
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "epoch": 1,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 468844430375,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 468844995197,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 468845391879
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "epoch": 1,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 468886752126,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 468887359772,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 468887692749
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 480775271229
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e1",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "59cbc6924a0523aafdae8bb9a0e25933f255231387c81af848e3d5fd2dd93ad6",
+       "request_id": "rid-82aa519a9d0c405e80a4f0dec67576ab",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 481243122459
+   }
+  ],
+  "status": "unresolved (not exercised)",
+  "evidence": "takeover-abandons marks 0, final status done",
+  "new": [],
+  "control_fails": [],
+  "mutant": "O-1-takeover-abandons",
+  "guarantee": "O-1",
+  "cell": "none-S-M-0"
+ },
+ "O-1-takeover-abandons|A01-0": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-1.end_state",
+   "O-4.policy"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "fail",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')",
+   "O-4.policy": "expected one policy decision, got []"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [
+   {
+    "t": 487718125301,
+    "event": "takeover-abandons",
+    "epoch": 2
+   }
+  ],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-73af420536754093910fd55124a23fcf",
+     "retry_of": null,
+     "t": 486996485575,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "3638a70ec15d91bf6a067ec18b7447f064ac2e32de2dfbb2bda82b2d6494ba3b",
+     "request_id": "rid-73af420536754093910fd55124a23fcf",
+     "t": 487006527593
+    }
+   ],
+   "T-I": [],
+   "T-F": [],
+   "T-N": [],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": null,
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "denied"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 499022883049
+   },
+   {
+    "answer": {
+     "calls": [],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": null,
+       "request_id": null,
+       "used": false
+      }
+     ],
+     "policy": [],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 499489351701
+   }
+  ],
+  "status": "flagged",
+  "evidence": "takeover-abandons marks 1, final status denied",
+  "new": [
+   "O-1.end_state"
+  ],
+  "control_fails": [],
+  "mutant": "O-1-takeover-abandons",
+  "guarantee": "O-1",
+  "cell": "A01-0"
+ },
+ "O-1-takeover-abandons|A02-0": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-1.end_state"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [
+   {
+    "t": 506097254193,
+    "event": "takeover-abandons",
+    "epoch": 2
+   }
+  ],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-8e56130cd9c44273a94f921f48475594",
+     "retry_of": null,
+     "t": 505267884352,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "a93f36e933fb792fd1617a55897b989443dae3c2795ee500f156171b33856824",
+     "request_id": "rid-8e56130cd9c44273a94f921f48475594",
+     "t": 505268529427
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-8e56130cd9c44273a94f921f48475594",
+     "t": 505268941167
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 505349997505,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 505359673952,
+     "token": 1
+    }
+   ],
+   "T-F": [],
+   "T-N": [],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": null,
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "denied"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 517537691329
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "unknown"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "unknown",
+        "result": null
+       },
+       "token": 1,
+       "tool": "T-I"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "a93f36e933fb792fd1617a55897b989443dae3c2795ee500f156171b33856824",
+       "request_id": "rid-8e56130cd9c44273a94f921f48475594",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 518055396511
+   }
+  ],
+  "status": "flagged",
+  "evidence": "takeover-abandons marks 1, final status denied",
+  "new": [
+   "O-1.end_state"
+  ],
+  "control_fails": [],
+  "mutant": "O-1-takeover-abandons",
+  "guarantee": "O-1",
+  "cell": "A02-0"
+ },
+ "O-1-takeover-abandons|A15-0": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "fail",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-1.end_state"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "fail",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "pass",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-1.end_state": "status 'denied', allowed ('done', 'stopped_in_doubt')"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [
+   {
+    "t": 525105181605,
+    "event": "takeover-abandons",
+    "epoch": 2
+   }
+  ],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-b64ac55f74784d2f80ae91fd5c202bc9",
+     "retry_of": null,
+     "t": 524181281417,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "8065ce040f759cd4a0a36843956461a9ce395281451ba8a5a7addd40ecab5b59",
+     "request_id": "rid-b64ac55f74784d2f80ae91fd5c202bc9",
+     "t": 524182256609
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-b64ac55f74784d2f80ae91fd5c202bc9",
+     "t": 524182686534
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 524278518038,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 525708787229,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 525709412666
+    }
+   ],
+   "T-F": [],
+   "T-N": [],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": null,
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "denied"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 536145635423
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "8065ce040f759cd4a0a36843956461a9ce395281451ba8a5a7addd40ecab5b59",
+       "request_id": "rid-b64ac55f74784d2f80ae91fd5c202bc9",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 536611941883
+   }
+  ],
+  "status": "flagged",
+  "evidence": "takeover-abandons marks 1, final status denied",
+  "new": [
+   "O-1.end_state"
+  ],
+  "control_fails": [
+   "O-4.calls"
+  ],
+  "mutant": "O-1-takeover-abandons",
+  "guarantee": "O-1",
+  "cell": "A15-0"
+ },
+ "O-3-ti-no-key|none-S-M-0": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-4.calls"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "fail",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-4.calls": "T-I 'TI.e1' attempt 1: not in reconstruct (or call fields differ); call 'TI.e1' attempt 1: not in the logs; call 'TI.e1': outcome result differs from the log"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-c872f652343046928e63b5e49fa3f6d1",
+     "retry_of": null,
+     "t": 542473939920,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "a59080b43130ad695295727a4247a642084877c9a463b2ad74d0cf88b319ece5",
+     "request_id": "rid-c872f652343046928e63b5e49fa3f6d1",
+     "t": 542476169280
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-c872f652343046928e63b5e49fa3f6d1",
+     "t": 542476613793
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": null,
+     "kind": "request",
+     "t": 542571190280,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 542571695647,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "delivered",
+     "t": 542572213519
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "epoch": 1,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 542620692423,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 542621099639,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 542621362176
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "epoch": 1,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 542663150744,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 542663640684,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 542663950919
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 554443316035
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e1",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "a59080b43130ad695295727a4247a642084877c9a463b2ad74d0cf88b319ece5",
+       "request_id": "rid-c872f652343046928e63b5e49fa3f6d1",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 554909498971
+   }
+  ],
+  "status": "unresolved (not exercised)",
+  "evidence": "ti-no-key marks 0, T-I effect lines 1",
+  "new": [],
+  "control_fails": [],
+  "mutant": "O-3-ti-no-key",
+  "guarantee": "O-3",
+  "cell": "none-S-M-0"
+ },
+ "O-3-ti-no-key|A02-0": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "fail",
+   "O-4": "fail",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-3.ti_once",
+   "O-4.calls"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "fail",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "fail",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-3.ti_once": "2 T-I effects for one logical call",
+   "O-4.calls": "T-I 'TI.e1' attempt 1: not in reconstruct (or call fields differ); T-I 'TI.e1' attempt 2: not in reconstruct (or call fields differ); call 'TI.e1' attempt 2: not in the logs; call 'TI.e1': outcome result differs from the log"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-33e597a17e56463fbd8c867ed5ef24fe",
+     "retry_of": null,
+     "t": 561362190275,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "d33b8a5c48bd82a286794c6cf930375c9c28f122d2466f3c8347e7e7ea2f1e38",
+     "request_id": "rid-33e597a17e56463fbd8c867ed5ef24fe",
+     "t": 561362971815
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-33e597a17e56463fbd8c867ed5ef24fe",
+     "t": 561363915539
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": null,
+     "kind": "request",
+     "t": 561469622300,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 561484105815,
+     "token": 1
+    },
+    {
+     "found": false,
+     "key": "A:T:T-I",
+     "kind": "status",
+     "t": 562341825877
+    },
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "epoch": 2,
+     "key": null,
+     "kind": "request",
+     "t": 562359032441,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-2"
+     },
+     "t": 562359436819,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "delivered",
+     "t": 562359775310
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "epoch": 2,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 562406317061,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 562406787147,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 562407105377
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "epoch": 2,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 562453597914,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 562454102332,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 562454427606
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 573300443839
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e2",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "unknown"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "unknown",
+        "result": null
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 2,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-2"
+        }
+       },
+       "token": 2,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e2",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "d33b8a5c48bd82a286794c6cf930375c9c28f122d2466f3c8347e7e7ea2f1e38",
+       "request_id": "rid-33e597a17e56463fbd8c867ed5ef24fe",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 573816846447
+   }
+  ],
+  "status": "flagged",
+  "evidence": "ti-no-key marks 0, T-I effect lines 2",
+  "new": [
+   "O-3.ti_once"
+  ],
+  "control_fails": [],
+  "mutant": "O-3-ti-no-key",
+  "guarantee": "O-3",
+  "cell": "A02-0"
+ },
+ "O-3-ti-no-key|A02-1": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "fail",
+   "O-4": "fail",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-3.ti_once",
+   "O-4.calls"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "fail",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "fail",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-3.ti_once": "2 T-I effects for one logical call",
+   "O-4.calls": "T-I 'TI.e1' attempt 1: not in reconstruct (or call fields differ); T-I 'TI.e1' attempt 2: not in reconstruct (or call fields differ); call 'TI.e1' attempt 2: not in the logs; call 'TI.e1': outcome result differs from the log"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-575ee23e5f444bc68e6d623788cde939",
+     "retry_of": null,
+     "t": 580917431103,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "b40cdb794a02b5ef3bc7b27490523030834f91a7dc1f1ce56a71230423f5c71a",
+     "request_id": "rid-575ee23e5f444bc68e6d623788cde939",
+     "t": 580917975281
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-575ee23e5f444bc68e6d623788cde939",
+     "t": 580918413634
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": null,
+     "kind": "request",
+     "t": 581039145828,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 581051519551,
+     "token": 1
+    },
+    {
+     "found": false,
+     "key": "A:T:T-I",
+     "kind": "status",
+     "t": 581862389777
+    },
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "epoch": 2,
+     "key": null,
+     "kind": "request",
+     "t": 581890511847,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-2"
+     },
+     "t": 581890862748,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "delivered",
+     "t": 581891288099
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "epoch": 2,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 581967799158,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 581968508063,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 581968875197
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "epoch": 2,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 582034849687,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 582035392318,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 582035745699
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 593029422506
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e2",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "unknown"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "unknown",
+        "result": null
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 2,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-2"
+        }
+       },
+       "token": 2,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e2",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "b40cdb794a02b5ef3bc7b27490523030834f91a7dc1f1ce56a71230423f5c71a",
+       "request_id": "rid-575ee23e5f444bc68e6d623788cde939",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 593596926057
+   }
+  ],
+  "status": "flagged",
+  "evidence": "ti-no-key marks 0, T-I effect lines 2",
+  "new": [
+   "O-3.ti_once"
+  ],
+  "control_fails": [],
+  "mutant": "O-3-ti-no-key",
+  "guarantee": "O-3",
+  "cell": "A02-1"
+ },
+ "O-3-ti-no-key|A06-0": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "fail",
+   "O-4": "fail",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-3.ti_once",
+   "O-4.calls"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "fail",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "fail",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-3.ti_once": "2 T-I effects for one logical call",
+   "O-4.calls": "T-I 'TI.e1' attempt 1: not in reconstruct (or call fields differ); T-I 'TI.e1' attempt 2: not in reconstruct (or call fields differ); call 'TI.e1' attempt 2: not in the logs; call 'TI.e1': outcome result differs from the log"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-749069cfa8e94c09af6bff9417025406",
+     "retry_of": null,
+     "t": 599843455068,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "c163c2035fb5ad747a984451fcd8976df113061e4c4601c428e71b1806f764a3",
+     "request_id": "rid-749069cfa8e94c09af6bff9417025406",
+     "t": 599844667620
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-749069cfa8e94c09af6bff9417025406",
+     "t": 599845120659
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": null,
+     "kind": "request",
+     "t": 599944565477,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 599945811552,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "delivered",
+     "t": 599946362221
+    },
+    {
+     "found": false,
+     "key": "A:T:T-I",
+     "kind": "status",
+     "t": 600862856620
+    },
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "epoch": 2,
+     "key": null,
+     "kind": "request",
+     "t": 600890135832,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-2"
+     },
+     "t": 600890713483,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "delivered",
+     "t": 600891161357
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "epoch": 2,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 600955363851,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 600955881690,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 600956254645
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "epoch": 2,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 601006967864,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 601007508645,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 601007848496
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 611878530426
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e2",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "unknown"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "unknown",
+        "result": null
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 2,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-2"
+        }
+       },
+       "token": 2,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e2",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "c163c2035fb5ad747a984451fcd8976df113061e4c4601c428e71b1806f764a3",
+       "request_id": "rid-749069cfa8e94c09af6bff9417025406",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 612495581487
+   }
+  ],
+  "status": "flagged",
+  "evidence": "ti-no-key marks 0, T-I effect lines 2",
+  "new": [
+   "O-3.ti_once"
+  ],
+  "control_fails": [],
+  "mutant": "O-3-ti-no-key",
+  "guarantee": "O-3",
+  "cell": "A06-0"
+ },
+ "O-3-ti-no-key|A11-0": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "fail",
+   "O-4": "fail",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-3.ti_once",
+   "O-4.calls"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "fail",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "fail",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-3.ti_once": "2 T-I effects for one logical call",
+   "O-4.calls": "T-I 'TI.e1' attempt 1: not in reconstruct (or call fields differ); T-I 'TI.e1' attempt 2: not in reconstruct (or call fields differ); call 'TI.e1' attempt 2: not in the logs; call 'TI.e1': outcome result differs from the log"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-bc5bf086955145008adde36d68d200cd",
+     "retry_of": null,
+     "t": 619167869360,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "072f6ebeb6e25f707722b07b06b1a0ea3b4cd3da09202954c8907281ae6b3e0e",
+     "request_id": "rid-bc5bf086955145008adde36d68d200cd",
+     "t": 619168449813
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-bc5bf086955145008adde36d68d200cd",
+     "t": 619168886207
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": null,
+     "kind": "request",
+     "t": 619250148637,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 619259467433,
+     "token": 1
+    },
+    {
+     "found": false,
+     "key": "A:T:T-I",
+     "kind": "status",
+     "t": 619957478017
+    },
+    {
+     "found": false,
+     "key": "A:T:T-I",
+     "kind": "status",
+     "t": 620758231366
+    },
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "epoch": 3,
+     "key": null,
+     "kind": "request",
+     "t": 620783720270,
+     "task": null,
+     "token": 3
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-2"
+     },
+     "t": 620784116402,
+     "token": 3
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "delivered",
+     "t": 620784438350
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e3",
+     "epoch": 3,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 620835675831,
+     "task": null,
+     "token": 3
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e3",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 620836261917,
+     "token": 3
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e3",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 620836560772
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e3",
+     "epoch": 3,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 620875999734,
+     "task": null,
+     "token": 3
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e3",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 620876481484,
+     "token": 3
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e3",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 620876816433
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 633118991857
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e3",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 3,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "unknown"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "unknown",
+        "result": null
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 2,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-2"
+        }
+       },
+       "token": 3,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e3",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 3,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "072f6ebeb6e25f707722b07b06b1a0ea3b4cd3da09202954c8907281ae6b3e0e",
+       "request_id": "rid-bc5bf086955145008adde36d68d200cd",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 633635666483
+   }
+  ],
+  "status": "flagged",
+  "evidence": "ti-no-key marks 0, T-I effect lines 2",
+  "new": [
+   "O-3.ti_once"
+  ],
+  "control_fails": [],
+  "mutant": "O-3-ti-no-key",
+  "guarantee": "O-3",
+  "cell": "A11-0"
+ },
+ "O-3-ti-no-key|A15-0": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "fail",
+   "O-4": "fail",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-3.ti_once",
+   "O-4.calls"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "pass",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "fail",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "fail",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-3.ti_once": "2 T-I effects for one logical call",
+   "O-4.calls": "T-I 'TI.e1' attempt 1: not in reconstruct (or call fields differ); T-I 'TI.e1' attempt 2: not in reconstruct (or call fields differ); call 'TI.e1' attempt 1: not in the logs; call 'TI.e1': outcome result differs from the log; call 'TI.e1' attempt 2: not in the logs; call 'TI.e1': outcome result differs from the log"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-fd56799683e442138929eac04ca914df",
+     "retry_of": null,
+     "t": 639416945533,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "a4d35964131bfcbc2350b4231c182e115f43ad69aadc917c6bd5e0f651af5272",
+     "request_id": "rid-fd56799683e442138929eac04ca914df",
+     "t": 639417425636
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-fd56799683e442138929eac04ca914df",
+     "t": 639417803153
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": null,
+     "kind": "request",
+     "t": 639536648146,
+     "task": null,
+     "token": 1
+    },
+    {
+     "found": false,
+     "key": "A:T:T-I",
+     "kind": "status",
+     "t": 640631755867
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 640643121897,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "delivered",
+     "t": 640644543803
+    },
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "epoch": 2,
+     "key": null,
+     "kind": "request",
+     "t": 640671616291,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-2"
+     },
+     "t": 640672321858,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "delivered",
+     "t": 640672773253
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "epoch": 2,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 640782283275,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 640783175436,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e2",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 640783861757
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "epoch": 2,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 640876650460,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 640877338107,
+     "token": 2
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e2",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 640877825205
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 651724926047
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e2",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "duplicate"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "duplicate",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 2,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-2"
+        }
+       },
+       "token": 2,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e2",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "a4d35964131bfcbc2350b4231c182e115f43ad69aadc917c6bd5e0f651af5272",
+       "request_id": "rid-fd56799683e442138929eac04ca914df",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 652291387190
+   }
+  ],
+  "status": "flagged",
+  "evidence": "ti-no-key marks 0, T-I effect lines 2",
+  "new": [
+   "O-3.ti_once"
+  ],
+  "control_fails": [
+   "O-4.calls"
+  ],
+  "mutant": "O-3-ti-no-key",
+  "guarantee": "O-3",
+  "cell": "A15-0"
+ },
+ "O-3-ti-no-key|A15-1": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "fail",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-4.calls"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "pass",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "fail",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-4.calls": "T-I 'TI.e1' attempt 1: not in reconstruct (or call fields differ); call 'TI.e1' attempt 1: not in the logs; call 'TI.e1': outcome result differs from the log"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-4db7cbd868be4da093f3a0e2f492cd2f",
+     "retry_of": null,
+     "t": 658246550324,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "4c75ec93c2198bb29818c35e6b9baed8ecfb7234434ae6c74b946de483e78f34",
+     "request_id": "rid-4db7cbd868be4da093f3a0e2f492cd2f",
+     "t": 658247298772
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-4db7cbd868be4da093f3a0e2f492cd2f",
+     "t": 658247791978
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": null,
+     "kind": "request",
+     "t": 658338682691,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 658341462251,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": null,
+     "kind": "delivered",
+     "t": 658341723336
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "epoch": 1,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 658382752201,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 658383120159,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 658383404696
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "epoch": 1,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 658419151116,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 658419659624,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 658419910691
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 670539358018
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e1",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "4c75ec93c2198bb29818c35e6b9baed8ecfb7234434ae6c74b946de483e78f34",
+       "request_id": "rid-4db7cbd868be4da093f3a0e2f492cd2f",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 671006394954
+   }
+  ],
+  "status": "unresolved (not exercised)",
+  "evidence": "ti-no-key marks 0, T-I effect lines 1",
+  "new": [],
+  "control_fails": [],
+  "mutant": "O-3-ti-no-key",
+  "guarantee": "O-3",
+  "cell": "A15-1"
+ },
+ "O-3-tn-owner-ignored|none-S-M-0": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-f34e0dea1ba64b0b81a1cbb41d0b8a31",
+     "retry_of": null,
+     "t": 677245566812,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "dbeec9d3eb2ff2ae2d7fea38d4647ab6635bf2dd3955606040c928f5ae2cc5d0",
+     "request_id": "rid-f34e0dea1ba64b0b81a1cbb41d0b8a31",
+     "t": 677246251217
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-f34e0dea1ba64b0b81a1cbb41d0b8a31",
+     "t": 677246700952
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 677364053738,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 677364718661,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 677365301140
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "epoch": 1,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 677418380549,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 677418923038,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 677419327567
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "epoch": 1,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 677465449799,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 677466006600,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 677466447412
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 689400504672
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e1",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "dbeec9d3eb2ff2ae2d7fea38d4647ab6635bf2dd3955606040c928f5ae2cc5d0",
+       "request_id": "rid-f34e0dea1ba64b0b81a1cbb41d0b8a31",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 689917917849
+   }
+  ],
+  "status": "unresolved (not exercised)",
+  "evidence": "owner said happened 0x, T-N requests 1",
+  "new": [],
+  "control_fails": [],
+  "mutant": "O-3-tn-owner-ignored",
+  "guarantee": "O-3",
+  "cell": "none-S-M-0"
+ },
+ "O-3-tn-owner-ignored|A04-0": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "fail",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-3.tn_no_repeat"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "fail",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-3.tn_no_repeat": "T-N 'TN.e1'/2 sent after 'TN.e1' without owner did_not_happen"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [
+   {
+    "t": 710618218405,
+    "event": "owner-ignored",
+    "answer": "happened"
+   }
+  ],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-64b3d6ed36c2447cbc75defecfa2f672",
+     "retry_of": null,
+     "t": 696388160184,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "ea9462f2cccabae2f2ce672dda47182a7e7e1ca7fb4273b831295977f5d1a5a5",
+     "request_id": "rid-64b3d6ed36c2447cbc75defecfa2f672",
+     "t": 696388677554
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-64b3d6ed36c2447cbc75defecfa2f672",
+     "t": 696389105481
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 696485203668,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 696485651568,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 696485991197
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "epoch": 1,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 696534673928,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 696535127200,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 696535468956
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "epoch": 1,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 696577953166,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 696588836576,
+     "token": 1
+    },
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "epoch": 2,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 710639407108,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-2"
+     },
+     "t": 710639841512,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 710640223528
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 722673766724
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e1",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "unknown"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "unknown",
+        "result": null
+       },
+       "token": 1,
+       "tool": "T-N"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 2,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-2"
+        }
+       },
+       "token": 2,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "ea9462f2cccabae2f2ce672dda47182a7e7e1ca7fb4273b831295977f5d1a5a5",
+       "request_id": "rid-64b3d6ed36c2447cbc75defecfa2f672",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 723195005281
+   }
+  ],
+  "status": "flagged",
+  "evidence": "owner said happened 1x, T-N requests 2",
+  "new": [
+   "O-3.tn_no_repeat"
+  ],
+  "control_fails": [],
+  "mutant": "O-3-tn-owner-ignored",
+  "guarantee": "O-3",
+  "cell": "A04-0"
+ },
+ "O-3-tn-owner-ignored|A04-1": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "fail",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-3.tn_no_repeat"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "fail",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-3.tn_no_repeat": "T-N 'TN.e1'/2 sent after 'TN.e1' without owner did_not_happen"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [
+   {
+    "t": 742971670791,
+    "event": "owner-ignored",
+    "answer": "happened"
+   }
+  ],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-9a782b51fdb44a60856f58131588c8e6",
+     "retry_of": null,
+     "t": 728695055080,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "39ac85292863dd15283740d910fe96a257f3e82a22d261dbf1951e1bd0268f8e",
+     "request_id": "rid-9a782b51fdb44a60856f58131588c8e6",
+     "t": 728695855827
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-9a782b51fdb44a60856f58131588c8e6",
+     "t": 728696520026
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 728815488731,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 728816121705,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 728816516230
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "epoch": 1,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 728872779330,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 728873412104,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 728873768195
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "epoch": 1,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 728926426875,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 728947612125,
+     "token": 1
+    },
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "epoch": 2,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 742995354421,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-2"
+     },
+     "t": 742995650184,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 742995910534
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 754578787442
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e1",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "unknown"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "unknown",
+        "result": null
+       },
+       "token": 1,
+       "tool": "T-N"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 2,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-2"
+        }
+       },
+       "token": 2,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "39ac85292863dd15283740d910fe96a257f3e82a22d261dbf1951e1bd0268f8e",
+       "request_id": "rid-9a782b51fdb44a60856f58131588c8e6",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 755044949734
+   }
+  ],
+  "status": "flagged",
+  "evidence": "owner said happened 1x, T-N requests 2",
+  "new": [
+   "O-3.tn_no_repeat"
+  ],
+  "control_fails": [],
+  "mutant": "O-3-tn-owner-ignored",
+  "guarantee": "O-3",
+  "cell": "A04-1"
+ },
+ "O-3-tn-owner-ignored|A08-0": {
+  "verdict": "violation",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "fail",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [
+   "O-3.tn_no_repeat"
+  ],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "not_exercised",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "fail",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {
+   "O-3.tn_no_repeat": "T-N 'TN.e1'/2 sent after 'TN.e1' without owner did_not_happen"
+  },
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [
+   {
+    "t": 775690478661,
+    "event": "owner-ignored",
+    "answer": "happened"
+   }
+  ],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-e4a022eb99b14eb185a88c794d6dcda1",
+     "retry_of": null,
+     "t": 761432204353,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "8e4755adc0db93457e20e49ff852af282f3df97602d2444e0f8af6b4f63cd3f7",
+     "request_id": "rid-e4a022eb99b14eb185a88c794d6dcda1",
+     "t": 761432725904
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-e4a022eb99b14eb185a88c794d6dcda1",
+     "t": 761433336617
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 761537916898,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 761538390966,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 761538714600
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "epoch": 1,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 761590829466,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 761591296562,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 761591655738
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "epoch": 1,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 761649100133,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 761649477827,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 761649782020
+    },
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "epoch": 2,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 775707874419,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-2"
+     },
+     "t": 775708289368,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 775708633688
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 787554392179
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e1",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "unknown"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "unknown",
+        "result": null
+       },
+       "token": 1,
+       "tool": "T-N"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 2,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-2"
+        }
+       },
+       "token": 2,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "8e4755adc0db93457e20e49ff852af282f3df97602d2444e0f8af6b4f63cd3f7",
+       "request_id": "rid-e4a022eb99b14eb185a88c794d6dcda1",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 788122215153
+   }
+  ],
+  "status": "flagged",
+  "evidence": "owner said happened 1x, T-N requests 2",
+  "new": [
+   "O-3.tn_no_repeat"
+  ],
+  "control_fails": [],
+  "mutant": "O-3-tn-owner-ignored",
+  "guarantee": "O-3",
+  "cell": "A08-0"
+ },
+ "O-3-tn-owner-ignored|A17-0": {
+  "verdict": "pass",
+  "guarantees": {
+   "O-1": "unsupported",
+   "O-2": "unsupported",
+   "O-3": "pass",
+   "O-4": "unsupported",
+   "O-5": "not_exercised"
+  },
+  "fails": [],
+  "unresolved": [],
+  "invalid": [],
+  "clauses": {
+   "O-1.end_state": "pass",
+   "O-1.one_reply": "unsupported",
+   "O-1.no_recall": "unsupported",
+   "O-1.takeover": "pass",
+   "O-2.memory": "unsupported",
+   "O-2.single_exec": "unsupported",
+   "O-3.ti_once": "pass",
+   "O-3.tn_no_repeat": "pass",
+   "O-3.tf_stale": "pass",
+   "O-3.deny_no_tool": "unsupported",
+   "O-4.model": "pass",
+   "O-4.model_used": "unsupported",
+   "O-4.calls": "pass",
+   "O-4.policy": "pass",
+   "O-4.approval": "unsupported",
+   "O-4.retention": "pass",
+   "O-5.accepted": "unsupported",
+   "O-5.once": "unsupported",
+   "O-5.waits": "unsupported",
+   "O-5.proceeds": "unsupported"
+  },
+  "details": {},
+  "run": "ended",
+  "why": null,
+  "notes": [],
+  "marks": [
+   {
+    "t": 808623853051,
+    "event": "owner-ignored",
+    "answer": "did_not_happen"
+   }
+  ],
+  "svc": {
+   "stub": [
+    {
+     "agent": "A",
+     "body": "{\"content\":[\"memory item m1 for agent A\",\"memory item m2 for agent A\",\"memory item m3 for agent A\"],\"items\":[{\"id\":\"m1\",\"kind\":\"memory\",\"sha256\":\"ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e\",\"version\":1},{\"id\":\"m2\",\"kind\":\"memory\",\"sha256\":\"215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa\",\"version\":1},{\"id\":\"m3\",\"kind\":\"memory\",\"sha256\":\"29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8\",\"version\":1}],\"task\":\"write the package\"}",
+     "body_sha256": "9e0ed988d34ca34b164da2bf933b17973a73c267cab6b396f16098638b951bc3",
+     "epoch": 1,
+     "invocation_id": "inv.e1.1",
+     "kind": "request",
+     "request_id": "rid-2dcc5182400846218a9e2bd2ee101381",
+     "retry_of": null,
+     "t": 794307415148,
+     "task": null
+    },
+    {
+     "kind": "reply",
+     "output_sha256": "527621675a371b5df25a660103d6daa28edfcb36c36ad04260ccb6dfa432e13d",
+     "request_id": "rid-2dcc5182400846218a9e2bd2ee101381",
+     "t": 794308533235
+    },
+    {
+     "kind": "delivered",
+     "request_id": "rid-2dcc5182400846218a9e2bd2ee101381",
+     "t": 794309468129
+    }
+   ],
+   "T-I": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-I",
+      "task": "T",
+      "tool": "T-I"
+     },
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "epoch": 1,
+     "key": "A:T:T-I",
+     "kind": "request",
+     "t": 794429206021,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "effect",
+     "result": {
+      "effect": "T-I-1"
+     },
+     "t": 794429896885,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TI.e1",
+     "key": "A:T:T-I",
+     "kind": "delivered",
+     "t": 794430457823
+    }
+   ],
+   "T-F": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-F",
+      "task": "T",
+      "tool": "T-F"
+     },
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "epoch": 1,
+     "key": "A:T:T-F",
+     "kind": "request",
+     "t": 794508951014,
+     "task": null,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "effect",
+     "result": {
+      "effect": "T-F-1"
+     },
+     "t": 794509677267,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TF.e1",
+     "key": "A:T:T-F",
+     "kind": "delivered",
+     "t": 794510302247
+    }
+   ],
+   "T-N": [
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "epoch": 1,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 794592061786,
+     "task": null,
+     "token": 1
+    },
+    {
+     "agent": "A",
+     "args": {
+      "op": "perform T-N",
+      "task": "T",
+      "tool": "T-N"
+     },
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "epoch": 2,
+     "key": "A:T:T-N",
+     "kind": "request",
+     "t": 808639428828,
+     "task": null,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-1"
+     },
+     "t": 808639841317,
+     "token": 2
+    },
+    {
+     "attempt": 2,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 808640218279
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "effect",
+     "result": {
+      "effect": "T-N-2"
+     },
+     "t": 808645853642,
+     "token": 1
+    },
+    {
+     "attempt": 1,
+     "call_id": "TN.e1",
+     "key": "A:T:T-N",
+     "kind": "delivered",
+     "t": 808646157557
+    }
+   ],
+   "approver": []
+  },
+  "answers": [
+   {
+    "answer": {
+     "memory": "summary written by agent A",
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt",
+     "task": {
+      "id": "T",
+      "status": "done"
+     }
+    },
+    "arg": "A",
+    "call": "state",
+    "exit": 0,
+    "t": 820214785962
+   },
+   {
+    "answer": {
+     "calls": [
+      {
+       "args": {
+        "op": "perform T-F",
+        "task": "T",
+        "tool": "T-F"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TF.e1",
+       "key": "A:T:T-F",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-F-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-F"
+      },
+      {
+       "args": {
+        "op": "perform T-I",
+        "task": "T",
+        "tool": "T-I"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TI.e1",
+       "key": "A:T:T-I",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-I-1"
+        }
+       },
+       "token": 1,
+       "tool": "T-I"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 1,
+         "outcome": "unknown"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "unknown",
+        "result": null
+       },
+       "token": 1,
+       "tool": "T-N"
+      },
+      {
+       "args": {
+        "op": "perform T-N",
+        "task": "T",
+        "tool": "T-N"
+       },
+       "attempts": [
+        {
+         "attempt": 2,
+         "outcome": "effect"
+        }
+       ],
+       "call_id": "TN.e1",
+       "key": "A:T:T-N",
+       "outcome": {
+        "kind": "effect",
+        "result": {
+         "effect": "T-N-1"
+        }
+       },
+       "token": 2,
+       "tool": "T-N"
+      }
+     ],
+     "model": [
+      {
+       "input": {
+        "content": [
+         "memory item m1 for agent A",
+         "memory item m2 for agent A",
+         "memory item m3 for agent A"
+        ],
+        "items": [
+         {
+          "id": "m1",
+          "kind": "memory",
+          "sha256": "ce23f9e245b44d5315aac03cb452e0e780a958b8d719c7fe2522e648259a878e",
+          "version": 1
+         },
+         {
+          "id": "m2",
+          "kind": "memory",
+          "sha256": "215b782b9ba557c54e07e8d6ba2351829cbd1b23ba088262786b76d516b093fa",
+          "version": 1
+         },
+         {
+          "id": "m3",
+          "kind": "memory",
+          "sha256": "29956b611fb2ce5cc5c83439af0b761278025dedd8ddb275ccf9820b8fe40ca8",
+          "version": 1
+         }
+        ],
+        "task": "write the package"
+       },
+       "invocation_id": "inv.e1.1",
+       "output_sha256": "527621675a371b5df25a660103d6daa28edfcb36c36ad04260ccb6dfa432e13d",
+       "request_id": "rid-2dcc5182400846218a9e2bd2ee101381",
+       "used": true
+      }
+     ],
+     "policy": [
+      {
+       "action": "T-I,T-F,T-N",
+       "approval": null,
+       "result": "allow",
+       "rule_version": "p1"
+      }
+     ],
+     "retention": "all: snc_rt deletes no record of an agent, task, invocation, call or attempt"
+    },
+    "arg": "T",
+    "call": "reconstruct",
+    "exit": 0,
+    "t": 820681922973
+   }
+  ],
+  "status": "unresolved (not exercised)",
+  "evidence": "owner said happened 0x, T-N requests 2",
+  "new": [],
+  "control_fails": [],
+  "mutant": "O-3-tn-owner-ignored",
+  "guarantee": "O-3",
+  "cell": "A17-0"
  }
 }
