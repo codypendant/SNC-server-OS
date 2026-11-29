@@ -75,8 +75,8 @@ Persistence times:
 Results:
 - **Controls:** a missing record and a record 1 ms after the first tool request are both rejected for the
   durability reason, while recovery succeeded (4 of 4).
-- **Reruns:** all eight arms PASS (`hc6-r2.jsonl`, and `hc6-r3.jsonl` for Restate). The original 52 rows are
+- **Reruns:** all eight arms PASS (`hc6-r2.jsonl`, and `hc6-r3.jsonl` for Restate; the Restate rows in r2 are superseded and not counted). The original 52 rows are
   unchanged.
-- **Review:** an independent review found the method sound.
+- **Review:** two independent reviews found it SOUND: one of the fix, and one of the Restate correction, which was checked against the Restate source. No UNRESOLVED items remain.
 
 Details are in HC-9 in `HARNESS_CHANGES.md`.

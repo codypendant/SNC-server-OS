@@ -133,8 +133,9 @@ HC-8 changes no CRITERIA threshold, cap, row, matrix entry or guarantee. CRITERI
 
   The persistence time comes from the engine:
   - **PostgreSQL engines** (DBOS, LangGraph, Temporal): `pg_xact_commit_timestamp(xmin)` of the rows holding the
-    decision, with `track_commit_timestamp` on in validation runs only. xmin is the last writer, so this time can
-    only be late, which is the safe direction.
+    decision, with `track_commit_timestamp` on in validation runs only. xmin is the last writer, so the time is late
+    except for PostgreSQL's commit-to-flush latency (microseconds). Soundness rests on the causal order: each tool
+    request follows a returned commit. The smallest margin is about 4 ms (DBOS).
   - **Restate:** the journal's `appended_at` is the Bifrost record creation time, which is an early bound. Its
     `state_machine/entries/mod.rs` uses `record_created_at`. So it is kept only as `engine_t`. The persistence bound
     is the return of `deliver`: `append_signal.rs` replies `ReplyOn::Commit`, ingress answers 202 after that, and
@@ -154,8 +155,13 @@ HC-8 changes no CRITERIA threshold, cap, row, matrix entry or guarantee. CRITERI
   - Every deny cell is window-not-reached.
   - `results/hc6.jsonl` (52 rows) is unchanged.
   - Every record in r2 is 5.7 ms or more after `deliver` starts, so the new lower-bound rule changes no r2 verdict.
-  - A focused independent review found the method sound. Its two non-blocking points, the lower bound and the
-    Restate source, are fixed as described above.
+  - The Restate rows in `hc6-r2.jsonl` used the early-bound `appended_at`. They are superseded by
+    `hc6-r3.jsonl` and are not counted.
+  - A focused independent review of `d9aac2c` found the method sound. It raised three non-blocking points: no lower
+    bound (now added), Restate millisecond precision (moot under the new Restate bound) and stale docs (fixed). It
+    left the Restate source UNRESOLVED. A second review of the delta `bd89ae9` checked the Restate path in the
+    v1.8.1 source (`send_signal` → `append_signal` → `ReplyOn::Commit`) and found it SOUND, with no UNRESOLVED
+    items.
 
 HC-9 changes no CRITERIA threshold, cap, row, matrix entry or guarantee. CRITERIA.md is still byte-identical to
 `8a0f787`.
