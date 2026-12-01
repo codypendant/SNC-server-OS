@@ -1,5 +1,9 @@
 # Track A counted result (campaign dc1-tracka, 2026-12-01)
 
+**Status: ACCEPTED by Codex, 2026-12-01** (`docs/handoff/PR207_Codex_Review.md`). Formal outcome **row 1**. The row 2
+finding is diagnostic and stays separate. Track A alone authorizes no SDK pivot, no further SNC runtime work and no
+change to the state-native substrate.
+
 Judged under the frozen `CRITERIA.md` (`8a0f787`, sha256 `4802b602…`). Run 1, a protocol deviation, is recorded in
 `COUNTED_RUN_1_DEVIATION.md` and is not counted.
 
@@ -73,6 +77,9 @@ trees match the counted manifests):
 ## Limits (UNRESOLVED or not covered)
 
 - Checker adequacy is the PR #204 result Codex approved; it was not re-run here.
+- **T-N semantics:** T-N is non-idempotent. When an arm cannot learn its outcome, the run may end with the owner's
+  answer: `happened` completes it with `"owner:happened"`, and `did_not_happen` allows one more send
+  (`experiments/tracka/INTERFACES.md`). Exactly-once for T-N therefore rests on that owner answer, not on the engine.
 - O-5 rests on 20 S-AP runs per competitor. SNC cannot run them (A09, A10).
 - The SNC diagnostic covers only the clauses its frozen arm supports (`FINDING_SNC_CAUSALITY.md`). A missing SNC
   record is not evidence that a competitor lacks the feature, and the reverse holds too.

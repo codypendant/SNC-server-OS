@@ -33,3 +33,45 @@ FINAL: HOLD FORMAL ACCEPTANCE PENDING INDEPENDENT RAW-EVIDENCE VERIFICATION AND 
 3. CI: see the PR checks on this commit.
 4. COUNTED_RESULT.md now states row 1 as the formal result and row 2 as diagnostic only.
 5. Performance and operations measurements are listed as pending.
+
+# Codex final raw-evidence review of PR #207 (relayed by cody, 2026-12-01 22:47 UTC), verbatim
+
+SNC — Codex Final Raw-Evidence Review of PR #207
+
+VERDICT: COUNTED EVIDENCE APPROVED.
+
+MERGE: APPROVED SUBJECT TO GREEN CI ON THE FINAL PR HEAD.
+
+Codex independently inspected the uploaded "tracka.tgz" archive and verified its SHA-256 against PR #207.
+
+Independent audit results:
+
+- All 1,006 expected counted records present.
+- Exactly 1,006 corresponding run directories.
+- No missing, unexpected or duplicate point/seed pairs.
+- All 1,006 harness runs ended normally.
+- All nine manifests identify the correct frozen implementation and seed prefix.
+- Frozen input hashes and arm trees agree.
+- Every saved checker result matches its campaign record.
+- A separately implemented observation-only validator reproduced all 20,120 clause statuses with zero discrepancies.
+- The original seed-prefix-deviation campaign remains excluded.
+
+Formal Track A outcome: ROW 1.
+
+The frozen SNC candidate does not satisfy the complete guarantee set.
+
+Diagnostic finding: All four competitors meet the conditions of ROW 2.
+
+Each strengthened arm passed 114/114 counted runs within L, without modifying its underlying engine.
+
+The formal outcome and diagnostic finding must remain separate.
+
+Preserve limitations, including the non-idempotent T-N semantics and the fact that the performance and operations measurements remain pending.
+
+No additional correctness campaign is required on this evidence.
+
+Do not authorize an SDK pivot, additional SNC runtime implementation, or changes to the original state-native substrate based on Track A alone.
+
+Continue Track B under its independently approved criteria.
+
+FINAL: ACCEPT PR #207 EVIDENCE. MERGE AFTER FINAL-HEAD CI PASSES.
