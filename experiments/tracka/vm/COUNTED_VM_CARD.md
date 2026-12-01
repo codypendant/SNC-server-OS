@@ -45,7 +45,7 @@ for D in experiments/tracka/arms/dbos experiments/tracka/arms/dbos-s2r; do [ -x 
 git status --porcelain experiments bench; echo "(nothing above this line means clean)"
 cat > /srv/tracka.sh <<'EOF'
 #!/bin/bash
-export TRACKA_69b7fc951d2856bf92798eb67e9e234c97354d2e_EXPECT=69b7fc951d2856bf92798eb67e9e234c97354d2e TRACKA_RUNS=/srv/tracka-runs HOME=/root PATH=/root/.cargo/bin:$PATH
+export TRACKA_FREEZE_EXPECT=69b7fc951d2856bf92798eb67e9e234c97354d2e TRACKA_RUNS=/srv/tracka-runs HOME=/root PATH=/root/.cargo/bin:$PATH
 cd /srv/snc/experiments/tracka && exec /opt/ar1/bin/python3 -m tracka.campaign /srv/tracka-out /srv/tracka-budget.json >> /srv/tracka.log 2>&1
 EOF
 chmod +x /srv/tracka.sh && tmux new -d -s tracka /srv/tracka.sh && echo started
