@@ -33,7 +33,7 @@ Since this run, Native and RandomAccess are expected to lose writes in CI, and t
 - Positive marks are unchanged.
 
 ## Recovery defect: whole AOF discarded after a torn commit record (FACT, 2026-12-02)
-- **Rate.** FileStream recovered with every account missing at 6 of about 2,440 crash points (ff87aa1 m18; garnet-repro runs 46906740797 m31, 46936017372 m33, 46986426317 m2, 46988609075 shards 12 and 15). All six images checked end in the same torn record. Every other crash point recovered every acknowledged write.
+- **Rate.** FileStream recovered with every account missing at 6 of about 2,440 crash points (ff87aa1 m18; garnet-repro runs 46906740797 m31, 46936017372 m33, 46986426317 m2, 46988609075 shards 12 and 15). The three hits with a captured image (m2, 12, 15) all end in the same torn record. The first three had no image captured, so their cause is inferred (INF), not checked. Every other crash point recovered every acknowledged write.
 - **Cause.** The failing images end with a commit record cut off after its length (-40) and version (1) words. Garnet reads the missing body as zeros. That record passes `TsavoriteLogRecoveryInfo.Initialize`: the checksum of all zeros is 0, and the all-zero guard applies only to version 0. So it replaces the last good commit with UntilAddress 0, and recovery resets the log to empty. The only trace is a Debug line, "Unable to recover using any available commit".
 - **Evidence.**
   - A captured failing image (run 46986426317) reproduces locally on every run.
