@@ -14,7 +14,7 @@ PR #209, review of 36fc868 (independent breaker, Opus, local PostgreSQL 16). Har
 
 ## CI
 
-- 36fc868 on PostgreSQL 18: 18 of 20 marks died with "the database system is starting up" (finding 1); the 2 that were read reported lost writes, but the same marks pass once the check waits for recovery, so those reads came from the race, not from PostgreSQL. INF: not proven which state psql saw.
+- 36fc868 on PostgreSQL 18: every positive mark died with "the database system is starting up" (finding 1), and 20 of 20 negative controls counted as rejected, partly through the same crash: the false control pass the breaker predicted. The two checks that did read were negative controls and failed as they should.
 - 9992125: 18 of 20 marks pass. m0 and m1 were taken before the schema was loaded and exited 2 on "relation acct does not exist". Fixed: a missing table reads as no accounts, so any acknowledged write before the mark still counts as missing.
 
 ## UNRESOLVED
