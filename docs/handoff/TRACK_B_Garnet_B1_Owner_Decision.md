@@ -12,3 +12,5 @@
 - B1 gates against PostgreSQL 18 only. Under the PostgreSQL rule, a B1 PASS is NARROW at most.
 - Garnet results and harness stay in the repo as diagnostic evidence. They are not used for a B1 verdict.
 - Thresholds are unchanged.
+
+Codex's review agrees with this decision: `TRACK_B_Garnet_B1_Codex_Review.md`.
