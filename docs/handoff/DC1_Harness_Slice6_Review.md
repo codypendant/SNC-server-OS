@@ -12,6 +12,11 @@ PR #209, review of 36fc868 (independent breaker, Opus, local PostgreSQL 16). Har
 | 4 | A replayed image keeps `postmaster.pid`; a live process with that pid would stop startup. | PLAUSIBLE | Fixed: removed before starting on an existing data directory. |
 | 5 | Result mapping (errors, missing rows, NOFUNDS not applied, others in doubt), server death mid-pipeline (pending writes logged in doubt, 0 violations after recovery), one implicit transaction per sync acked after WAL flush, `xfer` key-order locking (no deadlocks at 16 conns on 3 accounts), key mapping, running as root, Garnet path unchanged. | VERIFIED correct | none |
 
+## CI
+
+- 36fc868 on PostgreSQL 18: 18 of 20 marks died with "the database system is starting up" (finding 1); the 2 that were read reported lost writes, but the same marks pass once the check waits for recovery, so those reads came from the race, not from PostgreSQL. INF: not proven which state psql saw.
+- 9992125: 18 of 20 marks pass. m0 and m1 were taken before the schema was loaded and exited 2 on "relation acct does not exist". Fixed: a missing table reads as no accounts, so any acknowledged write before the mark still counts as missing.
+
 ## UNRESOLVED
 
 - PostgreSQL 18 behaviour and image size on the GitHub VM: shown only by the CI `postgres` durability job.

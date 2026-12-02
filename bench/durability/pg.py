@@ -78,7 +78,14 @@ def psql(pgbin, port, *argv):
 def read_all(pgbin, port, ids):
     """{id: balance or None}."""
     got = {}
-    for line in psql(pgbin, port, "-At", "-F", " ", "-c", "SELECT encode(k, 'hex'), bal FROM acct").splitlines():
+    try:
+        rows = psql(pgbin, port, "-At", "-F", " ", "-c", "SELECT encode(k, 'hex'), bal FROM acct")
+    except RuntimeError as e:
+        # A mark taken before the schema was loaded: no accounts yet.
+        if 'relation "acct" does not exist' not in str(e):
+            raise
+        rows = ""
+    for line in rows.splitlines():
         k, bal = line.split()
         got[k] = int(bal)
     return {x: got.get(struct.pack("<QQ", int(x[:16], 16), int(x[16:], 16)).hex()) for x in ids}
