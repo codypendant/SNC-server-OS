@@ -11,6 +11,7 @@ bench/durability/dlw.py run, with the same mark check as snc.py.
 Usage: garnet.py load GARNET RESP_BENCH ACKS DEVICE RESP_BENCH_ARG...
        garnet.py check GARNET ACKS DEVICE START_BALANCE
 """
+import base64
 import os
 import random
 import signal
@@ -94,7 +95,11 @@ RECOVERY = ("commit", "Recover", "recover", "replay", "Replay", "error", "Error"
 
 
 def check(garnet, acks, device, start):
-    before = snapshot(os.path.join(os.environ["DLW_MNT"], "garnet"))
+    d = os.path.join(os.environ["DLW_MNT"], "garnet")
+    before = snapshot(d)
+    # The whole data directory as it was before recovery, to rerun recovery elsewhere (GARNET_KEEP=1).
+    image = subprocess.run(["tar", "czf", "-", "-C", d, "."], capture_output=True).stdout \
+        if os.environ.get("GARNET_KEEP") else b""
     log = os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log")
     offset = os.path.getsize(log) if os.path.exists(log) else 0
 
@@ -120,6 +125,8 @@ def check(garnet, acks, device, start):
             with open(trace) as f:
                 print("trace:\n" + "".join(ln for ln in f if "garnet" in ln)[-20000:], file=sys.stderr)
         subprocess.run(["findmnt", "-T", os.environ["DLW_MNT"]], stdout=sys.stderr)
+        if image:
+            print("image.tgz.b64 begin\n" + base64.encodebytes(image).decode() + "image.tgz.b64 end", file=sys.stderr)
     return rc
 
 

@@ -32,9 +32,17 @@ PR #209, review of 36fc868 (independent breaker, Opus, local PostgreSQL 16). Har
 - HYP, ranked: (1) no commit file loads and the forward scan finds no commit record, so the log starts empty; (2) a valid commit file but unreadable AOF bytes; (3) a replay error before the first SET; (4) the reads reached another listener on the random port. None explains the failure without a second fault.
 - The check now snapshots the data directory (sizes, first 64 bytes of the AOF and commit files) before recovery, starts Garnet with `--logger-level Debug`, prints the recovery lines on a failed positive mark, and fails with exit 2 if Garnet exited (rules out 4).
 
+### Garnet: reproductions with diagnostics (garnet-repro.yml, 40 crash points per job)
+
+- Count so far: 3 whole-store losses in about 1,500 FileStream crash points (ff87aa1 m18; run 46906740797 shard 6 m31; run 46936017372 shard 8 m33). Each time the stale-image negative check of the same mark, on a fresh replay, was also empty, so a given image fails every time.
+- FACT (m31, m33): before recovery the image holds one `commit.N.0` (512 bytes; for m31 the agent recomputed the checksum and it matches) whose UntilAddress lies inside `aof.log.0` (m33: 3,815,720 of 3,855,360 bytes), and `aof.log.0` holds records from address 64. The files are unchanged after recovery.
+- FACT (m33, strace): Garnet listed `AOF/log-commits`, opened `commit.28706.0`, then opened `aof.log.0`, all in the replay mount (`findmnt`: /dev/loop2 ext4). The same sequence as a passing local recovery. So it read the right files, which refutes the "different directory" hypothesis.
+- FACT: it then logged only "Unable to recover using any available commit" (Debug) and recovered to begin = tail = 64 with 0 records replayed; no warning.
+- The check now prints the whole pre-recovery data directory (tar.gz, base64) on a failed positive mark. A captured image (run 46986426317, m2) reproduced locally and pinned the cause: a commit record torn after its version word at the AOF end. See `bench/results/dc1-trackb/GARNET_DURABILITY.md` ("Recovery defect") and `tests/test_garnet_torn_commit.py`.
+
 ## UNRESOLVED
 
-- **Garnet FileStream m18 (ff87aa1): whole state missing after recovery at one crash point.** Not explained. Until it is, the Garnet FileStream configuration is not durability-verified without qualification.
+- **Garnet FileStream whole-store loss: cause found** (torn commit record at the AOF end, see above). How Garnet is used in B1 given this defect is an open decision, not settled here.
 
 - PostgreSQL 18 behaviour and image size on the GitHub VM: shown only by the CI `postgres` durability job.
 - A commit-time error after a successful statement result is expected (libpq source) to arrive before the sync and make the op in doubt; not tested.
