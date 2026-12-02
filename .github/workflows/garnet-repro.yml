@@ -1,11 +1,9 @@
-# Repeats (16 x 40) the Garnet FileStream crash-point check to reproduce the whole-store
-# loss seen once (docs/handoff/DC1_Harness_Slice6_Review.md). A failed positive
-# mark prints the Garnet data directory and server log.
+# Repeats (16 x 40) the Garnet FileStream crash-point check. A failed positive mark
+# prints the Garnet data directory and server log. Expected to hit the torn-commit
+# recovery defect (bench/results/dc1-trackb/GARNET_DURABILITY.md) at about 1 in 450 points.
 name: garnet-repro
 
 on:
-  pull_request:
-    paths: [".github/workflows/garnet-repro.yml"]
   workflow_dispatch:
 
 permissions:
