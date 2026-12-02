@@ -106,7 +106,11 @@ if __name__ == "__main__":
         sys.exit(load(*sys.argv[2:]))
     # Exit 1 means the mark lost writes; a harness failure must not look like one.
     try:
-        sys.exit(check(*sys.argv[2:]))
+        rc = check(*sys.argv[2:])
     except Exception:
         traceback.print_exc()
-        sys.exit(2)
+        rc = 2
+    if rc:
+        with open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log")) as f:
+            print("".join(f.readlines()[-30:]), file=sys.stderr)
+    sys.exit(rc)
