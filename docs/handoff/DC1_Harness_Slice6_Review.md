@@ -17,6 +17,8 @@ PR #209, review of 36fc868 (independent breaker, Opus, local PostgreSQL 16). Har
 - 36fc868 on PostgreSQL 18: every positive mark died with "the database system is starting up" (finding 1), and 20 of 20 negative controls counted as rejected, partly through the same crash: the false control pass the breaker predicted. The two checks that did read were negative controls and failed as they should.
 - 9992125: 18 of 20 marks pass. m0 and m1 were taken before the schema was loaded and exited 2 on "relation acct does not exist". Fixed: a missing table reads as no accounts, so any acknowledged write before the mark still counts as missing.
 
+- b514e2f (no Garnet code change): Garnet FileStream passed all 20 marks but its negative control rejected 5 and was void on 15, below the 10 required. Earlier runs rejected 19 and 13. This VM was slow (Garnet p50 8 ms against under 1 ms before), so the 10 ms gap between a mark and its tight mark often held no acknowledgement. The gap is now 50 ms (`dlw.py --tight-ms` default). The positive check is unchanged; the control still needs at least half of its marks rejected and none passed. A larger gap removes more writes from the image, so a rejection shows less sensitivity than at 10 ms; the 10 ms results above remain on record.
+
 ## UNRESOLVED
 
 - PostgreSQL 18 behaviour and image size on the GitHub VM: shown only by the CI `postgres` durability job.

@@ -246,7 +246,7 @@ def main():
     ap.add_argument("--size-mb", type=int, default=512)
     ap.add_argument("--marks", type=int, default=20)
     ap.add_argument("--interval", type=float, default=0.5)
-    ap.add_argument("--tight-ms", type=float, default=10)
+    ap.add_argument("--tight-ms", type=float, default=50)
     ap.add_argument("--blocks", type=int, default=256)
     ap.add_argument("--replay-log", default="replay-log")
     ap.add_argument("--build-replay-log", action="store_true")
