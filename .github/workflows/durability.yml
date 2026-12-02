@@ -118,10 +118,13 @@ jobs:
       - name: Restate acknowledged calls survive every mark
         run: |
           S=bench/durability/restate.py; A=/var/tmp/dlw/acks
-          sudo python3 bench/durability/dlw.py run --build-replay-log --size-mb 2048 \
+          # Restate answers one call at a time per HTTP/1.1 connection and takes
+          # ~100+ ms per call here, so many connections, and a control gap above
+          # its latency so acknowledged calls fall between the two marks.
+          sudo python3 bench/durability/dlw.py run --build-replay-log --size-mb 2048 --interval 1 --tight-ms 400 \
             --check "python3 $S check $PWD/bench/restate $A 1000000000" -- \
-            python3 $S load "$PWD/bench/restate" "$PWD/build/resp_bench" $A --threads 2 --conns 16 --objects 3000 \
-            --rate 1000 --seconds 16 --warmup 2 --transfer 50 --reads 20 --start-balance 1000000000 --verify \
+            python3 $S load "$PWD/bench/restate" "$PWD/build/resp_bench" $A --threads 2 --conns 64 --depth 256 \
+            --objects 3000 --rate 1000 --seconds 28 --warmup 2 --transfer 50 --reads 20 --start-balance 1000000000 --verify \
             --probe-pct 5 --probe-slo-us 500000
       - name: Keep the ack log and server log
         if: failure()

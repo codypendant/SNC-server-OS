@@ -17,6 +17,7 @@ RESTATE_DIR holds bin/restate-server and target/release/snc-restate.
 import json
 import os
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -41,13 +42,23 @@ def http(port, path, body=None, timeout=10):
 
 
 def server(rdir):
+    # A leftover server on these ports would be read instead of the image.
+    for port in (INGRESS, ADMIN, NODE, SVC):
+        try:
+            socket.create_connection(("127.0.0.1", port), 0.5).close()
+        except OSError:
+            continue
+        print(f"port {port} already in use", file=sys.stderr)
+        sys.exit(2)
     log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
     env = dict(os.environ, RESTATE_BASE_DIR=os.path.join(os.environ["DLW_MNT"], "restate"), RESTATE_NODE_NAME="b2",
                RESTATE_LISTEN_MODE="tcp", RESTATE_INGRESS__BIND_ADDRESS=f"127.0.0.1:{INGRESS}",
                RESTATE_ADMIN__BIND_ADDRESS=f"127.0.0.1:{ADMIN}", RESTATE_BIND_ADDRESS=f"127.0.0.1:{NODE}",
                RESTATE_DISABLE_TELEMETRY="true", RESTATE_ROCKSDB_TOTAL_MEMORY_SIZE="512MB")
-    procs = [subprocess.Popen([f"{rdir}/target/release/snc-restate", f"127.0.0.1:{SVC}"], stdout=log, stderr=log),
-             subprocess.Popen([f"{rdir}/bin/restate-server", "--no-logo"], env=env, stdout=log, stderr=log)]
+    procs = [subprocess.Popen([f"{rdir}/target/release/snc-restate", f"127.0.0.1:{SVC}"], stdout=log, stderr=log,
+                              start_new_session=True),
+             subprocess.Popen([f"{rdir}/bin/restate-server", "--no-logo"], env=env, stdout=log, stderr=log,
+                              start_new_session=True)]
     deadline = time.time() + 120
     while time.time() < deadline and all(p.poll() is None for p in procs):
         try:
@@ -63,9 +74,13 @@ def server(rdir):
 
 def stop(procs):
     for p in procs:
-        p.send_signal(signal.SIGTERM)
+        os.killpg(p.pid, signal.SIGTERM)
     for p in procs:
-        p.wait()
+        try:
+            p.wait(30)
+        except subprocess.TimeoutExpired:
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
 
 
 def key(x):
@@ -123,7 +138,7 @@ def check(rdir, acks, start):
         procs = server(rdir)
         try:
             wait_serving()
-        except (OSError, RuntimeError):
+        except BaseException:
             stop(procs)
             raise
         return lambda: stop(procs), read_all
