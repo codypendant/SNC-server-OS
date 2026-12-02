@@ -1,4 +1,4 @@
-# Repeats the Garnet FileStream crash-point check to reproduce the whole-store
+# Repeats (16 x 40) the Garnet FileStream crash-point check to reproduce the whole-store
 # loss seen once (docs/handoff/DC1_Harness_Slice6_Review.md). A failed positive
 # mark prints the Garnet data directory and server log.
 name: garnet-repro
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@v4
       - name: Device-mapper, .NET and build dependencies
