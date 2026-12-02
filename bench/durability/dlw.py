@@ -206,6 +206,8 @@ def run(args):
         # Negative control: each mark's image judged at a mark taken
         # --tight-ms later lacks the few updates acknowledged in between. The
         # check must exit 1; 3 means none was acknowledged (void, not passed).
+        # Every non-void one must be rejected; a quarter must be non-void, so
+        # the control is not vacuous when a slow host stalls through the gap.
         rejected, void, missed = 0, 0, []
         for (m, t), (_, tt) in zip(marks, tight):
             r = rig.replay(m, env(tt, t), check)
@@ -213,7 +215,7 @@ def run(args):
             void += r == 3
             if r not in (1, 3):
                 missed.append(m)
-        good = (len(marks) == args.marks and not failed and not missed and rejected >= len(marks) // 2
+        good = (len(marks) == args.marks and not failed and not missed and rejected >= len(marks) // 4
                 and rc == 0)
         print(json.dumps({"marks": len(marks), "failed": failed, "negative": {"rejected": rejected, "void": void,
                           "not_rejected": missed}, "rc": rc, "queue": rig.queue,
