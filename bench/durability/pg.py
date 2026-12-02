@@ -54,7 +54,7 @@ def server(pgbin):
     # The port opens before crash recovery ends; wait until queries are accepted.
     deadline = time.time() + 300
     while proc.poll() is None and time.time() < deadline:
-        if subprocess.run([f"{pgbin}/pg_isready", "-q", "-h", "127.0.0.1", "-p", str(port)]).returncode == 0:
+        if subprocess.run([f"{pgbin}/pg_isready", "-q", "-h", "127.0.0.1", "-p", str(port), "-U", "postgres"]).returncode == 0:
             return proc, port
         time.sleep(0.2)
     proc.kill()
