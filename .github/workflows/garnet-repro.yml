@@ -1,6 +1,6 @@
 # Repeats (16 x 40) the Garnet FileStream crash-point check. A failed positive mark
 # prints the Garnet data directory and server log. Expected to hit the torn-commit
-# recovery defect (bench/results/dc1-trackb/GARNET_DURABILITY.md) at about 1 in 450 points.
+# recovery defect (bench/results/dc1-trackb/GARNET_DURABILITY.md) at about 1 in 400 points.
 name: garnet-repro
 
 on:
