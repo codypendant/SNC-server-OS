@@ -13,6 +13,7 @@ Usage: garnet.py load GARNET RESP_BENCH ACKS DEVICE RESP_BENCH_ARG...
 """
 import os
 import random
+import signal
 import socket
 import struct
 import subprocess
@@ -26,18 +27,21 @@ def server(garnet, device, *extra):
     port = random.randrange(20000, 32000)
     d = os.path.join(os.environ["DLW_MNT"], "garnet")
     log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
-    proc = subprocess.Popen([garnet, "--bind", "127.0.0.1", "--port", str(port), "--checkpointdir", d, "--aof",
+    # GARNET_STRACE=FILE traces the server's file and directory calls into FILE.
+    trace = os.environ.get("GARNET_STRACE") if "--recover" in extra else None
+    pre = ["strace", "-f", "-qq", "--kill-on-exit", "-e", "trace=openat,getdents64,unlinkat,mkdirat,renameat2", "-o", trace] if trace else []
+    proc = subprocess.Popen(pre + [garnet, "--bind", "127.0.0.1", "--port", str(port), "--checkpointdir", d, "--aof",
                              "--aof-commit-freq", "0", "--aof-commit-wait", "--device-type", device, "--memory", "1g",
-                             "--index", "64m", *extra], stdout=log, stderr=log)
+                             "--index", "64m", *extra], stdout=log, stderr=log, start_new_session=True)
     if not snc.wait_port(port, proc, 120):
-        proc.kill()
+        os.killpg(proc.pid, signal.SIGKILL)
         print("garnet did not start", file=sys.stderr)
         sys.exit(2)
     return proc, port
 
 
 def stop(proc):
-    proc.terminate()
+    os.killpg(proc.pid, signal.SIGTERM)
     proc.wait()
 
 
@@ -81,7 +85,7 @@ def snapshot(d):
             line = f"{os.path.getsize(p):>10} {p}"
             if n.startswith(("commit.", "aof.log")):
                 with open(p, "rb") as f:
-                    line += " " + f.read(64).hex()
+                    line += " " + f.read(320).hex()
             out.append(line)
     return "\n".join(out)
 
@@ -108,7 +112,14 @@ def check(garnet, acks, device, start):
         with open(log) as f:
             f.seek(offset)
             lines = [ln for ln in f if any(k in ln for k in RECOVERY)]
-        print(f"data before recovery:\n{before}\nrecovery log:\n{''.join(lines[:200])}", file=sys.stderr)
+        after = snapshot(os.path.join(os.environ["DLW_MNT"], "garnet"))
+        print(f"data before recovery:\n{before}\ndata after:\n{after}\nrecovery log:\n{''.join(lines[:200])}",
+              file=sys.stderr)
+        trace = os.environ.get("GARNET_STRACE")
+        if trace and os.path.exists(trace):
+            with open(trace) as f:
+                print("trace:\n" + "".join(ln for ln in f if "garnet" in ln)[-20000:], file=sys.stderr)
+        subprocess.run(["findmnt", "-T", os.environ["DLW_MNT"]], stdout=sys.stderr)
     return rc
 
 
