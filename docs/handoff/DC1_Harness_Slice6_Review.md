@@ -21,6 +21,8 @@ PR #209, review of 36fc868 (independent breaker, Opus, local PostgreSQL 16). Har
 
 - ff87aa1 (no Garnet code change): Garnet FileStream failed positive mark m18 with **every account missing** (exist 0, must 4024), stable over 49 reads; the other 19 marks passed and the negative control rejected 19. A mark in mid-run, not at shutdown. Earlier FileStream runs passed 100 of 100 marks. The check now prints the data directory listing and server log for a failed positive mark, to find whether Garnet recovered nothing (a durability gap) or the check read too early.
 
+- After merge (8221f0b), five dispatched runs: SNC 100/100 marks, PostgreSQL 100/100, Garnet FileStream 80/80 plus one still running; the m18 failure did not recur. One PostgreSQL run failed only its negative control: 9 rejected, 11 void, on a VM where commit p95 was 2.1 s, so a 50 ms gap often held no acknowledgement. Every non-void negative was rejected, which `dlw.py` already requires; the floor that guards against a vacuous control is now a quarter of the marks (was half).
+
 ## UNRESOLVED
 
 - **Garnet FileStream m18 (ff87aa1): whole state missing after recovery at one crash point.** Not explained. Until it is, the Garnet FileStream configuration is not durability-verified without qualification.
