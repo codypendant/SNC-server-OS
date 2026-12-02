@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -73,8 +74,19 @@ def key(x):
 
 
 def read_all(ids):
-    rows = http(ADMIN, "/query", {"query": "SELECT service_key, value_utf8 FROM state "
-                                           "WHERE service_name = 'Acct' AND key = 'bal'"}, timeout=60)["rows"]
+    """The query spans every partition; one still starting answers 5xx, so retry."""
+    deadline = time.time() + 120
+    while True:
+        try:
+            rows = http(ADMIN, "/query", {"query": "SELECT service_key, value_utf8 FROM state "
+                                                   "WHERE service_name = 'Acct' AND key = 'bal'"}, timeout=60)["rows"]
+            break
+        except urllib.error.HTTPError as e:
+            body = e.read().decode(errors="replace")[:300]
+            if e.code < 500 or time.time() > deadline:
+                raise RuntimeError(f"query: {e.code} {body}")
+            print(f"query: {e.code} {body}, retrying", file=sys.stderr)
+            time.sleep(0.5)
     got = {r["service_key"]: int(r["value_utf8"]) for r in rows}
     return {x: got.get(key(x)) for x in ids}
 
