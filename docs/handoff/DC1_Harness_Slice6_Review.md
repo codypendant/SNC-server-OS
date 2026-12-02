@@ -19,7 +19,11 @@ PR #209, review of 36fc868 (independent breaker, Opus, local PostgreSQL 16). Har
 
 - b514e2f (no Garnet code change): Garnet FileStream passed all 20 marks but its negative control rejected 5 and was void on 15, below the 10 required. Earlier runs rejected 19 and 13. This VM was slow (Garnet p50 8 ms against under 1 ms before), so the 10 ms gap between a mark and its tight mark often held no acknowledgement. The gap is now 50 ms (`dlw.py --tight-ms` default). The positive check is unchanged; the control still needs at least half of its marks rejected and none passed. A larger gap removes more writes from the image, so a rejection shows less sensitivity than at 10 ms; the 10 ms results above remain on record.
 
+- ff87aa1 (no Garnet code change): Garnet FileStream failed positive mark m18 with **every account missing** (exist 0, must 4024), stable over 49 reads; the other 19 marks passed and the negative control rejected 19. A mark in mid-run, not at shutdown. Earlier FileStream runs passed 100 of 100 marks. The check now prints the data directory listing and server log for a failed positive mark, to find whether Garnet recovered nothing (a durability gap) or the check read too early.
+
 ## UNRESOLVED
+
+- **Garnet FileStream m18 (ff87aa1): whole state missing after recovery at one crash point.** Not explained. Until it is, the Garnet FileStream configuration is not durability-verified without qualification.
 
 - PostgreSQL 18 behaviour and image size on the GitHub VM: shown only by the CI `postgres` durability job.
 - A commit-time error after a successful statement result is expected (libpq source) to arrive before the sync and make the op in doubt; not tested.

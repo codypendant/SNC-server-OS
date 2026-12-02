@@ -117,7 +117,7 @@ if __name__ == "__main__":
     except Exception:
         traceback.print_exc()
         rc = 2
-    if rc:
+    if rc and os.environ.get("DLW_IMAGE_END_NS") in (None, os.environ["DLW_MARK_END_NS"]):
         with open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log")) as f:
             print("".join(f.readlines()[-30:]), file=sys.stderr)
     sys.exit(rc)
