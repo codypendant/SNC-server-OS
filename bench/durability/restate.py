@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Restate (bench/restate) under bench/durability/dlw.py run, with the same
+mark check as snc.py.
+
+  load   restate-server on $DLW_MNT/restate (WAL fsync on, the default), the
+         Acct service registered, and resp_bench --restate with --ack-log ACKS
+         and the given arguments
+  check  restate-server and the service on the replayed data; once an
+         ingress call goes through, the accounts in ACKS are read from
+         Restate's state table over SQL
+
+Ports are fixed, since the registered deployment URI is on the image.
+Usage: restate.py load RESTATE_DIR RESP_BENCH ACKS RESP_BENCH_ARG...
+       restate.py check RESTATE_DIR ACKS START_BALANCE
+RESTATE_DIR holds bin/restate-server and target/release/snc-restate.
+"""
+import json
+import os
+import signal
+import struct
+import subprocess
+import sys
+import time
+import traceback
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import snc  # noqa: E402
+
+INGRESS, ADMIN, NODE, SVC = 18080, 19070, 15122, 19080
+
+
+def http(port, path, body=None, timeout=10):
+    """GET, or POST of body as JSON; the reply as JSON."""
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}",
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 headers={"content-type": "application/json", "accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read() or b"null")
+
+
+def server(rdir):
+    log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
+    env = dict(os.environ, RESTATE_BASE_DIR=os.path.join(os.environ["DLW_MNT"], "restate"), RESTATE_NODE_NAME="b2",
+               RESTATE_LISTEN_MODE="tcp", RESTATE_INGRESS__BIND_ADDRESS=f"127.0.0.1:{INGRESS}",
+               RESTATE_ADMIN__BIND_ADDRESS=f"127.0.0.1:{ADMIN}", RESTATE_BIND_ADDRESS=f"127.0.0.1:{NODE}",
+               RESTATE_DISABLE_TELEMETRY="true", RESTATE_ROCKSDB_TOTAL_MEMORY_SIZE="512MB")
+    procs = [subprocess.Popen([f"{rdir}/target/release/snc-restate", f"127.0.0.1:{SVC}"], stdout=log, stderr=log),
+             subprocess.Popen([f"{rdir}/bin/restate-server", "--no-logo"], env=env, stdout=log, stderr=log)]
+    deadline = time.time() + 120
+    while time.time() < deadline and all(p.poll() is None for p in procs):
+        try:
+            http(ADMIN, "/health")
+            urllib.request.urlopen(f"http://127.0.0.1:{INGRESS}/restate/health", timeout=2).close()
+            return procs
+        except OSError:
+            time.sleep(0.2)
+    stop(procs)
+    print("restate did not start", file=sys.stderr)
+    sys.exit(2)
+
+
+def stop(procs):
+    for p in procs:
+        p.send_signal(signal.SIGTERM)
+    for p in procs:
+        p.wait()
+
+
+def key(x):
+    """The ack log's 32 hex digits (hi, lo) as resp_bench's object key."""
+    return struct.pack("<QQ", int(x[:16], 16), int(x[16:], 16)).hex()
+
+
+def read_all(ids):
+    rows = http(ADMIN, "/query", {"query": "SELECT service_key, value_utf8 FROM state "
+                                           "WHERE service_name = 'Acct' AND key = 'bal'"}, timeout=60)["rows"]
+    got = {r["service_key"]: int(r["value_utf8"]) for r in rows}
+    return {x: got.get(key(x)) for x in ids}
+
+
+def wait_serving():
+    """An ingress call answers only once the partition has replayed its log.
+    Before the service was registered there is nothing to wait for."""
+    if not http(ADMIN, "/deployments")["deployments"]:
+        return
+    deadline = time.time() + 120
+    while True:
+        try:
+            urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{INGRESS}/Acct/ready/get",
+                                                          method="POST"), timeout=30).close()
+            return
+        except OSError as e:
+            if 400 <= getattr(e, "code", 0) < 500 or time.time() > deadline:
+                raise RuntimeError("ingress does not answer")
+            time.sleep(0.5)
+
+
+def load(rdir, resp_bench, acks, *bench):
+    procs = server(rdir)
+    try:
+        http(ADMIN, "/deployments", {"uri": f"http://127.0.0.1:{SVC}"})
+        return subprocess.run([resp_bench, "--restate", "--port", str(INGRESS), "--ack-log", acks, *bench],
+                              timeout=600).returncode
+    finally:
+        stop(procs)
+
+
+def check(rdir, acks, start):
+    def serve():
+        procs = server(rdir)
+        try:
+            wait_serving()
+        except (OSError, RuntimeError):
+            stop(procs)
+            raise
+        return lambda: stop(procs), read_all
+    return snc.check_with(acks, start, serve)
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "load":
+        sys.exit(load(*sys.argv[2:]))
+    # Exit 1 means the mark lost writes; a harness failure must not look like one.
+    try:
+        rc = check(*sys.argv[2:])
+    except Exception:
+        traceback.print_exc()
+        rc = 2
+    if rc and os.environ.get("DLW_IMAGE_END_NS") in (None, os.environ["DLW_MARK_END_NS"]):
+        with open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log")) as f:
+            print("".join(f.readlines()[-30:]), file=sys.stderr)
+    sys.exit(rc)
