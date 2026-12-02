@@ -72,21 +72,45 @@ def load(garnet, resp_bench, acks, device, *bench):
         stop(proc)
 
 
+def snapshot(d):
+    """Sizes of every file under d, with the first 64 bytes of the AOF and its commit files."""
+    out = []
+    for r, _, fs in sorted(os.walk(d)):
+        for n in sorted(fs):
+            p = os.path.join(r, n)
+            line = f"{os.path.getsize(p):>10} {p}"
+            if n.startswith(("commit.", "aof.log")):
+                with open(p, "rb") as f:
+                    line += " " + f.read(64).hex()
+            out.append(line)
+    return "\n".join(out)
+
+
+RECOVERY = ("commit", "Recover", "recover", "replay", "Replay", "error", "Error", "xception", "address")
+
+
 def check(garnet, acks, device, start):
+    before = snapshot(os.path.join(os.environ["DLW_MNT"], "garnet"))
+    log = os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log")
+    offset = os.path.getsize(log) if os.path.exists(log) else 0
+
     def serve():
-        proc, port = server(garnet, device, "--recover")
-        return lambda: stop(proc), lambda ids: read_all(port, ids)
-    return snc.check_with(acks, start, serve)
+        proc, port = server(garnet, device, "--recover", "--logger-level", "Debug")
+
+        def read(ids):
+            got = read_all(port, ids)
+            if proc.poll() is not None:
+                raise RuntimeError(f"garnet on port {port} exited; the reads came from another listener")
+            return got
+        return lambda: stop(proc), read
+    rc = snc.check_with(acks, start, serve)
+    if rc == 1 and os.environ.get("DLW_IMAGE_END_NS") in (None, os.environ["DLW_MARK_END_NS"]):
+        with open(log) as f:
+            f.seek(offset)
+            lines = [ln for ln in f if any(k in ln for k in RECOVERY)]
+        print(f"data before recovery:\n{before}\nrecovery log:\n{''.join(lines[:200])}", file=sys.stderr)
+    return rc
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "load":
-        sys.exit(load(*sys.argv[2:]))
-    rc = check(*sys.argv[2:])
-    if rc == 1 and os.environ.get("DLW_IMAGE_END_NS") in (None, os.environ["DLW_MARK_END_NS"]):
-        d = os.path.join(os.environ["DLW_MNT"], "garnet")
-        print("\n".join(os.path.join(r, n) + f" {os.path.getsize(os.path.join(r, n))}"
-                        for r, _, fs in os.walk(d) for n in sorted(fs)), file=sys.stderr)
-        with open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log")) as f:
-            print("".join(f.readlines()[-40:]), file=sys.stderr)
-    sys.exit(rc)
+    sys.exit(load(*sys.argv[2:]) if sys.argv[1] == "load" else check(*sys.argv[2:]))
