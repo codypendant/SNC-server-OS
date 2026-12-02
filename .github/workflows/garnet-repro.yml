@@ -35,7 +35,7 @@ jobs:
       - name: Garnet FileStream, 40 crash points
         run: |
           G="$PWD/bench/garnet/bin/Release/net10.0/SncGarnet"; S=bench/durability/garnet.py; A=/var/tmp/dlw/acks
-          sudo GARNET_STRACE=/var/tmp/garnet.strace python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 --marks 40 --interval 0.4 \
+          sudo GARNET_STRACE=/var/tmp/garnet.strace GARNET_KEEP=1 python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 --marks 40 --interval 0.4 \
             --check "python3 $S check $G $A FileStream 1000000000" -- \
             python3 $S load "$G" "$PWD/build/resp_bench" $A FileStream --threads 2 --conns 2 \
             --objects 3000 --rate 2000 --seconds 24 --warmup 2 --transfer 50 --reads 20 --start-balance 1000000000
