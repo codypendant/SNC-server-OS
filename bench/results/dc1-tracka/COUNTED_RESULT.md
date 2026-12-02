@@ -83,8 +83,8 @@ trees match the counted manifests):
 - O-5 rests on 20 S-AP runs per competitor. SNC cannot run them (A09, A10).
 - The SNC diagnostic covers only the clauses its frozen arm supports (`FINDING_SNC_CAUSALITY.md`). A missing SNC
   record is not evidence that a competitor lacks the feature, and the reverse holds too.
-- **Pending, not measured:** the performance and operations measurements (reported, not gated, plan 3.6): added
-  latency at 1 and 100 agents, bytes per task, recovery time, the operations rubric and DV-A. They need the
-  performance runs, with about 7.7 VM hours left on the ledger. Nothing in this file is a performance result.
+- **Not run:** the performance and operations measurements (reported, not gated, plan 3.6): added latency at 1 and
+  100 agents, bytes per task, recovery time, the operations rubric and DV-A. Owner decision 2026-12-02,
+  `docs/handoff/TRACK_A_W6_Owner_Decision.md`. Nothing in this file is a performance result.
 - This is the Track A result only. Track B (the state-native substrate against Garnet, Restate and PostgreSQL) is
   separate and still in progress.
