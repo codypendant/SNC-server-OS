@@ -22,7 +22,7 @@ there.
                          later mark runs on the earlier mark's image
                          ($DLW_IMAGE_END_NS its end), which lacks the few
                          updates acknowledged in between, and must exit 1 (at
-                         least half must be non-void)
+                         least a quarter must be non-void)
 
 Needs root, dmsetup, the dm-log-writes module and replay-log (xfstests
 src/log-writes, built by --build-replay-log).

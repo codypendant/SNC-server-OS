@@ -26,3 +26,11 @@ Since this run, Native and RandomAccess are expected to lose writes in CI, and t
 - Garnet Native fails the durability test, so its numbers are diagnostic only.
 - Garnet FileStream is the gating Garnet configuration, and only configurations that pass this test may be screened or counted.
 - The R640 runs each counted configuration only with the binary hash, configuration and command line that passed here.
+
+## Changes to the test since this run (2026-12-02, PR #209 and #210)
+- **Negative-control gap 10 ms → 50 ms** (`dlw.py --tight-ms` default). The run above used 10 ms. With 50 ms the stale image lacks more acknowledged writes, so a rejection shows less sensitivity than at 10 ms. Reason: on a slow GitHub VM the 10 ms gap often held no acknowledgement (void). Codex (PR #209 review) requires this to stay documented.
+- **Non-void floor 1/2 → 1/4 of the marks.** Every non-void negative must still be rejected.
+- Positive marks are unchanged.
+
+## Open: whole-store loss at one crash point (UNRESOLVED)
+In CI run 46795286597 (PR #209 head ff87aa1), FileStream recovered with every account missing at one positive mark (m18; exist 0, must 4,024). About 280 other FileStream marks before and after passed. Until this is explained, FileStream is not durability-verified for the decisive B1 comparison (Codex, PR #209 review). Investigation: `docs/handoff/DC1_Harness_Slice6_Review.md`.
