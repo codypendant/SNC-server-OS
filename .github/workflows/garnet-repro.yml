@@ -1,0 +1,41 @@
+# Repeats the Garnet FileStream crash-point check to reproduce the whole-store
+# loss seen once (docs/handoff/DC1_Harness_Slice6_Review.md). A failed positive
+# mark prints the Garnet data directory and server log.
+name: garnet-repro
+
+on:
+  pull_request:
+    paths: [".github/workflows/garnet-repro.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  filestream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Device-mapper, .NET and build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q dmsetup strace dotnet-sdk-10.0 libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q dmsetup strace dotnet-sdk-10.0 libmimalloc-dev libxxhash-dev liburing-dev
+          sudo modprobe dm-log-writes
+      - name: Build
+        run: |
+          dotnet build -c Release bench/garnet
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target resp_bench
+      - name: Garnet FileStream, 40 crash points
+        run: |
+          G="$PWD/bench/garnet/bin/Release/net10.0/SncGarnet"; S=bench/durability/garnet.py; A=/var/tmp/dlw/acks
+          sudo GARNET_STRACE=/var/tmp/garnet.strace python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 --marks 40 --interval 0.4 \
+            --check "python3 $S check $G $A FileStream 1000000000" -- \
+            python3 $S load "$G" "$PWD/build/resp_bench" $A FileStream --threads 2 --conns 2 \
+            --objects 3000 --rate 2000 --seconds 24 --warmup 2 --transfer 50 --reads 20 --start-balance 1000000000

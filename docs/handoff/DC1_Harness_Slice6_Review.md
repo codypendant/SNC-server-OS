@@ -23,6 +23,15 @@ PR #209, review of 36fc868 (independent breaker, Opus, local PostgreSQL 16). Har
 
 - After merge (8221f0b), five dispatched runs: SNC 100/100 marks, PostgreSQL 100/100, Garnet FileStream 80/80 plus one still running; the m18 failure did not recur. One PostgreSQL run failed only its negative control: 9 rejected, 11 void, on a VM where commit p95 was 2.1 s, so a 50 ms gap often held no acknowledgement. Every non-void negative was rejected, which `dlw.py` already requires; the floor that guards against a vacuous control is now a quarter of the marks (was half).
 
+### Garnet m18: source analysis (independent agent, Opus, Garnet clone at 2.2.13 compared to the shipped IL)
+
+- FACT: Garnet binds its port only after recovery and AOF replay finish, so a read before recovery is ruled out.
+- FACT: with these flags no background task (checkpoint, AOF size limit, compaction) runs, and the AOF begin address cannot move.
+- FACT: commit metadata goes to a new `AOF/log-commits/commit.N.0` about every 1,000 commits (about every 0.5 s here), written O_SYNC; the older file is deleted afterwards, with no directory fsync. Recovery deletes every other commit file.
+- FACT: recovery failures are swallowed by default: no loadable commit file resets the log to empty with only a Debug message; replay errors are caught (`FailOnRecoveryError` false). Locally, with `aof.log.0` removed, Garnet started with "replay of 0 records" and served an empty store.
+- HYP, ranked: (1) no commit file loads and the forward scan finds no commit record, so the log starts empty; (2) a valid commit file but unreadable AOF bytes; (3) a replay error before the first SET; (4) the reads reached another listener on the random port. None explains the failure without a second fault.
+- The check now snapshots the data directory (sizes, first 64 bytes of the AOF and commit files) before recovery, starts Garnet with `--logger-level Debug`, prints the recovery lines on a failed positive mark, and fails with exit 2 if Garnet exited (rules out 4).
+
 ## UNRESOLVED
 
 - **Garnet FileStream m18 (ff87aa1): whole state missing after recovery at one crash point.** Not explained. Until it is, the Garnet FileStream configuration is not durability-verified without qualification.
