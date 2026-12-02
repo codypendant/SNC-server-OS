@@ -1,0 +1,18 @@
+# DC1 Track B harness slice 6: PostgreSQL B1 baseline, breaker review
+
+PR #209, review of 36fc868 (independent breaker, Opus, local PostgreSQL 16). Harness work only, not a comparative result.
+
+## Findings and disposition
+
+| # | Finding | Label | Disposition |
+|---|---|---|---|
+| 1 | `pg.py` took an open port as ready, but PostgreSQL listens before crash recovery ends. The first read got "the database system is starting up"; the traceback exited 1, which dlw reads as a violation on positive marks and as a rejection on negative ones (a false control pass). | CONFIRMED | Fixed: wait for `pg_isready`; psql failures raise `RuntimeError` (exit 2); any other check exception exits 2. SIGKILL repro: old 36fc868 rc 1 with traceback, fixed rc 0 (bad 0). A tampered balance still exits 1. |
+| 2 | If `PQpipelineSync` failed after `PQsendQueryPrepared`, the next op would share the sync and an op could be answered with the next op's result; `pg_send` errors did not stop the run. | PLAUSIBLE (hard errors only) | Fixed: any thread error stops `poll_conns`. |
+| 3 | `PQflush` can read results into libpq's buffer; `pg_take` ran only on POLLIN, so those results waited. Latency only. | PLAUSIBLE | Fixed: `pg_take` runs on every poll. |
+| 4 | A replayed image keeps `postmaster.pid`; a live process with that pid would stop startup. | PLAUSIBLE | Fixed: removed before starting on an existing data directory. |
+| 5 | Result mapping (errors, missing rows, NOFUNDS not applied, others in doubt), server death mid-pipeline (pending writes logged in doubt, 0 violations after recovery), one implicit transaction per sync acked after WAL flush, `xfer` key-order locking (no deadlocks at 16 conns on 3 accounts), key mapping, running as root, Garnet path unchanged. | VERIFIED correct | none |
+
+## UNRESOLVED
+
+- PostgreSQL 18 behaviour and image size on the GitHub VM: shown only by the CI `postgres` durability job.
+- A commit-time error after a successful statement result is expected (libpq source) to arrive before the sync and make the op in doubt; not tested.

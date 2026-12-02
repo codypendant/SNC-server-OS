@@ -425,6 +425,7 @@ void on_reply(Thread& t, const Op& op, const Reply& r, u64 now) {
 // Sends what is buffered and handles every complete reply; waits up to
 // wait_ms for the first. False on a connection error.
 bool poll_conns(Thread& t, int wait_ms) {
+  if (!t.error.empty()) return false;
   std::vector<pollfd>& pf = t.pf;
   pf.resize(t.conns.size());
   for (std::size_t i = 0; i < t.conns.size(); ++i) {
@@ -441,7 +442,8 @@ bool poll_conns(Thread& t, int wait_ms) {
 #ifdef SNC_LIBPQ
     if (c.pg) {
       if (pf[i].revents & POLLOUT && PQflush(c.pg) < 0) return t.error = PQerrorMessage(c.pg), false;
-      if (pf[i].revents & (POLLIN | POLLERR | POLLHUP) && !pg_take(t, c, now_ns())) return false;
+      // PQflush also reads, so results can be buffered without POLLIN.
+      if (!pg_take(t, c, now_ns())) return false;
       continue;
     }
 #endif

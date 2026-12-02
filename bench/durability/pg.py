@@ -19,6 +19,8 @@ import signal
 import struct
 import subprocess
 import sys
+import time
+import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import snc  # noqa: E402
@@ -38,16 +40,26 @@ def server(pgbin):
             os.chown(d, pw.pw_uid, pw.pw_gid)
         subprocess.run([f"{pgbin}/initdb", "-A", "trust", "-U", "postgres", "-D", d], check=True,
                        stdout=subprocess.DEVNULL, **AS_PG)
+    else:
+        # The replayed image keeps the crashed server's pid file.
+        try:
+            os.remove(os.path.join(d, "postmaster.pid"))
+        except FileNotFoundError:
+            pass
     port = random.randrange(20000, 32000)
     log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
     proc = subprocess.Popen([f"{pgbin}/postgres", "-D", d, "-p", str(port), "-c", "listen_addresses=127.0.0.1",
                              "-c", "unix_socket_directories=", "-c", "fsync=on", "-c", "synchronous_commit=on",
                              "-c", "full_page_writes=on", "-c", "shared_buffers=256MB"], stdout=log, stderr=log, **AS_PG)
-    if not snc.wait_port(port, proc, 120):
-        proc.kill()
-        print("postgres did not start", file=sys.stderr)
-        sys.exit(2)
-    return proc, port
+    # The port opens before crash recovery ends; wait until queries are accepted.
+    deadline = time.time() + 300
+    while proc.poll() is None and time.time() < deadline:
+        if subprocess.run([f"{pgbin}/pg_isready", "-q", "-h", "127.0.0.1", "-p", str(port)]).returncode == 0:
+            return proc, port
+        time.sleep(0.2)
+    proc.kill()
+    print("postgres did not start", file=sys.stderr)
+    sys.exit(2)
 
 
 def stop(proc):
@@ -56,8 +68,11 @@ def stop(proc):
 
 
 def psql(pgbin, port, *argv):
-    return subprocess.run([f"{pgbin}/psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", str(port),
-                           "-U", "postgres", "-d", "postgres", *argv], capture_output=True, text=True, check=True).stdout
+    p = subprocess.run([f"{pgbin}/psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", str(port),
+                        "-U", "postgres", "-d", "postgres", *argv], capture_output=True, text=True)
+    if p.returncode:
+        raise RuntimeError(f"psql: {p.stderr.strip()}")
+    return p.stdout
 
 
 def read_all(pgbin, port, ids):
@@ -87,4 +102,11 @@ def check(pgbin, acks, start):
 
 
 if __name__ == "__main__":
-    sys.exit(load(*sys.argv[2:]) if sys.argv[1] == "load" else check(*sys.argv[2:]))
+    if sys.argv[1] == "load":
+        sys.exit(load(*sys.argv[2:]))
+    # Exit 1 means the mark lost writes; a harness failure must not look like one.
+    try:
+        sys.exit(check(*sys.argv[2:]))
+    except Exception:
+        traceback.print_exc()
+        sys.exit(2)
