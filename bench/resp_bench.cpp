@@ -1,13 +1,17 @@
-// Open-loop load generator for the B1 Garnet baseline (bench/garnet,
-// docs/DIRECTION_COMPARISON_PLAN.md 4.2), on net_bench's schedule
-// (bench/rate_schedule.h) and with its op mix, verify and ack log.
+// Open-loop load generator for the B1 Garnet and PostgreSQL baselines
+// (bench/garnet, bench/postgres, docs/DIRECTION_COMPARISON_PLAN.md 4.2), on
+// net_bench's schedule (bench/rate_schedule.h) and with its op mix, verify and
+// ack log.
 //
 // Accounts are 16-byte keys {u64 1, u64 n + 1} (little-endian) holding
 // 200-byte values whose first 8 bytes are the balance. Reads are GET,
 // deposits ACCT.DEP key 1, transfers ACCT.XFER src dst 1 between uniformly
 // chosen accounts; creates are SET.
+// --pg CONNINFO speaks PostgreSQL instead (bench/postgres/schema.sql): each op
+// is one prepared statement in its own pipelined, committed transaction; a
+// transfer is SELECT xfer(src, dst, 1).
 //
-// Usage: resp_bench [--host H] [--port P] [--threads T] [--conns C] [--cpus L]
+// Usage: resp_bench [--host H] [--port P] [--pg CONNINFO] [--threads T] [--conns C] [--cpus L]
 //                   [--objects N] [--depth D] --rate R [--warmup S]
 //                   [--seconds S] [--drain-s S] [--transfer PCT] [--reads PCT]
 //                   [--start-balance C] [--verify] [--ack-log FILE] [--no-load]
@@ -46,6 +50,9 @@
 #include <vector>
 
 #include "bench_common.h"
+#ifdef SNC_LIBPQ
+#include <libpq-fe.h>
+#endif
 #include "rate_schedule.h"
 
 using namespace snc;
@@ -71,7 +78,7 @@ struct Args {
   int transfer_pct = 0, reads_pct = 50;
   i64 start_balance = 1000;
   bool verify = false, load = true;
-  std::string ack_log;
+  std::string ack_log, pg;
   double probe_pct = 0;
   u64 probe_slo_ns = 0, probe_grace_ns = 0;
   u64 probe_accounts = 1024;
@@ -103,19 +110,24 @@ struct Ack {
   char kind;
 };
 
-// One RESP connection: requests go out in order and replies come back in the
-// same order, so each reply belongs to the oldest pending op.
+struct Reply {
+  char type;   // + - : $ (bulk) or 0 for a null bulk
+  i64 num;     // : value, or the balance in a $ value
+  std::string text;  // + and - text
+};
+
+// One connection: requests go out in order and replies come back in the same
+// order, so each reply belongs to the oldest pending op.
 struct Conn {
   int fd = -1;
   std::string out, in;
   std::size_t in_pos = 0;
   std::deque<Op> pending;
-};
-
-struct Reply {
-  char type;   // + - : $ (bulk) or 0 for a null bulk
-  i64 num;     // : value, or the balance in a $ value
-  std::string text;  // + and - text
+#ifdef SNC_LIBPQ
+  PGconn* pg = nullptr;
+  Reply cur{};
+  bool have = false;  // cur holds the result of the op awaiting its sync
+#endif
 };
 
 // Parses one reply at c.in[in_pos...]; false if it is not complete yet.
@@ -194,8 +206,94 @@ struct Thread {
   std::string error;
 };
 
+#ifdef SNC_LIBPQ
+const int kPgParams[kKinds] = {1, 2, 3, 3, 1};
+const char* const kPgSql[kKinds] = {
+    "SELECT bal FROM acct WHERE k = $1",
+    "UPDATE acct SET bal = bal + $2 WHERE k = $1 RETURNING bal",
+    "SELECT xfer($1, $2, $3)",
+    "INSERT INTO acct (k, bal, pad) VALUES ($1, $2, $3)",
+    "SELECT bal FROM acct WHERE k = $1",
+};
+
+bool pg_connect(Thread& t, Conn& c) {
+  c.pg = PQconnectdb(t.sh->a.pg.c_str());
+  if (PQstatus(c.pg) != CONNECTION_OK) return t.error = PQerrorMessage(c.pg), false;
+  const Oid types[kKinds][3] = {{17}, {17, 20}, {17, 17, 20}, {17, 20, 17}, {17}};
+  for (int k = 0; k < kKinds; ++k) {
+    PGresult* r = PQprepare(c.pg, kKindName[k], kPgSql[k], kPgParams[k], types[k]);
+    const bool ok = PQresultStatus(r) == PGRES_COMMAND_OK;
+    if (!ok) t.error = PQerrorMessage(c.pg);
+    PQclear(r);
+    if (!ok) return false;
+  }
+  if (PQsetnonblocking(c.pg, 1) != 0 || !PQenterPipelineMode(c.pg)) return t.error = PQerrorMessage(c.pg), false;
+  c.fd = PQsocket(c.pg);
+  return true;
+}
+
+void pg_send(Thread& t, Conn& c, const Op& op) {
+  char k1[16], k2[16], pad[192] = {};
+  key(k1, op.from);
+  key(k2, op.to);
+  const std::string start = std::to_string(t.sh->a.start_balance);
+  const char* v[3] = {k1, nullptr, nullptr};
+  int len[3] = {16, 0, 0}, fmt[3] = {1, 0, 0};
+  if (op.kind == kDeposit) v[1] = "1";
+  if (op.kind == kTransfer) v[1] = k2, len[1] = 16, fmt[1] = 1, v[2] = "1";
+  if (op.kind == kCreate) v[1] = start.c_str(), v[2] = pad, len[2] = 192, fmt[2] = 1;
+  if (!PQsendQueryPrepared(c.pg, kKindName[op.kind], kPgParams[op.kind], v, len, fmt, 0) || !PQpipelineSync(c.pg)) {
+    t.error = PQerrorMessage(c.pg);
+  }
+}
+
+// The reply of one statement, in the RESP shapes on_reply reads.
+Reply pg_reply(const Op& op, PGresult* r) {
+  const ExecStatusType st = PQresultStatus(r);
+  if (st == PGRES_COMMAND_OK) return {'+', 0, ""};
+  if (st != PGRES_TUPLES_OK) return {'-', 0, PQresultErrorMessage(r)};
+  if (PQntuples(r) == 0) return op.kind == kDeposit ? Reply{'-', 0, "ERR NOACCOUNT"} : Reply{0, 0, ""};
+  const char* v = PQgetvalue(r, 0, 0);
+  if (op.kind == kTransfer) return std::strcmp(v, "OK") == 0 ? Reply{'+', 0, ""} : Reply{'-', 0, std::string("ERR ") + v};
+  return {op.kind == kDeposit ? ':' : '$', std::strtoll(v, nullptr, 10), ""};
+}
+
+void on_reply(Thread& t, const Op& op, const Reply& r, u64 now);
+
+// Reads every result libpq has; an op is answered at its pipeline sync.
+bool pg_take(Thread& t, Conn& c, u64 now) {
+  if (!PQconsumeInput(c.pg)) return t.error = PQerrorMessage(c.pg), false;
+  while (!c.pending.empty() && !PQisBusy(c.pg)) {
+    PGresult* r = PQgetResult(c.pg);
+    if (!r) {
+      if (PQisBusy(c.pg) || !(r = PQgetResult(c.pg))) break;
+    }
+    if (PQresultStatus(r) == PGRES_PIPELINE_SYNC) {
+      Op op = c.pending.front();
+      c.pending.pop_front();
+      on_reply(t, op, c.have ? c.cur : Reply{'-', 0, "no result"}, now);
+      c.have = false;
+    } else {
+      c.cur = pg_reply(c.pending.front(), r);
+      c.have = true;
+    }
+    PQclear(r);
+  }
+  return true;
+}
+#endif
+
 bool connect_all(Thread& t) {
   const Args& a = t.sh->a;
+#ifdef SNC_LIBPQ
+  if (!a.pg.empty()) {
+    t.conns.resize(2 * a.conns);
+    for (auto& c : t.conns) {
+      if (!pg_connect(t, c)) return false;
+    }
+    return true;
+  }
+#endif
   for (u16 i = 0; i < 2 * a.conns; ++i) {
     int fd = ::socket(AF_INET, SOCK_STREAM, 0);
     sockaddr_in sa{};
@@ -218,6 +316,11 @@ bool connect_all(Thread& t) {
 void send_op(Thread& t, const Op& op) {
   const std::size_t half = t.conns.size() / 2;
   Conn& c = op.kind == kRead || op.kind == kProbe ? t.conns[half + t.next_read++ % half] : t.conns[t.next_write++ % half];
+  c.pending.push_back(op);
+  ++t.outstanding;
+#ifdef SNC_LIBPQ
+  if (c.pg) return pg_send(t, c, op);
+#endif
   char k1[16], k2[16];
   key(k1, op.from);
   switch (op.kind) {
@@ -241,8 +344,6 @@ void send_op(Thread& t, const Op& op) {
     default:
       break;
   }
-  c.pending.push_back(op);
-  ++t.outstanding;
 }
 
 void probe_done(Thread& t, Probe& r) {
@@ -327,12 +428,23 @@ bool poll_conns(Thread& t, int wait_ms) {
   std::vector<pollfd>& pf = t.pf;
   pf.resize(t.conns.size());
   for (std::size_t i = 0; i < t.conns.size(); ++i) {
-    pf[i] = {t.conns[i].fd, static_cast<short>(POLLIN | (t.conns[i].out.empty() ? 0 : POLLOUT)), 0};
+    bool out = !t.conns[i].out.empty();
+#ifdef SNC_LIBPQ
+    if (t.conns[i].pg) out = PQflush(t.conns[i].pg) == 1;
+#endif
+    pf[i] = {t.conns[i].fd, static_cast<short>(POLLIN | (out ? POLLOUT : 0)), 0};
   }
   if (::poll(pf.data(), pf.size(), wait_ms) < 0) return errno == EINTR;
   char buf[1 << 16];
   for (std::size_t i = 0; i < t.conns.size(); ++i) {
     Conn& c = t.conns[i];
+#ifdef SNC_LIBPQ
+    if (c.pg) {
+      if (pf[i].revents & POLLOUT && PQflush(c.pg) < 0) return t.error = PQerrorMessage(c.pg), false;
+      if (pf[i].revents & (POLLIN | POLLERR | POLLHUP) && !pg_take(t, c, now_ns())) return false;
+      continue;
+    }
+#endif
     if (pf[i].revents & POLLOUT) {
       ssize_t n = ::send(c.fd, c.out.data(), c.out.size(), MSG_NOSIGNAL);
       if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) return t.error = "send failed", false;
@@ -544,6 +656,7 @@ Args parse_args(int argc, char** argv) {
     else if (k == "--verify") a.verify = true;
     else if (k == "--no-load") a.load = false;
     else if (k == "--ack-log") a.ack_log = val();
+    else if (k == "--pg") a.pg = val();
     else if (k == "--probe-pct") a.probe_pct = std::atof(val());
     else if (k == "--probe-slo-us") a.probe_slo_ns = std::strtoull(val(), nullptr, 10) * 1000;
     else if (k == "--probe-grace-us") a.probe_grace_ns = std::strtoull(val(), nullptr, 10) * 1000, grace = true;
@@ -558,6 +671,9 @@ Args parse_args(int argc, char** argv) {
     if (a.probe_accounts < a.threads) bad("--probe-accounts must be at least --threads");
   }
   if (!a.rate) bad("--rate is required");
+#ifndef SNC_LIBPQ
+  if (!a.pg.empty()) bad("--pg: built without libpq");
+#endif
   if (!a.threads || !a.conns || !a.depth || a.objects < 2) bad("threads, conns, depth must be >= 1 and objects >= 2");
   if (a.start_balance < 0) bad("--start-balance must be >= 0");
   return a;
