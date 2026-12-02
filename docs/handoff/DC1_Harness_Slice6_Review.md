@@ -38,11 +38,11 @@ PR #209, review of 36fc868 (independent breaker, Opus, local PostgreSQL 16). Har
 - FACT (m31, m33): before recovery the image holds one `commit.N.0` (512 bytes; for m31 the agent recomputed the checksum and it matches) whose UntilAddress lies inside `aof.log.0` (m33: 3,815,720 of 3,855,360 bytes), and `aof.log.0` holds records from address 64. The files are unchanged after recovery.
 - FACT (m33, strace): Garnet listed `AOF/log-commits`, opened `commit.28706.0`, then opened `aof.log.0`, all in the replay mount (`findmnt`: /dev/loop2 ext4). The same sequence as a passing local recovery. So it read the right files, which refutes the "different directory" hypothesis.
 - FACT: it then logged only "Unable to recover using any available commit" (Debug) and recovered to begin = tail = 64 with 0 records replayed; no warning.
-- Next: the check now also prints the whole pre-recovery data directory (tar.gz, base64) on a failed positive mark, so the failing image can be rerun locally under a debugger.
+- The check now prints the whole pre-recovery data directory (tar.gz, base64) on a failed positive mark. A captured image (run 46986426317, m2) reproduced locally and pinned the cause: a commit record torn after its version word at the AOF end. See `bench/results/dc1-trackb/GARNET_DURABILITY.md` ("Recovery defect") and `tests/test_garnet_torn_commit.py`.
 
 ## UNRESOLVED
 
-- **Garnet FileStream m18 (ff87aa1): whole state missing after recovery at one crash point.** Not explained. Until it is, the Garnet FileStream configuration is not durability-verified without qualification.
+- **Garnet FileStream whole-store loss: cause found** (torn commit record at the AOF end, see above). How Garnet is used in B1 given this defect is an open decision, not settled here.
 
 - PostgreSQL 18 behaviour and image size on the GitHub VM: shown only by the CI `postgres` durability job.
 - A commit-time error after a successful statement result is expected (libpq source) to arrive before the sync and make the op in doubt; not tested.

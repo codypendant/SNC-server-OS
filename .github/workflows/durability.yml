@@ -5,7 +5,7 @@ name: durability
 
 on:
   pull_request:
-    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "tests/test_resp_bench.py", ".github/workflows/durability.yml"]
+    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", ".github/workflows/durability.yml"]
   workflow_dispatch:
 
 permissions:
@@ -114,6 +114,8 @@ jobs:
           cmake --build build -j "$(nproc)" --target resp_bench
       - name: Settlement probe on Garnet
         run: python3 tests/test_resp_bench.py build bench/garnet/bin/Release/net10.0/SncGarnet
+      - name: Garnet torn-commit recovery defect still present
+        run: python3 tests/test_garnet_torn_commit.py bench/garnet/bin/Release/net10.0/SncGarnet
 
   garnet:
     needs: controls

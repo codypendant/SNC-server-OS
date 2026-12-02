@@ -32,5 +32,17 @@ Since this run, Native and RandomAccess are expected to lose writes in CI, and t
 - **Non-void floor 1/2 → 1/4 of the marks.** Every non-void negative must still be rejected.
 - Positive marks are unchanged.
 
-## Open: whole-store loss at one crash point (UNRESOLVED)
-In CI run 46795286597 (PR #209 head ff87aa1), FileStream recovered with every account missing at one positive mark (m18; exist 0, must 4,024). About 280 other FileStream marks before and after passed. Until this is explained, FileStream is not durability-verified for the decisive B1 comparison (Codex, PR #209 review). Investigation: `docs/handoff/DC1_Harness_Slice6_Review.md`.
+## Recovery defect: whole AOF discarded after a torn commit record (FACT, 2026-12-02)
+- **Rate.** FileStream recovered with every account missing at 4 of about 1,800 crash points (ff87aa1 m18; garnet-repro runs 46906740797 m31, 46936017372 m33, 46986426317 m2). Every other crash point recovered every acknowledged write.
+- **Cause.** The failing images end with a commit record cut off after its length (-40) and version (1) words. Garnet reads the missing body as zeros. That record passes `TsavoriteLogRecoveryInfo.Initialize`: the checksum of all zeros is 0, and the all-zero guard applies only to version 0. So it replaces the last good commit with UntilAddress 0, and recovery resets the log to empty. The only trace is a Debug line, "Unable to recover using any available commit".
+- **Evidence.**
+  - A captured failing image (run 46986426317) reproduces locally on every run.
+  - Dropping its last 512 bytes recovers to tail 1,005,048 with every record.
+  - Writing only `d8ffffff 01000000` after the last record of a good AOF empties recovery. Version 0 or 2 recovers everything.
+  - `tests/test_garnet_torn_commit.py` checks this in CI and fails if a Garnet upgrade fixes it.
+  - Source path (shipped IL and current upstream source): `TsavoriteLogScanIterator.ScanForwardForCommit` → `TsavoriteLogRecoveryInfo.Initialize` → `TsavoriteLog.RestoreLatestAsync` (UntilAddress == 0 branch).
+- **What it means.**
+  - The write path is durable: in every failing image the acknowledged records were on disk, and recovery without the torn tail restores them.
+  - Recovery is not: Garnet 2.2.13 as shipped can lose every acknowledged write after a crash.
+  - FileStream therefore does not pass the durability test without qualification. How to use it in B1 is an open decision.
+- The torn tail is a legal crash state: an unacknowledged write of the record's last sector had not reached the disk.
