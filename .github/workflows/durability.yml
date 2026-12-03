@@ -145,6 +145,45 @@ jobs:
             /var/tmp/dlw/acks
             /var/tmp/dlw/server.log
 
+  restate:
+    needs: controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Device-mapper and build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev
+          sudo modprobe dm-log-writes
+      - name: Build
+        run: |
+          bench/restate/build.sh
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target resp_bench
+      - name: Restate acknowledged calls survive every mark
+        run: |
+          S=bench/durability/restate.py; A=/var/tmp/dlw/acks
+          # Restate answers one call at a time per HTTP/1.1 connection and takes
+          # ~100+ ms per call here, so many connections, and a control gap above
+          # its latency so acknowledged calls fall between the two marks.
+          sudo python3 bench/durability/dlw.py run --build-replay-log --size-mb 2048 --interval 1 --tight-ms 400 \
+            --check "python3 $S check $PWD/bench/restate $A 1000000000" -- \
+            python3 $S load "$PWD/bench/restate" "$PWD/build/resp_bench" $A --threads 2 --conns 64 --depth 256 \
+            --objects 3000 --rate 1000 --seconds 28 --warmup 2 --transfer 50 --reads 20 --start-balance 1000000000 --verify \
+            --probe-pct 5 --probe-slo-us 500000
+      - name: Keep the ack log and server log
+        if: failure()
+        run: sudo chmod -R a+rX /var/tmp/dlw || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: restate-durability
+          path: |
+            /var/tmp/dlw/acks
+            /var/tmp/dlw/server.log
+
   resp-bench:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
