@@ -14,16 +14,32 @@
 
 When nothing was queued, the worker sleeps for `idle_ms`. Because the delete and the credits commit together, each credit is applied exactly once.
 
-**Starting configuration.** 2 workers, a batch of 100, polling with a 1 ms idle sleep, no `LISTEN/NOTIFY`. Plan 4.3 allows up to 12 documented configurations, covering:
+Worker sessions run with `synchronous_commit=off`. If a worker's commit is lost in a crash, its delete and its credits are lost together, so the credits are delivered again: exactly once still holds, without paying an fsync on the settlement path. Client transfers keep `synchronous_commit` on.
+
+A worker's `CALL` never ends, so PostgreSQL never reports its deletes to the statistics. To keep the queue from bloating, the outbox table therefore vacuums on the clients' inserts, with thresholds of 1,000 rows and scale factors of 0.
+
+**Starting configuration.** 2 workers, a batch of 100, polling with a 1 ms idle sleep, no `LISTEN/NOTIFY`, and workers with `synchronous_commit=off`. Plan 4.3 allows up to 12 documented configurations, covering:
 - worker count;
 - batch size;
 - poll interval, or NOTIFY in place of polling;
 - `SKIP LOCKED`, which is always on in this design.
 
-**Settled.** The outbox table is empty (plan 4.3).
+**Settled.** The outbox table is empty (plan 4.3). The durability check also requires an empty outbox before it passes. A worker that exits early is a harness error (rc 2), not reported as lost writes.
 
 **Recovery.** After a crash, PostgreSQL replays its WAL and the workers start again. Queued credits survive as rows and are applied then.
 
 **Checked so far:**
 - Locally, on PostgreSQL 16, with 0 workers during load, about 2,200 accounts were left short of their credits. A check with no workers gives rc 1. A check with 2 workers drains the queue after restart and passes (rc 0).
 - The dm-log-writes test runs in CI (job `postgres`, second step).
+
+Breaker review of PR #214:
+- No blocker found.
+- Fixed in the PR:
+  - vacuum blind spot (FACT);
+  - unneeded worker fsync (INF);
+  - unchecked worker exits;
+  - empty outbox not asserted.
+- Not changed (nits):
+  - xfer_outbox accepts a negative amount (as `xfer` does); resp_bench always sends 1;
+  - CI never hits NOFUNDS; the reviewer checked it by hand.
+- Exactly once held while worker backends were killed (15 kills). No deadlocks or lock waits were seen with 4 workers at 20,000 ops/s offered.

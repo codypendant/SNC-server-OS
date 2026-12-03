@@ -77,17 +77,28 @@ def workers(pgbin, port):
     """The outbox workers of $PG_OUTBOX, or none."""
     if not os.environ.get("PG_OUTBOX"):
         return []
+    # A mark taken before the outbox was loaded has nothing to deliver.
+    if psql(pgbin, port, "-At", "-c", "SELECT to_regprocedure('outbox_worker(int, int)') IS NOT NULL") != "t\n":
+        return []
     n, batch, idle = os.environ["PG_OUTBOX"].split(",")
+    log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
+    # A lost worker commit loses its delete and its credits together, so they
+    # are redone after a crash: the workers need no synchronous commit.
+    env = dict(os.environ, PGOPTIONS="-c synchronous_commit=off")
     return [subprocess.Popen([f"{pgbin}/psql", "-X", "-q", "-h", "127.0.0.1", "-p", str(port), "-U", "postgres",
                               "-d", "postgres", "-c", f"CALL outbox_worker({int(batch)}, {int(idle)})"],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(int(n))]
+                             env=env, stdout=log, stderr=log) for _ in range(int(n))]
 
 
 def stop_all(proc, ws):
+    """A worker that died early is a harness error, not lost writes."""
+    dead = [w.returncode for w in ws if w.poll() is not None]
     for w in ws:
         w.kill()
         w.wait()
     stop(proc)
+    if dead:
+        raise RuntimeError(f"{len(dead)} outbox worker(s) exited early (see server.log)")
 
 
 def psql(pgbin, port, *argv):
@@ -131,11 +142,25 @@ def load(pgbin, resp_bench, acks, *bench):
 
 
 def check(pgbin, acks, start):
+    queued = []
+
     def serve():
         proc, port = server(pgbin)
         ws = workers(pgbin, port)
-        return lambda: stop_all(proc, ws), lambda ids: read_all(pgbin, port, ids)
-    return snc.check_with(acks, start, serve)
+
+        def read(ids):
+            got = read_all(pgbin, port, ids)
+            if ws:
+                queued.append(int(psql(pgbin, port, "-At", "-c", "SELECT count(*) FROM outbox")))
+            return got
+        return lambda: stop_all(proc, ws), read
+    print(f"outbox: {os.environ.get('PG_OUTBOX') or 'off'}", file=sys.stderr)
+    rc = snc.check_with(acks, start, serve)
+    # Settled means the outbox is empty (plan 4.3).
+    if rc == 0 and queued and queued[-1]:
+        print(f"outbox still holds {queued[-1]} credits", file=sys.stderr)
+        return 1
+    return rc
 
 
 if __name__ == "__main__":

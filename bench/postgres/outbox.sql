@@ -3,6 +3,10 @@
 -- transaction; workers move queued credits into the accounts, each batch in
 -- one transaction, so a credit is applied exactly once.
 CREATE TABLE outbox (id bigserial PRIMARY KEY, dst bytea NOT NULL, amt bigint NOT NULL);
+-- A worker's CALL never ends, so its deletes are never reported to the
+-- statistics; vacuum on the clients' inserts instead, so the queue stays small.
+ALTER TABLE outbox SET (autovacuum_vacuum_insert_threshold = 1000, autovacuum_vacuum_insert_scale_factor = 0,
+                        autovacuum_vacuum_threshold = 1000, autovacuum_vacuum_scale_factor = 0);
 
 CREATE FUNCTION xfer_outbox(src bytea, dst bytea, amt bigint) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
