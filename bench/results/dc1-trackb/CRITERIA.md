@@ -40,7 +40,8 @@
 | Gated points | 0% transfers (50% reads, 50% deposits); 20% transfers (40/40/20, `--transfer 20 --reads 50`, `--xfer-local -1`) |
 | Non-gating | Zipf 0.99 at 0% transfers |
 | SLOs | reads and deposits p99 ≤ 1 ms; probed full settlement p99 ≤ 2 ms (g = 200 µs) |
-| Gating order | Garnet `Native`, Garnet `FileStream`, PostgreSQL 18 |
+| Gating order | PostgreSQL 18. Garnet is excluded by cody's decision of 2026-12-02 (`docs/handoff/TRACK_B_Garnet_B1_Owner_Decision.md`): its recovery can discard the whole AOF. It was listed as Garnet `Native`, Garnet `FileStream`, PostgreSQL 18 |
+| Diagnostic (Garnet) | Garnet `FileStream`, reported only |
 | Diagnostic | `baseline_server` |
 | PASS | ≥ 2.0x at 0% **and** ≥ 1.0x at 20% |
 | FAIL | < 1.3x at 0% **or** < 0.8x at 20% |

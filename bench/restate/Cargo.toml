@@ -1,0 +1,8 @@
+[package]
+name = "snc-restate"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+restate-sdk = { version = "=0.13.0", default-features = false, features = ["http_server"] }
+tokio = { version = "1", features = ["full"] }

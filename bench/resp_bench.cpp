@@ -10,8 +10,11 @@
 // --pg CONNINFO speaks PostgreSQL instead (bench/postgres/schema.sql): each op
 // is one prepared statement in its own pipelined, committed transaction; a
 // transfer is SELECT xfer(src, dst, 1).
+// --restate speaks HTTP/1.1 to a Restate ingress at --host/--port, pipelined
+// request-response calls to bench/restate's Acct object keyed by the account
+// key in hex: get, dep 1, xfer [dst, 1], create.
 //
-// Usage: resp_bench [--host H] [--port P] [--pg CONNINFO] [--threads T] [--conns C] [--cpus L]
+// Usage: resp_bench [--host H] [--port P] [--pg CONNINFO] [--restate] [--threads T] [--conns C] [--cpus L]
 //                   [--objects N] [--depth D] --rate R [--warmup S]
 //                   [--seconds S] [--drain-s S] [--transfer PCT] [--reads PCT]
 //                   [--start-balance C] [--verify] [--ack-log FILE] [--no-load]
@@ -43,6 +46,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <strings.h>
 #include <deque>
 #include <random>
 #include <string>
@@ -77,7 +81,7 @@ struct Args {
   double warmup = 0, seconds = 4, drain_s = 10;
   int transfer_pct = 0, reads_pct = 50;
   i64 start_balance = 1000;
-  bool verify = false, load = true;
+  bool verify = false, load = true, restate = false;
   std::string ack_log, pg;
   double probe_pct = 0;
   u64 probe_slo_ns = 0, probe_grace_ns = 0;
@@ -159,6 +163,59 @@ bool parse(Conn& c, Reply& r) {
 void key(char* out, u64 n) {
   const u64 k[2] = {1, n + 1};
   std::memcpy(out, k, 16);
+}
+
+void hex_key(std::string& o, u64 n) {
+  char k[16];
+  key(k, n);
+  for (unsigned char b : k) {
+    o += "0123456789abcdef"[b >> 4];
+    o += "0123456789abcdef"[b & 15];
+  }
+}
+
+const char* const kHandler[kKinds] = {"get", "dep", "xfer", "create", "get"};
+
+void http_request(std::string& o, const Op& op, i64 start) {
+  std::string body;
+  if (op.kind == kDeposit) body = "1";
+  if (op.kind == kCreate) body = std::to_string(start);
+  if (op.kind == kTransfer) {
+    body = "[\"";
+    hex_key(body, op.to);
+    body += "\",1]";
+  }
+  o += "POST /Acct/";
+  hex_key(o, op.from);
+  o += '/';
+  o += kHandler[op.kind];
+  o += " HTTP/1.1\r\nHost: b2\r\n";
+  if (!body.empty()) o += "Content-Type: application/json\r\n";
+  o += "Content-Length: ";
+  o += std::to_string(body.size());
+  o += "\r\n\r\n";
+  o += body;
+}
+
+// One HTTP response at c.in[in_pos...], in the RESP shapes on_reply reads.
+bool parse_http(Conn& c, Kind kind, Reply& r) {
+  const std::string& s = c.in;
+  const std::size_t head = s.find("\r\n\r\n", c.in_pos);
+  if (head == std::string::npos) return false;
+  std::size_t len = 0;
+  for (std::size_t p = s.find("\r\n", c.in_pos); p < head; p = s.find("\r\n", p + 2)) {
+    if (strncasecmp(s.c_str() + p + 2, "content-length:", 15) == 0) len = std::strtoull(s.c_str() + p + 17, nullptr, 10);
+  }
+  if (s.size() < head + 4 + len) return false;
+  const std::string body = s.substr(head + 4, len);
+  const int status = std::atoi(s.c_str() + c.in_pos + 9);
+  c.in_pos = head + 4 + len;
+  if (status != 200) r = {'-', 0, std::to_string(status) + " " + body};
+  else if (kind == kCreate) r = {'+', 0, ""};
+  else if (kind == kTransfer) r = body == "\"OK\"" ? Reply{'+', 0, ""} : Reply{'-', 0, body == "\"NOFUNDS\"" ? "ERR NOFUNDS" : body};
+  else if (body == "null") r = {0, 0, ""};
+  else r = {kind == kDeposit ? ':' : '$', std::strtoll(body.c_str(), nullptr, 10), ""};
+  return true;
 }
 
 void bulk(std::string& o, const char* p, std::size_t n) {
@@ -321,6 +378,7 @@ void send_op(Thread& t, const Op& op) {
 #ifdef SNC_LIBPQ
   if (c.pg) return pg_send(t, c, op);
 #endif
+  if (t.sh->a.restate) return http_request(c.out, op, t.sh->a.start_balance);
   char k1[16], k2[16];
   key(k1, op.from);
   switch (op.kind) {
@@ -458,7 +516,7 @@ bool poll_conns(Thread& t, int wait_ms) {
       if (n > 0) c.in.append(buf, static_cast<std::size_t>(n));
       const u64 now = now_ns();
       Reply r;
-      while (!c.pending.empty() && parse(c, r)) {
+      while (!c.pending.empty() && (t.sh->a.restate ? parse_http(c, c.pending.front().kind, r) : parse(c, r))) {
         Op op = c.pending.front();
         c.pending.pop_front();
         on_reply(t, op, r, now);
@@ -659,6 +717,7 @@ Args parse_args(int argc, char** argv) {
     else if (k == "--no-load") a.load = false;
     else if (k == "--ack-log") a.ack_log = val();
     else if (k == "--pg") a.pg = val();
+    else if (k == "--restate") a.restate = true;
     else if (k == "--probe-pct") a.probe_pct = std::atof(val());
     else if (k == "--probe-slo-us") a.probe_slo_ns = std::strtoull(val(), nullptr, 10) * 1000;
     else if (k == "--probe-grace-us") a.probe_grace_ns = std::strtoull(val(), nullptr, 10) * 1000, grace = true;
