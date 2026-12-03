@@ -82,12 +82,9 @@ def workers(pgbin, port):
         return []
     n, batch, idle = os.environ["PG_OUTBOX"].split(",")
     log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
-    # A lost worker commit loses its delete and its credits together, so they
-    # are redone after a crash: the workers need no synchronous commit.
-    env = dict(os.environ, PGOPTIONS="-c synchronous_commit=off")
     return [subprocess.Popen([f"{pgbin}/psql", "-X", "-q", "-h", "127.0.0.1", "-p", str(port), "-U", "postgres",
                               "-d", "postgres", "-c", f"CALL outbox_worker({int(batch)}, {int(idle)})"],
-                             env=env, stdout=log, stderr=log) for _ in range(int(n))]
+                             stdout=log, stderr=log) for _ in range(int(n))]
 
 
 def stop_all(proc, ws):
