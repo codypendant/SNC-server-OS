@@ -21,10 +21,12 @@ if base == "restate":
     for k, v in c["settings"].items():
         env["RESTATE_" + k.upper().replace("-", "_")] = str(v)
     s = "bench/durability/restate.py"
-    dlw = ["--size-mb", "2048", "--interval", "1", "--tight-ms", "400"]
+    # Creating the accounts over 2 x 8 x 1,024 connections takes ~25 s; marks
+    # start after it, and the window covers the 20 marks that follow.
+    dlw = ["--size-mb", "2048", "--interval", "1", "--tight-ms", "400", "--delay", "30"]
     check = f"python3 {s} check {os.getcwd()}/bench/restate {acks} 1000000000"
     load = ["python3", s, "load", f"{os.getcwd()}/bench/restate", rb, acks, "--threads", "8", "--conns", str(c["conns"]),
-            "--depth", "256", "--objects", "3000", "--rate", "1000", "--seconds", "28", "--warmup", "2",
+            "--depth", "256", "--objects", "3000", "--rate", "1000", "--seconds", "60", "--warmup", "2",
             "--transfer", "50", "--reads", "20", *probe, "--probe-slo-us", "500000"]
 else:
     env["PG_SETTINGS"] = json.dumps(c["settings"])
