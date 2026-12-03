@@ -13,10 +13,14 @@ PG_OUTBOX=WORKERS,BATCH,IDLE_MS selects the B2 transactional outbox
 outbox_worker sessions apply queued credits during the load and again after
 recovery, before and while the check reads.
 
+PG_SETTINGS, a JSON object of server settings, is applied after the defaults
+(a tuning configuration of bench/results/dc1-trackb/tuning.json).
+
 PostgreSQL runs as the user postgres. PGBIN is its bin directory.
 Usage: pg.py load PGBIN RESP_BENCH ACKS RESP_BENCH_ARG...
        pg.py check PGBIN ACKS START_BALANCE
 """
+import json
 import os
 import pwd
 import random
@@ -52,11 +56,16 @@ def server(pgbin):
             os.remove(os.path.join(d, "postmaster.pid"))
         except FileNotFoundError:
             pass
+    tuned = json.loads(os.environ.get("PG_SETTINGS", "{}"))
+    if tuned.keys() & {"fsync", "synchronous_commit", "full_page_writes"}:
+        sys.exit("PG_SETTINGS may not change fsync, synchronous_commit or full_page_writes")
     port = random.randrange(20000, 32000)
     log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
     proc = subprocess.Popen([f"{pgbin}/postgres", "-D", d, "-p", str(port), "-c", "listen_addresses=127.0.0.1",
                              "-c", "unix_socket_directories=", "-c", "fsync=on", "-c", "synchronous_commit=on",
-                             "-c", "full_page_writes=on", "-c", "shared_buffers=256MB"], stdout=log, stderr=log, **AS_PG)
+                             "-c", "full_page_writes=on", "-c", "shared_buffers=256MB",
+                             *(f"-c{k}={v}" for k, v in tuned.items())],
+                            stdout=log, stderr=log, **AS_PG)
     # The port opens before crash recovery ends; wait until queries are accepted.
     deadline = time.time() + 300
     while proc.poll() is None and time.time() < deadline:

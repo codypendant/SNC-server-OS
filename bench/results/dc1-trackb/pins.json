@@ -1,0 +1,9 @@
+{
+  "postgresql-18": "18.7-1.pgdg24.04+5",
+  "postgresql-client-18": "18.7-1.pgdg24.04+5",
+  "postgres --version": "postgres (PostgreSQL) 18.7 (Ubuntu 18.7-1.pgdg24.04+5)",
+  "restate-server --version": "restate-server 1.8.1",
+  "restate-server sha256": "50f37c08c61d5a50cc7f185934965cb7f5af28fd312b57d51edf8a4b03cc4d66",
+  "restate-sdk": "0.13.0",
+  "rustc": "1.97.0"
+}

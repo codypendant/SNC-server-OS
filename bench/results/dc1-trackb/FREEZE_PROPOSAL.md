@@ -1,6 +1,6 @@
 # Track B CRITERIA.md: proposed values for the open items
 
-**Status: PROPOSED, for Codex review.** These values would fill the open items of `CRITERIA.md`. None of them is set until the freeze commit records them there. No thresholds change. All values are set before any comparative number exists. Garnet is excluded from B1 by cody's decision of 2026-12-02.
+**Status: PROPOSED, revision 2, for Codex review.** Revision 2 answers Codex's HOLD (`docs/handoff/TRACK_B_Freeze_Codex_Review.md`): outbox workers commit synchronously, the Restate probe read is checked for value and durability, the tuning lists are 36 explicit configurations, and versions are pinned and checked. These values would fill the open items of `CRITERIA.md`. None of them is set until the freeze commit records them there. No thresholds change. All values are set before any comparative number exists. Garnet is excluded from B1 by cody's decision of 2026-12-02.
 
 **Warm-up and drain.** Each run gets 10 s of warm-up and a drain bound of 10 s after the window, the same for every system. These are the pilot's values (`bench/pilot_plan.json`, `warmup_s`, `drain_s`). A run that does not drain within the bound fails that point.
 
@@ -23,37 +23,34 @@ All of a system's processes are pinned to the 8 server cores, including PostgreS
 
 `bench/profile_check.py` already refuses Profile A with any other value.
 
-**Tuning configurations (each list is the most that can be screened; at most 12 per baseline).**
-- **PostgreSQL 18 (B1 and outbox):**
-  - connections per client thread 2, 4 or 8;
-  - `shared_buffers` 8 GB or 32 GB;
-  - `commit_delay` 0 or 50 µs with `commit_siblings` 5 (group commit);
-  - `wal_buffers` at its default or 64 MB.
+**Tuning configurations.** Exactly the 36 configurations in `tuning.json`, 12 per baseline, enumerated before any
+screening; no other combination is run, and none is added after a preliminary number. Each one must pass the
+dm-log-writes check (20 marks and their negative controls) on the GitHub VMs before it is screened
+(`.github/workflows/qualify.yml`, `bench/durability/qualify.py`). Every configuration keeps `fsync`, `synchronous_commit`
+(every session, workers included) and `full_page_writes` on; `pg.py` refuses a setting that changes them. Grounds for the cuts:
+- **PostgreSQL B1 (PG-01..12):** connections per client thread 2, 4 or 8; `commit_delay` 0 or 50 µs with
+  `commit_siblings` 5; `wal_buffers` default or 64 MB. `shared_buffers` is 8 GB in all 12: the 1M 200-byte accounts and
+  their index are well under 1 GB, so 32 GB cannot change what is cached, and a 32 GB setting cannot be qualified on a
+  16 GB GitHub VM. This removes the 12 of the 24 combinations Codex counted.
+- **PostgreSQL outbox, B2 (OB-01..12):** workers 2, 4 or 8; batch 100 or 1,000; `commit_delay` 0 or 50 µs with
+  `commit_siblings` 5. Fixed: 4 connections per client thread, `shared_buffers` 8 GB, `wal_buffers` default, polling
+  with a 1 ms idle sleep. LISTEN/NOTIFY is dropped: it is not implemented, and a 1 ms poll is a tenth of the 10 ms SLO.
+- **Restate 1.8.1, B2 (RS-01..12):** ingress connections per client thread 64, 256 or 1,024; partitions 24 (Restate's
+  default) or 8; RocksDB total memory 2 GiB (the default `restate-server --dump-config` reports) or 8 GiB. The values
+  are set explicitly, so a default that depends on the host cannot differ between the VM and the R640.
 
-  `fsync`, `synchronous_commit` (client sessions) and `full_page_writes` stay on.
-- **Outbox delivery:**
-  - workers 2, 4 or 8;
-  - batch 100 or 1,000;
-  - polling every 1 ms, or LISTEN/NOTIFY in place of polling.
-
-  The starting design is `OUTBOX_DESIGN.md`.
-- **Restate 1.8.1:**
-  - ingress connections per client thread 64, 256 or 1,024;
-  - default partition count or 8;
-  - RocksDB total memory at its default or 8 GB.
-
-  `rocksdb-disable-wal-fsync` stays forbidden.
-
-**Pinned versions.**
+**Pinned versions** (`pins.json`, checked by `bench/identity.py`, which exits 1 on any difference).
 - **SNC:** the freeze commit's SHA.
-- **PostgreSQL:** 18 from PGDG. The exact minor version and package hash are captured on the R640 at the identity check.
-- **Restate:**
-  - server 1.8.1, release tarball sha256 `56f12ccc54ee227657d4d8b070622849977444425184ee242a33e3ccc28bf745` (`bench/restate/build.sh`);
-  - Rust SDK 0.13.0 locked in `bench/restate/Cargo.lock`;
-  - Rust 1.97.0.
+- **PostgreSQL:** PGDG packages `postgresql-18` and `postgresql-client-18` at `18.7-1.pgdg24.04+5` (PostgreSQL 18.7) for
+  Ubuntu 24.04, the release on both the GitHub VMs and the R640. The workflows install exactly that version.
+- **Restate:** server 1.8.1 from the release tarball checked by sha256 in `bench/restate/build.sh`; the server binary's
+  sha256 is pinned too. Rust SDK 0.13.0 locked in `bench/restate/Cargo.lock`. Rust 1.97.0 in `rust-toolchain.toml`.
 - **Clients:** `resp_bench` and `net_bench` at the freeze SHA.
 
-Binary, config-file and command-line hashes come from the R640 identity check (CRITERIA "R640 identity check"). They are recorded in the run manifest, not in this file.
+**Identity on the VMs and the R640.** `bench/identity.py postgres PGBIN` or `restate RESTATE_DIR` prints one JSON object:
+the pinned package versions and upstream binary hashes, which must match, and the hashes of the locally built binaries,
+the compiler, the harness files and `tuning.json`, which are recorded. Every qualification job and every R640 card runs it
+first; the two outputs are compared key by key with the run manifest.
 
 **Restate's settlement probe read.** The probe calls the Acct object's shared `get` handler through the ingress, the
 read Restate offers applications. SQL introspection over the admin API is a debugging interface and is not used. The

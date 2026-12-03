@@ -1,0 +1,44 @@
+{
+  "postgres-b1": [
+    {"id": "PG-01", "conns": 2, "settings": {"shared_buffers": "8GB"}},
+    {"id": "PG-02", "conns": 2, "settings": {"shared_buffers": "8GB", "wal_buffers": "64MB"}},
+    {"id": "PG-03", "conns": 2, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5"}},
+    {"id": "PG-04", "conns": 2, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5", "wal_buffers": "64MB"}},
+    {"id": "PG-05", "conns": 4, "settings": {"shared_buffers": "8GB"}},
+    {"id": "PG-06", "conns": 4, "settings": {"shared_buffers": "8GB", "wal_buffers": "64MB"}},
+    {"id": "PG-07", "conns": 4, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5"}},
+    {"id": "PG-08", "conns": 4, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5", "wal_buffers": "64MB"}},
+    {"id": "PG-09", "conns": 8, "settings": {"shared_buffers": "8GB"}},
+    {"id": "PG-10", "conns": 8, "settings": {"shared_buffers": "8GB", "wal_buffers": "64MB"}},
+    {"id": "PG-11", "conns": 8, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5"}},
+    {"id": "PG-12", "conns": 8, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5", "wal_buffers": "64MB"}}
+  ],
+  "postgres-outbox": [
+    {"id": "OB-01", "conns": 4, "settings": {"shared_buffers": "8GB"}, "workers": 2, "batch": 100, "idle_ms": 1},
+    {"id": "OB-02", "conns": 4, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5"}, "workers": 2, "batch": 100, "idle_ms": 1},
+    {"id": "OB-03", "conns": 4, "settings": {"shared_buffers": "8GB"}, "workers": 2, "batch": 1000, "idle_ms": 1},
+    {"id": "OB-04", "conns": 4, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5"}, "workers": 2, "batch": 1000, "idle_ms": 1},
+    {"id": "OB-05", "conns": 4, "settings": {"shared_buffers": "8GB"}, "workers": 4, "batch": 100, "idle_ms": 1},
+    {"id": "OB-06", "conns": 4, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5"}, "workers": 4, "batch": 100, "idle_ms": 1},
+    {"id": "OB-07", "conns": 4, "settings": {"shared_buffers": "8GB"}, "workers": 4, "batch": 1000, "idle_ms": 1},
+    {"id": "OB-08", "conns": 4, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5"}, "workers": 4, "batch": 1000, "idle_ms": 1},
+    {"id": "OB-09", "conns": 4, "settings": {"shared_buffers": "8GB"}, "workers": 8, "batch": 100, "idle_ms": 1},
+    {"id": "OB-10", "conns": 4, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5"}, "workers": 8, "batch": 100, "idle_ms": 1},
+    {"id": "OB-11", "conns": 4, "settings": {"shared_buffers": "8GB"}, "workers": 8, "batch": 1000, "idle_ms": 1},
+    {"id": "OB-12", "conns": 4, "settings": {"shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5"}, "workers": 8, "batch": 1000, "idle_ms": 1}
+  ],
+  "restate": [
+    {"id": "RS-01", "conns": 64, "settings": {"default-num-partitions": 24, "rocksdb-total-memory-size": "2GiB"}},
+    {"id": "RS-02", "conns": 64, "settings": {"default-num-partitions": 24, "rocksdb-total-memory-size": "8GiB"}},
+    {"id": "RS-03", "conns": 64, "settings": {"default-num-partitions": 8, "rocksdb-total-memory-size": "2GiB"}},
+    {"id": "RS-04", "conns": 64, "settings": {"default-num-partitions": 8, "rocksdb-total-memory-size": "8GiB"}},
+    {"id": "RS-05", "conns": 256, "settings": {"default-num-partitions": 24, "rocksdb-total-memory-size": "2GiB"}},
+    {"id": "RS-06", "conns": 256, "settings": {"default-num-partitions": 24, "rocksdb-total-memory-size": "8GiB"}},
+    {"id": "RS-07", "conns": 256, "settings": {"default-num-partitions": 8, "rocksdb-total-memory-size": "2GiB"}},
+    {"id": "RS-08", "conns": 256, "settings": {"default-num-partitions": 8, "rocksdb-total-memory-size": "8GiB"}},
+    {"id": "RS-09", "conns": 1024, "settings": {"default-num-partitions": 24, "rocksdb-total-memory-size": "2GiB"}},
+    {"id": "RS-10", "conns": 1024, "settings": {"default-num-partitions": 24, "rocksdb-total-memory-size": "8GiB"}},
+    {"id": "RS-11", "conns": 1024, "settings": {"default-num-partitions": 8, "rocksdb-total-memory-size": "2GiB"}},
+    {"id": "RS-12", "conns": 1024, "settings": {"default-num-partitions": 8, "rocksdb-total-memory-size": "8GiB"}}
+  ]
+}

@@ -18,11 +18,8 @@ Worker sessions run with `synchronous_commit=on`, like client sessions, and `out
 
 A worker's `CALL` never ends, so PostgreSQL never reports its deletes to the statistics. To keep the queue from bloating, the outbox table therefore vacuums on the clients' inserts, with thresholds of 1,000 rows and scale factors of 0.
 
-**Starting configuration.** 2 workers, a batch of 100, polling with a 1 ms idle sleep, and no `LISTEN/NOTIFY`. Plan 4.3 allows up to 12 documented configurations, covering:
-- worker count;
-- batch size;
-- poll interval, or NOTIFY in place of polling;
-- `SKIP LOCKED`, which is always on in this design.
+**Configurations.** The 12 outbox configurations are OB-01..OB-12 in `tuning.json` (workers 2, 4 or 8; batch 100 or
+1,000; `commit_delay` 0 or 50 µs), all polling with a 1 ms idle sleep and `SKIP LOCKED`. LISTEN/NOTIFY is not used.
 
 **Settled.** The outbox table is empty (plan 4.3). The durability check also requires an empty outbox before it passes. A worker that exits early is a harness error (rc 2), not reported as lost writes.
 

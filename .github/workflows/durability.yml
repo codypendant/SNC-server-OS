@@ -5,7 +5,7 @@ name: durability
 
 on:
   pull_request:
-    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", ".github/workflows/durability.yml"]
+    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", ".github/workflows/durability.yml"]
   workflow_dispatch:
 
 permissions:
@@ -71,10 +71,12 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y -q dmsetup postgresql-18 libpq-dev libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
-            || sudo apt-get install -y -q dmsetup postgresql-18 libpq-dev libmimalloc-dev libxxhash-dev liburing-dev
+          V=$(python3 -c "import json; print(json.load(open('bench/results/dc1-trackb/pins.json'))['postgresql-18'])")
+          PG="postgresql-18=$V postgresql-client-18=$V postgresql-18-jit=$V"
+          sudo apt-get install -y -q dmsetup $PG libpq-dev libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q dmsetup $PG libpq-dev libmimalloc-dev libxxhash-dev liburing-dev
           sudo modprobe dm-log-writes
-          /usr/lib/postgresql/18/bin/postgres --version
+          python3 bench/identity.py postgres /usr/lib/postgresql/18/bin
       - name: Build
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo

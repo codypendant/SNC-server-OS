@@ -1,0 +1,67 @@
+name: tuning qualification
+
+# Every Track B tuning configuration (bench/results/dc1-trackb/tuning.json)
+# passes the dm-log-writes durability check before any screening run.
+on:
+  pull_request:
+    paths: ["bench/results/dc1-trackb/tuning.json", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "bench/durability/**", "bench/postgres/**", "bench/restate/**",
+            "bench/resp_bench.cpp", ".github/workflows/qualify.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        id: [PG-01, PG-02, PG-03, PG-04, PG-05, PG-06, PG-07, PG-08, PG-09, PG-10, PG-11, PG-12,
+             OB-01, OB-02, OB-03, OB-04, OB-05, OB-06, OB-07, OB-08, OB-09, OB-10, OB-11, OB-12]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Device-mapper, PostgreSQL 18 (PGDG) and build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          V=$(python3 -c "import json; print(json.load(open('bench/results/dc1-trackb/pins.json'))['postgresql-18'])")
+          PG="postgresql-18=$V postgresql-client-18=$V postgresql-18-jit=$V"
+          sudo apt-get install -y -q dmsetup $PG libpq-dev libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q dmsetup $PG libpq-dev libmimalloc-dev libxxhash-dev liburing-dev
+          sudo modprobe dm-log-writes
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target resp_bench
+      - name: Identity
+        run: python3 bench/identity.py postgres /usr/lib/postgresql/18/bin
+      - name: Qualify ${{ matrix.id }}
+        run: sudo python3 bench/durability/qualify.py ${{ matrix.id }} /usr/lib/postgresql/18/bin
+
+  restate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        id: [RS-01, RS-02, RS-03, RS-04, RS-05, RS-06, RS-07, RS-08, RS-09, RS-10, RS-11, RS-12]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Device-mapper and build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev
+          sudo modprobe dm-log-writes
+      - name: Build
+        run: |
+          bench/restate/build.sh
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target resp_bench
+      - name: Identity
+        run: python3 bench/identity.py restate bench/restate
+      - name: Qualify ${{ matrix.id }}
+        run: sudo bash -c "ulimit -n 65536 && python3 bench/durability/qualify.py ${{ matrix.id }} none"
