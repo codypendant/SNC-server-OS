@@ -87,16 +87,24 @@ jobs:
             python3 $S load $P "$PWD/build/resp_bench" $A --threads 2 --conns 2 --objects 3000 --rate 2000 \
             --seconds 16 --warmup 2 --transfer 50 --reads 20 --start-balance 1000000000 --verify \
             --probe-pct 5 --probe-slo-us 100000
+      - name: PostgreSQL transactional outbox (B2), acknowledged transfers and queued credits survive every mark
+        run: |
+          P=/usr/lib/postgresql/18/bin; S=bench/durability/pg.py; A=/var/tmp/dlw-outbox/acks
+          sudo PG_OUTBOX=2,100,1 python3 bench/durability/dlw.py run --work /var/tmp/dlw-outbox --build-replay-log --size-mb 1024 \
+            --check "python3 $S check $P $A 1000000000" -- \
+            python3 $S load $P "$PWD/build/resp_bench" $A --threads 2 --conns 2 --objects 3000 --rate 2000 \
+            --seconds 16 --warmup 2 --transfer 100 --start-balance 1000000000 --verify \
+            --probe-pct 5 --probe-slo-us 100000
       - name: Keep the ack log and server log
         if: failure()
-        run: sudo chmod -R a+rX /var/tmp/dlw || true
+        run: sudo chmod -R a+rX /var/tmp/dlw /var/tmp/dlw-outbox || true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: postgres-durability
           path: |
-            /var/tmp/dlw/acks
-            /var/tmp/dlw/server.log
+            /var/tmp/dlw*/acks
+            /var/tmp/dlw*/server.log
 
   restate:
     needs: controls

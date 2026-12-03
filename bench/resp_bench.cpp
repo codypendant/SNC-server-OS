@@ -9,12 +9,14 @@
 // chosen accounts; creates are SET.
 // --pg CONNINFO speaks PostgreSQL instead (bench/postgres/schema.sql): each op
 // is one prepared statement in its own pipelined, committed transaction; a
-// transfer is SELECT xfer(src, dst, 1).
+// transfer is SELECT xfer(src, dst, 1), or with --pg-outbox SELECT
+// xfer_outbox(src, dst, 1) (bench/postgres/outbox.sql), which debits and
+// queues the credit.
 // --restate speaks HTTP/1.1 to a Restate ingress at --host/--port, pipelined
 // request-response calls to bench/restate's Acct object keyed by the account
 // key in hex: get, dep 1, xfer [dst, 1], create.
 //
-// Usage: resp_bench [--host H] [--port P] [--pg CONNINFO] [--restate] [--threads T] [--conns C] [--cpus L]
+// Usage: resp_bench [--host H] [--port P] [--pg CONNINFO [--pg-outbox]] [--restate] [--threads T] [--conns C] [--cpus L]
 //                   [--objects N] [--depth D] --rate R [--warmup S]
 //                   [--seconds S] [--drain-s S] [--transfer PCT] [--reads PCT]
 //                   [--start-balance C] [--verify] [--ack-log FILE] [--no-load]
@@ -81,7 +83,7 @@ struct Args {
   double warmup = 0, seconds = 4, drain_s = 10;
   int transfer_pct = 0, reads_pct = 50;
   i64 start_balance = 1000;
-  bool verify = false, load = true, restate = false;
+  bool verify = false, load = true, restate = false, pg_outbox = false;
   std::string ack_log, pg;
   double probe_pct = 0;
   u64 probe_slo_ns = 0, probe_grace_ns = 0;
@@ -278,7 +280,8 @@ bool pg_connect(Thread& t, Conn& c) {
   if (PQstatus(c.pg) != CONNECTION_OK) return t.error = PQerrorMessage(c.pg), false;
   const Oid types[kKinds][3] = {{17}, {17, 20}, {17, 17, 20}, {17, 20, 17}, {17}};
   for (int k = 0; k < kKinds; ++k) {
-    PGresult* r = PQprepare(c.pg, kKindName[k], kPgSql[k], kPgParams[k], types[k]);
+    const char* sql = k == kTransfer && t.sh->a.pg_outbox ? "SELECT xfer_outbox($1, $2, $3)" : kPgSql[k];
+    PGresult* r = PQprepare(c.pg, kKindName[k], sql, kPgParams[k], types[k]);
     const bool ok = PQresultStatus(r) == PGRES_COMMAND_OK;
     if (!ok) t.error = PQerrorMessage(c.pg);
     PQclear(r);
@@ -718,6 +721,7 @@ Args parse_args(int argc, char** argv) {
     else if (k == "--ack-log") a.ack_log = val();
     else if (k == "--pg") a.pg = val();
     else if (k == "--restate") a.restate = true;
+    else if (k == "--pg-outbox") a.pg_outbox = true;
     else if (k == "--probe-pct") a.probe_pct = std::atof(val());
     else if (k == "--probe-slo-us") a.probe_slo_ns = std::strtoull(val(), nullptr, 10) * 1000;
     else if (k == "--probe-grace-us") a.probe_grace_ns = std::strtoull(val(), nullptr, 10) * 1000, grace = true;
@@ -732,6 +736,7 @@ Args parse_args(int argc, char** argv) {
     if (a.probe_accounts < a.threads) bad("--probe-accounts must be at least --threads");
   }
   if (!a.rate) bad("--rate is required");
+  if (a.pg_outbox && a.pg.empty()) bad("--pg-outbox needs --pg");
 #ifndef SNC_LIBPQ
   if (!a.pg.empty()) bad("--pg: built without libpq");
 #endif
