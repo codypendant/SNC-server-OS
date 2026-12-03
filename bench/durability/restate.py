@@ -14,6 +14,7 @@ Usage: restate.py load RESTATE_DIR RESP_BENCH ACKS RESP_BENCH_ARG...
        restate.py check RESTATE_DIR ACKS START_BALANCE
 RESTATE_DIR holds bin/restate-server and target/release/snc-restate.
 """
+from http.client import HTTPException
 import json
 import os
 import signal
@@ -89,7 +90,8 @@ def key(x):
 
 
 def read_all(ids):
-    """The query spans every partition; one still starting answers 5xx, so retry."""
+    """The query spans every partition. While one is still starting, the query
+    answers 5xx, or its streamed reply is cut off (never valid JSON), so retry."""
     deadline = time.time() + 120
     while True:
         try:
@@ -97,11 +99,15 @@ def read_all(ids):
                                                    "WHERE service_name = 'Acct' AND key = 'bal'"}, timeout=60)["rows"]
             break
         except urllib.error.HTTPError as e:
-            body = e.read().decode(errors="replace")[:300]
-            if e.code < 500 or time.time() > deadline:
-                raise RuntimeError(f"query: {e.code} {body}")
-            print(f"query: {e.code} {body}, retrying", file=sys.stderr)
-            time.sleep(0.5)
+            why = f"{e.code} {e.read().decode(errors='replace')[:300]}"
+            if e.code < 500:
+                raise RuntimeError(f"query: {why}")
+        except (OSError, HTTPException, ValueError) as e:
+            why = repr(e)
+        if time.time() > deadline:
+            raise RuntimeError(f"query: {why}")
+        print(f"query: {why}, retrying", file=sys.stderr)
+        time.sleep(0.5)
     got = {r["service_key"]: int(r["value_utf8"]) for r in rows}
     return {x: got.get(key(x)) for x in ids}
 
