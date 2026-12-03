@@ -46,7 +46,8 @@ default of 100. Qualification runs the frozen 8 client threads. Grounds for the 
 **Pinned versions** (`pins.json`, checked by `bench/identity.py`, which exits 1 on any difference).
 - **SNC:** the freeze commit's SHA.
 - **PostgreSQL:** PGDG packages `postgresql-18` and `postgresql-client-18` at `18.7-1.pgdg24.04+5` (PostgreSQL 18.7) for
-  Ubuntu 24.04, the release on both the GitHub VMs and the R640. The workflows install exactly that version.
+  Ubuntu 24.04, the release on both the GitHub VMs and the R640, with the client library `libpq5`/`libpq-dev`
+  at PGDG's `19.0-2.pgdg24.04+1`. The workflows install exactly these versions.
 - **Restate:** server 1.8.1 from the release tarball checked by sha256 in `bench/restate/build.sh`; the server binary's
   sha256 is pinned too. Rust SDK 0.13.0 locked in `bench/restate/Cargo.lock`. Rust 1.97.0 in `rust-toolchain.toml`.
 - **Clients:** `resp_bench` and `net_bench` at the freeze SHA.
