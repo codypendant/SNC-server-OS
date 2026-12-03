@@ -33,6 +33,7 @@
 // target at intended send + S answers by then with at least every probe credit
 // sent to it (docs/DIRECTION_COMPARISON_PLAN.md 4.1); otherwise it is a miss.
 #include <arpa/inet.h>
+#include <cerrno>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <fcntl.h>
@@ -216,7 +217,13 @@ bool parse_http(Conn& c, Kind kind, Reply& r) {
   else if (kind == kCreate) r = {'+', 0, ""};
   else if (kind == kTransfer) r = body == "\"OK\"" ? Reply{'+', 0, ""} : Reply{'-', 0, body == "\"NOFUNDS\"" ? "ERR NOFUNDS" : body};
   else if (body == "null") r = {0, 0, ""};
-  else r = {kind == kDeposit ? ':' : '$', std::strtoll(body.c_str(), nullptr, 10), ""};
+  else {
+    char* end = nullptr;
+    errno = 0;
+    const i64 v = std::strtoll(body.c_str(), &end, 10);
+    if (body.empty() || errno || end != body.c_str() + body.size()) r = {'-', 0, "bad body " + body};
+    else r = {kind == kDeposit ? ':' : '$', v, ""};
+  }
   return true;
 }
 
@@ -422,6 +429,7 @@ void on_reply(Thread& t, const Op& op, const Reply& r, u64 now) {
     if (r.type != '$') ++t.errors;
     pr.seen = now <= pr.due_by && r.type == '$' && r.num >= pr.want;
     if (op.measured) t.kind[kProbe].add(now - op.start);
+    if (r.type == '$' && !t.sh->a.ack_log.empty()) t.acks.push_back({op.from, static_cast<u64>(r.num), op.start, now, 'o'});
     probe_done(t, pr);
     return;
   }
@@ -662,8 +670,9 @@ bool write_acks(const std::vector<Thread>& threads, const Args& a) {
   FILE* f = std::fopen(a.ack_log.c_str(), "w");
   if (!f) return false;
   auto put = [&](u64 from, u64 to, u64 sent, u64 acked, char k) {
+    const bool id = k != 'o' && to != kNone;  // an observation's "to" is the balance read
     std::fprintf(f, "%c %016llx%016llx %016llx%016llx %llu %llu\n", k, 1ull, (unsigned long long)from + 1,
-                 to == kNone ? 0ull : 1ull, to == kNone ? 0ull : (unsigned long long)to + 1,
+                 id ? 1ull : 0ull, id ? (unsigned long long)to + 1 : k == 'o' ? (unsigned long long)to : 0ull,
                  (unsigned long long)sent, (unsigned long long)acked);
   };
   for (const auto& t : threads) {

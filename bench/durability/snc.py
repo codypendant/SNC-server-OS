@@ -37,18 +37,25 @@ GET_BALANCE, EXEC, OK, NOT_FOUND, OVERLOADED = 1006, 1, 0, 1, 9
 
 
 def bounds(acks, start_ns, end_ns, start, image_end_ns):
-    """{id: [must exist, base, down, up]}, the sum's [base, up], and how many
-    ops acknowledged before the mark were sent after the image's end."""
+    """{id: [must exist, base, down, up, seen]}, the sum's [base, up], and how
+    many ops acknowledged before the mark were sent after the image's end.
+    seen is the largest balance a read answered before the mark (an "o" line,
+    resp_bench's probe reads), which the image must still hold."""
     acc, total, removed = {}, [0, 0], 0
 
     def at(x):
-        return acc.setdefault(x, [False, start, 0, 0])
+        return acc.setdefault(x, [False, start, 0, 0, None])
 
     for line in open(acks):
         kind, a, b, sent, acked = line.split()
         sent, acked = int(sent), int(acked)
         if kind == "c":
             at(a)[0] |= acked < start_ns
+            continue
+        if kind == "o":
+            if acked < start_ns:
+                x = at(a)
+                x[4] = max(x[4] or 0, int(b, 16))
             continue
         if kind == "n" or sent >= end_ns:
             continue
@@ -144,13 +151,15 @@ def load(build, acks, shards, objects, *bench):
 
 def judge(acc, total, got, start):
     bad = []
-    for x, (must, base, down, up) in acc.items():
+    for x, (must, base, down, up, seen) in acc.items():
         b = got[x]
         if b is None:
-            if must:
+            if must or seen is not None:
                 bad.append((x, "missing"))
         elif not base - down <= b <= base + up:
             bad.append((x, b, base - down, base + up))
+        elif seen is not None and b < seen:
+            bad.append((x, b, "seen", seen))
     base = start * sum(v is not None for v in got.values()) + total[0]
     s = sum(v for v in got.values() if v is not None)
     if not base <= s <= base + total[1]:

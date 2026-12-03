@@ -55,7 +55,7 @@ def server(rdir):
     env = dict(os.environ, RESTATE_BASE_DIR=os.path.join(os.environ["DLW_MNT"], "restate"), RESTATE_NODE_NAME="b2",
                RESTATE_LISTEN_MODE="tcp", RESTATE_INGRESS__BIND_ADDRESS=f"127.0.0.1:{INGRESS}",
                RESTATE_ADMIN__BIND_ADDRESS=f"127.0.0.1:{ADMIN}", RESTATE_BIND_ADDRESS=f"127.0.0.1:{NODE}",
-               RESTATE_DISABLE_TELEMETRY="true", RESTATE_ROCKSDB_TOTAL_MEMORY_SIZE="512MB")
+               RESTATE_DISABLE_TELEMETRY="true")
     procs = [subprocess.Popen([f"{rdir}/target/release/snc-restate", f"127.0.0.1:{SVC}"], stdout=log, stderr=log,
                               start_new_session=True),
              subprocess.Popen([f"{rdir}/bin/restate-server", "--no-logo"], env=env, stdout=log, stderr=log,
@@ -134,7 +134,7 @@ def load(rdir, resp_bench, acks, *bench):
     try:
         http(ADMIN, "/deployments", {"uri": f"http://127.0.0.1:{SVC}"})
         return subprocess.run([resp_bench, "--restate", "--port", str(INGRESS), "--ack-log", acks, *bench],
-                              timeout=600).returncode
+                              timeout=3600).returncode
     finally:
         stop(procs)
 

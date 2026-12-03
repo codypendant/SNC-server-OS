@@ -55,5 +55,13 @@ All of a system's processes are pinned to the 8 server cores, including PostgreS
 
 Binary, config-file and command-line hashes come from the R640 identity check (CRITERIA "R640 identity check"). They are recorded in the run manifest, not in this file.
 
-**Still open, and not proposed here:**
-- Restate's durable deadline read for the settlement probe: shared `get` or SQL introspection. The probe missed often locally even at a 500 ms SLO (`DC1_Harness_Restate_Review.md`). Plan 4.1 says Restate takes the misses if no cheaper durable read qualifies. This needs measuring on the R640 before the freeze; the result decides which read is used.
+**Restate's settlement probe read.** The probe calls the Acct object's shared `get` handler through the ingress, the
+read Restate offers applications. SQL introspection over the admin API is a debugging interface and is not used. The
+choice is made before any R640 number for it exists, and Restate takes the misses if this read is slow (plan 4.1).
+- Values: resp_bench counts a probe settled only if the balance read is at least the start plus every probe credit sent
+  before it. A non-200 reply, an empty body, `null` or anything but a whole number is an error and a miss.
+- Durability: resp_bench logs every probe read's balance in the ack log, and the mark check fails if a balance read
+  before the mark is not on the recovered image (`bench/durability/snc.py`, `tests/test_observed_check.py`). This runs
+  in the GitHub VM durability jobs for Restate, both PostgreSQL modes and Garnet.
+- Under the approved workload: `docs/r640/TB1_RESTATE_PROBE_READ.md` (1M accounts, all transfers, 0.2% probes, SLO 10 ms,
+  g = 1 ms, 3,000 probes per point) has not run yet. Its result is reported with the freeze, not used to pick a read.

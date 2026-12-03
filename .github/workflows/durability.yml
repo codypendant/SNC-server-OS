@@ -5,7 +5,7 @@ name: durability
 
 on:
   pull_request:
-    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", ".github/workflows/durability.yml"]
+    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", ".github/workflows/durability.yml"]
   workflow_dispatch:
 
 permissions:
@@ -161,6 +161,8 @@ jobs:
           dotnet build -c Release bench/garnet
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build -j "$(nproc)" --target resp_bench
+      - name: A balance a probe read saw before a mark must survive it
+        run: python3 tests/test_observed_check.py
       - name: Settlement probe on Garnet
         run: python3 tests/test_resp_bench.py build bench/garnet/bin/Release/net10.0/SncGarnet
       - name: Garnet torn-commit recovery defect still present
