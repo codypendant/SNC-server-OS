@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""A balance a probe read saw before the mark must survive it (snc.py "o" lines).
+"""A balance a probe read saw before the mark must survive it (snc.py "o" lines,
+seen_bad).
 
 One transfer of one cent from S to the probe account P is in doubt at the mark,
 so P may hold 1000 or 1001, unless a read saw 1001 before the mark.
@@ -25,7 +26,8 @@ def bad(p_bal, seen_at):
         acc, total, _ = snc.bounds(f.name, MARK, MARK + 10, 1000, MARK + 10)
     finally:
         os.remove(f.name)
-    return snc.judge(acc, total, {P: p_bal, S: 2000 - p_bal}, 1000)
+    got = {P: p_bal, S: 2000 - p_bal}
+    return snc.judge(acc, total, got, 1000) + snc.seen_bad(acc, got)
 
 
 cases = [

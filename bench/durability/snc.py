@@ -40,7 +40,7 @@ def bounds(acks, start_ns, end_ns, start, image_end_ns):
     """{id: [must exist, base, down, up, seen]}, the sum's [base, up], and how
     many ops acknowledged before the mark were sent after the image's end.
     seen is the largest balance a read answered before the mark (an "o" line,
-    resp_bench's probe reads), which the image must still hold."""
+    resp_bench's probe reads), which the image must still hold (seen_bad)."""
     acc, total, removed = {}, [0, 0], 0
 
     def at(x):
@@ -151,15 +151,13 @@ def load(build, acks, shards, objects, *bench):
 
 def judge(acc, total, got, start):
     bad = []
-    for x, (must, base, down, up, seen) in acc.items():
+    for x, (must, base, down, up, _) in acc.items():
         b = got[x]
         if b is None:
-            if must or seen is not None:
+            if must:
                 bad.append((x, "missing"))
         elif not base - down <= b <= base + up:
             bad.append((x, b, base - down, base + up))
-        elif seen is not None and b < seen:
-            bad.append((x, b, "seen", seen))
     base = start * sum(v is not None for v in got.values()) + total[0]
     s = sum(v for v in got.values() if v is not None)
     if not base <= s <= base + total[1]:
@@ -167,15 +165,26 @@ def judge(acc, total, got, start):
     return bad
 
 
+def seen_bad(acc, first):
+    """Accounts whose recovered balance is below what a read saw before the
+    mark. first must be read before the system can deliver anything again
+    (queued credits, retried calls), or a lost credit could be redelivered
+    before it is compared."""
+    return [(x, first[x], "seen", v[4]) for x, v in acc.items()
+            if v[4] is not None and (first[x] is None or first[x] < v[4])]
+
+
 def check_with(acks, start, serve):
     """The mark check against a system: serve() starts it on the replayed data
-    and returns (stop, read), read(ids) giving {id: balance or None}."""
+    and returns (stop, read) or (stop, read, first), read(ids) giving
+    {id: balance or None}, and first(ids) the same before the system can
+    deliver anything again (seen_bad); without it the first read is used."""
     start_ns, end_ns, start = int(os.environ["DLW_MARK_NS"]), int(os.environ["DLW_MARK_END_NS"]), int(start)
     image_end_ns = int(os.environ.get("DLW_IMAGE_END_NS", end_ns))
     acc, total, removed = bounds(acks, start_ns, end_ns, start, image_end_ns)
-    stop, read = serve()
+    stop, read, *first = serve()
     try:
-        return judge_marks(acc, total, removed, start, start_ns, end_ns, image_end_ns, read)
+        return judge_marks(acc, total, removed, start, start_ns, end_ns, image_end_ns, read, *first)
     except (OSError, RuntimeError) as e:
         print(f"check could not read: {e}", file=sys.stderr)
         return 2
@@ -183,8 +192,9 @@ def check_with(acks, start, serve):
         stop()
 
 
-def judge_marks(acc, total, removed, start, start_ns, end_ns, image_end_ns, read):
+def judge_marks(acc, total, removed, start, start_ns, end_ns, image_end_ns, read, first=None):
     ids, prev, reads = sorted(acc), None, 0
+    seen = seen_bad(acc, first(ids) if first else read(ids))
     t0 = moved = time.time()
     while True:
         got = read(ids)
@@ -196,10 +206,12 @@ def judge_marks(acc, total, removed, start, start_ns, end_ns, image_end_ns, read
             break
         prev = got
         time.sleep(0.1)
+    bad += seen
     print(json.dumps({"mark_ns": start_ns, "mark_window_us": (end_ns - start_ns) // 1000, "accounts": len(acc),
                       "exist": sum(v is not None for v in got.values()), "must": sum(v[0] for v in acc.values()),
                       "in_doubt": sum(v[2] + v[3] > 0 for v in acc.values()), "reads": reads, "removed": removed,
-                      "bad": len(bad), "first": bad[:3]}))
+                      "seen": sum(v[4] is not None for v in acc.values()),
+                      "seen_above_acked": sum(v[4] is not None and v[4] > v[1] for v in acc.values()), "seen_bad": len(seen), "bad": len(bad), "first": bad[:3]}))
     if image_end_ns != end_ns and not removed:
         return 3
     return 1 if bad else 0

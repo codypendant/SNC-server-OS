@@ -72,9 +72,13 @@ jobs:
           sudo apt-get install -y -q postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           V=$(python3 -c "import json; print(json.load(open('bench/results/dc1-trackb/pins.json'))['postgresql-18'])")
-          PG="postgresql-18=$V postgresql-client-18=$V postgresql-18-jit=$V"
-          sudo apt-get install -y -q dmsetup $PG libpq-dev libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
-            || sudo apt-get install -y -q dmsetup $PG libpq-dev libmimalloc-dev libxxhash-dev liburing-dev
+          PG="postgresql-18=$V postgresql-client-18=$V postgresql-18-jit=$V libpq5=$V libpq-dev=$V"
+          # PGDG keeps only the newest minor; older ones move to apt-archive.
+          apt-cache show "postgresql-18=$V" > /dev/null 2>&1 || {
+            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt-archive.postgresql.org/pub/repos/apt noble-pgdg-archive main" \
+              | sudo tee /etc/apt/sources.list.d/pgdg-archive.list; sudo apt-get update -q; }
+          sudo apt-get install -y -q --allow-downgrades dmsetup $PG libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q --allow-downgrades dmsetup $PG libmimalloc-dev libxxhash-dev liburing-dev
           sudo modprobe dm-log-writes
           python3 bench/identity.py postgres /usr/lib/postgresql/18/bin
       - name: Build

@@ -27,14 +27,18 @@ All of a system's processes are pinned to the 8 server cores, including PostgreS
 screening; no other combination is run, and none is added after a preliminary number. Each one must pass the
 dm-log-writes check (20 marks and their negative controls) on the GitHub VMs before it is screened
 (`.github/workflows/qualify.yml`, `bench/durability/qualify.py`). Every configuration keeps `fsync`, `synchronous_commit`
-(every session, workers included) and `full_page_writes` on; `pg.py` refuses a setting that changes them. Grounds for the cuts:
+(every session, workers included) and `full_page_writes` on: `pg.py` accepts only the settings `tuning.json` uses, resp_bench
+refuses a PostgreSQL session where any of the three is not on, and `restate.py` refuses any `RESTATE_*DISABLE_WAL*`
+variable. Every PostgreSQL configuration sets `max_connections` 300, since 8 threads × 8 connections × 2 is 128, above the
+default of 100. Qualification runs the frozen 8 client threads. Grounds for the cuts:
 - **PostgreSQL B1 (PG-01..12):** connections per client thread 2, 4 or 8; `commit_delay` 0 or 50 µs with
   `commit_siblings` 5; `wal_buffers` default or 64 MB. `shared_buffers` is 8 GB in all 12: the 1M 200-byte accounts and
   their index are well under 1 GB, so 32 GB cannot change what is cached, and a 32 GB setting cannot be qualified on a
   16 GB GitHub VM. This removes the 12 of the 24 combinations Codex counted.
 - **PostgreSQL outbox, B2 (OB-01..12):** workers 2, 4 or 8; batch 100 or 1,000; `commit_delay` 0 or 50 µs with
-  `commit_siblings` 5. Fixed: 4 connections per client thread, `shared_buffers` 8 GB, `wal_buffers` default, polling
-  with a 1 ms idle sleep. LISTEN/NOTIFY is dropped: it is not implemented, and a 1 ms poll is a tenth of the 10 ms SLO.
+  `commit_siblings` 5. Fixed: 4 connections per client thread (the middle of B1's range), `shared_buffers` 8 GB and
+  `wal_buffers` at PostgreSQL's default (B1's base values), polling with a 1 ms idle sleep, so all 12 go to the outbox's
+  own settings. LISTEN/NOTIFY is dropped: it is not implemented, and a 1 ms poll is a tenth of the 10 ms SLO.
 - **Restate 1.8.1, B2 (RS-01..12):** ingress connections per client thread 64, 256 or 1,024; partitions 24 (Restate's
   default) or 8; RocksDB total memory 2 GiB (the default `restate-server --dump-config` reports) or 8 GiB. The values
   are set explicitly, so a default that depends on the host cannot differ between the VM and the R640.
@@ -57,8 +61,12 @@ read Restate offers applications. SQL introspection over the admin API is a debu
 choice is made before any R640 number for it exists, and Restate takes the misses if this read is slow (plan 4.1).
 - Values: resp_bench counts a probe settled only if the balance read is at least the start plus every probe credit sent
   before it. A non-200 reply, an empty body, `null` or anything but a whole number is an error and a miss.
-- Durability: resp_bench logs every probe read's balance in the ack log, and the mark check fails if a balance read
-  before the mark is not on the recovered image (`bench/durability/snc.py`, `tests/test_observed_check.py`). This runs
-  in the GitHub VM durability jobs for Restate, both PostgreSQL modes and Garnet.
+- Durability: resp_bench logs every probe read's balance in the ack log. The mark check reads the recovered image
+  before anything can deliver again (Restate without its service, PostgreSQL before the outbox workers start) and
+  fails if a balance a read returned before the mark is missing (`snc.seen_bad`, `tests/test_observed_check.py`). The
+  GitHub VM jobs run it for Restate, both PostgreSQL modes and Garnet, and report how many marks it bound. It is not run
+  on the R640. The mechanism it guards against is shown directly for PostgreSQL by `tests/test_pg_outbox_sync.py`; for
+  Restate it rests on these checks and on Restate applying state only from its durable log (INF), with no separate
+  negative control.
 - Under the approved workload: `docs/r640/TB1_RESTATE_PROBE_READ.md` (1M accounts, all transfers, 0.2% probes, SLO 10 ms,
   g = 1 ms, 3,000 probes per point) has not run yet. Its result is reported with the freeze, not used to pick a read.

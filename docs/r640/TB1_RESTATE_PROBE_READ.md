@@ -5,13 +5,16 @@ timeout set to 600000 ms. Do not tune Restate, change any flag, or run any other
 report the output.
 
 **Why.** Restate's settlement probe (`docs/DIRECTION_COMPARISON_PLAN.md` 4.1) reads the target account with a call to
-the Acct object's shared `get` handler through the ingress (`bench/results/dc1-trackb/FREEZE_PROPOSAL.md`). The GitHub VM
-durability check already shows that every balance this read returns before a crash is still there after it. This card
-checks the same read under the approved B2 workload: 1M accounts, all transfers, probes on 0.2% of operations, SLO
+the Acct object's shared `get` handler through the ingress (`bench/results/dc1-trackb/FREEZE_PROPOSAL.md`). Durability is
+checked on the GitHub VMs only: there the mark check reads the recovered image before the Restate service runs, so no
+credit can be delivered again first, and fails if any balance a probe read returned before the mark is missing. This
+card checks the same read under the approved B2 workload: 1M accounts, all transfers, probes on 0.2% of operations, SLO
 10 ms, grace 1 ms, and the window rule of `CRITERIA.md`. Each probe read's value is checked against every probe credit
-sent before it; a missing, empty or non-numeric reply is an error and a miss. The numbers are not comparative results.
+sent before it; a missing, empty or non-numeric reply is an error and a miss, and so is a probe skipped for want of an
+account. `--verify` runs the conservation check at the end. The numbers are not comparative results.
 
-**Points.** 2,500 ops/s for 600 s and 5,000 ops/s for 300 s, which give 3,000 probes each (n_min). Restate runs with tuning
+**Points.** 2,500 ops/s for 600 s and 5,000 ops/s for 300 s, which give 3,000 probes each (n_min) on
+average. The count is random, so a point can fall a little short; the summary reports it against n_min. Restate runs with tuning
 configuration RS-01 of `bench/results/dc1-trackb/tuning.json` (64 ingress connections per client thread, 24 partitions,
 2 GiB RocksDB memory), the first in the list, fixed before any R640 number.
 
@@ -53,6 +56,7 @@ data directory. The runs are detached, so they survive this shell.
 ```bash
 cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read; mkdir -p "$OUT" /srv/snc-data/dc1-tb1
 { date -u; uname -r; git log --oneline -1; } > "$OUT/env.txt"
+export RESTATE_DEFAULT_NUM_PARTITIONS=24 RESTATE_ROCKSDB_TOTAL_MEMORY_SIZE=2GiB
 python3 bench/identity.py restate bench/restate > "$OUT/identity.json" || { echo "IDENTITY DIFFERS, stop"; exit 1; }
 cat > /srv/snc-data/dc1-tb1/run.sh <<'RUN'
 cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read
@@ -63,7 +67,7 @@ for P in 2500:600 5000:300; do
   export DLW_MNT=/srv/snc-data/dc1-tb1/r$R/mnt; mkdir -p "$DLW_MNT"
   taskset -c 2,4,6,8,10,12,14,16 python3 bench/durability/restate.py load bench/restate build/resp_bench \
     /srv/snc-data/dc1-tb1/r$R/acks --cpus 18,20,22,24,26,28,30,32 --threads 8 --conns 64 --depth 1024 \
-    --objects 1000000 --rate $R --warmup 10 --seconds $T --drain-s 10 --transfer 100 --start-balance 1000000000000 \
+    --objects 1000000 --rate $R --warmup 10 --seconds $T --drain-s 10 --transfer 100 --start-balance 1000000000000 --verify \
     --probe-pct 0.2 --probe-slo-us 10000 --probe-grace-us 1000 --probe-accounts 1024 > "$OUT/load-$R.txt" 2>&1
   echo "rate $R exit $?" >> "$OUT/exits.txt"
   cp /srv/snc-data/dc1-tb1/r$R/server.log "$OUT/server-$R.log"
@@ -83,7 +87,8 @@ date -u; cat "$OUT/exits.txt" 2>/dev/null; tail -c 300 /srv/snc-data/dc1-tb1/run
 ## 5. Summary
 ```bash
 cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read; cat "$OUT/exits.txt"
-for R in 2500 5000; do echo "== $R"; grep -E '^load:|ops/s|errors|probe|transfer latency|drained|scheduled' "$OUT/load-$R.txt"; done
+for R in 2500 5000; do echo "== $R"; grep -E '^load:|ops/s|errors|probe|transfer latency|drained|scheduled|verify' "$OUT/load-$R.txt"
+  grep -oE 'probed [0-9]+' "$OUT/load-$R.txt" | awk '{print ($2 >= 3000 ? "n_min met" : "BELOW n_min"), $2}'; done
 ```
 
 ## 6. Clean up and report

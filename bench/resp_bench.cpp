@@ -154,6 +154,7 @@ bool parse(Conn& c, Reply& r) {
     if (s.size() < eol + 2 + static_cast<std::size_t>(n) + 2) return false;
     r.num = 0;
     if (n >= 8) std::memcpy(&r.num, s.data() + eol + 2, 8);
+    else r.type = '-', r.text = "short value";
     c.in_pos = eol + 2 + static_cast<std::size_t>(n) + 2;
     return true;
   }
@@ -285,6 +286,12 @@ const char* const kPgSql[kKinds] = {
 bool pg_connect(Thread& t, Conn& c) {
   c.pg = PQconnectdb(t.sh->a.pg.c_str());
   if (PQstatus(c.pg) != CONNECTION_OK) return t.error = PQerrorMessage(c.pg), false;
+  for (const char* name : {"fsync", "synchronous_commit", "full_page_writes"}) {
+    PGresult* r = PQexec(c.pg, (std::string("SHOW ") + name).c_str());
+    const bool on = PQresultStatus(r) == PGRES_TUPLES_OK && std::strcmp(PQgetvalue(r, 0, 0), "on") == 0;
+    PQclear(r);
+    if (!on) return t.error = std::string(name) + " is not on for this session", false;
+  }
   const Oid types[kKinds][3] = {{17}, {17, 20}, {17, 17, 20}, {17, 20, 17}, {17}};
   for (int k = 0; k < kKinds; ++k) {
     const char* sql = k == kTransfer && t.sh->a.pg_outbox ? "SELECT xfer_outbox($1, $2, $3)" : kPgSql[k];
@@ -849,8 +856,8 @@ int main(int argc, char** argv) {
     for (const auto& t : threads) {
       u64 open = 0;  // never settled before the drain limit: a miss
       for (const auto& r : t.probes) open += r.pending && r.measured && !r.rejected;
-      n += open + t.probe_n;
-      miss += open;
+      n += open + t.probe_n + t.probe_skipped;  // a probe skipped for want of an account is a miss
+      miss += open + t.probe_skipped;
       miss += t.probe_miss;
       skipped += t.probe_skipped;
       reads += t.probe_reads;
