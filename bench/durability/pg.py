@@ -8,6 +8,11 @@ with the same mark check as snc.py.
   check  PostgreSQL crash recovery on the replayed data, and a read of every
          account in ACKS
 
+PG_OUTBOX=WORKERS,BATCH,IDLE_MS selects the B2 transactional outbox
+(bench/postgres/outbox.sql): transfers queue their credit, and WORKERS
+outbox_worker sessions apply queued credits during the load and again after
+recovery, before and while the check reads.
+
 PostgreSQL runs as the user postgres. PGBIN is its bin directory.
 Usage: pg.py load PGBIN RESP_BENCH ACKS RESP_BENCH_ARG...
        pg.py check PGBIN ACKS START_BALANCE
@@ -26,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import snc  # noqa: E402
 
 SCHEMA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "postgres", "schema.sql")
+OUTBOX = os.path.join(os.path.dirname(SCHEMA), "outbox.sql")
 
 
 AS_PG = {"user": "postgres", "group": "postgres"} if os.geteuid() == 0 else {}
@@ -67,6 +73,23 @@ def stop(proc):
     proc.wait()
 
 
+def workers(pgbin, port):
+    """The outbox workers of $PG_OUTBOX, or none."""
+    if not os.environ.get("PG_OUTBOX"):
+        return []
+    n, batch, idle = os.environ["PG_OUTBOX"].split(",")
+    return [subprocess.Popen([f"{pgbin}/psql", "-X", "-q", "-h", "127.0.0.1", "-p", str(port), "-U", "postgres",
+                              "-d", "postgres", "-c", f"CALL outbox_worker({int(batch)}, {int(idle)})"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(int(n))]
+
+
+def stop_all(proc, ws):
+    for w in ws:
+        w.kill()
+        w.wait()
+    stop(proc)
+
+
 def psql(pgbin, port, *argv):
     p = subprocess.run([f"{pgbin}/psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", str(port),
                         "-U", "postgres", "-d", "postgres", *argv], capture_output=True, text=True)
@@ -93,18 +116,25 @@ def read_all(pgbin, port, ids):
 
 def load(pgbin, resp_bench, acks, *bench):
     proc, port = server(pgbin)
+    ws = []
     try:
         psql(pgbin, port, "-f", SCHEMA)
+        outbox = bool(os.environ.get("PG_OUTBOX"))
+        if outbox:
+            psql(pgbin, port, "-f", OUTBOX)
+            ws = workers(pgbin, port)
         conn = f"host=127.0.0.1 port={port} user=postgres dbname=postgres"
-        return subprocess.run([resp_bench, "--pg", conn, "--ack-log", acks, *bench], timeout=600).returncode
+        return subprocess.run([resp_bench, "--pg", conn, *(["--pg-outbox"] if outbox else []), "--ack-log", acks,
+                               *bench], timeout=600).returncode
     finally:
-        stop(proc)
+        stop_all(proc, ws)
 
 
 def check(pgbin, acks, start):
     def serve():
         proc, port = server(pgbin)
-        return lambda: stop(proc), lambda ids: read_all(pgbin, port, ids)
+        ws = workers(pgbin, port)
+        return lambda: stop_all(proc, ws), lambda ids: read_all(pgbin, port, ids)
     return snc.check_with(acks, start, serve)
 
 
