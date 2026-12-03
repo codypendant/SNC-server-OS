@@ -4,7 +4,10 @@
 the shared get handler through the ingress, and a SQL point query of the
 state table through the admin API. Run it while load is on.
 
-Usage: read_probe.py SECONDS FIRST COUNT   (accounts FIRST..FIRST+COUNT-1)
+It first waits until accounts 0..FIRST+COUNT-1 all exist (the load phase is
+over), then SETTLE more seconds (the warm-up), then measures for SECONDS.
+
+Usage: read_probe.py SETTLE SECONDS FIRST COUNT   (accounts FIRST..FIRST+COUNT-1)
 Prints one JSON line: per read, n, errors, p50/p99/max in microseconds.
 """
 import json
@@ -33,9 +36,28 @@ def sql(k):
                            timeout=10).read()
 
 
-def main(seconds, first, count):
+def created():
+    q = {"query": "SELECT count(*) AS n FROM state WHERE service_name = 'Acct' AND key = 'bal'"}
+    with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{ADMIN}/query", json.dumps(q).encode(),
+                                                       {"content-type": "application/json",
+                                                        "accept": "application/json"}), timeout=10) as r:
+        return json.load(r)["rows"][0]["n"]
+
+
+def main(settle, seconds, first, count):
+    deadline = time.time() + 600
+    while True:
+        try:
+            if created() >= int(first) + int(count):
+                break
+        except OSError:
+            pass
+        if time.time() > deadline:
+            sys.exit("accounts never all created")
+        time.sleep(1)
+    time.sleep(float(settle))
     lat = {"ingress_get": [], "sql_state": []}
-    errors = dict.fromkeys(lat, 0)
+    errors, first_error = dict.fromkeys(lat, 0), {}
     end = time.time() + float(seconds)
     while time.time() < end:
         k = key(int(first) + random.randrange(int(count)))
@@ -44,14 +66,16 @@ def main(seconds, first, count):
             try:
                 f(k)
                 lat[name].append((time.perf_counter_ns() - t) // 1000)
-            except OSError:
+            except OSError as e:
                 errors[name] += 1
+                first_error.setdefault(name, repr(e)[:200])
         time.sleep(0.02)
     out = {}
     for name, v in lat.items():
         v.sort()
         q = lambda p: v[min(len(v) - 1, int(p * len(v)))] if v else None  # noqa: E731
-        out[name] = {"n": len(v), "errors": errors[name], "p50_us": q(0.5), "p99_us": q(0.99), "max_us": v[-1] if v else None}
+        out[name] = {"n": len(v), "errors": errors[name], "p50_us": q(0.5), "p99_us": q(0.99), "max_us": v[-1] if v else None,
+                     "first_error": first_error.get(name)}
     print(json.dumps(out))
 
 

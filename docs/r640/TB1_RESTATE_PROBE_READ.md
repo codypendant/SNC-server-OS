@@ -40,7 +40,7 @@ cmake --build build -j 8 --target resp_bench && ls -l build/resp_bench bench/res
 ```
 
 ## 4. Two load points, each with the read probe (about 6 minutes)
-Restate and its service run on the 8 PILOT-L server cores. resp_bench runs on the client cores, and the read probe runs on client core 18.
+Restate and its service run on the 8 PILOT-L server cores. resp_bench runs on the client cores, and the read probe runs on client core 18. The probe waits until every account exists, then 15 s of warm-up, then measures for 30 s inside the 60 s run.
 Each point gets a fresh data directory.
 ```bash
 cd /home/claude/snc-server-os; ulimit -n 65536
@@ -53,8 +53,7 @@ for R in 2000 5000; do
     --objects 100000 --rate $R --warmup 10 --seconds 60 --transfer 100 --start-balance 1000000000000 \
     --probe-pct 1 --probe-slo-us 10000 > "$OUT/load-$R.txt" 2>&1 &
   L=$!
-  until grep -q '^load:' "$OUT/load-$R.txt" || ! kill -0 $L 2>/dev/null; do sleep 1; done
-  sleep 20; taskset -c 18 python3 bench/restate/read_probe.py 30 100000 1024 > "$OUT/reads-$R.json"
+  taskset -c 18 python3 bench/restate/read_probe.py 15 30 100000 1024 > "$OUT/reads-$R.json"
   wait $L; echo "rate $R exit $?"
   cp /srv/snc-data/dc1-tb1/r$R/server.log "$OUT/server-$R.log"
 done
