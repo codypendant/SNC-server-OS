@@ -1,0 +1,20 @@
+same  bench/durability/dlw.py: 7e217ead3dc295c05a4d603ddfd5a13acc6b5968c2b5f377e60894bcec021b66 | 7e217ead3dc295c05a4d603ddfd5a13acc6b5968c2b5f377e60894bcec021b66
+same  bench/durability/restate.py: ce791f8f4dfbd0153da38037d8be8ace6922fd924001f3429b33664aa68f7b3f | ce791f8f4dfbd0153da38037d8be8ace6922fd924001f3429b33664aa68f7b3f
+same  bench/durability/snc.py: f559892b28549acbcd99335210668a2424cd9043005ebc84a82a879e1f4f324a | f559892b28549acbcd99335210668a2424cd9043005ebc84a82a879e1f4f324a
+same  bench/identity.py: 09c791ba62c112dfd6d45cbf552452c9b0f6aecd63b13b7dd49f66db9e33145b | 09c791ba62c112dfd6d45cbf552452c9b0f6aecd63b13b7dd49f66db9e33145b
+same  bench/resp_bench.cpp: 604d986f93b4fce1b9350cfea992a657f1418d3292159dc32a3c89afc96eee26 | 604d986f93b4fce1b9350cfea992a657f1418d3292159dc32a3c89afc96eee26
+same  bench/restate/Cargo.lock: e1120d1c66687d6d8a357da0d7c92db9147317e58aa1c3dd44ab625ede035117 | e1120d1c66687d6d8a357da0d7c92db9147317e58aa1c3dd44ab625ede035117
+same  bench/restate/src/main.rs: 7069d13e144b63cf904aa8396af3256b3e1d36f3d89ebd06a8b27f8bc09ae6f8 | 7069d13e144b63cf904aa8396af3256b3e1d36f3d89ebd06a8b27f8bc09ae6f8
+same  bench/results/dc1-trackb/tuning.json: a959d3b67b5a9dec80e83ae56e1915b2859c450163c783ca1354cbfcd0d5081b | a959d3b67b5a9dec80e83ae56e1915b2859c450163c783ca1354cbfcd0d5081b
+same  c++: c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0 | c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+host  commit: b05c3ffec7f27e53b833bfe420320f3fd2a3fec4 | 24d73e835256d6dc48ca006b81da8dcd5366f682
+same  config: RS-12 | RS-12
+same  config effective: {'default-num-partitions': '8', 'rocksdb-total-memory-size': '8.0 GiB', 'rocksdb-disable-wal*': 'all false'} | {'default-num-partitions': '8', 'rocksdb-total-memory-size': '8.0 GiB', 'rocksdb-disable-wal*': 'all false'}
+same  dirty: False | False
+host  resp_bench sha256: 393a8c8dce66fb1a95e548709cbc1361fb07173367f629030b558c868ac7dff3 | ee826a119d14191e463c05fbdc43c51318ddc351eebdfabd55e8db25eaa66da4
+same  restate config: ['default-num-partitions = 8', 'rocksdb-total-memory-size = "8.0 GiB"', 'rocksdb-disable-wal-compression = false', 'rocksdb-disable-wal-compression = false', 'rocksdb-disable-wal = false', 'rocksdb-disable-wal-fsync = false', 'rocksdb-disable-wal-compression = false', 'rocksdb-disable-wal-compression = false', 'rocksdb-disable-wal-fsync = false'] | ['default-num-partitions = 8', 'rocksdb-total-memory-size = "8.0 GiB"', 'rocksdb-disable-wal-compression = false', 'rocksdb-disable-wal-compression = false', 'rocksdb-disable-wal = false', 'rocksdb-disable-wal-fsync = false', 'rocksdb-disable-wal-compression = false', 'rocksdb-disable-wal-compression = false', 'rocksdb-disable-wal-fsync = false']
+same  restate-sdk: 0.13.0 | 0.13.0
+same  restate-server --version: restate-server 1.8.1 | restate-server 1.8.1
+same  restate-server sha256: 50f37c08c61d5a50cc7f185934965cb7f5af28fd312b57d51edf8a4b03cc4d66 | 50f37c08c61d5a50cc7f185934965cb7f5af28fd312b57d51edf8a4b03cc4d66
+same  rustc: 1.97.0 | 1.97.0
+host  snc-restate sha256: 58e77a224b1753de2c2b48870084f2134659fad19119935a9be6e10400de3f00 | c356f4ac402c895204ec5bf966c91e17754de7e651774b226059d83fc7eacd76
