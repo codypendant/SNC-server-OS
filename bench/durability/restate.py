@@ -197,11 +197,6 @@ def check(rdir, acks, start):
         procs = server(rdir, service=False)
         try:
             first = settled()
-            time.sleep(15)
-            again = balances()
-            moved = {k: (first.get(k), v) for k, v in again.items() if first.get(k) != v}
-            print(f"DIAG pre-service balances changed in 15 s after settled(): {len(moved)} "
-                  f"{sorted(moved.items())[:5]}", file=sys.stderr)
             procs.append(start_service(rdir))
             wait_serving()
         except BaseException:
