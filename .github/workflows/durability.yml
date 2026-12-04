@@ -5,7 +5,7 @@ name: durability
 
 on:
   pull_request:
-    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", ".github/workflows/durability.yml"]
+    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_screen_runner.py", "bench/blk_sample.sh", "bench/screen_rate.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", ".github/workflows/durability.yml"]
   workflow_dispatch:
 
 permissions:
@@ -172,6 +172,8 @@ jobs:
           cmake --build build -j "$(nproc)" --target resp_bench
       - name: The TB-1 runner fails closed
         run: python3 tests/test_tb1_runner.py
+      - name: The Restate screen runner fails closed
+        run: python3 tests/test_screen_runner.py
       - name: A balance a probe read saw before a mark must survive it
         run: python3 tests/test_observed_check.py
       - name: Settlement probe on Garnet
