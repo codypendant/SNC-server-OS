@@ -4,6 +4,8 @@ For Claude Code on the R640. Run exactly these steps, in order, and nothing else
 timeout set to 600000 ms. Do not tune Restate, change any flag, or run any other benchmark. If a step fails, stop and
 report the output.
 
+**Before.** Run this card only after card TB-ID (`docs/r640/TB_IDENTITY.md`) reported 36 of 36 ok.
+
 **Why.** Restate's settlement probe (`docs/DIRECTION_COMPARISON_PLAN.md` 4.1) reads the target account with a call to
 the Acct object's shared `get` handler through the ingress (`bench/results/dc1-trackb/FREEZE_PROPOSAL.md`). Durability is
 checked on the GitHub VMs only: there the mark check reads the recovered image before the Restate service runs, so no
