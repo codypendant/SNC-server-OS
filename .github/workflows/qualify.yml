@@ -4,7 +4,7 @@ name: tuning qualification
 # passes the dm-log-writes durability check before any screening run.
 on:
   pull_request:
-    paths: ["bench/results/dc1-trackb/tuning.json", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "tests/test_identity.py", "bench/durability/**", "bench/postgres/**", "bench/restate/**",
+    paths: ["bench/results/dc1-trackb/tuning.json", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "tests/test_identity.py", "tests/test_restate_settle.py", "bench/durability/**", "bench/postgres/**", "bench/restate/**",
             "bench/resp_bench.cpp", ".github/workflows/qualify.yml"]
   workflow_dispatch:
 

@@ -8,7 +8,8 @@ mark check as snc.py.
   check  restate-server alone on the replayed data, whose balances are read
          from its state table over SQL until stable (what probe reads saw
          must be there, snc.seen_bad); then the service, and once an
-         ingress call goes through, the accounts in ACKS are read again
+         ingress call goes through and no invocation is pending, the accounts
+         in ACKS are read again
 
 Ports are fixed, since the registered deployment URI is on the image.
 Usage: restate.py load RESTATE_DIR RESP_BENCH ACKS RESP_BENCH_ARG...
@@ -99,16 +100,13 @@ def key(x):
     return struct.pack("<QQ", int(x[:16], 16), int(x[16:], 16)).hex()
 
 
-def balances():
-    """{service key: balance} of every account. The query spans every
-    partition. While one is still starting, the query answers 5xx, or its
-    streamed reply is cut off (never valid JSON), so retry."""
+def query(sql):
+    """Rows of a query over every partition. While one is still starting, the
+    query answers 5xx, or its streamed reply is cut off (never valid JSON), so retry."""
     deadline = time.time() + 120
     while True:
         try:
-            rows = http(ADMIN, "/query", {"query": "SELECT service_key, value_utf8 FROM state "
-                                                   "WHERE service_name = 'Acct' AND key = 'bal'"}, timeout=60)["rows"]
-            return {r["service_key"]: int(r["value_utf8"]) for r in rows}
+            return http(ADMIN, "/query", {"query": sql}, timeout=60)["rows"]
         except urllib.error.HTTPError as e:
             why = f"{e.code} {e.read().decode(errors='replace')[:300]}"
             if e.code < 500:
@@ -119,6 +117,24 @@ def balances():
             raise RuntimeError(f"query: {why}")
         print(f"query: {why}, retrying", file=sys.stderr)
         time.sleep(0.5)
+
+
+def balances():
+    """{service key: balance} of every account."""
+    rows = query("SELECT service_key, value_utf8 FROM state WHERE service_name = 'Acct' AND key = 'bal'")
+    return {r["service_key"]: int(r["value_utf8"]) for r in rows}
+
+
+def delivered(timeout=120):
+    """Wait until no invocation is pending (plan 4.3, settled): one-way credits
+    retried while the service was down are delivered only after their backoff.
+    Returns (invocations still pending, seconds waited)."""
+    t0 = time.time()
+    while True:
+        n = int(query("SELECT count(*) AS n FROM sys_invocation WHERE status <> 'completed'")[0]["n"])
+        if not n or time.time() > t0 + timeout:
+            return n, round(time.time() - t0, 1)
+        time.sleep(0.2)
 
 
 def pick(got, ids):
@@ -172,7 +188,12 @@ def load(rdir, resp_bench, acks, *bench):
 
 
 def check(rdir, acks, start):
+    waits = []
+
     def serve():
+        # A credit retried while the service was down backs off up to a minute
+        # (default-retry-policy); capped so settlement is not that slow.
+        os.environ["RESTATE_DEFAULT_RETRY_POLICY__MAX_INTERVAL"] = "1s"
         procs = server(rdir, service=False)
         try:
             first = settled()
@@ -181,8 +202,18 @@ def check(rdir, acks, start):
         except BaseException:
             stop(procs)
             raise
-        return lambda: stop(procs), read_all, lambda ids: pick(first, ids)
-    return snc.check_with(acks, start, serve)
+
+        def read(ids):
+            waits.append(delivered())
+            return read_all(ids)
+        return lambda: stop(procs), read, lambda ids: pick(first, ids)
+    rc = snc.check_with(acks, start, serve)
+    print(f"pending invocations: first read waited {waits[0][1] if waits else None} s, "
+          f"{waits[-1][0] if waits else None} left at the last read", file=sys.stderr)
+    if rc == 0 and waits and waits[-1][0]:
+        print(f"{waits[-1][0]} invocations still pending", file=sys.stderr)
+        return 1
+    return rc
 
 
 if __name__ == "__main__":
