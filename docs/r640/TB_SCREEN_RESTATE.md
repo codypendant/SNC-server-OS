@@ -27,6 +27,8 @@ also flush, so the sample records flush and FUA requests by issuing process, and
 
 **Time.** About 3 to 5 minutes per configuration, so 40 to 60 minutes in all. Creating the 1M accounts took 120 s at
 64 connections per thread in TB-1.
+If the host must go down early, stop between configurations: kill the runner (`pkill -f '^/bin/bash bench/restate/[s]creen_run'`),
+which ends `INCOMPLETE` and copies what finished, then run steps 5 and 6 so the evidence is pushed before power-off.
 
 **Writes.** A new scratch directory `/srv/snc-data/dc1-screen-rs` (about 2 to 4 GB per configuration, kept for review),
 two logs next to it, and the results directory in the repo. `/srv/snc-data/dc1-tb1` stays: Codex asked to keep it.
@@ -47,6 +49,15 @@ The brackets in the patterns keep `pgrep -f` from matching the shell that runs i
 Stop and report if `git status` lists any change, the remote is not codypendant/SNC-server-OS, the checkout is not
 owned by this user, `pkg-config` is missing, the pull fails, `card current` is missing, `/srv/snc-data` is not a mounted
 device, less than 100 GB is free there, `EARLIER SCREEN EXISTS` is printed, anything is running, or any port is in use.
+
+## 1b. Host settings (they reset at every reboot; `docs/r640/README.md`)
+```bash
+echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor > /dev/null
+sudo sysctl -w kernel.numa_balancing=0
+cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor | sort | uniq -c
+cat /proc/sys/kernel/numa_balancing
+```
+Stop and report unless the output is `72 performance` and `0`.
 
 ## 2. blktrace and the data device
 ```bash
