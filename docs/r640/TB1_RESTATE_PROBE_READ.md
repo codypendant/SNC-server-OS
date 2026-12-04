@@ -5,7 +5,8 @@ For Claude Code on the R640, started inside the lab's checkout of codypendant/SN
 timeout set to 600000 ms. Do not tune Restate, change any flag, or run any other benchmark. If a step fails, stop and
 report the output.
 
-**Before.** Run this card only after card TB-ID (`docs/r640/TB_IDENTITY.md`) reported 36 of 36 ok.
+**Before.** Run this card only after card TB-ID (`docs/r640/TB_IDENTITY.md`) reported 36 of 36 ok. It did on
+2026-12-04 (`bench/results/dc1-trackb/TBID_RESULT.md`).
 
 **Why.** Restate's settlement probe (`docs/DIRECTION_COMPARISON_PLAN.md` 4.1) reads the target account with a call to
 the Acct object's shared `get` handler through the ingress (`bench/results/dc1-trackb/FREEZE_PROPOSAL.md`). Durability is
@@ -95,8 +96,11 @@ fi
 pgrep -af '[r]estate-server|[s]nc-restate|[r]esp_bench' || echo "nothing running"; du -sh /srv/snc-data/dc1-tb1
 cd "$(git rev-parse --show-toplevel)" && cp /srv/snc-data/dc1-tb1.run.log bench/results/dc1-trackb/tb1-r640-restate-read/run.log
 git checkout -b r640-dc1-tb1 && git add bench/results/dc1-trackb/tb1-r640-restate-read \
-  && git commit -m "dc1 TB-1: R640 Restate settlement probe read under the B2 workload" && git push -u origin r640-dc1-tb1
+  && git -c user.name="R640 lab $(id -un)" -c user.email="$(id -un)@r640.invalid" \
+  commit -m "dc1 TB-1: R640 Restate settlement probe read under the B2 workload" && git push -u origin r640-dc1-tb1
+git checkout main
 ```
+The `-c` options give the commit an author when the checkout has no git user set; they change no git config.
 Report to cody:
 - `TB-1 COMPLETE` or `TB-1 INCOMPLETE`, and `status.txt`;
 - the full step-5 output;

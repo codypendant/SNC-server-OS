@@ -96,7 +96,8 @@ cat /srv/snc-data/dc1-tbid.log
 cd "$(git rev-parse --show-toplevel)"; R=bench/results/dc1-trackb/tbid-r640
 mkdir -p "$R" && cp /srv/snc-data/dc1-tbid/* /srv/snc-data/dc1-tbid.log "$R/" \
   && git checkout -b r640-dc1-tbid && git add "$R" \
-  && git commit -m "dc1 TB-ID: R640 identity of the 36 Track B configurations" && git push -u origin r640-dc1-tbid
+  && git -c user.name="R640 lab $(id -un)" -c user.email="$(id -un)@r640.invalid" \
+  commit -m "dc1 TB-ID: R640 identity of the 36 Track B configurations" && git push -u origin r640-dc1-tbid
 git checkout main
 ```
 Report to cody:
