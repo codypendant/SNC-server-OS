@@ -1,13 +1,15 @@
 # Track B criteria: campaign dc1-trackb (B1, B2)
 
-**Status: thresholds APPROVED, not yet FROZEN.**
+**Status: FROZEN.**
 - The thresholds and scope were approved by cody at P-G1, 2026-11-22 03:16 UTC
   (`docs/handoff/PR186_Owner_Decisions.md`). Their source is `docs/DIRECTION_COMPARISON_PLAN.md` revision 3, which Codex
   approved.
-- The file is FROZEN by a later commit. That commit sets the open items below and records its SHA here. It lands
-  before any comparative run.
+- The open items are set below from `FREEZE_PROPOSAL.md` revision 3, which Codex approved
+  (`docs/handoff/TRACK_B_Freeze_Codex_Review_3.md`). No threshold, SLO or tuning choice differs from what Codex reviewed.
+- The freeze commit is the commit that merged this text to main; its SHA and this file's sha256 are recorded in
+  `docs/handoff/TRACK_B_Criteria_Freeze.md`.
 - After the freeze, a change is a new commit, reported next to the results.
-- No comparative number exists at the time of writing.
+- No comparative number exists at the time of the freeze.
 
 ## Shared (plan 4.1)
 | Item | Value |
@@ -59,10 +61,45 @@
 | NARROW | otherwise |
 
 ## Open items, set by the freeze commit
-- [ ] Warm-up length, and the drain bound.
-- [ ] The absolute backlog limit (one number for every system), and the depth × threads values.
-- [ ] The 8 server core ids and the client core ids.
-- [ ] SNC's checkpoint interval for B2 recovery.
-- [ ] The tuning configurations per baseline, after Codex's review.
-- [ ] The PostgreSQL outbox example design (poll or NOTIFY, batch size, workers, `SKIP LOCKED`).
-- [ ] Pinned versions and binary hashes for every system and client.
+- [x] **Warm-up and drain:** 10 s of warm-up and a drain bound of 10 s after the window, for every system
+  (`bench/pilot_plan.json` `warmup_s`, `drain_s`). A run that does not drain within the bound fails that point.
+- [x] **Load shape and backlog:** 8 client threads at depth 1,024 per thread for every system. The backlog limit is
+  8,192 operations (depth × threads), work owed plus in flight at the end of the window. Connections per client thread
+  are a per-baseline tuning setting (`tuning.json`).
+- [x] **Cores (PILOT-L):** server on physical cores 2, 4, 6, 8, 10, 12, 14, 16 of node 0; client on 18, 20, 22, 24, 26,
+  28, 30, 32; housekeeping on 0 and 36; every SMT sibling idle. All of a system's processes run on the 8 server cores,
+  PostgreSQL's backends and outbox workers and Restate's server with its SDK process included. Plan 4.3's one
+  sensitivity run puts Restate's SDK on spare cores.
+- [x] **SNC checkpoint for B2 recovery:** Profile A's approved configuration, unchanged (`bench/pilot_plan.json`
+  `profiles.A.checkpoint`: `checkpoint_s` 60, `ckpt_pacing` on, `ckpt_window` 1, `ckpt_io` dsync, the other keys as
+  recorded there). `bench/profile_check.py` refuses Profile A with any other value.
+- [x] **Tuning configurations:** exactly the 36 in `tuning.json` (PG-01..12, OB-01..12, RS-01..12), enumerated before
+  any screening; no other combination is run and none is added after a preliminary number. Each passed the dm-log-writes
+  qualification (20 marks and their negative controls, 8 client threads) on the GitHub VMs with its effective
+  configuration checked by `bench/identity.py --config` (`.github/workflows/qualify.yml`, `bench/durability/qualify.py`).
+  Grounds for the cuts are in `FREEZE_PROPOSAL.md`.
+- [x] **PostgreSQL outbox design:** `bench/results/dc1-trackb/OUTBOX_DESIGN.md` and `bench/postgres/outbox.sql`: one
+  committed transaction debits and queues the credit; workers poll with a 1 ms idle sleep and take up to a batch with
+  `FOR UPDATE SKIP LOCKED`, each round one synchronous commit; workers and batch per OB entry; no LISTEN/NOTIFY.
+  Settled means the outbox is empty.
+- [x] **Pinned versions:** `pins.json`, checked by `bench/identity.py` (exit 1 on any difference): PostgreSQL 18.7 PGDG
+  `18.7-1.pgdg24.04+5` with libpq `19.0-2.pgdg24.04+1`; Restate 1.8.1 (release tarball and server binary sha256), Rust
+  SDK 0.13.0, Rust 1.97.0. SNC, `resp_bench` and `net_bench` at the freeze SHA.
+- [x] **Restate's settlement probe read:** the Acct object's shared `get` handler through the ingress, chosen before any
+  R640 number for it. A value below the start plus every earlier probe credit, a non-200 reply, an empty body, `null` or
+  a non-integer is a miss.
+
+## Limitations carried with the freeze
+- Durability is qualified on the GitHub VMs (dm-log-writes, `write_cache` write back, `fua` 0), not on the R640. The
+  R640 SSD's power-loss protection stays UNVERIFIED (`TB0_RESULT.md`).
+- The probe-read durability check (`snc.seen_bad`) runs on the VMs only. For Restate it has no separate negative
+  control; it rests on that check and on Restate applying state only from its durable log (INF).
+- Restate's mark check caps `default-retry-policy` `max-interval` at 1 s on the check server only, so credits that backed
+  off while its service was down are delivered promptly; the load server runs Restate's default. The check waits until
+  no invocation is pending before it reads.
+- Restate configurations with 1,024 connections per thread overload the 4-vCPU VMs on some runs; RS-09 and RS-12
+  qualified on their one allowed rerun.
+- The R640 identity check also needs, per configuration, a 10 s `blktrace` sample showing flush or FUA requests, taken
+  at that configuration's first R640 run.
+- TB-1 (Restate's probe read under the B2 workload on the R640) has not run; its result is reported with the freeze
+  record, not used to pick a read.
