@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """net_bench's Track B checks (docs/DIRECTION_COMPARISON_PLAN.md 4.1), on a
-real durable snc_server (2 shards) whose data is in /dev/shm:
+snc_server in durable mode (2 shards) with its data in /dev/shm. That
+survives a process restart, not power loss: physical-storage durability is
+checked by the device-mapper replay tests (bench/durability).
 
   conserve   transfers, deposits and the settlement probe at 10^12 starting
              balances: --verify finds every account exact, no rejections,
