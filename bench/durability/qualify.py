@@ -3,12 +3,17 @@
 (bench/results/dc1-trackb/tuning.json): dlw.py run with 20 marks and its
 negative controls, on the workload of the matching durability.yml step, with
 the configuration's server settings and client connections, and the 8
-client threads of the frozen load shape.
+client threads of the frozen load shape. First, identity.py --config checks
+the pins and the effective configuration under the run's environment; a
+mismatch fails the qualification. The last line records the configuration
+identity with the durability result.
 
 Usage (as root, from the repository root): qualify.py ID PGBIN
 """
+import hashlib
 import json
 import os
+import subprocess
 import sys
 
 ID, PGBIN = sys.argv[1], sys.argv[2]
@@ -42,5 +47,16 @@ else:
     load = ["python3", s, "load", PGBIN, rb, acks, "--threads", "8", "--conns", str(c["conns"]), "--objects", "3000",
             "--rate", "2000", "--seconds", "16", "--warmup", "2", *mix, *probe, "--probe-slo-us", "100000"]
 print(f"{ID} ({base}): {json.dumps(c)}", flush=True)
-os.execvpe("python3", ["python3", "bench/durability/dlw.py", "run", "--work", work, "--build-replay-log", *dlw,
-                       "--check", check, "--", *load], env)
+kind, where = ("restate", "bench/restate") if base == "restate" else ("postgres", PGBIN)
+ident = subprocess.run(["python3", "bench/identity.py", kind, where, "--config", ID], env=env, capture_output=True,
+                       text=True)
+print(ident.stdout + ident.stderr, flush=True)
+if ident.returncode:
+    sys.exit(f"{ID}: identity or effective configuration mismatch, not qualified")
+rc = subprocess.run(["python3", "bench/durability/dlw.py", "run", "--work", work, "--build-replay-log", *dlw,
+                     "--check", check, "--", *load], env=env).returncode
+identity = json.loads(ident.stdout)
+print(json.dumps({"qualification": ID, "dlw_rc": rc, "result": "ok" if rc == 0 else "FAILED",
+                  "config effective": identity["config effective"],
+                  "identity sha256": hashlib.sha256(ident.stdout.encode()).hexdigest()}))
+sys.exit(rc)

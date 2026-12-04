@@ -18,7 +18,7 @@ average. The count is random, so a point can fall a little short; the summary re
 configuration RS-01 of `bench/results/dc1-trackb/tuning.json` (64 ingress connections per client thread, 24 partitions,
 2 GiB RocksDB memory), the first in the list, fixed before any R640 number.
 
-**Writes.** The only writes are a scratch directory `/srv/snc-data/dc1-tb1`, deleted in step 6, plus the results
+**Writes.** The only writes are a scratch directory `/srv/snc-data/dc1-tb1`, kept for review, plus the results
 directory in the repo. Do not touch the old VMFS HDD or any other device.
 
 ## 1. Update and check nothing is running
@@ -51,59 +51,50 @@ cmake --build build -j 8 --target resp_bench && ls -l build/resp_bench bench/res
 ```
 
 ## 4. Start both points, detached (about 25 minutes plus account creation)
-Restate and its service run on the 8 PILOT-L server cores and resp_bench on the client cores. Each point gets a fresh
-data directory. The runs are detached, so they survive this shell.
+`bench/restate/tb1_run.sh` runs the identity check for RS-01, then 2,500 and then 5,000 ops/s, with Restate and its
+service on the 8 PILOT-L server cores and resp_bench on the client cores. It fails closed: the first failed identity
+check, load, conservation check or drain stops it, `status.txt` ends with `INCOMPLETE` and why, and it exits with the
+load's status. Only when both points pass does `status.txt` end with `COMPLETE`. It keeps every log and never deletes
+the scratch data. It runs detached, so it survives this shell.
 ```bash
-cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read; mkdir -p "$OUT" /srv/snc-data/dc1-tb1
-{ date -u; uname -r; git log --oneline -1; } > "$OUT/env.txt"
-export RESTATE_DEFAULT_NUM_PARTITIONS=24 RESTATE_ROCKSDB_TOTAL_MEMORY_SIZE=2GiB
-python3 bench/identity.py restate bench/restate > "$OUT/identity.json" || { echo "IDENTITY DIFFERS, stop"; exit 1; }
-cat > /srv/snc-data/dc1-tb1/run.sh <<'RUN'
 cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read
-ulimit -n 65536 || { echo "ulimit failed" >> "$OUT/exits.txt"; echo done >> "$OUT/exits.txt"; exit 1; }
-for P in 2500:600 5000:300; do
-  R=${P%:*}; T=${P#*:}
-  export RESTATE_DEFAULT_NUM_PARTITIONS=24 RESTATE_ROCKSDB_TOTAL_MEMORY_SIZE=2GiB
-  export DLW_MNT=/srv/snc-data/dc1-tb1/r$R/mnt; mkdir -p "$DLW_MNT"
-  taskset -c 2,4,6,8,10,12,14,16 python3 bench/durability/restate.py load bench/restate build/resp_bench \
-    /srv/snc-data/dc1-tb1/r$R/acks --cpus 18,20,22,24,26,28,30,32 --threads 8 --conns 64 --depth 1024 \
-    --objects 1000000 --rate $R --warmup 10 --seconds $T --drain-s 10 --transfer 100 --start-balance 1000000000000 --verify \
-    --probe-pct 0.2 --probe-slo-us 10000 --probe-grace-us 1000 --probe-accounts 1024 > "$OUT/load-$R.txt" 2>&1
-  echo "rate $R exit $?" >> "$OUT/exits.txt"
-  cp /srv/snc-data/dc1-tb1/r$R/server.log "$OUT/server-$R.log"
-done
-echo done >> "$OUT/exits.txt"
-RUN
-rm -f "$OUT/exits.txt"; setsid nohup bash /srv/snc-data/dc1-tb1/run.sh > /srv/snc-data/dc1-tb1/run.log 2>&1 < /dev/null &
-sleep 5; pgrep -af '[r]estate-server|[r]esp_bench' | cut -c1-120
+test -e "$OUT/status.txt" && { echo "EARLIER RESULTS EXIST, stop"; exit 1; }
+mkdir -p "$OUT" /srv/snc-data/dc1-tb1; { date -u; uname -r; git log --oneline -1; } > "$OUT/env.txt"
+setsid nohup bash -c 'bench/restate/tb1_run.sh "$0" /srv/snc-data/dc1-tb1; echo "runner exit $?" >> "$0/status.txt"' "$OUT" \
+  > /srv/snc-data/dc1-tb1/run.log 2>&1 < /dev/null &
+sleep 10; cat "$OUT/status.txt" 2>/dev/null; pgrep -af '[r]estate-server|[r]esp_bench' | cut -c1-120
 ```
+Stop and report if `status.txt` already shows `INCOMPLETE`.
 
-Check progress every 10 minutes with this block until `exits.txt` ends with `done`:
+Check progress every 10 minutes with this block until `status.txt` ends with a `runner exit` line:
 ```bash
 cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read
-date -u; cat "$OUT/exits.txt" 2>/dev/null; tail -c 300 /srv/snc-data/dc1-tb1/run.log; pgrep -af '[r]esp_bench' | cut -c1-80
+date -u; cat "$OUT/status.txt" 2>/dev/null; tail -c 300 /srv/snc-data/dc1-tb1/run.log; pgrep -af '[r]esp_bench' | cut -c1-80
 ```
 
 ## 5. Summary
 ```bash
-cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read; cat "$OUT/exits.txt"
-for R in 2500 5000; do echo "== $R"; grep -E '^load:|ops/s|errors|probe|transfer latency|drained|scheduled|verify' "$OUT/load-$R.txt"
+cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read; cat "$OUT/status.txt"
+grep -q '^COMPLETE$' "$OUT/status.txt" && echo "TB-1 COMPLETE" || echo "TB-1 INCOMPLETE"
+for R in 2500 5000; do test -e "$OUT/load-$R.txt" || continue; echo "== $R"
+  grep -E '^load:|ops/s|errors|probe|transfer latency|drained|scheduled|verify' "$OUT/load-$R.txt"
   grep -oE 'probed [0-9]+' "$OUT/load-$R.txt" | awk '{print ($2 >= 3000 ? "n_min met" : "BELOW n_min"), $2}'; done
 ```
 
-## 6. Clean up and report
+## 6. Make sure nothing runs, keep the evidence, and report
+The scratch data in `/srv/snc-data/dc1-tb1` (ack logs and Restate's data) stays until cody has reviewed the results.
 ```bash
-if pgrep -af '[r]estate-server|[s]nc-restate|[r]esp_bench|[r]un.sh'; then
-  echo "LEFT RUNNING, killing"; pkill -f '[r]estate-server|[s]nc-restate|[r]esp_bench|dc1-tb1/[r]un.sh'; sleep 5
+if pgrep -af '[r]estate-server|[s]nc-restate|[r]esp_bench|[t]b1_run.sh'; then
+  echo "LEFT RUNNING, killing"; pkill -f '[r]estate-server|[s]nc-restate|[r]esp_bench|[t]b1_run.sh'; sleep 5
 fi
-pgrep -af '[r]estate-server|[s]nc-restate|[r]esp_bench' || { rm -rf /srv/snc-data/dc1-tb1; ls /srv/snc-data; }
+pgrep -af '[r]estate-server|[s]nc-restate|[r]esp_bench' || echo "nothing running"; du -sh /srv/snc-data/dc1-tb1
 cd /home/claude/snc-server-os && git checkout -b r640-dc1-tb1 && git add bench/results/dc1-trackb/tb1-r640-restate-read \
   && git commit -m "dc1 TB-1: R640 Restate settlement probe read under the B2 workload" && git push -u origin r640-dc1-tb1
 ```
 Report to cody:
-- `exits.txt`;
+- `TB-1 COMPLETE` or `TB-1 INCOMPLETE`, and `status.txt`;
 - the full step-5 output;
-- whether anything was left running;
+- whether anything was left running, and the size of `/srv/snc-data/dc1-tb1`;
 - whether the push worked.
 
-Do not interpret the numbers.
+Do not interpret the numbers. Do not delete `/srv/snc-data/dc1-tb1`.
