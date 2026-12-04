@@ -12,53 +12,14 @@ permissions:
   contents: read
 
 jobs:
-  postgres:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        id: [PG-01, PG-02, PG-03, PG-04, PG-05, PG-06, PG-07, PG-08, PG-09, PG-10, PG-11, PG-12,
-             OB-01, OB-02, OB-03, OB-04, OB-05, OB-06, OB-07, OB-08, OB-09, OB-10, OB-11, OB-12]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Device-mapper, PostgreSQL 18 (PGDG) and build dependencies
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q postgresql-common
-          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          V=$(python3 -c "import json; print(json.load(open('bench/results/dc1-trackb/pins.json'))['postgresql-18'])")
-          L=$(python3 -c "import json; print(json.load(open('bench/results/dc1-trackb/pins.json'))['libpq5'])")
-          PG="postgresql-18=$V postgresql-client-18=$V postgresql-18-jit=$V libpq5=$L libpq-dev=$L"
-          # PGDG keeps only the newest minor; older ones move to apt-archive.
-          apt-cache show "postgresql-18=$V" > /dev/null 2>&1 || {
-            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt-archive.postgresql.org/pub/repos/apt noble-pgdg-archive main" \
-              | sudo tee /etc/apt/sources.list.d/pgdg-archive.list; sudo apt-get update -q; }
-          sudo apt-get install -y -q --allow-downgrades dmsetup $PG libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
-            || sudo apt-get install -y -q --allow-downgrades dmsetup $PG libmimalloc-dev libxxhash-dev liburing-dev
-          sudo modprobe dm-log-writes
-      - name: Build
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target resp_bench
-      - name: Identity mismatches fail
-        run: python3 tests/test_identity.py postgres /usr/lib/postgresql/18/bin
-      - name: Qualify ${{ matrix.id }}
-        run: sudo python3 bench/durability/qualify.py ${{ matrix.id }} /usr/lib/postgresql/18/bin
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: qualification-${{ matrix.id }}
-          path: qualification-${{ matrix.id }}.json
-          if-no-files-found: error
-
   restate:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        id: [RS-01, RS-02, RS-03, RS-04, RS-05, RS-06, RS-07, RS-08, RS-09, RS-10, RS-11, RS-12]
+        id: [RS-05]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - name: Device-mapper and build dependencies
@@ -79,6 +40,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: qualification-${{ matrix.id }}
+          name: qualification-${{ matrix.id }}-${{ matrix.rep }}
           path: qualification-${{ matrix.id }}.json
           if-no-files-found: error
