@@ -21,7 +21,13 @@ while not os.path.exists(f"{d}/blk.go"):
 if fault != "noblk:" + i:
     open(f"{d}/blk.txt", "w").write(f"queued 9\\nflush_or_fua {0 if fault == 'noflush:' + i else 4}\\n")
     open(f"{d}/blk.done", "w").close()
-print("  scheduled_in_window 1  issued_by_end 1  completed_in_window 1  achieved 1234 ops/s")
+acks = sys.argv[sys.argv.index("load") + 3]
+t0 = 1000000000000
+with open(acks, "w") as f:
+    f.write("c 1 0 0 5\\n")
+    for k in range(50):
+        f.write(f"a 1 2 {t0 + k} {t0 + 10_000_000_000 + k * 600_000_000}\\n")
+    f.write(f"d 1 2 {t0} 0\\n")
 sys.exit(3 if fault == "exit:" + i else 0)
 """
 fails = []
@@ -61,8 +67,8 @@ def case(name, ok):
 rc, st, files, argv, stop = run()
 case("all pass: a line each, COMPLETE, exit 0, evidence in OUT, stop written",
      rc == 0 and st.endswith("COMPLETE\nrunner exit 0\n") and "INCOMPLETE" not in st and stop
-     and all(f"{i} exit 0 achieved 1234 ops/s flush_or_fua 4" in st for i in ("RS-01", "RS-09", "RS-12"))
-     and {"env.txt", "load-RS-09.txt", "server-RS-09.log", "blk-RS-09.txt", "identity-RS-09.json"} <= files)
+     and all(f"{i} exit 0 screen 2 ops/s flush_or_fua 4" in st for i in ("RS-01", "RS-09", "RS-12"))
+     and {"env.txt", "rate-RS-09.txt", "load-RS-09.txt", "server-RS-09.log", "blk-RS-09.txt", "identity-RS-09.json"} <= files)
 case("tuning.json shapes: conns and RESTATE_* per configuration, closed-loop 30 s",
      "--conns 64 --depth 1024" in argv.get("RS-01", "") and "--conns 1024 --depth 1024" in argv.get("RS-12", "")
      and "RESTATE_DEFAULT_NUM_PARTITIONS=24" in argv.get("RS-01", "")

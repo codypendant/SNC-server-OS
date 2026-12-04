@@ -2,7 +2,7 @@
 # Restate tuning screens (docs/r640/TB_SCREEN_RESTATE.md): RS-01..RS-12 of
 # bench/results/dc1-trackb/tuning.json in order, one 30 s closed-loop run each
 # (rate far above capacity, so the 8 x 1,024 in-flight bound keeps every slot
-# busy), throughput only. Per configuration: identity.py --config, the load,
+# busy), throughput only (bench/screen_rate.py, from the ack log). Per configuration: identity.py --config, the load,
 # and a 10 s blktrace sample taken by bench/blk_sample.sh (run as root) when
 # SCRATCH/ID/blk.go appears. SCRATCH/report/status.txt gets one line per
 # configuration; on exit SCRATCH/report is copied to OUT (files in the checkout
@@ -54,6 +54,7 @@ print(c["conns"], *("RESTATE_" + k.upper().replace("-", "_") + "=" + str(v) for 
   cp "$D/blk.txt" "$R/blk-$ID.txt" 2>/dev/null || fail "$ID: no blktrace sample (is blk_sample.sh running as root?)"
   flush=$(awk '/^flush_or_fua /{print $2}' "$D/blk.txt")
   [ "${flush:-0}" -gt 0 ] || fail "$ID: blktrace sample shows no flush or FUA request"
-  echo "$ID exit $rc $(grep -o 'achieved [0-9]* ops/s' "$R/load-$ID.txt") flush_or_fua $flush" >> "$R/status.txt"
+  python3 bench/screen_rate.py "$D/acks" 10 30 > "$R/rate-$ID.txt" 2>&1 || fail "$ID: no throughput from the ack log"
+  echo "$ID exit $rc $(grep -o '^screen [0-9]* ops/s' "$R/rate-$ID.txt") flush_or_fua $flush" >> "$R/status.txt"
 done
 echo COMPLETE >> "$R/status.txt"

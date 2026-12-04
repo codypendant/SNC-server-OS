@@ -13,7 +13,8 @@ configurations with one 30 s closed-loop run on the R640; the best one counts fo
 run also owes a 10 s `blktrace` sample that shows flush or FUA requests on the data device (`CRITERIA.md`, R640
 identity check). This card does both for RS-01..RS-12, in order. Closed loop here means the frozen load shape (8
 client threads, depth 1,024 each) offered far more than Restate can take (`--rate 1000000`), so every in-flight slot
-stays busy. A screen measures throughput only: no probes, no SLO, and it does not drain. It is not a B2 result and
+stays busy. A screen measures throughput only, counted from the client's ack log as replies in the 30 s after
+the 10 s warm-up (`bench/screen_rate.py`): no probes, no SLO, and it does not drain. It is not a B2 result and
 decides nothing about B2.
 
 **Runs.** For each configuration: `identity.py --config` under its settings (fails closed), then the load (1M
@@ -92,7 +93,8 @@ pgrep -af '[r]esp_bench' | cut -c1-80
 cd "$(git rev-parse --show-toplevel)"; OUT=bench/results/dc1-trackb/screen-r640-restate; cat "$OUT/status.txt"
 grep -q '^COMPLETE$' "$OUT/status.txt" && echo "TB-S1 COMPLETE" || echo "TB-S1 INCOMPLETE"
 for f in "$OUT"/blk-RS-*.txt; do echo "$(basename "$f"): $(tr '\n' ' ' < "$f")"; done
-grep -h -E '^load:|achieved|errors|drained' "$OUT"/load-RS-*.txt
+for f in "$OUT"/rate-RS-*.txt; do echo "$(basename "$f"): $(cat "$f")"; done
+grep -H -E '^load:|errors' "$OUT"/load-RS-*.txt
 ```
 
 ## 6. Make sure nothing runs, keep the evidence, and report
