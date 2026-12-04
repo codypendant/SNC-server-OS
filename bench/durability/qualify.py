@@ -22,11 +22,13 @@ if base == "restate":
         env["RESTATE_" + k.upper().replace("-", "_")] = str(v)
     s = "bench/durability/restate.py"
     # Creating the accounts over 2 x 8 x 1,024 connections takes ~25 s; marks
-    # start after it, and the window covers the 20 marks that follow.
-    dlw = ["--size-mb", "2048", "--interval", "1", "--tight-ms", "400", "--delay", "30"]
+    # start after it. At 1,024 connections per thread a call takes 1-6 s on
+    # these VMs, so the control gap is 5 s, or no call falls between the two
+    # marks (void). The window covers the 20 marks that follow.
+    dlw = ["--size-mb", "2048", "--interval", "1", "--tight-ms", "5000", "--delay", "30"]
     check = f"python3 {s} check {os.getcwd()}/bench/restate {acks} 1000000000"
     load = ["python3", s, "load", f"{os.getcwd()}/bench/restate", rb, acks, "--threads", "8", "--conns", str(c["conns"]),
-            "--depth", "256", "--objects", "3000", "--rate", "1000", "--seconds", "60", "--warmup", "2",
+            "--depth", "256", "--objects", "3000", "--rate", "1000", "--seconds", "160", "--warmup", "2",
             "--transfer", "50", "--reads", "20", *probe, "--probe-slo-us", "500000"]
 else:
     env["PG_SETTINGS"] = json.dumps(c["settings"])
