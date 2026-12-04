@@ -30,11 +30,16 @@ $$;
 -- Runs until cancelled: takes up to batch queued credits (SKIP LOCKED, so
 -- workers never wait on each other's rows), applies them in key order (no
 -- deadlock between workers), commits; sleeps idle_ms when nothing was queued.
+-- Only a synchronous commit keeps a credit invisible until its WAL is flushed
+-- (xact.c RecordTransactionCommit), which the settlement probe relies on.
 CREATE PROCEDURE outbox_worker(batch int, idle_ms int) LANGUAGE plpgsql AS $$
 DECLARE
   ds bytea[];
   am bigint[];
 BEGIN
+  IF current_setting('synchronous_commit') <> 'on' THEN
+    RAISE EXCEPTION 'outbox_worker needs synchronous_commit = on, not %', current_setting('synchronous_commit');
+  END IF;
   LOOP
     WITH b AS (
       DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)

@@ -115,10 +115,11 @@ class Rig:
             sh("losetup", "-d", d, check=False)
 
 
-def marks_while(rig, proc, n, interval, tight=None):
-    """n marks, interval apart; with tight, each followed by a mark that much later."""
+def marks_while(rig, proc, n, interval, tight=None, delay=0):
+    """n marks, interval apart, the first after delay + interval; with tight,
+    each followed by a mark that much later."""
     out, after = [], []
-    time.sleep(interval)
+    time.sleep(delay + interval)
     while len(out) < n and proc.poll() is None:
         out.append((f"m{len(out)}", rig.mark(f"m{len(out)}")))
         if tight is not None:
@@ -195,7 +196,7 @@ def run(args):
     try:
         rig.up()
         p = subprocess.Popen(args.cmd, env=dict(os.environ, DLW_MNT=rig.mnt))
-        marks, tight = marks_while(rig, p, args.marks, args.interval, args.tight_ms / 1000)
+        marks, tight = marks_while(rig, p, args.marks, args.interval, args.tight_ms / 1000, args.delay)
         rc = p.wait(timeout=600)
         rig.stop_logging()
         check = shlex.split(args.check)
@@ -248,6 +249,7 @@ def main():
     ap.add_argument("--size-mb", type=int, default=512)
     ap.add_argument("--marks", type=int, default=20)
     ap.add_argument("--interval", type=float, default=0.5)
+    ap.add_argument("--delay", type=float, default=0, help="seconds before the first mark (account creation)")
     ap.add_argument("--tight-ms", type=float, default=50)
     ap.add_argument("--blocks", type=int, default=256)
     ap.add_argument("--replay-log", default="replay-log")

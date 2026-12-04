@@ -5,7 +5,7 @@ name: durability
 
 on:
   pull_request:
-    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", ".github/workflows/durability.yml"]
+    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", ".github/workflows/durability.yml"]
   workflow_dispatch:
 
 permissions:
@@ -71,14 +71,23 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y -q dmsetup postgresql-18 libpq-dev libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
-            || sudo apt-get install -y -q dmsetup postgresql-18 libpq-dev libmimalloc-dev libxxhash-dev liburing-dev
+          V=$(python3 -c "import json; print(json.load(open('bench/results/dc1-trackb/pins.json'))['postgresql-18'])")
+          L=$(python3 -c "import json; print(json.load(open('bench/results/dc1-trackb/pins.json'))['libpq5'])")
+          PG="postgresql-18=$V postgresql-client-18=$V postgresql-18-jit=$V libpq5=$L libpq-dev=$L"
+          # PGDG keeps only the newest minor; older ones move to apt-archive.
+          apt-cache show "postgresql-18=$V" > /dev/null 2>&1 || {
+            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt-archive.postgresql.org/pub/repos/apt noble-pgdg-archive main" \
+              | sudo tee /etc/apt/sources.list.d/pgdg-archive.list; sudo apt-get update -q; }
+          sudo apt-get install -y -q --allow-downgrades dmsetup $PG libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q --allow-downgrades dmsetup $PG libmimalloc-dev libxxhash-dev liburing-dev
           sudo modprobe dm-log-writes
-          /usr/lib/postgresql/18/bin/postgres --version
+          python3 bench/identity.py postgres /usr/lib/postgresql/18/bin
       - name: Build
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build -j "$(nproc)" --target resp_bench
+      - name: Outbox workers commit synchronously; an asynchronous credit can be seen and then lost
+        run: sudo python3 tests/test_pg_outbox_sync.py /usr/lib/postgresql/18/bin
       - name: PostgreSQL acknowledged writes survive every mark
         run: |
           P=/usr/lib/postgresql/18/bin; S=bench/durability/pg.py; A=/var/tmp/dlw/acks
@@ -123,6 +132,8 @@ jobs:
           bench/restate/build.sh
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build -j "$(nproc)" --target resp_bench
+      - name: A credit retried while the service was down is waited for
+        run: python3 tests/test_restate_settle.py
       - name: Restate acknowledged calls survive every mark
         run: |
           S=bench/durability/restate.py; A=/var/tmp/dlw/acks
@@ -159,6 +170,10 @@ jobs:
           dotnet build -c Release bench/garnet
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build -j "$(nproc)" --target resp_bench
+      - name: The TB-1 runner fails closed
+        run: python3 tests/test_tb1_runner.py
+      - name: A balance a probe read saw before a mark must survive it
+        run: python3 tests/test_observed_check.py
       - name: Settlement probe on Garnet
         run: python3 tests/test_resp_bench.py build bench/garnet/bin/Release/net10.0/SncGarnet
       - name: Garnet torn-commit recovery defect still present

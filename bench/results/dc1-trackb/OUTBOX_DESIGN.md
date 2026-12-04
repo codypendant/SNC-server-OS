@@ -14,15 +14,12 @@
 
 When nothing was queued, the worker sleeps for `idle_ms`. Because the delete and the credits commit together, each credit is applied exactly once.
 
-Worker sessions run with `synchronous_commit=off`. If a worker's commit is lost in a crash, its delete and its credits are lost together, so the credits are delivered again: exactly once still holds, without paying an fsync on the settlement path. Client transfers keep `synchronous_commit` on.
+Worker sessions run with `synchronous_commit=on`, like client sessions, and `outbox_worker` refuses to run otherwise. With it off, a credit is visible to other sessions before its WAL is flushed, so the settlement probe could count a credit that a crash then takes back (Codex freeze review, issue 1; `tests/test_pg_outbox_sync.py` shows exactly that). With it on, PostgreSQL flushes the commit record before the transaction becomes visible (`src/backend/access/transam/xact.c`, `RecordTransactionCommit` calls `XLogFlush` before `CommitTransaction` calls `ProcArrayEndTransaction`).
 
 A worker's `CALL` never ends, so PostgreSQL never reports its deletes to the statistics. To keep the queue from bloating, the outbox table therefore vacuums on the clients' inserts, with thresholds of 1,000 rows and scale factors of 0.
 
-**Starting configuration.** 2 workers, a batch of 100, polling with a 1 ms idle sleep, no `LISTEN/NOTIFY`, and workers with `synchronous_commit=off`. Plan 4.3 allows up to 12 documented configurations, covering:
-- worker count;
-- batch size;
-- poll interval, or NOTIFY in place of polling;
-- `SKIP LOCKED`, which is always on in this design.
+**Configurations.** The 12 outbox configurations are OB-01..OB-12 in `tuning.json` (workers 2, 4 or 8; batch 100 or
+1,000; `commit_delay` 0 or 50 µs), all polling with a 1 ms idle sleep and `SKIP LOCKED`. LISTEN/NOTIFY is not used.
 
 **Settled.** The outbox table is empty (plan 4.3). The durability check also requires an empty outbox before it passes. A worker that exits early is a harness error (rc 2), not reported as lost writes.
 

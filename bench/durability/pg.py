@@ -13,10 +13,14 @@ PG_OUTBOX=WORKERS,BATCH,IDLE_MS selects the B2 transactional outbox
 outbox_worker sessions apply queued credits during the load and again after
 recovery, before and while the check reads.
 
+PG_SETTINGS, a JSON object of server settings, is applied after the defaults
+(a tuning configuration of bench/results/dc1-trackb/tuning.json).
+
 PostgreSQL runs as the user postgres. PGBIN is its bin directory.
 Usage: pg.py load PGBIN RESP_BENCH ACKS RESP_BENCH_ARG...
        pg.py check PGBIN ACKS START_BALANCE
 """
+import json
 import os
 import pwd
 import random
@@ -52,15 +56,30 @@ def server(pgbin):
             os.remove(os.path.join(d, "postmaster.pid"))
         except FileNotFoundError:
             pass
+    tuned = {k.lower(): v for k, v in json.loads(os.environ.get("PG_SETTINGS", "{}")).items()}
+    if tuned.keys() - {"shared_buffers", "wal_buffers", "commit_delay", "commit_siblings", "max_connections"}:
+        sys.exit(f"PG_SETTINGS may only set the tuning.json settings, not {sorted(tuned)}")
     port = random.randrange(20000, 32000)
     log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
     proc = subprocess.Popen([f"{pgbin}/postgres", "-D", d, "-p", str(port), "-c", "listen_addresses=127.0.0.1",
                              "-c", "unix_socket_directories=", "-c", "fsync=on", "-c", "synchronous_commit=on",
-                             "-c", "full_page_writes=on", "-c", "shared_buffers=256MB"], stdout=log, stderr=log, **AS_PG)
+                             "-c", "full_page_writes=on", "-c", "shared_buffers=256MB",
+                             *(f"-c{k}={v}" for k, v in tuned.items())],
+                            stdout=log, stderr=log, **AS_PG)
     # The port opens before crash recovery ends; wait until queries are accepted.
     deadline = time.time() + 300
     while proc.poll() is None and time.time() < deadline:
         if subprocess.run([f"{pgbin}/pg_isready", "-q", "-h", "127.0.0.1", "-p", str(port), "-U", "postgres"]).returncode == 0:
+            # The effective configuration must be the requested one (identity.py --config).
+            try:
+                eff = {k: psql(pgbin, port, "-At", "-c", f"SHOW {k}").strip() for k in tuned}
+            except BaseException:
+                proc.kill()
+                raise
+            if eff != {k: str(v) for k, v in tuned.items()}:
+                proc.kill()
+                sys.exit(f"effective settings {eff} differ from PG_SETTINGS {tuned}")
+            print(f"effective settings: {json.dumps(eff)}", file=sys.stderr)
             return proc, port
         time.sleep(0.2)
     proc.kill()
@@ -82,12 +101,9 @@ def workers(pgbin, port):
         return []
     n, batch, idle = os.environ["PG_OUTBOX"].split(",")
     log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
-    # A lost worker commit loses its delete and its credits together, so they
-    # are redone after a crash: the workers need no synchronous commit.
-    env = dict(os.environ, PGOPTIONS="-c synchronous_commit=off")
     return [subprocess.Popen([f"{pgbin}/psql", "-X", "-q", "-h", "127.0.0.1", "-p", str(port), "-U", "postgres",
                               "-d", "postgres", "-c", f"CALL outbox_worker({int(batch)}, {int(idle)})"],
-                             env=env, stdout=log, stderr=log) for _ in range(int(n))]
+                             stdout=log, stderr=log) for _ in range(int(n))]
 
 
 def stop_all(proc, ws):
@@ -109,9 +125,8 @@ def psql(pgbin, port, *argv):
     return p.stdout
 
 
-def read_all(pgbin, port, ids):
-    """{id: balance or None}."""
-    got = {}
+def balances(pgbin, port):
+    """{key hex: balance} of every account."""
     try:
         rows = psql(pgbin, port, "-At", "-F", " ", "-c", "SELECT encode(k, 'hex'), bal FROM acct")
     except RuntimeError as e:
@@ -119,10 +134,16 @@ def read_all(pgbin, port, ids):
         if 'relation "acct" does not exist' not in str(e):
             raise
         rows = ""
-    for line in rows.splitlines():
-        k, bal = line.split()
-        got[k] = int(bal)
+    return {k: int(b) for k, b in (line.split() for line in rows.splitlines())}
+
+
+def pick(got, ids):
+    """{id: balance or None} of an ack-log id list."""
     return {x: got.get(struct.pack("<QQ", int(x[:16], 16), int(x[16:], 16)).hex()) for x in ids}
+
+
+def read_all(pgbin, port, ids):
+    return pick(balances(pgbin, port), ids)
 
 
 def load(pgbin, resp_bench, acks, *bench):
@@ -146,6 +167,11 @@ def check(pgbin, acks, start):
 
     def serve():
         proc, port = server(pgbin)
+        try:
+            first = balances(pgbin, port)
+        except BaseException:
+            stop(proc)
+            raise
         ws = workers(pgbin, port)
 
         def read(ids):
@@ -153,7 +179,7 @@ def check(pgbin, acks, start):
             if ws:
                 queued.append(int(psql(pgbin, port, "-At", "-c", "SELECT count(*) FROM outbox")))
             return got
-        return lambda: stop_all(proc, ws), read
+        return lambda: stop_all(proc, ws), read, lambda ids: pick(first, ids)
     print(f"outbox: {os.environ.get('PG_OUTBOX') or 'off'}", file=sys.stderr)
     rc = snc.check_with(acks, start, serve)
     # Settled means the outbox is empty (plan 4.3).
