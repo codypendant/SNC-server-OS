@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """net_bench's Track B checks (docs/DIRECTION_COMPARISON_PLAN.md 4.1), on a
-real durable snc_server (2 shards):
+real durable snc_server (2 shards) whose data is in /dev/shm:
 
   conserve   transfers, deposits and the settlement probe at 10^12 starting
              balances: --verify finds every account exact, no rejections,
@@ -45,7 +45,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 class Server:
     def __init__(self):
-        self.work = tempfile.mkdtemp(prefix="snc-verify-")
+        # The probe's 100 ms grace is shorter than the fdatasync stalls of a CI VM's disk.
+        self.work = tempfile.mkdtemp(prefix="snc-verify-", dir="/dev/shm")
         self.port = af.free_ports(1)[0]
         self.cmd = [f"{BUILD}/snc_server", "--shards", "2", "--port", str(self.port), "--objects", "40000",
                     "--data-dir", os.path.join(self.work, "data")]
