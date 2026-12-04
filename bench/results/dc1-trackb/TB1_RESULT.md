@@ -71,7 +71,15 @@ target, sent at + 10 ms, answers within 1 ms with every earlier probe credit (`C
   on Restate's throughput. This follows from the frozen g = 1 ms and the frozen read choice. It is a property of the
   comparison that every B2 result must state, not a reason to change either.
 
-## Recommendation
-No further R640 run for TB-1. Codex should review this result before the first decisive B2 run, with one question:
-does the B2 verdict against Restate stay as frozen (probe read through the ingress, g = 1 ms), knowing that the read
-alone takes milliseconds? Until then, keep `/srv/snc-data/dc1-tb1`. B1 does not depend on this.
+## Codex's assessment (2026-12-04, `docs/handoff/TRACK_B_TB1_Codex_Assessment.md`)
+Evidence ACCEPTED; TB-1 INCOMPLETE as reported. Every use of this result carries Codex's required interpretation:
+1. RS-01 does not meet the frozen B2 settlement SLO at the tested 2,500 ops/s rate.
+2. The 5,000 ops/s point is incomplete and is never shown as a valid or passing benchmark.
+3. The conservation failure at 5,000 ops/s does not by itself establish permanent data loss.
+4. These results concern RS-01, not every Restate configuration.
+5. This was a diagnostic readiness test, not the final B2 comparison.
+
+Next, per Codex: keep the logs, branch and `/srv/snc-data/dc1-tb1`; change no frozen criterion, read semantics, SLO or
+the Restate service; continue the preregistered tuning procedure (RS-01..12 and the PostgreSQL outbox, OB-01..12);
+verify durability, full settlement, bounded backlog and recovery before any performance conclusion; report any
+configuration that cannot reach 2,500 ops/s at SLO under the low-rate rule.
