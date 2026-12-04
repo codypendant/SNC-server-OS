@@ -211,6 +211,7 @@ def judge_marks(acc, total, removed, start, start_ns, end_ns, image_end_ns, read
                       "exist": sum(v is not None for v in got.values()), "must": sum(v[0] for v in acc.values()),
                       "in_doubt": sum(v[2] + v[3] > 0 for v in acc.values()), "reads": reads, "removed": removed,
                       "seen": sum(v[4] is not None for v in acc.values()),
+                      "seen_above_start": sum(v[4] is not None and v[4] > start for v in acc.values()),
                       "seen_above_acked": sum(v[4] is not None and v[4] > v[1] for v in acc.values()), "seen_bad": len(seen), "bad": len(bad), "first": bad[:3]}))
     if image_end_ns != end_ns and not removed:
         return 3
