@@ -3,6 +3,7 @@
 - **Approval:** Codex approved `FREEZE_PROPOSAL.md` revision 3 and PR #216 in its final review
   ([TRACK_B_Freeze_Codex_Review_3.md](TRACK_B_Freeze_Codex_Review_3.md)): "THE TRACK B FREEZE PROPOSAL HAS CODEX
   SIGN-OFF". The thresholds and scope are cody's P-G1 approval of 2026-11-22 ([PR186_Owner_Decisions.md](PR186_Owner_Decisions.md)).
+- **Freeze approved:** Codex approved #217 ([TRACK_B_Criteria_Freeze_Codex_Review.md](TRACK_B_Criteria_Freeze_Codex_Review.md)).
 - **Freeze commit:** `833ef2280d597f409bf12537087f1914e6444fbc` (PR #217, squash-merged to main 2026-12-04). Tree `4ae19f9ddfabd8cc46d35d4801e0d8c0cd0ae345`.
 - **Nothing changed in review:** every open item is set from the reviewed proposal; no threshold, SLO, probe rule or
   tuning choice differs. No comparative number existed at the freeze.
