@@ -44,11 +44,18 @@ def config_mismatch(kind, where, cid, **env):
     return r.returncode != 0 and "config effective" in r.stderr, r
 
 
-base = {"commit": "a", "restate config": ["x"], "resp_bench sha256": "1", "c++": "gcc"}
+base = {"commit": "a", "restate config": ["x"], "resp_bench sha256": "1", "c++": "gcc", "config": "RS-01",
+        "config effective": {"default-num-partitions": "24"}}
 check("compare: identical exits 0", compare(base, base) == 0)
-check("compare: host-built binary differs exits 0", compare(base, dict(base, **{"resp_bench sha256": "2"})) == 0)
-check("compare: invariant field differs exits 1", compare(base, dict(base, commit="b")) == 1)
-check("compare: invariant field missing exits 1", compare(base, {k: v for k, v in base.items() if k != "commit"}) == 1)
+check("compare: host-built binary or commit differs exits 0",
+      compare(base, dict(base, **{"resp_bench sha256": "2", "commit": "b"})) == 0)
+check("compare: invariant field differs exits 1", compare(base, dict(base, **{"restate config": ["y"]})) == 1)
+check("compare: invariant field missing exits 1",
+      compare(base, {k: v for k, v in base.items() if k != "restate config"}) == 1)
+check("compare: null and missing are not equal",
+      compare(dict(base, x=None), base) == 1)
+nocfg = {k: v for k, v in base.items() if not k.startswith("config")}
+check("compare: outputs without the effective configuration exit 1", compare(nocfg, nocfg) == 1)
 
 if sys.argv[1] == "restate":
     rd = os.path.join(ROOT, "bench", "restate")
@@ -69,6 +76,20 @@ else:
           config_mismatch("postgres", pgbin, "PG-03", PG_SETTINGS=json.dumps({"max_connections": "300",
                                                                                "shared_buffers": "8GB"}))[0])
     check("PG-03 with unreadable PG_SETTINGS fails", config_mismatch("postgres", pgbin, "PG-03", PG_SETTINGS="{")[0])
+    check("PG-03 with PG-04's extra wal_buffers fails",
+          config_mismatch("postgres", pgbin, "PG-03", PG_SETTINGS=json.dumps(dict(json.loads(pg05),
+                                                                                    wal_buffers="64MB")))[0])
+    d = tempfile.mkdtemp(prefix="snc-pgshow-")
+    os.makedirs(f"{d}/mnt")
+    if os.geteuid() == 0:
+        subprocess.run(["chown", "-R", "postgres:postgres", d])
+    r = subprocess.run(["python3", "-c", "import sys; sys.path.insert(0, 'bench/durability'); import pg, sys; "
+                        "p, _ = pg.server(sys.argv[1]); pg.stop(p)", pgbin], cwd=ROOT, capture_output=True, text=True,
+                       env=dict(os.environ, DLW_MNT=f"{d}/mnt", PG_SETTINGS=json.dumps({"shared_buffers": "1024MB"})))
+    subprocess.run(["pkill", "-f", f"{d}/mnt/pg"])
+    subprocess.run(["rm", "-rf", d])
+    check("pg.py: a server whose SHOW differs from PG_SETTINGS is refused",
+          r.returncode != 0 and "effective settings" in r.stderr)
     check("PG-03 as configured matches", not config_mismatch("postgres", pgbin, "PG-03", PG_SETTINGS=pg05)[0])
 print("FAIL " + ", ".join(fails) if fails else "PASS")
 sys.exit(1 if fails else 0)

@@ -71,10 +71,15 @@ def server(pgbin):
     while proc.poll() is None and time.time() < deadline:
         if subprocess.run([f"{pgbin}/pg_isready", "-q", "-h", "127.0.0.1", "-p", str(port), "-U", "postgres"]).returncode == 0:
             # The effective configuration must be the requested one (identity.py --config).
-            eff = {k: psql(pgbin, port, "-At", "-c", f"SHOW {k}").strip() for k in tuned}
+            try:
+                eff = {k: psql(pgbin, port, "-At", "-c", f"SHOW {k}").strip() for k in tuned}
+            except BaseException:
+                proc.kill()
+                raise
             if eff != {k: str(v) for k, v in tuned.items()}:
                 proc.kill()
                 sys.exit(f"effective settings {eff} differ from PG_SETTINGS {tuned}")
+            print(f"effective settings: {json.dumps(eff)}", file=sys.stderr)
             return proc, port
         time.sleep(0.2)
     proc.kill()

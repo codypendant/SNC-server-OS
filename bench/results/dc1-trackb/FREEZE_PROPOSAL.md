@@ -2,7 +2,7 @@
 
 **Status: PROPOSED, revision 3, for Codex review.** Revision 3 answers Codex's second HOLD
 (`docs/handoff/TRACK_B_Freeze_Codex_Review_2.md`): effective configuration identity is enforced, and the TB-1 runner
-fails closed. Revision 2: Revision 2 answers Codex's HOLD (`docs/handoff/TRACK_B_Freeze_Codex_Review.md`): outbox workers commit synchronously, the Restate probe read is checked for value and durability, the tuning lists are 36 explicit configurations, and versions are pinned and checked. These values would fill the open items of `CRITERIA.md`. None of them is set until the freeze commit records them there. No thresholds change. All values are set before any comparative number exists. Garnet is excluded from B1 by cody's decision of 2026-12-02.
+fails closed. Revision 2 answers Codex's HOLD (`docs/handoff/TRACK_B_Freeze_Codex_Review.md`): outbox workers commit synchronously, the Restate probe read is checked for value and durability, the tuning lists are 36 explicit configurations, and versions are pinned and checked. These values would fill the open items of `CRITERIA.md`. None of them is set until the freeze commit records them there. No thresholds change. All values are set before any comparative number exists. Garnet is excluded from B1 by cody's decision of 2026-12-02.
 
 **Warm-up and drain.** Each run gets 10 s of warm-up and a drain bound of 10 s after the window, the same for every system. These are the pilot's values (`bench/pilot_plan.json`, `warmup_s`, `drain_s`). A run that does not drain within the bound fails that point.
 
@@ -59,14 +59,16 @@ environment the run gets. For Restate it reads `restate-server --dump-config` an
 and RocksDB memory and every `rocksdb-disable-wal*` false; for PostgreSQL it requires `$PG_SETTINGS` to equal the entry,
 and `pg.py` then checks each setting with `SHOW` on the running server. A wrong or unreadable value fails the
 qualification before any mark. The run's last line records the configuration's effective values and the identity
-output's hash next to the durability result. The TB-1 runner applies the same check for RS-01 on the R640.
+output's hash next to the durability result, and `qualify.yml` uploads it as the `qualification-ID` artifact. The TB-1 runner applies the same check for RS-01 on the R640.
 `tests/test_identity.py` shows that a default left in place, a wrong value, an unknown ID and WAL fsync off all fail.
 
 **Identity on the VMs and the R640.** `bench/identity.py postgres PGBIN` or `restate RESTATE_DIR` prints one JSON object:
 the pinned package versions and upstream binary hashes, which must match, and the hashes of the locally built binaries,
 the compiler, the harness files and `tuning.json`, which are recorded. Every qualification job and every R640 card runs it
-first. `identity.py compare A B` compares two outputs key by key and exits 1 if any field differs other than the
-locally built ones (`c++`, `resp_bench sha256`, `snc-restate sha256`).
+first. `identity.py compare A B` compares two outputs key by key and exits 1 if any field differs or is missing on
+either side, other than the ones that are per host: the checked-out `commit` (the PR merge commit on the VMs, main on the R640)
+and the locally built `c++`, `resp_bench sha256` and `snc-restate sha256`. The harness files, including `identity.py`,
+`dlw.py` and `snc.py`, are compared by hash instead of by commit.
 
 **Restate's settlement probe read.** The probe calls the Acct object's shared `get` handler through the ingress, the
 read Restate offers applications. SQL introspection over the admin API is a debugging interface and is not used. The

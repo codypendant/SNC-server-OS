@@ -5,8 +5,8 @@ negative controls, on the workload of the matching durability.yml step, with
 the configuration's server settings and client connections, and the 8
 client threads of the frozen load shape. First, identity.py --config checks
 the pins and the effective configuration under the run's environment; a
-mismatch fails the qualification. The last line records the configuration
-identity with the durability result.
+mismatch fails the qualification. The last line, also saved as
+qualification-ID.json, records the identity output with the result.
 
 Usage (as root, from the repository root): qualify.py ID PGBIN
 """
@@ -51,12 +51,21 @@ kind, where = ("restate", "bench/restate") if base == "restate" else ("postgres"
 ident = subprocess.run(["python3", "bench/identity.py", kind, where, "--config", ID], env=env, capture_output=True,
                        text=True)
 print(ident.stdout + ident.stderr, flush=True)
+
+
+def record(result, rc):
+    """The qualification record, also saved as qualification-ID.json (uploaded by qualify.yml)."""
+    line = json.dumps({"qualification": ID, "result": result, "dlw_rc": rc, "identity": ident.stdout,
+                       "identity stderr": ident.stderr,
+                       "identity sha256": hashlib.sha256(ident.stdout.encode()).hexdigest()})
+    open(f"qualification-{ID}.json", "w").write(line + "\n")
+    print(line)
+
+
 if ident.returncode:
+    record("IDENTITY MISMATCH", None)
     sys.exit(f"{ID}: identity or effective configuration mismatch, not qualified")
 rc = subprocess.run(["python3", "bench/durability/dlw.py", "run", "--work", work, "--build-replay-log", *dlw,
                      "--check", check, "--", *load], env=env).returncode
-identity = json.loads(ident.stdout)
-print(json.dumps({"qualification": ID, "dlw_rc": rc, "result": "ok" if rc == 0 else "FAILED",
-                  "config effective": identity["config effective"],
-                  "identity sha256": hashlib.sha256(ident.stdout.encode()).hexdigest()}))
+record("ok" if rc == 0 else "FAILED", rc)
 sys.exit(rc)

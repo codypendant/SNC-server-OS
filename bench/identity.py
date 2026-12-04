@@ -14,7 +14,8 @@ from the entry, or cannot be read, is a mismatch.
 Usage: identity.py postgres PGBIN [--config ID] | identity.py restate RESTATE_DIR [--config ID]
        identity.py compare A.json B.json   (two saved outputs, key by key)
 Prints one JSON object; exit 1 on any mismatch. compare exits 1 if any field
-other than the HOST ones (locally built, so they differ by host) differs.
+other than the HOST ones differs or is missing on either side, or if either
+output lacks the effective configuration.
 """
 import hashlib
 import json
@@ -26,7 +27,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PINS = json.load(open(os.path.join(ROOT, "bench", "results", "dc1-trackb", "pins.json")))
 TUNING = json.load(open(os.path.join(ROOT, "bench", "results", "dc1-trackb", "tuning.json")))
-HOST = {"c++", "resp_bench sha256", "snc-restate sha256"}
+# Built or checked out per host. The PR head and main differ in commit; the harness files are compared by hash.
+HOST = {"commit", "c++", "resp_bench sha256", "snc-restate sha256"}
 
 
 def run(*argv, cwd=None, env=None):
@@ -46,8 +48,8 @@ kind, where = sys.argv[1], sys.argv[2]
 if kind == "compare":
     a, b = json.load(open(where)), json.load(open(sys.argv[3]))
     bad = 0
-    for k in sorted(a.keys() | b.keys()):
-        same = a.get(k) == b.get(k)
+    for k in sorted(a.keys() | b.keys() | {"config", "config effective"}):
+        same = k in a and k in b and a[k] == b[k]
         bad += not same and k not in HOST
         print(f"{'same' if same else 'host' if k in HOST else 'DIFF'}  {k}: {a.get(k)} | {b.get(k)}")
     sys.exit(1 if bad else 0)
@@ -58,7 +60,8 @@ got = {"commit": run(*git, "rev-parse", "HEAD"), "dirty": bool(status.stdout.str
        "c++": run("c++", "--version").splitlines()[0]}
 if os.path.exists(os.path.join(ROOT, "build", "resp_bench")):
     got["resp_bench sha256"] = sha(os.path.join(ROOT, "build", "resp_bench"))
-got.update(files("bench/resp_bench.cpp", "bench/results/dc1-trackb/tuning.json"))
+got.update(files("bench/identity.py", "bench/resp_bench.cpp", "bench/results/dc1-trackb/tuning.json",
+                 "bench/durability/dlw.py", "bench/durability/snc.py"))
 if kind == "postgres":
     for pkg in ("postgresql-18", "postgresql-client-18", "postgresql-18-jit", "libpq5", "libpq-dev"):
         got[pkg] = run("dpkg-query", "-W", "-f=${Version}", pkg)

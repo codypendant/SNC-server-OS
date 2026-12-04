@@ -45,6 +45,12 @@ jobs:
         run: python3 tests/test_identity.py postgres /usr/lib/postgresql/18/bin
       - name: Qualify ${{ matrix.id }}
         run: sudo python3 bench/durability/qualify.py ${{ matrix.id }} /usr/lib/postgresql/18/bin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qualification-${{ matrix.id }}
+          path: qualification-${{ matrix.id }}.json
+          if-no-files-found: error
 
   restate:
     runs-on: ubuntu-24.04
@@ -70,3 +76,9 @@ jobs:
         run: python3 tests/test_identity.py restate
       - name: Qualify ${{ matrix.id }}
         run: sudo bash -c "ulimit -n 65536 && python3 bench/durability/qualify.py ${{ matrix.id }} none"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qualification-${{ matrix.id }}
+          path: qualification-${{ matrix.id }}.json
+          if-no-files-found: error

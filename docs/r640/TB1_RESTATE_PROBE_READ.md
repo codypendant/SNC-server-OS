@@ -54,14 +54,14 @@ cmake --build build -j 8 --target resp_bench && ls -l build/resp_bench bench/res
 `bench/restate/tb1_run.sh` runs the identity check for RS-01, then 2,500 and then 5,000 ops/s, with Restate and its
 service on the 8 PILOT-L server cores and resp_bench on the client cores. It fails closed: the first failed identity
 check, load, conservation check or drain stops it, `status.txt` ends with `INCOMPLETE` and why, and it exits with the
-load's status. Only when both points pass does `status.txt` end with `COMPLETE`. It keeps every log and never deletes
+load's status. It refuses an earlier `status.txt` or scratch directory and leaves them as they are, and it writes the
+identity output and `env.txt` to `$OUT`. Only when both points pass does `status.txt` end with `COMPLETE`. It keeps every log and never deletes
 the scratch data. It runs detached, so it survives this shell.
 ```bash
 cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read
-test -e "$OUT/status.txt" && { echo "EARLIER RESULTS EXIST, stop"; exit 1; }
-mkdir -p "$OUT" /srv/snc-data/dc1-tb1; { date -u; uname -r; git log --oneline -1; } > "$OUT/env.txt"
-setsid nohup bash -c 'bench/restate/tb1_run.sh "$0" /srv/snc-data/dc1-tb1; echo "runner exit $?" >> "$0/status.txt"' "$OUT" \
-  > /srv/snc-data/dc1-tb1/run.log 2>&1 < /dev/null &
+if test -e "$OUT/status.txt" || test -e /srv/snc-data/dc1-tb1; then echo "EARLIER RESULTS EXIST, stop"; else
+  setsid nohup bench/restate/tb1_run.sh "$OUT" /srv/snc-data/dc1-tb1 > /srv/snc-data/dc1-tb1.run.log 2>&1 < /dev/null &
+fi
 sleep 10; cat "$OUT/status.txt" 2>/dev/null; pgrep -af '[r]estate-server|[r]esp_bench' | cut -c1-120
 ```
 Stop and report if `status.txt` already shows `INCOMPLETE`.
@@ -69,7 +69,7 @@ Stop and report if `status.txt` already shows `INCOMPLETE`.
 Check progress every 10 minutes with this block until `status.txt` ends with a `runner exit` line:
 ```bash
 cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read
-date -u; cat "$OUT/status.txt" 2>/dev/null; tail -c 300 /srv/snc-data/dc1-tb1/run.log; pgrep -af '[r]esp_bench' | cut -c1-80
+date -u; cat "$OUT/status.txt" 2>/dev/null; tail -c 300 /srv/snc-data/dc1-tb1.run.log; pgrep -af '[r]esp_bench' | cut -c1-80
 ```
 
 ## 5. Summary
@@ -88,7 +88,8 @@ if pgrep -af '[r]estate-server|[s]nc-restate|[r]esp_bench|[t]b1_run.sh'; then
   echo "LEFT RUNNING, killing"; pkill -f '[r]estate-server|[s]nc-restate|[r]esp_bench|[t]b1_run.sh'; sleep 5
 fi
 pgrep -af '[r]estate-server|[s]nc-restate|[r]esp_bench' || echo "nothing running"; du -sh /srv/snc-data/dc1-tb1
-cd /home/claude/snc-server-os && git checkout -b r640-dc1-tb1 && git add bench/results/dc1-trackb/tb1-r640-restate-read \
+cd /home/claude/snc-server-os && cp /srv/snc-data/dc1-tb1.run.log bench/results/dc1-trackb/tb1-r640-restate-read/run.log
+git checkout -b r640-dc1-tb1 && git add bench/results/dc1-trackb/tb1-r640-restate-read \
   && git commit -m "dc1 TB-1: R640 Restate settlement probe read under the B2 workload" && git push -u origin r640-dc1-tb1
 ```
 Report to cody:
