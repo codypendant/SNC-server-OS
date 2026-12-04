@@ -25,7 +25,7 @@ cd "$(git rev-parse --show-toplevel)" && git checkout r640-dc1-screen-rs && git 
 ```
 ```bash
 cd "$(git rev-parse --show-toplevel)"; OUT=bench/results/dc1-trackb/screen-r640-rs
-test -e "$OUT/status.txt" || cp /srv/snc-data/dc1-screen-rs/report/* "$OUT/" 2>/dev/null || { mkdir -p "$OUT" && cp /srv/snc-data/dc1-screen-rs/report/* "$OUT/"; }
+mkdir -p "$OUT"; test -e "$OUT/status.txt" || cp /srv/snc-data/dc1-screen-rs/report/* "$OUT/"
 cp /srv/snc-data/dc1-screen-rs.run.log "$OUT/run.log"; cp /srv/snc-data/dc1-screen-rs.blk.log "$OUT/blk.log"
 cp /srv/snc-data/dc1-screen-rs.idle.txt "$OUT/blk-idle.txt"
 git checkout -b r640-dc1-screen-rs && git add "$OUT" \
