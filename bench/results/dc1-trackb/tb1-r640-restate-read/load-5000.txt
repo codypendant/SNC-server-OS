@@ -1,0 +1,16 @@
+resp_bench threads=8 conns=64 depth=1024/thread
+load: 1001024 objects in 119.80s
+run: transfer=100% reads=50% of the rest  seconds=300.00
+  ops/s 3447  errors 0
+  rejected 0 (0.0000% of ops)
+  total latency ns  n 1034190  p50 49392123904  p95 96636764160  p99 100931731456  p99.9 103079215104  max 106203689541
+  read latency ns  n 0  p50 0  p95 0  p99 0  p99.9 0  max 0
+  deposit latency ns  n 0  p50 0  p95 0  p99 0  p99.9 0  max 0
+  transfer latency ns  n 1034190  p50 49392123904  p95 96636764160  p99 100931731456  p99.9 103079215104  max 106203689541
+  probe read latency ns  n 2145  p50 49392123904  p95 96636764160  p99 98784247808  p99.9 100931731456  max 101642167144
+rate: offered 5000 ops/s  warmup 10.00s  window 300.00s  drain limit 10.00s
+  scheduled_in_window 1500000  issued_by_end 1058838  completed_in_window 1000648  achieved 3335 ops/s
+  in_flight_at_end 8190  late_over_1ms 1062568  lateness p99 98784247808 ns
+  drained no
+probe: pct 0.2000  slo_us 10000  grace_us 1000  accounts 1024  probed 2146  misses 2146  miss_pct 100.0000  skipped 0  reads 2146
+verify: 1001024 accounts, 16175 mismatches  scans 2  in_doubt 0  sum 1001024000000000000 expected 1001024000000000000: FAILED
