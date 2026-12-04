@@ -1,10 +1,12 @@
 # R640 card TB-1: Restate's settlement probe read under the B2 workload
 
-For Claude Code on the R640. Run exactly these steps, in order, and nothing else. Run every block with the Bash
+For Claude Code on the R640, started inside the lab's checkout of codypendant/SNC-server-OS (every block starts with
+`cd "$(git rev-parse --show-toplevel)"`, so the path and the user are whatever that checkout uses). Run exactly these steps, in order, and nothing else. Run every block with the Bash
 timeout set to 600000 ms. Do not tune Restate, change any flag, or run any other benchmark. If a step fails, stop and
 report the output.
 
-**Before.** Run this card only after card TB-ID (`docs/r640/TB_IDENTITY.md`) reported 36 of 36 ok.
+**Before.** Run this card only after card TB-ID (`docs/r640/TB_IDENTITY.md`) reported 36 of 36 ok. It did on
+2026-12-04 (`bench/results/dc1-trackb/TBID_RESULT.md`).
 
 **Why.** Restate's settlement probe (`docs/DIRECTION_COMPARISON_PLAN.md` 4.1) reads the target account with a call to
 the Acct object's shared `get` handler through the ingress (`bench/results/dc1-trackb/FREEZE_PROPOSAL.md`). Durability is
@@ -25,14 +27,16 @@ directory in the repo. Do not touch the old VMFS HDD or any other device.
 
 ## 1. Update and check nothing is running
 ```bash
-cd /home/claude/snc-server-os && git status --short && git fetch origin && git checkout main && git pull --ff-only \
+cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch origin && git checkout main && git pull --ff-only \
   && git log --oneline -1 && grep -q "B2 workload" docs/r640/TB1_RESTATE_PROBE_READ.md && echo "card current"
+git remote get-url origin; test -O .git && echo "checkout owned by $(id -un)"; command -v pkg-config || echo "NO pkg-config"
 findmnt /srv/snc-data
 pgrep -af '[s]nc_server|[n]et_bench|[r]esp_bench|[r]estate|[p]ostgres|[f]io( |$)' || echo "nothing running"
 for p in 18080 19070 15122 19080; do (echo > /dev/tcp/127.0.0.1/$p) 2>/dev/null && echo "port $p IN USE"; done; echo ports checked
 ```
 The brackets in the patterns keep `pgrep -f` from matching the shell that runs it.
-Stop and report if `git status` lists any change, the checkout or pull fails, `card current` is missing,
+Stop and report if `git status` lists any change, the remote is not codypendant/SNC-server-OS, the checkout is not
+owned by this user, `pkg-config` is missing (TB-ID installs it), the checkout or pull fails, `card current` is missing,
 `/srv/snc-data` is not a mounted device, anything is running, or any port is in use.
 
 ## 2. Rust toolchain (user-local, only if missing)
@@ -46,7 +50,7 @@ test -x ~/.cargo/bin/cargo || curl -sSf https://sh.rustup.rs | sh -s -- -y --pro
 
 ## 3. Build (Restate 1.8.1 is checked by sha256 in build.sh)
 ```bash
-cd /home/claude/snc-server-os
+cd "$(git rev-parse --show-toplevel)"
 bench/restate/build.sh && bench/restate/bin/restate-server --version
 test -f build/CMakeCache.txt || cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build -j 8 --target resp_bench && ls -l build/resp_bench bench/restate/target/release/snc-restate
@@ -60,7 +64,7 @@ load's status. It refuses an earlier `status.txt` or scratch directory and leave
 identity output and `env.txt` to `$OUT`. Only when both points pass does `status.txt` end with `COMPLETE`. It keeps every log and never deletes
 the scratch data. It runs detached, so it survives this shell.
 ```bash
-cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read
+cd "$(git rev-parse --show-toplevel)"; OUT=bench/results/dc1-trackb/tb1-r640-restate-read
 if test -e "$OUT/status.txt" || test -e /srv/snc-data/dc1-tb1; then echo "EARLIER RESULTS EXIST, stop"; else
   setsid nohup bench/restate/tb1_run.sh "$OUT" /srv/snc-data/dc1-tb1 > /srv/snc-data/dc1-tb1.run.log 2>&1 < /dev/null &
 fi
@@ -70,13 +74,13 @@ Stop and report if `status.txt` already shows `INCOMPLETE`.
 
 Check progress every 10 minutes with this block until `status.txt` ends with a `runner exit` line:
 ```bash
-cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read
+cd "$(git rev-parse --show-toplevel)"; OUT=bench/results/dc1-trackb/tb1-r640-restate-read
 date -u; cat "$OUT/status.txt" 2>/dev/null; tail -c 300 /srv/snc-data/dc1-tb1.run.log; pgrep -af '[r]esp_bench' | cut -c1-80
 ```
 
 ## 5. Summary
 ```bash
-cd /home/claude/snc-server-os; OUT=bench/results/dc1-trackb/tb1-r640-restate-read; cat "$OUT/status.txt"
+cd "$(git rev-parse --show-toplevel)"; OUT=bench/results/dc1-trackb/tb1-r640-restate-read; cat "$OUT/status.txt"
 grep -q '^COMPLETE$' "$OUT/status.txt" && echo "TB-1 COMPLETE" || echo "TB-1 INCOMPLETE"
 for R in 2500 5000; do test -e "$OUT/load-$R.txt" || continue; echo "== $R"
   grep -E '^load:|ops/s|errors|probe|transfer latency|drained|scheduled|verify' "$OUT/load-$R.txt"
@@ -90,10 +94,13 @@ if pgrep -af '[r]estate-server|[s]nc-restate|[r]esp_bench|[t]b1_run.sh'; then
   echo "LEFT RUNNING, killing"; pkill -f '[r]estate-server|[s]nc-restate|[r]esp_bench|[t]b1_run.sh'; sleep 5
 fi
 pgrep -af '[r]estate-server|[s]nc-restate|[r]esp_bench' || echo "nothing running"; du -sh /srv/snc-data/dc1-tb1
-cd /home/claude/snc-server-os && cp /srv/snc-data/dc1-tb1.run.log bench/results/dc1-trackb/tb1-r640-restate-read/run.log
+cd "$(git rev-parse --show-toplevel)" && cp /srv/snc-data/dc1-tb1.run.log bench/results/dc1-trackb/tb1-r640-restate-read/run.log
 git checkout -b r640-dc1-tb1 && git add bench/results/dc1-trackb/tb1-r640-restate-read \
-  && git commit -m "dc1 TB-1: R640 Restate settlement probe read under the B2 workload" && git push -u origin r640-dc1-tb1
+  && git -c user.name="R640 lab $(id -un)" -c user.email="$(id -un)@r640.invalid" \
+  commit -m "dc1 TB-1: R640 Restate settlement probe read under the B2 workload" && git push -u origin r640-dc1-tb1
+git checkout main
 ```
+The `-c` options give the commit an author when the checkout has no git user set; they change no git config.
 Report to cody:
 - `TB-1 COMPLETE` or `TB-1 INCOMPLETE`, and `status.txt`;
 - the full step-5 output;

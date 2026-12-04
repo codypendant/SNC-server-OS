@@ -1,6 +1,7 @@
 # R640 card TB-ID: Track B executable and configuration identity
 
-For Claude Code on the R640. Run exactly these steps, in order, and nothing else. Run every block with the Bash
+For Claude Code on the R640, started inside the lab's checkout of codypendant/SNC-server-OS (every block starts with
+`cd "$(git rev-parse --show-toplevel)"`, so the path and the user are whatever that checkout uses). Run exactly these steps, in order, and nothing else. Run every block with the Bash
 timeout set to 600000 ms. Do not tune anything, change any flag, or run any benchmark. If a step fails, stop and report
 the output.
 
@@ -19,15 +20,16 @@ or any other device.
 
 ## 1. Update and check nothing is running
 ```bash
-cd /home/claude/snc-server-os && git status --short && git fetch origin && git checkout main && git pull --ff-only \
+cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch origin && git checkout main && git pull --ff-only \
   && git log --oneline -1 && git merge-base --is-ancestor 833ef2280d597f409bf12537087f1914e6444fbc HEAD && echo "freeze present" \
   && test -f bench/r640_identity.py && echo "card current"
-id -un; lsb_release -cs; findmnt /srv/snc-data
+git remote get-url origin; test -O .git && echo "checkout owned by $(id -un)"; command -v pkg-config || echo "NO pkg-config"
+lsb_release -cs; findmnt /srv/snc-data
 pgrep -af '[s]nc_server|[n]et_bench|[r]esp_bench|[r]estate|[p]ostgres|[f]io( |$)' || echo "nothing running"
 test -e /srv/snc-data/dc1-tbid && echo "EARLIER SCRATCH EXISTS" || echo "scratch free"
 ```
 Stop and report if `git status` lists any change, the checkout or pull fails, `freeze present` or `card current` is
-missing, the user is not `claude`, the release is not `noble`, `/srv/snc-data` is not a mounted device, anything is running, or the scratch
+missing, the remote is not codypendant/SNC-server-OS, the checkout is not owned by this user, the release is not `noble`, `/srv/snc-data` is not a mounted device, anything is running, or the scratch
 directory exists.
 
 ## 2. Rust toolchain (user-local, only if missing)
@@ -41,15 +43,15 @@ test -x ~/.cargo/bin/cargo || curl -sSf https://sh.rustup.rs | sh -s -- -y --pro
 before PostgreSQL is installed. apt runs non-interactively, so no prompt can swallow pasted lines. The five packages
 are held at the pinned versions afterwards.
 ```bash
-cd /home/claude/snc-server-os && export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l \
-  && sudo -E apt-get update -q && sudo -E apt-get install -y -q -o Dpkg::Options::=--force-confold postgresql-common \
+cd "$(git rev-parse --show-toplevel)" && export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l \
+  && sudo -E apt-get update -q && sudo -E apt-get install -y -q -o Dpkg::Options::=--force-confold postgresql-common pkg-config \
   && { grep -q '^create_main_cluster = false' /etc/postgresql-common/createcluster.conf \
        || echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf; } \
   && pg_conftool /etc/postgresql-common/createcluster.conf show -bs create_main_cluster
 ```
 Stop and report unless the last line printed is `off`.
 ```bash
-cd /home/claude/snc-server-os && export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+cd "$(git rev-parse --show-toplevel)" && export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 V=$(python3 -c "import json; print(json.load(open('bench/results/dc1-trackb/pins.json'))['postgresql-18'])")
 L=$(python3 -c "import json; print(json.load(open('bench/results/dc1-trackb/pins.json'))['libpq5'])")
 sudo -E /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
@@ -66,9 +68,10 @@ Stop and report if the install fails, a version differs from `pins.json`, `pg_ls
 process runs.
 
 ## 4. Build (Restate 1.8.1 is checked by sha256 in build.sh)
-`-U '*LIBPQ*'` makes CMake look for the newly installed libpq again.
+`-U '*LIBPQ*'` makes CMake look for the newly installed libpq again. CMake finds libpq through `pkg-config` (step 3
+installs it); without it resp_bench builds without libpq and `ldd` below shows none.
 ```bash
-cd /home/claude/snc-server-os
+cd "$(git rev-parse --show-toplevel)" && command -v pkg-config
 bench/restate/build.sh && bench/restate/bin/restate-server --version
 test -f build/CMakeCache.txt || cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake -S . -B build -U '*LIBPQ*' && cmake --build build -j 8 --target resp_bench
@@ -79,7 +82,7 @@ Stop and report if a build fails, `ldd` shows no libpq, or `git status` lists an
 
 ## 5. Identity of all 36 configurations
 ```bash
-cd /home/claude/snc-server-os; S=/srv/snc-data/dc1-tbid
+cd "$(git rev-parse --show-toplevel)"; S=/srv/snc-data/dc1-tbid
 if test -e "$S"; then echo "EARLIER SCRATCH EXISTS, stop"; else
   python3 bench/r640_identity.py "$S" /usr/lib/postgresql/18/bin > /srv/snc-data/dc1-tbid.log 2>&1
   echo "exit $?" >> /srv/snc-data/dc1-tbid.log
@@ -90,10 +93,11 @@ cat /srv/snc-data/dc1-tbid.log
 
 ## 6. Keep the evidence and report
 ```bash
-cd /home/claude/snc-server-os; R=bench/results/dc1-trackb/tbid-r640
+cd "$(git rev-parse --show-toplevel)"; R=bench/results/dc1-trackb/tbid-r640
 mkdir -p "$R" && cp /srv/snc-data/dc1-tbid/* /srv/snc-data/dc1-tbid.log "$R/" \
   && git checkout -b r640-dc1-tbid && git add "$R" \
-  && git commit -m "dc1 TB-ID: R640 identity of the 36 Track B configurations" && git push -u origin r640-dc1-tbid
+  && git -c user.name="R640 lab $(id -un)" -c user.email="$(id -un)@r640.invalid" \
+  commit -m "dc1 TB-ID: R640 identity of the 36 Track B configurations" && git push -u origin r640-dc1-tbid
 git checkout main
 ```
 Report to cody:

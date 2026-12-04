@@ -96,7 +96,7 @@ from the job logs; "VM identity output sha256" is the hash that record carries, 
 - The comparative run commands are set by the campaign cards, under `CRITERIA.md`.
 
 ## Gates before any decisive B1/B2 run
-1. R640 identity: TB-ID reports 36 of 36 ok. Not run yet.
+1. R640 identity: TB-ID reports 36 of 36 ok. PASSED 2026-12-04, see `bench/results/dc1-trackb/TBID_RESULT.md`.
 2. TB-1, Restate's probe read under the B2 workload on the R640. Not run yet; its result is reported, not used to pick a read.
 3. Each configuration's 10 s `blktrace` sample showing flush or FUA requests, at its first R640 run.
 4. The limitations listed in `CRITERIA.md` stay attached to every result.
