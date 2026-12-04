@@ -22,12 +22,12 @@ or any other device.
 cd /home/claude/snc-server-os && git status --short && git fetch origin && git checkout main && git pull --ff-only \
   && git log --oneline -1 && git merge-base --is-ancestor 833ef2280d597f409bf12537087f1914e6444fbc HEAD && echo "freeze present" \
   && test -f bench/r640_identity.py && echo "card current"
-lsb_release -cs; findmnt /srv/snc-data
+id -un; lsb_release -cs; findmnt /srv/snc-data
 pgrep -af '[s]nc_server|[n]et_bench|[r]esp_bench|[r]estate|[p]ostgres|[f]io( |$)' || echo "nothing running"
 test -e /srv/snc-data/dc1-tbid && echo "EARLIER SCRATCH EXISTS" || echo "scratch free"
 ```
 Stop and report if `git status` lists any change, the checkout or pull fails, `freeze present` or `card current` is
-missing, the release is not `noble`, `/srv/snc-data` is not a mounted device, anything is running, or the scratch
+missing, the user is not `claude`, the release is not `noble`, `/srv/snc-data` is not a mounted device, anything is running, or the scratch
 directory exists.
 
 ## 2. Rust toolchain (user-local, only if missing)
@@ -37,24 +37,33 @@ test -x ~/.cargo/bin/cargo || curl -sSf https://sh.rustup.rs | sh -s -- -y --pro
 ```
 
 ## 3. PostgreSQL 18.7 at the pinned versions, with no cluster
-`create_main_cluster = false` stops the package from creating and starting a server.
+`create_main_cluster = false` stops the package from creating and starting a server; `pg_conftool` must report it off
+before PostgreSQL is installed. apt runs non-interactively, so no prompt can swallow pasted lines. The five packages
+are held at the pinned versions afterwards.
 ```bash
-cd /home/claude/snc-server-os
-sudo apt-get update -q && sudo apt-get install -y -q postgresql-common
-grep -q '^create_main_cluster = false' /etc/postgresql-common/createcluster.conf \
-  || echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf
-sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+cd /home/claude/snc-server-os && export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l \
+  && sudo -E apt-get update -q && sudo -E apt-get install -y -q -o Dpkg::Options::=--force-confold postgresql-common \
+  && { grep -q '^create_main_cluster = false' /etc/postgresql-common/createcluster.conf \
+       || echo 'create_main_cluster = false' | sudo tee -a /etc/postgresql-common/createcluster.conf; } \
+  && pg_conftool /etc/postgresql-common/createcluster.conf show -bs create_main_cluster
+```
+Stop and report unless the last line printed is `off`.
+```bash
+cd /home/claude/snc-server-os && export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 V=$(python3 -c "import json; print(json.load(open('bench/results/dc1-trackb/pins.json'))['postgresql-18'])")
 L=$(python3 -c "import json; print(json.load(open('bench/results/dc1-trackb/pins.json'))['libpq5'])")
-apt-cache show "postgresql-18=$V" > /dev/null 2>&1 || {
-  echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt-archive.postgresql.org/pub/repos/apt noble-pgdg-archive main" \
-    | sudo tee /etc/apt/sources.list.d/pgdg-archive.list; sudo apt-get update -q; }
-sudo apt-get install -y -q --allow-downgrades "postgresql-18=$V" "postgresql-client-18=$V" "postgresql-18-jit=$V" \
-  "libpq5=$L" "libpq-dev=$L"
+sudo -E /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+  && { apt-cache show "postgresql-18=$V" "libpq5=$L" > /dev/null 2>&1 || {
+       echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt-archive.postgresql.org/pub/repos/apt noble-pgdg-archive main" \
+         | sudo tee /etc/apt/sources.list.d/pgdg-archive.list && sudo -E apt-get update -q; }; } \
+  && sudo -E apt-get install -y -q --allow-downgrades -o Dpkg::Options::=--force-confold "postgresql-18=$V" \
+       "postgresql-client-18=$V" "postgresql-18-jit=$V" "libpq5=$L" "libpq-dev=$L" \
+  && sudo apt-mark hold postgresql-18 postgresql-client-18 postgresql-18-jit libpq5 libpq-dev
 dpkg-query -W postgresql-18 postgresql-client-18 postgresql-18-jit libpq5 libpq-dev
 pg_lsclusters; pgrep -af '[p]ostgres' || echo "no postgres running"
 ```
-Stop and report if the install fails, `pg_lsclusters` lists a cluster, or a postgres process runs.
+Stop and report if the install fails, a version differs from `pins.json`, `pg_lsclusters` lists a cluster, or a postgres
+process runs.
 
 ## 4. Build (Restate 1.8.1 is checked by sha256 in build.sh)
 `-U '*LIBPQ*'` makes CMake look for the newly installed libpq again.

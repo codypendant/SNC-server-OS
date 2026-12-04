@@ -37,7 +37,9 @@
 The 36 entries of `tuning.json`. "Entry sha256" is the sha256 of the entry as canonical JSON
 (`json.dumps(entry, sort_keys=True, separators=(",", ":"))`). Each passed the dm-log-writes qualification (20 positive
 marks, negative controls rejected, 8 client threads) on GitHub VMs at PR #216 head `b2b36048`, whose harness files have
-the same hashes as at the freeze commit. The qualification record of each, with its full `identity.py --config` output
+the same hashes as at the freeze commit (the records' `commit`, `b05c3ffe`, is GitHub's test merge of `b2b36048` into
+`96ae08f8`). RS-09 and RS-12 overloaded the VM on their first attempt (the load did not drain) and passed on their one
+allowed rerun, which is what the records hold (`CRITERIA.md`, limitations). The qualification record of each, with its full `identity.py --config` output
 (dirty false, effective configuration equal to the entry), is `bench/results/dc1-trackb/qualification/ID.json`, taken
 from the job logs; "VM identity output sha256" is the hash that record carries, checked against its output.
 
@@ -97,3 +99,7 @@ from the job logs; "VM identity output sha256" is the hash that record carries, 
 2. TB-1, Restate's probe read under the B2 workload on the R640. Not run yet; its result is reported, not used to pick a read.
 3. Each configuration's 10 s `blktrace` sample showing flush or FUA requests, at its first R640 run.
 4. The limitations listed in `CRITERIA.md` stay attached to every result.
+
+Known gap in `identity.py` (hash-frozen, so not changed here): its Restate `restate config` lines include any
+`--dump-config` line containing "wal", which also catches `no-proxy = ...` copied from `NO_PROXY`. A host whose
+`NO_PROXY` contains "wal" would show a false DIFF, which fails closed.
