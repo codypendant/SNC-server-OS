@@ -1,6 +1,7 @@
 # Track B CRITERIA.md: proposed values for the open items
 
-**Status: PROPOSED, revision 3, for Codex review.** Revision 3 answers Codex's second HOLD
+**Status: ACCEPTED (Codex final review, `docs/handoff/TRACK_B_Freeze_Codex_Review_3.md`); the values are recorded in
+`CRITERIA.md` by the freeze commit. Revision 3.** Revision 3 answers Codex's second HOLD
 (`docs/handoff/TRACK_B_Freeze_Codex_Review_2.md`): effective configuration identity is enforced, and the TB-1 runner
 fails closed. Revision 2 answers Codex's HOLD (`docs/handoff/TRACK_B_Freeze_Codex_Review.md`): outbox workers commit synchronously, the Restate probe read is checked for value and durability, the tuning lists are 36 explicit configurations, and versions are pinned and checked. These values would fill the open items of `CRITERIA.md`. None of them is set until the freeze commit records them there. No thresholds change. All values are set before any comparative number exists. Garnet is excluded from B1 by cody's decision of 2026-12-02.
 

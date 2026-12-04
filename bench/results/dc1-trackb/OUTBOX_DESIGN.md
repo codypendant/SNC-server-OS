@@ -1,6 +1,6 @@
 # PostgreSQL transactional outbox for B2: proposed example design
 
-**Status: PROPOSED.** This fills the CRITERIA.md open item "The PostgreSQL outbox example design". The freeze commit sets it after Codex reviews it. Nothing comparative has been run.
+**Status: FROZEN** with `CRITERIA.md` (Codex approved, `docs/handoff/TRACK_B_Freeze_Codex_Review_3.md`). This fills the CRITERIA.md open item "The PostgreSQL outbox example design". Nothing comparative has been run.
 
 **Code.** `bench/postgres/outbox.sql`, on top of `schema.sql`.
 
