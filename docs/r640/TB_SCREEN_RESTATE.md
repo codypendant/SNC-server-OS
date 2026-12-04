@@ -20,8 +20,10 @@ decides nothing about B2.
 **Runs.** For each configuration: `identity.py --config` under its settings (fails closed), then the load (1M
 accounts, then 10 s warm-up, 30 s window, 10 s drain bound, all transfers), with a root sampler taking the 10 s
 `blktrace` sample 20 s after the load starts, while the accounts are being created through Restate. A load that exits
-nonzero is recorded and the screens go on. An identity mismatch, a missing server log, or a sample that is missing or
-shows no flush or FUA request stops the run with `INCOMPLETE`.
+nonzero is recorded as `screen none` and the screens go on; that configuration cannot count and its blktrace gate is
+not met. An identity mismatch, a missing server log or sample, or, after a clean load, no throughput or a sample with
+no flush or FUA request stops the run with `INCOMPLETE`. The data disk is ext4, whose journal commits (process `jbd2`)
+also flush, so the sample records flush and FUA requests by issuing process, and step 2 records an idle baseline.
 
 **Time.** About 3 to 5 minutes per configuration, so 40 to 60 minutes in all. Creating the 1M accounts took 120 s at
 64 connections per thread in TB-1.
@@ -36,8 +38,9 @@ cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch origin 
   && git log --oneline -1 && grep -q "TB-S1" docs/r640/TB_SCREEN_RESTATE.md && echo "card current"
 git remote get-url origin; test -O .git && echo "checkout owned by $(id -un)"; command -v pkg-config || echo "NO pkg-config"
 findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data; du -sh /srv/snc-data/dc1-tb1
-ls -d /srv/snc-data/dc1-screen-rs* bench/results/dc1-trackb/screen-r640-restate 2>/dev/null && echo "EARLIER SCREEN EXISTS"
-pgrep -af '[s]nc_server|[n]et_bench|[r]esp_bench|[r]estate|[p]ostgres|[f]io( |$)|[b]lktrace|[b]lk_sample' || echo "nothing running"
+for p in /srv/snc-data/dc1-screen-rs /srv/snc-data/dc1-screen-rs.run.log /srv/snc-data/dc1-screen-rs.blk.log \
+  /srv/snc-data/dc1-screen-rs.idle.txt bench/results/dc1-trackb/screen-r640-rs; do test -e "$p" && echo "EARLIER SCREEN EXISTS: $p"; done
+pgrep -af '[s]nc_server|[n]et_bench|[r]esp_bench|[r]estate|[p]ostgres|[f]io( |$)|[b]lktrace|^/bin/bash bench/[b]lk_sample' || echo "nothing running"
 for p in 18080 19070 15122 19080; do (echo > /dev/tcp/127.0.0.1/$p) 2>/dev/null && echo "port $p IN USE"; done; echo ports checked
 ```
 The brackets in the patterns keep `pgrep -f` from matching the shell that runs it.
@@ -52,10 +55,14 @@ cd "$(git rev-parse --show-toplevel)" && export DEBIAN_FRONTEND=noninteractive N
 SRC=$(findmnt -no SOURCE /srv/snc-data); P=$(lsblk -no PKNAME "$SRC" | head -1); DEV=/dev/${P:-${SRC#/dev/}}
 echo "data device $DEV"; lsblk -dno NAME,MODEL,SIZE,ROTA "$DEV"
 mountpoint -q /sys/kernel/debug || sudo mount -t debugfs none /sys/kernel/debug
-sudo blktrace -d "$DEV" -w 2 -o - | blkparse -q -i - -f '%a %d\n' | awk '{n++} END {print "blktrace test events", n+0}'
+sudo -n true && echo "sudo ok" || echo "NO SUDO"
+sudo -n blktrace -d "$DEV" -w 10 -o - | blkparse -q -i - -f '%a %d %C\n' \
+  | awk '$1 == "Q" { n++; if ($2 ~ /F/) { f++; by[$3]++ } } END { printf "queued %d\nflush_or_fua %d\n", n, f; for (c in by) printf "by %s %d\n", c, by[c] }' \
+  | tee /srv/snc-data/dc1-screen-rs.idle.txt
 ```
-Stop and report if the install fails, the model is not the Samsung `ARFX3840` data SSD, or the test prints no
-`blktrace test events` line. A count of 0 is fine here (nothing is writing).
+This is the idle baseline: 10 s of the data disk with nothing of ours running. Stop and report if the install fails,
+the model is not the Samsung `ARFX3840` data SSD, `NO SUDO` is printed (the sampler needs `sudo` without a prompt),
+or no `queued` line is printed. Any counts are fine here; they are recorded next to the screens.
 
 ## 3. Build (as TB-1; Restate 1.8.1 is checked by sha256 in build.sh)
 ```bash
@@ -71,16 +78,20 @@ cmake --build build -j 8 --target resp_bench && ls -l build/resp_bench bench/res
 It ends after RS-12 or when the runner exits. `bench/restate/screen_run.sh` runs everything else as this user and
 writes to the scratch directory; the results directory is filled only when it ends.
 ```bash
-cd "$(git rev-parse --show-toplevel)"; S=/srv/snc-data/dc1-screen-rs; OUT=bench/results/dc1-trackb/screen-r640-restate
+cd "$(git rev-parse --show-toplevel)"; S=/srv/snc-data/dc1-screen-rs; OUT=bench/results/dc1-trackb/screen-r640-rs
 SRC=$(findmnt -no SOURCE /srv/snc-data); P=$(lsblk -no PKNAME "$SRC" | head -1); DEV=/dev/${P:-${SRC#/dev/}}
 IDS="RS-01 RS-02 RS-03 RS-04 RS-05 RS-06 RS-07 RS-08 RS-09 RS-10 RS-11 RS-12"
-if test -e "$S" || test -e "$OUT"; then echo "EARLIER RESULTS EXIST, stop"; else
-  sudo -v && sudo setsid nohup bench/blk_sample.sh "$S" "$DEV" $IDS > "$S.blk.log" 2>&1 < /dev/null &
-  sleep 2; setsid nohup bench/restate/screen_run.sh "$OUT" "$S" > "$S.run.log" 2>&1 < /dev/null &
+if test -e "$S" || test -e "$OUT"; then echo "EARLIER RESULTS EXIST, stop"
+elif ! sudo -n true; then echo "NO SUDO, stop"; else
+  setsid nohup bench/restate/screen_run.sh "$OUT" "$S" > "$S.run.log" 2>&1 < /dev/null &
+  sleep 2; sudo -n setsid nohup bench/blk_sample.sh "$S" "$DEV" $IDS > "$S.blk.log" 2>&1 < /dev/null &
 fi
-sleep 30; cat "$S/report/status.txt" 2>/dev/null; pgrep -af '[b]lk_sample|[s]creen_run|[r]estate-server' | cut -c1-120
+sleep 30; cat "$S/report/status.txt" 2>/dev/null
+pgrep -af '^/bin/bash bench/[b]lk_sample.sh' >/dev/null && echo "sampler running" || echo "SAMPLER NOT RUNNING"
+pgrep -af '^/bin/bash bench/restate/[s]creen_run.sh' >/dev/null && echo "runner running" || echo "RUNNER NOT RUNNING"
 ```
-Stop and report if `status.txt` already shows `INCOMPLETE`, or `blk_sample.sh` or `screen_run.sh` is not running.
+Stop and report if `status.txt` already shows `INCOMPLETE`, or either line says `NOT RUNNING`. If only the sampler is
+missing, the runner stops itself at RS-01 with `no blktrace sample`.
 
 Check progress every 10 minutes with this block until `status.txt` ends with a `runner exit` line:
 ```bash
@@ -90,7 +101,7 @@ pgrep -af '[r]esp_bench' | cut -c1-80
 
 ## 5. Summary
 ```bash
-cd "$(git rev-parse --show-toplevel)"; OUT=bench/results/dc1-trackb/screen-r640-restate; cat "$OUT/status.txt"
+cd "$(git rev-parse --show-toplevel)"; OUT=bench/results/dc1-trackb/screen-r640-rs; cat "$OUT/status.txt"
 grep -q '^COMPLETE$' "$OUT/status.txt" && echo "TB-S1 COMPLETE" || echo "TB-S1 INCOMPLETE"
 for f in "$OUT"/blk-RS-*.txt; do echo "$(basename "$f"): $(tr '\n' ' ' < "$f")"; done
 for f in "$OUT"/rate-RS-*.txt; do echo "$(basename "$f"): $(cat "$f")"; done
@@ -106,8 +117,9 @@ if pgrep -af '[r]estate-server|[s]nc-restate|[r]esp_bench|[s]creen_run.sh|[b]lk_
 fi
 pgrep -af '[r]estate-server|[s]nc-restate|[r]esp_bench|[b]lk_sample.sh|[b]lktrace' || echo "nothing running"
 du -sh /srv/snc-data/dc1-screen-rs; df -BG --output=avail /srv/snc-data
-cd "$(git rev-parse --show-toplevel)"; OUT=bench/results/dc1-trackb/screen-r640-restate
+cd "$(git rev-parse --show-toplevel)"; OUT=bench/results/dc1-trackb/screen-r640-rs
 cp /srv/snc-data/dc1-screen-rs.run.log "$OUT/run.log"; cp /srv/snc-data/dc1-screen-rs.blk.log "$OUT/blk.log"
+cp /srv/snc-data/dc1-screen-rs.idle.txt "$OUT/blk-idle.txt"
 git checkout -b r640-dc1-screen-rs && git add "$OUT" \
   && git -c user.name="R640 lab $(id -un)" -c user.email="$(id -un)@r640.invalid" \
   commit -m "dc1 TB-S1: R640 Restate tuning screens RS-01..RS-12 with blktrace samples" \

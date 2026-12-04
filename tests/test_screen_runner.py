@@ -19,8 +19,10 @@ fault = os.environ.get("FAULT", "")
 while not os.path.exists(f"{d}/blk.go"):
     time.sleep(0.05)
 if fault != "noblk:" + i:
-    open(f"{d}/blk.txt", "w").write(f"queued 9\\nflush_or_fua {0 if fault == 'noflush:' + i else 4}\\n")
+    open(f"{d}/blk.txt", "w").write(f"queued 9\\nflush_or_fua {0 if fault in ('noflush:' + i, 'early:' + i) else 4}\\n")
     open(f"{d}/blk.done", "w").close()
+if fault == "early:" + i:
+    sys.exit(2)
 acks = sys.argv[sys.argv.index("load") + 3]
 t0 = 1000000000000
 with open(acks, "w") as f:
@@ -79,6 +81,11 @@ rc, st, files, argv, _ = run("exit:RS-09")
 case("a load exits 3: recorded, the screens go on, COMPLETE",
      rc == 0 and "RS-09 exit 3" in st and "RS-12 exit 0" in st and st.endswith("COMPLETE\nrunner exit 0\n"))
 
+rc, st, files, argv, _ = run("early:RS-09")
+case("a load that fails before any transfer: screen none, no flush required, the screens go on",
+     rc == 0 and "RS-09 exit 2 screen none flush_or_fua 0" in st and "RS-12 exit 0 screen 2 ops/s" in st
+     and st.endswith("COMPLETE\nrunner exit 0\n") and "rate-RS-09.txt" not in files)
+
 rc, st, files, argv, stop = run("noflush:RS-09")
 case("a sample with no flush or FUA: stops INCOMPLETE, later configurations not run",
      rc == 1 and "INCOMPLETE: RS-09: blktrace sample shows no flush" in st and "RS-12" not in argv and stop
@@ -105,7 +112,7 @@ case("unknown configuration: INCOMPLETE", rc == 1 and "INCOMPLETE: RS-99 not in 
 d = tempfile.mkdtemp(prefix="snc-blktest-")
 os.makedirs(f"{d}/bin"); os.makedirs(f"{d}/s/RS-01"); os.makedirs(f"{d}/s/RS-02")
 open(f"{d}/bin/blktrace", "w").write("#!/bin/sh\necho \"$@\" > " + d + "/blktrace.argv\n")
-open(f"{d}/bin/blkparse", "w").write("#!/bin/sh\nprintf 'Q FWS\\nQ W\\nC FWS\\nQ WFS\\nQ FN\\nQ R\\n'\n")
+open(f"{d}/bin/blkparse", "w").write("#!/bin/sh\nprintf 'Q FWS rs:wal\\nQ W rs:wal\\nC FWS rs:wal\\nQ WFS jbd2/sdc1-8\\nQ FN rs:wal\\nQ R x\\n'\n")
 os.chmod(f"{d}/bin/blktrace", 0o755); os.chmod(f"{d}/bin/blkparse", 0o755)
 open(f"{d}/s/RS-01/blk.go", "w").close()
 p = subprocess.Popen(["bash", "bench/blk_sample.sh", f"{d}/s", "/dev/sdz", "RS-01", "RS-02"], cwd=ROOT,
@@ -121,7 +128,7 @@ try:
 except subprocess.TimeoutExpired:
     p.kill(); prc = None
 case("sampler: counts queued requests with F in RWBS, traces DEV 10 s, ends on stop",
-     "queued 5\nflush_or_fua 3\n" in blk and "device /dev/sdz" in blk and prc == 0
+     "queued 5\nflush_or_fua 3\n" in blk and "by rs:wal 2\n" in blk and "by jbd2/sdc1-8 1\n" in blk and "device /dev/sdz" in blk and prc == 0
      and "-d /dev/sdz -w 10" in open(f"{d}/blktrace.argv").read() and not os.path.exists(f"{d}/s/RS-02/blk.txt"))
 subprocess.run(["rm", "-rf", d])
 

@@ -9,11 +9,18 @@ Usage: screen_rate.py ACKS WARMUP SECONDS
 import sys
 
 acks, warm, secs = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
-rows = [line.split() for line in open(acks)]
-ops = [(int(r[3]), int(r[4]), r[0]) for r in rows if r[0] in "and"]
-if not ops:
+t0, acked, doubt = None, [], 0
+for line in open(acks):
+    k, _, _, sent, ack = line.split()
+    if k not in "and":
+        continue
+    t0 = int(sent) if t0 is None else min(t0, int(sent))
+    if k == "d":
+        doubt += 1
+    else:
+        acked.append(int(ack))
+if t0 is None:
     sys.exit("no operations in the ack log")
-t0 = min(s for s, _, _ in ops)
 lo, hi = t0 + warm * 1e9, t0 + (warm + secs) * 1e9
-n = sum(1 for _, a, k in ops if k != "d" and lo <= a < hi)
-print(f"screen {n / secs:.0f} ops/s  replies {n} in {secs:g} s after {warm:g} s  in_doubt {sum(k == 'd' for *_, k in ops)}")
+n = sum(1 for a in acked if lo <= a < hi)
+print(f"screen {n / secs:.0f} ops/s  replies {n} in {secs:g} s after {warm:g} s  in_doubt {doubt}")

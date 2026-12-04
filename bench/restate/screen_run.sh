@@ -7,9 +7,10 @@
 # SCRATCH/ID/blk.go appears. SCRATCH/report/status.txt gets one line per
 # configuration; on exit SCRATCH/report is copied to OUT (files in the checkout
 # during the run would make the next identity check dirty).
-# A load that exits nonzero is recorded and the screens go on; an identity
-# mismatch, a missing server.log, or a sample that is missing or shows no
-# flush or FUA request stops the run with INCOMPLETE. Only when all 12 ran does
+# A load that exits nonzero is recorded (screen none) and the screens go on;
+# an identity mismatch, a missing server.log or sample, or, after a load that
+# exited 0, no throughput or a sample with no flush or FUA request stops the
+# run with INCOMPLETE. Only when all 12 ran does
 # status.txt end with COMPLETE. SCRATCH must be empty or new; it is never
 # deleted, and SCRATCH/stop is written on exit so the sampler ends too.
 # Usage: screen_run.sh OUT SCRATCH
@@ -22,6 +23,7 @@ OUT=$1 S=$2
 [ -z "$(ls -A "$S" 2>/dev/null)" ] || { echo "$S is not empty: earlier scratch, not reused" >&2; exit 2; }
 R=$S/report
 mkdir -p "$R" || exit 1
+trap 'exit 143' TERM
 trap 'rc=$?; touch "$S/stop"; echo "runner exit $rc" >> "$R/status.txt"; mkdir -p "$OUT" && cp "$R"/* "$OUT/"' EXIT
 fail() { echo "INCOMPLETE: $1" >> "$R/status.txt"; exit 1; }
 env | grep -q '^RESTATE_' && fail "RESTATE_* already set in the environment: $(env | grep -o '^RESTATE_[A-Z_]*' | tr '\n' ' ')"
@@ -51,8 +53,13 @@ print(c["conns"], *("RESTATE_" + k.upper().replace("-", "_") + "=" + str(v) for 
   wait $pid; rc=$?
   cp "$D/server.log" "$R/server-$ID.log" || fail "$ID: no server.log"
   for _ in $(seq "${SCREEN_BLK_WAIT:-60}"); do [ -e "$D/blk.done" ] && break; sleep 1; done
+  cp "$D/blk.err" "$R/blk-$ID.err" 2>/dev/null
   cp "$D/blk.txt" "$R/blk-$ID.txt" 2>/dev/null || fail "$ID: no blktrace sample (is blk_sample.sh running as root?)"
   flush=$(awk '/^flush_or_fua /{print $2}' "$D/blk.txt")
+  if [ "$rc" -ne 0 ]; then
+    echo "$ID exit $rc screen none flush_or_fua ${flush:-0}" >> "$R/status.txt"
+    continue
+  fi
   [ "${flush:-0}" -gt 0 ] || fail "$ID: blktrace sample shows no flush or FUA request"
   python3 bench/screen_rate.py "$D/acks" 10 30 > "$R/rate-$ID.txt" 2>&1 || fail "$ID: no throughput from the ack log"
   echo "$ID exit $rc $(grep -o '^screen [0-9]* ops/s' "$R/rate-$ID.txt") flush_or_fua $flush" >> "$R/status.txt"
