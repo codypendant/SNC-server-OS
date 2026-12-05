@@ -6,8 +6,12 @@ owned by per-core shards on minimal Linux, and changed in place through
 `execute(ObjectID, op, args)`, with the WAL, checkpoints and recovery built in.
 
 The code here is an **experimental C++ prototype**. It is the behavioral
-reference for the project, not a product. Performance advantages are treated
-as hypotheses until measured against competent alternatives.
+reference for the project, not a product. The production implementation is
+planned to be **Rust-native**
+([SNC-ADR-RUST-001](docs/adr/SNC-ADR-RUST-001.md)), built in parallel and
+checked against this prototype by differential testing, not translated from
+it. Performance advantages are treated as hypotheses until measured against
+competent alternatives.
 
 ## Status (December 2026)
 
@@ -61,12 +65,14 @@ product direction is decided. The comparison plan is
   baseline checks are under way on the test server; no comparative B1 or B2
   result exists yet.
 
-**Language.** [SNC-ADR-RUST-001](docs/adr/SNC-ADR-RUST-001.md) accepts a
-Rust-native production implementation, with this C++ code as the behavioral
-reference. No Rust work has started; it waits for architecture stabilization
-and a readiness review. The durability contract work under AFR-001
-(`docs/AFR_001_*.md`, TLA+ models in [spec/tla](spec/tla)) is docs and models,
-mostly proposed or conditionally accepted, not frozen.
+**Rust.** The Rust-native production build is accepted in the ADR above. The
+Rust work itself has not started: it begins after architecture stabilization
+and a Rust readiness review, and the C++ prototype keeps to validation,
+correctness fixes and reference maintenance until then.
+
+**Durability contract.** The AFR-001 work (`docs/AFR_001_*.md`, TLA+ models in
+[spec/tla](spec/tla)) is docs and models, mostly proposed or conditionally
+accepted, not frozen. It is contract-level work, not tied to the C++ code.
 
 ## Build and test
 
