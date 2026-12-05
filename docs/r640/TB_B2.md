@@ -1,6 +1,6 @@
 # R640 card TB-B2: B2 capacity at SLO on full settlement, and recovery, one session of one system
 
-TB-B2 rev 2.
+TB-B2 rev 3.
 
 **Not yet authorized to run.** Codex reviews the runner and this card first
 (`docs/handoff/TRACK_B_B2_Readiness_For_Review.md`); cody hands it over only after that review.
@@ -23,7 +23,7 @@ before power-off. Nothing has to be cleaned up.
 **What runs.** `bench/b2.py` follows the frozen procedure (`bench/results/dc1-trackb/CRITERIA.md`, B2 and Shared):
 120 s bisection steps from 2,500 ops/s to 5%, three confirmation runs at the bisected rate, then one recovery run
 (`SIGKILL` of every process of the system at 80% of its capacity after 120 s of load; the time to serve again and
-the time until all settled). Each run creates 1M accounts and offers the frozen load shape (8 client threads, depth
+the time until all settled; none when no capacity was measured). Each run creates 1M accounts and offers the frozen load shape (8 client threads, depth
 1,024) open-loop; the settlement probe and conservation check decide each run. Server on the 8 PILOT-L server
 cores, client on the client cores. The first SNC run also takes SNC's 10 s blktrace sample (fails closed without
 flush or FUA requests).
@@ -38,7 +38,7 @@ files `/srv/snc-data/dc1-b2-SYSTEM-sTIME.*` from step 2, and the results branch 
 Set `SYS` to the system cody named (`restate`, `snc` or `outbox`) in this and every later block.
 ```bash
 SYS=restate; cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch origin && git checkout main \
-  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2 rev 2" docs/r640/TB_B2.md && echo "card current"
+  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2 rev 3" docs/r640/TB_B2.md && echo "card current"
 case "$SYS" in restate|snc|outbox) echo "system $SYS";; *) echo "UNKNOWN SYSTEM";; esac
 findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
 { pgrep -a -x 'snc_server|net_bench|resp_bench|restate-server|snc-restate|postgres|psql|fio|blktrace'

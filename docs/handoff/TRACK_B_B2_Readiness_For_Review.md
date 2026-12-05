@@ -1,6 +1,6 @@
 # Track B B2: runner and card for Codex review (readiness before any decisive run)
 
-Status: FOR REVIEW. Nothing here has run on the R640. The decisive B2 runs start only after Codex's review and cody
+Status: FOR RE-REVIEW after Codex's HOLD of 2026-12-05 (disposition below). Nothing here has run on the R640. The decisive B2 runs start only after Codex's review and cody
 handing over `docs/r640/TB_B2.md`.
 
 Authority: cody's P-B approval (build the Track B harness and the R640 runs) and Codex's screen-selection review
@@ -15,8 +15,9 @@ or pivot. Labels: FACT (checked), INF (inferred), RC (a runner choice where the 
 | `bench/b2_snc.py` | Starts `snc_server` in Profile A exactly as `bench/pilot.py` does (8 shards), runs `net_bench`; `--identity 833ef22` fails closed on any engine, CMakeLists, `net_bench` or `resp_bench` change since the freeze or a dirty checkout |
 | `bench/b2_recover.py` | The recovery run: load, `SIGKILL` of every process of the system, restart on the same data, time to serve, time to settle, then the ack-log judge as at a mark taken at the kill |
 | `bench/root_prep.sh` | Now starts the blktrace sampler only when configuration IDs are given (B2: `SNC` only) |
-| `tests/test_b2.py` | 20 checks with a fake load: bisection, confirmations, step-down (and its clamp at 2,500), invalid once/twice, undrained = fail, probe-count tolerance, floor, recovery, pause and resume to the same result, a torn `runs.jsonl` line, SIGTERM (servers in their own session included), the flush/FUA gate on resume, fail-closed starts |
+| `tests/test_b2.py` | 26 checks with a fake load: bisection, confirmations, step-down (and its clamp at 2,500), invalid once/twice, UNRESOLVED, workload vs harness exits, undrained = fail, the frozen probe minimums, identity failing closed, floor, recovery, pause and resume to the same result, a torn `runs.jsonl` line, SIGTERM (servers in their own session included), the flush/FUA gate on resume, fail-closed starts |
 | `.github/workflows/durability.yml` job `snc-b2` | Runs the test, then dm-log-writes (20 marks, `write_cache` write back, `fua` 0) against `b2_snc.py`, so the wrapper that runs SNC on the R640 is the one qualified. The device is 2 GiB: Profile A preallocates about 1.1 GiB of WAL for 8 shards, and the first CI run on 1 GiB failed with ENOSPC (FACT, reproduced on a loop device) |
+| `tests/b2_rehearse.py` | Recovery rehearsal per system at small scale, run in CI (below) |
 | `docs/r640/TB_B2.md` | The card: one session of one system, about 55 min, rerun until `DONE` |
 
 Unchanged (FACT, `git diff 833ef22 HEAD -- src CMakeLists.txt bench/net_bench.cpp bench/resp_bench.cpp` empty):
@@ -54,48 +55,71 @@ Open, before the decisive runs:
 |---|---|
 | O1 SNC flush/FUA (per configuration) | Not taken yet. CRITERIA takes it "at that configuration's first R640 run": the sampler starts 20 s into SNC's first B2 run and the runner stops the session (`INCOMPLETE`, nothing judged) if the sample has no flush or FUA request |
 | O2 SNC durability in the B2 wrapper | The new CI job `snc-b2` (this PR). Earlier SNC qualification (#190) ran `net_bench` directly |
-| O3 Codex review of the RCs below | needed before the card is handed over |
+| O3 Codex review of the RCs and owner decisions D1 to D4 below | needed before the card is handed over |
 | O4 Zipf 0.99 point and the Restate SDK-on-spare-cores sensitivity run | reported-only items in plan 4.3; NOT in this runner. Proposal: a separate short card after the gated runs, so they cannot affect the gated sequence |
 | O5 R640 SSD power-loss protection | UNVERIFIED (carried limitation), unchanged |
 | O6 TB-1 | recorded INCOMPLETE (Codex 2026-12-04). It showed Restate missing every probe at 2,500 ops/s in its configuration then; B2 decides that for RS-02 under these rules |
 
-## Runner choices for Codex (RC)
-1. **Bisection.** CRITERIA: "5% steps; 120 s; ≥ 600 probes". Runner: start at 2,500, double while steps pass,
-   then geometric midpoints until hi/lo ≤ 1.05; capacity candidate = lo. A fail at 2,500 ends the search: "below
-   2,500". Alternative reading: fixed +5% steps from 2,500 (many more runs at higher rates).
-2. **Confirmation fail.** Three runs at lo with T from the window rule. If one fails, step down 5% (floor(c/1.05))
-   and confirm three there, down to 2,500 (a step that would go below 2,500 confirms at 2,500); none confirming gives "below 2,500".
-3. **Invalid.** No parsable result, a failed conservation check on a drained run, or too few probes (RC7); rerun
-   once, twice invalid is a fail marked "invalid twice" so the report can apply the UNRESOLVED rule. A run that did
-   not drain fails (CRITERIA, warm-up and drain), even though the clients then also report the conservation check
-   as failed. The pilot's C3 client-limit rule is NOT applied: it is not in the B2 criteria, and at depth 1,024 a
-   server that falls behind drives client issue lateness over 1 ms, so C3 would turn real overload into reruns.
-   Issue lateness is recorded for every run.
-4. **Recovery rate.** 80% of the capacity; for a system below 2,500, 80% of 2,500 (2,000), since its own capacity is
-   not measured. Alternative: report recovery as not measured for that system.
-5. **Recovery timing.** The load window is 150 s; the kill aims at 130 s after the first operation and must land
-   120 to 140 s after it (checked from the ack log, else invalid). The restart begins after the client exits (its
-   window and drain against dead servers); "time to serve" and "time to settle" are measured from the restart.
-   Settled: SNC `emits_now` 0 on every shard in two GAUGES samples in a row; Restate no invocation pending; outbox
-   table empty. Bound 600 s, else the recovery fails. Then every account is judged against the ack log.
-6. **Verdict arithmetic** (ratio, low-rate "holds over 0 to 2,500", UNRESOLVED) is applied in the result report, not
-   by the runner; the runner records each run's measures and verdict.
-7. **Probe minimum.** Probes are drawn at random (B = 0.2% per transfer, client code frozen), and the window rule
-   gives exactly n_min on average at every rate from 2,500 to 12,500 (and 600 for a 120 s step at 2,500), so about
-   half of all such runs fall below the minimum by chance. Read strictly, that makes about half the runs invalid:
-   the breaker's Monte Carlo with the strict rule ended "below 2,500" in 101 of 400 sessions of a system whose true
-   capacity is 20,000. The runner treats the minimum as the design count and calls a run invalid only when its
-   count is more than 3 sigma short (fewer than 527 of 600, 2,836 of 3,000), which chance alone gives about 0.1% of
-   the time. Misses are still judged against the actual n. Codex to accept this or rule otherwise.
+## Codex HOLD of 2026-12-05 (`TRACK_B_B2_Codex_Review.md`): disposition
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | Identity must check git exit codes, fail closed | FIXED. Every git call checks its exit code; any git, file or parse error prints `"identity": "failed"` and exits 1. The freeze is resolved as a commit (`833ef22^{commit}`), so an unknown SHA fails instead of diffing nothing. Tests: unknown freeze commit, git error (`GIT_DIR` broken). Before the fix both returned 0 on a clean checkout (FACT) |
+| 2 | A nonzero exit must never pass; workload vs harness | FIXED. A run whose own measures fail is a workload failure (fail), whatever the exit. A nonzero exit whose measures do not fail (pass, or unparsable) is a harness failure (invalid, rerun once). Tests: exit 3 with passing measures is invalid and reruns; exit 1 with failing measures is fail |
+| 3 | Probe minimums; 3 sigma changed the semantics | REVERTED to the frozen counts: a bisection step needs at least 600 probes, a confirmation run at least 3,000 (tests: 600 passes, 599 is invalid). The conflict is decision D1 below |
+| 4 | Preserve UNRESOLVED | FIXED. A bisection step invalid twice ends the search as UNRESOLVED (had it passed, the capacity would differ; at 2,500 it is UNRESOLVED, not "below 2,500"). At a confirmation rate, an invalid-twice run is UNRESOLVED only when the other runs there pass; a real fail among them decides (step down) since passing would change nothing. Tests for all three |
+| 5 | Recovery below 2,500 is not 80% of capacity | FIXED. No recovery run without a measured capacity (below 2,500 or UNRESOLVED); the DONE line says "recovery not run ... not comparable". The ruling on what that means for the settle-time leg is D2 |
+| 6 | Crash-recovery rehearsals; 130 s vs 120 s | DONE, see "Recovery rehearsals". The kill now aims at 122.5 s and must land 120 to 125 s after the first operation (it was 130 s, 120 to 140); the settle bound is now also enforced after the loops. Timing tolerance is D3 |
+
+## Recovery rehearsals (disposable hosts, never the R640)
+`tests/b2_rehearse.py SYSTEM`, in CI for all three systems (`durability.yml`: `snc-b2`, `restate`, `postgres` jobs,
+on GitHub VMs), with the system's selected configuration (`b2.env_for`: RS-02, OB-02, Profile A), 3,000 accounts, at
+small rates (SNC 1,000, Restate 200, outbox 500 ops/s). Each runs `bench/b2_recover.py` twice:
+- as B2 runs it: passes only if exit 0, `settled`, the kill landed 120 to 125 s after the first operation (ack log),
+  every process of the system was killed (snc_server; restate-server and snc-restate; postgres and the psql outbox
+  workers), every account acknowledged before the kill is present with money conserved (judge `bad` 0, `must` > 0),
+  settle time ≥ serve time, and nothing the rehearsal started is left running;
+- with a settle bound of 0 s: must exit 1 with "did not serve/settle within", and leave nothing running.
+
+Results (FACT): SNC, this container, 2026-12-05: killed at 122.5 s, served 0.36 s, settled 0.56 s, must 3,000,
+in doubt 2, bad 0, nothing left; bound 0 gave "did not serve within 0 s", nothing left. RS-02 and OB-02: CI run on
+the PR's final head, logged per system in the job output (`REHEARSAL restate PASS`, `REHEARSAL outbox PASS`).
+
+## Decisions needing owner authorization (each with one recommendation)
+- **D1 Probe minimum (finding 3).** CRITERIA fixes both the window, T = max(120, n_min/(B·R)), and the minimum, n ≥
+  n_min, and the frozen clients draw each probe at random with probability B. So T gives n_min probes only on
+  average: about half of all bisection steps at 2,500 and of all confirmation runs from 2,500 to 12,500 ops/s fall
+  short by chance and are invalid, and a quarter of those points are invalid twice, which is now UNRESOLVED. In the
+  breaker's simulation of the strict rule, a system with a true capacity of 20,000 ended at 2,500 (then "below
+  2,500", now UNRESOLVED) in 101 of 400 campaigns. The runner applies the strict rule. **Recommendation:** amend the
+  invalid rule to "fewer probes than n_min − 3√n_min (527 per step, 2,836 per confirmation)", which chance gives
+  about 0.1% of the time; misses stay judged against the actual n. The alternative that keeps the count strict is
+  to lengthen T, which is also frozen.
+- **D2 Recovery without a capacity (finding 5).** The runner runs no recovery when the capacity is below 2,500 or
+  UNRESOLVED, and reports it as not comparable. Then the PASS condition's second leg (settle time no slower than the
+  baseline's) cannot be evaluated for that pair. **Recommendation:** confirm "not comparable", and report that leg
+  as UNRESOLVED, so PASS for that pair is not available and FAIL can still come from the ratio.
+- **D3 Kill timing (finding 6).** "After 120 s of load": the clients report when their load began only in the ack
+  log they write at exit, so the kill time comes from the creation time of earlier runs. The runner aims at 122.5 s
+  and accepts 120 to 125 s, checked from the ack log; outside it the run is invalid and reruns once.
+  **Recommendation:** accept 120 to 125 s as "after 120 s".
+- **D4 Outbox client limit (breaker finding 6, unchanged).** `pg.py`, inside the identity hash, kills its client
+  after 600 s, so outbox confirmations below about 2,700 ops/s (T = 600 s plus warm-up, drain and creation) cannot
+  finish. **Recommendation:** no change now; the outbox screened at 48,921 ops/s. If its bisection lands below
+  2,700, stop and bring a re-identified `pg.py` with a longer limit for approval.
+- **Runner choices still for Codex:** RC1 bisection by doubling then geometric midpoints to hi/lo ≤ 1.05 (the
+  frozen "5% steps" read as 5% resolution); RC2 after a failed confirmation, step down 5% (not below 2,500) and
+  confirm three runs there; RC3 the pilot's C3 client-limit rule is not applied to B2 (not in its criteria; at depth
+  1,024 it would turn real overload into reruns), issue lateness recorded only. Verdict arithmetic (the ratio, the
+  low-rate rule over 0 to 2,500) stays in the result report, not the runner.
 
 ## Breaker review (2026-12-05)
 An independent reviewer tried to break the runner and card: resume and split, discarded runs, settlement
 measurement, bisection arithmetic, recovery, the card's shell. 13 findings, checked and handled:
 | # | Finding | Now |
 |---|---|---|
-| 1 | Random probe counts make about half the runs at the minimum invalid | RC7 above (3 sigma); for Codex |
+| 1 | Random probe counts make about half the runs at the minimum invalid | strict counts kept; decision D1 |
 | 2 | An undrained run was judged invalid (its verify line says FAILED) and could pass on its rerun | fixed: undrained fails (test) |
-| 3 | C3 turns overload into invalid runs | fixed: C3 dropped for B2 (RC3) |
+| 3 | C3 turns overload into invalid runs | fixed: C3 not applied to B2 (RC3, for Codex) |
 | 4 | A flush/FUA sample of 0 was bypassed by the next session | fixed: every later session stops (test) |
 | 5 | SIGTERM left Restate's server and SDK running (they start in their own session) | fixed: the whole process tree is killed (test) |
 | 6 | `pg.py` caps the client at 600 s, so outbox confirmations below about 2,700 ops/s (T = 600 plus warm-up, drain, creation) are cut off and count invalid | **UNRESOLVED**: `pg.py` is in the identity hash; changing it needs re-identification of OB-02. Matters only if the outbox's capacity is below about 2,700, which its 48,921 ops/s screen makes unlikely (INF) |
