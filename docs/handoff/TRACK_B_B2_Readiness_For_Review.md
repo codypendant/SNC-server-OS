@@ -15,7 +15,7 @@ or pivot. Labels: FACT (checked), INF (inferred), RC (a runner choice where the 
 | `bench/b2_snc.py` | Starts `snc_server` in Profile A exactly as `bench/pilot.py` does (8 shards), runs `net_bench`; `--identity 833ef22` fails closed on any engine, CMakeLists, `net_bench` or `resp_bench` change since the freeze or a dirty checkout |
 | `bench/b2_recover.py` | The recovery run: load, `SIGKILL` of every process of the system, restart on the same data, time to serve, time to settle, then the ack-log judge as at a mark taken at the kill |
 | `bench/root_prep.sh` | Now starts the blktrace sampler only when configuration IDs are given (B2: `SNC` only) |
-| `tests/test_b2.py` | 26 checks with a fake load: bisection, confirmations, step-down (and its clamp at 2,500), invalid once/twice, UNRESOLVED, workload vs harness exits, undrained = fail, the frozen probe minimums, identity failing closed, floor, recovery, pause and resume to the same result, a torn `runs.jsonl` line, SIGTERM (servers in their own session included), the flush/FUA gate on resume, fail-closed starts |
+| `tests/test_b2.py` | 29 checks with a fake load: bisection, confirmations, step-down (and its clamp at 2,500), invalid once/twice, UNRESOLVED, workload vs harness exits, undrained = fail, the frozen probe minimums, identity failing closed, floor, recovery, pause and resume to the same result, a torn `runs.jsonl` line, SIGTERM (servers in their own session included), the flush/FUA gate on resume, fail-closed starts |
 | `.github/workflows/durability.yml` job `snc-b2` | Runs the test, then dm-log-writes (20 marks, `write_cache` write back, `fua` 0) against `b2_snc.py`, so the wrapper that runs SNC on the R640 is the one qualified. The device is 2 GiB: Profile A preallocates about 1.1 GiB of WAL for 8 shards, and the first CI run on 1 GiB failed with ENOSPC (FACT, reproduced on a loop device) |
 | `tests/b2_rehearse.py` | Recovery rehearsal per system at small scale, run in CI (below) |
 | `docs/r640/TB_B2.md` | The card: one session of one system, about 55 min, rerun until `DONE` |
@@ -38,7 +38,7 @@ the engine and both clients. Unchanged by this package: `restate.py`, `pg.py`, `
   in a row; each is recorded with its session.
 
 ## Readiness gates
-Closed (FACT unless marked):
+Verified (FACT unless marked); Codex's final review of 4b36893 accepted the six HOLD fixes:
 | Gate | Evidence |
 |---|---|
 | Selections fixed before B2 | RS-02, OB-02 approved (#232); the runner reads them from `tuning.json` by ID; no other ID can be run |
@@ -49,13 +49,16 @@ Closed (FACT unless marked):
 | SNC Profile A | `pilot.server_args(plan, "A", ...)` from `pilot_plan.json`, as the pilot runs it; recorded in the identity file |
 | Full settlement decides | the probe miss rule, conservation check and backlog decide each run; debit p99 is recorded only |
 | Root stays with cody | the card's only `sudo` is step 2 in cody's own terminal; no password anywhere |
+| SNC durability in the B2 wrapper | CI job `snc-b2`: dm-log-writes 20 marks against `b2_snc.py` (Profile A, 8 shards), green on the final head |
+| Recovery path, all three systems | rehearsals in CI, green on the final head (table below) |
+| Runner and card reviewed | Codex final review 2026-12-05: approved for merge; RC1, RC2, RC3 accepted |
 
 Open, before the decisive runs:
 | Gate | State |
 |---|---|
 | O1 SNC flush/FUA (per configuration) | Not taken yet. CRITERIA takes it "at that configuration's first R640 run": the sampler starts 20 s into SNC's first B2 run and the runner stops the session (`INCOMPLETE`, nothing judged) if the sample has no flush or FUA request |
-| O2 SNC durability in the B2 wrapper | The new CI job `snc-b2` (this PR). Earlier SNC qualification (#190) ran `net_bench` directly |
-| O3 Codex review of the RCs and owner decisions D1 to D4 below | needed before the card is handed over |
+| O3 Owner decisions D1 (probe tolerance) and D3 (kill window) | NOT authorized; Codex recommends both. Until cody says yes, the runner keeps the frozen 600/3,000 minimums and 120 to 125 s |
+| O7 Owner authorization of the R640 B2 runs | not given; the card is not handed over until it is |
 | O4 Zipf 0.99 point and the Restate SDK-on-spare-cores sensitivity run | reported-only items in plan 4.3; NOT in this runner. Proposal: a separate short card after the gated runs, so they cannot affect the gated sequence |
 | O5 R640 SSD power-loss protection | UNVERIFIED (carried limitation), unchanged |
 | O6 TB-1 | recorded INCOMPLETE (Codex 2026-12-04). It showed Restate missing every probe at 2,500 ops/s in its configuration then; B2 decides that for RS-02 under these rules |
@@ -98,7 +101,11 @@ landed at 118.1 s, then 125.5 s, because Restate's creation of the same 3,000 ac
 3.3 s the other time. Under the runner's one retry that recovery would end "invalid twice". This is the evidence
 for D3. The rehearsal allows two retries and prints every miss.
 
-## Decisions needing owner authorization (each with one recommendation)
+## Decisions (each with one recommendation)
+Status after Codex's final review: D1 and D3 need cody's explicit yes (Codex recommends both as proposed). D2, D4
+and D5 are Codex-accepted recommendations: the runner already behaves as they say (no recovery without a capacity,
+reported as not comparable and never a PASS; `pg.py` unchanged; Restate's default backoff). None is an amendment of
+CRITERIA.md.
 - **D1 Probe minimum (finding 3).** CRITERIA fixes both the window, T = max(120, n_min/(B·R)), and the minimum, n ≥
   n_min, and the frozen clients draw each probe at random with probability B. So T gives n_min probes only on
   average: about half of all bisection steps at 2,500 and of all confirmation runs from 2,500 to 12,500 ops/s fall
@@ -183,13 +190,13 @@ measurement, bisection arithmetic, recovery, the card's shell. 13 findings, chec
 What held up (breaker): no plan loops or repeats a decided rate (2,000 random verdict mixes); resuming matches an
 uninterrupted session; invalid counting per repetition; parsing of both clients, skipped probes not double
 counted; recovery clocks, victim selection (clients and wrapper spared; PostgreSQL backends and outbox workers
-killed), the 120 to 140 s check; `root_prep.sh`.
+killed), the kill-window check (then 120 to 140 s, now 120 to 125 s); `root_prep.sh`.
 
 ## Disprove attempts so far
 - SIGTERM during a run killed the whole run's process group and recorded nothing (test). An earlier handler
   deadlocked in a nested wait; fixed.
-- The first end-to-end cloud run without a sampler failed closed as designed; with a fake sampler the full sequence
-  ran (2,500 invalid by C3 twice on the small VM, under the C3 rule since dropped; then recovery at 2,000: killed at 130.0 s, served 0.95 s, settled
-  1.15 s, judge passed). INF: the cloud host proves the plumbing, not any capacity.
-- Not yet tried: a recovery run of Restate or the outbox end to end on a VM (only SNC's), and the SNC blktrace path
-  on real hardware.
+- The first end-to-end cloud run (before the HOLD fixes) without a sampler failed closed as designed; with a fake
+  sampler the full sequence ran under rules since changed (C3, recovery at 2,000, kill at 130 s). It proved the
+  plumbing, not any capacity.
+- Recovery end to end: done for SNC, RS-02 and OB-02 on GitHub VMs (see "Recovery rehearsals").
+- Not yet tried: the SNC blktrace path on real hardware (gate O1, at SNC's first R640 run).
