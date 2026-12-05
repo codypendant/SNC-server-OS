@@ -5,7 +5,7 @@ name: durability
 
 on:
   pull_request:
-    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_screen_runner.py", "tests/test_screen_outbox.py", "bench/blk_sample.sh", "bench/screen_rate.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", ".github/workflows/durability.yml"]
+    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_screen_runner.py", "tests/test_screen_outbox.py", "bench/blk_sample.sh", "bench/screen_rate.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "bench/b2.py", "bench/b2_snc.py", "bench/b2_recover.py", "bench/root_prep.sh", "tests/test_b2.py", ".github/workflows/durability.yml"]
   workflow_dispatch:
 
 permissions:
@@ -56,6 +56,43 @@ jobs:
         if: failure()
         with:
           name: snc-durability
+          path: |
+            /var/tmp/dlw/acks
+            /var/tmp/dlw/server.log
+
+  snc-b2:
+    needs: controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Device-mapper, tools and build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev
+          sudo modprobe dm-log-writes
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target snc_server net_bench
+      - name: B2 runner (fake loads)
+        run: python3 tests/test_b2.py
+      - name: SNC as B2 runs it (Profile A, 8 shards, 8 client threads, all cross-shard transfers, probes) survives every mark
+        run: |
+          B="$PWD/build"; A=/var/tmp/dlw/acks
+          sudo python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
+            --check "python3 bench/durability/snc.py check $B $A 8 4024 1000000000" -- \
+            python3 bench/b2_snc.py /var/tmp/dlw --threads 8 --depth 256 --objects 3000 --rate 2000 --warmup 2 \
+            --seconds 16 --drain-s 10 --transfer 100 --xfer-local 0 --start-balance 1000000000 --verify \
+            --probe-pct 5 --probe-slo-us 100000 --probe-accounts 1024
+      - name: Keep the ack log and server log
+        if: failure()
+        run: sudo chmod -R a+rX /var/tmp/dlw || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: snc-b2-durability
           path: |
             /var/tmp/dlw/acks
             /var/tmp/dlw/server.log

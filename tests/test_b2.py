@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 FAKE = r'''#!/usr/bin/env python3
 import os, sys
@@ -18,6 +19,9 @@ seen = os.path.join(os.environ["FAKE_STATE"], f"{rate}")
 count = int(open(seen).read()) if os.path.exists(seen) else 0
 open(seen, "w").write(str(count + 1))
 open(os.path.join(d, "server.log"), "w").write("log\n")
+if mode == "hang":
+    open(os.path.join(os.environ["FAKE_STATE"], "pid"), "w").write(str(os.getpid()))
+    import time; time.sleep(600)
 if mode == "garbage" and rate == 2500 and count < int(os.environ.get("FAKE_BAD", 1)):
     print("nothing useful"); sys.exit(1)
 ok = rate <= cap and not (mode == "confirmfail" and seconds > 120 and rate == int(os.environ["FAKE_BADRATE"]))
@@ -42,9 +46,9 @@ def run(tmp, env, minutes="60", host=True):
     e = dict(os.environ, B2_TEST="1", B2_LOAD=f"{tmp}/fake.py", B2_IDENTITY=f"{tmp}/ident.sh", B2_SERVER_CPUS="0",
              B2_RECOVER=f"{tmp}/recover.sh",
              FAKE_STATE=f"{tmp}/state", **env)
-    p = subprocess.run([sys.executable, "bench/b2.py", "restate", f"{tmp}/out", f"{tmp}/s", "--session", session,
+    p = subprocess.run([sys.executable, "bench/b2.py", "restate", f"{tmp}/s", "--session", session,
                         "--minutes", minutes], env=e, capture_output=True, text=True)
-    status = open(f"{tmp}/out/status.txt").read() if os.path.exists(f"{tmp}/out/status.txt") else ""
+    status = open(f"{tmp}/s/report/status.txt").read() if os.path.exists(f"{tmp}/s/report/status.txt") else ""
     runs = [json.loads(x) for x in open(f"{tmp}/s/runs.jsonl")] if os.path.exists(f"{tmp}/s/runs.jsonl") else []
     return p.returncode, status, runs
 
@@ -124,6 +128,24 @@ def main():
     good &= check("resume: sessions continue from runs.jsonl to the same result",
                   [(r["kind"], r["rate"]) for r in runs] == [(r["kind"], r["rate"]) for r in whole]
                   and status.count("session exit") > 2, status)
+
+    tmp = setup()
+    open(f"{tmp}/sess.host.txt", "w").write("72 performance\n")
+    e = dict(os.environ, B2_TEST="1", B2_LOAD=f"{tmp}/fake.py", B2_IDENTITY=f"{tmp}/ident.sh", B2_SERVER_CPUS="0",
+             FAKE_STATE=f"{tmp}/state", FAKE_CAP="7000", FAKE_MODE="hang")
+    p = subprocess.Popen([sys.executable, "bench/b2.py", "restate", f"{tmp}/s", "--session", f"{tmp}/sess"], env=e)
+    for _ in range(100):
+        if os.path.exists(f"{tmp}/state/pid"):
+            break
+        time.sleep(0.1)
+    p.terminate()
+    p.wait(30)
+    pid = int(open(f"{tmp}/state/pid").read())
+    alive = os.path.exists(f"/proc/{pid}") and open(f"/proc/{pid}/stat").read().split()[2] != "Z"
+    status = open(f"{tmp}/s/report/status.txt").read()
+    good &= check("SIGTERM: the run in progress is killed, not recorded, and the sampler told to stop",
+                  p.returncode == 143 and not alive and "STOPPED" in status and not os.path.exists(f"{tmp}/s/runs.jsonl")
+                  and os.path.exists(f"{tmp}/sess/stop"), status)
 
     tmp = setup()
     rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_IDENT_RC": "1"})
