@@ -57,7 +57,7 @@ Open, before the decisive runs:
 | Gate | State |
 |---|---|
 | O1 SNC flush/FUA (per configuration) | Not taken yet. CRITERIA takes it "at that configuration's first R640 run": the sampler starts 20 s into SNC's first B2 run and the runner stops the session (`INCOMPLETE`, nothing judged) if the sample has no flush or FUA request |
-| O3 Owner decisions D1 (probe tolerance) and D3 (kill window) | NOT authorized; Codex recommends both. Until cody says yes, the runner keeps the frozen 600/3,000 minimums and 120 to 125 s |
+| O3 Owner decisions D1 (probe tolerance) and D3 (kill window) | CLOSED 2026-12-05: cody approved both as amendment 1 (A1, A2) and confirmed D2 (I1), `TRACK_B_B2_Owner_Amendments.md`. The runner applies them (527/2,836 probes; kill aimed at 130 s, 120 to 140 s) |
 | O7 Owner authorization of the R640 B2 runs | not given; the card is not handed over until it is |
 | O4 Zipf 0.99 point and the Restate SDK-on-spare-cores sensitivity run | reported-only items in plan 4.3; NOT in this runner. Proposal: a separate short card after the gated runs, so they cannot affect the gated sequence |
 | O5 R640 SSD power-loss protection | UNVERIFIED (carried limitation), unchanged |
@@ -102,7 +102,8 @@ landed at 118.1 s, then 125.5 s, because Restate's creation of the same 3,000 ac
 for D3. The rehearsal allows two retries and prints every miss.
 
 ## Decisions (each with one recommendation)
-Status after Codex's final review: D1 and D3 need cody's explicit yes (Codex recommends both as proposed). D2, D4
+Status: cody approved D1 and D3 on 2026-12-05 as amendment 1 (A1, A2) and confirmed D2 (I1), recorded in `CRITERIA.md`
+and `TRACK_B_B2_Owner_Amendments.md`. Before that, D1 and D3 needed cody's explicit yes (Codex recommended both). D2, D4
 and D5 are Codex-accepted recommendations: the runner already behaves as they say (no recovery without a capacity,
 reported as not comparable and never a PASS; `pg.py` unchanged; Restate's default backoff). None is an amendment of
 CRITERIA.md.

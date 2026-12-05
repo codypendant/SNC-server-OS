@@ -4,9 +4,10 @@ snc (Profile A), restate (RS-02) or outbox (OB-02). Resumable: every finished ru
 and the next step follows from those lines alone, so a session can stop between runs and the next one goes on.
 
 Procedure (the frozen rules, plus the runner choices marked RC, which Codex reviews before any decisive run):
-  bisection   120 s steps, at least 600 probes; RC: start at 2,500 (the low-rate floor; a fail there means
+  bisection   120 s steps, at least 527 probes (amendment A1); RC: start at 2,500 (the low-rate floor; a fail there means
               "below 2,500"), double until a step fails, then bisect geometrically until hi/lo <= 1.05
-  confirm     three runs at the bisected rate, T = max(120, 3,000 / (0.002 R)) s, capped at 600; all three pass
+  confirm     three runs at the bisected rate, T = max(120, 3,000 / (0.002 R)) s, capped at 600, at least 2,836
+              probes each (amendment A1); all three pass
               gives the capacity. RC: if one fails, the rate steps down 5% (not below 2,500) and three runs
               confirm there
   recovery    one run at 80% of the capacity, bench/b2_recover.py; none when no capacity was measured (below
@@ -41,12 +42,13 @@ SERVER = os.environ.get("B2_SERVER_CPUS") if TEST else None
 SERVER = SERVER or "2,4,6,8,10,12,14,16"
 CLIENT = (os.environ.get("B2_CLIENT_CPUS") if TEST else None) or "18,20,22,24,26,28,30,32"
 OBJECTS = (os.environ.get("B2_OBJECTS") if TEST else None) or "1000000"
-FLOOR, SLO_US, GRACE_US, PCT, N_MIN, STEP_MIN, BACKLOG = 2500, 10000, 1000, 0.2, 3000, 600, 8192
+FLOOR, SLO_US, GRACE_US, PCT, N_MIN, BACKLOG = 2500, 10000, 1000, 0.2, 3000, 8192
+STEP_MIN, CONFIRM_MIN = 527, 2836
 CONFIG = {"restate": "RS-02", "outbox": "OB-02"}
 PGBIN = "/usr/lib/postgresql/18/bin"
 FREEZE = "833ef22"
 INVALID2 = "fail (invalid twice)"
-KILL_AT = 122.5
+KILL_AT, LOADED = 130, (120, 140)
 
 
 def window(rate):
@@ -387,7 +389,7 @@ def session_runs(system, s, session, deadline, report, runs_path, say, child, fi
             r["judge"] = mark
         else:
             r = parse(text, rate, seconds)
-            verdict, why = judge(r, STEP_MIN if kind == "bisect" else N_MIN, rc)
+            verdict, why = judge(r, STEP_MIN if kind == "bisect" else CONFIRM_MIN, rc)
         rec = {"kind": kind, "rate": rate, "seconds": seconds, "rc": rc, "verdict": verdict, "why": why,
                "wall_s": round(wall), "at": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), **r}
         if blk:

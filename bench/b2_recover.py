@@ -3,9 +3,9 @@
 then the time to serve again and the time until everything settles, measured from the restart on the same data.
 
 The load runs as in bench/b2.py (no probes or conservation check). Every process of the system is killed after
-120 s of load: the kill aims at 122.5 s after the load's first operation (CREATE_S, the account creation time of
+120 s of load (amendment A2): the kill aims at 130 s after the load's first operation (CREATE_S, the account creation time of
 earlier runs, after the client starts), while the client keeps running; it ends on its own, so its ack log is
-complete. The ack log then shows when the first operation was sent: a kill outside 120 to 125 s after it makes
+complete. The ack log then shows when the first operation was sent: a kill outside 120 to 140 s after it makes
 the run invalid (exit 2).
 Then the system restarts with its own recovery:
   serving   snc: a balance read answers; restate: an ingress call answers; outbox: a query on acct answers
@@ -28,7 +28,7 @@ sys.path[:0] = [os.path.join(ROOT, "bench"), os.path.join(ROOT, "bench", "durabi
 import b2  # noqa: E402
 import snc  # noqa: E402
 
-START, WINDOW, KILL_AT, LOADED = 10 ** 12, 150, b2.KILL_AT, (120, 125)
+START, WINDOW, KILL_AT, LOADED = 10 ** 12, 150, b2.KILL_AT, b2.LOADED
 SETTLE_S = float(os.environ.get("B2_SETTLE_S", 600)) if b2.TEST else 600
 NEVER = b2.TEST and os.environ.get("B2_SETTLE_NEVER") == "1"
 CLIENTS = {"resp_bench", "net_bench"}

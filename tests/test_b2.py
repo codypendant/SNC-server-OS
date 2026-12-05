@@ -152,10 +152,10 @@ def main():
                   fails and fails[0]["verdict"] == "fail" and "did not drain" in fails[0]["why"]
                   and fails[1]["rate"] != fails[0]["rate"], fails[:2])
 
-    for probes, want in (("600", "pass"), ("599", "invalid")):
+    for probes, want in (("527", "pass"), ("526", "invalid")):
         tmp = setup()
         rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "fewprobes", "FAKE_PROBES": probes})
-        good &= check(f"probe count {probes} at a 600-probe step: {want}", runs[0]["verdict"] == want,
+        good &= check(f"probe count {probes} at a bisection step (minimum 527): {want}", runs[0]["verdict"] == want,
                       runs[0])
 
     tmp = setup()
@@ -238,12 +238,18 @@ def main():
              (dict(base, probed=588, misses=10), 0, "invalid"), (dict(base, misses=7), 0, "fail"),
              ({"drained": "no"}, 1, "fail"), (dict(base, verify="FAILED"), 1, "invalid"), (base, 0, "pass"))
     got = [b2.judge(r, 600, rc)[0] for r, rc, _ in cases]
+    good &= check("amended minimums: 527 per bisection step, 2,836 per confirmation; the window still targets 3,000",
+                  (b2.STEP_MIN, b2.CONFIRM_MIN, b2.N_MIN) == (527, 2836, 3000)
+                  and b2.judge(dict(base, probed=2836, misses=28), b2.CONFIRM_MIN, 0)[0] == "pass"
+                  and b2.judge(dict(base, probed=2836, misses=29), b2.CONFIRM_MIN, 0)[0] == "fail"
+                  and b2.judge(dict(base, probed=2835), b2.CONFIRM_MIN, 0)[0] == "invalid", "")
+    good &= check("amended kill: aim 130 s, accept 120 to 140 s", (b2.KILL_AT, b2.LOADED) == (130, (120, 140)), "")
     good &= check("failures that do not depend on probes decide before the probe minimum; undrained without a "
                   "verify line fails", got == [w for *_, w in cases], got)
     runs = [{"kind": "bisect", "create_s": 100.0}, {"kind": "confirm", "create_s": 104.0},
             {"kind": "recover", "verdict": "invalid", "loaded_s": 126.0, "aim_create_s": 102.0}]
-    good &= check("a recovery retry corrects its kill aim by how far the first kill landed from 122.5 s",
-                  b2.kill_create_s(runs[:2]) == 104.0 and b2.kill_create_s(runs) == 98.5, b2.kill_create_s(runs))
+    good &= check("a recovery retry corrects its kill aim by how far the first kill landed from 130 s",
+                  b2.kill_create_s(runs[:2]) == 104.0 and b2.kill_create_s(runs) == 106.0, b2.kill_create_s(runs))
     tmp = setup()
     open(f"{tmp}/runs.jsonl", "wb").write(b'{"a": 1}\n\xff\xfe{"b')
     got = b2.load_runs(f"{tmp}/runs.jsonl")
