@@ -42,8 +42,27 @@ Idle baseline (10 s, nothing of ours running): 7 requests queued, 1 flush (`jbd2
 - INF: the top six (RS-01..RS-06) lie within 4% (3,608 to 3,757) on one 30 s screen each; there is no repeat, so their
   order inside that band is not shown to be stable. More connections per thread lowered throughput (64 > 256 > 1,024).
 
+## Post-freeze qualification record (Codex: keep the failed jobs distinct)
+`qualify.yml` re-ran all 36 configurations on each PR that touched `bench/restate/**` or `bench/postgres/**`. A job
+is FAILED when a positive mark fails or a negative control is void (the VM was too loaded to show the crash lost
+data); it is never counted as a pass. No failed job was re-run.
+
+| Run | PR, head | Failed job | Positive marks | Negative controls |
+|---|---|---|---|---|
+| 47416159548 | #222, 367caa0b | RS-05 | 19 of 20 (m9, `seen_bad 6`) | 20 rejected |
+| 47416159548 | #222, 367caa0b | RS-11 | 20 of 20 | 14 rejected, 6 void |
+| 47417434769 | #222, ba7773af | RS-12 | 20 of 20 | 1 rejected, 19 void |
+| 47444324147 | #227, 5d773b2a | RS-09 | 20 of 20 | 16 rejected, 4 void |
+| 47444873720 | #227, e5f71b87 (merged head) | RS-12 | 20 of 20 | 16 rejected, 4 void |
+
+FACT: every other job in these four runs passed, RS-02 in all four. Only RS-05 has failed a positive mark. RS-09, RS-11
+and RS-12 have FAILED post-freeze runs on void negative controls; they are not selected and nothing here relies on
+them.
+
 ## What goes forward under the frozen procedure
-- The best screen counts for B2 (`CRITERIA.md`, tuning budget): **RS-02** (3,757 ops/s), qualified (`qualification/RS-02.json`).
+- The best screen counts for B2 (`CRITERIA.md`, tuning budget): **RS-02** (3,757 ops/s), qualified
+  (`qualification/RS-02.json`). Codex accepted this selection under the frozen procedure; it says nothing about B2
+  settlement-SLO compliance (`docs/handoff/TRACK_B_TBS1_Codex_Review.md`). Its lead over RS-01 is 1.6%, no repeats.
 - RS-05 stays unqualified for any counted run (`RS05_QUALIFICATION_NOTE.md`); it was screened only. It is not the best
   screen, so the choice does not depend on it.
 - Low-rate rule: every screen is above 2,500 ops/s, but a screen is closed-loop throughput with no SLO. TB-1 measured
