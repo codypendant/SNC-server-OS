@@ -90,8 +90,12 @@ Results (FACT):
 All three are rerun by CI on the final head, with the 60 s settle-bound run; the job logs carry each JSON line.
 The rehearsal aims its first kill as the runner does with no earlier run (creation time 0). On commit e1124dd that
 put Restate's kill at 119.3 s, because creating its 3,000 accounts took about 3 s; the run was correctly invalid
-(exit 2, nothing left running). The rehearsal now retries once with the corrected aim, as the runner does
-(`b2.kill_create_s`), so CI exercises that path too.
+(exit 2, nothing left running). The rehearsal now retries with the corrected aim, as the runner does
+(`b2.kill_create_s`). On commit 62d72f8 (FACT): RS-02 landed at 119.2 s, then 121.6 s on the corrected retry and
+passed (killed restate-server and snc-restate, served 5.84 s, settled 5.87 s, must 3,000, bad 0); the bound run
+landed at 118.1 s, then 125.5 s, because Restate's creation of the same 3,000 accounts took about 1.2 s once and
+3.3 s the other time. Under the runner's one retry that recovery would end "invalid twice". This is the evidence
+for D3. The rehearsal allows two retries and prints every miss.
 
 ## Decisions needing owner authorization (each with one recommendation)
 - **D1 Probe minimum (finding 3).** CRITERIA fixes both the window, T = max(120, n_min/(B·R)), and the minimum, n ≥
@@ -110,8 +114,11 @@ put Restate's kill at 119.3 s, because creating its 3,000 accounts took about 3 
 - **D3 Kill timing (finding 6).** "After 120 s of load": the clients report when their load began only in the ack
   log they write at exit, so the kill time comes from the creation time of earlier runs. The runner aims at 122.5 s
   and accepts 120 to 125 s, checked from the ack log; outside it the run is invalid and reruns once.
-  If the first attempt lands outside, the retry corrects its aim by the observed error (test). **Recommendation:**
-  accept 120 to 125 s as "after 120 s".
+  If the first attempt lands outside, the retry corrects its aim by the observed error (test). Evidence: Restate's
+  creation time varies by about 2 s for 3,000 accounts on a VM (rehearsal above), and by 113 to 127 s for 1M across
+  RS configurations on the R640 (TB-S1), so a 5 s window will often miss twice and leave no recovery number.
+  **Recommendation:** read "after 120 s" as a minimum: aim at 130 s and accept 120 to 140 s (the first version's
+  rule), recording the landed time. Until a ruling the runner keeps 120 to 125 s.
 - **D4 Outbox client limit (breaker finding 6, unchanged).** `pg.py`, inside the identity hash, kills its client
   after 600 s, so outbox confirmations below about 2,700 ops/s (T = 600 s plus warm-up, drain and creation) cannot
   finish. **Recommendation:** no change now; the outbox screened at 48,921 ops/s. If its bisection lands below

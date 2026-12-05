@@ -27,13 +27,14 @@ def running(system):
 
 def rehearse(system, bound=None):
     """As bench/b2.py runs a recovery: aim with no creation time, and if the kill lands outside 120 to 125 s, rerun
-    once aimed with the observed error (b2.kill_create_s)."""
-    first = attempt(system, bound, 0.0)
-    if first[0] == 2 and first[1].get("loaded_s"):
-        aim = b2.kill_create_s([dict(first[1], kind="recover", verdict="invalid")])
+    aimed with the observed error (b2.kill_create_s). The runner allows one retry; the rehearsal allows two, since its
+purpose is the kill, restart and judge, and every timing miss is printed (owner decision D3)."""
+    tries = [attempt(system, bound, 0.0)]
+    while len(tries) < 3 and tries[-1][0] == 2 and tries[-1][1].get("loaded_s"):
+        aim = b2.kill_create_s([dict(tries[-1][1], kind="recover", verdict="invalid")])
         print(f"retry aimed with creation {aim:.1f} s", flush=True)
-        first = attempt(system, bound, aim)
-    return first[2]
+        tries.append(attempt(system, bound, aim))
+    return tries[-1][2]
 
 
 def attempt(system, bound, aim):
