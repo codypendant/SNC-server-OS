@@ -259,8 +259,10 @@ def main():
                   "verify line fails", got == [w for *_, w in cases], got)
     runs = [{"kind": "bisect", "create_s": 100.0}, {"kind": "confirm", "create_s": 104.0},
             {"kind": "recover", "verdict": "invalid", "loaded_s": 141.0, "aim_create_s": 102.0}]
-    good &= check("a recovery retry corrects its kill aim by how far the first kill landed from 130 s",
-                  b2.kill_create_s(runs[:2]) == 104.0 and b2.kill_create_s(runs) == 91.0, b2.kill_create_s(runs))
+    own = runs[:2] + [dict(runs[2], create_s=95.0)]
+    good &= check("a recovery retry aims with the median creation plus the start-up delay the miss showed",
+                  b2.kill_create_s(runs[:2]) == 104.0 and b2.kill_create_s(runs) == 91.0
+                  and b2.kill_create_s(own) == 100.0 + 91.0 - 95.0, (b2.kill_create_s(runs), b2.kill_create_s(own)))
     tmp = setup()
     open(f"{tmp}/runs.jsonl", "wb").write(b'{"a": 1}\n\xff\xfe{"b')
     got = b2.load_runs(f"{tmp}/runs.jsonl")

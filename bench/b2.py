@@ -201,10 +201,14 @@ def create_s(runs):
 
 
 def kill_create_s(runs):
-    """The creation time the recovery kill aims with: the earlier runs' median, corrected by how far a previous
-    recovery attempt's kill landed from its aim."""
+    """The creation time the recovery kill aims with: the earlier runs' median, plus the fixed start-up delay a missed
+    attempt showed beyond its own creation time (that attempt's creation alone, when it was not reported)."""
     miss = [x for x in runs if x["kind"] == "recover" and x.get("loaded_s") and x.get("aim_create_s") is not None]
-    return miss[-1]["aim_create_s"] + KILL_AT - miss[-1]["loaded_s"] if miss else create_s(runs)
+    if not miss:
+        return create_s(runs)
+    delay = miss[-1]["aim_create_s"] + KILL_AT - miss[-1]["loaded_s"]
+    own = miss[-1].get("create_s")
+    return create_s(runs) + delay - own if own else delay
 
 
 def recovery(runs, capacity):
@@ -347,7 +351,8 @@ def session_runs(system, s, session, deadline, report, runs_path, say, child, fi
             if rate is None:
                 rec = [x for x in runs if x["kind"] == "recover"]
                 cap_text = step[1] if step[1] else "UNRESOLVED" if step[2].startswith("UNRESOLVED") else "below 2,500"
-                rec_text = (f"recovery at {rec[-1]['rate']} ops/s: {rec[-1]['verdict']} {rec[-1]['why']}" if rec else
+                rec_text = (f"recovery at {rec[-1]['rate']} ops/s: "
+                            f"{INVALID2 if len(rec) == 2 and rec[-1]['verdict'] == 'invalid' else rec[-1]['verdict']} {rec[-1]['why']}" if rec else
                             "recovery not run: no capacity was measured, so 80% of it is undefined (not comparable)")
                 say(f"DONE capacity {cap_text} ops/s: {step[2]}; {rec_text}")
                 finish(0)
