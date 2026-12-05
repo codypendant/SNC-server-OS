@@ -35,8 +35,8 @@ PASS).
 - FACT: host record 72 CPUs `performance`, `numa_balancing 0`; idle baseline 0 queued, 0 flush or FUA.
 - FACT: the miss count is far from the threshold (603 of 603, allowed 6), so neither the old (600) nor the amended
   (527) probe minimum, nor the three-sigma tolerance, could change this verdict.
-- INF: the misses are not a probe artifact. The transfer acknowledgements themselves have p50 19.4 ms, above the
-  10 ms SLO; a probe reads after the deadline, so it cannot see settlement earlier than the acks.
+- INF: the misses are not a probe artifact. At this rate Restate answers slowly overall: transfer acknowledgements
+  p50 19.4 ms and probe reads p50 19.9 ms, both above the 10 ms SLO.
 - INF: consistent with TB-1 (RS-01 missed every probe at 2,500 ops/s). TB-S1's 3,757 ops/s for RS-02 was a throughput
   screen without the SLO and says nothing against this.
 
