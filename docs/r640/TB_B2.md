@@ -2,8 +2,11 @@
 
 TB-B2 rev 3.
 
-**Not yet authorized to run.** Codex reviews the runner and this card first
-(`docs/handoff/TRACK_B_B2_Readiness_For_Review.md`); cody hands it over only after that review.
+**Duration: about 55 minutes per session; one to three sessions per system.**
+
+**Not authorized to run until cody hands it over.** Codex approved the runner and this card (PR #233, merged
+15a70a4; `docs/handoff/TRACK_B_B2_Codex_Final_Review.md`). Owner decisions D1 and D3 are open; this card runs the
+frozen rules (600/3,000 probe minimums, kill 120 to 125 s) unless a later revision says otherwise.
 
 For Claude Code on the R640, started inside the lab's checkout of codypendant/SNC-server-OS (every block starts with
 `cd "$(git rev-parse --show-toplevel)"`). cody names the system when he hands the card over: `restate` (RS-02),
