@@ -44,20 +44,28 @@ Idle baseline (10 s, nothing of ours running): 7 requests queued, 1 flush (`jbd2
 
 ## Post-freeze qualification record (Codex: keep the failed jobs distinct)
 `qualify.yml` re-ran all 36 configurations on each PR that touched `bench/restate/**` or `bench/postgres/**`. A job
-is FAILED when a positive mark fails or a negative control is void (the VM was too loaded to show the crash lost
-data); it is never counted as a pass. No failed job was re-run.
+passes only if (`bench/durability/dlw.py`) all 20 positive marks pass, every non-void negative control is rejected, at
+least 5 of 20 (a quarter) are rejected, and the load exits 0, which it does only if it drains within its bound. A
+FAILED job is never counted as a pass. No failed job was re-run.
 
-| Run | PR, head | Failed job | Positive marks | Negative controls |
-|---|---|---|---|---|
-| 47416159548 | #222, 367caa0b | RS-05 | 19 of 20 (m9, `seen_bad 6`) | 20 rejected |
-| 47416159548 | #222, 367caa0b | RS-11 | 20 of 20 | 14 rejected, 6 void |
-| 47417434769 | #222, ba7773af | RS-12 | 20 of 20 | 1 rejected, 19 void |
-| 47444324147 | #227, 5d773b2a | RS-09 | 20 of 20 | 16 rejected, 4 void |
-| 47444873720 | #227, e5f71b87 (merged head) | RS-12 | 20 of 20 | 16 rejected, 4 void |
+| Run | PR, head | Failed job | Positive marks | Negative controls | Load | Cause of FAILED |
+|---|---|---|---|---|---|---|
+| 47416159548 | #222, 367caa0b | RS-05 | 19 of 20 (m9, `seen_bad 6`) | 20 rejected | drained, rc 0 | positive mark m9 |
+| 47416159548 | #222, 367caa0b | RS-11 | 20 of 20 | 14 rejected, 6 void | drained no, rc 1 | load did not drain |
+| 47417434769 | #222, ba7773af | RS-12 | 20 of 20 | 1 rejected, 19 void | drained no, rc 1 | load did not drain, and 1 < 5 rejected |
+| 47444324147 | #227, 5d773b2a | RS-09 | 20 of 20 | 16 rejected, 4 void | drained no, rc 1 | load did not drain |
+| 47444873720 | #227, e5f71b87 (merged head) | RS-12 | 20 of 20 | 16 rejected, 4 void | drained no, rc 1 | load did not drain |
 
-FACT: every other job in these four runs passed, RS-02 in all four. Only RS-05 has failed a positive mark. RS-09, RS-11
-and RS-12 have FAILED post-freeze runs on void negative controls; they are not selected and nothing here relies on
-them.
+FACT (each job's log: resp_bench `drained no` and the summary's `"rc": 1`): every other job in these four runs passed,
+RS-02 in all four. Only RS-05 has failed a positive mark. RS-09, RS-11 and RS-12 FAILED because the load did not drain
+within its 10 s bound on the 4-vCPU VM (RS-12 in run 47417434769 also had too few rejected controls); they are not
+selected and nothing here relies on them.
+
+**Correction (2026-12-05, Codex review of #231).** This section first said RS-09, RS-11 and RS-12 failed on void
+negative controls. That was wrong: 14 and 16 rejected controls with no control passing meet the control rule, and
+only RS-12 in 47417434769 fell short of it. The error came from reading the counts in each job's summary line without
+its `"rc": 1` field (the load's exit status) and without checking the pass rule in `dlw.py`; an earlier note that
+1,024-connection configurations overload the VM was taken as the cause. No result or status changes.
 
 ## What goes forward under the frozen procedure
 - The best screen counts for B2 (`CRITERIA.md`, tuning budget): **RS-02** (3,757 ops/s), qualified
