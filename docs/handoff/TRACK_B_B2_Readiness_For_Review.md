@@ -64,25 +64,30 @@ Open, before the decisive runs:
 | O6 TB-1 | recorded INCOMPLETE (Codex 2026-12-04). It showed Restate missing every probe at 2,500 ops/s in its configuration then; B2 decides that for RS-02 under these rules |
 
 ## Codex HOLD of 2026-12-05 (`TRACK_B_B2_Codex_Review.md`): disposition
+As of the HOLD fixes. Owner amendment 1 (2026-12-05, `TRACK_B_B2_Owner_Amendments.md`) has since replaced the
+probe minimums (now 527/2,836) and the kill window (now aimed at 130 s, 120 to 140 s); rows 3 and 6 are history.
 | # | Finding | Disposition |
 |---|---|---|
 | 1 | Identity must check git exit codes, fail closed | FIXED. Every git call checks its exit code; any git, file or parse error prints `"identity": "failed"` and exits 1. The freeze is resolved as a commit (`833ef22^{commit}`), so an unknown SHA fails instead of diffing nothing. Tests: unknown freeze commit, git error (`GIT_DIR` broken). Before the fix both returned 0 on a clean checkout (FACT) |
 | 2 | A nonzero exit must never pass; workload vs harness | FIXED. A run whose own measures fail is a workload failure (fail), whatever the exit. A nonzero exit whose measures do not fail (pass, or unparsable) is a harness failure (invalid, rerun once). Tests: exit 3 with passing measures is invalid and reruns; exit 1 with failing measures is fail |
-| 3 | Probe minimums; 3 sigma changed the semantics | REVERTED to the frozen counts: a bisection step needs at least 600 probes, a confirmation run at least 3,000 (tests: 600 passes, 599 is invalid). The conflict is decision D1 below |
+| 3 | Probe minimums; 3 sigma changed the semantics | (then) REVERTED to the frozen counts: a bisection step needs at least 600 probes, a confirmation run at least 3,000 (tests: 600 passes, 599 is invalid). The conflict is decision D1 below |
 | 4 | Preserve UNRESOLVED | FIXED. A bisection step invalid twice ends the search as UNRESOLVED (had it passed, the capacity would differ; at 2,500 it is UNRESOLVED, not "below 2,500"). At a confirmation rate, an invalid-twice run is UNRESOLVED only when the other runs there pass; a real fail among them decides (step down) since passing would change nothing. Tests for all three |
 | 5 | Recovery below 2,500 is not 80% of capacity | FIXED. No recovery run without a measured capacity (below 2,500 or UNRESOLVED); the DONE line says "recovery not run ... not comparable". The ruling on what that means for the settle-time leg is D2 |
-| 6 | Crash-recovery rehearsals; 130 s vs 120 s | DONE, see "Recovery rehearsals". The kill now aims at 122.5 s and must land 120 to 125 s after the first operation (it was 130 s, 120 to 140); the settle bound is now also enforced after the loops. Timing tolerance is D3 |
+| 6 | Crash-recovery rehearsals; 130 s vs 120 s | DONE, see "Recovery rehearsals". The kill then aimed at 122.5 s and had to land 120 to 125 s after the first operation (now 130 s, 120 to 140 s under A2); the settle bound is now also enforced after the loops. Timing tolerance is D3 |
 
 ## Recovery rehearsals (disposable hosts, never the R640)
 `tests/b2_rehearse.py SYSTEM`, in CI for all three systems (`durability.yml`: `snc-b2`, `restate`, `postgres` jobs,
 on GitHub VMs), with the system's selected configuration (`b2.env_for`: RS-02, OB-02, Profile A), 3,000 accounts, at
 small rates (SNC 1,000, Restate 200, outbox 500 ops/s). Each runs `bench/b2_recover.py` twice:
-- as B2 runs it: passes only if exit 0, `settled`, the kill landed 120 to 125 s after the first operation (ack log),
+- as B2 runs it: passes only if exit 0, `settled`, the kill landed inside the accepted window (`b2.LOADED`, now 120 to 140 s) after the first operation (ack log),
   every process of the system was killed (snc_server; restate-server and snc-restate; postgres and the psql outbox
   workers), every account acknowledged before the kill is present with money conserved (judge `bad` 0, `must` > 0),
   settle time ≥ serve time, and nothing the rehearsal started is left running;
 - with a 60 s bound and a settled check forced never to succeed (test hook, `B2_TEST` only): must exit 1 with
   "did not settle within 60 s" and leave nothing running.
+
+Results below are from before amendment 1 (kill aimed at 122.5 s); CI reruns the rehearsals under 120 to 140 s on
+PR #235.
 
 Results (FACT), GitHub VMs, commit 2e2e315 (the last code change), 3,000 accounts:
 | System | Kill landed | Killed | Serve | Settle | Judge | Bound run (60 s, settle forced off) | Left running |
@@ -127,7 +132,7 @@ CRITERIA.md.
   creation time varies by about 2 s for 3,000 accounts on a VM (rehearsal above), and by 113 to 127 s for 1M across
   RS configurations on the R640 (TB-S1), so a 5 s window will often miss twice and leave no recovery number.
   **Recommendation:** read "after 120 s" as a minimum: aim at 130 s and accept 120 to 140 s (the first version's
-  rule), recording the landed time. Until a ruling the runner keeps 120 to 125 s.
+  rule), recording the landed time. APPROVED by cody as A2; the runner now applies it.
 - **D4 Outbox client limit (breaker finding 6, unchanged).** `pg.py`, inside the identity hash, kills its client
   after 600 s, so outbox confirmations below about 2,700 ops/s (T = 600 s plus warm-up, drain and creation) cannot
   finish. **Recommendation:** no change now; the outbox screened at 48,921 ops/s. If its bisection lands below
@@ -191,7 +196,7 @@ measurement, bisection arithmetic, recovery, the card's shell. 13 findings, chec
 What held up (breaker): no plan loops or repeats a decided rate (2,000 random verdict mixes); resuming matches an
 uninterrupted session; invalid counting per repetition; parsing of both clients, skipped probes not double
 counted; recovery clocks, victim selection (clients and wrapper spared; PostgreSQL backends and outbox workers
-killed), the kill-window check (then 120 to 140 s, now 120 to 125 s); `root_prep.sh`.
+killed), the kill-window check; `root_prep.sh`.
 
 ## Disprove attempts so far
 - SIGTERM during a run killed the whole run's process group and recorded nothing (test). An earlier handler

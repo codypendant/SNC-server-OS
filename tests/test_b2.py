@@ -41,6 +41,10 @@ print(f"  scheduled_in_window {rate * seconds}  issued_by_end {rate * (seconds +
 print(f"  in_flight_at_end 10  late_over_1ms 0  lateness p99 {late} ns\n  drained {'yes' if ok else 'no'}")
 if mode == "fewprobes" and rate == 2500 and count == 0:
     n = int(os.environ["FAKE_PROBES"])
+flag = os.path.join(os.environ["FAKE_STATE"], "confprobes")
+if mode == "confprobes" and seconds > 120 and not os.path.exists(flag):
+    open(flag, "w").close()
+    n = int(os.environ["FAKE_PROBES"])
 print(f"probe: pct 0.2000  slo_us 10000  grace_us 1000  accounts 1024  probed {n}  misses {miss}  miss_pct 0  skipped 0  reads {n}")
 print(f"verify: 1001024 accounts, 0 mismatches  scans 2  in_doubt 0  sum 1 expected 1: {'ok' if ok else 'FAILED'}")
 sys.exit(3 if mode == "exitpass" and rate == 2500 and count == 0 else 0 if ok else 1)
@@ -158,6 +162,13 @@ def main():
         good &= check(f"probe count {probes} at a bisection step (minimum 527): {want}", runs[0]["verdict"] == want,
                       runs[0])
 
+    for probes, want in (("2836", "pass"), ("2835", "invalid")):
+        tmp = setup()
+        rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "confprobes", "FAKE_PROBES": probes})
+        conf = [r for r in runs if r["kind"] == "confirm"]
+        good &= check(f"probe count {probes} at a confirmation run (minimum 2,836): {want}",
+                      conf[0]["verdict"] == want and conf[0]["probed"] == int(probes), conf[:1])
+
     tmp = setup()
     rc, status, runs = run(tmp, {"FAKE_CAP": "2611", "FAKE_MODE": "confirmfail", "FAKE_BADRATE": "2611"})
     conf = [(r["rate"], r["verdict"]) for r in runs if r["kind"] == "confirm"]
@@ -247,9 +258,9 @@ def main():
     good &= check("failures that do not depend on probes decide before the probe minimum; undrained without a "
                   "verify line fails", got == [w for *_, w in cases], got)
     runs = [{"kind": "bisect", "create_s": 100.0}, {"kind": "confirm", "create_s": 104.0},
-            {"kind": "recover", "verdict": "invalid", "loaded_s": 126.0, "aim_create_s": 102.0}]
+            {"kind": "recover", "verdict": "invalid", "loaded_s": 141.0, "aim_create_s": 102.0}]
     good &= check("a recovery retry corrects its kill aim by how far the first kill landed from 130 s",
-                  b2.kill_create_s(runs[:2]) == 104.0 and b2.kill_create_s(runs) == 106.0, b2.kill_create_s(runs))
+                  b2.kill_create_s(runs[:2]) == 104.0 and b2.kill_create_s(runs) == 91.0, b2.kill_create_s(runs))
     tmp = setup()
     open(f"{tmp}/runs.jsonl", "wb").write(b'{"a": 1}\n\xff\xfe{"b')
     got = b2.load_runs(f"{tmp}/runs.jsonl")

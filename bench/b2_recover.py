@@ -171,8 +171,9 @@ def main():
         print(json.dumps({"recovery": None, "why": f"still running after SIGKILL: {survived}"}))
         return 2
     t0 = first_op_ns(f"{d}/acks") if os.path.exists(f"{d}/acks") else None
-    loaded = None if t0 is None else round((kill_ns - t0) / 1e9, 1)
-    if loaded is None or not LOADED[0] <= loaded <= LOADED[1]:
+    exact = None if t0 is None else (kill_ns - t0) / 1e9
+    loaded = None if t0 is None else round(exact, 1)
+    if loaded is None or not LOADED[0] <= exact <= LOADED[1]:
         print(json.dumps({"recovery": None, "why": f"killed after {loaded} s of load, not {LOADED[0]} to {LOADED[1]}",
                           "loaded_s": loaded, "aim_create_s": create_s, "create_s": created(d)}))
         return 2

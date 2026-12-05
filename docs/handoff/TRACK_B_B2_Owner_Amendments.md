@@ -14,6 +14,9 @@ cody's decision, relayed in the project on 2026-12-05 at 21:18 UTC, verbatim bel
   unchanged. A2 (D3): kill aimed at 130 s, accepted 120 to 140 s, else invalid under the existing rerun rule; 600 s
   recovery bound unchanged. I1 (D2): no capacity means recovery is not comparable, and never a PASS from missing
   recovery evidence.
+- "Observed probes" counts a probe the client skipped (scheduled, never sent) as a probe and as a miss, as both
+  clients and the frozen miss rule already do; at the minimum that is at most floor(0.01 n) of them before the run
+  fails anyway (verifier note, INF: effect negligible).
 - Unchanged: RS-02, OB-02, SNC Profile A, every SLO and comparison threshold.
 - No comparative B2 number existed when this was decided. R640 B2 execution needs cody's separate, explicit
   authorization of card `docs/r640/TB_B2.md`.
