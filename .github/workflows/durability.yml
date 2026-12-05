@@ -5,7 +5,7 @@ name: durability
 
 on:
   pull_request:
-    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_screen_runner.py", "tests/test_screen_outbox.py", "bench/blk_sample.sh", "bench/screen_rate.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "bench/b2.py", "bench/b2_snc.py", "bench/b2_recover.py", "bench/root_prep.sh", "tests/test_b2.py", ".github/workflows/durability.yml"]
+    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_screen_runner.py", "tests/test_screen_outbox.py", "bench/blk_sample.sh", "bench/screen_rate.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "bench/b2.py", "bench/b2_snc.py", "bench/b2_recover.py", "bench/root_prep.sh", "tests/test_b2.py", "tests/b2_rehearse.py", ".github/workflows/durability.yml"]
   workflow_dispatch:
 
 permissions:
@@ -78,6 +78,8 @@ jobs:
           cmake --build build -j "$(nproc)" --target snc_server net_bench
       - name: B2 runner (fake loads)
         run: python3 tests/test_b2.py
+      - name: B2 recovery rehearsal, SNC Profile A (kill, restart, judge, settle bound, cleanup)
+        run: python3 tests/b2_rehearse.py snc
       - name: SNC as B2 runs it (Profile A, 8 shards, 8 client threads, all cross-shard transfers, probes) survives every mark
         run: |
           B="$PWD/build"; A=/var/tmp/dlw/acks
@@ -125,6 +127,8 @@ jobs:
           cmake --build build -j "$(nproc)" --target resp_bench
       - name: Outbox workers commit synchronously; an asynchronous credit can be seen and then lost
         run: sudo python3 tests/test_pg_outbox_sync.py /usr/lib/postgresql/18/bin
+      - name: B2 recovery rehearsal, OB-02 (kill, restart, judge, settle bound, cleanup)
+        run: python3 tests/b2_rehearse.py outbox
       - name: PostgreSQL acknowledged writes survive every mark
         run: |
           P=/usr/lib/postgresql/18/bin; S=bench/durability/pg.py; A=/var/tmp/dlw/acks
@@ -171,6 +175,8 @@ jobs:
           cmake --build build -j "$(nproc)" --target resp_bench
       - name: A credit retried while the service was down is waited for
         run: python3 tests/test_restate_settle.py
+      - name: B2 recovery rehearsal, RS-02 (kill, restart, judge, settle bound, cleanup)
+        run: python3 tests/b2_rehearse.py restate
       - name: Restate acknowledged calls survive every mark
         run: |
           S=bench/durability/restate.py; A=/var/tmp/dlw/acks

@@ -29,18 +29,25 @@ def sha(p):
 
 
 def git(*a):
-    return subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True)
+    p = subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True)
+    if p.returncode:
+        raise RuntimeError(f"git {' '.join(a)}: exit {p.returncode}: {p.stderr.strip()}")
+    return p.stdout
 
 
 def identity(freeze):
-    plan = json.load(open(os.path.join(ROOT, "bench/pilot_plan.json")))
-    changed = git("diff", "--name-only", freeze, "HEAD", "--", "src", "CMakeLists.txt", "bench/net_bench.cpp",
-                  "bench/resp_bench.cpp").stdout.split()
-    dirty = git("status", "--porcelain").stdout.strip()
-    out = {"commit": git("rev-parse", "HEAD").stdout.strip(), "freeze": freeze, "changed since freeze": changed,
-           "dirty": bool(dirty), "profile A": pilot.checkpoint_args(plan["profiles"]["A"]["checkpoint"]),
-           **{f"{b} sha256": sha(os.path.join(BUILD, b)) for b in ("snc_server", "net_bench")},
-           **{f: sha(os.path.join(ROOT, f)) for f in ("bench/b2.py", "bench/b2_snc.py", "bench/pilot_plan.json")}}
+    try:
+        plan = json.load(open(os.path.join(ROOT, "bench/pilot_plan.json")))
+        changed = git("diff", "--name-only", f"{freeze}^{{commit}}", "HEAD", "--", "src", "CMakeLists.txt",
+                      "bench/net_bench.cpp", "bench/resp_bench.cpp").split()
+        dirty = git("status", "--porcelain").strip()
+        out = {"commit": git("rev-parse", "HEAD").strip(), "freeze": freeze, "changed since freeze": changed,
+               "dirty": bool(dirty), "profile A": pilot.checkpoint_args(plan["profiles"]["A"]["checkpoint"]),
+               **{f"{b} sha256": sha(os.path.join(BUILD, b)) for b in ("snc_server", "net_bench")},
+               **{f: sha(os.path.join(ROOT, f)) for f in ("bench/b2.py", "bench/b2_snc.py", "bench/pilot_plan.json")}}
+    except (OSError, ValueError, KeyError, RuntimeError) as e:
+        print(json.dumps({"identity": "failed", "why": str(e)}))
+        return 1
     print(json.dumps(out, indent=1))
     return 1 if changed or dirty else 0
 

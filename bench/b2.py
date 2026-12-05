@@ -9,13 +9,14 @@ Procedure (the frozen rules, plus the runner choices marked RC, which Codex revi
   confirm     three runs at the bisected rate, T = max(120, 3,000 / (0.002 R)) s, capped at 600; all three pass
               gives the capacity. RC: if one fails, the rate steps down 5% (not below 2,500) and three runs
               confirm there
-  recovery    one run at 80% of the capacity (RC: of 2,500 when the capacity is below it), bench/b2_recover.py;
-              a harness failure is invalid and reruns once
+  recovery    one run at 80% of the capacity, bench/b2_recover.py; none when no capacity was measured (below
+              2,500 or UNRESOLVED): not comparable. A harness failure is invalid and reruns once
   a run passes iff misses <= floor(0.01 n), zero errors, rejections <= 0.1% of ops, work owed plus in flight at
               the end <= 8,192, it drained, and the conservation check passed
-  invalid     no parsable result, a failed conservation check on a drained run, or a probe count more than 3 sigma
-              below the minimum (RC7); rerun once, twice invalid counts as failing and is marked so (CRITERIA.md,
-              invalid runs). A run that did not drain fails. Issue lateness is recorded only
+  invalid     no parsable result, a failed conservation check on a drained run, fewer probes than the minimum, or a
+              nonzero exit whose measures do not fail (a harness failure); rerun once, twice invalid counts as
+              failing (CRITERIA.md, invalid runs). A run that did not drain fails. Issue lateness is recorded only
+  UNRESOLVED  a twice-invalid run whose passing would change the capacity ends the search with no capacity
 
 Everything stays under SCRATCH: runs.jsonl, the run directories, and report/ (status.txt, each run's output and
 server log, identity and host records), which the card copies to the results branch after each session (files in
@@ -44,6 +45,7 @@ FLOOR, SLO_US, GRACE_US, PCT, N_MIN, STEP_MIN, BACKLOG = 2500, 10000, 1000, 0.2,
 CONFIG = {"restate": "RS-02", "outbox": "OB-02"}
 PGBIN = "/usr/lib/postgresql/18/bin"
 FREEZE = "833ef22"
+INVALID2 = "fail (invalid twice)"
 
 
 def window(rate):
@@ -109,9 +111,16 @@ def parse(text, rate, seconds):
     return r
 
 
-def judge(r, min_probes):
-    """('pass' | 'fail' | 'invalid', why). Probes are drawn at random, so the window gives min_probes on average;
-    a count more than 3 sigma short of it means the run did not probe as designed (RC7)."""
+def judge(r, min_probes, rc):
+    """('pass' | 'fail' | 'invalid', why). A nonzero exit is never a pass: a run whose own measures fail is a
+    workload failure; otherwise the exit is the harness's and the run is invalid."""
+    v, why = measures(r, min_probes)
+    if rc and v != "fail":
+        return "invalid", f"harness: exit {rc}" + (f"; {why}" if why else "")
+    return v, why
+
+
+def measures(r, min_probes):
     need = ("errors", "rejected", "drained", "in_flight", "owed", "probed", "misses", "verify", "ops")
     if any(r.get(k) is None for k in need):
         return "invalid", "no parsable result"
@@ -125,8 +134,8 @@ def judge(r, min_probes):
         return "fail", "; ".join(why)
     if r["verify"] != "ok":
         return "invalid", "conservation check failed"
-    if r["probed"] < min_probes - 3 * math.sqrt(min_probes):
-        return "invalid", f"{r['probed']} probes, more than 3 sigma below {min_probes}"
+    if r["probed"] < min_probes:
+        return "invalid", f"{r['probed']} probes < {min_probes}"
     return ("fail", "; ".join(why)) if why else ("pass", "")
 
 
@@ -141,7 +150,7 @@ def plan(runs):
                 out.append(x["verdict"])
                 tries = 0
             elif tries == 2:
-                out.append("fail (invalid twice)")
+                out.append(INVALID2)
                 tries = 0
         return out, tries
 
@@ -151,6 +160,8 @@ def plan(runs):
         v, _ = steps("bisect", rate)
         if not v:
             return "bisect", rate, 120
+        if v[-1] == INVALID2:
+            return "done", None, f"UNRESOLVED: the bisection step at {rate} ops/s was invalid twice"
         if v[-1] == "pass":
             lo = rate
         else:
@@ -166,12 +177,14 @@ def plan(runs):
     c = lo
     while c >= FLOOR:
         v, _ = steps("confirm", c)
-        if len(v) == 3 and all(x == "pass" for x in v):
-            return "done", c, "three confirmation runs passed"
-        if any(x != "pass" for x in v):
+        if "fail" in v:
             c = FLOOR if c > FLOOR and c / 1.05 < FLOOR else math.floor(c / 1.05)
             continue
-        return "confirm", c, window(c)
+        if len(v) < 3:
+            return "confirm", c, window(c)
+        if INVALID2 in v:
+            return "done", None, f"UNRESOLVED: a confirmation run at {c} ops/s was invalid twice, the others passed"
+        return "done", c, "three confirmation runs passed"
     return "done", None, "no rate from the bisected one down to 2,500 confirmed"
 
 
@@ -182,12 +195,11 @@ def create_s(runs):
 
 
 def recovery(runs, capacity):
-    """The recovery run's rate (80% of capacity; RC: of 2,500 when capacity is below it), or None once done."""
-    rate = math.floor(0.8 * (capacity or FLOOR))
+    """The recovery run's rate, 80% of the capacity, or None when done or when no capacity was measured."""
     tries = [x for x in runs if x["kind"] == "recover"]
-    if any(x["verdict"] != "invalid" for x in tries) or len(tries) >= 2:
+    if capacity is None or any(x["verdict"] != "invalid" for x in tries) or len(tries) >= 2:
         return None
-    return rate
+    return math.floor(0.8 * capacity)
 
 
 def identity(system, report):
@@ -320,9 +332,11 @@ def session_runs(system, s, session, deadline, report, runs_path, say, child, fi
         if step[0] == "done":
             rate = recovery(runs, step[1])
             if rate is None:
-                rec = [x for x in runs if x["kind"] == "recover"][-1]
-                say(f"DONE capacity {step[1] if step[1] else 'below 2,500'} ops/s: {step[2]}; recovery at "
-                    f"{rec['rate']} ops/s: {rec['verdict']} {rec['why']}")
+                rec = [x for x in runs if x["kind"] == "recover"]
+                cap_text = step[1] if step[1] else "UNRESOLVED" if step[2].startswith("UNRESOLVED") else "below 2,500"
+                rec_text = (f"recovery at {rec[-1]['rate']} ops/s: {rec[-1]['verdict']} {rec[-1]['why']}" if rec else
+                            "recovery not run: no capacity was measured, so 80% of it is undefined (not comparable)")
+                say(f"DONE capacity {cap_text} ops/s: {step[2]}; {rec_text}")
                 finish(0)
             step = ("recover", rate, 120)
         kind, rate, seconds = step
@@ -362,7 +376,7 @@ def session_runs(system, s, session, deadline, report, runs_path, say, child, fi
             r["judge"] = mark
         else:
             r = parse(text, rate, seconds)
-            verdict, why = judge(r, STEP_MIN if kind == "bisect" else N_MIN)
+            verdict, why = judge(r, STEP_MIN if kind == "bisect" else N_MIN, rc)
         rec = {"kind": kind, "rate": rate, "seconds": seconds, "rc": rc, "verdict": verdict, "why": why,
                "wall_s": round(wall), "at": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), **r}
         if blk:

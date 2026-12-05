@@ -2,10 +2,11 @@
 """B2 recovery (CRITERIA.md B2, recovery): SIGKILL of every process of the system at RATE after 120 s of load,
 then the time to serve again and the time until everything settles, measured from the restart on the same data.
 
-The load runs as in bench/b2.py (no probes or conservation check). Every process of the system is killed about
-130 s after the load's first operation (CREATE_S, the account creation time of earlier runs, after the client
-starts), while the client keeps running; it ends on its own, so its ack log is complete. The ack log then shows
-when the first operation was sent: a kill outside 120 to 140 s after it makes the run invalid (exit 2).
+The load runs as in bench/b2.py (no probes or conservation check). Every process of the system is killed after
+120 s of load: the kill aims at 122.5 s after the load's first operation (CREATE_S, the account creation time of
+earlier runs, after the client starts), while the client keeps running; it ends on its own, so its ack log is
+complete. The ack log then shows when the first operation was sent: a kill outside 120 to 125 s after it makes
+the run invalid (exit 2).
 Then the system restarts with its own recovery:
   serving   snc: a balance read answers; restate: an ingress call answers; outbox: a query on acct answers
   settled   snc: emits_now 0 on every shard in two GAUGES samples in a row; restate: no invocation pending;
@@ -29,7 +30,8 @@ import snc  # noqa: E402
 
 # The client's window outlasts the kill; the kill aims at 130 s after the first operation (warm-up included) and
 # must land 120 to 140 s after it, judged afterwards from the ack log. Creation time comes from earlier runs.
-START, WINDOW, KILL_AT, LOADED, SETTLE_S = 10 ** 12, 150, 130, (120, 140), 600
+START, WINDOW, KILL_AT, LOADED = 10 ** 12, 150, 122.5, (120, 125)
+SETTLE_S = float(os.environ.get("B2_SETTLE_S", 600)) if b2.TEST else 600
 CLIENTS = {"resp_bench", "net_bench"}
 
 
@@ -160,17 +162,25 @@ def main():
     try:
         while not serving():
             if time.monotonic() - t_restart > SETTLE_S:
-                print(json.dumps({"recovery": "did not serve within 600 s", "loaded_s": loaded}))
+                print(json.dumps({"recovery": f"did not serve within {SETTLE_S:g} s", "loaded_s": loaded}))
                 return 1
             time.sleep(0.05)
         t_serve = time.monotonic() - t_restart
+        if t_serve > SETTLE_S:
+            print(json.dumps({"recovery": f"did not serve within {SETTLE_S:g} s", "loaded_s": loaded,
+                              "serve_s": round(t_serve, 3)}))
+            return 1
         while not settled():
             if time.monotonic() - t_restart > SETTLE_S:
-                print(json.dumps({"recovery": "did not settle within 600 s", "loaded_s": loaded,
+                print(json.dumps({"recovery": f"did not settle within {SETTLE_S:g} s", "loaded_s": loaded,
                                   "serve_s": round(t_serve, 3)}))
                 return 1
             time.sleep(0.1)
         t_settle = time.monotonic() - t_restart
+        if t_settle > SETTLE_S:
+            print(json.dumps({"recovery": f"did not settle within {SETTLE_S:g} s", "loaded_s": loaded,
+                              "serve_s": round(t_serve, 3), "settle_s": round(t_settle, 3)}))
+            return 1
         acc, total, removed = snc.bounds(f"{d}/acks", kill_ns, kill_ns, START, kill_ns)
         print(json.dumps({"recovery": "settled", "rate": rate, "loaded_s": loaded, "create_s": created(d),
                           "killed": sorted(set(victims.values())),

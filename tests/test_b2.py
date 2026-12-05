@@ -9,6 +9,8 @@ import sys
 import tempfile
 import time
 
+FREEZE = "833ef22"
+
 FAKE = r'''#!/usr/bin/env python3
 import os, sys
 system, d, args = sys.argv[1], sys.argv[2], sys.argv[3:]
@@ -27,7 +29,10 @@ if mode == "hang":
     import time; time.sleep(600)
 if mode == "garbage" and rate == 2500 and count < int(os.environ.get("FAKE_BAD", 1)):
     print("nothing useful"); sys.exit(1)
-ok = rate <= cap and not (mode == "confirmfail" and seconds > 120 and rate == int(os.environ["FAKE_BADRATE"]))
+bad = seconds > 120 and rate == int(os.environ.get("FAKE_BADRATE", 0))
+if mode in ("confgarbage", "confmix") and bad and count in (1, 2):
+    print("nothing useful"); sys.exit(1)
+ok = rate <= cap and not (bad and (mode == "confirmfail" or mode == "confmix" and count == 4))
 miss = 0 if ok else n // 10
 late = 5000000 if mode == "c3" and not ok else 1000
 print(f"  ops/s {rate}  errors 0\n  rejected 0 (0.0000% of ops)")
@@ -38,7 +43,7 @@ if mode == "fewprobes" and rate == 2500 and count == 0:
     n = int(os.environ["FAKE_PROBES"])
 print(f"probe: pct 0.2000  slo_us 10000  grace_us 1000  accounts 1024  probed {n}  misses {miss}  miss_pct 0  skipped 0  reads {n}")
 print(f"verify: 1001024 accounts, 0 mismatches  scans 2  in_doubt 0  sum 1 expected 1: {'ok' if ok else 'FAILED'}")
-sys.exit(0 if ok else 1)
+sys.exit(3 if mode == "exitpass" and rate == 2500 and count == 0 else 0 if ok else 1)
 '''
 RECOVER = '#!/bin/sh\necho \'{"recovery": "settled", "rate": \'$3\', "serve_s": 1.5, "settle_s": 2.5}\'\necho \'{"mark_ns": 1, "bad": 0}\'\n'
 IDENT = '#!/bin/sh\necho \'{"fake": "identity"}\'\nexit ${FAKE_IDENT_RC:-0}\n'
@@ -85,6 +90,7 @@ def main():
     good &= check("capacity: bisection from 2,500, doubling, to 5%", bis[:3] == [2500, 5000, 10000]
                   and "DONE capacity" in status and rc == 0, f"{bis} {status}")
     lo = max(r["rate"] for r in runs if r["kind"] == "bisect" and r["verdict"] == "pass")
+    down = math.floor(lo / 1.05)
     hi = min(r["rate"] for r in runs if r["kind"] == "bisect" and r["verdict"] != "pass")
     good &= check("capacity: hi/lo <= 1.05 and lo <= true capacity", hi / lo <= 1.05 and lo <= 7000 < hi, f"{lo} {hi}")
     good &= check("capacity: three confirmations at lo with T from the window rule",
@@ -98,9 +104,9 @@ def main():
 
     tmp = setup()
     rc, status, runs = run(tmp, {"FAKE_CAP": "2000"})
-    good &= check("floor: a failed step at 2,500 ends 'below 2,500', recovery at 2,000",
-                  [(r["kind"], r["rate"]) for r in runs] == [("bisect", 2500), ("recover", 2000)]
-                  and "below 2,500" in status, status)
+    good &= check("floor: a failed step at 2,500 ends 'below 2,500'; no recovery run (not comparable)",
+                  [(r["kind"], r["rate"]) for r in runs] == [("bisect", 2500)]
+                  and "DONE capacity below 2,500" in status and "recovery not run" in status, status)
 
     tmp = setup()
     rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "garbage", "FAKE_BAD": "1"})
@@ -108,7 +114,36 @@ def main():
                   [r["verdict"] for r in runs[:2]] == ["invalid", "pass"] and runs[1]["rate"] == 2500, runs[:2])
     tmp = setup()
     rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "garbage", "FAKE_BAD": "2"})
-    good &= check("invalid twice counts as failing", len(runs) == 3 and "invalid twice" in status, status)
+    good &= check("invalid twice at 2,500: UNRESOLVED, not 'below 2,500', no recovery run",
+                  len(runs) == 2 and "DONE capacity UNRESOLVED" in status and "recovery not run" in status, status)
+
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "exitpass"})
+    good &= check("a nonzero exit with passing measures is a harness failure: invalid, rerun",
+                  runs[0]["verdict"] == "invalid" and "harness: exit 3" in runs[0]["why"]
+                  and runs[1]["rate"] == 2500 and runs[1]["verdict"] == "pass", runs[:2])
+    good &= check("a nonzero exit with failing measures is a workload failure: fail",
+                  all(r["verdict"] == "fail" and r["rc"] == 1 for r in runs if r["kind"] == "bisect" and r["rate"] > 7000),
+                  [r for r in runs if r["rate"] > 7000])
+
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "confgarbage", "FAKE_BADRATE": str(lo)})
+    conf = [r["verdict"] for r in runs if r["kind"] == "confirm"]
+    good &= check("a confirmation invalid twice with the others passing: UNRESOLVED, no recovery",
+                  conf == ["invalid", "invalid", "pass", "pass"] and "DONE capacity UNRESOLVED" in status
+                  and "recovery not run" in status, f"{conf} {status}")
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "confmix", "FAKE_BADRATE": str(lo)})
+    conf = [(r["rate"], r["verdict"]) for r in runs if r["kind"] == "confirm"]
+    good &= check("a confirmation invalid twice plus a real fail: the fail decides, the rate steps down",
+                  conf == [(lo, "invalid"), (lo, "invalid"), (lo, "pass"), (lo, "fail")] + [(down, "pass")] * 3
+                  and f"DONE capacity {down} ops/s" in status, f"{conf} {status}")
+
+    for args, name in ((["--identity", "0000000"], "an unknown freeze commit"), (["--identity", FREEZE], "a git error")):
+        env = dict(os.environ, GIT_DIR="/nonexistent") if name == "a git error" else None
+        p = subprocess.run([sys.executable, "bench/b2_snc.py", *args], capture_output=True, text=True, env=env)
+        good &= check(f"SNC identity fails closed on {name}", p.returncode == 1 and '"identity": "failed"' in p.stdout,
+                      p.stdout + p.stderr)
 
     tmp = setup()
     rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "c3"})
@@ -117,10 +152,10 @@ def main():
                   fails and fails[0]["verdict"] == "fail" and "did not drain" in fails[0]["why"]
                   and fails[1]["rate"] != fails[0]["rate"], fails[:2])
 
-    for probes, want in (("530", "pass"), ("520", "invalid")):
+    for probes, want in (("600", "pass"), ("599", "invalid")):
         tmp = setup()
         rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "fewprobes", "FAKE_PROBES": probes})
-        good &= check(f"probe count {probes} at a 600-probe step: {want} (3 sigma)", runs[0]["verdict"] == want,
+        good &= check(f"probe count {probes} at a 600-probe step: {want}", runs[0]["verdict"] == want,
                       runs[0])
 
     tmp = setup()
