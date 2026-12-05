@@ -1,0 +1,4 @@
+session 2026-12-05T22:28:46Z restate RS-02
+bisect 2500 ops/s 120 s: fail (misses 603 > 6)  rc 0  probed 603 misses 603
+DONE capacity below 2,500 ops/s: the bisection step at 2,500 failed (fail); recovery not run: no capacity was measured, so 80% of it is undefined (not comparable)
+session exit 0
