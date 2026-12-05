@@ -10,6 +10,8 @@
   `docs/handoff/TRACK_B_Criteria_Freeze.md`.
 - After the freeze, a change is a new commit, reported next to the results.
 - No comparative number exists at the time of the freeze.
+- **Amended 2026-12-05 by cody (owner): A1 and A2 for B2, with interpretation I1. See "Amendments after the freeze" at
+  the end; the rows they amend are kept as frozen above them.**
 
 ## Shared (plan 4.1)
 | Item | Value |
@@ -103,3 +105,15 @@
   at that configuration's first R640 run.
 - TB-1 (Restate's probe read under the B2 workload on the R640) has not run; its result is reported with the freeze
   record, not used to pick a read.
+
+## Amendments after the freeze
+Owner-approved by cody on 2026-12-05 at 21:18 UTC (`docs/handoff/TRACK_B_B2_Owner_Amendments.md`, verbatim), on Codex's
+recommendation (`docs/handoff/TRACK_B_B2_Codex_Final_Review.md`). Before any R640 B2 run; no comparative number
+existed. The frozen text above is unchanged; where it differs, these rows apply to B2. The freeze record
+(`docs/handoff/TRACK_B_Criteria_Freeze.md`, sha256 of the frozen file) stays as it was.
+
+| ID | Amends | Rule from 2026-12-05 |
+|---|---|---|
+| A1 (D1) | Shared: Bisection "≥ 600 probes"; Probe minimum "n_min = 3,000 per confirmation run" | A run is invalid for too few probes only below n_min − 3√n_min: at least 527 observed probes per 120 s bisection step and 2,836 per confirmation run. Probes stay random at B = 0.2%; the window T = max(120 s, n_min/(B·R)) with n_min = 3,000, capped at 600 s, is unchanged; misses are judged against the actual n (pass iff misses ≤ floor(0.01 n)). SLO 10 ms, g = 1 ms and every other threshold unchanged |
+| A2 (D3) | B2: Recovery "after 120 s of load" | The SIGKILL aims at 130 s after the workload begins; a kill landing 120 to 140 s after it is accepted, outside that window the run is invalid under the invalid-run rule (rerun once). The actual kill time and every recovery measure are recorded. The 600 s bound to serve and settle after recovery is unchanged |
+| I1 (D2) | B2: Recovery, PASS | Interpretation confirmed by the owner, not a change: when a system's capacity cannot be established (below 2,500 or UNRESOLVED), recovery at 80% of it is not comparable and is not run; the settle-time comparison for that pair is UNRESOLVED, and no PASS is awarded on missing recovery evidence |

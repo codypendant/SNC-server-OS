@@ -4,9 +4,10 @@ snc (Profile A), restate (RS-02) or outbox (OB-02). Resumable: every finished ru
 and the next step follows from those lines alone, so a session can stop between runs and the next one goes on.
 
 Procedure (the frozen rules, plus the runner choices marked RC, which Codex reviews before any decisive run):
-  bisection   120 s steps, at least 600 probes; RC: start at 2,500 (the low-rate floor; a fail there means
+  bisection   120 s steps, at least 527 probes (amendment A1); RC: start at 2,500 (the low-rate floor; a fail there means
               "below 2,500"), double until a step fails, then bisect geometrically until hi/lo <= 1.05
-  confirm     three runs at the bisected rate, T = max(120, 3,000 / (0.002 R)) s, capped at 600; all three pass
+  confirm     three runs at the bisected rate, T = max(120, 3,000 / (0.002 R)) s, capped at 600, at least 2,836
+              probes each (amendment A1); all three pass
               gives the capacity. RC: if one fails, the rate steps down 5% (not below 2,500) and three runs
               confirm there
   recovery    one run at 80% of the capacity, bench/b2_recover.py; none when no capacity was measured (below
@@ -41,12 +42,13 @@ SERVER = os.environ.get("B2_SERVER_CPUS") if TEST else None
 SERVER = SERVER or "2,4,6,8,10,12,14,16"
 CLIENT = (os.environ.get("B2_CLIENT_CPUS") if TEST else None) or "18,20,22,24,26,28,30,32"
 OBJECTS = (os.environ.get("B2_OBJECTS") if TEST else None) or "1000000"
-FLOOR, SLO_US, GRACE_US, PCT, N_MIN, STEP_MIN, BACKLOG = 2500, 10000, 1000, 0.2, 3000, 600, 8192
+FLOOR, SLO_US, GRACE_US, PCT, N_MIN, BACKLOG = 2500, 10000, 1000, 0.2, 3000, 8192
+STEP_MIN, CONFIRM_MIN = 527, 2836
 CONFIG = {"restate": "RS-02", "outbox": "OB-02"}
 PGBIN = "/usr/lib/postgresql/18/bin"
 FREEZE = "833ef22"
 INVALID2 = "fail (invalid twice)"
-KILL_AT = 122.5
+KILL_AT, LOADED = 130, (120, 140)
 
 
 def window(rate):
@@ -199,10 +201,14 @@ def create_s(runs):
 
 
 def kill_create_s(runs):
-    """The creation time the recovery kill aims with: the earlier runs' median, corrected by how far a previous
-    recovery attempt's kill landed from its aim."""
+    """The creation time the recovery kill aims with: the earlier runs' median, plus the fixed start-up delay a missed
+    attempt showed beyond its own creation time (that attempt's creation alone, when it was not reported)."""
     miss = [x for x in runs if x["kind"] == "recover" and x.get("loaded_s") and x.get("aim_create_s") is not None]
-    return miss[-1]["aim_create_s"] + KILL_AT - miss[-1]["loaded_s"] if miss else create_s(runs)
+    if not miss:
+        return create_s(runs)
+    delay = miss[-1]["aim_create_s"] + KILL_AT - miss[-1]["loaded_s"]
+    own = miss[-1].get("create_s")
+    return create_s(runs) + delay - own if own else delay
 
 
 def recovery(runs, capacity):
@@ -345,7 +351,8 @@ def session_runs(system, s, session, deadline, report, runs_path, say, child, fi
             if rate is None:
                 rec = [x for x in runs if x["kind"] == "recover"]
                 cap_text = step[1] if step[1] else "UNRESOLVED" if step[2].startswith("UNRESOLVED") else "below 2,500"
-                rec_text = (f"recovery at {rec[-1]['rate']} ops/s: {rec[-1]['verdict']} {rec[-1]['why']}" if rec else
+                rec_text = (f"recovery at {rec[-1]['rate']} ops/s: "
+                            f"{INVALID2 if len(rec) == 2 and rec[-1]['verdict'] == 'invalid' else rec[-1]['verdict']} {rec[-1]['why']}" if rec else
                             "recovery not run: no capacity was measured, so 80% of it is undefined (not comparable)")
                 say(f"DONE capacity {cap_text} ops/s: {step[2]}; {rec_text}")
                 finish(0)
@@ -387,7 +394,7 @@ def session_runs(system, s, session, deadline, report, runs_path, say, child, fi
             r["judge"] = mark
         else:
             r = parse(text, rate, seconds)
-            verdict, why = judge(r, STEP_MIN if kind == "bisect" else N_MIN, rc)
+            verdict, why = judge(r, STEP_MIN if kind == "bisect" else CONFIRM_MIN, rc)
         rec = {"kind": kind, "rate": rate, "seconds": seconds, "rc": rc, "verdict": verdict, "why": why,
                "wall_s": round(wall), "at": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), **r}
         if blk:

@@ -1,12 +1,14 @@
 # R640 card TB-B2: B2 capacity at SLO on full settlement, and recovery, one session of one system
 
-TB-B2 rev 3.
+TB-B2 rev 4.
 
 **Duration: about 55 minutes per session; one to three sessions per system.**
 
-**Not authorized to run until cody hands it over.** Codex approved the runner and this card (PR #233, merged
-15a70a4; `docs/handoff/TRACK_B_B2_Codex_Final_Review.md`). Owner decisions D1 and D3 are open; this card runs the
-frozen rules (600/3,000 probe minimums, kill 120 to 125 s) unless a later revision says otherwise.
+**Not authorized to run until cody explicitly authorizes this revision.** Codex approved the runner (PR #233). It
+runs the frozen criteria with cody's amendment 1 (`bench/results/dc1-trackb/CRITERIA.md`, "Amendments after the
+freeze"; `docs/handoff/TRACK_B_B2_Owner_Amendments.md`): at least 527 probes per bisection step and 2,836 per
+confirmation run (A1); the recovery kill aimed at 130 s and accepted 120 to 140 s (A2); no recovery run without a
+measured capacity (I1).
 
 For Claude Code on the R640, started inside the lab's checkout of codypendant/SNC-server-OS (every block starts with
 `cd "$(git rev-parse --show-toplevel)"`). cody names the system when he hands the card over: `restate` (RS-02),
@@ -25,7 +27,7 @@ before power-off. Nothing has to be cleaned up.
 
 **What runs.** `bench/b2.py` follows the frozen procedure (`bench/results/dc1-trackb/CRITERIA.md`, B2 and Shared):
 120 s bisection steps from 2,500 ops/s to 5%, three confirmation runs at the bisected rate, then one recovery run
-(`SIGKILL` of every process of the system at 80% of its capacity after 120 s of load; the time to serve again and
+(`SIGKILL` of every process of the system at 80% of its capacity aimed at 130 s of load, accepted 120 to 140 s; the time to serve again and
 the time until all settled; none when no capacity was measured). Each run creates 1M accounts and offers the frozen load shape (8 client threads, depth
 1,024) open-loop; the settlement probe and conservation check decide each run. Server on the 8 PILOT-L server
 cores, client on the client cores. The first SNC run also takes SNC's 10 s blktrace sample (fails closed without
@@ -41,7 +43,7 @@ files `/srv/snc-data/dc1-b2-SYSTEM-sTIME.*` from step 2, and the results branch 
 Set `SYS` to the system cody named (`restate`, `snc` or `outbox`) in this and every later block.
 ```bash
 SYS=restate; cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch origin && git checkout main \
-  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2 rev 3" docs/r640/TB_B2.md && echo "card current"
+  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2 rev 4" docs/r640/TB_B2.md && echo "card current"
 case "$SYS" in restate|snc|outbox) echo "system $SYS";; *) echo "UNKNOWN SYSTEM";; esac
 findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
 { pgrep -a -x 'snc_server|net_bench|resp_bench|restate-server|snc-restate|postgres|psql|fio|blktrace'
