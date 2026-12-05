@@ -81,14 +81,14 @@ jobs:
       - name: SNC as B2 runs it (Profile A, 8 shards, 8 client threads, all cross-shard transfers, probes) survives every mark
         run: |
           B="$PWD/build"; A=/var/tmp/dlw/acks
-          sudo python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
+          sudo python3 bench/durability/dlw.py run --build-replay-log --size-mb 2048 \
             --check "python3 bench/durability/snc.py check $B $A 8 4024 1000000000" -- \
             python3 bench/b2_snc.py /var/tmp/dlw --threads 8 --depth 256 --objects 3000 --rate 2000 --warmup 2 \
             --seconds 16 --drain-s 10 --transfer 100 --xfer-local 0 --start-balance 1000000000 --verify \
             --probe-pct 5 --probe-slo-us 100000 --probe-accounts 1024
       - name: Keep the ack log and server log
         if: failure()
-        run: sudo chmod -R a+rX /var/tmp/dlw || true
+        run: sudo chmod -R a+rX /var/tmp/dlw; tail -n 20 /var/tmp/dlw/server.log || true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
