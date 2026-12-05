@@ -88,6 +88,10 @@ Results (FACT):
 | OB-02 | GitHub VM, commit 88c26f2 | 122.4 s | postgres, psql | 0.46 s | 0.46 s | must 3,000, bad 0 | bound 0 then: did not serve within 0 s | none |
 | RS-02 | GitHub VM, commit 88c26f2 | step passed; values in the job log | | | | | | |
 All three are rerun by CI on the final head, with the 60 s settle-bound run; the job logs carry each JSON line.
+The rehearsal aims its first kill as the runner does with no earlier run (creation time 0). On commit e1124dd that
+put Restate's kill at 119.3 s, because creating its 3,000 accounts took about 3 s; the run was correctly invalid
+(exit 2, nothing left running). The rehearsal now retries once with the corrected aim, as the runner does
+(`b2.kill_create_s`), so CI exercises that path too.
 
 ## Decisions needing owner authorization (each with one recommendation)
 - **D1 Probe minimum (finding 3).** CRITERIA fixes both the window, T = max(120, n_min/(B·R)), and the minimum, n ≥

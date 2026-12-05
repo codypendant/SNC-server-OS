@@ -26,13 +26,24 @@ def running(system):
 
 
 def rehearse(system, bound=None):
+    """As bench/b2.py runs a recovery: aim with no creation time, and if the kill lands outside 120 to 125 s, rerun
+    once aimed with the observed error (b2.kill_create_s)."""
+    first = attempt(system, bound, 0.0)
+    if first[0] == 2 and first[1].get("loaded_s"):
+        aim = b2.kill_create_s([dict(first[1], kind="recover", verdict="invalid")])
+        print(f"retry aimed with creation {aim:.1f} s", flush=True)
+        first = attempt(system, bound, aim)
+    return first[2]
+
+
+def attempt(system, bound, aim):
     d = tempfile.mkdtemp(prefix=f"snc-b2-rehearse-{system}-")
     os.makedirs(f"{d}/mnt")
     before = running(system)
     env = dict(b2.env_for(system), B2_TEST="1", B2_OBJECTS="3000", B2_CLIENT_CPUS="0,1", DLW_MNT=f"{d}/mnt")
     if bound is not None:
         env.update(B2_SETTLE_S=str(bound), B2_SETTLE_NEVER="1")
-    p = subprocess.run([sys.executable, "bench/b2_recover.py", system, d, str(RATE[system]), "0"], env=env,
+    p = subprocess.run([sys.executable, "bench/b2_recover.py", system, d, str(RATE[system]), str(aim)], env=env,
                        capture_output=True, text=True, timeout=1800)
     lines = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
     rec = next((x for x in lines if "recovery" in x), {})
@@ -52,7 +63,7 @@ def rehearse(system, bound=None):
         if os.path.exists(f"{d}/server.log"):
             print(open(f"{d}/server.log").read()[-3000:])
     shutil.rmtree(d, ignore_errors=True)
-    return ok
+    return p.returncode, rec, ok
 
 
 def main():
