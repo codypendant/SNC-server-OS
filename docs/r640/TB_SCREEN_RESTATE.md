@@ -1,5 +1,9 @@
 # R640 card TB-S1: Restate tuning screens RS-01..RS-12, with each configuration's blktrace sample
 
+**Ran 2026-12-04 (`bench/results/dc1-trackb/TBS1_RESULT.md`). Do not run it again as written:** its step-6
+`pgrep -f '[b]lktrace'` matched its own shell through the commit message and killed it, and its `sudo -n` blocks need a
+password this user's `sudo` asks for. `TB_SCREEN_OUTBOX.md` rev 2 shows the fixed pattern (`docs/r640/README.md`).
+
 For Claude Code on the R640, started inside the lab's checkout of codypendant/SNC-server-OS (every block starts with
 `cd "$(git rev-parse --show-toplevel)"`, so the path and the user are whatever that checkout uses). Run exactly these
 steps, in order, and nothing else. Run every block with the Bash timeout set to 600000 ms. Do not tune Restate, change
