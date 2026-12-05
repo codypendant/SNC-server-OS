@@ -21,6 +21,21 @@ cody's decision, relayed in the project on 2026-12-05 at 21:18 UTC, verbatim bel
 - No comparative B2 number existed when this was decided. R640 B2 execution needs cody's separate, explicit
   authorization of card `docs/r640/TB_B2.md`.
 
+
+## Verification (three-way: author and two independent verifiers, PR #235)
+- Conformance (verifier A, FACT): constants 527, 2,836, 3,000, 0.2%, 10 ms, 1 ms, 130, 120 to 140 match this text;
+  misses judged against the actual n; the frozen lines of `CRITERIA.md` are byte-identical (14 added, 0 removed);
+  both sha256 values above are correct; no engine, client, harness, tuning or pilot-plan change. Fixed from its
+  findings: an end-to-end test that a confirmation run with 2,835 probes is invalid and 2,836 passes (dropping the
+  confirmation minimum had passed the suite before); the kill window checked on the exact time, not rounded;
+  superseded present-tense text in the readiness package marked as history.
+- Behaviour (verifier B, FACT, simulated): with 527/2,836 a run is invalid for too few probes 0.11 to 0.12% of the
+  time (49.5 to 49.8% under 600/3,000); in 1,000 campaigns each at true capacities 2,500 to 20,000, none ended
+  UNRESOLVED or "below 2,500" (66 to 68% and 24% did under 600/3,000), and the capacity found was always within 5%
+  of the true one. Kill timing: with creation jitter of sd 5 s, the retry's aim now uses the median creation time
+  plus the start-up delay the miss showed, cutting twice-invalid recoveries from 3.2% to 0.39% in its simulation.
+- Recovery rehearsals under A2: SNC here (kill at 130.0 s, settled, must 3,000, bad 0; 60 s bound enforced; nothing
+  left running); SNC, RS-02 and OB-02 in CI on the PR head.
 ---
 
 OWNER DECISION — SNC Track B B2
