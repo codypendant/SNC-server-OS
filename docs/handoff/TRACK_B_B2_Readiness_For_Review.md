@@ -81,13 +81,14 @@ small rates (SNC 1,000, Restate 200, outbox 500 ops/s). Each runs `bench/b2_reco
 - with a 60 s bound and a settled check forced never to succeed (test hook, `B2_TEST` only): must exit 1 with
   "did not settle within 60 s" and leave nothing running.
 
-Results (FACT):
-| System | Where | Kill landed | Killed | Serve | Settle | Judge | Bound run | Left running |
-|---|---|---|---|---|---|---|---|---|
-| SNC Profile A | this container, final code | 122.4 s | snc_server | 0.29 s | 0.50 s | must 3,000, bad 0 | did not settle within 60 s | none |
-| OB-02 | GitHub VM, commit 88c26f2 | 122.4 s | postgres, psql | 0.46 s | 0.46 s | must 3,000, bad 0 | bound 0 then: did not serve within 0 s | none |
-| RS-02 | GitHub VM, commit 88c26f2 | step passed; values in the job log | | | | | | |
-All three are rerun by CI on the final head, with the 60 s settle-bound run; the job logs carry each JSON line.
+Results (FACT), GitHub VMs, commit 2e2e315 (the last code change), 3,000 accounts:
+| System | Kill landed | Killed | Serve | Settle | Judge | Bound run (60 s, settle forced off) | Left running |
+|---|---|---|---|---|---|---|---|
+| SNC Profile A, 1,000 ops/s | 122.5 s | snc_server | 0.64 s | 0.84 s | must 3,000, in doubt 4, bad 0 | did not settle within 60 s | none |
+| RS-02, 200 ops/s | 121.7 s | restate-server, snc-restate | 4.52 s | 4.56 s | must 3,000, in doubt 8, bad 0 | did not settle within 60 s | none |
+| OB-02, 500 ops/s | 122.3 s | postgres, psql | 0.68 s | 0.69 s | must 3,000, in doubt 0, bad 0 | did not settle within 60 s | none |
+These are rehearsal numbers on shared VMs at tiny scale, not B2 results.
+Each CI run of the `snc-b2`, `restate` and `postgres` jobs repeats them; the job logs carry each JSON line.
 The rehearsal aims its first kill as the runner does with no earlier run (creation time 0). On commit e1124dd that
 put Restate's kill at 119.3 s, because creating its 3,000 accounts took about 3 s; the run was correctly invalid
 (exit 2, nothing left running). The rehearsal now retries with the corrected aim, as the runner does
