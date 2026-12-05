@@ -1,0 +1,106 @@
+2026-12-05 00:53:35.088 UTC [16319] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-05 00:53:35.088 UTC [16319] LOG:  listening on IPv4 address "127.0.0.1", port 25996
+2026-12-05 00:53:35.091 UTC [16326] LOG:  database system was shut down at 2026-12-05 00:53:34 UTC
+2026-12-05 00:53:35.095 UTC [16319] LOG:  database system is ready to accept connections
+2026-12-05 00:53:51.086 UTC [16324] LOG:  checkpoints are occurring too frequently (16 seconds apart)
+2026-12-05 00:53:51.086 UTC [16324] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-05 00:53:51.086 UTC [16324] LOG:  checkpoint starting: wal
+2026-12-05 00:54:05.646 UTC [16324] LOG:  checkpoint complete: wrote 40538 buffers (3.9%), wrote 617 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=14.477 s, sync=0.029 s, total=14.560 s; sync files=55, longest=0.009 s, average=0.001 s; distance=533069 kB, estimate=533069 kB; lsn=0/3FB8BAD8, redo lsn=0/22004CD0
+2026-12-05 00:54:09.325 UTC [16324] LOG:  checkpoints are occurring too frequently (18 seconds apart)
+2026-12-05 00:54:09.325 UTC [16324] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-05 00:54:09.325 UTC [16324] LOG:  checkpoint starting: wal
+2026-12-05 00:54:24.867 UTC [16324] LOG:  checkpoint complete: wrote 40169 buffers (3.8%), wrote 58 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=15.484 s, sync=0.020 s, total=15.543 s; sync files=8, longest=0.008 s, average=0.003 s; distance=540681 kB, estimate=540681 kB; lsn=0/60CA1418, redo lsn=0/430072F8
+2026-12-05 00:54:28.954 UTC [16324] LOG:  checkpoints are occurring too frequently (19 seconds apart)
+2026-12-05 00:54:28.954 UTC [16324] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-05 00:54:28.954 UTC [16324] LOG:  checkpoint starting: wal
+2026-12-05 00:54:37.944 UTC [16399] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.944 UTC [16398] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.945 UTC [16390] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.946 UTC [16369] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.946 UTC [16392] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.947 UTC [16381] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.948 UTC [16368] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.949 UTC [16395] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.949 UTC [16380] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.949 UTC [16371] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.950 UTC [16385] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.951 UTC [16375] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.951 UTC [16394] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.951 UTC [16389] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.952 UTC [16388] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.952 UTC [16387] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.952 UTC [16383] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.953 UTC [16372] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.955 UTC [16378] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.955 UTC [16382] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.955 UTC [16386] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.955 UTC [16396] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.955 UTC [16391] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.957 UTC [16393] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.958 UTC [16376] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.959 UTC [16379] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.961 UTC [16397] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.961 UTC [16377] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.961 UTC [16373] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.962 UTC [16384] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.964 UTC [16374] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:37.969 UTC [16370] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:54:38.015 UTC [16319] LOG:  received fast shutdown request
+2026-12-05 00:54:38.016 UTC [16319] LOG:  aborting any active transactions
+2026-12-05 00:54:38.016 UTC [16582] FATAL:  terminating autovacuum process due to administrator command
+2026-12-05 00:54:38.016 UTC [16358] FATAL:  terminating connection due to administrator command
+2026-12-05 00:54:38.016 UTC [16358] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-05 00:54:38.016 UTC [16358] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-05 00:54:38.016 UTC [16357] FATAL:  terminating connection due to administrator command
+2026-12-05 00:54:38.016 UTC [16357] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-05 00:54:38.016 UTC [16357] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-05 00:54:38.016 UTC [16355] FATAL:  terminating connection due to administrator command
+2026-12-05 00:54:38.016 UTC [16355] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-05 00:54:38.016 UTC [16355] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-05 00:54:38.016 UTC [16356] FATAL:  terminating connection due to administrator command
+2026-12-05 00:54:38.016 UTC [16356] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-05 00:54:38.016 UTC [16356] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-05 00:54:38.016 UTC [16353] FATAL:  terminating connection due to administrator command
+2026-12-05 00:54:38.016 UTC [16353] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-05 00:54:38.016 UTC [16353] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-05 00:54:38.016 UTC [16351] FATAL:  terminating connection due to administrator command
+2026-12-05 00:54:38.016 UTC [16351] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-05 00:54:38.016 UTC [16351] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-05 00:54:38.016 UTC [16359] FATAL:  terminating connection due to administrator command
+2026-12-05 00:54:38.016 UTC [16359] CONTEXT:  SQL statement "SELECT pg_sleep(idle_ms / 1000.0)"
+	PL/pgSQL function outbox_worker(integer,integer) line 20 at PERFORM
+2026-12-05 00:54:38.016 UTC [16359] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-05 00:54:38.019 UTC [16354] FATAL:  terminating connection due to administrator command
+2026-12-05 00:54:38.019 UTC [16354] CONTEXT:  SQL statement "SELECT pg_sleep(idle_ms / 1000.0)"
+	PL/pgSQL function outbox_worker(integer,integer) line 20 at PERFORM
+2026-12-05 00:54:38.019 UTC [16354] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-05 00:54:38.020 UTC [16319] LOG:  background worker "logical replication launcher" (PID 16329) exited with exit code 1
+2026-12-05 00:54:38.127 UTC [16324] LOG:  checkpoint complete: wrote 42208 buffers (4.0%), wrote 58 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=9.140 s, sync=0.013 s, total=9.174 s; sync files=9, longest=0.005 s, average=0.002 s; distance=540687 kB, estimate=540687 kB; lsn=0/7B696F88, redo lsn=0/6400AEF8
+2026-12-05 00:54:38.127 UTC [16324] LOG:  shutting down
+2026-12-05 00:54:38.127 UTC [16324] LOG:  checkpoint starting: shutdown immediate
+2026-12-05 00:54:38.407 UTC [16324] LOG:  checkpoint complete: wrote 34892 buffers (3.3%), wrote 6 SLRU buffers; 0 WAL file(s) added, 0 removed, 23 recycled; write=0.274 s, sync=0.002 s, total=0.280 s; sync files=9, longest=0.001 s, average=0.001 s; distance=383536 kB, estimate=524971 kB; lsn=0/7B697000, redo lsn=0/7B697000
+2026-12-05 00:54:38.511 UTC [16319] LOG:  database system is shut down

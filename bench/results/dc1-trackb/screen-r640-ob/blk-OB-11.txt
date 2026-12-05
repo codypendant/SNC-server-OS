@@ -1,0 +1,6 @@
+device /dev/sda
+Sat Dec  5 12:56:22 AM UTC 2026
+queued 52056
+flush_or_fua 25587
+by postgres 25568
+by jbd2/sda1-8 19

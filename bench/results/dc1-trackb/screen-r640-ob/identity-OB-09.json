@@ -1,0 +1,26 @@
+{
+ "commit": "328ecca020c2bb8429c96731f6cda36f82e6d116",
+ "dirty": false,
+ "c++": "c++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+ "resp_bench sha256": "ee826a119d14191e463c05fbdc43c51318ddc351eebdfabd55e8db25eaa66da4",
+ "bench/identity.py": "09c791ba62c112dfd6d45cbf552452c9b0f6aecd63b13b7dd49f66db9e33145b",
+ "bench/resp_bench.cpp": "604d986f93b4fce1b9350cfea992a657f1418d3292159dc32a3c89afc96eee26",
+ "bench/results/dc1-trackb/tuning.json": "a959d3b67b5a9dec80e83ae56e1915b2859c450163c783ca1354cbfcd0d5081b",
+ "bench/durability/dlw.py": "7e217ead3dc295c05a4d603ddfd5a13acc6b5968c2b5f377e60894bcec021b66",
+ "bench/durability/snc.py": "f559892b28549acbcd99335210668a2424cd9043005ebc84a82a879e1f4f324a",
+ "postgresql-18": "18.7-1.pgdg24.04+5",
+ "postgresql-client-18": "18.7-1.pgdg24.04+5",
+ "postgresql-18-jit": "18.7-1.pgdg24.04+5",
+ "libpq5": "19.0-2.pgdg24.04+1",
+ "libpq-dev": "19.0-2.pgdg24.04+1",
+ "postgres --version": "postgres (PostgreSQL) 18.7 (Ubuntu 18.7-1.pgdg24.04+5)",
+ "postgres sha256": "df805747fc4c776f9d0161a331fb1d8cd9f1349bed0b0cf5c4c924e20a1fbd2c",
+ "bench/durability/pg.py": "d6e5002bf7cc399a9256dc40a70549d2fba6d90764b503b5278e875622b353a0",
+ "bench/postgres/schema.sql": "92cc6467f061549ef791ac69ddf5824dd0ef22144b2880cc5c74ba9029c6efb2",
+ "bench/postgres/outbox.sql": "bfa0df7a7ac12ab3fd22adca9c13dae16a2dafc69dd94f3224b82d1d6f6d37bf",
+ "config": "OB-09",
+ "config effective": {
+  "max_connections": "300",
+  "shared_buffers": "8GB"
+ }
+}

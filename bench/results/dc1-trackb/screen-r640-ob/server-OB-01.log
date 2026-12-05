@@ -1,0 +1,75 @@
+2026-12-05 00:43:59.173 UTC [13678] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-05 00:43:59.173 UTC [13678] LOG:  listening on IPv4 address "127.0.0.1", port 21855
+2026-12-05 00:43:59.176 UTC [13685] LOG:  database system was shut down at 2026-12-05 00:43:58 UTC
+2026-12-05 00:43:59.180 UTC [13678] LOG:  database system is ready to accept connections
+2026-12-05 00:44:13.684 UTC [13683] LOG:  checkpoints are occurring too frequently (14 seconds apart)
+2026-12-05 00:44:13.684 UTC [13683] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-05 00:44:13.684 UTC [13683] LOG:  checkpoint starting: wal
+2026-12-05 00:44:24.103 UTC [13683] LOG:  checkpoint complete: wrote 40679 buffers (3.9%), wrote 611 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=10.333 s, sync=0.039 s, total=10.420 s; sync files=55, longest=0.015 s, average=0.001 s; distance=533081 kB, estimate=533081 kB; lsn=0/3FBF33E0, redo lsn=0/22007DF8
+2026-12-05 00:44:27.066 UTC [13683] LOG:  checkpoints are occurring too frequently (14 seconds apart)
+2026-12-05 00:44:27.066 UTC [13683] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-05 00:44:27.066 UTC [13683] LOG:  checkpoint starting: wal
+2026-12-05 00:44:38.469 UTC [13683] LOG:  checkpoint complete: wrote 46224 buffers (4.4%), wrote 93 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=11.339 s, sync=0.036 s, total=11.404 s; sync files=8, longest=0.017 s, average=0.005 s; distance=540651 kB, estimate=540651 kB; lsn=0/60CA1528, redo lsn=0/43002B88
+2026-12-05 00:44:41.523 UTC [13683] LOG:  checkpoints are occurring too frequently (14 seconds apart)
+2026-12-05 00:44:41.523 UTC [13683] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-05 00:44:41.523 UTC [13683] LOG:  checkpoint starting: wal
+2026-12-05 00:44:52.763 UTC [13683] LOG:  checkpoint complete: wrote 49589 buffers (4.7%), wrote 102 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=11.173 s, sync=0.040 s, total=11.241 s; sync files=9, longest=0.014 s, average=0.005 s; distance=540670 kB, estimate=540670 kB; lsn=0/81BBF040, redo lsn=0/640026B8
+2026-12-05 00:44:55.926 UTC [13683] LOG:  checkpoints are occurring too frequently (14 seconds apart)
+2026-12-05 00:44:55.926 UTC [13683] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-05 00:44:55.926 UTC [13683] LOG:  checkpoint starting: wal
+2026-12-05 00:45:02.936 UTC [13740] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.938 UTC [13744] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.940 UTC [13738] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.941 UTC [13729] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.941 UTC [13739] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.943 UTC [13725] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.943 UTC [13735] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.944 UTC [13737] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.944 UTC [13743] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.946 UTC [13730] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.946 UTC [13724] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.947 UTC [13723] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.947 UTC [13741] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.947 UTC [13733] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.949 UTC [13726] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.949 UTC [13745] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.950 UTC [13731] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.950 UTC [13742] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.950 UTC [13720] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.951 UTC [13734] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.952 UTC [13714] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.953 UTC [13736] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.953 UTC [13727] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.954 UTC [13732] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.954 UTC [13716] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.955 UTC [13728] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.955 UTC [13718] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.956 UTC [13719] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.956 UTC [13722] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.958 UTC [13717] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.959 UTC [13715] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.961 UTC [13721] LOG:  could not receive data from client: Connection reset by peer
+2026-12-05 00:45:02.965 UTC [13678] LOG:  received fast shutdown request
+2026-12-05 00:45:02.965 UTC [13678] LOG:  aborting any active transactions
+2026-12-05 00:45:02.965 UTC [13944] FATAL:  terminating autovacuum process due to administrator command
+2026-12-05 00:45:02.965 UTC [13944] CONTEXT:  while scanning block 6133 of relation "public.outbox"
+2026-12-05 00:45:02.965 UTC [13705] FATAL:  terminating connection due to administrator command
+2026-12-05 00:45:02.965 UTC [13705] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-05 00:45:02.965 UTC [13705] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-05 00:45:02.965 UTC [13704] FATAL:  terminating connection due to administrator command
+2026-12-05 00:45:02.965 UTC [13704] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-05 00:45:02.965 UTC [13704] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-05 00:45:02.979 UTC [13678] LOG:  background worker "logical replication launcher" (PID 13688) exited with exit code 1
+2026-12-05 00:45:03.133 UTC [13683] LOG:  checkpoint complete: wrote 51140 buffers (4.9%), wrote 114 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=7.171 s, sync=0.009 s, total=7.207 s; sync files=10, longest=0.007 s, average=0.001 s; distance=540702 kB, estimate=540702 kB; lsn=0/9DC11F88, redo lsn=0/8500A060
+2026-12-05 00:45:03.133 UTC [13683] LOG:  shutting down
+2026-12-05 00:45:03.133 UTC [13683] LOG:  checkpoint starting: shutdown immediate
+2026-12-05 00:45:03.494 UTC [13683] LOG:  checkpoint complete: wrote 44793 buffers (4.3%), wrote 8 SLRU buffers; 0 WAL file(s) added, 0 removed, 24 recycled; write=0.355 s, sync=0.002 s, total=0.362 s; sync files=13, longest=0.001 s, average=0.001 s; distance=405535 kB, estimate=527185 kB; lsn=0/9DC12018, redo lsn=0/9DC12018
+2026-12-05 00:45:03.639 UTC [13678] LOG:  database system is shut down
