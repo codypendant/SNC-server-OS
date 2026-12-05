@@ -1,6 +1,7 @@
 # Track B tuning screens: proposed configuration selections, for Codex's independent review
 
-Status: PROPOSED. Nothing decisive runs on B2 until Codex has reviewed this (`TRACK_B_TBS1_Codex_Review.md`). No
+Status: selections RS-02 and OB-02 APPROVED by Codex 2026-12-05 (`TRACK_B_Screen_Selection_Codex_Review.md`).
+Was PROPOSED. Nothing decisive runs on B2 until Codex has reviewed this (`TRACK_B_TBS1_Codex_Review.md`). No
 frozen criterion, threshold, SLO, tuning entry or read semantics changes here, and no configuration was added or
 re-run after a screen.
 
@@ -9,8 +10,10 @@ re-run after a screen.
   Codex accepted it.
 - PostgreSQL outbox, TB-S2: `bench/results/dc1-trackb/TBS2_RESULT.md`, branch `r640-dc1-screen-ob` (8dd3b06).
   COMPLETE 12 of 12, identity 12 of 12, host state recorded, no deviation.
-- Qualification: every OB job passed in all four post-freeze qualification runs. The failed RS jobs (RS-05 positive
-  mark; RS-09, RS-11, RS-12 void negatives) are listed in `TBS1_RESULT.md` and are not counted as passes.
+- Qualification: every OB job passed in all four post-freeze qualification runs. The failed RS jobs (RS-05: positive
+  mark m9; RS-09, RS-11, RS-12: load did not drain, and RS-12 in run 47417434769 also had only 1 of 20 controls
+  rejected) are listed in `TBS1_RESULT.md` and are not counted as passes. Corrected 2026-12-05 after Codex's review
+  (`TRACK_B_Screen_Selection_Codex_Review.md`): this line first called the RS-09/11/12 failures void negatives.
 
 ## Proposed selections (the frozen rule applied literally: "The best one counts", plan 4.3 tuning budget)
 | Baseline | Selected | Screen | Runner-up | Lead | Qualification |
