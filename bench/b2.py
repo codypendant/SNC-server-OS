@@ -7,14 +7,15 @@ Procedure (the frozen rules, plus the runner choices marked RC, which Codex revi
   bisection   120 s steps, at least 600 probes; RC: start at 2,500 (the low-rate floor; a fail there means
               "below 2,500"), double until a step fails, then bisect geometrically until hi/lo <= 1.05
   confirm     three runs at the bisected rate, T = max(120, 3,000 / (0.002 R)) s, capped at 600; all three pass
-              gives the capacity. RC: if one fails, the rate steps down 5% and three runs confirm there
+              gives the capacity. RC: if one fails, the rate steps down 5% (not below 2,500) and three runs
+              confirm there
   recovery    one run at 80% of the capacity (RC: of 2,500 when the capacity is below it), bench/b2_recover.py;
               a harness failure is invalid and reruns once
   a run passes iff misses <= floor(0.01 n), zero errors, rejections <= 0.1% of ops, work owed plus in flight at
               the end <= 8,192, it drained, and the conservation check passed
-  invalid     no parsable result, too few probes, a failed conservation check, or (pilot C3) a failed run with no
-              error or rejection and issue lateness p99 over 1 ms; rerun once, twice invalid counts as failing and
-              is marked so (CRITERIA.md, invalid runs)
+  invalid     no parsable result, a failed conservation check on a drained run, or a probe count more than 3 sigma
+              below the minimum (RC7); rerun once, twice invalid counts as failing and is marked so (CRITERIA.md,
+              invalid runs). A run that did not drain fails. Issue lateness is recorded only
 
 Everything stays under SCRATCH: runs.jsonl, the run directories, and report/ (status.txt, each run's output and
 server log, identity and host records), which the card copies to the results branch after each session (files in
@@ -97,8 +98,8 @@ def parse(text, rate, seconds):
          "probed": num(r"^probe: .*probed (\d+)", text), "misses": num(r"^probe: .*misses (\d+)", text),
          "skipped": num(r"^probe: .*skipped (\d+)", text), "verify": num(r"^\s*verify: .*: (\w+)$", text, str),
          "ops": num(r"completed_in_window (\d+)", text), "create_s": num(r"^load: \d+ objects in ([\d.]+)s", text, float),
-         "debit_p99_ns": num(
-             r"^\s*(?:transfer )?latency ns\s+(?:n \d+\s+)?p50 \S+\s+p95 \S+\s+p99 (\d+)", text)}
+         "debit_p99_ns": num(r"^\s*transfer latency ns\s+n \d+\s+p50 \S+\s+p95 \S+\s+p99 (\d+)", text)
+         or num(r"^\s*total latency ns\s+n \d+\s+p50 \S+\s+p95 \S+\s+p99 (\d+)", text)}
     if "remaining_unissued" in text:
         # net_bench reports skipped probes apart from probed; resp_bench counts them as probed misses.
         r["probed"], r["misses"] = (r["probed"] or 0) + (r["skipped"] or 0), (r["misses"] or 0) + (r["skipped"] or 0)
@@ -109,25 +110,24 @@ def parse(text, rate, seconds):
 
 
 def judge(r, min_probes):
-    """('pass' | 'fail' | 'invalid', why)."""
+    """('pass' | 'fail' | 'invalid', why). Probes are drawn at random, so the window gives min_probes on average;
+    a count more than 3 sigma short of it means the run did not probe as designed (RC7)."""
     need = ("errors", "rejected", "drained", "in_flight", "owed", "probed", "misses", "verify", "ops")
     if any(r.get(k) is None for k in need):
         return "invalid", "no parsable result"
-    if r["verify"] != "ok":
-        return "invalid", "conservation check failed"
-    if r["probed"] < min_probes:
-        return "invalid", f"{r['probed']} probes < {min_probes}"
     why = [w for w, bad in (
         (f"misses {r['misses']} > {r['probed'] // 100}", r["misses"] > r["probed"] // 100),
         (f"errors {r['errors'] + r['overloaded']}", r["errors"] + r["overloaded"] > 0),
         (f"rejected {r['rejected']} > 0.1%", r["rejected"] * 1000 > r["ops"]),
         (f"backlog {r['owed'] + r['in_flight']} > {BACKLOG}", r["owed"] + r["in_flight"] > BACKLOG),
         ("did not drain", r["drained"] != "yes")) if bad]
-    if not why:
-        return "pass", ""
-    if r["errors"] + r["overloaded"] == 0 and r["rejected"] == 0 and (r["lateness_p99_ns"] or 0) > 1e6:
-        return "invalid", "client limit (C3): " + "; ".join(why)
-    return "fail", "; ".join(why)
+    if r["drained"] != "yes":
+        return "fail", "; ".join(why)
+    if r["verify"] != "ok":
+        return "invalid", "conservation check failed"
+    if r["probed"] < min_probes - 3 * math.sqrt(min_probes):
+        return "invalid", f"{r['probed']} probes, more than 3 sigma below {min_probes}"
+    return ("fail", "; ".join(why)) if why else ("pass", "")
 
 
 def plan(runs):
@@ -169,7 +169,7 @@ def plan(runs):
         if len(v) == 3 and all(x == "pass" for x in v):
             return "done", c, "three confirmation runs passed"
         if any(x != "pass" for x in v):
-            c = math.floor(c / 1.05)
+            c = FLOOR if c > FLOOR and c / 1.05 < FLOOR else math.floor(c / 1.05)
             continue
         return "confirm", c, window(c)
     return "done", None, "no rate from the bisected one down to 2,500 confirmed"
@@ -209,6 +209,50 @@ class Stopped(Exception):
     pass
 
 
+def descendants(pid):
+    kids = {}
+    for p in os.listdir("/proc"):
+        if p.isdigit():
+            try:
+                kids.setdefault(int(open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[1]), []).append(int(p))
+            except (OSError, ValueError, IndexError):
+                pass
+    out, todo = [], [pid]
+    while todo:
+        for k in kids.get(todo.pop(), []):
+            out.append(k)
+            todo.append(k)
+    return out
+
+
+def kill_tree(pid):
+    """SIGKILL pid and everything under it, including servers the harness started in sessions of their own."""
+    for q in [pid] + descendants(pid):
+        try:
+            os.kill(q, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def load_runs(path):
+    """The recorded runs; a torn last line (power loss mid-write) is cut off the file and that run runs again."""
+    if not os.path.exists(path):
+        return []
+    text = open(path).read()
+    keep = text[:text.rfind("\n") + 1]
+    if keep != text:
+        with open(path, "r+") as f:
+            f.truncate(len(keep.encode()))
+    return [json.loads(x) for x in keep.splitlines()]
+
+
+def record(path, rec):
+    with open(path, "a") as f:
+        f.write(json.dumps(rec) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def main():
     system, s = sys.argv[1:3]
     session = sys.argv[sys.argv.index("--session") + 1]
@@ -229,7 +273,7 @@ def main():
     def finish(rc):
         for p in child:
             if p.poll() is None:
-                os.killpg(p.pid, signal.SIGKILL)
+                kill_tree(p.pid)
                 p.wait()
         say(f"session exit {rc}")
         status.close()
@@ -241,7 +285,17 @@ def main():
         raise Stopped
 
     signal.signal(signal.SIGTERM, term)
+    try:
+        session_runs(system, s, session, deadline, report, runs_path, say, child, finish)
+    except Stopped:
+        say("STOPPED by SIGTERM")
+        finish(143)
+    except Exception as e:
+        say(f"INCOMPLETE: {type(e).__name__}: {e}")
+        finish(1)
 
+
+def session_runs(system, s, session, deadline, report, runs_path, say, child, finish):
     say(f"session {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {system} {CONFIG.get(system, 'Profile A')}")
     host = f"{session}.host.txt"
     if not os.path.exists(host):
@@ -254,86 +308,85 @@ def main():
     if not identity(system, report):
         say("INCOMPLETE: identity or effective configuration differs")
         finish(1)
-    runs = [json.loads(x) for x in open(runs_path)] if os.path.exists(runs_path) else []
+    runs = load_runs(runs_path)
+    if any(x.get("blk") and not x["blk"]["flush_or_fua"] for x in runs):
+        say("INCOMPLETE: SNC's blktrace sample showed no flush or FUA request; the gate failed, no more runs")
+        finish(1)
     last = runs[-1]["wall_s"] - runs[-1]["seconds"] if runs else 300
     cap = int(os.environ.get("B2_MAX_RUNS", 0)) if TEST else 0
     done = 0
-    try:
-        while True:
-            step = plan(runs)
-            if step[0] == "done":
-                rate = recovery(runs, step[1])
-                if rate is None:
-                    rec = [x for x in runs if x["kind"] == "recover"][-1]
-                    say(f"DONE capacity {step[1] if step[1] else 'below 2,500'} ops/s: {step[2]}; recovery at "
-                        f"{rec['rate']} ops/s: {rec['verdict']} {rec['why']}")
-                    finish(0)
-                step = ("recover", rate, 120)
-            kind, rate, seconds = step
-            if time.time() + last + seconds > deadline or (cap and done == cap):
-                say(f"PAUSED before {kind} {rate} ops/s ({seconds} s): it would not end within the session")
+    while True:
+        step = plan(runs)
+        if step[0] == "done":
+            rate = recovery(runs, step[1])
+            if rate is None:
+                rec = [x for x in runs if x["kind"] == "recover"][-1]
+                say(f"DONE capacity {step[1] if step[1] else 'below 2,500'} ops/s: {step[2]}; recovery at "
+                    f"{rec['rate']} ops/s: {rec['verdict']} {rec['why']}")
                 finish(0)
-            d = f"{s}/run{len(runs) + 1:03d}-{kind}-{rate}-{time.strftime('%H%M%S', time.gmtime())}"
-            os.makedirs(f"{d}/mnt")
-            env = dict(env_for(system), DLW_MNT=f"{d}/mnt")
-            blk = system == "snc" and not any(x.get("blk") for x in runs)
+            step = ("recover", rate, 120)
+        kind, rate, seconds = step
+        # recovery: 150 s load, 10 s drain, up to 600 s to settle, the judge, plus account creation
+        need = 820 + create_s(runs) if kind == "recover" else last + seconds
+        if time.time() + need > deadline or (cap and done == cap):
+            say(f"PAUSED before {kind} {rate} ops/s ({seconds} s): it would not end within the session")
+            finish(0)
+        d = f"{s}/run{len(runs) + 1:03d}-{kind}-{rate}-{time.strftime('%H%M%S', time.gmtime())}"
+        os.makedirs(f"{d}/mnt")
+        env = dict(env_for(system), DLW_MNT=f"{d}/mnt")
+        blk = system == "snc" and not any(x.get("blk") for x in runs)
+        if blk:
+            os.makedirs(f"{session}/SNC", exist_ok=True)
+        t0 = time.time()
+        with open(f"{report}/{os.path.basename(d)}.txt", "w") as f:
+            cmd = command(system, d, rate, seconds) if kind != "recover" else (
+                [os.environ["B2_RECOVER"], system, d, str(rate), str(create_s(runs))] if TEST and os.environ.get("B2_RECOVER") else
+                ["python3", os.path.join(ROOT, "bench/b2_recover.py"), system, d, str(rate), str(create_s(runs))])
+            p = subprocess.Popen(["taskset", "-c", SERVER, *cmd], stdout=f, stderr=subprocess.STDOUT, env=env,
+                                 start_new_session=True)
+            child[:] = [p]
             if blk:
-                os.makedirs(f"{session}/SNC", exist_ok=True)
-            t0 = time.time()
-            with open(f"{report}/{os.path.basename(d)}.txt", "w") as f:
-                cmd = command(system, d, rate, seconds) if kind != "recover" else (
-                    [os.environ["B2_RECOVER"], system, d, str(rate), str(create_s(runs))] if TEST and os.environ.get("B2_RECOVER") else
-                    ["python3", os.path.join(ROOT, "bench/b2_recover.py"), system, d, str(rate), str(create_s(runs))])
-                p = subprocess.Popen(["taskset", "-c", SERVER, *cmd], stdout=f, stderr=subprocess.STDOUT, env=env,
-                                     start_new_session=True)
-                child[:] = [p]
-                if blk:
-                    time.sleep(float(os.environ.get("B2_BLK_DELAY", 20)) if TEST else 20)
-                    open(f"{session}/SNC/blk.go", "w").close()
-                rc = p.wait()
-            wall = time.time() - t0
-            for log in ("server.log",):
-                if os.path.exists(f"{d}/{log}"):
-                    shutil.copy(f"{d}/{log}", f"{report}/{os.path.basename(d)}.{log}")
-            text = open(f"{report}/{os.path.basename(d)}.txt").read()
-            if kind == "recover":
-                r = json.loads(next((x for x in text.splitlines() if x.startswith('{"recovery"')), '{"recovery": null}'))
-                mark = next((json.loads(x) for x in text.splitlines() if x.startswith('{"mark_ns"')), None)
-                verdict = "pass" if rc == 0 else "invalid" if rc == 2 or not r.get("recovery") else "fail"
-                why = "" if rc == 0 else str(r.get("recovery") or r.get("why")) + (f"; judge bad {mark['bad']}" if mark else "")
-                r["judge"] = mark
-            else:
-                r = parse(text, rate, seconds)
-                verdict, why = judge(r, STEP_MIN if kind == "bisect" else N_MIN)
-            rec = {"kind": kind, "rate": rate, "seconds": seconds, "rc": rc, "verdict": verdict, "why": why,
-                   "wall_s": round(wall), "at": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), **r}
-            if blk:
-                for _ in range(60):
-                    if os.path.exists(f"{session}/SNC/blk.done"):
-                        break
-                    time.sleep(1)
-                sample = f"{session}/SNC/blk.txt"
-                if not os.path.exists(sample):
-                    say("INCOMPLETE: no blktrace sample for SNC's first R640 run (is blk_sample.sh running as root?)")
-                    finish(1)
-                shutil.copy(sample, f"{report}/blk-SNC.txt")
-                flush = num(r"^flush_or_fua (\d+)", open(sample).read()) or 0
-                rec["blk"] = {"flush_or_fua": flush}
-                if flush == 0:
-                    runs.append(rec)
-                    open(runs_path, "a").write(json.dumps(rec) + "\n")
-                    say("INCOMPLETE: SNC's blktrace sample shows no flush or FUA request")
-                    finish(1)
-            runs.append(rec)
-            open(runs_path, "a").write(json.dumps(rec) + "\n")
-            say(f"{kind} {rate} ops/s {seconds} s: {verdict}{' (' + why + ')' if why else ''}  rc {rc}  "
-                f"probed {r.get('probed')} misses {r.get('misses')}")
-            last = wall - seconds
-            done += 1
-
-    except Stopped:
-        say("STOPPED by SIGTERM")
-        finish(143)
+                time.sleep(float(os.environ.get("B2_BLK_DELAY", 20)) if TEST else 20)
+                open(f"{session}/SNC/blk.go", "w").close()
+            rc = p.wait()
+        wall = time.time() - t0
+        for log in ("server.log",):
+            if os.path.exists(f"{d}/{log}"):
+                shutil.copy(f"{d}/{log}", f"{report}/{os.path.basename(d)}.{log}")
+        text = open(f"{report}/{os.path.basename(d)}.txt").read()
+        if kind == "recover":
+            r = json.loads(next((x for x in text.splitlines() if x.startswith('{"recovery"')), '{"recovery": null}'))
+            mark = next((json.loads(x) for x in text.splitlines() if x.startswith('{"mark_ns"')), None)
+            verdict = "pass" if rc == 0 else "invalid" if rc == 2 or not r.get("recovery") else "fail"
+            why = "" if rc == 0 else str(r.get("recovery") or r.get("why")) + (f"; judge bad {mark['bad']}" if mark else "")
+            r["judge"] = mark
+        else:
+            r = parse(text, rate, seconds)
+            verdict, why = judge(r, STEP_MIN if kind == "bisect" else N_MIN)
+        rec = {"kind": kind, "rate": rate, "seconds": seconds, "rc": rc, "verdict": verdict, "why": why,
+               "wall_s": round(wall), "at": time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), **r}
+        if blk:
+            for _ in range(60):
+                if os.path.exists(f"{session}/SNC/blk.done"):
+                    break
+                time.sleep(1)
+            sample = f"{session}/SNC/blk.txt"
+            if not os.path.exists(sample):
+                say("INCOMPLETE: no blktrace sample for SNC's first R640 run (is blk_sample.sh running as root?)")
+                finish(1)
+            shutil.copy(sample, f"{report}/blk-SNC.txt")
+            flush = num(r"^flush_or_fua (\d+)", open(sample).read()) or 0
+            rec["blk"] = {"flush_or_fua": flush}
+            if flush == 0:
+                record(runs_path, rec)
+                say("INCOMPLETE: SNC's blktrace sample shows no flush or FUA request")
+                finish(1)
+        runs.append(rec)
+        record(runs_path, rec)
+        say(f"{kind} {rate} ops/s {seconds} s: {verdict}{' (' + why + ')' if why else ''}  rc {rc}  "
+            f"probed {r.get('probed')} misses {r.get('misses')}")
+        last = wall - seconds
+        done += 1
 
 if __name__ == "__main__":
     main()

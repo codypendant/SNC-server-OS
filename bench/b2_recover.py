@@ -33,23 +33,6 @@ START, WINDOW, KILL_AT, LOADED, SETTLE_S = 10 ** 12, 150, 130, (120, 140), 600
 CLIENTS = {"resp_bench", "net_bench"}
 
 
-def descendants(pid):
-    kids = {}
-    for p in os.listdir("/proc"):
-        try:
-            stat = open(f"/proc/{p}/stat").read()
-        except (OSError, ValueError):
-            continue
-        if p.isdigit():
-            kids.setdefault(int(stat.rsplit(")", 1)[1].split()[1]), []).append(int(p))
-    out, todo = [], [pid]
-    while todo:
-        for k in kids.get(todo.pop(), []):
-            out.append(k)
-            todo.append(k)
-    return out
-
-
 def comm(pid):
     try:
         return open(f"/proc/{pid}/comm").read().strip()
@@ -60,7 +43,7 @@ def comm(pid):
 def client_start_ns(load):
     """When the load client process appears under the wrapper."""
     while load.poll() is None:
-        if any(comm(p) in CLIENTS for p in descendants(load.pid)):
+        if any(comm(p) in CLIENTS for p in b2.descendants(load.pid)):
             return time.monotonic_ns()
         time.sleep(0.02)
     return None
@@ -153,7 +136,7 @@ def main():
         print(json.dumps({"recovery": None, "why": "the load ended before its client started"}))
         return 2
     time.sleep(max(0.0, (spawn + (create_s + KILL_AT) * 1e9 - time.monotonic_ns()) / 1e9))
-    victims = {p: comm(p) for p in descendants(load.pid) if comm(p) not in CLIENTS}
+    victims = {p: comm(p) for p in b2.descendants(load.pid) if comm(p) not in CLIENTS}
     kill_ns = time.monotonic_ns()
     for p in victims:
         try:
@@ -168,7 +151,12 @@ def main():
                           "create_s": created(d)}))
         return 2
     t_restart = time.monotonic()
-    stop, serving, settled, read = restart(system, d)
+    try:
+        stop, serving, settled, read = restart(system, d)
+    except SystemExit as e:
+        print(json.dumps({"recovery": f"did not serve: the server start gave up ({e.code})", "loaded_s": loaded,
+                          "after_s": round(time.monotonic() - t_restart, 1)}))
+        return 1
     try:
         while not serving():
             if time.monotonic() - t_restart > SETTLE_S:
@@ -193,7 +181,10 @@ def main():
             print(json.dumps({"recovery": None, "why": f"judge could not read: {e}"}))
             return 2
     finally:
-        stop()
+        try:
+            stop()
+        except (OSError, RuntimeError, SystemExit, subprocess.SubprocessError) as e:
+            print(json.dumps({"stop": f"after the measurement: {e}"}))
 
 
 if __name__ == "__main__":

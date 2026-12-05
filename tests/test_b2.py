@@ -20,6 +20,9 @@ count = int(open(seen).read()) if os.path.exists(seen) else 0
 open(seen, "w").write(str(count + 1))
 open(os.path.join(d, "server.log"), "w").write("log\n")
 if mode == "hang":
+    import subprocess
+    srv = subprocess.Popen(["sleep", "600"], start_new_session=True)
+    open(os.path.join(os.environ["FAKE_STATE"], "srv"), "w").write(str(srv.pid))
     open(os.path.join(os.environ["FAKE_STATE"], "pid"), "w").write(str(os.getpid()))
     import time; time.sleep(600)
 if mode == "garbage" and rate == 2500 and count < int(os.environ.get("FAKE_BAD", 1)):
@@ -31,8 +34,10 @@ print(f"  ops/s {rate}  errors 0\n  rejected 0 (0.0000% of ops)")
 print(f"  transfer latency ns  n 9  p50 1  p95 2  p99 3  p99.9 4  max 5")
 print(f"  scheduled_in_window {rate * seconds}  issued_by_end {rate * (seconds + 10)}  completed_in_window {rate * seconds}  achieved {rate} ops/s")
 print(f"  in_flight_at_end 10  late_over_1ms 0  lateness p99 {late} ns\n  drained {'yes' if ok else 'no'}")
+if mode == "fewprobes" and rate == 2500 and count == 0:
+    n = int(os.environ["FAKE_PROBES"])
 print(f"probe: pct 0.2000  slo_us 10000  grace_us 1000  accounts 1024  probed {n}  misses {miss}  miss_pct 0  skipped 0  reads {n}")
-print("verify: 1001024 accounts, 0 mismatches  scans 2  in_doubt 0  sum 1 expected 1: ok")
+print(f"verify: 1001024 accounts, 0 mismatches  scans 2  in_doubt 0  sum 1 expected 1: {'ok' if ok else 'FAILED'}")
 sys.exit(0 if ok else 1)
 '''
 RECOVER = '#!/bin/sh\necho \'{"recovery": "settled", "rate": \'$3\', "serve_s": 1.5, "settle_s": 2.5}\'\necho \'{"mark_ns": 1, "bad": 0}\'\n'
@@ -53,8 +58,12 @@ def run(tmp, env, minutes="60", host=True):
     return p.returncode, status, runs
 
 
+TMPS = []
+
+
 def setup():
     tmp = tempfile.mkdtemp(prefix="snc-b2-test-")
+    TMPS.append(tmp)
     os.makedirs(f"{tmp}/state")
     for name, body in (("fake.py", FAKE), ("ident.sh", IDENT), ("recover.sh", RECOVER)):
         open(f"{tmp}/{name}", "w").write(body)
@@ -104,9 +113,37 @@ def main():
     tmp = setup()
     rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "c3"})
     fails = [r for r in runs if r["verdict"] != "pass"]
-    good &= check("C3: a failed run with lateness p99 over 1 ms and no errors is invalid, rerun once",
-                  fails and fails[0]["verdict"] == "invalid" and "client limit" in fails[0]["why"]
-                  and fails[1]["rate"] == fails[0]["rate"], fails[:2])
+    good &= check("a run that did not drain (verify FAILED, lateness over 1 ms) fails, it is not invalid",
+                  fails and fails[0]["verdict"] == "fail" and "did not drain" in fails[0]["why"]
+                  and fails[1]["rate"] != fails[0]["rate"], fails[:2])
+
+    for probes, want in (("530", "pass"), ("520", "invalid")):
+        tmp = setup()
+        rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "fewprobes", "FAKE_PROBES": probes})
+        good &= check(f"probe count {probes} at a 600-probe step: {want} (3 sigma)", runs[0]["verdict"] == want,
+                      runs[0])
+
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "2611", "FAKE_MODE": "confirmfail", "FAKE_BADRATE": "2611"})
+    conf = [(r["rate"], r["verdict"]) for r in runs if r["kind"] == "confirm"]
+    good &= check("a confirmation step-down that would go below 2,500 confirms at 2,500",
+                  conf and conf[1:] == [(2500, "pass")] * 3 and "DONE capacity 2500" in status, conf)
+
+    tmp = setup()
+    run(tmp, {"FAKE_CAP": "7000", "B2_MAX_RUNS": "2"})
+    with open(f"{tmp}/s/runs.jsonl", "a") as f:
+        f.write('{"kind": "bisect", "ra')
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "B2_MAX_RUNS": "1"})
+    good &= check("a torn last line in runs.jsonl is dropped and that run runs again",
+                  rc == 0 and len(runs) == 3 and "session exit 0" in status.splitlines()[-1], status)
+
+    tmp = setup()
+    os.makedirs(f"{tmp}/s")
+    open(f"{tmp}/s/runs.jsonl", "w").write(json.dumps({"kind": "bisect", "rate": 2500, "seconds": 120, "verdict": "pass",
+                                                        "wall_s": 130, "blk": {"flush_or_fua": 0}}) + "\n")
+    rc, status, _ = run(tmp, {"FAKE_CAP": "7000"})
+    good &= check("a recorded SNC sample without flush or FUA stops every later session", rc == 1
+                  and "no flush or FUA" in status, status)
 
     tmp = setup()
     down = math.floor(lo / 1.05)
@@ -140,10 +177,12 @@ def main():
         time.sleep(0.1)
     p.terminate()
     p.wait(30)
-    pid = int(open(f"{tmp}/state/pid").read())
-    alive = os.path.exists(f"/proc/{pid}") and open(f"/proc/{pid}/stat").read().split()[2] != "Z"
+    alive = False
+    for name in ("pid", "srv"):
+        pid = int(open(f"{tmp}/state/{name}").read())
+        alive |= os.path.exists(f"/proc/{pid}") and open(f"/proc/{pid}/stat").read().split()[2] != "Z"
     status = open(f"{tmp}/s/report/status.txt").read()
-    good &= check("SIGTERM: the run in progress is killed, not recorded, and the sampler told to stop",
+    good &= check("SIGTERM: the run in progress and a server in its own session are killed, not recorded, and the sampler told to stop",
                   p.returncode == 143 and not alive and "STOPPED" in status and not os.path.exists(f"{tmp}/s/runs.jsonl")
                   and os.path.exists(f"{tmp}/sess/stop"), status)
 
@@ -156,6 +195,9 @@ def main():
     tmp = setup()
     rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "RESTATE_DEFAULT_NUM_PARTITIONS": "8"})
     good &= check("stray RESTATE_* stops before any run", rc == 1 and not runs, status)
+    import shutil
+    for t in TMPS:
+        shutil.rmtree(t, ignore_errors=True)
     return 0 if good else 1
 
 

@@ -1,6 +1,6 @@
 # R640 card TB-B2: B2 capacity at SLO on full settlement, and recovery, one session of one system
 
-TB-B2 rev 1.
+TB-B2 rev 2.
 
 **Not yet authorized to run.** Codex reviews the runner and this card first
 (`docs/handoff/TRACK_B_B2_Readiness_For_Review.md`); cody hands it over only after that review.
@@ -38,11 +38,11 @@ files `/srv/snc-data/dc1-b2-SYSTEM-sTIME.*` from step 2, and the results branch 
 Set `SYS` to the system cody named (`restate`, `snc` or `outbox`) in this and every later block.
 ```bash
 SYS=restate; cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch origin && git checkout main \
-  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2 rev 1" docs/r640/TB_B2.md && echo "card current"
+  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2 rev 2" docs/r640/TB_B2.md && echo "card current"
 case "$SYS" in restate|snc|outbox) echo "system $SYS";; *) echo "UNKNOWN SYSTEM";; esac
 findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
 { pgrep -a -x 'snc_server|net_bench|resp_bench|restate-server|snc-restate|postgres|psql|fio|blktrace'
-  pgrep -af '^/bin/bash bench/'; pgrep -af '^python3 bench/'; } || echo "nothing running"
+  pgrep -af '^/bin/bash bench/'; pgrep -af '^python3 .*bench/'; } || echo "nothing running"
 tail -n 3 "/srv/snc-data/dc1-b2-$SYS/report/status.txt" 2>/dev/null || echo "first session for $SYS"
 ```
 Stop and report if `git status` lists any change, the pull fails, `card current` is missing, the system is unknown,
@@ -103,7 +103,7 @@ grep -q '^DONE' "$S/report/status.txt" && echo "B2 $SYS DONE" || echo "B2 $SYS N
 ```bash
 pkill -f '^python3 bench/b2.py'; sleep 10
 { pgrep -a -x 'snc_server|net_bench|resp_bench|restate-server|snc-restate|postgres|psql|blktrace'
-  pgrep -af '^/bin/bash bench/'; pgrep -af '^python3 bench/'; } || echo "nothing running"
+  pgrep -af '^/bin/bash bench/'; pgrep -af '^python3 .*bench/'; } || echo "nothing running"
 ```
 At a normal end the kill finds nothing. If `blk_sample.sh` or `blktrace` is still listed, they are root's: cody stops
 them in his SSH terminal with `sudo pkill -f '^/bin/bash bench/blk_sample.sh'; sudo pkill -x blktrace`.
@@ -113,11 +113,13 @@ them in his SSH terminal with `sudo pkill -f '^/bin/bash bench/blk_sample.sh'; s
 SYS=restate; cd "$(git rev-parse --show-toplevel)"; S=/srv/snc-data/dc1-b2-$SYS; B=r640-dc1-b2-$SYS
 OUT=bench/results/dc1-trackb/b2-r640-$SYS; P=$(ls -d /srv/snc-data/dc1-b2-$SYS-s*.host.txt | sort | tail -n 1)
 du -sh "$S"; df -BG --output=avail /srv/snc-data; git fetch origin
-if git ls-remote --exit-code origin "$B" > /dev/null; then git checkout -B "$B" "origin/$B"; else git checkout -b "$B"; fi
-mkdir -p "$OUT" && cp "$S"/report/* "$S/runs.jsonl" "$OUT"/ ; cp "${P%.host.txt}.idle.txt" "$OUT/idle-$(basename "${P%.host.txt}").txt"
-git add "$OUT" && git -c user.name="R640 lab $(id -un)" -c user.email="$(id -un)@r640.invalid" \
-  commit -m "dc1 B2 $SYS: session $(basename "${P%.host.txt}")" && git push -u origin "$B"
-git checkout main
+BASE=main; git ls-remote --exit-code origin "$B" > /dev/null && BASE="origin/$B"
+git checkout -B "$B" "$BASE" && mkdir -p "$OUT" && cp "$S"/report/* "$S/runs.jsonl" "$OUT"/ \
+  && cp "${P%.host.txt}.idle.txt" "$OUT/idle-$(basename "${P%.host.txt}").txt" && git add "$OUT" \
+  && git -c user.name="R640 lab $(id -un)" -c user.email="$(id -un)@r640.invalid" \
+     commit -m "dc1 B2 $SYS: session $(basename "${P%.host.txt}")" && git push -u origin "$B" && echo "PUSHED"
+git checkout main; git status --short
 ```
-Report to cody: the step-5 output, whether anything was left running, the space left, and whether the push worked.
+Report to cody: the step-5 output, whether anything was left running, the space left, and whether `PUSHED` was
+printed. If it was not, stop: the evidence stays on the data disk and the next session's step 6b pushes it.
 Do not interpret the numbers. Do not delete anything under `/srv/snc-data`.

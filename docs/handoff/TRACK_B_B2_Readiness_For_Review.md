@@ -15,8 +15,8 @@ or pivot. Labels: FACT (checked), INF (inferred), RC (a runner choice where the 
 | `bench/b2_snc.py` | Starts `snc_server` in Profile A exactly as `bench/pilot.py` does (8 shards), runs `net_bench`; `--identity 833ef22` fails closed on any engine, CMakeLists, `net_bench` or `resp_bench` change since the freeze or a dirty checkout |
 | `bench/b2_recover.py` | The recovery run: load, `SIGKILL` of every process of the system, restart on the same data, time to serve, time to settle, then the ack-log judge as at a mark taken at the kill |
 | `bench/root_prep.sh` | Now starts the blktrace sampler only when configuration IDs are given (B2: `SNC` only) |
-| `tests/test_b2.py` | 15 checks with a fake load: bisection, confirmations, step-down, invalid once/twice, C3, floor, recovery, pause and resume to the same result, SIGTERM, fail-closed starts |
-| `.github/workflows/durability.yml` job `snc-b2` | Runs the test, then dm-log-writes (20 marks, `write_cache` write back, `fua` 0) against `b2_snc.py`, so the wrapper that runs SNC on the R640 is the one qualified |
+| `tests/test_b2.py` | 20 checks with a fake load: bisection, confirmations, step-down (and its clamp at 2,500), invalid once/twice, undrained = fail, probe-count tolerance, floor, recovery, pause and resume to the same result, a torn `runs.jsonl` line, SIGTERM (servers in their own session included), the flush/FUA gate on resume, fail-closed starts |
+| `.github/workflows/durability.yml` job `snc-b2` | Runs the test, then dm-log-writes (20 marks, `write_cache` write back, `fua` 0) against `b2_snc.py`, so the wrapper that runs SNC on the R640 is the one qualified. The device is 2 GiB: Profile A preallocates about 1.1 GiB of WAL for 8 shards, and the first CI run on 1 GiB failed with ENOSPC (FACT, reproduced on a loop device) |
 | `docs/r640/TB_B2.md` | The card: one session of one system, about 55 min, rerun until `DONE` |
 
 Unchanged (FACT, `git diff 833ef22 HEAD -- src CMakeLists.txt bench/net_bench.cpp bench/resp_bench.cpp` empty):
@@ -64,11 +64,13 @@ Open, before the decisive runs:
    then geometric midpoints until hi/lo ≤ 1.05; capacity candidate = lo. A fail at 2,500 ends the search: "below
    2,500". Alternative reading: fixed +5% steps from 2,500 (many more runs at higher rates).
 2. **Confirmation fail.** Three runs at lo with T from the window rule. If one fails, step down 5% (floor(c/1.05))
-   and confirm three there, down to 2,500; none confirming gives "below 2,500".
-3. **Invalid.** No parsable result, too few probes, or a failed conservation check; rerun once, twice invalid is a
-   fail marked "invalid twice" so the report can apply the UNRESOLVED rule. C3 (pilot rule, `bench/pilot.py`): a
-   failed run with no error or rejection and client issue lateness p99 over 1 ms is invalid. C3 is not in the B2
-   table of CRITERIA; Codex to keep or drop it.
+   and confirm three there, down to 2,500 (a step that would go below 2,500 confirms at 2,500); none confirming gives "below 2,500".
+3. **Invalid.** No parsable result, a failed conservation check on a drained run, or too few probes (RC7); rerun
+   once, twice invalid is a fail marked "invalid twice" so the report can apply the UNRESOLVED rule. A run that did
+   not drain fails (CRITERIA, warm-up and drain), even though the clients then also report the conservation check
+   as failed. The pilot's C3 client-limit rule is NOT applied: it is not in the B2 criteria, and at depth 1,024 a
+   server that falls behind drives client issue lateness over 1 ms, so C3 would turn real overload into reruns.
+   Issue lateness is recorded for every run.
 4. **Recovery rate.** 80% of the capacity; for a system below 2,500, 80% of 2,500 (2,000), since its own capacity is
    not measured. Alternative: report recovery as not measured for that system.
 5. **Recovery timing.** The load window is 150 s; the kill aims at 130 s after the first operation and must land
@@ -78,12 +80,43 @@ Open, before the decisive runs:
    table empty. Bound 600 s, else the recovery fails. Then every account is judged against the ack log.
 6. **Verdict arithmetic** (ratio, low-rate "holds over 0 to 2,500", UNRESOLVED) is applied in the result report, not
    by the runner; the runner records each run's measures and verdict.
+7. **Probe minimum.** Probes are drawn at random (B = 0.2% per transfer, client code frozen), and the window rule
+   gives exactly n_min on average at every rate from 2,500 to 12,500 (and 600 for a 120 s step at 2,500), so about
+   half of all such runs fall below the minimum by chance. Read strictly, that makes about half the runs invalid:
+   the breaker's Monte Carlo with the strict rule ended "below 2,500" in 101 of 400 sessions of a system whose true
+   capacity is 20,000. The runner treats the minimum as the design count and calls a run invalid only when its
+   count is more than 3 sigma short (fewer than 527 of 600, 2,836 of 3,000), which chance alone gives about 0.1% of
+   the time. Misses are still judged against the actual n. Codex to accept this or rule otherwise.
+
+## Breaker review (2026-12-05)
+An independent reviewer tried to break the runner and card: resume and split, discarded runs, settlement
+measurement, bisection arithmetic, recovery, the card's shell. 13 findings, checked and handled:
+| # | Finding | Now |
+|---|---|---|
+| 1 | Random probe counts make about half the runs at the minimum invalid | RC7 above (3 sigma); for Codex |
+| 2 | An undrained run was judged invalid (its verify line says FAILED) and could pass on its rerun | fixed: undrained fails (test) |
+| 3 | C3 turns overload into invalid runs | fixed: C3 dropped for B2 (RC3) |
+| 4 | A flush/FUA sample of 0 was bypassed by the next session | fixed: every later session stops (test) |
+| 5 | SIGTERM left Restate's server and SDK running (they start in their own session) | fixed: the whole process tree is killed (test) |
+| 6 | `pg.py` caps the client at 600 s, so outbox confirmations below about 2,700 ops/s (T = 600 plus warm-up, drain, creation) are cut off and count invalid | **UNRESOLVED**: `pg.py` is in the identity hash; changing it needs re-identification of OB-02. Matters only if the outbox's capacity is below about 2,700, which its 48,921 ops/s screen makes unlikely (INF) |
+| 7 | The 5% step-down from just above 2,500 skipped 2,500 | fixed: it confirms at 2,500 (test) |
+| 8 | A torn last line of `runs.jsonl` broke every later session; no fsync | fixed: cut off and rerun; each line fsynced; any other error ends the session with a status line (test) |
+| 9 | Recovery: an error while stopping after a passed judge, or a server start giving up, was mislabelled | fixed: a stop error is reported apart; a start that gives up is "did not serve" (a fail) |
+| 10 | The recovery run was budgeted as 120 s | fixed: 820 s plus creation |
+| 11 | The card's push could commit on `main` after a failed earlier push | fixed: one chained block, `checkout -B`, prints `PUSHED` |
+| 12 | Debit p99 read the overall latency line on SNC | fixed (reported only) |
+| 13 | The card's process check missed scripts run by absolute path | fixed |
+
+What held up (breaker): no plan loops or repeats a decided rate (2,000 random verdict mixes); resuming matches an
+uninterrupted session; invalid counting per repetition; parsing of both clients, skipped probes not double
+counted; recovery clocks, victim selection (clients and wrapper spared; PostgreSQL backends and outbox workers
+killed), the 120 to 140 s check; `root_prep.sh`.
 
 ## Disprove attempts so far
 - SIGTERM during a run killed the whole run's process group and recorded nothing (test). An earlier handler
   deadlocked in a nested wait; fixed.
 - The first end-to-end cloud run without a sampler failed closed as designed; with a fake sampler the full sequence
-  ran (2,500 invalid by C3 twice on the small VM, then recovery at 2,000: killed at 130.0 s, served 0.95 s, settled
+  ran (2,500 invalid by C3 twice on the small VM, under the C3 rule since dropped; then recovery at 2,000: killed at 130.0 s, served 0.95 s, settled
   1.15 s, judge passed). INF: the cloud host proves the plumbing, not any capacity.
 - Not yet tried: a recovery run of Restate or the outbox end to end on a VM (only SNC's), and the SNC blktrace path
   on real hardware.
