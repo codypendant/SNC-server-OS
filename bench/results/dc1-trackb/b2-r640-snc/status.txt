@@ -1,0 +1,20 @@
+session 2026-12-05T23:14:09Z snc Profile A
+bisect 2500 ops/s 120 s: pass  rc 0  probed 628 misses 0
+bisect 5000 ops/s 120 s: pass  rc 0  probed 1259 misses 3
+bisect 10000 ops/s 120 s: pass  rc 0  probed 2482 misses 10
+bisect 20000 ops/s 120 s: pass  rc 0  probed 4855 misses 17
+bisect 40000 ops/s 120 s: pass  rc 0  probed 9626 misses 50
+bisect 80000 ops/s 120 s: fail (errors 13155)  rc 0  probed 19267 misses 162
+bisect 56569 ops/s 120 s: fail (errors 1800)  rc 0  probed 13654 misses 183
+bisect 47568 ops/s 120 s: pass  rc 0  probed 11424 misses 45
+bisect 51874 ops/s 120 s: fail (errors 992)  rc 0  probed 12451 misses 116
+bisect 49674 ops/s 120 s: fail (errors 23)  rc 0  probed 11924 misses 120
+confirm 47568 ops/s 120 s: fail (errors 8)  rc 0  probed 11424 misses 94
+confirm 45302 ops/s 120 s: fail (errors 27)  rc 0  probed 10879 misses 80
+confirm 43144 ops/s 120 s: fail (errors 94)  rc 0  probed 10364 misses 37
+confirm 41089 ops/s 120 s: fail (errors 3)  rc 0  probed 9855 misses 36
+confirm 39132 ops/s 120 s: pass  rc 0  probed 9416 misses 53
+confirm 39132 ops/s 120 s: pass  rc 0  probed 9416 misses 23
+confirm 39132 ops/s 120 s: pass  rc 0  probed 9416 misses 62
+PAUSED before recover 31305 ops/s (120 s): it would not end within the session
+session exit 0
