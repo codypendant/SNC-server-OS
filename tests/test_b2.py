@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""bench/b2.py with a fake load and identity: bisection, confirmation, invalid reruns, C3, the low-rate floor,
+pausing and resuming, and the fail-closed starts. Run from the repository root."""
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+
+FAKE = r'''#!/usr/bin/env python3
+import os, sys
+system, d, args = sys.argv[1], sys.argv[2], sys.argv[3:]
+rate, seconds = int(args[args.index("--rate") + 1]), int(args[args.index("--seconds") + 1])
+cap, mode = int(os.environ["FAKE_CAP"]), os.environ.get("FAKE_MODE", "")
+n = int(0.002 * rate * seconds)
+seen = os.path.join(os.environ["FAKE_STATE"], f"{rate}")
+count = int(open(seen).read()) if os.path.exists(seen) else 0
+open(seen, "w").write(str(count + 1))
+open(os.path.join(d, "server.log"), "w").write("log\n")
+if mode == "garbage" and rate == 2500 and count < int(os.environ.get("FAKE_BAD", 1)):
+    print("nothing useful"); sys.exit(1)
+ok = rate <= cap and not (mode == "confirmfail" and seconds > 120 and rate == int(os.environ["FAKE_BADRATE"]))
+miss = 0 if ok else n // 10
+late = 5000000 if mode == "c3" and not ok else 1000
+print(f"  ops/s {rate}  errors 0\n  rejected 0 (0.0000% of ops)")
+print(f"  transfer latency ns  n 9  p50 1  p95 2  p99 3  p99.9 4  max 5")
+print(f"  scheduled_in_window {rate * seconds}  issued_by_end {rate * (seconds + 10)}  completed_in_window {rate * seconds}  achieved {rate} ops/s")
+print(f"  in_flight_at_end 10  late_over_1ms 0  lateness p99 {late} ns\n  drained {'yes' if ok else 'no'}")
+print(f"probe: pct 0.2000  slo_us 10000  grace_us 1000  accounts 1024  probed {n}  misses {miss}  miss_pct 0  skipped 0  reads {n}")
+print("verify: 1001024 accounts, 0 mismatches  scans 2  in_doubt 0  sum 1 expected 1: ok")
+sys.exit(0 if ok else 1)
+'''
+RECOVER = '#!/bin/sh\necho \'{"recovery": "settled", "rate": \'$3\', "serve_s": 1.5, "settle_s": 2.5}\'\necho \'{"mark_ns": 1, "bad": 0}\'\n'
+IDENT = '#!/bin/sh\necho \'{"fake": "identity"}\'\nexit ${FAKE_IDENT_RC:-0}\n'
+
+
+def run(tmp, env, minutes="60", host=True):
+    session = f"{tmp}/sess"
+    if host and not os.path.exists(f"{session}.host.txt"):
+        open(f"{session}.host.txt", "w").write("72 performance\nnuma_balancing 0\n")
+    e = dict(os.environ, B2_TEST="1", B2_LOAD=f"{tmp}/fake.py", B2_IDENTITY=f"{tmp}/ident.sh", B2_SERVER_CPUS="0",
+             B2_RECOVER=f"{tmp}/recover.sh",
+             FAKE_STATE=f"{tmp}/state", **env)
+    p = subprocess.run([sys.executable, "bench/b2.py", "restate", f"{tmp}/out", f"{tmp}/s", "--session", session,
+                        "--minutes", minutes], env=e, capture_output=True, text=True)
+    status = open(f"{tmp}/out/status.txt").read() if os.path.exists(f"{tmp}/out/status.txt") else ""
+    runs = [json.loads(x) for x in open(f"{tmp}/s/runs.jsonl")] if os.path.exists(f"{tmp}/s/runs.jsonl") else []
+    return p.returncode, status, runs
+
+
+def setup():
+    tmp = tempfile.mkdtemp(prefix="snc-b2-test-")
+    os.makedirs(f"{tmp}/state")
+    for name, body in (("fake.py", FAKE), ("ident.sh", IDENT), ("recover.sh", RECOVER)):
+        open(f"{tmp}/{name}", "w").write(body)
+        os.chmod(f"{tmp}/{name}", 0o755)
+    return tmp
+
+
+def check(name, cond, detail=""):
+    print(("ok   " if cond else "FAIL ") + name + (f": {detail}" if not cond else ""))
+    return cond
+
+
+def main():
+    good = True
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000"})
+    conf = [r for r in runs if r["kind"] == "confirm"]
+    bis = [r["rate"] for r in runs if r["kind"] == "bisect"]
+    good &= check("capacity: bisection from 2,500, doubling, to 5%", bis[:3] == [2500, 5000, 10000]
+                  and "DONE capacity" in status and rc == 0, f"{bis} {status}")
+    lo = max(r["rate"] for r in runs if r["kind"] == "bisect" and r["verdict"] == "pass")
+    hi = min(r["rate"] for r in runs if r["kind"] == "bisect" and r["verdict"] != "pass")
+    good &= check("capacity: hi/lo <= 1.05 and lo <= true capacity", hi / lo <= 1.05 and lo <= 7000 < hi, f"{lo} {hi}")
+    good &= check("capacity: three confirmations at lo with T from the window rule",
+                  [r["rate"] for r in conf] == [lo] * 3 and all(r["seconds"] == min(600, max(120, math.ceil(3000 / (0.002 * lo))))
+                                                               for r in conf)
+                  and f"DONE capacity {lo} ops/s" in status, f"{conf} {status}")
+    rec = [r for r in runs if r["kind"] == "recover"]
+    good &= check("recovery: one run at 80% of the capacity, after the confirmations",
+                  runs[-1]["kind"] == "recover" and len(rec) == 1 and rec[0]["rate"] == math.floor(0.8 * lo)
+                  and rec[0]["verdict"] == "pass" and rec[0]["serve_s"] == 1.5, rec)
+
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "2000"})
+    good &= check("floor: a failed step at 2,500 ends 'below 2,500', recovery at 2,000",
+                  [(r["kind"], r["rate"]) for r in runs] == [("bisect", 2500), ("recover", 2000)]
+                  and "below 2,500" in status, status)
+
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "garbage", "FAKE_BAD": "1"})
+    good &= check("invalid once: rerun at the same rate, then go on",
+                  [r["verdict"] for r in runs[:2]] == ["invalid", "pass"] and runs[1]["rate"] == 2500, runs[:2])
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "garbage", "FAKE_BAD": "2"})
+    good &= check("invalid twice counts as failing", len(runs) == 3 and "invalid twice" in status, status)
+
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "c3"})
+    fails = [r for r in runs if r["verdict"] != "pass"]
+    good &= check("C3: a failed run with lateness p99 over 1 ms and no errors is invalid, rerun once",
+                  fails and fails[0]["verdict"] == "invalid" and "client limit" in fails[0]["why"]
+                  and fails[1]["rate"] == fails[0]["rate"], fails[:2])
+
+    tmp = setup()
+    down = math.floor(lo / 1.05)
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_MODE": "confirmfail", "FAKE_BADRATE": str(lo)})
+    first = [(r["rate"], r["verdict"]) for r in runs if r["kind"] == "confirm"]
+    good &= check("confirm fail: the rate steps down 5% and three runs confirm there",
+                  first == [(lo, "fail"), (down, "pass"), (down, "pass"), (down, "pass")]
+                  and f"DONE capacity {down} ops/s" in status, first)
+
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000"}, minutes="0")
+    good &= check("pause: no run starts that would not end within the session", not runs and "PAUSED" in status, status)
+    tmp2 = setup()
+    _, _, whole = run(tmp2, {"FAKE_CAP": "7000"})
+    for _ in range(60):
+        rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "B2_MAX_RUNS": "3"})
+        if "DONE" in status:
+            break
+    good &= check("resume: sessions continue from runs.jsonl to the same result",
+                  [(r["kind"], r["rate"]) for r in runs] == [(r["kind"], r["rate"]) for r in whole]
+                  and status.count("session exit") > 2, status)
+
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "FAKE_IDENT_RC": "1"})
+    good &= check("identity mismatch stops before any run", rc == 1 and not runs and "identity" in status, status)
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000"}, host=False)
+    good &= check("no host.txt stops before any run", rc == 1 and not runs and "host.txt" in status, status)
+    tmp = setup()
+    rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "RESTATE_DEFAULT_NUM_PARTITIONS": "8"})
+    good &= check("stray RESTATE_* stops before any run", rc == 1 and not runs, status)
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
