@@ -1,26 +1,95 @@
 # SNC: State-Native Compute
 
-SNC explores whether persistent application objects can be directly
-executable state: owned by per-core shards, addressed by stable 128-bit
-ObjectIDs, and operated on in place through `execute(ObjectID, op, args)`,
-on minimal Linux.
+SNC is a research project. It asks whether persistent application objects can
+be directly executable state: objects addressed by stable 128-bit ObjectIDs,
+owned by per-core shards on minimal Linux, and changed in place through
+`execute(ObjectID, op, args)`, with the WAL, checkpoints and recovery built in.
 
-The design lives in the
-[SNC v0.1 Object & Execution Specification](https://claude.ai/code/artifact/8a25e96e-09ae-43ef-9e42-d6763e1eebd9).
-Progress against it and known deviations are in
-[docs/STATUS.md](docs/STATUS.md); the v0.1 benchmark comparison is in
-[docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+The code here is an **experimental C++ prototype**. It is the behavioral
+reference for the project, not a product. The production implementation is
+planned to be **Rust-native**
+([SNC-ADR-RUST-001](docs/adr/SNC-ADR-RUST-001.md)), built in parallel and
+checked against this prototype by differential testing, not translated from
+it. Performance advantages are treated as hypotheses until measured against
+competent alternatives.
+
+## Status (December 2026)
+
+**What the prototype does** (details and deviations in [docs/STATUS.md](docs/STATUS.md)):
+
+- stable ObjectIDs, shard-per-core ownership on pinned native workers, local
+  and cross-shard execution, a shard-local secondary index;
+- per-shard WAL with group commit over io_uring, fuzzy checkpoints, crash
+  recovery, recovery onto a different shard count;
+- an owner-aware TCP front end, cross-shard transfers as durable follow-ups,
+  client sessions with deduplicated retries;
+- two-node replication with promotion, term fencing, standby reads under a
+  lease, and failover decided by a majority of witnesses (replicated Paxos);
+- slot moves between replication groups; checkpoint backpressure.
+
+**Evidence, and its limits.** Most of this is covered by unit, crash-injection
+and end-to-end tests (CI below), and some by real-machine runs.
+[docs/EVIDENCE.md](docs/EVIDENCE.md) maps each contract (R01-R14) to its
+evidence; none is classed STRONG. Early microbenchmarks
+([docs/BENCHMARKS.md](docs/BENCHMARKS.md), [docs/CONVENTIONAL.md](docs/CONVENTIONAL.md))
+ran on development VMs and are not like-for-like comparisons with other
+systems; they support no general performance claim.
+
+**Known gaps** (not fixed; see STATUS, EVIDENCE and [docs/REPLICATION.md](docs/REPLICATION.md)):
+
+- media corruption in the middle of a WAL segment is treated as a torn tail,
+  so acknowledged writes after it can be lost;
+- a fenced primary can still serve reads that skip the durability wait;
+- replication covers two nodes only; there is no authentication on any port
+  (listeners bind to loopback by default);
+- behavior on power loss with volatile device caches is not verified;
+- no timers, cancellation, external-effect executor, backup/restore or
+  multi-object snapshots.
+
+**Where the project is now.** The project is in an evidence-first phase. Which
+direction SNC takes (full OS, agent runtime, SDK or a hybrid) is open, and no
+product direction is decided. The comparison plan is
+[docs/DIRECTION_COMPARISON_PLAN.md](docs/DIRECTION_COMPARISON_PLAN.md).
+
+- **AR-1** (an agent runtime built on PostgreSQL and DBOS) ended **NARROW**:
+  within its scope SNC showed no correctness guarantee beyond plain DBOS with a
+  small amount of added code. It did not test the state-native substrate.
+  [Report](experiments/ar1/results/G3_REPORT.md).
+- **Track A** (observable guarantees of an SNC agent arm against DBOS, Restate,
+  Temporal and LangGraph) was accepted as **row 1**, "neither product
+  direction, on this evidence". It authorizes no pivot.
+  [Result](bench/results/dc1-tracka/COUNTED_RESULT.md).
+- **Track B** (the state-native substrate against PostgreSQL and Restate on
+  durable object execution and messaging) has frozen criteria
+  ([CRITERIA.md](bench/results/dc1-trackb/CRITERIA.md)). Device, identity and
+  baseline checks are under way on the test server; no comparative B1 or B2
+  result exists yet.
+
+**Rust.** The Rust-native production build is accepted in the ADR above. The
+Rust work itself has not started: it begins after architecture stabilization
+and a Rust readiness review, and the C++ prototype keeps to validation,
+correctness fixes and reference maintenance until then.
+
+**Durability contract.** The AFR-001 work (`docs/AFR_001_*.md`, TLA+ models in
+[spec/tla](spec/tla)) is docs and models, mostly proposed or conditionally
+accepted, not frozen. It is contract-level work, not tied to the C++ code.
 
 ## Build and test
 
-Requires Linux, a C++20 compiler, CMake ≥ 3.20, mimalloc and xxHash
-and liburing (`apt install libmimalloc-dev libxxhash-dev liburing-dev`).
+Linux, a C++20 compiler, CMake 3.20 or later, and Python 3 for the scripted
+tests.
 
 ```sh
-cmake -S . -B build
+sudo apt install libmimalloc-dev libxxhash-dev liburing-dev
+cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build -j
-(cd build && ctest --output-on-failure)
+ctest --test-dir build -LE slow -j1 --output-on-failure   # what CI runs on every PR
+ctest --test-dir build -j1 --output-on-failure            # full suite
 ```
+
+Tests run serially because many start process clusters on random ports. CI
+([docs/CI.md](docs/CI.md)) runs the fast tier on pull requests and the full
+suite on `main` and nightly.
 
 Sanitizer builds:
 
@@ -29,68 +98,58 @@ cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=
 cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=thread"
 ```
 
-## Locality micro-benchmark
+## Running it
 
 ```sh
+# In-process locality benchmark; --data-dir makes every op durable.
 ./build/snc_bench --shards 4 --objects 1000000 --seconds 5 --remote 50
-```
-
-`--remote` is the percentage of ops whose target is owned by another shard.
-Other flags: `--reads PCT`, `--depth N` (outstanding ops per shard),
-`--no-pin`, `--spin` (never sleep).
-
-With `--data-dir DIR` (a new or empty directory) every op is durable: the
-WAL is on, and after the run the benchmark takes a checkpoint and restarts
-the engine to time recovery. `--no-checkpoint` restarts from the WAL alone,
-`--group-commit-us N` sets the group-commit window, `--no-direct` turns off
-O_DIRECT and `--no-sync` drops the sync (development only).
-
-```sh
 ./build/snc_bench --objects 1000000 --seconds 5 --depth 256 --data-dir /tmp/snc-data
-```
 
-## Server and routing benchmark
-
-`snc_server` runs the engine behind a TCP front end, one port per shard
-(`--port P` is shard 0, shard i listens on P + i). Clients fetch the slot
-map and send each request to the shard that owns its target; a request
-sent elsewhere is forwarded, so routing is an optimization, never a
-requirement. Design and numbers: [docs/ROUTING.md](docs/ROUTING.md).
-
-```sh
-./build/snc_server --cpus 0,1 --port 7400 &              # 2 shards on cores 0-1
+# Server with one port per shard, and an owner-routing client.
+./build/snc_server --cpus 0,1 --port 7400 &
 ./build/net_bench --cpus 2,3 --threads 2 --port 7400 --route owner
 ```
 
-`net_bench --route any` sends each request to a random shard instead
-(ownership-blind ingress), and `--misroute PCT` sends PCT% to a non-owner.
-`baseline_server` puts the thread-pool baseline behind the same front end.
-`bench/run_net_matrix.py` runs both under the same workloads and writes
-`bench/results/net_matrix.csv`; `bench/summarize.py bench/results/net_matrix.csv --markdown`
-summarizes it.
+Flags and method: [docs/BENCHMARKS.md](docs/BENCHMARKS.md),
+[docs/ROUTING.md](docs/ROUTING.md). Replication, witnesses and slot moves:
+[docs/REPLICATION.md](docs/REPLICATION.md), [docs/CLUSTER.md](docs/CLUSTER.md),
+[docs/MIGRATION.md](docs/MIGRATION.md).
+
+## Where things are recorded
+
+| What | Where |
+| --- | --- |
+| Specification (v0.1) | [docs/spec/](docs/spec/SNC_v0.1_Object_Execution_Specification.md) |
+| Implementation status and spec deviations | [docs/STATUS.md](docs/STATUS.md) |
+| Contracts and evidence map | [docs/EVIDENCE.md](docs/EVIDENCE.md), [docs/SNC_GUARANTEES.md](docs/SNC_GUARANTEES.md) |
+| Architecture decisions | [docs/adr/](docs/adr/) |
+| Reviews and owner decisions, filed verbatim | [docs/handoff/](docs/handoff/) |
+| Experiment plans, criteria and results | [docs/DIRECTION_COMPARISON_PLAN.md](docs/DIRECTION_COMPARISON_PLAN.md), [bench/results/](bench/results/), [experiments/](experiments/) |
+| Engineering principles | [docs/ENGINEERING_PRINCIPLES.md](docs/ENGINEERING_PRINCIPLES.md) |
+
+A result is a result only under the criteria frozen before it ran; documents
+marked PROPOSED decide nothing.
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `include/snc/` | Public headers: ObjectID, object header, slot map, local map, registry, messages, runtime interface, application API |
-| `src/core/` | Shard execution, dispatch, allocator, registry |
-| `src/native/` | Native runtime backend (pinned threads, SPSC ring mesh) |
-| `src/net/` | TCP front end (per-shard listeners), wire protocol, owner-aware client |
-| `tools/` | `snc_server` |
+| `include/snc/` | Public headers: ObjectID, objects, slot map, registry, runtime, storage and wire formats, application API |
+| `src/core/` | Shard execution, dispatch, allocator, storage, recovery |
+| `src/native/` | Native runtime (pinned threads, SPSC ring mesh) |
+| `src/net/` | TCP front end, wire protocol, owner-aware client |
+| `src/seastar/` | Optional Seastar backend, kept as a measured comparison |
 | `src/types/` | The `Account` benchmark type |
-| `tests/` | Unit and end-to-end tests |
-| `bench/` | Benchmarks |
+| `tools/` | `snc_server`, `snc_ctl`, `snc_witness`, control plane and HA |
+| `tests/` | Unit, crash and end-to-end tests |
+| `bench/` | Benchmarks, baselines, durability checks, lab harness, results |
+| `experiments/` | AR-1 and Track A harnesses |
+| `spec/tla/` | TLA+ models |
+| `docs/` | Design notes, evidence, decisions |
 
-## Baseline and benchmark matrix
+## Contributing
 
-`baseline_bench` runs the same workload on a conventional design (thread
-pool, shared striped hash map, shared or partitioned WAL). It takes the
-same flags as `snc_bench`, with `--threads` instead of `--shards` and
-`--logs K` for the number of WAL partitions.
-
-```sh
-bench/run_matrix.py --reps 3 --seconds 4   # writes bench/results/matrix.csv
-bench/summarize.py --markdown              # medians per configuration
-```
-
+Work on SNC is coordinated through [AGENTS.md](AGENTS.md): the architecture
+invariants, the change discipline (classify a change KEEP / REFINE /
+RECONSIDER, test it, benchmark it, update STATUS) and the handoff log. Read it,
+and docs/STATUS.md, before an architectural change.
