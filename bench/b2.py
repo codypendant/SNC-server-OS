@@ -46,6 +46,7 @@ CONFIG = {"restate": "RS-02", "outbox": "OB-02"}
 PGBIN = "/usr/lib/postgresql/18/bin"
 FREEZE = "833ef22"
 INVALID2 = "fail (invalid twice)"
+KILL_AT = 122.5
 
 
 def window(rate):
@@ -121,22 +122,25 @@ def judge(r, min_probes, rc):
 
 
 def measures(r, min_probes):
+    """Failures that do not depend on the probes decide first; then conservation and the probe minimum; then misses."""
+    if r.get("drained") == "no":
+        return "fail", "did not drain"
     need = ("errors", "rejected", "drained", "in_flight", "owed", "probed", "misses", "verify", "ops")
     if any(r.get(k) is None for k in need):
         return "invalid", "no parsable result"
     why = [w for w, bad in (
-        (f"misses {r['misses']} > {r['probed'] // 100}", r["misses"] > r["probed"] // 100),
         (f"errors {r['errors'] + r['overloaded']}", r["errors"] + r["overloaded"] > 0),
         (f"rejected {r['rejected']} > 0.1%", r["rejected"] * 1000 > r["ops"]),
-        (f"backlog {r['owed'] + r['in_flight']} > {BACKLOG}", r["owed"] + r["in_flight"] > BACKLOG),
-        ("did not drain", r["drained"] != "yes")) if bad]
-    if r["drained"] != "yes":
+        (f"backlog {r['owed'] + r['in_flight']} > {BACKLOG}", r["owed"] + r["in_flight"] > BACKLOG)) if bad]
+    if why:
         return "fail", "; ".join(why)
     if r["verify"] != "ok":
         return "invalid", "conservation check failed"
     if r["probed"] < min_probes:
         return "invalid", f"{r['probed']} probes < {min_probes}"
-    return ("fail", "; ".join(why)) if why else ("pass", "")
+    if r["misses"] > r["probed"] // 100:
+        return "fail", f"misses {r['misses']} > {r['probed'] // 100}"
+    return "pass", ""
 
 
 def plan(runs):
@@ -192,6 +196,13 @@ def create_s(runs):
     """The median account creation time of the earlier runs, for the recovery run's kill time."""
     xs = sorted(x["create_s"] for x in runs if x.get("create_s"))
     return xs[len(xs) // 2] if xs else 0
+
+
+def kill_create_s(runs):
+    """The creation time the recovery kill aims with: the earlier runs' median, corrected by how far a previous
+    recovery attempt's kill landed from its aim."""
+    miss = [x for x in runs if x["kind"] == "recover" and x.get("loaded_s") and x.get("aim_create_s") is not None]
+    return miss[-1]["aim_create_s"] + KILL_AT - miss[-1]["loaded_s"] if miss else create_s(runs)
 
 
 def recovery(runs, capacity):
@@ -250,12 +261,12 @@ def load_runs(path):
     """The recorded runs; a torn last line (power loss mid-write) is cut off the file and that run runs again."""
     if not os.path.exists(path):
         return []
-    text = open(path).read()
-    keep = text[:text.rfind("\n") + 1]
-    if keep != text:
-        with open(path, "r+") as f:
-            f.truncate(len(keep.encode()))
-    return [json.loads(x) for x in keep.splitlines()]
+    data = open(path, "rb").read()
+    keep = data[:data.rfind(b"\n") + 1]
+    if keep != data:
+        with open(path, "r+b") as f:
+            f.truncate(len(keep))
+    return [json.loads(x) for x in keep.decode().splitlines()]
 
 
 def record(path, rec):
@@ -354,8 +365,8 @@ def session_runs(system, s, session, deadline, report, runs_path, say, child, fi
         t0 = time.time()
         with open(f"{report}/{os.path.basename(d)}.txt", "w") as f:
             cmd = command(system, d, rate, seconds) if kind != "recover" else (
-                [os.environ["B2_RECOVER"], system, d, str(rate), str(create_s(runs))] if TEST and os.environ.get("B2_RECOVER") else
-                ["python3", os.path.join(ROOT, "bench/b2_recover.py"), system, d, str(rate), str(create_s(runs))])
+                [os.environ["B2_RECOVER"], system, d, str(rate), str(kill_create_s(runs))] if TEST and os.environ.get("B2_RECOVER") else
+                ["python3", os.path.join(ROOT, "bench/b2_recover.py"), system, d, str(rate), str(kill_create_s(runs))])
             p = subprocess.Popen(["taskset", "-c", SERVER, *cmd], stdout=f, stderr=subprocess.STDOUT, env=env,
                                  start_new_session=True)
             child[:] = [p]

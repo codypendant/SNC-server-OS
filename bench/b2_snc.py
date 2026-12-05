@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(ROOT, "bench"))
 import pilot  # noqa: E402
 
 BUILD, SHARDS = os.path.join(ROOT, "build"), 8
+FROZEN = ("src", "include", "tools", "CMakeLists.txt", "bench/net_bench.cpp", "bench/resp_bench.cpp", ":(glob)bench/*.h")
 
 
 def sha(p):
@@ -38,9 +39,12 @@ def git(*a):
 def identity(freeze):
     try:
         plan = json.load(open(os.path.join(ROOT, "bench/pilot_plan.json")))
-        changed = git("diff", "--name-only", f"{freeze}^{{commit}}", "HEAD", "--", "src", "CMakeLists.txt",
-                      "bench/net_bench.cpp", "bench/resp_bench.cpp").split()
+        changed = git("diff", "--name-only", "--end-of-options", f"{freeze}^{{commit}}", "HEAD", "--", *FROZEN).split()
         dirty = git("status", "--porcelain").strip()
+        build = subprocess.run(["cmake", "--build", BUILD, "--target", "snc_server", "net_bench"], capture_output=True,
+                               text=True)
+        if build.returncode:
+            raise RuntimeError(f"build: exit {build.returncode}: {build.stdout[-500:]}{build.stderr[-500:]}")
         out = {"commit": git("rev-parse", "HEAD").strip(), "freeze": freeze, "changed since freeze": changed,
                "dirty": bool(dirty), "profile A": pilot.checkpoint_args(plan["profiles"]["A"]["checkpoint"]),
                **{f"{b} sha256": sha(os.path.join(BUILD, b)) for b in ("snc_server", "net_bench")},

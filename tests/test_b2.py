@@ -230,6 +230,26 @@ def main():
     tmp = setup()
     rc, status, runs = run(tmp, {"FAKE_CAP": "7000", "RESTATE_DEFAULT_NUM_PARTITIONS": "8"})
     good &= check("stray RESTATE_* stops before any run", rc == 1 and not runs, status)
+    sys.path.insert(0, "bench")
+    import b2
+    base = {"errors": 0, "overloaded": 0, "rejected": 0, "drained": "yes", "in_flight": 0, "owed": 0, "probed": 600,
+            "misses": 0, "verify": "ok", "ops": 300000}
+    cases = ((dict(base, errors=7, probed=588), 1, "fail"), (dict(base, probed=588), 0, "invalid"),
+             (dict(base, probed=588, misses=10), 0, "invalid"), (dict(base, misses=7), 0, "fail"),
+             ({"drained": "no"}, 1, "fail"), (dict(base, verify="FAILED"), 1, "invalid"), (base, 0, "pass"))
+    got = [b2.judge(r, 600, rc)[0] for r, rc, _ in cases]
+    good &= check("failures that do not depend on probes decide before the probe minimum; undrained without a "
+                  "verify line fails", got == [w for *_, w in cases], got)
+    runs = [{"kind": "bisect", "create_s": 100.0}, {"kind": "confirm", "create_s": 104.0},
+            {"kind": "recover", "verdict": "invalid", "loaded_s": 126.0, "aim_create_s": 102.0}]
+    good &= check("a recovery retry corrects its kill aim by how far the first kill landed from 122.5 s",
+                  b2.kill_create_s(runs[:2]) == 104.0 and b2.kill_create_s(runs) == 98.5, b2.kill_create_s(runs))
+    tmp = setup()
+    open(f"{tmp}/runs.jsonl", "wb").write(b'{"a": 1}\n\xff\xfe{"b')
+    got = b2.load_runs(f"{tmp}/runs.jsonl")
+    good &= check("a torn last line with bytes that are not UTF-8 is cut off", got == [{"a": 1}]
+                  and open(f"{tmp}/runs.jsonl", "rb").read() == b'{"a": 1}\n', got)
+
     import shutil
     for t in TMPS:
         shutil.rmtree(t, ignore_errors=True)

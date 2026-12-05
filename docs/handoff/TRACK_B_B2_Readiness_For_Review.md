@@ -78,11 +78,16 @@ small rates (SNC 1,000, Restate 200, outbox 500 ops/s). Each runs `bench/b2_reco
   every process of the system was killed (snc_server; restate-server and snc-restate; postgres and the psql outbox
   workers), every account acknowledged before the kill is present with money conserved (judge `bad` 0, `must` > 0),
   settle time ≥ serve time, and nothing the rehearsal started is left running;
-- with a settle bound of 0 s: must exit 1 with "did not serve/settle within", and leave nothing running.
+- with a 60 s bound and a settled check forced never to succeed (test hook, `B2_TEST` only): must exit 1 with
+  "did not settle within 60 s" and leave nothing running.
 
-Results (FACT): SNC, this container, 2026-12-05: killed at 122.5 s, served 0.36 s, settled 0.56 s, must 3,000,
-in doubt 2, bad 0, nothing left; bound 0 gave "did not serve within 0 s", nothing left. RS-02 and OB-02: CI run on
-the PR's final head, logged per system in the job output (`REHEARSAL restate PASS`, `REHEARSAL outbox PASS`).
+Results (FACT):
+| System | Where | Kill landed | Killed | Serve | Settle | Judge | Bound run | Left running |
+|---|---|---|---|---|---|---|---|---|
+| SNC Profile A | this container, final code | 122.4 s | snc_server | 0.29 s | 0.50 s | must 3,000, bad 0 | did not settle within 60 s | none |
+| OB-02 | GitHub VM, commit 88c26f2 | 122.4 s | postgres, psql | 0.46 s | 0.46 s | must 3,000, bad 0 | bound 0 then: did not serve within 0 s | none |
+| RS-02 | GitHub VM, commit 88c26f2 | step passed; values in the job log | | | | | | |
+All three are rerun by CI on the final head, with the 60 s settle-bound run; the job logs carry each JSON line.
 
 ## Decisions needing owner authorization (each with one recommendation)
 - **D1 Probe minimum (finding 3).** CRITERIA fixes both the window, T = max(120, n_min/(B·R)), and the minimum, n ≥
@@ -101,16 +106,48 @@ the PR's final head, logged per system in the job output (`REHEARSAL restate PAS
 - **D3 Kill timing (finding 6).** "After 120 s of load": the clients report when their load began only in the ack
   log they write at exit, so the kill time comes from the creation time of earlier runs. The runner aims at 122.5 s
   and accepts 120 to 125 s, checked from the ack log; outside it the run is invalid and reruns once.
-  **Recommendation:** accept 120 to 125 s as "after 120 s".
+  If the first attempt lands outside, the retry corrects its aim by the observed error (test). **Recommendation:**
+  accept 120 to 125 s as "after 120 s".
 - **D4 Outbox client limit (breaker finding 6, unchanged).** `pg.py`, inside the identity hash, kills its client
   after 600 s, so outbox confirmations below about 2,700 ops/s (T = 600 s plus warm-up, drain and creation) cannot
   finish. **Recommendation:** no change now; the outbox screened at 48,921 ops/s. If its bisection lands below
   2,700, stop and bring a re-identified `pg.py` with a longer limit for approval.
+- **D5 Restate's retry backoff in the settle time (verifier B, I disagree with changing it).** After the restart,
+  credits that failed while Restate was down retry with Restate's default policy, backing off up to about 60 s, and
+  that counts in its settle time. The durability check caps the backoff at 1 s, but only to make the mark check
+  quick (CRITERIA limitations). **Recommendation:** keep the default for the recovery measurement: RS-02 is
+  Restate as configured, and capping the backoff would be an untested tuning change.
 - **Runner choices still for Codex:** RC1 bisection by doubling then geometric midpoints to hi/lo ≤ 1.05 (the
   frozen "5% steps" read as 5% resolution); RC2 after a failed confirmation, step down 5% (not below 2,500) and
   confirm three runs there; RC3 the pilot's C3 client-limit rule is not applied to B2 (not in its criteria; at depth
   1,024 it would turn real overload into reruns), issue lateness recorded only. Verdict arithmetic (the ratio, the
   low-rate rule over 0 to 2,500) stays in the result report, not the runner.
+
+## Independent verification after the HOLD (three-way: two verifiers and the author)
+Two fresh reviewers were given the code, the frozen criteria and Codex's six requirements, not this document.
+Verifier A (verdict logic) and verifier B (recovery and rehearsal), with dispositions:
+| Finding | Disposition |
+|---|---|
+| A1 Identity diff missed `include/` and the bench headers (FACT: a committed header change passed) | FIXED: the diff covers `src`, `include`, `tools`, `CMakeLists.txt`, `bench/*.h`, both clients (checked: a header change is now listed) |
+| A2 Binary hashes printed, never checked; a stale build passed | FIXED: identity builds `snc_server` and `net_bench` from the checked tree (exit code checked) before hashing |
+| A3 Errors with too few probes were called a harness failure and could end UNRESOLVED | FIXED: errors, rejections, backlog and drain decide before the probe minimum (test) |
+| A4 Random probe counts | = D1 |
+| A5 Undrained run without a verify line was invalid | FIXED: undrained fails first (test) |
+| A6 A judge exception other than OSError/RuntimeError counted as fail | FIXED: any judge exception is invalid |
+| A7 Freeze argument read as a git option | FIXED: `--end-of-options` |
+| A8 Torn line with non-UTF-8 bytes stopped every session | FIXED: trimmed in bytes (test) |
+| A9 Identity tests miss non-repo, missing binaries | checked by hand by the verifier, all fail closed; not added |
+| A10 UNRESOLVED decided on capacity, not the B2 verdict | KEPT, conservative: the runner sees one system; the report applies the rule to the verdict |
+| B1 `restate.py`/`pg.py` give up starting after 120/300 s, under the 600 s bound | FIXED as invalid (a harness limit), not a recovery fail; the files are identity-hashed and unchanged. Backoff part = D5 |
+| B2 A failed worker start could leak the postmaster | FIXED: stopped on any error |
+| B3 Kill time estimated with ±2.5 s slack | retry self-corrects its aim (test); tolerance = D3 |
+| B4 Rehearsal never exercised the settle bound | FIXED: the bound run forces the settle branch |
+| B5 `kill_ns` taken before the kill loop | FIXED: after it (strict) |
+| B6 Stale comment | FIXED |
+| B7 Victims signalled, not confirmed dead | FIXED: still alive 1 s after SIGKILL makes the run invalid |
+| B8 Host-wide leftover check | KEPT: it compares against the processes running before; a concurrent unrelated run fails it, which is safe |
+| B9 SNC restart crash waited 600 s; harness `SystemExit` scored as fail | FIXED: a dead server is "did not serve" at once; start errors are invalid. Stop without timeout, `restate.py` 3600 s load cap: kept (identity-hashed or harmless) |
+| B10 First operation taken from thread 0 | FIXED: the minimum send time |
 
 ## Breaker review (2026-12-05)
 An independent reviewer tried to break the runner and card: resume and split, discarded runs, settlement

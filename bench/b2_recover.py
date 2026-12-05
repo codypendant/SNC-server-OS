@@ -28,11 +28,17 @@ sys.path[:0] = [os.path.join(ROOT, "bench"), os.path.join(ROOT, "bench", "durabi
 import b2  # noqa: E402
 import snc  # noqa: E402
 
-# The client's window outlasts the kill; the kill aims at 130 s after the first operation (warm-up included) and
-# must land 120 to 140 s after it, judged afterwards from the ack log. Creation time comes from earlier runs.
-START, WINDOW, KILL_AT, LOADED = 10 ** 12, 150, 122.5, (120, 125)
+START, WINDOW, KILL_AT, LOADED = 10 ** 12, 150, b2.KILL_AT, (120, 125)
 SETTLE_S = float(os.environ.get("B2_SETTLE_S", 600)) if b2.TEST else 600
+NEVER = b2.TEST and os.environ.get("B2_SETTLE_NEVER") == "1"
 CLIENTS = {"resp_bench", "net_bench"}
+
+
+def alive(pid):
+    try:
+        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
 
 
 def comm(pid):
@@ -53,10 +59,7 @@ def client_start_ns(load):
 
 def first_op_ns(acks):
     """The intended send time of the run's first operation (the clients write the ack log at exit)."""
-    for line in open(acks):
-        if line[0] in "and":
-            return int(line.split()[3])
-    return None
+    return min((int(line.split()[3]) for line in open(acks) if line[0] in "and"), default=None)
 
 
 def created(d):
@@ -78,6 +81,8 @@ def restart(system, d):
         import s6
 
         def serving():
+            if proc.poll() is not None:
+                raise RuntimeError(f"snc_server exited {proc.returncode}")
             try:
                 snc.read_all(port, ["0" * 32])
                 return True
@@ -86,6 +91,8 @@ def restart(system, d):
         quiet = []
 
         def settled():
+            if NEVER:
+                return False
             kv = s6.parse_kv(s6.ask(admin, "GAUGES") or "")
             now = [kv.get(f"s{i}.emits_now") for i in range(8)]
             quiet.append(all(v == "0" for v in now))
@@ -105,11 +112,15 @@ def restart(system, d):
                 return True
             except RuntimeError:
                 return False
-        return (lambda: restate.stop(procs), serving, lambda: restate.delivered(timeout=0)[0] == 0,
+        return (lambda: restate.stop(procs), serving, lambda: not NEVER and restate.delivered(timeout=0)[0] == 0,
                 restate.read_all)
     import pg
     proc, port = pg.server(b2.PGBIN)
-    ws = pg.workers(b2.PGBIN, port)
+    try:
+        ws = pg.workers(b2.PGBIN, port)
+    except BaseException:
+        pg.stop(proc)
+        raise
 
     def q(sql):
         return pg.psql(b2.PGBIN, port, "-At", "-c", sql).strip()
@@ -120,8 +131,16 @@ def restart(system, d):
             return True
         except RuntimeError:
             return False
-    return (lambda: pg.stop_all(proc, ws), serving, lambda: q("SELECT count(*) FROM outbox") == "0",
+    return (lambda: pg.stop_all(proc, ws), serving, lambda: not NEVER and q("SELECT count(*) FROM outbox") == "0",
             lambda ids: pg.read_all(b2.PGBIN, port, ids))
+
+
+def serving_or_dead(serving):
+    try:
+        return serving()
+    except RuntimeError as e:
+        print(json.dumps({"recovery": f"did not serve: {e}"}))
+        sys.exit(1)
 
 
 def main():
@@ -139,28 +158,34 @@ def main():
         return 2
     time.sleep(max(0.0, (spawn + (create_s + KILL_AT) * 1e9 - time.monotonic_ns()) / 1e9))
     victims = {p: comm(p) for p in b2.descendants(load.pid) if comm(p) not in CLIENTS}
-    kill_ns = time.monotonic_ns()
     for p in victims:
         try:
             os.kill(p, signal.SIGKILL)
         except ProcessLookupError:
             pass
+    kill_ns = time.monotonic_ns()
+    time.sleep(1)
+    survived = sorted(n for p, n in victims.items() if alive(p))
     load.wait()
+    if survived:
+        print(json.dumps({"recovery": None, "why": f"still running after SIGKILL: {survived}"}))
+        return 2
     t0 = first_op_ns(f"{d}/acks") if os.path.exists(f"{d}/acks") else None
     loaded = None if t0 is None else round((kill_ns - t0) / 1e9, 1)
     if loaded is None or not LOADED[0] <= loaded <= LOADED[1]:
         print(json.dumps({"recovery": None, "why": f"killed after {loaded} s of load, not {LOADED[0]} to {LOADED[1]}",
-                          "create_s": created(d)}))
+                          "loaded_s": loaded, "aim_create_s": create_s, "create_s": created(d)}))
         return 2
     t_restart = time.monotonic()
     try:
         stop, serving, settled, read = restart(system, d)
-    except SystemExit as e:
-        print(json.dumps({"recovery": f"did not serve: the server start gave up ({e.code})", "loaded_s": loaded,
+    except (SystemExit, Exception) as e:
+        # restate.py and pg.py give up starting after 120 s and 300 s, before the 600 s bound: a harness limit.
+        print(json.dumps({"recovery": None, "why": f"the harness's server start gave up: {e}", "loaded_s": loaded,
                           "after_s": round(time.monotonic() - t_restart, 1)}))
-        return 1
+        return 2
     try:
-        while not serving():
+        while not serving_or_dead(serving):
             if time.monotonic() - t_restart > SETTLE_S:
                 print(json.dumps({"recovery": f"did not serve within {SETTLE_S:g} s", "loaded_s": loaded}))
                 return 1
@@ -187,8 +212,8 @@ def main():
                           "serve_s": round(t_serve, 3), "settle_s": round(t_settle, 3)}), flush=True)
         try:
             return snc.judge_marks(acc, total, removed, START, kill_ns, kill_ns, kill_ns, read)
-        except (OSError, RuntimeError) as e:
-            print(json.dumps({"recovery": None, "why": f"judge could not read: {e}"}))
+        except Exception as e:
+            print(json.dumps({"recovery": None, "why": f"judge could not read: {type(e).__name__}: {e}"}))
             return 2
     finally:
         try:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """B2 recovery rehearsal at small scale, on a disposable host (CI VM or cloud container, never the R640):
 bench/b2_recover.py on SYSTEM with its selected configuration (b2.env_for), once as B2 runs it and once with a
-zero settle bound. Checks: the system's processes were killed 120 to 125 s into the load, it restarted, served
+60 s bound and a settled check that never succeeds. Checks: the system's processes were killed 120 to 125 s into the load, it restarted, served
 and settled, every account acknowledged before the kill is there and money is conserved (the judge), the bound is
 enforced, and nothing the rehearsal started is left running. Run from the repository root:
   b2_rehearse.py SYSTEM   (snc, restate or outbox; with the system built as in .github/workflows/durability.yml)
@@ -31,7 +31,7 @@ def rehearse(system, bound=None):
     before = running(system)
     env = dict(b2.env_for(system), B2_TEST="1", B2_OBJECTS="3000", B2_CLIENT_CPUS="0,1", DLW_MNT=f"{d}/mnt")
     if bound is not None:
-        env["B2_SETTLE_S"] = str(bound)
+        env.update(B2_SETTLE_S=str(bound), B2_SETTLE_NEVER="1")
     p = subprocess.run([sys.executable, "bench/b2_recover.py", system, d, str(RATE[system]), "0"], env=env,
                        capture_output=True, text=True, timeout=1800)
     lines = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
@@ -45,7 +45,7 @@ def rehearse(system, bound=None):
               and set(NAMES[system]) <= set(rec.get("killed", []))
               and mark.get("bad") == 0 and mark.get("must", 0) > 0 and rec.get("settle_s", -1) >= rec.get("serve_s", 0))
     else:
-        ok = p.returncode == 1 and "did not" in str(rec.get("recovery"))
+        ok = p.returncode == 1 and rec.get("recovery") == f"did not settle within {bound} s"
     ok = ok and not left
     if not ok:
         print(p.stdout[-3000:], p.stderr[-3000:], sep="\n")
@@ -58,7 +58,7 @@ def rehearse(system, bound=None):
 def main():
     system = sys.argv[1]
     ok = rehearse(system)
-    ok &= rehearse(system, bound=0)
+    ok &= rehearse(system, bound=60)
     print("REHEARSAL", system, "PASS" if ok else "FAIL")
     return 0 if ok else 1
 
