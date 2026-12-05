@@ -4,7 +4,7 @@ TB-B2 rev 4.
 
 **Duration: about 55 minutes per session; one to three sessions per system.**
 
-**Not authorized to run until cody explicitly authorizes this revision.** Codex approved the runner (PR #233). It
+**Authorized by cody on 2026-12-05 at 22:10 UTC** (`docs/handoff/TRACK_B_B2_Codex_Amendment_Verification.md`), as written, starting with restate. Codex approved the runner (PR #233). It
 runs the frozen criteria with cody's amendment 1 (`bench/results/dc1-trackb/CRITERIA.md`, "Amendments after the
 freeze"; `docs/handoff/TRACK_B_B2_Owner_Amendments.md`): at least 527 probes per bisection step and 2,836 per
 confirmation run (A1); the recovery kill aimed at 130 s and accepted 120 to 140 s (A2); no recovery run without a
