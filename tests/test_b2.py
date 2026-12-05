@@ -269,6 +269,17 @@ def main():
     good &= check("a torn last line with bytes that are not UTF-8 is cut off", got == [{"a": 1}]
                   and open(f"{tmp}/runs.jsonl", "rb").read() == b'{"a": 1}\n', got)
 
+    def prep(*a):
+        p = subprocess.run(["bash", "bench/root_prep.sh", *a], capture_output=True, text=True)
+        return p.returncode, p.stderr.strip()
+    got = [prep("/srv/snc-data/dc1-b2-snc-sSat", "Dec", "5", "11:10:12", "PM", "UTC", "2026", "SNC"),
+           prep("/srv/snc-data/dc1-b2-snc-s", "Dec"), prep("/tmp/x-s", "SNC"), prep()]
+    good &= check("root_prep rejects a session prefix or sampler IDs split from a lost date format, before any root "
+                  "work, and appends the time itself to a prefix ending in -s",
+                  [g[0] for g in got] == [2] * 4 and got[0][1].startswith("bad session prefix")
+                  and got[1][1] == "bad sampler ID: 'Dec'" and got[2][1].startswith("bad session prefix")
+                  and not os.path.exists("/srv/snc-data/dc1-b2-snc-sSat.host.txt"), got)
+
     import shutil
     for t in TMPS:
         shutil.rmtree(t, ignore_errors=True)
