@@ -1,0 +1,7 @@
+device /dev/sda
+Fri Dec  4 11:41:48 PM UTC 2026
+queued 28275
+flush_or_fua 4976
+by rs:io-lo 1
+by jbd2/sda1-8 4974
+by rs:worker-5 1

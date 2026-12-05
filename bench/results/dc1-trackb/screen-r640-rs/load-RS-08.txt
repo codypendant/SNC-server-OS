@@ -1,0 +1,13 @@
+resp_bench threads=8 conns=256 depth=1024/thread
+load: 1000000 objects in 138.25s
+run: transfer=100% reads=50% of the rest  seconds=30.00
+  ops/s 0  errors 0
+  rejected 0 (0.0000% of ops)
+  total latency ns  n 0  p50 0  p95 0  p99 0  p99.9 0  max 0
+  read latency ns  n 0  p50 0  p95 0  p99 0  p99.9 0  max 0
+  deposit latency ns  n 0  p50 0  p95 0  p99 0  p99.9 0  max 0
+  transfer latency ns  n 0  p50 0  p95 0  p99 0  p99.9 0  max 0
+rate: offered 1000000 ops/s  warmup 10.00s  window 30.00s  drain limit 10.00s
+  scheduled_in_window 30000000  issued_by_end 148577  completed_in_window 0  achieved 0 ops/s
+  in_flight_at_end 8192  late_over_1ms 172862  lateness p99 48318382080 ns
+  drained no

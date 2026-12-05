@@ -1,0 +1,14 @@
+RS-01 exit 0 screen 3699 ops/s flush_or_fua 7057
+RS-02 exit 0 screen 3757 ops/s flush_or_fua 7308
+RS-03 exit 0 screen 3638 ops/s flush_or_fua 7589
+RS-04 exit 0 screen 3686 ops/s flush_or_fua 7837
+RS-05 exit 0 screen 3608 ops/s flush_or_fua 5008
+RS-06 exit 0 screen 3671 ops/s flush_or_fua 4976
+RS-07 exit 0 screen 3498 ops/s flush_or_fua 6630
+RS-08 exit 0 screen 3490 ops/s flush_or_fua 5546
+RS-09 exit 0 screen 3276 ops/s flush_or_fua 4704
+RS-10 exit 0 screen 3251 ops/s flush_or_fua 4933
+RS-11 exit 0 screen 3093 ops/s flush_or_fua 6602
+RS-12 exit 0 screen 3083 ops/s flush_or_fua 7217
+COMPLETE
+runner exit 0
