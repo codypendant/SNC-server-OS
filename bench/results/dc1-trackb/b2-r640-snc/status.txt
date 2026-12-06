@@ -18,3 +18,8 @@ confirm 39132 ops/s 120 s: pass  rc 0  probed 9416 misses 23
 confirm 39132 ops/s 120 s: pass  rc 0  probed 9416 misses 62
 PAUSED before recover 31305 ops/s (120 s): it would not end within the session
 session exit 0
+session 2026-12-06T01:14:11Z snc Profile A
+recover 31305 ops/s 120 s: invalid (settled)  rc 2  probed None misses None
+recover 31305 ops/s 120 s: invalid (settled)  rc 2  probed None misses None
+DONE capacity 39132 ops/s: three confirmation runs passed; recovery at 31305 ops/s: fail (invalid twice) settled
+session exit 0
