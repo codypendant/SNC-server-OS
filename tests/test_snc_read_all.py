@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """bench/durability/snc.py read_all against a fake server: more than 1,000 chunks of reads that all answer (the B2
-recovery judge reads every one of 1M accounts) complete, and reads that stay overloaded still stop. Run from the
+recovery judge reads every one of 1M accounts; 256,261 reads here) complete, and reads that stay overloaded still stop. Run from the
 repository root."""
 import socket
 import struct

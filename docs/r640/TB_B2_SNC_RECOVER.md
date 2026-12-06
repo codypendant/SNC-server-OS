@@ -17,6 +17,9 @@ only the 17 capacity runs (bisection and confirmation) of `/srv/snc-data/dc1-b2-
 capacity 39,132 ops/s, so it makes the one recovery run at 31,305 ops/s (kill aimed at 130 s, accepted 120 to 140 s,
 one retry), with the fixed judge. Nothing under `/srv/snc-data/dc1-b2-snc` is changed or deleted.
 
+**Safe to stop.** Step 6a ends a run in progress (it is not recorded); the card can then be run again from step 1
+and goes on from the recorded runs.
+
 ## 1. Update and check (Claude Code)
 ```bash
 cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch origin && git checkout main \
@@ -25,11 +28,13 @@ grep -q 'rounds > len(ids) // 256 + 1000' bench/durability/snc.py && echo "judge
 findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
 { pgrep -a -x 'snc_server|net_bench|resp_bench|restate-server|snc-restate|postgres|psql|fio|blktrace'
   pgrep -af '^/bin/bash bench/'; pgrep -af '^python3 .*bench/'; } || echo "nothing running"
-test -e /srv/snc-data/dc1-b2-snc-r && echo "SCRATCH EXISTS" || echo "new scratch"
+R=/srv/snc-data/dc1-b2-snc-r; test -e $R && { head -n 17 $R/runs.jsonl | cmp - <(head -n 17 /srv/snc-data/dc1-b2-snc/runs.jsonl) && echo "scratch from an earlier try" || echo "SCRATCH DIFFERS"; } || echo "new scratch"
+tail -n 3 $R/report/status.txt 2>/dev/null
 python3 -c "import json; r=[json.loads(x) for x in open('/srv/snc-data/dc1-b2-snc/runs.jsonl')]; print(len(r), [x['kind'] for x in r[17:]], [x['verdict'] for x in r[15:17]])"
 ```
-Stop and report unless `card current`, `judge fix present`, `nothing running` and `new scratch` are printed, at least
-100 GB is free, and the last line is `19 ['recover', 'recover'] ['pass', 'pass']`.
+Stop and report if `git status` lists any change, unless `card current`, `judge fix present`, `nothing running` and
+`new scratch` or `scratch from an earlier try` are printed, at least 100 GB is free, and the python line is
+`19 ['recover', 'recover'] ['pass', 'pass']`. Stop also if the status already shows `DONE`.
 
 ## 2. Root (cody, in his own SSH terminal)
 ```bash
@@ -51,8 +56,8 @@ Stop and report if `BUILD OK` is missing or no session file is listed.
 ## 4. Start the recovery, detached (Claude Code)
 ```bash
 cd "$(git rev-parse --show-toplevel)"; P=$(ls -d /srv/snc-data/dc1-b2-snc-r-s2*.host.txt | sort | tail -n 1)
-mkdir /srv/snc-data/dc1-b2-snc-r && head -n 17 /srv/snc-data/dc1-b2-snc/runs.jsonl > /srv/snc-data/dc1-b2-snc-r/runs.jsonl
-setsid nohup bench/b2.py snc /srv/snc-data/dc1-b2-snc-r --session "${P%.host.txt}" --minutes 45 \
+test -e /srv/snc-data/dc1-b2-snc-r || { mkdir /srv/snc-data/dc1-b2-snc-r && head -n 17 /srv/snc-data/dc1-b2-snc/runs.jsonl > /srv/snc-data/dc1-b2-snc-r/runs.jsonl; }
+test "$(head -n 17 /srv/snc-data/dc1-b2-snc-r/runs.jsonl | wc -l)" = 17 && setsid nohup bench/b2.py snc /srv/snc-data/dc1-b2-snc-r --session "${P%.host.txt}" --minutes 45 \
   >> /srv/snc-data/dc1-b2-snc-r.log 2>&1 < /dev/null &
 sleep 60; tail -n 4 /srv/snc-data/dc1-b2-snc-r/report/status.txt
 pgrep -af '^python3 bench/b2.py' > /dev/null && echo "runner running" || echo "RUNNER NOT RUNNING"
@@ -68,16 +73,22 @@ date -u; tail -n 4 /srv/snc-data/dc1-b2-snc-r/report/status.txt
 cat /srv/snc-data/dc1-b2-snc-r/report/status.txt
 ```
 
-## 6. Push the evidence (Claude Code)
+## 6a. Make sure nothing runs (Claude Code, a block of its own)
+```bash
+pkill -f '^python3 bench/b2.py'; sleep 10
+{ pgrep -a -x 'snc_server|net_bench|resp_bench'; pgrep -af '^python3 .*bench/'; } || echo "nothing running"
+```
+
+## 6b. Push the evidence (Claude Code)
 ```bash
 cd "$(git rev-parse --show-toplevel)"; S=/srv/snc-data/dc1-b2-snc-r; B=r640-dc1-b2-snc-recover
 OUT=bench/results/dc1-trackb/b2-r640-snc-recover; P=$(ls -d /srv/snc-data/dc1-b2-snc-r-s2*.host.txt | sort | tail -n 1)
-{ pgrep -a -x 'snc_server|net_bench|resp_bench'; pgrep -af '^python3 .*bench/'; } || echo "nothing running"
-git fetch origin && git checkout -B "$B" origin/main && mkdir -p "$OUT" && cp "$S"/report/* "$S/runs.jsonl" "$OUT"/ \
+git fetch origin; BASE=origin/main; git ls-remote --exit-code origin "$B" > /dev/null && BASE="origin/$B"
+git checkout -B "$B" "$BASE" && mkdir -p "$OUT" && cp "$S"/report/* "$S/runs.jsonl" "$OUT"/ \
   && cp "${P%.host.txt}.idle.txt" "$OUT/idle-$(basename "${P%.host.txt}").txt" && git add "$OUT" \
   && git -c user.name="R640 lab $(id -un)" -c user.email="$(id -un)@r640.invalid" \
      commit -m "dc1 B2 snc recovery: session $(basename "${P%.host.txt}")" && git push -u origin "$B" && echo "PUSHED"
 git checkout main; git status --short
 ```
-Report to cody: the step-5 output, whether anything was left running, and whether `PUSHED` was printed. Do not
+Report to cody: the step-5 output, whether 6a found anything running, and whether `PUSHED` was printed. Do not
 interpret the numbers. Do not delete anything under `/srv/snc-data`.
