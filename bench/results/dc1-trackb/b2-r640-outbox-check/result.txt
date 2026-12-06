@@ -1,0 +1,8 @@
+run003-bisect-10000-014858 1001024|1001023999999279995|720005|720005|t
+run003-bisect-10000-014858 {"accounts": 1001024, "ack_kinds": {"c": 1001024, "a": 1300000, "o": 2671}, "pending_accounts": 512770, "pending_sum": 720005, "balance_sum": 1001023999999279995, "in_doubt": 0, "short": 0, "over": 0, "short_units": 0, "over_units": 0, "missing_created": 0, "first": []}
+run004-bisect-10000-015135 1001024|1001024000000000000|0|0|t
+run004-bisect-10000-015135 {"accounts": 1001024, "ack_kinds": {"c": 1001024, "a": 1300000, "o": 2671}, "pending_accounts": 0, "pending_sum": 0, "balance_sum": 1001024000000000000, "in_doubt": 0, "short": 0, "over": 0, "short_units": 0, "over_units": 0, "missing_created": 0, "first": []}
+run005-bisect-7071-015411 1001024|1001023999999469726|530274|530274|t
+run005-bisect-7071-015411 {"accounts": 1001024, "ack_kinds": {"c": 1001024, "a": 919230, "o": 1888}, "pending_accounts": 410908, "pending_sum": 530274, "balance_sum": 1001023999999469726, "in_doubt": 0, "short": 0, "over": 0, "short_units": 0, "over_units": 0, "missing_created": 0, "first": []}
+run006-bisect-7071-015647 1001024|1001023999999467854|532146|532146|t
+run006-bisect-7071-015647 {"accounts": 1001024, "ack_kinds": {"c": 1001024, "a": 919230, "o": 1888}, "pending_accounts": 412024, "pending_sum": 532146, "balance_sum": 1001023999999467854, "in_doubt": 0, "short": 0, "over": 0, "short_units": 0, "over_units": 0, "missing_created": 0, "first": []}

@@ -1,0 +1,11 @@
+2026-12-06 04:02:12.473 UTC [9517] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-06 04:02:12.474 UTC [9517] LOG:  listening on Unix socket "/srv/snc-data/dc1-b2-outbox-check/.s.PGSQL.55432"
+2026-12-06 04:02:12.477 UTC [9523] LOG:  database system was shut down at 2026-12-06 01:56:47 UTC
+2026-12-06 04:02:12.500 UTC [9517] LOG:  database system is ready to accept connections
+2026-12-06 04:02:15.366 UTC [9517] LOG:  received fast shutdown request
+2026-12-06 04:02:15.366 UTC [9517] LOG:  aborting any active transactions
+2026-12-06 04:02:15.369 UTC [9517] LOG:  background worker "logical replication launcher" (PID 9526) exited with exit code 1
+2026-12-06 04:02:15.372 UTC [9521] LOG:  shutting down
+2026-12-06 04:02:15.372 UTC [9521] LOG:  checkpoint starting: shutdown immediate
+2026-12-06 04:02:15.833 UTC [9521] LOG:  checkpoint complete: wrote 13264 buffers (81.0%), wrote 3 SLRU buffers; 0 WAL file(s) added, 17 removed, 0 recycled; write=0.105 s, sync=0.307 s, total=0.462 s; sync files=7, longest=0.279 s, average=0.044 s; distance=264795 kB, estimate=264795 kB; lsn=0/90024CF8, redo lsn=0/90024CF8
+2026-12-06 04:02:15.861 UTC [9517] LOG:  database system is shut down
