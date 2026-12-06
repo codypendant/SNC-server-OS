@@ -27,6 +27,25 @@ cody relayed it on 2026-12-06 at 04:05 UTC. It is reproduced verbatim below.
     - step 3 asserts the host settings and that no `B2_`, `PG_`, `RESTATE_` or `DLW_` variable is set;
     - the source diff also covers `bench/s6.py`, `bench/profile_check.py` and `bench/root_prep.sh`;
     - step 6 stops if attempt 1 was invalid and step 5 was skipped.
+- Three-way review of rev 4: three independent reviewers were each told to break it.
+  - Reviewer 1 checked shell semantics on the host.
+    - FACT: "nothing running" was printed while a server ran. Fixed in steps 1 and 7.
+    - Step 8 could not be rerun after a push. Fixed.
+    - Hashing and compression time. Step 1 prints sizes. The compression is gone.
+  - Reviewer 2 checked the card against Codex's conditions and the runner.
+    - FACT: the ack log alone cannot re-judge recovery, because the judge read balances live. Step 8 now hashes the
+      data directory too, and both stay on the host for the archive step.
+    - The source diff missed `s6.py`, `profile_check.py` and `root_prep.sh`. Added.
+    - The host settings and the environment were checked by eye only. Now asserted.
+    - The commit's completeness was not checked. Now checked.
+    - A skipped step 5 went unnoticed. Step 6 now stops.
+  - Reviewer 3 mutation-tested the test.
+    - FACT: 34 of 50 card mutations survived the 14-case test.
+    - The test now has 38 cases, with realistic stubs: argv, the environment, both halves of the retry rule, every
+      identity field, and each failure point of step 8.
+    - A check against rev 5 killed each of these mutations: the ls-remote check, pipefail, launch-before-mkdir,
+      identity keys, the dirty check, the step6.ok gate, the commit-completeness check, the step-6 unfinished check,
+      step 7's stop and the environment assertion.
 - Failure-injection test: `tests/test_snc_recover_card.py` runs the card's steps 3 to 8 as written against a sandbox
   and injects each failure. It runs in the `snc-b2` job of `durability.yml`.
 
