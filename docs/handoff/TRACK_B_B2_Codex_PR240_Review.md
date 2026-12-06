@@ -5,7 +5,7 @@ cody relayed it on 2026-12-06 at 04:05 UTC. It is reproduced verbatim below.
 ## Record
 - Codex reviewed commit d100e4a, which had card TB-B2-SR at rev 3. Verdict: HOLD, targeted corrections only. The judge
   fix is approved technically.
-- The corrections are in card rev 4 (`docs/r640/TB_B2_SNC_RECOVER.md`):
+- The corrections are in card rev 5 (`docs/r640/TB_B2_SNC_RECOVER.md`):
   - A: step 6 ends with `STOP` and exit 1 on any mismatch with the original. It writes `step6.ok` only after the
     original is verified, and step 8 publishes nothing without that file.
   - B: step 3 asserts the identity in code. These must equal the original session's identity: the `snc_server` and
@@ -15,10 +15,18 @@ cody relayed it on 2026-12-06 at 04:05 UTC. It is reproduced verbatim below.
     commit. Step 3 writes `step3.ok` last, and steps 4 to 6 refuse to start without it.
   - C: step 5 launches attempt 2 only once all of these check out: attempt 1 has ended, the retry decision is
     `invalid`, `a2` does not exist yet, the aim is a number, and the directory was created.
-  - D: step 8 checks each copy, the archive, the commit and the push. It then checks that `origin` has the branch at
-    the commit it made, and prints `PUSHED <branch> <sha>`. It deletes nothing, and a failed step 8 can be run again.
-  - Ack log retention: step 8 pushes each attempt's ack log xz-compressed in parts of up to 45 MB. Before pushing, it
-    checks that the parts decompress to the original's sha256.
+  - D: step 8 checks each copy, the manifests, the commit and that the commit holds every file. It pushes, or if
+    a first run already pushed the same content it reuses that commit. It then checks that `origin` has the branch at
+    that commit, prints `PUSHED <branch> <sha>`, deletes nothing, and can be run again.
+  - Ack log and data directory: step 8 pushes the sha256 of every file of each attempt (ack log and the server data
+    directory the judge read). The raw files stay on the R640 until the end-of-campaign archive step
+    (`docs/r640/README.md`, Raw evidence; cody keeps the install until all testing is finished). No large raw files
+    go into the repository.
+  - Rev 5 adds the three-way review's findings:
+    - "nothing running" is no longer printed while a process runs, and step 7 stops if one does;
+    - step 3 asserts the host settings and that no `B2_`, `PG_`, `RESTATE_` or `DLW_` variable is set;
+    - the source diff also covers `bench/s6.py`, `bench/profile_check.py` and `bench/root_prep.sh`;
+    - step 6 stops if attempt 1 was invalid and step 5 was skipped.
 - Failure-injection test: `tests/test_snc_recover_card.py` runs the card's steps 3 to 8 as written against a sandbox
   and injects each failure. It runs in the `snc-b2` job of `durability.yml`.
 

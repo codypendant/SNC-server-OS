@@ -80,7 +80,7 @@ jobs:
         run: python3 tests/test_b2.py
       - name: SNC judge reads past 1,000 chunks (1M accounts) and still stops on lasting overload
         run: python3 tests/test_snc_read_all.py
-      - name: Card TB-B2-SR stops on every injected failure and publishes only a verified archive
+      - name: Card TB-B2-SR stops on every injected failure and publishes only checked evidence
         run: python3 tests/test_snc_recover_card.py
       - name: Outbox forensic reconciliation finds queued, lost and duplicated credits
         run: python3 tests/test_outbox_reconcile.py
