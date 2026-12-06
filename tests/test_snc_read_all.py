@@ -11,8 +11,10 @@ sys.path.insert(0, "bench/durability")
 import snc  # noqa: E402
 
 
-def fake(overloaded):
+def fake(overloaded, once=0):
+    """Answers every read OK, or OVERLOADED always, or OVERLOADED the first time for the first `once` ids."""
     srv = socket.create_server(("127.0.0.1", 0))
+    seen = set()
 
     def serve():
         c, _ = srv.accept()
@@ -26,7 +28,10 @@ def fake(overloaded):
                 out = []
                 while len(buf) >= 48:
                     req, buf = buf[:48], buf[48:]
-                    st = snc.OVERLOADED if overloaded else snc.OK
+                    key = req[24:40]
+                    st = snc.OVERLOADED if overloaded or (int.from_bytes(req[32:40], "little") < once
+                                                          and key not in seen) else snc.OK
+                    seen.add(key)
                     out.append(struct.pack("<IHHQQ", 56, 0, st, 0, struct.unpack_from("<Q", req, 16)[0])
                                + b"\0" * 24 + struct.pack("<q", 7))
                 try:
@@ -42,6 +47,10 @@ def main():
     got = snc.read_all(fake(False), ids)
     ok = len(got) == len(ids) and set(got.values()) == {7}
     print("ok  " if ok else "FAIL", f"{len(ids)} reads in {len(ids) // 256 + 1} chunks all answered")
+    got = snc.read_all(fake(False, once=600), ids)
+    retried = len(got) == len(ids) and set(got.values()) == {7}
+    print("ok  " if retried else "FAIL", "the same reads with 600 overloaded once are resent and all answered")
+    ok &= retried
     try:
         snc.read_all(fake(True), ids[:1])
         stuck = False
