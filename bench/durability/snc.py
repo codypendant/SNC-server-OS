@@ -88,7 +88,7 @@ def read_all(port, ids):
         todo, rounds = list(ids), 0
         while todo:
             rounds += 1
-            if rounds > 1000:
+            if rounds > len(ids) // 256 + 1000:
                 raise RuntimeError("reads stay overloaded")
             chunk, todo = todo[:256], todo[256:]
             s.sendall(b"".join(struct.pack("<IBBHIIQQQQ", 48, EXEC, 0, 0, GET_BALANCE, 0, i, int(x[:16], 16),
