@@ -17,8 +17,10 @@ DONE capacity 39132 ops/s: three confirmation runs passed; recovery at 31305 ops
   it served again after 1.99 and 1.72 s and settled after 2.20 and 1.92 s. Both runs are invalid (rc 2): the judge
   could not read the recovered accounts ("judge could not read: RuntimeError: reads stay overloaded").
 - The runner records a recovery invalid twice as "fail (invalid twice)" (frozen rule, #233). Here that label comes
-  from a harness defect, not from SNC: see below. The recovery is **not judged**; it is neither PASS nor a measured
-  FAIL until Codex and cody decide.
+  from a harness defect, not from SNC: see below. Codex (2026-12-06): both attempts are HARNESS-INVALID, not a
+  measured SNC failure; recovery correctness stays unproven until the corrected judge completes. The two attempts and
+  their recorded verdicts stay as they are; any corrective measurement is a separate, explicitly authorized
+  replacement measurement with its own evidence (`docs/handoff/TRACK_B_B2_Codex_Results_Review.md`).
 
 ## Recovery judge defect (FACT, root cause)
 `bench/durability/snc.py` `read_all` reads in chunks of 256 and bounds its loop with `rounds > 1000`, meant as a bound

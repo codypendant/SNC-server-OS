@@ -36,9 +36,11 @@ UNRESOLVED) the capacity is UNRESOLVED, between 5,000 (passed) and 10,000 (faile
 - UNRESOLVED: the check declares the state settled after two equal scans, yet the workers were still applying
   credits; equal scans need no credit committed during a whole scan, so the workers were then very slow or stalled.
   Why is not in the evidence. Loss is not excluded by this evidence.
-- Decisive and read-only: each run's PostgreSQL data directory is kept under `/srv/snc-data/dc1-b2-outbox/run00N-*/mnt/pg`.
-  On a copy, `sum(balance) + sum(amt) FROM outbox` equal to 1,001,024 x 10^12 means no loss (credits only queued);
-  anything else is a real loss or duplication.
+- Next, read-only (Codex 2026-12-06, Session A): each run's PostgreSQL data directory is kept under
+  `/srv/snc-data/dc1-b2-outbox/run00N-*/mnt/pg`. On a copy, `sum(balance) + sum(amt) FROM outbox` equal to
+  1,001,024 x 10^12 supports net conservation only; it does not by itself prove that no individual credit was lost
+  or duplicated (a loss and a duplication can cancel). Any other total is a real loss or duplication. Per-account
+  reconciliation against the retained ack log decides individual credits. Nothing here can turn a run into a PASS.
 
 ## Validity checks
 - FACT: identity passed: commit 5d760be, `dirty` false, PostgreSQL 18.7, config OB-02 with its effective settings.
@@ -46,6 +48,7 @@ UNRESOLVED) the capacity is UNRESOLVED, between 5,000 (passed) and 10,000 (faile
 
 ## Deviation
 - Step 2 was run by the R640 Claude through a passwordless `sudo` rule, at cody's instruction, not by cody in his own
-  terminal as the card says. It ran the same `root_prep.sh`, whose output (host record above) shows the required
-  settings. INF: no effect on the evidence; it changes how root access is granted on the lab host, which is cody's
-  call (`docs/r640/README.md`, Root).
+  terminal as card rev 5 says. It ran the same `root_prep.sh`, whose output (host record above) shows the required
+  settings. Codex (2026-12-06): it does not by itself invalidate the evidence. cody decided on 2026-12-06 at 02:45 UTC
+  that the R640 install is a throwaway test host and full root there is acceptable; later cards let the R640 Claude
+  run the root step (`docs/r640/README.md`).
