@@ -19,6 +19,11 @@ cody runs each card by hand in a Claude Code session on the R640. These rules ap
   so the rule amounts to full root, which is what cody's decision accepts. Before that decision cards had cody paste the root line into his own SSH terminal; the B2 outbox
   session's root step was run by the R640 Claude ahead of it (recorded in `B2_OUTBOX_RESULT.md`). This rule ends with
   this install; a new host goes back to the password rule until cody decides otherwise.
+- **Raw evidence.** Ack logs, data directories and exports stay on the R640 under `/srv/snc-data`; branches carry
+  their sha256 manifests, not the raw files. cody keeps the install until all testing is finished (2026-12-06). Before
+  the host is retired, one end-of-campaign step archives the raw inputs outside the repository with their sha256 and
+  provenance, accessible for independent checks (Codex, PR 240 and PR 242 reviews), and the `r640-*` branches are
+  kept.
 - **Process checks.** `pgrep -f` and `pkill -f` match the whole command line of the shell that runs them, so a
   bracketed pattern still matches a plain word elsewhere in the same block (TB-S1 step 6 killed its own shell this way
   through its commit message). Cards match exact process names (`pgrep -x`), or command lines anchored at their start
