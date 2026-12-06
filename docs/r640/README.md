@@ -14,7 +14,9 @@ cody runs each card by hand in a Claude Code session on the R640. These rules ap
   installed just for these tests. It's throwaway. It's going to be destroyed as soon as we're done with these tests."
   So on this lab host only, the R640 Claude runs a card's root step itself with `sudo -n` (the passwordless rule cody
   set up for user `solo`), and a card is one paste for cody. Root work stays in `bench/root_prep.sh`, called as the
-  card writes it. Before that decision cards had cody paste the root line into his own SSH terminal; the B2 outbox
+  card writes it. The rule itself has not been checked from outside the host: a card that uses it records
+  `sudo -n -l` and `ls -l bench/root_prep.sh` with its evidence. The script is in a checkout the R640 Claude can write,
+  so the rule amounts to full root, which is what cody's decision accepts. Before that decision cards had cody paste the root line into his own SSH terminal; the B2 outbox
   session's root step was run by the R640 Claude ahead of it (recorded in `B2_OUTBOX_RESULT.md`). This rule ends with
   this install; a new host goes back to the password rule until cody decides otherwise.
 - **Process checks.** `pgrep -f` and `pkill -f` match the whole command line of the shell that runs them, so a

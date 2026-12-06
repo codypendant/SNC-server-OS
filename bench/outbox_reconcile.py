@@ -26,6 +26,8 @@ def main():
     for line in open(acks):
         kind, a, b = line.split()[:3]
         kinds[kind] = kinds.get(kind, 0) + 1
+        if kind == "c":
+            lo.setdefault(key(a), 0), hi.setdefault(key(a), 0)
         if kind not in "ad" or int(b, 16) == 0:
             continue
         src, dst = key(a), key(b)
@@ -38,7 +40,7 @@ def main():
         else:
             lo[src] -= 1
             hi[dst] += 1
-    loss = dup = 0
+    loss = dup = short_units = over_units = 0
     first = []
     for k in bal.keys() | pend.keys() | lo.keys():
         got = bal.get(k, 0) + pend.get(k, 0)
@@ -46,11 +48,14 @@ def main():
         if k not in bal or not want[0] <= got <= want[1]:
             loss += got < want[0] or k not in bal
             dup += got > want[1]
+            short_units += max(0, want[0] - got)
+            over_units += max(0, got - want[1])
             if len(first) < 5:
                 first.append([k, k in bal and bal[k], pend.get(k, 0), list(want)])
     print(json.dumps({"accounts": len(bal), "ack_kinds": kinds, "pending_accounts": len(pend),
                       "pending_sum": sum(pend.values()), "balance_sum": sum(bal.values()),
-                      "short": loss, "over": dup, "first": first}))
+                      "in_doubt": kinds.get("d", 0), "short": loss, "over": dup,
+                      "short_units": short_units, "over_units": over_units, "first": first}))
     return 1 if loss or dup else 0
 
 
