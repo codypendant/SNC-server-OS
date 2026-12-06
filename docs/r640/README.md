@@ -10,10 +10,15 @@ cody runs each card by hand in a Claude Code session on the R640. These rules ap
   results stay on the disk and a short push card (like `TB_SCREEN_RESTATE_PUSH.md`) sends them.
 - **After a reboot.** The CPU governor and `kernel.numa_balancing` reset (`docs/R640_TOPOLOGY.md` 2c). Every evidence
   card sets them first and keeps the result with the evidence (`bench/root_prep.sh` writes `host.txt`).
-- **Root.** The lab user's `sudo` asks for a password, and Claude Code cannot answer a password prompt. The password
-  is typed only at `sudo`'s own prompt in cody's SSH terminal, never into Claude Code, a file, a command line or a log.
-  So a card puts all root work in one line cody pastes there (`sudo bench/root_prep.sh ...`), and no Claude Code block
-  calls `sudo`.
+- **Root.** Owner decision, cody, 2026-12-06 02:45 UTC: "I don't care about full root. That box is that Linux OS is
+  installed just for these tests. It's throwaway. It's going to be destroyed as soon as we're done with these tests."
+  So on this lab host only, the R640 Claude runs a card's root step itself with `sudo -n` (the passwordless rule cody
+  set up for user `solo`), and a card is one paste for cody. Root work stays in `bench/root_prep.sh`, called as the
+  card writes it. The rule itself has not been checked from outside the host: a card that uses it records
+  `sudo -n -l` and `ls -l bench/root_prep.sh` with its evidence. The script is in a checkout the R640 Claude can write,
+  so the rule amounts to full root, which is what cody's decision accepts. Before that decision cards had cody paste the root line into his own SSH terminal; the B2 outbox
+  session's root step was run by the R640 Claude ahead of it (recorded in `B2_OUTBOX_RESULT.md`). This rule ends with
+  this install; a new host goes back to the password rule until cody decides otherwise.
 - **Process checks.** `pgrep -f` and `pkill -f` match the whole command line of the shell that runs them, so a
   bracketed pattern still matches a plain word elsewhere in the same block (TB-S1 step 6 killed its own shell this way
   through its commit message). Cards match exact process names (`pgrep -x`), or command lines anchored at their start
