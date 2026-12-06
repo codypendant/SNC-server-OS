@@ -1,0 +1,25 @@
+2026-12-06 01:43:48.802 UTC [5513] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-06 01:43:48.802 UTC [5513] LOG:  listening on IPv4 address "127.0.0.1", port 31529
+2026-12-06 01:43:48.805 UTC [5520] LOG:  database system was shut down at 2026-12-06 01:43:48 UTC
+2026-12-06 01:43:48.809 UTC [5513] LOG:  database system is ready to accept connections
+2026-12-06 01:45:03.051 UTC [5518] LOG:  checkpoint starting: wal
+2026-12-06 01:46:22.575 UTC [5513] LOG:  received fast shutdown request
+2026-12-06 01:46:22.575 UTC [5513] LOG:  aborting any active transactions
+2026-12-06 01:46:22.576 UTC [5544] FATAL:  terminating connection due to administrator command
+2026-12-06 01:46:22.576 UTC [5544] CONTEXT:  SQL statement "SELECT pg_sleep(idle_ms / 1000.0)"
+	PL/pgSQL function outbox_worker(integer,integer) line 20 at PERFORM
+2026-12-06 01:46:22.576 UTC [5544] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-06 01:46:22.576 UTC [5543] FATAL:  terminating connection due to administrator command
+2026-12-06 01:46:22.576 UTC [5543] CONTEXT:  SQL statement "SELECT pg_sleep(idle_ms / 1000.0)"
+	PL/pgSQL function outbox_worker(integer,integer) line 20 at PERFORM
+2026-12-06 01:46:22.576 UTC [5543] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-06 01:46:22.576 UTC [5558] FATAL:  terminating connection due to administrator command
+2026-12-06 01:46:22.579 UTC [5557] FATAL:  terminating connection due to administrator command
+2026-12-06 01:46:22.580 UTC [5513] LOG:  background worker "logical replication launcher" (PID 5523) exited with exit code 1
+2026-12-06 01:46:22.581 UTC [5554] FATAL:  terminating connection due to administrator command
+2026-12-06 01:46:22.590 UTC [5551] FATAL:  terminating connection due to administrator command
+2026-12-06 01:46:22.701 UTC [5518] LOG:  checkpoint complete: wrote 40053 buffers (3.8%), wrote 646 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=79.607 s, sync=0.003 s, total=79.651 s; sync files=63, longest=0.001 s, average=0.001 s; distance=533052 kB, estimate=533052 kB; lsn=0/3869F590, redo lsn=0/22000948
+2026-12-06 01:46:22.701 UTC [5518] LOG:  shutting down
+2026-12-06 01:46:22.702 UTC [5518] LOG:  checkpoint starting: shutdown immediate
+2026-12-06 01:46:22.946 UTC [5518] LOG:  checkpoint complete: wrote 30271 buffers (2.9%), wrote 10 SLRU buffers; 0 WAL file(s) added, 0 removed, 22 recycled; write=0.234 s, sync=0.005 s, total=0.245 s; sync files=17, longest=0.005 s, average=0.001 s; distance=367227 kB, estimate=516470 kB; lsn=0/3869F608, redo lsn=0/3869F608
+2026-12-06 01:46:23.034 UTC [5513] LOG:  database system is shut down

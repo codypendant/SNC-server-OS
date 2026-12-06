@@ -1,0 +1,55 @@
+2026-12-06 01:48:59.825 UTC [5888] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-06 01:48:59.826 UTC [5888] LOG:  listening on IPv4 address "127.0.0.1", port 25573
+2026-12-06 01:48:59.829 UTC [5895] LOG:  database system was shut down at 2026-12-06 01:48:59 UTC
+2026-12-06 01:48:59.833 UTC [5888] LOG:  database system is ready to accept connections
+2026-12-06 01:49:27.436 UTC [5893] LOG:  checkpoints are occurring too frequently (28 seconds apart)
+2026-12-06 01:49:27.436 UTC [5893] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-06 01:49:27.436 UTC [5893] LOG:  checkpoint starting: wal
+2026-12-06 01:50:01.202 UTC [5893] LOG:  checkpoint complete: wrote 40227 buffers (3.8%), wrote 634 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=33.714 s, sync=0.009 s, total=33.766 s; sync files=56, longest=0.005 s, average=0.001 s; distance=533056 kB, estimate=533056 kB; lsn=0/3FC33EC8, redo lsn=0/22001920
+2026-12-06 01:50:08.021 UTC [5893] LOG:  checkpoint starting: wal
+2026-12-06 01:50:37.905 UTC [5893] LOG:  checkpoint complete: wrote 41469 buffers (4.0%), wrote 71 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=29.759 s, sync=0.101 s, total=29.884 s; sync files=18, longest=0.065 s, average=0.006 s; distance=540666 kB, estimate=540666 kB; lsn=0/60BD3D78, redo lsn=0/430003A8
+2026-12-06 01:50:46.179 UTC [5893] LOG:  checkpoint starting: wal
+2026-12-06 01:50:59.914 UTC [5893] LOG:  checkpoint complete: wrote 55695 buffers (5.3%), wrote 198 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=13.661 s, sync=0.053 s, total=13.736 s; sync files=17, longest=0.036 s, average=0.004 s; distance=540673 kB, estimate=540673 kB; lsn=0/81B99270, redo lsn=0/64000B68
+2026-12-06 01:51:03.801 UTC [5893] LOG:  checkpoints are occurring too frequently (17 seconds apart)
+2026-12-06 01:51:03.801 UTC [5893] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-06 01:51:03.801 UTC [5893] LOG:  checkpoint starting: wal
+2026-12-06 01:51:15.561 UTC [5893] LOG:  checkpoint complete: wrote 64088 buffers (6.1%), wrote 92 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=11.715 s, sync=0.027 s, total=11.761 s; sync files=16, longest=0.015 s, average=0.002 s; distance=540671 kB, estimate=540673 kB; lsn=0/A2C246C0, redo lsn=0/850007A0
+2026-12-06 01:51:20.119 UTC [5893] LOG:  checkpoints are occurring too frequently (17 seconds apart)
+2026-12-06 01:51:20.119 UTC [5893] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-06 01:51:20.119 UTC [5893] LOG:  checkpoint starting: wal
+2026-12-06 01:51:34.402 UTC [5888] LOG:  received fast shutdown request
+2026-12-06 01:51:34.402 UTC [5888] LOG:  aborting any active transactions
+2026-12-06 01:51:34.403 UTC [5918] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.403 UTC [5918] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-06 01:51:34.403 UTC [5918] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-06 01:51:34.403 UTC [5933] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.404 UTC [5952] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.405 UTC [5888] LOG:  background worker "logical replication launcher" (PID 5898) exited with exit code 1
+2026-12-06 01:51:34.406 UTC [5932] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.407 UTC [5955] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.409 UTC [5929] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.409 UTC [5961] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.412 UTC [5962] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.412 UTC [5927] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.413 UTC [5926] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.415 UTC [5959] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.416 UTC [5925] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.419 UTC [5923] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.422 UTC [5922] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.424 UTC [5919] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.424 UTC [5919] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-06 01:51:34.424 UTC [5919] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-06 01:51:34.425 UTC [5921] FATAL:  terminating connection due to administrator command
+2026-12-06 01:51:34.657 UTC [5893] LOG:  checkpoint complete: wrote 62975 buffers (6.0%), wrote 86 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=14.516 s, sync=0.003 s, total=14.539 s; sync files=8, longest=0.002 s, average=0.001 s; distance=540671 kB, estimate=540673 kB; lsn=0/B8467168, redo lsn=0/A6000660
+2026-12-06 01:51:34.657 UTC [5893] LOG:  shutting down
+2026-12-06 01:51:34.658 UTC [5893] LOG:  checkpoint starting: shutdown immediate
+2026-12-06 01:51:34.936 UTC [5893] LOG:  checkpoint complete: wrote 33054 buffers (3.2%), wrote 5 SLRU buffers; 0 WAL file(s) added, 0 removed, 18 recycled; write=0.272 s, sync=0.002 s, total=0.279 s; sync files=11, longest=0.001 s, average=0.001 s; distance=299418 kB, estimate=516547 kB; lsn=0/B84671E0, redo lsn=0/B84671E0
+2026-12-06 01:51:35.066 UTC [5888] LOG:  database system is shut down

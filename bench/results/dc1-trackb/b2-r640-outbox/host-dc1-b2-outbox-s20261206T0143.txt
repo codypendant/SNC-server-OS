@@ -1,0 +1,3 @@
+6.8.0-151-generic
+     72 performance
+numa_balancing 0

@@ -1,0 +1,9 @@
+session 2026-12-06T01:43:47Z outbox OB-02
+bisect 2500 ops/s 120 s: pass  rc 0  probed 603 misses 5
+bisect 5000 ops/s 120 s: pass  rc 0  probed 1216 misses 12
+bisect 10000 ops/s 120 s: invalid (harness: exit 1; conservation check failed)  rc 1  probed 2476 misses 1529
+bisect 10000 ops/s 120 s: fail (misses 26 > 24)  rc 0  probed 2476 misses 26
+bisect 7071 ops/s 120 s: invalid (harness: exit 1; conservation check failed)  rc 1  probed 1745 misses 1131
+bisect 7071 ops/s 120 s: invalid (harness: exit 1; conservation check failed)  rc 1  probed 1745 misses 1124
+DONE capacity UNRESOLVED ops/s: UNRESOLVED: the bisection step at 7071 ops/s was invalid twice; recovery not run: no capacity was measured, so 80% of it is undefined (not comparable)
+session exit 0

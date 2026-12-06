@@ -1,0 +1,31 @@
+2026-12-06 01:54:12.517 UTC [6266] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-06 01:54:12.517 UTC [6266] LOG:  listening on IPv4 address "127.0.0.1", port 24087
+2026-12-06 01:54:12.520 UTC [6273] LOG:  database system was shut down at 2026-12-06 01:54:12 UTC
+2026-12-06 01:54:12.524 UTC [6266] LOG:  database system is ready to accept connections
+2026-12-06 01:54:46.945 UTC [6271] LOG:  checkpoint starting: wal
+2026-12-06 01:55:31.637 UTC [6271] LOG:  checkpoint complete: wrote 40207 buffers (3.8%), wrote 644 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=44.621 s, sync=0.028 s, total=44.693 s; sync files=58, longest=0.019 s, average=0.001 s; distance=533054 kB, estimate=533054 kB; lsn=0/3FB76CA8, redo lsn=0/22000FE8
+2026-12-06 01:55:42.682 UTC [6271] LOG:  checkpoint starting: wal
+2026-12-06 01:56:12.463 UTC [6271] LOG:  checkpoint complete: wrote 47360 buffers (4.5%), wrote 105 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=29.710 s, sync=0.051 s, total=29.782 s; sync files=24, longest=0.036 s, average=0.003 s; distance=540671 kB, estimate=540671 kB; lsn=0/60BB0E98, redo lsn=0/43000CB0
+2026-12-06 01:56:21.727 UTC [6271] LOG:  checkpoint starting: wal
+2026-12-06 01:56:46.770 UTC [6266] LOG:  received fast shutdown request
+2026-12-06 01:56:46.771 UTC [6266] LOG:  aborting any active transactions
+2026-12-06 01:56:46.771 UTC [6297] FATAL:  terminating connection due to administrator command
+2026-12-06 01:56:46.771 UTC [6297] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-06 01:56:46.771 UTC [6297] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-06 01:56:46.773 UTC [6296] FATAL:  terminating connection due to administrator command
+2026-12-06 01:56:46.773 UTC [6296] CONTEXT:  SQL statement "WITH b AS (
+	      DELETE FROM outbox WHERE id IN (SELECT id FROM outbox ORDER BY id LIMIT batch FOR UPDATE SKIP LOCKED)
+	      RETURNING dst, amt)
+	    SELECT array_agg(dst ORDER BY dst), array_agg(s ORDER BY dst)                 FROM (SELECT dst, sum(amt)::bigint AS s FROM b GROUP BY dst) g"
+	PL/pgSQL function outbox_worker(integer,integer) line 10 at SQL statement
+2026-12-06 01:56:46.773 UTC [6296] STATEMENT:  CALL outbox_worker(100, 1)
+2026-12-06 01:56:46.778 UTC [6266] LOG:  background worker "logical replication launcher" (PID 6276) exited with exit code 1
+2026-12-06 01:56:46.851 UTC [6271] LOG:  checkpoint complete: wrote 60559 buffers (5.8%), wrote 145 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=25.082 s, sync=0.023 s, total=25.125 s; sync files=16, longest=0.017 s, average=0.002 s; distance=540670 kB, estimate=540671 kB; lsn=0/7FD8DE50, redo lsn=0/640004D0
+2026-12-06 01:56:46.851 UTC [6271] LOG:  shutting down
+2026-12-06 01:56:46.851 UTC [6271] LOG:  checkpoint starting: shutdown immediate
+2026-12-06 01:56:47.257 UTC [6271] LOG:  checkpoint complete: wrote 50317 buffers (4.8%), wrote 7 SLRU buffers; 0 WAL file(s) added, 0 removed, 27 recycled; write=0.398 s, sync=0.002 s, total=0.407 s; sync files=11, longest=0.001 s, average=0.001 s; distance=456246 kB, estimate=532228 kB; lsn=0/7FD8DEC8, redo lsn=0/7FD8DEC8
+2026-12-06 01:56:47.380 UTC [6266] LOG:  database system is shut down
