@@ -1,10 +1,10 @@
 # R640 card TB-B2: B2 capacity at SLO on full settlement, and recovery, one session of one system
 
-TB-B2 rev 4.
+TB-B2 rev 5.
 
 **Duration: about 55 minutes per session; one to three sessions per system.**
 
-**Authorized by cody on 2026-12-05 at 22:10 UTC** (`docs/handoff/TRACK_B_B2_Codex_Amendment_Verification.md`), as written, starting with restate. Codex approved the runner (PR #233). It
+**Authorized by cody on 2026-12-05 at 22:10 UTC** (`docs/handoff/TRACK_B_B2_Codex_Amendment_Verification.md`), as written, starting with restate. Rev 5 changes only how the session is named and found (step 2 lines, `s2*` in steps 3, 4 and 6b), after a pasted date format was lost on 2026-12-05; the procedure is unchanged. Codex approved the runner (PR #233). It
 runs the frozen criteria with cody's amendment 1 (`bench/results/dc1-trackb/CRITERIA.md`, "Amendments after the
 freeze"; `docs/handoff/TRACK_B_B2_Owner_Amendments.md`): at least 527 probes per bisection step and 2,836 per
 confirmation run (A1); the recovery kill aimed at 130 s and accepted 120 to 140 s (A2); no recovery run without a
@@ -43,7 +43,7 @@ files `/srv/snc-data/dc1-b2-SYSTEM-sTIME.*` from step 2, and the results branch 
 Set `SYS` to the system cody named (`restate`, `snc` or `outbox`) in this and every later block.
 ```bash
 SYS=restate; cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch origin && git checkout main \
-  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2 rev 4" docs/r640/TB_B2.md && echo "card current"
+  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2 rev 5" docs/r640/TB_B2.md && echo "card current"
 case "$SYS" in restate|snc|outbox) echo "system $SYS";; *) echo "UNKNOWN SYSTEM";; esac
 findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
 { pgrep -a -x 'snc_server|net_bench|resp_bench|restate-server|snc-restate|postgres|psql|fio|blktrace'
@@ -60,15 +60,16 @@ missing, checks the data device is the Samsung `ARFX3840` SSD, records a 10 s id
 and, for snc, starts the blktrace sampler, which waits for SNC's first run and ends with the session. cody pastes the
 line for the system, and types the password only at `sudo`'s own prompt:
 ```bash
-cd /home/solo/SNC-server-OS && sudo bench/root_prep.sh /srv/snc-data/dc1-b2-restate-s$(date -u +%Y%m%dT%H%M)
+cd /home/solo/SNC-server-OS && sudo bench/root_prep.sh /srv/snc-data/dc1-b2-restate-s
 ```
 ```bash
-cd /home/solo/SNC-server-OS && sudo bench/root_prep.sh /srv/snc-data/dc1-b2-snc-s$(date -u +%Y%m%dT%H%M) SNC
+cd /home/solo/SNC-server-OS && sudo bench/root_prep.sh /srv/snc-data/dc1-b2-snc-s SNC
 ```
 ```bash
-cd /home/solo/SNC-server-OS && sudo bench/root_prep.sh /srv/snc-data/dc1-b2-outbox-s$(date -u +%Y%m%dT%H%M)
+cd /home/solo/SNC-server-OS && sudo bench/root_prep.sh /srv/snc-data/dc1-b2-outbox-s
 ```
-It must end with `ROOT STEP OK`, with `72 performance` and `numa_balancing 0` above it. Then cody tells Claude Code
+root_prep appends the UTC time to the name and refuses a malformed name or ID, or a sampler already running. It must
+end with `ROOT STEP OK, session /srv/snc-data/dc1-b2-SYSTEM-sYYYYMMDDTHHMM`, with `72 performance` and `numa_balancing 0` above it. Then cody tells Claude Code
 to go on with step 3.
 
 ## 3. Build (Claude Code)
@@ -78,14 +79,14 @@ test -f build/CMakeCache.txt || cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDe
 cmake -U '*LIBPQ*' build > /dev/null && cmake --build build -j 8 --target resp_bench snc_server net_bench && echo "BUILD OK"
 test "$SYS" != restate || { bench/restate/build.sh > /srv/snc-data/dc1-b2-restate.build.log 2>&1 && echo "RESTATE BUILD OK"; }
 dpkg-query -W -f='${Package} ${Version}\n' postgresql-18 postgresql-client-18 postgresql-18-jit libpq5 libpq-dev
-P=$(ls -d /srv/snc-data/dc1-b2-$SYS-s*.host.txt | sort | tail -n 1); echo "session ${P%.host.txt}"; cat "$P"
+P=$(ls -d /srv/snc-data/dc1-b2-$SYS-s2*.host.txt | sort | tail -n 1); echo "session ${P%.host.txt}"; cat "$P"
 ```
 Stop and report if `BUILD OK` is missing, for restate `RESTATE BUILD OK` is missing, or no session file from step 2
 is listed.
 
 ## 4. Start the session's runs, detached (Claude Code)
 ```bash
-SYS=restate; cd "$(git rev-parse --show-toplevel)"; P=$(ls -d /srv/snc-data/dc1-b2-$SYS-s*.host.txt | sort | tail -n 1)
+SYS=restate; cd "$(git rev-parse --show-toplevel)"; P=$(ls -d /srv/snc-data/dc1-b2-$SYS-s2*.host.txt | sort | tail -n 1)
 setsid nohup bench/b2.py "$SYS" "/srv/snc-data/dc1-b2-$SYS" --session "${P%.host.txt}" --minutes 45 \
   >> "/srv/snc-data/dc1-b2-$SYS.log" 2>&1 < /dev/null &
 sleep 60; tail -n 4 "/srv/snc-data/dc1-b2-$SYS/report/status.txt"
@@ -116,7 +117,7 @@ them in his SSH terminal with `sudo pkill -f '^/bin/bash bench/blk_sample.sh'; s
 ## 6b. Push the evidence (Claude Code)
 ```bash
 SYS=restate; cd "$(git rev-parse --show-toplevel)"; S=/srv/snc-data/dc1-b2-$SYS; B=r640-dc1-b2-$SYS
-OUT=bench/results/dc1-trackb/b2-r640-$SYS; P=$(ls -d /srv/snc-data/dc1-b2-$SYS-s*.host.txt | sort | tail -n 1)
+OUT=bench/results/dc1-trackb/b2-r640-$SYS; P=$(ls -d /srv/snc-data/dc1-b2-$SYS-s2*.host.txt | sort | tail -n 1)
 du -sh "$S"; df -BG --output=avail /srv/snc-data; git fetch origin
 BASE=main; git ls-remote --exit-code origin "$B" > /dev/null && BASE="origin/$B"
 git checkout -B "$B" "$BASE" && mkdir -p "$OUT" && cp "$S"/report/* "$S/runs.jsonl" "$OUT"/ \
