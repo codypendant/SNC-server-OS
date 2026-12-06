@@ -1,6 +1,6 @@
 # R640 card TB-B2-SR: SNC recovery-only replacement measurement (B2 Session B)
 
-TB-B2-SR rev 2.
+TB-B2-SR rev 3.
 
 **Duration: about 25 minutes, one session.**
 
@@ -24,7 +24,7 @@ stopped card is not run again without a new revision.
 ## 1. Update and check (Claude Code)
 ```bash
 cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch origin && git checkout main \
-  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2-SR rev 2" docs/r640/TB_B2_SNC_RECOVER.md && echo "card current"
+  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2-SR rev 3" docs/r640/TB_B2_SNC_RECOVER.md && echo "card current"
 grep -q 'rounds > len(ids) // 256 + 1000' bench/durability/snc.py && echo "judge fix present"
 findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data; env | grep -E '^(B2_|PG_|RESTATE_)' && echo "ENV SET"
 ls -d /srv/snc-data/dc1-b2-snc/run01[89]-recover-*
@@ -51,6 +51,7 @@ cd "$(git rev-parse --show-toplevel)"; R=/srv/snc-data/dc1-b2-snc-recover
 test -f build/CMakeCache.txt || cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake -U '*LIBPQ*' build > /dev/null && cmake --build build -j 8 --target resp_bench snc_server net_bench && echo "BUILD OK"
 mkdir "$R" && python3 bench/b2_snc.py --identity 833ef22 > "$R/identity.json" && echo "IDENTITY OK"
+{ sudo -n -l; ls -l bench/root_prep.sh; } > "$R/sudo.txt" 2>&1
 sha256sum bench/durability/snc.py bench/b2_recover.py > "$R/scripts.sha256"; O=/srv/snc-data/dc1-b2-snc/report
 cp "$(ls "$O"/identity-*.json | sort | tail -n 1)" "$R/original-identity.json"
 python3 -c "import json; a=json.load(open('$R/original-identity.json')); b=json.load(open('$R/identity.json')); print('same as original:', {k: a.get(k) == b.get(k) for k in ('snc_server sha256', 'net_bench sha256', 'profile A', 'bench/b2.py', 'bench/b2_snc.py', 'bench/pilot_plan.json')})"
@@ -80,7 +81,7 @@ Run this step only if attempt 1 is invalid as the runner judges it: it ended `ex
 line, skip it. The guard below applies the same rule and launches nothing otherwise.
 ```bash
 cd "$(git rev-parse --show-toplevel)"; R=/srv/snc-data/dc1-b2-snc-recover; A=
-python3 -c "import json,sys; L=open('$R/a1.txt').read().splitlines(); r=json.loads(next((x for x in L if x.startswith('{\"recovery\"')), '{\"recovery\": null}')); sys.exit(0 if 'exit 2' in L or not r.get('recovery') else 1)" && A=$(python3 -c "import json,sys; sys.path.insert(0,'bench'); import b2; r=[json.loads(x) for x in open('/srv/snc-data/dc1-b2-snc/runs.jsonl')][:17]; m=[json.loads(x) for x in open('$R/a1.txt') if x.startswith('{\"recovery\"')]; print(b2.kill_create_s(r + [dict(m[0], kind='recover')] if m else r))") \
+grep -q '^exit' "$R/a1.txt" && python3 -c "import json,sys; L=open('$R/a1.txt').read().splitlines(); r=json.loads(next((x for x in L if x.startswith('{\"recovery\"')), '{\"recovery\": null}')); sys.exit(0 if 'exit 2' in L or not r.get('recovery') else 1)" && A=$(python3 -c "import json,sys; sys.path.insert(0,'bench'); import b2; r=[json.loads(x) for x in open('/srv/snc-data/dc1-b2-snc/runs.jsonl')][:17]; m=[json.loads(x) for x in open('$R/a1.txt') if x.startswith('{\"recovery\"')]; print(b2.kill_create_s(r + [dict(m[0], kind='recover')] if m else r))") \
   && echo "aim $A" && mkdir -p "$R/a2/mnt"
 if test -n "$A"; then DLW_MNT="$R/a2/mnt" setsid nohup bash -c "test -n '$A' || { echo 'exit 9 (no aim)'; exit 9; }; taskset -c 2,4,6,8,10,12,14,16 python3 bench/b2_recover.py snc $R/a2 31305 $A; echo \"exit \$?\"" > "$R/a2.txt" 2>&1 < /dev/null & fi
 test -n "$A" && sleep 300; tail -n 3 "$R/a2.txt" 2>/dev/null || echo "no attempt 2"
@@ -106,7 +107,7 @@ cd "$(git rev-parse --show-toplevel)"; python3 -c "import subprocess,sys; sys.pa
 cd "$(git rev-parse --show-toplevel)"; R=/srv/snc-data/dc1-b2-snc-recover; B=r640-dc1-b2-snc-recover
 OUT=bench/results/dc1-trackb/b2-r640-snc-recover; P=$(ls -d /srv/snc-data/dc1-b2-snc-recover-s2*.host.txt | sort | tail -n 1)
 git fetch origin && git checkout -B "$B" origin/main && mkdir -p "$OUT" \
-  && cp "$R"/a*.txt "$R"/identity.json "$R"/original-identity.json "$R"/scripts.sha256 "$R"/original.manifest "$P" "$OUT"/ \
+  && cp "$R"/a*.txt "$R"/identity.json "$R"/original-identity.json "$R"/scripts.sha256 "$R"/sudo.txt "$R"/original.manifest "$P" "$OUT"/ \
   && cp "${P%.host.txt}.idle.txt" "$OUT/idle-$(basename "${P%.host.txt}").txt" \
   && for a in a1 a2; do test ! -d "$R/$a" || { for f in server.log load.txt; do test ! -f "$R/$a/$f" || cp "$R/$a/$f" "$OUT/$a.$f"; done
        test ! -f "$R/$a/acks" || (cd "$R/$a" && sha256sum acks && wc -l acks) > "$OUT/$a.acks.txt"; }; done \
