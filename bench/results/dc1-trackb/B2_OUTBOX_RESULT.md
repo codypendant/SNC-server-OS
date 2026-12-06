@@ -41,6 +41,9 @@ UNRESOLVED) the capacity is UNRESOLVED, between 5,000 (passed) and 10,000 (faile
   1,001,024 x 10^12 supports net conservation only; it does not by itself prove that no individual credit was lost
   or duplicated (a loss and a duplication can cancel). Any other total is a real loss or duplication. Per-account
   reconciliation against the retained ack log decides individual credits. Nothing here can turn a run into a PASS.
+- Session A result (2026-12-06, `B2_OUTBOX_FORENSIC.md`): runs 003, 005 and 006 are explained by queued credits
+  (every account reconciles, 0 short, 0 over); run004 had nothing queued. Why the workers stopped stays UNRESOLVED.
+  The capacity above is unchanged.
 
 ## Validity checks
 - FACT: identity passed: commit 5d760be, `dirty` false, PostgreSQL 18.7, config OB-02 with its effective settings.
