@@ -40,7 +40,7 @@ def main():
     print("ok  " if ok else "FAIL", "a lost and a duplicated credit that cancel in the total are both found", r)
     good &= ok
     rc, r = run(d, {0: 98, 1: 101, 2: 100, 3: 99}, {1: 1, 2: 1})
-    ok = rc == 1 and r["short"] == 1 and r["short_units"] == 100 and r["over"] == 0
+    ok = rc == 1 and r["missing_created"] == 1 and r["short"] == r["short_units"] == r["over"] == 0
     print("ok  " if ok else "FAIL", "a created account missing from the table is found", r)
     good &= ok
     for f in os.listdir(d):

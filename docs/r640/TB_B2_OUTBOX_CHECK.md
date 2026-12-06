@@ -1,6 +1,6 @@
 # R640 card TB-B2-OC: forensic check of the outbox runs that failed conservation (B2 Session A)
 
-TB-B2-OC rev 2.
+TB-B2-OC rev 3.
 
 **Duration: about 20 minutes. No load, no outbox workers, nothing under the original runs is changed or deleted.**
 
@@ -20,15 +20,16 @@ acknowledged transfers, queued credits counted). The manifests are taken again a
 Balances plus queued credits equal to 1,001,024 x 10^12 supports net conservation only; the per-account check finds a
 lost or duplicated credit even where they cancel in the total, unless both fall on the same account (balances carry no
 per-operation identity, so no per-operation match is possible). A run is explained by queued credits iff its snapshot
-line ends `t` and `short` = `over` = 0; it is a confirmed loss iff `short_units` > 0 (a shortfall below the in-doubt
-range); anything else is unresolved.
+line ends `t` and `short` = `over` = `missing_created` = 0; it is a confirmed loss iff `short_units` > 0 (a shortfall
+below the in-doubt range); anything else is unresolved. A `missing_created` account is unresolved on its own: the ack
+log has a `c` line for every create reply, errors included.
 
 **Safe to stop.** Between steps. A failed or stopped step 3 is not rerun without a new revision.
 
 ## 1. Update and check (Claude Code)
 ```bash
 cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch origin && git checkout main \
-  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2-OC rev 2" docs/r640/TB_B2_OUTBOX_CHECK.md && echo "card current"
+  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B2-OC rev 3" docs/r640/TB_B2_OUTBOX_CHECK.md && echo "card current"
 { pgrep -a -x 'snc_server|net_bench|resp_bench|restate-server|snc-restate|postgres|psql'
   pgrep -af '^python3 .*bench/'; } || echo "nothing running"
 ls -d /srv/snc-data/dc1-b2-outbox/run00[3456]-*/mnt/pg /srv/snc-data/dc1-b2-outbox/run00[3456]-*/acks; df -BG --output=avail /srv/snc-data
@@ -48,12 +49,14 @@ done
 ```
 Stop and report unless four lines `RUN N files` are printed.
 
-## 3. Copy, snapshot, reconcile (Claude Code)
+## 3. Copy, snapshot, reconcile, one run per block (Claude Code)
+Run this block four times: first as written (`N=3`), then with only its first line changed to `N=4`, `N=5`, `N=6`.
 ```bash
+N=3
 cd "$(git rev-parse --show-toplevel)"; C=/srv/snc-data/dc1-b2-outbox-check; PG=/usr/lib/postgresql/18/bin
-for d in /srv/snc-data/dc1-b2-outbox/run00[3456]-*; do
+for d in /srv/snc-data/dc1-b2-outbox/run00$N-*; do
   r=$(basename "$d"); cp -a "$d/mnt/pg" "$C/$r" || { echo "$r COPY FAILED"; break; }
-  "$PG/pg_ctl" -D "$C/$r" -l "$C/$r.log" -w -t 600 -o "-p 55432 -c listen_addresses='' -c unix_socket_directories=$C" start > /dev/null \
+  "$PG/pg_ctl" -D "$C/$r" -l "$C/$r.log" -w -t 300 -o "-p 55432 -c listen_addresses='' -c unix_socket_directories=$C" start > /dev/null \
     || { echo "$r START FAILED"; break; }
   echo "$r $("$PG/psql" -X -q -At -v ON_ERROR_STOP=1 -h "$C" -p 55432 -U postgres -d postgres \
     -c "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" \
@@ -63,9 +66,9 @@ for d in /srv/snc-data/dc1-b2-outbox/run00[3456]-*; do
     -c "COMMIT" || echo QUERY FAILED)"
   "$PG/pg_ctl" -D "$C/$r" -w stop -m fast > /dev/null || { echo "$r STOP FAILED"; break; }
   echo "$r $(python3 bench/outbox_reconcile.py "$d/acks" "$C/$r.bal" "$C/$r.pending" 1000000000000 2>&1)"
-done > "$C/result.txt"; cat "$C/result.txt"; (cd "$C" && sha256sum *.bal *.pending) > "$C/snapshots.sha256"
+done >> "$C/result.txt"; cat "$C/result.txt"; (cd "$C" && sha256sum *.bal *.pending) > "$C/snapshots.sha256"
 ```
-Each run gives two lines: `RUN accounts|balances|queued count|queued sum|t or f` (one snapshot), then `RUN {json}`
+After each block, stop and report if a line says `FAILED`. Each run gives two lines: `RUN accounts|balances|queued count|queued sum|t or f` (one snapshot), then `RUN {json}`
 from the per-account check. Stop and report if any line says `FAILED`, a run is missing, or a run's second line has no
 `{`.
 
