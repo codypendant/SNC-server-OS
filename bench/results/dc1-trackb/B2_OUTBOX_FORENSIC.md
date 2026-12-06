@@ -19,7 +19,7 @@ PASS.
 | Run | rate | snapshot: balances + queued = 1,001,024 x 10^12 | queued credits (accounts) | short | over | missing created | in doubt | classification |
 |---|---|---|---|---|---|---|---|---|
 | run003 | 10,000 | t | 720,005 (512,770) | 0 | 0 | 0 | 0 | queued |
-| run004 | 10,000 | t | 0 (0) | 0 | 0 | 0 | 0 | consistent, nothing queued (control) |
+| run004 | 10,000 | t | 0 (0) | 0 | 0 | 0 | 0 | conservation control, nothing queued |
 | run005 | 7,071 | t | 530,274 (410,908) | 0 | 0 | 0 | 0 | queued |
 | run006 | 7,071 | t | 532,146 (412,024) | 0 | 0 | 0 | 0 | queued |
 
@@ -32,6 +32,8 @@ PASS.
   running.
 - By the card's rule, runs 003, 005 and 006 are explained by queued credits. None is a confirmed loss. None is
   unresolved on the money.
+- run004 is a conservation control only. It was not a passing settlement run: its probes missed 26 of 2,476, above
+  the 24 allowed, so its step failed (`B2_OUTBOX_RESULT.md`).
 
 ## What this does and does not prove (Codex's caution)
 - Equal totals support net conservation only.
@@ -42,8 +44,9 @@ PASS.
 - The state checked is the final on-disk state after each run's server shut down, not the state while the load ran.
   The ack log covers only what the client sent and saw acknowledged. 0 in doubt means every transfer has a definite
   outcome.
-- FACT: the final state is the state at the client's check. The pending accounts equal the verify mismatches in every
-  run, and the deficit is identical. So no queued credit was applied between the check and shutdown.
+- INF (strong, not observed directly): the workers made no net progress between the client's check and shutdown.
+  The pending accounts equal the verify mismatches in every run, and the deficit is identical. The snapshot was taken
+  after shutdown, and no time-stamped evidence covers that interval.
 
 ## Why the check reported these runs as it did
 - The checker is resp_bench `--verify`, not the durability judge's settle check. After the drain it scans all
@@ -53,7 +56,8 @@ PASS.
   hundreds of thousands of credits queued.
 - It did not call the runs settled: it reported FAILED with the mismatches. The runner classed each run as invalid
   ("conservation check failed"), as the frozen rules say for a drained run.
-- FACT: the outbox workers committed no credit during a whole scan, and none between the check and shutdown.
+- FACT, from the client's own scans: no credit was committed between its last two scans, which were identical.
+  Between the check and shutdown, see the INF above.
   - In the failed runs, the server log ends with a worker inside the outbox `DELETE`. In run004 the workers were idle.
   - During the load, 61 to 65% of probes missed, against 1% in run004. The backlog had already formed during the
     load.
@@ -61,9 +65,15 @@ PASS.
   (batch 100, idle 1 ms) drained a 700,000-credit backlog in about 16 s, including when the workers' plans were first
   cached on an empty outbox. It did not reproduce a stall. The R640 difference (PostgreSQL 18, synchronous commit
   on the data SSD, checkpoints every 15 to 40 s during the load) is not tested.
-- Open for Codex: credits still queued when the drain ends are a settlement failure of the system under test.
-  Whether such a run should be classed "fail" (did not settle) rather than "invalid" (harness) is a rule question.
-  This record does not decide it, and changes no verdict.
+- Codex's ruling (2026-12-06, `docs/handoff/TRACK_B_B2_Codex_PR242_Review.md`) distinguishes two things:
+  - Durable conservation: a credit that stays durably queued is not necessarily lost.
+  - Timely settlement: a credit not applied by its settlement deadline is a settlement failure. Full settlement, not
+    the debit acknowledgement, is the B2 deciding boundary.
+- The frozen procedure classes a failed conservation check as invalid, and the runner followed it. Runs 003, 005 and
+  006 stay invalid, and OB-02 capacity stays UNRESOLVED. Any other classification would need its own owner-approved
+  record.
+- The worker stall stays an unresolved engineering finding. It is not a confirmed PostgreSQL defect and not an SNC
+  advantage. Any further diagnosis is scoped separately and does not touch this evidence.
 
 ## Evidence
 - `b2-r640-outbox-check/result.txt`: snapshot and reconcile lines.
@@ -72,3 +82,5 @@ PASS.
   `/srv/snc-data/dc1-b2-outbox-check`.
 - `*.log`: the copies' server logs.
 - The original data directories and ack logs stay on the R640 under `/srv/snc-data/dc1-b2-outbox/`.
+- Until the raw inputs (balance and queue exports, ack logs) are archived with their sha256 and provenance outside the
+  R640, this reconciliation cannot be reproduced independently from GitHub alone.
