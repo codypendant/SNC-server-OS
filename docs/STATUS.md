@@ -540,6 +540,10 @@ Decided by cody on 2026-11-04.
   is established. Measured: SNC 39,132 settled ops/s at 10 ms p99 (≥ 15.6x RS-02), recovery 1.745 s. Three separate
   owner decisions open: pause implementation commitments pending demand validation; defer or cancel B1; authorize a
   demand investigation with preregistered criteria. No new engineering scope.
+- **Owner decisions 2026-12-07** ([handoff/DIRECTION_Owner_Decisions_20261207.md](handoff/DIRECTION_Owner_Decisions_20261207.md),
+  cody: "im going with your recs"): (1) new implementation commitments PAUSED pending demand validation; (2) B1
+  DEFERRED, not cancelled; (3) a time-boxed demand check approved in principle. Its criteria are PROPOSED in
+  [DEMAND_CHECK_PREREG.md](DEMAND_CHECK_PREREG.md); no outreach until cody approves them.
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
