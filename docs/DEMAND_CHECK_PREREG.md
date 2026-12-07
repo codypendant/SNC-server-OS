@@ -1,4 +1,4 @@
-# SNC demand check: preregistration (PROPOSED, authorizes nothing)
+# SNC demand check: preregistration (PROPOSED revision 2, authorizes nothing)
 
 **Status: PROPOSED, for Codex's review and cody's approval.** Every number below is PROPOSED. **No interview, outreach
 or contact starts until cody approves the criteria** (owner decision 3, `docs/handoff/DIRECTION_Owner_Decisions_20261207.md`;
@@ -6,6 +6,10 @@ OD-P5: thresholds are set before any result). This document starts no engineerin
 verdict or criterion.
 
 Labels follow `docs/ENGINEERING_PRINCIPLES.md`: FACT, EXT (external, cited), INF, HYP, PROPOSED.
+
+**Revision 2** applies Codex's refinements from the review of #247 (`docs/handoff/PR247_Codex_Review.md`): per-area
+denominators and counts (A, sections 3 and 5), stronger privacy (B, section 6), and append-only corrections (C,
+section 6). Revision 1 was merged as 55c41d0.
 
 ## 1. Question
 
@@ -32,8 +36,10 @@ A pass in one area says nothing about another. P4 answers count against the area
   entity system, and can speak to its failures and costs.
 - **Not counted:** anyone involved in SNC; anyone who has not run such a system in production; a second person from
   an organization already counted for the same area (one organization, one vote per area).
-- **Sample:** at least **5** qualifying interviews, aiming for **8**, with at least **2** touching each of P1-P3 where
-  possible.
+- **Sample:** at least **5** qualifying interviews, aiming for **8**. Aim for at least **3** qualifying organizations
+  exposed to each of P1-P3.
+- **Exposed to an area:** the organization was asked that area's questions and runs a system to which the area
+  applies. Each area has its own denominator; the overall count does not stand in for it.
 - **Time box:** **4 weeks** from cody's approval. The check ends at the time box whatever the count.
 
 ## 4. How interviews run (PROPOSED)
@@ -58,13 +64,22 @@ A pass in one area says nothing about another. P4 answers count against the area
 | **E1** | General interest, opinion, or "would be nice" | **no** |
 | **E0** | Their stack already solves it adequately (P4) | counts against the area |
 
-**Per area:**
+**Per area, reported for each of P1, P2 and P3 separately:**
+
+| Count | P1 | P2 | P3 |
+|---|---|---|---|
+| Qualifying organizations exposed to the area | | | |
+| with E0 (already solved) / E1 / E2 / E3 | | | |
+| with an actual trial, pilot, buyer introduction or budget-related next step | | | |
+
 - **PASS:** at least **2 organizations** report the need at E2 or above, **at least one at E3**, and at least one names
   a concrete next step (trial, pilot, budget line, or an introduction to the person who pays). Willingness alone, with
   no step, does not count.
-- **FAIL:** the time box ends with at least 5 qualifying interviews done and the PASS condition not met.
-- **UNRESOLVED:** fewer than 5 qualifying interviews in the time box, or the area was raised by fewer than 2
-  organizations. UNRESOLVED is reported as such, never as FAIL or PASS.
+- **FAIL:** the time box ends with at least 5 qualifying interviews overall **and at least 3 qualifying
+  organizations exposed to that area**, and the PASS condition is not met.
+- **UNRESOLVED:** otherwise: fewer than 5 qualifying interviews overall, or fewer than 3 organizations exposed to the
+  area without a PASS. An area is never reported as FAIL because the overall count was reached while that area had
+  too little coverage. UNRESOLVED is reported as such, never as FAIL or PASS.
 
 **What each outcome supports (fixed before any interview):**
 - P1 or P2 PASS: reopening the SDK or provenance-layer question, with its own plan and criteria for cody.
@@ -72,15 +87,35 @@ A pass in one area says nothing about another. P4 answers count against the area
 - FAIL or UNRESOLVED: recorded; the pause (owner decision 1) stays.
 - No outcome authorizes any build. Every next step is cody's own decision.
 
-## 6. Records and privacy (PROPOSED)
+## 6. Records, privacy and corrections (PROPOSED)
 
-The repository is public. Interviewee names, organizations and anything identifying stay **out of the repository**.
+The repository is public. Even without names, a combination of exact dates, organization size, technical stack,
+incident details and financial impact can identify an interviewee.
 
-- One record per interview, in the repository under `docs/demand/` with an anonymous id (D-01, D-02, ...): date,
-  organization type and size band, role, areas touched, each need with its grade and the evidence for the grade, the
-  current stack, and the P4 answer.
-- The mapping from id to person stays with cody, off the repository.
-- Every interview is reported, including those that disconfirm. No record is rescored after the summary is written.
+**Kept outside Git** (cody's own private storage):
+- the source notes of every interview;
+- the mapping from anonymous id to person and organization;
+- each interviewee's permission record: what they agreed may be published, and how long notes may be kept.
+
+**Published in the repository** (`docs/demand/`), only in generalized or redacted form:
+- an anonymous id (D-01, D-02, ...), never in interview order if that order could identify someone;
+- month only, never the exact date; organization type and a size band; role category;
+- the stack by category ("a durable-execution engine", "PostgreSQL"), named only with the interviewee's permission;
+- each need with its area, its grade, and the evidence for the grade in generalized words; costs and spend as bands
+  (for example "under 10k / 10k-100k / over 100k per year"), never exact figures;
+- the P4 answer for every area.
+
+**Never committed** without the interviewee's permission and cody's approval: customer architecture, security
+incidents, customer data, or commercially sensitive figures. When a detail cannot be generalized safely, the record
+says "withheld" and the grade stands on the off-Git notes.
+
+**Retention:** off-Git notes are kept until cody's decision on the outcome, then for as long as each permission
+record allows; they are deleted on an interviewee's request, with the deletion noted (not the content) in the record.
+
+**Corrections, append-only:** the original grade of every need stays in its record. A factual mistake is corrected
+by an appended entry that says what changed, why and when, and who made it. A correction that changes an area's
+verdict is listed in the summary and goes to Codex. No result is ever rescored silently, and no correction is made to
+reach PASS. Every interview is reported, including those that disconfirm.
 
 ## 7. Bias and how this check could mislead
 
@@ -97,12 +132,13 @@ The repository is public. Interviewee names, organizations and anything identify
 cody's time for the interviews (about an hour each, HYP); under one agent-day to prepare the template and write the
 summary. No engineering, runs, dependencies or R640 work.
 
-## 9. What cody approves before the first interview
+## 9. What cody approves before the first interview (one explicit approval)
 
-1. The target interviewee definition and exclusions (section 3).
-2. The sample (at least 5, aim 8) and the time box (4 weeks).
-3. The evidence grades and the per-area PASS, FAIL and UNRESOLVED rules (section 5).
-4. The record and privacy rules (section 6).
+1. Qualifying interviewees and exclusions (section 3).
+2. The five-interview minimum, eight-interview target and four-week time box (section 3).
+3. The E0-E3 evidence grades (section 5).
+4. The area-specific PASS, FAIL and UNRESOLVED thresholds, including the 3-organization coverage floor (section 5).
+5. The record confidentiality, retention and correction rules (section 6).
 
 Each may be changed by cody before the first interview. After it, a change is recorded as an amendment next to this
-text, which stays as written.
+text, which stays as written. No outreach starts before this approval.
