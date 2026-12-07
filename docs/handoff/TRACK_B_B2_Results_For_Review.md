@@ -45,6 +45,9 @@ Two readings of the pair verdict:
 measured numbers. Reading A would state a measured middle outcome that the evidence does not hold. Choosing
 between A and B interprets I1, so it needs Codex's ruling, and cody's yes if Codex treats it as an owner decision.
 
+**Ruled 2026-12-07 by Codex: reading B.** Both pairs are UNRESOLVED; neither is reported as PASS, FAIL or NARROW.
+This interprets I1 and sets no new threshold (`TRACK_B_B2_Codex_PR244_Review.md`).
+
 ## 4. What this does not show
 - No B2 recovery comparison exists for either pair: neither baseline has a capacity to run recovery at.
 - SNC's recovery number comes from a single attempt (the frozen procedure takes one valid attempt).

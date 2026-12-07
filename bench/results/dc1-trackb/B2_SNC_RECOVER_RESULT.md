@@ -64,5 +64,7 @@ The R640 Claude's harness blocked the card's long `sleep` while waiting for atte
 - Assessment: no effect on validity.
 
 ## Status
-Under the frozen rules and amendment 1, SNC's B2 recovery is measured and correct at 80% of its capacity. How it
-enters each pair verdict is in `docs/handoff/TRACK_B_B2_Results_For_Review.md`.
+Under the frozen rules and amendment 1, SNC's B2 recovery is measured and correct at 80% of its capacity. Codex
+accepted the measurement and the polling deviation (2026-12-07, `docs/handoff/TRACK_B_B2_Codex_PR244_Review.md`).
+Both B2 pair verdicts are **UNRESOLVED** by Codex's ruling on I1: the capacity advantage is established (at least
+15.6x vs RS-02, at least 3.9x vs OB-02), but neither baseline has a recovery time to compare.
