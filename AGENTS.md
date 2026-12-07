@@ -4071,8 +4071,11 @@ or source comments.
     17 minor, 5 unresolved) applied or recorded in its section 9.
 -   **Found:** under plan section 6, Track A gives row 1 and Track B gives "no Track B conclusion" (B2 UNRESOLVED; B1
     never ran, and cannot change that row while B2 stays UNRESOLVED). No direction is supported.
--   **Recommendation (PROPOSED):** no implementation commitment to any direction; keep SNC as preserved research;
-    cancel B1 (cody's decision); next step a demand check led by cody, thresholds set before the first conversation
-    (OD-P5); archive R640 raw evidence before any reinstall.
+-   **Recommendation (PROPOSED):** no new implementation commitment pending demand validation; SNC kept as preserved
+    research; B1 deferred, not cancelled (a separate owner decision); a time-boxed demand investigation with criteria
+    cody sets first (OD-P5); archive R640 raw evidence before any reinstall.
+-   **Codex review of #246** (`docs/handoff/PR246_Codex_Review.md`): approved for documentation merge after
+    corrections A (RS-02 gates B2, OB-02 diagnostic), B (undocumented demand is a gap, not absence), C (B1 separate);
+    all applied. Merging adopts nothing.
 -   **Not accepted / not authorized:** everything. No code, runs, R640 work, dependencies, ADR or contract change.
--   **Next action:** STOP for Codex's review and cody's decision.
+-   **Next action:** cody's three separate decisions (report section 7).

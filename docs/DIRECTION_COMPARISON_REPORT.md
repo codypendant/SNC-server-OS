@@ -1,6 +1,8 @@
 # SNC direction assessment: engineering and product direction after Tracks A and B
 
-**Status: PROPOSED, for Codex's review and cody's decision. It decides nothing and authorizes nothing.**
+**Status: PROPOSED. Codex approved it for documentation merge with targeted corrections, now applied
+(`docs/handoff/PR246_Codex_Review.md`). Merging adopts nothing: it does not adopt the recommendation, cancel or defer
+B1, suspend any authorization, or approve a product direction. Each of those is a separate owner decision (section 7).**
 
 - **Asked for by:** Codex's review of PR #244 (`docs/handoff/TRACK_B_B2_Codex_PR244_Review.md`, section 6): "a separate
   engineering and product-direction assessment using the completed B2 evidence alongside the other previously approved
@@ -20,26 +22,35 @@
 
 ## 1. Recommendation
 
-**Make no implementation commitment to any direction now. Keep SNC as preserved research, and make the next step a
-demand check that cody leads, not engineering: find out whether anyone has a need that an existing durable-execution
-engine plus a few hundred lines cannot meet. Reopen engineering only for a named need, with its own plan and
-criteria.**
+**Make no new implementation commitment to any direction until there is stronger technical and commercial evidence.
+Keep SNC as preserved research, and make the next step a small, time-boxed demand investigation, not engineering:
+find out whether the measured SNC capacity advantage, or the agent-execution and provenance capabilities, address a
+valuable customer problem that existing infrastructure does not already solve. Reopen engineering only for a named
+need, with its own plan and criteria.**
 
-In practice, if cody accepts:
-- no full-OS build-out, no agent-runtime build, no SDK build, no hybrid;
-- **B1 is cancelled.** It was authorized under P-B ("run B1 then B2", `docs/handoff/PR186_Owner_Decisions.md`) and never
-  ran. The records hold cody's 2026-12-02 decision to exclude Garnet from B1
-  (`docs/handoff/TRACK_B_Garnet_B1_Owner_Decision.md`), which kept B1 against PostgreSQL 18, but no record drops or
-  defers B1 itself (section 9, records gap). Accepting this recommendation is cody's decision to cancel it (section 4.2 explains why it
-  cannot change the Track B outcome);
-- no Rust start. SNC-ADR-RUST-001 stays accepted and unchanged; its trigger (stabilization plus a readiness review) is
-  not met;
-- SNC-ADR-PRODUCT-001 stays recorded as accepted, unchanged and dormant: the focused runtime remains the *proposed*
-  first product on paper, with no work under it. General-SNC falsification stays "suspended, not concluded" (OD-P2,
-  `docs/handoff/PR183_Owner_Decisions.md`). Neither is rewritten by this report;
-- the repository, the C++ engine as behavioral reference, every model, review and raw result stay as they are;
-- the R640 raw evidence is archived off-host **before any reinstall or retirement of the R640**, as Codex requires
-  (`TRACK_B_B2_Codex_PR244_Review.md` section 5). That is the one remaining R640 step.
+This is not a finding that the SNC architecture is uncompetitive, and nothing is abandoned. The evidence holds two
+findings that point in different directions [FACT, sections 2-4]:
+1. existing engines reproduce the tested agent guarantees with relatively small additions;
+2. SNC showed a substantial single-node advantage in durable cross-entity settlement: 39,132 settled ops/s at a 10 ms
+   p99, where Restate RS-02 failed at 2,500 and the PostgreSQL outbox OB-02 at 10,000, and it recovered 1M entities in
+   1.745 s. The formal B2 verdict is UNRESOLVED only because no baseline recovery measurement exists.
+
+Neither finding establishes a commercially viable product on its own. That is what the demand investigation tests.
+
+The recommendation splits into three separate owner decisions, set out in section 7 and never bundled:
+1. pause new implementation commitments pending demand validation;
+2. defer or cancel B1;
+3. authorize the demand investigation and its preregistered criteria.
+
+Whatever cody decides on those, these stay as they are (Codex's review of #246, section 5):
+- no Rust implementation; SNC-ADR-RUST-001 stays accepted, with the guarantees specification authoritative over both
+  C++ and any future Rust implementation;
+- SNC-ADR-PRODUCT-001 and OD-P2 (general-SNC falsification "suspended, not concluded",
+  `docs/handoff/PR183_Owner_Decisions.md`) are not modified;
+- no custom replication or raft-rs work;
+- the C++ implementation, differential-testing evidence, guarantees, models, reviews and raw results are preserved;
+- the R640 raw evidence is archived off-host **before any reinstall or retirement of the R640**
+  (`TRACK_B_B2_Codex_PR244_Review.md` section 5).
 
 **Why, in one paragraph.** Under the rules fixed before any result (plan section 6), Track A's formal outcome supports
 neither product direction, and Track B has no conclusion [section 3]. The direction with the most supporting evidence
@@ -48,8 +59,8 @@ state and provenance layer "a serious candidate", and Track A showed that idioma
 miss guarantees (71 to 86 of 114 runs pass) [FACT]. But Track A also showed that each engine reaches all five
 guarantees once someone targets them, with 0 to 18 lines of new infrastructure and 212 to 310 host-language lines for
 the whole arm, scenario included [FACT]. So an SDK's content is real but small, and whether anyone would adopt it
-rather than write it is a demand question no engineering can answer. No buyer evidence exists [FACT: product gate 7.2
-step 3 never ran]. A demand check costs cody-hours; any build costs agent-weeks or more [HYP].
+rather than write it is a demand question no engineering can answer. No recorded buyer evidence exists [FACT: product gate 7.2
+step 3 never ran]. That is an evidence gap, not evidence that demand is absent. A demand check costs cody-hours; any build costs agent-weeks or more [HYP].
 
 ## 2. The evidence, verified against the records
 
@@ -101,7 +112,12 @@ and no record says B1 was dropped or deferred.
 | Restate RS-02 | **below 2,500 ops/s**: 603 of 603 probes missed at the floor; ack p50 19.4 ms | not run, not comparable (I1) | `B2_RESTATE_RESULT.md` |
 | PostgreSQL outbox OB-02 | **UNRESOLVED**: 5,000 passed a bisection step, 10,000 failed (valid run), 7,071 invalid twice (conservation check failed while credits were still queued; worker stall unexplained) | not run, not comparable (I1) | `B2_OUTBOX_RESULT.md`, `B2_OUTBOX_FORENSIC.md` |
 
-**Pair verdicts, as ruled by Codex (Interpretation B of I1): SNC vs RS-02 UNRESOLVED; SNC vs OB-02 UNRESOLVED.**
+**Gating baseline:** Restate RS-02. The plan's gating order is Restate, then the outbox, and the first
+durability-qualified baseline gates; RS-02 qualified, so it is the formal B2 gating baseline and OB-02 is diagnostic
+(Codex, review of #246, 2.A). The OB-02 comparison stays recorded as reviewed.
+
+**Pair verdicts, as ruled by Codex (Interpretation B of I1): SNC vs RS-02 UNRESOLVED (the formal B2 pair); SNC vs
+OB-02 UNRESOLVED (diagnostic).**
 Capacity advantage established (at least 15.6x and at least 3.9x); recovery comparison unavailable. Neither pair is
 PASS, FAIL or NARROW, here or anywhere.
 
@@ -123,7 +139,10 @@ Applying plan section 6 to the recorded verdicts, rows in order, first match win
   row matches: "**No Track B conclusion.** What ran is reported as it is."
 - **Hybrid:** plan section 6 needs both a Track A "runtime" or "SDK" row and a Track B continuation row. Neither exists.
 
-So, on the pre-registered rules, **the campaign supports no direction**. Track B's answer is absent, not negative.
+So, on the pre-registered rules, **the campaign establishes no new implementation direction** (Codex: "correct"). Track
+B's answer is absent, not negative, and the formal verdict must not hide what was measured: SNC settled 39,132 ops/s
+within the 10 ms SLO, at least 15.6x the gating baseline Restate RS-02 (below 2,500) and at least 3.9x the diagnostic
+PostgreSQL outbox OB-02 (below 10,000), and recovered correctly at 31,305 ops/s [FACT].
 Track A's row 1 records that the frozen SNC candidate failed the guarantee set (O-4.calls in 15 of 94 runs; O-5
 UNSUPPORTED); it is not a result about agent runtimes in general. The recommendation is what to do given that.
 
@@ -166,9 +185,9 @@ Summary matrix (detail below). Columns are the plan's four directions.
   (`docs/EVIDENCE.md`) are not closed by it.
 - **Not shown:** that the edge holds as a verdict (both pairs UNRESOLVED: no baseline recovery exists to compare);
   anything about single-object execution (B1), replication, multi-node, timers or activation.
-- **B1 cannot change section 3 while B2 stays UNRESOLVED** [INF, from the frozen table]: every B1 outcome lands in the
-  same "no Track B conclusion" row, and a B1 PASS against PostgreSQL is capped at NARROW. B1 could add diagnostic
-  information only. Its cost is larger than one session: no B1 runner exists, and the PostgreSQL screens PG-01..12
+- **B1 cannot change section 3 while B2 stays UNRESOLVED** [INF, from the frozen table; Codex: correct]: every B1
+  outcome lands in the same "no Track B conclusion" row, and a B1 PASS against PostgreSQL is capped at NARROW. It
+  could still give useful evidence about state-native single-object execution, which nothing else has measured. Its cost is larger than one session: no B1 runner exists, and the PostgreSQL screens PG-01..12
   were never run [FACT].
 - **Agent runtime:** nothing beyond plain DBOS within AR-1's scope [FACT, Codex]; Track A's formal row 1.
 
@@ -210,11 +229,11 @@ readily reproduce.
 |---|---|
 | "No conclusion is not a negative result. B2 shows a real 3.9x to 15.6x edge; pausing throws it away." | Nothing is thrown away: all evidence and code stay. The edge is real as measured [FACT], but it is single-node, without replication, against baselines doing more work (Restate journals arbitrary code and runs handlers in a separate SDK process; SNC keeps every entity in RAM, and RAM per entity was not measured). Even a clean Track B PASS would only have supported "continued research", "not a full OS" (plan section 6) |
 | "The baselines were weak, so the edge is inflated." | Partly unresolved, and it cuts toward this recommendation. OB-02's 30 s closed-loop screen committed 48,921 debits/s [FACT], but a screen counts debits only and "decides nothing about B2"; settlement was its limit [INF, `B2_OUTBOX_RESULT.md`], and its worker stall is unexplained. Restate's acknowledgement alone took 19.4 ms at p50 [FACT], and its probe read is an invocation that took milliseconds even lightly loaded in TB-1's container check [INF, TB-1]; about 48 calls were in flight over 512 connections at 2,500 ops/s [INF, derived as in TB-1], so client concurrency was not the limit. Whether a differently built baseline would close the gap is UNRESOLVED, and testing it would need new, pre-registered criteria. That uncertainty is one more reason not to build on the B2 edge |
-| "Run B1, then decide." | B1 cannot move the Track B outcome while B2 is UNRESOLVED (4.2). Its best outcome against PostgreSQL is NARROW, and it needs a runner and screens that do not exist |
-| "AR-1's NARROW pre-registered an SDK, Codex called it serious, and step-1 arms fail. Build the SDK." | This is the strongest counter-case, and it is why the demand check is aimed at the SDK first. Against it: the additions are small (N 0-18) once the failure modes are known; SNC's own arm failed O-4.calls and cannot do O-5, so SNC has no working layer to ship today; and nobody has asked for one. Codex: no SDK pivot from Track A alone |
+| "Run B1, then decide." | B1 cannot move the Track B outcome while B2 is UNRESOLVED (4.2), its best outcome against PostgreSQL is NARROW, and it needs a runner and screens that do not exist. It could still inform single-object execution, so section 7 asks for it to be deferred, not cancelled |
+| "AR-1's NARROW pre-registered an SDK, Codex called it serious, and step-1 arms fail. Build the SDK." | This is the strongest counter-case, and it is why the demand check is aimed at the SDK first. Against it: the additions are small (N 0-18) once the failure modes are known; SNC's own arm failed O-4.calls and cannot do O-5, so SNC has no working layer to ship today; and no recorded customer has asked for one (an evidence gap, not proof of no demand). Codex: no SDK pivot from Track A alone |
 | "Commit to the full OS anyway; it is the original vision." | Nothing measured supports it yet, and its cost is the largest. The vision and its research stay in the repository (`FUTURE_ARCHITECTURE.md`, `STATE_NATIVE_COMPUTING_LINEAGE.md`); pausing is not abandoning. Plan section 6: "No result is a decision to abandon the original OS" |
 | "Start Rust now while the design is fresh." | The ADR's trigger is not met (open durability items, contracts not frozen), and Rust work without a direction builds the most expensive option by default |
-| "The demand check may be impossible for cody to run." | UNRESOLVED: this report does not know cody's access to potential users. If it cannot run, the recommendation is the same pause, without the check |
+| "The demand check may be impossible for cody to run." | UNRESOLVED: this report does not know cody's access to potential users. If it cannot run, decision 1 still stands on its own |
 | "This reads as a stop." | It is what the pre-registered rules give. STOP was always an acceptable outcome (`docs/EXPERIMENTAL_VALIDATION.md`); this is not even a STOP, only no new commitment, with every decision left reversible |
 
 ## 6. Limits of the evidence (stated, not resolved)
@@ -247,39 +266,53 @@ readily reproduce.
 **SNC and the rest**
 - Recorded unfixed C++ gaps: AFR-F-01 WAL damage handling (`docs/STATUS.md`), AFR-F-04 and stale reads from a cut-off
   primary, unbounded standby receive (`docs/AFR_001_INVENTORY.md`), no authentication on control messages.
-- **Commercial demand is entirely unmeasured.** No buyer conversation has happened (product gate 7.2 step 3).
+- **Commercial demand is undocumented, not shown absent.** No buyer discovery is recorded (product gate 7.2 step 3
+  never ran). This is an evidence gap: it does not show that no buyer has the problem.
 - Effort figures in 4.4 are HYP.
 
-## 7. What cody decides
+## 7. What cody decides: three separate decisions
 
-One decision: **accept or reject the recommendation in section 1.** Accepting it includes cancelling B1, which P-B
-authorized.
+Codex asked for these to be put separately, never as one approval. Each has its own recommendation.
 
-- **If accepted:** the direction comparison is recorded as closed with "no direction earned an implementation
-  commitment"; SNC is preserved research; SNC-ADR-PRODUCT-001, SNC-ADR-RUST-001 and OD-P2 stay as recorded; the next
-  step is cody's demand check (section 8), with its thresholds set by cody before the first conversation (OD-P5); the
-  R640 archive happens before any reinstall or retirement. Nothing else starts.
-- **If rejected:** this report changes nothing. Any direction cody picks instead needs its own plan, criteria and
-  authorization, as before.
+1. **Pause new implementation commitments pending demand validation?** Recommendation: **yes.** No full-OS build-out,
+   agent-runtime build, SDK build or hybrid starts until the demand investigation reports, or until cody decides
+   otherwise. It costs nothing and keeps every option open; the evidence supports no build today (section 3).
+2. **Defer or cancel B1?** Recommendation: **defer** (Codex's recommendation). B1 was authorized under P-B ("run B1 then
+   B2", `docs/handoff/PR186_Owner_Decisions.md`) and never ran; no record drops it (section 9). It cannot change the
+   formal Track B row while B2 stays UNRESOLVED, but it is the only planned measurement of state-native single-object
+   execution against a competent engine. Deferring costs nothing; cancelling throws that option away. A deferred B1
+   would still need a runner, the PostgreSQL screens and its own R640 go before it ran.
+3. **Authorize the demand investigation and its preregistered criteria?** Recommendation: **yes, time-boxed, once
+   cody has set the criteria in section 8 before the first interview** (OD-P5). The numbers there are proposals, not
+   approved criteria.
 
-Not decided here, whichever way cody goes: any change to recorded verdicts, frozen criteria, accepted ADRs or contracts
-(R2′, R9, D-06, the Y-items), any run, and any production dependency.
+Not decided by any of these: any change to recorded verdicts, frozen criteria, accepted ADRs or contracts (R2′, R9,
+D-06, the Y-items), any run, and any production dependency. No new engineering scope.
 
-## 8. The demand check, if accepted (a proposal, not a plan)
+## 8. The demand investigation (a proposal; every number is PROPOSED)
 
-**Thresholds (PROPOSED, set by cody before the first conversation, per OD-P5),** adapted from product gate 7.2 steps 3
-and 4: at least five conversations with people who build or operate agent or workflow systems; the check passes only
-if at least two name a current need their existing stack does not meet and that an SNC layer could. General interest
-in agents or durability does not count.
+cody approves the sample, the target customers, the pass/fail thresholds and the evidence requirements before the
+first interview (OD-P5; Codex's review of #246, section 4).
 
-**Questions for the SDK (counted toward the threshold):**
-1. Have you lost work, repeated a side effect, or failed to reconstruct an agent's decision on your current engine
-   (DBOS, Temporal, Restate, LangGraph, or your own)? What did it cost you?
-2. Would you adopt a library over your existing engine for that, or would your team write the additions itself?
+**Target customers (PROPOSED):** people who build or operate agent, workflow or high-throughput entity systems in
+production.
 
-**Question for the substrate (recorded, not counted toward the threshold; it is outside gate 7.2):**
-3. Do you need durable state and messaging between many small entities settled within about 10 ms, at tens of
-   thousands of operations per second on one machine? What do you use today?
+**Sample and time box (PROPOSED, HYP):** at least five interviews within four weeks of cody's go.
+
+**What each interview records, separately for each problem area:**
+1. enterprise decision provenance and auditability;
+2. reliable agent execution and tool-effect safety;
+3. high-throughput durable entity processing (the B2 edge: durable state and messaging between many small entities,
+   settled within about 10 ms at tens of thousands of ops/s on one machine);
+4. which of these the person's current stack (DBOS, Restate, Temporal, PostgreSQL, LangGraph, their own) already
+   solves adequately.
+
+**Evidence that counts (PROPOSED):** a concrete operating failure or limit, its measurable cost, what is spent on it
+today, and willingness to adopt or pay. General interest in agents or durability does not count.
+
+**Pass threshold (PROPOSED):** at least two interviewees name, in the same problem area, a current need with that
+evidence that their existing stack does not meet. Areas are reported separately, so a pass in one says nothing for
+the others.
 
 ## 9. Review record
 
@@ -294,12 +327,10 @@ The independent review's findings and how each was handled:
   effort-before-demand claim removed, diagnostic label, HYP label, replication as the minimum, a four-direction
   matrix, archive timing).
 - **UNRESOLVED, for Codex:**
-  1. *Which B2 baseline gates.* Plan 4.3 and CRITERIA.md give the gating order Restate, then the outbox; RS-02 passed
-     durability qualification, so Restate gates and OB-02 would be diagnostic. Codex nevertheless ruled both pairs.
-     Both are UNRESOLVED either way, so section 3 does not change, but the record does not say which pair is the B2
-     verdict.
-  2. *Whether P-B's B1 authorization survives* Codex's "No additional R640 tests are authorized by this review". This
-     report asks cody to cancel B1 explicitly, so it does not depend on the answer.
+  1. *Which B2 baseline gates.* **RESOLVED by Codex (review of #246, 2.A):** Restate RS-02 is the formal B2 gating
+     baseline; OB-02 is diagnostic, and its UNRESOLVED result stays recorded. Section 3 does not change.
+  2. *Whether P-B's B1 authorization survives* Codex's "No additional R640 tests are authorized by this review". B1's
+     status is now its own owner decision (section 7, decision 2), so the report does not depend on the answer.
   3. *Track B caps.* Plan section 7 set two R640 sessions plus one rerun per benchmark, and 9 agent-days of harness
      work. About ten R640 sessions ran (TB-0, TB-1, two screens, Restate B2, two SNC B2 sessions, outbox B2, the
      outbox check, SNC recovery), each with cody's go on its own card. No record found here states that the cap was
@@ -307,4 +338,7 @@ The independent review's findings and how each was handled:
   4. *Whether the 1.54 s serve time includes the `resume` pass.* The server log does not say.
   5. *Records gap: why B1 did not run.* The Garnet exclusion (2026-12-02) changed B1's baseline, not its status; the
      PostgreSQL B1 baseline was built (#209). No handoff, criteria or result record from #208 onward drops or defers
-     B1. Section 1 therefore asks cody to cancel it explicitly rather than treating it as already dropped.
+     B1. Section 7 therefore puts defer-or-cancel to cody as a separate decision.
+- **Codex's review of #246** (`docs/handoff/PR246_Codex_Review.md`): technical conclusions accepted; corrections A
+  (RS-02 gates B2), B (undocumented demand is an evidence gap, not absent demand) and C (B1 as a separate decision,
+  defer recommended) applied; demand thresholds marked as proposals; the three owner decisions separated (section 7).
