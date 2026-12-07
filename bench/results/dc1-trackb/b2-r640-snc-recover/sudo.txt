@@ -1,0 +1,21 @@
+Matching Defaults entries for solo on solo4:
+    env_reset, mail_badpass,
+    secure_path=/usr/local/sbin\:/usr/local/bin\:/usr/sbin\:/usr/bin\:/sbin\:/bin\:/snap/bin,
+    use_pty
+
+User solo may run the following commands on solo4:
+    (ALL : ALL) ALL
+    (root) NOPASSWD: /usr/sbin/fstrim -v /srv/snc-data, /usr/sbin/smartctl -x
+        /dev/disk/by-id/wwn-0x5002538b097f68a0, /usr/bin/sg_logs -a
+        /dev/disk/by-id/wwn-0x5002538b097f68a0, /usr/sbin/tune2fs -l
+        /dev/disk/by-id/wwn-0x5002538b097f68a0-part1
+    (root) NOPASSWD: /usr/bin/perf stat -a -C 2\,4\,6\,8\,10\,12\,14\,16 -e
+        cycles\,ref-cycles\,instructions\,task-clock\,context-switches\,cpu-migrations\,msr/aperf/\,msr/mperf/\,msr/tsc/\,syscalls\:sys_enter_recvfrom\,syscalls\:sys_enter_sendto
+        -I 1000 -x\, -- sleep 80
+    (root) NOPASSWD: /usr/bin/perf stat -a -C 18\,20\,22\,24\,26\,28\,30\,32 -e
+        cycles\,ref-cycles\,instructions\,task-clock\,context-switches\,cpu-migrations\,msr/aperf/\,msr/mperf/\,msr/tsc/\,syscalls\:sys_enter_recvfrom\,syscalls\:sys_enter_sendto
+        -I 1000 -x\, -- sleep 80
+    (root) NOPASSWD: /usr/bin/perf stat -a -e
+        power/energy-pkg/\,power/energy-ram/ -I 1000 -x\, -- sleep 80
+    (root) NOPASSWD: /home/solo/SNC-server-OS/bench/root_prep.sh
+-rwxrwxr-x 1 solo solo 2507 Dec  6 01:21 bench/root_prep.sh

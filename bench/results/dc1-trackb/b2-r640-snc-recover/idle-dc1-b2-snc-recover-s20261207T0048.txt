@@ -1,0 +1,2 @@
+queued 1
+flush_or_fua 0
