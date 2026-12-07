@@ -4079,3 +4079,15 @@ or source comments.
     all applied. Merging adopts nothing.
 -   **Not accepted / not authorized:** everything. No code, runs, R640 work, dependencies, ADR or contract change.
 -   **Next action:** cody's three separate decisions (report section 7).
+
+### 2026-12-07 UTC --- Claude (Claude Code): direction owner decisions and demand-check preregistration (docs)
+
+-   **Trigger:** cody, 2026-12-07 04:14:59 UTC: "im going with your recs" on the three decisions of
+    `docs/DIRECTION_COMPARISON_REPORT.md` section 7.
+-   **Recorded:** `docs/handoff/DIRECTION_Owner_Decisions_20261207.md` (verbatim, coordinator's reading labelled):
+    implementation commitments paused pending demand validation; B1 deferred, not cancelled; demand check approved in
+    principle, criteria still cody's.
+-   **Output:** `docs/DEMAND_CHECK_PREREG.md` (PROPOSED): areas P1-P4, interviewee definition, sample and time box,
+    evidence grades E0-E3, per-area PASS/FAIL/UNRESOLVED, records kept anonymous (public repo), bias controls.
+-   **Not authorized:** any interview or outreach before cody approves the criteria; any engineering scope.
+-   **Next action:** Codex's review, then cody's approval of the criteria.
