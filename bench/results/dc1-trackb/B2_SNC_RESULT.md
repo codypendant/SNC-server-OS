@@ -22,6 +22,9 @@ DONE capacity 39132 ops/s: three confirmation runs passed; recovery at 31305 ops
   their recorded verdicts stay as they are; any corrective measurement is a separate, explicitly authorized
   replacement measurement with its own evidence (`docs/handoff/TRACK_B_B2_Codex_Results_Review.md`).
 
+- Replacement measurement (2026-12-07, card TB-B2-SR rev 5, after the judge fix #240): served 1.54 s, settled
+  1.745 s, judge passed, one valid attempt. See `B2_SNC_RECOVER_RESULT.md`.
+
 ## Recovery judge defect (FACT, root cause)
 `bench/durability/snc.py` `read_all` reads in chunks of 256 and bounds its loop with `rounds > 1000`, meant as a bound
 on resending overloaded reads; it counts every chunk. The judge reads every created account (1,001,024 = 3,911
