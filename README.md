@@ -64,8 +64,8 @@ none is decided.
   within the 10 ms p99 target and, after a kill, recovered 1M accounts and
   settled again in 1.745 s. Restate failed at 2,500 ops/s, the lowest rate
   tried, and the PostgreSQL outbox's capacity is unresolved (5,000 passed,
-  10,000 failed). Neither baseline had a capacity, so neither had a recovery
-  run to compare. **Both pair verdicts are UNRESOLVED**; no PASS, FAIL or
+  10,000 failed). Neither baseline had an established B2 capacity, so neither
+  had a recovery run to compare. **Both pair verdicts are UNRESOLVED**; no PASS, FAIL or
   NARROW is established
   ([review](docs/handoff/TRACK_B_B2_Codex_PR244_Review.md)).
 - **Track B, B1** (durable object execution against PostgreSQL) has not run.
