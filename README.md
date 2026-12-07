@@ -13,7 +13,7 @@ checked against this prototype by differential testing, not translated from
 it. Performance advantages are treated as hypotheses until measured against
 competent alternatives.
 
-## Status (December 2026)
+## Status (7 December 2026)
 
 **What the prototype does** (details and deviations in [docs/STATUS.md](docs/STATUS.md)):
 
@@ -46,10 +46,10 @@ systems; they support no general performance claim.
 - no timers, cancellation, external-effect executor, backup/restore or
   multi-object snapshots.
 
-**Where the project is now.** The project is in an evidence-first phase. Which
-direction SNC takes (full OS, agent runtime, SDK or a hybrid) is open, and no
-product direction is decided. The comparison plan is
-[docs/DIRECTION_COMPARISON_PLAN.md](docs/DIRECTION_COMPARISON_PLAN.md).
+**Where the project is now.** The direction question (full OS, agent runtime,
+SDK or a hybrid) was tested against evidence
+([plan](docs/DIRECTION_COMPARISON_PLAN.md)). No direction is supported yet, and
+none is decided.
 
 - **AR-1** (an agent runtime built on PostgreSQL and DBOS) ended **NARROW**:
   within its scope SNC showed no correctness guarantee beyond plain DBOS with a
@@ -57,13 +57,28 @@ product direction is decided. The comparison plan is
   [Report](experiments/ar1/results/G3_REPORT.md).
 - **Track A** (observable guarantees of an SNC agent arm against DBOS, Restate,
   Temporal and LangGraph) was accepted as **row 1**, "neither product
-  direction, on this evidence". It authorizes no pivot.
+  direction, on this evidence".
   [Result](bench/results/dc1-tracka/COUNTED_RESULT.md).
-- **Track B** (the state-native substrate against PostgreSQL and Restate on
-  durable object execution and messaging) has frozen criteria
-  ([CRITERIA.md](bench/results/dc1-trackb/CRITERIA.md)). Device, identity and
-  baseline checks are under way on the test server; no comparative B1 or B2
-  result exists yet.
+- **Track B, B2** (durable messaging between entities, one server, frozen
+  [criteria](bench/results/dc1-trackb/CRITERIA.md)): SNC settled 39,132 ops/s
+  within the 10 ms p99 target and, after a kill, recovered 1M accounts and
+  settled again in 1.745 s. Restate failed at 2,500 ops/s, the lowest rate
+  tried, and the PostgreSQL outbox's capacity is unresolved (5,000 passed,
+  10,000 failed). Neither baseline had a capacity, so neither had a recovery
+  run to compare. **Both pair verdicts are UNRESOLVED**; no PASS, FAIL or
+  NARROW is established
+  ([review](docs/handoff/TRACK_B_B2_Codex_PR244_Review.md)).
+- **Track B, B1** (durable object execution against PostgreSQL) has not run.
+  It is deferred, not cancelled.
+
+The [direction assessment](docs/DIRECTION_COMPARISON_REPORT.md) (PROPOSED)
+reads this as no basis yet for an implementation commitment. The owner
+decisions of 2026-12-07
+([record](docs/handoff/DIRECTION_Owner_Decisions_20261207.md)): new
+implementation work is paused until a time-boxed demand check reports, and
+that check is approved in principle, with its criteria
+([DEMAND_CHECK_PREREG.md](docs/DEMAND_CHECK_PREREG.md)) still PROPOSED. The
+code, evidence and research stay as they are.
 
 **Rust.** The Rust-native production build is accepted in the ADR above. The
 Rust work itself has not started: it begins after architecture stabilization
