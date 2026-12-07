@@ -28,7 +28,9 @@ criteria.**
 In practice, if cody accepts:
 - no full-OS build-out, no agent-runtime build, no SDK build, no hybrid;
 - **B1 is cancelled.** It was authorized under P-B ("run B1 then B2", `docs/handoff/PR186_Owner_Decisions.md`) and never
-  ran; no record says why. Accepting this recommendation is cody's decision to cancel it (section 4.2 explains why it
+  ran. The records hold cody's 2026-12-02 decision to exclude Garnet from B1
+  (`docs/handoff/TRACK_B_Garnet_B1_Owner_Decision.md`), which kept B1 against PostgreSQL 18, but no record drops or
+  defers B1 itself (section 9, records gap). Accepting this recommendation is cody's decision to cancel it (section 4.2 explains why it
   cannot change the Track B outcome);
 - no Rust start. SNC-ADR-RUST-001 stays accepted and unchanged; its trigger (stabilization plus a readiness review) is
   not met;
@@ -86,8 +88,10 @@ Source: `bench/results/dc1-trackb/CRITERIA.md` (frozen 833ef22, amendment 1), th
 `docs/handoff/TRACK_B_B2_Codex_PR244_Review.md`.
 
 **B1, durable object execution: NOT RUN** [FACT]. No B1 result, runner or PostgreSQL screen exists in the repository.
-Garnet was excluded by cody (2026-12-02), so B1 would gate against PostgreSQL 18 only, and a PASS against PostgreSQL is
-capped at NARROW.
+cody excluded Garnet from B1 on 2026-12-02 (`docs/handoff/TRACK_B_Garnet_B1_Owner_Decision.md`): that decision
+changed B1's gating baseline to PostgreSQL 18 only (a PASS against PostgreSQL is capped at NARROW) and kept B1 in the
+plan. The PostgreSQL B1 baseline was built and passed durability (#209). After that the work went to B2 (#213 onward),
+and no record says B1 was dropped or deferred.
 
 **B2, durable messaging between entities** (1M entities, all transfers cross-shard, SLO p99 full settlement ≤ 10 ms):
 
@@ -301,3 +305,6 @@ The independent review's findings and how each was handled:
      outbox check, SNC recovery), each with cody's go on its own card. No record found here states that the cap was
      formally extended.
   4. *Whether the 1.54 s serve time includes the `resume` pass.* The server log does not say.
+  5. *Records gap: why B1 did not run.* The Garnet exclusion (2026-12-02) changed B1's baseline, not its status; the
+     PostgreSQL B1 baseline was built (#209). No handoff, criteria or result record from #208 onward drops or defers
+     B1. Section 1 therefore asks cody to cancel it explicitly rather than treating it as already dropped.
