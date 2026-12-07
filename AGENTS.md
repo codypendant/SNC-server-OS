@@ -4062,3 +4062,17 @@ or source comments.
 -   **Not accepted / not authorized:** A-1, LG-F1..LG-F4, the LiveGrant campaign and any composition model (wait for
     the build-versus-reuse decision), and everything Codex's section 9 lists.
 -   **Next action:** STOP for Codex and the owner.
+
+### 2026-12-07 UTC --- Claude (Claude Code): engineering and product-direction assessment (docs)
+
+-   **Trigger:** Codex's review of PR #244 (`docs/handoff/TRACK_B_B2_Codex_PR244_Review.md` section 6).
+-   **Output:** `docs/DIRECTION_COMPARISON_REPORT.md` (the report named in `docs/DIRECTION_COMPARISON_PLAN.md`
+    section 5); a STATUS.md line. Every number checked against its record; an independent Opus review (8 major,
+    17 minor, 5 unresolved) applied or recorded in its section 9.
+-   **Found:** under plan section 6, Track A gives row 1 and Track B gives "no Track B conclusion" (B2 UNRESOLVED; B1
+    never ran, and cannot change that row while B2 stays UNRESOLVED). No direction is supported.
+-   **Recommendation (PROPOSED):** no implementation commitment to any direction; keep SNC as preserved research;
+    cancel B1 (cody's decision); next step a demand check led by cody, thresholds set before the first conversation
+    (OD-P5); archive R640 raw evidence before any reinstall.
+-   **Not accepted / not authorized:** everything. No code, runs, R640 work, dependencies, ADR or contract change.
+-   **Next action:** STOP for Codex's review and cody's decision.

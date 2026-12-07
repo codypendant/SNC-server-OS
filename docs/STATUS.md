@@ -534,6 +534,10 @@ Decided by cody on 2026-11-04.
   [bench/results/dc1-trackb/CRITERIA.md](../bench/results/dc1-trackb/CRITERIA.md), approved but not yet frozen. First
   R640 card: [r640/TB0_DEVICE_FACTS.md](r640/TB0_DEVICE_FACTS.md). P-A, G3, engine changes, replication, raft-rs and
   production dependencies are not decided; Codex's six before-testing conditions apply.
+- **Direction assessment (2026-12-07, PROPOSED, for Codex and cody):** [DIRECTION_COMPARISON_REPORT.md](DIRECTION_COMPARISON_REPORT.md).
+  Track A formal row 1; AR-1 G3 NARROW; Track B B1 not run, B2 pairs UNRESOLVED (Codex, #244), so the plan's section 6
+  gives no Track B conclusion. Recommendation: no implementation commitment to any direction, SNC kept as preserved
+  research, next step a demand check led by cody. Decides and authorizes nothing.
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
