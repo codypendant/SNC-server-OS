@@ -57,6 +57,17 @@ Found by the differential test; each kept or matched deliberately.
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | matched |
 | D-4 | C4 refusal and the sync at open | Rust only (above) |
 | D-5 | No transfers, index, checkpoints, sessions, multiple shards | later slices |
+| D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | later slices |
+| D-7 | `APPLIED` and `allow_undurable` replies leave with their batch, after its commit | kept: smallest loop; costs latency only |
+| D-8 | Replies are written by the shard thread with blocking writes, so a client that stops reading stalls the shard | kept for this slice: bounded by socket buffers in the harness; fix with the pinned run loop |
+
+## Server
+
+`snc_rs_server --data-dir DIR [--port P] [--host H]` (`src/bin/snc_rs_server.rs`) serves one shard on wire protocol
+v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY` (map epoch 1, one shard), `CLUSTER`. An empty or
+missing directory is initialized first. A thread per connection reads frames; the shard thread takes up to 4,096
+requests, executes them, commits once, then answers each connection in request order. Only `Shard::wait` turns a
+`Pending` into a reply, so nothing is answered before its commit.
 
 ## Tests
 
@@ -78,25 +89,50 @@ SNC_CXX_SERVER=/path/to/snc_server cargo test --release --test differential -- -
   ops, version checks, `APPLIED` and `allow_undurable`) goes to `snc_server --shards 1` and to the Rust shard; every
   reply must match. Both restart and must hold the same objects. Then the Rust reader decodes the C++ engine's WAL
   and must find exactly what the C++ engine recovered. 60 seeds passed locally on the final code.
+- `tests/server.rs`: the server binary over TCP: topology, pipelined creates and deposits answered in order with the
+  durable flag, refusals, delete, a short frame closes only its connection, and every acknowledged state survives a
+  SIGKILL and restart.
+- `rust/durability/rs.py` and the `durability` job in `.github/workflows/rust.yml`: `net_bench` against
+  `snc_rs_server` under dm-log-writes on a GitHub-hosted VM; at every mark the replayed image must hold every
+  acknowledged create and deposit (`bench/durability/snc.py`'s judge), and the negative control must reject.
+- `rust/durability/c7.py` (same job, root): a client pipelines deposits while the WAL's device fails with real
+  kernel errors: `eio` (device-mapper table switched to `error` under load), `enospc` (filesystem nearly full),
+  `rollover` (no inode left for the next segment). The server must abort with the C7 message of that path, and after
+  the device is restored every account must hold between its acknowledged and its sent deposits. Locally, with the
+  flush's error ignored, the server kept acknowledging and the check failed.
 - Mutation check: 11 deliberate bugs (C4 check removed, window 0, early release, no write, no version gate, no lease
   bump, tombstone not awaited, padding skip broken, LSN check off, no directory lock, segment gap accepted) are each
   caught by a test.
 
-Process kills do not lose the page cache, so `tests/crash.rs` cannot catch a missing sync. Power-loss evidence needs
-the dm-log-writes workflow (`.github/workflows/durability.yml`); not run for this slice.
+Process kills do not lose the page cache, so `tests/crash.rs` cannot catch a missing sync; the dm-log-writes job does.
+First run (PR 254, GitHub-hosted VM, loop device with write-back cache, fua 0): 20 of 20 marks kept every
+acknowledged create and deposit, the negative control rejected 20 of 20. The same job against a build with
+`sync_data()` removed from `Writer::flush` (commit e9733d1, reverted by the next one) failed 20 of 20 marks: 9 images
+held no account at all, the other 11 had 407 to 2,776 of 3,000 accounts below their acknowledged balance. So the job
+catches a missing sync. (On those images the WAL's block allocation was not yet journaled; a pre-written segment would
+not show a missing sync this way.) The C7 run: `eio` (the error target made
+ext4 abort its journal, so the WAL write got EROFS), `enospc` and `rollover` all aborted with the right message and
+lost nothing acknowledged.
 
 ## UNRESOLVED
 
 - U-1. Damage inside the last 2 MiB of the newest segment reads as a torn tail and silently drops acknowledged
   records there (pinned by `damage_inside_the_last_flush_window_reads_as_a_torn_tail`). Needs a durable watermark
   (D-02).
-- U-2. No power-loss test yet (above).
+- U-2. Closed on a VM loop device only (above). Still open: a real device's write cache and power-loss protection.
 - U-3. Performance is not measured: std `HashMap` with SipHash, table CRC, one synchronous write and sync per commit,
   a whole-segment read at recovery. Nothing here claims speed.
 - U-4. Each open makes a new 64 MiB (sparse) segment; without checkpoints nothing is ever deleted.
 - U-5. A file-level rollback of both superblock copies (R-23, open) sends `next_lease` back, so a used lease can mint
   again: a live ID collision stops the shard, a deleted ID is silently reused. Same exposure as the C++ engine.
-- U-6. The C7 abort paths (write or sync errors) are not tested; that needs fault injection.
+- U-6. C7 is tested with real kernel errors for the flush write (EIO, ENOSPC) and segment creation at rollover
+  (ENOSPC). Not reached by a fault: a sync that fails after its write succeeded, the later steps of segment creation
+  (header write, syncs), and the sync of recovered segments at open. A flush whose write failed part way can leave
+  records that recovery then finds (seen with ENOSPC: 103 unacknowledged deposits recovered); they were never
+  acknowledged, so this is within C7, but a client cannot tell them from lost ones.
+- U-8. A crash in the middle of `init` leaves a directory that is not empty, so the server does not init it again and
+  `open` reports it corrupt (or not initialized) although it never held data; it needs a manual delete.
+- U-9. `snc_rs_server`'s accept loop retries at once on a persistent accept error (EMFILE), spinning a core.
 - U-7. State-dependent refusals (`E_VERSION_CONFLICT`, which carries the current version, and `validate`
   rejections such as `E_APP`) answer at once from state that may not be durable yet. Example: balance 100 durable,
   `withdraw 100` logged but not durable, `withdraw 50` refused for insufficient funds, crash loses the first
@@ -110,12 +146,11 @@ the dm-log-writes workflow (`.github/workflows/durability.yml`); not run for thi
 Note for the checkpoint slice: `replay` is idempotent only in LSN order. A delete forgets the object, so once a
 checkpoint can install an image out of order, replay must keep delete knowledge (for example the deleted version).
 
-## Proposed next slices (not started)
+## Proposed next slices
 
-1. Run loop and pipelined group commit: a pinned worker thread, timed commits (spec 50 µs), io_uring or a sync
-   thread so execution continues during a flush; benchmark against `snc_bench` on equal terms.
-2. Power-loss evidence: the Rust WAL through the existing dm-log-writes workflow.
+1. Pinned run loop and pipelined group commit: timed commits (spec 50 µs), io_uring or a sync thread so execution
+   continues during a flush, non-blocking replies (D-8); benchmark against `snc_bench` on equal terms.
 3. Checkpoints and WAL deletion (C5, C6, C10), then shard-count remap at boot (C9).
 4. Multiple shards: slot map (XXH3, 4096 slots), pinned workers, SPSC rings, cross-shard dispatch, with loom tests.
 5. Secondary index (shard-local), then transfers and follow-ups.
-6. Network front end on the existing wire protocol, so the differential test runs end to end over TCP on both sides.
+6. Differential test over TCP on both sides, now that `snc_rs_server` exists.
