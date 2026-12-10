@@ -1,0 +1,44 @@
+# Rust core (rust/, docs/adr/SNC-ADR-RUST-001.md). Separate from ci.yml so C++ CI is unaffected.
+name: rust
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: rust core + differential test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
+      - name: Format and lint
+        run: cargo fmt --check && cargo clippy --all-targets --release -- -D warnings
+      - name: Tests
+        run: SNC_REQUIRE_DIRECT=1 cargo test --release
+      - name: Build the C++ reference server
+        working-directory: .
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target snc_server
+      - name: Differential test against the C++ engine (3 seeds)
+        run: |
+          for seed in 1 2 3; do
+            SNC_SEED=$seed SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
+              cargo test --release --test differential -- --ignored --nocapture
+          done

@@ -1,0 +1,338 @@
+//! Differential test against the C++ engine (the behavioral reference): the same random Account
+//! operation sequence goes to `snc_server --shards 1` over its wire protocol (include/snc/wire.h)
+//! and to the Rust shard, and every reply is compared; then both restart and their recovered
+//! states are compared; then the Rust WAL reader decodes the C++ engine's WAL and must agree too.
+//!
+//! Needs a built C++ server: SNC_CXX_SERVER=/path/to/snc_server cargo test -- --ignored
+
+mod common;
+
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use common::{Rng, seed};
+use snc_core::account::*;
+use snc_core::testdir::TestDir;
+use snc_core::wal::{self, Record};
+use snc_core::{Durability, ExecOptions, ObjectId, Reply, Shard, Status, init, replay};
+
+const EXEC: u8 = 1;
+const CREATE: u8 = 2;
+const DELETE: u8 = 3;
+const ALLOW_UNDURABLE: u8 = 1;
+const APPLIED: u8 = 2;
+const RESP_DURABLE: u8 = 1;
+
+struct Cxx {
+    child: Child,
+    conn: TcpStream,
+    next_req: u64,
+}
+
+impl Cxx {
+    fn start(bin: &Path, dir: &Path) -> Cxx {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let child = Command::new(bin)
+            .args(["--shards", "1", "--port", &port.to_string(), "--data-dir"])
+            .arg(dir)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        let conn = loop {
+            match TcpStream::connect(("127.0.0.1", port)) {
+                Ok(c) => break c,
+                Err(_) if start.elapsed() < Duration::from_secs(20) => std::thread::sleep(Duration::from_millis(50)),
+                Err(e) => panic!("snc_server did not listen on {port}: {e}"),
+            }
+        };
+        conn.set_nodelay(true).unwrap();
+        Cxx { child, conn, next_req: 1 }
+    }
+
+    fn call(&mut self, kind: u8, flags: u8, op: u32, target: ObjectId, expected_version: u64, args: &[u8]) -> Reply {
+        let mut f = Vec::with_capacity(48 + args.len());
+        f.extend_from_slice(&((48 + args.len()) as u32).to_le_bytes());
+        f.extend_from_slice(&[kind, flags, 0, 0]);
+        f.extend_from_slice(&op.to_le_bytes());
+        f.extend_from_slice(&0u32.to_le_bytes());
+        f.extend_from_slice(&self.next_req.to_le_bytes());
+        f.extend_from_slice(&target.to_bytes());
+        f.extend_from_slice(&expected_version.to_le_bytes());
+        f.extend_from_slice(args);
+        self.conn.write_all(&f).unwrap();
+        let mut h = [0u8; 48];
+        self.conn.read_exact(&mut h).unwrap();
+        let len = u32::from_le_bytes(h[0..4].try_into().unwrap()) as usize;
+        assert_eq!(u64::from_le_bytes(h[16..24].try_into().unwrap()), self.next_req);
+        self.next_req += 1;
+        let mut result = vec![0u8; len - 48];
+        self.conn.read_exact(&mut result).unwrap();
+        let status = match u16::from_le_bytes(h[6..8].try_into().unwrap()) {
+            0 => Status::Ok,
+            1 => Status::NotFound,
+            2 => Status::TypeMismatch,
+            3 => Status::UnknownOp,
+            4 => Status::BadArgs,
+            5 => Status::VersionConflict,
+            6 => Status::App,
+            s => panic!("C++ status {s} has no Rust counterpart"),
+        };
+        Reply {
+            status,
+            app_code: u16::from_le_bytes(h[8..10].try_into().unwrap()),
+            version: u64::from_le_bytes(h[40..48].try_into().unwrap()),
+            durable: h[5] & RESP_DURABLE != 0,
+            id: ObjectId::from_bytes(&h[24..40]),
+            result,
+        }
+    }
+
+    fn kill(self) {}
+}
+
+impl Drop for Cxx {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// One generated request, applied to both engines.
+struct Req {
+    kind: u8,
+    op: u32,
+    handle: Option<usize>,
+    args: Vec<u8>,
+    expected_version: u64,
+    opts: ExecOptions,
+}
+
+fn flags(o: &ExecOptions) -> u8 {
+    (if o.allow_undurable { ALLOW_UNDURABLE } else { 0 })
+        | (if o.durability == Durability::Applied { APPLIED } else { 0 })
+}
+
+fn email(rng: &mut Rng) -> Vec<u8> {
+    let n = if rng.chance(3) { 65 + rng.below(10) } else { rng.below(65) };
+    rng.bytes(n as usize)
+}
+
+fn generate(rng: &mut Rng, handles: usize, versions: &[u64]) -> Req {
+    let handle = (handles > 0 && !rng.chance(3)).then(|| rng.below(handles as u64) as usize);
+    let mut r =
+        Req { kind: EXEC, op: OP_GET, handle, args: Vec::new(), expected_version: 0, opts: ExecOptions::default() };
+    let amount = match rng.below(10) {
+        0 => 0,
+        1 => -(rng.below(100) as i64),
+        2 => i64::MAX - rng.below(3) as i64,
+        _ => 1 + rng.below(1000) as i64,
+    };
+    match rng.below(20) {
+        0..=3 => {
+            r.kind = CREATE;
+            r.op = TYPE_ID;
+            r.handle = None;
+            let bal = match rng.below(20) {
+                0..=1 => -1,
+                2 => i64::MAX - 5,
+                3..=8 => 0,
+                _ => rng.below(5000) as i64,
+            };
+            r.args = create_args(bal, rng.next(), &email(rng), &{
+                let n = rng.below(110) as usize;
+                rng.bytes(n)
+            });
+            if rng.chance(3) {
+                let n = rng.below(r.args.len() as u64) as usize;
+                r.args.truncate(n);
+            } else if rng.chance(3) {
+                r.args.push(0);
+            } else if rng.chance(2) {
+                // Not 1 or 2: the C++ engine's runtime-internal types (sessions, slot state), which
+                // this slice does not have. There a client create answers E_BAD_ARGS, here
+                // E_TYPE_MISMATCH: a known, recorded difference.
+                r.op = 3 + rng.below(300) as u32;
+            }
+        }
+        4..=6 => r.op = OP_GET,
+        7..=8 => r.op = OP_GET_BALANCE,
+        9..=11 => {
+            r.op = OP_DEPOSIT;
+            r.args = amount_args(amount, rng.next());
+        }
+        12..=14 => {
+            r.op = OP_WITHDRAW;
+            r.args = amount_args(amount, rng.next());
+        }
+        15 => {
+            r.op = OP_SET_EMAIL;
+            r.args = set_email_args(rng.next(), &email(rng));
+        }
+        16..=17 => r.kind = DELETE,
+        _ => {
+            r.op = [OP_CREATE, OP_DELETE, 999, 0, 1100][rng.below(5) as usize];
+            r.args = {
+                let n = rng.below(20) as usize;
+                rng.bytes(n)
+            };
+        }
+    }
+    if rng.chance(5) && r.kind == EXEC {
+        r.args.push(1); // too long, or wrong size
+    }
+    if r.kind != CREATE && rng.chance(15) {
+        let cur = r.handle.map_or(1, |h| versions[h]);
+        r.expected_version = if rng.chance(50) { cur } else { cur + 1 + rng.below(3) };
+    }
+    if rng.chance(15) {
+        r.opts.durability = Durability::Applied;
+    }
+    if rng.chance(15) {
+        r.opts.allow_undurable = true;
+    }
+    r.opts.expected_version = r.expected_version;
+    r
+}
+
+/// Whether an OK reply's `durable` flag is deterministic: one that waited says durable; one that
+/// did not reflects when the group commit happened to run.
+fn waited(r: &Req) -> bool {
+    match (r.kind, r.op) {
+        (CREATE, _) => true,
+        (EXEC, OP_GET | OP_GET_BALANCE) => !r.opts.allow_undurable,
+        _ => r.opts.durability == Durability::Durable,
+    }
+}
+
+fn norm(mut r: Reply, waited: bool) -> (Status, u16, u64, Option<bool>, Vec<u8>, bool) {
+    if r.status != Status::Ok {
+        r.result.clear();
+    }
+    (r.status, r.app_code, r.version, waited.then_some(r.durable), r.result, r.id.is_null())
+}
+
+fn cxx_bin() -> PathBuf {
+    std::env::var_os("SNC_CXX_SERVER").expect("set SNC_CXX_SERVER to a built snc_server").into()
+}
+
+fn get_all(cxx: &mut Cxx, rs: &mut Shard, handles: &[(ObjectId, ObjectId)]) -> Vec<(Reply, Reply)> {
+    handles
+        .iter()
+        .map(|&(c, r)| {
+            let a = cxx.call(EXEC, 0, OP_GET, c, 0, &[]);
+            let p = rs.execute(r, OP_GET, &[], ExecOptions::default());
+            (a, rs.wait(p))
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn same_operations_same_answers_as_the_cxx_engine() {
+    let bin = cxx_bin();
+    let steps: usize = std::env::var("SNC_DIFF_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(3000);
+    let (cd, rd) = (TestDir::new("diff-cxx"), TestDir::new("diff-rs"));
+    std::fs::create_dir_all(cd.path()).unwrap();
+    init(rd.path()).unwrap();
+    let mut cxx = Cxx::start(&bin, cd.path());
+    let mut rs = Shard::open(rd.path()).unwrap();
+    let mut rng = Rng(seed());
+    let mut handles: Vec<(ObjectId, ObjectId)> = Vec::new();
+    let mut versions: Vec<u64> = Vec::new();
+    let missing = (ObjectId::new(0xdead, 1), ObjectId::new(0xdead, 1));
+    let mut counts: HashMap<(Status, u16), u64> = HashMap::new();
+    for step in 0..steps {
+        let r = generate(&mut rng, handles.len(), &versions);
+        let (ct, rt) = r.handle.map_or(missing, |h| handles[h]);
+        let a = cxx.call(r.kind, flags(&r.opts), r.op, ct, r.expected_version, &r.args);
+        let p = match r.kind {
+            CREATE => rs.create(r.op, &r.args),
+            DELETE => rs.delete(rt, r.opts),
+            _ => rs.execute(rt, r.op, &r.args, r.opts),
+        };
+        let b = rs.wait(p);
+        let (a_id, b_id) = (a.id, b.id);
+        *counts.entry((b.status, b.app_code)).or_default() += 1;
+        // E_NOT_FOUND waits only while a tombstone remains, which depends on group-commit timing.
+        let check_durable = if a.status == Status::Ok { waited(&r) } else { a.status != Status::NotFound };
+        let (na, nb) = (norm(a, check_durable), norm(b, check_durable));
+        assert_eq!(
+            na,
+            nb,
+            "step {step}: kind {} op {} args {} bytes, expected_version {}, opts {:?}",
+            r.kind,
+            r.op,
+            r.args.len(),
+            r.expected_version,
+            r.opts
+        );
+        if r.kind == CREATE && na.0 == Status::Ok {
+            handles.push((a_id, b_id));
+            versions.push(1);
+        } else if let Some(h) = r.handle
+            && (na.0 == Status::Ok || na.0 == Status::VersionConflict)
+        {
+            versions[h] = na.2;
+        }
+    }
+    eprintln!("{steps} steps, {} objects created, outcomes {counts:?}", handles.len());
+    assert!(counts.len() >= 8, "the generator reached too few outcomes: {counts:?}");
+
+    // A durable write on both: every earlier write is durable too (C2), so nothing applied-only
+    // remains that one engine could keep and the other lose.
+    let p = rs.create(TYPE_ID, &create_args(1, 1, b"", b""));
+    let b = rs.wait(p);
+    let a = cxx.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b""));
+    handles.push((a.id, b.id));
+    let before = get_all(&mut cxx, &mut rs, &handles);
+
+    cxx.kill();
+    drop(rs);
+    let copy = TestDir::new("diff-cxx-copy");
+    assert!(Command::new("cp").arg("-a").arg(cd.path()).arg(copy.path()).status().unwrap().success());
+    let mut cxx = Cxx::start(&bin, cd.path());
+    let mut rs = Shard::open(rd.path()).unwrap();
+    let after = get_all(&mut cxx, &mut rs, &handles);
+    for (i, ((a0, b0), (a1, b1))) in before.into_iter().zip(after).enumerate() {
+        let a0 = norm(a0, true);
+        assert_eq!(a0, norm(b0, true), "object {i} before restart");
+        assert_eq!(a0, norm(a1, true), "object {i}: the C++ engine's restart changed it");
+        assert_eq!(a0, norm(b1, true), "object {i}: the Rust shard's restart changed it");
+    }
+
+    // The Rust reader on the C++ engine's own files. Its init checkpoint holds no objects (the
+    // part is a bare 4 KiB header), so the WAL alone, from LSN 1, is the whole state.
+    let part = copy.path().join("ckpt/0000000000000001/part-000.ckpt");
+    assert_eq!(std::fs::metadata(&part).unwrap().len(), 4096, "init checkpoint is not empty");
+    let sb = std::fs::read(copy.path().join("superblock.a")).unwrap();
+    let uuid: [u8; 16] = sb[24..40].try_into().unwrap();
+    let mut objects = HashMap::new();
+    let mut bad = None;
+    wal::scan(copy.path(), &uuid, |r: &Record| {
+        if let Err(e) = replay(&mut objects, r) {
+            bad.get_or_insert(e);
+        }
+    })
+    .expect("C++ WAL refused by the Rust reader");
+    assert_eq!(bad, None);
+    let mut live = 0;
+    for &(c, _) in &handles {
+        let a = cxx.call(EXEC, 0, OP_GET, c, 0, &[]);
+        match objects.get(&c) {
+            Some(o) => {
+                live += 1;
+                assert_eq!((a.status, a.version, &a.result[..]), (Status::Ok, o.version, &o.payload[..]), "{c}");
+            }
+            None => assert_eq!(a.status, Status::NotFound, "{c}"),
+        }
+    }
+    assert_eq!(objects.len(), live, "the C++ WAL holds objects the C++ engine does not report");
+    eprintln!("cross-read: {live} live objects decoded from the C++ WAL");
+    cxx.kill();
+}

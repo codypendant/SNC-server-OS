@@ -4091,3 +4091,18 @@ or source comments.
     evidence grades E0-E3, per-area PASS/FAIL/UNRESOLVED, records kept anonymous (public repo), bias controls.
 -   **Not authorized:** any interview or outreach before cody approves the criteria; any engineering scope.
 -   **Next action:** Codex's review, then cody's approval of the criteria.
+
+### 2026-12-10 UTC --- Claude (Claude Code): Rust-native engine core, slice 1 (code)
+
+-   **Trigger:** cody, 2026-12-10 00:51 UTC: "Go." (`docs/handoff/RUST_Slice1_Owner_Decision.md`): lifts the
+    2026-12-07 build pause and SNC-ADR-RUST-001's timing clause for this slice only.
+-   **Output:** `rust/` (std only, no `unsafe`), its own CI workflow `.github/workflows/rust.yml`,
+    `docs/WAL_FORMAT_V1.md` (WAL and superblock bytes, as built). Classified **REFINE**: same formats and semantics as
+    the reference, plus C4 enforcement and a sync of recovered segments, which the C++ engine lacks.
+-   **Evidence:** differential test against `snc_server --shards 1` (replies, restart state, Rust decoding the C++
+    WAL; 60 seeds), torn-flush and corruption tests, SIGKILL rounds, 11 mutations caught. Not run: power loss
+    (dm-log-writes), performance.
+-   **Found in the reference:** none wrong; two reply details matched (refused creates report the minted ID; `durable`
+    means the reply waited), one kept different (C++ runtime types 1 and 2).
+-   **Not authorized:** later slices, contract changes, R640 runs, production dependencies.
+-   **Next action:** coordinator's design review of the PR; the proposed slice order is in `rust/README.md`.

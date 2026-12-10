@@ -1,0 +1,105 @@
+# snc-core: the Rust-native SNC engine core
+
+Slice 1 of the production engine under `docs/adr/SNC-ADR-RUST-001.md`, authorized by cody on 2026-12-10
+(`docs/handoff/RUST_Slice1_Owner_Decision.md`). Status: **PROPOSED, for review**. Designed from the spec
+(`docs/spec/`), not translated from the C++ engine, which is the behavioral reference.
+
+What it is: one shard that owns objects by 128-bit ObjectID; `create`, `execute(id, op)`, `delete` with the spec's
+two-phase handlers; a WAL whose acknowledgements follow durability; crash recovery; the Account type without
+transfers. Standard library only, no dependencies, `#![forbid(unsafe_code)]`.
+
+## Design
+
+- **Acknowledgement after durability is a type.** Every operation returns a `Pending`; only `Shard::ready` (when the
+  WAL is durable through its LSN) or `Shard::wait` (which commits) turns it into a `Reply`. A caller cannot release
+  an answer early by mistake (C1).
+- **Handlers say what they may touch.** `validate` gets the payload by shared borrow, a read op's apply too (`Apply::Read`),
+  so neither can change the object; the C++ engine checks this with a debug-build checksum.
+- **Group commit is explicit.** `commit()` writes every buffered record in one block-padded write and syncs it. A run
+  loop decides when to call it (later slice); tests call it per batch.
+- **WAL format** is the as-built v1 bytes, now written down in `docs/WAL_FORMAT_V1.md`, behind `src/wal.rs`. The Rust
+  reader decodes the C++ engine's WAL (tested).
+- **C4 is enforced.** A flush writes at most 2 MiB (`MAX_FLUSH`) and every open starts a new segment, so a torn flush
+  can only leave bytes within 2 MiB after the end of the log. A valid record further on, a damaged older segment, or
+  a gap between segments refuses recovery. The C++ engine does not check this.
+- **Recovered bytes are synced at open** before they count as acknowledged state: after a process crash they may sit
+  only in the page cache.
+- One process per data directory (`lock` file, `flock`). A new mint lease per open is durable before anything is
+  served (C12). `init` refuses a non-empty directory (C13).
+
+Prior art consulted (FACT = primary source read; INF = our inference):
+- FACT: RocksDB's WAL recovery modes ([wiki](https://github.com/facebook/rocksdb/wiki/WAL-Recovery-Modes)) choose
+  between tolerating a corrupted tail, stopping at the first error, and treating any error as corruption; none can
+  tell a torn tail from mid-log damage without extra information. INF: SNC's C4 needs a bound on where a torn write
+  can land; the flush cap plus a fresh segment per run gives one without a format change.
+- FACT: Protocol-Aware Recovery (Alagappan et al., FAST 2018) and etcd's WAL CRC chain, already summarised in
+  `docs/AFR_001_DURABILITY_CONTRACT.md` section 8: telling a crash from corruption at the very end of a log needs
+  redundancy (a watermark or a peer). INF: hence the residual below stays UNRESOLVED here, for D-02.
+
+## Assumptions where the contract is open
+
+- A-1. Single node, single stream: no replication, terms, fencing, sessions or follow-ups. R2′, R9, D-06 untouched.
+- A-2. The WAL v1 format and the spec's version rule are used as built; the D-06 storage direction (frames, node
+  record, watermark) is not adopted. Changing the format touches `src/wal.rs` and `src/space.rs` only.
+- A-3. `fdatasync` on an `O_DIRECT` file is the persistence boundary; FLUSH/FUA are honoured (FM-9 out of scope).
+  When the filesystem refuses `O_DIRECT` (tmpfs) the writer falls back to buffered I/O and `Shard::direct_io()` says
+  so; the durability contract puts that outside every guarantee.
+- A-4. Any write or sync error aborts the process (C7).
+
+## Differences from the C++ engine
+
+Found by the differential test; each kept or matched deliberately.
+
+| # | Difference | Decision |
+|---|---|---|
+| D-1 | C++ has runtime types 1 (sessions) and 2 (slot state); a client create of them answers `E_BAD_ARGS` there, `E_TYPE_MISMATCH` here | kept: the types belong to later slices |
+| D-2 | A refused create reports the minted ID (C++ mints on the entry shard first) | matched |
+| D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | matched |
+| D-4 | C4 refusal and the sync at open | Rust only (above) |
+| D-5 | No transfers, index, checkpoints, sessions, multiple shards | later slices |
+
+## Tests
+
+```sh
+cargo test --release                       # unit, shard, recovery, crash tests
+SNC_CXX_SERVER=/path/to/snc_server cargo test --release --test differential -- --ignored
+```
+
+- `tests/shard.rs`: acknowledgement rules, every refusal against the C++ engine's statuses, delete and tombstones,
+  restart, leases, segment rollover, directory lock.
+- `tests/recovery.rs`: a torn last flush (any subset of its blocks, or a block cut at a sector) always recovers a
+  prefix of the log, never refuses (~470 cases); damage before the last flush window, in an older segment, a missing
+  segment, a bad header all refuse; replay is idempotent, also against an older record over newer state.
+- `tests/crash.rs`: a child process runs Account ops and is SIGKILLed at random points, 12 rounds on one directory;
+  every acknowledged create, write and delete survives, and nothing goes beyond what was issued.
+- `tests/differential.rs`: one random sequence (default 3,000 steps: creates with good and bad arguments, reads,
+  deposits and withdrawals including overflow and insufficient funds, email changes, deletes, unknown and wrong-kind
+  ops, version checks, `APPLIED` and `allow_undurable`) goes to `snc_server --shards 1` and to the Rust shard; every
+  reply must match. Both restart and must hold the same objects. Then the Rust reader decodes the C++ engine's WAL
+  and must find exactly what the C++ engine recovered. 60 seeds passed locally on the final code.
+- Mutation check: 11 deliberate bugs (C4 check removed, window 0, early release, no write, no version gate, no lease
+  bump, tombstone not awaited, padding skip broken, LSN check off, no directory lock, segment gap accepted) are each
+  caught by a test.
+
+Process kills do not lose the page cache, so `tests/crash.rs` cannot catch a missing sync. Power-loss evidence needs
+the dm-log-writes workflow (`.github/workflows/durability.yml`); not run for this slice.
+
+## UNRESOLVED
+
+- U-1. Damage inside the last 2 MiB of the newest segment reads as a torn tail and silently drops acknowledged
+  records there (pinned by `damage_inside_the_last_flush_window_reads_as_a_torn_tail`). Needs a durable watermark
+  (D-02).
+- U-2. No power-loss test yet (above).
+- U-3. Performance is not measured: std `HashMap` with SipHash, table CRC, one synchronous write and sync per commit,
+  a whole-segment read at recovery. Nothing here claims speed.
+- U-4. Each open makes a new 64 MiB (sparse) segment; without checkpoints nothing is ever deleted.
+
+## Proposed next slices (not started)
+
+1. Run loop and pipelined group commit: a pinned worker thread, timed commits (spec 50 µs), io_uring or a sync
+   thread so execution continues during a flush; benchmark against `snc_bench` on equal terms.
+2. Power-loss evidence: the Rust WAL through the existing dm-log-writes workflow.
+3. Checkpoints and WAL deletion (C5, C6, C10), then shard-count remap at boot (C9).
+4. Multiple shards: slot map (XXH3, 4096 slots), pinned workers, SPSC rings, cross-shard dispatch, with loom tests.
+5. Secondary index (shard-local), then transfers and follow-ups.
+6. Network front end on the existing wire protocol, so the differential test runs end to end over TCP on both sides.
