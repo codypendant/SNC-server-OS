@@ -82,3 +82,27 @@ jobs:
             /var/tmp/dlw/acks
             /var/tmp/dlw/server.log
             /var/tmp/c7/*.log
+
+  bench:
+    name: rust vs C++ benchmark (on demand)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --release --manifest-path rust/Cargo.toml --bins --examples
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target snc_bench snc_server net_bench
+      - name: Run (3 reps, alternating engines)
+        working-directory: rust
+        run: |
+          nproc; lscpu | grep -E 'Model name|^CPU\(s\)'; df -hT /var/tmp | tail -1
+          mkdir -p /var/tmp/bench && python3 bench.py "$GITHUB_WORKSPACE/build" /var/tmp/bench 3 | tee bench.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-bench
+          path: rust/bench.csv
