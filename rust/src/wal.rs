@@ -148,6 +148,16 @@ pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
     Ok(v)
 }
 
+/// What recovery read may still be only in the page cache after a process crash: it becomes
+/// durable here before it counts as acknowledged state. A failure stops the process (C7).
+pub fn sync_segments(dir: &Path) {
+    let all = segments(dir)
+        .and_then(|segs| segs.iter().try_for_each(|&first| File::open(segment_path(dir, first))?.sync_all()));
+    if let Err(e) = all {
+        fatal("syncing recovered WAL segments", e);
+    }
+}
+
 pub fn sync_dir(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()
 }

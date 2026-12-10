@@ -166,11 +166,7 @@ impl Shard {
         let lock = fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join("lock"))?;
         lock.try_lock().map_err(|_| OpenError::InUse)?;
         let (objects, end, mut sb) = recover(dir)?;
-        // What recovery read may still be only in the page cache after a process crash:
-        // make it durable before treating it as acknowledged state.
-        for first in wal::segments(dir)? {
-            fs::File::open(wal::stream_dir(dir).join(format!("{first:016x}.wal")))?.sync_all()?;
-        }
+        wal::sync_segments(dir);
         let lease = sb.next_lease;
         if lease >= 1 << 56 {
             return Err(OpenError::Unsupported("mint leases exhausted".into()));
