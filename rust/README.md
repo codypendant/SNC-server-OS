@@ -106,7 +106,11 @@ SNC_CXX_SERVER=/path/to/snc_server cargo test --release --test differential -- -
 
 Process kills do not lose the page cache, so `tests/crash.rs` cannot catch a missing sync; the dm-log-writes job does.
 First run (PR 254, GitHub-hosted VM, loop device with write-back cache, fua 0): 20 of 20 marks kept every
-acknowledged create and deposit, the negative control rejected 20 of 20. The C7 run: `eio` (the error target made
+acknowledged create and deposit, the negative control rejected 20 of 20. The same job against a build with
+`sync_data()` removed from `Writer::flush` (commit e9733d1, reverted by the next one) failed 20 of 20 marks: 9 images
+held no account at all, the other 11 had 407 to 2,776 of 3,000 accounts below their acknowledged balance. So the job
+catches a missing sync. (On those images the WAL's block allocation was not yet journaled; a pre-written segment would
+not show a missing sync this way.) The C7 run: `eio` (the error target made
 ext4 abort its journal, so the WAL write got EROFS), `enospc` and `rollover` all aborted with the right message and
 lost nothing acknowledged.
 
@@ -115,7 +119,7 @@ lost nothing acknowledged.
 - U-1. Damage inside the last 2 MiB of the newest segment reads as a torn tail and silently drops acknowledged
   records there (pinned by `damage_inside_the_last_flush_window_reads_as_a_torn_tail`). Needs a durable watermark
   (D-02).
-- U-2. Closed for loop devices on a hosted VM (above). Not shown: a real device's cache and power-loss protection.
+- U-2. Closed on a VM loop device only (above). Still open: a real device's write cache and power-loss protection.
 - U-3. Performance is not measured: std `HashMap` with SipHash, table CRC, one synchronous write and sync per commit,
   a whole-segment read at recovery. Nothing here claims speed.
 - U-4. Each open makes a new 64 MiB (sparse) segment; without checkpoints nothing is ever deleted.
@@ -126,6 +130,9 @@ lost nothing acknowledged.
   (header write, syncs), and the sync of recovered segments at open. A flush whose write failed part way can leave
   records that recovery then finds (seen with ENOSPC: 103 unacknowledged deposits recovered); they were never
   acknowledged, so this is within C7, but a client cannot tell them from lost ones.
+- U-8. A crash in the middle of `init` leaves a directory that is not empty, so the server does not init it again and
+  `open` reports it corrupt (or not initialized) although it never held data; it needs a manual delete.
+- U-9. `snc_rs_server`'s accept loop retries at once on a persistent accept error (EMFILE), spinning a core.
 - U-7. State-dependent refusals (`E_VERSION_CONFLICT`, which carries the current version, and `validate`
   rejections such as `E_APP`) answer at once from state that may not be durable yet. Example: balance 100 durable,
   `withdraw 100` logged but not durable, `withdraw 50` refused for insufficient funds, crash loses the first
