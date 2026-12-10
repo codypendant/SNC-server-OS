@@ -1,7 +1,7 @@
 //! In-process counterpart of `snc_bench --shards 1 --data-dir DIR --no-checkpoint`: load N accounts, then a closed
 //! loop of `depth` outstanding ops (reads% GET_BALANCE, the rest DEPOSIT 1), every op durable. One batch = `depth`
 //! ops, one commit, then the replies. Then a timed reopen (recovery of the whole WAL).
-//! Usage: cargo run --release --example shard_bench -- DIR [OBJECTS] [SECONDS] [DEPTH] [READS%]
+//! Usage: cargo run --release --example shard_bench -- DIR [OBJECTS] [SECONDS] [DEPTH] [READS%] [REOPEN 1|0]
 
 use std::path::Path;
 use std::time::Instant;
@@ -13,7 +13,8 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let dir = Path::new(&a[1]);
     let arg = |i: usize, d: u64| a.get(i).map_or(d, |s| s.parse().unwrap());
-    let (objects, seconds, depth, reads) = (arg(2, 100_000), arg(3, 10), arg(4, 32) as usize, arg(5, 0));
+    let (objects, seconds, depth, reads, reopen) =
+        (arg(2, 100_000), arg(3, 10), arg(4, 32) as usize, arg(5, 0), arg(6, 1));
     init(dir).unwrap();
     let mut s = Shard::open(dir).unwrap();
 
@@ -67,22 +68,25 @@ fn main() {
     lat.sort_unstable();
     let q = |p: f64| lat[((lat.len() as f64 * p) as usize).min(lat.len() - 1)];
     let wal_mib = std::fs::read_dir(dir.join("wal/s000")).unwrap().count() as f64 * 64.0;
+    let direct = s.direct_io();
     drop(s);
-
-    let t = Instant::now();
-    let s = Shard::open(dir).unwrap();
-    let recover_s = t.elapsed().as_secs_f64();
+    let (mut recover_s, mut records) = (0.0, 0);
+    if reopen == 1 {
+        let t = Instant::now();
+        let s = Shard::open(dir).unwrap();
+        recover_s = t.elapsed().as_secs_f64();
+        records = s.durable_lsn();
+        assert_eq!(s.objects().count() as u64, objects);
+    }
     println!(
         "objects {objects} load {load_s:.2}s ({:.0} creates/s) depth {depth} reads {reads}% \
          ops/s {:.0} batches {batches} batch latency ns p50 {} p99 {} p99.9 {} \
-         segments {} ({wal_mib:.0} MiB allocated) recovery {} objects in {recover_s:.2}s direct_io {}",
+         segments {} ({wal_mib:.0} MiB allocated) recovery {records} records in {recover_s:.2}s direct_io {direct}",
         objects as f64 / load_s,
         ops as f64 / run_s,
         q(0.5),
         q(0.99),
         q(0.999),
         wal_mib / 64.0,
-        s.objects().count(),
-        s.direct_io()
     );
 }
