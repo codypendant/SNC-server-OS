@@ -57,6 +57,17 @@ Found by the differential test; each kept or matched deliberately.
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | matched |
 | D-4 | C4 refusal and the sync at open | Rust only (above) |
 | D-5 | No transfers, index, checkpoints, sessions, multiple shards | later slices |
+| D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | later slices |
+| D-7 | `APPLIED` and `allow_undurable` replies leave with their batch, after its commit | kept: smallest loop; costs latency only |
+| D-8 | Replies are written by the shard thread with blocking writes, so a client that stops reading stalls the shard | kept for this slice: bounded by socket buffers in the harness; fix with the pinned run loop |
+
+## Server
+
+`snc_rs_server --data-dir DIR [--port P] [--host H]` (`src/bin/snc_rs_server.rs`) serves one shard on wire protocol
+v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY` (map epoch 1, one shard), `CLUSTER`. An empty or
+missing directory is initialized first. A thread per connection reads frames; the shard thread takes up to 4,096
+requests, executes them, commits once, then answers each connection in request order. Only `Shard::wait` turns a
+`Pending` into a reply, so nothing is answered before its commit.
 
 ## Tests
 
@@ -78,6 +89,12 @@ SNC_CXX_SERVER=/path/to/snc_server cargo test --release --test differential -- -
   ops, version checks, `APPLIED` and `allow_undurable`) goes to `snc_server --shards 1` and to the Rust shard; every
   reply must match. Both restart and must hold the same objects. Then the Rust reader decodes the C++ engine's WAL
   and must find exactly what the C++ engine recovered. 60 seeds passed locally on the final code.
+- `tests/server.rs`: the server binary over TCP: topology, pipelined creates and deposits answered in order with the
+  durable flag, refusals, delete, a short frame closes only its connection, and every acknowledged state survives a
+  SIGKILL and restart.
+- `bench/durability/rs.py` and the `durability` job in `.github/workflows/rust.yml`: `net_bench` against
+  `snc_rs_server` under dm-log-writes on a GitHub-hosted VM; at every mark the replayed image must hold every
+  acknowledged create and deposit (`bench/durability/snc.py`'s judge), and the negative control must reject.
 - Mutation check: 11 deliberate bugs (C4 check removed, window 0, early release, no write, no version gate, no lease
   bump, tombstone not awaited, padding skip broken, LSN check off, no directory lock, segment gap accepted) are each
   caught by a test.

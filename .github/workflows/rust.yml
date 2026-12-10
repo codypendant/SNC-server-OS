@@ -42,3 +42,37 @@ jobs:
             SNC_SEED=$seed SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
               cargo test --release --test differential -- --ignored --nocapture
           done
+
+  durability:
+    name: rust shard under dm-log-writes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Device-mapper, toolchain and net_bench
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev
+          sudo modprobe dm-log-writes
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --release --manifest-path rust/Cargo.toml --bin snc_rs_server
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target net_bench
+      - name: Acknowledged writes survive every mark
+        run: |
+          R="$PWD/rust/target/release/snc_rs_server"; S=bench/durability/rs.py; A=/var/tmp/dlw/acks
+          sudo python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
+            --check "python3 $S check $R $A 1000000000" -- \
+            python3 $S load "$R" "$PWD/build/net_bench" $A --threads 2 --objects 3000 --rate 2000 --seconds 14 \
+            --transfer 0 --reads 20 --start-balance 1000000000
+      - name: Keep the ack log and server log
+        if: failure()
+        run: sudo chmod -R a+rX /var/tmp/dlw || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-durability
+          path: |
+            /var/tmp/dlw/acks
+            /var/tmp/dlw/server.log
