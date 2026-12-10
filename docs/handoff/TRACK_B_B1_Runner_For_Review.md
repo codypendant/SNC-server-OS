@@ -87,6 +87,13 @@ A2, I1) is for B2 only and is not applied here.
   - SNC point 0 and point 20 each completed one step with conservation ok;
   - the steps failed on read and deposit p99 of 3.5 to 5.1 ms on that container.
 
+- FACT, CI on 28a31aa (GitHub VMs, 3,000 accounts, durability workflow): all four rehearsals passed with the real
+  identity check (SNC and PG-01, points 0 and 20). Each completed its step at 2,500 ops/s with conservation ok, and
+  each failed on read and deposit p99 of 3.5 to 4.3 ms on the VM. At point 20 the steps drew 582 and 586 probes,
+  each just short of 600, which illustrates G2.
+- CI fix: SNC's identity check diffs against the freeze commit, so the `snc-b2` job now checks out the full history
+  (`fetch-depth: 0`). The first run failed closed there with `INCOMPLETE: identity`.
+
 ## 5. Time on the R640 (INF)
 - Each search takes about 15 bisection steps (about 3 minutes each with the 1M-account creation) plus three
   confirmations: about 1.5 to 2 sessions of 55 minutes.
