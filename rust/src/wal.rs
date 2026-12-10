@@ -327,7 +327,7 @@ impl Writer {
         }
         let buf = &mut self.raw[self.start..self.start + padded];
         buf[self.len..].fill(0);
-        if let Err(e) = self.file.write_all_at(buf, self.seg_off) {
+        if let Err(e) = self.file.write_all_at(buf, self.seg_off).and_then(|_| self.file.sync_data()) {
             fatal("WAL write", e);
         }
         self.seg_off += padded as u64;
