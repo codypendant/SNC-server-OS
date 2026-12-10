@@ -120,9 +120,11 @@ lost nothing acknowledged.
   records there (pinned by `damage_inside_the_last_flush_window_reads_as_a_torn_tail`). Needs a durable watermark
   (D-02).
 - U-2. Closed on a VM loop device only (above). Still open: a real device's write cache and power-loss protection.
-- U-3. Performance is not measured: std `HashMap` with SipHash, table CRC, one synchronous write and sync per commit,
-  a whole-segment read at recovery. Nothing here claims speed.
-- U-4. Each open makes a new 64 MiB (sparse) segment; without checkpoints nothing is ever deleted.
+- U-3. Measured on two VMs (`bench/results/rust-slice2-20261210/`, `rust/bench.py`): in process the Rust shard is
+  within noise of the C++ engine at depth 32 (both fdatasync-bound); recovery is 1.2-1.4x slower (not profiled); the
+  server path is mixed. Nothing here claims speed on real hardware.
+- U-4. Each open makes a new 64 MiB (sparse) segment; zero-filled segments commit 2-3x faster at 4 KiB on both VMs
+  but cost 32-164 ms each to prepare (not adopted); without checkpoints nothing is ever deleted.
 - U-5. A file-level rollback of both superblock copies (R-23, open) sends `next_lease` back, so a used lease can mint
   again: a live ID collision stops the shard, a deleted ID is silently reused. Same exposure as the C++ engine.
 - U-6. C7 is tested with real kernel errors for the flush write (EIO, ENOSPC) and segment creation at rollover

@@ -15,7 +15,9 @@ contract changes; the C++ engine stays the reference and B1 runs on it.
 Slice 2 (cody 2026-12-10 04:13 UTC, "continue with the Rust"): `snc_rs_server` serves the shard on wire protocol v0.
 On a GitHub-hosted VM, dm-log-writes kept every acknowledged write at 20 of 20 marks and the negative control rejected
 20 of 20 (U-2, loop device, not hardware power loss). Real write errors (EROFS after an I/O error, ENOSPC, rollover
-ENOSPC) stop the server per C7 and lose nothing acknowledged (U-6, partly; gaps in `rust/README.md`). Benchmark next.
+ENOSPC) stop the server per C7 and lose nothing acknowledged (U-6, partly; gaps in `rust/README.md`). Benchmark vs the
+C++ engine on two VMs (`bench/results/rust-slice2-20261210/`): in process even at depth 32, Rust recovery 1.2-1.4x
+slower, zero-filled segments 2-3x the commit rate of sparse or fallocated ones.
 
 ## Next milestone: experimental validation / falsification
 

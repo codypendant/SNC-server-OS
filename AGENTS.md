@@ -4119,3 +4119,14 @@ or source comments.
     fails.
 -   **Not reached by a fault:** a sync failing after its write, later steps of segment creation, the open-time sync.
 -   **Next action:** coordinator review of PR 254; then the benchmark (segment allocation modes, recovery time).
+
+### 2026-12-10 UTC --- Claude (Claude Code): Rust-native core, slice 2c benchmark
+
+-   **Output:** `rust/bench.py`, `rust/examples/{shard_bench,segment_bench}.rs`, an on-demand `bench` job in
+    `.github/workflows/rust.yml`, results `bench/results/rust-slice2-20261210/` (container and GitHub-hosted VM).
+    Classified **KEEP** (measurement only; no engine change).
+-   **Found:** in-process depth 32 within noise of `snc_bench`; the depth-1 gap is the C++ 50 us group-commit timer;
+    Rust recovery 1.2-1.4x slower, linear in segments; server path mixed (test-binary limits D-7, D-8); zero-filled
+    segments 2-3x the 4 KiB commit rate of sparse or fallocate, 32-164 ms to prepare each.
+-   **Next action:** coordinator review; profile recovery before changing it; pre-zeroing needs a decision (it weakens
+    the dm-log-writes missing-sync signal).
