@@ -25,7 +25,7 @@ status = open(f"{d}/s/report/status.txt").read() if os.path.exists(f"{d}/s/repor
 runs = [json.loads(x) for x in open(f"{d}/s/runs.jsonl")] if os.path.exists(f"{d}/s/runs.jsonl") else []
 print(status + p.stderr)
 for f in sorted(os.listdir(f"{d}/s/report")) if os.path.exists(f"{d}/s/report") else []:
-    if f.startswith("run001") and f.endswith(".txt"):
+    if f.startswith("run001") and f.endswith(".txt") or f.startswith("identity-") and "INCOMPLETE" in status:
         print(open(f"{d}/s/report/{f}").read()[-3000:])
 need = ["errors", "rejected", "drained", "in_flight", "owed", "verify", "ops", "read_p99_ns", "deposit_p99_ns"]
 need += ["probed", "misses"] if point == "20" else []

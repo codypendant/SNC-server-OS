@@ -66,6 +66,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Device-mapper, tools and build dependencies
         run: |
           sudo apt-get update -q
