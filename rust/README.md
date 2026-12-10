@@ -92,9 +92,14 @@ SNC_CXX_SERVER=/path/to/snc_server cargo test --release --test differential -- -
 - `tests/server.rs`: the server binary over TCP: topology, pipelined creates and deposits answered in order with the
   durable flag, refusals, delete, a short frame closes only its connection, and every acknowledged state survives a
   SIGKILL and restart.
-- `bench/durability/rs.py` and the `durability` job in `.github/workflows/rust.yml`: `net_bench` against
+- `rust/durability/rs.py` and the `durability` job in `.github/workflows/rust.yml`: `net_bench` against
   `snc_rs_server` under dm-log-writes on a GitHub-hosted VM; at every mark the replayed image must hold every
   acknowledged create and deposit (`bench/durability/snc.py`'s judge), and the negative control must reject.
+- `rust/durability/c7.py` (same job, root): a client pipelines deposits while the WAL's device fails with real
+  kernel errors: `eio` (device-mapper table switched to `error` under load), `enospc` (filesystem nearly full),
+  `rollover` (no inode left for the next segment). The server must abort with the C7 message of that path, and after
+  the device is restored every account must hold between its acknowledged and its sent deposits. Locally, with the
+  flush's error ignored, the server kept acknowledging and the check failed.
 - Mutation check: 11 deliberate bugs (C4 check removed, window 0, early release, no write, no version gate, no lease
   bump, tombstone not awaited, padding skip broken, LSN check off, no directory lock, segment gap accepted) are each
   caught by a test.
@@ -113,7 +118,11 @@ the dm-log-writes workflow (`.github/workflows/durability.yml`); not run for thi
 - U-4. Each open makes a new 64 MiB (sparse) segment; without checkpoints nothing is ever deleted.
 - U-5. A file-level rollback of both superblock copies (R-23, open) sends `next_lease` back, so a used lease can mint
   again: a live ID collision stops the shard, a deleted ID is silently reused. Same exposure as the C++ engine.
-- U-6. The C7 abort paths (write or sync errors) are not tested; that needs fault injection.
+- U-6. C7 is tested with real kernel errors for the flush write (EIO, ENOSPC) and segment creation at rollover
+  (ENOSPC). Not reached by a fault: a sync that fails after its write succeeded, the later steps of segment creation
+  (header write, syncs), and the sync of recovered segments at open. A flush whose write failed part way can leave
+  records that recovery then finds (seen with ENOSPC: 103 unacknowledged deposits recovered); they were never
+  acknowledged, so this is within C7, but a client cannot tell them from lost ones.
 - U-7. State-dependent refusals (`E_VERSION_CONFLICT`, which carries the current version, and `validate`
   rejections such as `E_APP`) answer at once from state that may not be durable yet. Example: balance 100 durable,
   `withdraw 100` logged but not durable, `withdraw 50` refused for insufficient funds, crash loses the first

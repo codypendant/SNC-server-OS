@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""snc.py's load and check against the Rust shard (rust/src/bin/snc_rs_server.rs): one shard, no
+"""bench/durability/snc.py's load and check against the Rust shard (rust/src/bin/snc_rs_server.rs): one shard, no
 checkpoints, so net_bench runs with --transfer 0.
 
 Usage: rs.py load SERVER NET_BENCH ACKS NET_BENCH_ARG...
@@ -10,7 +10,7 @@ import random
 import subprocess
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../bench/durability"))
 from snc import check_with, read_all, wait_port  # noqa: E402
 
 

@@ -61,14 +61,19 @@ jobs:
           cmake --build build -j "$(nproc)" --target net_bench
       - name: Acknowledged writes survive every mark
         run: |
-          R="$PWD/rust/target/release/snc_rs_server"; S=bench/durability/rs.py; A=/var/tmp/dlw/acks
+          R="$PWD/rust/target/release/snc_rs_server"; S=rust/durability/rs.py; A=/var/tmp/dlw/acks
           sudo python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
             --check "python3 $S check $R $A 1000000000" -- \
             python3 $S load "$R" "$PWD/build/net_bench" $A --threads 2 --objects 3000 --rate 2000 --seconds 14 \
             --transfer 0 --reads 20 --start-balance 1000000000
+      - name: Write and sync errors stop the server, acknowledged deposits survive (spec C7)
+        if: ${{ !cancelled() }}
+        run: |
+          sudo mkdir -p /var/tmp/c7
+          sudo python3 rust/durability/c7.py "$PWD/rust/target/release/snc_rs_server" /var/tmp/c7
       - name: Keep the ack log and server log
         if: failure()
-        run: sudo chmod -R a+rX /var/tmp/dlw || true
+        run: sudo chmod -R a+rX /var/tmp/dlw /var/tmp/c7 || true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -76,3 +81,4 @@ jobs:
           path: |
             /var/tmp/dlw/acks
             /var/tmp/dlw/server.log
+            /var/tmp/c7/*.log
