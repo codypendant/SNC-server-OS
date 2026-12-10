@@ -1,4 +1,4 @@
-# SNC Rust/C++ architectural comparison plan (PROPOSED, authorizes nothing)
+# SNC Rust/C++ architectural comparison plan (PROPOSED revision 2, authorizes nothing)
 
 ## 0. Status, authority and labels
 
@@ -11,6 +11,14 @@
   authorization that covers it.
 - **Separation.** This campaign is not B1, B2, Track A, the demand check or the agent-runtime work. Its results are
   never mixed with theirs and never restate the B2 outcome (directive sections 5 and 7).
+- **Revision 2** applies the coordinator's design review of revision 1 (`4a7f4e2`), each point checked against the
+  code: (1) U-7 sequence across the two engines made explicit (section 9 OD-2, OD-7; register X-3; W4); (2) X-11
+  reclassified from the C++ flush mechanism (FACT below); (3) the CPU-bound diagnostic uses tmpfs for both engines,
+  no switch added to Rust (5.4 rule 10, A-1); (4) CRC named in the register (X-13) and the decisions (OD-9). On (4)
+  the review's premise was wrong and revision 1 was too: **C++ also uses a byte-at-a-time table CRC-32C**
+  (`src/core/wal_format.cpp:22-27`), not the hardware instruction, so CRC is not a difference between the engines.
+  Also a rule added to 5.2: in-process tables are diagnostic; the counted comparison is the same-client network table
+  plus recovery.
 - **Baseline.** `main` at `3251ea9` (PR 254 merged). PR 255 (Rust slice 2c benchmark) is open; its numbers are
   exploratory, never counted results.
 - **Labels** (`docs/ENGINEERING_PRINCIPLES.md`): **FACT** = read in this repository (file:line or test cited);
@@ -92,7 +100,7 @@ Classes are cody's five. Each entry also gets the harness treatment of `SNC_GUAR
 |---|---|---|---|---|
 | X-1 | Rust refuses mid-log WAL damage (C4) that C++ ends silently at in the newest segment | **C++ defect** (AFR-R-01 DEFECT) | `KD` for C++, required for Rust | none in Rust; C++ fix only under its own authorization, after B1 (section 9, OD-7) |
 | X-2 | Damage in the last 2 MiB of the newest segment reads as a torn tail (Rust U-1; C++ for any size) | **specification gap** (D-02 unselected) | excluded from equivalence; listed every run | D-02 research item (section 4) |
-| X-3 | State-dependent refusals answered from undurable state (U-7), both engines | **specification gap** | excluded from counted runs until ruled | owner decision OD-2 |
+| X-3 | State-dependent refusals answered from undurable state (U-7), both engines | **specification gap**; after OD-2, a **C++ defect** until C++ implements the ruling | excluded from counted runs until both engines implement the ruled behaviour | OD-2, then the sequence in OD-7 |
 | X-4 | C++ waits up to 50 µs for its group-commit timer at depth 1; Rust commits per batch | **accepted behavioral difference** (policy, not correctness) | `PERF` only; the timer value is stated with every result | Stage A runs both C++ settings (50 and 0) |
 | X-5 | C++ `links_generation` store retried at run time | **C++ defect** (recorded, B7) | `KD`; not in Stage A/B scope | none now |
 | X-6 | C++ recovery read `EIO` loops instead of a named refusal; Rust refuses by name (code only) | **C++ defect** (recorded, FM-5) | `KD` | Rust's refusal put under a real read fault in increment R-0 |
@@ -100,8 +108,9 @@ Classes are cody's five. Each entry also gets the harness treatment of `SNC_GUAR
 | X-8 | C++ remap writes before its checkpoint record (step 9a) | **C++ defect** (recorded nonconformance) | `KD`; Rust has no remap | Stage C design input |
 | X-9 | Both engines run on a buffered WAL when `O_DIRECT` is refused, reporting it but not refusing | **specification gap**: the contract puts a buffered WAL outside every guarantee, and a runtime refusal is only PROPOSED (`AFR_001_DURABILITY_DECISIONS.md`) | runs with a buffered WAL are void | gate in every run (section 5.4) |
 | X-10 | C++ client types 1, 2 (sessions, slot state) answer `E_BAD_ARGS`, Rust `E_TYPE_MISMATCH` (D-1) | **accepted behavioral difference** until Rust has those types | `ND` | revisit in Stage C |
-| X-11 | Rust syncs recovered segments at open; C++ does not | **unresolved** (the spec does not say whether a process crash's page-cache bytes may count as acknowledged state) | `ND` for recovery time; reported | ask with the D-02 work |
-| X-12 | Rust recovery 1.2-1.4x slower on VMs (PR 255) | **unresolved** (not profiled; suspects in PR 255 README) | exploratory only | profile in Stage A before any claim |
+| X-11 | Rust syncs recovered segments at open; C++ does not | **accepted behavioral difference**, explained by the flush mechanism. FACT: every C++ WAL write carries `RWF_DSYNC` when `wal_sync` is on, on both the io_uring path and the synchronous `pwritev2` fallback (`runtime.cpp:211-233`, `storage.cpp:687`), and a new segment's header is written and `fsync`ed before use (`storage.cpp:560-565`); so a completed C++ write is already durable and there is no written-but-unsynced window to close. Rust writes and then calls `sync_data()` (`wal.rs:330`), so a process killed between the two leaves such a window; the sync at open closes it. INF: C++ has the window only after a write that failed or completed partly, which aborts (C7); a restart without a reboot can then read bytes that are on no stable medium (the FM-12 note in `AFR_001_DURABILITY_CONTRACT.md` names this for the buffered fallback). Those bytes were never acknowledged | `ND` for recovery time; reported | none; the C7 failed-write case is in R-0 |
+| X-12 | Rust recovery 1.2-1.4x slower on VMs (PR 255) | **unresolved** (not profiled; suspects in PR 255 README; the table CRC is not a difference, X-13) | exploratory only | profile in Stage A before any claim |
+| X-13 | CRC-32C implementation | **no discrepancy**: both engines use the same byte-at-a-time 256-entry table (`wal_format.cpp:22-27`, `rust/src/crc32c.rs`). Rust's crate forbids `unsafe` and dependencies, so a hardware CRC would be a policy change, not a language limit | `EQ` (same bytes) | OD-9 |
 
 ## 4. Correctness gaps that affect comparison validity, in priority order (item 2)
 
@@ -144,7 +153,7 @@ three increments, each its own slice, review and owner yes:
 | Increment | Scope | Why it is needed | Recommended form (INF) |
 |---|---|---|---|
 | R-0 | C7 coverage of the remaining paths; recovery read error | "C7 equivalent" is a precondition of every counted cell | test-only unless a defect appears |
-| A-1 | measurement: create/delete and refusal mixes, p95/p99.9, CPU, memory, WAL bytes and commit counters, `--no-sync` diagnostic in the Rust bench | the directive's Stage A metrics; PR 255 has none of these | extend PR 255's `shard_bench`/`bench.py` and add counters; no engine logic change |
+| A-1 | measurement: create/delete and refusal mixes, p95/p99.9, CPU, memory, WAL bytes and commit counters, tmpfs diagnostic runs (5.4 rule 10) | the directive's Stage A metrics; PR 255 has none of these | extend PR 255's `shard_bench`/`bench.py` and add counters; no engine logic change and no benchmark-only switch in engine code |
 | B-1 | pinned run loop: shard on one CPU, bounded queue from connection threads, configurable commit trigger (bytes or µs, 0 = per loop) | C++ is pinned with a timed commit; without it, every network number mixes scheduling with the engine | std only, no `unsafe` |
 | B-2 | pipelined group commit: one flush in flight (C2), execution continues | the main architectural difference at depth > 1 (C++ io_uring) | a sync thread with `std::fs` first; io_uring only if measured necessary and separately authorized (it needs a dependency or `unsafe`, ADR rule) |
 | B-3 | nonblocking reply path; `APPLIED` replies leave when applied (D-7, D-8) | makes network cells comparable | std only |
@@ -159,6 +168,8 @@ After each B increment the full correctness gate (5.4) reruns on the new commit 
 commit latency, recovery time, memory, CPU. Each cell is run in two commit modes, reported separately:
 **single** (depth 1; C++ at `--group-commit-us 0` and at its default 50, both stated) and **group** (depth 32 and
 256). Recovery is compared without checkpoints (Rust has none), after a fixed WAL volume.
+**Rule:** the in-process tables are diagnostic per driver. The counted comparison is the same-client network table
+after B-3, plus recovery.
 
 **Stage B, equivalent execution architecture.** The Stage A cells again after B-1..B-3, plus the network table. The
 equivalence table below is part of the criteria; any row that stays different is named with its expected effect.
@@ -170,7 +181,7 @@ equivalence table below is part of the criteria; any row that stays different is
 | Commit trigger | 64 KiB or 50 µs | configurable, set to the same values | none if matched |
 | Segment preparation | fallocated spare, off thread | sparse, at open/rollover | PR 255: within about 10% at 4 KiB on VMs; measured, not adopted |
 | Object table | open-addressed `LocalMap` (`local_map.h:1`), XXH3 | `HashMap` with SipHash | implementation effect; ablation by swapping the hasher in a diagnostic build |
-| CRC-32C | hardware | table | implementation effect (recovery suspect); same ablation approach |
+| CRC-32C | byte-at-a-time table (`wal_format.cpp:22-27`) | the same table | none: same algorithm (X-13) |
 | Network | per-shard epoll set, nonblocking | per-connection threads, nonblocking replies | thread hand-off cost; stated, not hidden |
 | Build | `-O2`/`RelWithDebInfo` as in CMake | `--release` | compiler flags, target CPU level and LTO recorded; same target CPU level for both |
 
@@ -185,7 +196,7 @@ own prior-art pass.
 
 Every reported difference names one of:
 - **architecture effect**: different structure (threading, commit pipeline, reply path). Stage B removes most of these.
-- **implementation effect**: a component choice inside the same structure (hash, CRC, buffer reuse). Claimed only
+- **implementation effect**: a component choice inside the same structure (hash, buffer reuse). Claimed only
   after a profile and an ablation build that swaps the one component.
 - **language effect**: what remains with architecture and implementation matched. Claimed only with an ablation that
   isolates it; otherwise reported as "not separated".
@@ -215,9 +226,15 @@ an architectural finding in its own section, with the test or mutation that show
 8. **Investigate before reporting:** any ratio outside [0.67, 1.5], or a result that contradicts the matrix, is
    profiled and explained (or marked UNRESOLVED) before it appears in a result.
 9. **Weaker guarantees void the result**, whatever its speed (directive section 6).
-10. **Sync-bound and CPU-bound are separated:** each cell also has a `--no-sync` diagnostic run (labelled diagnostic,
-    never compared as durable). A cell whose durable throughput is within 10% of its device's measured commit rate is
-    "sync-bound" and says little about either engine's code.
+10. **Sync-bound and CPU-bound are separated:** each cell also has a diagnostic run with both engines' data
+    directories on tmpfs, the same condition for both, where a sync costs almost nothing. Whether tmpfs accepts
+    `O_DIRECT` depends on the kernel (FACT: this container's 6.18 kernel accepts it; `rust/README.md` A-3 saw a
+    refusal), and both engines fall back to buffered writes the same way when it is refused (C++
+    `storage.cpp:543-549`, Rust `wal.rs:352`), so each run records both engines' actual direct-I/O state (C++
+    `wal_direct` gauge, Rust `Shard::direct_io()`) and the two must match. These runs are void for
+    durability, labelled diagnostic, and never compared as durable results. C++'s `--no-sync` (`snc_bench.cpp:282`,
+    `wal_sync` off) is not used, because Rust has no equivalent and none is added. A durable cell whose throughput is
+    within 10% of its device's measured commit rate is "sync-bound" and says little about either engine's code.
 
 ## 6. Hardware, workloads, instrumentation, evidence (item 5)
 
@@ -235,7 +252,8 @@ recovery 3 sizes x 2 x 5 about 30 min; network table after B-3 about 70 min; plu
 - W1 mutations: 100% deposits.
 - W2 mixed: 50% reads, 50% deposits.
 - W3 churn: 50% creates, 50% deletes at a steady population (needs A-1).
-- W4 refusals: 90% deposits, 10% version-conflict or insufficient-funds refusals (only after OD-2).
+- W4 refusals: 90% deposits, 10% version-conflict or insufficient-funds refusals. Counted only once both engines
+  implement the behaviour OD-2 rules; until then excluded, never compared across different contracts.
 - R recovery: reopen after 1, 4 and 16 segments of W1, no checkpoint.
 Depths 1, 32 and 256; closed loop for capacity, one open-loop rate at 70% of the lower engine's capacity for
 latency.
@@ -290,13 +308,14 @@ Stage-level stop rules (negative results count):
 | # | Decision | Recommendation | Why |
 |---|---|---|---|
 | OD-1 | Approve this plan as the campaign's direction (numbers stay PROPOSED until the criteria freeze) | **Yes** | it is bounded, separate from B1, and starts nothing by itself |
-| OD-2 | U-7 contract direction | **State-dependent refusals wait for the object's last LSN unless `allow_undurable`**, same in both engines; Codex reviews the text first | a refusal that reports state is a read; C++ already does this for a deleted object |
+| OD-2 | U-7 contract direction | **State-dependent refusals wait for the object's last LSN unless `allow_undurable`**; Codex reviews the text first. Sequence: Rust implements it in its own authorized slice with the crash test; C++ follows only after B1 closes (OD-7), and stays a known difference (X-3) until then | a refusal that reports state is a read; C++ already does this for a deleted object |
 | OD-3 | Authorize R-0 and A-1 (test and measurement only, no engine logic) | **Yes**, as two slices | they are preconditions of any fair counted cell |
 | OD-4 | Do Stage A counted runs wait for Stage B? | **Yes**: one R640 campaign after B-3 covering A and B cells; VM-only exploratory Stage A before | saves R640 time and room heat; network cells are not comparable before B-3 anyway |
 | OD-5 | Authorize Stage B increments | **One at a time**: B-1 now, B-2 and B-3 each after the previous one's review | the directive asks for separately reviewed increments |
 | OD-6 | Order of D-02 vs Stage B | **Stage B first**, D-02 as a research note in parallel; all results labelled pre-D-02 | D-02 is on owner HOLD with deep dependencies (R-23, O-FLOOR); both engines lack it equally |
-| OD-7 | C++ reference commit and C++ fixes during this campaign | **Measure C++ at the commit B1 measures; no C++ engine change until B1 closes**; C++ defects stay `KD` in the register | one C++ build identity across campaigns; directive section 5 |
+| OD-7 | C++ reference commit and C++ fixes during this campaign | **Measure C++ at the commit B1 measures; no C++ engine change until B1 closes**; C++ defects stay `KD` in the register, including U-7 once ruled; cells that depend on a C++ fix (W4) wait for it | one C++ build identity across campaigns; directive section 5 |
 | OD-8 | R640 time | **Two sessions of about 2 h after B1's R640 work**, scheduled by cody | B1 is already in flight on the R640 |
+| OD-9 | CRC-32C in Rust (X-13) | **No change now.** Both engines use the same table, so CRC cannot explain a difference between them. If profiling shows CRC dominates recovery or CPU in both, first try a safe slice-by-8 table; only if it still dominates, propose one fenced `unsafe` hardware CRC with a documented invariant and test (ADR rule), no dependency, and the same change offered to C++ after B1 | keeps the engines equal on this component and the crate's no-`unsafe` policy explicit |
 
 ## 10. Attempts to break this plan
 
@@ -305,7 +324,7 @@ Stage-level stop rules (negative results count):
   for both servers.
 - *"C++ at `--group-commit-us 0` is not how C++ runs."* Both settings are reported; neither is called "the" C++
   number.
-- *"A sync-bound device hides every engine difference."* Rule 10 and the `--no-sync` diagnostic make that visible
+- *"A sync-bound device hides every engine difference."* Rule 10 and the tmpfs diagnostic make that visible
   instead of reporting "equal".
 - *"Matching C++ architecture forces a port."* Only the dimensions in 5.2 are matched; internal choices stay Rust's,
   and any remaining difference is listed with its effect.
