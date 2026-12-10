@@ -1,0 +1,63 @@
+use crate::account;
+
+/// Wire values match the C++ engine's `snc::Status` (include/snc/types.h).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(u16)]
+pub enum Status {
+    Ok = 0,
+    NotFound = 1,
+    TypeMismatch = 2,
+    UnknownOp = 3,
+    BadArgs = 4,
+    VersionConflict = 5,
+    App = 6,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reject {
+    BadArgs,
+    App(u16),
+}
+
+/// What an op may do, in its signature: a read gets the payload shared, so it cannot change it.
+pub enum Apply {
+    Read(fn(payload: &[u8], args: &[u8], result: &mut Vec<u8>)),
+    Mutate(fn(payload: &mut [u8], args: &[u8], result: &mut Vec<u8>)),
+    Create(fn(payload: &mut [u8], args: &[u8])),
+    Delete,
+}
+
+/// Two phases (spec D5). `validate` also gets the payload shared; `apply` cannot fail once
+/// `validate` accepted.
+pub struct OpDesc {
+    pub op_id: u32,
+    pub max_args: usize,
+    pub validate: fn(payload: &[u8], args: &[u8]) -> Result<(), Reject>,
+    pub apply: Apply,
+}
+
+pub struct TypeDesc {
+    pub type_id: u32,
+    pub schema_ver: u16,
+    pub initial_size: usize,
+    pub check: fn(payload: &[u8]) -> bool,
+    pub create_op: u32,
+    pub delete_op: Option<u32>,
+    pub ops: &'static [OpDesc],
+}
+
+impl TypeDesc {
+    pub fn op(&self, op_id: u32) -> Option<&'static OpDesc> {
+        self.ops.iter().find(|o| o.op_id == op_id)
+    }
+}
+
+static TYPES: &[&TypeDesc] = &[&account::TYPE];
+
+pub fn type_desc(type_id: u32) -> Option<&'static TypeDesc> {
+    TYPES.iter().copied().find(|t| t.type_id == type_id)
+}
+
+pub fn op_desc(op_id: u32) -> Option<(&'static TypeDesc, &'static OpDesc)> {
+    TYPES.iter().find_map(|t| t.op(op_id).map(|o| (*t, o)))
+}
