@@ -5,7 +5,7 @@ name: durability
 
 on:
   pull_request:
-    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_screen_runner.py", "tests/test_screen_outbox.py", "bench/blk_sample.sh", "bench/screen_rate.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "bench/b2.py", "bench/b2_snc.py", "bench/b2_recover.py", "bench/root_prep.sh", "tests/test_b2.py", "tests/test_snc_read_all.py", "tests/test_snc_recover_card.py", "docs/r640/TB_B2_SNC_RECOVER.md", "tests/test_outbox_reconcile.py", "bench/outbox_reconcile.py", "tests/b2_rehearse.py", ".github/workflows/durability.yml"]
+    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_screen_runner.py", "tests/test_screen_outbox.py", "bench/blk_sample.sh", "bench/screen_rate.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "bench/b2.py", "bench/b2_snc.py", "bench/b2_recover.py", "bench/root_prep.sh", "tests/test_b2.py", "tests/test_snc_read_all.py", "tests/test_snc_recover_card.py", "docs/r640/TB_B2_SNC_RECOVER.md", "tests/test_outbox_reconcile.py", "bench/outbox_reconcile.py", "tests/b2_rehearse.py", "bench/b1.py", "tests/test_b1.py", "tests/b1_rehearse.py", "docs/r640/TB_B1.md", ".github/workflows/durability.yml"]
   workflow_dispatch:
 
 permissions:
@@ -63,7 +63,7 @@ jobs:
   snc-b2:
     needs: controls
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Device-mapper, tools and build dependencies
@@ -84,6 +84,10 @@ jobs:
         run: python3 tests/test_snc_recover_card.py
       - name: Outbox forensic reconciliation finds queued, lost and duplicated credits
         run: python3 tests/test_outbox_reconcile.py
+      - name: B1 runner (fake loads)
+        run: python3 tests/test_b1.py
+      - name: B1 rehearsal, SNC Profile A at both gated points (real identity, one bisection step each)
+        run: python3 tests/b1_rehearse.py snc 0 && python3 tests/b1_rehearse.py snc 20
       - name: B2 recovery rehearsal, SNC Profile A (kill, restart, judge, settle bound, cleanup)
         run: python3 tests/b2_rehearse.py snc
       - name: SNC as B2 runs it (Profile A, 8 shards, 8 client threads, all cross-shard transfers, probes) survives every mark
@@ -108,7 +112,7 @@ jobs:
   postgres:
     needs: controls
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Device-mapper, PostgreSQL 18 (PGDG) and build dependencies
@@ -135,6 +139,8 @@ jobs:
         run: sudo python3 tests/test_pg_outbox_sync.py /usr/lib/postgresql/18/bin
       - name: B2 recovery rehearsal, OB-02 (kill, restart, judge, settle bound, cleanup)
         run: python3 tests/b2_rehearse.py outbox
+      - name: B1 rehearsal, PostgreSQL PG-01 at both gated points (real identity, one bisection step each)
+        run: python3 tests/b1_rehearse.py postgres 0 PG-01 && python3 tests/b1_rehearse.py postgres 20 PG-01
       - name: PostgreSQL acknowledged writes survive every mark
         run: |
           P=/usr/lib/postgresql/18/bin; S=bench/durability/pg.py; A=/var/tmp/dlw/acks
