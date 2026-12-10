@@ -93,6 +93,9 @@ the dm-log-writes workflow (`.github/workflows/durability.yml`); not run for thi
 - U-3. Performance is not measured: std `HashMap` with SipHash, table CRC, one synchronous write and sync per commit,
   a whole-segment read at recovery. Nothing here claims speed.
 - U-4. Each open makes a new 64 MiB (sparse) segment; without checkpoints nothing is ever deleted.
+- U-5. A file-level rollback of both superblock copies (R-23, open) sends `next_lease` back, so a used lease can mint
+  again: a live ID collision stops the shard, a deleted ID is silently reused. Same exposure as the C++ engine.
+- U-6. The C7 abort paths (write or sync errors) are not tested; that needs fault injection.
 
 ## Proposed next slices (not started)
 
