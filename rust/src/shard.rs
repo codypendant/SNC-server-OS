@@ -107,7 +107,11 @@ pub fn init(dir: &Path) -> Result<(), OpenError> {
 
 /// Recovery, read only: the objects the space's WAL holds, by the version rule (section 12).
 pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, Superblock), OpenError> {
-    let sb = space::read(dir).ok_or(OpenError::NotInitialized)?;
+    let sb = match space::read(dir) {
+        Some(sb) => sb,
+        None if dir.join("wal").exists() => return Err(OpenError::Corrupt("no valid superblock copy".into())),
+        None => return Err(OpenError::NotInitialized),
+    };
     if sb.active_ckpt != 0 {
         return Err(OpenError::Unsupported(format!("checkpoint {} (checkpoints are a later slice)", sb.active_ckpt)));
     }
@@ -124,8 +128,8 @@ pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, S
     Ok((objects, end, sb))
 }
 
-/// Version-gated redo (C11): installing a record twice, or an older one after a newer one,
-/// leaves the same state.
+/// Version-gated redo (C11), idempotent in LSN order. A delete forgets the object, so an older
+/// record replayed after it would bring it back: out-of-order install (checkpoints) needs more.
 pub fn replay(objects: &mut HashMap<ObjectId, Object>, r: &Record) -> Result<(), String> {
     let newer = objects.get(&r.id).is_none_or(|o| o.version < r.version);
     match r.rec_type {

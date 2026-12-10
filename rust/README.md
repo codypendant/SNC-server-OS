@@ -69,7 +69,8 @@ SNC_CXX_SERVER=/path/to/snc_server cargo test --release --test differential -- -
   restart, leases, segment rollover, directory lock.
 - `tests/recovery.rs`: a torn last flush (any subset of its blocks, or a block cut at a sector) always recovers a
   prefix of the log, never refuses (~470 cases); damage before the last flush window, in an older segment, a missing
-  segment, a bad header all refuse; replay is idempotent, also against an older record over newer state.
+  segment, a bad header all refuse; replay is idempotent in LSN order, and an older record does not overwrite a newer
+  version of a live object.
 - `tests/crash.rs`: a child process runs Account ops and is SIGKILLed at random points, 12 rounds on one directory;
   every acknowledged create, write and delete survives, and nothing goes beyond what was issued.
 - `tests/differential.rs`: one random sequence (default 3,000 steps: creates with good and bad arguments, reads,
@@ -96,6 +97,18 @@ the dm-log-writes workflow (`.github/workflows/durability.yml`); not run for thi
 - U-5. A file-level rollback of both superblock copies (R-23, open) sends `next_lease` back, so a used lease can mint
   again: a live ID collision stops the shard, a deleted ID is silently reused. Same exposure as the C++ engine.
 - U-6. The C7 abort paths (write or sync errors) are not tested; that needs fault injection.
+- U-7. State-dependent refusals (`E_VERSION_CONFLICT`, which carries the current version, and `validate`
+  rejections such as `E_APP`) answer at once from state that may not be durable yet. Example: balance 100 durable,
+  `withdraw 100` logged but not durable, `withdraw 50` refused for insufficient funds, crash loses the first
+  withdraw: the client saw a refusal no durable history explains. FACT: the spec's execution sequence (section 6,
+  steps 3-4) completes a refusal with "nothing changed" and its durability rules (C1, D7) cover mutations and reads
+  only; it says nothing about refusals. FACT: the C++ engine answers these at once too (`run_exec` sets no
+  `wait_lsn` on them; only E_NOT_FOUND on a tombstone waits), and this slice matches it (differential test).
+  INF: a contract question for cody and Codex; the coordinator's suggestion is that such refusals wait for the
+  object's `last_lsn` unless `allow_undurable`. Not implemented.
+
+Note for the checkpoint slice: `replay` is idempotent only in LSN order. A delete forgets the object, so once a
+checkpoint can install an image out of order, replay must keep delete knowledge (for example the deleted version).
 
 ## Proposed next slices (not started)
 

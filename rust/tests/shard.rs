@@ -237,3 +237,13 @@ fn a_directory_has_one_owner_at_a_time() {
     drop(s);
     assert!(Shard::open_with(d.path(), SEG).is_ok());
 }
+
+#[test]
+fn a_space_with_both_superblocks_damaged_is_corrupt_not_new() {
+    let (d, s) = fresh("sbdamage");
+    drop(s);
+    for n in ["superblock.a", "superblock.b"] {
+        fs::write(d.path().join(n), vec![0u8; 4096]).unwrap();
+    }
+    assert!(matches!(Shard::open_with(d.path(), SEG), Err(OpenError::Corrupt(_))));
+}
