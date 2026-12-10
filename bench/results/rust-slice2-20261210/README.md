@@ -1,92 +1,109 @@
-# Rust shard vs C++ engine, slice 2 benchmark (2026-12-10)
+# Rust shard vs C++ engine, slice 2 (2026-12-10): EXPLORATORY
 
-Harness: `rust/bench.py` (`rust/examples/shard_bench.rs`, `rust/examples/segment_bench.rs`). Raw rows: `container.csv`,
-`ghvm.csv`. Three reps per cell, engines alternating first/second per rep, fresh data directory per run, medians with
-(min-max). One shard, every op durable, no checkpoints, 100,000 accounts, ops = deposits of 1 (and 20% GET_BALANCE
-where marked). Numbers describe these two virtual machines only; no hardware claim.
+**Exploratory, not counted results.** Nothing here was preregistered. None of these differences is a property of
+Rust or of C++: the two implementations differ in architecture (below), and the machines are shared VMs. Counted
+Rust/C++ comparisons wait for the comparison plan cody asked for (2026-12-10 05:22 UTC).
 
-Environments: (A) the cloud dev container, 4 vCPU, ext4 on virtio `/dev/vda`. (B) GitHub-hosted ubuntu-24.04,
-4 vCPU AMD EPYC 7763, run 48476714376 at fdf22bf.
+Harness: `rust/bench.py`, `rust/examples/shard_bench.rs`, `rust/examples/segment_bench.rs`; `summarize.py` makes the
+tables from the CSVs. Run 2 (`run2-*.csv`, tables below) adds the deep-batch and tmpfs cells and records replayed;
+run 1 (`run1-*.csv`) is the first pass. 3 reps per cell, engines alternating first/second, fresh data directory per
+run, medians with (min-max). One shard, no checkpoints, 100,000 accounts, deposits of 1 (20% GET_BALANCE where
+marked).
 
-What is compared:
-- **engine**: Rust `shard_bench` (one thread: issue `depth` ops, one commit, release the replies) vs
-  `snc_bench --shards 1 --no-checkpoint` (native runtime, io_uring, `RWF_DSYNC`, group commit timer 50 us), same depth,
-  objects and mix. Latency: C++ per op; Rust per batch, which in this lock-step loop is each op's latency.
-- **recovery**: the reopen after 3, 10 and 30 s of depth-32 deposits: Rust `Shard::open` (scan of every segment,
-  replay, sync of recovered segments, new segment) vs `snc_bench`'s restart (WAL replay with no checkpoint image).
-- **server**: `net_bench` closed loop, 2 threads, 10,000 accounts, against `snc_rs_server` and `snc_server --shards 1`.
-  This measures the test binary, not the design: thread per connection, one channel, blocking reply writes (D-8), and
-  APPLIED replies wait for their batch (D-7).
-- **segment**: the WAL's commit pattern (block-aligned O_DIRECT write then fdatasync, sequential through a 64 MiB file)
-  on a file made sparse (`ftruncate`, what the Rust writer does), with `fallocate` (what the C++ engine does), or
-  written with zeros and synced.
+Environments: (B) GitHub-hosted ubuntu-24.04, 4 vCPU AMD EPYC 7763, rustc 1.100.1, C++ RelWithDebInfo, run
+48478706015 at d8ff05c. (A) the cloud dev container, 4 vCPU, ext4 on virtio, same commit.
 
-## (B) GitHub-hosted VM
+## What the harnesses really do (verified in source)
+
+- Rust `shard_bench`: one thread, lock step. Issue `depth` ops, `commit()` (one `pwrite` + `fdatasync` on an
+  O_DIRECT segment, synchronous), release every reply, repeat. Nothing executes while the sync runs. Latency is per
+  batch, which in lock step is each op's latency.
+- C++ `snc_bench` (`bench/snc_bench.cpp`, `src/core/storage.cpp`): the client is a driver on the shard's own thread,
+  refilled from the shard's poll hook, so `depth` ops stay outstanding continuously. The WAL is double-buffered:
+  `start_flush` swaps buffers and submits one `RWF_DSYNC` write through io_uring, and the shard keeps executing into
+  the other buffer while it is in flight. A flush starts when the 50 us group-commit timer expires (or a size
+  threshold), and spare segments are prepared in the background (`take_spare`). C++ segments are `fallocate`d,
+  Rust's are sparse.
+- So the depth-32 disk rows measure the disk's sync, not the engines; the depth-1 rows mostly measure the C++
+  50 us timer (with `--group-commit-us 0` the C++ engine did 10,721 and 9,966 ops/s in A, the same as Rust).
+- `deep` raises depth to 1,024 and 4,096 so one sync covers far more ops. `tmpfs` puts the data directory on
+  /dev/shm (Rust falls back to buffered writes, C++ runs with `--no-direct`; syncs are no-ops): outside the
+  durability contract, only to expose execution cost. cpu us/op = the process's user + system time (incl. the
+  100,000-account load and, for C++, any other threads) divided by ops; no reopen in these cells.
+- Recovery: Rust `Shard::open` (scan every segment, replay, fsync recovered segments, new segment) vs `snc_bench`'s
+  restart (WAL replay, no checkpoint image). Normalised per million records replayed, since the engines wrote
+  different amounts in the same seconds.
+- Server rows: `net_bench` closed loop against `snc_rs_server` / `snc_server --shards 1`; they measure the Rust test
+  binary (thread per connection, one channel, blocking reply writes D-8, APPLIED replies wait D-7).
+
+## (B) GitHub-hosted VM, run 2
 
 ```
-section secs depth reads | rust ops/s (min-max) | cxx ops/s (min-max) | ratio | rust p50/p99 us | cxx p50/p99 us | rust rec s | cxx rec s
-engine 10 1 0 | 4766 (3954-4879) | 3640 (3192-3757) | 1.31 | 196/390 | 258/459 | 0.49 (0.39-0.49) | 0.46 (0.4-0.47)
-engine 10 32 0 | 116830 (112085-128703) | 117480 (115843-117501) | 0.99 | 260/476 | 242/426 | 1.56 (1.48-1.69) | 1.16 (1.14-1.22)
-engine 10 32 20 | 120460 (114332-132260) | 99266 (96668-100169) | 1.21 | 253/460 | 344/606 | 1.30 (1.26-1.56) | 0.93 (0.91-0.93)
-recovery 3 32 0 | 125543 (115660-126483) | 117629 (116825-118390) | 1.07 | 239/450 | 242/426 | 0.55 (0.53-0.56) | 0.46 (0.45-0.46)
-recovery 30 32 0 | 114949 (113136-123691) | 111919 (106513-112148) | 1.03 | 266/485 | 250/467 | 4.14 (4.07-4.47) | 3.00 (2.96-3.1)
-server 10 1 0 | 4130 (3774-4274) | 4591 (4425-5277) | 0.90 | 451/770 | 401/737 | - | -
-server 10 32 0 | 155510 (155339-161034) | 142144 (132821-144451) | 1.09 | 377/655 | 410/754 | - | -
-server 10 32 20 | 158775 (157585-160405) | 170989 (170609-171284) | 0.93 | 369/688 | 418/705 | - | -
+section  secs depth reads | rust ops/s               | cxx ops/s                | ratio | extra
+engine     10     1     0 | 4805 (3320-5315)         | 3859 (3012-4189)         |  1.25 | p50/p99 us rust 168/471 cxx 209/451; recovery rust 0.65s/0.15M rec (4.37 s/M) cxx 0.87s/0.14M rec (6.13 s/M)
+engine     10    32     0 | 127537 (60069-137081)    | 125927 (113490-133246)   |  1.01 | p50/p99 us rust 213/462 cxx 209/590; recovery rust 1.90s/1.38M rec (1.37 s/M) cxx 1.69s/1.36M rec (1.28 s/M)
+engine     10    32    20 | 131329 (128377-142005)   | 117744 (90294-122193)    |  1.12 | p50/p99 us rust 201/511 cxx 270/655; recovery rust 1.80s/1.15M rec (1.53 s/M) cxx 1.60s/1.04M rec (1.48 s/M)
+deep       10  1024     0 | 654163 (479866-656128)   | 739172 (471056-743435)   |  0.88 | p50/p99 us rust 1456/3093 cxx 803/1835; cpu us/op rust 1.16 cxx 1.06
+deep       10  4096     0 | 527455 (332136-582844)   | 542511 (372903-556097)   |  0.97 | p50/p99 us rust 6288/14409 cxx 4850/21496; cpu us/op rust 1.14 cxx 1.06
+tmpfs       3    32     0 | 862918 (852978-882216)   | 503530 (497566-505006)   |  1.71 | p50/p99 us rust 37/47 cxx 48/60; cpu us/op rust 1.21 cxx 2.22
+tmpfs       3  1024     0 | 895530 (855958-928757)   | 1072196 (998008-1072247) |  0.84 | p50/p99 us rust 1138/1257 cxx 475/885; cpu us/op rust 1.17 cxx 1.08
+recovery    3    32     0 | 128531 (43631-139265)    | 132758 (128355-137658)   |  0.97 | p50/p99 us rust 226/601 cxx 197/418; recovery rust 0.65s/0.49M rec (1.41 s/M) cxx 0.67s/0.50M rec (1.34 s/M)
+recovery   30    32     0 | 120732 (112738-128827)   | 123807 (82696-124311)    |  0.98 | p50/p99 us rust 221/567 cxx 213/557; recovery rust 5.31s/3.72M rec (1.34 s/M) cxx 4.78s/3.81M rec (1.25 s/M)
+server     10     1     0 | 3656 (2813-5106)         | 4956 (4802-6322)         |  0.74 | p50/p99 us rust 360/1049 cxx 303/721
+server     10    32     0 | 176760 (155688-187345)   | 160434 (153258-176619)   |  1.10 | p50/p99 us rust 303/639 cxx 328/721
+server     10    32    20 | 179294 (159807-181687)   | 180262 (164289-193892)   |  0.99 | p50/p99 us rust 303/836 cxx 336/852
 commit mode | create ms | commits/s (min-max) | p50 us | p99 us | max us
-4096 fallocate | 1.4 | 5255 (5196.0-5321.0) | 178 | 345 | 13828
-4096 sparse | 0.2 | 4855 (4853.0-4859.0) | 192 | 379 | 14928
-4096 zeroed | 31.9 | 14464 (13525.0-14553.0) | 64 | 136 | 14024
-65536 fallocate | 1.4 | 4693 (4658.0-4698.0) | 202 | 384 | 1474
-65536 sparse | 0.2 | 4319 (4000.0-4529.0) | 213 | 409 | 10177
-65536 zeroed | 31.4 | 6452 (6043.0-10159.0) | 89 | 191 | 31331
+4096 fallocate | 1.3 | 5463 (3500-5597) | 156 | 546 | 142909
+4096 sparse | 0.4 | 4569 (4174-5045) | 162 | 462 | 114407
+4096 zeroed | 239.4 | 14441 (6687-15924) | 58 | 129 | 38383
+65536 fallocate | 1.3 | 3499 (3468-3615) | 173 | 996 | 7776
+65536 sparse | 0.2 | 3099 (3004-3259) | 184 | 1119 | 15194
+65536 zeroed | 250.2 | 4233 (4065-4264) | 88 | 1408 | 3327
 ```
 
-## (A) Cloud container
+## (A) Cloud container, run 2
 
 ```
-section secs depth reads | rust ops/s (min-max) | cxx ops/s (min-max) | ratio | rust p50/p99 us | cxx p50/p99 us | rust rec s | cxx rec s
-engine 10 1 0 | 10163 (10030-10555) | 6462 (6325-6546) | 1.57 | 90/223 | 143/295 | 1.20 (1.02-1.39) | 0.84 (0.77-0.98)
-engine 10 32 0 | 212994 (191589-244542) | 194344 (189161-194574) | 1.10 | 137/333 | 129/311 | 3.47 (2.97-3.73) | 2.58 (2.19-2.8)
-engine 10 32 20 | 227099 (220752-229347) | 211496 (202234-222905) | 1.07 | 133/299 | 129/344 | 3.26 (3.02-3.3) | 2.57 (2.38-3.27)
-recovery 3 32 0 | 194874 (191714-212494) | 180974 (180572-194666) | 1.08 | 148/360 | 135/352 | 1.21 (0.94-1.38) | 0.92 (0.87-1.23)
-recovery 30 32 0 | 198316 (196510-211164) | 189899 (181921-191673) | 1.04 | 148/331 | 135/336 | 8.96 (8.49-10.16) | 7.62 (7.32-8.19)
-server 10 1 0 | 12457 (12219-13823) | 9904 (9645-10542) | 1.26 | 139/352 | 176/483 | - | -
-server 10 32 0 | 236420 (216613-243896) | 240015 (220550-285769) | 0.99 | 242/590 | 225/672 | - | -
-server 10 32 20 | 235025 (230072-259570) | 279577 (265842-288918) | 0.84 | 242/606 | 225/508 | - | -
+section  secs depth reads | rust ops/s               | cxx ops/s                | ratio | extra
+engine     10     1     0 | 10599 (10539-11002)      | 6343 (6235-6424)         |  1.67 | p50/p99 us rust 88/208 cxx 139/303; recovery rust 1.08s/0.21M rec (5.24 s/M) cxx 0.99s/0.16M rec (6.03 s/M)
+engine     10    32     0 | 219649 (208412-227536)   | 190636 (182586-194986)   |  1.15 | p50/p99 us rust 136/291 cxx 131/328; recovery rust 3.48s/2.30M rec (1.58 s/M) cxx 2.37s/2.01M rec (1.18 s/M)
+engine     10    32    20 | 213366 (204751-213740)   | 215537 (194940-228737)   |  0.99 | p50/p99 us rust 138/319 cxx 131/295; recovery rust 2.89s/1.81M rec (1.66 s/M) cxx 2.44s/1.82M rec (1.38 s/M)
+deep       10  1024     0 | 471605 (456555-489419)   | 518278 (516961-542598)   |  0.91 | p50/p99 us rust 2104/3964 cxx 1212/2687; cpu us/op rust 1.64 cxx 1.50
+deep       10  4096     0 | 540372 (536059-578053)   | 646437 (629511-691448)   |  0.84 | p50/p99 us rust 7253/11327 cxx 3473/6947; cpu us/op rust 1.54 cxx 1.36
+tmpfs       3    32     0 | 605544 (593646-647337)   | 496313 (469355-524608)   |  1.22 | p50/p99 us rust 44/116 cxx 43/84; cpu us/op rust 1.73 cxx 2.20
+tmpfs       3  1024     0 | 645183 (580477-655672)   | 709324 (595528-755738)   |  0.91 | p50/p99 us rust 1506/2859 cxx 770/2163; cpu us/op rust 1.63 cxx 1.52
+recovery    3    32     0 | 209904 (202963-226701)   | 174264 (163278-184833)   |  1.20 | p50/p99 us rust 138/338 cxx 139/385; recovery rust 0.98s/0.73M rec (1.37 s/M) cxx 0.93s/0.62M rec (1.49 s/M)
+recovery   30    32     0 | 207476 (197703-216497)   | 187398 (186716-192100)   |  1.11 | p50/p99 us rust 145/313 cxx 131/328; recovery rust 8.35s/6.32M rec (1.33 s/M) cxx 6.81s/5.72M rec (1.19 s/M)
+server     10     1     0 | 12950 (12140-13664)      | 9930 (9492-10441)        |  1.30 | p50/p99 us rust 139/311 cxx 172/500
+server     10    32     0 | 236932 (219544-238241)   | 254030 (238632-259727)   |  0.93 | p50/p99 us rust 242/623 cxx 213/655
+server     10    32    20 | 242017 (235967-244768)   | 254716 (247514-285982)   |  0.95 | p50/p99 us rust 233/655 cxx 250/623
 commit mode | create ms | commits/s (min-max) | p50 us | p99 us | max us
-4096 fallocate | 2.6 | 12140 (10334.0-13983.0) | 74 | 199 | 5224
-4096 sparse | 0.4 | 9513 (9256.0-11838.0) | 93 | 236 | 12684
-4096 zeroed | 163.8 | 20429 (19023.0-20950.0) | 45 | 139 | 2295
-65536 fallocate | 2.1 | 6297 (6280.0-6694.0) | 137 | 415 | 2383
-65536 sparse | 0.3 | 6949 (6088.0-7741.0) | 129 | 522 | 1518
-65536 zeroed | 41.0 | 11837 (11343.0-14984.0) | 73 | 210 | 614
+4096 fallocate | 3.8 | 11570 (10889-12633) | 78 | 206 | 12197
+4096 sparse | 0.4 | 11840 (10017-11869) | 80 | 218 | 7982
+4096 zeroed | 78.1 | 19776 (19362-21195) | 42 | 162 | 3295
+65536 fallocate | 2.0 | 7203 (7135-8568) | 126 | 395 | 1431
+65536 sparse | 0.4 | 7601 (6566-9109) | 121 | 385 | 1138
+65536 zeroed | 38.7 | 10935 (10708-12755) | 75 | 266 | 2246
 ```
 
-The container's Rust `segments` column counts one segment fewer than it wrote (fixed in the harness before run B).
+## Observations (exploratory)
 
-## What the numbers say
-
-- **Engine, depth 32:** the two are within noise of each other: VM B 0.99x deposits only, 1.21x with 20% reads;
-  container 1.10x and 1.07x. Both are bound by fdatasync of one group commit; the engine code is not the bottleneck
-  at this depth on these disks.
-- **Engine, depth 1:** Rust leads (1.31x B, 1.57x A) only because the C++ engine waits for its 50 us group commit
-  timer. Container check with `snc_bench --group-commit-us 0`: 10,721 and 9,966 ops/s, the same as Rust's 10,163.
-  Not an engine difference.
-- **Recovery: Rust is slower.** VM B: 4.14 s vs 3.00 s at 14 segments (1.38x), 1.56 s vs 1.16 s at 5. Container:
-  8.96 vs 7.62 s at about 22 segments. Both grow about linearly with segments (B: Rust about 0.29 s per 64 MiB
-  segment, C++ about 0.21 s). Not profiled. Suspects (INF): a byte-at-a-time table CRC-32C over every record, reading
-  each whole segment into memory, `HashMap` with SipHash, the fsync of every recovered segment at open.
-- **Server path:** mixed, within the test binary's limits: B 0.90x (depth 1), 1.09x (depth 32), 0.93x (20% reads);
-  A 1.26x, 0.99x, 0.84x. Rust is slower with reads in both environments.
-- **Segment allocation:** zero-filled segments commit 2-3x faster at 4 KiB (B 14,464 vs 4,855 sparse vs 5,255
-  fallocate commits/s; A 20,429 vs 9,513 vs 12,140), and at 64 KiB 1.5-1.7x. fallocate is close to sparse
-  (unwritten extents still change metadata on first write). Cost: 32 ms (B) to 164 ms (A) to zero one 64 MiB
-  segment, which must not happen on the commit path.
+- Disk-bound rows (depth 1 and 32): within noise except where the C++ group-commit timer dominates (depth 1). These
+  rows cannot speak to engine cost.
+- Where the sync is not the limit, the C++ engine does more: tmpfs depth 1,024 0.84x (B) and 0.91x (A); deep disk
+  0.88x/0.97x (B), 0.91x/0.84x (A). CPU per op: Rust 1.17 vs C++ 1.08 us (B tmpfs 1,024), 1.63 vs 1.52 (A). Rust's
+  lock-step loop cannot execute during a flush, and C++ pipelines; how much of the gap is that versus per-op code is
+  not separated here.
+- tmpfs depth 32 favours Rust (1.71x B, 1.22x A) because the C++ engine still waits for its 50 us timer per group.
+- Recovery per million records, rows with at least 0.5 M records: Rust 1.34-1.53 s, C++ 1.25-1.48 s (B; Rust 3-7%
+  slower row by row); Rust 1.33-1.66 s, C++ 1.18-1.49 s (A; from 8% faster to 34% slower). With few records (depth 1)
+  Rust is faster per record (B 4.37 vs 6.13 s/M), so fixed costs differ too. Run 1's "1.38x slower" mixed in that
+  Rust had replayed more records. Not profiled.
+- Server path: mixed (B 0.74x, 1.10x, 0.99x; A 1.30x, 0.93x, 0.95x), with very wide ranges on B.
+- Segment allocation: zero-filled segments commit about 1.4-3x faster at 4 KiB than sparse or fallocate, and cost
+  39-250 ms to prepare per 64 MiB. fallocate is close to sparse.
 
 ## Not decided here
 
-- Whether to pre-zero segments ahead of need. It would also change what the dm-log-writes job can show: on a
-  pre-written segment a missing sync no longer loses the block allocation, so the job's missing-sync detection
-  (PR 254) would rest on the device cache model alone. Measure in the shard bench before adopting.
-- Recovery speed: profile before changing anything.
+Pre-zeroed segments, recovery changes, and the run loop are for a later, authorized slice. Pre-zeroing would also
+change what the dm-log-writes job can show about a missing sync, which must be retested, not reasoned about.
