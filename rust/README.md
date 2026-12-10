@@ -48,18 +48,21 @@ Prior art consulted (FACT = primary source read; INF = our inference):
 
 ## Differences from the C++ engine
 
-Found by the differential test; each kept or matched deliberately.
+Each Rust/C++ disagreement gets one of cody's five classes (2026-12-10): Rust defect, C++ defect, accepted behavioral
+difference, specification gap, unresolved. Known C++ defects are not copied into Rust for differential parity.
 
-| # | Difference | Decision |
-|---|---|---|
-| D-1 | C++ has runtime types 1 (sessions) and 2 (slot state); a client create of them answers `E_BAD_ARGS` there, `E_TYPE_MISMATCH` here | kept: the types belong to later slices |
-| D-2 | A refused create reports the minted ID (C++ mints on the entry shard first) | matched |
-| D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | matched |
-| D-4 | C4 refusal and the sync at open | Rust only (above) |
-| D-5 | No transfers, index, checkpoints, sessions, multiple shards | later slices |
-| D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | later slices |
-| D-7 | `APPLIED` and `allow_undurable` replies leave with their batch, after its commit | kept: smallest loop; costs latency only |
-| D-8 | Replies are written by the shard thread with blocking writes, so a client that stops reading stalls the shard | kept for this slice: bounded by socket buffers in the harness; fix with the pinned run loop |
+| # | Difference | Class | State |
+|---|---|---|---|
+| D-1 | C++ runtime types 1 (sessions) and 2 (slot state): a client create answers `E_BAD_ARGS` there, `E_TYPE_MISMATCH` here | accepted behavioral difference | the types belong to later slices |
+| D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". That the refusal reports the minted ID is not specified: specification gap |
+| D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap | Rust matches C++ until the spec defines the flag |
+| D-4 | C4 refusal of a valid record past the last flush window, and the sync of recovered segments at open | C++ defect (C++ lacks both; mid-log WAL corruption drops acknowledged records there) | Rust only; the C++ gap is recorded, not fixed |
+| D-5 | No transfers, index, checkpoints, sessions, multiple shards | accepted behavioral difference | later slices |
+| D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
+| D-7 | `APPLIED` and `allow_undurable` replies leave with their batch, after its commit | accepted behavioral difference | costs latency only |
+| D-8 | Replies are written by the shard thread with blocking writes, so a client that stops reading stalls the shard | Rust defect, open | before any network throughput comparison |
+| U-7 | State-dependent refusals answer from state that may not be durable; both engines do it | specification gap | the differential test currently pins Rust to the C++ behaviour here (it compares statuses and the durable flag of refusals); left as is pending the contract decision |
+| - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
 ## Server
 
@@ -120,9 +123,12 @@ lost nothing acknowledged.
   records there (pinned by `damage_inside_the_last_flush_window_reads_as_a_torn_tail`). Needs a durable watermark
   (D-02).
 - U-2. Closed on a VM loop device only (above). Still open: a real device's write cache and power-loss protection.
-- U-3. Performance is not measured: std `HashMap` with SipHash, table CRC, one synchronous write and sync per commit,
-  a whole-segment read at recovery. Nothing here claims speed.
-- U-4. Each open makes a new 64 MiB (sparse) segment; without checkpoints nothing is ever deleted.
+- U-3. Exploratory measurements only (`bench/results/rust-slice2-20261210/`, not counted, not a language property):
+  disk-bound rows are within noise; where the sync is not the limit the C++ engine did 3-19% more ops/s (its WAL
+  pipelines flushes, this loop is lock step); recovery per record 3-7% slower on the hosted VM. Counted comparisons
+  wait for the Rust/C++ comparison plan.
+- U-4. Each open makes a new 64 MiB (sparse) segment; zero-filled segments commit 1.4-3x faster at 4 KiB on both VMs
+  but cost 32-164 ms each to prepare (not adopted); without checkpoints nothing is ever deleted.
 - U-5. A file-level rollback of both superblock copies (R-23, open) sends `next_lease` back, so a used lease can mint
   again: a live ID collision stops the shard, a deleted ID is silently reused. Same exposure as the C++ engine.
 - U-6. C7 is tested with real kernel errors for the flush write (EIO, ENOSPC) and segment creation at rollover
