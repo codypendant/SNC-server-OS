@@ -104,15 +104,18 @@ SNC_CXX_SERVER=/path/to/snc_server cargo test --release --test differential -- -
   bump, tombstone not awaited, padding skip broken, LSN check off, no directory lock, segment gap accepted) are each
   caught by a test.
 
-Process kills do not lose the page cache, so `tests/crash.rs` cannot catch a missing sync. Power-loss evidence needs
-the dm-log-writes workflow (`.github/workflows/durability.yml`); not run for this slice.
+Process kills do not lose the page cache, so `tests/crash.rs` cannot catch a missing sync; the dm-log-writes job does.
+First run (PR 254, GitHub-hosted VM, loop device with write-back cache, fua 0): 20 of 20 marks kept every
+acknowledged create and deposit, the negative control rejected 20 of 20. The C7 run: `eio` (the error target made
+ext4 abort its journal, so the WAL write got EROFS), `enospc` and `rollover` all aborted with the right message and
+lost nothing acknowledged.
 
 ## UNRESOLVED
 
 - U-1. Damage inside the last 2 MiB of the newest segment reads as a torn tail and silently drops acknowledged
   records there (pinned by `damage_inside_the_last_flush_window_reads_as_a_torn_tail`). Needs a durable watermark
   (D-02).
-- U-2. No power-loss test yet (above).
+- U-2. Closed for loop devices on a hosted VM (above). Not shown: a real device's cache and power-loss protection.
 - U-3. Performance is not measured: std `HashMap` with SipHash, table CRC, one synchronous write and sync per commit,
   a whole-segment read at recovery. Nothing here claims speed.
 - U-4. Each open makes a new 64 MiB (sparse) segment; without checkpoints nothing is ever deleted.
@@ -136,12 +139,11 @@ the dm-log-writes workflow (`.github/workflows/durability.yml`); not run for thi
 Note for the checkpoint slice: `replay` is idempotent only in LSN order. A delete forgets the object, so once a
 checkpoint can install an image out of order, replay must keep delete knowledge (for example the deleted version).
 
-## Proposed next slices (not started)
+## Proposed next slices
 
-1. Run loop and pipelined group commit: a pinned worker thread, timed commits (spec 50 µs), io_uring or a sync
-   thread so execution continues during a flush; benchmark against `snc_bench` on equal terms.
-2. Power-loss evidence: the Rust WAL through the existing dm-log-writes workflow.
+1. Pinned run loop and pipelined group commit: timed commits (spec 50 µs), io_uring or a sync thread so execution
+   continues during a flush, non-blocking replies (D-8); benchmark against `snc_bench` on equal terms.
 3. Checkpoints and WAL deletion (C5, C6, C10), then shard-count remap at boot (C9).
 4. Multiple shards: slot map (XXH3, 4096 slots), pinned workers, SPSC rings, cross-shard dispatch, with loom tests.
 5. Secondary index (shard-local), then transfers and follow-ups.
-6. Network front end on the existing wire protocol, so the differential test runs end to end over TCP on both sides.
+6. Differential test over TCP on both sides, now that `snc_rs_server` exists.

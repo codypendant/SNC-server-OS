@@ -4106,3 +4106,16 @@ or source comments.
     means the reply waited), one kept different (C++ runtime types 1 and 2).
 -   **Not authorized:** later slices, contract changes, R640 runs, production dependencies.
 -   **Next action:** coordinator's design review of the PR; the proposed slice order is in `rust/README.md`.
+
+### 2026-12-10 UTC --- Claude (Claude Code): Rust-native core, slice 2a+2b (code)
+
+-   **Trigger:** cody, 2026-12-10 04:13 UTC: "Yeah, continue with the Rust." Coordinator's order: server and
+    dm-log-writes (U-2), C7 fault injection (U-6), then a benchmark.
+-   **Output:** `rust/src/bin/snc_rs_server.rs` (wire protocol v0, one shard, batch then one commit then replies),
+    `rust/tests/server.rs`, `rust/durability/rs.py` (snc.py's judge), `rust/durability/c7.py`, a `durability` job in
+    `.github/workflows/rust.yml`. Classified **REFINE**. Differences D-6..D-8 in `rust/README.md`.
+-   **Evidence:** dm-log-writes 20/20 marks, negative control 20/20 rejected; C7 with real kernel errors (EROFS after
+    an I/O error, ENOSPC, rollover ENOSPC): abort, nothing acknowledged lost; with the flush error ignored the check
+    fails.
+-   **Not reached by a fault:** a sync failing after its write, later steps of segment creation, the open-time sync.
+-   **Next action:** coordinator review of PR 254; then the benchmark (segment allocation modes, recovery time).
