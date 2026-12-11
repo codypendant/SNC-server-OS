@@ -4131,3 +4131,14 @@ or source comments.
     Rust/C++ differences now carry cody's five classes (`rust/README.md`); U-7 is pinned to the C++ behaviour by the
     differential test (specification gap).
 -   **Next action:** stop. Further Rust slices wait for the Rust/C++ comparison plan and cody's authorization.
+
+### 2026-12-11 UTC --- Claude (Claude Code): ObjectID reuse after refused creates (AFR-R-34, investigation)
+
+-   **Trigger:** cody's 2026-12-11 review, item 4 (U-5 residual after PR #257). Classified **KEEP**: docs, a Rust test
+    file and a C++ experiment; no engine, format or contract change.
+-   **Found (changes an assumption):** "IDs are never reused" (spec section 1, `docs/S1_ADMISSION.md` section 9) does
+    not hold. A refused create reports its minted ID and leaves no WAL record. Reproduced: Rust and C++ after a damaged
+    or lost newest superblock write; C++ also after a sync failover without lease blocks following a primary restart
+    (no fault), and an acknowledged ID after an async failover. `docs/AFR_LEASE_REUSE.md`, AFR-R-34.
+-   **Next action:** cody decides M1 (a create answer carries the ID only with status OK) and the PROPOSED wording.
+    No engine change before that; C++ stays pinned for B1.

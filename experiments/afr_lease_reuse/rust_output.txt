@@ -1,0 +1,8 @@
+test a_refused_ids_lease_survives_a_clean_restart ... ok
+test a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged ... FAILED
+test a_refused_id_is_never_minted_again_after_a_lost_superblock_write ... FAILED
+thread 'a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged' (2803) panicked at tests/lease_reuse.rs:67:5:
+assertion `left != right` failed: ObjectID 0100000000000001-0000000000000001 reported by a refusal was minted again for a new object
+thread 'a_refused_id_is_never_minted_again_after_a_lost_superblock_write' (2802) panicked at tests/lease_reuse.rs:86:5:
+assertion `left != right` failed: ObjectID 0100000000000002-0000000000000001 reported by a refusal was minted again for a new object
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s

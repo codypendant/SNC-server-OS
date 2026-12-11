@@ -1,0 +1,61 @@
+# engine at 0948576 (libsnc_core.a built from this tree, C++ engine unchanged), 2026-12-11T01:22:50Z
+## run 1
+C1 damaged newest superblock copy: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+C2 lost superblock write: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+K3 control: as C2, the create in the lost lease succeeds: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C3 failover by restart after a primary restart (no fault): earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: start barrier done: serving as a primary
+C4 failover in place (promote) after a primary restart (no fault): earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+K1 control: as C3, restarted primary's create succeeds: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C7 async: acknowledged create not shipped, then failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+C5 as C1, with control-plane lease blocks: earlier X=0100000100000001-0000000000000001  later Y=0100000100000001-0000000000000001  REUSED
+C6 as C2, with control-plane lease blocks: earlier X=0100000100010001-0000000000000001  later Y=0100000100010001-0000000000000001  REUSED
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+K2 control: as C3, with control-plane lease blocks: earlier X=0100000100020001-0000000000000001  later Y=0100000100030000-0000000000000001  distinct
+## run 2
+C1 damaged newest superblock copy: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+C2 lost superblock write: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+K3 control: as C2, the create in the lost lease succeeds: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C3 failover by restart after a primary restart (no fault): earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: start barrier done: serving as a primary
+C4 failover in place (promote) after a primary restart (no fault): earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+K1 control: as C3, restarted primary's create succeeds: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C7 async: acknowledged create not shipped, then failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+C5 as C1, with control-plane lease blocks: earlier X=0100000100000001-0000000000000001  later Y=0100000100000001-0000000000000001  REUSED
+C6 as C2, with control-plane lease blocks: earlier X=0100000100010001-0000000000000001  later Y=0100000100010001-0000000000000001  REUSED
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+K2 control: as C3, with control-plane lease blocks: earlier X=0100000100020001-0000000000000001  later Y=0100000100030000-0000000000000001  distinct
+## run 3
+C1 damaged newest superblock copy: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+C2 lost superblock write: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+K3 control: as C2, the create in the lost lease succeeds: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C3 failover by restart after a primary restart (no fault): earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: start barrier done: serving as a primary
+C4 failover in place (promote) after a primary restart (no fault): earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+K1 control: as C3, restarted primary's create succeeds: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C7 async: acknowledged create not shipped, then failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+C5 as C1, with control-plane lease blocks: earlier X=0100000100000001-0000000000000001  later Y=0100000100000001-0000000000000001  REUSED
+C6 as C2, with control-plane lease blocks: earlier X=0100000100010001-0000000000000001  later Y=0100000100010001-0000000000000001  REUSED
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+K2 control: as C3, with control-plane lease blocks: earlier X=0100000100020001-0000000000000001  later Y=0100000100030000-0000000000000001  distinct
