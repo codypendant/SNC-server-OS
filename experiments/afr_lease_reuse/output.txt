@@ -1,4 +1,4 @@
-# engine at 0948576 (libsnc_core.a built from this tree, C++ engine unchanged), 2026-12-11T03:42:57Z
+# engine at 0948576 (libsnc_core.a built from this tree, C++ engine unchanged), 2026-12-11T18:33:54Z
 ## run 1
 C1 damaged newest superblock copy: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
 C2 lost superblock write: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
@@ -41,7 +41,33 @@ B9 as C9 (lost write on the standby), with lease blocks: earlier X=01000001000a0
 snc: ObjectID minted twice: 01000001000c0001-0000000000000001
 B3 as K3 (acknowledged create in the lost lease), with lease blocks: restart ABORTED (signal 6)
 B3d as B3, the acknowledged object deleted before the fault: earlier X=01000001000d0001-0000000000000001  later Y=01000001000d0001-0000000000000001  REUSED
+snc: start barrier done: serving as a primary
+P1 as above, with lease blocks: earlier X=01000001000f0000-0000000000000001  later Y=0100000100100000-0000000000000001  distinct
+L5 as C5 (C1), every start a fresh block: earlier X=0100000100120000-0000000000000001  later Y=0100000100130000-0000000000000001  distinct
+L6 as C6 (C2), every start a fresh block: earlier X=0100000100150000-0000000000000001  later Y=0100000100160000-0000000000000001  distinct
+L3 as B3, every start a fresh block: earlier X=0100000100180000-0000000000000001  later Y=0100000100190000-0000000000000001  distinct
+L3d as B3d, every start a fresh block: earlier X=01000001001b0000-0000000000000001  later Y=01000001001c0000-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+L4 as C4 (in place), every start a fresh block: earlier X=01000001001e0000-0000000000000001  later Y=01000001001f0000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+L7 as C7 (async), every start a fresh block: earlier X=0100000100210000-0000000000000001  later Y=0100000100220000-0000000000000001  distinct
+snc: shard 0: standby unreachable, continuing without it
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+L8 as C8 (degraded), every start a fresh block: earlier X=0100000100240000-0000000000000001  later Y=0100000100250000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+L9 as C9 (lost write on the standby), every start a fresh block: earlier X=0100000100270000-0000000000000001  later Y=0100000100280000-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+P2 promotion commit lost, every start a fresh block: earlier X=01000001002a0000-0000000000000001  later Y=01000001002b0000-0000000000000001  distinct
+A2 lease authority unreachable at promotion: promotion REFUSED (promote: no mint lease block from the control plane)
+A1 lease authority unreachable at a start as primary: start REFUSED (no mint lease block from the control plane, and the one held is used up)
+E1 all local evidence of an acknowledged, deleted ID gone, every start a fresh block: earlier X=01000001002e0000-0000000000000001  later Y=01000001002f0000-0000000000000001  distinct
 K3d control: as B3d without lease blocks: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+P0 control: P1 without lease blocks: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+E0 control: E1 without lease blocks: earlier X=0100000000000001-0000000000000001  later Y=0100000000000001-0000000000000001  REUSED
 exit 0
 ## run 2
 C1 damaged newest superblock copy: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
@@ -85,7 +111,33 @@ B9 as C9 (lost write on the standby), with lease blocks: earlier X=01000001000a0
 snc: ObjectID minted twice: 01000001000c0001-0000000000000001
 B3 as K3 (acknowledged create in the lost lease), with lease blocks: restart ABORTED (signal 6)
 B3d as B3, the acknowledged object deleted before the fault: earlier X=01000001000d0001-0000000000000001  later Y=01000001000d0001-0000000000000001  REUSED
+snc: start barrier done: serving as a primary
+P1 as above, with lease blocks: earlier X=01000001000f0000-0000000000000001  later Y=0100000100100000-0000000000000001  distinct
+L5 as C5 (C1), every start a fresh block: earlier X=0100000100120000-0000000000000001  later Y=0100000100130000-0000000000000001  distinct
+L6 as C6 (C2), every start a fresh block: earlier X=0100000100150000-0000000000000001  later Y=0100000100160000-0000000000000001  distinct
+L3 as B3, every start a fresh block: earlier X=0100000100180000-0000000000000001  later Y=0100000100190000-0000000000000001  distinct
+L3d as B3d, every start a fresh block: earlier X=01000001001b0000-0000000000000001  later Y=01000001001c0000-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+L4 as C4 (in place), every start a fresh block: earlier X=01000001001e0000-0000000000000001  later Y=01000001001f0000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+L7 as C7 (async), every start a fresh block: earlier X=0100000100210000-0000000000000001  later Y=0100000100220000-0000000000000001  distinct
+snc: shard 0: standby unreachable, continuing without it
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+L8 as C8 (degraded), every start a fresh block: earlier X=0100000100240000-0000000000000001  later Y=0100000100250000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+L9 as C9 (lost write on the standby), every start a fresh block: earlier X=0100000100270000-0000000000000001  later Y=0100000100280000-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+P2 promotion commit lost, every start a fresh block: earlier X=01000001002a0000-0000000000000001  later Y=01000001002b0000-0000000000000001  distinct
+A2 lease authority unreachable at promotion: promotion REFUSED (promote: no mint lease block from the control plane)
+A1 lease authority unreachable at a start as primary: start REFUSED (no mint lease block from the control plane, and the one held is used up)
+E1 all local evidence of an acknowledged, deleted ID gone, every start a fresh block: earlier X=01000001002e0000-0000000000000001  later Y=01000001002f0000-0000000000000001  distinct
 K3d control: as B3d without lease blocks: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+P0 control: P1 without lease blocks: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+E0 control: E1 without lease blocks: earlier X=0100000000000001-0000000000000001  later Y=0100000000000001-0000000000000001  REUSED
 exit 0
 ## run 3
 C1 damaged newest superblock copy: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
@@ -129,5 +181,31 @@ B9 as C9 (lost write on the standby), with lease blocks: earlier X=01000001000a0
 snc: ObjectID minted twice: 01000001000c0001-0000000000000001
 B3 as K3 (acknowledged create in the lost lease), with lease blocks: restart ABORTED (signal 6)
 B3d as B3, the acknowledged object deleted before the fault: earlier X=01000001000d0001-0000000000000001  later Y=01000001000d0001-0000000000000001  REUSED
+snc: start barrier done: serving as a primary
+P1 as above, with lease blocks: earlier X=01000001000f0000-0000000000000001  later Y=0100000100100000-0000000000000001  distinct
+L5 as C5 (C1), every start a fresh block: earlier X=0100000100120000-0000000000000001  later Y=0100000100130000-0000000000000001  distinct
+L6 as C6 (C2), every start a fresh block: earlier X=0100000100150000-0000000000000001  later Y=0100000100160000-0000000000000001  distinct
+L3 as B3, every start a fresh block: earlier X=0100000100180000-0000000000000001  later Y=0100000100190000-0000000000000001  distinct
+L3d as B3d, every start a fresh block: earlier X=01000001001b0000-0000000000000001  later Y=01000001001c0000-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+L4 as C4 (in place), every start a fresh block: earlier X=01000001001e0000-0000000000000001  later Y=01000001001f0000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+L7 as C7 (async), every start a fresh block: earlier X=0100000100210000-0000000000000001  later Y=0100000100220000-0000000000000001  distinct
+snc: shard 0: standby unreachable, continuing without it
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+L8 as C8 (degraded), every start a fresh block: earlier X=0100000100240000-0000000000000001  later Y=0100000100250000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+L9 as C9 (lost write on the standby), every start a fresh block: earlier X=0100000100270000-0000000000000001  later Y=0100000100280000-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+P2 promotion commit lost, every start a fresh block: earlier X=01000001002a0000-0000000000000001  later Y=01000001002b0000-0000000000000001  distinct
+A2 lease authority unreachable at promotion: promotion REFUSED (promote: no mint lease block from the control plane)
+A1 lease authority unreachable at a start as primary: start REFUSED (no mint lease block from the control plane, and the one held is used up)
+E1 all local evidence of an acknowledged, deleted ID gone, every start a fresh block: earlier X=01000001002e0000-0000000000000001  later Y=01000001002f0000-0000000000000001  distinct
 K3d control: as B3d without lease blocks: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+P0 control: P1 without lease blocks: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+E0 control: E1 without lease blocks: earlier X=0100000000000001-0000000000000001  later Y=0100000000000001-0000000000000001  REUSED
 exit 0

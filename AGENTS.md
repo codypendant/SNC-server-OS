@@ -4146,5 +4146,8 @@ or source comments.
     independent of the data: witness-quorum lease blocks for every replicated group, no promotion without a fresh
     block, recovery mints above every lease of its block found in the WAL). New: inside a lease block a lost
     superblock write aborts the restart or re-mints a deleted acknowledged object's ID (B3, B3d).
+-   **Revision 3 (Codex ID-B, HOLD):** rev 2's WAL check withdrawn; the authority is the only source of non-reuse
+    in a replicated group: every start as primary and every promotion takes a fresh block (proof and emulation on
+    the unchanged engine, `docs/AFR_LEASE_REUSE.md` section 7.4). Obligations I-1 to I-5; B3d UNRESOLVED until I-1.
 -   **Next action:** Codex re-review, then cody decides M1 and L1. No engine change before that; C++ stays pinned
     for B1.

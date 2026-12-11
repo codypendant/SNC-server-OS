@@ -1,12 +1,19 @@
 # ObjectID reuse after refused creates (U-5 residual, AFR-R-34)
 
-Status: **PROPOSED**, revision 2 (after Codex's review of PR #260: HOLD, finding ID-A). Two separate decisions, one
+Status: **PROPOSED**, revision 3 (after Codex's final-head re-review: HOLD, finding ID-B). Two separate decisions, one
 recommendation each. No engine, format or contract change is made here; the reproducers are test and experiment files
 only. C++ is pinned for B1 and untouched.
 
 Revision 2 withdraws revision 1's proposal to record C7-C9 with the existing data-loss histories. An acknowledged ID
 that later names a different object is identity aliasing, not loss, and the original non-reuse guarantee stays as it
 is (Codex, ID-A).
+
+Revision 3 answers ID-B. The WAL check proposed in revision 2, L1(b), is withdrawn for replicated groups: it cannot be
+made sufficient, because the evidence it reads may never reach the node (C7-C9) or may be reclaimed. The lease
+authority becomes the only source of non-reuse there: **every start as primary and every promotion mints only from a
+block the authority has just given** (section 7.4, with a proof and an emulation run against the unchanged engine).
+Architectural acceptance and implementation verification stay separate: no mechanism is built, AFR-G-01 is not
+verified, and **B3d stays UNRESOLVED** until an implementation passes the test that reproduced it (obligation I-1).
 
 Scope: item 4 of cody's 2026-12-11 review (the residual ObjectID lease problem left open by PR #257). AFR-R-33 and
 U-7 are other threads; U-7 appears only where it touches this item (section 5).
@@ -20,16 +27,16 @@ Two decisions, kept apart as Codex asked.
 
 | Field | Decision 1: what a non-OK create answer carries | Decision 2: uniqueness of acknowledged IDs across failover and metadata rollback |
 |---|---|---|
-| Severity | MEDIUM for conforming clients (`docs/S1_ADMISSION.md` already tells them to ignore a non-OK answer's ID); HIGH as a class, because C3 and C4 need no fault | **HIGH**: an ID returned with OK later names a different object (C7-C9, B3d). Identity aliasing, distinct from loss |
-| Verified (ran) | Rust C1, C2; C++ C1-C6, each 3 of 3 runs; controls K1, K3 distinct | C++ C7-C9 reissue OK IDs without lease blocks; with lease blocks B4, B7, B8, B9 are distinct; **new:** inside a lease block a lost superblock write makes the restart abort on "minted twice" (B3) or silently re-mint the ID of a deleted acknowledged object (B3d), while the same history without blocks is safe (K3, K3d). Real witness quorum: `tests/test_control.py` passes on this tree (the promoted member gets a fresh, disjoint block). Each 3 of 3 runs |
+| Severity | MEDIUM for conforming clients (`docs/S1_ADMISSION.md` already tells them to ignore a non-OK answer's ID); HIGH as a class, because C3 and C4 need no fault | **HIGH**: an ID returned with OK later names a different object (C7-C9, B3d). Identity aliasing, distinct from loss. B3d stays UNRESOLVED |
+| Verified (ran) | Rust C1, C2; C++ C1-C6, each 3 of 3 runs; controls K1, K3 distinct | C++ C7-C9 reissue OK IDs without lease blocks; with lease blocks B4, B7, B8, B9 are distinct; **new:** inside a lease block a lost superblock write makes the restart abort on "minted twice" (B3) or silently re-mint the ID of a deleted acknowledged object (B3d), while the same history without blocks is safe (K3, K3d). Real witness quorum: `tests/test_control.py` passes on this tree (the promoted member gets a fresh, disjoint block). **Rev 3:** the proposed rule emulated on the unchanged engine (blocks of exactly the shard count): L3, L3d, L4-L9, P2, E1 distinct; authority unreachable: start (A1) and promotion (A2) refused. Each 3 of 3 runs |
 | Verified (read) | every path that returns a minted ID on a non-OK answer (section 3) | the rebase is skipped inside a block (`engine.cpp:1223`); every promotion takes a fresh block when blocks are configured (`engine.cpp:1370-1406`); `snc_witness` always runs the `leases` machine (`snc_witness.cpp:244-273`), but `snc_server` asks for blocks only with `--control` (`tools/control.h:247`); `--witness` gates the degrade (`snc_server.cpp:630`) |
 | Inference, not run | H8 (in-doubt `E_FENCED`, same mechanism as C3) | the B cases used a stand-in for the `leases` machine; the real quorum was run only through `test_control.py` |
-| Recommendation | **M1**: a create answer carries a non-null ObjectID only with status OK | **L1, a lease authority independent of the data** (section 7): (a) every replicated group mints only from lease blocks taken from its witness quorum's `leases` machine, and a promotion without a fresh block is refused (already so with `--control`); (b) when recovery finds in the WAL a lease at or above the superblock's `next_lease`, it takes a fresh block; (c) a replicated group with no lease authority refuses promotion |
+| Recommendation | **M1**: a create answer carries a non-null ObjectID only with status OK | **L1, the lease authority as the only source of non-reuse** (sections 7.2, 7.4): (a) every replicated group mints only from blocks given by its witness quorum's `leases` machine; (b) every start as primary and every promotion takes a fresh block before its first mint, and fails if it cannot get one; (c) a replicated group with no lease authority is refused. No local evidence (superblock, WAL, checkpoint) is consulted for it |
 | Owner / lane | cody (contract direction), Codex review; Rust change in the Rust lane; C++ after B1 closes or by explicit authorization | same |
-| Verification | the ignored Rust tests (expected-failure evidence today) rewritten to the M1 rule; C++ C1-C6 show null IDs on refusals; K1-K3 stay distinct; differential test updated | C7-C9 and C3/C4 rerun in a witness-pair configuration with blocks: distinct; B3/B3d: distinct, no abort; a promotion with the quorum unreachable is refused; preserved C1-C9 and controls |
+| Verification | the ignored Rust tests (expected-failure evidence today) rewritten to the M1 rule; C++ C1-C6 show null IDs on refusals; K1-K3 stay distinct; differential test updated | obligations I-1 to I-5 (section 7.4): B3, B3d, C1-C9 and P2 rerun against the implementation, distinct and no abort; A1, A2 refused; preserved C1-C9 and controls |
 | Dependencies | none; independent of U-7 (section 5) | none on D-02 or D-06; R-23 (term and epoch rollback) stays open. Interacts with m = 2 and G-31 conformance (section 6) |
-| Cost | one field set to null | one Paxos round per promotion (already paid with `--control`) and one per node start whose block is absent or used up (a 2^16 block lasts 2^16 / shards starts); a group cannot promote while its witness quorum is unreachable (it cannot promote safely today either) |
-| Decision for cody | adopt M1 (yes/no) | adopt L1 as the direction for acknowledged-ID uniqueness (yes/no); keep AFR-G-01 unweakened |
+| Cost | one field set to null | one Paxos round per start as primary and per promotion; a primary cannot start, and a standby cannot be promoted, while the witness quorum is unreachable; the lease space lasts more than 2^50 starts at 4 shards |
+| Decision for cody | adopt M1 (yes/no) | adopt L1 (revision 3) as the direction (yes/no); keep AFR-G-01 unweakened and unverified until I-1 to I-5 pass |
 
 ## 1. What the corpus already says
 
@@ -82,6 +89,14 @@ comes from an **OK** answer; later a successful create gets ID Y.
 | B9 | C9 with lease blocks | — | distinct |
 | B3 | K3 with lease blocks | — | **the first create after the restart aborts the node** (`ObjectID minted twice`, the duplicate check at `shard.cpp:732-735`) |
 | B3d | K3d with lease blocks | — | **Y = X**: the ID of a deleted, acknowledged object is minted again, so a stale handle that must answer `E_NOT_FOUND` (spec section 1) names a new object |
+| P1 | promotion in place, the new primary acknowledges Y1, the promotion's superblock commit is lost, restart as primary (the role file says primary) mints Y2; lease blocks | — | distinct |
+| P0 | control: P1 without blocks | — | distinct |
+| E0 | control: an acknowledged object deleted, then the node's whole directory replaced by a fresh one of the same space; no blocks | — | **Y = X** (only local evidence existed) |
+| L5, L6, L3, L3d, L4, L7, L8, L9 | as C5, C6, B3, B3d, C4, C7, C8, C9, with the proposed rule emulated: blocks of exactly the shard count, so every start as primary and every promotion takes a fresh block (section 7.4) | — | distinct, no abort |
+| P2 | P1 with the rule emulated | — | distinct |
+| E1 | E0 with the rule emulated | — | distinct |
+| A1 | the authority unreachable when a node starts as primary | — | start refused: "no mint lease block from the control plane" |
+| A2 | the authority unreachable at promotion | — | promotion refused, nothing changed |
 | control | Rust: refused create, clean restart | distinct | — |
 
 Notes:
@@ -197,36 +212,14 @@ lease the old primary minted from. Local evidence (the superblock, the WAL) can 
 
 | | Mechanism | Closes | Leaves | Cost / format | Verdict |
 |---|---|---|---|---|---|
-| **L1** | lease authority: (a) every replicated group mints only from blocks taken from its witness quorum's `leases` machine; every promotion takes a fresh block first, and is refused without one; (b) when recovery finds in the WAL a lease at or above the superblock's `next_lease` (the superblock rolled back), it takes a fresh block before minting; (c) a replicated group with no witnesses refuses promotion | H4-H7 for OK IDs (B4, B7-B9; K2), H2/H3 inside blocks (B3, B3d: by (b), INF until run) | H11 (file-set restore older than the block; outside the model) | one Paxos round per promotion and per exhausted block; no format change (`lease_lo`, `lease_hi` and `LEASES TAKE` exist); (b) is a few lines in recovery | **recommended** |
+| **L1** | the authority as the only source: (a) every replicated group mints only from blocks given by its witness quorum's `leases` machine; (b) every start as primary and every promotion takes a fresh block before its first mint, and fails without one; (c) a replicated group with no authority is refused | H2-H8 for a replicated group, acknowledged or not (emulated: L3-L9, P2, E1), independent of any local evidence | standalone nodes (no authority; section 7.5); F9 and H11 | one Paxos round per primary start and per promotion; no format change; with the shipped engine the rule is a block size of exactly the shard count (section 7.4) | **recommended** |
+| L1(b) rev 2 | rev 2's WAL check: take a fresh block when the WAL holds a lease at or above the recorded `next_lease` | B3, B3d under one lost or damaged superblock write | needs every lease's evidence on this node: false for C7-C9; a node that never minted in the lost block passes the check | a few lines in recovery | **withdrawn** (ID-B) |
 | L2 | persistent reservation history: log or replicate each lease reservation (a WAL record before minting, or the lease in the replication hello) | H4 | H5 (an async or degraded standby never receives it), H6 (lost with the data); B3d unchanged | WAL or wire format change; every reservation would have to wait for the standby, which a degraded group lacks | no |
 | L3 | fail-closed promotion: refuse to promote a standby that may lack an acknowledged create | H5, H6 only if the loss can be detected | a standby cannot know what it never received; the witness compares no LSNs (P5); D-02 has no watermark yet | needs D-02 and a protocol change | no: it trades availability for a check nobody can perform today |
 | L4 | skip ahead at every promotion by a fixed margin (FoundationDB-style) | H4 when the old primary restarted fewer times than the margin | no bound exists on unreplicated restarts; H5, H6 aliasing stays possible | none | no: not provable |
-| L5 | the four-slot node record (D-02 design direction) | H2, H3 for every metadata field | H4-H7 | format change, under HOLD | stays the R-23 answer for term and epoch; complements L1(b), not needed by it |
+| L5 | the four-slot node record (D-02 design direction) | H2, H3 for every metadata field | H4-H7 | format change, under HOLD | stays the R-23 answer for term and epoch; not needed by L1 |
 
-Why L1 holds [INF; premises FACT-SRC or FACT-RUN as cited]:
-1. Blocks from the quorum are disjoint from every block anyone was ever given (Paxos on `next N`, tagged proposals,
-   `snc_witness.cpp:252-273`; `test_control.py`).
-2. A promotion mints only from a block taken after the old primary's last block (`engine.cpp:1370-1406`, base =
-   `block_lo`), so nothing the old primary minted, acknowledged or not, received or not, can be minted again by the
-   new one. This does not depend on what the standby holds, so it covers async, m = 1, degraded and outside-the-set
-   promotions and a media fault on the survivor alike (B4, B7, B8, B9).
-3. A node's own restarts stay inside its block; with (b), a rolled-back superblock cannot lead to minting under any
-   lease still in the WAL, whether in the same block (B3, B3d) or in a newer block whose take was lost. What a lost
-   superblock write can still rewind is a lease with no WAL record: M1 returned none of its IDs, and no OK answer
-   named one (an OK create is in the local WAL first, `shard.cpp:784`; a lost WAL tail is D-02's problem, H10).
-4. UNRESOLVED, read only: a promotion's superblock write lost before the new primary minted anything. The role file
-   already says primary (`engine.cpp:1339` runs before the commit at `:1406`), so the node restarts as a primary with
-   the standby's old lease fields. If those name no block, startup takes a fresh one (`engine.cpp:1066-1069`); what a
-   seeded standby's lease fields hold was not checked.
-
-What L1 does not cover: a restored file set or VM snapshot older than the current block, together with the witness
-quorum's own state (F9, a witness that loses its acceptor state, is excluded the same way, `docs/PAXOS_BALLOTS.md` section 6); H11 generally.
-
-Cost [INF]: one Paxos round on the witness quorum per promotion (already paid in `--control` mode) and per node start
-whose block is absent or used up. A block is 2^16 leases and a start uses one per shard, so with 4 shards a node takes
-a new block about every 16,000 restarts. A group whose quorum is unreachable cannot promote; it cannot promote safely
-today either (R2′). Standalone nodes (no replica) need no authority: for them only H2 and H3 apply, which the WAL
-rebase and M1 already cover.
+See 7.4 for why L1 holds and what it costs.
 
 Prior art for L1 [FACT-EXT]: ZooKeeper prefixes every transaction ID with the leader's epoch (`ZxidUtils.makeZxid`,
 `epoch << 32 | counter`, `ZxidUtils.java:29-30`), and a new leader starts at an epoch above every epoch a quorum
@@ -234,10 +227,10 @@ accepted (`Leader.getEpochToPropose`, `Leader.java:1462-1495`; `zk.setZxid(makeZ
 `apache/zookeeper` master as fetched 2026-12-11). A new leader's IDs therefore never collide with an old leader's, even when the
 old leader's last proposals were lost. Kafka's producer ID blocks (7.3, item 3) are the same idea with blocks.
 
-PROPOSED wording (not applied): AFR-G-02 gains: "In a replicated group, every lease is taken from the group's lease
-authority (its witness quorum) before it is used; a promotion takes a fresh one first, or does not happen. Recovery
-that finds a lease at or above the recorded next lease takes a fresh block before minting." AFR-G-01 keeps "never reused within a
-space, whether or not the object was deleted", with no exception for loss.
+PROPOSED wording (not applied): AFR-G-02 gains: "In a replicated group, a node mints only from a block of leases that
+the group's lease authority gave it since it last started as primary or was promoted; without one it does not start
+as primary and is not promoted." AFR-G-01 keeps "never reused within a space, whether or not the object was deleted",
+with no exception for loss.
 
 ### 7.3 Prior art (primary sources)
 
@@ -266,6 +259,105 @@ space, whether or not the object was deleted", with no exception for loss.
 
 Nothing here was copied; the comparison only checks which class each mechanism belongs to.
 
+### 7.4 Why L1 holds (answer to ID-B)
+
+Definitions. A *mint epoch* begins when a node starts as primary or is promoted, and ends when the process stops,
+crashes or is withdrawn. A *mint* is `Minter::next()`: ID = (lease, sequence).
+
+Premises:
+- **A1, disjoint blocks** [FACT-SRC]: the authority returns a block only after its Paxos proposal of `next N` is
+  chosen, and each chosen value starts where the previous one ended (`snc_witness.cpp:252-273`; F8 approved,
+  `docs/PAXOS_BALLOTS.md`). Two returns never overlap, to the same node or to different ones. This holds only while
+  F9 stays excluded (no witness loses or rolls back its acceptor state).
+- **A2, counter leases below blocks** [FACT-SRC, INF]: blocks start at 2^32 (`kFirstBlockLease`); a space minted from
+  its own counter before blocks used fewer than 2^32 leases. This does not cover a node that runs **without** blocks
+  after blocks were in use: a seeded standby's rebase and checkpoint raise `next_lease` to `max_seen + 1`
+  (`engine.cpp:1223-1228`, `:1533`), inside the authority's range, so such a node started or promoted without
+  `lease_blocks` would mint in others' blocks. Nothing refuses that today; I-3 must (review C). The in-memory mode
+  ignores `lease_blocks` (`engine.cpp:682-690`); `snc_server` refuses `--control` without a data directory
+  (`snc_server.cpp:684`), the Engine API does not.
+- **A3, a standby mints nothing** [FACT-SRC]: the mint sites are `create` (`shard.cpp:360`, refused on a standby at
+  `:358`), `record_session` (`:1218`, reached only from client writes, refused on a standby or withdrawn primary at
+  `:542`, `:551-555`, and from `run_create`, whose requests come only from a guarded `create`), and
+  `write_slot_state` (`:3608`, every caller guarded: `:3781`, `:3916`, `:3958`, `:3990`, `:4156`). One window rests
+  on another mechanism: between `rt_->start` (`engine.cpp:1083`) and `set_replication` (`:1233`) a standby's shards
+  are not yet flagged as standby, and nothing mints only because operations are refused until the engine is RUNNING
+  (review C).
+- **A4, one epoch mints distinct IDs** [FACT-SRC]: each shard mints from one lease with a 64-bit sequence that only
+  grows in memory (`object_id.h:51-61`); the shards' leases are `base + shard` (`engine.cpp:68`, `:1422`); with
+  blocks, the in-run rebase (`engine.cpp:1228`) never runs (`lease_hi != 0`).
+- **Rule (b)**: before an epoch's first mint, all its shards' leases lie in a block the authority returned for that
+  epoch.
+
+Claim: two mints in groups that share one authority never produce the same ID, whatever happened to any node's
+superblock, WAL, checkpoint or directory, and whatever a standby missed.
+
+Proof [INF]: let two mints have IDs (l1, s1) and (l2, s2). In the same epoch, the same shard gives distinct sequence
+numbers and different shards distinct leases (A4). In different epochs, l1 and l2 lie in blocks returned for
+different epochs, which are disjoint (A1, rule (b)). Mints before blocks used leases below 2^32 (A2). A standby
+contributes no mints (A3). No step reads local state, so no loss of local state can break it. ∎
+
+Codex's five cases:
+
+| Case | Why no reuse | Evidence |
+|---|---|---|
+| a live object created under a lease whose superblock reservation was lost | the restart is a new epoch: a fresh block | L3 distinct, no abort (B3 aborts today) |
+| an acknowledged object later deleted | the same; deletion is irrelevant, nothing is read | L3d distinct (B3d reuses today) |
+| an object whose earlier WAL records were reclaimed after a checkpoint | the proof reads no WAL or checkpoint | E1: every local trace removed (stronger than reclaim), distinct; E0 without the authority reuses. A real reclaim was not run |
+| a node restarting after a failed or interrupted promotion | a promotion that gets no block changes nothing and the node stays a standby (A3); one that got a block and crashed starts a new epoch later, with another block | A2 refused; P2 distinct (P1, P0 too) |
+| a node that cannot reach its authority | no block, no epoch: it does not start as primary and is not promoted. A running primary needs no authority | A1, A2 refused |
+
+The emulation [FACT-SRC, INF]: the shipped engine takes a block at start only when it has none or has used it up
+(`engine.cpp:1066-1069`). Every write that sets the lease fields leaves `next_lease` at the block's end
+(`engine.cpp:1071-1073`, `:1398-1406`, `:1968`) or no block at all (`seed.cpp:269`). So with blocks of exactly the
+shard count, every start as primary and every promotion takes a fresh block, whatever the shard count was before.
+The L, P2, A and E runs are therefore rule (b) on the unchanged engine, with a stand-in authority. They are evidence
+for the design, **not verification of an implementation**.
+
+Attempts to break it:
+- The rolled-back superblock names an older block that still has room: impossible under the emulated rule (every
+  stored block is used up), and irrelevant under the real rule, which never reuses a stored block.
+- A seeded standby's shards hold the primary's `next_lease` (`seed.cpp:131`, `:269`; `engine.cpp:68`), a lease that
+  lies in someone's block. This is safe only because of A3, so A3 becomes obligation I-4.
+- Two primaries at once: each has its own block, so IDs stay distinct. The divergent data is R2′'s concern.
+- A block answer is lost and the node asks again: the first block is never used, which wastes space and nothing else.
+- A witness loses or restores its acceptor state (F9), or the whole cluster, witnesses included, is restored from an
+  older snapshot: blocks can repeat. **Residual**, excluded on the same terms as terms and placement.
+- Objects migrate between groups and keep their IDs; the destination mints only from its own blocks (A1).
+- The lease space runs out: the authority answers NO, so the node fails closed (`snc_witness.cpp:264`).
+- An Engine configured with `cluster` but no `lease_blocks` (review A): rule (c) refuses it.
+
+Unresolved: A3 is read, not tested; the emulation ran with one shard only; A2's bound (not checked on any deployed
+space); the rule with real witnesses and `snc_server` (they ask for 2^16 leases, `tools/control.h:115`, so the
+emulation could not use them); H8.
+
+Implementation obligations (none authorized; C++ after B1 or with cody's yes):
+- **I-1** B3 and B3d, unchanged, rerun against the implementation: distinct, no abort. **B3d stays UNRESOLVED until
+  then.**
+- **I-2** every start as primary and every promotion takes a fresh block. Either `snc_server` asks for blocks in
+  every replicated mode (today only with `--control`, `tools/control.h:247`) and takes exactly what an epoch needs,
+  or the engine always takes a block at start. Which one is the implementation's choice.
+- **I-3** a replicated configuration with no lease authority is refused at start, as is any start or promotion
+  without blocks of a directory that ever held one or was seeded (A2 gap).
+- **I-4** a test that a standby mints nothing, on every path, including the window before replication is set (A3).
+- **I-5** A1 and A2 stay fail-closed; C1-C9, the L, P and E cases, and the controls rerun against the
+  implementation, once with real witnesses.
+
+Cost [INF]: one Paxos round per start as primary and per promotion. A primary cannot restart while its witness quorum
+is unreachable; today it can if its held block has room. That is the availability this rule spends. At 4 shards, the
+lease space (2^56 - 2^32) lasts more than 2^50 starts.
+
+### 7.5 Standalone nodes (no replica, no authority)
+
+L1 does not apply to them. They rely on M1 and the recovery rebase over every WAL record: Rust takes the maximum over
+all replayed records (`shard.rs:120-131`); C++ does the same without blocks, deletes included (K3d). Argument [INF],
+under the fault model (one lost or damaged superblock write): the copies alternate, so the recovered copy is the
+generation just before the newest write. Leases that only the newest write reserved were minted after it. No
+checkpoint commit followed it, because such a commit is itself a later write, and the rollback would then land at or
+after the reservation. So none of their records was reclaimed, and the rebase sees every ID minted under them that an
+OK answer named. Evidence: K3, K3d, and Rust `tests/shard.rs:252`. Beyond the fault model (E0: the directory lost) a
+standalone node reuses IDs, but it has then lost the whole space.
+
 ## 8. What was run and what was read
 
 - Revision 1: two independent falsification reviews (Opus subagents, briefed to break the claims): review A found C8,
@@ -276,7 +368,11 @@ Nothing here was copied; the comparison only checks which class each mechanism b
 - Ran: the Rust tests (3 tests; the 2 ignored ones fail as expected; `cargo fmt --check` and `cargo clippy
   --all-targets --release -D warnings` clean); the C++ repro, three full runs; `test_control.py` once. All
   `/tmp/snc-*` directories removed after the runs.
-- Not run: H8; L1 point 4; L1(b) (it is a proposed change); C3-C9 in a real witness-pair configuration with blocks (`snc_server`
-  does not ask for blocks without `--control`, so that configuration does not exist yet); a slot move in an Engine
+- Revision 3 (Codex's ID-B): added P0-P2, A1, A2, E0, E1 and the L cases (section 7.4), three full runs; withdrew
+  rev 2's L1(b). Review C (an independent Opus subagent, briefed to break 7.4 and 7.5) found no break; it reran the
+  repro once (identical) and found the A2 gap, the A3 start window and stale line numbers, all folded into 7.4.
+- Not run: H8; an actual checkpoint reclaim (dominated by E1); any implementation of L1 (I-1 to I-5); C3-C9 in a real
+  witness-pair configuration with blocks (`snc_server` does not ask for blocks without `--control`, so that
+  configuration does not exist yet); a slot move in an Engine
   configured with `cluster` but no `lease_blocks` (review A: nothing refuses it, but the shipped server sets blocks
   whenever slots can move, `tools/control.h:247`; UNRESOLVED); any R640 work.

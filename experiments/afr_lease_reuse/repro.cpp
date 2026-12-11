@@ -4,6 +4,7 @@
 // Each case: a refused create reports ID X (K1: a created one); later a successful create gets ID Y.
 // REUSED means Y == X.
 #include <csignal>
+#include <exception>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -21,14 +22,17 @@ using namespace snc; using namespace snc::account; using namespace snc::test;
 const Uuid kUuid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 u16 g_port = 0;
 std::string g_blocks;  // non-empty: control-plane lease blocks, handed out from a counter in this file
+u64 g_block_size = 65536;  // = n_shards (1): every start as primary uses its whole block, so the next takes a fresh one
+bool g_authority_down = false;
 
-// Stands in for the control plane's leases machine: disjoint blocks of 2^16 from 2^32 up, never repeated.
+// Stands in for the control plane's leases machine: disjoint blocks from 2^32 up, never repeated.
 bool take_block(u64 want, u64& lo, u64& hi) {
+  if (g_authority_down) return false;
   u64 n = 0;
   { std::ifstream f(g_blocks); f >> n; }
   { std::ofstream f(g_blocks, std::ios::trunc); f << n + 1; }
-  lo = (u64{1} << 32) + n * 65536; hi = lo + 65536;
-  return want <= 65536;
+  lo = (u64{1} << 32) + n * 65536; hi = lo + g_block_size;
+  return want <= g_block_size;
 }
 
 Engine::Config config(const std::string& dir, bool init) {
@@ -184,6 +188,75 @@ void failover(const char* name, bool in_place, bool control, Gap gap = Gap::NONE
   (void)!std::system(("rm -rf " + pd + " " + sd).c_str());
 }
 
+// P: the promotion's own superblock commit is lost after the new primary acknowledged Y1; the role
+// file already says primary, so the node restarts as one and mints Y2. down: the lease authority is
+// unreachable at the promotion, which must then not happen.
+void lost_promotion(const char* name, bool down = false) {
+  std::string pd = tmp("pp"), sd = tmp("ps");
+  int out[2]; CHECK_EQ(::pipe(out), 0);
+  int ready[2]; CHECK_EQ(::pipe(ready), 0);
+  pid_t sb = ::fork(); CHECK(sb >= 0);
+  if (sb == 0) {
+    sigset_t set; sigemptyset(&set); sigaddset(&set, SIGUSR1); pthread_sigmask(SIG_BLOCK, &set, nullptr);
+    Engine::Config c = config(sd, true); c.standby = true; c.standby_host = "127.0.0.1"; c.replica_port = g_port;
+    ObjectID xy[2];
+    {
+      Engine e(c); e.start(); char k = 1; if (::write(ready[1], &k, 1) != 1) _exit(3);
+      int sig = 0; sigwait(&set, &sig);
+      std::string a = slurp(sd + "/superblock.a"), b = slurp(sd + "/superblock.b");
+      g_authority_down = down;
+      try { e.promote(); } catch (const std::exception& ex) {
+        std::printf("%s: promotion REFUSED (%s)\n", name, ex.what()); e.stop(); _exit(0);
+      }
+      xy[0] = good(e); e.stop();
+      std::string p = newest(sd); put(p, p.back() == 'a' ? a : b);
+    }
+    { Engine e(config(sd, false)); e.start(); xy[1] = good(e); e.stop(); }
+    if (::write(out[1], xy, sizeof(xy)) != sizeof(xy)) _exit(3);
+    _exit(0);
+  }
+  char k; CHECK_EQ(::read(ready[0], &k, 1), 1);
+  pid_t p1 = ::fork(); CHECK(p1 >= 0);
+  if (p1 == 0) { Engine e(primary(pd, true)); e.start(); good(e); e.stop(); _exit(0); }
+  int st = 0; CHECK_EQ(::waitpid(p1, &st, 0), p1); CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+  ::kill(sb, SIGUSR1);
+  ::close(out[1]);
+  ObjectID xy[2];
+  ssize_t n = ::read(out[0], xy, sizeof(xy));
+  CHECK_EQ(::waitpid(sb, &st, 0), sb); CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+  if (n == (ssize_t)sizeof(xy)) report(name, xy[0], xy[1]);
+  ::close(out[0]);
+  (void)!std::system(("rm -rf " + pd + " " + sd).c_str());
+}
+
+// A: the lease authority is unreachable when a node starts as primary: the start must fail, minting nothing.
+void authority_down_at_start(const char* name) {
+  std::string d = tmp("a");
+  { Engine e(config(d, true)); e.start(); e.stop(); }
+  pid_t c = ::fork(); CHECK(c >= 0);
+  if (c == 0) {
+    g_authority_down = true;
+    try { Engine e(config(d, false)); e.start(); std::printf("%s: STARTED, minted %s\n", name, good(e).to_string().c_str()); e.stop(); }
+    catch (const std::exception& ex) { std::printf("%s: start REFUSED (%s)\n", name, ex.what()); }
+    _exit(0);
+  }
+  int st = 0; CHECK_EQ(::waitpid(c, &st, 0), c);
+  if (!WIFEXITED(st)) std::printf("%s: start ABORTED (signal %d)\n", name, WTERMSIG(st));
+  (void)!std::system(("rm -rf " + d).c_str());
+}
+
+// E: every local trace of X is gone (acknowledged, deleted, then the whole directory replaced by a
+// fresh one of the same space): stronger than any checkpoint reclaim or superblock rollback.
+void evidence_gone(const char* name) {
+  std::string d = tmp("e"); ObjectID x, y;
+  { Engine e(config(d, true)); e.start(); x = good(e, 0);
+    CHECK_EQ(one(e, 0, [&](Completion k, void* ctx) { remove(x, {}, k, ctx); }).r.status, Status::OK); e.stop(); }
+  (void)!std::system(("rm -rf " + d + " && mkdir " + d).c_str());
+  { Engine e(config(d, true)); e.start(); y = good(e); e.stop(); }
+  report(name, x, y);
+  (void)!std::system(("rm -rf " + d).c_str());
+}
+
 int main() {
   register_type();
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -208,8 +281,26 @@ int main() {
   failover("B9 as C9 (lost write on the standby), with lease blocks", false, false, Gap::LOST);
   lost_write("B3 as K3 (acknowledged create in the lost lease), with lease blocks", Minted::CREATED);
   lost_write("B3d as B3, the acknowledged object deleted before the fault", Minted::DELETED);
-  g_blocks.clear();
+  lost_promotion("P1 as above, with lease blocks");
+  // L: the proposed rule, emulated without an engine change: blocks of exactly n_shards leases, so
+  // every start as primary and every promotion mints only from a block the authority just gave.
+  g_block_size = 1;
+  damaged_newest("L5 as C5 (C1), every start a fresh block");
+  lost_write("L6 as C6 (C2), every start a fresh block");
+  lost_write("L3 as B3, every start a fresh block", Minted::CREATED);
+  lost_write("L3d as B3d, every start a fresh block", Minted::DELETED);
+  failover("L4 as C4 (in place), every start a fresh block", true, false);
+  failover("L7 as C7 (async), every start a fresh block", false, false, Gap::ASYNC);
+  failover("L8 as C8 (degraded), every start a fresh block", false, false, Gap::DEGRADE);
+  failover("L9 as C9 (lost write on the standby), every start a fresh block", false, false, Gap::LOST);
+  lost_promotion("P2 promotion commit lost, every start a fresh block");
+  lost_promotion("A2 lease authority unreachable at promotion", true);
+  authority_down_at_start("A1 lease authority unreachable at a start as primary");
+  evidence_gone("E1 all local evidence of an acknowledged, deleted ID gone, every start a fresh block");
+  g_blocks.clear(); g_block_size = 65536;
   lost_write("K3d control: as B3d without lease blocks", Minted::DELETED);
+  lost_promotion("P0 control: P1 without lease blocks");
+  evidence_gone("E0 control: E1 without lease blocks");
 
   (void)!std::system(("rm -rf " + blocks_dir).c_str());
 }
