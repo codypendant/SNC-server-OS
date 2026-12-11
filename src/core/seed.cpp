@@ -130,6 +130,12 @@ void Engine::serve_seed() {
       h.seq = seq;
       h.next_lease = sb_.next_lease;
       h.term = sb_.term;
+      std::memcpy(h.history, sd.history.data(), 16);
+      std::optional<Manifest> m = seq ? read_manifest(cfg_.data_dir, seq) : std::nullopt;
+      bool below_fork = sd.history == Uuid{};
+      for (u16 s = 0; m && s < m->start_lsn.size() && s < sd.forked_through.size(); ++s) {
+        if (m->start_lsn[s] <= sd.forked_through[s]) below_fork = true;
+      }
       if (std::memcmp(req.space_uuid, zero, 16) != 0 &&
           std::memcmp(req.space_uuid, uuid_.data(), 16) != 0) {
         h.status = 1;
@@ -137,11 +143,12 @@ void Engine::serve_seed() {
         h.status = 2;
       } else if (cfg_.seed_gate && !cfg_.seed_gate()) {
         h.status = 3;  // NOT READY not yet on record: the standby retries
+      } else if (below_fork) {
+        h.status = 3;  // catch-up from it would cross a dropped group
       } else {
         // Keep this checkpoint, and the WAL from its start, until the
         // standby has caught up past it (or for an hour).
         ++sd.ckpt_pins[seq];
-        std::optional<Manifest> m = read_manifest(cfg_.data_dir, seq);
         for (u16 s = 0; m && s < sd.wal_pin.size() && s < m->start_lsn.size(); ++s) {
           u64 pin = m->start_lsn[s];
           if (sd.wal_pin[s] == 0 || pin < sd.wal_pin[s]) sd.wal_pin[s] = pin;
@@ -261,6 +268,9 @@ void Engine::seed_fetch() {
   }
   fsync_dir(cdir);
   fsync_dir(dir + "/ckpt");
+  History hist;
+  std::memcpy(hist.id.data(), h.history, 16);
+  write_history(dir, hist);
   // Only now does the directory become a space: a crash before this leaves
   // no superblock, and the next start fetches again.
   Uuid uuid;

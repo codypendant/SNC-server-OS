@@ -4199,3 +4199,17 @@ or source comments.
     a group. The ID is compared in `Hello` and obtained only by seed (or by an empty directory). Every existing standby
     reseeds once at migration. This needs cody's yes for the wire and on-disk additions. Prior art: PostgreSQL timelines,
     Oracle RESETLOGS incarnations.
+
+### 2026-12-11 UTC --- Claude (Claude Code): AFR-R-33 fix implemented on a branch (not merged)
+
+-   **Trigger:** cody's "Yes." (`docs/handoff/AFR_R33_Owner_Decision.md`): rev 3 as a design direction; build it on a
+    branch, merge only after B1 closes. Classified **REFINE** (recovery, catch-up, handshake, seed; new `DIR/history`,
+    `SNCREPL2`, `SNCSEED2`). C++ on main stays pinned for B1.
+-   **What:** one segment walker under both readers (cut groups never shipped; ranges touching one refused);
+    `StreamScan::holes`; a durable random history ID forked when recovery drops a group, compared in `Hello`, carried by
+    the seed; a non-empty standby with no history refuses to start; an empty one adopts. Differences from the design:
+    `docs/AFR_R33_DISPOSITION.md` 5c.
+-   **Evidence:** `test_afr_r33` (C++) and `test_afr_r33_proc` (processes) pass; the process test fails on main; 7 of 7
+    mutations caught. ASan/TSan not run yet.
+-   **Next action:** three-way review, CI, then wait for B1 to close. AFR-R-33 is not called fixed before independent
+    verification; AFR-D-02 stays open.

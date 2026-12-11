@@ -18,7 +18,7 @@ namespace snc {
 // Wire format, little-endian, one TCP connection per seed:
 //   standby -> primary: SeedRequest
 //   primary -> standby: SeedHeader, then per file SeedFile + name + bytes
-inline constexpr char kSeedMagic[8] = {'S', 'N', 'C', 'S', 'E', 'E', 'D', '1'};
+inline constexpr char kSeedMagic[8] = {'S', 'N', 'C', 'S', 'E', 'E', 'D', '2'};
 struct SeedRequest {
   char magic[8];
   u8 space_uuid[16];  // all zero: any space (a new standby)
@@ -27,12 +27,14 @@ struct SeedHeader {
   char magic[8];
   u32 status;         // 0 ok, 1 another space, 2 no checkpoint, 3 not yet: retry
                       // (docs/SYNC_READINESS.md: the primary is first
-                      // recording NOT READY with its witnesses)
+                      // recording NOT READY with its witnesses, or has
+                      // no checkpoint above its last fork yet: AFR-R-33)
   u32 n_files;
   u8 space_uuid[16];
   u64 seq;            // the checkpoint's sequence number
   u64 next_lease;
   u64 term;           // the standby starts in the primary's term
+  u8 history[16];     // and on its history (AFR-R-33)
 };
 struct SeedFile {
   u32 name_len;       // relative to the checkpoint's directory
@@ -45,6 +47,8 @@ struct Engine::Seeding {
   std::map<u64, int> ckpt_pins;     // checkpoints being sent: not deleted yet
   std::vector<u64> deferred;        // checkpoints to delete once unpinned
   std::vector<u64> wal_pin;         // per shard: keep WAL from here (0 = no pin)
+  Uuid history{};                   // all zero: not known yet (a standby's)
+  std::vector<u64> forked_through;  // a seed's checkpoint starts above these
   std::chrono::steady_clock::time_point wal_pin_until{};
   std::atomic<bool> stop{false};
   int listen_fd = -1;

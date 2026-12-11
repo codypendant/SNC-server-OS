@@ -186,6 +186,53 @@ std::vector<u64> list_segments(const std::string& d, u16 stream) {
   return out;
 }
 
+// ---- History -------------------------------------------------------------------------
+
+namespace {
+constexpr char kHistoryMagic[8] = {'S', 'N', 'C', 'H', 'I', 'S', 'T', '1'};
+constexpr std::size_t kHistoryHead = 8 + 16 + 4 + 4;
+}  // namespace
+
+HistoryRead read_history(const std::string& d, History& out) {
+  std::vector<u8> b;
+  if (!read_file(d + "/history", b)) return errno == ENOENT ? HistoryRead::MISSING : HistoryRead::DAMAGED;
+  u32 n = 0, crc = 0;
+  if (b.size() >= kHistoryHead) std::memcpy(&n, b.data() + 24, 4);
+  if (b.size() < kHistoryHead + 4 || n > 65536 || b.size() != kHistoryHead + 8ull * n + 4 ||
+      std::memcmp(b.data(), kHistoryMagic, 8) != 0) {
+    return HistoryRead::DAMAGED;
+  }
+  std::memcpy(&crc, b.data() + b.size() - 4, 4);
+  if (crc != crc32c(b.data(), b.size() - 4)) return HistoryRead::DAMAGED;
+  std::memcpy(out.id.data(), b.data() + 8, 16);
+  out.forked_through.resize(n);
+  std::memcpy(out.forked_through.data(), b.data() + kHistoryHead, 8ull * n);
+  return HistoryRead::OK;
+}
+
+void (*g_debug_write_history)() = nullptr;
+
+void write_history(const std::string& d, const History& h) {
+  if (g_debug_write_history) g_debug_write_history();
+  const u32 n = static_cast<u32>(h.forked_through.size());
+  std::vector<u8> b(kHistoryHead + 8ull * n + 4, 0);
+  std::memcpy(b.data(), kHistoryMagic, 8);
+  std::memcpy(b.data() + 8, h.id.data(), 16);
+  std::memcpy(b.data() + 24, &n, 4);
+  std::memcpy(b.data() + kHistoryHead, h.forked_through.data(), 8ull * n);
+  const u32 crc = crc32c(b.data(), b.size() - 4);
+  std::memcpy(b.data() + b.size() - 4, &crc, 4);
+  const std::string path = d + "/history", tmp = path + ".tmp";
+  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  if (fd < 0 || ::write(fd, b.data(), b.size()) != static_cast<ssize_t>(b.size()) || ::fsync(fd) != 0) {
+    if (fd >= 0) ::close(fd);
+    storage_fatal("cannot write " + tmp);
+  }
+  ::close(fd);
+  if (::rename(tmp.c_str(), path.c_str()) != 0) storage_fatal("cannot rename " + tmp);
+  fsync_dir(d);
+}
+
 // ---- Superblock ------------------------------------------------------------------
 
 Uuid random_uuid() {
@@ -360,13 +407,71 @@ std::optional<Manifest> read_manifest(const std::string& d, u64 seq) {
 
 // ---- Reading -------------------------------------------------------------------------
 
+namespace {
+
+WalRecord record_at(const std::vector<u8>& buf, std::size_t off) {
+  WalRecord r;
+  std::memcpy(&r, buf.data() + off, sizeof(r));
+  return r;
+}
+
+// Both readers walk segments here, so catch-up never ships a group recovery
+// drops (AFR-R-33).
+class SegmentWalk {
+ public:
+  SegmentWalk(const std::vector<u8>& buf, u64 expected) : buf_(buf), expected_(expected) {}
+  // false at the end, with `group` holding any group cut off there.
+  bool next_group(std::vector<std::size_t>& group) {
+    group.clear();
+    while (off_ + sizeof(WalRecord) <= buf_.size()) {
+      const u32 len = check_record(buf_.data() + off_, buf_.size() - off_);
+      if (len == 0) {
+        // A whole zero block is the unwritten rest of the segment: flushes
+        // are block-padded and only one is in flight per stream, so nothing
+        // written can follow it.
+        if (off_ % kBlock == 0 && all_zero(buf_.data() + off_, std::min(off_ + kBlock, buf_.size()) - off_)) break;
+        // Zero padding to the end of a flushed block: skip to the next block.
+        const std::size_t block_end = (off_ / kBlock + 1) * kBlock;
+        if (!all_zero(buf_.data() + off_, std::min(block_end, buf_.size()) - off_)) {
+          torn_ = true;
+          break;
+        }
+        off_ = block_end;
+        continue;
+      }
+      const WalRecord r = record_at(buf_, off_);
+      if (expected_ != 0 && r.lsn != expected_) {
+        torn_ = true;  // hole: the rest of this segment was never acknowledged
+        break;
+      }
+      expected_ = r.lsn + 1;
+      group.push_back(off_);
+      off_ += len;
+      // One op's records are flushed together, so a group never spans segments.
+      if (!(r.flags & kRecGroupNext)) return true;
+    }
+    off_ = buf_.size();
+    return false;
+  }
+  bool torn() const { return torn_; }
+  u64 expected() const { return expected_; }
+
+ private:
+  const std::vector<u8>& buf_;
+  std::size_t off_ = kBlock;
+  u64 expected_;
+  bool torn_ = false;
+};
+
+}  // namespace
+
 StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uuid& uuid,
                        const RecordFn& fn) {
   StreamScan out;
   std::vector<u64> segs = list_segments(d, stream);
   u64 expected = 0;  // next LSN the stream must continue with; 0 = not started
   std::vector<u8> buf;
-  std::vector<std::size_t> group;  // offsets of an atomic group's records read so far
+  std::vector<std::size_t> group;
   for (std::size_t si = 0; si < segs.size(); ++si) {
     // Covered entirely by the checkpoint (the next segment starts at or
     // before from_lsn): not read. Deleted after the next checkpoint anyway.
@@ -383,55 +488,31 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
     if (expected != 0 && h.first_lsn != expected) {
       storage_fatal("WAL gap before segment (spec C4): " + path);
     }
-    std::size_t off = kBlock;
-    while (off + sizeof(WalRecord) <= buf.size()) {
-      u32 len = check_record(buf.data() + off, buf.size() - off);
-      if (len == 0) {
-        // A whole zero block is the unwritten rest of the segment: flushes
-        // are block-padded and only one is in flight per stream, so nothing
-        // written can follow it.
-        if (off % kBlock == 0 && all_zero(buf.data() + off, std::min(off + kBlock, buf.size()) - off)) {
-          break;
-        }
-        // Zero padding to the end of a flushed block: skip to the next block.
-        std::size_t block_end = (off / kBlock + 1) * kBlock;
-        if (!all_zero(buf.data() + off, std::min(block_end, buf.size()) - off)) {
-          ++out.torn_tails;
-          break;
-        }
-        off = block_end;
-        continue;
+    SegmentWalk w(buf, expected);
+    while (true) {
+      const bool whole = w.next_group(group);
+      if (group.empty()) break;
+      if (out.last_lsn == 0 && from_lsn > 0 && record_at(buf, group.front()).lsn > from_lsn) {
+        storage_fatal("WAL missing records before " + path);
       }
-      WalRecord r;
-      std::memcpy(&r, buf.data() + off, sizeof(r));
-      if (expected == 0) {
-        if (from_lsn > 0 && r.lsn > from_lsn) storage_fatal("WAL missing records before " + path);
-      } else if (r.lsn != expected) {
-        ++out.torn_tails;
-        break;  // hole: the rest of this segment was never acknowledged
+      const WalRecord last = record_at(buf, group.back());
+      out.last_lsn = last.lsn;
+      out.last_crc = last.crc32c;
+      if (!whole) {
+        for (std::size_t at : group) out.holes.push_back(record_at(buf, at).lsn);
+        break;
       }
-      expected = r.lsn + 1;
-      out.last_lsn = r.lsn;
-      out.last_crc = r.crc32c;
-      if (r.lsn >= from_lsn) {
-        // One op's records are flushed together, so a group never spans
-        // segments: hold its records until the last one is read.
-        group.push_back(off);
-        if (!(r.flags & kRecGroupNext)) {
-          for (std::size_t at : group) {
-            WalRecord g;
-            std::memcpy(&g, buf.data() + at, sizeof(g));
-            if (out.first_lsn == 0) out.first_lsn = g.lsn;
-            ++out.records;
-            out.bytes += g.total_len;
-            fn(g, buf.data() + at + sizeof(WalRecord));
-          }
-          group.clear();
-        }
+      for (std::size_t at : group) {
+        const WalRecord g = record_at(buf, at);
+        if (g.lsn < from_lsn) continue;
+        if (out.first_lsn == 0) out.first_lsn = g.lsn;
+        ++out.records;
+        out.bytes += g.total_len;
+        fn(g, buf.data() + at + sizeof(WalRecord));
       }
-      off += len;
     }
-    group.clear();  // cut off by a torn tail or the end of the stream
+    if (w.torn()) ++out.torn_tails;
+    expected = w.expected();
   }
   return out;
 }
@@ -444,6 +525,7 @@ bool read_stream_range(const std::string& d, u16 stream, u64 from_lsn, u64 to_ls
   std::vector<u64> segs = list_segments(d, stream);
   u64 next = from_lsn;
   std::vector<u8> buf;
+  std::vector<std::size_t> group;
   for (std::size_t si = 0; si < segs.size() && next < to_lsn; ++si) {
     if (si + 1 < segs.size() && segs[si + 1] <= next) continue;  // all before `next`
     if (segs[si] > next) return false;  // the segment holding `next` is gone
@@ -453,28 +535,22 @@ bool read_stream_range(const std::string& d, u16 stream, u64 from_lsn, u64 to_ls
     if (buf.size() < kBlock) return false;
     std::memcpy(&h, buf.data(), sizeof(h));
     if (!header_ok(h, kWalMagic, stream, uuid)) return false;
-    std::size_t off = kBlock;
-    u32 skipped = 0;
-    while (off + sizeof(WalRecord) <= buf.size() && next < to_lsn) {
-      if ((++skipped & 1023) == 0 && stopped()) return false;
-      u32 len = check_record(buf.data() + off, buf.size() - off);
-      if (len == 0) {
-        // Block padding after a flush; anything else ends what is written.
-        std::size_t block_end = (off / kBlock + 1) * kBlock;
-        if (off % kBlock != 0 && all_zero(buf.data() + off, std::min(block_end, buf.size()) - off)) {
-          off = block_end;
-          continue;
-        }
-        break;
+    SegmentWalk w(buf, 0);
+    u32 seen = 0;
+    while (next < to_lsn) {
+      const bool whole = w.next_group(group);
+      if ((seen += static_cast<u32>(group.size())) >= 1024) {
+        seen = 0;
+        if (stopped()) return false;
       }
-      WalRecord r;
-      std::memcpy(&r, buf.data() + off, sizeof(r));
-      if (r.lsn > next) return false;  // a hole
-      if (r.lsn == next) {
-        if (!fn(buf.data() + off, len)) return false;  // the caller stopped
+      for (std::size_t at : group) {
+        const WalRecord r = record_at(buf, at);
+        if (r.lsn < next || r.lsn >= to_lsn) continue;
+        if (!whole || r.lsn != next) return false;  // a group recovery drops, or a hole
+        if (!fn(buf.data() + at, r.total_len)) return false;  // the caller stopped
         ++next;
       }
-      off += len;
+      if (!whole) break;
     }
   }
   return next >= to_lsn;

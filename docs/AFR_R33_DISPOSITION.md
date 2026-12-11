@@ -309,6 +309,33 @@ acceptance; (5) full-range and partial-range catch-up. And Codex's R33-B sequenc
 - **N9 (mutation).** Write `DIR/history` after the first replication answer: T9 fails.
 - **N10 (mutation).** Let a non-empty directory adopt the primary's ID at its handshake: T8 and T10 fail.
 
+## 5c. Implementation on branch `claude/project-thread-kpmmea` (not merged; B1 pin)
+
+cody accepted the rev 3 design as a direction on 2026-12-11 (`docs/handoff/AFR_R33_Owner_Decision.md`). The code
+follows it, with these differences, each for review:
+
+- **Fork LSN.** `forked_through[s]` records the **highest** dropped LSN of stream s, not the lowest. A recovery forks only
+  for a hole above it. With the lowest, a directory holding two holes would fork again at every restart.
+- **A history refusal does not mark the standby lost.** `lost_` lasts until the primary restarts, so a reseeded standby
+  could not join without one. The refused standby is retried like any refused link. PO-5 still holds: the standby answers
+  nothing but the refusal, and only an answered `Hello` counts as an acknowledgement. INF: while a refused standby stays
+  refused, the primary retains WAL from its last acknowledgement under the existing retention budget.
+- **Seeds above the fork.** A primary that forked checkpoints before it serves (recovery step 8), so its seeds start above
+  the fork. A seed request for a checkpoint at or below the fork is answered status 3 (retry). That path is reached only by
+  a standby that forked and was then promoted; no test covers it.
+- **Empty standby.** "Empty" means no WAL record and no checkpoint object. A standby's own empty startup checkpoint does
+  not count.
+- **Wire.** `SNCREPL2` (`Hello.history`, HelloAck status 4) and `SNCSEED2` (`SeedHeader.history`). A peer with another
+  magic is answered with a refusal instead of waiting for a longer `Hello`.
+- **Mutations.** N4 does not apply (no `applied_lsn` gate exists). The others are run as: N3 read_stream_range delivers cut
+  groups; N5 `holes` never recorded; N6/N9 the history never written; N8 the handshake skips the comparison; N10 a
+  standby with data and no history starts; plus the seed not writing the history. All seven are caught.
+
+Tests: `tests/test_afr_r33.cpp` (T1, T5, T6, T7, T9, T10) and `tests/test_afr_r33.py` (T2, T3, T4 with the hole's
+segment reclaimed and two primary restarts, T8 reseed, T10 process). The process test fails on main `bafe5575`
+("S installed P's WAL across the dropped group (LSN 5): 3 -> 6") and passes with the fix. The C++ test needs the new
+storage API, so on main it is shown only through the mutations. T2 runs the `later` shape only.
+
 ## 6. Verification requirements
 
 Three-way independent verification, as for every correctness-critical fix: the implementer, an independent reviewer who tries
