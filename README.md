@@ -13,7 +13,7 @@ checked against this prototype by differential testing, not translated from
 it. Performance advantages are treated as hypotheses until measured against
 competent alternatives.
 
-## Status (7 December 2026)
+## Status (11 December 2026)
 
 **What the prototype does** (details and deviations in [docs/STATUS.md](docs/STATUS.md)):
 
@@ -68,8 +68,10 @@ none is decided.
   had a recovery run to compare. **Both pair verdicts are UNRESOLVED**; no PASS, FAIL or
   NARROW is established
   ([review](docs/handoff/TRACK_B_B2_Codex_PR244_Review.md)).
-- **Track B, B1** (durable object execution against PostgreSQL) has not run.
-  It is deferred, not cancelled.
+- **Track B, B1** (durable object execution against PostgreSQL) was resumed
+  by the owner on 2026-12-10
+  ([record](docs/handoff/TRACK_B_B1_Resume_Owner_Decision.md)); no B1 result
+  is reported yet.
 
 The [direction assessment](docs/DIRECTION_COMPARISON_REPORT.md) (PROPOSED)
 reads this as no basis yet for an implementation commitment. The owner
@@ -78,12 +80,18 @@ decisions of 2026-12-07
 implementation work is paused until a time-boxed demand check reports, and
 that check is approved in principle, with its criteria
 ([DEMAND_CHECK_PREREG.md](docs/DEMAND_CHECK_PREREG.md)) still PROPOSED. The
-code, evidence and research stay as they are.
+code, evidence and research stay as they are. On 2026-12-10 the owner lifted
+that pause for B1 and for one ground-up Rust core slice; the demand check is
+unchanged.
 
-**Rust.** The Rust-native production build is accepted in the ADR above. The
-Rust work itself has not started: it begins after architecture stabilization
-and a Rust readiness review, and the C++ prototype keeps to validation,
-correctness fixes and reference maintenance until then.
+**Rust.** The Rust-native production build is accepted in the ADR above. On
+2026-12-10 the owner authorized a ground-up Rust core ahead of the readiness
+review ([record](docs/handoff/RUST_Slice1_Owner_Decision.md)). [rust/](rust)
+holds one shard with execute, WAL, recovery and a wire-protocol server,
+checked against the C++ engine by a differential test; its open items are in
+[rust/README.md](rust/README.md). Further Rust slices wait for the Rust/C++
+comparison plan and the owner's authorization. The C++ prototype stays the
+behavioral reference.
 
 **Durability contract.** The AFR-001 work (`docs/AFR_001_*.md`, TLA+ models in
 [spec/tla](spec/tla)) is docs and models, mostly proposed or conditionally
