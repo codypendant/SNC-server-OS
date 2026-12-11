@@ -1,0 +1,3 @@
+queued 19
+flush_or_fua 1
+by jbd2/sda1-8 1

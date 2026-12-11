@@ -1,0 +1,1 @@
+screen 58936 ops/s  replies 1768080 in 30 s after 10 s  in_doubt 8187

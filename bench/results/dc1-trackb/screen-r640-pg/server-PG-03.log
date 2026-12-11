@@ -1,0 +1,42 @@
+2026-12-11 01:01:04.646 UTC [3556] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-11 01:01:04.646 UTC [3556] LOG:  listening on IPv4 address "127.0.0.1", port 28814
+2026-12-11 01:01:04.649 UTC [3563] LOG:  database system was shut down at 2026-12-11 01:01:04 UTC
+2026-12-11 01:01:04.653 UTC [3556] LOG:  database system is ready to accept connections
+2026-12-11 01:01:28.265 UTC [3561] LOG:  checkpoints are occurring too frequently (24 seconds apart)
+2026-12-11 01:01:28.265 UTC [3561] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-11 01:01:28.265 UTC [3561] LOG:  checkpoint starting: wal
+2026-12-11 01:01:45.360 UTC [3561] LOG:  checkpoint complete: wrote 39477 buffers (3.8%), wrote 726 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=17.042 s, sync=0.006 s, total=17.096 s; sync files=42, longest=0.003 s, average=0.001 s; distance=533053 kB, estimate=533053 kB; lsn=0/3FC0FBA8, redo lsn=0/22000DF0
+2026-12-11 01:01:48.665 UTC [3561] LOG:  checkpoints are occurring too frequently (20 seconds apart)
+2026-12-11 01:01:48.665 UTC [3561] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-11 01:01:48.665 UTC [3561] LOG:  checkpoint starting: wal
+2026-12-11 01:02:03.442 UTC [3561] LOG:  checkpoint complete: wrote 38788 buffers (3.7%), wrote 113 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=14.742 s, sync=0.009 s, total=14.777 s; sync files=5, longest=0.007 s, average=0.002 s; distance=540670 kB, estimate=540670 kB; lsn=0/60BCF5E0, redo lsn=0/43000720
+2026-12-11 01:02:06.995 UTC [3561] LOG:  checkpoints are occurring too frequently (18 seconds apart)
+2026-12-11 01:02:06.995 UTC [3561] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-11 01:02:06.995 UTC [3561] LOG:  checkpoint starting: wal
+2026-12-11 01:02:13.311 UTC [3618] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.312 UTC [3603] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.315 UTC [3595] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.315 UTC [3605] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.315 UTC [3597] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.315 UTC [3599] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.318 UTC [3600] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.318 UTC [3598] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.321 UTC [3594] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.321 UTC [3592] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.321 UTC [3591] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.322 UTC [3602] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.322 UTC [3609] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.324 UTC [3593] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.324 UTC [3589] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.324 UTC [3588] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.325 UTC [3596] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.325 UTC [3601] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.328 UTC [3590] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:02:13.342 UTC [3556] LOG:  received fast shutdown request
+2026-12-11 01:02:13.342 UTC [3556] LOG:  aborting any active transactions
+2026-12-11 01:02:13.354 UTC [3556] LOG:  background worker "logical replication launcher" (PID 3566) exited with exit code 1
+2026-12-11 01:02:13.483 UTC [3561] LOG:  checkpoint complete: wrote 40850 buffers (3.9%), wrote 117 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=6.464 s, sync=0.004 s, total=6.489 s; sync files=7, longest=0.002 s, average=0.001 s; distance=540678 kB, estimate=540678 kB; lsn=0/772F8090, redo lsn=0/640022C8
+2026-12-11 01:02:13.483 UTC [3561] LOG:  shutting down
+2026-12-11 01:02:13.484 UTC [3561] LOG:  checkpoint starting: shutdown immediate
+2026-12-11 01:02:13.696 UTC [3561] LOG:  checkpoint complete: wrote 25656 buffers (2.4%), wrote 5 SLRU buffers; 0 WAL file(s) added, 0 removed, 19 recycled; write=0.206 s, sync=0.001 s, total=0.213 s; sync files=6, longest=0.001 s, average=0.001 s; distance=314327 kB, estimate=518043 kB; lsn=0/772F8108, redo lsn=0/772F8108
+2026-12-11 01:02:13.791 UTC [3556] LOG:  database system is shut down

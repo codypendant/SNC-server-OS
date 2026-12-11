@@ -1,0 +1,14 @@
+PG-01 exit 0 screen 49566 ops/s flush_or_fua 67545
+PG-02 exit 0 screen 49114 ops/s flush_or_fua 65671
+PG-03 exit 0 screen 48526 ops/s flush_or_fua 39913
+PG-04 exit 0 screen 48497 ops/s flush_or_fua 40316
+PG-05 exit 0 screen 57289 ops/s flush_or_fua 45842
+PG-06 exit 0 screen 56513 ops/s flush_or_fua 44033
+PG-07 exit 0 screen 58970 ops/s flush_or_fua 29341
+PG-08 exit 0 screen 58936 ops/s flush_or_fua 28175
+PG-09 exit 0 screen 59789 ops/s flush_or_fua 27246
+PG-10 exit 0 screen 58076 ops/s flush_or_fua 26390
+PG-11 exit 0 screen 60606 ops/s flush_or_fua 17876
+PG-12 exit 0 screen 60101 ops/s flush_or_fua 17900
+COMPLETE
+runner exit 0

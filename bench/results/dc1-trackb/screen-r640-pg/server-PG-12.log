@@ -1,0 +1,99 @@
+2026-12-11 01:12:22.759 UTC [7231] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-11 01:12:22.760 UTC [7231] LOG:  listening on IPv4 address "127.0.0.1", port 31238
+2026-12-11 01:12:22.763 UTC [7239] LOG:  database system was shut down at 2026-12-11 01:12:22 UTC
+2026-12-11 01:12:22.763 UTC [7240] FATAL:  the database system is starting up
+2026-12-11 01:12:22.767 UTC [7231] LOG:  database system is ready to accept connections
+2026-12-11 01:12:39.125 UTC [7237] LOG:  checkpoints are occurring too frequently (17 seconds apart)
+2026-12-11 01:12:39.125 UTC [7237] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-11 01:12:39.125 UTC [7237] LOG:  checkpoint starting: wal
+2026-12-11 01:12:53.225 UTC [7237] LOG:  checkpoint complete: wrote 39544 buffers (3.8%), wrote 725 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=14.033 s, sync=0.009 s, total=14.101 s; sync files=42, longest=0.004 s, average=0.001 s; distance=533065 kB, estimate=533065 kB; lsn=0/3FC79AF8, redo lsn=0/22003DB0
+2026-12-11 01:12:56.058 UTC [7237] LOG:  checkpoints are occurring too frequently (17 seconds apart)
+2026-12-11 01:12:56.058 UTC [7237] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-11 01:12:56.058 UTC [7237] LOG:  checkpoint starting: wal
+2026-12-11 01:13:08.011 UTC [7237] LOG:  checkpoint complete: wrote 38975 buffers (3.7%), wrote 118 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=11.908 s, sync=0.010 s, total=11.953 s; sync files=5, longest=0.006 s, average=0.002 s; distance=540665 kB, estimate=540665 kB; lsn=0/60CF01E0, redo lsn=0/43002458
+2026-12-11 01:13:11.181 UTC [7237] LOG:  checkpoints are occurring too frequently (15 seconds apart)
+2026-12-11 01:13:11.181 UTC [7237] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-11 01:13:11.181 UTC [7237] LOG:  checkpoint starting: wal
+2026-12-11 01:13:26.303 UTC [7393] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.303 UTC [7391] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.304 UTC [7386] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.307 UTC [7383] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.307 UTC [7378] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.316 UTC [7357] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.316 UTC [7310] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.319 UTC [7309] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.319 UTC [7348] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.319 UTC [7336] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.322 UTC [7353] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.322 UTC [7313] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.325 UTC [7332] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.325 UTC [7345] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.325 UTC [7334] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.328 UTC [7338] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.331 UTC [7327] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.331 UTC [7326] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.331 UTC [7320] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.331 UTC [7328] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.334 UTC [7311] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.334 UTC [7307] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.334 UTC [7323] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.334 UTC [7316] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.335 UTC [7324] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.337 UTC [7341] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.337 UTC [7322] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.337 UTC [7299] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.337 UTC [7289] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.338 UTC [7312] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.340 UTC [7319] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.340 UTC [7284] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.340 UTC [7317] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.340 UTC [7285] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.341 UTC [7306] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.343 UTC [7315] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.343 UTC [7321] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.343 UTC [7325] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.343 UTC [7282] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.343 UTC [7288] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.344 UTC [7305] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.346 UTC [7314] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.346 UTC [7295] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.346 UTC [7318] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.346 UTC [7280] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.346 UTC [7291] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.347 UTC [7301] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.349 UTC [7281] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.349 UTC [7308] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.349 UTC [7304] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.349 UTC [7279] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.349 UTC [7302] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.350 UTC [7300] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.352 UTC [7272] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.352 UTC [7271] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.352 UTC [7298] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.352 UTC [7286] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.352 UTC [7294] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.353 UTC [7297] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.355 UTC [7276] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.355 UTC [7303] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.356 UTC [7292] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.358 UTC [7287] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.358 UTC [7296] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.359 UTC [7290] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.361 UTC [7293] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.361 UTC [7283] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.361 UTC [7278] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.362 UTC [7275] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.364 UTC [7277] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.365 UTC [7274] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.367 UTC [7273] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.370 UTC [7269] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.371 UTC [7270] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.373 UTC [7268] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:13:26.377 UTC [7231] LOG:  received fast shutdown request
+2026-12-11 01:13:26.383 UTC [7231] LOG:  aborting any active transactions
+2026-12-11 01:13:26.424 UTC [7231] LOG:  background worker "logical replication launcher" (PID 7243) exited with exit code 1
+2026-12-11 01:13:26.504 UTC [7237] LOG:  checkpoint complete: wrote 39541 buffers (3.8%), wrote 129 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=15.297 s, sync=0.002 s, total=15.323 s; sync files=6, longest=0.001 s, average=0.001 s; distance=540664 kB, estimate=540665 kB; lsn=0/81554150, redo lsn=0/64000558
+2026-12-11 01:13:26.504 UTC [7237] LOG:  shutting down
+2026-12-11 01:13:26.504 UTC [7237] LOG:  checkpoint starting: shutdown immediate
+2026-12-11 01:13:26.823 UTC [7237] LOG:  checkpoint complete: wrote 39615 buffers (3.8%), wrote 23 SLRU buffers; 0 WAL file(s) added, 0 removed, 29 recycled; write=0.310 s, sync=0.002 s, total=0.319 s; sync files=9, longest=0.001 s, average=0.001 s; distance=480591 kB, estimate=534658 kB; lsn=0/815541C8, redo lsn=0/815541C8
+2026-12-11 01:13:26.926 UTC [7231] LOG:  database system is shut down

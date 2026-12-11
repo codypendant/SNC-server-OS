@@ -1,0 +1,53 @@
+2026-12-11 01:02:22.560 UTC [3878] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-11 01:02:22.560 UTC [3878] LOG:  listening on IPv4 address "127.0.0.1", port 22239
+2026-12-11 01:02:22.563 UTC [3887] LOG:  database system was shut down at 2026-12-11 01:02:22 UTC
+2026-12-11 01:02:22.566 UTC [3878] LOG:  database system is ready to accept connections
+2026-12-11 01:02:46.453 UTC [3885] LOG:  checkpoints are occurring too frequently (24 seconds apart)
+2026-12-11 01:02:46.453 UTC [3885] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-11 01:02:46.453 UTC [3885] LOG:  checkpoint starting: wal
+2026-12-11 01:03:03.583 UTC [3885] LOG:  checkpoint complete: wrote 39476 buffers (3.8%), wrote 726 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=17.076 s, sync=0.006 s, total=17.131 s; sync files=42, longest=0.002 s, average=0.001 s; distance=533053 kB, estimate=533053 kB; lsn=0/3FCCA558, redo lsn=0/22000D28
+2026-12-11 01:03:06.857 UTC [3885] LOG:  checkpoints are occurring too frequently (20 seconds apart)
+2026-12-11 01:03:06.857 UTC [3885] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-11 01:03:06.857 UTC [3885] LOG:  checkpoint starting: wal
+2026-12-11 01:03:21.633 UTC [3885] LOG:  checkpoint complete: wrote 38797 buffers (3.7%), wrote 112 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=14.741 s, sync=0.009 s, total=14.777 s; sync files=5, longest=0.007 s, average=0.002 s; distance=540670 kB, estimate=540670 kB; lsn=0/60C12670, redo lsn=0/430006D8
+2026-12-11 01:03:25.134 UTC [3885] LOG:  checkpoints are occurring too frequently (19 seconds apart)
+2026-12-11 01:03:25.134 UTC [3885] HINT:  Consider increasing the configuration parameter "max_wal_size".
+2026-12-11 01:03:25.134 UTC [3885] LOG:  checkpoint starting: wal
+2026-12-11 01:03:31.463 UTC [3943] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.463 UTC [3942] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.463 UTC [3941] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.464 UTC [3934] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.464 UTC [3930] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.466 UTC [3932] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.467 UTC [3933] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.469 UTC [3919] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.470 UTC [3923] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.470 UTC [3928] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.470 UTC [3918] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.473 UTC [3878] LOG:  received fast shutdown request
+2026-12-11 01:03:31.473 UTC [3917] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.473 UTC [3927] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.473 UTC [3925] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.473 UTC [3926] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.473 UTC [3929] LOG:  could not receive data from client: Connection reset by peer
+2026-12-11 01:03:31.473 UTC [3878] LOG:  aborting any active transactions
+2026-12-11 01:03:31.476 UTC [3914] FATAL:  terminating connection due to administrator command
+2026-12-11 01:03:31.476 UTC [3921] FATAL:  terminating connection due to administrator command
+2026-12-11 01:03:31.476 UTC [3924] FATAL:  terminating connection due to administrator command
+2026-12-11 01:03:31.476 UTC [3922] FATAL:  terminating connection due to administrator command
+2026-12-11 01:03:31.476 UTC [3914] LOG:  could not send data to client: Broken pipe
+2026-12-11 01:03:31.476 UTC [3921] LOG:  could not send data to client: Broken pipe
+2026-12-11 01:03:31.476 UTC [3924] LOG:  could not send data to client: Broken pipe
+2026-12-11 01:03:31.476 UTC [3922] LOG:  could not send data to client: Broken pipe
+2026-12-11 01:03:31.479 UTC [3915] FATAL:  terminating connection due to administrator command
+2026-12-11 01:03:31.479 UTC [3920] FATAL:  terminating connection due to administrator command
+2026-12-11 01:03:31.479 UTC [3915] LOG:  could not send data to client: Broken pipe
+2026-12-11 01:03:31.479 UTC [3920] LOG:  could not send data to client: Broken pipe
+2026-12-11 01:03:31.482 UTC [3878] LOG:  background worker "logical replication launcher" (PID 3890) exited with exit code 1
+2026-12-11 01:03:31.482 UTC [3916] FATAL:  terminating connection due to administrator command
+2026-12-11 01:03:31.482 UTC [3916] LOG:  could not send data to client: Broken pipe
+2026-12-11 01:03:31.647 UTC [3885] LOG:  checkpoint complete: wrote 40920 buffers (3.9%), wrote 116 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=6.490 s, sync=0.002 s, total=6.514 s; sync files=10, longest=0.001 s, average=0.001 s; distance=540673 kB, estimate=540673 kB; lsn=0/76DAC1B0, redo lsn=0/64000C10
+2026-12-11 01:03:31.647 UTC [3885] LOG:  shutting down
+2026-12-11 01:03:31.647 UTC [3885] LOG:  checkpoint starting: shutdown immediate
+2026-12-11 01:03:31.856 UTC [3885] LOG:  checkpoint complete: wrote 25189 buffers (2.4%), wrote 5 SLRU buffers; 0 WAL file(s) added, 0 removed, 18 recycled; write=0.203 s, sync=0.001 s, total=0.209 s; sync files=3, longest=0.001 s, average=0.001 s; distance=308909 kB, estimate=517496 kB; lsn=0/76DAC228, redo lsn=0/76DAC228
+2026-12-11 01:03:31.958 UTC [3878] LOG:  database system is shut down
