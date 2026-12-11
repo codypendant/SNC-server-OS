@@ -129,8 +129,10 @@ lost nothing acknowledged.
   wait for the Rust/C++ comparison plan.
 - U-4. Each open makes a new 64 MiB (sparse) segment; zero-filled segments commit 1.4-3x faster at 4 KiB on both VMs
   but cost 32-164 ms each to prepare (not adopted); without checkpoints nothing is ever deleted.
-- U-5. A file-level rollback of both superblock copies (R-23, open) sends `next_lease` back, so a used lease can mint
-  again: a live ID collision stops the shard, a deleted ID is silently reused. Same exposure as the C++ engine.
+- U-5. Open takes a lease above every lease in the WAL as well as the superblock's `next_lease`, so a superblock that
+  falls back to an older copy (one damaged copy, or a rollback of both, R-23) no longer mints a used lease again.
+  Still open: a lease whose only creates were refused leaves no record, so its IDs, reported in those refusals, can
+  be minted again. The C++ engine already mints above every lease it recovered (`Engine` startup, after replay).
 - U-6. C7 is tested with real kernel errors for the flush write (EIO, ENOSPC) and segment creation at rollover
   (ENOSPC). Not reached by a fault: a sync that fails after its write succeeded, the later steps of segment creation
   (header write, syncs), and the sync of recovered segments at open. A flush whose write failed part way can leave
