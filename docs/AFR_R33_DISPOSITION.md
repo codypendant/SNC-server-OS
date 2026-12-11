@@ -315,26 +315,41 @@ cody accepted the rev 3 design as a direction on 2026-12-11 (`docs/handoff/AFR_R
 follows it, with these differences, each for review:
 
 - **Fork LSN.** `forked_through[s]` records the **highest** dropped LSN of stream s, not the lowest. A recovery forks only
-  for a hole above it. With the lowest, a directory holding two holes would fork again at every restart.
+  for a hole above it. With the lowest, a directory holding two holes would fork again at every restart. A stream whose
+  next LSN is at or below its recorded fork was removed by a shard-count change and added back; its entry is reset.
 - **A history refusal does not mark the standby lost.** `lost_` lasts until the primary restarts, so a reseeded standby
   could not join without one. The refused standby is retried like any refused link. PO-5 still holds: the standby answers
   nothing but the refusal, and only an answered `Hello` counts as an acknowledgement. INF: while a refused standby stays
   refused, the primary retains WAL from its last acknowledgement under the existing retention budget.
-- **Seeds above the fork.** A primary that forked checkpoints before it serves (recovery step 8), so its seeds start above
-  the fork. A seed request for a checkpoint at or below the fork is answered status 3 (retry). That path is reached only by
-  a standby that forked and was then promoted; no test covers it.
-- **Empty standby.** "Empty" means no WAL record and no checkpoint object. A standby's own empty startup checkpoint does
-  not count.
+- **Seeds above the fork.** Any node that forks, standby or primary, checkpoints before it serves (recovery step 8), so
+  every seed it sends starts above the fork. The seed carries only the ID. A node whose ID is not known yet (a standby
+  that has not met its primary) answers status 3 (retry); a seed with an all-zero ID is fatal for the fetching standby.
+- **Empty standby.** "Empty" means no WAL record, no checkpoint object and every checkpoint start at LSN 1. A standby's own
+  empty startup checkpoint does not count. A new space (`init`) never keeps a history file it finds.
 - **Wire.** `SNCREPL2` (`Hello.history`, HelloAck status 4) and `SNCSEED2` (`SeedHeader.history`). A peer with another
   magic is answered with a refusal instead of waiting for a longer `Hello`.
-- **Mutations.** N4 does not apply (no `applied_lsn` gate exists). The others are run as: N3 read_stream_range delivers cut
-  groups; N5 `holes` never recorded; N6/N9 the history never written; N8 the handshake skips the comparison; N10 a
-  standby with data and no history starts; plus the seed not writing the history. All seven are caught.
 
-Tests: `tests/test_afr_r33.cpp` (T1, T5, T6, T7, T9, T10) and `tests/test_afr_r33.py` (T2, T3, T4 with the hole's
-segment reclaimed and two primary restarts, T8 reseed, T10 process). The process test fails on main `bafe5575`
-("S installed P's WAL across the dropped group (LSN 5): 3 -> 6") and passes with the fix. The C++ test needs the new
-storage API, so on main it is shown only through the mutations. T2 runs the `later` shape only.
+**Review (three independent reviewers, told to break it).** Three majors, all fixed with a regression test: a standby
+whose checkpoint held no object but started above LSN 1 counted as empty and adopted its primary's ID (T10, reproduced
+by the reviewer with processes: the promoted standby lacked all of the primary's accounts); a stream removed and added
+back by a shard-count change kept its old fork and did not fork for a new hole (T6b); a standby that forked and was then
+promoted could never seed (T11). Minors fixed: a leftover history file in a new space; T10's damage could leave the file
+valid (1 in 256); a standby that adopted kept an unknown ID for seeds. Held, per the reviewers: PO-1, PO-8 and PO-9 by
+differential fuzzing of old and new readers (4,000 directories); PO-4; the data races and multi-shard adoption; crashes in
+`write_history` and `seed_fetch`; old-version peers. Not changed: a standby that drops a group of its own forks and needs a
+reseed even when the primary could resend the tail (safe, a cost); PO-3 holds for segments at or after the checkpoint
+start, not for older segments kept for a standby (no effect found).
+
+**Tests.** `tests/test_afr_r33.cpp`: T1, T5, T6, T6b, T7, T9, T10. `tests/test_afr_r33.py`: T2, T4 (after the hole's
+segment is reclaimed and two primary restarts), T3 failback, T10, T8 reseed, T11. The process test fails on main
+`bafe5575` ("S installed P's WAL across the dropped group (LSN 5): 3 -> 6") and passes with the fix; the C++ test needs the
+new storage API, so on main it is shown through mutations. T2 runs the `later` shape only.
+
+**Mutations** (each applied, built, run, reverted): N4 does not apply (no `applied_lsn` gate exists). Run as: cut groups
+delivered by `read_stream_range`; `holes` never recorded; the handshake skips the comparison; forks ignored; a standby
+with data and no history starts; the seed not writing the history; the history never opened; a zero-object directory
+above LSN 1 counted as empty; a regrown stream keeping its fork; no checkpoint after a standby's fork; a new space keeping
+a leftover history. Results are in the PR.
 
 ## 6. Verification requirements
 

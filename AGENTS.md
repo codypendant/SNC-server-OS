@@ -4209,7 +4209,7 @@ or source comments.
     `StreamScan::holes`; a durable random history ID forked when recovery drops a group, compared in `Hello`, carried by
     the seed; a non-empty standby with no history refuses to start; an empty one adopts. Differences from the design:
     `docs/AFR_R33_DISPOSITION.md` 5c.
--   **Evidence:** `test_afr_r33` (C++) and `test_afr_r33_proc` (processes) pass; the process test fails on main; 7 of 7
-    mutations caught. ASan/TSan not run yet.
+-   **Evidence:** `test_afr_r33` (C++) and `test_afr_r33_proc` (processes) pass; the process test fails on main; 11 of 11
+    mutations caught. A three-way review found three majors (fixed, with T6b, T10 and T11 added). ASan/TSan not run yet.
 -   **Next action:** three-way review, CI, then wait for B1 to close. AFR-R-33 is not called fixed before independent
     verification; AFR-D-02 stays open.

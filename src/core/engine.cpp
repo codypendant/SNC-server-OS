@@ -213,9 +213,18 @@ void write_role(const std::string& dir, DirRole role) {
 
 // nullopt: an empty standby directory, which adopts its primary's history.
 std::optional<History> open_history(const std::string& dir, HistoryRead got, History h, bool standby, bool fresh,
-                                    const std::vector<u64>& top_hole, bool& dropped) {
+                                    const std::vector<u64>& top_hole, const std::vector<u64>& next_lsn, bool& dropped) {
   dropped = false;
   if (got != HistoryRead::OK && standby) return std::nullopt;
+  // A stream removed by a shard-count change starts again at LSN 1.
+  bool restarted = false;
+  for (u16 s = 0; s < h.forked_through.size(); ++s) {
+    const u64 next = s < next_lsn.size() ? next_lsn[s] : 1;
+    if (h.forked_through[s] != 0 && h.forked_through[s] >= next) {
+      h.forked_through[s] = 0;
+      restarted = true;
+    }
+  }
   u16 at = 0;
   for (u16 s = 0; s < top_hole.size(); ++s) {
     const u64 covered = s < h.forked_through.size() ? h.forked_through[s] : 0;
@@ -224,7 +233,10 @@ std::optional<History> open_history(const std::string& dir, HistoryRead got, His
       at = s;
     }
   }
-  if (got == HistoryRead::OK && !dropped) return h;
+  if (got == HistoryRead::OK && !dropped) {
+    if (restarted) write_history(dir, h);
+    return h;
+  }
   if (h.forked_through.size() < top_hole.size()) h.forked_through.resize(top_hole.size(), 0);
   for (u16 s = 0; s < top_hole.size(); ++s) h.forked_through[s] = std::max(h.forked_through[s], top_hole[s]);
   h.id = random_uuid();
@@ -283,7 +295,6 @@ struct EngineState {
   // generation, and the data directory's lock (invariant M).
   std::unique_ptr<LinksGeneration> links_gen;
   repl::NodeHistory history;
-  History history_file;
   int dir_lock = -1;
   ~EngineState() {
     if (dir_lock >= 0) ::close(dir_lock);
@@ -1097,9 +1108,10 @@ void Engine::recover() {
 
   // An older binary may have followed its primary across a dropped group.
   History history;
-  const HistoryRead history_read = read_history(dir, history);
+  const HistoryRead history_read = recovery_.fresh ? HistoryRead::MISSING : read_history(dir, history);
   if (standby_() && history_read != HistoryRead::OK) {
-    bool empty = !m || std::all_of(m->parts.begin(), m->parts.end(), [](const auto& p) { return p.objects == 0; });
+    bool empty = !m || (std::all_of(m->parts.begin(), m->parts.end(), [](const auto& p) { return p.objects == 0; }) &&
+                        std::all_of(m->start_lsn.begin(), m->start_lsn.end(), [](u64 l) { return l <= 1; }));
     for (u16 s : list_streams(dir)) {
       const u64 from = m && s < m->start_lsn.size() ? m->start_lsn[s] : 1;
       if (empty && scan_stream(dir, s, from, uuid_, [](const WalRecord&, const u8*) {}).last_lsn != 0) empty = false;
@@ -1262,17 +1274,20 @@ void Engine::recover() {
   bool forked = false;
   if (!dir.empty()) {
     const std::optional<History> h =
-        open_history(dir, history_read, history, standby_(), recovery_.fresh, top_hole, forked);
+        open_history(dir, history_read, history, standby_(), recovery_.fresh, top_hole, next_lsn, forked);
     repl::NodeHistory& nh = state_->history;
     if (h) {
-      state_->history_file = *h;
       nh.id = h->id;
       nh.known = true;
     }
-    nh.adopt = [dir](const Uuid& id) {
+    nh.adopt = [this, dir](const Uuid& id) {
       History a;
       a.id = id;
       write_history(dir, a);
+      if (seed_) {
+        std::lock_guard<std::mutex> g(seed_->mu);
+        seed_->history = id;
+      }
       std::fprintf(stderr, "snc: standby with no WAL adopted its primary's history\n");
     };
   }
@@ -1330,7 +1345,7 @@ void Engine::recover() {
   // 8. A changed slot map or orphaned streams need a checkpoint before READY
   // (spec C9) so no object's history spans two streams.
   // After a fork, also so a seed never needs WAL across the dropped group.
-  if (recovery_.remapped || orphans || recovery_.fresh || (forked && !standby_())) {
+  if (recovery_.remapped || orphans || recovery_.fresh || forked) {
     auto t4 = std::chrono::steady_clock::now();
     checkpoint();
     recovery_.final_checkpoint_s = since(t4);
@@ -1342,7 +1357,6 @@ void Engine::recover() {
   {
     std::lock_guard<std::mutex> g(state_->history.mu);
     seed_->history = state_->history.id;
-    seed_->forked_through = state_->history_file.forked_through;
   }
   seed_->wal_pin.assign(n, 0);
   if (cfg_.seed_port != 0) {
@@ -1477,15 +1491,13 @@ double Engine::promote() {
     repl::NodeHistory& nh = state_->history;
     std::lock_guard<std::mutex> g(nh.mu);
     if (!nh.known) {
-      state_->history_file = History{random_uuid(), {}};
-      write_history(cfg_.data_dir, state_->history_file);
-      nh.id = state_->history_file.id;
+      nh.id = random_uuid();
+      write_history(cfg_.data_dir, History{nh.id, {}});
       nh.known = true;
     }
     if (seed_) {
       std::lock_guard<std::mutex> sg(seed_->mu);
       seed_->history = nh.id;
-      seed_->forked_through = state_->history_file.forked_through;
     }
   }
   // 2. The new term, and leases above every ID the old primary minted,

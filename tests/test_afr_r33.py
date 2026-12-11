@@ -12,6 +12,8 @@ record is torn; P restarts and forks its history (T2 base).
   T8  S reseeded from P (--seed-from on an empty directory): caught up, in
       sync, and promoted it serves P's balances.
   T10 a standby directory with data and no history file does not start.
+  T11 a standby that dropped a group itself forks; promoted, it seeds a
+      new standby that catches up.
 Usage: test_afr_r33.py BUILD_DIR
 """
 import glob
@@ -221,7 +223,57 @@ def main():
         got = (bal(s_cli, a), bal(s_cli, b), bal(s_cli, c))
         assert got == want and got[:2] == (1000, 1002), (got, want)
         print(f"T8: reseeded S caught up, in sync, promoted serves a,b,c = {got}")
-        print("test_afr_r33.py: OK")
+    finally:
+        for pr in procs:
+            pr.stop()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def history_id(d):
+    return open(f"{d}/history", "rb").read()[8:24]
+
+
+def t11():
+    work = tempfile.mkdtemp(prefix="snc-r33py11-")
+    p_cli, p_adm, s_cli, s_adm, r_s, s2_cli, s2_adm, r_s2, seed = af.free_ports(9)
+    common = ["--space-uuid", "c3" * 16, "--objects", "4096", "--shards", "1"]
+    pdir, sdir, s2dir = f"{work}/p", f"{work}/s", f"{work}/s2"
+    procs = []
+
+    def start(args, adm):
+        pr = af.Proc([f"{BUILD}/snc_server"] + args + common)
+        procs.append(pr)
+        assert af.wait_port(adm), pr.text()
+        return pr
+
+    s_args = ["--port", str(s_cli), "--admin-port", str(s_adm), "--data-dir", sdir, "--standby", str(r_s),
+              "--replica-of", f"127.0.0.1:{r_s2}", "--replica-timeout-ms", "300", "--seed-port", str(seed)]
+    try:
+        S = start(s_args, s_adm)
+        P = start(["--port", str(p_cli), "--admin-port", str(p_adm), "--data-dir", pdir,
+                   "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300"], p_adm)
+        args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
+        a, b, c = (fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2] for _ in range(3))
+        st = pipelined(p_cli, [(1, fc.OP_DEPOSIT, c, struct.pack("<qQ", 1, 1)),
+                               (1, fc.OP_TRANSFER, a, b + struct.pack("<qQ", 5, 1))])
+        assert st == [0, 0], st
+        fc.wait(lambda: kv(p_adm, "RESOURCES").get("wal_unacked") == "0", "T11: S caught up")
+        for pr in (P, S):
+            pr.signal(signal.SIGTERM)
+            pr.p.wait(timeout=30)
+        hole = tear_closing_record(sdir)
+        S = start(s_args, s_adm)
+        assert any(f"LSN {hole})" in l and "this standby must be reseeded" in l for l in S.lines), S.text()
+        S.signal(signal.SIGUSR1)
+        fc.wait(lambda: kv(s_adm, "STATUS").get("role") == "p", "T11: S promoted")
+        assert (bal(s_cli, a), bal(s_cli, b)) == (1000, 1000)
+        start(["--port", str(s2_cli), "--admin-port", str(s2_adm), "--data-dir", s2dir, "--standby", str(r_s2),
+               "--replica-of", "127.0.0.1:1", "--seed-from", f"127.0.0.1:{seed}"], s2_adm)
+        assert deposit(s_cli, b) == 0
+        fc.wait(lambda: kv(s_adm, "STATUS").get("live") == "1"
+                and kv(s_adm, "RESOURCES").get("wal_unacked") == "0", "T11: S2 seeded and caught up", 30)
+        assert history_id(s2dir) == history_id(sdir) != history_id(pdir)
+        print("T11: a standby that dropped a group forked; promoted, it seeded a new standby that caught up")
     finally:
         for pr in procs:
             pr.stop()
@@ -230,3 +282,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+    t11()
+    print("test_afr_r33.py: OK")

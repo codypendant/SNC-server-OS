@@ -71,13 +71,13 @@ struct Built {
 };
 
 // A segment: header block, then flushes, each padded to a block.
-Built build_segment(u64 first_lsn, const std::vector<std::vector<Rec>>& flushes) {
+Built build_segment(u64 first_lsn, const std::vector<std::vector<Rec>>& flushes, u16 stream = 0) {
   Built b;
   b.bytes.assign(kBlock, 0);
   FileHeader h{};
   std::memcpy(h.magic, "SNCWAL01", 8);
   h.format = kFormatVersion;
-  h.stream = 0;
+  h.stream = stream;
   h.first_lsn = first_lsn;
   std::memcpy(h.space_uuid, kUuid.data(), 16);
   h.crc32c = crc32c(&h, sizeof(h));
@@ -100,9 +100,9 @@ Built build_segment(u64 first_lsn, const std::vector<std::vector<Rec>>& flushes)
   return b;
 }
 
-void put_segment(const std::string& dir, u64 first_lsn, const std::vector<u8>& bytes) {
-  make_dirs(stream_dir(dir, 0));
-  FILE* f = std::fopen(segment_path(dir, 0, first_lsn).c_str(), "wb");
+void put_segment(const std::string& dir, u64 first_lsn, const std::vector<u8>& bytes, u16 stream = 0) {
+  make_dirs(stream_dir(dir, stream));
+  FILE* f = std::fopen(segment_path(dir, stream, first_lsn).c_str(), "wb");
   CHECK(f != nullptr);
   CHECK_EQ(std::fwrite(bytes.data(), 1, bytes.size(), f), bytes.size());
   std::fclose(f);
@@ -559,7 +559,9 @@ void t10_migration() {
   {
     FILE* f = std::fopen((dir + "/history").c_str(), "r+b");
     std::fseek(f, 9, SEEK_SET);
-    std::fputc(0x55, f);
+    const int byte = std::fgetc(f);
+    std::fseek(f, 9, SEEK_SET);
+    std::fputc(byte ^ 0xFF, f);
     std::fclose(f);
   }
   auto [c2, e2] = start_standby(dir);
@@ -574,6 +576,44 @@ void t10_migration() {
   CHECK(read_history(empty, none) == HistoryRead::MISSING);
   auto [c4, e4] = start_standby(empty);  // restarted before it met a primary: still empty
   CHECK_EQ(c4, 0);
+  // No object left and the WAL that held them reclaimed: not empty.
+  const std::string gone = fresh_dir("t10g");
+  {
+    Engine eng(config(gone, true));
+    eng.start();
+    for (const ObjectID& id : make_accounts(eng, 3)) {
+      AmountArgs all{kStart, 3};
+      CHECK_EQ(one(eng, 0, [&](Completion c, void* ctx) {
+                 execute(id, kOpWithdraw, ByteView(&all, sizeof(all)), {}, c, ctx);
+               }).r.status,
+               Status::OK);
+      CHECK_EQ(one(eng, 0, [&](Completion c, void* ctx) { remove(id, {}, c, ctx); }).r.status, Status::OK);
+    }
+    eng.stop();
+  }
+  {
+    Engine eng(config(gone, false));
+    eng.start();
+    eng.checkpoint();
+    eng.stop();
+  }
+  CHECK(!list_segments(gone, 0).empty() && list_segments(gone, 0).front() > 1);
+  CHECK_EQ(::unlink((gone + "/history").c_str()), 0);
+  auto [c5, e5] = start_standby(gone);
+  CHECK_EQ(c5, 1);
+  CHECK(e5.find("no history file") != std::string::npos);
+  rm_rf(gone);
+  // A new space never keeps a history file it finds.
+  const std::string reused = fresh_dir("t10r");
+  make_dirs(reused);
+  write_history(reused, h0);
+  {
+    Engine eng(config(reused, true));
+    eng.start();
+    eng.stop();
+  }
+  CHECK(history_of(reused).id != h0.id);
+  rm_rf(reused);
   // A primary without one takes a new history.
   CHECK_EQ(::unlink((dir + "/history").c_str()), 0);
   {
@@ -589,11 +629,47 @@ void t10_migration() {
 
 }  // namespace
 
+// A stream removed by a shard-count change and added back restarts at LSN 1:
+// a hole there forks again, whatever the old stream's forks covered.
+void t6b_regrown_stream() {
+  const std::string dir = fresh_dir("t6b");
+  auto cfg = [&](u16 n, bool init) {
+    Engine::Config c = config(dir, init);
+    c.runtime.n_shards = n;
+    return c;
+  };
+  auto run = [&](u16 n, bool init) {
+    Engine eng(cfg(n, init));
+    eng.start();
+    eng.stop();
+  };
+  auto cut_group_at_1 = [&] {
+    const std::vector<u64> segs = list_segments(dir, 1);
+    CHECK(!segs.empty());
+    for (u64 seg : segs) CHECK_EQ(::unlink(segment_path(dir, 1, seg).c_str()), 0);
+    put_segment(dir, 1, build_segment(1, {{{1, true, 64}}}, 1).bytes, 1);
+  };
+  run(2, true);
+  cut_group_at_1();
+  run(2, false);
+  const History h1 = history_of(dir);
+  CHECK(h1.forked_through.size() == 2 && h1.forked_through[1] == 1);
+  run(1, false);
+  run(2, false);
+  CHECK(history_of(dir).id == h1.id);
+  cut_group_at_1();
+  run(2, false);
+  CHECK(history_of(dir).id != h1.id);
+  rm_rf(dir);
+  std::printf("T6b: a stream added back after a shard-count change forks again at LSN 1\n");
+}
+
 int main() {
   register_type();
   t1_storage();
   t7_property();
   t5_t6_persistence();
+  t6b_regrown_stream();
   t9_crash_window();
   t10_migration();
   std::printf("test_afr_r33: OK\n");
