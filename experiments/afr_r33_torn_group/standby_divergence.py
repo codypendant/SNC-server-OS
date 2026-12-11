@@ -17,6 +17,8 @@ and does a promotion serve it? Real snc_server processes, one shard.
      Variant "sync": the deposit runs only now, with S live and in sync, and
      is acknowledged after S acknowledged it. Variant "heal": as "sync",
      plus a second deposit to b (does b's next full image repair S?).
+     Variant "reconnect": as "later", then S is restarted once more and
+     reconnects already holding P's final LSN (Codex finding R33-A, case 3).
   6. Balances are read on P; then P is killed, S promoted with SIGUSR1, and
      balances read on S. Then S is restarted from its own disk (recovery)
      and read again.
@@ -87,6 +89,15 @@ def show(label, d, names):
         who = names.get(oid, "?")
         print(f"    {seg} @{off}: lsn {lsn} {TYPES.get(rtype, rtype)} {who} flags {flags}"
               f"{'' if ok else ' CRC BAD'}")
+
+
+def record_crc(d, lsn):
+    """crc32c field of the valid record with this LSN on d's disk (the last one found), or None."""
+    found = None
+    for seg, off, l, _f, _t, _id, ok in wal_records(d):
+        if l == lsn and ok:
+            found = struct.unpack_from("<I", open(f"{d}/wal/s000/{seg}", "rb").read(off + 4), off)[0]
+    return found
 
 
 def tear_closing_record(d):
@@ -188,7 +199,7 @@ def run(variant):
 
         P = start(p_args, p_adm)
         print(f"  P restarted: a={bal(p_cli, a)} b={bal(p_cli, b)}")
-        if variant == "later":
+        if variant in ("later", "reconnect"):
             st = fc.request(p_cli, 1, fc.OP_DEPOSIT, b, struct.pack("<qQ", 1, 1))[0]
             print(f"  deposit 1 to b on P: status {st}")
         show("P before S rejoins", pdir, names)
@@ -212,6 +223,22 @@ def run(variant):
         print(f"  S rejoined; P says: {diverged or 'nothing about divergence'}")
         show("S after catch-up", sdir, names)
         print(f"  P serves: a={pa} b={pb} total={pa + pb if isinstance(pb, int) else '?'}")
+        if variant == "reconnect":
+            # Codex R33-A case 3: a standby that already holds the primary's
+            # final LSN reconnects; only the tail record is compared.
+            stop(S)
+            last = max(r[2] for r in wal_records(pdir) if r[2] is not None and r[6])
+            print(f"  S stopped; final LSN {last}: crc on P {record_crc(pdir, last):#010x}, "
+                  f"on S {record_crc(sdir, last):#010x}; LSN {last - 1} on P is the dropped group's record")
+            n_lines = len(P.lines)
+            S = start(s_args, s_adm)
+            st = fc.request(p_cli, 1, fc.OP_DEPOSIT, c, struct.pack("<qQ", 1, 1))[0]
+            fc.wait(lambda: resources(p_adm).get("wal_unacked") == "0", "S acked after reconnecting")
+            time.sleep(0.5)
+            said = [l for l in P.lines[n_lines:] if "reseed" in l or "has records" in l or "regress" in l
+                    or "came back" in l]
+            print(f"  S reconnected at LSN {last + 1}; deposit to c on P: status {st}, acked by S; "
+                  f"P says: {said or 'nothing'}")
 
         stop(P, signal.SIGKILL)
         S.signal(signal.SIGUSR1)

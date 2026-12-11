@@ -1,7 +1,7 @@
 # AFR-R-33 disposition: torn atomic group, standby divergence
 
-Status: PROPOSED (evidence and a correction design). Nothing here changes C++ code, the WAL format,
-the replication protocol or any contract. The C++ engine stays pinned for Track B B1.
+Status: PROPOSED, revision 2 (section 5 corrected for Codex finding R33-A; the evidence in sections 2-4 is unchanged).
+Nothing here changes C++ code, the WAL format, the replication protocol or any contract. The C++ engine stays pinned for Track B B1.
 Owner: Claude (AFR lane), for the coordinator's combined disposition. Date: 2026-12-11.
 Code read and run: `main` at `0948576`.
 
@@ -17,7 +17,7 @@ Labels follow `docs/ENGINEERING_PRINCIPLES.md`: **FACT** (ran it, or read it in 
 | Trigger | A crash tears a flush between the records of one `kRecGroupNext` group, at a 512-byte sector boundary. Then a standby catches up from disk across that LSN. Groups are same-shard transfers, and sequenced (session) mutations. |
 | Affected guarantees | G-06 (atomic unit = one op on one owner), G-15 (log identity). Also G-14(b) (acknowledged writes survive), on the promoted node. |
 | Root cause | `scan_stream` and `read_stream_range` disagree about which records exist. Recovery drops an incomplete group, but still counts its LSNs in `last_lsn`/`last_crc`. The disk catch-up reader delivers records one by one, with no group rule. |
-| Fixable in the WAL format as built? | **Yes.** The recommended correction (section 5) changes no record, segment or wire byte, and reuses no LSN. |
+| Fixable in the WAL format as built? | **Yes, for histories written after the fix.** The correction (section 5) changes no record, segment or wire byte, and reuses no LSN. Divergence that the pre-fix engine already created cannot be detected without a format change, so it is handled by an operator rule (section 8). |
 | Contract decision needed? | **No new contract.** It needs cody's authorization to change C++ while B1 holds the pin (section 8). It is independent of AFR-D-02. |
 | Lane | AFR-S-1 (fail closed, never reuse an LSN), next to AFR-R-01..03 |
 
@@ -114,69 +114,133 @@ that would need them**. That costs a standby reseed in a rare case, and it chang
 
 ## 5. Recommended correction (design only, not implemented)
 
+**Revision 2 (2026-12-11), after Codex's review of PR #259, finding R33-A.** Revision 1's rule 3 set the replication tail
+when `applied_lsn == last_lsn`. That equality holds in the reproduced history itself: the group starting at LSN 5 is dropped,
+and LSN 6 is a later complete record, so both values are 6. Rule 3 therefore advertised continuity across an internal hole.
+Section 5a shows that this is reachable today (FACT). Revision 2 drops tail agreement as the test. A node now records
+**which** LSNs it discarded, independently of its tail, and refuses continuity whenever a discarded group lies anywhere
+in the history a peer would rely on.
+
 One recommendation: **retire and fence.**
 
-1. **One group rule, two readers.** Factor out the record-and-group cursor from `scan_stream` and use it in
-   `read_stream_range` too. A group's records are released only when its closing record is read. A group cut off by a torn
-   tail or a segment end is discarded and not counted as delivered. `read_stream_range` then hits a dropped group as an LSN
-   it cannot deliver. Its existing hole rule (`storage.cpp:472`, `:480`) returns false, and the sender takes its existing
-   fail-closed path ("needs WAL records no longer on disk: reseed it", `replication.cpp:284-291`).
-2. **Keep numbering and applied history apart.** `StreamScan` gains `applied_lsn`/`applied_crc`: the last record of the last
-   complete group. `last_lsn` keeps its meaning (the highest LSN on disk), so `next_lsn = last_lsn + 1` is unchanged and no
-   LSN is ever reused (AFR-S-1, R-03).
-3. **Honest position.** Recovery sets the replication tail (`engine.cpp:1129`, `set_wal_tail`) only when
-   `applied_lsn == last_lsn`. A node whose recovered tail is a dropped group must not answer a standby handshake. It refuses
-   locally with a named operator error ("WAL tail ends in a dropped atomic group at LSN n: reseed this standby"), with no
-   wire change. Primaries are unaffected: they keep serving and write past the hole.
-4. **No other consumer changes.** The consumers are recovery (`engine.cpp:1124`, `:1187`), disk catch-up (`replication.cpp:163`)
-   and `tests/test_replication.cpp:229`. Live shipping, seeding and checkpoints neither read these ranges nor depend on
-   `last_crc`. Recovery behaviour is byte-identical for every stream without a dropped group.
+1. **One group rule, two readers.** Unchanged from revision 1. Factor out the record-and-group cursor from `scan_stream`
+   and use it in `read_stream_range` too. A group's records are released only when its closing record is read. A group cut
+   off by a torn tail or a segment end is discarded. When `read_stream_range` meets a discarded LSN, its existing hole rule
+   (`storage.cpp:472`, `:480`) returns false. That covers any range touching the hole, full or partial, and the sender
+   takes its existing fail-closed path ("needs WAL records no longer on disk: reseed it", `replication.cpp:284-291`).
+2. **Record the discarded LSNs.** `StreamScan` gains `holes`: the LSN ranges of every incomplete group it discarded at or
+   above `from_lsn`, in every retained segment, not only the newest. `last_lsn` keeps its meaning, so
+   `next_lsn = last_lsn + 1` is unchanged and no LSN is reused (AFR-S-1, R-03). Each shard keeps its stream's hole set `H`,
+   and keeps it for as long as any hole LSN is at or above its committed checkpoint start.
+3. **Continuity gate, source side.** While a shard's `H` is non-empty, `Sender::position_at` refuses every standby on that
+   shard, through the existing `diverged()` path: the link is closed, the standby is marked lost and must reseed. The log
+   names the hole. The standby's claimed position is never counted as acknowledged (`verify_ack_`,
+   `replication.cpp:503-505`). The tail CRC is not consulted. This covers a standby below the hole (its catch-up would cross
+   the hole), one at the hole, and one already holding the final LSN with a matching CRC (case 3). It needs no wire change.
+4. **Continuity gate, standby side.** A directory whose recovery leaves `H` non-empty refuses to start with `--standby`. It
+   exits with a named error ("discarded atomic group at LSN n: reseed this standby"). `H` only appears at recovery, so a
+   check at startup is enough. The same rule covers a standby that tears its own flush while applying a frame. Today such a
+   standby would advertise the dropped record's CRC, and the primary would resume after it.
+5. **Gate release.** `H` empties only when a committed checkpoint's start passes every hole LSN. From then on, no retained
+   segment, disk range or memory chunk can reach a hole. Liveness: until then every standby of the shard must reseed, and a
+   seed of a checkpoint older than the hole would loop. So after a recovery that discards a group, the primary should take a
+   checkpoint before serving seeds (the periodic checkpoint does this within `--checkpoint-s`).
+6. **No other consumer changes.** The consumers are recovery (`engine.cpp:1124`, `:1187`), disk catch-up (`replication.cpp:163`)
+   and `tests/test_replication.cpp:229`. Live shipping and seeding read no ranges below a restart. For every stream with an
+   empty `H`, recovery, `next_lsn`, `tail_crc` and catch-up are byte-identical to today.
 
-Cost: a standby that was behind the primary when a group tore must be reseeded. It cannot catch up across the hole. A standby
-that received the flush live is already reseeded today, by the length/CRC divergence check (`replication.cpp:413`).
+**Does `H` need a durable marker?** Not for histories written by a fixed binary (FACT and INF, argued from code):
+- The torn bytes stay on disk. Every recovery rediscovers the same discarded group (FACT: the repro's P drops LSN 5 again on
+  each restart).
+- A group never spans segments: rollover happens before a whole flush (`storage.cpp:655-660`).
+- Startup only unlinks a segment named `next_lsn`, which lies above every retained LSN (`storage.cpp:522-526`).
+- The segment holding a hole is removed only by checkpoint reclaim, and only once a committed start has passed it, which is
+  exactly when rule 5 releases the gate.
+
+So `H` is a deterministic function of the retained segments and the committed start, and a restart cannot lose it. Note
+that a rewind (section 4) would have unlinked the torn segment named `next_lsn` and destroyed this evidence.
+
+**What no format-preserving rule can see.** Divergence that the pre-fix engine already created is invisible. A standby that
+caught up across a hole holds `[5 (flag), 6]`, and its own recovery reads that as one complete group (FACT: S restarted serves
+b = 1005). Nothing in the format says that LSN 6 was not the group's closing record. A primary that checkpointed past its hole
+no longer has `H` either. Detecting that would need a format change, such as linking group records or adding a history
+fingerprint to the handshake. That belongs to D-06/D-02, and I am not proposing one here. **Operator rule instead:** on the
+first start of the fixed binary, reseed every standby whose directory was ever caught up from disk. That is all of them,
+unless proven otherwise. This is a decision for cody (section 8).
+
+Cost: every standby of a shard whose recovery discarded a group is reseeded until a checkpoint passes the hole. A standby that
+received the torn flush live is already reseeded today (`replication.cpp:413`, or the tail check). A sync primary runs degraded,
+under its witness grant, until the reseed completes.
+
+## 5a. Case 3 on the current engine (FACT)
+
+Variant `reconnect` (`standby_output_case3.txt`, 3 of 3 runs identical) runs as `later`, then restarts S once more. S
+reconnects already holding P's final LSN 6, and the CRC of LSN 6 is `0x2b860769` on both disks. LSN 5 on P is the discarded
+record. P accepts silently, and S acknowledges a further deposit. This is the history that revision 1's rule 3 would have
+accepted. The earlier failbacks (`later`, `sync`) are the same case in the other direction. Revision 2 refuses both: P has
+`H = {5}`, so P refuses S at the handshake (rule 3), and P started as a standby refuses to start (rule 4).
 
 ### Proof obligations
 
 - **PO-1 Agreement.** For any stream bytes and any `[from, to)`: if `read_stream_range` returns true, it delivered exactly
-  the records `scan_stream` delivers in that range, in order. If the range contains a record `scan_stream` drops, it returns
-  false and delivers nothing of that group.
-- **PO-2 No reuse.** After recovery, `next_lsn` is above every LSN present in any segment (unchanged by the fix).
-- **PO-3 Honest tail.** A node reports `next_lsn = N` with a tail CRC only if record N−1 belongs to a complete group that its
-  recovery or apply path installed.
-- **PO-4 Frame atomicity.** No catch-up frame, the last one included, ends inside a group.
-- **PO-5 No collateral change.** For streams without a dropped group, recovery output, `next_lsn`, `tail_crc` and catch-up
-  frames are identical to today's.
+  the records `scan_stream` delivers in that range, in order. If the range contains a discarded LSN, it returns false and
+  delivers nothing of that group.
+- **PO-2 No reuse.** After recovery, `next_lsn` is above every LSN present in any segment (unchanged).
+- **PO-3 Holes are stable.** `H` is a function of the retained segments and the committed checkpoint start. Every recovery
+  of the same directory computes the same `H`, and no step deletes a hole's bytes while the hole is at or above that start.
+- **PO-4 Source gate.** While `H` is non-empty, no record is sent to any standby on that shard, and no standby position is
+  counted as acknowledged, whatever its claimed LSN and tail CRC.
+- **PO-5 Standby gate.** A directory with non-empty `H` never answers a replication handshake.
+- **PO-6 Release.** `H` empties only when a committed checkpoint's start exceeds every hole LSN. After that, no retained
+  segment, catch-up range or memory chunk contains a hole LSN.
+- **PO-7 Frame atomicity.** No catch-up frame, the last one included, ends inside a group.
+- **PO-8 No collateral change.** For streams with empty `H`, recovery output, `next_lsn`, `tail_crc` and catch-up frames are
+  identical to today's.
 
 ### Regression tests (each fails on `0948576`, passes after)
 
-- **T1 (storage unit).** The repro as a test: a group torn at its closing record, then a later segment. Assert that
-  `read_stream_range` over the group returns false and delivers no record of it, that it still returns true over
-  `[1, group_start)`, and that `applied_lsn = group_start - 1`.
-- **T2 (process).** `standby_divergence.py`, all four variants. P logs the reseed message, S never installs LSN 5, and when S
-  is forced to promote it serves P's recovered balances (or is refused as unseeded). Neither failback is accepted silently.
-- **T3 (honest tail).** A directory whose WAL ends in a dropped group, started with `--standby`, refuses with the named error.
-- **T4 (property).** Random op streams with transfers and sequenced ops. Tear at every 512-byte boundary inside the last
-  flush. Each time, check PO-1, PO-2 and PO-4, and check that the state built from catch-up output equals recovery's state.
+Codex's five cases: (1) an incomplete group followed by a later complete record; (2) matching final LSN and CRC despite an
+earlier missing group; (3) a reconnecting standby already at the final LSN; (4) rejection or reseed, never silent
+acceptance; (5) full-range and partial-range catch-up.
 
-### Negative controls (must not change)
+- **T1 (storage unit, cases 1 and 5).** A group torn at its closing record, then a later segment with a complete record.
+  - Assert that `holes` names the group even though the last complete record is the final LSN.
+  - Assert `read_stream_range` over `[1, to)`, `[h, to)`, `[h + 1, to)`, `[from < h, h + 1)` and the CRC-check read at
+    `h - 1 .. h`. Every range touching the hole returns false and delivers no record of the group, and `[1, h)` returns true.
+- **T2 (process, case 4).** `standby_divergence.py`, variants `alone`, `later`, `sync` and `heal`. P logs the named reseed
+  message, S never installs LSN 5, and no promotion serves 1005.
+- **T3 (standby gate, cases 2 to 4).** The failback direction: P's directory, with `H = {5}` and final LSN 6 equal on both
+  nodes, started with `--standby`, refuses with the named error.
+- **T4 (source gate, cases 2 to 4).** Variant `reconnect`. S reconnects at LSN 7 with a CRC that matches. P refuses it as
+  diverged and does not count LSN 6 as acknowledged by S.
+- **T5 (persistence).** As T4, but P is restarted twice after the tear, with and without writes in between, before S
+  reconnects. The gate still holds. After a committed checkpoint past the hole and a reseed of S, replication resumes normally.
+- **T6 (several holes).** Two torn groups in two retained segments. `H` holds both, and the gate holds until the start passes
+  the later one.
+- **T7 (property).** Random op streams with transfers and sequenced ops, torn at every 512-byte boundary inside the last
+  flush. Check PO-1, PO-2, PO-3 and PO-7, and check that the state built from catch-up output equals recovery's state.
 
-- **N1.** A torn tail that cuts no group: catch-up continues across it with no reseed.
+### Negative controls
+
+- **N1.** A torn tail that cuts no group: `H` stays empty and catch-up continues with no reseed.
 - **N2.** A complete group at the stream's end is delivered and applied.
-- **N3.** A mutation that removes the group buffering from `read_stream_range` makes T1, T2 and T4 fail.
-- **N4.** A mutation that sets the tail from `last_lsn` makes T3 fail.
-- **N5.** The existing suites pass unchanged (`test_replication`, `test_crash`, `test_sync_readiness`, `test_async_failover`).
+- **N3 (mutation).** Remove the group buffering from `read_stream_range`: T1 and T7 fail.
+- **N4 (mutation; the R33-A counterexample).** Gate on `applied_lsn == last_lsn` instead of `H`: T3 and T4 fail.
+- **N5 (mutation).** Compute `holes` from the newest segment only: T6 fails.
+- **N6 (mutation).** Keep `H` in memory only, without recomputing it at recovery: T5 fails.
+- **N7.** The existing suites pass unchanged (`test_replication`, `test_crash`, `test_sync_readiness`, `test_async_failover`).
 
 ## 6. Verification requirements
 
 Three-way independent verification, as for every correctness-critical fix: the implementer, an independent reviewer who tries
-to falsify PO-1..PO-5, and Codex. T4 must be shown to catch N3. Release, ASan+UBSan and TSan suites must pass. Unresolved
+to falsify PO-1..PO-8, and Codex. Each mutation N3-N6 must be shown to be caught. Release, ASan+UBSan and TSan suites must pass. Unresolved
 cases are reported as unresolved.
 
 ## 7. Related gaps (recorded, not part of this fix)
 
 - **Remap recovery** (`engine.cpp:1187` path) never sets `tail_crc`. A standby then answers with CRC 0, and the primary skips
-  the tail check (`replication.cpp:418`, `:434`). That is continuity assumed without proof (INF). It is the same class as
-  PO-3 and should be considered with it.
+  the tail check (`replication.cpp:418`, `:434`). That is continuity assumed without proof (INF). The `H` gate does not
+  depend on the tail check, but a CRC of 0 should be treated as unproven in the same slice or next to it.
 - The tail check compares one record. Any history that reuses LSNs defeats it (AFR-R-03). The fix above deliberately does not
   depend on it.
 - AFR-D-02 is unchanged. Telling an unacknowledged torn tail from lost acknowledged flushes still needs an end-of-log rule.
@@ -191,6 +255,10 @@ cases are reported as unresolved.
 - **AFR-D-02:** independent (see section 7). **AFR-S-1:** compatible. It applies S-1's "never reuse an LSN, fail closed" rule
   to groups.
 
-**Decision required from cody (one):** authorize implementing section 5 as its own C++ slice **after B1's runs finish**,
-with T1-T4, N1-N5 and three-way review, or else authorize it now as a recorded exception to the B1 pin. Recommended: after
-B1. The trigger needs both a torn write and a standby that is behind its primary, and B1 runs no standby (INF).
+**Decisions required from cody:**
+1. **When.** Either implement section 5 as its own C++ slice **after B1's runs finish**, with T1-T7, N1-N7 and three-way
+   review, or authorize it now as a recorded exception to the B1 pin. Recommended: after B1. The trigger needs both a torn
+   write and a standby, and B1 runs no standby (INF).
+2. **Legacy histories.** Either accept the operator rule (reseed every standby once on the first start of the fixed binary),
+   or ask for a format-level history check under D-06/D-02. Recommended: the operator rule. No production deployment needs a
+   migration today, and the format question already belongs to D-06/D-02.

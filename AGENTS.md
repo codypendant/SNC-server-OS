@@ -4145,3 +4145,8 @@ or source comments.
     group fails closed into reseed. No LSN rewind or reuse (PostgreSQL's 2021 contrecord bug is the cautionary prior art).
     The tail is set only from complete groups. No format or wire change.
 -   **Next action:** cody decides whether the C++ fix slice runs after B1 (recommended) or as a pin exception.
+-   **Revision 2 (Codex R33-A):** the tail rule `applied_lsn == last_lsn` was unsound: it holds when a discarded group sits
+    below a later good record (case 3 reproduced: a reconnect with an equal final CRC is accepted silently). The gate is now
+    the recorded hole set `H`, recomputed from the retained segments (no format change). While `H` is non-empty every standby
+    of the shard reseeds, and a directory with holes refuses `--standby`. Divergence the pre-fix engine already created is
+    undetectable without a format change: operator reseed rule, a decision for cody.
