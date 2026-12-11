@@ -1,0 +1,39 @@
+=== variant codex6 ===
+  deposit c +1 and transfer a->b 5 in one flush on P alone: statuses [0, 0]; P reads a=995 b=1005
+  WAL of P before the tear:
+    0000000000000001.wal @4096: lsn 1 CREATE a flags 0
+    0000000000000001.wal @8192: lsn 2 CREATE b flags 0
+    0000000000000001.wal @12288: lsn 3 CREATE c flags 0
+    0000000000000001.wal @16384: lsn 4 UPDATE c flags 0
+    0000000000000001.wal @16640: lsn 5 UPDATE b flags 1
+    0000000000000001.wal @16896: lsn 6 UPDATE a flags 0
+  tore the closing record LSN 6 of the group starting at LSN 5 (kept 0 of its 256 bytes, zeroed to block end)
+  WAL of P after the tear:
+    0000000000000001.wal @4096: lsn 1 CREATE a flags 0
+    0000000000000001.wal @8192: lsn 2 CREATE b flags 0
+    0000000000000001.wal @12288: lsn 3 CREATE c flags 0
+    0000000000000001.wal @16384: lsn 4 UPDATE c flags 0
+    0000000000000001.wal @16640: lsn 5 UPDATE b flags 1
+  P restarted: a=1000 b=1000
+  deposit 1 to b on P: status 0
+  WAL of P before S rejoins:
+    0000000000000001.wal @4096: lsn 1 CREATE a flags 0
+    0000000000000001.wal @8192: lsn 2 CREATE b flags 0
+    0000000000000001.wal @12288: lsn 3 CREATE c flags 0
+    0000000000000001.wal @16384: lsn 4 UPDATE c flags 0
+    0000000000000001.wal @16640: lsn 5 UPDATE b flags 1
+    0000000000000006.wal @4096: lsn 6 UPDATE b flags 0
+  S rejoined; P says: nothing about divergence
+  WAL of S after catch-up:
+    0000000000000001.wal @4096: lsn 1 CREATE a flags 0
+    0000000000000001.wal @8192: lsn 2 CREATE b flags 0
+    0000000000000001.wal @12288: lsn 3 CREATE c flags 0
+    0000000000000004.wal @4096: lsn 4 UPDATE c flags 0
+    0000000000000004.wal @4352: lsn 5 UPDATE b flags 1
+    0000000000000004.wal @4608: lsn 6 UPDATE b flags 0
+  P serves: a=1000 b=1001 total=2001
+  S stopped; P checkpointed past the hole: segments ['0000000000000006.wal'], incomplete groups on P's disk []; on S's disk LSN 5 flag + LSN 6
+  P restarted (recovery finds no hole); unreseeded S rejoined at LSN 7 (crc of LSN 6 before it connected: P 0x2b860769, S 0x2b860769); deposit to c: status 0; S caught up and acked: True; P says: ['snc: shard 0: standby unreachable, continuing without it', 'snc: shard 0: standby caught up, replication is synchronous again']
+  P serves: a=1000 b=1001 total=2001
+  S promoted (in place) serves: a=1000 b=1005 total=2005
+  S restarted from its own disk serves: a=1000 b=1005 total=2005

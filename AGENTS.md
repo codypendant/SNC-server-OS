@@ -4171,3 +4171,48 @@ or source comments.
     refusals that still answer at once (about 1,200 per 5,000 steps). Same-model adversarial review: no break; the
     `TypeMismatch` site cannot be tested until a second type exists.
 -   **Next:** the C++ fix on its own branch, not merged until B1 closes.
+
+### 2026-12-11 UTC --- Claude (Claude Code): ObjectID reuse after refused creates (AFR-R-34, investigation)
+
+-   **Trigger:** cody's 2026-12-11 review, item 4 (U-5 residual after PR #257). Classified **KEEP**: docs, a Rust test
+    file and a C++ experiment; no engine, format or contract change.
+-   **Found (changes an assumption):** "IDs are never reused" (spec section 1, `docs/S1_ADMISSION.md` section 9) does
+    not hold. A refused create reports its minted ID and leaves no WAL record. Reproduced: Rust and C++ after a damaged
+    or lost newest superblock write; C++ also after a sync failover without lease blocks following a primary restart
+    (no fault), and an acknowledged ID after a failover that lost its create (async, ungated sync degrade, a lost
+    write on the standby). `docs/AFR_LEASE_REUSE.md`, AFR-R-34.
+-   **Revision 2 (Codex ID-A, HOLD):** acknowledged-ID reuse is identity aliasing, not accepted loss; G-01 stays
+    unweakened. Two decisions: M1 (a create answer carries the ID only with status OK) and L1 (a lease authority
+    independent of the data: witness-quorum lease blocks for every replicated group, no promotion without a fresh
+    block, recovery mints above every lease of its block found in the WAL). New: inside a lease block a lost
+    superblock write aborts the restart or re-mints a deleted acknowledged object's ID (B3, B3d).
+-   **Revision 3 (Codex ID-B, HOLD):** rev 2's WAL check withdrawn; the authority is the only source of non-reuse
+    in a replicated group: every start as primary and every promotion takes a fresh block (proof and emulation on
+    the unchanged engine, `docs/AFR_LEASE_REUSE.md` section 7.4). Obligations I-1 to I-5; B3d UNRESOLVED until I-1.
+-   **Next action:** Codex re-review, then cody decides M1 and L1. No engine change before that; C++ stays pinned
+    for B1.
+
+### 2026-12-11 UTC --- Claude (Claude Code): AFR-R-33 end-to-end proof and correction design
+
+-   **Trigger:** cody's pasted Codex review of PR #257, section 2 (AFR-R-33 highest priority). Docs and experiment only.
+    Classified **KEEP** (no engine change; C++ stays pinned for B1).
+-   **Found (FACT, real primary and standby, 4 variants, deterministic):** a torn transfer group reaches a lagging standby
+    through disk catch-up. The promoted standby serves b's credit without a's debit, and in the sync case it loses a later
+    write that it had durably acknowledged (the version rule skips it). Failback passes the tail-CRC check silently.
+    Root cause: `read_stream_range` has no group rule, and `scan_stream`'s `last_lsn`/`last_crc` count dropped records.
+-   **Output:** `docs/AFR_R33_DISPOSITION.md`, `experiments/afr_r33_torn_group/standby_divergence.py`.
+-   **Recommended (design only):** retire and fence. One group-aware cursor for both readers, so catch-up across a dropped
+    group fails closed into reseed. No LSN rewind or reuse (PostgreSQL's 2021 contrecord bug is the cautionary prior art).
+    The tail is set only from complete groups. No format or wire change.
+-   **Next action:** cody decides whether the C++ fix slice runs after B1 (recommended) or as a pin exception.
+-   **Revision 2 (Codex R33-A):** the tail rule `applied_lsn == last_lsn` was unsound: it holds when a discarded group sits
+    below a later good record (case 3 reproduced: a reconnect with an equal final CRC is accepted silently). The gate is now
+    the recorded hole set `H`, recomputed from the retained segments (no format change). While `H` is non-empty every standby
+    of the shard reseeds, and a directory with holes refuses `--standby`. Divergence the pre-fix engine already created is
+    undetectable without a format change: operator reseed rule, a decision for cody.
+-   **Revision 3 (Codex R33-B):** rev 2 released its gate when a checkpoint passed the hole. Reproduced on today's engine
+    (`codex6`): the hole is reclaimed, the primary restarts clean, and the unreseeded standby rejoins with an equal CRC and
+    serves 1005 when promoted. The design now forks a durable random history ID (`DIR/history`) whenever recovery discards
+    a group. The ID is compared in `Hello` and obtained only by seed (or by an empty directory). Every existing standby
+    reseeds once at migration. This needs cody's yes for the wire and on-disk additions. Prior art: PostgreSQL timelines,
+    Oracle RESETLOGS incarnations.
