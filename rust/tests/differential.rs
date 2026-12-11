@@ -261,7 +261,12 @@ fn same_operations_same_answers_as_the_cxx_engine() {
         *counts.entry((b.status, b.app_code)).or_default() += 1;
         // E_NOT_FOUND waits only while a tombstone remains, which depends on group-commit timing.
         let check_durable = if a.status == Status::Ok { waited(&r) } else { a.status != Status::NotFound };
-        let (na, nb) = (norm(a, check_durable), norm(b, check_durable));
+        let (mut na, nb) = (norm(a, check_durable), norm(b, check_durable));
+        // AFR-R-34 M1: Rust answers a refused create with the null ID; the C++ engine still reports the minted one.
+        if r.kind == CREATE && nb.0 != Status::Ok {
+            assert!(nb.5, "step {step}: a refused create answered an ID");
+            na.5 = true;
+        }
         assert_eq!(
             na,
             nb,
