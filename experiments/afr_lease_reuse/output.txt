@@ -1,4 +1,4 @@
-# engine at 0948576 (libsnc_core.a built from this tree, C++ engine unchanged), 2026-12-11T01:22:50Z
+# engine at 0948576 (libsnc_core.a built from this tree, C++ engine unchanged), 2026-12-11T01:31:03Z
 ## run 1
 C1 damaged newest superblock copy: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
 C2 lost superblock write: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
@@ -14,6 +14,13 @@ K1 control: as C3, restarted primary's create succeeds: earlier X=01000000000000
 snc: data directory role standby: start barrier before serving
 snc: start barrier done: serving as a primary
 C7 async: acknowledged create not shipped, then failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: shard 0: standby unreachable, continuing without it
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C8 sync, degraded: acknowledged create while the standby is down, then failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C9 sync: acknowledged create replicated, then its write lost on the standby, failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
 C5 as C1, with control-plane lease blocks: earlier X=0100000100000001-0000000000000001  later Y=0100000100000001-0000000000000001  REUSED
 C6 as C2, with control-plane lease blocks: earlier X=0100000100010001-0000000000000001  later Y=0100000100010001-0000000000000001  REUSED
 snc: data directory role standby: start barrier before serving
@@ -34,6 +41,13 @@ K1 control: as C3, restarted primary's create succeeds: earlier X=01000000000000
 snc: data directory role standby: start barrier before serving
 snc: start barrier done: serving as a primary
 C7 async: acknowledged create not shipped, then failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: shard 0: standby unreachable, continuing without it
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C8 sync, degraded: acknowledged create while the standby is down, then failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C9 sync: acknowledged create replicated, then its write lost on the standby, failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
 C5 as C1, with control-plane lease blocks: earlier X=0100000100000001-0000000000000001  later Y=0100000100000001-0000000000000001  REUSED
 C6 as C2, with control-plane lease blocks: earlier X=0100000100010001-0000000000000001  later Y=0100000100010001-0000000000000001  REUSED
 snc: data directory role standby: start barrier before serving
@@ -54,6 +68,13 @@ K1 control: as C3, restarted primary's create succeeds: earlier X=01000000000000
 snc: data directory role standby: start barrier before serving
 snc: start barrier done: serving as a primary
 C7 async: acknowledged create not shipped, then failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: shard 0: standby unreachable, continuing without it
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C8 sync, degraded: acknowledged create while the standby is down, then failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+C9 sync: acknowledged create replicated, then its write lost on the standby, failover by restart: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
 C5 as C1, with control-plane lease blocks: earlier X=0100000100000001-0000000000000001  later Y=0100000100000001-0000000000000001  REUSED
 C6 as C2, with control-plane lease blocks: earlier X=0100000100010001-0000000000000001  later Y=0100000100010001-0000000000000001  REUSED
 snc: data directory role standby: start barrier before serving

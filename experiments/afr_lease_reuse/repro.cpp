@@ -37,9 +37,9 @@ Engine::Config config(const std::string& dir, bool init) {
   if (!g_blocks.empty()) c.lease_blocks = take_block;
   return c;
 }
-Engine::Config primary(const std::string& dir, bool init, bool sync = true) {
+Engine::Config primary(const std::string& dir, bool init, bool sync = true, u32 timeout_ms = 0) {
   Engine::Config c = config(dir, init); c.replica_host = "127.0.0.1"; c.replica_port = g_port;
-  c.replica_sync = sync; c.replica_timeout_ms = 0; return c;
+  c.replica_sync = sync; c.replica_timeout_ms = timeout_ms; return c;
 }
 std::string tmp(const char* tag) {
   std::string t = std::string("/tmp/snc-lease-") + tag + "-XXXXXX"; return mkdtemp(t.data());
@@ -74,13 +74,14 @@ void report(const char* name, ObjectID x, ObjectID y) {
 }
 
 // C1: the newest superblock copy fails its CRC; the older copy wins. The first start writes two
-// generations (lease, then the role-tracking flag), so the case needs a restart; every later start
-// writes one.
+// generations (the lease, then the fresh directory's checkpoint commit), so the case needs a restart;
+// every later start writes one. The flipped byte is in the block's unused tail, so the damaged copy
+// cannot be mistaken for the older one.
 void damaged_newest(const char* name) {
   std::string d = tmp("c1"); ObjectID x, y;
   { Engine e(config(d, true)); e.start(); e.stop(); }
   { Engine e(config(d, false)); e.start(); x = refused(e); e.stop(); }
-  std::string p = newest(d), b = slurp(p); b[40] ^= 1; put(p, b);
+  std::string p = newest(d), b = slurp(p); b[200] ^= 1; put(p, b);
   { Engine e(config(d, false)); e.start(); y = good(e); e.stop(); }
   report(name, x, y);
   (void)!std::system(("rm -rf " + d).c_str());
@@ -103,9 +104,14 @@ void lost_write(const char* name, bool control = false) {
 // lease sees only a refused create, then the standby's directory is started as the primary.
 // in_place: promoted with Engine::promote() (the witness PROMOTE path) instead of a restart.
 // control: the restarted primary's create succeeds instead (replicated), so its lease is seen.
-// async_gap: async replication, the standby down while the restarted primary acknowledges a create
-// (accepted loss, CORE_CONTRACTS 9), then the standby's directory is started as the primary.
-void failover(const char* name, bool in_place, bool control, bool async_gap = false) {
+// Gap modes, each with an acknowledged create in the restarted primary's lease:
+//   ASYNC   async replication, standby down (accepted loss, CORE_CONTRACTS 9);
+//   DEGRADE sync, standby down, the primary degrades after 200 ms (replica_degrade_gated off, the default);
+//   LOST    sync, replicated, then the standby's WAL segment loses that write (one lost write on the standby).
+// Then the standby's directory is started as the primary.
+enum class Gap { NONE, ASYNC, DEGRADE, LOST };
+void failover(const char* name, bool in_place, bool control, Gap gap = Gap::NONE) {
+  const bool down = gap == Gap::ASYNC || gap == Gap::DEGRADE;
   std::string pd = tmp("c3p"), sd = tmp("c3s"); ObjectID x, y;
   int out[2]; CHECK_EQ(::pipe(out), 0);
   int ready[2]; CHECK_EQ(::pipe(ready), 0);
@@ -126,10 +132,12 @@ void failover(const char* name, bool in_place, bool control, bool async_gap = fa
   pid_t p1 = ::fork(); CHECK(p1 >= 0);
   if (p1 == 0) { Engine e(primary(pd, true)); e.start(); good(e); e.stop(); _exit(0); }
   int st = 0; CHECK_EQ(::waitpid(p1, &st, 0), p1); CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
-  if (async_gap) { ::kill(sb, SIGTERM); CHECK_EQ(::waitpid(sb, &st, 0), sb); CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0); }
+  if (down) { ::kill(sb, SIGTERM); CHECK_EQ(::waitpid(sb, &st, 0), sb); CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0); }
+  std::string seg = segment_path(sd, 0, list_segments(sd, 0).back()), seg_before = slurp(seg);
   pid_t p2 = ::fork(); CHECK(p2 >= 0);
   if (p2 == 0) {
-    Engine e(primary(pd, false, !async_gap)); e.start(); ObjectID r = control || async_gap ? good(e) : refused(e); e.stop();
+    Engine e(primary(pd, false, gap != Gap::ASYNC, gap == Gap::DEGRADE ? 200 : 0)); e.start();
+    ObjectID r = control || gap != Gap::NONE ? good(e) : refused(e); e.stop();
     if (::write(out[1], &r, sizeof(r)) != sizeof(r)) _exit(3);
     _exit(0);
   }
@@ -140,7 +148,8 @@ void failover(const char* name, bool in_place, bool control, bool async_gap = fa
     CHECK_EQ(::read(out[0], &y, sizeof(y)), (ssize_t)sizeof(y));
     ::kill(sb, SIGTERM); CHECK_EQ(::waitpid(sb, &st, 0), sb); CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
   } else {
-    if (!async_gap) { ::kill(sb, SIGTERM); CHECK_EQ(::waitpid(sb, &st, 0), sb); CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0); }
+    if (!down) { ::kill(sb, SIGTERM); CHECK_EQ(::waitpid(sb, &st, 0), sb); CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0); }
+    if (gap == Gap::LOST) put(seg, seg_before);
     pid_t v = ::fork(); CHECK(v >= 0);
     if (v == 0) {
       Engine e(config(sd, false)); e.start(); ObjectID r = good(e); e.stop();
@@ -164,7 +173,9 @@ int main() {
   failover("C3 failover by restart after a primary restart (no fault)", false, false);
   failover("C4 failover in place (promote) after a primary restart (no fault)", true, false);
   failover("K1 control: as C3, restarted primary's create succeeds", false, true);
-  failover("C7 async: acknowledged create not shipped, then failover by restart", false, false, true);
+  failover("C7 async: acknowledged create not shipped, then failover by restart", false, false, Gap::ASYNC);
+  failover("C8 sync, degraded: acknowledged create while the standby is down, then failover by restart", false, false, Gap::DEGRADE);
+  failover("C9 sync: acknowledged create replicated, then its write lost on the standby, failover by restart", false, false, Gap::LOST);
   g_blocks = tmp("blocks") + "/next";
   damaged_newest("C5 as C1, with control-plane lease blocks");
   lost_write("C6 as C2, with control-plane lease blocks");

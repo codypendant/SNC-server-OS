@@ -4139,6 +4139,7 @@ or source comments.
 -   **Found (changes an assumption):** "IDs are never reused" (spec section 1, `docs/S1_ADMISSION.md` section 9) does
     not hold. A refused create reports its minted ID and leaves no WAL record. Reproduced: Rust and C++ after a damaged
     or lost newest superblock write; C++ also after a sync failover without lease blocks following a primary restart
-    (no fault), and an acknowledged ID after an async failover. `docs/AFR_LEASE_REUSE.md`, AFR-R-34.
+    (no fault), and an acknowledged ID after a failover that lost its create (async, ungated sync degrade, a lost
+    write on the standby). `docs/AFR_LEASE_REUSE.md`, AFR-R-34.
 -   **Next action:** cody decides M1 (a create answer carries the ID only with status OK) and the PROPOSED wording.
     No engine change before that; C++ stays pinned for B1.

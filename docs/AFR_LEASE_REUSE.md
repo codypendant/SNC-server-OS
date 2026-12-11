@@ -13,15 +13,15 @@ FACT-EXT (read in another project's primary source), INF (inferred), HYP (untest
 
 | Field | Content |
 |---|---|
-| Severity | **HIGH** for the class, because one reproduced history needs no fault at all (C3, C4: a sync HA pair without a control plane, a primary restart, a refused create, a failover). For conforming clients the refused-create cases (C1-C6) are **MEDIUM**: `docs/S1_ADMISSION.md` already tells clients to ignore the ID of a non-OK answer, so the reissued ID aliases nothing they kept. C7 (an **acknowledged** ID reissued after an accepted-loss failover) is **HIGH** where that configuration is used: the client's ID then names someone else's object instead of returning `E_NOT_FOUND` |
-| Verified (ran) | Rust: C1, C2 reproduce, 3 of 3 runs each; a clean restart does not (control). C++: C1-C7 reproduce, 3 of 3 runs each; controls K1-K3 do not. Section 2 |
-| Verified (read) | where each engine mints, reserves and rebases leases; that a crash during the superblock write cannot cause reuse; that `E_FENCED` and `E_OVERLOADED` create answers carry the minted ID (section 3) |
-| Inference, not run | the in-doubt `E_FENCED` create case (H8); double faults (H10); C++ checkpoint reclaim after a lost superblock write refusing rather than reusing (H9) |
-| Required action | Recommendation M1 (section 6): **a create answer carries a non-null ObjectID only with status OK**. Every other status carries the null ID. Plus PROPOSED wording that "never reused" means never reissued after being returned in an OK answer, and C7 recorded as a consequence of accepted loss that control-plane lease blocks already exclude |
+| Severity | **HIGH** for the class, because one reproduced history needs no fault at all (C3, C4: a sync HA pair without a control plane, a primary restart, a refused create, a failover). For conforming clients the refused-create cases (C1-C6) are **MEDIUM**: `docs/S1_ADMISSION.md` already tells clients to ignore the ID of a non-OK answer, so the reissued ID aliases nothing they kept. C7-C9 (an **acknowledged** ID reissued after a failover that lost its create) are **HIGH**: the client's ID then names someone else's object instead of returning `E_NOT_FOUND`. C8 needs only the default sync configuration (ungated degrade) and a promotion of the stale standby |
+| Verified (ran) | Rust: C1, C2 reproduce, 3 of 3 runs each. C++: C1-C9 reproduce, 3 of 3 runs each; controls K1-K3 do not. C8 and C9 were found by an independent falsification review and then added to the repro. Section 2 |
+| Verified (read) | where each engine mints, reserves and rebases leases; that a crash during the superblock write cannot cause reuse; that `E_FENCED`, `E_OVERLOADED` and a refused replay of a sequenced create carry a minted ID (section 3) |
+| Inference, not run | the in-doubt `E_FENCED` create case (H8); double faults (H10′); a lost checkpoint-commit write refusing rather than reusing (H9); that lease blocks also exclude C7-C9 (K2 shows the mechanism for C3 only) |
+| Required action | Recommendation M1 (section 6): **a create answer carries a non-null ObjectID only with status OK**. Every other status carries the null ID. Plus PROPOSED wording that "never reused" means never reissued after being returned in an OK answer, and C7-C9 recorded as a consequence of losing the create on the node that takes over, which control-plane lease blocks already exclude |
 | Owner / lane | contract wording: cody (with Codex review). Rust change: a small defect slice in the Rust lane, after cody's yes. C++ change: after B1 closes, or by explicit authorization (pinned) |
 | Verification | the three Rust tests (two now `#[ignore]`) rewritten to the M1 rule; C++ repro C1-C6 must show null IDs on refusals and K1-K3 stay distinct; the Rust/C++ differential test updated (both null) or the difference classified while only Rust has it; three-way review |
 | Dependencies | none on D-02, D-06 or R-23 for M1. R-23 (metadata rollback for term and epoch) stays open and is not closed by this. U-7: independent, compatible (section 5) |
-| Decision for cody | (1) Adopt M1 as the contract direction (yes/no). (2) Accept that "never reused" applies to IDs returned in OK answers or held in object state, not to IDs consumed by refused creates. (3) Record C7 under the accepted-loss configurations (async replication, operator promotion outside the in-sync set) rather than add a mechanism; lease blocks remain the way to exclude it |
+| Decision for cody | (1) Adopt M1 as the contract direction (yes/no). (2) Accept that "never reused" applies to IDs returned in OK answers or held in object state, not to IDs consumed by refused creates. (3) Record C7-C9 with the histories that already lose an acknowledged create (async replication, promotion of a standby outside the in-sync set including after an ungated degrade, a media fault on the surviving copy) rather than add a mechanism; lease blocks remain the way to exclude the reissue |
 
 ## 1. What the corpus already says
 
@@ -61,15 +61,22 @@ gets ID Y.
 | C5 | C1 with control-plane lease blocks | n/a | **Y = X** |
 | C6 | C2 with control-plane lease blocks | n/a | **Y = X** |
 | C7 | async replica down while the restarted primary **acknowledges** a create; then failover by restart | n/a | **Y = X** (an OK-acknowledged ID) |
+| C8 | sync replica down, the restarted primary degrades after `replica_timeout_ms` 200 (`replica_degrade_gated` off, the default, `snc.h:422`) and **acknowledges** a create; then failover by restart | n/a | **Y = X** (OK ID) |
+| C9 | sync: the restarted primary's create is replicated and **acknowledged**, then the standby's WAL segment loses that write (one lost write, FM-3); failover by restart | n/a | **Y = X** (OK ID) |
 | K1 | control: as C3, but the create succeeds (replicated) | — | distinct |
 | K2 | control: as C3, with lease blocks | — | distinct |
 | K3 | control: as C2, but the create succeeds | — | distinct |
 | control | Rust: refused create, clean restart | distinct | — |
 
 Notes:
-- C++ writes two superblock generations on the first start of a new directory (the lease, then the role-tracking
-  flag) and one on every later start, so C1 in C++ needs one restart before the refused create. Rust writes one per
-  open. [FACT-RUN, superblock dump]
+- C++ writes two superblock generations on the first start of a new directory (the lease, then the commit of the
+  fresh directory's checkpoint, `active_ckpt` 1, `engine.cpp:1250-1255`) and one on every later start, so C1 in C++
+  needs one restart before the refused create. Rust writes one at `init` and one per open. [FACT-RUN, superblock
+  dump; corrected after review B]
+- C1 flips a byte in the unused tail of the C++ copy (offset 200), so the damaged copy's fields cannot equal the older
+  copy's; an earlier version flipped `next_lease`, which made the damaged and older copies agree (review B).
+- The Rust control in this file only shows a fresh lease per open. The control that matters (a successful create in
+  the lost lease, then damage) is `rust/tests/shard.rs:252` from PR #257.
 - The lease blocks in C5, C6 and K2 come from a stand-in for the control plane's `leases` machine
   (`Engine::Config::lease_blocks`, disjoint 2^16 blocks from 2^32), as `tests/test_lifecycle.cpp` does. The real
   witness quorum was not run.
@@ -81,7 +88,7 @@ Notes:
 | Durable lease reservation | `Shard::open_with`: `next_lease += 1`, superblock written and synced before the first mint (`shard.rs:178-189`) | startup step 7: `next_lease += n`, superblock committed before any shard mints (`engine.cpp:1062-1074`); a block taken first when clustered |
 | Superblock generations | two copies alternate; the valid copy with the highest generation wins (`space.rs`) | same (`storage.cpp:210-241`) |
 | Crash during the superblock write | the new copy is torn, the old one wins, and nothing was minted from the new lease yet: **no reuse** [INF from the order; the Rust control test is the clean-restart half] | same |
-| ID issuance | entry shard mints before validation; a refused create's answer carries the ID (`shard.rs:278-298`) | same; also `E_OVERLOADED` from the pending budget (`shard.cpp:345-352`) and `E_FENCED` for a create waiting on its standby (`shard.cpp:2157-2166`, the waiter keeps `r.id`) |
+| ID issuance | entry shard mints before validation; a refused create's answer carries the ID (`shard.rs:278-298`) | same; also `E_OVERLOADED` from the pending budget (`shard.cpp:345-352`), `E_FENCED` for a create waiting on its standby (`shard.cpp:2157-2166`, the waiter keeps `r.id`), and a refused replay of a sequenced create, which keeps the not-yet-durable create's ID (`shard.cpp:330-342`, `:1197`; review A) |
 | WAL evidence of a lease | only records: a create, update or delete of an object minted from it. A refused create writes nothing | same |
 | Recovery rebase | `next_lease = max(next_lease, max WAL lease + 1)` (`shard.rs:120-131`, PR #257) | after replay, if any installed lease ≥ the reserved base and no block: rebase to `max_seen + 1` (`engine.cpp:1212-1227`); `max_lease_seen_` is raised only in `install` (`shard.cpp:1782`) |
 | Promotion | none | `base = max(standby's next_lease, max_seen + 1)` without blocks; a fresh block with blocks (`engine.cpp:1390-1406`) |
@@ -90,8 +97,8 @@ Notes:
 | Replication of reservations | none | none: frames carry records and read leases only (`replication.h:41-46`) |
 
 The gap in one sentence [INF]: a lease is protected after a fault only by evidence that survives the fault, and a
-refused create leaves none. The superblock is that evidence until it rolls back (C1, C2, C5, C6); a standby never had
-it (C3, C4, C7).
+refused create leaves none (nor, on the standby, a create it never received or lost). The superblock is that evidence until it rolls back (C1, C2, C5, C6); a standby never had
+it (C3, C4, C7, C8), or lost it with the write (C9).
 
 ## 4. Every supported history that can reissue a previously issued ID
 
@@ -103,13 +110,14 @@ it (C3, C4, C7).
 | H1 | crash or clean restart, no fault | no | no | FACT-RUN (Rust control; C++ leases advance per start) |
 | H2 | one damaged newest superblock copy (FM-5), or an unknown-format newest copy (AFR-R-32) | **yes** | no: the WAL holds the create (K3 by the lost-write route; PR #257 test for Rust) | FACT-RUN C1, C5; R-32 by INF (same skip path, `storage.cpp:219-222`) |
 | H3 | one lost superblock write (FM-3) | **yes** | no | FACT-RUN C2, C6, K3 |
-| H4 | sync failover without a control plane after any primary restart since the standby's last seed or start | **yes**, with no fault | no: a create is answered only after the standby acknowledged it | FACT-RUN C3, C4, K1 |
+| H4 | sync failover without a control plane, inside the in-sync set, after any primary restart since the standby's last seed or start | **yes**, with no fault | no: while not degraded, a create is answered only after the standby acknowledged it | FACT-RUN C3, C4, K1 |
 | H5 | sync failover with lease blocks | no | no | FACT-RUN K2 |
-| H6 | async failover, or operator promotion outside the in-sync set (accepted loss: `docs/CORE_CONTRACTS.md` section 9, AFR-G-35) | yes | **yes** without blocks: the lost create's ID now names a new object | FACT-RUN C7. With blocks: INF (the promotion takes a fresh block regardless of sync mode) |
+| H6 | async failover, or promotion of a standby outside the in-sync set, including after an ungated sync degrade (accepted loss: `docs/CORE_CONTRACTS.md` section 9, AFR-G-35) | yes | **yes** without blocks: the lost create's ID now names a new object | FACT-RUN C7, C8. With blocks: INF (the promotion takes a fresh block regardless of sync mode) |
+| H6′ | sync failover after a media fault on the surviving copy removed an acknowledged create (outside the group budget: `docs/AFR_001_DURABILITY_CONTRACT.md` FM-10) | yes | **yes**: recovery reads the missing tail as never written (`storage.cpp:393-411`) and the rebase sees only surviving records | FACT-RUN C9 (review A) |
 | H7 | reseed of a standby, then H4 | as H4 | as H4 | INF (seed copies `next_lease` once) |
 | H8 | in-doubt create: `E_FENCED` answered for a create the new primary never received, after a primary restart | **yes** | — | INF from `shard.cpp:2157-2166` and H4; not run |
-| H9 | C++ checkpoint commit, then a lost write of the next superblock generation | no | no: the older copy names a checkpoint already reclaimed, so recovery should refuse | INF, not run |
-| H10 | D-02 / U-1 silent tail loss of an acknowledged create **alone** | no | no: the superblock still covers the lease | INF |
+| H9 | C++: the checkpoint commit's own superblock write is lost after the old checkpoint was reclaimed | no | no: the older copy names a reclaimed checkpoint and startup stops (`storage_fatal`, `engine.cpp:1036-1039`) | INF, not run (corrected after review A) |
+| H10 | D-02 / U-1 silent tail loss of an acknowledged create on a node that keeps serving from its own superblock | no | no: that superblock still covers the lease. On a standby that is then promoted, see H6′ | INF |
 | H10′ | D-02 tail loss **and** a superblock rollback (two media faults, outside the budget), or FM-9 (lying flush), or a restored file set (FM-8 file level, VM snapshot) | yes | **yes** | INF; outside the fault model |
 
 ## 5. Interaction with U-7
@@ -125,10 +133,10 @@ creates: a refused create should not expose a minted ID at all.
 
 | | Mechanism | Closes | Leaves | Format / contract | Verdict |
 |---|---|---|---|---|---|
-| **M1** | a create answer carries the minted ID only with status OK; every non-OK create answer carries the null ID | every refused or in-doubt case: H2, H3, H4, H7, H8 (C1-C6) | H6 (C7), H10′ | none on disk or wire (the field stays; its value is null). Contract: makes S1_ADMISSION's "clients must ignore" true by construction and defines "issued" | **recommended** |
-| M2 | recovery mints from `max(next_lease, max WAL lease + 1) + K`, K ≥ the leases one superblock generation can reserve (FoundationDB's recovery version jump, 7.2) | H2, H3 (C1, C2, C5, C6) | H4, H6, H7, H8: the number of unreplicated primary restarts has no bound | none; but its proof needs a bound for every superblock writer, and it duplicates the four-slot record for one field | no |
-| M3 | log or replicate each lease reservation (a WAL record before minting, or the lease in the replication hello) | H2-H4, H7, H8 | H6, H10′ | WAL or wire format change | excluded (no format change) |
-| M4 | require control-plane lease blocks for every replicated group | H4, H6, H7, H8 (K2) | H2, H3 (C5, C6) | deployment rule; witness-only pairs would need the `leases` machine | not now; already available, and the way to exclude C7 |
+| **M1** | a create answer carries the minted ID only with status OK; every non-OK create answer carries the null ID | every refused or in-doubt case: H2, H3, H4, H7, H8 (C1-C6) | H6, H6′ (C7-C9), H10′ | none on disk or wire (the field stays; its value is null). Contract: makes S1_ADMISSION's "clients must ignore" true by construction and defines "issued" | **recommended** |
+| M2 | recovery mints from `max(next_lease, max WAL lease + 1) + K`, K ≥ the leases one superblock generation can reserve (FoundationDB's recovery version jump, 7.2) | H2, H3 (C1, C2, C5, C6) | H4, H6, H6′, H7, H8: the number of unreplicated primary restarts has no bound | none; but its proof needs a bound for every superblock writer, and it duplicates the four-slot record for one field | no |
+| M3 | log or replicate each lease reservation (a WAL record before minting, or the lease in the replication hello) | H2-H4, H7, H8 | H6, H6′, H10′ | WAL or wire format change | excluded (no format change) |
+| M4 | require control-plane lease blocks for every replicated group | H4, H6, H6′, H7, H8 (K2; C7-C9 by INF) | H2, H3 (C5, C6) | deployment rule; witness-only pairs would need the `leases` machine | not now; already available, and the way to exclude C7-C9 |
 | M5 | the four-slot node record (D-02 design direction) | H2, H3 for every metadata field | H4, H6-H8 | format change, under HOLD | stays the R-23 answer for term and epoch; not needed for IDs once M1 holds |
 | M6 | refused creates wait for durability (U-7 style) | nothing (section 5) | all | — | no |
 | M7 | validate before minting | the local refused case only | remote creates (the owner is found from the minted ID's hash), `E_OVERLOADED`, `E_FENCED` | conflicts with spec section 1 (the entry shard mints); Rust tried it and was classed a defect (README D-2) | no |
@@ -138,16 +146,19 @@ creates: a refused create should not expose a minted ID at all.
 Why it is enough for every ID a client may keep [INF; each premise FACT-SRC as cited]:
 1. An OK create answer is released only after its record is durable locally (Rust `create` always waits on its LSN,
    `shard.rs:296-298`; C++ "creates are always durable before completing", `shard.cpp:784`), and under sync
-   replication only after the standby acknowledged it.
+   replication, while not degraded, only after the standby acknowledged it.
 2. Recovery and promotion mint above every lease found in recovered or replicated records (section 3, rebase rows).
 3. That record stays as evidence until a superblock covering its lease is durable: Rust never reclaims; C++ raises
    `next_lease` before a checkpoint reclaims.
-4. Hence, within the fault model (one media fault per node, crashes, covered sync failover), an ID returned in an OK
-   answer is never minted again (K1, K3 are the run checks of the two routes), and with M1 no other ID is ever returned.
+4. Hence, as long as the node that recovers or takes over still holds the create's record, an ID returned in an OK
+   answer is never minted again (K1, K3 are the run checks of the two routes), and with M1 no other ID is ever
+   returned. Put the other way: an OK ID can be reissued only where its acknowledged create is itself lost on that
+   node, which the contract already counts as loss (H6, H6′).
 
 What M1 does not cover, stated as residuals:
-- **H6 / C7** (accepted loss without lease blocks): an acknowledged create that was lost can have its ID reissued.
-  Proposed: recorded as part of the accepted-loss configurations, with lease blocks named as the existing exclusion.
+- **H6, H6′ / C7-C9** (a failover that loses an acknowledged create, without lease blocks): the lost create's ID can
+  be reissued. C8 needs only the default ungated sync degrade and a promotion of the stale standby. Proposed: recorded
+  with those loss histories, with lease blocks named as the existing exclusion.
 - **H10′** (double faults, lying flush, file-set restore): outside the fault model, like the rest of R-23 and FM-9.
 - Unsequenced in-doubt creates (`E_FENCED`) can no longer be checked by reading the returned ID. Checking that way is
   unsafe today (H8); sequenced creates resolve through their session replay.
@@ -162,8 +173,8 @@ PROPOSED contract wording (not applied):
 - `docs/CORE_CONTRACTS.md` section 1, ObjectID row, and AFR-G-01: "never reissued once returned in an OK answer or
   held in object state, deleted or not". AFR-G-02 keeps leases as the mechanism, not the guarantee.
 - `docs/S1_ADMISSION.md` section 9: "the answer carries the null ID" replaces "carries that ID ... clients must ignore".
-- Under the accepted-loss rows: "IDs of lost acknowledged creates may be reissued unless the group mints from
-  control-plane lease blocks."
+- Under the accepted-loss rows (async, promotion outside the in-sync set, ungated degrade) and FM-10: "IDs of lost
+  acknowledged creates may be reissued unless the group mints from control-plane lease blocks."
 
 ## 7. Prior art (primary sources)
 
@@ -194,9 +205,14 @@ Nothing here was copied; the comparison only checks which class each mechanism b
 
 ## 8. What was run and what was read
 
+- Two independent falsification reviews (Opus subagents, briefed to break the claims, not the conclusion): review A
+  attacked M1's sufficiency and found C8, C9, the refused-replay path and the H9 wording; review B attacked the
+  reproducers, reran them (3 of 3), and found the C1 byte overlap and the wrong first-start reason. All are fixed above.
 - Ran: the Rust tests (3 tests, 2 fail as expected while ignored-by-default; `cargo fmt --check` and `cargo clippy
   --all-targets --release -D warnings` clean; the default `cargo test` skips the two ignored tests); the C++ repro,
   three full runs; a superblock dump of C++ generations per start. All `/tmp/snc-*` directories removed after the runs.
 - Read: the sources cited in sections 3, 4 and 6; the prior-art sources in section 7.
-- Not run: the real control-plane quorum (a stand-in supplied the blocks); H8 (in-doubt `E_FENCED`); H9 (C++
-  checkpoint after a lost superblock write); any R640 work.
+- Not run: the real control-plane quorum (a stand-in supplied the blocks); C4 or C7-C9 with lease blocks; H8
+  (in-doubt `E_FENCED`); H9; a slot move in an Engine configured with `cluster` but no `lease_blocks` (review A:
+  nothing refuses that configuration, but the shipped server sets blocks whenever slots can move, `tools/control.h:247`;
+  UNRESOLVED); any R640 work.
