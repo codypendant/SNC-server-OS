@@ -134,8 +134,8 @@ lost nothing acknowledged.
   Still open: a lease whose only creates were refused leaves no record, so its IDs, reported in those refusals, can
   be minted again. The C++ engine already mints above every lease it recovered (`Engine` startup, after replay).
   Reproduced (ignored tests in `tests/lease_reuse.rs`; C++ shares it, and also reissues after a sync failover with no
-  fault): `docs/AFR_LEASE_REUSE.md`, AFR-R-34. Proposed fix, not applied: a create answer carries the ID only with
-  status OK.
+  fault): `docs/AFR_LEASE_REUSE.md`, AFR-R-34. The ignored tests are expected-failure evidence. Proposed fix, not
+  applied: a create answer carries the ID only with status OK.
 - U-6. C7 is tested with real kernel errors for the flush write (EIO, ENOSPC) and segment creation at rollover
   (ENOSPC). Not reached by a fault: a sync that fails after its write succeeded, the later steps of segment creation
   (header write, syncs), and the sync of recovered segments at open. A flush whose write failed part way can leave

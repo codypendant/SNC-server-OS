@@ -44,9 +44,9 @@ Engine::Config primary(const std::string& dir, bool init, bool sync = true, u32 
 std::string tmp(const char* tag) {
   std::string t = std::string("/tmp/snc-lease-") + tag + "-XXXXXX"; return mkdtemp(t.data());
 }
-ExecResult create_with(Engine& eng, bool valid) {
+ExecResult create_with(Engine& eng, bool valid, i64 balance = 1) {
   return one(eng, 0, [&](Completion c, void* ctx) {
-    CreateArgs a{}; a.balance_cents = 1; a.created_ns = 1; a.email_len = 1; a.email[0] = 'e'; a.name_len = 1; a.name[0] = 'n';
+    CreateArgs a{}; a.balance_cents = balance; a.created_ns = 1; a.email_len = 1; a.email[0] = 'e'; a.name_len = 1; a.name[0] = 'n';
     create(kTypeId, ByteView(&a, valid ? sizeof(a) : 3), {}, c, ctx); }).r;
 }
 ObjectID refused(Engine& eng) {
@@ -54,8 +54,8 @@ ObjectID refused(Engine& eng) {
   CHECK(r.status != Status::OK); CHECK(!(r.id == ObjectID{}));
   return r.id;
 }
-ObjectID good(Engine& eng) {
-  ExecResult r = create_with(eng, true); CHECK_EQ(r.status, Status::OK); return r.id;
+ObjectID good(Engine& eng, i64 balance = 1) {
+  ExecResult r = create_with(eng, true, balance); CHECK_EQ(r.status, Status::OK); return r.id;
 }
 std::string newest(const std::string& d) {
   u64 ga = 0, gb = 0;
@@ -88,15 +88,36 @@ void damaged_newest(const char* name) {
 }
 
 // C2: the reservation's superblock write is acknowledged and lost (both copies stay CRC-valid).
-// control: the create in the lost lease succeeds, so the WAL carries the lease.
-void lost_write(const char* name, bool control = false) {
-  std::string d = tmp("c2"); ObjectID x, y;
-  { Engine e(config(d, true)); e.start(); e.stop(); }
-  std::string a = slurp(d + "/superblock.a"), b = slurp(d + "/superblock.b");
-  { Engine e(config(d, false)); e.start(); x = control ? good(e) : refused(e); e.stop(); }
-  std::string p = newest(d); put(p, p.back() == 'a' ? a : b);
-  { Engine e(config(d, false)); e.start(); y = good(e); e.stop(); }
-  report(name, x, y);
+// What the lost lease minted: a refused create (C2), a created object (K3), or a created then deleted
+// object (its delete stays in the WAL). Run in a child so an abort is reported, not fatal.
+enum class Minted { REFUSED, CREATED, DELETED };
+void lost_write(const char* name, Minted what = Minted::REFUSED) {
+  std::string d = tmp("c2");
+  int out[2]; CHECK_EQ(::pipe(out), 0);
+  pid_t c = ::fork(); CHECK(c >= 0);
+  if (c == 0) {
+    ObjectID xy[2];
+    { Engine e(config(d, true)); e.start(); e.stop(); }
+    std::string a = slurp(d + "/superblock.a"), b = slurp(d + "/superblock.b");
+    { Engine e(config(d, false)); e.start();
+      xy[0] = what == Minted::REFUSED ? refused(e) : good(e, what == Minted::DELETED ? 0 : 1);
+      if (what == Minted::DELETED) {
+        ExecResult r = one(e, 0, [&](Completion k, void* ctx) { remove(xy[0], {}, k, ctx); }).r;
+        if (r.status != Status::OK) { std::fprintf(stderr, "delete: %s\n", status_name(r.status)); _exit(5); }
+      }
+      e.stop(); }
+    std::string p = newest(d); put(p, p.back() == 'a' ? a : b);
+    { Engine e(config(d, false)); e.start(); xy[1] = good(e); e.stop(); }
+    if (::write(out[1], xy, sizeof(xy)) != sizeof(xy)) _exit(3);
+    _exit(0);
+  }
+  ::close(out[1]);
+  ObjectID xy[2];
+  ssize_t n = ::read(out[0], xy, sizeof(xy));
+  int st = 0; CHECK_EQ(::waitpid(c, &st, 0), c);
+  if (n == (ssize_t)sizeof(xy) && WIFEXITED(st) && WEXITSTATUS(st) == 0) report(name, xy[0], xy[1]);
+  else std::printf("%s: restart ABORTED (signal %d)\n", name, WIFSIGNALED(st) ? WTERMSIG(st) : -1);
+  ::close(out[0]);
   (void)!std::system(("rm -rf " + d).c_str());
 }
 
@@ -169,16 +190,26 @@ int main() {
   g_port = free_ports(20000, 32000, 4);
   damaged_newest("C1 damaged newest superblock copy");
   lost_write("C2 lost superblock write");
-  lost_write("K3 control: as C2, the create in the lost lease succeeds", true);
+  lost_write("K3 control: as C2, the create in the lost lease succeeds", Minted::CREATED);
   failover("C3 failover by restart after a primary restart (no fault)", false, false);
   failover("C4 failover in place (promote) after a primary restart (no fault)", true, false);
   failover("K1 control: as C3, restarted primary's create succeeds", false, true);
   failover("C7 async: acknowledged create not shipped, then failover by restart", false, false, Gap::ASYNC);
   failover("C8 sync, degraded: acknowledged create while the standby is down, then failover by restart", false, false, Gap::DEGRADE);
   failover("C9 sync: acknowledged create replicated, then its write lost on the standby, failover by restart", false, false, Gap::LOST);
-  g_blocks = tmp("blocks") + "/next";
+  const std::string blocks_dir = tmp("blocks");
+  g_blocks = blocks_dir + "/next";
   damaged_newest("C5 as C1, with control-plane lease blocks");
   lost_write("C6 as C2, with control-plane lease blocks");
   failover("K2 control: as C3, with control-plane lease blocks", false, false);
-  (void)!std::system(("rm -rf " + g_blocks.substr(0, g_blocks.rfind('/'))).c_str());
+  failover("B4 as C4 (in place), with lease blocks", true, false);
+  failover("B7 as C7 (async), with lease blocks", false, false, Gap::ASYNC);
+  failover("B8 as C8 (degraded), with lease blocks", false, false, Gap::DEGRADE);
+  failover("B9 as C9 (lost write on the standby), with lease blocks", false, false, Gap::LOST);
+  lost_write("B3 as K3 (acknowledged create in the lost lease), with lease blocks", Minted::CREATED);
+  lost_write("B3d as B3, the acknowledged object deleted before the fault", Minted::DELETED);
+  g_blocks.clear();
+  lost_write("K3d control: as B3d without lease blocks", Minted::DELETED);
+
+  (void)!std::system(("rm -rf " + blocks_dir).c_str());
 }

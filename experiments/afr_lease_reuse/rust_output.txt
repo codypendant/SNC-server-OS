@@ -1,8 +1,46 @@
+    Finished `release` profile [optimized] target(s) in 0.03s
+     Running tests/lease_reuse.rs (target/release/deps/lease_reuse-f2d9677c6a6cf5c1)
+
+running 3 tests
 test a_refused_ids_lease_survives_a_clean_restart ... ok
 test a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged ... FAILED
 test a_refused_id_is_never_minted_again_after_a_lost_superblock_write ... FAILED
-thread 'a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged' (2803) panicked at tests/lease_reuse.rs:67:5:
+
+failures:
+
+---- a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged stdout ----
+
+thread 'a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged' (3596) panicked at tests/lease_reuse.rs:67:5:
 assertion `left != right` failed: ObjectID 0100000000000001-0000000000000001 reported by a refusal was minted again for a new object
-thread 'a_refused_id_is_never_minted_again_after_a_lost_superblock_write' (2802) panicked at tests/lease_reuse.rs:86:5:
+  left: ObjectId { hi: 72057594037927937, lo: 1 }
+ right: ObjectId { hi: 72057594037927937, lo: 1 }
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: core::panicking::assert_failed_inner
+   3: core::panicking::assert_failed::<snc_core::id::ObjectId, snc_core::id::ObjectId>
+   4: <lease_reuse::a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+---- a_refused_id_is_never_minted_again_after_a_lost_superblock_write stdout ----
+
+thread 'a_refused_id_is_never_minted_again_after_a_lost_superblock_write' (3595) panicked at tests/lease_reuse.rs:86:5:
 assertion `left != right` failed: ObjectID 0100000000000002-0000000000000001 reported by a refusal was minted again for a new object
+  left: ObjectId { hi: 72057594037927938, lo: 1 }
+ right: ObjectId { hi: 72057594037927938, lo: 1 }
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: core::panicking::assert_failed_inner
+   3: core::panicking::assert_failed::<snc_core::id::ObjectId, snc_core::id::ObjectId>
+   4: <lease_reuse::a_refused_id_is_never_minted_again_after_a_lost_superblock_write::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    a_refused_id_is_never_minted_again_after_a_lost_superblock_write
+    a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged
+
 test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `--test lease_reuse`

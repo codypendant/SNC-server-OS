@@ -1,4 +1,4 @@
-# engine at 0948576 (libsnc_core.a built from this tree, C++ engine unchanged), 2026-12-11T01:31:03Z
+# engine at 0948576 (libsnc_core.a built from this tree, C++ engine unchanged), 2026-12-11T03:42:57Z
 ## run 1
 C1 damaged newest superblock copy: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
 C2 lost superblock write: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
@@ -26,6 +26,23 @@ C6 as C2, with control-plane lease blocks: earlier X=0100000100010001-0000000000
 snc: data directory role standby: start barrier before serving
 snc: start barrier done: serving as a primary
 K2 control: as C3, with control-plane lease blocks: earlier X=0100000100020001-0000000000000001  later Y=0100000100030000-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+B4 as C4 (in place), with lease blocks: earlier X=0100000100040001-0000000000000001  later Y=0100000100050000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+B7 as C7 (async), with lease blocks: earlier X=0100000100060001-0000000000000001  later Y=0100000100070000-0000000000000001  distinct
+snc: shard 0: standby unreachable, continuing without it
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+B8 as C8 (degraded), with lease blocks: earlier X=0100000100080001-0000000000000001  later Y=0100000100090000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+B9 as C9 (lost write on the standby), with lease blocks: earlier X=01000001000a0001-0000000000000001  later Y=01000001000b0000-0000000000000001  distinct
+snc: ObjectID minted twice: 01000001000c0001-0000000000000001
+B3 as K3 (acknowledged create in the lost lease), with lease blocks: restart ABORTED (signal 6)
+B3d as B3, the acknowledged object deleted before the fault: earlier X=01000001000d0001-0000000000000001  later Y=01000001000d0001-0000000000000001  REUSED
+K3d control: as B3d without lease blocks: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+exit 0
 ## run 2
 C1 damaged newest superblock copy: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
 C2 lost superblock write: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
@@ -53,6 +70,23 @@ C6 as C2, with control-plane lease blocks: earlier X=0100000100010001-0000000000
 snc: data directory role standby: start barrier before serving
 snc: start barrier done: serving as a primary
 K2 control: as C3, with control-plane lease blocks: earlier X=0100000100020001-0000000000000001  later Y=0100000100030000-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+B4 as C4 (in place), with lease blocks: earlier X=0100000100040001-0000000000000001  later Y=0100000100050000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+B7 as C7 (async), with lease blocks: earlier X=0100000100060001-0000000000000001  later Y=0100000100070000-0000000000000001  distinct
+snc: shard 0: standby unreachable, continuing without it
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+B8 as C8 (degraded), with lease blocks: earlier X=0100000100080001-0000000000000001  later Y=0100000100090000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+B9 as C9 (lost write on the standby), with lease blocks: earlier X=01000001000a0001-0000000000000001  later Y=01000001000b0000-0000000000000001  distinct
+snc: ObjectID minted twice: 01000001000c0001-0000000000000001
+B3 as K3 (acknowledged create in the lost lease), with lease blocks: restart ABORTED (signal 6)
+B3d as B3, the acknowledged object deleted before the fault: earlier X=01000001000d0001-0000000000000001  later Y=01000001000d0001-0000000000000001  REUSED
+K3d control: as B3d without lease blocks: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+exit 0
 ## run 3
 C1 damaged newest superblock copy: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
 C2 lost superblock write: earlier X=0100000000000002-0000000000000001  later Y=0100000000000002-0000000000000001  REUSED
@@ -80,3 +114,20 @@ C6 as C2, with control-plane lease blocks: earlier X=0100000100010001-0000000000
 snc: data directory role standby: start barrier before serving
 snc: start barrier done: serving as a primary
 K2 control: as C3, with control-plane lease blocks: earlier X=0100000100020001-0000000000000001  later Y=0100000100030000-0000000000000001  distinct
+snc: start barrier done: serving as a primary
+B4 as C4 (in place), with lease blocks: earlier X=0100000100040001-0000000000000001  later Y=0100000100050000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+B7 as C7 (async), with lease blocks: earlier X=0100000100060001-0000000000000001  later Y=0100000100070000-0000000000000001  distinct
+snc: shard 0: standby unreachable, continuing without it
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+B8 as C8 (degraded), with lease blocks: earlier X=0100000100080001-0000000000000001  later Y=0100000100090000-0000000000000001  distinct
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+B9 as C9 (lost write on the standby), with lease blocks: earlier X=01000001000a0001-0000000000000001  later Y=01000001000b0000-0000000000000001  distinct
+snc: ObjectID minted twice: 01000001000c0001-0000000000000001
+B3 as K3 (acknowledged create in the lost lease), with lease blocks: restart ABORTED (signal 6)
+B3d as B3, the acknowledged object deleted before the fault: earlier X=01000001000d0001-0000000000000001  later Y=01000001000d0001-0000000000000001  REUSED
+K3d control: as B3d without lease blocks: earlier X=0100000000000002-0000000000000001  later Y=0100000000000003-0000000000000001  distinct
+exit 0

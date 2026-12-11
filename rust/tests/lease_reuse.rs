@@ -1,7 +1,7 @@
 //! U-5 residual (docs/AFR_LEASE_REUSE.md): a refused create reports an ObjectID but leaves no WAL
-//! record, so recovery from an older superblock copy can mint that ID again. The ignored tests
-//! assert the guarantee (AFR-G-01) and fail today; run them with `cargo test --test lease_reuse
-//! -- --ignored`. They pass once the gap is closed, and then lose their `ignore`.
+//! record, so recovery from an older superblock copy can mint that ID again. The ignored tests are
+//! expected-failure evidence, not proof of a fix: they assert AFR-G-01 and fail today. Run them with
+//! `cargo test --test lease_reuse -- --ignored`. A fix rewrites them to its own rule.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,7 +51,7 @@ fn a_refused_ids_lease_survives_a_clean_restart() {
 }
 
 #[test]
-#[ignore = "U-5 residual open: reproduces ObjectID reuse after a damaged newest superblock copy"]
+#[ignore = "expected failure (AFR-R-34): reproduces ObjectID reuse after a damaged newest superblock copy"]
 fn a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged() {
     let d = TestDir::new("lr-damage");
     init(d.path()).unwrap();
@@ -68,7 +68,7 @@ fn a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged() {
 }
 
 #[test]
-#[ignore = "U-5 residual open: reproduces ObjectID reuse after a lost superblock write (both copies valid)"]
+#[ignore = "expected failure (AFR-R-34): reproduces ObjectID reuse after a lost superblock write (both copies valid)"]
 fn a_refused_id_is_never_minted_again_after_a_lost_superblock_write() {
     let d = TestDir::new("lr-lost");
     init(d.path()).unwrap();

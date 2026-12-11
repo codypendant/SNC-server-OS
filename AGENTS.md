@@ -4141,5 +4141,10 @@ or source comments.
     or lost newest superblock write; C++ also after a sync failover without lease blocks following a primary restart
     (no fault), and an acknowledged ID after a failover that lost its create (async, ungated sync degrade, a lost
     write on the standby). `docs/AFR_LEASE_REUSE.md`, AFR-R-34.
--   **Next action:** cody decides M1 (a create answer carries the ID only with status OK) and the PROPOSED wording.
-    No engine change before that; C++ stays pinned for B1.
+-   **Revision 2 (Codex ID-A, HOLD):** acknowledged-ID reuse is identity aliasing, not accepted loss; G-01 stays
+    unweakened. Two decisions: M1 (a create answer carries the ID only with status OK) and L1 (a lease authority
+    independent of the data: witness-quorum lease blocks for every replicated group, no promotion without a fresh
+    block, recovery mints above every lease of its block found in the WAL). New: inside a lease block a lost
+    superblock write aborts the restart or re-mints a deleted acknowledged object's ID (B3, B3d).
+-   **Next action:** Codex re-review, then cody decides M1 and L1. No engine change before that; C++ stays pinned
+    for B1.
