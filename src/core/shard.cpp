@@ -432,6 +432,7 @@ bool Shard::followups_refuse(const ExecOptions& opts, ObjectID target, bool repl
     RunOut out;
     if (replay_if_seen(opts, out)) {
       (void)admit_answer_wait(out);
+      out.create = true;  // only creates replay here
       complete_local(out, done, ctx);
       return true;
     }

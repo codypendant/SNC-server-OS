@@ -4,6 +4,9 @@
 #include <atomic>
 #include <csignal>
 #include <cstdlib>
+#include <functional>
+#include <latch>
+#include <mutex>
 #include <string>
 #include <sys/prctl.h>
 #include <sys/wait.h>
@@ -11,6 +14,7 @@
 #include <unistd.h>
 
 #include "harness.h"
+#include "snc/slot_map.h"
 #include "snc/types/account.h"
 
 using namespace snc;
@@ -40,6 +44,16 @@ ExecResult make(Engine& eng, u16 shard, u32 type, ByteView args) {
 u64 remote_ops(Engine& eng) {
   u64 n = 0;
   for (u16 s = 0; s < kShards; ++s) n += eng.stats(s).ops_remote;
+  return n;
+}
+u64 served_ops(Engine& eng) {
+  u64 n = 0;
+  for (u16 s = 0; s < kShards; ++s) n += eng.stats(s).ops_served;
+  return n;
+}
+u64 pending_refusals(Engine& eng) {
+  u64 n = 0;
+  for (u16 s = 0; s < kShards; ++s) n += eng.stats(s).refused_pending;
   return n;
 }
 
@@ -154,7 +168,7 @@ void fenced() {
   CHECK_EQ(::kill(standby, SIGSTOP), 0);
 
   std::vector<ExecResult> results(kShards * 8);
-  const u64 remote0 = remote_ops(eng);
+  const u64 remote0 = remote_ops(eng), served0 = served_ops(eng), pending0 = pending_refusals(eng);
   std::thread t([&] {
     run_all(
         eng, 8, [&](u16, u64, Completion d, void* ctx) { create(kTypeId, ByteView(&good, sizeof(good)), {}, d, ctx); },
@@ -170,9 +184,13 @@ void fenced() {
     fenced += r.status == Status::E_FENCED;
     overloaded += r.status == Status::E_OVERLOADED;
   }
+  // Every E_OVERLOADED is the entry's pending budget; every forwarded create
+  // reached its owner, so the rest, local and forwarded, ended E_FENCED.
   CHECK(fenced > 0);
-  CHECK(overloaded > 0);
+  CHECK_EQ(u64{overloaded}, pending_refusals(eng) - pending0);
+  CHECK_EQ(u64{fenced} + overloaded, results.size());
   CHECK(remote_ops(eng) > remote0);
+  CHECK_EQ(served_ops(eng) - served0, remote_ops(eng) - remote0);
   eng.stop();
   CHECK_EQ(::kill(standby, SIGCONT), 0);
   CHECK_EQ(::kill(standby, SIGTERM), 0);
@@ -182,6 +200,104 @@ void fenced() {
   (void)!std::system(("rm -rf " + pd + " " + sd).c_str());
 }
 
+// A sequenced create applied, then resent while the follow-up gate is
+// closed: the resend is answered from the session (replayed). Refused for
+// waiter room (E_OVERLOADED), or held and then fenced (E_FENCED), it
+// carries the null ID; so does the fenced original, and an original that
+// becomes durable keeps its ID with OK.
+struct Answers {
+  std::mutex mu;
+  std::vector<ExecResult> v;
+  static void cb(void* p, const ExecResult& r) {
+    auto* a = static_cast<Answers*>(p);
+    std::lock_guard<std::mutex> g(a->mu);
+    a->v.push_back(r);
+  }
+  std::size_t size() {
+    std::lock_guard<std::mutex> g(mu);
+    return v.size();
+  }
+};
+
+void on_shard(Engine& eng, u16 s, const std::function<void()>& fn) {
+  std::latch l(1);
+  const Engine::DataPlane dp = eng.data_plane();
+  CHECK(dp);
+  dp.submit(s, [&] {
+    fn();
+    l.count_down();
+  });
+  l.wait();
+}
+
+void gate_replay(bool fence) {
+  char t[] = "/tmp/snc-create-ids-g-XXXXXX";
+  const std::string dir = mkdtemp(t);
+  Engine::Config c;
+  c.runtime.n_shards = 2;
+  c.expected_objects = 1 << 16;
+  c.data_dir = dir;
+  c.init = true;
+  c.wal_segment_bytes = 4u << 20;
+  c.hold_emits = true;
+  c.exchange_gate = false;
+  if (!fence) c.waiter_budget_bytes = 1;
+  Engine eng(c);
+  eng.start();
+  const CreateArgs good = account_args(1000000);
+  std::vector<ObjectID> src;
+  ObjectID dst{};
+  const SlotMap map = SlotMap::make_default(2);
+  while (src.size() < 40 || dst == ObjectID{}) {
+    const ExecResult r = make(eng, static_cast<u16>(src.size() % 2), kTypeId, ByteView(&good, sizeof(good)));
+    CHECK_EQ(r.status, Status::OK);
+    if (map.owner_of(r.id) == 0) src.push_back(r.id);
+    else dst = r.id;
+  }
+  ExecOptions seq;
+  seq.client_id = 0xc0de;
+  seq.seq = 1;
+  seq.durability = Durability::APPLIED;
+  Engine::debug_hold_wal(0, true);
+  Answers orig;
+  on_shard(eng, 0, [&] { create(kTypeId, ByteView(&good, sizeof(good)), seq, &Answers::cb, &orig); });
+  Answers xfers;
+  for (u64 i = 0; eng.stats(0).emits_in_flight <= 1024; ++i) {
+    CHECK(i < 100000);
+    on_shard(eng, 0, [&] {
+      ExecOptions o;
+      o.durability = Durability::APPLIED;
+      TransferArgs a{dst, 1, 7};
+      execute(src[1 + i % (src.size() - 1)], kOpTransfer, ByteView(&a, sizeof(a)), o, &Answers::cb, &xfers);
+    });
+  }
+  Answers re;
+  seq.durability = Durability::DURABLE;
+  on_shard(eng, 0, [&] {
+    for (int i = 0; i < 3; ++i) create(kTypeId, ByteView(&good, sizeof(good)), seq, &Answers::cb, &re);
+  });
+  if (fence) {
+    CHECK_EQ(re.size(), 0u);
+    eng.withdraw();
+    for (int i = 0; i < 5000 && re.size() < 3; ++i) ::usleep(1000);
+  }
+  CHECK_EQ(re.size(), 3u);
+  for (const ExecResult& r : re.v) {
+    CHECK_EQ(r.status, fence ? Status::E_FENCED : Status::E_OVERLOADED);
+    CHECK(r.replayed);
+    CHECK(r.id == ObjectID{});
+  }
+  Engine::debug_hold_wal(0, false);
+  for (int i = 0; i < 5000 && orig.size() < 1; ++i) ::usleep(1000);
+  CHECK_EQ(orig.size(), 1u);
+  CHECK_EQ(orig.v[0].status, fence ? Status::E_FENCED : Status::OK);
+  CHECK_EQ(orig.v[0].id == ObjectID{}, fence);
+  eng.stop();
+  (void)!std::system(("rm -rf " + dir).c_str());
+  std::printf("gate_replay: 3 resends of an applied create behind the closed follow-up gate, %s, null IDs\n",
+              fence ? "held then E_FENCED" : "refused E_OVERLOADED");
+}
+
 }  // namespace
 
 int main() {
@@ -189,6 +305,8 @@ int main() {
   refusals();
   ring_full();
   fenced();
+  gate_replay(false);
+  gate_replay(true);
   std::printf("test_create_ids: ok\n");
   return 0;
 }
