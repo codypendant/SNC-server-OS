@@ -1,7 +1,6 @@
-//! U-5 residual (docs/AFR_LEASE_REUSE.md): a refused create reports an ObjectID but leaves no WAL
-//! record, so recovery from an older superblock copy can mint that ID again. The ignored tests are
-//! expected-failure evidence, not proof of a fix: they assert AFR-G-01 and fail today. Run them with
-//! `cargo test --test lease_reuse -- --ignored`. A fix rewrites them to its own rule.
+//! AFR-R-34 (docs/AFR_LEASE_REUSE.md): a refused create leaves no WAL record, so recovery from an
+//! older superblock copy can mint its ID again. M1: the refusal answers the null ID, so no ID a client
+//! saw is ever minted again.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,12 +15,11 @@ fn open(d: &TestDir) -> Shard {
     Shard::open_with(d.path(), SEG).unwrap()
 }
 
-fn refused_create(s: &mut Shard) -> ObjectId {
+fn refused_create(s: &mut Shard) {
     let p = s.create(TYPE_ID, b"too short");
     let r = s.wait(p);
     assert_eq!(r.status, Status::BadArgs);
-    assert!(!r.id.is_null(), "a refused create reports the ID it used up");
-    r.id
+    assert!(r.id.is_null(), "a refused create answered ID {}", r.id);
 }
 
 fn good_create(s: &mut Shard) -> ObjectId {
@@ -40,23 +38,32 @@ fn newest_copy(dir: &Path) -> PathBuf {
 }
 
 #[test]
-fn a_refused_ids_lease_survives_a_clean_restart() {
-    let d = TestDir::new("lr-clean");
+fn every_refused_create_answers_the_null_id() {
+    let d = TestDir::new("lr-null");
     init(d.path()).unwrap();
     let mut s = open(&d);
-    let x = refused_create(&mut s);
+    refused_create(&mut s);
+    for (type_id, args) in
+        [(77, create_args(0, 1, b"", b"")), (TYPE_ID, vec![0; 185]), (TYPE_ID, create_args(-1, 1, b"", b""))]
+    {
+        let p = s.create(type_id, &args);
+        let r = s.wait(p);
+        assert_ne!(r.status, Status::Ok);
+        assert!(r.id.is_null(), "{:?} answered ID {}", r.status, r.id);
+    }
+    let x = good_create(&mut s);
     drop(s);
     let mut s = open(&d);
     assert_ne!(good_create(&mut s), x);
 }
 
 #[test]
-#[ignore = "expected failure (AFR-R-34): reproduces ObjectID reuse after a damaged newest superblock copy"]
-fn a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged() {
+fn no_answered_id_is_minted_again_after_the_newest_superblock_is_damaged() {
     let d = TestDir::new("lr-damage");
     init(d.path()).unwrap();
     let mut s = open(&d);
-    let x = refused_create(&mut s);
+    refused_create(&mut s);
+    let x = good_create(&mut s);
     drop(s);
     let newest = newest_copy(d.path());
     let mut b = fs::read(&newest).unwrap();
@@ -64,18 +71,18 @@ fn a_refused_id_is_never_minted_again_after_the_newest_superblock_is_damaged() {
     fs::write(&newest, b).unwrap();
     let mut s = open(&d);
     let y = good_create(&mut s);
-    assert_ne!(y, x, "ObjectID {x} reported by a refusal was minted again for a new object");
+    assert_ne!(y, x, "ObjectID {x} was minted again for a new object");
 }
 
 #[test]
-#[ignore = "expected failure (AFR-R-34): reproduces ObjectID reuse after a lost superblock write (both copies valid)"]
-fn a_refused_id_is_never_minted_again_after_a_lost_superblock_write() {
+fn no_answered_id_is_minted_again_after_a_lost_superblock_write() {
     let d = TestDir::new("lr-lost");
     init(d.path()).unwrap();
     drop(open(&d));
     let before = ["superblock.a", "superblock.b"].map(|n| (d.path().join(n), fs::read(d.path().join(n)).unwrap()));
     let mut s = open(&d);
-    let x = refused_create(&mut s);
+    refused_create(&mut s);
+    let x = good_create(&mut s);
     drop(s);
     // The device acknowledged the reservation's write and lost it: that copy holds its old bytes again.
     let newest = newest_copy(d.path());
@@ -83,5 +90,5 @@ fn a_refused_id_is_never_minted_again_after_a_lost_superblock_write() {
     fs::write(&newest, old).unwrap();
     let mut s = open(&d);
     let y = good_create(&mut s);
-    assert_ne!(y, x, "ObjectID {x} reported by a refusal was minted again for a new object");
+    assert_ne!(y, x, "ObjectID {x} was minted again for a new object");
 }
