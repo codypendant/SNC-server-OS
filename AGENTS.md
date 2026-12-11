@@ -4131,3 +4131,17 @@ or source comments.
     Rust/C++ differences now carry cody's five classes (`rust/README.md`); U-7 is pinned to the C++ behaviour by the
     differential test (specification gap).
 -   **Next action:** stop. Further Rust slices wait for the Rust/C++ comparison plan and cody's authorization.
+
+### 2026-12-11 UTC --- Claude (Claude Code): U-7 durable refusals, evidence and proposed contract
+
+-   **Trigger:** Codex's review relayed by cody 2026-12-11, section 3 (U-7), steps 1-5. Classified **KEEP** (no
+    engine change): docs, a crash repro and a Rust example.
+-   **Output:** `docs/U7_REFUSAL_DURABILITY.md` (disposition, classification of every reply in both engines, prior
+    art, PROPOSED contract R-U7-1..R-U7-5, latency reasoning, test plan); `experiments/u7_refusal_durability/`
+    (fsfreeze power-loss repro over the wire); `rust/examples/u7_refusal.rs`.
+-   **Found:** C++ answers `INSUFFICIENT_FUNDS` and `E_VERSION_CONFLICT` from state a crash then loses (3/3); the Rust
+    `Shard` API does the same; `snc_rs_server` hides it only because it commits before answering. Adjacent: follow-ups
+    run with `allow_undurable`, so a credit's `E_NOT_FOUND` on an undurable tombstone triggers a durable refund
+    (inferred, not reproduced).
+-   **Next action:** cody rules on R-U7-1..R-U7-5 after Codex reviews the text; Rust implements in its own authorized
+    slice; C++ only after B1 closes.
