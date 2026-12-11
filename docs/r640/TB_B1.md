@@ -7,8 +7,9 @@ and recorded the Zipf point as unavailable.
 **Duration: about 55 minutes per session. There are four searches (SNC and PostgreSQL, each at the 0% and 20%
 transfer points), each needing about two sessions.**
 
-**Not yet authorized.** Codex re-reviews this revision (`docs/handoff/TRACK_B_B1_Runner_For_Review.md`), and then
-cody gives the go.
+**Approved by Codex on 2026-12-11** (PR #252, merged d0f7369; `docs/handoff/TRACK_B_B1_Codex_Final_Review.md`).
+**It runs only after cody's explicit go**, and only for the search cody names when he hands it over. Order: `snc-0`,
+`snc-20`, `postgres-0`, `postgres-20`, each to `DONE` before the next.
 
 For Claude Code on the R640, started inside the lab's checkout of codypendant/SNC-server-OS (every block starts with
 `cd "$(git rev-parse --show-toplevel)"`). When cody hands the card over, he names the search:
