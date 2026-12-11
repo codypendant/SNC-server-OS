@@ -4150,3 +4150,9 @@ or source comments.
     the recorded hole set `H`, recomputed from the retained segments (no format change). While `H` is non-empty every standby
     of the shard reseeds, and a directory with holes refuses `--standby`. Divergence the pre-fix engine already created is
     undetectable without a format change: operator reseed rule, a decision for cody.
+-   **Revision 3 (Codex R33-B):** rev 2 released its gate when a checkpoint passed the hole. Reproduced on today's engine
+    (`codex6`): the hole is reclaimed, the primary restarts clean, and the unreseeded standby rejoins with an equal CRC and
+    serves 1005 when promoted. The design now forks a durable random history ID (`DIR/history`) whenever recovery discards
+    a group. The ID is compared in `Hello` and obtained only by seed (or by an empty directory). Every existing standby
+    reseeds once at migration. This needs cody's yes for the wire and on-disk additions. Prior art: PostgreSQL timelines,
+    Oracle RESETLOGS incarnations.

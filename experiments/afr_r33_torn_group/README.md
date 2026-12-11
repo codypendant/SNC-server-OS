@@ -11,3 +11,6 @@ Disposition: `docs/AFR_R33_DISPOSITION.md`.
 - `standby_output_case3.txt`: variant `reconnect` (Codex finding R33-A, case 3). The standby reconnects already holding the
   primary's final LSN with an equal CRC, while the primary's history has a discarded group just below it, and it is accepted
   silently. Run it with the `reconnect` argument; the default run (the four original variants) is unchanged.
+- `standby_output_codex6.txt`: variant `codex6` (Codex finding R33-B). The primary checkpoints past the hole, so the segment
+  holding it is reclaimed, and then restarts with no hole on disk. The unreseeded standby rejoins with an equal tail CRC and
+  is accepted, and once promoted it serves 1005. Run it with the `codex6` argument.

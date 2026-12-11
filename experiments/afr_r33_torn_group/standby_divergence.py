@@ -19,6 +19,9 @@ and does a promotion serve it? Real snc_server processes, one shard.
      plus a second deposit to b (does b's next full image repair S?).
      Variant "reconnect": as "later", then S is restarted once more and
      reconnects already holding P's final LSN (Codex finding R33-A, case 3).
+     Variant "codex6": as "later", then P checkpoints past the hole (the
+     segment holding it is reclaimed) and the unreseeded S rejoins
+     (Codex finding R33-B).
   6. Balances are read on P; then P is killed, S promoted with SIGUSR1, and
      balances read on S. Then S is restarted from its own disk (recovery)
      and read again.
@@ -98,6 +101,16 @@ def record_crc(d, lsn):
         if l == lsn and ok:
             found = struct.unpack_from("<I", open(f"{d}/wal/s000/{seg}", "rb").read(off + 4), off)[0]
     return found
+
+
+def holes(d):
+    """LSNs of incomplete groups on d's disk: a flagged record that ends its
+    segment's valid records (what scan_stream discards)."""
+    out, last = [], {}
+    for seg, off, l, f, _t, _id, ok in wal_records(d):
+        if l is not None and ok:
+            last[seg] = (l, f)
+    return sorted(l for l, f in last.values() if f & GROUP_NEXT)
 
 
 def tear_closing_record(d):
@@ -197,9 +210,9 @@ def run(variant):
               f"(kept {kept} of its {total} bytes, zeroed to block end)")
         show("P after the tear", pdir, names)
 
-        P = start(p_args, p_adm)
+        P = start(p_args + (["--checkpoint-s", "1"] if variant == "codex6" else []), p_adm)
         print(f"  P restarted: a={bal(p_cli, a)} b={bal(p_cli, b)}")
-        if variant in ("later", "reconnect"):
+        if variant in ("later", "reconnect", "codex6"):
             st = fc.request(p_cli, 1, fc.OP_DEPOSIT, b, struct.pack("<qQ", 1, 1))[0]
             print(f"  deposit 1 to b on P: status {st}")
         show("P before S rejoins", pdir, names)
@@ -223,6 +236,39 @@ def run(variant):
         print(f"  S rejoined; P says: {diverged or 'nothing about divergence'}")
         show("S after catch-up", sdir, names)
         print(f"  P serves: a={pa} b={pb} total={pa + pb if isinstance(pb, int) else '?'}")
+        if variant == "codex6":
+            # Codex R33-B: P (running with --checkpoint-s 1 since the restart
+            # after the tear) keeps WAL only from what S acknowledged, so once
+            # S has caught up past the hole a checkpoint reclaims the segment
+            # holding it. S is stopped, P restarts (recovery finds no hole),
+            # and the unreseeded S comes back.
+            stop(S)
+            for _ in range(3):
+                fc.request(p_cli, 1, fc.OP_DEPOSIT, c, struct.pack("<qQ", 1, 1))
+            fc.wait(lambda: not os.path.exists(f"{pdir}/wal/s000/0000000000000001.wal"),
+                    "checkpoint reclaimed the segment holding the hole", 30)
+            stop(P)
+            print(f"  S stopped; P checkpointed past the hole: segments "
+                  f"{sorted(os.path.basename(f) for f in glob.glob(f'{pdir}/wal/s000/*.wal'))}, "
+                  f"incomplete groups on P's disk {holes(pdir)}; on S's disk LSN 5 flag + LSN 6")
+            P = start(p_args + ["--checkpoint-s", "1"], p_adm)
+            n_lines = len(P.lines)
+            last_s = max(r[2] for r in wal_records(sdir) if r[2] is not None and r[6])
+            crc_p, crc_s = record_crc(pdir, last_s), record_crc(sdir, last_s)
+            S = start(s_args, s_adm)
+            st = fc.request(p_cli, 1, fc.OP_DEPOSIT, c, struct.pack("<qQ", 1, 1))[0]
+            try:
+                fc.wait(lambda: resources(p_adm).get("wal_unacked") == "0", "S acked after rejoining", 15)
+                joined = True
+            except AssertionError:
+                joined = False
+            time.sleep(0.5)
+            said = [l for l in P.lines[n_lines:] if "snc:" in l and "shard" in l]
+            print(f"  P restarted (recovery finds no hole); unreseeded S rejoined at LSN {last_s + 1} "
+                  f"(crc of LSN {last_s} before it connected: P {crc_p:#010x}, S {crc_s:#010x}); "
+                  f"deposit to c: status {st}; S caught up and acked: {joined}; P says: {said or 'nothing'}")
+            pa, pb = bal(p_cli, a), bal(p_cli, b)
+            print(f"  P serves: a={pa} b={pb} total={pa + pb}")
         if variant == "reconnect":
             # Codex R33-A case 3: a standby that already holds the primary's
             # final LSN reconnects; only the tail record is compared.
