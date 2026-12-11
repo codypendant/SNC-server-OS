@@ -4155,6 +4155,26 @@ or source comments.
     other post-lookup reply waits, and only a read's answer-wait refusal and `E_FENCED` stay immediate, each with a
     named permitted exposure (P-U7-1, P-U7-2; timing P-U7-3). Still PROPOSED.
 
+### 2026-12-11 UTC --- Claude (Claude Code): ObjectID reuse after refused creates (AFR-R-34, investigation)
+
+-   **Trigger:** cody's 2026-12-11 review, item 4 (U-5 residual after PR #257). Classified **KEEP**: docs, a Rust test
+    file and a C++ experiment; no engine, format or contract change.
+-   **Found (changes an assumption):** "IDs are never reused" (spec section 1, `docs/S1_ADMISSION.md` section 9) does
+    not hold. A refused create reports its minted ID and leaves no WAL record. Reproduced: Rust and C++ after a damaged
+    or lost newest superblock write; C++ also after a sync failover without lease blocks following a primary restart
+    (no fault), and an acknowledged ID after a failover that lost its create (async, ungated sync degrade, a lost
+    write on the standby). `docs/AFR_LEASE_REUSE.md`, AFR-R-34.
+-   **Revision 2 (Codex ID-A, HOLD):** acknowledged-ID reuse is identity aliasing, not accepted loss; G-01 stays
+    unweakened. Two decisions: M1 (a create answer carries the ID only with status OK) and L1 (a lease authority
+    independent of the data: witness-quorum lease blocks for every replicated group, no promotion without a fresh
+    block, recovery mints above every lease of its block found in the WAL). New: inside a lease block a lost
+    superblock write aborts the restart or re-mints a deleted acknowledged object's ID (B3, B3d).
+-   **Revision 3 (Codex ID-B, HOLD):** rev 2's WAL check withdrawn; the authority is the only source of non-reuse
+    in a replicated group: every start as primary and every promotion takes a fresh block (proof and emulation on
+    the unchanged engine, `docs/AFR_LEASE_REUSE.md` section 7.4). Obligations I-1 to I-5; B3d UNRESOLVED until I-1.
+-   **Next action:** Codex re-review, then cody decides M1 and L1. No engine change before that; C++ stays pinned
+    for B1.
+
 ### 2026-12-11 UTC --- Claude (Claude Code): AFR-R-33 end-to-end proof and correction design
 
 -   **Trigger:** cody's pasted Codex review of PR #257, section 2 (AFR-R-33 highest priority). Docs and experiment only.
