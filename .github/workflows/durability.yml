@@ -5,7 +5,7 @@ name: durability
 
 on:
   pull_request:
-    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_screen_runner.py", "tests/test_screen_outbox.py", "bench/blk_sample.sh", "bench/screen_rate.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "bench/b2.py", "bench/b2_snc.py", "bench/b2_recover.py", "bench/root_prep.sh", "tests/test_b2.py", "tests/test_snc_read_all.py", "tests/test_snc_recover_card.py", "docs/r640/TB_B2_SNC_RECOVER.md", "tests/test_outbox_reconcile.py", "bench/outbox_reconcile.py", "tests/b2_rehearse.py", "bench/b1.py", "tests/test_b1.py", "tests/b1_rehearse.py", "docs/r640/TB_B1.md", ".github/workflows/durability.yml"]
+    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_screen_runner.py", "tests/test_screen_outbox.py", "tests/test_screen_b1.py", "bench/blk_sample.sh", "bench/screen_rate.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "bench/b2.py", "bench/b2_snc.py", "bench/b2_recover.py", "bench/root_prep.sh", "tests/test_b2.py", "tests/test_snc_read_all.py", "tests/test_snc_recover_card.py", "docs/r640/TB_B2_SNC_RECOVER.md", "tests/test_outbox_reconcile.py", "bench/outbox_reconcile.py", "tests/b2_rehearse.py", "bench/b1.py", "tests/test_b1.py", "tests/b1_rehearse.py", "docs/r640/TB_B1.md", ".github/workflows/durability.yml"]
   workflow_dispatch:
 
 permissions:
@@ -233,6 +233,8 @@ jobs:
         run: python3 tests/test_screen_runner.py
       - name: The outbox screen runner fails closed
         run: python3 tests/test_screen_outbox.py
+      - name: The PostgreSQL B1 screen runner fails closed
+        run: python3 tests/test_screen_b1.py
       - name: A balance a probe read saw before a mark must survive it
         run: python3 tests/test_observed_check.py
       - name: Settlement probe on Garnet

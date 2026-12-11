@@ -1,0 +1,428 @@
+//! The persistent format boundary: WAL v1 bytes (spec section 12, C++ include/snc/wal_format.h),
+//! the segment writer, and the stream scan. The open durability contract (D-02, D-06, R-23,
+//! O-FLOOR) would change what lives here and nothing above it.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind};
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use crate::crc32c::crc32c;
+use crate::id::{ObjectId, le64};
+
+pub const BLOCK: usize = 4096;
+pub const FORMAT: u16 = 1;
+const MAGIC: &[u8; 8] = b"SNCWAL01";
+const FILE_HEADER: usize = 48;
+pub const RECORD_HEADER: usize = 56;
+pub const MAX_PAYLOAD: usize = 1 << 20;
+/// Most bytes one flush writes before its sync. Recovery uses it as the torn-tail window (C4).
+pub const MAX_FLUSH: usize = 2 << 20;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u16)]
+pub enum RecType {
+    Create = 1,
+    Update = 2,
+    Delete = 3,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Record<'a> {
+    pub lsn: u64,
+    pub rec_type: RecType,
+    pub type_id: u32,
+    pub id: ObjectId,
+    pub version: u64,
+    pub schema_ver: u16,
+    pub payload: &'a [u8],
+}
+
+pub fn record_size(payload_len: usize) -> usize {
+    (RECORD_HEADER + payload_len + 7) & !7
+}
+
+fn u16_at(b: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes(b[at..at + 2].try_into().unwrap())
+}
+
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+/// Writes `r` into the front of `out`, which must hold `record_size`; returns that size.
+pub fn encode(r: &Record, out: &mut [u8]) -> usize {
+    let total = record_size(r.payload.len());
+    let out = &mut out[..total];
+    out[4..8].copy_from_slice(&(total as u32).to_le_bytes());
+    out[8..16].copy_from_slice(&r.lsn.to_le_bytes());
+    out[16..18].copy_from_slice(&(r.rec_type as u16).to_le_bytes());
+    out[18..20].fill(0);
+    out[20..24].copy_from_slice(&r.type_id.to_le_bytes());
+    out[24..40].copy_from_slice(&r.id.to_bytes());
+    out[40..48].copy_from_slice(&r.version.to_le_bytes());
+    out[48..50].copy_from_slice(&r.schema_ver.to_le_bytes());
+    out[50..52].fill(0);
+    out[52..56].copy_from_slice(&(r.payload.len() as u32).to_le_bytes());
+    out[RECORD_HEADER..RECORD_HEADER + r.payload.len()].copy_from_slice(r.payload);
+    out[RECORD_HEADER + r.payload.len()..].fill(0);
+    let crc = crc32c(&out[4..]);
+    out[..4].copy_from_slice(&crc.to_le_bytes());
+    total
+}
+
+/// A self-validating record (C3) at the front of `b`, and its size. Flags other than 0, such as
+/// C++'s atomic groups, belong to features this slice does not have, so such a record is refused.
+pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
+    if b.len() < RECORD_HEADER {
+        return None;
+    }
+    let total = u32_at(b, 4) as usize;
+    let payload_len = u32_at(b, 52) as usize;
+    if total > b.len() || payload_len > MAX_PAYLOAD || record_size(payload_len) != total {
+        return None;
+    }
+    let rec_type = match u16_at(b, 16) {
+        1 => RecType::Create,
+        2 => RecType::Update,
+        3 => RecType::Delete,
+        _ => return None,
+    };
+    if u16_at(b, 18) != 0 || crc32c(&b[4..total]) != u32_at(b, 0) {
+        return None;
+    }
+    let r = Record {
+        lsn: le64(&b[8..]),
+        rec_type,
+        type_id: u32_at(b, 20),
+        id: ObjectId::from_bytes(&b[24..40]),
+        version: le64(&b[40..]),
+        schema_ver: u16_at(b, 48),
+        payload: &b[RECORD_HEADER..RECORD_HEADER + payload_len],
+    };
+    Some((r, total))
+}
+
+fn file_header(first_lsn: u64, uuid: &[u8; 16]) -> [u8; FILE_HEADER] {
+    let mut h = [0u8; FILE_HEADER];
+    h[..8].copy_from_slice(MAGIC);
+    h[8..10].copy_from_slice(&FORMAT.to_le_bytes());
+    // stream 0 at [10..12]; seq 0 at [16..24]
+    h[24..32].copy_from_slice(&first_lsn.to_le_bytes());
+    h[32..48].copy_from_slice(uuid);
+    let crc = crc32c(&h);
+    h[12..16].copy_from_slice(&crc.to_le_bytes());
+    h
+}
+
+fn header_ok(b: &[u8], uuid: &[u8; 16]) -> Option<u64> {
+    let mut h: [u8; FILE_HEADER] = b.get(..FILE_HEADER)?.try_into().ok()?;
+    let crc = u32_at(&h, 12);
+    h[12..16].fill(0);
+    let ok =
+        &h[..8] == MAGIC && u16_at(&h, 8) == FORMAT && u16_at(&h, 10) == 0 && &h[32..48] == uuid && crc32c(&h) == crc;
+    ok.then(|| le64(&h[24..]))
+}
+
+pub fn stream_dir(dir: &Path) -> PathBuf {
+    dir.join("wal").join("s000")
+}
+
+fn segment_path(dir: &Path, first_lsn: u64) -> PathBuf {
+    stream_dir(dir).join(format!("{first_lsn:016x}.wal"))
+}
+
+/// First LSNs of the stream's segments, ascending. Other files (C++'s spare.tmp) are not segments.
+pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
+    let mut v = Vec::new();
+    for e in fs::read_dir(stream_dir(dir))? {
+        let name = e?.file_name();
+        let Some(hex) = name.to_str().and_then(|n| n.strip_suffix(".wal")) else { continue };
+        if hex.len() == 16
+            && let Ok(lsn) = u64::from_str_radix(hex, 16)
+        {
+            v.push(lsn);
+        }
+    }
+    v.sort_unstable();
+    Ok(v)
+}
+
+/// What recovery read may still be only in the page cache after a process crash: it becomes
+/// durable here before it counts as acknowledged state. A failure stops the process (C7).
+pub fn sync_segments(dir: &Path) {
+    let all = segments(dir)
+        .and_then(|segs| segs.iter().try_for_each(|&first| File::open(segment_path(dir, first))?.sync_all()));
+    if let Err(e) = all {
+        fatal("syncing recovered WAL segments", e);
+    }
+}
+
+pub fn sync_dir(path: &Path) -> io::Result<()> {
+    File::open(path)?.sync_all()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Corrupt(pub String);
+
+pub struct ScanEnd {
+    /// The LSN the stream continues with.
+    pub next_lsn: u64,
+    pub torn_tails: u64,
+}
+
+/// Delivers the stream's records in LSN order. A segment ends at its first record that is invalid,
+/// out of sequence, or a zero block (spec "End of log"). Anything valid more than one flush past
+/// that end cannot be a torn tail and is refused as corruption (C4); a gap between segments too.
+pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, Corrupt> {
+    let segs = segments(dir).map_err(|e| Corrupt(format!("listing segments: {e}")))?;
+    let mut expected = 1;
+    let mut torn_tails = 0;
+    for (i, &first) in segs.iter().enumerate() {
+        let path = segment_path(dir, first);
+        let buf = fs::read(&path).map_err(|e| Corrupt(format!("{}: {e}", path.display())))?;
+        let Some(first_lsn) = header_ok(&buf, uuid).filter(|&l| l == first && buf.len() >= BLOCK) else {
+            if i + 1 == segs.len() && first == expected && buf.iter().all(|&b| b == 0) {
+                break; // the newest segment's creation was cut short
+            }
+            return Err(Corrupt(format!("{}: bad segment header", path.display())));
+        };
+        if first_lsn != expected {
+            return Err(Corrupt(format!("{}: starts at LSN {first_lsn}, stream is at {expected}", path.display())));
+        }
+        let mut off = BLOCK;
+        let end = loop {
+            match decode(&buf[off..]) {
+                Some((r, len)) if r.lsn == expected => {
+                    f(&r);
+                    expected += 1;
+                    off += len;
+                }
+                _ => {
+                    let block_end = (off / BLOCK + 1) * BLOCK;
+                    let rest = &buf[off..block_end.min(buf.len())];
+                    if !off.is_multiple_of(BLOCK) && rest.iter().all(|&b| b == 0) && block_end < buf.len() {
+                        off = block_end; // padding after a flush
+                    } else {
+                        break off;
+                    }
+                }
+            }
+        };
+        if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH) {
+            return Err(Corrupt(format!(
+                "{}: valid record at offset {at} after the log ended at {end} (LSN {expected})",
+                path.display()
+            )));
+        }
+        if buf[end..].iter().any(|&b| b != 0) {
+            torn_tails += 1;
+        }
+    }
+    Ok(ScanEnd { next_lsn: expected, torn_tails })
+}
+
+fn valid_record_after(buf: &[u8], from: usize) -> Option<usize> {
+    let from = (from + 7) & !7;
+    if buf.get(from..).is_none_or(|rest| rest.iter().all(|&b| b == 0)) {
+        return None;
+    }
+    (from..buf.len()).step_by(8).find(|&at| decode(&buf[at..]).is_some())
+}
+
+/// Some filesystems (tmpfs) refuse O_DIRECT; the writer then falls back to buffered writes,
+/// which the durability contract places outside every guarantee, and says so through `direct()`.
+#[cfg(target_arch = "x86_64")]
+const O_DIRECT: i32 = 0o40000;
+#[cfg(target_arch = "aarch64")]
+const O_DIRECT: i32 = 0o200000;
+
+/// One stream's appender. Records are buffered; `flush` writes them block-padded at a block
+/// boundary and syncs before advancing `durable_lsn`, so durability is a prefix (C2).
+pub struct Writer {
+    dir: PathBuf,
+    uuid: [u8; 16],
+    segment_bytes: u64,
+    file: File,
+    direct: bool,
+    seg_off: u64,
+    raw: Vec<u8>,
+    start: usize,
+    len: usize,
+    first_lsn: u64,
+    next_lsn: u64,
+    durable_lsn: u64,
+}
+
+impl Writer {
+    /// Starts a new segment at `next_lsn`. `segment_bytes` must leave room for one flush.
+    pub fn open(dir: &Path, uuid: [u8; 16], next_lsn: u64, segment_bytes: u64) -> io::Result<Writer> {
+        assert!(segment_bytes >= (MAX_FLUSH + BLOCK) as u64 && segment_bytes.is_multiple_of(BLOCK as u64));
+        let raw = vec![0u8; MAX_FLUSH + 2 * BLOCK];
+        let start = raw.as_ptr().align_offset(BLOCK);
+        assert!(start < BLOCK);
+        let (file, direct) = new_segment(dir, &uuid, next_lsn, segment_bytes)?;
+        Ok(Writer {
+            dir: dir.to_owned(),
+            uuid,
+            segment_bytes,
+            file,
+            direct,
+            seg_off: BLOCK as u64,
+            raw,
+            start,
+            len: 0,
+            first_lsn: next_lsn,
+            next_lsn,
+            durable_lsn: next_lsn - 1,
+        })
+    }
+
+    pub fn durable_lsn(&self) -> u64 {
+        self.durable_lsn
+    }
+
+    pub fn direct(&self) -> bool {
+        self.direct
+    }
+
+    /// Buffers a record with the next LSN and returns it. Flushes first when it would not fit.
+    pub fn append(
+        &mut self,
+        rec_type: RecType,
+        type_id: u32,
+        id: ObjectId,
+        version: u64,
+        schema_ver: u16,
+        payload: &[u8],
+    ) -> u64 {
+        let size = record_size(payload.len());
+        assert!(size <= MAX_FLUSH);
+        if self.len + size > MAX_FLUSH {
+            self.flush();
+        }
+        if self.len == 0 {
+            self.first_lsn = self.next_lsn;
+        }
+        let lsn = self.next_lsn;
+        let r = Record { lsn, rec_type, type_id, id, version, schema_ver, payload };
+        let at = self.start + self.len;
+        self.len += encode(&r, &mut self.raw[at..]);
+        self.next_lsn += 1;
+        lsn
+    }
+
+    /// Group commit: makes every buffered record durable. Any write or sync error stops the
+    /// process (C7): after a failed sync the state of the page cache is unknowable.
+    pub fn flush(&mut self) {
+        if self.len == 0 {
+            return;
+        }
+        let padded = self.len.div_ceil(BLOCK) * BLOCK;
+        if self.seg_off + padded as u64 > self.segment_bytes {
+            match new_segment(&self.dir, &self.uuid, self.first_lsn, self.segment_bytes) {
+                Ok((file, direct)) => (self.file, self.direct, self.seg_off) = (file, direct, BLOCK as u64),
+                Err(e) => fatal("WAL segment rollover", e),
+            }
+        }
+        let buf = &mut self.raw[self.start..self.start + padded];
+        buf[self.len..].fill(0);
+        if let Err(e) = self.file.write_all_at(buf, self.seg_off).and_then(|_| self.file.sync_data()) {
+            fatal("WAL write", e);
+        }
+        self.seg_off += padded as u64;
+        self.len = 0;
+        self.durable_lsn = self.next_lsn - 1;
+    }
+}
+
+/// Creates a segment: sized, header written and synced, directory synced (C8), before any
+/// record goes in. A leftover segment of the same name holds no valid record (the scan ended
+/// at its start), so it is replaced.
+fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::Result<(File, bool)> {
+    let path = segment_path(dir, first_lsn);
+    let sdir = stream_dir(dir);
+    if path.exists() {
+        fs::remove_file(&path)?;
+        sync_dir(&sdir)?;
+    }
+    let open = |flags| OpenOptions::new().read(true).write(true).create_new(true).custom_flags(flags).open(&path);
+    let (file, direct) = match open(O_DIRECT) {
+        Ok(f) => (f, true),
+        Err(e) if e.kind() == ErrorKind::InvalidInput => (open(0)?, false),
+        Err(e) => return Err(e),
+    };
+    file.set_len(bytes)?;
+    let mut block = vec![0u8; 2 * BLOCK];
+    let at = block.as_ptr().align_offset(BLOCK);
+    block[at..at + FILE_HEADER].copy_from_slice(&file_header(first_lsn, uuid));
+    file.write_all_at(&block[at..at + BLOCK], 0)?;
+    file.sync_all()?;
+    sync_dir(&sdir)?;
+    Ok((file, direct))
+}
+
+pub fn fatal(what: &str, e: io::Error) -> ! {
+    eprintln!("snc: {what} failed: {e}; stopping (spec C7)");
+    std::process::abort()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rec(payload: &[u8]) -> Record<'_> {
+        Record {
+            lsn: 7,
+            rec_type: RecType::Update,
+            type_id: 256,
+            id: ObjectId::new(1, 2),
+            version: 3,
+            schema_ver: 1,
+            payload,
+        }
+    }
+
+    #[test]
+    fn record_round_trips_and_every_single_bit_flip_is_rejected() {
+        let payload: Vec<u8> = (0..37u8).collect();
+        let mut buf = vec![0u8; record_size(payload.len())];
+        let n = encode(&rec(&payload), &mut buf);
+        assert_eq!(n, buf.len());
+        assert_eq!(decode(&buf), Some((rec(&payload), n)));
+        for bit in 0..n * 8 {
+            let mut b = buf.clone();
+            b[bit / 8] ^= 1 << (bit % 8);
+            assert!(decode(&b).map(|(r, _)| r) != Some(rec(&payload)), "bit {bit}");
+            assert!(decode(&b).is_none(), "bit {bit} accepted");
+        }
+    }
+
+    #[test]
+    fn header_layout_matches_the_cxx_struct() {
+        let payload = [0xabu8; 3];
+        let mut buf = vec![0u8; record_size(3)];
+        encode(&rec(&payload), &mut buf);
+        assert_eq!(buf.len(), 64);
+        assert_eq!(u32_at(&buf, 4), 64);
+        assert_eq!(le64(&buf[8..]), 7);
+        assert_eq!(u16_at(&buf, 16), 2);
+        assert_eq!(u32_at(&buf, 20), 256);
+        assert_eq!(&buf[24..40], &ObjectId::new(1, 2).to_bytes());
+        assert_eq!(le64(&buf[40..]), 3);
+        assert_eq!(u16_at(&buf, 48), 1);
+        assert_eq!(u32_at(&buf, 52), 3);
+        assert_eq!(&buf[56..59], &payload);
+        assert_eq!(&buf[59..], &[0; 5]);
+    }
+
+    #[test]
+    fn truncated_records_are_rejected() {
+        let payload = [1u8; 100];
+        let mut buf = vec![0u8; record_size(100)];
+        encode(&rec(&payload), &mut buf);
+        for n in 0..buf.len() {
+            assert!(decode(&buf[..n]).is_none(), "{n}");
+        }
+    }
+}

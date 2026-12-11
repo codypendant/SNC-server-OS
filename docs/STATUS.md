@@ -4,6 +4,21 @@ What the code covers today, measured against the
 [SNC v0.1 Object & Execution Specification](https://claude.ai/code/artifact/8a25e96e-09ae-43ef-9e42-d6763e1eebd9)
 and the handoff's development sequence (§24).
 
+## Rust-native core, slice 1 (2026-12-10, PROPOSED)
+
+cody's "Go." (2026-12-10, `docs/handoff/RUST_Slice1_Owner_Decision.md`) lifted the build pause and the ADR's timing
+clause for one slice: `rust/` holds a ground-up Rust shard (ObjectID ownership, execute, WAL with acknowledgement after
+durability, crash recovery), tested against the C++ engine by a differential test and by crash, torn-write and
+corruption tests (`rust/README.md`). The WAL bytes both engines use are written down in `docs/WAL_FORMAT_V1.md`. No
+contract changes; the C++ engine stays the reference and B1 runs on it.
+
+Slice 2 (cody 2026-12-10 04:13 UTC, "continue with the Rust"): `snc_rs_server` serves the shard on wire protocol v0.
+On a GitHub-hosted VM, dm-log-writes kept every acknowledged write at 20 of 20 marks and the negative control rejected
+20 of 20 (U-2, loop device, not hardware power loss). Real write errors (EROFS after an I/O error, ENOSPC, rollover
+ENOSPC) stop the server per C7 and lose nothing acknowledged (U-6, partly; gaps in `rust/README.md`). Exploratory (not counted)
+measurements vs the C++ engine on two VMs: `bench/results/rust-slice2-20261210/`. Further Rust slices wait for the
+Rust/C++ comparison plan and cody's authorization (2026-12-10 05:22 UTC directive).
+
 ## Next milestone: experimental validation / falsification
 
 **Experimental Validation / Falsification Milestone: planned after S1 and

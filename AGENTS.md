@@ -4091,3 +4091,43 @@ or source comments.
     evidence grades E0-E3, per-area PASS/FAIL/UNRESOLVED, records kept anonymous (public repo), bias controls.
 -   **Not authorized:** any interview or outreach before cody approves the criteria; any engineering scope.
 -   **Next action:** Codex's review, then cody's approval of the criteria.
+
+### 2026-12-10 UTC --- Claude (Claude Code): Rust-native engine core, slice 1 (code)
+
+-   **Trigger:** cody, 2026-12-10 00:51 UTC: "Go." (`docs/handoff/RUST_Slice1_Owner_Decision.md`): lifts the
+    2026-12-07 build pause and SNC-ADR-RUST-001's timing clause for this slice only.
+-   **Output:** `rust/` (std only, no `unsafe`), its own CI workflow `.github/workflows/rust.yml`,
+    `docs/WAL_FORMAT_V1.md` (WAL and superblock bytes, as built). Classified **REFINE**: same formats and semantics as
+    the reference, plus C4 enforcement and a sync of recovered segments, which the C++ engine lacks.
+-   **Evidence:** differential test against `snc_server --shards 1` (replies, restart state, Rust decoding the C++
+    WAL; 60 seeds), torn-flush and corruption tests, SIGKILL rounds, 11 mutations caught. Not run: power loss
+    (dm-log-writes), performance.
+-   **Found in the reference:** none wrong; two reply details matched (refused creates report the minted ID; `durable`
+    means the reply waited), one kept different (C++ runtime types 1 and 2).
+-   **Not authorized:** later slices, contract changes, R640 runs, production dependencies.
+-   **Next action:** coordinator's design review of the PR; the proposed slice order is in `rust/README.md`.
+
+### 2026-12-10 UTC --- Claude (Claude Code): Rust-native core, slice 2a+2b (code)
+
+-   **Trigger:** cody, 2026-12-10 04:13 UTC: "Yeah, continue with the Rust." Coordinator's order: server and
+    dm-log-writes (U-2), C7 fault injection (U-6), then a benchmark.
+-   **Output:** `rust/src/bin/snc_rs_server.rs` (wire protocol v0, one shard, batch then one commit then replies),
+    `rust/tests/server.rs`, `rust/durability/rs.py` (snc.py's judge), `rust/durability/c7.py`, a `durability` job in
+    `.github/workflows/rust.yml`. Classified **REFINE**. Differences D-6..D-8 in `rust/README.md`.
+-   **Evidence:** dm-log-writes 20/20 marks, negative control 20/20 rejected; C7 with real kernel errors (EROFS after
+    an I/O error, ENOSPC, rollover ENOSPC): abort, nothing acknowledged lost; with the flush error ignored the check
+    fails.
+-   **Not reached by a fault:** a sync failing after its write, later steps of segment creation, the open-time sync.
+-   **Next action:** coordinator review of PR 254; then the benchmark (segment allocation modes, recovery time).
+
+### 2026-12-10 UTC --- Claude (Claude Code): Rust-native core, slice 2c benchmark (exploratory)
+
+-   **Output:** `rust/bench.py`, `rust/examples/{shard_bench,segment_bench}.rs`, an on-demand `bench` job in
+    `.github/workflows/rust.yml`, `bench/results/rust-slice2-20261210/` (container and GitHub-hosted VM, two runs).
+    Classified **KEEP** (measurement only; no engine change). Exploratory, not counted; no Rust-vs-C++ property claimed.
+-   **Found:** disk-bound rows within noise (depth 1 shows the C++ 50 us group-commit timer); where the sync is not the
+    limit the C++ engine did 3-19% more ops/s (it pipelines flushes, the Rust loop is lock step); recovery per record
+    3-7% slower in Rust on the hosted VM; zero-filled segments 1.4-3x the 4 KiB commit rate, 39-250 ms to prepare.
+    Rust/C++ differences now carry cody's five classes (`rust/README.md`); U-7 is pinned to the C++ behaviour by the
+    differential test (specification gap).
+-   **Next action:** stop. Further Rust slices wait for the Rust/C++ comparison plan and cody's authorization.

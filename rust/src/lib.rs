@@ -1,0 +1,21 @@
+//! Rust-native SNC engine core, slice 1: one shard that owns objects by 128-bit ObjectID,
+//! `execute`, a WAL whose acknowledgements follow durability, and crash recovery.
+//! The spec (docs/spec) is authoritative; the C++ engine is the behavioral reference.
+#![forbid(unsafe_code)]
+
+pub mod account;
+mod crc32c;
+mod id;
+mod shard;
+mod space;
+mod types;
+pub mod wal;
+
+#[doc(hidden)]
+pub mod testdir;
+
+pub use id::ObjectId;
+pub use shard::{
+    DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, init, recover, replay,
+};
+pub use types::Status;

@@ -1,0 +1,108 @@
+# Rust core (rust/, docs/adr/SNC-ADR-RUST-001.md). Separate from ci.yml so C++ CI is unaffected.
+name: rust
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: rust core + differential test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
+      - name: Format and lint
+        run: cargo fmt --check && cargo clippy --all-targets --release -- -D warnings
+      - name: Tests
+        run: SNC_REQUIRE_DIRECT=1 cargo test --release
+      - name: Build the C++ reference server
+        working-directory: .
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target snc_server
+      - name: Differential test against the C++ engine (3 seeds)
+        run: |
+          for seed in 1 2 3; do
+            SNC_SEED=$seed SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
+              cargo test --release --test differential -- --ignored --nocapture
+          done
+
+  durability:
+    name: rust shard under dm-log-writes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Device-mapper, toolchain and net_bench
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev
+          sudo modprobe dm-log-writes
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --release --manifest-path rust/Cargo.toml --bin snc_rs_server
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target net_bench
+      - name: Acknowledged writes survive every mark
+        run: |
+          R="$PWD/rust/target/release/snc_rs_server"; S=rust/durability/rs.py; A=/var/tmp/dlw/acks
+          sudo python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
+            --check "python3 $S check $R $A 1000000000" -- \
+            python3 $S load "$R" "$PWD/build/net_bench" $A --threads 2 --objects 3000 --rate 2000 --seconds 14 \
+            --transfer 0 --reads 20 --start-balance 1000000000
+      - name: Write and sync errors stop the server, acknowledged deposits survive (spec C7)
+        if: ${{ !cancelled() }}
+        run: |
+          sudo mkdir -p /var/tmp/c7
+          sudo python3 rust/durability/c7.py "$PWD/rust/target/release/snc_rs_server" /var/tmp/c7
+      - name: Keep the ack log and server log
+        if: failure()
+        run: sudo chmod -R a+rX /var/tmp/dlw /var/tmp/c7 || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-durability
+          path: |
+            /var/tmp/dlw/acks
+            /var/tmp/dlw/server.log
+            /var/tmp/c7/*.log
+
+  bench:
+    name: rust vs C++ benchmark (on demand)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --release --manifest-path rust/Cargo.toml --bins --examples
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target snc_bench snc_server net_bench
+      - name: Run (3 reps, alternating engines)
+        working-directory: rust
+        run: |
+          nproc; lscpu | grep -E 'Model name|^CPU\(s\)'; df -hT /var/tmp | tail -1
+          mkdir -p /var/tmp/bench && python3 bench.py "$GITHUB_WORKSPACE/build" /var/tmp/bench 3 | tee bench.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-bench
+          path: rust/bench.csv
