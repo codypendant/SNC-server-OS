@@ -1,34 +1,43 @@
-# U-7: durable semantics of state-dependent refusals
+# U-7: durable semantics of state-dependent replies
 
-Status: **PROPOSED** (evidence and specification only). No engine behaviour changed; no accepted or frozen contract
-text changed. The C++ engine stays pinned for B1. Labels follow `docs/ENGINEERING_PRINCIPLES.md`: **FACT** (ran it or
-read it in this repository), **EXT** (external primary source, cited), **INF** (inferred), **HYP** (untested).
+Status: **PROPOSED** (evidence and specification only), **revision 2**. No engine behaviour changed; no accepted or
+frozen contract text changed. The C++ engine stays pinned for B1. Labels follow `docs/ENGINEERING_PRINCIPLES.md`:
+**FACT** (ran it or read it in this repository), **EXT** (external primary source, cited), **INF** (inferred),
+**HYP** (untested).
 
 Trigger: Codex's independent review relayed by cody on 2026-12-11, section 3 (U-7), steps 1-5. Background: U-7 in
 `rust/README.md`; OD-2 and X-3 in the Rust/C++ comparison plan (PR #256, not merged).
+
+Revision 2 answers Codex's re-review of PR #258 (HOLD, finding U7-A: request errors reached only after a successful
+lookup reveal existence). Replies are now classified by **code path, not by status**: everything produced after the
+owner consults object state is an outcome that waits; only replies produced before that are request-only. The one
+exception, non-outcome statuses (overload, no memory, fenced), is narrowed and justified in section 5 and must carry
+no object data. Two new repros show the leak (existence) and the exception's present defect (overload carries an
+undurable version).
 
 ## 0. Disposition
 
 | Field | Content |
 | --- | --- |
-| Severity | **MEDIUM-HIGH** correctness gap in the client contract. Nothing acknowledged as OK is lost and no state is corrupted, but a client can receive a definite refusal (insufficient funds, version conflict, not empty) that no durable history explains, and act on it (cancel an order, retry with a new version that later conflicts again). |
-| Verified facts | C++: reproduced over the wire, 3/3 (section 2). Rust `Shard` API: reproduced, deterministic. Rust `snc_rs_server`: not observable, 3/3, only because its lock-step loop commits before answering. Both engines set no durability wait on any refusal except `E_NOT_FOUND` of a tombstone (section 3). The spec and CORE_CONTRACTS say nothing about a refusal's durability (section 1). |
-| Inference | The window in C++ is one group commit (50 us timer plus device write latency) and exists whenever a refusal follows an undurable write to the same object; Rust Stage B (pipelined commit) would open it in the Rust server too. Follow-ups run with `allow_undurable`, so a follow-up's `E_NOT_FOUND` on an undurable tombstone feeds a durable refund (section 8, A-1; not reproduced). |
-| Required action | Rule on the contract in section 5 (R-U7-1..R-U7-5). Then: Rust implements it in its own authorized slice with the tests of section 7; C++ follows only after B1 closes; until then the difference is recorded as X-3 and the differential test stops pinning Rust to C++ on refusals. |
-| Owner / lane | Contract: cody (decision), Codex (review of the text). Rust implementation: the Rust lane, as a separate authorized slice. C++: after B1, separately authorized. |
-| Verification | Section 7: the crash repro must turn from violation to no violation on each engine once implemented; a negative mutation (wait removed) must fail it; latency of refusals reported as exploratory until a counted campaign. Three-way review per the review's section 6. |
-| Dependencies | ObjectID non-reuse (sibling thread: residual lease gap) for "absent = durably absent"; AFR-R-33 for "the WAL prefix is the history"; the cut-off-primary stale-read gap (CORE_CONTRACTS section 5, R-2) applies to refusals exactly as to reads and is not closed by this. |
-| Decision for cody | **Accept R-U7-1..R-U7-5 as the contract direction** (recommended): a reply that depends on object state is released only once every write it observed is durable at the request's durability class; `allow_undurable` or `Durability::APPLIED` opts out; stateless and availability errors return at once. Rust implements it first; C++ after B1. |
+| Severity | **MEDIUM-HIGH** correctness gap in the client contract. Nothing acknowledged as OK is lost and no state is corrupted, but a client can receive a definite answer (insufficient funds, version conflict, bad arguments for an object that then never existed) that no durable history explains, and act on it. |
+| Verified facts | C++ over the wire, 3 scenarios, each a violation (section 2): state refusals; request errors for an object whose create the crash loses; `E_OVERLOADED` carrying an undurable version. Rust `Shard` API: the first two, deterministic. Rust `snc_rs_server`: none observable, only because its lock-step loop commits before answering. Spec and CORE_CONTRACTS are silent on a refusal's durability (section 1). |
+| Inference | The window in C++ is one group commit (50 us timer plus device write latency); Rust Stage B would open it in the Rust server. A-1 (follow-ups decide on undurable tombstones) is inferred, not reproduced. |
+| Required action | Rule on R-U7-1..R-U7-6 (section 5). Then Rust implements it in its own authorized slice with the tests of section 7; C++ only after B1 closes, tracked as X-3 until then; the differential test stops pinning Rust to C++ on these replies. |
+| Owner / lane | Contract: cody (decision), Codex (review of the text). Rust: the Rust lane, separate authorized slice. C++: after B1, separately authorized. |
+| Verification | Section 7: each repro scenario must turn clean on each engine once implemented; negative mutations must fail them; refusal latency reported as exploratory until a counted campaign. Three-way review. |
+| Dependencies | ObjectID non-reuse (AFR-R-34, PR #260): "absent stays absent" rests on it, and C7-C9 there show it does not hold after some failovers; AFR-R-33 for "the WAL prefix is the history"; the cut-off-primary stale-read gap (CORE_CONTRACTS 5, R-2) is not closed by this. |
+| Decision for cody | **Accept R-U7-1..R-U7-6 as the contract direction** (recommended): every reply produced after the owner consults object state is released only once the writes it observed are durable at the request's class; replies produced before that return at once; overload, no-memory and fenced replies return at once but carry no object data and assert nothing; `allow_undurable` and `Durability::APPLIED` opt out as specified. Rust first; C++ after B1. |
 
 What was run versus read:
 
-- **Ran:** `experiments/u7_refusal_durability/repro.py` against `snc_server` (C++, built at 0948576, Release) and
-  `snc_rs_server` (3 runs each), and `rust/examples/u7_refusal.rs` (output in `experiments/u7_refusal_durability/`).
+- **Ran:** `experiments/u7_refusal_durability/repro.py` scenarios `refusal`, `existence`, `overload` against
+  `snc_server` (C++, Release, built at 0948576) and `refusal`, `existence` against `snc_rs_server`, 3 runs each; and
+  `rust/examples/u7_refusal.rs`. Output in `experiments/u7_refusal_durability/output.txt`.
 - **Read:** `src/core/shard.cpp`, `src/types/account.cpp`, `src/net/server.cpp`, `src/core/engine.cpp`,
   `rust/src/shard.rs`, `rust/src/account.rs`, `rust/src/bin/snc_rs_server.rs`, `docs/CORE_CONTRACTS.md` sections 3-6,
   `rust/README.md`, the comparison plan on PR #256's branch. External sources in section 4.
-- **Not done:** latency measurement of the proposed rule (section 6 is reasoning), replication-mode repro, any
-  multi-shard or follow-up repro.
+- **Not done:** latency measurement of the rule (section 6 is reasoning), replication-mode repro, any multi-shard
+  or follow-up repro, a repro of `E_FENCED` carrying a version (section 8, A-2, from code only).
 
 ## 1. The gap
 
@@ -42,6 +51,10 @@ So: balance 100 durable; `withdraw 100` applied and logged, not yet durable; `wi
 `INSUFFICIENT_FUNDS` and the refusal is sent; a crash loses the first withdraw (it was never acknowledged, so losing
 it is allowed). The client now holds a refusal that the recovered state (balance 100) contradicts.
 
+The same holds for request errors answered after the lookup (finding U7-A): `E_BAD_ARGS` or `E_UNKNOWN_OP` for an
+ID is only ever produced when an object with that ID is in memory, so it reveals an object whose create may be
+undurable; and some carry its version.
+
 FACT. Nothing in the repository specifies this. CORE_CONTRACTS section 3 says only that "a refusal before
 [ACCEPTED] changes nothing"; R-1 and R-2 (section 5) cover `OK` reads; the durability classes (section 4) cover
 mutations. The spec's execution sequence completes a refusal with "nothing changed" (`rust/README.md` U-7).
@@ -54,74 +67,87 @@ linearization point in it.
 
 ## 2. Reproduction (step 1)
 
-FACT (ran). Details and raw output: `experiments/u7_refusal_durability/README.md`, `output.txt`.
+FACT (ran). Details and raw output: `experiments/u7_refusal_durability/README.md`, `output.txt`. The crash point is a
+frozen filesystem's image (every completed write durable, the held request's not), so the results are deterministic.
 
-| Target | Withdraw 50 | Deposit, expected v1 | Default read (control) | Recovered | Verdict |
+| Scenario | Probe | C++ `snc_server` | Rust `Shard` API | Rust `snc_rs_server` | Recovered |
 | --- | --- | --- | --- | --- | --- |
-| C++ `snc_server` | `E_APP INSUFFICIENT_FUNDS`, at once | `E_VERSION_CONFLICT` v2, at once | withheld | balance 100, v1 | violation 3/3 |
-| Rust `snc_rs_server` | withheld | withheld | withheld | balance 100, v1 | none 3/3 |
-| Rust `Shard` API | released (`ready` = Ok) | released, v2 | pending | balance 100, v1 | violation |
+| refusal (W = withdraw 100 held) | withdraw 50 | `E_APP INSUFFICIENT_FUNDS` v2, at once | released | withheld | balance 100, v1 |
+| | deposit, `expected_version` 1 | `E_VERSION_CONFLICT` v2, at once | released | withheld | |
+| | default read (control) | withheld | pending | withheld | |
+| existence (H = create held) | deposit with 3-byte args, H's ID | `E_BAD_ARGS` **v1**, at once | released, v1 | withheld | H: `E_NOT_FOUND` |
+| | op 9999, H's ID | `E_UNKNOWN_OP`, at once | released | withheld | |
+| | create op as exec, H's ID | `E_UNKNOWN_OP`, at once | (not probed) | withheld | |
+| | op 9999, never-minted ID (control) | `E_NOT_FOUND` | (not probed) | withheld | |
+| overload (C++ only, `--waiter-budget-bytes 1`, W held) | deposit 1 | `E_OVERLOADED` **v2**, at once | n/a | n/a | v1 |
 
-The crash point is a frozen filesystem's image (every completed write durable, the withdraw not), so the C++ result
-is deterministic. The Rust server masks the rule: its loop executes a batch, commits, then answers
-(`snc_rs_server.rs:121-146`), and the commit blocks, so the probes never ran. That is D-8 (lock step), which Stage B
-plans to remove.
+H's ID is predictable (next sequence of the same lease). Every C++ and library row marked "at once" or "released" is
+a violation: the recovered state contradicts it. The Rust server shows none only because its shard thread commits a
+whole batch before answering (`snc_rs_server.rs:121-146`) and the commit blocks, so the probes never ran (D-8).
 
-## 3. Classification of every reply (step 2)
+## 3. Classification of every reply (step 2), by code path
 
-"Client" means a reply a client receives. Line numbers at 0948576. Four classes:
+A reply's class is decided by **where it is produced**, not by its status code:
 
-- **S, state-dependent:** the verdict depends on an object's current state (value, version, existence, type, size).
-- **R, request-only:** the verdict depends on the request (and the static type/op registry) alone; every state of
-  the object would give the same verdict or `E_NOT_FOUND`.
-- **A, availability / routing / resource:** says where or when to retry; makes no claim about object state.
-- **D, already durability-gated.**
+- **P, pre-state:** produced before the owner consults any object's state (lookup, peer lookup). Depends on the
+  request, the static registry, or node/placement state only. A create's checks are P: no existing object is read
+  (`validate` runs on a fresh zeroed object).
+- **L, post-lookup outcome:** produced after a lookup, as a definite answer: `OK`, `E_NOT_FOUND`, and every refusal
+  or request error reached after the lookup. Its emission reveals the lookup's result (existence, type, version,
+  payload), whatever the status says.
+- **N, non-outcome:** "not executed, retry or ask elsewhere": `E_OVERLOADED`, `E_NO_MEMORY`, `E_FENCED`, and the
+  routing/role statuses. Some are produced after a lookup (section 5, R-U7-4 says why they still need not wait).
+- **D, already gated:** session replays.
 
-### 3.1 C++
+### 3.1 C++ (line numbers at 0948576)
+
+Order in `run_exec` (`shard.cpp:540-711`): role (N) → session replay (D) → serving (N) → **lookup** `:572` →
+`E_NOT_FOUND` → `E_UNKNOWN_OP` → `E_TYPE_MISMATCH` → follow-up op from a client → `max_args` → version → `validate`
+→ exchange budget (N) → admission (N) → apply. `run_delete` (`:788-870`): serving → **lookup** → version → `validate`
+→ admission. `run_create` (`:715-786`): replay → serving → type → args → admission → alloc → `validate` on the new
+object → apply (no lookup of an existing object).
 
 | Reply | Site | Class | Waits today |
 | --- | --- | --- | --- |
-| wire: bad kind, bad INDEX body, sequenced INDEX | `server.cpp:114`, `:161` | R | no |
-| `E_SHUTTING_DOWN` | `engine.cpp:1716-1781` | A | no |
-| `E_OVERLOADED` (follow-up backlog, admission R1, waiter budget, exchange X, pending budget, forwarded) | `shard.cpp:216, 288-292, 350, 440, 647, 1511, 1551, 1592, 1720`; `engine.cpp:1688` | A | no |
-| `E_NO_MEMORY` (create alloc, `reserve`, external args) | `shard.cpp:746, 1407, 1501, 1704, 2839` | A | no |
-| `E_STANDBY`, `E_STALE` | `shard.cpp:135, 543-557, 1314` | A | no |
-| `E_MOVED`, `E_MIGRATING`, `E_NOT_OWNER` | `shard.cpp:144, 165, 225, 385` | A | no |
-| `E_FENCED` (waiters at fencing) | `shard.cpp:2164-2169` | A (in doubt, by definition) | n/a |
-| replayed outcome, `E_REPLAYED_OLD` | `shard.cpp:1190-1203` | D (session record) | **yes** |
-| `E_NOT_FOUND`, tombstone | `shard.cpp:574-576`, `795-796` | S | **yes**, unless `allow_undurable` |
-| `E_NOT_FOUND`, absent | same | S, durably stable (tombstones are erased only once the delete is durable) **given no ObjectID reuse** | not needed |
-| create: `E_TYPE_MISMATCH` unknown type, `E_BAD_ARGS` args length | `shard.cpp:724, 729` | R | no |
-| create: `validate` rejections (`E_BAD_ARGS` layout/lengths, `E_APP OVERFLOW` negative balance) | `account.cpp:40-43` (runs on a zeroed new object) | R | no |
-| exec: `E_UNKNOWN_OP`, client calling a follow-up op, `max_args` | `shard.cpp:581, 591, 606` | R (but answered only for an existing object, see 8, A-2) | no |
-| exec: `E_TYPE_MISMATCH` | `shard.cpp:585` | S (object's type and existence) | no |
-| exec/delete: `E_VERSION_CONFLICT` (carries the current version) | `shard.cpp:611, 801` | S | **no** |
-| `validate` arg checks: wrong length, amount <= 0, email length, transfer to self or null | `account.cpp:60, 70-72, 89-91, 107-109, 221-223` | R | no |
-| `E_APP INSUFFICIENT_FUNDS` (withdraw, transfer) | `account.cpp:92, 225` | S | **no** |
-| `E_APP OVERFLOW` (deposit; transfer reading the local peer) | `account.cpp:74, 228` | S (transfer: the **peer's** state too) | **no** |
-| `E_APP BUSY` (transfer, outbox full) | `account.cpp:232` | S (also depends on whether `local(to)` found the peer) | **no** |
-| `E_APP NOT_EMPTY` (delete) | `account.cpp:133` | S | **no** |
-| `E_TOO_LARGE` from `reserve` (object length + entry > max size) | `shard.cpp:2836` | S | **no** |
-| `E_UNKNOWN_OP` from System types' `refuse` | `session.cpp:10`, `slot_state.cpp:10` | R | no |
+| wire: bad kind, bad INDEX body, sequenced INDEX | `server.cpp:114`, `:161` | P | no |
+| `E_SHUTTING_DOWN` | `engine.cpp:1716-1781` | N, pre-state | no |
+| `E_STANDBY`, `E_STALE`, `E_MOVED`, `E_MIGRATING`, `E_NOT_OWNER` | `shard.cpp:135, 144, 165, 225, 385, 543-557, 1314` | N, pre-state | no |
+| `E_OVERLOADED`, pre-state (follow-up backlog, pending budget, forwarded) | `shard.cpp:216, 440, 1511, 1551, 1592, 1720`; `engine.cpp:1688` | N | no |
+| `E_OVERLOADED`, **post-lookup** (exchange budget, admission R1, answer-wait budget) | `shard.cpp:647, 288-296` via `:655`, `:327-343` | N | no; **carries the object's version** (set at `:608`), shown by the overload repro |
+| `E_NO_MEMORY`: create alloc, external args | `shard.cpp:746, 1407, 1501, 1704` | N, pre-state | no |
+| `E_NO_MEMORY` from `reserve` in `validate` | `shard.cpp:2839` | N, post-lookup | no; carries the version |
+| `E_FENCED` (waiters at fencing) | `shard.cpp:2164-2169` | N, post-lookup | n/a; the LOCAL waiter keeps `r.version` (8, A-2) |
+| replayed outcome, `E_REPLAYED_OLD` | `shard.cpp:1190-1203` | D | **yes** (session record) |
+| create: unknown type, args length, `validate` (layout, lengths, negative balance) | `shard.cpp:724, 729`; `account.cpp:40-43` | P | no |
+| `E_NOT_FOUND`, tombstone | `shard.cpp:574-576, 795-796` | L | **yes**, unless `allow_undurable` |
+| `E_NOT_FOUND`, absent | same | L, observed nothing undurable (8, "breaking it") | not needed |
+| `E_UNKNOWN_OP`, follow-up op from a client, `max_args` | `shard.cpp:581, 591, 606` | **L** (U7-A; existence repro) | no |
+| `E_TYPE_MISMATCH` | `shard.cpp:585` | L | no |
+| `E_VERSION_CONFLICT` | `shard.cpp:611, 801` | L | no |
+| `validate` request checks: length, amount <= 0, email length, transfer to self or null | `account.cpp:60, 70-72, 89-91, 107-109, 221-223` | **L** (reached after the lookup; carry the version) | no |
+| `E_APP` INSUFFICIENT_FUNDS, OVERFLOW, BUSY, NOT_EMPTY | `account.cpp:74, 92, 133, 225, 228, 232` | L (transfer also reads the `local()` peer) | no |
+| `E_TOO_LARGE` from `reserve` | `shard.cpp:2836` | L | no |
+| `E_UNKNOWN_OP` from System types' `refuse` | `session.cpp:10`, `slot_state.cpp:10` | L (reached through `validate`) | no |
 | index lookup results | `shard.cpp:1310-1420` | read; hides non-durable states already (CORE_CONTRACTS 5, R-5) | n/a |
 
 Not client replies: the migration verbs' statuses (`shard.cpp:3924-4268`, admin protocol between nodes) and
-`net/client.cpp`, `net/cluster_client.cpp` (client-side). Follow-up results: section 8, A-1.
+`net/client.cpp`, `net/cluster_client.cpp`. Follow-up results: section 8, A-1.
 
 ### 3.2 Rust
 
+Order in `execute` (`shard.rs:301-342`): **lookup** → `UnknownOp` → `TypeMismatch` → `BadArgs` (length) → version →
+`validate`. `delete` (`:344-366`): lookup → version → `validate`. `create` (`:280-299`): no lookup.
+
 | Reply | Site | Class | Waits today |
 | --- | --- | --- | --- |
-| wire: sequenced flag, unknown kind | `snc_rs_server.rs:182, 195` | R | no (but sent after the batch commit) |
-| `E_NOT_FOUND`, tombstone / absent | `shard.rs:262-268` | S (absent stable given no ID reuse) | tombstone yes |
-| create: `TypeMismatch`, `BadArgs` length, `validate` rejections | `shard.rs:283, 288, 292`; `account.rs:110-118` | R | no |
-| exec: `UnknownOp`, `BadArgs` length | `shard.rs:307, 313` | R (existing object only) | no |
-| exec: `TypeMismatch` | `shard.rs:310` | S | no |
-| exec/delete: `VersionConflict` | `shard.rs:316, 349` | S | **no** |
-| `validate` arg checks (`exact`, amount <= 0, email length) | `account.rs:102-105, 143-146, 155-158, 183` | R | no |
-| `App INSUFFICIENT_FUNDS`, `App OVERFLOW` (deposit), `App NOT_EMPTY` | `account.rs:148, 160, 197` via `shard.rs:319, 355` | S | **no** |
+| wire: sequenced flag, unknown kind | `snc_rs_server.rs:182, 195` | P | no (sent after the batch commit anyway) |
+| create: `TypeMismatch`, `BadArgs`, `validate` | `shard.rs:283, 288, 292`; `account.rs:110-118` | P | no |
+| `NotFound`, tombstone / absent | `shard.rs:262-268` | L | tombstone yes |
+| `UnknownOp`, `TypeMismatch`, `BadArgs` (length) | `shard.rs:307, 310, 313` | **L** | no |
+| `VersionConflict` | `shard.rs:316, 349` | L | no |
+| `validate`: `BadArgs` checks, `App` INSUFFICIENT_FUNDS, OVERFLOW, NOT_EMPTY | `account.rs:102-105, 143-160, 183, 197` via `shard.rs:319, 355` | L | no |
 
-Rust has no admission, replication, routing, sessions, index or transfers, so it has no class A or D replies.
+Rust has no class N or D replies.
 
 ## 4. Prior art (primary sources)
 
@@ -157,101 +183,137 @@ SNC's existing waiter.
 
 ## 5. Proposed contract text (step 3) — PROPOSED
 
-To be added to CORE_CONTRACTS beside R-1..R-5 once ruled; numbering is provisional.
+To be added to CORE_CONTRACTS beside R-1..R-5 once ruled; numbering is provisional. "Durable at the request's class"
+means the same `durable()` point a default read waits for: LOCAL_DURABLE, or HA_DURABLE in sync mode.
 
-- **R-U7-1 (durable refusals).** A reply of class S (section 3) to a request in the default mode is released only
-  when every write it observed is durable at the class the mode acknowledges at (LOCAL_DURABLE, or HA_DURABLE in sync
-  mode; the same `durable()` point as a default read). "Observed" means every object the decision read, including a
-  tombstone and including a `local()` peer, and its last LSN at that moment. An implementation may over-approximate
-  with the shard's last logged LSN.
-- **R-U7-2 (linearization).** A refusal takes effect at its execution point in its owner shard's order, like a read.
-  With R-U7-1, the history that survives any covered crash contains every write the refusal observed, so the refusal
-  has a valid linearization point in it; later writes that the crash loses were not acknowledged and are not part of
-  any acknowledged history.
-- **R-U7-3 (opt-out).** A request with `allow_undurable`, or a mutation with `Durability::APPLIED`, may get a class S
-  reply at once. Its `durable` flag is then false unless the observed writes happened to be durable. Rationale: such a
-  request already accepts an answer a crash can contradict; making its refusal slower than its success would be odd.
-- **R-U7-4 (immediate replies).** Class R and class A replies are released at once and assert nothing about the
-  object's state or existence. Class D keeps its existing gates.
-- **R-U7-5 (reply flag).** A class S reply released under R-U7-1 carries `durable = 1`, the same meaning the flag has
-  for reads ("the state this reply reports is durable").
+- **R-U7-1 (post-lookup replies wait).** A class L reply (section 3: anything the owner produces after consulting an
+  object's state, whatever its status) to a request in the default mode is released only when every write it
+  observed is durable at the request's class. "Observed" is every object the owner looked up for the decision,
+  including a tombstone and a `local()` peer, at its last LSN at that moment; an absent object contributes nothing.
+  An implementation may over-approximate with the shard's last logged LSN.
+- **R-U7-2 (linearization).** A class L reply takes effect at its execution point in the owner shard's order, like a
+  read. With R-U7-1, every covered crash leaves a history that contains every write the reply observed, so the reply
+  has a valid linearization point in it; writes after that point that the crash loses were never acknowledged.
+- **R-U7-3 (pre-state replies).** A class P reply is released at once. It is produced before any object state is
+  consulted, so it is the same for every state of the object, including its absence, and reveals nothing about it.
+- **R-U7-4 (non-outcomes: narrowed guarantee).** `E_OVERLOADED`, `E_NO_MEMORY` and `E_FENCED` are released at once
+  even when produced after a lookup, and are **not outcomes**: they state that the request was not executed (or, for
+  `E_FENCED`, that its result is unknown), and the client may resend. Such a reply MUST carry no object data (version
+  0, empty result, app code 0), and a client MUST NOT infer anything about the object from it. Justification:
+  (a) a non-outcome is observationally a dropped request, which any history admits, so linearizability constrains it
+  only through the data it carries, hence the no-data rule; (b) several of them cannot wait: an answer-wait refusal
+  exists because there is no room to wait (`shard.cpp:327-343`), and `E_FENCED` exists because the durability point
+  will never come; (c) a refused mutation changed nothing, so a resend is safe (invariant 18 concerns duplicates of
+  applied mutations). The routing and role statuses (`E_STANDBY`, `E_STALE`, `E_MOVED`, `E_MIGRATING`,
+  `E_NOT_OWNER`, `E_SHUTTING_DOWN`) are non-outcomes produced before any lookup, and the same no-data rule applies
+  except for their routing payload (`MovedResult`).
+- **R-U7-5 (the three request modes).**
 
-Consequences, all INF:
+  | Request | Success reply | Class L refusal or error | Class P, class N |
+  | --- | --- | --- | --- |
+  | **default**: `Durability::DURABLE`, no `allow_undurable` | waits for its own record (mutation) or the observed writes (read) | waits for the observed writes (R-U7-1) | at once |
+  | **`allow_undurable`** (any request) | a read: at once, from applied state; a mutation: as its durability mode says | at once; `durable` false unless the observed writes were already durable | at once |
+  | **`Durability::APPLIED`** (mutations) | at once, at APPLIED (CORE_CONTRACTS 6.1); lost by any crash | at once, same flag rule | at once |
 
-- A waiting refusal uses a waiter and is subject to admission like a waiting read: under waiter pressure it becomes
-  `E_OVERLOADED` (class A). That is safe to resend: a refused mutation changed nothing, so invariant 18 is not
-  involved.
-- A waiting refusal on a primary that is fenced becomes `E_FENCED` (in doubt). A resend is safe for the same reason.
-- `E_NOT_FOUND` for an absent object stays immediate; its correctness rests on ObjectIDs never being reused
-  (dependency on the lease thread).
+  Rationale for APPLIED: such a request already accepts a success a crash can undo; holding its refusal longer than
+  its success would be inconsistent. Creates ignore APPLIED today and always wait (`shard.cpp:784`); their checks are
+  class P, so this changes nothing for them.
+- **R-U7-6 (reply flag).** A class L reply released under R-U7-1 carries `durable = 1`, the meaning the flag already
+  has for reads ("the state this reply reports is durable").
 
-## 6. Latency and batching (step 4)
+## 6. Latency, batching and deadlock (step 4)
 
-All INF from the commit paths; nothing measured.
+All INF from the code; nothing measured.
 
-- **When it costs anything:** only when an observed object has a write in flight (last LSN above the durable LSN).
-  A refusal on a quiet object is answered exactly as now.
-- **What it costs then:** the wait for the group commit that is already scheduled for that write. No new WAL bytes
-  and no extra flush or fsync: refusals log nothing. In C++ that is at most the 50 us timer plus one device write
-  (`snc.h:372`, `storage.cpp:645`), the same as the write it follows and the same as a default read of that object
-  today. In sync mode it adds the standby's ack, as for reads.
-- **Shard throughput:** unchanged in C++ (the reply is deferred as a waiter, `complete_local`, `shard.cpp:461-474`;
-  the shard keeps executing). Memory: one waiter (256 bytes plus result; refusals have no result) per waiting refusal,
-  counted in the existing waiter budget.
-- **Rust today:** zero visible change in `snc_rs_server`, which already answers after the batch commit. In the
-  library it is setting `wait_lsn` to the object's last LSN instead of 0 in `reply`/`rejected`/`VersionConflict`;
-  the `Pending` type already enforces the rest. Rust ops read only their target, so the object's last LSN is exact.
-- **C++ (after B1):** `run_exec`, `run_delete` set `wait_lsn` on class S refusals, and `OpCtx::local` must also report
-  the last LSN of a peer it looked up, including a tombstone, which today it does not track for `validate`.
-- **Workloads that notice it:** refusal-heavy hot keys (insufficient-funds bursts, optimistic-concurrency retry loops).
-  Their refusal latency rises from memory speed to commit latency. HYP: this also damps conflict-retry spinning on
-  versions that are not yet durable. B1/B2 workloads: refusal rates are not reported separately in the frozen
-  criteria; X-3 already excludes refusal-dependent cells from counted Rust/C++ runs until both engines implement the
-  ruling.
-- **Measurement to do (exploratory first):** refusal latency p50/p99 and ops/s with a refusal-heavy hot-key mix, with
-  and without the rule, on the Rust library loop and later on C++.
+- **When it costs anything:** only when an observed object has a write in flight (its last LSN above the durable
+  LSN). A reply about a quiet object is answered exactly as now; an absent object never waits.
+- **What it costs then:** the wait for the group commit already scheduled for that write. No new WAL bytes and no
+  extra flush or fsync: replies log nothing. In C++ at most the 50 us timer plus one device write (`snc.h:372`,
+  `storage.cpp:645`), as for the write it follows and for a default read today; in sync mode plus the standby's ack.
+- **Request errors now included:** malformed requests to objects with a write in flight pay the same wait. Rare
+  (client bugs) and bounded by one commit.
+- **Shard throughput:** unchanged in C++ (the reply is a deferred waiter, `complete_local`, `shard.cpp:461-474`; the
+  shard keeps executing). Memory: one waiter (256 bytes, no result) per waiting reply, in the existing budget.
+- **No deadlock:** a waiting class L reply depends only on its own shard's WAL reaching an LSN already appended,
+  which group commit always reaches (or, in sync mode, the standby's ack, exactly as for default reads; a blocked
+  standby blocks reads already and ends in DEGRADE or `E_FENCED`). Waiting replies go through the answer-wait budget
+  (`admit_answer_wait`); with no room they become `E_OVERLOADED` (class N, at once), so the budget cannot be needed
+  to release itself. Class N never waits, which is why R-U7-4 exists.
+- **Rust today:** no visible change in `snc_rs_server` (it already answers after the batch commit). In the library:
+  set the wait to the object's last LSN for every reply after the lookup in `execute` and `delete` instead of 0;
+  `Pending` already enforces the rest. Rust ops read only their target, so that LSN is exact.
+- **C++ (after B1):** `run_exec`/`run_delete` set `wait_lsn` once at the lookup (object or tombstone last LSN, raised
+  by any `local()` peer looked up, tombstone included); class N replies clear `version`, `result`, `app_code`.
+- **Workloads that notice it:** refusal-heavy hot keys (insufficient-funds bursts, optimistic-concurrency retries):
+  refusal latency rises from memory speed to commit latency. HYP: this also damps retry spinning on versions that
+  are not yet durable. X-3 already excludes refusal-dependent cells from counted Rust/C++ runs until both engines
+  implement the ruling.
+- **Measurement to do (exploratory first):** refusal latency p50/p99 and ops/s with a refusal-heavy hot-key mix,
+  with and without the rule, on the Rust library loop and later on C++.
 
 ## 7. Test plan (step 5)
 
-For each engine, run only after it implements the ruled contract (Rust in its slice; C++ after B1):
+For each engine, run after it implements the ruled contract (Rust in its slice; C++ after B1):
 
-1. **Crash repro (wire):** `repro.py` must report no violation, with P1/P2 withheld until the crash, P3 control still
-   withheld, P4 still answered. Run 20 times.
-2. **Library test (Rust):** `u7_refusal.rs` turned into a test: P1 and P2 `ready` must be `Err(Pending)` until
-   `commit`, then `durable = true`.
-3. **Opt-out:** with `allow_undurable`, and separately with `Durability::APPLIED`, P1/P2 return at once with
-   `durable = false`.
-4. **Quiet object:** a refusal on an object whose last write is durable returns at once (no regression in latency).
-5. **Class R/A stay immediate:** malformed args, unknown op, overload: answered while the freeze holds.
-6. **Peer (C++):** a same-shard transfer refused `OVERFLOW` because of the peer's undurable state waits for the
-   peer's LSN; same for `BUSY` with an undurable tombstone as `to`.
-7. **Replication (C++):** in sync mode, a refusal after an undurable write waits for the standby's ack (repro with the
-   standby's filesystem frozen).
-8. **Negative mutations:** remove the wait on (a) version conflict, (b) validate rejections, (c) the peer LSN: tests
-   1, 2 and 6 must fail.
-9. **Differential:** compare refusal statuses and the `durable` flag under the ruled contract; during the gap the
-   C++ side is expected to differ (X-3), and the test must not pin Rust to it.
-10. **dm-log-writes power-loss runs** (existing `rust/durability/rs.py` judge): extend the checker so a refusal
-    acknowledged before a mark is judged against the replayed image.
+1. **Crash repro, `refusal`:** no violation; P1/P2 withheld until the crash; P3 control withheld; P4 answered. 20 runs.
+2. **Crash repro, `existence`:** E1-E3 withheld until the crash, then the client sees nothing for them (connection
+   lost); E4 control answered `E_NOT_FOUND` at once. 20 runs.
+3. **Crash repro, `overload` (C++):** O1 still `E_OVERLOADED` at once, with version 0. 20 runs.
+4. **Library test (Rust):** `u7_refusal.rs` as a test: P1, P2, E1, E2 `ready` = `Err(Pending)` until `commit`, then
+   `durable = true`.
+5. **Modes:** with `allow_undurable`, and separately with `Durability::APPLIED`, P1/P2 return at once with
+   `durable = false`; under default mode they wait (the R-U7-5 table, cell by cell).
+6. **Quiet object:** a refusal or request error on an object whose last write is durable returns at once.
+7. **Class P stays immediate:** create with an unknown type or bad args, wire errors: answered while the freeze holds.
+8. **Peer (C++):** a same-shard transfer refused `OVERFLOW` from the peer's undurable state waits for the peer's LSN;
+   so does `BUSY` with an undurable tombstone as `to`.
+9. **Tombstone:** `E_NOT_FOUND` after an undurable delete waits (already true; keep it pinned).
+10. **Replication (C++):** in sync mode, a refusal after an undurable write waits for the standby's ack.
+11. **Negative mutations:** remove the wait on (a) version conflict, (b) `validate` rejections, (c) post-lookup
+    request errors, (d) the peer LSN; restore the version in class N: the matching tests must fail.
+12. **Differential:** compare statuses and the `durable` flag under the ruled contract; during the gap the C++ side
+    is expected to differ (X-3), and the test must not pin Rust to it.
+13. **dm-log-writes power-loss runs:** extend `rust/durability/rs.py` so a refusal acknowledged before a mark is judged
+    against the replayed image.
 
-## 8. Adjacent findings (not U-7's contract; reported)
+## 8. Breaking the rule, and adjacent findings
+
+Attempts to break R-U7-1..R-U7-6 (INF from code unless marked):
+
+- **`E_NOT_FOUND` after an undurable delete:** the tombstone stays in the map until the delete is durable
+  (C++ `shard.cpp:841-869`, Rust `commit`), and the reply waits for its LSN (FACT, code). Holds.
+- **`E_NOT_FOUND` for an object whose create is undurable:** cannot happen; the object is in the map, so the reply is
+  class L about the object and waits (existence repro, after the fix). Holds.
+- **`E_NOT_FOUND` for an absent object:** immediate, because nothing undurable was observed. Holds **only if IDs are
+  never reused**: after an ID is reused (AFR-R-34, PR #260 C7-C9) "absent" and "present" can both be wrong. Dependency,
+  not solved here.
+- **Waiting needs resources that are exhausted:** handled by R-U7-4 (answer-wait refusal is class N, at once, no
+  data). No cycle: see section 6.
+- **A class N reply revealing state:** as built it does (version in `E_OVERLOADED`, FACT, overload repro). R-U7-4's
+  no-data rule removes that. What remains is that only an existing object can reach a post-lookup `E_OVERLOADED`; the
+  contract makes that non-information by definition (a non-outcome), not by making it unobservable. If cody wants it
+  unobservable too, the alternative is to move admission before the lookup, an engine change with its own cost; not
+  recommended.
+- **Sync mode, standby blocked:** a class L reply waits like a default read; both end with the grant or `E_FENCED`.
+
+Adjacent findings:
 
 - **A-1, follow-ups decide on undurable state (INF from code, not reproduced).** `run_emit` runs follow-ups with
   `allow_undurable = true` (`shard.cpp:3413-3416`). A credit to an account whose delete is applied but not durable
-  gets `E_NOT_FOUND` and routes the fail op (refund) at once (`shard.cpp:3526-3535`). If a crash loses the delete, the
-  account exists, the source has a durable refund, and the transfer reads as refused against an account that was
+  gets `E_NOT_FOUND` and routes the fail op (refund) at once (`shard.cpp:3526-3535`). If a crash loses the delete,
+  the account exists, the source has a durable refund, and the transfer reads as refused against an account that was
   never deleted. Money is conserved. Owner: transfers/follow-up contract; needs its own ruling.
-- **A-2, request errors reveal existence.** `E_UNKNOWN_OP` and `E_BAD_ARGS` are checked after the lookup, so they are
-  answered only for an object that exists in memory, possibly with an undurable create. R-U7-4 says they assert
-  nothing about the object; the simpler alternative (wait on every reply after a successful lookup) costs only
-  erroneous requests and is equally acceptable.
+- **A-2, non-outcomes carry object data (C++).** Post-lookup `E_OVERLOADED` and `E_NO_MEMORY` carry the version set at
+  `shard.cpp:608` (FACT for `E_OVERLOADED`, overload repro); `E_FENCED` keeps the waiter's `r.version`
+  (`shard.cpp:2164-2166`, INF from code). Fixed by R-U7-4 when C++ implements it.
 - **A-3, cut-off primary.** A primary cut off before it learns of a newer term can refuse from state the new primary
   has overwritten, exactly as it can serve stale reads (CORE_CONTRACTS 5). R-U7-1 does not close that.
 
 ## 9. Unresolved
 
 - No measurement of the rule's cost (section 6 is reasoning).
-- Repro covers one shard, no replication, no follow-ups; A-1 is not reproduced.
-- "Absent means durably absent" was checked for tombstone erasure only; slot moves and shard-count remap were not
-  analyzed for it (they refuse before the lookup while a slot is sealed or staged).
-- Whether `Durability::APPLIED` should opt out (R-U7-3) is a judgment call; the alternative is `allow_undurable` only.
+- The repros cover one shard, no replication, no follow-ups; A-1 and the `E_FENCED` half of A-2 are not reproduced.
+- "Absent stays absent" depends on ObjectID non-reuse, which PR #260 shows can fail after some failovers.
+- Slot moves and shard-count remap were not analyzed for "absent means durably absent" (they refuse before the
+  lookup while a slot is sealed or staged).
+- Whether `Durability::APPLIED` should opt out (R-U7-5) is a judgment call; the alternative is `allow_undurable` only.

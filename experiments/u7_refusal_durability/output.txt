@@ -1,80 +1,191 @@
-# 2026-12-11T01:21:21Z at 09485763 (uncommitted repro), container: 6.18.44-fc-v1523, ext4 on loop
-## run 1: repro.py cxx /tmp/build/snc_server
-engine cxx: account created, balance 100, version 1, acknowledged durable
+# 2026-12-11T03:41:13Z repro at branch claude/project-thread-hp9wnk rev 2, engines at 0948576 (C++ Release), container 6.18.44-fc-v1523, ext4 on loop
+## run 1: repro.py cxx /tmp/build/snc_server refusal
+engine cxx, scenario refusal: account created, balance 100, version 1, acknowledged durable
 filesystem frozen; power-loss image taken
-W  withdraw 100 (DURABLE):           no answer within 0.5 s (withheld)
-P1 withdraw 50:                      E_APP app=INSUFFICIENT_FUNDS version=2 durable=0
-P2 deposit 1, expected_version 1:    E_VERSION_CONFLICT version=2 durable=0
-P3 get_balance (default):            no answer within 2.0 s (withheld)
-P4 get_balance (allow_undurable):    OK version=2 durable=0 balance=0
+W  withdraw 100 (DURABLE):            no answer within 0.5 s (withheld)
+P1 withdraw 50:                       E_APP app=INSUFFICIENT_FUNDS version=2 durable=0
+P2 deposit 1, expected_version 1:     E_VERSION_CONFLICT version=2 durable=0
+P3 get_balance (default):             no answer within 2.0 s (withheld)
+P4 get_balance (allow_undurable):     OK version=2 durable=0 balance=0
 server killed (crash); serving the power-loss image
-recovered: OK version=1 durable=1 balance=100
+recovered (account): OK version=1 durable=1 balance=100
 VERDICT: U-7 VIOLATION
   - P1 refused INSUFFICIENT_FUNDS, but the recovered balance is 100 and W was never acknowledged
   - P2 refused with version 2, but the recovered version is 1
 exit=0
-## run 1: repro.py rust rust/target/release/snc_rs_server
-engine rust: account created, balance 100, version 1, acknowledged durable
+## run 1: repro.py cxx /tmp/build/snc_server existence
+engine cxx, scenario existence: account created, balance 100, version 1, acknowledged durable
 filesystem frozen; power-loss image taken
-W  withdraw 100 (DURABLE):           no answer within 0.5 s (withheld)
-P1 withdraw 50:                      no answer within 2.0 s (withheld)
-P2 deposit 1, expected_version 1:    no answer within 2.0 s (withheld)
-P3 get_balance (default):            no answer within 2.0 s (withheld)
-P4 get_balance (allow_undurable):    no answer within 2.0 s (withheld)
+H  create (always durable):           no answer within 0.5 s (withheld)
+E1 deposit, 3-byte args, H's ID:      E_BAD_ARGS version=1 durable=0
+E2 op 9999, H's ID:                   E_UNKNOWN_OP version=0 durable=0
+E3 create op as exec, H's ID:         E_UNKNOWN_OP version=0 durable=0
+E4 op 9999, unminted ID (control):    E_NOT_FOUND version=0 durable=0
 server killed (crash); serving the power-loss image
-recovered: OK version=1 durable=1 balance=100
+recovered (H): E_NOT_FOUND version=0 durable=0
+VERDICT: U-7 VIOLATION
+  - E1 answered E_BAD_ARGS for H, an object the crash lost (it answers E_NOT_FOUND now)
+  - E2 answered E_UNKNOWN_OP for H, an object the crash lost (it answers E_NOT_FOUND now)
+  - E3 answered E_UNKNOWN_OP for H, an object the crash lost (it answers E_NOT_FOUND now)
+exit=0
+## run 1: repro.py cxx /tmp/build/snc_server overload
+engine cxx, scenario overload: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+W  withdraw 100 (DURABLE):            no answer within 0.5 s (withheld)
+O1 deposit 1 (DURABLE):               E_OVERLOADED version=2 durable=0
+server killed (crash); serving the power-loss image
+recovered (account): OK version=1 durable=1 balance=100
+VERDICT: U-7 VIOLATION
+  - O1 E_OVERLOADED carried version 2; the recovered version is 1
+exit=0
+## run 1: repro.py rust rust/target/release/snc_rs_server refusal
+engine rust, scenario refusal: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+W  withdraw 100 (DURABLE):            no answer within 0.5 s (withheld)
+P1 withdraw 50:                       no answer within 2.0 s (withheld)
+P2 deposit 1, expected_version 1:     no answer within 2.0 s (withheld)
+P3 get_balance (default):             no answer within 2.0 s (withheld)
+P4 get_balance (allow_undurable):     no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered (account): OK version=1 durable=1 balance=100
 VERDICT: no probe answered from state the crash lost
 exit=0
-## run 2: repro.py cxx /tmp/build/snc_server
-engine cxx: account created, balance 100, version 1, acknowledged durable
+## run 1: repro.py rust rust/target/release/snc_rs_server existence
+engine rust, scenario existence: account created, balance 100, version 1, acknowledged durable
 filesystem frozen; power-loss image taken
-W  withdraw 100 (DURABLE):           no answer within 0.5 s (withheld)
-P1 withdraw 50:                      E_APP app=INSUFFICIENT_FUNDS version=2 durable=0
-P2 deposit 1, expected_version 1:    E_VERSION_CONFLICT version=2 durable=0
-P3 get_balance (default):            no answer within 2.0 s (withheld)
-P4 get_balance (allow_undurable):    OK version=2 durable=0 balance=0
+H  create (always durable):           no answer within 0.5 s (withheld)
+E1 deposit, 3-byte args, H's ID:      no answer within 2.0 s (withheld)
+E2 op 9999, H's ID:                   no answer within 2.0 s (withheld)
+E3 create op as exec, H's ID:         no answer within 2.0 s (withheld)
+E4 op 9999, unminted ID (control):    no answer within 2.0 s (withheld)
 server killed (crash); serving the power-loss image
-recovered: OK version=1 durable=1 balance=100
-VERDICT: U-7 VIOLATION
-  - P1 refused INSUFFICIENT_FUNDS, but the recovered balance is 100 and W was never acknowledged
-  - P2 refused with version 2, but the recovered version is 1
-exit=0
-## run 2: repro.py rust rust/target/release/snc_rs_server
-engine rust: account created, balance 100, version 1, acknowledged durable
-filesystem frozen; power-loss image taken
-W  withdraw 100 (DURABLE):           no answer within 0.5 s (withheld)
-P1 withdraw 50:                      no answer within 2.0 s (withheld)
-P2 deposit 1, expected_version 1:    no answer within 2.0 s (withheld)
-P3 get_balance (default):            no answer within 2.0 s (withheld)
-P4 get_balance (allow_undurable):    no answer within 2.0 s (withheld)
-server killed (crash); serving the power-loss image
-recovered: OK version=1 durable=1 balance=100
+recovered (H): E_NOT_FOUND version=0 durable=0
 VERDICT: no probe answered from state the crash lost
 exit=0
-## run 3: repro.py cxx /tmp/build/snc_server
-engine cxx: account created, balance 100, version 1, acknowledged durable
+## run 2: repro.py cxx /tmp/build/snc_server refusal
+engine cxx, scenario refusal: account created, balance 100, version 1, acknowledged durable
 filesystem frozen; power-loss image taken
-W  withdraw 100 (DURABLE):           no answer within 0.5 s (withheld)
-P1 withdraw 50:                      E_APP app=INSUFFICIENT_FUNDS version=2 durable=0
-P2 deposit 1, expected_version 1:    E_VERSION_CONFLICT version=2 durable=0
-P3 get_balance (default):            no answer within 2.0 s (withheld)
-P4 get_balance (allow_undurable):    OK version=2 durable=0 balance=0
+W  withdraw 100 (DURABLE):            no answer within 0.5 s (withheld)
+P1 withdraw 50:                       E_APP app=INSUFFICIENT_FUNDS version=2 durable=0
+P2 deposit 1, expected_version 1:     E_VERSION_CONFLICT version=2 durable=0
+P3 get_balance (default):             no answer within 2.0 s (withheld)
+P4 get_balance (allow_undurable):     OK version=2 durable=0 balance=0
 server killed (crash); serving the power-loss image
-recovered: OK version=1 durable=1 balance=100
+recovered (account): OK version=1 durable=1 balance=100
 VERDICT: U-7 VIOLATION
   - P1 refused INSUFFICIENT_FUNDS, but the recovered balance is 100 and W was never acknowledged
   - P2 refused with version 2, but the recovered version is 1
 exit=0
-## run 3: repro.py rust rust/target/release/snc_rs_server
-engine rust: account created, balance 100, version 1, acknowledged durable
+## run 2: repro.py cxx /tmp/build/snc_server existence
+engine cxx, scenario existence: account created, balance 100, version 1, acknowledged durable
 filesystem frozen; power-loss image taken
-W  withdraw 100 (DURABLE):           no answer within 0.5 s (withheld)
-P1 withdraw 50:                      no answer within 2.0 s (withheld)
-P2 deposit 1, expected_version 1:    no answer within 2.0 s (withheld)
-P3 get_balance (default):            no answer within 2.0 s (withheld)
-P4 get_balance (allow_undurable):    no answer within 2.0 s (withheld)
+H  create (always durable):           no answer within 0.5 s (withheld)
+E1 deposit, 3-byte args, H's ID:      E_BAD_ARGS version=1 durable=0
+E2 op 9999, H's ID:                   E_UNKNOWN_OP version=0 durable=0
+E3 create op as exec, H's ID:         E_UNKNOWN_OP version=0 durable=0
+E4 op 9999, unminted ID (control):    E_NOT_FOUND version=0 durable=0
 server killed (crash); serving the power-loss image
-recovered: OK version=1 durable=1 balance=100
+recovered (H): E_NOT_FOUND version=0 durable=0
+VERDICT: U-7 VIOLATION
+  - E1 answered E_BAD_ARGS for H, an object the crash lost (it answers E_NOT_FOUND now)
+  - E2 answered E_UNKNOWN_OP for H, an object the crash lost (it answers E_NOT_FOUND now)
+  - E3 answered E_UNKNOWN_OP for H, an object the crash lost (it answers E_NOT_FOUND now)
+exit=0
+## run 2: repro.py cxx /tmp/build/snc_server overload
+engine cxx, scenario overload: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+W  withdraw 100 (DURABLE):            no answer within 0.5 s (withheld)
+O1 deposit 1 (DURABLE):               E_OVERLOADED version=2 durable=0
+server killed (crash); serving the power-loss image
+recovered (account): OK version=1 durable=1 balance=100
+VERDICT: U-7 VIOLATION
+  - O1 E_OVERLOADED carried version 2; the recovered version is 1
+exit=0
+## run 2: repro.py rust rust/target/release/snc_rs_server refusal
+engine rust, scenario refusal: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+W  withdraw 100 (DURABLE):            no answer within 0.5 s (withheld)
+P1 withdraw 50:                       no answer within 2.0 s (withheld)
+P2 deposit 1, expected_version 1:     no answer within 2.0 s (withheld)
+P3 get_balance (default):             no answer within 2.0 s (withheld)
+P4 get_balance (allow_undurable):     no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered (account): OK version=1 durable=1 balance=100
+VERDICT: no probe answered from state the crash lost
+exit=0
+## run 2: repro.py rust rust/target/release/snc_rs_server existence
+engine rust, scenario existence: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+H  create (always durable):           no answer within 0.5 s (withheld)
+E1 deposit, 3-byte args, H's ID:      no answer within 2.0 s (withheld)
+E2 op 9999, H's ID:                   no answer within 2.0 s (withheld)
+E3 create op as exec, H's ID:         no answer within 2.0 s (withheld)
+E4 op 9999, unminted ID (control):    no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered (H): E_NOT_FOUND version=0 durable=0
+VERDICT: no probe answered from state the crash lost
+exit=0
+## run 3: repro.py cxx /tmp/build/snc_server refusal
+engine cxx, scenario refusal: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+W  withdraw 100 (DURABLE):            no answer within 0.5 s (withheld)
+P1 withdraw 50:                       E_APP app=INSUFFICIENT_FUNDS version=2 durable=0
+P2 deposit 1, expected_version 1:     E_VERSION_CONFLICT version=2 durable=0
+P3 get_balance (default):             no answer within 2.0 s (withheld)
+P4 get_balance (allow_undurable):     OK version=2 durable=0 balance=0
+server killed (crash); serving the power-loss image
+recovered (account): OK version=1 durable=1 balance=100
+VERDICT: U-7 VIOLATION
+  - P1 refused INSUFFICIENT_FUNDS, but the recovered balance is 100 and W was never acknowledged
+  - P2 refused with version 2, but the recovered version is 1
+exit=0
+## run 3: repro.py cxx /tmp/build/snc_server existence
+engine cxx, scenario existence: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+H  create (always durable):           no answer within 0.5 s (withheld)
+E1 deposit, 3-byte args, H's ID:      E_BAD_ARGS version=1 durable=0
+E2 op 9999, H's ID:                   E_UNKNOWN_OP version=0 durable=0
+E3 create op as exec, H's ID:         E_UNKNOWN_OP version=0 durable=0
+E4 op 9999, unminted ID (control):    E_NOT_FOUND version=0 durable=0
+server killed (crash); serving the power-loss image
+recovered (H): E_NOT_FOUND version=0 durable=0
+VERDICT: U-7 VIOLATION
+  - E1 answered E_BAD_ARGS for H, an object the crash lost (it answers E_NOT_FOUND now)
+  - E2 answered E_UNKNOWN_OP for H, an object the crash lost (it answers E_NOT_FOUND now)
+  - E3 answered E_UNKNOWN_OP for H, an object the crash lost (it answers E_NOT_FOUND now)
+exit=0
+## run 3: repro.py cxx /tmp/build/snc_server overload
+engine cxx, scenario overload: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+W  withdraw 100 (DURABLE):            no answer within 0.5 s (withheld)
+O1 deposit 1 (DURABLE):               E_OVERLOADED version=2 durable=0
+server killed (crash); serving the power-loss image
+recovered (account): OK version=1 durable=1 balance=100
+VERDICT: U-7 VIOLATION
+  - O1 E_OVERLOADED carried version 2; the recovered version is 1
+exit=0
+## run 3: repro.py rust rust/target/release/snc_rs_server refusal
+engine rust, scenario refusal: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+W  withdraw 100 (DURABLE):            no answer within 0.5 s (withheld)
+P1 withdraw 50:                       no answer within 2.0 s (withheld)
+P2 deposit 1, expected_version 1:     no answer within 2.0 s (withheld)
+P3 get_balance (default):             no answer within 2.0 s (withheld)
+P4 get_balance (allow_undurable):     no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered (account): OK version=1 durable=1 balance=100
+VERDICT: no probe answered from state the crash lost
+exit=0
+## run 3: repro.py rust rust/target/release/snc_rs_server existence
+engine rust, scenario existence: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+H  create (always durable):           no answer within 0.5 s (withheld)
+E1 deposit, 3-byte args, H's ID:      no answer within 2.0 s (withheld)
+E2 op 9999, H's ID:                   no answer within 2.0 s (withheld)
+E3 create op as exec, H's ID:         no answer within 2.0 s (withheld)
+E4 op 9999, unminted ID (control):    no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered (H): E_NOT_FOUND version=0 durable=0
 VERDICT: no probe answered from state the crash lost
 exit=0
 ## cargo run --release --example u7_refusal
@@ -83,5 +194,8 @@ W  withdraw 100: pending (durable_lsn 1)
 P1 withdraw 50: Ok(Reply { status: App, app_code: 1, version: 2, durable: false, id: ObjectId { hi: 72057594037927937, lo: 1 }, result: [] })
 P2 deposit 1, expected_version 1: Ok(Reply { status: VersionConflict, app_code: 0, version: 2, durable: false, id: ObjectId { hi: 72057594037927937, lo: 1 }, result: [] })
 P3 get_balance: pending (waits)
+H  create: pending; E1 deposit with 3-byte args on H: Ok(Reply { status: BadArgs, app_code: 0, version: 1, durable: false, id: ObjectId { hi: 72057594037927937, lo: 2 }, result: [] })
+E2 op 9999 on H: Ok(Reply { status: UnknownOp, app_code: 0, version: 0, durable: false, id: ObjectId { hi: 72057594037927937, lo: 2 }, result: [] })
 recovered: balance 100, version 1
-VERDICT: U-7 VIOLATION (a released refusal names state the crash lost)
+recovered: H absent (E_NOT_FOUND)
+VERDICT: U-7 VIOLATION (a released reply names state the crash lost)

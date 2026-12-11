@@ -4,7 +4,7 @@
 
 use snc_core::account::{self, APP_INSUFFICIENT_FUNDS, OP_DEPOSIT, OP_GET_BALANCE, OP_WITHDRAW, TYPE_ID};
 use snc_core::testdir::TestDir;
-use snc_core::{ExecOptions, Shard, Status, init};
+use snc_core::{ExecOptions, ObjectId, Shard, Status, init};
 
 fn main() {
     let dir = TestDir::new("u7");
@@ -31,7 +31,14 @@ fn main() {
     println!("P1 withdraw 50: {r1:?}");
     println!("P2 deposit 1, expected_version 1: {r2:?}");
     println!("P3 get_balance: {}", if r3.is_err() { "pending (waits)" } else { "released" });
-    drop((w, r3));
+    let h = s.create(TYPE_ID, &account::create_args(0, 5, b"h", b"h"));
+    let hid = ObjectId { hi: id.hi, lo: id.lo + 1 };
+    let e1 = s.execute(hid, OP_DEPOSIT, b"xyz", ExecOptions::default());
+    let e2 = s.execute(hid, 9999, &[], ExecOptions::default());
+    let (e1, e2) = (s.ready(e1), s.ready(e2));
+    println!("H  create: pending; E1 deposit with 3-byte args on H: {e1:?}");
+    println!("E2 op 9999 on H: {e2:?}");
+    drop((w, r3, h));
     drop(s); // crash: the buffered withdraw was never written
 
     let s = Shard::open(dir.path()).unwrap();
@@ -41,8 +48,15 @@ fn main() {
     let p1_bad =
         matches!(&r1, Ok(r) if r.status == Status::App && r.app_code == APP_INSUFFICIENT_FUNDS) && balance >= 50;
     let p2_bad = matches!(&r2, Ok(r) if r.status == Status::VersionConflict) && o.version == 1;
+    let h_lost = s.objects().all(|(k, _)| *k != hid);
+    let e_bad = h_lost && [&e1, &e2].iter().any(|r| matches!(r, Ok(r) if r.status != Status::NotFound));
+    println!("recovered: H {}", if h_lost { "absent (E_NOT_FOUND)" } else { "present" });
     println!(
         "VERDICT: {}",
-        if p1_bad || p2_bad { "U-7 VIOLATION (a released refusal names state the crash lost)" } else { "no violation" }
+        if p1_bad || p2_bad || e_bad {
+            "U-7 VIOLATION (a released reply names state the crash lost)"
+        } else {
+            "no violation"
+        }
     );
 }

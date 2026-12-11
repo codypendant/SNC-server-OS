@@ -4145,3 +4145,7 @@ or source comments.
     (inferred, not reproduced).
 -   **Next action:** cody rules on R-U7-1..R-U7-5 after Codex reviews the text; Rust implements in its own authorized
     slice; C++ only after B1 closes.
+-   **Revision 2 (Codex re-review, finding U7-A):** replies classified by code path: anything produced after the
+    owner's lookup waits (request errors included); overload, no-memory and fenced stay immediate as non-outcomes that
+    carry no object data (R-U7-4). New repros: request errors reveal an object whose create the crash loses; C++
+    `E_OVERLOADED` carries an undurable version. Contract is now R-U7-1..R-U7-6, still PROPOSED.

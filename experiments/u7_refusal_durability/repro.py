@@ -15,7 +15,16 @@ its own connection:
 The server is killed, the copy is mounted and served, and the account is read. A probe answered before
 the kill whose answer the recovered state does not explain is a U-7 violation.
 
-Usage: repro.py cxx PATH/snc_server | rust PATH/snc_rs_server
+Scenario `existence` (finding U7-A): after the freeze, H is a create that cannot be acknowledged. Its ObjectID is
+predictable (the next sequence number of the same lease), so the probes target it: E1 deposit with 3 bytes of args,
+E2 op 9999, E3 the create op as an exec. Control E4 targets the ID after it (never minted). A request error answered
+for H reveals an object the crash then loses.
+
+Scenario `overload` (C++ only; server run with --waiter-budget-bytes 1): after the freeze, W as above, then O1
+deposit 1. The waiter budget refuses O1 E_OVERLOADED after its lookup and validate; the reply's version field shows
+whether it carries W's undurable version.
+
+Usage: repro.py cxx PATH/snc_server [refusal|existence|overload] | rust PATH/snc_rs_server [refusal|existence]
 Exit 0 = ran (verdict printed), 2 = could not run.
 """
 import os
@@ -30,8 +39,9 @@ import time
 
 EXEC, CREATE, RESP = 1, 2, 16
 ALLOW_UNDURABLE = 1
-TYPE, GET_BALANCE, DEPOSIT, WITHDRAW = 256, 1006, 1003, 1004
-STATUS = {0: "OK", 1: "E_NOT_FOUND", 5: "E_VERSION_CONFLICT", 6: "E_APP"}
+TYPE, OP_CREATE, GET_BALANCE, DEPOSIT, WITHDRAW = 256, 1001, 1006, 1003, 1004
+STATUS = {0: "OK", 1: "E_NOT_FOUND", 2: "E_TYPE_MISMATCH", 3: "E_UNKNOWN_OP", 4: "E_BAD_ARGS", 5: "E_VERSION_CONFLICT",
+          6: "E_APP", 9: "E_OVERLOADED"}
 APP = {1: "INSUFFICIENT_FUNDS"}
 WAIT_S = 2.0
 
@@ -77,9 +87,9 @@ def amount(n):
     return struct.pack("<qQ", n, 1)
 
 
-def start(engine, binary, data, port, log):
+def start(engine, binary, data, port, log, extra=()):
     if engine == "cxx":
-        cmd = [binary, "--shards", "1", "--objects", "4096", "--port", str(port), "--data-dir", data]
+        cmd = [binary, "--shards", "1", "--objects", "4096", "--port", str(port), "--data-dir", data, *extra]
     else:
         cmd = [binary, "--port", str(port), "--data-dir", data]
     p = subprocess.Popen(cmd, stdout=log, stderr=log)
@@ -111,11 +121,27 @@ def umount(mnt, loop):
     subprocess.run(["losetup", "-d", loop], capture_output=True)
 
 
+def next_id(oid, k):
+    return oid[:8] + struct.pack("<Q", struct.unpack_from("<Q", oid, 8)[0] + k)
+
+
+def probe(c, frame, label, wait=WAIT_S):
+    c.sendall(frame)
+    r = recv(c, wait)
+    print(f"{label:38s}{show(r, wait)}")
+    return r
+
+
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("cxx", "rust"):
+    args = sys.argv[1:]
+    if len(args) == 2:
+        args.append("refusal")
+    if len(args) != 3 or args[0] not in ("cxx", "rust") or args[2] not in ("refusal", "existence", "overload") or \
+            (args[0], args[2]) == ("rust", "overload"):
         print(__doc__, file=sys.stderr)
         return 2
-    engine, binary = sys.argv[1], os.path.abspath(sys.argv[2])
+    engine, binary, scenario = args[0], os.path.abspath(args[1]), args[2]
+    extra = ("--waiter-budget-bytes", "1") if scenario == "overload" else ()
     work = tempfile.mkdtemp(prefix="snc-u7-")
     img, snap, mnt = f"{work}/disk.img", f"{work}/snap.img", f"{work}/mnt"
     log = open(f"{work}/server.log", "w")
@@ -125,37 +151,40 @@ def main():
     loop = mount(img, mnt)
     proc = None
     frozen = False
+    create = struct.pack("<qQBB6x64s96s", 100, 1, 1, 1, b"e", b"n")
+    r = {}
     try:
-        proc, c0 = start(engine, binary, f"{mnt}/data", port, log)
-        create = struct.pack("<qQBB6x64s96s", 100, 1, 1, 1, b"e", b"n")
+        proc, c0 = start(engine, binary, f"{mnt}/data", port, log, extra)
         c0.sendall(req(CREATE, 0, TYPE, 1, body=create))
-        r = recv(c0, 10)
-        assert r and r["status"] == "OK" and r["durable"], f"create: {r}"
-        acct = r["id"]
-        print(f"engine {engine}: account created, balance 100, version 1, acknowledged durable")
+        rc = recv(c0, 10)
+        assert rc and rc["status"] == "OK" and rc["durable"], f"create: {rc}"
+        acct = rc["id"]
+        print(f"engine {engine}, scenario {scenario}: account created, balance 100, version 1, acknowledged durable")
 
-        conns = [socket.create_connection(("127.0.0.1", port), 5) for _ in range(5)]
+        conns = [socket.create_connection(("127.0.0.1", port), 5) for _ in range(6)]
         sh("fsfreeze", "-f", mnt)
         frozen = True
         shutil.copyfile(img, snap)
         print("filesystem frozen; power-loss image taken")
 
-        w, p1, p2, p3, p4 = conns
-        w.sendall(req(EXEC, 0, WITHDRAW, 2, acct, body=amount(100)))
-        rw = recv(w, 0.5)
-        print(f"W  withdraw 100 (DURABLE):           {show(rw, 0.5)}")
-        p1.sendall(req(EXEC, 0, WITHDRAW, 3, acct, body=amount(50)))
-        r1 = recv(p1, WAIT_S)
-        print(f"P1 withdraw 50:                      {show(r1)}")
-        p2.sendall(req(EXEC, 0, DEPOSIT, 4, acct, expected=1, body=amount(1)))
-        r2 = recv(p2, WAIT_S)
-        print(f"P2 deposit 1, expected_version 1:    {show(r2)}")
-        p3.sendall(req(EXEC, 0, GET_BALANCE, 5, acct))
-        r3 = recv(p3, WAIT_S)
-        print(f"P3 get_balance (default):            {show(r3)}")
-        p4.sendall(req(EXEC, ALLOW_UNDURABLE, GET_BALANCE, 6, acct))
-        r4 = recv(p4, WAIT_S)
-        print(f"P4 get_balance (allow_undurable):    {show(r4)}")
+        if scenario in ("refusal", "overload"):
+            r["held"] = probe(conns[0], req(EXEC, 0, WITHDRAW, 2, acct, body=amount(100)),
+                              "W  withdraw 100 (DURABLE):", 0.5)
+        if scenario == "refusal":
+            r["p1"] = probe(conns[1], req(EXEC, 0, WITHDRAW, 3, acct, body=amount(50)), "P1 withdraw 50:")
+            r["p2"] = probe(conns[2], req(EXEC, 0, DEPOSIT, 4, acct, expected=1, body=amount(1)),
+                            "P2 deposit 1, expected_version 1:")
+            r["p3"] = probe(conns[3], req(EXEC, 0, GET_BALANCE, 5, acct), "P3 get_balance (default):")
+            r["p4"] = probe(conns[4], req(EXEC, ALLOW_UNDURABLE, GET_BALANCE, 6, acct), "P4 get_balance (allow_undurable):")
+        elif scenario == "overload":
+            r["o1"] = probe(conns[1], req(EXEC, 0, DEPOSIT, 3, acct, body=amount(1)), "O1 deposit 1 (DURABLE):")
+        else:
+            hid = next_id(acct, 1)
+            r["held"] = probe(conns[0], req(CREATE, 0, TYPE, 2, body=create), "H  create (always durable):", 0.5)
+            r["e1"] = probe(conns[1], req(EXEC, 0, DEPOSIT, 3, hid, body=b"xyz"), "E1 deposit, 3-byte args, H's ID:")
+            r["e2"] = probe(conns[2], req(EXEC, 0, 9999, 4, hid), "E2 op 9999, H's ID:")
+            r["e3"] = probe(conns[3], req(EXEC, 0, OP_CREATE, 5, hid, body=create), "E3 create op as exec, H's ID:")
+            r["e4"] = probe(conns[4], req(EXEC, 0, 9999, 6, next_id(acct, 2)), "E4 op 9999, unminted ID (control):")
 
         proc.send_signal(signal.SIGKILL)
         sh("fsfreeze", "-u", mnt)
@@ -174,24 +203,36 @@ def main():
     loop = mount(snap, mnt)
     try:
         proc, c = start(engine, binary, f"{mnt}/data", port + 1, log)
-        c.sendall(req(EXEC, 0, GET_BALANCE, 7, acct))
+        target = acct if scenario != "existence" else next_id(acct, 1)
+        c.sendall(req(EXEC, 0, GET_BALANCE, 7, target))
         rr = recv(c, 10)
         proc.kill()
         proc.wait()
     finally:
         umount(mnt, loop)
-    bal = struct.unpack_from("<q", rr["body"])[0]
-    print(f"recovered: {show(rr)}")
+    print(f"recovered ({'H' if scenario == 'existence' else 'account'}): {show(rr)}")
 
     bad = []
-    if r1 and r1["status"] == "E_APP" and bal >= 50:
-        bad.append(f"P1 refused INSUFFICIENT_FUNDS, but the recovered balance is {bal} and W was never acknowledged")
-    if r2 and r2["status"] == "E_VERSION_CONFLICT" and rr["version"] == 1:
-        bad.append(f"P2 refused with version {r2['version']}, but the recovered version is 1")
-    if r3 and r3["status"] == "OK":
-        bad.append("control P3: a default read was answered from undurable state")
-    if rw is not None:
-        print("INCONCLUSIVE: W was acknowledged, so its write did not block on the frozen filesystem")
+    st = lambda k: r.get(k) and r[k]["status"]
+    if scenario == "refusal":
+        bal = struct.unpack_from("<q", rr["body"])[0]
+        if st("p1") == "E_APP" and bal >= 50:
+            bad.append(f"P1 refused INSUFFICIENT_FUNDS, but the recovered balance is {bal} and W was never acknowledged")
+        if st("p2") == "E_VERSION_CONFLICT" and rr["version"] == 1:
+            bad.append(f"P2 refused with version {r['p2']['version']}, but the recovered version is 1")
+        if st("p3") == "OK":
+            bad.append("control P3: a default read was answered from undurable state")
+    elif scenario == "overload":
+        if r.get("o1") and r["o1"]["version"] > rr["version"]:
+            bad.append(f"O1 {st('o1')} carried version {r['o1']['version']}; the recovered version is {rr['version']}")
+    else:
+        for k in ("e1", "e2", "e3"):
+            if r.get(k) and r[k]["status"] != "E_NOT_FOUND" and rr["status"] == "E_NOT_FOUND":
+                bad.append(f"{k.upper()} answered {st(k)} for H, an object the crash lost (it answers E_NOT_FOUND now)")
+        if st("e4") not in (None, "E_NOT_FOUND"):
+            bad.append(f"control E4 answered {st('e4')}")
+    if r.get("held") is not None:
+        print("INCONCLUSIVE: the held request was acknowledged, so its write did not block on the frozen filesystem")
     elif bad:
         print("VERDICT: U-7 VIOLATION")
         for b in bad:

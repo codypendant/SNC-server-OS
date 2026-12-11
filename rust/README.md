@@ -150,7 +150,7 @@ lost nothing acknowledged.
   `wait_lsn` on them; only E_NOT_FOUND on a tombstone waits), and this slice matches it (differential test).
   INF: a contract question for cody and Codex; the coordinator's suggestion is that such refusals wait for the
   object's `last_lsn` unless `allow_undurable`. Not implemented. Crash reproduction, classification and the proposed contract:
-  `docs/U7_REFUSAL_DURABILITY.md` (PROPOSED).
+  `docs/U7_REFUSAL_DURABILITY.md` (PROPOSED; request errors after the lookup are covered too).
 
 Note for the checkpoint slice: `replay` is idempotent only in LSN order. A delete forgets the object, so once a
 checkpoint can install an image out of order, replay must keep delete knowledge (for example the deleted version).
