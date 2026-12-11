@@ -4,7 +4,10 @@
 S is stopped; P runs a transfer alone; P stops and the transfer's closing
 record is torn; P restarts and forks its history (T2 base).
   T2  S rejoins unreseeded: refused for its history, installs nothing from
-      P, and P never reports it in sync.
+      P, and P never reports it in sync. Variant "later" (a deposit on P
+      before S rejoins) runs in main; t2() runs "alone" (none), "sync" (a
+      deposit after S rejoins) and "heal" (two); each then promotes S, which
+      serves neither half of the torn transfer.
   T4  P checkpoints until the hole's segment is reclaimed and restarts
       twice; S reconnects: refused again.
   T3  failback: copies of both directories, S promoted, P as its standby:
@@ -229,6 +232,62 @@ def main():
         shutil.rmtree(work, ignore_errors=True)
 
 
+def t2(variant):
+    work = tempfile.mkdtemp(prefix="snc-r33py2-")
+    p_cli, p_adm, s_cli, s_adm, r_s, r_p = af.free_ports(6)
+    common = ["--space-uuid", "c3" * 16, "--objects", "4096", "--shards", "1"]
+    pdir, sdir = f"{work}/p", f"{work}/s"
+    procs = []
+
+    def start(args, adm):
+        pr = af.Proc([f"{BUILD}/snc_server"] + args + common)
+        procs.append(pr)
+        assert af.wait_port(adm), pr.text()
+        return pr
+
+    def stop(pr, sig=signal.SIGTERM):
+        pr.signal(sig)
+        pr.p.wait(timeout=30)
+
+    s_args = ["--port", str(s_cli), "--admin-port", str(s_adm), "--data-dir", sdir,
+              "--standby", str(r_s), "--replica-of", f"127.0.0.1:{r_p}"]
+    p_args = ["--port", str(p_cli), "--admin-port", str(p_adm), "--data-dir", pdir,
+              "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300"]
+    try:
+        S = start(s_args, s_adm)
+        P = start(p_args, p_adm)
+        args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
+        a, b, c = (fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2] for _ in range(3))
+        fc.wait(lambda: kv(p_adm, "RESOURCES").get("wal_unacked") == "0", "S caught up")
+        stop(S)
+        st = pipelined(p_cli, [(1, fc.OP_DEPOSIT, c, struct.pack("<qQ", 1, 1)),
+                               (1, fc.OP_TRANSFER, a, b + struct.pack("<qQ", 5, 1))])
+        assert st == [0, 0], st
+        stop(P)
+        hole = tear_closing_record(pdir)
+        P = start(p_args, p_adm)
+        s_last = max(r[2] for r in records(sdir))
+        S = start(s_args, s_adm)
+        fc.wait(lambda: any("another history" in l for l in S.lines)
+                or kv(p_adm, "STATUS").get("degraded") == "0", f"T2 {variant}: S refused or joined", 15)
+        for _ in range({"alone": 0, "sync": 1, "heal": 2}[variant]):
+            assert deposit(p_cli, b) == 0
+        time.sleep(1.0)
+        got = max(r[2] for r in records(sdir))
+        assert got == s_last, f"T2 {variant}: S installed P's WAL across the dropped group (LSN {hole}): {s_last} -> {got}"
+        assert kv(p_adm, "STATUS").get("degraded") == "1", f"T2 {variant}: P in sync with an unreseeded S"
+        assert any("another history" in l for l in P.lines), P.text()
+        stop(P, signal.SIGKILL)
+        S.signal(signal.SIGUSR1)
+        fc.wait(lambda: kv(s_adm, "STATUS").get("role") == "p", f"T2 {variant}: S promoted")
+        assert (bal(s_cli, a), bal(s_cli, b)) == (1000, 1000), (bal(s_cli, a), bal(s_cli, b))
+        print(f"T2 {variant}: unreseeded S refused, installed nothing; promoted it serves a=1000 b=1000")
+    finally:
+        for pr in procs:
+            pr.stop()
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def history_id(d):
     return open(f"{d}/history", "rb").read()[8:24]
 
@@ -282,5 +341,7 @@ def t11():
 
 if __name__ == "__main__":
     main()
+    for v in ("alone", "sync", "heal"):
+        t2(v)
     t11()
     print("test_afr_r33.py: OK")

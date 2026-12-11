@@ -340,10 +340,11 @@ differential fuzzing of old and new readers (4,000 directories); PO-4; the data 
 reseed even when the primary could resend the tail (safe, a cost); PO-3 holds for segments at or after the checkpoint
 start, not for older segments kept for a standby (no effect found).
 
-**Tests.** `tests/test_afr_r33.cpp`: T1, T5, T6, T6b, T7, T9, T10. `tests/test_afr_r33.py`: T2, T4 (after the hole's
-segment is reclaimed and two primary restarts), T3 failback, T10, T8 reseed, T11. The process test fails on main
-`bafe5575` ("S installed P's WAL across the dropped group (LSN 5): 3 -> 6") and passes with the fix; the C++ test needs the
-new storage API, so on main it is shown through mutations. T2 runs the `later` shape only.
+**Tests.** `tests/test_afr_r33.cpp`: T1, T5, T6, T6b, T7, T9, T10. `tests/test_afr_r33.py`: T2 in all four variants
+(`later`, `alone`, `sync`, `heal`; each then promotes S, which serves a=1000 b=1000), T4 (after the hole's segment is
+reclaimed and two primary restarts), T3 failback, T10, T8 reseed, T11. Each T2 variant fails on main `636aed61` ("S
+installed P's WAL across the dropped group (LSN 5): 3 -> 5/6/7") and passes with the fix; the C++ test needs the new
+storage API, so on main it is shown through mutations.
 
 **Mutations** (each applied, built, run, reverted): N4 does not apply (no `applied_lsn` gate exists). Run as: cut groups
 delivered by `read_stream_range`; `holes` never recorded; the handshake skips the comparison; forks ignored; a standby
