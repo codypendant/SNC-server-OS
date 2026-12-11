@@ -4131,3 +4131,17 @@ or source comments.
     Rust/C++ differences now carry cody's five classes (`rust/README.md`); U-7 is pinned to the C++ behaviour by the
     differential test (specification gap).
 -   **Next action:** stop. Further Rust slices wait for the Rust/C++ comparison plan and cody's authorization.
+
+### 2026-12-11 UTC --- Claude (Claude Code): AFR-R-33 end-to-end proof and correction design
+
+-   **Trigger:** cody's pasted Codex review of PR #257, section 2 (AFR-R-33 highest priority). Docs and experiment only.
+    Classified **KEEP** (no engine change; C++ stays pinned for B1).
+-   **Found (FACT, real primary and standby, 4 variants, deterministic):** a torn transfer group reaches a lagging standby
+    through disk catch-up. The promoted standby serves b's credit without a's debit, and in the sync case it loses a later
+    write that it had durably acknowledged (the version rule skips it). Failback passes the tail-CRC check silently.
+    Root cause: `read_stream_range` has no group rule, and `scan_stream`'s `last_lsn`/`last_crc` count dropped records.
+-   **Output:** `docs/AFR_R33_DISPOSITION.md`, `experiments/afr_r33_torn_group/standby_divergence.py`.
+-   **Recommended (design only):** retire and fence. One group-aware cursor for both readers, so catch-up across a dropped
+    group fails closed into reseed. No LSN rewind or reuse (PostgreSQL's 2021 contrecord bug is the cautionary prior art).
+    The tail is set only from complete groups. No format or wire change.
+-   **Next action:** cody decides whether the C++ fix slice runs after B1 (recommended) or as a pin exception.
