@@ -4131,3 +4131,26 @@ or source comments.
     Rust/C++ differences now carry cody's five classes (`rust/README.md`); U-7 is pinned to the C++ behaviour by the
     differential test (specification gap).
 -   **Next action:** stop. Further Rust slices wait for the Rust/C++ comparison plan and cody's authorization.
+
+### 2026-12-11 UTC --- Claude (Claude Code): U-7 durable refusals, evidence and proposed contract
+
+-   **Trigger:** Codex's review relayed by cody 2026-12-11, section 3 (U-7), steps 1-5. Classified **KEEP** (no
+    engine change): docs, a crash repro and a Rust example.
+-   **Output:** `docs/U7_REFUSAL_DURABILITY.md` (disposition, classification of every reply in both engines, prior
+    art, PROPOSED contract R-U7-1..R-U7-5, latency reasoning, test plan); `experiments/u7_refusal_durability/`
+    (fsfreeze power-loss repro over the wire); `rust/examples/u7_refusal.rs`.
+-   **Found:** C++ answers `INSUFFICIENT_FUNDS` and `E_VERSION_CONFLICT` from state a crash then loses (3/3); the Rust
+    `Shard` API does the same; `snc_rs_server` hides it only because it commits before answering. Adjacent: follow-ups
+    run with `allow_undurable`, so a credit's `E_NOT_FOUND` on an undurable tombstone triggers a durable refund
+    (inferred, not reproduced).
+-   **Next action:** cody rules on R-U7-1..R-U7-5 after Codex reviews the text; Rust implements in its own authorized
+    slice; C++ only after B1 closes.
+-   **Revision 2 (Codex re-review, finding U7-A):** replies classified by code path: anything produced after the
+    owner's lookup waits (request errors included); overload, no-memory and fenced stay immediate as non-outcomes that
+    carry no object data (R-U7-4). New repros: request errors reveal an object whose create the crash loses; C++
+    `E_OVERLOADED` carries an undurable version. Contract is now R-U7-1..R-U7-6, still PROPOSED.
+-   **Revision 3 (Codex U7-B, U7-C):** `E_FENCED` is an unknown outcome, resolved only through the session or by
+    reconciliation (R-U7-7). Overload probes show a post-lookup `E_OVERLOADED` reveals presence and the `validate`
+    outcome even without data; M-U7 moves client mutation admission before the lookup (amends S1's R1 placement), every
+    other post-lookup reply waits, and only a read's answer-wait refusal and `E_FENCED` stay immediate, each with a
+    named permitted exposure (P-U7-1, P-U7-2; timing P-U7-3). Still PROPOSED.
