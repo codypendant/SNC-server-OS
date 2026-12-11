@@ -1,6 +1,7 @@
 // AFR-R-34 M1 (docs/AFR_LEASE_REUSE.md): a create answer carries the new
 // ObjectID only with status OK; every refusal, local or forwarded, and an
 // in-doubt E_FENCED, carries the null ID.
+#include <atomic>
 #include <csignal>
 #include <cstdlib>
 #include <string>
@@ -68,6 +69,35 @@ void refusals() {
   ExecResult r = make(eng, 0, kTypeId, ByteView(&good, sizeof(good)));
   CHECK_EQ(r.status, Status::OK);
   CHECK(!(r.id == ObjectID{}));
+  eng.stop();
+}
+
+// A burst of forwarded creates through rings of two slots: the full ring
+// refuses some before they are sent (fail_pending).
+void ring_full() {
+  Engine::Config c;
+  c.runtime.n_shards = kShards;
+  c.runtime.ring_slots = 2;
+  c.runtime.overflow_limit = 0;
+  c.expected_objects = 8192;
+  Engine eng(c);
+  eng.start();
+  const CreateArgs good = account_args(1);
+  u64 ok = 0;
+  std::atomic<u64> refused{0};
+  run_all(
+      eng, 256, [&](u16, u64, Completion d, void* ctx) { create(kTypeId, ByteView(&good, sizeof(good)), {}, d, ctx); },
+      [&](u16, u64, const ExecResult& r) {
+        if (r.status == Status::OK) {
+          CHECK(!(r.id == ObjectID{}));
+          return;
+        }
+        CHECK(r.id == ObjectID{});
+        ++refused;
+      });
+  for (u16 s = 0; s < kShards; ++s) ok += eng.stats(s).refused_ring;
+  CHECK(ok > 0);
+  std::printf("ring_full: %llu refused, %llu by a full ring\n", (unsigned long long)refused.load(), (unsigned long long)ok);
   eng.stop();
 }
 
@@ -157,6 +187,7 @@ void fenced() {
 int main() {
   register_type();
   refusals();
+  ring_full();
   fenced();
   std::printf("test_create_ids: ok\n");
   return 0;

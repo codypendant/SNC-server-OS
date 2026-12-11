@@ -138,11 +138,11 @@ void refuse_standby(const ObjectID& id, Completion done, void* ctx) {
 }
 // Another replication group owns it (docs/CONTROL_PLANE.md section 8): say
 // which, by this node's map, and under which placement epoch.
-void refuse_moved(const ClusterMap& map, const ObjectID& id, Completion done, void* ctx) {
+void refuse_moved(const ClusterMap& map, const ObjectID& id, Completion done, void* ctx, bool create = false) {
   MovedResult m{map.epoch, map.group_of_id(id), {}};
   ExecResult r;
   r.status = Status::E_MOVED;
-  r.id = id;
+  if (!create) r.id = id;
   r.result = ByteView(&m, sizeof(m));
   done(ctx, r);
 }
@@ -373,7 +373,7 @@ void Shard::create(u32 type_id, ByteView args, const ExecOptions& opts, Completi
         return complete_local(out, done, ctx);
       }
     }
-    if (foreign_slot(slot)) return refuse_moved(*cluster_, *near, done, ctx);
+    if (foreign_slot(slot)) return refuse_moved(*cluster_, *near, done, ctx, true);
     while (slot_of(id) != slot) id = minter_.next();
   } else {
     // A sequenced create runs here, where its sequence is kept. Clustered,
@@ -1675,7 +1675,7 @@ void Shard::fail_pending(u32 slot, ObjectID target, Status s) {
   free_pending_.push_back(slot);
   ExecResult r;
   r.status = s;
-  r.id = target;
+  if (!p.create) r.id = target;
   p.done(p.ctx, r);
 }
 
