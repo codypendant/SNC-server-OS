@@ -3,7 +3,10 @@
 cody resumed B1 on 2026-12-10 (`TRACK_B_B1_Resume_Owner_Decision.md`). This package asks Codex to review the B1
 runner and its card before any decisive B1 run:
 - `bench/b1.py`;
-- `docs/r640/TB_B1.md` (TB-B1 rev 1).
+- `docs/r640/TB_B1.md` (TB-B1 rev 2).
+
+Revision 2 answers Codex's HOLD of 2026-12-11 (`TRACK_B_TBS3_B1_Codex_Review.md`, B1-A to B1-E); section 7 lists
+each correction.
 
 Nothing changes the frozen criteria, the qualified configurations, the clients or the SNC engine. Amendment 1 (A1,
 A2, I1) is for B2 only and is not applied here.
@@ -27,7 +30,9 @@ A2, I1) is for B2 only and is not applied here.
   - the run drained;
   - the conservation check passed (otherwise the run is invalid);
   - at 20% transfers only: probe misses at most floor(0.01 n), with probe SLO 2 ms and grace 200 µs (g = SLO/10),
-    and at least 600 probes per bisection step and 3,000 per confirmation run (otherwise the run is invalid).
+    and the run is invalid if more than 1% of probes were skipped, probe reads are more than 5% from 0.2% of
+    offered operations, or it has fewer than 600 probes at a bisection step or 3,000 at a confirmation run (plan
+    4.1, "When the budget or the minimum cannot be met").
 - **Resumable sessions** work as in B2. Each record carries system, point and configuration, and the runner refuses
   a `runs.jsonl` that holds runs of another search.
 - **No recovery run.** B1 has none.
@@ -37,7 +42,7 @@ A2, I1) is for B2 only and is not applied here.
    all weigh in the choice. The frozen budget gives one 30 s screen per configuration but names no B1 point. The
    screen rate counts acknowledged deposits and transfers only (reads are not in the ack log).
 2. **Configuration.** The configuration with the highest screen rate counts (the frozen "the best one counts"), and
-   Codex confirms it before either PostgreSQL search runs. The card stops PostgreSQL until a revision names it.
+   Codex confirmed PG-11 on 2026-12-11 (TB-S3, PR #261), and card rev 2 uses it.
 3. **Window.** The shared T rule, max(120, 3,000 / (0.002 R)) capped at 600 s, applies at both points, as `b2.window`
    computes it. At 0% there are no probes, so the rule only sets the run length there. It is 120 s for every rate
    from 12,500 ops/s up.
@@ -58,7 +63,9 @@ A2, I1) is for B2 only and is not applied here.
     - (b) run SNC alone, which gives no comparison;
     - (c) authorize a client change, an amendment needing cody's yes.
   - **Recommendation: (a).** The point is reported only and decides nothing.
-- **G2, strict probe minimums.** B1 keeps the frozen counts (600 per step, 3,000 per confirmation). A1 was B2's fix
+- G1 was ruled by Codex on 2026-12-11: recorded as unavailable, with no comparative result (B1-E). G2 below is
+  superseded by section 7, B1-C: its conclusion was wrong.
+- **G2, strict probe minimums (rev 1 text, superseded).** B1 keeps the frozen counts (600 per step, 3,000 per confirmation). A1 was B2's fix
   for the same problem.
   - At 20% transfers the expected count equals the minimum exactly at the floor: at 2,500 ops/s a 120 s step
     expects 600. The same happens for confirmations at any rate below 12,500 ops/s. In those cases chance alone
@@ -71,7 +78,7 @@ A2, I1) is for B2 only and is not applied here.
     it as such. An A1-style amendment needs cody's yes, so it is better decided now than after a number.
 
 ## 4. Evidence
-- `tests/test_b1.py` (14 cases, fake load) covers:
+- `tests/test_b1.py` (14 cases in rev 1, 20 in rev 2; fake load) covers:
   - capacity at both points;
   - a read p99 above 1 ms failing a step;
   - 599 probes invalid at a step, with its rerun;
@@ -100,6 +107,35 @@ A2, I1) is for B2 only and is not applied here.
 - Four searches come to about 7 to 8 hours of R640 time, in sessions cody can stop between.
 
 ## 6. Asked of Codex
-1. Review `bench/b1.py` and card TB-B1 rev 1.
-2. Rule on RC-B1 1 to 6, G1 and G2.
-3. After TB-S3, confirm the PostgreSQL configuration that counts.
+1. Re-review `bench/b1.py` and card TB-B1 rev 2 against B1-A to B1-E (section 7).
+2. Review the proposed amendment A3 (`TRACK_B_B1_Probe_Amendment_Proposed.md`), which cody decides.
+
+## 7. Corrections after Codex's review of 2026-12-11 (rev 2)
+- **B1-A, branch and CI.** Current main (0948576) was merged into the branch; the one conflict was the paths line of
+  `durability.yml`, and both sides' entries were kept. No engine, client, criteria, `tuning.json` or
+  `pilot_plan.json` file differs from main. CI evidence at the final head is in the PR.
+- **B1-B, PG-11.** Card rev 2 passes `--config PG-11` for the PostgreSQL searches and nothing for SNC. The CI
+  rehearsal now runs PG-11 instead of PG-01.
+- **B1-D, probe validity.** Checked against plan 4.1 and `CRITERIA.md` Shared:
+  - minimum observations: already enforced;
+  - more than 1% of probes skipped: was missing. Skips were counted as misses, which can only fail a run, never
+    void it. Now invalid;
+  - probe reads more than 5% from B against offered operations: was missing. Now invalid, with offered operations
+    = rate × window and B = 0.2%;
+  - probe SLO, grace, budget and pool: fixed arguments, unchanged (RC-B1 4).
+  - The probe checks are made after the non-probe failures (errors, rejections, backlog, read or deposit p99,
+    drain) and before the miss count, as in B2.
+  - `tests/test_b1.py` (now 20 cases) adds: 7 of 600 skipped is invalid, not a miss failure; 6 of 600 is valid;
+    569 and 631 reads for 600 expected are invalid; 570 and 630 are valid. Mutation check: dropping either new
+    check, or moving either bound by one step (`>` to `>=`, 5% to 4% or 6%), fails the tests (7 of 7 mutations
+    killed). The rehearsal now also requires `skipped` and `reads` to be parsed from the real clients' output.
+  - INF, B2 (closed, not changed): B2's judge had the same two gaps. Every B2 run recorded 0 skipped probes, and
+    every B2 probe count was within 5% of B (the largest was +4.9%, 1,259 of 1,200 at 5,000 ops/s), so no B2
+    verdict depends on them. B2 recorded probe counts, not probe reads.
+- **B1-E, Zipf.** Recorded in card rev 2 as unavailable for PostgreSQL, with no comparative result. SNC is not run
+  alone at that point.
+- **B1-C, probe minimums.** The rev 1 recommendation (keep the frozen counts, "unlikely to bite") was wrong. The
+  CI rehearsals drew 582 and 586 probes at the 2,500 floor step, and the draw is fixed by the clients' constant seeds:
+  a rerun repeats it. So under the frozen minimum both 20% searches would end UNRESOLVED at their first step.
+  Proposed amendment A3 (`TRACK_B_B1_Probe_Amendment_Proposed.md`) gives the analysis and the 3-sigma minimums
+  527 and 2,836, for cody's decision. The runner keeps 600 and 3,000 until then.

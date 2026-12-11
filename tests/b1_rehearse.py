@@ -28,7 +28,7 @@ for f in sorted(os.listdir(f"{d}/s/report")) if os.path.exists(f"{d}/s/report") 
     if f.startswith("run001") and f.endswith(".txt") or f.startswith("identity-") and "INCOMPLETE" in status:
         print(open(f"{d}/s/report/{f}").read()[-3000:])
 need = ["errors", "rejected", "drained", "in_flight", "owed", "verify", "ops", "read_p99_ns", "deposit_p99_ns"]
-need += ["probed", "misses"] if point == "20" else []
+need += ["probed", "misses", "skipped", "reads"] if point == "20" else []
 r = runs[0] if len(runs) == 1 else {}
 left = set(subprocess.run(["pgrep", "-x", names], capture_output=True, text=True).stdout.split()) - before
 bad = [w for w, b in (("not one run", len(runs) != 1), ("session exit", p.returncode != 0),

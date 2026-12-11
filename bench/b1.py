@@ -8,10 +8,11 @@ Procedure: bench/b2.py's bisection and confirmation (b2.plan: start at the 2,500
 confirmation runs, step down 5% on a failed one; T = max(120, 3,000 / (0.002 R)) s, capped at 600), with B1's SLOs:
   a run passes iff read and deposit p99 <= 1 ms, zero errors, rejections <= 0.1% of ops, work owed plus in flight at
               the end <= 8,192, it drained, the conservation check passed, and at point 20, misses <= floor(0.01 n)
-              of the settlement probes (SLO 2 ms, grace 200 us, 0.2% of operations, so 1% of transfers), with at
-              least 600 probes per bisection step and 3,000 per confirmation run (no amendment applies to B1)
-  invalid     as in bench/b2.py: rerun once, twice invalid counts as failing, UNRESOLVED if its passing would change
-              the capacity
+              of the settlement probes (SLO 2 ms, grace 200 us, 0.2% of operations, so 1% of transfers)
+  invalid     as in bench/b2.py, and at point 20 (plan 4.1) more than 1% of probes skipped, probe reads more than 5%
+              from 0.2% of offered operations, or fewer than 600 probes at a bisection step or 3,000 at a
+              confirmation run (no amendment applies to B1); rerun once, twice invalid counts as failing, UNRESOLVED
+              if its passing would change the capacity
 There is no recovery run in B1.
 Usage: b1.py SYSTEM POINT SCRATCH --session P [--config PG-NN] [--minutes M]
 The B1_* overrides are honoured only with B1_TEST=1 (tests/test_b1.py).
@@ -32,7 +33,7 @@ TEST = os.environ.get("B1_TEST") == "1"
 SERVER = (os.environ.get("B1_SERVER_CPUS") if TEST else None) or "2,4,6,8,10,12,14,16"
 CLIENT = (os.environ.get("B1_CLIENT_CPUS") if TEST else None) or "18,20,22,24,26,28,30,32"
 OBJECTS = (os.environ.get("B1_OBJECTS") if TEST else None) or "1000000"
-SLO_NS, PROBE_SLO_US, PROBE_GRACE_US, PROBE_PCT = 1_000_000, 2000, 200, 1.0
+SLO_NS, PROBE_SLO_US, PROBE_GRACE_US, PROBE_PCT, PROBE_SHARE = 1_000_000, 2000, 200, 1.0, 0.002
 STEP_MIN, CONFIRM_MIN = 600, 3000
 POINTS = {"0": ["--transfer", "0", "--reads", "50"], "20": ["--transfer", "20", "--reads", "50"]}
 
@@ -70,6 +71,7 @@ def command(system, point, config, d, rate, seconds):
 
 def parse(text, rate, seconds):
     r = b2.parse(text, rate, seconds)
+    r["reads"], r["offered"] = b2.num(r"^probe: .*\breads (\d+)", text), rate * seconds
     for k in ("read", "deposit"):
         r[f"{k}_p99_ns"] = b2.num(rf"^\s*{k} latency ns\s+n \d+\s+p50 \S+\s+p95 \S+\s+p99 (\d+)", text)
     return r
@@ -86,7 +88,7 @@ def measures(r, point, min_probes):
     if r.get("drained") == "no":
         return "fail", "did not drain"
     need = ("errors", "rejected", "drained", "in_flight", "owed", "verify", "ops", "read_p99_ns", "deposit_p99_ns",
-            *(("probed", "misses") if point == "20" else ()))
+            *(("probed", "misses", "skipped", "reads") if point == "20" else ()))
     if any(r.get(k) is None for k in need):
         return "invalid", "no parsable result"
     why = [w for w, bad in (
@@ -100,8 +102,13 @@ def measures(r, point, min_probes):
     if r["verify"] != "ok":
         return "invalid", "conservation check failed"
     if point == "20":
-        if r["probed"] < min_probes:
-            return "invalid", f"{r['probed']} probes < {min_probes}"
+        want = PROBE_SHARE * r["offered"]
+        why = [w for w, bad in (
+            (f"skipped {r['skipped']} > 1% of {r['probed']} probes", r["skipped"] * 100 > r["probed"]),
+            (f"probe reads {r['reads']} more than 5% from {want:.0f}", abs(r["reads"] - want) > 0.05 * want),
+            (f"{r['probed']} probes < {min_probes}", r["probed"] < min_probes)) if bad]
+        if why:
+            return "invalid", "; ".join(why)
         if r["misses"] > r["probed"] // 100:
             return "fail", f"misses {r['misses']} > {r['probed'] // 100}"
     return "pass", ""

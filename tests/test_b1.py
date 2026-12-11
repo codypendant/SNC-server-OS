@@ -28,10 +28,11 @@ print(f"  deposit latency ns  n 9  p50 1  p95 2  p99 {p99 if mode != 'slowread' 
 print(f"  scheduled_in_window {rate * seconds}  issued_by_end {rate * (seconds + 10)}  completed_in_window {rate * seconds}  achieved {rate} ops/s")
 print(f"  in_flight_at_end 10  late_over_1ms 0  lateness p99 1000 ns\n  drained yes")
 if "--probe-pct" in args:
-    n = int(0.002 * rate * seconds)
-    if mode == "fewprobes" and rate == 2500 and count == 0:
-        n = 599
-    print(f"probe: pct 1.0000  slo_us 2000  grace_us 200  accounts 1024  probed {n}  misses 0  miss_pct 0  skipped 0  reads {n}")
+    n = reads = int(0.002 * rate * seconds)
+    skipped = 0
+    if os.environ.get("FAKE_FIRST") and rate == 2500 and count == 0:
+        n, skipped, reads = map(int, os.environ["FAKE_FIRST"].split())
+    print(f"probe: pct 1.0000  slo_us 2000  grace_us 200  accounts 1024  probed {n}  misses {skipped}  miss_pct 0  skipped {skipped}  reads {reads}")
 print("verify: 1001024 accounts, 0 mismatches  scans 2  in_doubt 0  sum 1 expected 1: ok")
 '''
 IDENT = '#!/bin/sh\necho \'{"fake": "identity"}\'\nexit ${FAKE_IDENT_RC:-0}\n'
@@ -87,10 +88,24 @@ t = setup()
 rc, st, runs, argv = run(t, point="0", env={"FAKE_MODE": "slowread"})
 case("read p99 over 1 ms fails the step", "fail (read p99 2000000 ns > 1 ms)" in st and "DONE capacity 10000" in st)
 
+for name, first, want in (
+        ("599 probes at a bisection step: invalid (minimum 600, no amendment), reruns once", "599 0 599",
+         "invalid (599 probes < 600)"),
+        ("7 of 600 probes skipped (> 1%): invalid, not a miss failure", "600 7 593",
+         "invalid (skipped 7 > 1% of 600 probes)"),
+        ("6 of 600 probes skipped (1%): valid", "600 6 594", "pass"),
+        ("569 probe reads for 600 expected (> 5% under): invalid", "600 0 569",
+         "invalid (probe reads 569 more than 5% from 600)"),
+        ("631 probe reads for 600 expected (> 5% over): invalid", "631 0 631",
+         "invalid (probe reads 631 more than 5% from 600)"),
+        ("570 probe reads (5% under): valid", "600 0 570", "pass")):
+    t = setup()
+    rc, st, runs, argv = run(t, env={"FAKE_FIRST": first})
+    case(name, f"bisect 2500 ops/s 120 s: {want}" in st and runs[0]["verdict"] == want.split()[0]
+         and (want == "pass" or runs[1]["rate"] == 2500 and runs[1]["verdict"] == "pass") and rc == 0)
 t = setup()
-rc, st, runs, argv = run(t, env={"FAKE_MODE": "fewprobes"})
-case("599 probes at a bisection step: invalid (minimum 600, no amendment), reruns once",
-     "bisect 2500 ops/s 120 s: invalid (599 probes < 600)" in st and runs[1]["rate"] == 2500 and runs[1]["verdict"] == "pass")
+rc, st, runs, argv = run(t, env={"FAKE_FIRST": "630 0 630"})
+case("630 probe reads (5% over): valid", runs[0]["rate"] == 2500 and runs[0]["verdict"] == "pass")
 
 t = setup()
 rc, st, runs, argv = run(t, system="postgres", extra=("--config", "PG-07"))

@@ -142,7 +142,7 @@ jobs:
       - name: B2 recovery rehearsal, OB-02 (kill, restart, judge, settle bound, cleanup)
         run: python3 tests/b2_rehearse.py outbox
       - name: B1 rehearsal, PostgreSQL PG-01 at both gated points (real identity, one bisection step each)
-        run: python3 tests/b1_rehearse.py postgres 0 PG-01 && python3 tests/b1_rehearse.py postgres 20 PG-01
+        run: python3 tests/b1_rehearse.py postgres 0 PG-11 && python3 tests/b1_rehearse.py postgres 20 PG-11
       - name: PostgreSQL acknowledged writes survive every mark
         run: |
           P=/usr/lib/postgresql/18/bin; S=bench/durability/pg.py; A=/var/tmp/dlw/acks
