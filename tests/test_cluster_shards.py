@@ -219,7 +219,7 @@ def main():
         refused(member, 1, "holds 3 shards, but its group has 2", "refusing to remap")
         assert listing(d) == before, f"K7: the refused start changed the directory\n{before}\n{listing(d)}"
         # As a standby too: refused before its role file is written.
-        refused(member + ["--standby", str(sport)], 1, "holds 3 shards, but its group has 2", "refusing to remap")
+        refused(member + ["--standby", str(sport), "--leases", "127.0.0.1:1"], 1, "holds 3 shards, but its group has 2", "refusing to remap")
         assert listing(d) == before, f"K7: the refused standby start changed the directory\n{listing(d)}"
         n, text = run(["--shards", "3", "--objects", "1000", "--port", str(port), "--space-uuid", UUID,
                        "--data-dir", d])

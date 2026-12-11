@@ -689,6 +689,9 @@ void Engine::start_() {
     state_->serving = true;
     return;
   }
+  if (!cfg_.lease_blocks && (!cfg_.replica_host.empty() || cfg_.standby)) {
+    throw std::runtime_error("a replicated node mints only from lease blocks, and none are configured");
+  }
   recover();
   // Follow-ups were held while shards recovered: one shard's would otherwise
   // reach another still recovering, run there before its WAL is open, and
@@ -1064,9 +1067,6 @@ void Engine::recover() {
   // fresh one (docs/AFR_LEASE_REUSE.md 7.4); a standby mints nothing until
   // its promotion takes one.
   if (!cfg_.lease_blocks) {
-    if (!cfg_.replica_host.empty() || standby_()) {
-      throw std::runtime_error("a replicated node mints only from lease blocks, and none are configured");
-    }
     if (sb_.lease_hi != 0 || sb_.next_lease >= kFirstBlockLease) {
       throw std::runtime_error("this directory minted from lease blocks: it starts only with them");
     }
@@ -1078,7 +1078,7 @@ void Engine::recover() {
     sb_.next_lease = lo;
   }
   state_->hooks.lease_base = sb_.next_lease;
-  sb_.next_lease += n;
+  if (!standby_()) sb_.next_lease += n;  // a standby mints nothing: its restarts must not climb into blocks
   ++sb_.generation;
   commit_superblock_();
   recovery_.superblock_s = since(t0);
@@ -1537,7 +1537,7 @@ CheckpointReport Engine::checkpoint() {
       u64 cur = max_seen.load();
       while (m > cur && !max_seen.compare_exchange_weak(cur, m)) {}
     });
-    if (sb_.lease_hi == 0) sb_.next_lease = std::max(sb_.next_lease, max_seen.load() + 1);
+    if (sb_.lease_hi == 0 || standby_()) sb_.next_lease = std::max(sb_.next_lease, max_seen.load() + 1);
   }
   ++sb_.generation;
   rep.term = sb_.term;
@@ -1966,7 +1966,8 @@ void Engine::debug_stage_point(int phase, u32 unit) {
 }
 
 void Engine::take_lease_block(u16 n, u64& lo, u64& hi) {
-  if (!cfg_.lease_blocks || !cfg_.lease_blocks(n, lo, hi) || hi < lo + n || lo < kFirstBlockLease) {
+  if (!cfg_.lease_blocks || !cfg_.lease_blocks(n, lo, hi) || hi <= lo || hi - lo < n || lo < kFirstBlockLease ||
+      hi > (u64{1} << 56)) {
     throw std::runtime_error("no mint lease block from the lease authority");
   }
   // Below what this directory already used: another authority, or one rolled back.

@@ -936,6 +936,7 @@ std::string run_scenario(const Scenario& sc, u16 port_lo, u16 port_hi) {
     int st = 0;
     REQUIRE(::waitpid(refused, &st, 0) == refused && (!WIFEXITED(st) || WEXITSTATUS(st) != 0));
     REQUIRE(!exists(e.dir + "/up." + std::to_string(k)));
+    REQUIRE(read_file(e.dir + "/n" + std::to_string(k) + ".log").find("no mint lease block") != std::string::npos);
     for (u32 i = 0; i < 3; ++i) w[i] = spawn_witness(e, i);
     node[k] = spawn_node(e, k, true);
     wait_for(e.dir + "/up." + std::to_string(k), 30);
@@ -948,8 +949,10 @@ std::string run_scenario(const Scenario& sc, u16 port_lo, u16 port_hi) {
     REQUIRE(stored == 0);
     const NodeInfo n = node_info(e, k, S);
     REQUIRE(n.up && n.r.map_epoch == epoch);
-    // What it serves from the stored map: the source nothing once sealed;
-    // the destination only with a map at the commit's epoch.
+    // What it serves on restart: the source nothing once sealed; the
+    // destination only with a map at the commit's epoch. (With every witness
+    // down a primary no longer starts at all, so the stored map itself is
+    // exercised only by test_cluster's stand-in authority.)
     if (k == 0) REQUIRE(n.r.serving == (at < 3));
     else REQUIRE(n.r.serving == (n.r.phase == 1 && epoch >= 2));
     if (k == 2 && at == 6) REQUIRE(n.r.serving);  // activation kept its map

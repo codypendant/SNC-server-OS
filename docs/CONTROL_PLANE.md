@@ -175,6 +175,10 @@ node and client can hold all of it.
   whatever its map says, and a destination serves only once it holds an
   activated copy, which needs a map at the move's committed epoch. A stale
   map can make a node refuse a slot it owns, never serve one it does not.
+  Since AFR-R-34 L1 a primary also needs a fresh mint lease block from the
+  control members to start (section 11), so with them all down only a
+  standby starts from its stored map; the serving rule above still holds
+  whenever a stored map is used.
   The crash matrix restarts a source and a destination at every step with
   all witnesses down.
 - **Ownership is fenced by data, not by the map.** When a slot moves
@@ -240,7 +244,7 @@ before anything is minted from it). Since AFR-R-34 (`docs/AFR_LEASE_REUSE.md`
 before it changes anything, and a node that cannot reach the authority
 does not start as a primary and is not promoted (the standby stays a
 standby; the witnesses ask again). `snc_server` takes blocks from the
-control members, the `--witness` quorum or `--leases`. Without
+control members, else `--leases`, else the `--witness` quorum. Without
 `lease_blocks` leases come from the space's own counter, and only for a
 standalone node whose directory never minted from blocks.
 

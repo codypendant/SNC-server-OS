@@ -113,7 +113,7 @@ def main():
         pr.stop()
         assert af.ask(s_adm, "PROMOTE") == "OK"
         t_end = time.time() + 30
-        while (leases(s_adm) or (0, 0))[0] == 0 and time.time() < t_end:
+        while "role=p" not in (af.ask(s_adm, "STATUS") or "") and time.time() < t_end:
             time.sleep(0.05)
         lo, hi = leases(s_adm)
         assert lo >= used[-1][1], (lo, used)

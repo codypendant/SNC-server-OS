@@ -372,8 +372,11 @@ On its own branch, held until B1 closes [FACT-SRC, FACT-RUN]:
 - `Engine::promote` takes its block through the same check; an ID replicated into it refuses the promotion.
 - A block below 2^32, or below the directory's `max(lease_hi, next_lease)`, is refused (another authority, or one
   that lost its state).
-- `snc_server` takes blocks from `--control`, else `--witness`, else the new `--leases HOST:PORT,...` (lone
-  `snc_witness` processes serving only `LEASES TAKE`, for pairs with no witness gate).
+- `snc_server` takes blocks from `--control`, else the new `--leases HOST:PORT,...` (lone `snc_witness` processes
+  serving only `LEASES TAKE`, for pairs with no witness gate; refused with `--control`), else `--witness`.
+- A standby's start no longer advances `next_lease` (its restarts used to climb toward the next block and could make
+  a promotion refuse a correct block), and its checkpoint raises `next_lease` above every ID it installed even
+  when it once held a block, so a later promotion refuses a block below them.
 
 Obligations:
 - **I-1** `tests/test_lease_authority.cpp` i1 runs B3, B3d and C5 on the real engine with 2^16 blocks. Before the
@@ -385,17 +388,35 @@ Obligations:
   a seeded `next_lease`).
 - **I-4** promotion: a standby asks for nothing and its create is refused; a promotion without a block changes nothing
   (term 0 on disk). The window before `set_replication` is read, not tested.
-- **I-5** authority: down, replaced, rolled back (with the superblock): each refused.
+- **I-5** authority: down, replaced, rolled back (with the superblock), a block inside the one held, a block below a
+  seeded `next_lease`, garbled blocks (below 2^32, past 2^56): each refused. `promotion_in_block`: a block holding an
+  ID the standby received is refused, and the standby's checkpoint raises `next_lease` above those IDs. Each check
+  was removed in turn and its test failed (standby `next_lease` climb, in-block promotion, 2^32 floor, 2^56 ceiling,
+  each half of `max(lease_hi, next_lease)`, the standby checkpoint raise).
   `tests/test_lease_witness.py`: three replicated `snc_witness`; three starts with fresh blocks, one with a witness
   down; a majority down refused; witnesses restarted on their state continue above; the promoted standby's block is
   above all; fresh witnesses (state lost) give a block below one used, refused.
 
-Cost, now measured in the suites: a primary cannot restart while its authority is unreachable. Tests that restarted a
-primary from its stored map with every control member down (`test_cluster`, `test_migrate` *-restart, `test_fail_closed`
-F18, legacy L8) now see that restart refused and succeed once the control plane is back.
+Cost, now measured in the suites: a primary cannot restart while its authority is unreachable. Under `--control` the
+authority is the control members, so a primary no longer starts from its stored map at all; only a standby does.
+`test_migrate` *-restart, `test_fail_closed` F18 and legacy L8 now check that refusal and its reason, then the restart
+once the control plane is back; `test_cluster` keeps the stored-map start covered at the engine level with a stand-in
+authority.
 
-Unresolved: authority rollback is caught only when the directory holds evidence above the block it gets (F9 stays the
-guard); `bench/` scripts that start replicated pairs without `--witness`/`--control` (`run_promotion.py`,
+Unresolved (from two independent reviews, none a reuse with a correct authority):
+- Authority rollback or replacement is caught only when the directory holds evidence above the block it gets (F9 stays
+  the guard). The authority's identity is not recorded in the directory, so two members configured with different
+  authorities, or a move from `--witness` to `--control` (both machines start at 2^32), are caught only that way.
+- Static `--cluster` members with no replication and no authority still mint from their own counters, so two groups'
+  leases can overlap; this predates L1 (`docs/CONTROL_PLANE.md` section 11 assumes cluster-wide leases).
+- A standby's shards hold a lease from `next_lease`, which may lie in another node's block; nothing mints there
+  (creates, sessions and slot state are refused on a standby), but that is read, not tested before `set_replication`.
+- A promotion refused by the replicated-ID check has already stopped taking records (`stop_standby`); only an
+  authority rollback reaches it.
+- `test_sync_readiness` s10 (no promotion with a witness majority down) can no longer tell a witness-side regression
+  from the missing lease block. `test_ready_order` mixed-version runs (only with `SNC_OLD_BUILD`) need witnesses
+  that serve `LEASES TAKE`.
+- Other: `bench/` scripts that start replicated pairs without `--witness`/`--control` (`run_promotion.py`,
 `run_seeding.py`, `run_standby_reads.py`, `run_replication.sh` with `snc_bench --replica-of`,
 `conventional/run_replication.py`) and `experiments/afr_r33_torn_group/standby_divergence.py` are not updated and are
 now refused; Rust has no replication and needs no change.

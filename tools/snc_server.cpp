@@ -33,7 +33,8 @@
 // of --cluster/--group/--member, fetch the placement map from the control
 // members (the witnesses; written once by snc_ctl init), find this node's
 // group by --node-id, and keep the map in --data-dir; if no control member
-// answers within 10 s, start from the stored map (provisional).
+// answers within 10 s, start from the stored map (provisional; a primary
+// still needs a mint lease block from them, so only a standby gets this far).
 //
 // Replication (docs/REPLICATION.md): a primary started with --replica-of
 // ships shard i's WAL to HOST:PORT+i. A standby started with --standby PORT
@@ -721,6 +722,10 @@ int main(int argc, char** argv) {
                 setup.member, (unsigned long long)setup.placement.epoch,
                 setup.stored ? " (stored map: the control plane did not answer; provisional)" : "");
     std::fflush(stdout);
+  }
+  if (!lease_members.empty() && !control_members.empty()) {
+    std::fprintf(stderr, "--leases: with --control, mint leases come from the control members\n");
+    return 2;
   }
   if (lease_members.empty()) lease_members = witnesses;
   if (!cfg.lease_blocks && !lease_members.empty()) {

@@ -178,9 +178,9 @@ inline std::vector<ObjectID> lookup(Engine& eng, u16 shard, u32 index_id, const 
 // A stand-in lease authority: disjoint blocks from kFirstBlockLease up, for
 // this process and the children it forks.
 inline std::atomic<u64>* lease_counter() {
-  static auto* c = static_cast<std::atomic<u64>*>(
-      ::mmap(nullptr, sizeof(std::atomic<u64>), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0));
-  return c;
+  static void* m = ::mmap(nullptr, sizeof(std::atomic<u64>), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  CHECK(m != MAP_FAILED);
+  return static_cast<std::atomic<u64>*>(m);
 }
 inline const bool kLeaseCounterMapped = lease_counter() != nullptr;
 inline bool lease_blocks(u64 want, u64& lo, u64& hi) {

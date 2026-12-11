@@ -182,6 +182,17 @@ Totals totals(Engine& eng, std::map<ObjectID, i64>* balance = nullptr) {
       _exit(3);
     }
     control::apply(setup, ms, c);
+    // Every control member down: no lease block from them. A stand-in
+    // authority above theirs keeps the stored-map start covered here
+    // (snc_server refuses it, docs/AFR_LEASE_REUSE.md 7.6).
+    if (setup.stored) {
+      c.lease_blocks = [](u64 want, u64& lo, u64& hi) {
+        snc::test::lease_blocks(want, lo, hi);
+        lo += u64{1} << 40;
+        hi += u64{1} << 40;
+        return true;
+      };
+    }
     CHECK_EQ(setup.group, nd.id);
     CHECK_EQ(setup.member, 0u);
     write_file(nd.dir + "/setup." + std::to_string(nd.id) + (init ? "" : ".restart"),
@@ -527,9 +538,9 @@ Placement init_control(const std::string& dir, const control::Members& ms, u16 p
   return p;
 }
 
-// use_control: the nodes take the map from the control plane by NodeID;
-// node 1 restarting while every control member is down is refused (no
-// lease block), then restarts once they are back.
+// use_control: the nodes take the map from the control plane by NodeID,
+// and node 1 restarts while every control member is down: from the map it
+// stored at its first start (provisional, docs/CONTROL_PLANE.md section 9).
 void test_kill_restart(bool use_control) {
   char tmpl[] = "/tmp/snc-cluster-XXXXXX";
   const std::string dir = mkdtemp(tmpl);
@@ -584,21 +595,14 @@ void test_kill_restart(bool use_control) {
       ::waitpid(w, &st, 0);
     }
     witnesses.clear();
-    // A start as a primary takes a fresh lease block: with every control
-    // member down it is refused (docs/AFR_LEASE_REUSE.md 7.4), from the
-    // stored map. Then it starts once they are back.
-    pids[1] = spawn(nodes[1], false, 5);
-    ::waitpid(pids[1], &st, 0);
-    CHECK(!WIFEXITED(st) || WEXITSTATUS(st) != 0);
-    CHECK_EQ(read_file(dir + "/setup.1.restart"), "1 1");  // stored map, epoch 1
-    CHECK(!exists(dir + "/done.1"));
-    std::printf("control plane down: node 1 refused to start from its stored map (no lease block)\n");
-    witnesses = start_control(dir, static_cast<u16>(port_base + kNodes * 40), control_list);
   }
   pids[1] = spawn(nodes[1], false, 5);
 
   for (u32 n = 0; n < kNodes; ++n) wait_for(dir + "/done." + std::to_string(n), 60);
-  if (use_control) CHECK_EQ(read_file(dir + "/setup.1.restart"), "0 1");
+  if (use_control) {
+    CHECK_EQ(read_file(dir + "/setup.1.restart"), "1 1");  // stored map, epoch 1
+    std::printf("control plane down: node 1 restarted from its stored map (placement epoch 1)\n");
+  }
   // Settled: no entries anywhere, twice in a row.
   const auto t0 = std::chrono::steady_clock::now();
   u32 settled = 0;
@@ -667,10 +671,6 @@ void test_kill_restart(bool use_control) {
               use_control ? " (map from the control plane)" : "", (unsigned long long)acked, kNodes * kAccounts,
               (unsigned long long)off);
   CHECK(off <= 2u * 64 * kShards);
-  for (pid_t w : witnesses) {
-    ::kill(w, SIGKILL);
-    ::waitpid(w, &st, 0);
-  }
   std::string cmd = "rm -rf '" + dir + "'";
   CHECK_EQ(std::system(cmd.c_str()), 0);
 }
