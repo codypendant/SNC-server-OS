@@ -1,0 +1,97 @@
+# C++ with the U-7 fix, built from branch claude/u7-cxx-1797018061 on 2026-12-11, 20 runs per scenario
+# verdict per run:
+refusal 1 VERDICT: no probe answered from state the crash lost
+refusal 2 VERDICT: no probe answered from state the crash lost
+refusal 3 VERDICT: no probe answered from state the crash lost
+refusal 4 VERDICT: no probe answered from state the crash lost
+refusal 5 VERDICT: no probe answered from state the crash lost
+refusal 6 VERDICT: no probe answered from state the crash lost
+refusal 7 VERDICT: no probe answered from state the crash lost
+refusal 8 VERDICT: no probe answered from state the crash lost
+refusal 9 VERDICT: no probe answered from state the crash lost
+refusal 10 VERDICT: no probe answered from state the crash lost
+refusal 11 VERDICT: no probe answered from state the crash lost
+refusal 12 VERDICT: no probe answered from state the crash lost
+refusal 13 VERDICT: no probe answered from state the crash lost
+refusal 14 VERDICT: no probe answered from state the crash lost
+refusal 15 VERDICT: no probe answered from state the crash lost
+refusal 16 VERDICT: no probe answered from state the crash lost
+refusal 17 VERDICT: no probe answered from state the crash lost
+refusal 18 VERDICT: no probe answered from state the crash lost
+refusal 19 VERDICT: no probe answered from state the crash lost
+refusal 20 VERDICT: no probe answered from state the crash lost
+existence 1 VERDICT: no probe answered from state the crash lost
+existence 2 VERDICT: no probe answered from state the crash lost
+existence 3 VERDICT: no probe answered from state the crash lost
+existence 4 VERDICT: no probe answered from state the crash lost
+existence 5 VERDICT: no probe answered from state the crash lost
+existence 6 VERDICT: no probe answered from state the crash lost
+existence 7 VERDICT: no probe answered from state the crash lost
+existence 8 VERDICT: no probe answered from state the crash lost
+existence 9 VERDICT: no probe answered from state the crash lost
+existence 10 VERDICT: no probe answered from state the crash lost
+existence 11 VERDICT: no probe answered from state the crash lost
+existence 12 VERDICT: no probe answered from state the crash lost
+existence 13 VERDICT: no probe answered from state the crash lost
+existence 14 VERDICT: no probe answered from state the crash lost
+existence 15 VERDICT: no probe answered from state the crash lost
+existence 16 VERDICT: no probe answered from state the crash lost
+existence 17 VERDICT: no probe answered from state the crash lost
+existence 18 VERDICT: no probe answered from state the crash lost
+existence 19 VERDICT: no probe answered from state the crash lost
+existence 20 VERDICT: no probe answered from state the crash lost
+overload 1 VERDICT: no probe answered from state the crash lost
+overload 2 VERDICT: no probe answered from state the crash lost
+overload 3 VERDICT: no probe answered from state the crash lost
+overload 4 VERDICT: no probe answered from state the crash lost
+overload 5 VERDICT: no probe answered from state the crash lost
+overload 6 VERDICT: no probe answered from state the crash lost
+overload 7 VERDICT: no probe answered from state the crash lost
+overload 8 VERDICT: no probe answered from state the crash lost
+overload 9 VERDICT: no probe answered from state the crash lost
+overload 10 VERDICT: no probe answered from state the crash lost
+overload 11 VERDICT: no probe answered from state the crash lost
+overload 12 VERDICT: no probe answered from state the crash lost
+overload 13 VERDICT: no probe answered from state the crash lost
+overload 14 VERDICT: no probe answered from state the crash lost
+overload 15 VERDICT: no probe answered from state the crash lost
+overload 16 VERDICT: no probe answered from state the crash lost
+overload 17 VERDICT: no probe answered from state the crash lost
+overload 18 VERDICT: no probe answered from state the crash lost
+overload 19 VERDICT: no probe answered from state the crash lost
+overload 20 VERDICT: no probe answered from state the crash lost
+
+# full output, refusal run 1:
+engine cxx, scenario refusal: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+W  withdraw 100 (DURABLE):            no answer within 0.5 s (withheld)
+P1 withdraw 50:                       no answer within 2.0 s (withheld)
+P2 deposit 1, expected_version 1:     no answer within 2.0 s (withheld)
+P3 get_balance (default):             no answer within 2.0 s (withheld)
+P4 get_balance (allow_undurable):     OK version=2 durable=0 balance=0
+server killed (crash); serving the power-loss image
+recovered (account): OK version=1 durable=1 balance=100
+VERDICT: no probe answered from state the crash lost
+
+# full output, existence run 1:
+engine cxx, scenario existence: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+H  create (always durable):           no answer within 0.5 s (withheld)
+E1 deposit, 3-byte args, H's ID:      no answer within 2.0 s (withheld)
+E2 op 9999, H's ID:                   no answer within 2.0 s (withheld)
+E3 create op as exec, H's ID:         no answer within 2.0 s (withheld)
+E4 op 9999, unminted ID (control):    E_NOT_FOUND version=0 durable=0
+server killed (crash); serving the power-loss image
+recovered (H): E_NOT_FOUND version=0 durable=0
+VERDICT: no probe answered from state the crash lost
+
+# full output, overload run 1:
+engine cxx, scenario overload: account created, balance 100, version 1, acknowledged durable
+filesystem frozen; power-loss image taken
+W  withdraw 100 (DURABLE):            no answer within 0.5 s (withheld)
+O1 deposit 1 (DURABLE):               E_OVERLOADED version=0 durable=0
+O2 deposit 1, never-minted ID:        E_OVERLOADED version=0 durable=0
+O3 withdraw 1 (DURABLE):              E_OVERLOADED version=0 durable=0
+server killed (crash); serving the power-loss image
+recovered (account): OK version=1 durable=1 balance=100
+VERDICT: no probe answered from state the crash lost

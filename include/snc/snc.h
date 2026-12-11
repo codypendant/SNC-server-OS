@@ -147,6 +147,7 @@ class OpCtx {
   u16 app_code_ = 0;
   ObjectID source_;
   ObjectHeader* peer_ = nullptr;  // set when apply calls local()
+  u64 seen_lsn_ = 0;             // the newest last_lsn local() looked up
   bool applying_ = false;
   u8* result_buf_ = nullptr;
   u32 result_len_ = 0;

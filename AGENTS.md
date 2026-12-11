@@ -4174,3 +4174,17 @@ or source comments.
     the unchanged engine, `docs/AFR_LEASE_REUSE.md` section 7.4). Obligations I-1 to I-5; B3d UNRESOLVED until I-1.
 -   **Next action:** Codex re-review, then cody decides M1 and L1. No engine change before that; C++ stays pinned
     for B1.
+
+### 2026-12-11 UTC --- Claude (Claude Code): U-7 fixed in the C++ engine (branch only, NOT merged until B1 closes)
+
+-   **Area:** `src/core/shard.cpp` `run_exec`, `run_delete`, `OpCtx::local`, fencing. **REFINE** under the accepted U-7
+    direction (`docs/handoff/U7_Owner_Decision.md`); C++ stays pinned for B1, so this waits on its branch.
+-   **What changed:** every client reply after the lookup waits for what it observed (object or tombstone last LSN,
+    raised by any object `local()` looked up) unless opted out (R-U7-1, R-U7-5); M-U7 moves client mutation and delete
+    admission before the lookup (amends S1 R1 placement, noted in `docs/S1_ADMISSION.md`); the exchange-budget refusal
+    waits; `E_FENCED` carries no version, app code or result (P-U7-2). Follow-ups (`client = false`) unchanged.
+-   **Evidence/tests:** `tests/test_u7.cpp` U1-U9 (U1-U5 fail on main); crash repros 20/20 each with no violation
+    (`experiments/u7_refusal_durability/output-cxx-fix.txt`); negative mutations in the PR. Same-model adversarial
+    review: one real defect fixed (recovered objects have `last_lsn` 0, so refusals about them said not durable).
+-   **Open:** no deterministic test reaches an `E_FENCED` waiter (P-U7-2 checked only if `check_fenced` sees one); a
+    client-run unlogged MUTATE would still answer at once (none is reachable today); A-1 untouched.

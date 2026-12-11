@@ -29,6 +29,9 @@ Run: `python3 repro.py cxx BUILD/snc_server existence`, `python3 repro.py rust r
 | Rust `snc_rs_server` | none 3/3 (all withheld) | none 3/3 (all withheld) | n/a (no admission) |
 | Rust `Shard` API | **violation** | **violation** (`BadArgs` v1, `UnknownOp` released) | n/a |
 
+- C++ with the U-7 fix (branch `claude/u7-cxx-*`, not merged until B1 closes): refusal, existence and overload each
+  20/20 "no probe answered from state the crash lost"; overload's O1, O2 and O3 are all `E_OVERLOADED` version 0.
+  Output: [output-cxx-fix.txt](output-cxx-fix.txt).
 - The default read (P3) is withheld in every engine: the freeze really held the write back.
 - The Rust server shows nothing because its shard thread commits the whole batch before answering, and the commit
   blocks on the frozen filesystem, so the probes are never executed before the crash (D-8, lock step).
