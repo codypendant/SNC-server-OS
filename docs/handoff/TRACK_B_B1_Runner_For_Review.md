@@ -111,9 +111,13 @@ A2, I1) is for B2 only and is not applied here.
 2. Review the proposed amendment A3 (`TRACK_B_B1_Probe_Amendment_Proposed.md`), which cody decides.
 
 ## 7. Corrections after Codex's review of 2026-12-11 (rev 2)
-- **B1-A, branch and CI.** Current main (0948576) was merged into the branch; the one conflict was the paths line of
-  `durability.yml`, and both sides' entries were kept. No engine, client, criteria, `tuning.json` or
-  `pilot_plan.json` file differs from main. CI evidence at the final head is in the PR.
+- **B1-A, branch and CI.** Main was merged into the branch (0948576, then 2229066 after #261); the one conflict was
+  the paths line of `durability.yml`, and both sides' entries were kept. No engine, client, criteria, `tuning.json`
+  or `pilot_plan.json` file differs from main.
+  - FACT, CI on 9d3616e (all workflows green: ci, durability, rust): the four B1 rehearsals passed with the real
+    identity check (SNC; PostgreSQL PG-11; points 0 and 20), with `skipped` and `reads` parsed from the real
+    clients. At point 20 the 2,500 ops/s step drew 582 probes for SNC and 586 for PG-11, the same counts as on
+    28a31aa with PG-01 and in a cloud container. Each step failed on read and deposit p99 on the VM, as expected.
 - **B1-B, PG-11.** Card rev 2 passes `--config PG-11` for the PostgreSQL searches and nothing for SNC. The CI
   rehearsal now runs PG-11 instead of PG-01.
 - **B1-D, probe validity.** Checked against plan 4.1 and `CRITERIA.md` Shared:
