@@ -235,14 +235,14 @@ counter). `LEASES TAKE count` chooses `next N+count` in one Paxos round and
 returns `[N, N+count)`; each value carries a random tag, so two takes from
 the same base can never both win. A node (`Engine::Config::lease_blocks`)
 holds one block of 2^16 in its superblock (`lease_lo`, `lease_hi`, written
-before anything is minted from it), takes a new one when it is used up,
-and a promotion always takes a fresh one before it changes anything (a
-standby's superblock knows nothing of its primary's block). A node that
-cannot reach the control plane mints from the block it holds; one whose
-block is used up refuses to start, and a promotion without a block is
-refused (the standby stays a standby; the witnesses ask again). Without
-`lease_blocks` (no control plane) leases come from the space's own
-counter, as before.
+before anything is minted from it). Since AFR-R-34 (`docs/AFR_LEASE_REUSE.md`
+7.4, 7.6), every start as a primary and every promotion takes a fresh one
+before it changes anything, and a node that cannot reach the authority
+does not start as a primary and is not promoted (the standby stays a
+standby; the witnesses ask again). `snc_server` takes blocks from the
+control members, the `--witness` quorum or `--leases`. Without
+`lease_blocks` leases come from the space's own counter, and only for a
+standalone node whose directory never minted from blocks.
 
 The original analysis:
 

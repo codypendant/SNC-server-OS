@@ -111,7 +111,8 @@ class Group:
 
     def start_standby(self):
         self.sb = af.Proc([f"{BUILD}/snc_server", "--port", str(self.s_cli), "--data-dir", f"{self.work}/s",
-                           "--admin-port", str(self.s_adm), "--standby", str(self.repl)] + self.common(self.shards))
+                           "--admin-port", str(self.s_adm), "--standby", str(self.repl),
+                           "--leases", f"127.0.0.1:{self.wit}"] + self.common(self.shards))
         assert af.wait_port(self.s_adm), "standby never opened its admin port\n" + self.sb.text()
 
     def start_primary(self, shards=None, wait=True):
@@ -125,17 +126,23 @@ class Group:
         if wait:
             assert af.wait_port(self.p_adm), "primary never opened its admin port\n" + self.prim.text()
 
-    def start_witness(self):
+    def start_witness(self, wait=True):
         self.w = af.Proc([f"{BUILD}/snc_witness", "--port", str(self.wit), "--primary", f"127.0.0.1:{self.p_adm}",
                           "--standby", f"127.0.0.1:{self.s_adm}", "--state", f"{self.work}/witness.state",
                           "--failover-ms", "500", "--poll-ms", "50"] +
                          ([] if os.path.exists(f"{self.work}/witness.state") else ["--new-state", "1"]))
+        if wait:
+            self.wait_witness()
+
+    def wait_witness(self):
         assert self.w.wait_for(r"primary up", 15), "witness never saw the primary\n" + self.w.text()
 
     def start(self):
+        # The witness before the primary: it takes its mint lease block from it.
         self.start_standby()
+        self.start_witness(wait=False)
         self.start_primary()
-        self.start_witness()
+        self.wait_witness()
 
     def stop(self):
         for p in (self.prim, self.sb, self.w):

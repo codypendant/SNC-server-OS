@@ -54,6 +54,7 @@ std::string temp_dir(const char* tag) {
 
 Engine::Config config(const std::string& dir, bool init) {
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
   c.runtime.n_shards = kShards;
   c.runtime.ring_slots = 64;
   c.expected_objects = 4096;

@@ -14,3 +14,11 @@ def first_start(args, binary_knows_it=True):
     if binary_knows_it and not os.path.exists(state):
         return args + ["--new-state", "1"]
     return args
+
+
+def lease_authority(build, port, state):
+    """A lone snc_witness serving only mint lease blocks (LEASES TAKE), for
+    a replicated pair with no witness watching it: pass --leases
+    127.0.0.1:PORT to both nodes (docs/AFR_LEASE_REUSE.md 7.4)."""
+    return first_start([f"{build}/snc_witness", "--port", port, "--state", state, "--id", "0",
+                        "--peers", f"127.0.0.1:{port}"])

@@ -195,11 +195,12 @@ def l1_defaults(work):
     pr = Procs(work)
     other = other_address()
     try:
-        data, admin, seed, sdata, repl = free_ports(5)
+        data, admin, seed, sdata, repl, w = free_ports(6)
         pr.start("primary", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/p", "--port", data,
                              "--admin-port", admin, "--seed-port", seed])
+        pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1])
         pr.start("standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/s", "--port", sdata,
-                             "--standby", repl])
+                             "--standby", repl, "--leases", f"127.0.0.1:{w}"])
         expect_bound([data, admin, seed], "127.0.0.1", "primary data/admin/seed")
         expect_bound([sdata, repl], "127.0.0.1", "standby data/replication")
         # A cluster member (in memory, so links open at once): node links.
@@ -208,8 +209,6 @@ def l1_defaults(work):
         pr.start("member", [SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster,
                             "--group", 0, "--member", 0, "--links-generation-file", f"{work}/gen"])
         expect_bound([l0, c0], "127.0.0.1", "cluster member link/data")
-        (w,) = free_ports(1)
-        pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1])
         expect_bound([w], "127.0.0.1", "witness")
         assert "loopback only" in pr.log("primary"), pr.log("primary")
         if other:
@@ -225,18 +224,18 @@ def l1_defaults(work):
 def l2_explicit(work):
     pr = Procs(work)
     try:
-        data, admin, seed, sdata, repl = free_ports(5)
+        data, admin, seed, sdata, repl, w = free_ports(6)
         pr.start("primary", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/p", "--port", data,
                              "--admin-port", admin, "--seed-port", seed, "--host", "0.0.0.0"])
+        pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1,
+                             "--host", "0.0.0.0"])
         pr.start("standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/s", "--port", sdata,
-                             "--standby", repl, "--host", "0.0.0.0", "--standby-host", "127.0.0.1"])
+                             "--standby", repl, "--host", "0.0.0.0", "--standby-host", "127.0.0.1",
+                             "--leases", f"127.0.0.1:{w}"])
         expect_bound([data, admin, seed], "0.0.0.0", "primary with --host 0.0.0.0")
         expect_bound([sdata], "0.0.0.0", "standby data with --host 0.0.0.0")
         expect_bound([repl], "127.0.0.1", "standby replication with --standby-host 127.0.0.1")
         assert "every interface" in pr.log("primary"), pr.log("primary")
-        (w,) = free_ports(1)
-        pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1,
-                             "--host", "0.0.0.0"])
         expect_bound([w], "0.0.0.0", "witness with --host 0.0.0.0")
         r = ask(admin, "HEALTH")
         assert r.startswith("role="), r

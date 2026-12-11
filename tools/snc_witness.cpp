@@ -99,6 +99,7 @@
 
 #include "ha.h"
 #include "snc/trace.h"
+#include "snc/wal_format.h"
 #include "paxos.h"
 
 using namespace snc;
@@ -246,7 +247,6 @@ std::string placement(std::istream& in) {
 // 2^32, above any lease a space minted from its own counter before blocks.
 //   LEASES TAKE COUNT  -> BLOCK LO HI | NO <why>
 const std::string kLeases = "leases";
-constexpr u64 kFirstBlockLease = u64{1} << 32;
 constexpr u64 kLeaseLimit = (u64{1} << 56) - 1;
 
 std::string leases(std::istream& in) {

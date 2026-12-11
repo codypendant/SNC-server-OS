@@ -21,7 +21,7 @@
 //                   [--ckpt-io legacy|dsync] [--ckpt-window N] [--ckpt-sync-tokens K]
 //                   [--rejoin STANDBY_PORT,PEER_HOST:ADMIN,PEER_HOST:SEED]
 //                   [--cluster GROUP,GROUP,... --group G [--member M]]
-//                   [--control HOST:PORT,... --node-id N]
+//                   [--control HOST:PORT,... --node-id N] [--leases HOST:PORT,...]
 //
 // --move-units (docs/MIGRATION_STAGING.md 18): a stage request for a slot
 // moving here runs as a chain of shard tasks of about --move-unit-us
@@ -90,7 +90,9 @@
 // without its standby only once the witness grants it, and tells the
 // witness when its standby is back in sync. --witness takes a comma-separated
 // list of replicated witnesses; each request goes to the first that
-// answers. --standby-reads lets a standby
+// answers; mint leases then come in blocks from them, or from the snc_witness
+// processes --leases names (without --control, a replicated node needs one
+// of the two; docs/AFR_LEASE_REUSE.md 7.4). --standby-reads lets a standby
 // serve reads under leases from its sync primary (E_STALE without one).
 // --rejoin (with --space-uuid): a node started as primary first asks the
 // other node of its pair; if that one is now the primary, the node moves
@@ -370,6 +372,7 @@ int main(int argc, char** argv) {
   bool standby_host_given = false;
   std::string audit_dir_path;  // --audit-dir: where AUDIT NAME writes
   std::vector<std::pair<std::string, unsigned>> witnesses;
+  control::Members lease_members;  // --leases, else the witnesses
   double checkpoint_s = 0;  // checkpoint every this many seconds (0 = never)
   // Rejoin (see the header): the other node's admin and seed ports, and the
   // port to listen on as its standby.
@@ -616,18 +619,19 @@ int main(int argc, char** argv) {
         return 2;
       }
     }
-    else if (k == "--witness") {
+    else if (k == "--witness" || k == "--leases") {
       std::istringstream in(val());
       std::string hp, h;
       unsigned p = 0;
+      auto& to = k == "--witness" ? witnesses : lease_members;
       while (std::getline(in, hp, ',')) {
         if (!ha::parse_hostport(hp, h, p)) {
-          std::fprintf(stderr, "--witness takes HOST:PORT[,HOST:PORT...]\n");
+          std::fprintf(stderr, "%s takes HOST:PORT[,HOST:PORT...]\n", k.c_str());
           return 2;
         }
-        witnesses.emplace_back(h, p);
+        to.emplace_back(h, p);
       }
-      cfg.replica_degrade_gated = true;
+      if (k == "--witness") cfg.replica_degrade_gated = true;
     }
     else if (k == "--rejoin") {
       // --rejoin STANDBY_PORT,PEER_HOST:ADMIN,PEER_HOST:SEED
@@ -717,6 +721,13 @@ int main(int argc, char** argv) {
                 setup.member, (unsigned long long)setup.placement.epoch,
                 setup.stored ? " (stored map: the control plane did not answer; provisional)" : "");
     std::fflush(stdout);
+  }
+  if (lease_members.empty()) lease_members = witnesses;
+  if (!cfg.lease_blocks && !lease_members.empty()) {
+    cfg.lease_blocks = [lease_members](u64 want, u64& lo, u64& hi) {
+      const ha::Caller tag("lease_blocks");
+      return control::take_leases(lease_members, want, lo, hi);
+    };
   }
 
   // Shard count (docs/SHARD_COUNT_D3.md). A cluster member's count is its

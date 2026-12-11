@@ -15,6 +15,10 @@ block the authority has just given** (section 7.4, with a proof and an emulation
 Architectural acceptance and implementation verification stay separate: no mechanism is built, AFR-G-01 is not
 verified, and **B3d stays UNRESOLVED** until an implementation passes the test that reproduced it (obligation I-1).
 
+Since then: rev 3 merged as docs (40980e3); cody's "Yes." makes M1 and L1 design directions
+(`docs/handoff/PR260_Owner_Decision.md`). The C++ implementation of L1 and its tests are in section 7.6 (held until
+B1 closes).
+
 Scope: item 4 of cody's 2026-12-11 review (the residual ObjectID lease problem left open by PR #257). AFR-R-33 and
 U-7 are other threads; U-7 appears only where it touches this item (section 5).
 
@@ -357,6 +361,44 @@ checkpoint commit followed it, because such a commit is itself a later write, an
 after the reservation. So none of their records was reclaimed, and the rebase sees every ID minted under them that an
 OK answer named. Evidence: K3, K3d, and Rust `tests/shard.rs:252`. Beyond the fault model (E0: the directory lost) a
 standalone node reuses IDs, but it has then lost the whole space.
+
+### 7.6 Implementation (C++, after B1)
+
+On its own branch, held until B1 closes [FACT-SRC, FACT-RUN]:
+- `Engine::start` takes a fresh block at every start as a primary; without `lease_blocks` it refuses a replicated
+  node (primary or standby) and a directory that minted from blocks (`lease_hi != 0` or `next_lease >= 2^32`), and,
+  after replay, one whose WAL or checkpoint holds an ID at or above 2^32. With blocks, an ID at or above the fresh
+  block's start refuses the start (the authority rolled back, or another one).
+- `Engine::promote` takes its block through the same check; an ID replicated into it refuses the promotion.
+- A block below 2^32, or below the directory's `max(lease_hi, next_lease)`, is refused (another authority, or one
+  that lost its state).
+- `snc_server` takes blocks from `--control`, else `--witness`, else the new `--leases HOST:PORT,...` (lone
+  `snc_witness` processes serving only `LEASES TAKE`, for pairs with no witness gate).
+
+Obligations:
+- **I-1** `tests/test_lease_authority.cpp` i1 runs B3, B3d and C5 on the real engine with 2^16 blocks. Before the
+  change B3 aborts ("ObjectID minted twice"), B3d and C5 mint an answered ID again; after it all are distinct.
+  B3d+C (deleted, two checkpoints reclaimed the records, restarted) is distinct before and after. **B3d is
+  closed for C++ by this test**, once merged.
+- **I-2** i2: three starts, three blocks, each above the last; promotion: a fresh block.
+- **I-3** i3: refused without an authority (replicated primary, standby), after blocks (superblock and WAL paths,
+  a seeded `next_lease`).
+- **I-4** promotion: a standby asks for nothing and its create is refused; a promotion without a block changes nothing
+  (term 0 on disk). The window before `set_replication` is read, not tested.
+- **I-5** authority: down, replaced, rolled back (with the superblock): each refused.
+  `tests/test_lease_witness.py`: three replicated `snc_witness`; three starts with fresh blocks, one with a witness
+  down; a majority down refused; witnesses restarted on their state continue above; the promoted standby's block is
+  above all; fresh witnesses (state lost) give a block below one used, refused.
+
+Cost, now measured in the suites: a primary cannot restart while its authority is unreachable. Tests that restarted a
+primary from its stored map with every control member down (`test_cluster`, `test_migrate` *-restart, `test_fail_closed`
+F18, legacy L8) now see that restart refused and succeed once the control plane is back.
+
+Unresolved: authority rollback is caught only when the directory holds evidence above the block it gets (F9 stays the
+guard); `bench/` scripts that start replicated pairs without `--witness`/`--control` (`run_promotion.py`,
+`run_seeding.py`, `run_standby_reads.py`, `run_replication.sh` with `snc_bench --replica-of`,
+`conventional/run_replication.py`) and `experiments/afr_r33_torn_group/standby_divergence.py` are not updated and are
+now refused; Rust has no replication and needs no change.
 
 ## 8. What was run and what was read
 

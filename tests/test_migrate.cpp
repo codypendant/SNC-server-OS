@@ -27,8 +27,8 @@
 // cleared). Failures: none (driver only), source or destination primary
 // SIGKILLed and its standby promoted, source or destination standby
 // SIGKILLed, a witness SIGKILLed (a control-plane minority), and source or
-// destination primary SIGKILLed and restarted from its stored map while
-// every witness is down.
+// destination primary SIGKILLed with every witness down: its restart is
+// refused (no lease block), then succeeds once they are back.
 //
 // Usage: test_migrate [FILTER]   (runs scenarios whose name contains FILTER)
 //        test_migrate node DIR K [restart]   (internal: a node process)
@@ -930,16 +930,22 @@ std::string run_scenario(const Scenario& sc, u16 port_lo, u16 port_hi) {
     for (pid_t& x : w) kill_wait(x);
     kill_wait(node[k]);
     ::unlink((e.dir + "/up." + std::to_string(k)).c_str());
+    // No lease block while every witness is down: the start is refused
+    // (docs/AFR_LEASE_REUSE.md 7.4), and succeeds once they are back.
+    const pid_t refused = spawn_node(e, k, true);
+    int st = 0;
+    REQUIRE(::waitpid(refused, &st, 0) == refused && (!WIFEXITED(st) || WEXITSTATUS(st) != 0));
+    REQUIRE(!exists(e.dir + "/up." + std::to_string(k)));
+    for (u32 i = 0; i < 3; ++i) w[i] = spawn_witness(e, i);
     node[k] = spawn_node(e, k, true);
     wait_for(e.dir + "/up." + std::to_string(k), 30);
     // Restarted on the CPUs it had (check_spread checked those).
     REQUIRE(read_file(e.dir + "/cpus." + std::to_string(k) + ".restart") == read_file(e.dir + "/cpus." + std::to_string(k)));
-    // Started from its stored map, the control plane being down.
     std::istringstream in(read_file(e.dir + "/setup." + std::to_string(k) + ".restart"));
     int stored = -1;
     u64 epoch = 0;
     in >> stored >> epoch;
-    REQUIRE(stored == 1);
+    REQUIRE(stored == 0);
     const NodeInfo n = node_info(e, k, S);
     REQUIRE(n.up && n.r.map_epoch == epoch);
     // What it serves from the stored map: the source nothing once sealed;
@@ -947,9 +953,8 @@ std::string run_scenario(const Scenario& sc, u16 port_lo, u16 port_hi) {
     if (k == 0) REQUIRE(n.r.serving == (at < 3));
     else REQUIRE(n.r.serving == (n.r.phase == 1 && epoch >= 2));
     if (k == 2 && at == 6) REQUIRE(n.r.serving);  // activation kept its map
-    note = " restarted with stored map epoch " + std::to_string(epoch) + (n.r.serving ? " (serving)" : " (not serving)");
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    for (u32 i = 0; i < 3; ++i) w[i] = spawn_witness(e, i);
+    note = "; restart refused with every witness down, then restarted at epoch " + std::to_string(epoch) +
+           (n.r.serving ? " (serving)" : " (not serving)");
   };
   switch (sc.fail) {
     case Fail::NONE: break;

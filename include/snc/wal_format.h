@@ -31,6 +31,8 @@ struct Superblock {
   u64 lease_hi;
 };
 static_assert(sizeof(Superblock) == 80);
+// Lease blocks start here, above any lease a space's own counter reaches.
+inline constexpr u64 kFirstBlockLease = u64{1} << 32;
 // The data directory keeps DIR/role (docs/MIGRATION_FAIL_CLOSED.md 4.3):
 // from then on a missing or unreadable role file reads as "standby", never
 // as a primary's own disk. Without it (a directory from before DIR/role),
