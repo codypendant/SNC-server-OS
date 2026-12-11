@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Promoting a standby in place (docs/REPLICATION.md).
 
-Primary: snc_server on cores 0-1, sync replication to a standby on core 2.
+Primary: snc_server on cores 0-1, sync replication to a standby on core 2,
+mint lease blocks from a lone snc_witness (docs/AFR_LEASE_REUSE.md 7.6).
 Client: one net_bench thread on core 3 creates N accounts and runs 50%
 reads for a few seconds. Then the primary is SIGKILLed and the standby gets
 SIGUSR1. Measures the promotion as the standby reports it (settle, new term,
@@ -62,16 +63,21 @@ def net_bench(port, objects, seconds):
 def run(port, objects, seconds):
     shutil.rmtree(WORK, ignore_errors=True)
     os.makedirs(WORK)
-    pport, rport, sport = port, port + 100, port + 200
+    pport, rport, sport, lport = port, port + 100, port + 200, port + 300
+    lw = subprocess.Popen([f"{BUILD}/snc_witness", "--port", str(lport), "--state", f"{WORK}/lease",
+                           "--id", "0", "--peers", f"127.0.0.1:{lport}", "--new-state", "1"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    wait_port(lport)
     sb = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "2,2", "--port", str(sport), "--standby", str(rport),
-         "--data-dir", f"{WORK}/s", "--objects", str(objects), "--space-uuid", UUID],
+         "--data-dir", f"{WORK}/s", "--objects", str(objects), "--space-uuid", UUID,
+         "--leases", f"127.0.0.1:{lport}"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     sr = Reader(sb)
     prim = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "0,1", "--port", str(pport), "--objects", str(objects),
          "--data-dir", f"{WORK}/p", "--replica-of", f"127.0.0.1:{rport}", "--space-uuid", UUID,
-         "--replica-timeout-ms", "0"],
+         "--replica-timeout-ms", "0", "--leases", f"127.0.0.1:{lport}"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     Reader(prim)
     wait_port(pport)
@@ -90,6 +96,8 @@ def run(port, objects, seconds):
     after = net_bench(sport, 4000, 3)
     sb.send_signal(signal.SIGTERM)
     sb.wait(timeout=120)
+    lw.terminate()
+    lw.wait()
     return dict(objects=objects, before_ops_s=round(before), promote_s=float(m[2]),
                 signal_to_serving_s=round(seen - t0, 3), term=int(m[1]), after_ops_s=round(after))
 

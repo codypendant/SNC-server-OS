@@ -56,16 +56,21 @@ def parse(out):
 def run(case, port, seconds):
     shutil.rmtree(WORK, ignore_errors=True)
     os.makedirs(WORK)
-    p_cli, s_cli, repl = port, port + 10, port + 20
+    p_cli, s_cli, repl, lport = port, port + 10, port + 20, port + 30
+    lw = subprocess.Popen([f"{BUILD}/snc_witness", "--port", str(lport), "--state", f"{WORK}/lease",
+                           "--id", "0", "--peers", f"127.0.0.1:{lport}", "--new-state", "1"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    wait_port(lport)
     ids = f"{WORK}/ids"
     sb = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "2,2", "--port", str(s_cli), "--standby", str(repl),
-         "--data-dir", f"{WORK}/s", "--space-uuid", UUID, "--standby-reads", "200"],
+         "--data-dir", f"{WORK}/s", "--space-uuid", UUID, "--standby-reads", "200",
+         "--leases", f"127.0.0.1:{lport}"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_port(s_cli)
     prim = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "0,1", "--port", str(p_cli), "--data-dir", f"{WORK}/p",
-         "--space-uuid", UUID, "--replica-of", f"127.0.0.1:{repl}"],
+         "--space-uuid", UUID, "--replica-of", f"127.0.0.1:{repl}", "--leases", f"127.0.0.1:{lport}"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_port(p_cli)
     # Create the accounts (and the ID list) through the primary.
@@ -76,9 +81,9 @@ def run(case, port, seconds):
     w_out, r_out = writer.communicate(timeout=300)[0], reader.communicate(timeout=300)[0]
     w_ops, _, _ = parse(w_out)
     r_ops, r_stale, r_err = parse(r_out)
-    for p in (prim, sb):
+    for p in (prim, sb, lw):
         p.send_signal(signal.SIGTERM)
-    for p in (prim, sb):
+    for p in (prim, sb, lw):
         p.wait(timeout=120)
     return dict(case=case, writer_ops_s=w_ops, reader_ops_s=r_ops, total_ops_s=w_ops + r_ops,
                 reader_stale=r_stale, reader_errors=r_err)

@@ -57,15 +57,22 @@ def snc_run(a, mode, port):
     sargv = [os.path.join(a.build, "snc_server"), "--cpus", a.server_cpus, "--port", str(port),
              "--objects", "1000000", "--data-dir", os.path.join(work, "p")]
     if mode != "none":
+        lw = subprocess.Popen([os.path.join(a.build, "snc_witness"), "--port", str(port + 300),
+                               "--state", os.path.join(work, "lease"), "--id", "0",
+                               "--peers", f"127.0.0.1:{port + 300}", "--new-state", "1"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        procs.append(lw)
+        wait_port(port + 300)
+        leases = ["--leases", f"127.0.0.1:{port + 300}"]
         sb = subprocess.Popen([os.path.join(a.build, "snc_server"),
                                "--cpus", ",".join([a.replica_cpus] * 2),
                                "--port", str(port + 100), "--standby", str(port + 200),
-                               "--data-dir", os.path.join(work, "s"), "--space-uuid", UUID],
+                               "--data-dir", os.path.join(work, "s"), "--space-uuid", UUID] + leases,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(sb)
         wait_port(port + 100)
         sargv += ["--space-uuid", UUID, "--replica-of", f"127.0.0.1:{port + 200}",
-                  "--replica-timeout-ms", "0"]
+                  "--replica-timeout-ms", "0"] + leases
         if mode == "async":
             sargv.append("--async-replica")
     srv = subprocess.Popen(sargv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

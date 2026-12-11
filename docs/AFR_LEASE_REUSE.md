@@ -416,10 +416,12 @@ Unresolved (from two independent reviews, none a reuse with a correct authority)
 - `test_sync_readiness` s10 (no promotion with a witness majority down) can no longer tell a witness-side regression
   from the missing lease block. `test_ready_order` mixed-version runs (only with `SNC_OLD_BUILD`) need witnesses
   that serve `LEASES TAKE`.
-- Other: `bench/` scripts that start replicated pairs without `--witness`/`--control` (`run_promotion.py`,
-`run_seeding.py`, `run_standby_reads.py`, `run_replication.sh` with `snc_bench --replica-of`,
-`conventional/run_replication.py`) and `experiments/afr_r33_torn_group/standby_divergence.py` are not updated and are
-now refused; Rust has no replication and needs no change.
+- Other: the `bench/` scripts that start replicated pairs without `--witness`/`--control` (`run_promotion.py`,
+`run_seeding.py`, `run_standby_reads.py`, `run_replication.sh`, `conventional/run_replication.py`) and
+`experiments/afr_r33_torn_group/standby_divergence.py` now start a lone `snc_witness` and pass `--leases`
+(`snc_bench` gained `--leases` for `--replica-of`). Each was run briefly; recorded results were not rerun or changed,
+and `standby_divergence.py` prints the recorded `standby_output.txt` again (IDs aside). Rust has no replication and
+needs no change.
 
 ## 8. What was run and what was read
 
