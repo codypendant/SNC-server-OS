@@ -12,8 +12,9 @@ directory and `rust/examples/u7_refusal.rs` only drive them.
   - `existence` (finding U7-A): H a create (held); its ObjectID is predictable (next sequence of the lease). E1
     deposit with 3-byte args, E2 op 9999, E3 the create op as an exec, all on H's ID; E4 op 9999 on a never-minted ID
     (control).
-  - `overload` (C++ only): server with `--waiter-budget-bytes 1`; W held, then O1 deposit 1, refused by the
-    answer-wait budget after its lookup.
+  - `overload` (C++ only, finding U7-C): server with `--waiter-budget-bytes 1`; W held, then O1 deposit 1 (refused
+    by R1 admission after its lookup and `validate`), O2 the same deposit to a never-minted ID, O3 withdraw 1, which
+    fails `validate` on W's undurable balance.
 - `rust/examples/u7_refusal.rs`: `refusal` and `existence` on the Rust `Shard` API in process; the crash is dropping
   the shard with the held records still in the user-space WAL buffer.
 
@@ -24,7 +25,7 @@ Run: `python3 repro.py cxx BUILD/snc_server existence`, `python3 repro.py rust r
 
 | Target | refusal | existence | overload |
 | --- | --- | --- | --- |
-| C++ `snc_server --shards 1` | **violation 3/3**: `INSUFFICIENT_FUNDS` and `VERSION_CONFLICT` v2 at once; recovered balance 100, v1 | **violation 3/3**: `E_BAD_ARGS` (carrying v1) and `E_UNKNOWN_OP` for H at once; recovered H is `E_NOT_FOUND`; control `E_NOT_FOUND` | **violation 3/3**: `E_OVERLOADED` carrying v2; recovered v1 |
+| C++ `snc_server --shards 1` | **violation 3/3**: `INSUFFICIENT_FUNDS` and `VERSION_CONFLICT` v2 at once; recovered balance 100, v1 | **violation 3/3**: `E_BAD_ARGS` (carrying v1) and `E_UNKNOWN_OP` for H at once; recovered H is `E_NOT_FOUND`; control `E_NOT_FOUND` | **violation 3/3**: O1 `E_OVERLOADED` carrying v2 (recovered v1); O2 `E_NOT_FOUND`; O3 `E_APP`: the status alone tells present from absent and `validate` passed from failed |
 | Rust `snc_rs_server` | none 3/3 (all withheld) | none 3/3 (all withheld) | n/a (no admission) |
 | Rust `Shard` API | **violation** | **violation** (`BadArgs` v1, `UnknownOp` released) | n/a |
 

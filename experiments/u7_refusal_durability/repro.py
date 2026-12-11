@@ -22,7 +22,9 @@ for H reveals an object the crash then loses.
 
 Scenario `overload` (C++ only; server run with --waiter-budget-bytes 1): after the freeze, W as above, then O1
 deposit 1. The waiter budget refuses O1 E_OVERLOADED after its lookup and validate; the reply's version field shows
-whether it carries W's undurable version.
+whether it carries W's undurable version. O2 is the same deposit to a never-minted ID, O3 a withdraw 1 that fails
+validate on W's undurable balance: if O1 is refused and O2, O3 are not, the refusal itself reveals presence and the
+validation outcome (finding U7-C).
 
 Usage: repro.py cxx PATH/snc_server [refusal|existence|overload] | rust PATH/snc_rs_server [refusal|existence]
 Exit 0 = ran (verdict printed), 2 = could not run.
@@ -178,6 +180,9 @@ def main():
             r["p4"] = probe(conns[4], req(EXEC, ALLOW_UNDURABLE, GET_BALANCE, 6, acct), "P4 get_balance (allow_undurable):")
         elif scenario == "overload":
             r["o1"] = probe(conns[1], req(EXEC, 0, DEPOSIT, 3, acct, body=amount(1)), "O1 deposit 1 (DURABLE):")
+            r["o2"] = probe(conns[2], req(EXEC, 0, DEPOSIT, 4, next_id(acct, 1), body=amount(1)),
+                            "O2 deposit 1, never-minted ID:")
+            r["o3"] = probe(conns[3], req(EXEC, 0, WITHDRAW, 5, acct, body=amount(1)), "O3 withdraw 1 (DURABLE):")
         else:
             hid = next_id(acct, 1)
             r["held"] = probe(conns[0], req(CREATE, 0, TYPE, 2, body=create), "H  create (always durable):", 0.5)
@@ -225,6 +230,11 @@ def main():
     elif scenario == "overload":
         if r.get("o1") and r["o1"]["version"] > rr["version"]:
             bad.append(f"O1 {st('o1')} carried version {r['o1']['version']}; the recovered version is {rr['version']}")
+        if st("o1") == "E_OVERLOADED" and st("o2") == "E_NOT_FOUND":
+            bad.append("O1 E_OVERLOADED vs O2 E_NOT_FOUND: under the same pressure the status tells a present ID from an "
+                       "absent one (U7-C)")
+        if st("o1") == "E_OVERLOADED" and st("o3") == "E_APP":
+            bad.append("O1 E_OVERLOADED vs O3 E_APP: the status tells whether validate passed on undurable state (U7-C)")
     else:
         for k in ("e1", "e2", "e3"):
             if r.get(k) and r[k]["status"] != "E_NOT_FOUND" and rr["status"] == "E_NOT_FOUND":
