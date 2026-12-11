@@ -369,6 +369,7 @@ void Shard::create(u32 type_id, ByteView args, const ExecOptions& opts, Completi
       RunOut out;
       if (replay_if_seen(opts, out)) {
         (void)admit_answer_wait(out);
+        out.create = true;
         return complete_local(out, done, ctx);
       }
     }
@@ -391,10 +392,11 @@ void Shard::create(u32 type_id, ByteView args, const ExecOptions& opts, Completi
     RunOut out;
     run(MsgKind::CREATE_REQ, id, type_id, args, opts, out);
     (void)admit_answer_wait(out);
+    out.create = true;
     complete_local(out, done, ctx);
     return;
   }
-  if (pending_refuse(id, done, ctx)) return;
+  if (pending_refuse(ObjectID{}, done, ctx)) return;
   ++stats_.ops_remote;
   send_request(MsgKind::CREATE_REQ, owner, id, type_id, args, opts, done, ctx);
 }
@@ -459,6 +461,7 @@ void Shard::prefetch(const ObjectID* ids, u32 n) {
 }
 
 void Shard::complete_local(RunOut& out, Completion done, void* ctx) {
+  if (out.create && out.r.status != Status::OK) out.r.id = ObjectID{};
   if (out.wait_lsn == 0 || durable(out.wait_lsn)) {
     if (out.wait_lsn != 0) out.r.durable = true;
     done(ctx, out.r);
@@ -467,6 +470,7 @@ void Shard::complete_local(RunOut& out, Completion done, void* ctx) {
   Waiter w;
   w.lsn = out.wait_lsn;
   w.kind = Waiter::Kind::LOCAL;
+  w.create = out.create;
   w.done = done;
   w.ctx = ctx;
   w.r = out.r;
@@ -1467,6 +1471,7 @@ void Shard::send_request(MsgKind kind, u16 dst, ObjectID target, u32 op_or_type,
   p.done = done;
   p.ctx = ctx;
   p.target = target;
+  p.create = kind == MsgKind::CREATE_REQ;
   ++p.gen;
   if (pending_live() > stats_.pending_peak) stats_.pending_peak = pending_live();
 
@@ -1759,7 +1764,7 @@ void Shard::complete(const Msg& m) {
   r.app_code = m.aux;
   r.version = m.expected_version;
   r.durable = m.flags & kMsgRespDurable;
-  r.id = m.target;
+  r.id = p.create && r.status != Status::OK ? ObjectID{} : m.target;
   r.result = ByteView(m.data(), m.len);
   p.done(p.ctx, r);
 
@@ -2162,6 +2167,7 @@ void Shard::withdraw() {
     switch (w.kind) {
       case Waiter::Kind::LOCAL:
         w.r.status = Status::E_FENCED;
+        if (w.create) w.r.id = ObjectID{};
         w.r.result = ByteView();
         w.done(w.ctx, w.r);
         break;
