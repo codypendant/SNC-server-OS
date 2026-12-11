@@ -206,7 +206,7 @@ HistoryRead read_history(const std::string& d, History& out) {
   if (crc != crc32c(b.data(), b.size() - 4)) return HistoryRead::DAMAGED;
   std::memcpy(out.id.data(), b.data() + 8, 16);
   out.forked_through.resize(n);
-  std::memcpy(out.forked_through.data(), b.data() + kHistoryHead, 8ull * n);
+  if (n) std::memcpy(out.forked_through.data(), b.data() + kHistoryHead, 8ull * n);
   return HistoryRead::OK;
 }
 
@@ -219,7 +219,7 @@ void write_history(const std::string& d, const History& h) {
   std::memcpy(b.data(), kHistoryMagic, 8);
   std::memcpy(b.data() + 8, h.id.data(), 16);
   std::memcpy(b.data() + 24, &n, 4);
-  std::memcpy(b.data() + kHistoryHead, h.forked_through.data(), 8ull * n);
+  if (n) std::memcpy(b.data() + kHistoryHead, h.forked_through.data(), 8ull * n);
   const u32 crc = crc32c(b.data(), b.size() - 4);
   std::memcpy(b.data() + b.size() - 4, &crc, 4);
   const std::string path = d + "/history", tmp = path + ".tmp";
