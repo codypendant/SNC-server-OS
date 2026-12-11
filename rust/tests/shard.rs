@@ -247,3 +247,21 @@ fn a_space_with_both_superblocks_damaged_is_corrupt_not_new() {
     }
     assert!(matches!(Shard::open_with(d.path(), SEG), Err(OpenError::Corrupt(_))));
 }
+
+#[test]
+fn a_damaged_newest_superblock_never_mints_a_used_lease_again() {
+    let (d, mut s) = fresh("sbnewest");
+    let a = new_account(&mut s, 0);
+    drop(s);
+    let newest = ["superblock.a", "superblock.b"]
+        .map(|n| d.path().join(n))
+        .into_iter()
+        .max_by_key(|p| fs::read(p).map(|b| u64::from_le_bytes(b[16..24].try_into().unwrap())).unwrap_or(0))
+        .unwrap();
+    let mut b = fs::read(&newest).unwrap();
+    b[41] ^= 1;
+    fs::write(&newest, b).unwrap();
+    let mut s = open(&d);
+    let b = new_account(&mut s, 0);
+    assert_ne!(a.hi, b.hi);
+}

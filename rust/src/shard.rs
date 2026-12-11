@@ -107,7 +107,7 @@ pub fn init(dir: &Path) -> Result<(), OpenError> {
 
 /// Recovery, read only: the objects the space's WAL holds, by the version rule (section 12).
 pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, Superblock), OpenError> {
-    let sb = match space::read(dir) {
+    let mut sb = match space::read(dir) {
         Some(sb) => sb,
         None if dir.join("wal").exists() => return Err(OpenError::Corrupt("no valid superblock copy".into())),
         None => return Err(OpenError::NotInitialized),
@@ -117,7 +117,9 @@ pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, S
     }
     let mut objects = HashMap::new();
     let mut bad = None;
+    let mut max_lease = 0;
     let end = wal::scan(dir, &sb.uuid, |r| {
+        max_lease = max_lease.max(r.id.lease());
         if bad.is_none() {
             bad = replay(&mut objects, r).err();
         }
@@ -125,6 +127,8 @@ pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, S
     if let Some(b) = bad {
         return Err(OpenError::Corrupt(b));
     }
+    // A superblock that fell back to an older copy must not hand out a lease the log already used.
+    sb.next_lease = sb.next_lease.max(max_lease + 1);
     Ok((objects, end, sb))
 }
 
