@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bench/b1.py with a fake load and identity: B1's SLOs (read and deposit p99, probes at point 20 only), the strict
+"""bench/b1.py with a fake load and identity: B1's SLOs (read and deposit p99, probes at point 20 only), the A3
 probe minimums, command shapes per system and point, resuming, and the fail-closed starts. Run from the repository
 root."""
 import json
@@ -32,6 +32,10 @@ if "--probe-pct" in args:
     skipped = 0
     if os.environ.get("FAKE_FIRST") and rate == 2500 and count == 0:
         n, skipped, reads = map(int, os.environ["FAKE_FIRST"].split())
+    mark = os.path.join(st, "conf")
+    if os.environ.get("FAKE_CONF") and seconds > 120 and not os.path.exists(mark):
+        open(mark, "w").close()
+        n, skipped, reads = map(int, os.environ["FAKE_CONF"].split())
     print(f"probe: pct 1.0000  slo_us 2000  grace_us 200  accounts 1024  probed {n}  misses {skipped}  miss_pct 0  skipped {skipped}  reads {reads}")
 print("verify: 1001024 accounts, 0 mismatches  scans 2  in_doubt 0  sum 1 expected 1: ok")
 '''
@@ -89,8 +93,10 @@ rc, st, runs, argv = run(t, point="0", env={"FAKE_MODE": "slowread"})
 case("read p99 over 1 ms fails the step", "fail (read p99 2000000 ns > 1 ms)" in st and "DONE capacity 10000" in st)
 
 for name, first, want in (
-        ("599 probes at a bisection step: invalid (minimum 600, no amendment), reruns once", "599 0 599",
-         "invalid (599 probes < 600)"),
+        ("526 probes at a bisection step: invalid (A3 minimum 527), reruns once", "526 0 600",
+         "invalid (526 probes < 527)"),
+        ("527 probes at a bisection step: valid (A3)", "527 0 600", "pass"),
+        ("582 probes, the real clients' draw at 2,500 ops/s: valid (A3)", "582 0 582", "pass"),
         ("7 of 600 probes skipped (> 1%): invalid, not a miss failure", "600 7 593",
          "invalid (skipped 7 > 1% of 600 probes)"),
         ("6 of 600 probes skipped (1%): valid", "600 6 594", "pass"),
@@ -103,6 +109,12 @@ for name, first, want in (
     rc, st, runs, argv = run(t, env={"FAKE_FIRST": first})
     case(name, f"bisect 2500 ops/s 120 s: {want}" in st and runs[0]["verdict"] == want.split()[0]
          and (want == "pass" or runs[1]["rate"] == 2500 and runs[1]["verdict"] == "pass") and rc == 0)
+for n, want in ((2835, "invalid"), (2836, "pass")):
+    t = setup()
+    rc, st, runs, argv = run(t, env={"FAKE_CONF": f"{n} 0 3000"})
+    conf = [x for x in runs if x["kind"] == "confirm"]
+    case(f"{n} probes at a 150 s confirmation run (3,000 expected): {want} (A3 minimum 2,836)",
+         conf[0]["seconds"] == 150 and conf[0]["verdict"] == want and "DONE capacity 10000" in st)
 t = setup()
 rc, st, runs, argv = run(t, env={"FAKE_FIRST": "630 0 630"})
 case("630 probe reads (5% over): valid", runs[0]["rate"] == 2500 and runs[0]["verdict"] == "pass")

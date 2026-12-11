@@ -10,8 +10,8 @@ confirmation runs, step down 5% on a failed one; T = max(120, 3,000 / (0.002 R))
               the end <= 8,192, it drained, the conservation check passed, and at point 20, misses <= floor(0.01 n)
               of the settlement probes (SLO 2 ms, grace 200 us, 0.2% of operations, so 1% of transfers)
   invalid     as in bench/b2.py, and at point 20 (plan 4.1) more than 1% of probes skipped, probe reads more than 5%
-              from 0.2% of offered operations, or fewer than 600 probes at a bisection step or 3,000 at a
-              confirmation run (no amendment applies to B1); rerun once, twice invalid counts as failing, UNRESOLVED
+              from 0.2% of offered operations, or fewer than 527 probes at a bisection step or 2,836 at a
+              confirmation run (amendment A3); rerun once, twice invalid counts as failing, UNRESOLVED
               if its passing would change the capacity
 There is no recovery run in B1.
 Usage: b1.py SYSTEM POINT SCRATCH --session P [--config PG-NN] [--minutes M]
@@ -34,7 +34,7 @@ SERVER = (os.environ.get("B1_SERVER_CPUS") if TEST else None) or "2,4,6,8,10,12,
 CLIENT = (os.environ.get("B1_CLIENT_CPUS") if TEST else None) or "18,20,22,24,26,28,30,32"
 OBJECTS = (os.environ.get("B1_OBJECTS") if TEST else None) or "1000000"
 SLO_NS, PROBE_SLO_US, PROBE_GRACE_US, PROBE_PCT, PROBE_SHARE = 1_000_000, 2000, 200, 1.0, 0.002
-STEP_MIN, CONFIRM_MIN = 600, 3000
+STEP_MIN, CONFIRM_MIN = 527, 2836
 POINTS = {"0": ["--transfer", "0", "--reads", "50"], "20": ["--transfer", "20", "--reads", "50"]}
 
 

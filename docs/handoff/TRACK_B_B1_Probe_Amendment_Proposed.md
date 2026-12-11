@@ -1,4 +1,7 @@
-# Proposed amendment A3: B1 probe minimums (PROPOSED, not in effect)
+# Amendment A3: B1 probe minimums
+
+**APPROVED by cody on 2026-12-11 at 04:39 UTC** ("Yes, I approve A3."; `TRACK_B_B1_Owner_Amendment_A3.md`). The text
+below is the proposal as cody approved it, unchanged.
 
 Codex's review of 2026-12-11 (B1-C, `TRACK_B_TBS3_B1_Codex_Review.md`) asks that the B1 probe-minimum rule be decided
 before the first counted run, and that any change be its own owner-approved amendment. B2's amendment A1 does not

@@ -1,14 +1,14 @@
 # R640 card TB-B1: B1 capacity at SLO, one session of one search
 
-TB-B1 rev 2. Rev 2 sets PostgreSQL's configuration to PG-11 (TB-S3, accepted by Codex on 2026-12-11), adds
-the frozen probe-validity checks and records the Zipf point as unavailable.
+TB-B1 rev 3. Rev 3 applies amendment A3 (cody, 2026-12-11; probe minimums 527 and 2,836). Rev 2 set
+PostgreSQL's configuration to PG-11 (TB-S3, accepted by Codex on 2026-12-11), added the frozen probe-validity checks
+and recorded the Zipf point as unavailable.
 
 **Duration: about 55 minutes per session. There are four searches (SNC and PostgreSQL, each at the 0% and 20%
 transfer points), each needing about two sessions.**
 
 **Not yet authorized.** Codex re-reviews this revision (`docs/handoff/TRACK_B_B1_Runner_For_Review.md`), and then
-cody gives the go. The 20% searches also wait for cody's decision on the proposed probe-minimum amendment
-(`docs/handoff/TRACK_B_B1_Probe_Amendment_Proposed.md`).
+cody gives the go.
 
 For Claude Code on the R640, started inside the lab's checkout of codypendant/SNC-server-OS (every block starts with
 `cd "$(git rev-parse --show-toplevel)"`). When cody hands the card over, he names the search:
@@ -31,8 +31,8 @@ as written. If a step says stop, stop and report the output.
   - the conservation check passed;
   - at 20% transfers only, settlement probes (2 ms SLO, 200 µs grace) miss at most 1%.
 - At 20% transfers a run is invalid (rerun once) if more than 1% of probes were skipped, probe reads are more than
-  5% away from 0.2% of offered operations, or it has fewer than 600 probes at a bisection step or 3,000 at a
-  confirmation run.
+  5% away from 0.2% of offered operations, or it has fewer than 527 probes at a bisection step or 2,836 at a
+  confirmation run (amendment A3, `docs/handoff/TRACK_B_B1_Owner_Amendment_A3.md`).
 - Each run creates 1M accounts and offers the frozen load shape open-loop: 8 client threads, depth 1,024.
 - The server runs on the 8 PILOT-L server cores, the client on the client cores.
 - There is no recovery run in B1.
@@ -52,7 +52,7 @@ ends the run in progress (that run is not recorded and runs again next session),
 Set `X` to the search cody named in this and every later block.
 ```bash
 X=snc-0; cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch origin && git checkout main \
-  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B1 rev 2" docs/r640/TB_B1.md && echo "card current"
+  && git pull --ff-only && git log --oneline -1 && grep -q "TB-B1 rev 3" docs/r640/TB_B1.md && echo "card current"
 case "$X" in snc-0|snc-20|postgres-0|postgres-20) echo "search $X";; *) echo "STOP: unknown search";; esac
 findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
 { pgrep -a -x 'snc_server|net_bench|resp_bench|restate-server|snc-restate|postgres|psql|fio|blktrace'

@@ -3,7 +3,7 @@
 cody resumed B1 on 2026-12-10 (`TRACK_B_B1_Resume_Owner_Decision.md`). This package asks Codex to review the B1
 runner and its card before any decisive B1 run:
 - `bench/b1.py`;
-- `docs/r640/TB_B1.md` (TB-B1 rev 2).
+- `docs/r640/TB_B1.md` (TB-B1 rev 3).
 
 Revision 2 answers Codex's HOLD of 2026-12-11 (`TRACK_B_TBS3_B1_Codex_Review.md`, B1-A to B1-E); section 7 lists
 each correction.
@@ -107,8 +107,8 @@ A2, I1) is for B2 only and is not applied here.
 - Four searches come to about 7 to 8 hours of R640 time, in sessions cody can stop between.
 
 ## 6. Asked of Codex
-1. Re-review `bench/b1.py` and card TB-B1 rev 2 against B1-A to B1-E (section 7).
-2. Review the proposed amendment A3 (`TRACK_B_B1_Probe_Amendment_Proposed.md`), which cody decides.
+1. Re-review `bench/b1.py` and card TB-B1 rev 3 against B1-A to B1-E (section 7).
+2. Verify that amendment A3, approved by cody, is applied as recorded (section 8).
 
 ## 7. Corrections after Codex's review of 2026-12-11 (rev 2)
 - **B1-A, branch and CI.** Main was merged into the branch (0948576, then 2229066 after #261); the one conflict was
@@ -143,3 +143,16 @@ A2, I1) is for B2 only and is not applied here.
   a rerun repeats it. So under the frozen minimum both 20% searches would end UNRESOLVED at their first step.
   Proposed amendment A3 (`TRACK_B_B1_Probe_Amendment_Proposed.md`) gives the analysis and the 3-sigma minimums
   527 and 2,836, for cody's decision. The runner keeps 600 and 3,000 until then.
+
+## 8. Amendment A3 applied (cody's yes, 2026-12-11 04:39 UTC)
+- Recorded verbatim in `TRACK_B_B1_Owner_Amendment_A3.md`, and as "Amendment 2 (B1)" appended to `CRITERIA.md`
+  (10 lines added, 0 removed; the freeze record and amendment 1 are unchanged; sha256 values in the record).
+- `bench/b1.py`: `STEP_MIN, CONFIRM_MIN = 527, 2836`. Nothing else in the runner changed.
+- `tests/test_b1.py` (now 25 cases): 526 probes invalid and 527 valid at a bisection step; 582, the real clients'
+  draw, valid; 2,835 invalid and 2,836 valid at a 150 s confirmation run. Mutation check: 528, 526, 2,837, 2,835
+  and the old 600 / 3,000 each fail the tests (5 of 5 killed).
+- Card TB-B1 rev 3 names A3 and no longer waits on it.
+- INF, for Codex: with probe reads equal to probes, the frozen 5% budget check is the tighter one wherever the
+  expected count is the window minimum: at an expected 600 it needs at least 570 reads, and at an expected 3,000 at
+  least 2,850. So A3 removes the strict minimum's certain rejection of the 582 and 586 draws, while the budget check
+  still bounds a short draw at 5%. A3 changes no SLO and no budget rule.
