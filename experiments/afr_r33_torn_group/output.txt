@@ -1,0 +1,8 @@
+torn: closing record of the group whose first record is LSN 3
+recovery scan (scan_stream):
+  lsn 4 flags 0
+  last_lsn 4 torn_tails 1
+disk catch-up (read_stream_range from 3):
+  lsn 3 flags 1 id_match_a 0 id_match_b 1
+  lsn 4 flags 0 id_match_a 0 id_match_b 1
+  complete 1

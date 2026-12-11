@@ -113,6 +113,7 @@ fn read_frames(conn: u64, s: TcpStream, tx: &SyncSender<Msg>) -> io::Result<()> 
 fn run(mut shard: Shard, rx: Receiver<Msg>) {
     let mut conns: HashMap<u64, (TcpStream, Vec<u8>)> = HashMap::new();
     let mut pending = Vec::new();
+    let mut closed = Vec::new();
     while let Ok(first) = rx.recv() {
         let mut next = Some(first);
         let mut n = 0;
@@ -121,9 +122,7 @@ fn run(mut shard: Shard, rx: Receiver<Msg>) {
                 Msg::Open(c, s) => {
                     conns.insert(c, (s, Vec::new()));
                 }
-                Msg::Closed(c) => {
-                    conns.remove(&c);
-                }
+                Msg::Closed(c) => closed.push(c),
                 Msg::Req(c, f) => pending.push((c, handle(&mut shard, &f))),
             }
             n += 1;
@@ -148,6 +147,9 @@ fn run(mut shard: Shard, rx: Receiver<Msg>) {
             }
             ok
         });
+        for c in closed.drain(..) {
+            conns.remove(&c);
+        }
     }
 }
 

@@ -18,6 +18,10 @@ impl ObjectId {
         ObjectId { hi: FORMAT << 56 | (lease & LEASE_MASK), lo: seq }
     }
 
+    pub fn lease(&self) -> u64 {
+        self.hi & LEASE_MASK
+    }
+
     pub fn is_null(&self) -> bool {
         *self == Self::NULL
     }

@@ -160,3 +160,22 @@ fn wire_ops_pipelined_and_durable_across_kill() {
         assert_eq!(balance(&mut s, *id), Some(101 + i as i64));
     }
 }
+
+#[test]
+fn a_half_closed_client_still_gets_every_reply() {
+    let dir = TestDir::new("halfclose");
+    let srv = Server::start(&dir);
+    let mut s = srv.connect();
+    let n = 100u64;
+    let mut out = Vec::new();
+    for i in 0..n {
+        out.extend(frame(2, 0, TYPE_ID, i, ObjectId::NULL, 0, &account::create_args(1, i, b"a@b", b"n")));
+    }
+    s.write_all(&out).unwrap();
+    s.shutdown(std::net::Shutdown::Write).unwrap();
+    for i in 0..n {
+        let r = read_resp(&mut s);
+        assert_eq!((r.status, r.req_id, r.flags & 1), (0, i, 1));
+    }
+    assert_eq!(s.read(&mut [0u8; 1]).unwrap(), 0);
+}
