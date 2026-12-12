@@ -179,7 +179,32 @@ case("bisection copied, peer given: only the confirmation phase reruns, at 300 s
      rc == 0 and len(argv) == 3 and [x["kind"] for x in new] == ["confirm"] * 3
      and all(x["seconds"] == 300 for x in new) and open(f"{peer}/s/runs.jsonl").read() == before)
 
-for name, other in (("--peer of the same system", f"{src}/s"), ("--peer of another point", None),
+fast = setup()
+run(fast, system="postgres", extra=("--config", "PG-07"), env={"FAKE_CAP": "40000"})
+t = setup()
+rc, st, runs, argv = run(t, env={"FAKE_CAP": "5000"}, extra=("--peer", f"{fast}/s"))
+conf = [x for x in runs if x["kind"] == "confirm"]
+case("--peer needing a shorter window: confirmations keep their own longer one (300 s, not 120 s)",
+     rc == 0 and "DONE capacity 5000" in st and len(conf) == 3 and all(x["seconds"] == 300 for x in conf))
+
+t = setup()
+run(t)
+rc, st, runs, argv = run(t, extra=("--peer", f"{peer}/s"))
+case("--peer on a search whose confirmations ran shorter: INCOMPLETE, no new run",
+     rc == 1 and "confirmation runs shorter than 300 s" in st and len(runs) == len(argv))
+
+mixed = setup()
+os.makedirs(f"{mixed}/s")
+recs = [json.loads(x) for x in open(f"{peer}/s/runs.jsonl")]
+recs[0]["config"] = "PG-08"
+open(f"{mixed}/s/runs.jsonl", "w").writelines(json.dumps(x) + "\n" for x in recs)
+not_b1 = setup()
+os.makedirs(f"{not_b1}/s")
+open(f"{not_b1}/s/runs.jsonl", "w").writelines(json.dumps(dict(json.loads(x), system="restate")) + "\n"
+                                               for x in open(f"{peer}/s/runs.jsonl"))
+
+for name, other in (("--peer with two configurations", f"{mixed}/s"), ("--peer of a non-B1 system", f"{not_b1}/s"),
+                    ("--peer of the same system", f"{src}/s"), ("--peer of another point", None),
                     ("--peer not finished", None), ("--peer missing", "/nonexistent")):
     if name == "--peer of another point":
         o = setup()

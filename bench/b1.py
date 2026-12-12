@@ -190,8 +190,9 @@ def peer_window(system, point, peer):
     path = f"{peer}/runs.jsonl"
     runs = [json.loads(x) for x in open(path)] if os.path.exists(path) else []
     step = b2.plan(runs)
-    if not runs or any(x["system"] == system or x["point"] != point for x in runs) or step[0] != "done" \
-            or not step[1]:
+    other = {"snc", "postgres"} - {system}
+    if not runs or any(x["system"] not in other or x["point"] != point for x in runs) \
+            or len({x.get("config") for x in runs}) != 1 or step[0] != "done" or not step[1]:
         return None
     return b2.window(step[1])
 
@@ -221,6 +222,10 @@ def session_runs(system, point, config, s, session, deadline, report, runs_path,
         finish(1)
     if shared:
         say(f"confirmation window at least {shared} s, from {peer}")
+        if any(x["kind"] == "confirm" and x["seconds"] < shared for x in runs):
+            say(f"INCOMPLETE: runs.jsonl holds confirmation runs shorter than {shared} s; rerun the confirmations in a "
+                "new scratch holding only the bisection records")
+            finish(1)
     last = runs[-1]["wall_s"] - runs[-1]["seconds"] if runs else 300
     cap = int(os.environ.get("B1_MAX_RUNS", 0)) if TEST else 0
     done = 0
