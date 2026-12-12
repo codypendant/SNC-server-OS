@@ -30,6 +30,9 @@ Run: `python3 repro.py cxx BUILD/snc_server existence`, `python3 repro.py rust r
 | Rust `snc_rs_server` | none 3/3 (all withheld) | none 3/3 (all withheld) | n/a (no admission) |
 | Rust `Shard` API | **violation** | **violation** (`BadArgs` v1, `UnknownOp` released) | n/a |
 
+- C++ with the U-7 fix (branch `claude/u7-cxx-*`, not merged until B1 closes): refusal, existence and overload each
+  20/20 "no probe answered from state the crash lost"; overload's O1, O2 and O3 are all `E_OVERLOADED` version 0.
+  Output: [output-cxx-fix.txt](output-cxx-fix.txt).
 - After the Rust U-7 fix (later than this table): `cargo run --release --example u7_refusal` reports no violation,
   P1, P2, E1 and E2 stay pending until the crash; `rust/tests/u7.rs` pins it.
 - The default read (P3) is withheld in every engine: the freeze really held the write back.

@@ -251,7 +251,6 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     let mut versions: Vec<u64> = Vec::new();
     let missing = (ObjectId::new(0xdead, 1), ObjectId::new(0xdead, 1));
     let mut counts: HashMap<(Status, u16), u64> = HashMap::new();
-    let mut cxx_undurable_refusals = 0u64;
     for step in 0..steps {
         let r = generate(&mut rng, handles.len(), &versions);
         let (ct, rt) = r.handle.map_or(missing, |h| handles[h]);
@@ -264,16 +263,13 @@ fn same_operations_same_answers_as_the_cxx_engine() {
         let b = rs.wait(p);
         let (a_id, b_id) = (a.id, b.id);
         *counts.entry((b.status, b.app_code)).or_default() += 1;
-        // Refusals: the C++ engine still answers them at once from undurable state (U-7, fixed only
-        // after B1), so its flag is not compared; Rust's is checked against the rule instead. E_NOT_FOUND
-        // waits only while a tombstone remains, which depends on group-commit timing.
-        let check_durable = a.status == Status::Ok && waited(&r);
-        if a.status != Status::Ok && a.status != Status::NotFound && r.kind != CREATE {
-            let lazy = r.opts.allow_undurable || (r.opts.durability == Durability::Applied && mutates(&r));
-            if !lazy {
-                assert!(b.durable, "step {step}: a refusal after the lookup waits (R-U7-1): {b:?}");
-            }
-            cxx_undurable_refusals += u64::from(!lazy && !a.durable);
+        // A refusal after the lookup waits (R-U7-1) unless opted out, and then both engines say durable.
+        // An opted-out one, and E_NOT_FOUND on a tombstone, depend on group-commit timing.
+        let refusal = a.status != Status::Ok && a.status != Status::NotFound && r.kind != CREATE;
+        let lazy = r.opts.allow_undurable || (r.opts.durability == Durability::Applied && mutates(&r));
+        let check_durable = if a.status == Status::Ok { waited(&r) } else { refusal && !lazy };
+        if check_durable && refusal {
+            assert!(b.durable, "step {step}: a refusal after the lookup waits (R-U7-1): {b:?}");
         }
         let (na, nb) = (norm(a, check_durable), norm(b, check_durable));
         assert_eq!(
@@ -296,9 +292,6 @@ fn same_operations_same_answers_as_the_cxx_engine() {
         }
     }
     eprintln!("{steps} steps, {} objects created, outcomes {counts:?}", handles.len());
-    eprintln!(
-        "U-7: {cxx_undurable_refusals} C++ refusals after the lookup flagged not durable (C++ still answers them at once)"
-    );
     assert!(counts.len() >= 8, "the generator reached too few outcomes: {counts:?}");
 
     // A durable write on both: every earlier write is durable too (C2), so nothing applied-only

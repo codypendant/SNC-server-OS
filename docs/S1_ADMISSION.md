@@ -30,6 +30,12 @@ S1 makes admission resource-specific:
   validation and before their first change. R1 refuses when the op's
   worst-case WAL bytes would exceed the WAL buffer budget, or its waiter
   bytes the waiter budget.
+  **Amended by M-U7** (`docs/U7_REFUSAL_DURABILITY.md` 5.1, accepted as
+  design direction 2026-12-11, `docs/handoff/U7_Owner_Decision.md`): for
+  client mutations and deletes the check now runs before the object lookup,
+  after the session replay and serving checks, from the op's static worst
+  case, so a refusal says nothing about the object and every later reply can
+  wait. Creates already admitted before touching any object.
 - **Unchanged:**
   - `kEmitBacklog` stays 1,024.
   - The wire status of every refusal stays E_OVERLOADED.
