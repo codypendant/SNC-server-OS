@@ -407,8 +407,11 @@ Unresolved (from two independent reviews, none a reuse with a correct authority)
 - Authority rollback or replacement is caught only when the directory holds evidence above the block it gets (F9 stays
   the guard). The authority's identity is not recorded in the directory, so two members configured with different
   authorities, or a move from `--witness` to `--control` (both machines start at 2^32), are caught only that way.
-- Static `--cluster` members with no replication and no authority still mint from their own counters, so two groups'
-  leases can overlap; this predates L1 (`docs/CONTROL_PLANE.md` section 11 assumes cluster-wide leases).
+- Closed by L1-C (Codex review of #269): a node of a multi-group cluster (`--cluster` with two or more groups, on disk
+  or in memory) is refused without the authority, and an in-memory node with one takes a block too; before, two groups
+  minted from their own counters and could mint one ID twice once a slot moved. `test_lease_authority cluster` (refused
+  both ways; with blocks, two groups' leases are disjoint; each check's removal fails it). A single-group cluster and a
+  standalone node keep their own counter: no slot can move to another group.
 - A standby's shards hold a lease from `next_lease`, which may lie in another node's block; nothing mints there
   (creates, sessions and slot state are refused on a standby), but that is read, not tested before `set_replication`.
 - A promotion refused by the replicated-ID check has already stopped taking records (`stop_standby`); only an

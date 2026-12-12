@@ -101,6 +101,7 @@ Engine::Config config(const std::string& dir, u16 port = 1) {
     c.cluster.push_back(grp);
   }
   c.group_id = 0;
+  c.lease_blocks = snc::test::lease_blocks;
   return c;
 }
 

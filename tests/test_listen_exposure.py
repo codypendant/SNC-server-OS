@@ -207,7 +207,8 @@ def l1_defaults(work):
         l0, l1, c0, c1 = free_ports(4, span=2)
         cluster = f"127.0.0.1:{l0}:1:{c0},127.0.0.1:{l1}:1:{c1}"
         pr.start("member", [SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster,
-                            "--group", 0, "--member", 0, "--links-generation-file", f"{work}/gen"])
+                            "--group", 0, "--member", 0, "--links-generation-file", f"{work}/gen",
+                            "--leases", f"127.0.0.1:{w}"])
         expect_bound([l0, c0], "127.0.0.1", "cluster member link/data")
         expect_bound([w], "127.0.0.1", "witness")
         assert "loopback only" in pr.log("primary"), pr.log("primary")
@@ -298,31 +299,39 @@ def l3_audit(work):
 
 def l4_refusals(work):
     other = other_address()
-    l0, l1, c0, c1 = free_ports(4, span=2)
+    l0, l1, c0, c1, w = free_ports(5, span=2)
     cluster = f"192.0.2.77:{l0}:1:{c0},127.0.0.1:{l1}:1:{c1}"
-    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
-                        "--member", 0, "--links-generation-file", f"{work}/gen"])
-    assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
-    # The same map with the address given (or 0.0.0.0) is not refused for it.
-    pr = Procs(work)
+    leases = Procs(work)
     try:
-        pr.start("open", [SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
-                          "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "0.0.0.0"])
-        expect_bound([c0, l0], "0.0.0.0", "member with --host 0.0.0.0")
+        leases.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w4.state", "--new-state", 1])
+        expect_bound([w], "127.0.0.1", "lease witness")
+        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
+                            "--member", 0, "--links-generation-file", f"{work}/gen", "--leases", f"127.0.0.1:{w}"])
+        assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
+        # The same map with the address given (or 0.0.0.0) is not refused for it.
+        pr = Procs(work)
+        try:
+            pr.start("open", [SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
+                              "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "0.0.0.0",
+                              "--leases", f"127.0.0.1:{w}"])
+            expect_bound([c0, l0], "0.0.0.0", "member with --host 0.0.0.0")
+        finally:
+            pr.stop()
+        # An explicit --host 127.0.0.1 is refused the same way (no listener
+        # would serve the map's address).
+        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
+                            "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "127.0.0.1",
+                            "--leases", f"127.0.0.1:{w}"])
+        assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
+        # The bind must serve the map address exactly: 127.0.0.2 is loopback,
+        # but a socket on 127.0.0.1 refuses it; and a different --host (QA 2).
+        for host_args, addr in (([], "127.0.0.2"), (["--host", "127.0.0.1"], "192.0.2.77")):
+            m = f"{addr}:{l0}:1:{c0},127.0.0.1:{l1}:1:{c1}"
+            rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", m, "--group", 0,
+                                "--member", 0, "--links-generation-file", f"{work}/gen", "--leases", f"127.0.0.1:{w}"] + host_args)
+            assert rc == 2 and f"--host {addr}" in out, (addr, rc, out)
     finally:
-        pr.stop()
-    # An explicit --host 127.0.0.1 is refused the same way (no listener
-    # would serve the map's address).
-    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
-                        "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "127.0.0.1"])
-    assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
-    # The bind must serve the map address exactly: 127.0.0.2 is loopback,
-    # but a socket on 127.0.0.1 refuses it; and a different --host (QA 2).
-    for host_args, addr in (([], "127.0.0.2"), (["--host", "127.0.0.1"], "192.0.2.77")):
-        m = f"{addr}:{l0}:1:{c0},127.0.0.1:{l1}:1:{c1}"
-        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", m, "--group", 0,
-                            "--member", 0, "--links-generation-file", f"{work}/gen"] + host_args)
-        assert rc == 2 and f"--host {addr}" in out, (addr, rc, out)
+        leases.stop()
     # Peers on another machine that dial back (QA 2), each refused on loopback.
     (adm,) = free_ports(1)
     for extra, word in ((["--admin-port", adm, "--witness", "192.0.2.77:1"], "--witness"),
@@ -358,10 +367,16 @@ def l4_refusals(work):
     assert rc == 2 and "data directory" in out, (rc, out)
     # A map that names this node by a name resolving to loopback is not
     # refused (node links resolve names; QA 1 and 3).
-    l2, l3, c2, c3 = free_ports(4, span=2)
-    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c2, "--cluster",
-                        f"localhost:{l2}:1:{c2},127.0.0.1:{l3}:1:{c3}", "--group", 0, "--member", 0,
-                        "--links-generation-file", f"{work}/gen2"], timeout=3)
+    l2, l3, c2, c3, w2 = free_ports(5, span=2)
+    leases = Procs(work)
+    try:
+        leases.start("witness2", [WITNESS, "--port", w2, "--state", f"{work}/w5.state", "--new-state", 1])
+        expect_bound([w2], "127.0.0.1", "lease witness")
+        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c2, "--cluster",
+                            f"localhost:{l2}:1:{c2},127.0.0.1:{l3}:1:{c3}", "--group", 0, "--member", 0,
+                            "--links-generation-file", f"{work}/gen2", "--leases", f"127.0.0.1:{w2}"], timeout=3)
+    finally:
+        leases.stop()
     assert rc is None, (rc, out)
     if other:
         a, b, c = free_ports(3)

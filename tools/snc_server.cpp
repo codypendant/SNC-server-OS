@@ -92,8 +92,9 @@
 // witness when its standby is back in sync. --witness takes a comma-separated
 // list of replicated witnesses; each request goes to the first that
 // answers; mint leases then come in blocks from them, or from the snc_witness
-// processes --leases names (without --control, a replicated node needs one
-// of the two; docs/AFR_LEASE_REUSE.md 7.4). --standby-reads lets a standby
+// processes --leases names (without --control, a replicated node or a
+// member of a multi-group --cluster needs one of the two;
+// docs/AFR_LEASE_REUSE.md 7.4, 7.6). --standby-reads lets a standby
 // serve reads under leases from its sync primary (E_STALE without one).
 // --rejoin (with --space-uuid): a node started as primary first asks the
 // other node of its pair; if that one is now the primary, the node moves

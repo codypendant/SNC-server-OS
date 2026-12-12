@@ -172,6 +172,7 @@ Totals totals(Engine& eng, std::map<ObjectID, i64>* balance = nullptr) {
   if (nd.control.empty()) {
     c.cluster = cluster(nd.port_base);
     c.group_id = static_cast<u16>(nd.id);
+    c.lease_blocks = snc::test::lease_blocks;
   } else {
     control::Members ms;
     CHECK(control::parse_members(nd.control, ms));

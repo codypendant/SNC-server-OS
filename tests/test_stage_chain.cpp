@@ -35,6 +35,7 @@
 #include <tuple>
 
 #include "check.h"
+#include "harness.h"
 #include "snc/cluster.h"
 #include "snc/snc.h"
 #include "snc/types/account.h"
@@ -71,6 +72,7 @@ Engine::Config config(const std::string& dir, const Opts& o) {
     c.cluster.push_back(grp);
   }
   c.group_id = 0;
+  c.lease_blocks = snc::test::lease_blocks;
   return c;
 }
 

@@ -63,6 +63,7 @@ sys.argv = [sys.argv[0], BUILD]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_fail_closed as fc  # noqa: E402
 import test_baseline_move as tbm  # noqa: E402
+import witness_state  # noqa: E402
 
 START = 1000000
 
@@ -332,13 +333,14 @@ def x33(work):
     gone it starts, and its incarnations are above every one the first
     allocated (PR #95 review item 1; design 2.1)."""
     gen = f"{work}/links_generation"
-    (l0, l1, c0, c1) = fc.free_ports(4, span=2)
+    (l0, l1, c0, c1, lw) = fc.free_ports(5, span=2)
     cluster = f"127.0.0.1:{l0}:2:{c0},127.0.0.1:{l1}:2:{c1}"
-    procs = []
+    procs = [subprocess.Popen(witness_state.lease_authority(BUILD, str(lw), f"{work}/lease"),
+                              stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)]
 
     def start(name, group, port):
         args = [f"{BUILD}/snc_server", "--shards", "2", "--objects", "1000", "--port", str(port), "--cluster", cluster,
-                "--group", str(group), "--member", "0", "--links-generation-file", gen]
+                "--group", str(group), "--member", "0", "--links-generation-file", gen, "--leases", f"127.0.0.1:{lw}"]
         p = subprocess.Popen(args, stdout=open(f"{work}/{name}.log", "a"), stderr=subprocess.STDOUT)
         procs.append(p)
         return p

@@ -396,6 +396,49 @@ void promotion_in_block() {
   std::printf("promotion into a block holding a replicated ID: refused, term unchanged\n");
 }
 
+// L1-C: once slots can move between groups, two groups minting from their
+// own counters can mint one ID twice (docs/CONTROL_PLANE.md section 11). A
+// node of a multi-group cluster is refused without the authority, on disk
+// and in memory; with it, the two groups mint from disjoint blocks.
+void cluster() {
+  const u16 base = free_ports(20000, 32000, 4);
+  const std::string d = tmp(), gens = tmp();
+  auto member = [&](u16 group, bool on_disk, bool blocks) {
+    Engine::Config c = config(on_disk ? d : "", true, blocks);
+    for (u16 g = 0; g < 2; ++g) {
+      ClusterGroup grp;
+      grp.n_shards = kShards;
+      grp.members.push_back({"127.0.0.1", static_cast<u16>(base + g), static_cast<u16>(base + 2 + g)});
+      c.cluster.push_back(grp);
+    }
+    c.group_id = group;
+    if (!on_disk) c.links_generation_file = gens + "/g" + std::to_string(group);
+    return c;
+  };
+  const char* kCluster = "multi-group cluster";
+  CHECK(start_refused(member(0, true, false), "two groups, on disk, no authority", kCluster));
+  CHECK(start_refused(member(0, false, false), "two groups, in memory, no authority", kCluster));
+  CHECK(!read_superblock(d));
+  Engine a(member(0, false, true)), b(member(1, false, true));
+  a.start();
+  b.start();
+  constexpr u64 kLease = (u64{1} << 56) - 1;
+  u64 la[kShards], lb[kShards];
+  for (u16 s = 0; s < kShards; ++s) {
+    la[s] = good(a, s).hi & kLease;
+    lb[s] = good(b, s).hi & kLease;
+  }
+  for (u16 s = 0; s < kShards; ++s) {
+    CHECK(la[s] >= kFirstBlockLease && lb[s] >= kFirstBlockLease);
+    for (u16 t = 0; t < kShards; ++t) CHECK(la[s] != lb[t]);
+  }
+  a.stop();
+  b.stop();
+  rm(d);
+  rm(gens);
+  std::printf("cluster: two groups refused without the authority; with it, disjoint leases\n");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -407,6 +450,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "authority") authority_faults();
   if (only.empty() || only == "promotion") promotion();
   if (only.empty() || only == "promotion_in_block") promotion_in_block();
+  if (only.empty() || only == "cluster") cluster();
   std::printf("test_lease_authority: OK\n");
   return 0;
 }

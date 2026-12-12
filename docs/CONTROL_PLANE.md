@@ -246,7 +246,9 @@ does not start as a primary and is not promoted (the standby stays a
 standby; the witnesses ask again). `snc_server` takes blocks from the
 control members, else `--leases`, else the `--witness` quorum. Without
 `lease_blocks` leases come from the space's own counter, and only for a
-standalone node whose directory never minted from blocks.
+standalone node, or a single-group cluster, whose directory never minted
+from blocks: a node of a multi-group cluster is refused, on disk or in
+memory, since its slots can move to a group minting from the same counter.
 
 The original analysis:
 

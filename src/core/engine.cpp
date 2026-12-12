@@ -679,10 +679,20 @@ void Engine::start_() {
       if (CPU_ISSET(c, &set)) process_cpus_.push_back(c);
     }
   }
+  // Once slots can move between groups, a lease two groups mint from can
+  // name one object twice (docs/CONTROL_PLANE.md section 11).
+  if (!cfg_.lease_blocks && cfg_.cluster.size() > 1) {
+    throw std::runtime_error("a node of a multi-group cluster mints only from lease blocks, and none are configured");
+  }
   if (cfg_.data_dir.empty()) {
-    // In-memory mode: no WAL, every state is durable at once. Leases repeat
-    // across processes, which is harmless because nothing persists.
-    // Node links need a links generation from somewhere (D.2, 2.1).
+    // In-memory mode: no WAL, every state is durable at once. Without
+    // blocks, leases repeat across processes, harmless in one group because
+    // nothing persists. Node links need a links generation from somewhere
+    // (D.2, 2.1).
+    if (cfg_.lease_blocks) {
+      u64 hi = 0;
+      take_lease_block(cfg_.runtime.n_shards, state_->hooks.lease_base, hi);
+    }
     if (!cfg_.cluster.empty()) open_links_generation_(/*fresh=*/true);
     rt_->start();
     running_ = true;
