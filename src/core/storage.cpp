@@ -691,6 +691,7 @@ u64 WalStream::append(RecType type, u32 type_id, const ObjectID& id, u64 version
   active_len_ += size;
   if (active_len_ > stats_.active_bytes_peak) stats_.active_bytes_peak = active_len_;
   active_last_lsn_ = lsn;
+  group_open_ = flags & kRecGroupNext;
   ++stats_.records;
   stats_.record_bytes += size;
   return lsn;
@@ -710,6 +711,7 @@ bool WalStream::append_raw(const u8* rec) {
   active_len_ += h.total_len;
   if (active_len_ > stats_.active_bytes_peak) stats_.active_bytes_peak = active_len_;
   active_last_lsn_ = h.lsn;
+  group_open_ = h.flags & kRecGroupNext;
   ++stats_.records;
   stats_.record_bytes += h.total_len;
   return true;
@@ -719,6 +721,10 @@ bool WalStream::poll(u64 now_ns, bool force) {
   if (!inflight_ && active_len_ > 0 &&
       (force || active_len_ >= cfg_.flush_bytes ||
        now_ns - active_since_ns_ >= u64{cfg_.group_commit_us} * 1000)) {
+    if (group_open_) {
+      storage_fatal("WAL stream " + std::to_string(stream_) + ": flush inside an atomic group (LSN " +
+                    std::to_string(active_last_lsn_) + " continues)");
+    }
     start_flush();
   }
   return active_len_ > 0;

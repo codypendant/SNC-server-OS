@@ -116,7 +116,9 @@ StreamScan scan_stream(const std::string& data_dir, u16 stream, u64 from_lsn, co
 // disk. Returns false, possibly after delivering some, if the range is not
 // all there (a segment was deleted, a gap, or an atomic group that
 // scan_stream drops): the caller cannot use it. Records are delivered under
-// scan_stream's group rule, whole groups only.
+// scan_stream's group rule, but a range that starts or ends inside a group
+// delivers part of it: callers pass group boundaries (flush boundaries, which
+// WalStream::poll keeps at group ends).
 // fn returns false to stop: the read ends there (no further record, no
 // further segment read) and returns false. stop, if set, is polled before
 // each segment and while skipping records ahead of from_lsn, so a cancelled
@@ -244,6 +246,7 @@ class WalStream {
 
   // Call once per loop iteration. Starts a flush when due. Returns true while
   // unflushed records exist, so the loop keeps polling instead of sleeping.
+  // Fail-stop if a flush would start inside an atomic group (AFR-R-33).
   bool poll(u64 now_ns, bool force);
 
   u64 durable_lsn() const { return durable_lsn_; }
@@ -311,6 +314,7 @@ class WalStream {
   u64 flushing_last_lsn_ = 0;
   u32 flushing_len_ = 0;
   bool inflight_ = false;
+  bool group_open_ = false;  // the last record appended continues into the next
   u64 flush_start_ns_ = 0;
 
   Stats stats_;

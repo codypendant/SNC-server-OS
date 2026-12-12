@@ -664,6 +664,60 @@ void t6b_regrown_stream() {
   std::printf("T6b: a stream added back after a shard-count change forks again at LSN 1\n");
 }
 
+// Catch-up endpoints (Codex re-review): read_stream_range delivers part of a
+// group for a range cut inside it, so the WAL never flushes inside a group.
+void t13_group_endpoints() {
+  const std::string dir = fresh_dir("t13");
+  put_segment(dir, 1, build_segment(1, {{{1, false, 40}, {2, true, 300}, {3, false, 40}}}).bytes);
+  CHECK((read_range(dir, 3, 4).lsns == std::vector<u64>{3}));
+  CHECK((read_range(dir, 1, 3).lsns == std::vector<u64>{1, 2}));
+  rm_rf(dir);
+
+  const std::string wdir = fresh_dir("t13w");
+  WalConfig wc;
+  wc.data_dir = wdir;
+  wc.uuid = kUuid;
+  wc.segment_bytes = 1u << 20;
+  wc.sync = false;
+  wc.direct = false;
+  const u8 payload[16] = {};
+  auto [code, err] = in_child(wdir, [&] {
+    WalStream w(wc, 0, 1);
+    w.append(RecType::UPDATE, 300, ObjectID{1, 1}, 1, 1, payload, sizeof(payload), kRecGroupNext);
+    w.poll(sri_now_ns(), /*force=*/true);
+  });
+  CHECK(code != 0);
+  CHECK(err.find("flush inside an atomic group (LSN 1 continues)") != std::string::npos);
+  rm_rf(wdir);
+  const Built raw = build_segment(1, {{{1, true, 40}, {2, false, 40}}});
+  auto [code1, err1] = in_child(wdir, [&] {
+    WalStream w(wc, 0, 1);
+    CHECK(w.append_raw(raw.bytes.data() + raw.offs[0]));  // as a standby installs it
+    w.poll(sri_now_ns(), /*force=*/true);
+  });
+  CHECK(code1 != 0);
+  CHECK(err1.find("flush inside an atomic group (LSN 1 continues)") != std::string::npos);
+  rm_rf(wdir);
+
+  const std::string wdir2 = fresh_dir("t13w2");
+  wc.data_dir = wdir2;
+  auto [code2, err2] = in_child(wdir2, [&] {
+    WalStream w(wc, 0, 1);
+    w.on_flush = [](void*, const u8*, u32, u64 first, u64 last) {
+      std::fprintf(stderr, "chunk %llu-%llu\n", (unsigned long long)first, (unsigned long long)last);
+      std::_Exit(0);  // no runtime here to write it
+    };
+    w.append(RecType::UPDATE, 300, ObjectID{1, 1}, 1, 1, payload, sizeof(payload), kRecGroupNext);
+    w.append(RecType::UPDATE, 300, ObjectID{1, 2}, 1, 1, payload, sizeof(payload));
+    w.poll(sri_now_ns(), /*force=*/true);
+    std::_Exit(4);
+  });
+  CHECK_EQ(code2, 0);
+  CHECK(err2 == "chunk 1-2\n");
+  rm_rf(wdir2);
+  std::printf("T13: a range cut inside a group delivers part of it; the WAL refuses to flush inside one\n");
+}
+
 int main() {
   register_type();
   t1_storage();
@@ -672,6 +726,7 @@ int main() {
   t6b_regrown_stream();
   t9_crash_window();
   t10_migration();
+  t13_group_endpoints();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }
