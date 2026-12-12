@@ -183,7 +183,9 @@ inline std::atomic<u64>* lease_counter() {
   return static_cast<std::atomic<u64>*>(m);
 }
 inline const bool kLeaseCounterMapped = lease_counter() != nullptr;
-inline bool lease_blocks(u64 want, u64& lo, u64& hi) {
+inline constexpr u64 kLeaseAuthority = 0x7e57a07e;
+inline bool lease_blocks(u64 want, u64& lo, u64& hi, u64& authority) {
+  authority = kLeaseAuthority;
   const u64 count = std::max<u64>(want, 1024);
   lo = kFirstBlockLease + lease_counter()->fetch_add(count);
   hi = lo + count;

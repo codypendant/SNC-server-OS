@@ -273,6 +273,14 @@ class Cluster:
                            (["--placement-v2"] if self.v2 else []) + ["init", "--nodes", node_list,
                             "--groups", groups_arg], capture_output=True, text=True)
         assert r.returncode == 0, r.stdout + r.stderr
+        # Every node of a cluster of two or more groups names its one lease
+        # authority (docs/AFR_LEASE_REUSE.md 7.7).
+        self.lease_authority = None
+        if groups > 1 and self.bin == BUILD:
+            r = subprocess.run([f"{self.bin}/snc_ctl", "--control", self.control, "lease-authority"],
+                               capture_output=True, text=True)
+            assert r.returncode == 0, r.stdout + r.stderr
+            self.lease_authority = r.stdout.strip()
         for g in range(groups):
             self.start(2 * g + 2, standby_of=2 * g + 1)
             wait(lambda: self.role(2 * g + 2) == "s", f"standby {2 * g + 2} up")
@@ -341,6 +349,8 @@ class Cluster:
             # (docs/SYNC_READINESS.md). A standby ignores the flag until
             # promoted.
             args += ["--witness", self.control]
+        if self.lease_authority and (bin_dir or self.bin) == BUILD:
+            args += ["--lease-authority", self.lease_authority]
         args += list(extra)
         self.server[k] = subprocess.Popen(args, stdout=open(f"{self.work}/n{k}.log", "a"), stderr=subprocess.STDOUT)
         self.procs.append(self.server[k])

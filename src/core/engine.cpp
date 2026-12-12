@@ -681,8 +681,8 @@ void Engine::start_() {
   }
   // Once slots can move between groups, a lease two groups mint from can
   // name one object twice (docs/CONTROL_PLANE.md section 11).
-  if (!cfg_.lease_blocks && cfg_.cluster.size() > 1) {
-    throw std::runtime_error("a node of a multi-group cluster mints only from lease blocks, and none are configured");
+  if ((!cfg_.lease_blocks || cfg_.lease_authority == 0) && cfg_.cluster.size() > 1) {
+    throw std::runtime_error("a node of a multi-group cluster mints only from lease blocks of the one named lease authority");
   }
   if (cfg_.data_dir.empty()) {
     // In-memory mode: no WAL, every state is durable at once. Without
@@ -1082,7 +1082,7 @@ void Engine::recover() {
     }
   } else if (!standby_()) {
     u64 lo = 0, hi = 0;
-    take_lease_block(n, lo, hi);
+    sb_.lease_authority = take_lease_block(n, lo, hi);
     sb_.lease_lo = lo;
     sb_.lease_hi = hi;
     sb_.next_lease = lo;
@@ -1387,7 +1387,7 @@ double Engine::promote() {
   }
   // 0. A fresh lease block first: without one, nothing has changed yet.
   u64 block_lo = 0, block_hi = 0;
-  take_lease_block(n, block_lo, block_hi);
+  const u64 authority = take_lease_block(n, block_lo, block_hi);
   // The synced map, adopted (a commit that already happened makes the
   // slot foreign here; its arrival decides the proof).
   if (barrier) update_placement(barrier->slots, barrier->epoch, &barrier->arrived);
@@ -1418,6 +1418,7 @@ double Engine::promote() {
   {
     std::unique_lock<std::mutex> g;
     if (seed_) g = std::unique_lock<std::mutex>(seed_->mu);
+    sb_.lease_authority = authority;
     sb_.lease_lo = block_lo;
     sb_.lease_hi = block_hi;
     sb_.next_lease = base + n;
@@ -1975,15 +1976,24 @@ void Engine::debug_stage_point(int phase, u32 unit) {
   std::this_thread::sleep_for(std::chrono::milliseconds(d.hold_ms));
 }
 
-void Engine::take_lease_block(u16 n, u64& lo, u64& hi) {
-  if (!cfg_.lease_blocks || !cfg_.lease_blocks(n, lo, hi) || hi <= lo || hi - lo < n || lo < kFirstBlockLease ||
-      hi > (u64{1} << 56)) {
+u64 Engine::take_lease_block(u16 n, u64& lo, u64& hi) {
+  u64 authority = 0;
+  if (!cfg_.lease_blocks || !cfg_.lease_blocks(n, lo, hi, authority) || hi <= lo || hi - lo < n ||
+      lo < kFirstBlockLease || hi > (u64{1} << 56)) {
     throw std::runtime_error("no mint lease block from the lease authority");
+  }
+  if (authority == 0) throw std::runtime_error("the lease authority has no identity");
+  if (cfg_.lease_authority != 0 && authority != cfg_.lease_authority) {
+    throw std::runtime_error("the lease authority is not the one this cluster names");
+  }
+  if (sb_.lease_authority != 0 && authority != sb_.lease_authority) {
+    throw std::runtime_error("the lease authority is not the one this directory took blocks from");
   }
   // Below what this directory already used: another authority, or one rolled back.
   if (lo < std::max(sb_.lease_hi, sb_.next_lease)) {
     throw std::runtime_error("the lease authority gave a block below one this directory used");
   }
+  return authority;
 }
 
 void Engine::withdraw() {

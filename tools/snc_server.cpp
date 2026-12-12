@@ -21,7 +21,7 @@
 //                   [--ckpt-io legacy|dsync] [--ckpt-window N] [--ckpt-sync-tokens K]
 //                   [--rejoin STANDBY_PORT,PEER_HOST:ADMIN,PEER_HOST:SEED]
 //                   [--cluster GROUP,GROUP,... --group G [--member M]]
-//                   [--control HOST:PORT,... --node-id N] [--leases HOST:PORT,...]
+//                   [--control HOST:PORT,... --node-id N] [--leases HOST:PORT,...] [--lease-authority ID]
 //
 // --move-units (docs/MIGRATION_STAGING.md 18): a stage request for a slot
 // moving here runs as a chain of shard tasks of about --move-unit-us
@@ -94,7 +94,10 @@
 // answers; mint leases then come in blocks from them, or from the snc_witness
 // processes --leases names (without --control, a replicated node or a
 // member of a multi-group --cluster needs one of the two;
-// docs/AFR_LEASE_REUSE.md 7.4, 7.6). --standby-reads lets a standby
+// docs/AFR_LEASE_REUSE.md 7.4, 7.6). --lease-authority (hex, from
+// `snc_ctl --control ... lease-authority`) names the cluster's one lease
+// authority: required in a cluster of two or more groups, refused blocks
+// from any other (7.7). --standby-reads lets a standby
 // serve reads under leases from its sync primary (E_STALE without one).
 // --rejoin (with --space-uuid): a node started as primary first asks the
 // other node of its pair; if that one is now the primary, the node moves
@@ -635,6 +638,14 @@ int main(int argc, char** argv) {
       }
       if (k == "--witness") cfg.replica_degrade_gated = true;
     }
+    else if (k == "--lease-authority") {
+      const std::string v = val();
+      if (v.empty() || v.size() > 16 || v.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos ||
+          (cfg.lease_authority = std::stoull(v, nullptr, 16)) == 0) {
+        std::fprintf(stderr, "--lease-authority takes the authority's ID (hex)\n");
+        return 2;
+      }
+    }
     else if (k == "--rejoin") {
       // --rejoin STANDBY_PORT,PEER_HOST:ADMIN,PEER_HOST:SEED
       std::istringstream in(val());
@@ -730,9 +741,9 @@ int main(int argc, char** argv) {
   }
   if (lease_members.empty()) lease_members = witnesses;
   if (!cfg.lease_blocks && !lease_members.empty()) {
-    cfg.lease_blocks = [lease_members](u64 want, u64& lo, u64& hi) {
+    cfg.lease_blocks = [lease_members](u64 want, u64& lo, u64& hi, u64& authority) {
       const ha::Caller tag("lease_blocks");
-      return control::take_leases(lease_members, want, lo, hi);
+      return control::take_leases(lease_members, want, lo, hi, authority);
     };
   }
 

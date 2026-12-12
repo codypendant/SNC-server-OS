@@ -73,6 +73,7 @@ Engine::Config config(const std::string& dir, const Opts& o) {
   }
   c.group_id = 0;
   c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   return c;
 }
 

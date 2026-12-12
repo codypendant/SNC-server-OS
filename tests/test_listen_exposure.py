@@ -54,6 +54,8 @@ import sys
 import tempfile
 import time
 
+import witness_state
+
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SERVER = os.path.join(BUILD, "snc_server")
 WITNESS = os.path.join(BUILD, "snc_witness")
@@ -208,7 +210,7 @@ def l1_defaults(work):
         cluster = f"127.0.0.1:{l0}:1:{c0},127.0.0.1:{l1}:1:{c1}"
         pr.start("member", [SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster,
                             "--group", 0, "--member", 0, "--links-generation-file", f"{work}/gen",
-                            "--leases", f"127.0.0.1:{w}"])
+                            "--leases", f"127.0.0.1:{w}", "--lease-authority", witness_state.authority_id(BUILD, w)])
         expect_bound([l0, c0], "127.0.0.1", "cluster member link/data")
         expect_bound([w], "127.0.0.1", "witness")
         assert "loopback only" in pr.log("primary"), pr.log("primary")
@@ -305,15 +307,16 @@ def l4_refusals(work):
     try:
         leases.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w4.state", "--new-state", 1])
         expect_bound([w], "127.0.0.1", "lease witness")
+        la = ["--lease-authority", witness_state.authority_id(BUILD, w)]
         rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
-                            "--member", 0, "--links-generation-file", f"{work}/gen", "--leases", f"127.0.0.1:{w}"])
+                            "--member", 0, "--links-generation-file", f"{work}/gen", "--leases", f"127.0.0.1:{w}"] + la)
         assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
         # The same map with the address given (or 0.0.0.0) is not refused for it.
         pr = Procs(work)
         try:
             pr.start("open", [SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
                               "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "0.0.0.0",
-                              "--leases", f"127.0.0.1:{w}"])
+                              "--leases", f"127.0.0.1:{w}"] + la)
             expect_bound([c0, l0], "0.0.0.0", "member with --host 0.0.0.0")
         finally:
             pr.stop()
@@ -321,14 +324,14 @@ def l4_refusals(work):
         # would serve the map's address).
         rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
                             "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "127.0.0.1",
-                            "--leases", f"127.0.0.1:{w}"])
+                            "--leases", f"127.0.0.1:{w}"] + la)
         assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
         # The bind must serve the map address exactly: 127.0.0.2 is loopback,
         # but a socket on 127.0.0.1 refuses it; and a different --host (QA 2).
         for host_args, addr in (([], "127.0.0.2"), (["--host", "127.0.0.1"], "192.0.2.77")):
             m = f"{addr}:{l0}:1:{c0},127.0.0.1:{l1}:1:{c1}"
             rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", m, "--group", 0,
-                                "--member", 0, "--links-generation-file", f"{work}/gen", "--leases", f"127.0.0.1:{w}"] + host_args)
+                                "--member", 0, "--links-generation-file", f"{work}/gen", "--leases", f"127.0.0.1:{w}"] + la + host_args)
             assert rc == 2 and f"--host {addr}" in out, (addr, rc, out)
     finally:
         leases.stop()
@@ -374,7 +377,8 @@ def l4_refusals(work):
         expect_bound([w2], "127.0.0.1", "lease witness")
         rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c2, "--cluster",
                             f"localhost:{l2}:1:{c2},127.0.0.1:{l3}:1:{c3}", "--group", 0, "--member", 0,
-                            "--links-generation-file", f"{work}/gen2", "--leases", f"127.0.0.1:{w2}"], timeout=3)
+                            "--links-generation-file", f"{work}/gen2", "--leases", f"127.0.0.1:{w2}",
+                            "--lease-authority", witness_state.authority_id(BUILD, w2)], timeout=3)
     finally:
         leases.stop()
     assert rc is None, (rc, out)
@@ -416,11 +420,12 @@ def l5_control(work):
         r = subprocess.run([os.path.join(BUILD, "snc_ctl"), "--control", control, "init", "--nodes", nodes,
                             "--groups", groups], capture_output=True, text=True, timeout=30)
         assert r.returncode == 0, r.stdout + r.stderr
+        la = ["--lease-authority", witness_state.authority_id(BUILD, control)]
         pr.start("n1", [SERVER, "--objects", 1000, "--data-dir", f"{work}/n1", "--control", control, "--node-id", 1,
-                        "--admin-port", admin])
+                        "--admin-port", admin] + la)
         expect_bound([admin, client, link], "127.0.0.1", "--control node 1 admin/client/link")
         rc, out = run_exit([SERVER, "--objects", 1000, "--data-dir", f"{work}/n2", "--control", control,
-                            "--node-id", 2, "--admin-port", admin2], timeout=30)
+                            "--node-id", 2, "--admin-port", admin2] + la, timeout=30)
         assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
     finally:
         pr.stop()

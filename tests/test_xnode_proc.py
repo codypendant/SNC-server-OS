@@ -340,7 +340,8 @@ def x33(work):
 
     def start(name, group, port):
         args = [f"{BUILD}/snc_server", "--shards", "2", "--objects", "1000", "--port", str(port), "--cluster", cluster,
-                "--group", str(group), "--member", "0", "--links-generation-file", gen, "--leases", f"127.0.0.1:{lw}"]
+                "--group", str(group), "--member", "0", "--links-generation-file", gen, "--leases", f"127.0.0.1:{lw}",
+                "--lease-authority", witness_state.authority_id(BUILD, lw)]
         p = subprocess.Popen(args, stdout=open(f"{work}/{name}.log", "a"), stderr=subprocess.STDOUT)
         procs.append(p)
         return p

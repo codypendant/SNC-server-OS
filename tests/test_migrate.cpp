@@ -308,6 +308,15 @@ int node_main(const std::string& dir, u32 k, bool restart) {
     return 3;
   }
   control::apply(setup, ms, c);
+  // The cluster's lease authority, as an operator passes it to every node
+  // (snc_ctl lease-authority), asked once while the witnesses are up.
+  const std::string id_file = e.dir + "/lease_authority";
+  if (read_file(id_file).empty()) {
+    u64 id = 0;
+    CHECK(control::lease_authority_id(ms, id));
+    write_file(id_file, std::to_string(id));
+  }
+  c.lease_authority = std::stoull(read_file(id_file));
   CHECK_EQ(setup.group, g);
   CHECK_EQ(setup.member, m);
   c.placement_poll_ms = e.poll_ms;

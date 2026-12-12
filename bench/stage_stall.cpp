@@ -96,8 +96,10 @@ int main(int argc, char** argv) {
     c.cluster.push_back(grp);
   }
   c.group_id = 0;
-  c.lease_blocks = [](u64 want, u64& lo, u64& hi) {
+  c.lease_authority = 1;
+  c.lease_blocks = [](u64 want, u64& lo, u64& hi, u64& authority) {
     static u64 next = kFirstBlockLease;
+    authority = 1;
     lo = next;
     hi = next += want;
     return true;

@@ -243,33 +243,48 @@ std::string placement(std::istream& in) {
 }
 
 // Mint leases (docs/CONTROL_PLANE.md section 11), a third machine: its
-// body is "next N", the first lease never handed out. Blocks start at
-// 2^32, above any lease a space minted from its own counter before blocks.
-//   LEASES TAKE COUNT  -> BLOCK LO HI | NO <why>
+// body is "next N id X", N the first lease never handed out, X the
+// authority's permanent identity, chosen with its first round (a state
+// from before identities gets one at its next round: the same lineage,
+// named; docs/AFR_LEASE_REUSE.md 7.7). Blocks start at 2^32, above any
+// lease a space minted from its own counter before blocks.
+//   LEASES TAKE COUNT  -> BLOCK LO HI ID | NO <why>
+//   LEASES ID          -> ID X | NO <why>
 const std::string kLeases = "leases";
 constexpr u64 kLeaseLimit = (u64{1} << 56) - 1;
 
 std::string leases(std::istream& in) {
   std::string what;
   u64 count = 0;
-  if (!(in >> what >> count) || what != "TAKE" || count == 0 || count > (u64{1} << 32)) return "NO bad request";
-  u64 lo = 0;
+  if (!(in >> what) || (what == "TAKE" && (!(in >> count) || count == 0 || count > (u64{1} << 32))) ||
+      (what != "TAKE" && what != "ID")) {
+    return "NO bad request";
+  }
+  u64 lo = 0, id = 0;
   thread_local std::mt19937_64 rng(std::random_device{}());
   const std::string tag = std::to_string(rng());
+  const u64 fresh_id = rng() | 1;
   const std::string r = px.propose(
       kLeases,
       [&](const paxos::Value& base, std::string& want) -> std::string {
         lo = kFirstBlockLease;
-        if (!base.body.empty() && std::sscanf(base.body.c_str(), "next %llu", &lo) != 1) return "bad state";
+        id = 0;
+        if (!base.body.empty() && std::sscanf(base.body.c_str(), "next %llu id %llx", &lo, &id) < 1) return "bad state";
+        if (id == 0) id = fresh_id;
         if (lo + count > kLeaseLimit) return "lease space exhausted";
         // Tagged, so two proposals of the same next value from the same
         // base never both count as chosen: each must win its own instance.
-        want = "next " + std::to_string(lo + count) + " by " + tag;
+        char idx[17];
+        std::snprintf(idx, sizeof(idx), "%016llx", (unsigned long long)id);
+        want = "next " + std::to_string(lo + count) + " id " + idx + " by " + tag;
         return "";
       },
       [](const std::string& a, const std::string& b) { return a == b; }, 3000);
   if (r != "OK") return r;
-  return "BLOCK " + std::to_string(lo) + " " + std::to_string(lo + count);
+  char idx[17];
+  std::snprintf(idx, sizeof(idx), "%016llx", (unsigned long long)id);
+  if (what == "ID") return std::string("ID ") + idx;
+  return "BLOCK " + std::to_string(lo) + " " + std::to_string(lo + count) + " " + idx;
 }
 
 std::map<std::string, std::string> fields(const std::string& line) {

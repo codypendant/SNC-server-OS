@@ -102,6 +102,7 @@ Engine::Config config(const std::string& dir, u16 port = 1) {
   }
   c.group_id = 0;
   c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   return c;
 }
 
@@ -708,7 +709,8 @@ Engine::Config standby_config(const std::string& dir, bool standby) {
   c.standby = standby;
   c.standby_host = "127.0.0.1";
   c.replica_port = standby_port();
-  c.lease_blocks = [](u64, u64& lo, u64& hi) {
+  c.lease_blocks = [](u64, u64& lo, u64& hi, u64& authority) {
+    authority = 1;
     lo = g_next_block;
     hi = g_next_block += 4000;
     return true;

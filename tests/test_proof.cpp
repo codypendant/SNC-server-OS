@@ -55,6 +55,7 @@ Engine::Config config(const std::string& dir) {
   g.members.push_back(ClusterMember{"127.0.0.1", 1, 0});  // node links unused: no follow-up leaves group 0
   c.cluster = {g, g};
   c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.group_id = 0;
   return c;
 }

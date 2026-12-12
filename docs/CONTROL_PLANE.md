@@ -234,7 +234,7 @@ built the way (c) describes.
 ## 11. Mint leases (found while writing this)
 
 **Implemented (step 2b).** The control quorum runs a `leases` machine
-(body `next N`, from 2^32 up, above any lease a space minted from its own
+(body `next N id X`, from 2^32 up, above any lease a space minted from its own
 counter). `LEASES TAKE count` chooses `next N+count` in one Paxos round and
 returns `[N, N+count)`; each value carries a random tag, so two takes from
 the same base can never both win. A node (`Engine::Config::lease_blocks`)
@@ -249,6 +249,12 @@ control members, else `--leases`, else the `--witness` quorum. Without
 standalone node, or a single-group cluster, whose directory never minted
 from blocks: a node of a multi-group cluster is refused, on disk or in
 memory, since its slots can move to a group minting from the same counter.
+The authority has an identity (body `next N id X`; `LEASES TAKE` answers
+`BLOCK lo hi X`, `LEASES ID` answers `ID X`), recorded in the superblock
+(`lease_authority`) with the first block; a multi-group cluster names it
+(`--lease-authority`), and a block from another refuses the start or the
+promotion (`docs/AFR_LEASE_REUSE.md` 7.7). The identity does not detect a
+rollback of the authority's state.
 
 The original analysis:
 

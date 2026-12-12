@@ -29,8 +29,12 @@ struct Superblock {
   // (superblocks written before blocks existed read as that).
   u64 lease_lo;
   u64 lease_hi;
+  // The identity of the authority those blocks came from (0: none yet;
+  // superblocks from before it read as 0). Blocks from any other are
+  // refused (docs/AFR_LEASE_REUSE.md 7.7).
+  u64 lease_authority;
 };
-static_assert(sizeof(Superblock) == 80);
+static_assert(sizeof(Superblock) == 88);
 // Lease blocks start here, above any lease a space's own counter reaches.
 inline constexpr u64 kFirstBlockLease = u64{1} << 32;
 // The data directory keeps DIR/role (docs/MIGRATION_FAIL_CLOSED.md 4.3):

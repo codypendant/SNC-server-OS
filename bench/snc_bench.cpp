@@ -371,7 +371,9 @@ int main(int argc, char** argv) {
     cfg.replica_sync = args.replica_sync;
     cfg.replica_timeout_ms = 0;  // a lost standby should show, not be skipped
     if (!args.leases.empty())
-      cfg.lease_blocks = [ms = args.leases](u64 want, u64& lo, u64& hi) { return control::take_leases(ms, want, lo, hi); };
+      cfg.lease_blocks = [ms = args.leases](u64 want, u64& lo, u64& hi, u64& authority) {
+        return control::take_leases(ms, want, lo, hi, authority);
+      };
     cfg.init_uuid.fill(0x5a);    // the standby is created with the same UUID
   }
   const bool durable = !args.data_dir.empty();

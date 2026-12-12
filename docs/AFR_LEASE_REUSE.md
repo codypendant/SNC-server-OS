@@ -404,9 +404,8 @@ once the control plane is back; `test_cluster` keeps the stored-map start covere
 authority.
 
 Unresolved (from two independent reviews, none a reuse with a correct authority):
-- Authority rollback or replacement is caught only when the directory holds evidence above the block it gets (F9 stays
-  the guard). The authority's identity is not recorded in the directory, so two members configured with different
-  authorities, or a move from `--witness` to `--control` (both machines start at 2^32), are caught only that way.
+- Authority rollback (the same authority, an older state) is caught only when the directory holds evidence above the
+  block it gets; F9 stays the guard. Replacement and independent authorities are closed by 7.7.
 - Closed by L1-C (Codex review of #269): a node of a multi-group cluster (`--cluster` with two or more groups, on disk
   or in memory) is refused without the authority, and an in-memory node with one takes a block too; before, two groups
   minted from their own counters and could mint one ID twice once a slot moved. `test_lease_authority cluster` (refused
@@ -425,6 +424,86 @@ Unresolved (from two independent reviews, none a reuse with a correct authority)
 (`snc_bench` gained `--leases` for `--replica-of`). Each was run briefly; recorded results were not rerun or changed,
 and `standby_divergence.py` prints the recorded `standby_output.txt` again (IDs aside). Rust has no replication and
 needs no change.
+
+### 7.7 One named authority (L1-D)
+
+Codex (re-review of #269, finding L1-D): every group must take blocks from one shared, verifiable authority. Before
+this, nothing tied a node to *which* authority: two groups each on its own lone authority both got blocks from 2^32,
+and once a slot moved between them, one ObjectID was minted twice [FACT-RUN: `test_lease_authority two_authorities`
+before the change aborted with "ObjectID minted twice"; with `snc_server`, two lone authorities both gave lease
+`0x100000000`, no ID was minted twice only because static nodes cannot move slots, `tools/snc_server.cpp:1375`].
+cody approved the identity design and its format changes ("Yes to identity.", `docs/handoff/PR269_L1D_Owner_Decision.md`).
+
+Prior art [FACT-EXT]: etcd refuses a member whose cluster ID differs ("request cluster ID mismatch", etcd FAQ);
+CockroachDB refuses a node whose stored cluster ID differs from the cluster it joins (cluster setup troubleshooting);
+Kafka stores `cluster.id` in `meta.properties` and refuses a broker whose ID differs (KIP-1262). Each is an ID
+created once and checked at join; none of them detects a rollback of the thing it names.
+
+Design [FACT-SRC]:
+- The `leases` machine's body is `next N id X`. The ID is a random odd 64-bit value chosen at the first round
+  that finds none (a fresh authority, or legacy state from before identities), and every later round keeps it.
+  `LEASES TAKE n` answers `BLOCK lo hi X`; `LEASES ID` answers `ID X` (one Paxos round, like a take of 0).
+  `snc_ctl --control ... lease-authority` prints it.
+- The superblock gains `lease_authority` (u64, 80 to 88 bytes, inside the CRC'd 4 KiB block, format version
+  unchanged): the authority this directory took blocks from, written with the block.
+- `Engine::Config::lease_authority` names the cluster's one authority (`snc_server --lease-authority HEX`).
+  A multi-group cluster is refused without it.
+- Every block is checked, at every start as primary and every promotion (both go through `take_lease_block`; no
+  other path mints from a block): the reply carries an ID, it is the one the configuration names (when it names
+  one), it is the one the directory recorded (when it recorded one), and the block is not below what the directory
+  used. Any mismatch refuses the start or the promotion before the superblock changes (term and lease fields
+  unchanged; a refused first start of a fresh directory can leave its role file and empty directories).
+- One authority across groups: under `--control` (the only mode where slots move) every group takes blocks from
+  the control quorum, so a node naming any other ID is refused. Static `--cluster` nodes name it by configuration
+  only; nothing compares two static groups' IDs, and their slots cannot move.
+
+Migration rule (fail-closed):
+- A directory from before identities (`lease_authority` reads 0; it may hold blocks) adopts the ID of the first
+  authority whose block passes the existing below-used check, and refuses every other ID after that. A fresh
+  replacement authority starts at 2^32, below such a directory's blocks, so it is still refused.
+- Legacy witness state (`next N` with no ID) gets an ID at its next round: the same lineage, now named.
+- An old witness answers `BLOCK lo hi` without an ID: a new node retries until its wait runs out, then refuses
+  ("no mint lease block").
+- An old witness binary in a set that already has an ID writes its next value without it; the next new round then
+  mints another ID, and every node bound to the first is refused from then on, with no in-place recovery
+  [FACT-RUN, review A2]. Rule: upgrade every witness before any node runs the new binary, and never run an old one
+  after.
+- A seed (reseed, `--rejoin`) does not carry the ID: a seeded standby's directory reads as pre-identity until its
+  first block. A multi-group node is still bound by its configured ID; a pair adopts under the below-used check.
+- An old binary reading a new directory ignores the field; written back by it, the field reads 0 and the next
+  new binary adopts again under the below-used check.
+- Replacing the authority on purpose is not supported in place: a new authority means new data directories (or a
+  reseed), and a new `--lease-authority` in every node's configuration.
+
+**A matching ID does not protect against rollback.** The ID names the authority, not the state of its counter: a
+witness quorum restored from an older copy keeps its ID and gives blocks again. Only the below-used check catches
+that, and only when this directory holds evidence above the block. The witness-state durability rules
+(`docs/PAXOS_BALLOTS.md` 6 and 9, `--new-state` once, F9) stay mandatory.
+
+Tests [FACT-RUN], each check removed in turn and its test failing (start check without a named authority; recording
+the ID at start; recording it at promotion; configured-ID check; directory-ID check; zero-ID check):
+- `test_lease_authority identity`: the ID recorded and a restart with it; another authority above, a replaced one
+  from 2^32, one without ID, each refused; the same ID rolled back refused only by the below-used check; a configured
+  ID that differs; a pre-identity directory refuses a fresh authority (below-used) and adopts one above, then refuses
+  the old one; promotion with a directory or configured ID that differs is refused with term 0, and with the right
+  one records it.
+- `test_lease_authority two_authorities` (the L1-D reproduction, now a default regression): group B on its own
+  authority is refused; on the shared one, a slot moved from A to B gets IDs not among A's.
+- `test_lease_authority cluster`: no named authority, or another authority, refused on disk and in memory.
+- `tests/test_lease_witness.py`: the ID survives witness restarts; witness state rolled back to an older copy keeps
+  the ID and is refused by the below-used check; fresh witnesses get another ID and are refused for it; two lone
+  authorities with a two-group static cluster: the node on the other one, or naming none, is refused.
+
+Unresolved / open:
+- Rollback of the named authority with no evidence above the block in the directory (as before; F9 is the guard).
+- `bench/lab/lab.py` multi-group clusters (Profile B) start nodes without `--lease-authority` and are now refused;
+  its command lines are pinned by the lab guard, so the change is left for a separate, reviewed step.
+- `experiments/afr_lease_reuse/repro.cpp` (recorded evidence, not built by CMake) uses the old 3-argument
+  `lease_blocks` and no longer compiles against this engine; it is left as recorded.
+- `test_s1` failed once in a full `-j4` run on a port collision (`bind ... Address already in use`) and passed when
+  rerun; it leaves its processes behind when it fails that way (pre-existing).
+- A single-group cluster and a replicated pair may omit `--lease-authority`; they are then bound to whichever ID
+  their directory first records (no slot can move to another group, so two authorities cannot both mint for it).
 
 ## 8. What was run and what was read
 
