@@ -352,6 +352,18 @@ with data and no history starts; the seed not writing the history; the history n
 above LSN 1 counted as empty; a regrown stream keeping its fork; no checkpoint after a standby's fork; a new space keeping
 a leftover history. Results are in the PR.
 
+**Old versions (T12, run when `SNC_OLD_BUILD` names a build of main).** Against `35350528`: a new primary with an old
+standby, and an old primary with a new standby, each refuse the link (the primary degrades, the standby installs nothing),
+and a seed fetch across versions fails and leaves no superblock. An old pair in sync, then upgraded: the primary starts a
+new history, the standby refuses to start until reseeded, and after a reseed the pair syncs and the promoted standby
+serves the primary's balances. Control: with the new build passed as the old one, T12 fails.
+
+**Trial integration (scratch merge of this branch, main `35350528`, #267, #268 and #269; not pushed).** No conflict in
+`src/`. #269 makes every replicated node take mint leases from lease blocks, so this branch's tests, and #267's
+`test_create_ids`, start replicated nodes that #269 refuses (`test_create_ids` then hangs on its ready pipe instead of
+failing). Given lease blocks (`snc::test::lease_blocks` in C++, `--leases` and a lone lease witness in Python), the fast
+suite passes 61 of 61. Whichever of #266 and #269 merges second carries that test change.
+
 ## 6. Verification requirements
 
 Three-way independent verification, as for every correctness-critical fix: the implementer, an independent reviewer who tries

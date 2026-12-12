@@ -17,6 +17,10 @@ record is torn; P restarts and forks its history (T2 base).
   T10 a standby directory with data and no history file does not start.
   T11 a standby that dropped a group itself forks; promoted, it seeds a
       new standby that catches up.
+  T12 (with SNC_OLD_BUILD, a build before AFR-R-33) old and new nodes never
+      replicate or seed to each other; a pair written by the old build is
+      upgraded: the standby refuses to start, is reseeded, and serves the
+      primary's balances.
 Usage: test_afr_r33.py BUILD_DIR
 """
 import glob
@@ -339,9 +343,91 @@ def t11():
         shutil.rmtree(work, ignore_errors=True)
 
 
+def t12(old):
+    work = tempfile.mkdtemp(prefix="snc-r33py12-")
+    p_cli, p_adm, s_cli, s_adm, r_s, r_p, seed = af.free_ports(7)
+    common = ["--space-uuid", "c3" * 16, "--objects", "4096", "--shards", "1"]
+    pdir, sdir = f"{work}/p", f"{work}/s"
+    procs = []
+
+    def start(build, args, adm, wait=True):
+        pr = af.Proc([f"{build}/snc_server"] + args + common)
+        procs.append(pr)
+        if wait:
+            assert af.wait_port(adm), pr.text()
+        return pr
+
+    def stop(pr):
+        pr.signal(signal.SIGTERM)
+        pr.p.wait(timeout=30)
+
+    s_args = ["--port", str(s_cli), "--admin-port", str(s_adm), "--data-dir", sdir,
+              "--standby", str(r_s), "--replica-of", f"127.0.0.1:{r_p}"]
+    p_args = ["--port", str(p_cli), "--admin-port", str(p_adm), "--data-dir", pdir,
+              "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300", "--seed-port", str(seed)]
+    args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
+    try:
+        for pb, sb in ((BUILD, old), (old, BUILD)):
+            P = start(pb, p_args, p_adm)
+            S = start(sb, s_args, s_adm)
+            a = fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2]
+            assert deposit(p_cli, a) == 0
+            time.sleep(1.0)
+            assert kv(p_adm, "STATUS").get("degraded") == "1", f"{pb} primary in sync with {sb} standby"
+            assert records(sdir) == [], f"{sb} standby installed WAL from {pb} primary"
+            sd = f"{work}/seeded"
+            sp = start(sb, ["--port", str(s_cli + 1), "--admin-port", str(s_adm + 1), "--data-dir", sd,
+                            "--standby", str(r_s + 1), "--replica-of", "127.0.0.1:1",
+                            "--seed-from", f"127.0.0.1:{seed}"], s_adm + 1, wait=False)
+            try:
+                sp.p.wait(timeout=90)
+            except Exception:
+                raise AssertionError(f"{sb} standby still running after a seed from {pb} primary")
+            assert sp.p.returncode != 0 and not glob.glob(f"{sd}/superblock.*"), sp.text()
+            for pr in (S, P):
+                stop(pr)
+            for d in (pdir, sdir, sd):
+                shutil.rmtree(d, ignore_errors=True)
+        print("T12: old and new nodes refuse to replicate or seed to each other, both ways")
+
+        S = start(old, s_args, s_adm)
+        P = start(old, p_args, p_adm)
+        a, b = (fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2] for _ in range(2))
+        assert deposit(p_cli, b) == 0
+        fc.wait(lambda: kv(p_adm, "RESOURCES").get("wal_unacked") == "0", "T12: old pair in sync")
+        stop(P)
+        stop(S)
+        P = start(BUILD, p_args, p_adm)
+        assert any("no history file: new history" in l for l in P.lines), P.text()
+        S = start(BUILD, s_args, s_adm, wait=False)
+        assert S.p.wait(timeout=30) != 0
+        time.sleep(0.2)
+        assert any("no history file" in l and "Reseed" in l for l in S.lines), S.text()
+        shutil.rmtree(sdir)
+        S = start(BUILD, s_args + ["--seed-from", f"127.0.0.1:{seed}"], s_adm)
+        assert deposit(p_cli, b) == 0
+        fc.wait(lambda: kv(p_adm, "STATUS").get("degraded") == "0"
+                and kv(p_adm, "RESOURCES").get("wal_unacked") == "0", "T12: upgraded pair in sync", 30)
+        want = (bal(p_cli, a), bal(p_cli, b))
+        P.signal(signal.SIGKILL)
+        P.p.wait(timeout=30)
+        S.signal(signal.SIGUSR1)
+        fc.wait(lambda: kv(s_adm, "STATUS").get("role") == "p", "T12: S promoted")
+        assert (bal(s_cli, a), bal(s_cli, b)) == want == (1000, 1002), want
+        print("T12: upgraded old pair: the standby refused to start, was reseeded, promoted serves the primary's balances")
+    finally:
+        for pr in procs:
+            pr.stop()
+        shutil.rmtree(work, ignore_errors=True)
+
+
 if __name__ == "__main__":
     main()
     for v in ("alone", "sync", "heal"):
         t2(v)
     t11()
+    if os.environ.get("SNC_OLD_BUILD"):
+        t12(os.environ["SNC_OLD_BUILD"])
+    else:
+        print("T12: skipped (set SNC_OLD_BUILD to a build before AFR-R-33)")
     print("test_afr_r33.py: OK")
