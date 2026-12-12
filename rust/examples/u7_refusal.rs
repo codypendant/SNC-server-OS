@@ -1,5 +1,6 @@
 //! U-7 at the library boundary (experiments/u7_refusal_durability/README.md). `snc_rs_server` hides it
-//! because it commits a whole batch before answering; this is what a pipelined caller of `Shard` can do.
+//! because it commits a whole batch before answering; this is what a pipelined caller of `Shard` could do
+//! before the U-7 fix. It now reports no violation: every post-lookup reply stays pending until the crash.
 //! Usage: cargo run --release --example u7_refusal
 
 use snc_core::account::{self, APP_INSUFFICIENT_FUNDS, OP_DEPOSIT, OP_GET_BALANCE, OP_WITHDRAW, TYPE_ID};
