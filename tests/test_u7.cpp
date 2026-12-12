@@ -17,6 +17,8 @@
 //   U8 the exchange-budget refusal after validate waits, also for a
 //      tombstoned local() peer
 //   U9 a refusal forwarded from another shard waits on the owner
+//   U10 fencing answers held LOCAL and REMOTE waiters E_FENCED with no version,
+//      app code or result (P-U7-2)
 #include <unistd.h>
 
 #include <atomic>
@@ -117,7 +119,7 @@ struct Probes {
     auto* s = static_cast<Slot*>(ctx);
     std::lock_guard<std::mutex> g(s->p->mu);
     s->p->r[s->i] = res;
-    s->p->r[s->i].result = ByteView{};
+    s->p->r[s->i].result = ByteView(nullptr, res.result.len);
     s->p->got[s->i] = true;
     ++s->p->n;
   }
@@ -526,6 +528,48 @@ void test_forwarded() {
   CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
   std::printf("U9 a forwarded refusal waits on the owner\n");
 }
+// ---- U10 ------------------------------------------------------------------------------
+
+void test_fenced_waiters() {
+  const std::string dir = temp_dir();
+  Engine eng(config(dir, 2));
+  eng.start();
+  const ObjectID a = account(eng, 100, 0);
+  Probes p;
+  Engine::debug_hold_wal(0, true);
+  std::vector<u32> local, remote;
+  on_shard(eng, [&] {
+    local.push_back(amount(p, a, kOpWithdraw, 100, opts()));
+    local.push_back(amount(p, a, kOpWithdraw, 50, opts()));
+    local.push_back(raw(p, a, kOpGetBalance, {}, opts()));
+  });
+  on_shard(
+      eng,
+      [&] {
+        remote.push_back(amount(p, a, kOpWithdraw, 50, opts()));
+        remote.push_back(raw(p, a, kOpGetBalance, {}, opts()));
+      },
+      1);
+  ::usleep(200 * 1000);
+  for (u32 i : local) CHECK(!p.answered(i));
+  for (u32 i : remote) CHECK(!p.answered(i));
+  eng.withdraw();
+  p.wait_all();
+  for (const auto* ids : {&local, &remote}) {
+    for (u32 i : *ids) {
+      const ExecResult r = p.at(i);
+      if (r.status != Status::E_FENCED || r.version != 0 || r.app_code != 0 || r.result.len != 0) {
+        std::fprintf(stderr, "%s waiter %u: %s v%llu app %u result %u bytes\n", ids == &local ? "LOCAL" : "REMOTE", i,
+                     status_name(r.status), static_cast<unsigned long long>(r.version), r.app_code, r.result.len);
+        CHECK(false);
+      }
+    }
+  }
+  Engine::debug_hold_wal(0, false);
+  eng.stop();
+  CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+  std::printf("U10 fenced waiters carry no version, app code or result\n");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -536,6 +580,7 @@ int main(int argc, char** argv) {
       {"U4", test_peer},          {"U5", test_tombstone_and_pre_state},
       {"U6", test_after_restart}, {"U7", test_type_and_followup_errors},
       {"U8", test_exchange_gate}, {"U9", test_forwarded},
+      {"U10", test_fenced_waiters},
   };
   for (const auto& [name, fn] : tests) {
     bool run = argc == 1;
