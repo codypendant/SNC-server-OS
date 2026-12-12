@@ -1,0 +1,21 @@
+session 2026-12-12T17:23:25Z snc Profile A point 20  b1.py sha256 fe9ef19897f0104b571f2a02dcd1a6d0b175bd609daf296758f0ac9e79ab3981
+bisect 2500 ops/s 120 s: pass  rc 0  read p99 28672 deposit p99 376832  probed 582 misses 1
+bisect 5000 ops/s 120 s: pass  rc 0  read p99 26624 deposit p99 401408  probed 1204 misses 4
+bisect 10000 ops/s 120 s: pass  rc 0  read p99 30720 deposit p99 557056  probed 2455 misses 9
+bisect 20000 ops/s 120 s: pass  rc 0  read p99 51200 deposit p99 638976  probed 4739 misses 19
+bisect 40000 ops/s 120 s: pass  rc 0  read p99 71680 deposit p99 802816  probed 9620 misses 77
+bisect 80000 ops/s 120 s: pass  rc 0  read p99 83968 deposit p99 868352  probed 19202 misses 173
+bisect 160000 ops/s 120 s: fail (deposit p99 1572864 ns > 1 ms)  rc 0  read p99 98304 deposit p99 1572864  probed 38374 misses 424
+bisect 113137 ops/s 120 s: pass  rc 0  read p99 88064 deposit p99 786432  probed 27157 misses 184
+bisect 134543 ops/s 120 s: fail (deposit p99 5373952 ns > 1 ms)  rc 0  read p99 90112 deposit p99 5373952  probed 32221 misses 424
+bisect 123377 ops/s 120 s: pass  rc 0  read p99 92160 deposit p99 819200  probed 29579 misses 179
+bisect 128839 ops/s 120 s: fail (deposit p99 7077888 ns > 1 ms)  rc 0  read p99 92160 deposit p99 7077888  probed 30859 misses 454
+confirm 123377 ops/s 120 s: pass  rc 0  read p99 92160 deposit p99 835584  probed 29579 misses 181
+confirm 123377 ops/s 120 s: fail (deposit p99 6684672 ns > 1 ms)  rc 0  read p99 92160 deposit p99 6684672  probed 29579 misses 425
+confirm 117501 ops/s 120 s: fail (deposit p99 4325376 ns > 1 ms)  rc 0  read p99 90112 deposit p99 4325376  probed 28174 misses 342
+confirm 111905 ops/s 120 s: fail (deposit p99 6160384 ns > 1 ms)  rc 0  read p99 88064 deposit p99 6160384  probed 26861 misses 373
+confirm 106576 ops/s 120 s: pass  rc 0  read p99 86016 deposit p99 802816  probed 25565 misses 158
+confirm 106576 ops/s 120 s: pass  rc 0  read p99 90112 deposit p99 802816  probed 25565 misses 157
+confirm 106576 ops/s 120 s: pass  rc 0  read p99 90112 deposit p99 819200  probed 25565 misses 163
+DONE capacity 106576 ops/s: three confirmation runs passed
+session exit 0
