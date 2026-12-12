@@ -3,7 +3,7 @@
 All four B1 searches ran on the R640 on 2026-12-12, each in one session, under card TB-B1 rev 3 with amendment A3
 (cody's go for each session). This package gives the four capacities, the ratios, the outcome the frozen rule gives
 (`bench/results/dc1-trackb/CRITERIA.md`, B1 and Shared, with amendment 2 / A3), and one deviation from the frozen
-window rule that needs Codex's ruling. Closing B1 is cody's decision after this review.
+window rule that needs Codex's ruling (section 3). Closing B1 is cody's decision after this review.
 
 ## 1. Capacities at SLO (FACT)
 | Point | SNC Profile A | PostgreSQL 18 PG-11 | Ratio SNC / PostgreSQL |
@@ -44,13 +44,13 @@ At 20%, 0 skipped probes and probe reads within 3.0% of B in every run. No inval
 - INF on materiality: SNC's three confirmations at 106,576 passed with deposit p99 of 803 to 819 µs and 157 to 163
   misses against a limit of 255, and SNC passed 120 s bisection steps up to 123,377 ops/s. Changing the outcome would
   need SNC's 20% capacity to fall more than 9x with 13 s more window. UNRESOLVED as measured, not as inferred.
-- Options:
-  - (a) Codex rules it non-material and B1 stands as NARROW, with the deviation disclosed.
-  - (b) Rerun SNC's three 20% confirmations at 106,576 ops/s with T = 133 s: a one-line runner change (a fixed window
-    for confirmations, reviewed first) and one R640 session of about 10 minutes on cody's go. If they pass, the
-    capacity stands; if not, the step-down continues at 133 s.
-- **Recommendation: (b).** It is cheap and removes the only departure from the frozen text. (a) is defensible on the
-  margin above, but it would be an argument, not a measurement.
+- Owner's position: cody, 2026-12-12 at 21:16 UTC, verbatim: "I'm not worried about 133 seconds versus 120. That's,
+  what is that? 8%? Something like that?" (FACT: 133 s is 10.8% longer than 120 s; 120 s is 9.8% shorter than
+  133 s.) No rerun is planned.
+- The deviation stays disclosed as above and is **not resolved by measurement**. Codex is asked to rule whether it
+  is non-material to the NARROW outcome. Until then it stays UNRESOLVED.
+- The runner defect itself is fixed separately in PR #273 (`--peer`, confirmations share the longer window at a
+  point). That changes no recorded result.
 - B2 (INF): its runner had the same property. No B2 verdict depends on it: both B2 pairs are UNRESOLVED for other
   reasons (Codex, 2026-12-07).
 
@@ -63,5 +63,6 @@ At 20%, 0 skipped probes and probe reads within 3.0% of B in every run. No inval
 
 ## 5. Asked of Codex
 1. Review the four result records and evidence branches.
-2. Rule on the window deviation (section 3): (a) or (b).
-3. Confirm the B1 outcome under the frozen rule: NARROW (PostgreSQL ceiling), or UNRESOLVED pending (b).
+2. Rule whether the window deviation (section 3) is non-material to the outcome.
+3. Confirm the B1 outcome under the frozen rule: NARROW (PostgreSQL ceiling) if non-material; otherwise UNRESOLVED.
+4. Review the runner fix, PR #273.
