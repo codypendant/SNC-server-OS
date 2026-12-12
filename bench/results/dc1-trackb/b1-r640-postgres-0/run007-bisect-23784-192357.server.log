@@ -1,0 +1,65 @@
+2026-12-12 19:23:58.912 UTC [22754] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-12 19:23:58.912 UTC [22754] LOG:  listening on IPv4 address "127.0.0.1", port 31232
+2026-12-12 19:23:58.916 UTC [22761] LOG:  database system was shut down at 2026-12-12 19:23:58 UTC
+2026-12-12 19:23:58.919 UTC [22754] LOG:  database system is ready to accept connections
+2026-12-12 19:24:56.679 UTC [22759] LOG:  checkpoint starting: wal
+2026-12-12 19:26:34.501 UTC [22754] LOG:  received fast shutdown request
+2026-12-12 19:26:34.501 UTC [22754] LOG:  aborting any active transactions
+2026-12-12 19:26:34.503 UTC [22849] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.503 UTC [22811] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.503 UTC [22817] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.504 UTC [22835] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.504 UTC [22815] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.504 UTC [22886] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.504 UTC [22834] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.506 UTC [22829] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.506 UTC [22796] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.506 UTC [22807] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.506 UTC [22754] LOG:  background worker "logical replication launcher" (PID 22764) exited with exit code 1
+2026-12-12 19:26:34.507 UTC [22805] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.507 UTC [22859] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.507 UTC [22833] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.507 UTC [22820] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.509 UTC [22804] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.509 UTC [22785] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.509 UTC [22803] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.510 UTC [22800] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.510 UTC [22845] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.510 UTC [22831] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.510 UTC [22816] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.512 UTC [22795] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.512 UTC [22780] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.512 UTC [22792] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.513 UTC [22830] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.513 UTC [22809] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.513 UTC [22791] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.513 UTC [22824] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.513 UTC [22821] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.515 UTC [22779] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.516 UTC [22818] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.516 UTC [22784] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.516 UTC [22793] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.516 UTC [22802] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.516 UTC [22826] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.518 UTC [22797] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.519 UTC [22790] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.519 UTC [22825] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.519 UTC [22801] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.519 UTC [22798] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.519 UTC [22837] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.522 UTC [22813] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.522 UTC [22787] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.522 UTC [22822] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.525 UTC [22814] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.525 UTC [22786] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.525 UTC [22810] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.528 UTC [22808] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.528 UTC [22832] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.531 UTC [22794] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.531 UTC [22781] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.534 UTC [22806] FATAL:  terminating connection due to administrator command
+2026-12-12 19:26:34.652 UTC [22759] LOG:  checkpoint complete: wrote 39488 buffers (3.8%), wrote 822 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=97.925 s, sync=0.003 s, total=97.973 s; sync files=46, longest=0.001 s, average=0.001 s; distance=533052 kB, estimate=533052 kB; lsn=0/3EE95430, redo lsn=0/22000848
+2026-12-12 19:26:34.652 UTC [22759] LOG:  shutting down
+2026-12-12 19:26:34.653 UTC [22759] LOG:  checkpoint starting: shutdown immediate
+2026-12-12 19:26:34.959 UTC [22759] LOG:  checkpoint complete: wrote 37226 buffers (3.6%), wrote 31 SLRU buffers; 0 WAL file(s) added, 0 removed, 28 recycled; write=0.297 s, sync=0.002 s, total=0.307 s; sync files=19, longest=0.001 s, average=0.001 s; distance=473683 kB, estimate=527115 kB; lsn=0/3EE954A8, redo lsn=0/3EE954A8
+2026-12-12 19:26:35.051 UTC [22754] LOG:  database system is shut down

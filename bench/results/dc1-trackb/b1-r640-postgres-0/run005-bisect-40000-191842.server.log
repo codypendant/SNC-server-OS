@@ -1,0 +1,26 @@
+2026-12-12 19:18:43.232 UTC [22365] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-12 19:18:43.232 UTC [22365] LOG:  listening on IPv4 address "127.0.0.1", port 21796
+2026-12-12 19:18:43.236 UTC [22372] LOG:  database system was shut down at 2026-12-12 19:18:42 UTC
+2026-12-12 19:18:43.240 UTC [22365] LOG:  database system is ready to accept connections
+2026-12-12 19:19:21.286 UTC [22370] LOG:  checkpoint starting: wal
+2026-12-12 19:20:13.279 UTC [22370] LOG:  checkpoint complete: wrote 39441 buffers (3.8%), wrote 823 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=51.940 s, sync=0.004 s, total=51.994 s; sync files=43, longest=0.002 s, average=0.001 s; distance=533053 kB, estimate=533053 kB; lsn=0/3FB629B0, redo lsn=0/22000DE8
+2026-12-12 19:20:28.100 UTC [22370] LOG:  checkpoint starting: wal
+2026-12-12 19:21:19.786 UTC [22365] LOG:  received fast shutdown request
+2026-12-12 19:21:19.786 UTC [22365] LOG:  aborting any active transactions
+2026-12-12 19:21:19.788 UTC [22422] FATAL:  terminating connection due to administrator command
+2026-12-12 19:21:19.788 UTC [22405] FATAL:  terminating connection due to administrator command
+2026-12-12 19:21:19.788 UTC [22398] FATAL:  terminating connection due to administrator command
+2026-12-12 19:21:19.789 UTC [22415] FATAL:  terminating connection due to administrator command
+2026-12-12 19:21:19.791 UTC [22399] FATAL:  terminating connection due to administrator command
+2026-12-12 19:21:19.791 UTC [22418] FATAL:  terminating connection due to administrator command
+2026-12-12 19:21:19.791 UTC [22394] FATAL:  terminating connection due to administrator command
+2026-12-12 19:21:19.791 UTC [22390] FATAL:  terminating connection due to administrator command
+2026-12-12 19:21:19.792 UTC [22396] FATAL:  terminating connection due to administrator command
+2026-12-12 19:21:19.794 UTC [22391] FATAL:  terminating connection due to administrator command
+2026-12-12 19:21:19.795 UTC [22395] FATAL:  terminating connection due to administrator command
+2026-12-12 19:21:19.814 UTC [22365] LOG:  background worker "logical replication launcher" (PID 22375) exited with exit code 1
+2026-12-12 19:21:19.953 UTC [22370] LOG:  checkpoint complete: wrote 39059 buffers (3.7%), wrote 189 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=51.829 s, sync=0.002 s, total=51.854 s; sync files=19, longest=0.001 s, average=0.001 s; distance=540668 kB, estimate=540668 kB; lsn=0/5CEB1A98, redo lsn=0/43000190
+2026-12-12 19:21:19.953 UTC [22370] LOG:  shutting down
+2026-12-12 19:21:19.954 UTC [22370] LOG:  checkpoint starting: shutdown immediate
+2026-12-12 19:21:20.243 UTC [22370] LOG:  checkpoint complete: wrote 35218 buffers (3.4%), wrote 22 SLRU buffers; 0 WAL file(s) added, 0 removed, 25 recycled; write=0.281 s, sync=0.002 s, total=0.290 s; sync files=12, longest=0.001 s, average=0.001 s; distance=424646 kB, estimate=529066 kB; lsn=0/5CEB1B10, redo lsn=0/5CEB1B10
+2026-12-12 19:21:20.334 UTC [22365] LOG:  database system is shut down

@@ -1,0 +1,11 @@
+2026-12-12 19:10:54.029 UTC [21801] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-12 19:10:54.029 UTC [21801] LOG:  listening on IPv4 address "127.0.0.1", port 20868
+2026-12-12 19:10:54.033 UTC [21808] LOG:  database system was shut down at 2026-12-12 19:10:53 UTC
+2026-12-12 19:10:54.037 UTC [21801] LOG:  database system is ready to accept connections
+2026-12-12 19:13:28.342 UTC [21801] LOG:  received fast shutdown request
+2026-12-12 19:13:28.348 UTC [21801] LOG:  aborting any active transactions
+2026-12-12 19:13:28.351 UTC [21801] LOG:  background worker "logical replication launcher" (PID 21811) exited with exit code 1
+2026-12-12 19:13:28.423 UTC [21806] LOG:  shutting down
+2026-12-12 19:13:28.424 UTC [21806] LOG:  checkpoint starting: shutdown immediate
+2026-12-12 19:13:28.849 UTC [21806] LOG:  checkpoint complete: wrote 39407 buffers (3.8%), wrote 690 SLRU buffers; 0 WAL file(s) added, 0 removed, 30 recycled; write=0.414 s, sync=0.004 s, total=0.426 s; sync files=55, longest=0.001 s, average=0.001 s; distance=495704 kB, estimate=495704 kB; lsn=0/1FB87830, redo lsn=0/1FB87830
+2026-12-12 19:13:28.938 UTC [21801] LOG:  database system is shut down

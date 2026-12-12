@@ -1,0 +1,15 @@
+session 2026-12-12T19:08:16Z postgres PG-11 point 0  b1.py sha256 fe9ef19897f0104b571f2a02dcd1a6d0b175bd609daf296758f0ac9e79ab3981
+bisect 2500 ops/s 120 s: pass  rc 0  read p99 98304 deposit p99 245760  probed None misses None
+bisect 5000 ops/s 120 s: pass  rc 0  read p99 92160 deposit p99 188416  probed None misses None
+bisect 10000 ops/s 120 s: pass  rc 0  read p99 86016 deposit p99 286720  probed None misses None
+bisect 20000 ops/s 120 s: pass  rc 0  read p99 83968 deposit p99 786432  probed None misses None
+bisect 40000 ops/s 120 s: fail (deposit p99 7733248 ns > 1 ms)  rc 0  read p99 83968 deposit p99 7733248  probed None misses None
+bisect 28284 ops/s 120 s: fail (deposit p99 3407872 ns > 1 ms)  rc 0  read p99 83968 deposit p99 3407872  probed None misses None
+bisect 23784 ops/s 120 s: fail (deposit p99 1998848 ns > 1 ms)  rc 0  read p99 83968 deposit p99 1998848  probed None misses None
+bisect 21810 ops/s 120 s: fail (deposit p99 11534336 ns > 1 ms)  rc 0  read p99 83968 deposit p99 11534336  probed None misses None
+bisect 20885 ops/s 120 s: pass  rc 0  read p99 83968 deposit p99 851968  probed None misses None
+confirm 20885 ops/s 120 s: pass  rc 0  read p99 83968 deposit p99 884736  probed None misses None
+confirm 20885 ops/s 120 s: pass  rc 0  read p99 83968 deposit p99 835584  probed None misses None
+confirm 20885 ops/s 120 s: pass  rc 0  read p99 83968 deposit p99 884736  probed None misses None
+DONE capacity 20885 ops/s: three confirmation runs passed
+session exit 0
