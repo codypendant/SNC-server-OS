@@ -1,4 +1,4 @@
-# SNC Rust/C++ architectural comparison plan (PROPOSED revision 3, authorizes nothing)
+# SNC Rust/C++ architectural comparison plan (PROPOSED revision 4, authorizes nothing)
 
 ## 0. Status, authority and labels
 
@@ -26,18 +26,24 @@
   themselves: the matrix, register, gaps and decisions are updated from PR 257 (merged) and the open PRs 258, 259 and
   260; PR 255's numbers are restated as exploratory with their per-record normalization (6.1); reviewers are
   separated by independence (section 7); B-2 holds until U-7 is ruled (5.1, OD-5); the authorization boundary above
-  is explicit. **The open PRs' proposals are not decided:** PR 258 (U-7 contract R-U7-1..5), PR 259 (AFR-R-33 repair
+  is explicit. *(Superseded by revision 4:)* **The open PRs' proposals are not decided:** PR 258 (U-7 contract R-U7-1..5), PR 259 (AFR-R-33 repair
   design) and PR 260 (AFR-R-34 identity disposition) are each on Codex HOLD; this plan cites their evidence and
   treats their proposals as open.
-- **Baseline.** `main` at `0948576` (PRs 255 and 257 merged). Open PRs cited: 258 at `07010f6`, 259 at `48b20ae`, 260
-  at `0a823da`.
+- **Revision 4** applies Codex's review of 2026-12-12 (PR 256: HOLD, revision 3 stale; filed verbatim in
+  `docs/handoff/PR256_Codex_Review_20261212.md`). It updates the baseline only: PRs 258-260 merged and their design
+  directions accepted by cody on 2026-12-11 19:28 UTC (directions, nothing frozen); Rust U-7 merged (PR 264); Rust M1
+  (PR 265) and the C++ branches (PRs 266-269) at their reviewed states (1.1). It separates accepted designs from
+  independently verified implementations (1.1) and lists the remaining identity and history limits (section 4, item 8). The staged
+  approach and every separate gate are unchanged.
+- **Baseline.** `main` at `3535052` (PR 264 merged 2026-12-12 04:12 UTC). PR states checked on GitHub at 2026-12-12
+  04:15 UTC; open heads cited as Codex reviewed them.
 - **Labels** (`docs/ENGINEERING_PRINCIPLES.md`): **FACT** = read in this repository (file:line or test cited);
   **INF** = our inference from facts; **UNRESOLVED** = not known, with what would settle it.
 
 ### Recommendation in one paragraph
 
 Approve the plan as a direction only; rule on U-7 before anything counted includes refusals and before Rust's
-pipelined commit (B-2), which would expose it; let Stage A's measurement work and the three Stage B increments proceed
+pipelined commit (B-2), which would expose it (U-7's direction is now accepted and Rust implements it, PR 264); let Stage A's measurement work and the three Stage B increments proceed
 one separately authorized and reviewed slice at a time; run Stage A and Stage B counted cells together in one R640
 campaign after Stage B, so cody's R640 time is spent once on engines whose commit architecture is comparable; keep
 D-02 as research in parallel and label every result "pre-D-02". Stage C stays an outline until Stage B reports.
@@ -50,9 +56,28 @@ D-02 as research in parallel and label every result "pre-D-02". Stage C stays an
 | cody "Go.", 2026-12-10 00:51 UTC (`docs/handoff/RUST_Slice1_Owner_Decision.md`) | Rust slice 1 (one shard, execute, WAL, recovery, differential and crash tests), **and** resuming B1 | later slices, contracts, R640 runs, dependencies |
 | cody "Yeah, continue with the Rust.", 2026-12-10 04:13 UTC (AGENTS.md log, slice 2 entry) | slice 2: run loop and server (2a), dm-log-writes and C7 fault tests (2b, PR 254 merged), benchmark (2c, PR 255 merged as exploratory) | anything after PR 255 |
 | cody's request to verify an outside review (PR 257, merged `0948576`) | the two Rust fixes found there (half-closed client replies; lease after a superblock fallback), README, AFR-R-33 recorded | further Rust work |
+| cody "Yes.", 2026-12-11 19:28:46 UTC (`docs/handoff/U7_Owner_Decision.md`, `AFR_R33_Owner_Decision.md`; `PR260_Owner_Decision.md` on PR 265's branch) | U-7 rules, M-U7, P-U7-1..3; the AFR-R-33 history-ID design and reseed-once rule; AFR-R-34 M1 and L1: all **as design directions, nothing frozen**. Rust U-7 fix as its own slice; C++ fixes on branches, merged only after B1 closes, each with three-way review | freezing any rule into the spec; merging any C++ change before B1 closes; claiming conformance before the regressions pass with independent review |
 | This directive, 2026-12-10 05:22 UTC | this plan, as a document for review | "Do not begin additional implementation slices merely because they appear in this proposed roadmap" |
 
-Everything in sections 4 to 8 beyond PRs 255 and 257 is PROPOSED and needs its own owner yes (section 9).
+Everything in sections 4 to 8 beyond PRs 255, 257 and the 2026-12-11 correctness slices is PROPOSED and needs its
+own owner yes (section 9).
+
+### 1.1 Correctness baseline: accepted designs versus verified implementations
+
+A design direction accepted by cody says what an engine should do. It does not make either engine conform. An engine
+conforms only when its implementation has merged, the regressions named by the design pass on it, and an independent
+reviewer (section 7) has approved it. States as of 2026-12-12 04:15 UTC (FACT: GitHub PR states; Codex's review of
+2026-12-12 for verdicts):
+
+| Item | Design (owner) | Rust implementation | C++ implementation |
+|---|---|---|---|
+| U-7 durable replies (R-U7-1..7, M-U7, P-U7-1..3) | accepted as direction 2026-12-11, not frozen; A-1 (follow-up on an undurable tombstone) UNRESOLVED | **PR 264 merged** (`3535052`), Codex APPROVE: every post-lookup reply waits unless `allow_undurable` or APPLIED; `rust/tests/u7.rs` 6 tests fail before, pass after; 11/11 negative mutations caught | PR 268 open, **HOLD**: differential workflow red until rebased on PR 264; no deterministic LOCAL and REMOTE `E_FENCED` waiter regression. Not before B1 closes |
+| AFR-R-34 M1 (null ID on a non-OK create) | accepted as direction, not frozen | PR 265 open, Codex APPROVE subject to integration (rebase on PR 264, rerun CI) | PR 267 open, **HOLD**: no deterministic forwarded-create `E_FENCED` regression; depends on PR 265. Not before B1 closes |
+| AFR-R-34 L1 (mint only from fresh authority blocks) | accepted as direction, not frozen; AFR-G-01 unweakened and **not verified** until I-1..I-5 pass | not applicable (no replication, no clusters) | PR 269 open, **HOLD** (L1-C): static multi-group `--cluster` without replication can still mint from local counters. Not before B1 closes |
+| AFR-R-33 history continuity (history ID, group-aware catch-up, reseed once) | accepted as direction, not frozen; AFR-D-02 stays open | not applicable (group records refused at recovery, no replication) | PR 266 open, Codex **conditional APPROVE, held for B1**: integration and sanitizer qualification, old/new protocol fail-closed, history-ID migration and reseed still to verify |
+
+Green CI on separate branches does not show their combination is correct: after B1 closes, the C++ changes are
+integrated one at a time with CI and correctness tests at each resulting commit (Codex, 2026-12-12).
 
 ## 2. Capability and guarantee matrix (item 1)
 
@@ -66,13 +91,13 @@ crash-consistency rules (`docs/spec/SNC_v0.1_Object_Execution_Specification.md` 
 | ObjectID shape, minting from a lease | impl | impl | `rust/src/id.rs:5-18`; differential test (`rust/tests/differential.rs`) |
 | C12 mint lease durable before serving | impl (code) | impl | C++ `engine.cpp:1066-1072`; Rust `rust/README.md` "Design", `tests/shard.rs` leases |
 | AFR-G-02 lease never reissued after superblock fallback or rollback | partial: mints above every lease seen in recovered records (AFR-G-02 PARTIAL); R-23 UNRESOLVED | partial, since PR 257: `next_lease` = max(superblock, highest WAL lease + 1), regression test; a lease used only by refused creates leaves no record (AFR-R-34) | PR 257; `rust/README.md` U-5; `tests/shard.rs::a_damaged_newest_superblock_never_mints_a_used_lease_again` |
-| ObjectID never reissued (AFR-R-34, PR 260 open, HOLD) | **defect** (E, 3/3 each): a refused create's reported ID is reissued after a damaged or lost superblock write (C1, C2), with lease blocks (C5, C6), and with no fault after a sync failover following a primary restart (C3, C4); an **acknowledged** ID is reissued after a failover that lost its create: async (C7), the default ungated sync degrade (C8), a lost standby write (C9) | **defect** (E): a refused create's ID is reissued after C1, C2 (two `#[ignore]` tests fail today: expected-failure evidence, not a fix); no replication, so C3-C9 do not apply | `docs/AFR_LEASE_REUSE.md` section 2 on PR 260; Codex finding ID-A |
+| ObjectID never reissued (AFR-R-34; M1 and L1 accepted as directions; PR 260 merged) | **defect on main** (E, 3/3 each): a refused create's reported ID is reissued (C1-C6, C3 and C4 with no fault); an **acknowledged** ID is reissued after a failover that lost its create (C7-C9; C8 under the default ungated sync degrade); B3d (inside a lease block, a deleted acknowledged object's ID re-minted) UNRESOLVED. Fix branches PR 267 (M1) and PR 269 (L1), both HOLD | **defect on main** for refused creates (C1, C2); PR 265 (M1: refused create consumes its ID, answers null) approved subject to integration; C3-C9 not applicable (no replication) | `docs/AFR_LEASE_REUSE.md` (rev 3); 1.1 |
 | C13 no init over existing data | impl (code) | impl; a crash mid-init leaves an unopenable dir (U-8) | C++ `engine.cpp:958`; `rust/README.md` U-8 |
 | execute: two-phase validate/apply, version check (AFR-G-57) | impl | impl; validate and read-apply get `&[u8]` (no mutation by type) | `shard.cpp:609-621`; `rust/src/shard.rs:297-340`; differential test |
 | Refusal statuses vs C++ | reference | match except D-1 (types 1, 2) | `rust/README.md` D-1..D-3 |
 | C1 ack after durability, mutations | impl | impl; enforced by the `Pending`→`Reply` type | `shard.cpp:461-470`; `rust/src/shard.rs:211-260` |
 | C1 default reads wait for the object's LSN | impl | impl | `shard.cpp:627`; `rust/src/shard.rs:322` |
-| State-dependent refusals wait for durability (U-7, PR 258 open, HOLD) | **absent**: answered at once; crash repro 3/3: `INSUFFICIENT_FUNDS` and `E_VERSION_CONFLICT` sent, then recovery lost the write they observed | **absent** in the `Shard` API (same repro, deterministic); `snc_rs_server` showed no violation 3/3 only because its lock-step loop commits before answering | `shard.cpp:609-621`; `docs/U7_REFUSAL_DURABILITY.md` and `experiments/u7_refusal_durability/` on PR 258 |
+| State-dependent replies wait for durability (U-7; direction accepted 2026-12-11) | **absent on main**: answered at once (crash repro 3/3); fix branch PR 268 HOLD | **impl** (PR 264, merged): every reply after the lookup waits for the object's or tombstone's last LSN unless `allow_undurable` or APPLIED; `durable` set per R-U7-6 | `docs/U7_REFUSAL_DURABILITY.md`; `rust/tests/u7.rs`; 1.1 |
 | Deleted object reports gone only once durable | impl | impl | `shard.cpp:575-576`; `rust/src/shard.rs:260` |
 | Sessions, dedup of sequenced requests (AFR-G-21) | partial (AFR-G-22 VIOLATED per spec) | **absent**: sequenced requests refused (D-6) | `SNC_GUARANTEES.md` G-21, G-22; `rust/README.md` D-6 |
 | WAL format v1 bytes | impl | impl; reads the C++ WAL | `docs/WAL_FORMAT_V1.md`; differential test |
@@ -87,7 +112,7 @@ crash-consistency rules (`docs/spec/SNC_v0.1_Object_Execution_Specification.md` 
 | Power loss, VM loop device (dm-log-writes) | impl: 20/20 (#190) | impl: 20/20, negative control 20/20, missing-sync mutation fails 20/20 (PR 254) | `docs/handoff/DC1_Harness_Slice3_Review.md`; `rust/README.md` "Tests" |
 | Power loss, real device cache/PLP | UNRESOLVED (R640 PLP unverified, TB-0) | UNRESOLVED (U-2) | `bench/results/dc1-trackb/TB0_RESULT.md` |
 | Directory lock, one process per data dir | impl | impl (`flock`) | `rust/README.md` "Design" |
-| Atomic groups survive recovery and replication intact (AFR-G-06; AFR-R-33, PR 259 open, HOLD) | **defect**, demonstrated end to end (E, 3 full runs, injected sector-aligned tear): disk catch-up ships half a transfer to the standby; the promoted standby serves created money; a later sync-mode write the standby acknowledged is lost; failback passes the tail-CRC check | not applicable yet: no multi-record groups and no replication; a record carrying the group flag is refused at recovery | `docs/AFR_R33_DISPOSITION.md`, `experiments/afr_r33_torn_group/` on PR 259; `SNC_GUARANTEES.md` AFR-R-33; `rust/src/wal.rs:75` |
+| Atomic groups survive recovery and replication intact (AFR-G-06; AFR-R-33; direction accepted 2026-12-11) | **defect on main**, demonstrated end to end (E, injected sector-aligned tear): half a transfer reaches the standby, the promoted standby serves created money, an acknowledged sync-mode write is lost, failback passes; fix branch PR 266 conditionally approved, held for B1 | not applicable yet: no multi-record groups and no replication; a group record is refused at recovery | `docs/AFR_R33_DISPOSITION.md`; `experiments/afr_r33_torn_group/`; `rust/src/wal.rs:75`; 1.1 |
 | Recovery: replay idempotent in LSN order (C11) | impl | impl | `tests/recovery.rs` |
 | Checkpoints, WAL deletion (C5, C6, C10) | impl; checkpoint `max_lsn` too low for D-06 (recorded) | **absent**: segments never deleted (U-4) | `AFR_001_D06_BOUNDARY.md` item 7; `rust/README.md` U-4 |
 | Group commit | impl: flush at 64 KiB or 50 µs, io_uring `RWF_DSYNC`, execution continues during a flush | partial: one synchronous `pwrite`+`fdatasync` per batch on the shard thread | `storage.h:139-140`; `storage.cpp:643-650`; `runtime.cpp:213-225`; `rust/README.md` "Server" |
@@ -99,12 +124,13 @@ crash-consistency rules (`docs/spec/SNC_v0.1_Object_Execution_Specification.md` 
 | Secondary index (shard-local, cross-shard gather) | impl | **absent** (INDEX refused, D-6) | `shard.cpp:1271-1416`; `docs/ROUTING.md` |
 | Transfers, durable follow-ups, settlement | impl (D.1, D.2 complete) | **absent** | `docs/TRANSFERS.md`; `docs/FOLLOWUP_INTAKE_DESIGN.md` |
 | Shard-count remap at boot (C9) | impl; remap write order a recorded nonconformance | **absent** | `AFR_001_DURABILITY_CONTRACT.md` step 9a |
-| Replication, HA, fencing, migration | impl with recorded gaps (`SNC_GUARANTEES.md` section 13), now including AFR-R-33 (demonstrated) and AFR-R-34 C7-C9 (acknowledged-ID reuse) | **absent**; out of scope for this campaign | `docs/REPLICATION.md`; PRs 259, 260 |
+| Replication, HA, fencing, migration | impl with recorded gaps (`SNC_GUARANTEES.md` section 13), including AFR-R-33 and acknowledged-ID reuse (AFR-R-34 C7-C9) until PRs 266 and 269 merge and verify | **absent**; out of scope for this campaign | `docs/REPLICATION.md`; 1.1 |
 
 Reading the matrix (INF): Stage A rows are all present in both engines except checkpoints, sessions and the commit
 architecture. Stage C rows are all absent in Rust. Two rows favour Rust structurally (C4 window, sync at open); none
-of the C++-only rows is a defect Rust should copy. Both engines share U-7 and the refused-create part of AFR-R-34;
-AFR-R-33 and acknowledged-ID reuse are C++ replication defects that Stage C must not inherit.
+of the C++-only rows is a defect Rust should copy. On main, U-7 is fixed in Rust only and the refused-create part of
+AFR-R-34 is open in both engines until PR 265 (Rust) and, after B1, PR 267 (C++) merge; AFR-R-33 and acknowledged-ID
+reuse are C++ replication defects that Stage C must not inherit.
 
 ## 3. Discrepancy register
 
@@ -115,7 +141,7 @@ Classes are cody's five. Each entry also gets the harness treatment of `SNC_GUAR
 |---|---|---|---|---|
 | X-1 | Rust refuses mid-log WAL damage (C4) that C++ ends silently at in the newest segment | **C++ defect** (AFR-R-01 DEFECT) | `KD` for C++, required for Rust | none in Rust; C++ fix only under its own authorization, after B1 (section 9, OD-7) |
 | X-2 | Damage in the last 2 MiB of the newest segment reads as a torn tail (Rust U-1; C++ for any size) | **specification gap** (D-02 unselected) | excluded from equivalence; listed every run | D-02 research item (section 4) |
-| X-3 | State-dependent refusals answered from undurable state (U-7), both engines; reproduced by crash in C++ (3/3) and in the Rust `Shard` API; the Rust server masks it only through lock step (PR 258) | **specification gap**; the contract (R-U7-1..5) is on HOLD until request-error classification is consistent (Codex U7-A: `E_UNKNOWN_OP`/`E_BAD_ARGS` are reached only after a successful lookup, so they can reveal an undurable object's existence). After a ruling, a **C++ defect** until C++ implements it | excluded from counted runs until both engines implement the ruled behaviour | OD-2, then the sequence in OD-7 |
+| X-3 | State-dependent replies answered from undurable state (U-7); crash-reproduced in C++ (3/3) and the Rust `Shard` API | was a **specification gap**; direction accepted 2026-12-11. Now a **C++ defect** on main (fix PR 268, HOLD, after B1); **Rust fixed** (PR 264) | the differential test no longer compares the `durable` flag on refusals (C++ still answers at once); `rust/tests/u7.rs` pins the rule | PR 268 after B1, then W4 |
 | X-4 | C++ waits up to 50 µs for its group-commit timer at depth 1; Rust commits per batch | **accepted behavioral difference** (policy, not correctness) | `PERF` only; the timer value is stated with every result | Stage A runs both C++ settings (50 and 0) |
 | X-5 | C++ `links_generation` store retried at run time | **C++ defect** (recorded, B7) | `KD`; not in Stage A/B scope | none now |
 | X-6 | C++ recovery read `EIO` loops instead of a named refusal; Rust refuses by name (code only) | **C++ defect** (recorded, FM-5) | `KD` | Rust's refusal put under a real read fault in increment R-0 |
@@ -125,26 +151,24 @@ Classes are cody's five. Each entry also gets the harness treatment of `SNC_GUAR
 | X-10 | C++ client types 1, 2 (sessions, slot state) answer `E_BAD_ARGS`, Rust `E_TYPE_MISMATCH` (D-1) | **accepted behavioral difference** until Rust has those types | `ND` | revisit in Stage C |
 | X-11 | Rust syncs recovered segments at open; C++ does not | **accepted behavioral difference**, explained by the flush mechanism. FACT: every C++ WAL write carries `RWF_DSYNC` when `wal_sync` is on, on both the io_uring path and the synchronous `pwritev2` fallback (`runtime.cpp:211-233`, `storage.cpp:687`), and a new segment's header is written and `fsync`ed before use (`storage.cpp:560-565`); so a completed C++ write is already durable and there is no written-but-unsynced window to close. Rust writes and then calls `sync_data()` (`wal.rs:330`), so a process killed between the two leaves such a window; the sync at open closes it. INF: C++ has the window only after a write that failed or completed partly, which aborts (C7); a restart without a reboot can then read bytes that are on no stable medium (the FM-12 note in `AFR_001_DURABILITY_CONTRACT.md` names this for the buffered fallback). Those bytes were never acknowledged | `ND` for recovery time; reported | none; the C7 failed-write case is in R-0 |
 | X-12 | Rust recovery 1.2-1.4x slower on VMs (PR 255) | **unresolved** (not profiled; suspects in PR 255 README; the table CRC is not a difference, X-13) | exploratory only | profile in Stage A before any claim |
-| X-14 | A torn atomic group is dropped by recovery but stays readable below the next LSN and is shipped by disk catch-up (AFR-R-33) | **C++ defect**, demonstrated end to end (PR 259); not applicable to Rust today (no groups, no replication) | `KD` for C++; a Stage C requirement for Rust: group-aware recovery and continuity of complete groups, not only tail agreement (Codex R33-A: `applied_lsn == last_lsn` can hold with a dropped group below it) | PR 259's design revision (HOLD); Stage C design input |
-| X-15 | A refused create reports a minted ID that can be minted again after a lost or damaged superblock write (AFR-R-34 C1, C2; C++ also C3-C6) | **C++ defect** and **Rust defect** against AFR-G-02 (PROPOSED); for refusals also a spec gap (nothing says a refused create reports its ID) | `KD` both; Rust `#[ignore]` tests are expected-failure evidence | PR 260 decision 1 (null ID on non-OK creates), separate from X-16 |
-| X-16 | An **acknowledged** (OK) ObjectID reissued after a failover that lost its create (AFR-R-34 C7-C9; C8 under the default ungated sync degrade) | **C++ defect**: identity aliasing, distinct from losing an acknowledged write; not to be weakened into "allowed because the mode permits loss" (Codex ID-A) | `KD`; Rust has no replication | PR 260 decision 2 (permanent uniqueness or fail-closed promotion), its own question |
+| X-13 | CRC-32C implementation | **no discrepancy**: both engines use the same byte-at-a-time 256-entry table (`wal_format.cpp:22-27`, `rust/src/crc32c.rs`). Rust's crate forbids `unsafe` and dependencies, so a hardware CRC would be a policy change, not a language limit | `EQ` (same bytes) | OD-9 |
+| X-14 | A torn atomic group is dropped by recovery but stays readable below the next LSN and is shipped by disk catch-up (AFR-R-33) | **C++ defect** on main, demonstrated end to end; history-fork fix PR 266 conditionally approved, held for B1. Not applicable to Rust today | `KD` for C++; Stage C requirement for Rust: complete-group continuity, not only tail agreement (Codex R33-A) | PR 266 after B1, with its verification list (1.1) |
+| X-15 | A refused create reports a minted ID that can be minted again (AFR-R-34 C1, C2; C++ also C3-C6) | **C++ and Rust defect** on main; M1 accepted as direction | `KD` both until fixed | Rust PR 265 (approved subject to integration); C++ PR 267 (HOLD, after B1) |
+| X-16 | An **acknowledged** (OK) ObjectID reissued after a failover that lost its create (C7-C9, C8 under the default ungated sync degrade); B3d inside a lease block | **C++ defect** on main: identity aliasing, distinct from loss; L1 accepted as direction; AFR-G-01 unweakened and unverified | `KD`; Rust has no replication | C++ PR 269 (HOLD, L1-C: static multi-group clusters without replication) |
 | X-17 | `snc_rs_server` dropped replies to a half-closed client | **Rust defect**, fixed in PR 257 (regression test failed 10/10 before, passed 20/20 after) | closed | none |
 | X-18 | Rust minted a used lease after falling back to the older superblock copy (C++ already minted above recovered leases) | **Rust defect**, fixed in PR 257 (regression test) | closed; residual is X-15 | none |
-| X-13 | CRC-32C implementation | **no discrepancy**: both engines use the same byte-at-a-time 256-entry table (`wal_format.cpp:22-27`, `rust/src/crc32c.rs`). Rust's crate forbids `unsafe` and dependencies, so a hardware CRC would be a policy change, not a language limit | `EQ` (same bytes) | OD-9 |
+| X-19 | A refusal's `durable` flag: Rust says true once the reply waited (R-U7-6); C++ says false on every refusal | **C++ defect** until PR 268 (consequence of X-3) | not compared by the differential test until both conform | with X-3 |
+| X-20 | Rust: an EXEC naming the create or delete op id, or an unknown op, at APPLIED is treated as not a mutation, so its error waits | **specification gap** (PR 264, UNRESOLVED: the U-7 rules do not decide it) | `ND` | next U-7 text revision |
+| X-21 | A follow-up decides on an undurable tombstone (U-7 A-1) | **unresolved** (not fixed, not decided); C++ only today (Rust has no follow-ups) | excluded | Stage C design input |
 
 ## 4. Correctness gaps that affect comparison validity, in priority order (item 2)
 
-1. **U-7, state-dependent refusals.** A refusal's latency means "answered from memory" today. If the contract makes
-   it wait for the writes it observed, a refusal costs a commit wait, so any counted cell with refusals would change
-   meaning. FACT: the v0.1 spec's C1 covers mutations and reads, not refusals; `AFR-G-08` is silent on durability;
-   both engines answer at once (`shard.cpp:609-621`, `rust/src/shard.rs:312`). FACT (PR 258, open): a crash
-   reproduction shows the violation in C++ (3/3) and in the Rust `Shard` API; `snc_rs_server` hides it only because
-   its lock-step loop commits before it answers, so a pipelined Rust commit (B-2) would expose it. The proposed
-   contract (R-U7-1..5: a state-dependent reply waits until every write it observed is durable at the request's
-   class; `allow_undurable` and `Durability::APPLIED` opt out) is on Codex HOLD (U7-A): some "request-only" errors are
-   reached only after a successful lookup and so can reveal an object whose create is not durable. **Not decided.**
-   Until it is ruled and both engines implement the ruling, refusal cells (W4) are excluded from counted runs, and
-   B-2 does not start (5.1).
+1. **U-7, state-dependent replies.** Direction accepted 2026-12-11 (R-U7-1..7, M-U7, P-U7-1..3; nothing frozen).
+   FACT: Rust conforms to its regressions (PR 264, merged, Codex APPROVE); C++ does not on main, and its branch
+   (PR 268) is on HOLD for a rebase and a fencing regression, merged only after B1. So a refusal still means
+   different things in the two engines: refusal cells (W4) stay excluded from counted runs until the C++ fix merges
+   and passes the same regressions. PR 268 also moves admission ahead of the lookup on every client mutation
+   (M-U7), a hot-path change in C++ (INF), which is why OD-7 now takes the C++ reference after it.
 2. **D-02 / U-1, end-of-log boundary.** Neither engine meets AFR-G-14(b). Both lack it equally, so a pre-D-02
    comparison is fair, but a watermark (option (a)) adds a synced write to the acknowledgement path, so every result
    is labelled **pre-D-02** and may not predict a post-D-02 engine. Prior-art corpus already in the repository:
@@ -153,15 +177,14 @@ Classes are cody's five. Each entry also gets the harness treatment of `SNC_GUAR
    (research only):** a short gap note on what the corpus does not yet answer for a single-node watermark; no
    selection (owner HOLD of 2026-11-16 stands).
 3. **Identity: R-23 and AFR-R-34.** Neither changes a throughput or latency number; they decide whether "an
-   ObjectID is never reused" can be claimed. FACT (PR 260, open): a refused create's ID is reissued in both engines
-   after a damaged or lost superblock write (X-15), and in C++ an acknowledged ID is reissued after a failover that
-   lost its create (X-16). These are two questions, not one: whether non-OK creates return a null ID, and how
-   permanent uniqueness is kept or an unsafe promotion refused. Both are open (Codex ID-A). Comparison cells are
-   unaffected; every identity claim stays UNRESOLVED in both engines until they are ruled.
-4. **AFR-R-33, atomic-group continuity.** FACT (PR 259, open): a C++ replication-integrity defect demonstrated end
-   to end. Stage A and B cells use no multi-record groups and no replication (W1-W4 have no transfers or sessions), so
-   they are unaffected (INF). It blocks any Stage C claim that involves transfers or replication, and any C++ number
-   used as a Stage C reference for those, until the repair (design on HOLD, R33-A) is accepted and verified.
+   ObjectID is never reused" can be claimed. M1 and L1 are accepted as directions; neither is verified in C++ (PRs 267
+   and 269 on HOLD, after B1), and Rust M1 (PR 265) awaits integration. Every identity claim stays UNRESOLVED in both
+   engines until their implementations merge and verify (limits in item 8).
+4. **AFR-R-33, atomic-group continuity.** Direction accepted 2026-12-11 (history ID, group-aware catch-up, reseed
+   once). The C++ fix (PR 266) is conditionally approved and held for B1; AFR-R-33 is not fixed until it merges and
+   passes its verification list. Stage A and B cells use no multi-record groups and no replication, so they are
+   unaffected (INF). It still blocks any Stage C claim involving transfers or replication, and any C++ number used
+   as a Stage C reference for those.
 5. **C7 paths not yet faulted (U-6).** A sync failing after its write, later steps of segment creation, the sync at
    open. Required before a counted run claims "C7 equivalent". **Proposed increment R-0**: extend `c7.py` to those
    paths and to a recovery read error (X-6); same CI job, no engine change unless a defect is found.
@@ -170,6 +193,14 @@ Classes are cody's five. Each entry also gets the harness treatment of `SNC_GUAR
 7. **U-2, real device cache and power-loss protection.** dm-log-writes on a VM loop device shows the sync is issued;
    it does not show the R640 SSD keeps it. Both engines share the device, so relative results stand; absolute
    durability claims on the R640 stay UNRESOLVED.
+8. **Remaining identity and history limits** (none of these is closed by an accepted direction):
+   - AFR-G-01 stays unweakened and **unverified** until I-1..I-5 pass on real code; B3d stays UNRESOLVED until the
+     test that reproduced it passes (`PR260_Owner_Decision.md`).
+   - L1-C: static multi-group clusters without replication can still mint from local counters (Codex, PR 269).
+   - PR 269's recorded limits: authority replacement, witness-state rollback, startup and standby transitions.
+   - R-23 (term, epoch and superblock rollback) open; AFR-D-02 (end-of-log boundary) open on owner HOLD.
+   - AFR-R-33 unfixed on main; its migration (reseed once) and old/new protocol fail-closed behaviour unverified.
+   - U-7 A-1 (X-21) unresolved; P-U7-1..3 are named exposures the direction allows.
 
 ## 5. Staged methodology and comparability (items 3 and 4)
 
@@ -183,7 +214,7 @@ three increments, each its own slice, review and owner yes:
 | R-0 | C7 coverage of the remaining paths; recovery read error | "C7 equivalent" is a precondition of every counted cell | test-only unless a defect appears |
 | A-1 | measurement: create/delete and refusal mixes, p95/p99.9, CPU, memory, WAL bytes and commit counters, tmpfs diagnostic runs (5.4 rule 10) | the directive's Stage A metrics; PR 255 has none of these | extend PR 255's `shard_bench`/`bench.py` and add counters; no engine logic change and no benchmark-only switch in engine code |
 | B-1 | pinned run loop: shard on one CPU, bounded queue from connection threads, configurable commit trigger (bytes or µs, 0 = per loop) | C++ is pinned with a timed commit; without it, every network number mixes scheduling with the engine | std only, no `unsafe` |
-| B-2 | pipelined group commit: one flush in flight (C2), execution continues | the main architectural difference at depth > 1 (C++ io_uring) | **holds until U-7 is ruled**: pipelining lets execution answer from undurable state, which the lock-step loop hides today (PR 258); B-2 then implements the ruling. A sync thread with `std::fs` first; io_uring only if measured necessary and separately authorized (it needs a dependency or `unsafe`, ADR rule) |
+| B-2 | pipelined group commit: one flush in flight (C2), execution continues | the main architectural difference at depth > 1 (C++ io_uring) | U-7's direction is accepted and Rust conforms (PR 264), so the hold on B-2 is met; B-2 must keep `rust/tests/u7.rs` green with execution running during a flush, and add dm-log-writes judging of refusals (U-7 test plan item 16, deferred by PR 264 until replies are pipelined). A sync thread with `std::fs` first; io_uring only if measured necessary and separately authorized (it needs a dependency or `unsafe`, ADR rule) |
 | B-3 | nonblocking reply path; `APPLIED` replies leave when applied (D-7, D-8) | makes network cells comparable | std only |
 
 After each B increment the full correctness gate (5.4) reruns on the new commit before any number from it is used.
@@ -301,7 +332,8 @@ recovery 3 sizes x 2 x 5 about 30 min; network table after B-3 about 70 min; plu
 - W2 mixed: 50% reads, 50% deposits.
 - W3 churn: 50% creates, 50% deletes at a steady population (needs A-1).
 - W4 refusals: 90% deposits, 10% version-conflict or insufficient-funds refusals. Counted only once both engines
-  implement the behaviour OD-2 rules; until then excluded, never compared across different contracts.
+  implement the U-7 direction (C++ via PR 268, after B1); until then excluded, never compared across different
+  contracts.
 - R recovery: reopen after 1, 4 and 16 segments of W1, no checkpoint.
 Depths 1, 32 and 256; closed loop for capacity, one open-loop rate at 70% of the lower engine's capacity for
 latency.
@@ -356,19 +388,19 @@ Stage-level stop rules (negative results count):
 | # | Decision | Recommendation | Why |
 |---|---|---|---|
 | OD-1 | Approve this plan as the campaign's direction (numbers stay PROPOSED until the criteria freeze) | **Yes, as a direction only**: it authorizes no increment, no criteria freeze and no R640 campaign | it is bounded, separate from B1, and starts nothing by itself |
-| OD-2 | U-7 contract direction (decided in PR 258's track, not here) | **State-dependent replies wait until the writes they observed are durable, unless `allow_undurable` or `Durability::APPLIED`**, once PR 258 makes the request-error classification consistent (Codex U7-A) and Codex re-reviews it. Sequence: Rust implements it in its own authorized slice with the crash test; C++ follows only after B1 closes (OD-7), and stays a known difference (X-3) until then | a refusal that reports state is a read; C++ already does this for a deleted object |
+| OD-2 | U-7 contract direction | **Decided 2026-12-11** as direction (`docs/handoff/U7_Owner_Decision.md`); nothing for this plan to decide | recorded for traceability |
 | OD-3 | Authorize R-0 and A-1 (test and measurement only, no engine logic) | **Yes**, as two slices, each with its own go after the plan is approved | they are preconditions of any fair counted cell |
-| OD-4 | Do Stage A counted runs wait for Stage B? | **Yes**: one R640 campaign after B-3 covering A and B cells; VM-only exploratory Stage A before | saves R640 time and room heat; network cells are not comparable before B-3 anyway |
-| OD-5 | Authorize Stage B increments | **One at a time, each by its own go**: B-1 first; **B-2 only after U-7 is ruled** (it would expose U-7); B-3 after B-2's review | the directive asks for separately reviewed increments; PR 258 shows lock step is what hides U-7 in Rust today |
+| OD-4 | Do Stage A counted runs wait for Stage B? | **Yes**: one R640 campaign after B-3 and the OD-7 C++ reference, covering A and B cells; VM-only exploratory Stage A before | saves R640 time and room heat; network cells are not comparable before B-3 anyway |
+| OD-5 | Authorize Stage B increments | **One at a time, each by its own go**: B-1 first; B-2 after B-1's review (its U-7 precondition is now met in Rust); B-3 after B-2's review | the directive asks for separately reviewed increments |
 | OD-6 | Order of D-02 vs Stage B | **Stage B first**, D-02 as a research note in parallel; all results labelled pre-D-02 | D-02 is on owner HOLD with deep dependencies (R-23, O-FLOOR); both engines lack it equally |
-| OD-7 | C++ reference commit and C++ fixes during this campaign | **Measure C++ at the commit B1 measures; no C++ engine change until B1 closes**; C++ defects stay `KD` in the register, including U-7 once ruled; cells that depend on a C++ fix (W4) wait for it | one C++ build identity across campaigns; directive section 5 |
-| OD-8 | R640 time | **Two sessions of about 2 h after B1's R640 work**, scheduled by cody | B1 is already in flight on the R640 |
+| OD-7 | C++ reference commit for counted runs | **The post-B1 integrated C++ head that contains the U-7 fix (PR 268)**, after its merge passes CI and correctness tests; no C++ engine change before B1 closes; open C++ defects stay `KD` | counted cells must compare engines under the same reply contract, and PR 268 changes C++'s hot path (admission before lookup). Revisions 1-3 recommended B1's commit; that would now compare a Rust engine with U-7 against a C++ engine without it |
+| OD-8 | R640 time | **Two sessions of about 2 h, after B1's R640 work and after B-3 and the OD-7 C++ reference exist**, scheduled by cody | B1 is already in flight on the R640; earlier counted runs would compare unequal contracts |
 | OD-9 | CRC-32C in Rust (X-13) | **No change now.** Both engines use the same table, so CRC cannot explain a difference between them. If profiling shows CRC dominates recovery or CPU in both, first try a safe slice-by-8 table; only if it still dominates, propose one fenced `unsafe` hardware CRC with a documented invariant and test (ADR rule), no dependency, and the same change offered to C++ after B1 | keeps the engines equal on this component and the crate's no-`unsafe` policy explicit |
 
-**Separate decisions this plan depends on but does not make** (each in its own PR and review track, not to be
-conflated): U-7 contract (PR 258); AFR-R-33 continuity repair (PR 259); AFR-R-34 null ID on refused creates, and
-separately permanent uniqueness of acknowledged IDs (PR 260); D-02 (owner HOLD) and R-23 (UNRESOLVED). Their outcomes feed the
-matrix and register here; this plan neither presumes nor weakens them.
+**Separate decisions and gates this plan depends on but does not make:** merging PR 265 (Rust M1) after its rebase;
+the C++ fixes PRs 266-269, each on its own branch, held until B1 closes and then integrated one at a time; L1-C and
+the other HOLD items on PRs 267-269; AFR-D-02 (owner HOLD) and R-23 (UNRESOLVED). Their outcomes feed the matrix and
+register; this plan neither presumes nor weakens them.
 
 ## 10. Attempts to break this plan
 
@@ -385,6 +417,8 @@ matrix and register here; this plan neither presumes nor weakens them.
   them are not run, and recovery is compared without checkpoints in both.
 - *"The plan predates the newest findings."* Codex's 2026-12-11 HOLD; revision 3 folds in PRs 257-260 and marks
   every open proposal as open.
+- *"An accepted design is treated as a fixed engine."* 1.1 keeps design, implementation and verification apart; no
+  engine conforms to a direction until its regressions pass under independent review.
 - *"Several reviews by the same model look like independent verification."* Section 7 counts them as internal QA only.
 - **Unresolved:** whether hosted-VM dm-log-writes on the Rust B-2 pipeline can show a missing sync as clearly as on
   the current synchronous flush (PR 255 found pre-written segments weaken the signal); checked when B-2 is designed.
