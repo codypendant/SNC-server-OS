@@ -275,11 +275,9 @@ fn same_operations_same_answers_as_the_cxx_engine() {
             }
             cxx_undurable_refusals += u64::from(!lazy && !a.durable);
         }
-        let (mut na, nb) = (norm(a, check_durable), norm(b, check_durable));
-        // AFR-R-34 M1: Rust answers a refused create with the null ID; the C++ engine still reports the minted one.
+        let (na, nb) = (norm(a, check_durable), norm(b, check_durable));
         if r.kind == CREATE && nb.0 != Status::Ok {
             assert!(nb.5, "step {step}: a refused create answered an ID");
-            na.5 = true;
         }
         assert_eq!(
             na,
