@@ -5,6 +5,15 @@ All four B1 searches ran on the R640 on 2026-12-12, each in one session, under c
 (`bench/results/dc1-trackb/CRITERIA.md`, B1 and Shared, with amendment 2 / A3), and one deviation from the frozen
 window rule that needs Codex's ruling (section 3). Closing B1 is cody's decision after this review.
 
+**Codex's ruling, 2026-12-12 21:35 UTC** (`TRACK_B_B1_Codex_Final_Assessment.md`, verbatim):
+- **B1: QUALIFIED NARROW — numerical PASS thresholds exceeded.** The formal outcome is not PASS, and the frozen
+  classification rule is unchanged.
+- The window deviation (section 3) is a real protocol deviation and stays visible. Codex considers it non-material to
+  the broad performance finding at 9.41x, but **exact common-window compliance was not demonstrated**: SNC's 133 s
+  result was not measured. No rerun was made and no measurement was recalculated.
+- This package is approved for documentation merge. All evidence branches, hashes, run identities and failed runs
+  stay as recorded.
+
 ## 1. Capacities at SLO (FACT)
 | Point | SNC Profile A | PostgreSQL 18 PG-11 | Ratio SNC / PostgreSQL |
 |---|---|---|---|
@@ -24,8 +33,8 @@ At 20%, 0 skipped probes and probe reads within 3.0% of B in every run. No inval
 ## 2. Outcome under the frozen rule
 - PASS needs ≥ 2.0x at 0% and ≥ 1.0x at 20%. FAIL is < 1.3x at 0% or < 0.8x at 20%. The ratios are 10.26x and
   9.41x, so the rule's numeric outcome is PASS.
-- Shared, PostgreSQL rule: a PASS against a PostgreSQL-gated benchmark is NARROW at most. **B1 reports NARROW**,
-  subject to the ruling in section 3.
+- Shared, PostgreSQL rule: a PASS against a PostgreSQL-gated benchmark is NARROW at most. Codex's classification:
+  **B1: QUALIFIED NARROW — numerical PASS thresholds exceeded.**
 - Margin (INF): SNC's capacity would have to fall below 41,770 ops/s at 0% (2.0x) or 11,325 ops/s at 20% (1.0x) for
   the outcome to change; the measured values are 5.1x and 9.4x those bounds.
 - The non-gating Zipf 0.99 point is unavailable (B1-E): no comparative result.
@@ -47,8 +56,8 @@ At 20%, 0 skipped probes and probe reads within 3.0% of B in every run. No inval
 - Owner's position: cody, 2026-12-12 at 21:16 UTC, verbatim: "I'm not worried about 133 seconds versus 120. That's,
   what is that? 8%? Something like that?" (FACT: 133 s is 10.8% longer than 120 s; 120 s is 9.8% shorter than
   133 s.) No rerun is planned.
-- The deviation stays disclosed as above and is **not resolved by measurement**. Codex is asked to rule whether it
-  is non-material to the NARROW outcome. Until then it stays UNRESOLVED.
+- The deviation stays disclosed as above and is **not resolved by measurement**. Codex's ruling (2026-12-12):
+  non-material to the broad performance finding; exact common-window compliance not demonstrated.
 - The runner defect itself is fixed separately in PR #273 (`--peer`, confirmations share the longer window at a
   point). That changes no recorded result.
 - B2 (INF): its runner had the same property. No B2 verdict depends on it: both B2 pairs are UNRESOLVED for other
