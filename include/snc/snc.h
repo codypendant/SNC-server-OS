@@ -446,15 +446,19 @@ class Engine {
     u64 cluster_epoch = 1;
     // Cluster-wide mint leases (docs/CONTROL_PLANE.md section 11): returns
     // a block [lo, hi) of at least `want` leases that no other node holds
-    // or will be given (from the control plane's `leases` machine). Set, a
-    // primary mints only from blocks: it takes one when its superblock's
-    // is used up, and a promotion always takes a fresh one, recorded in
-    // the superblock before anything is minted. A block it still holds
-    // needs no control plane. Unset: leases from the space's own counter,
-    // unique only within the space.
+    // or will be given (the `leases` machine of the witnesses or control
+    // members). Set, every start as a primary and every promotion takes a
+    // fresh block, recorded in the superblock before anything is minted,
+    // or fails. Unset: leases from the space's own counter, unique only
+    // within the space; refused for a replicated node and for a directory
+    // that minted from blocks (docs/AFR_LEASE_REUSE.md 7.4).
     // At promotion it runs under the durable-control lock (S3.3): it must
-    // not call checkpoint() or promote() on this Engine.
-    std::function<bool(u64 want, u64& lo, u64& hi)> lease_blocks;
+    // not call checkpoint() or promote() on this Engine. `authority` is the
+    // authority's permanent identity (docs/AFR_LEASE_REUSE.md 7.7).
+    std::function<bool(u64 want, u64& lo, u64& hi, u64& authority)> lease_blocks;
+    // The one lease authority of a multi-group cluster, required there:
+    // a block from any other is refused.
+    u64 lease_authority = 0;
 
     // Per slot, the arrival on record at start (placement v2; kSlots
     // entries, or empty: none).
@@ -946,7 +950,7 @@ class Engine {
   Superblock sb_{};
   Uuid uuid_{};
   SlotMap slots_;
-  void take_lease_block(u16 n);
+  u64 take_lease_block(u16 n, u64& lo, u64& hi);
   ClusterMap cluster_;
   // Every map adopted so far (shards may still hold an older one's
   // address while they switch); the current one.

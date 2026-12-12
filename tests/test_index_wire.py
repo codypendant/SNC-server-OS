@@ -35,6 +35,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_async_failover as af  # noqa: E402
 import test_fail_closed as fc  # noqa: E402
+import witness_state  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 ONLY = sys.argv[2:]
@@ -62,11 +63,12 @@ def account_args(email):
 
 def scenario_durable():
     work = tempfile.mkdtemp(prefix="snc-x1-")
-    p_cli, s_cli, repl, p_adm, s_adm = af.free_ports(5)
-    common = ["--space-uuid", "a1" * 16, "--objects", "10000", "--shards", "2"]
+    p_cli, s_cli, repl, p_adm, s_adm, leases = af.free_ports(6)
+    common = ["--space-uuid", "a1" * 16, "--objects", "10000", "--shards", "2", "--leases", f"127.0.0.1:{leases}"]
+    procs = [af.Proc(witness_state.lease_authority(BUILD, leases, f"{work}/leases.state"))]
     sb = af.Proc([f"{BUILD}/snc_server", "--port", str(s_cli), "--data-dir", f"{work}/s", "--admin-port", str(s_adm),
                   "--standby", str(repl)] + common)
-    procs = [sb]
+    procs.append(sb)
     try:
         assert af.wait_port(s_adm), sb.text()
         prim = af.Proc([f"{BUILD}/snc_server", "--port", str(p_cli), "--data-dir", f"{work}/p", "--admin-port",

@@ -101,6 +101,8 @@ Engine::Config config(const std::string& dir, u16 port = 1) {
     c.cluster.push_back(grp);
   }
   c.group_id = 0;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   return c;
 }
 
@@ -692,6 +694,9 @@ void r_lease() {
 
 u16 standby_port() { return static_cast<u16>(26000 + (::getpid() % 500) * 8); }
 
+u64 g_next_block = 0;
+constexpr u64 kBlockLo = kFirstBlockLease, kBlockHi = kFirstBlockLease + 4000;
+
 // A lone standby (no primary connects: promotion settles at once), with a
 // lease block from a fake control plane at promotion.
 Engine::Config standby_config(const std::string& dir, bool standby) {
@@ -704,9 +709,10 @@ Engine::Config standby_config(const std::string& dir, bool standby) {
   c.standby = standby;
   c.standby_host = "127.0.0.1";
   c.replica_port = standby_port();
-  c.lease_blocks = [](u64, u64& lo, u64& hi) {
-    lo = 5000;
-    hi = 9000;
+  c.lease_blocks = [](u64, u64& lo, u64& hi, u64& authority) {
+    authority = 1;
+    lo = g_next_block;
+    hi = g_next_block += 4000;
     return true;
   };
   return c;
@@ -724,6 +730,7 @@ Superblock disk_sb(const std::string& dir) {
 // superblock); order B: the promotion is held after its superblock write.
 // The second must not run until the first is released.
 void c_overlap(bool checkpoint_first) {
+  g_next_block = kBlockLo;
   const std::string dir = fresh_dir();
   Superblock before{};
   {
@@ -782,11 +789,11 @@ void c_overlap(bool checkpoint_first) {
     CHECK_EQ(after.term, 1u);
     CHECK_EQ(after.active_ckpt, rep.seq);
     CHECK_EQ(after.generation, before.generation + 2);
-    CHECK_EQ(after.lease_lo, 5000u);
-    CHECK_EQ(after.lease_hi, 9000u);
-    CHECK(after.next_lease >= 5000 && after.next_lease < 9000);
+    CHECK_EQ(after.lease_lo, kBlockLo);
+    CHECK_EQ(after.lease_hi, kBlockHi);
+    CHECK(after.next_lease >= kBlockLo && after.next_lease < kBlockHi);
     CHECK_EQ(eng.term(), 1u);
-    CHECK(eng.lease_block() == std::make_pair(u64{5000}, u64{9000}));
+    CHECK(eng.lease_block() == std::make_pair(kBlockLo, kBlockHi));
     eng.stop();
   }
   // Recovery succeeds on the result, as the primary it now is.
@@ -815,6 +822,7 @@ void c1b() { c_overlap(false); }
 void c4_crash() {
   for (int k = 0; k < 2; ++k) {
     const bool checkpoint_first = k == 0;
+    g_next_block = kBlockLo;
     const std::string dir = fresh_dir();
     std::fflush(stdout);
     const pid_t pid = ::fork();
@@ -850,7 +858,7 @@ void c4_crash() {
     } else {
       CHECK_EQ(sb.term, 1u);  // the promotion only
       CHECK_EQ(sb.active_ckpt, 1u);
-      CHECK_EQ(sb.lease_lo, 5000u);
+      CHECK_EQ(sb.lease_lo, kBlockLo);
     }
     // Recovery succeeds (as the standby the directory still is: the role
     // file is written once the promotion serves).

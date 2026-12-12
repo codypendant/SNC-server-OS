@@ -43,6 +43,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "tests"))
 import test_async_failover as af  # noqa: E402
 import test_fail_closed as fc  # noqa: E402
+import witness_state  # noqa: E402
 
 BUILD = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "build")
 af.BUILD = BUILD
@@ -166,8 +167,8 @@ def bal(port, oid):
 def run(variant):
     print(f"=== variant {variant} ===")
     work = tempfile.mkdtemp(prefix="snc-r33-")
-    p_cli, p_adm, s_cli, s_adm, r_s, r_p = af.free_ports(6)
-    common = ["--space-uuid", UUID, "--objects", "4096", "--shards", "1"]
+    p_cli, p_adm, s_cli, s_adm, r_s, r_p, lport = af.free_ports(7)
+    common = ["--space-uuid", UUID, "--objects", "4096", "--shards", "1", "--leases", f"127.0.0.1:{lport}"]
     pdir, sdir = f"{work}/p", f"{work}/s"
     procs = []
 
@@ -186,6 +187,8 @@ def run(variant):
     p_args = ["--port", str(p_cli), "--admin-port", str(p_adm), "--data-dir", pdir,
               "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300"]
     try:
+        procs.append(af.Proc(witness_state.lease_authority(BUILD, str(lport), f"{work}/lease")))
+        assert af.wait_port(lport)
         S = start(s_args, s_adm)
         P = start(p_args, p_adm)
         args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")

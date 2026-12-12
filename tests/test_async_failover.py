@@ -165,20 +165,21 @@ def run(async_replica):
     p_cli, s_cli, repl, p_adm, s_adm, wit = free_ports(6)
     common = ["--space-uuid", UUID, "--objects", "100000", "--shards", "2"]
     sb = Proc([f"{BUILD}/snc_server", "--port", str(s_cli), "--data-dir", f"{work}/s",
-               "--admin-port", str(s_adm), "--standby", str(repl)] + common)
+               "--admin-port", str(s_adm), "--standby", str(repl), "--leases", f"127.0.0.1:{wit}"] + common)
     procs = [sb]
     try:
         assert wait_port(s_adm), "standby never opened its admin port\n" + sb.text()
+        # The witness first: the primary takes its mint lease block from it as it starts.
+        w = Proc([f"{BUILD}/snc_witness", "--port", str(wit), "--primary", f"127.0.0.1:{p_adm}",
+                  "--standby", f"127.0.0.1:{s_adm}", "--state", f"{work}/witness.state",
+                  "--failover-ms", "500", "--poll-ms", "50", "--new-state", "1"])
+        procs.append(w)
         prim = Proc([f"{BUILD}/snc_server", "--port", str(p_cli), "--data-dir", f"{work}/p",
                      "--admin-port", str(p_adm), "--replica-of", f"127.0.0.1:{repl}",
                      "--replica-timeout-ms", "500", "--witness", f"127.0.0.1:{wit}"] +
                     (["--async-replica"] if async_replica else []) + common)
         procs.append(prim)
         assert wait_port(p_adm), "primary never opened its admin port\n" + prim.text()
-        w = Proc([f"{BUILD}/snc_witness", "--port", str(wit), "--primary", f"127.0.0.1:{p_adm}",
-                  "--standby", f"127.0.0.1:{s_adm}", "--state", f"{work}/witness.state",
-                  "--failover-ms", "500", "--poll-ms", "50", "--new-state", "1"])
-        procs.append(w)
         assert w.wait_for(r"primary up", 10), "witness never saw the primary\n" + w.text()
 
         # 1. Set A, with the standby live; give it time to catch up.

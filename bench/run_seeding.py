@@ -62,12 +62,16 @@ def run(mode, port, seconds):
     limit = mode.split("-")[1] if "-" in mode else None
     shutil.rmtree(WORK, ignore_errors=True)
     os.makedirs(WORK)
-    pport, sport, seedport = port, port + 100, port + 200
+    pport, sport, seedport, lport = port, port + 100, port + 200, port + 400
+    lw = subprocess.Popen([f"{BUILD}/snc_witness", "--port", str(lport), "--state", f"{WORK}/lease",
+                           "--id", "0", "--peers", f"127.0.0.1:{lport}", "--new-state", "1"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    wait_port(lport)
     prim = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "0,1", "--port", str(pport), "--objects", "1000000",
          "--data-dir", f"{WORK}/p", "--replica-of", f"127.0.0.1:{sport}", "--async-replica",
          "--seed-port", str(seedport), "--checkpoint-s", "4", "--replica-retain-mib", "64",
-         "--report-ms", "100"] + (["--catchup-mib-s", limit] if limit else []),
+         "--report-ms", "100", "--leases", f"127.0.0.1:{lport}"] + (["--catchup-mib-s", limit] if limit else []),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     pr = Reader(prim)
     wait_port(pport)
@@ -79,7 +83,8 @@ def run(mode, port, seconds):
         started = time.time()
         sb = subprocess.Popen(
             [f"{BUILD}/snc_server", "--cpus", "2,2", "--port", str(port + 300), "--standby",
-             str(sport), "--data-dir", f"{WORK}/s", "--seed-from", f"127.0.0.1:{seedport}"],
+             str(sport), "--data-dir", f"{WORK}/s", "--seed-from", f"127.0.0.1:{seedport}",
+             "--leases", f"127.0.0.1:{lport}"],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
     timer = None
@@ -119,6 +124,8 @@ def run(mode, port, seconds):
         m = re.search(r"seeded from \S+: checkpoint \d+, \d+ files, ([\d.]+) MiB", sout)
         row["seed_mib"] = float(m[1]) if m else None
     prim.wait(timeout=120)
+    lw.terminate()
+    lw.wait()
     return row
 
 

@@ -2,9 +2,11 @@
 #pragma once
 
 #include <netinet/in.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <functional>
 #include <latch>
 #include <memory>
@@ -12,6 +14,7 @@
 
 #include "check.h"
 #include "snc/snc.h"
+#include "snc/wal_format.h"
 
 namespace snc::test {
 
@@ -170,6 +173,23 @@ inline std::vector<ObjectID> lookup(Engine& eng, u16 shard, u32 index_id, const 
   done.wait();
   if (status) *status = st;
   return out;
+}
+
+// A stand-in lease authority: disjoint blocks from kFirstBlockLease up, for
+// this process and the children it forks.
+inline std::atomic<u64>* lease_counter() {
+  static void* m = ::mmap(nullptr, sizeof(std::atomic<u64>), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  CHECK(m != MAP_FAILED);
+  return static_cast<std::atomic<u64>*>(m);
+}
+inline const bool kLeaseCounterMapped = lease_counter() != nullptr;
+inline constexpr u64 kLeaseAuthority = 0x7e57a07e;
+inline bool lease_blocks(u64 want, u64& lo, u64& hi, u64& authority) {
+  authority = kLeaseAuthority;
+  const u64 count = std::max<u64>(want, 1024);
+  lo = kFirstBlockLease + lease_counter()->fetch_add(count);
+  hi = lo + count;
+  return true;
 }
 
 }  // namespace snc::test

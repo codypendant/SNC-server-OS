@@ -54,6 +54,8 @@ import sys
 import tempfile
 import time
 
+import witness_state
+
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SERVER = os.path.join(BUILD, "snc_server")
 WITNESS = os.path.join(BUILD, "snc_witness")
@@ -195,21 +197,21 @@ def l1_defaults(work):
     pr = Procs(work)
     other = other_address()
     try:
-        data, admin, seed, sdata, repl = free_ports(5)
+        data, admin, seed, sdata, repl, w = free_ports(6)
         pr.start("primary", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/p", "--port", data,
                              "--admin-port", admin, "--seed-port", seed])
+        pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1])
         pr.start("standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/s", "--port", sdata,
-                             "--standby", repl])
+                             "--standby", repl, "--leases", f"127.0.0.1:{w}"])
         expect_bound([data, admin, seed], "127.0.0.1", "primary data/admin/seed")
         expect_bound([sdata, repl], "127.0.0.1", "standby data/replication")
         # A cluster member (in memory, so links open at once): node links.
         l0, l1, c0, c1 = free_ports(4, span=2)
         cluster = f"127.0.0.1:{l0}:1:{c0},127.0.0.1:{l1}:1:{c1}"
         pr.start("member", [SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster,
-                            "--group", 0, "--member", 0, "--links-generation-file", f"{work}/gen"])
+                            "--group", 0, "--member", 0, "--links-generation-file", f"{work}/gen",
+                            "--leases", f"127.0.0.1:{w}", "--lease-authority", witness_state.authority_id(BUILD, w)])
         expect_bound([l0, c0], "127.0.0.1", "cluster member link/data")
-        (w,) = free_ports(1)
-        pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1])
         expect_bound([w], "127.0.0.1", "witness")
         assert "loopback only" in pr.log("primary"), pr.log("primary")
         if other:
@@ -225,18 +227,18 @@ def l1_defaults(work):
 def l2_explicit(work):
     pr = Procs(work)
     try:
-        data, admin, seed, sdata, repl = free_ports(5)
+        data, admin, seed, sdata, repl, w = free_ports(6)
         pr.start("primary", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/p", "--port", data,
                              "--admin-port", admin, "--seed-port", seed, "--host", "0.0.0.0"])
+        pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1,
+                             "--host", "0.0.0.0"])
         pr.start("standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/s", "--port", sdata,
-                             "--standby", repl, "--host", "0.0.0.0", "--standby-host", "127.0.0.1"])
+                             "--standby", repl, "--host", "0.0.0.0", "--standby-host", "127.0.0.1",
+                             "--leases", f"127.0.0.1:{w}"])
         expect_bound([data, admin, seed], "0.0.0.0", "primary with --host 0.0.0.0")
         expect_bound([sdata], "0.0.0.0", "standby data with --host 0.0.0.0")
         expect_bound([repl], "127.0.0.1", "standby replication with --standby-host 127.0.0.1")
         assert "every interface" in pr.log("primary"), pr.log("primary")
-        (w,) = free_ports(1)
-        pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1,
-                             "--host", "0.0.0.0"])
         expect_bound([w], "0.0.0.0", "witness with --host 0.0.0.0")
         r = ask(admin, "HEALTH")
         assert r.startswith("role="), r
@@ -299,31 +301,40 @@ def l3_audit(work):
 
 def l4_refusals(work):
     other = other_address()
-    l0, l1, c0, c1 = free_ports(4, span=2)
+    l0, l1, c0, c1, w = free_ports(5, span=2)
     cluster = f"192.0.2.77:{l0}:1:{c0},127.0.0.1:{l1}:1:{c1}"
-    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
-                        "--member", 0, "--links-generation-file", f"{work}/gen"])
-    assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
-    # The same map with the address given (or 0.0.0.0) is not refused for it.
-    pr = Procs(work)
+    leases = Procs(work)
     try:
-        pr.start("open", [SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
-                          "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "0.0.0.0"])
-        expect_bound([c0, l0], "0.0.0.0", "member with --host 0.0.0.0")
+        leases.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w4.state", "--new-state", 1])
+        expect_bound([w], "127.0.0.1", "lease witness")
+        la = ["--lease-authority", witness_state.authority_id(BUILD, w)]
+        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
+                            "--member", 0, "--links-generation-file", f"{work}/gen", "--leases", f"127.0.0.1:{w}"] + la)
+        assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
+        # The same map with the address given (or 0.0.0.0) is not refused for it.
+        pr = Procs(work)
+        try:
+            pr.start("open", [SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
+                              "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "0.0.0.0",
+                              "--leases", f"127.0.0.1:{w}"] + la)
+            expect_bound([c0, l0], "0.0.0.0", "member with --host 0.0.0.0")
+        finally:
+            pr.stop()
+        # An explicit --host 127.0.0.1 is refused the same way (no listener
+        # would serve the map's address).
+        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
+                            "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "127.0.0.1",
+                            "--leases", f"127.0.0.1:{w}"] + la)
+        assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
+        # The bind must serve the map address exactly: 127.0.0.2 is loopback,
+        # but a socket on 127.0.0.1 refuses it; and a different --host (QA 2).
+        for host_args, addr in (([], "127.0.0.2"), (["--host", "127.0.0.1"], "192.0.2.77")):
+            m = f"{addr}:{l0}:1:{c0},127.0.0.1:{l1}:1:{c1}"
+            rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", m, "--group", 0,
+                                "--member", 0, "--links-generation-file", f"{work}/gen", "--leases", f"127.0.0.1:{w}"] + la + host_args)
+            assert rc == 2 and f"--host {addr}" in out, (addr, rc, out)
     finally:
-        pr.stop()
-    # An explicit --host 127.0.0.1 is refused the same way (no listener
-    # would serve the map's address).
-    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
-                        "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "127.0.0.1"])
-    assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
-    # The bind must serve the map address exactly: 127.0.0.2 is loopback,
-    # but a socket on 127.0.0.1 refuses it; and a different --host (QA 2).
-    for host_args, addr in (([], "127.0.0.2"), (["--host", "127.0.0.1"], "192.0.2.77")):
-        m = f"{addr}:{l0}:1:{c0},127.0.0.1:{l1}:1:{c1}"
-        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", m, "--group", 0,
-                            "--member", 0, "--links-generation-file", f"{work}/gen"] + host_args)
-        assert rc == 2 and f"--host {addr}" in out, (addr, rc, out)
+        leases.stop()
     # Peers on another machine that dial back (QA 2), each refused on loopback.
     (adm,) = free_ports(1)
     for extra, word in ((["--admin-port", adm, "--witness", "192.0.2.77:1"], "--witness"),
@@ -359,10 +370,17 @@ def l4_refusals(work):
     assert rc == 2 and "data directory" in out, (rc, out)
     # A map that names this node by a name resolving to loopback is not
     # refused (node links resolve names; QA 1 and 3).
-    l2, l3, c2, c3 = free_ports(4, span=2)
-    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c2, "--cluster",
-                        f"localhost:{l2}:1:{c2},127.0.0.1:{l3}:1:{c3}", "--group", 0, "--member", 0,
-                        "--links-generation-file", f"{work}/gen2"], timeout=3)
+    l2, l3, c2, c3, w2 = free_ports(5, span=2)
+    leases = Procs(work)
+    try:
+        leases.start("witness2", [WITNESS, "--port", w2, "--state", f"{work}/w5.state", "--new-state", 1])
+        expect_bound([w2], "127.0.0.1", "lease witness")
+        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c2, "--cluster",
+                            f"localhost:{l2}:1:{c2},127.0.0.1:{l3}:1:{c3}", "--group", 0, "--member", 0,
+                            "--links-generation-file", f"{work}/gen2", "--leases", f"127.0.0.1:{w2}",
+                            "--lease-authority", witness_state.authority_id(BUILD, w2)], timeout=3)
+    finally:
+        leases.stop()
     assert rc is None, (rc, out)
     if other:
         a, b, c = free_ports(3)
@@ -402,11 +420,12 @@ def l5_control(work):
         r = subprocess.run([os.path.join(BUILD, "snc_ctl"), "--control", control, "init", "--nodes", nodes,
                             "--groups", groups], capture_output=True, text=True, timeout=30)
         assert r.returncode == 0, r.stdout + r.stderr
+        la = ["--lease-authority", witness_state.authority_id(BUILD, control)]
         pr.start("n1", [SERVER, "--objects", 1000, "--data-dir", f"{work}/n1", "--control", control, "--node-id", 1,
-                        "--admin-port", admin])
+                        "--admin-port", admin] + la)
         expect_bound([admin, client, link], "127.0.0.1", "--control node 1 admin/client/link")
         rc, out = run_exit([SERVER, "--objects", 1000, "--data-dir", f"{work}/n2", "--control", control,
-                            "--node-id", 2, "--admin-port", admin2], timeout=30)
+                            "--node-id", 2, "--admin-port", admin2] + la, timeout=30)
         assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
     finally:
         pr.stop()

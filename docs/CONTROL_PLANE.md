@@ -175,6 +175,10 @@ node and client can hold all of it.
   whatever its map says, and a destination serves only once it holds an
   activated copy, which needs a map at the move's committed epoch. A stale
   map can make a node refuse a slot it owns, never serve one it does not.
+  Since AFR-R-34 L1 a primary also needs a fresh mint lease block from the
+  control members to start (section 11), so with them all down only a
+  standby starts from its stored map; the serving rule above still holds
+  whenever a stored map is used.
   The crash matrix restarts a source and a destination at every step with
   all witnesses down.
 - **Ownership is fenced by data, not by the map.** When a slot moves
@@ -230,19 +234,27 @@ built the way (c) describes.
 ## 11. Mint leases (found while writing this)
 
 **Implemented (step 2b).** The control quorum runs a `leases` machine
-(body `next N`, from 2^32 up, above any lease a space minted from its own
+(body `next N id X`, from 2^32 up, above any lease a space minted from its own
 counter). `LEASES TAKE count` chooses `next N+count` in one Paxos round and
 returns `[N, N+count)`; each value carries a random tag, so two takes from
 the same base can never both win. A node (`Engine::Config::lease_blocks`)
 holds one block of 2^16 in its superblock (`lease_lo`, `lease_hi`, written
-before anything is minted from it), takes a new one when it is used up,
-and a promotion always takes a fresh one before it changes anything (a
-standby's superblock knows nothing of its primary's block). A node that
-cannot reach the control plane mints from the block it holds; one whose
-block is used up refuses to start, and a promotion without a block is
-refused (the standby stays a standby; the witnesses ask again). Without
-`lease_blocks` (no control plane) leases come from the space's own
-counter, as before.
+before anything is minted from it). Since AFR-R-34 (`docs/AFR_LEASE_REUSE.md`
+7.4, 7.6), every start as a primary and every promotion takes a fresh one
+before it changes anything, and a node that cannot reach the authority
+does not start as a primary and is not promoted (the standby stays a
+standby; the witnesses ask again). `snc_server` takes blocks from the
+control members, else `--leases`, else the `--witness` quorum. Without
+`lease_blocks` leases come from the space's own counter, and only for a
+standalone node, or a single-group cluster, whose directory never minted
+from blocks: a node of a multi-group cluster is refused, on disk or in
+memory, since its slots can move to a group minting from the same counter.
+The authority has an identity (body `next N id X`; `LEASES TAKE` answers
+`BLOCK lo hi X`, `LEASES ID` answers `ID X`), recorded in the superblock
+(`lease_authority`) with the first block; a multi-group cluster names it
+(`--lease-authority`), and a block from another refuses the start or the
+promotion (`docs/AFR_LEASE_REUSE.md` 7.7). The identity does not detect a
+rollback of the authority's state.
 
 The original analysis:
 

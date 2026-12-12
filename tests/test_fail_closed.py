@@ -28,7 +28,7 @@ what makes the lossy promotion possible).
   F13 (f13:NAME) the same with witness promotion.   F15 promotion with the
       control plane down.   F17 (f17:NAME) the standby's directory
       restarted without --standby (fails while the control plane is down).
-  F18 a primary's own directory restarted with the control plane down.
+  F18 a primary's own directory restarted with the control plane down: refused (no lease block), then serves once it is back.
   role      DIR/role crash ordering (review item 13A).
   backfill  conservative backfill: refusals, unresolved slots, idempotence.
   stuck     a committed move whose destination is unproven: STUCK, the move
@@ -273,6 +273,14 @@ class Cluster:
                            (["--placement-v2"] if self.v2 else []) + ["init", "--nodes", node_list,
                             "--groups", groups_arg], capture_output=True, text=True)
         assert r.returncode == 0, r.stdout + r.stderr
+        # Every node of a cluster of two or more groups names its one lease
+        # authority (docs/AFR_LEASE_REUSE.md 7.7).
+        self.lease_authority = None
+        if groups > 1 and self.bin == BUILD:
+            r = subprocess.run([f"{self.bin}/snc_ctl", "--control", self.control, "lease-authority"],
+                               capture_output=True, text=True)
+            assert r.returncode == 0, r.stdout + r.stderr
+            self.lease_authority = r.stdout.strip()
         for g in range(groups):
             self.start(2 * g + 2, standby_of=2 * g + 1)
             wait(lambda: self.role(2 * g + 2) == "s", f"standby {2 * g + 2} up")
@@ -341,6 +349,8 @@ class Cluster:
             # (docs/SYNC_READINESS.md). A standby ignores the flag until
             # promoted.
             args += ["--witness", self.control]
+        if self.lease_authority and (bin_dir or self.bin) == BUILD:
+            args += ["--lease-authority", self.lease_authority]
         args += list(extra)
         self.server[k] = subprocess.Popen(args, stdout=open(f"{self.work}/n{k}.log", "a"), stderr=subprocess.STDOUT)
         self.procs.append(self.server[k])
@@ -1093,8 +1103,8 @@ def scenario_f15(c, ev):
 
 def scenario_f18(c, ev):
     """F18: a primary's own directory restarted with the control plane down
-    starts on its stored map: proven slots (moved under v2, and never
-    moved) serve."""
+    is refused (no mint lease block, docs/AFR_LEASE_REUSE.md 7.4); with it
+    back, proven slots (moved under v2, and never moved) serve."""
     ids, S = c.create(1, 1, in_slot=5)
     a = owner_primary(c, S)
     b = 3 if a == 1 else 1
@@ -1103,7 +1113,11 @@ def scenario_f18(c, ev):
     c.control_down()
     c.kill(b)
     c.start(b)
-    wait(lambda: c.role(b) in ("p", "n"), "B restarted with no control plane", timeout=60)
+    ev["rc_control_down"] = c.server[b].wait(timeout=60)
+    assert ev["rc_control_down"] != 0 and "no mint lease block" in open(f"{c.work}/n{b}.log").read()
+    c.control_up()
+    c.start(b)
+    wait(lambda: c.role(b) in ("p", "n"), "B restarted with the control plane back", timeout=60)
     ib = c.info(b, S)
     ev.update(slot=S, info=ib, moved=statuses(c.client[b], ids),
               never_moved=STATUS.get(balance(c.client[b], other[0])[0]))
@@ -1275,16 +1289,19 @@ def scenario_legacy_primary(c, ev):
     ev["adopted"] = (read_role(c, a), tracked(c, a), statuses(c.client[a], ids))
     assert ev["adopted"] == ("primary\n", True, {"OK": len(ids)}), ev["adopted"]
     assert deposit(c.client[a], ids[0], 5) == OK
-    # L8: from now on a tracked primary: plain restarts, even with the
-    # control plane down; --adopt-role never re-labels it.
+    # L8: from now on a tracked primary: plain restarts (with the control
+    # plane down refused for want of a mint lease block, docs/AFR_LEASE_REUSE.md
+    # 7.4, not for its role); --adopt-role never re-labels it.
     c.kill(a)
     must_fail(c, a, "already has role primary", extra=["--adopt-role", "standby"], standby_of=qa)
     assert read_role(c, a) == "primary\n"
     c.control_down()
-    c.start(a)
-    wait(lambda: c.role(a) in ("p", "n"), "restarted as a tracked primary, control down", timeout=60)
-    assert statuses(c.client[a], ids) == {"OK": len(ids)}
+    must_fail(c, a, "no mint lease block")
+    assert read_role(c, a) == "primary\n"
     c.control_up()
+    c.start(a)
+    wait(lambda: c.role(a) in ("p", "n"), "restarted as a tracked primary", timeout=60)
+    assert statuses(c.client[a], ids) == {"OK": len(ids)}
     c.kill(a)
     c.start(a, extra=["--adopt-role", "primary"])            # matches: a no-op
     wait(lambda: c.role(a) in ("p", "n"), "restarted with a matching --adopt-role", timeout=60)

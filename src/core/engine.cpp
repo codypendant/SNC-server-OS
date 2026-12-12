@@ -679,15 +679,28 @@ void Engine::start_() {
       if (CPU_ISSET(c, &set)) process_cpus_.push_back(c);
     }
   }
+  // Once slots can move between groups, a lease two groups mint from can
+  // name one object twice (docs/CONTROL_PLANE.md section 11).
+  if ((!cfg_.lease_blocks || cfg_.lease_authority == 0) && cfg_.cluster.size() > 1) {
+    throw std::runtime_error("a node of a multi-group cluster mints only from lease blocks of the one named lease authority");
+  }
   if (cfg_.data_dir.empty()) {
-    // In-memory mode: no WAL, every state is durable at once. Leases repeat
-    // across processes, which is harmless because nothing persists.
-    // Node links need a links generation from somewhere (D.2, 2.1).
+    // In-memory mode: no WAL, every state is durable at once. Without
+    // blocks, leases repeat across processes, harmless in one group because
+    // nothing persists. Node links need a links generation from somewhere
+    // (D.2, 2.1).
+    if (cfg_.lease_blocks) {
+      u64 hi = 0;
+      take_lease_block(cfg_.runtime.n_shards, state_->hooks.lease_base, hi);
+    }
     if (!cfg_.cluster.empty()) open_links_generation_(/*fresh=*/true);
     rt_->start();
     running_ = true;
     state_->serving = true;
     return;
+  }
+  if (!cfg_.lease_blocks && (!cfg_.replica_host.empty() || cfg_.standby)) {
+    throw std::runtime_error("a replicated node mints only from lease blocks, and none are configured");
   }
   recover();
   // Follow-ups were held while shards recovered: one shard's would otherwise
@@ -1060,16 +1073,22 @@ void Engine::recover() {
   }
 
   // 7 (done early, spec C12): reserve one mint lease per shard before any
-  // shard can mint. Clustered with lease blocks, from the block this node
-  // holds, or a new one (a standby mints nothing until it is promoted,
-  // which takes a fresh block).
-  if (cfg_.lease_blocks && !standby_()) {
-    if (sb_.lease_hi == 0 || sb_.next_lease < sb_.lease_lo || sb_.next_lease + n > sb_.lease_hi) {
-      take_lease_block(n);
+  // shard can mint. With lease blocks, every start as a primary takes a
+  // fresh one (docs/AFR_LEASE_REUSE.md 7.4); a standby mints nothing until
+  // its promotion takes one.
+  if (!cfg_.lease_blocks) {
+    if (sb_.lease_hi != 0 || sb_.next_lease >= kFirstBlockLease) {
+      throw std::runtime_error("this directory minted from lease blocks: it starts only with them");
     }
+  } else if (!standby_()) {
+    u64 lo = 0, hi = 0;
+    sb_.lease_authority = take_lease_block(n, lo, hi);
+    sb_.lease_lo = lo;
+    sb_.lease_hi = hi;
+    sb_.next_lease = lo;
   }
   state_->hooks.lease_base = sb_.next_lease;
-  sb_.next_lease += n;
+  if (!standby_()) sb_.next_lease += n;  // a standby mints nothing: its restarts must not climb into blocks
   ++sb_.generation;
   commit_superblock_();
   recovery_.superblock_s = since(t0);
@@ -1218,9 +1237,11 @@ void Engine::recover() {
       u64 cur = max_seen.load();
       while (m > cur && !max_seen.compare_exchange_weak(cur, m)) {}
     });
-    // A block is disjoint from every lease anyone else was given: nothing
-    // minted elsewhere can be in it.
-    if (max_seen.load() >= state_->hooks.lease_base && sb_.lease_hi == 0) {
+    if (max_seen.load() >= state_->hooks.lease_base && !standby_()) {
+      if (cfg_.lease_blocks) throw std::runtime_error("an ID in this directory is in the fresh lease block");
+      if (max_seen.load() >= kFirstBlockLease) {
+        throw std::runtime_error("this directory holds IDs minted from lease blocks: it starts only with them");
+      }
       u64 base = max_seen.load() + 1;
       sb_.next_lease = base + n;
       ++sb_.generation;
@@ -1364,12 +1385,9 @@ double Engine::promote() {
     }
     barrier = std::move(p);
   }
-  // 0. With lease blocks, a fresh one first: if the control plane does not
-  // give one, nothing has changed yet.
+  // 0. A fresh lease block first: without one, nothing has changed yet.
   u64 block_lo = 0, block_hi = 0;
-  if (cfg_.lease_blocks && (!cfg_.lease_blocks(n, block_lo, block_hi) || block_hi < block_lo + n)) {
-    throw std::runtime_error("promote: no mint lease block from the control plane");
-  }
+  const u64 authority = take_lease_block(n, block_lo, block_hi);
   // The synced map, adopted (a commit that already happened makes the
   // slot foreign here; its arrival decides the proof).
   if (barrier) update_placement(barrier->slots, barrier->epoch, &barrier->arrived);
@@ -1395,14 +1413,14 @@ double Engine::promote() {
     u64 cur = max_seen.load();
     while (m > cur && !max_seen.compare_exchange_weak(cur, m)) {}
   });
-  const u64 base = block_hi != 0 ? block_lo : std::max(sb_.next_lease, max_seen.load() + 1);
+  if (max_seen.load() >= block_lo) throw std::runtime_error("promote: a replicated ID is in the fresh lease block");
+  const u64 base = block_lo;
   {
     std::unique_lock<std::mutex> g;
     if (seed_) g = std::unique_lock<std::mutex>(seed_->mu);
-    if (block_hi != 0) {
-      sb_.lease_lo = block_lo;
-      sb_.lease_hi = block_hi;
-    }
+    sb_.lease_authority = authority;
+    sb_.lease_lo = block_lo;
+    sb_.lease_hi = block_hi;
     sb_.next_lease = base + n;
     ++sb_.term;
     ++sb_.generation;
@@ -1530,7 +1548,7 @@ CheckpointReport Engine::checkpoint() {
       u64 cur = max_seen.load();
       while (m > cur && !max_seen.compare_exchange_weak(cur, m)) {}
     });
-    if (sb_.lease_hi == 0) sb_.next_lease = std::max(sb_.next_lease, max_seen.load() + 1);
+    if (sb_.lease_hi == 0 || standby_()) sb_.next_lease = std::max(sb_.next_lease, max_seen.load() + 1);
   }
   ++sb_.generation;
   rep.term = sb_.term;
@@ -1958,14 +1976,24 @@ void Engine::debug_stage_point(int phase, u32 unit) {
   std::this_thread::sleep_for(std::chrono::milliseconds(d.hold_ms));
 }
 
-void Engine::take_lease_block(u16 n) {
-  u64 lo = 0, hi = 0;
-  if (!cfg_.lease_blocks(n, lo, hi) || hi < lo + n) {
-    throw std::runtime_error("no mint lease block from the control plane, and the one held is used up");
+u64 Engine::take_lease_block(u16 n, u64& lo, u64& hi) {
+  u64 authority = 0;
+  if (!cfg_.lease_blocks || !cfg_.lease_blocks(n, lo, hi, authority) || hi <= lo || hi - lo < n ||
+      lo < kFirstBlockLease || hi > (u64{1} << 56)) {
+    throw std::runtime_error("no mint lease block from the lease authority");
   }
-  sb_.lease_lo = lo;
-  sb_.lease_hi = hi;
-  sb_.next_lease = lo;
+  if (authority == 0) throw std::runtime_error("the lease authority has no identity");
+  if (cfg_.lease_authority != 0 && authority != cfg_.lease_authority) {
+    throw std::runtime_error("the lease authority is not the one this cluster names");
+  }
+  if (sb_.lease_authority != 0 && authority != sb_.lease_authority) {
+    throw std::runtime_error("the lease authority is not the one this directory took blocks from");
+  }
+  // Below what this directory already used: another authority, or one rolled back.
+  if (lo < std::max(sb_.lease_hi, sb_.next_lease)) {
+    throw std::runtime_error("the lease authority gave a block below one this directory used");
+  }
+  return authority;
 }
 
 void Engine::withdraw() {
