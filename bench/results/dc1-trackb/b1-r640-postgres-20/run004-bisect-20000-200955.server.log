@@ -1,0 +1,15 @@
+2026-12-12 20:09:56.626 UTC [25264] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-12 20:09:56.626 UTC [25264] LOG:  listening on IPv4 address "127.0.0.1", port 21558
+2026-12-12 20:09:56.629 UTC [25271] LOG:  database system was shut down at 2026-12-12 20:09:56 UTC
+2026-12-12 20:09:56.633 UTC [25264] LOG:  database system is ready to accept connections
+2026-12-12 20:10:38.284 UTC [25269] LOG:  checkpoint starting: wal
+2026-12-12 20:11:38.381 UTC [25269] LOG:  checkpoint complete: wrote 39608 buffers (3.8%), wrote 726 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=60.046 s, sync=0.005 s, total=60.098 s; sync files=46, longest=0.001 s, average=0.001 s; distance=533053 kB, estimate=533053 kB; lsn=0/3FB64C98, redo lsn=0/22000BF0
+2026-12-12 20:11:55.548 UTC [25269] LOG:  checkpoint starting: wal
+2026-12-12 20:12:32.200 UTC [25264] LOG:  received fast shutdown request
+2026-12-12 20:12:32.239 UTC [25264] LOG:  aborting any active transactions
+2026-12-12 20:12:32.247 UTC [25264] LOG:  background worker "logical replication launcher" (PID 25274) exited with exit code 1
+2026-12-12 20:12:32.406 UTC [25269] LOG:  checkpoint complete: wrote 38141 buffers (3.6%), wrote 130 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=36.837 s, sync=0.002 s, total=36.858 s; sync files=19, longest=0.001 s, average=0.001 s; distance=540670 kB, estimate=540670 kB; lsn=0/595589B0, redo lsn=0/43000538
+2026-12-12 20:12:32.406 UTC [25269] LOG:  shutting down
+2026-12-12 20:12:32.406 UTC [25269] LOG:  checkpoint starting: shutdown immediate
+2026-12-12 20:12:32.661 UTC [25269] LOG:  checkpoint complete: wrote 30669 buffers (2.9%), wrote 10 SLRU buffers; 0 WAL file(s) added, 0 removed, 22 recycled; write=0.248 s, sync=0.002 s, total=0.256 s; sync files=10, longest=0.001 s, average=0.001 s; distance=365921 kB, estimate=523195 kB; lsn=0/59558A28, redo lsn=0/59558A28
+2026-12-12 20:12:32.754 UTC [25264] LOG:  database system is shut down

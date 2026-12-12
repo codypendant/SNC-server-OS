@@ -1,0 +1,71 @@
+2026-12-12 20:15:10.848 UTC [25652] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-12 20:15:10.848 UTC [25652] LOG:  listening on IPv4 address "127.0.0.1", port 20431
+2026-12-12 20:15:10.852 UTC [25659] LOG:  database system was shut down at 2026-12-12 20:15:10 UTC
+2026-12-12 20:15:10.855 UTC [25652] LOG:  database system is ready to accept connections
+2026-12-12 20:16:12.319 UTC [25657] LOG:  checkpoint starting: wal
+2026-12-12 20:17:45.845 UTC [25652] LOG:  received fast shutdown request
+2026-12-12 20:17:45.846 UTC [25652] LOG:  aborting any active transactions
+2026-12-12 20:17:45.846 UTC [25760] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.846 UTC [25749] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.846 UTC [25759] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.846 UTC [25756] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.846 UTC [25730] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.847 UTC [25753] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.849 UTC [25772] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.849 UTC [25713] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.849 UTC [25754] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.849 UTC [25758] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.849 UTC [25678] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.849 UTC [25705] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.849 UTC [25708] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.849 UTC [25742] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.850 UTC [25745] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.852 UTC [25733] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.852 UTC [25728] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.852 UTC [25724] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.852 UTC [25731] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.852 UTC [25700] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.852 UTC [25743] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.853 UTC [25739] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.855 UTC [25712] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.855 UTC [25727] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.855 UTC [25737] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.855 UTC [25715] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.855 UTC [25699] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.855 UTC [25720] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.856 UTC [25736] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.857 UTC [25652] LOG:  background worker "logical replication launcher" (PID 25662) exited with exit code 1
+2026-12-12 20:17:45.858 UTC [25690] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25711] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25716] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25721] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25726] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25709] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25714] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25718] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25723] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25683] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25703] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25707] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25702] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25701] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25681] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.858 UTC [25698] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.859 UTC [25679] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.859 UTC [25692] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.859 UTC [25677] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.859 UTC [25688] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.859 UTC [25686] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.859 UTC [25735] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.859 UTC [25722] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.859 UTC [25719] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.859 UTC [25717] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.859 UTC [25696] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.860 UTC [25693] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.860 UTC [25691] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:45.860 UTC [25694] FATAL:  terminating connection due to administrator command
+2026-12-12 20:17:46.022 UTC [25657] LOG:  checkpoint complete: wrote 39596 buffers (3.8%), wrote 717 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=93.657 s, sync=0.002 s, total=93.703 s; sync files=46, longest=0.001 s, average=0.001 s; distance=533051 kB, estimate=533051 kB; lsn=0/3C5626D8, redo lsn=0/220005C8
+2026-12-12 20:17:46.022 UTC [25657] LOG:  shutting down
+2026-12-12 20:17:46.022 UTC [25657] LOG:  checkpoint starting: shutdown immediate
+2026-12-12 20:17:46.303 UTC [25657] LOG:  checkpoint complete: wrote 34476 buffers (3.3%), wrote 18 SLRU buffers; 0 WAL file(s) added, 0 removed, 26 recycled; write=0.274 s, sync=0.002 s, total=0.282 s; sync files=17, longest=0.001 s, average=0.001 s; distance=431496 kB, estimate=522896 kB; lsn=0/3C562750, redo lsn=0/3C562750
+2026-12-12 20:17:46.396 UTC [25652] LOG:  database system is shut down

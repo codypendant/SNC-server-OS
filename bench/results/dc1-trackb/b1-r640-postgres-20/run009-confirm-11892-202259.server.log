@@ -1,0 +1,13 @@
+2026-12-12 20:23:00.823 UTC [26215] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-12 20:23:00.823 UTC [26215] LOG:  listening on IPv4 address "127.0.0.1", port 22008
+2026-12-12 20:23:00.827 UTC [26222] LOG:  database system was shut down at 2026-12-12 20:23:00 UTC
+2026-12-12 20:23:00.831 UTC [26215] LOG:  database system is ready to accept connections
+2026-12-12 20:24:02.283 UTC [26220] LOG:  checkpoint starting: wal
+2026-12-12 20:25:42.773 UTC [26215] LOG:  received fast shutdown request
+2026-12-12 20:25:42.779 UTC [26215] LOG:  aborting any active transactions
+2026-12-12 20:25:42.803 UTC [26215] LOG:  background worker "logical replication launcher" (PID 26225) exited with exit code 1
+2026-12-12 20:25:42.893 UTC [26220] LOG:  checkpoint complete: wrote 39628 buffers (3.8%), wrote 717 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=100.555 s, sync=0.002 s, total=100.611 s; sync files=46, longest=0.001 s, average=0.001 s; distance=533054 kB, estimate=533054 kB; lsn=0/3D46CF48, redo lsn=0/22000EB8
+2026-12-12 20:25:42.893 UTC [26220] LOG:  shutting down
+2026-12-12 20:25:42.894 UTC [26220] LOG:  checkpoint starting: shutdown immediate
+2026-12-12 20:25:43.186 UTC [26220] LOG:  checkpoint complete: wrote 35452 buffers (3.4%), wrote 20 SLRU buffers; 0 WAL file(s) added, 0 removed, 27 recycled; write=0.285 s, sync=0.002 s, total=0.294 s; sync files=18, longest=0.001 s, average=0.001 s; distance=446896 kB, estimate=524438 kB; lsn=0/3D46CFC0, redo lsn=0/3D46CFC0
+2026-12-12 20:25:43.279 UTC [26215] LOG:  database system is shut down

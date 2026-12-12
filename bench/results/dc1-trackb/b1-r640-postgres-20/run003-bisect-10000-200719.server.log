@@ -1,0 +1,16 @@
+2026-12-12 20:07:20.186 UTC [25085] LOG:  starting PostgreSQL 18.7 (Ubuntu 18.7-1.pgdg24.04+5) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+2026-12-12 20:07:20.186 UTC [25085] LOG:  listening on IPv4 address "127.0.0.1", port 25736
+2026-12-12 20:07:20.190 UTC [25092] LOG:  database system was shut down at 2026-12-12 20:07:19 UTC
+2026-12-12 20:07:20.194 UTC [25085] LOG:  database system is ready to accept connections
+2026-12-12 20:08:31.708 UTC [25090] LOG:  checkpoint starting: wal
+2026-12-12 20:09:54.997 UTC [25085] LOG:  received fast shutdown request
+2026-12-12 20:09:55.003 UTC [25085] LOG:  aborting any active transactions
+2026-12-12 20:09:55.004 UTC [25135] FATAL:  terminating connection due to administrator command
+2026-12-12 20:09:55.006 UTC [25118] FATAL:  terminating connection due to administrator command
+2026-12-12 20:09:55.007 UTC [25134] FATAL:  terminating connection due to administrator command
+2026-12-12 20:09:55.010 UTC [25085] LOG:  background worker "logical replication launcher" (PID 25095) exited with exit code 1
+2026-12-12 20:09:55.169 UTC [25090] LOG:  checkpoint complete: wrote 39607 buffers (3.8%), wrote 717 SLRU buffers; 0 WAL file(s) added, 0 removed, 33 recycled; write=83.416 s, sync=0.002 s, total=83.462 s; sync files=49, longest=0.001 s, average=0.001 s; distance=533051 kB, estimate=533051 kB; lsn=0/399F01F8, redo lsn=0/22000598
+2026-12-12 20:09:55.169 UTC [25090] LOG:  shutting down
+2026-12-12 20:09:55.170 UTC [25090] LOG:  checkpoint starting: shutdown immediate
+2026-12-12 20:09:55.426 UTC [25090] LOG:  checkpoint complete: wrote 31255 buffers (3.0%), wrote 14 SLRU buffers; 0 WAL file(s) added, 0 removed, 23 recycled; write=0.250 s, sync=0.002 s, total=0.257 s; sync files=13, longest=0.001 s, average=0.001 s; distance=387007 kB, estimate=518447 kB; lsn=0/399F0270, redo lsn=0/399F0270
+2026-12-12 20:09:55.518 UTC [25085] LOG:  database system is shut down

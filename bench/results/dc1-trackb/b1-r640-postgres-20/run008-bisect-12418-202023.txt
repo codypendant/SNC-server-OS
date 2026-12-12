@@ -1,0 +1,17 @@
+effective settings: {"max_connections": "300", "shared_buffers": "8GB", "commit_delay": "50", "commit_siblings": "5"}
+resp_bench threads=8 conns=8 depth=1024/thread
+load: 1001024 objects in 8.84s
+run: transfer=20% reads=50% of the rest  seconds=120.00
+  ops/s 12418  errors 0
+  rejected 0 (0.0000% of ops)
+  total latency ns  n 1490160  p50 159744  p95 258048  p99 352256  p99.9 385875968  max 506587951
+  read latency ns  n 595911  p50 65536  p95 83968  p99 90112  p99.9 112640  max 43419216
+  deposit latency ns  n 596055  p50 167936  p95 245760  p99 14942208  p99.9 419430400  max 506364104
+  transfer latency ns  n 298194  p50 233472  p95 303104  p99 15466496  p99.9 411041792  max 506587951
+  probe read latency ns  n 3006  p50 65536  p95 131072  p99 151552  p99.9 184320  max 12534719
+rate: offered 12418 ops/s  warmup 10.00s  window 120.00s  drain limit 10.00s
+  scheduled_in_window 1490160  issued_by_end 1614340  completed_in_window 1490158  achieved 12418 ops/s
+  in_flight_at_end 0  late_over_1ms 38  lateness p99 17408 ns
+  drained yes
+probe: pct 1.0000  slo_us 2000  grace_us 200  accounts 1024  probed 3006  misses 38  miss_pct 1.2641  skipped 0  reads 3006
+verify: 1001024 accounts, 0 mismatches  scans 2  in_doubt 0  sum 1001024000000646106 expected 1001024000000646106: ok
