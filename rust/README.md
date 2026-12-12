@@ -55,13 +55,13 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 |---|---|---|---|
 | D-1 | C++ runtime types 1 (sessions) and 2 (slot state): a client create answers `E_BAD_ARGS` there, `E_TYPE_MISMATCH` here | accepted behavioral difference | the types belong to later slices |
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". That the refusal reports the minted ID is not specified: specification gap |
-| D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ still says false on every refusal (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
+| D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
 | D-4 | C4 refusal of a valid record past the last flush window, and the sync of recovered segments at open | C++ defect (C++ lacks both; mid-log WAL corruption drops acknowledged records there) | Rust only; the C++ gap is recorded, not fixed |
 | D-5 | No transfers, index, checkpoints, sessions, multiple shards | accepted behavioral difference | later slices |
 | D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies leave with their batch, after its commit | accepted behavioral difference | costs latency only |
 | D-8 | Replies are written by the shard thread with blocking writes, so a client that stops reading stalls the shard | Rust defect, open | before any network throughput comparison |
-| U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (Rust fixed) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix held until B1 closes; the differential test checks Rust's flag against the rule and only counts the C++ refusals |
+| U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268, merged only after B1 closes; the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
 ## Server
