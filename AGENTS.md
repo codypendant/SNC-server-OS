@@ -4154,6 +4154,23 @@ or source comments.
     outcome even without data; M-U7 moves client mutation admission before the lookup (amends S1's R1 placement), every
     other post-lookup reply waits, and only a read's answer-wait refusal and `E_FENCED` stay immediate, each with a
     named permitted exposure (P-U7-1, P-U7-2; timing P-U7-3). Still PROPOSED.
+-   **Merged** 2026-12-11 as `0765778` (Codex approved head `26f41a8`; reviews in `docs/handoff/PR258_Codex_Review.md`).
+    cody's "Yes." 19:28 UTC: R-U7-1..7, M-U7, P-U7-1..3 accepted as DESIGN DIRECTION, not frozen
+    (`docs/handoff/U7_Owner_Decision.md`). A-1 unresolved.
+
+### 2026-12-11 UTC --- Claude (Claude Code): U-7 fixed in the Rust engine
+
+-   **Area:** `rust/src/shard.rs` `execute`/`delete`. **REFINE** (the accepted U-7 direction; Rust is not part of B1).
+-   **What changed:** every reply produced after the lookup, whatever its status, waits for the object's (or
+    tombstone's) last write unless `allow_undurable`, or APPLIED on a mutation or delete (R-U7-1, R-U7-5); an
+    opted-out one says `durable` only if what it observed was durable. Rust has no admission, overload or fencing
+    replies, so M-U7 and P-U7-1/2 apply when Stage B adds them. Wire-visible: `snc_rs_server` refusals now carry
+    DURABLE in default mode (timing unchanged, it commits before answering).
+-   **Evidence/tests:** `rust/tests/u7.rs` (6 tests, all 6 fail on the old code); 11/11 negative mutations caught;
+    the differential test compares statuses as before, checks Rust's flag against the rule and only counts the C++
+    refusals that still answer at once (about 1,200 per 5,000 steps). Same-model adversarial review: no break; the
+    `TypeMismatch` site cannot be tested until a second type exists.
+-   **Next:** the C++ fix on its own branch, not merged until B1 closes.
 
 ### 2026-12-11 UTC --- Claude (Claude Code): ObjectID reuse after refused creates (AFR-R-34, investigation)
 

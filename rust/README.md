@@ -54,14 +54,14 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | # | Difference | Class | State |
 |---|---|---|---|
 | D-1 | C++ runtime types 1 (sessions) and 2 (slot state): a client create answers `E_BAD_ARGS` there, `E_TYPE_MISMATCH` here | accepted behavioral difference | the types belong to later slices |
-| D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". That the refusal reports the minted ID is not specified: specification gap |
-| D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap | Rust matches C++ until the spec defines the flag |
+| D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ still reports the minted ID until its M1 fix merges after B1: C++ defect, the differential test checks Rust's null ID and skips that comparison |
+| D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ still says false on every refusal (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
 | D-4 | C4 refusal of a valid record past the last flush window, and the sync of recovered segments at open | C++ defect (C++ lacks both; mid-log WAL corruption drops acknowledged records there) | Rust only; the C++ gap is recorded, not fixed |
 | D-5 | No transfers, index, checkpoints, sessions, multiple shards | accepted behavioral difference | later slices |
 | D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies leave with their batch, after its commit | accepted behavioral difference | costs latency only |
 | D-8 | Replies are written by the shard thread with blocking writes, so a client that stops reading stalls the shard | Rust defect, open | before any network throughput comparison |
-| U-7 | State-dependent refusals answer from state that may not be durable; both engines do it | specification gap | the differential test currently pins Rust to the C++ behaviour here (it compares statuses and the durable flag of refusals); left as is pending the contract decision |
+| U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (Rust fixed) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix held until B1 closes; the differential test checks Rust's flag against the rule and only counts the C++ refusals |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
 ## Server
@@ -131,11 +131,9 @@ lost nothing acknowledged.
   but cost 32-164 ms each to prepare (not adopted); without checkpoints nothing is ever deleted.
 - U-5. Open takes a lease above every lease in the WAL as well as the superblock's `next_lease`, so a superblock that
   falls back to an older copy (one damaged copy, or a rollback of both, R-23) no longer mints a used lease again.
-  Still open: a lease whose only creates were refused leaves no record, so its IDs, reported in those refusals, can
-  be minted again. The C++ engine already mints above every lease it recovered (`Engine` startup, after replay).
-  Reproduced (ignored tests in `tests/lease_reuse.rs`; C++ shares it, and also reissues after a sync failover with no
-  fault): `docs/AFR_LEASE_REUSE.md`, AFR-R-34. The ignored tests are expected-failure evidence. Proposed fix, not
-  applied: a create answer carries the ID only with status OK.
+  A lease whose only creates were refused leaves no record and can be minted again, but since M1 a refused create
+  answers the null ID, so no ID a client saw is reissued (`tests/lease_reuse.rs`; `docs/AFR_LEASE_REUSE.md`,
+  AFR-R-34). Replication, when it comes, needs L1 (section 7.4 there).
 - U-6. C7 is tested with real kernel errors for the flush write (EIO, ENOSPC) and segment creation at rollover
   (ENOSPC). Not reached by a fault: a sync that fails after its write succeeded, the later steps of segment creation
   (header write, syncs), and the sync of recovered segments at open. A flush whose write failed part way can leave
@@ -144,16 +142,15 @@ lost nothing acknowledged.
 - U-8. A crash in the middle of `init` leaves a directory that is not empty, so the server does not init it again and
   `open` reports it corrupt (or not initialized) although it never held data; it needs a manual delete.
 - U-9. `snc_rs_server`'s accept loop retries at once on a persistent accept error (EMFILE), spinning a core.
-- U-7. State-dependent refusals (`E_VERSION_CONFLICT`, which carries the current version, and `validate`
-  rejections such as `E_APP`) answer at once from state that may not be durable yet. Example: balance 100 durable,
-  `withdraw 100` logged but not durable, `withdraw 50` refused for insufficient funds, crash loses the first
-  withdraw: the client saw a refusal no durable history explains. FACT: the spec's execution sequence (section 6,
-  steps 3-4) completes a refusal with "nothing changed" and its durability rules (C1, D7) cover mutations and reads
-  only; it says nothing about refusals. FACT: the C++ engine answers these at once too (`run_exec` sets no
-  `wait_lsn` on them; only E_NOT_FOUND on a tombstone waits), and this slice matches it (differential test).
-  INF: a contract question for cody and Codex; the coordinator's suggestion is that such refusals wait for the
-  object's `last_lsn` unless `allow_undurable`. Not implemented. Crash reproduction, classification and the proposed contract:
-  `docs/U7_REFUSAL_DURABILITY.md` (PROPOSED; request errors after the lookup are covered too).
+- U-7 (fixed in Rust). Refusals and request errors were answered at once from state that may not be durable yet.
+  Example: balance 100 durable, `withdraw 100` logged but not durable, `withdraw 50` refused for insufficient
+  funds, crash loses the first withdraw: the client saw a refusal no durable history explains. Now `execute` and
+  `delete` hold every reply produced after the lookup, whatever its status, until the object's last write (or its
+  tombstone's) is durable (R-U7-1), unless the request set `allow_undurable` or is a mutation or delete at APPLIED
+  (R-U7-5). Rust has no admission, overload or fencing replies, so M-U7 and P-U7-1/2 have nothing to apply to yet;
+  when Stage B adds admission it goes before the lookup. Contract: `docs/U7_REFUSAL_DURABILITY.md`; the C++ engine
+  keeps the old behaviour until its fix lands after B1. UNRESOLVED: an `EXEC` naming the create or delete op id (or
+  an unknown op) at APPLIED is treated as not a mutation, so its error waits; the contract does not decide it.
 
 Note for the checkpoint slice: `replay` is idempotent only in LSN order. A delete forgets the object, so once a
 checkpoint can install an image out of order, replay must keep delete knowledge (for example the deleted version).

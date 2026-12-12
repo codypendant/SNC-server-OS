@@ -20,7 +20,7 @@ pub struct ExecOptions {
     /// 0 = unconditional.
     pub expected_version: u64,
     pub durability: Durability,
-    /// Reads: answer without waiting for the object's last write to be durable.
+    /// Answer a read, or any refusal, without waiting for the object's last write to be durable.
     pub allow_undurable: bool,
 }
 
@@ -244,13 +244,12 @@ impl Shard {
         self.ready(p).unwrap_or_else(|_| unreachable!("commit makes every logged record durable"))
     }
 
-    /// `durable` says whether the reply waited for durability (refusals do not), as the C++ engine reports it.
     fn reply(&self, status: Status, id: ObjectId, version: u64, wait_lsn: u64) -> Pending {
         Pending { reply: Reply { status, app_code: 0, version, durable: false, id, result: Vec::new() }, wait_lsn }
     }
 
-    fn rejected(&self, rej: Reject, id: ObjectId, version: u64) -> Pending {
-        let mut p = self.reply(Status::BadArgs, id, version, 0);
+    /// `p` carries `BadArgs`; an application rejection turns it into `App`.
+    fn rejected(rej: Reject, mut p: Pending) -> Pending {
         if let Reject::App(code) = rej {
             p.reply.status = Status::App;
             p.reply.app_code = code;
@@ -258,13 +257,18 @@ impl Shard {
         p
     }
 
+    /// A reply produced after the lookup reveals what the lookup saw, so by default it waits for the
+    /// object's last write whatever its status (R-U7-1); `lazy` requests answer at once (R-U7-5).
+    fn observed(&self, status: Status, id: ObjectId, version: u64, lsn: u64, lazy: bool) -> Pending {
+        let mut p = self.reply(status, id, version, if lazy { 0 } else { lsn });
+        p.reply.durable = lsn != 0 && lsn <= self.wal.durable_lsn();
+        p
+    }
+
     /// Missing, or a tombstone: E_NOT_FOUND, by default only once the delete is durable.
-    fn not_found(&self, id: ObjectId, opts: &ExecOptions) -> Pending {
-        let lsn = match self.objects.get(&id) {
-            Some(o) if !opts.allow_undurable => o.last_lsn,
-            _ => 0,
-        };
-        self.reply(Status::NotFound, id, 0, lsn)
+    fn not_found(&self, id: ObjectId, lazy: bool) -> Pending {
+        let lsn = self.objects.get(&id).map_or(0, |o| o.last_lsn);
+        self.observed(Status::NotFound, id, 0, lsn, lazy)
     }
 
     fn log(&mut self, rec_type: RecType, id: ObjectId) -> u64 {
@@ -275,21 +279,21 @@ impl Shard {
         lsn
     }
 
-    /// The ID is minted first, as on the entry shard (spec section 1), so a refused create
-    /// reports the ID it used up.
+    /// The ID is minted first, as on the entry shard (spec section 1). A refused create uses it up
+    /// but answers the null ID: an ID no client saw need not be remembered (AFR-R-34, M1).
     pub fn create(&mut self, type_id: u32, args: &[u8]) -> Pending {
         let id = self.minter.next();
         let Some(t) = type_desc(type_id) else {
-            return self.reply(Status::TypeMismatch, id, 0, 0);
+            return self.reply(Status::TypeMismatch, ObjectId::NULL, 0, 0);
         };
         let op = t.op(t.create_op).expect("type registers its create op");
         let Apply::Create(apply) = op.apply else { unreachable!("create_op is a create") };
         if args.len() > op.max_args {
-            return self.reply(Status::BadArgs, id, 0, 0);
+            return self.reply(Status::BadArgs, ObjectId::NULL, 0, 0);
         }
         let mut payload = vec![0u8; t.initial_size];
         if let Err(rej) = (op.validate)(&payload, args) {
-            return self.rejected(rej, id, 0);
+            return Self::rejected(rej, self.reply(Status::BadArgs, ObjectId::NULL, 0, 0));
         }
         apply(&mut payload, args);
         let o = Object { type_id, schema_ver: t.schema_ver, version: 1, payload, last_lsn: 0, deleted: false };
@@ -299,24 +303,28 @@ impl Shard {
     }
 
     pub fn execute(&mut self, id: ObjectId, op_id: u32, args: &[u8], opts: ExecOptions) -> Pending {
+        let desc = op_desc(op_id);
+        let mutates = desc.is_some_and(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
+        let lazy = opts.allow_undurable || (mutates && opts.durability == Durability::Applied);
         let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {
-            return self.not_found(id, &opts);
+            return self.not_found(id, lazy);
         };
-        let (t, op) = match op_desc(op_id) {
+        let lsn = obj.last_lsn;
+        let (t, op) = match desc {
             Some((t, op)) if matches!(op.apply, Apply::Read(_) | Apply::Mutate(_)) => (t, op),
-            _ => return self.reply(Status::UnknownOp, id, 0, 0),
+            _ => return self.observed(Status::UnknownOp, id, 0, lsn, lazy),
         };
         if t.type_id != obj.type_id {
-            return self.reply(Status::TypeMismatch, id, 0, 0);
+            return self.observed(Status::TypeMismatch, id, 0, lsn, lazy);
         }
         if args.len() > op.max_args {
-            return self.reply(Status::BadArgs, id, 0, 0);
+            return self.observed(Status::BadArgs, id, 0, lsn, lazy);
         }
         if opts.expected_version != 0 && opts.expected_version != obj.version {
-            return self.reply(Status::VersionConflict, id, obj.version, 0);
+            return self.observed(Status::VersionConflict, id, obj.version, lsn, lazy);
         }
         if let Err(rej) = (op.validate)(&obj.payload, args) {
-            return self.rejected(rej, id, obj.version);
+            return Self::rejected(rej, self.observed(Status::BadArgs, id, obj.version, lsn, lazy));
         }
         let mut result = Vec::new();
         let obj = self.objects.get_mut(&id).unwrap();
@@ -342,17 +350,18 @@ impl Shard {
     }
 
     pub fn delete(&mut self, id: ObjectId, opts: ExecOptions) -> Pending {
+        let lazy = opts.allow_undurable || opts.durability == Durability::Applied;
         let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {
-            return self.not_found(id, &opts);
+            return self.not_found(id, lazy);
         };
         if opts.expected_version != 0 && opts.expected_version != obj.version {
-            return self.reply(Status::VersionConflict, id, obj.version, 0);
+            return self.observed(Status::VersionConflict, id, obj.version, obj.last_lsn, lazy);
         }
         let t = type_desc(obj.type_id).expect("objects have registered types");
         if let Some(op) = t.delete_op.and_then(|d| t.op(d))
             && let Err(rej) = (op.validate)(&obj.payload, &[])
         {
-            return self.rejected(rej, id, obj.version);
+            return Self::rejected(rej, self.observed(Status::BadArgs, id, obj.version, obj.last_lsn, lazy));
         }
         let obj = self.objects.get_mut(&id).unwrap();
         obj.version += 1;
