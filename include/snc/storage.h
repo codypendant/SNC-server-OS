@@ -50,6 +50,19 @@ void write_superblock(const std::string& data_dir, const Superblock& sb);
 Superblock new_superblock(const Uuid& uuid);
 Uuid random_uuid();
 
+// ---- History (DIR/history, AFR-R-33) -----------------------------------------------
+// Recovery forks a new random id whenever it drops an atomic group; a standby
+// follows only a primary on the same id (AFR-R-33).
+
+struct History {
+  Uuid id{};
+  std::vector<u64> forked_through;  // index = stream id
+};
+enum class HistoryRead { MISSING, OK, DAMAGED };
+HistoryRead read_history(const std::string& data_dir, History& out);
+void write_history(const std::string& data_dir, const History& h);
+extern void (*g_debug_write_history)();  // tests only: runs first in write_history
+
 // ---- Manifest -------------------------------------------------------------------
 
 struct Manifest {
@@ -86,6 +99,7 @@ struct StreamScan {
   u64 records = 0;
   u64 bytes = 0;
   u64 torn_tails = 0;  // segments that ended at a torn or unacknowledged tail
+  std::vector<u64> holes;  // LSNs of atomic groups cut off there: never delivered
 };
 
 // Delivers every valid record with lsn >= from_lsn, in order. Stops a segment
@@ -100,7 +114,11 @@ StreamScan scan_stream(const std::string& data_dir, u16 stream, u64 from_lsn, co
 // from_lsn <= lsn < to_lsn, in order, for replication catch-up while the
 // stream is being written. Every record in the range must already be on
 // disk. Returns false, possibly after delivering some, if the range is not
-// all there (a segment was deleted, or a gap): the caller cannot use it.
+// all there (a segment was deleted, a gap, or an atomic group that
+// scan_stream drops): the caller cannot use it. Records are delivered under
+// scan_stream's group rule, but a range that starts or ends inside a group
+// delivers part of it: callers pass group boundaries (flush boundaries, which
+// WalStream::poll keeps at group ends).
 // fn returns false to stop: the read ends there (no further record, no
 // further segment read) and returns false. stop, if set, is polled before
 // each segment and while skipping records ahead of from_lsn, so a cancelled
@@ -228,6 +246,7 @@ class WalStream {
 
   // Call once per loop iteration. Starts a flush when due. Returns true while
   // unflushed records exist, so the loop keeps polling instead of sleeping.
+  // Fail-stop if a flush would start inside an atomic group (AFR-R-33).
   bool poll(u64 now_ns, bool force);
 
   u64 durable_lsn() const { return durable_lsn_; }
@@ -295,6 +314,7 @@ class WalStream {
   u64 flushing_last_lsn_ = 0;
   u32 flushing_len_ = 0;
   bool inflight_ = false;
+  bool group_open_ = false;  // the last record appended continues into the next
   u64 flush_start_ns_ = 0;
 
   Stats stats_;

@@ -1,0 +1,732 @@
+// AFR-R-33 (docs/AFR_R33_DISPOSITION.md section 5): both WAL readers follow
+// one atomic-group rule, recovery records what it drops, and a directory
+// that dropped a group starts a new history before it writes or serves.
+//
+//   T1 storage: a group torn at its closing record, then a later segment.
+//      scan_stream reports the hole though the stream's last record is
+//      complete; read_stream_range refuses every range touching the hole
+//      and agrees with scan_stream on every other range (cases 1 and 5).
+//   T5 persistence: a fork is recorded once; restarts, with and without
+//      writes, keep the history; a later torn group forks again.
+//   T6 several holes: groups cut in two segments before one recovery: one
+//      fork, covering the higher.
+//   T7 property: random groups torn at every 512-byte boundary inside the
+//      last flush: holes found exactly when a group is cut, no reuse of a
+//      present LSN, readers agree, state from catch-up equals recovery's.
+//   T9 crash window: the history is written before any new WAL segment,
+//      and a crash before it forks again at the next start.
+//   T10 migration: a standby directory holding data with no readable
+//      history is refused; an empty one starts; a primary takes a new one.
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <map>
+#include <random>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "harness.h"
+#include "snc/storage.h"
+#include "snc/types/account.h"
+#include "snc/wal_format.h"
+
+using namespace snc;
+using namespace snc::account;
+using namespace snc::test;
+
+namespace {
+
+constexpr i64 kStart = 1000;
+const Uuid kUuid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+
+std::string fresh_dir(const char* tag) {
+  std::string t = std::string("/tmp/snc-r33-") + tag + "-XXXXXX";
+  CHECK(::mkdtemp(t.data()) != nullptr);
+  return t;
+}
+
+void rm_rf(const std::string& d) { CHECK_EQ(std::system(("rm -rf '" + d + "'").c_str()), 0); }
+
+// ---- Hand-built WAL segments ----------------------------------------------------
+
+struct Rec {
+  u64 lsn;
+  bool next;  // kRecGroupNext
+  u32 payload;
+};
+
+struct Built {
+  std::vector<u8> bytes;
+  std::vector<std::size_t> offs;  // per record
+  std::vector<std::size_t> ends;
+  std::vector<std::size_t> flush_at;  // offset where each flush starts
+};
+
+// A segment: header block, then flushes, each padded to a block.
+Built build_segment(u64 first_lsn, const std::vector<std::vector<Rec>>& flushes, u16 stream = 0) {
+  Built b;
+  b.bytes.assign(kBlock, 0);
+  FileHeader h{};
+  std::memcpy(h.magic, "SNCWAL01", 8);
+  h.format = kFormatVersion;
+  h.stream = stream;
+  h.first_lsn = first_lsn;
+  std::memcpy(h.space_uuid, kUuid.data(), 16);
+  h.crc32c = crc32c(&h, sizeof(h));
+  std::memcpy(b.bytes.data(), &h, sizeof(h));
+  for (const auto& f : flushes) {
+    b.flush_at.push_back(b.bytes.size());
+    for (const Rec& r : f) {
+      std::vector<u8> payload(r.payload);
+      for (u32 i = 0; i < r.payload; ++i) payload[i] = static_cast<u8>(r.lsn * 31 + i);
+      ObjectID id{r.lsn % 5 + 1, 7};
+      const std::size_t at = b.bytes.size();
+      b.bytes.resize(at + record_size(r.payload));
+      encode_record(b.bytes.data() + at, RecType::UPDATE, r.lsn, 1, id, r.lsn, 1, payload.data(), r.payload,
+                    r.next ? kRecGroupNext : 0);
+      b.offs.push_back(at);
+      b.ends.push_back(b.bytes.size());
+    }
+    b.bytes.resize((b.bytes.size() + kBlock - 1) / kBlock * kBlock, 0);
+  }
+  return b;
+}
+
+void put_segment(const std::string& dir, u64 first_lsn, const std::vector<u8>& bytes, u16 stream = 0) {
+  make_dirs(stream_dir(dir, stream));
+  FILE* f = std::fopen(segment_path(dir, stream, first_lsn).c_str(), "wb");
+  CHECK(f != nullptr);
+  CHECK_EQ(std::fwrite(bytes.data(), 1, bytes.size(), f), bytes.size());
+  std::fclose(f);
+}
+
+struct Read {
+  bool ok;
+  std::vector<u64> lsns;
+};
+
+Read read_range(const std::string& dir, u64 from, u64 to) {
+  Read r;
+  r.ok = read_stream_range(dir, 0, from, to, kUuid, [&](const u8* rec, u32) {
+    WalRecord w;
+    std::memcpy(&w, rec, sizeof(w));
+    r.lsns.push_back(w.lsn);
+    return true;
+  });
+  return r;
+}
+
+std::vector<u64> scan_lsns(const std::string& dir, u64 from, StreamScan* out = nullptr) {
+  std::vector<u64> l;
+  StreamScan s = scan_stream(dir, 0, from, kUuid, [&](const WalRecord& r, const u8*) { l.push_back(r.lsn); });
+  if (out) *out = s;
+  return l;
+}
+
+// PO-1 on every range: a read succeeds exactly when every LSN in it is one
+// scan_stream delivers, and then delivers exactly those, in order. A failed
+// read delivers no record of a dropped group.
+void check_agreement(const std::string& dir, const std::vector<u64>& delivered, const std::vector<u64>& holes,
+                     u64 max_lsn) {
+  const std::set<u64> have(delivered.begin(), delivered.end());
+  for (u64 from = 1; from <= max_lsn + 1; ++from) {
+    for (u64 to = from + 1; to <= max_lsn + 2; ++to) {
+      bool all = true;
+      std::vector<u64> want;
+      for (u64 l = from; l < to; ++l) {
+        if (!have.count(l)) all = false;
+        want.push_back(l);
+      }
+      const Read r = read_range(dir, from, to);
+      if (r.ok != all) std::fprintf(stderr, "range [%llu, %llu): ok %d, expected %d\n",
+                                    (unsigned long long)from, (unsigned long long)to, r.ok, all);
+      CHECK_EQ(r.ok, all);
+      if (r.ok) CHECK(r.lsns == want);
+      for (u64 l : r.lsns) CHECK(std::find(holes.begin(), holes.end(), l) == holes.end());
+    }
+  }
+}
+
+void t1_storage() {
+  const std::string dir = fresh_dir("t1");
+  // Segment 1: [1], [2 3]; then a flush [4 5 6] whose closing record 6 is
+  // torn (zero from its start to the block's end). Recovery's next LSN is 6;
+  // segment 6 holds the later records 6 and 7.
+  Built a = build_segment(1, {{{1, false, 40}, {2, true, 300}, {3, false, 40}},
+                              {{4, true, 200}, {5, true, 900}, {6, false, 600}}});
+  std::fill(a.bytes.begin() + static_cast<long>(a.offs[5]),
+            a.bytes.begin() + static_cast<long>((a.offs[5] / kBlock + 1) * kBlock), 0);
+  put_segment(dir, 1, a.bytes);
+  put_segment(dir, 6, build_segment(6, {{{6, false, 80}}, {{7, false, 80}}}).bytes);
+
+  StreamScan s;
+  const std::vector<u64> got = scan_lsns(dir, 1, &s);
+  CHECK((got == std::vector<u64>{1, 2, 3, 6, 7}));
+  CHECK((s.holes == std::vector<u64>{4, 5}));  // though LSN 7, the last, is complete
+  CHECK_EQ(s.last_lsn, 7u);
+  const u64 h = 4;
+  CHECK(!read_range(dir, 1, 8).ok);
+  CHECK(!read_range(dir, h, 8).ok);
+  CHECK(!read_range(dir, h + 1, 8).ok);
+  CHECK(!read_range(dir, 2, h + 1).ok);
+  CHECK(!read_range(dir, h - 1, h + 1).ok);  // the tail-CRC read of a standby at next_lsn 5
+  CHECK(read_range(dir, 1, h).ok);
+  CHECK(read_range(dir, 6, 8).ok);
+  check_agreement(dir, got, s.holes, 7);
+  rm_rf(dir);
+  std::printf("T1 storage: holes {4,5} below complete LSN 7; every range touching them refused\n");
+}
+
+// Records' state: id -> (version, payload crc), the version rule applied.
+using State = std::map<std::pair<u64, u64>, std::pair<u64, u32>>;
+void apply(State& st, const WalRecord& r, const u8* payload) {
+  auto& cur = st[{r.id.hi, r.id.lo}];
+  if (r.version > cur.first) cur = {r.version, crc32c(payload, r.payload_len)};
+}
+
+void t7_property() {
+  const std::string dir = fresh_dir("t7");
+  std::mt19937_64 rng(33);
+  u64 cases = 0, cut = 0;
+  for (int round = 0; round < 40; ++round) {
+    std::vector<std::vector<Rec>> flushes;
+    u64 lsn = 1;
+    const int n_flush = 1 + static_cast<int>(rng() % 4);
+    for (int f = 0; f < n_flush; ++f) {
+      std::vector<Rec> fl;
+      const int groups = 1 + static_cast<int>(rng() % 4);
+      for (int g = 0; g < groups; ++g) {
+        const int len = 1 + static_cast<int>(rng() % 3);
+        for (int i = 0; i < len; ++i) fl.push_back({lsn++, i + 1 < len, static_cast<u32>(rng() % 700)});
+      }
+      flushes.push_back(fl);
+    }
+    const Built b = build_segment(1, flushes);
+    const bool later = rng() % 2;
+    for (std::size_t at = b.flush_at.back() + 512; at < b.bytes.size(); at += 512) {
+      std::vector<u8> torn = b.bytes;
+      std::fill(torn.begin() + static_cast<long>(at), torn.end(), 0);
+      rm_rf(dir);
+      CHECK_EQ(::mkdir(dir.c_str(), 0755), 0);
+      put_segment(dir, 1, torn);
+      // The model: records wholly before the tear survive; the last group is
+      // cut if its last surviving record says another follows.
+      std::vector<std::size_t> kept;
+      for (std::size_t i = 0; i < b.offs.size(); ++i) {
+        if (b.ends[i] <= at) kept.push_back(i);
+      }
+      std::vector<u64> want_holes;
+      std::vector<u64> all_recs;
+      for (const auto& f : flushes)
+        for (const Rec& r : f) all_recs.push_back(r.lsn);
+      auto rec = [&](std::size_t i) {
+        u64 k = 0;
+        for (const auto& f : flushes)
+          for (const Rec& r : f)
+            if (k++ == i) return r;
+        return Rec{};
+      };
+      for (std::size_t j = kept.size(); j-- > 0;) {
+        const Rec r = rec(kept[j]);
+        if (j + 1 == kept.size() && !r.next) break;
+        if (j + 1 < kept.size() && !r.next) break;
+        want_holes.insert(want_holes.begin(), r.lsn);
+      }
+      const u64 last_kept = kept.empty() ? 0 : rec(kept.back()).lsn;
+      u64 max_lsn = last_kept;
+      if (later) {
+        put_segment(dir, last_kept + 1, build_segment(last_kept + 1, {{{last_kept + 1, false, 64}}}).bytes);
+        max_lsn = last_kept + 1;
+      }
+      StreamScan s;
+      State from_scan, from_read;
+      std::vector<u64> got;
+      s = scan_stream(dir, 0, 1, kUuid, [&](const WalRecord& r, const u8* p) {
+        got.push_back(r.lsn);
+        apply(from_scan, r, p);
+      });
+      CHECK(s.holes == want_holes);                                  // PO-3
+      CHECK_EQ(s.last_lsn, max_lsn);                                 // PO-2: next_lsn above every LSN present
+      check_agreement(dir, got, s.holes, max_lsn);                   // PO-1
+      // Catch-up from LSN 1 up to the first hole (or the end) rebuilds
+      // what recovery built from the same records, and ends on a group's
+      // closing record (PO-8).
+      const u64 stop = want_holes.empty() ? max_lsn + 1 : want_holes.front();
+      WalRecord last{};
+      CHECK(read_stream_range(dir, 0, 1, stop, kUuid, [&](const u8* p, u32) {
+        std::memcpy(&last, p, sizeof(last));
+        apply(from_read, last, p + sizeof(WalRecord));
+        return true;
+      }));
+      if (stop > 1) CHECK(!(last.flags & kRecGroupNext));
+      if (!want_holes.empty() && later) {
+        const Read r = read_range(dir, max_lsn, max_lsn + 1);
+        CHECK(r.ok);
+        std::vector<u8> one;
+        read_stream_range(dir, 0, max_lsn, max_lsn + 1, kUuid, [&](const u8* p, u32) {
+          WalRecord w;
+          std::memcpy(&w, p, sizeof(w));
+          apply(from_read, w, p + sizeof(WalRecord));
+          return true;
+        });
+      }
+      CHECK(from_scan == from_read);
+      ++cases;
+      if (!want_holes.empty()) ++cut;
+    }
+  }
+  rm_rf(dir);
+  std::printf("T7 property: %llu torn streams (%llu with a cut group); readers agree on every range\n",
+              (unsigned long long)cases, (unsigned long long)cut);
+  CHECK(cut > 0 && cut < cases);
+}
+
+// ---- Engine level -----------------------------------------------------------------
+
+Engine::Config config(const std::string& dir, bool init) {
+  Engine::Config c;
+  c.runtime.n_shards = 1;
+  c.expected_objects = 4096;
+  c.data_dir = dir;
+  c.init = init;
+  c.init_uuid = kUuid;
+  c.wal_segment_bytes = 1u << 20;
+  return c;
+}
+
+std::vector<ObjectID> make_accounts(Engine& eng, u32 n) {
+  std::vector<ObjectID> ids;
+  for (u32 i = 0; i < n; ++i) {
+    OneResult r = one(eng, 0, [&](Completion c, void* ctx) {
+      CreateArgs a{};
+      a.balance_cents = kStart;
+      a.created_ns = 1;
+      a.email_len = 1;
+      a.email[0] = 'e';
+      a.name_len = 1;
+      a.name[0] = 'n';
+      create(kTypeId, ByteView(&a, sizeof(a)), {}, c, ctx);
+    });
+    if (r.r.status != Status::OK) std::fprintf(stderr, "create: %s\n", status_name(r.r.status));
+    CHECK_EQ(r.r.status, Status::OK);
+    ids.push_back(r.r.id);
+  }
+  return ids;
+}
+
+void transfers(Engine& eng, const std::vector<ObjectID>& ids, u32 n, u32 seed) {
+  std::mt19937_64 rng(seed);
+  for (u32 i = 0; i < n; ++i) {
+    const ObjectID from = ids[rng() % ids.size()];
+    ObjectID to;
+    do to = ids[rng() % ids.size()];
+    while (to == from);
+    OneResult r = one(eng, 0, [&](Completion c, void* ctx) {
+      TransferArgs t{to, 1, 7};
+      execute(from, kOpTransfer, ByteView(&t, sizeof(t)), {}, c, ctx);
+    });
+    CHECK(r.r.status == Status::OK || r.r.status == Status::E_APP);
+  }
+}
+
+// Money is conserved and no transfer is half applied.
+void conserved(Engine& eng, u32 n) {
+  CHECK(eng.wait_emits());
+  i64 total = 0;
+  u64 entries = 0;
+  eng.for_each_object(0, [&](const ObjectHeader& h) {
+    if (h.type_id != kTypeId) return;
+    const auto* a = reinterpret_cast<const AccountV1*>(h.payload());
+    total += a->balance_cents;
+    entries += a->n_out + a->n_in;
+  });
+  CHECK_EQ(total, kStart * static_cast<i64>(n));
+  CHECK_EQ(entries, 0u);
+}
+
+// Tears the closing record of the last atomic group in this segment.
+// Returns the LSN of the group's first record.
+u64 tear_last_group(const std::string& path) {
+  std::vector<u8> b;
+  {
+    FILE* f = std::fopen(path.c_str(), "rb");
+    CHECK(f != nullptr);
+    b.resize(8u << 20);
+    b.resize(std::fread(b.data(), 1, b.size(), f));
+    std::fclose(f);
+  }
+  std::size_t off = kBlock, close_at = 0;
+  u64 first = 0, open = 0;
+  while (off + sizeof(WalRecord) <= b.size()) {
+    const u32 len = check_record(b.data() + off, b.size() - off);
+    if (len == 0) {
+      if (off % kBlock == 0) break;
+      off = (off / kBlock + 1) * kBlock;
+      continue;
+    }
+    WalRecord r;
+    std::memcpy(&r, b.data() + off, sizeof(r));
+    if (r.flags & kRecGroupNext) {
+      if (open == 0) open = r.lsn;
+    } else if (open != 0) {
+      first = open;
+      close_at = off;
+      open = 0;
+    } else {
+      open = 0;
+    }
+    off += len;
+  }
+  CHECK(close_at != 0);
+  FILE* f = std::fopen(path.c_str(), "r+b");
+  const u32 bad = 0xdeadbeef;
+  std::fseek(f, static_cast<long>(close_at), SEEK_SET);
+  CHECK_EQ(std::fwrite(&bad, 4, 1, f), 1u);
+  std::fclose(f);
+  return first;
+}
+
+History history_of(const std::string& dir) {
+  History h;
+  CHECK(read_history(dir, h) == HistoryRead::OK);
+  return h;
+}
+
+void t5_t6_persistence() {
+  const std::string dir = fresh_dir("t5");
+  constexpr u32 kN = 50;
+  std::vector<ObjectID> ids;
+  {
+    Engine eng(config(dir, true));
+    eng.start();
+    ids = make_accounts(eng, kN);
+    transfers(eng, ids, 300, 1);
+    eng.stop();
+  }
+  const History h0 = history_of(dir);
+  // T6: two groups cut before any recovery ran (as an older binary would
+  // leave them): the last transfer's, and one more in a later segment.
+  std::vector<u64> segs = list_segments(dir, 0);
+  const u64 low = tear_last_group(segment_path(dir, 0, segs.back()));
+  const u64 high = low + 1;
+  put_segment(dir, high, build_segment(high, {{{high, true, 64}}}).bytes);
+  {
+    Engine eng(config(dir, false));
+    eng.start();
+    conserved(eng, kN);
+    eng.stop();
+  }
+  const History h1 = history_of(dir);
+  CHECK(h1.id != h0.id);
+  CHECK_EQ(h1.forked_through.size(), 1u);
+  CHECK_EQ(h1.forked_through[0], high);  // one fork covers both
+  // T5: restarts with and without writes keep it.
+  for (int i = 0; i < 2; ++i) {
+    Engine eng(config(dir, false));
+    eng.start();
+    if (i == 1) transfers(eng, ids, 200, 2);
+    conserved(eng, kN);
+    eng.stop();
+    const History h = history_of(dir);
+    CHECK(h.id == h1.id && h.forked_through == h1.forked_through);
+  }
+  // A later torn group forks again.
+  segs = list_segments(dir, 0);
+  const u64 later = tear_last_group(segment_path(dir, 0, segs.back()));
+  CHECK(later > high);
+  {
+    Engine eng(config(dir, false));
+    eng.start();
+    conserved(eng, kN);
+    eng.stop();
+  }
+  const History h2 = history_of(dir);
+  CHECK(h2.id != h1.id && h2.id != h0.id);
+  CHECK_EQ(h2.forked_through[0], later);
+  rm_rf(dir);
+  std::printf("T5/T6: two holes, one fork through LSN %llu; restarts keep it; a later hole forks again\n",
+              (unsigned long long)high);
+}
+
+// Runs fn in a child; returns its exit status and stderr.
+std::pair<int, std::string> in_child(const std::string& dir, const std::function<void()>& fn) {
+  std::fflush(stdout);
+  const std::string err = dir + ".stderr";
+  const pid_t pid = ::fork();
+  CHECK(pid >= 0);
+  if (pid == 0) {
+    const int efd = ::open(err.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (efd < 0 || ::dup2(efd, 2) < 0) std::_Exit(3);
+    ::alarm(120);
+    fn();
+    std::_Exit(0);
+  }
+  int ws = 0;
+  CHECK_EQ(::waitpid(pid, &ws, 0), pid);
+  std::string text;
+  if (FILE* f = std::fopen(err.c_str(), "r")) {
+    char buf[4096];
+    std::size_t k;
+    while ((k = std::fread(buf, 1, sizeof(buf), f)) > 0) text.append(buf, k);
+    std::fclose(f);
+  }
+  ::unlink(err.c_str());
+  return {WIFEXITED(ws) ? WEXITSTATUS(ws) : 128 + WTERMSIG(ws), text};
+}
+
+std::vector<u64> g_segs_before;
+std::string g_dir;
+
+void t9_crash_window() {
+  const std::string dir = fresh_dir("t9");
+  std::vector<ObjectID> ids;
+  {
+    Engine eng(config(dir, true));
+    eng.start();
+    ids = make_accounts(eng, 10);
+    transfers(eng, ids, 50, 3);
+    eng.stop();
+  }
+  const History h0 = history_of(dir);
+  tear_last_group(segment_path(dir, 0, list_segments(dir, 0).back()));
+  g_segs_before = list_segments(dir, 0);
+  g_dir = dir;
+  auto [code, err] = in_child(dir, [&] {
+    g_debug_write_history = [] {
+      // Nothing written yet: no new WAL segment (no record, no ack, no link).
+      std::_Exit(list_segments(g_dir, 0) == g_segs_before ? 9 : 8);
+    };
+    Engine eng(config(dir, false));
+    eng.start();
+    std::_Exit(7);
+  });
+  if (code != 9) std::fprintf(stderr, "child exit %d: %s\n", code, err.c_str());
+  CHECK_EQ(code, 9);
+  CHECK(history_of(dir).id == h0.id);  // the crash left the old history
+  {
+    Engine eng(config(dir, false));
+    eng.start();
+    conserved(eng, 10);
+    eng.stop();
+  }
+  CHECK(history_of(dir).id != h0.id);  // the next start forked
+  rm_rf(dir);
+  std::printf("T9: history written before any WAL segment; a crash before it forks at the next start\n");
+}
+
+void t10_migration() {
+  const std::string dir = fresh_dir("t10");
+  {
+    Engine eng(config(dir, true));
+    eng.start();
+    make_accounts(eng, 5);
+    eng.stop();
+  }
+  const History h0 = history_of(dir);
+  auto standby = [&](const std::string& d) {
+    Engine::Config c = config(d, true);
+    c.standby = true;
+    c.replica_port = 0;
+    return c;
+  };
+  auto start_standby = [&](const std::string& d) {
+    return in_child(d, [&] {
+      try {
+        Engine eng(standby(d));
+        eng.start();
+        eng.stop();
+      } catch (const std::exception& e) {
+        std::fprintf(stderr, "refused: %s\n", e.what());
+        std::_Exit(1);
+      }
+    });
+  };
+  // Written by an older binary: no history file.
+  CHECK_EQ(::unlink((dir + "/history").c_str()), 0);
+  auto [c1, e1] = start_standby(dir);
+  CHECK_EQ(c1, 1);
+  CHECK(e1.find("no history file") != std::string::npos && e1.find("Reseed") != std::string::npos);
+  // Damaged.
+  write_history(dir, h0);
+  {
+    FILE* f = std::fopen((dir + "/history").c_str(), "r+b");
+    std::fseek(f, 9, SEEK_SET);
+    const int byte = std::fgetc(f);
+    std::fseek(f, 9, SEEK_SET);
+    std::fputc(byte ^ 0xFF, f);
+    std::fclose(f);
+  }
+  auto [c2, e2] = start_standby(dir);
+  CHECK_EQ(c2, 1);
+  CHECK(e2.find("damaged history file") != std::string::npos);
+  // Empty: starts, and has no history until its primary's.
+  const std::string empty = fresh_dir("t10e");
+  auto [c3, e3] = start_standby(empty);
+  if (c3 != 0) std::fprintf(stderr, "%s\n", e3.c_str());
+  CHECK_EQ(c3, 0);
+  History none;
+  CHECK(read_history(empty, none) == HistoryRead::MISSING);
+  auto [c4, e4] = start_standby(empty);  // restarted before it met a primary: still empty
+  CHECK_EQ(c4, 0);
+  // No object left and the WAL that held them reclaimed: not empty.
+  const std::string gone = fresh_dir("t10g");
+  {
+    Engine eng(config(gone, true));
+    eng.start();
+    for (const ObjectID& id : make_accounts(eng, 3)) {
+      AmountArgs all{kStart, 3};
+      CHECK_EQ(one(eng, 0, [&](Completion c, void* ctx) {
+                 execute(id, kOpWithdraw, ByteView(&all, sizeof(all)), {}, c, ctx);
+               }).r.status,
+               Status::OK);
+      CHECK_EQ(one(eng, 0, [&](Completion c, void* ctx) { remove(id, {}, c, ctx); }).r.status, Status::OK);
+    }
+    eng.stop();
+  }
+  {
+    Engine eng(config(gone, false));
+    eng.start();
+    eng.checkpoint();
+    eng.stop();
+  }
+  CHECK(!list_segments(gone, 0).empty() && list_segments(gone, 0).front() > 1);
+  CHECK_EQ(::unlink((gone + "/history").c_str()), 0);
+  auto [c5, e5] = start_standby(gone);
+  CHECK_EQ(c5, 1);
+  CHECK(e5.find("no history file") != std::string::npos);
+  rm_rf(gone);
+  // A new space never keeps a history file it finds.
+  const std::string reused = fresh_dir("t10r");
+  make_dirs(reused);
+  write_history(reused, h0);
+  {
+    Engine eng(config(reused, true));
+    eng.start();
+    eng.stop();
+  }
+  CHECK(history_of(reused).id != h0.id);
+  rm_rf(reused);
+  // A primary without one takes a new history.
+  CHECK_EQ(::unlink((dir + "/history").c_str()), 0);
+  {
+    Engine eng(config(dir, false));
+    eng.start();
+    eng.stop();
+  }
+  CHECK(history_of(dir).id != h0.id);
+  rm_rf(dir);
+  rm_rf(empty);
+  std::printf("T10: standby with data and no (or a damaged) history refused; empty one starts\n");
+}
+
+}  // namespace
+
+// A stream removed by a shard-count change and added back restarts at LSN 1:
+// a hole there forks again, whatever the old stream's forks covered.
+void t6b_regrown_stream() {
+  const std::string dir = fresh_dir("t6b");
+  auto cfg = [&](u16 n, bool init) {
+    Engine::Config c = config(dir, init);
+    c.runtime.n_shards = n;
+    return c;
+  };
+  auto run = [&](u16 n, bool init) {
+    Engine eng(cfg(n, init));
+    eng.start();
+    eng.stop();
+  };
+  auto cut_group_at_1 = [&] {
+    const std::vector<u64> segs = list_segments(dir, 1);
+    CHECK(!segs.empty());
+    for (u64 seg : segs) CHECK_EQ(::unlink(segment_path(dir, 1, seg).c_str()), 0);
+    put_segment(dir, 1, build_segment(1, {{{1, true, 64}}}, 1).bytes, 1);
+  };
+  run(2, true);
+  cut_group_at_1();
+  run(2, false);
+  const History h1 = history_of(dir);
+  CHECK(h1.forked_through.size() == 2 && h1.forked_through[1] == 1);
+  run(1, false);
+  run(2, false);
+  CHECK(history_of(dir).id == h1.id);
+  cut_group_at_1();
+  run(2, false);
+  CHECK(history_of(dir).id != h1.id);
+  rm_rf(dir);
+  std::printf("T6b: a stream added back after a shard-count change forks again at LSN 1\n");
+}
+
+// Catch-up endpoints (Codex re-review): read_stream_range delivers part of a
+// group for a range cut inside it, so the WAL never flushes inside a group.
+void t13_group_endpoints() {
+  const std::string dir = fresh_dir("t13");
+  put_segment(dir, 1, build_segment(1, {{{1, false, 40}, {2, true, 300}, {3, false, 40}}}).bytes);
+  CHECK((read_range(dir, 3, 4).lsns == std::vector<u64>{3}));
+  CHECK((read_range(dir, 1, 3).lsns == std::vector<u64>{1, 2}));
+  rm_rf(dir);
+
+  const std::string wdir = fresh_dir("t13w");
+  WalConfig wc;
+  wc.data_dir = wdir;
+  wc.uuid = kUuid;
+  wc.segment_bytes = 1u << 20;
+  wc.sync = false;
+  wc.direct = false;
+  const u8 payload[16] = {};
+  auto [code, err] = in_child(wdir, [&] {
+    WalStream w(wc, 0, 1);
+    w.append(RecType::UPDATE, 300, ObjectID{1, 1}, 1, 1, payload, sizeof(payload), kRecGroupNext);
+    w.poll(sri_now_ns(), /*force=*/true);
+  });
+  CHECK(code != 0);
+  CHECK(err.find("flush inside an atomic group (LSN 1 continues)") != std::string::npos);
+  rm_rf(wdir);
+  const Built raw = build_segment(1, {{{1, true, 40}, {2, false, 40}}});
+  auto [code1, err1] = in_child(wdir, [&] {
+    WalStream w(wc, 0, 1);
+    CHECK(w.append_raw(raw.bytes.data() + raw.offs[0]));  // as a standby installs it
+    w.poll(sri_now_ns(), /*force=*/true);
+  });
+  CHECK(code1 != 0);
+  CHECK(err1.find("flush inside an atomic group (LSN 1 continues)") != std::string::npos);
+  rm_rf(wdir);
+
+  const std::string wdir2 = fresh_dir("t13w2");
+  wc.data_dir = wdir2;
+  auto [code2, err2] = in_child(wdir2, [&] {
+    WalStream w(wc, 0, 1);
+    w.on_flush = [](void*, const u8*, u32, u64 first, u64 last) {
+      std::fprintf(stderr, "chunk %llu-%llu\n", (unsigned long long)first, (unsigned long long)last);
+      std::_Exit(0);  // no runtime here to write it
+    };
+    w.append(RecType::UPDATE, 300, ObjectID{1, 1}, 1, 1, payload, sizeof(payload), kRecGroupNext);
+    w.append(RecType::UPDATE, 300, ObjectID{1, 2}, 1, 1, payload, sizeof(payload));
+    w.poll(sri_now_ns(), /*force=*/true);
+    std::_Exit(4);
+  });
+  CHECK_EQ(code2, 0);
+  CHECK(err2 == "chunk 1-2\n");
+  rm_rf(wdir2);
+  std::printf("T13: a range cut inside a group delivers part of it; the WAL refuses to flush inside one\n");
+}
+
+int main() {
+  register_type();
+  t1_storage();
+  t7_property();
+  t5_t6_persistence();
+  t6b_regrown_stream();
+  t9_crash_window();
+  t10_migration();
+  t13_group_endpoints();
+  std::printf("test_afr_r33: OK\n");
+  return 0;
+}

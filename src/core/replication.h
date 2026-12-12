@@ -12,6 +12,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -24,7 +25,7 @@ namespace snc::repl {
 // Frames, little-endian, on one TCP connection per shard.
 //   primary -> standby: Hello, then Records frames.
 //   standby -> primary: HelloAck, then Ack frames.
-inline constexpr char kMagic[8] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '1'};
+inline constexpr char kMagic[8] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '2'};
 struct Hello {
   char magic[8];
   u8 space_uuid[16];
@@ -32,6 +33,7 @@ struct Hello {
   u16 n_shards;
   u32 slot_crc;     // crc32c of the slot map's owner table
   u64 term;         // the primary's term: a standby refuses an older one
+  u8 history[16];   // the primary's history (DIR/history): a standby refuses another
 };
 struct HelloAck {
   char magic[8];
@@ -59,6 +61,15 @@ struct Ack {
 };
 inline constexpr u32 kRefusedSpace = 1;   // other space, shard count or slot map
 inline constexpr u32 kRefusedTerm = 3;    // a primary from an older term (fenced)
+inline constexpr u32 kRefusedHistory = 4; // another history: this standby must be reseeded
+
+// Unknown only in an empty standby directory, which adopts its first primary's.
+struct NodeHistory {
+  std::mutex mu;
+  Uuid id{};
+  bool known = false;
+  std::function<void(const Uuid&)> adopt;
+};
 
 // Tests only (snc_server --debug-admin, DEBUG REPL-PAUSE): while set, every
 // Sender in this process ships nothing more and does not time out its
@@ -79,6 +90,7 @@ class Sender {
     u32 slot_crc = 0;
     u64 retain_bytes = 1ull << 30;  // unacked records kept for catch-up
     u64 term = 0;
+    Uuid history{};
     int epoll_fd = -1;       // if set, sockets are added here for idle wake-ups
     // This shard's WAL: records the standby lacks that are no longer in
     // memory are read back from here (catch-up from disk).
@@ -236,6 +248,7 @@ class Receiver {
     u16 n_shards = 0;
     u32 slot_crc = 0;
     u64 term = 0;            // primaries from an older term are refused
+    NodeHistory* history = nullptr;  // primaries on another history are refused
     int epoll_fd = -1;       // if set, sockets are added here for idle wake-ups
     u64 lease_ns = 0;        // ask for read leases this long (0: none)
   };
@@ -275,6 +288,7 @@ class Receiver {
  private:
   void drop();
   bool handshake(u64 next_lsn, u32 tail_crc);
+  bool same_history(const u8* id);
   bool fencing_ = false;
 
   Config cfg_;

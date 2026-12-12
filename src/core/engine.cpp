@@ -211,6 +211,49 @@ void write_role(const std::string& dir, DirRole role) {
   fsync_dir(dir);
 }
 
+// nullopt: an empty standby directory, which adopts its primary's history.
+std::optional<History> open_history(const std::string& dir, HistoryRead got, History h, bool standby, bool fresh,
+                                    const std::vector<u64>& top_hole, const std::vector<u64>& next_lsn, bool& dropped) {
+  dropped = false;
+  if (got != HistoryRead::OK && standby) return std::nullopt;
+  // A stream removed by a shard-count change starts again at LSN 1.
+  bool restarted = false;
+  for (u16 s = 0; s < h.forked_through.size(); ++s) {
+    const u64 next = s < next_lsn.size() ? next_lsn[s] : 1;
+    if (h.forked_through[s] != 0 && h.forked_through[s] >= next) {
+      h.forked_through[s] = 0;
+      restarted = true;
+    }
+  }
+  u16 at = 0;
+  for (u16 s = 0; s < top_hole.size(); ++s) {
+    const u64 covered = s < h.forked_through.size() ? h.forked_through[s] : 0;
+    if (top_hole[s] > covered) {
+      dropped = true;
+      at = s;
+    }
+  }
+  if (got == HistoryRead::OK && !dropped) {
+    if (restarted) write_history(dir, h);
+    return h;
+  }
+  if (h.forked_through.size() < top_hole.size()) h.forked_through.resize(top_hole.size(), 0);
+  for (u16 s = 0; s < top_hole.size(); ++s) h.forked_through[s] = std::max(h.forked_through[s], top_hole[s]);
+  h.id = random_uuid();
+  write_history(dir, h);
+  if (dropped) {
+    std::fprintf(stderr,
+                 "snc: recovery dropped an incomplete atomic group (stream %u, LSN %llu): new history; %s "
+                 "(AFR-R-33)\n",
+                 at, (unsigned long long)top_hole[at],
+                 standby ? "this standby must be reseeded" : "its standbys must be reseeded");
+  } else if (!fresh) {
+    std::fprintf(stderr, "snc: %s history file: new history; its standbys must be reseeded (AFR-R-33)\n",
+                 got == HistoryRead::MISSING ? "no" : "a damaged");
+  }
+  return h;
+}
+
 void remove_tree(const std::string& path) {
   // Only used on flat directories this engine created (checkpoints).
   if (DIR* d = ::opendir(path.c_str())) {
@@ -251,6 +294,7 @@ struct EngineState {
   // D.2 (docs/CROSS_NODE_EXCHANGE_DESIGN.md 2.1): the links incarnation
   // generation, and the data directory's lock (invariant M).
   std::unique_ptr<LinksGeneration> links_gen;
+  repl::NodeHistory history;
   int dir_lock = -1;
   ~EngineState() {
     if (dir_lock >= 0) ::close(dir_lock);
@@ -842,7 +886,8 @@ void Engine::open_links_generation_(bool fresh) {
 // Shard s's replication settings, as standby or as primary.
 static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const SlotMap& slots,
                                            const Uuid& uuid_, u64 term, u16 s, bool standby,
-                                           const std::atomic<bool>* gate, const std::vector<int>& cpus) {
+                                           const std::atomic<bool>* gate, const std::vector<int>& cpus,
+                                           repl::NodeHistory* history) {
   const u16 n = cfg_.runtime.n_shards;
   const u32 crc = repl::slot_map_crc(slots);
   Shard::ReplicaConfig rc;
@@ -856,6 +901,7 @@ static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const Slo
     rc.receiver.slot_crc = crc;
     rc.receiver.term = term;
     rc.receiver.lease_ns = u64{cfg_.standby_read_lease_ms} * 1'000'000;
+    rc.receiver.history = history;
   } else if (!cfg_.replica_host.empty() && (!standby || cfg_.standby_port != 0)) {
     rc.primary = true;
     rc.sender.host = cfg_.replica_host;
@@ -868,6 +914,7 @@ static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const Slo
     rc.sender.catchup_bytes_per_s = cfg_.replica_catchup_bytes_per_s;
     rc.sender.reader_cpus = cpus;
     rc.sender.term = term;
+    rc.sender.history = history->id;
     rc.sync = cfg_.replica_sync;
     rc.timeout_ns = u64{cfg_.replica_timeout_ms} * 1'000'000;
     rc.sender.ack_timeout_ns = rc.timeout_ns;
@@ -1059,6 +1106,24 @@ void Engine::recover() {
     recovery_.remapped = m.has_value();
   }
 
+  // An older binary may have followed its primary across a dropped group.
+  History history;
+  const HistoryRead history_read = recovery_.fresh ? HistoryRead::MISSING : read_history(dir, history);
+  if (standby_() && history_read != HistoryRead::OK) {
+    bool empty = !m || (std::all_of(m->parts.begin(), m->parts.end(), [](const auto& p) { return p.objects == 0; }) &&
+                        std::all_of(m->start_lsn.begin(), m->start_lsn.end(), [](u64 l) { return l <= 1; }));
+    for (u16 s : list_streams(dir)) {
+      const u64 from = m && s < m->start_lsn.size() ? m->start_lsn[s] : 1;
+      if (empty && scan_stream(dir, s, from, uuid_, [](const WalRecord&, const u8*) {}).last_lsn != 0) empty = false;
+    }
+    if (!empty) {
+      throw std::runtime_error("standby data directory " + dir + " holds data but " +
+                               (history_read == HistoryRead::MISSING ? "no history file" : "a damaged history file") +
+                               " (written before AFR-R-33, or damaged), so it may hold another history than its "
+                               "primary's. Reseed it: clear the directory and start with --seed-from");
+    }
+  }
+
   // 7 (done early, spec C12): reserve one mint lease per shard before any
   // shard can mint. Clustered with lease blocks, from the block this node
   // holds, or a new one (a standby mints nothing until it is promoted,
@@ -1087,6 +1152,12 @@ void Engine::recover() {
   for (u16 s : streams) adopt_spare(dir, s, uuid_);
   std::vector<u64> next_lsn(n, 1);
   std::vector<u32> tail_crc(n, 0);  // crc of each stream's last record, for replication
+  std::vector<u64> top_hole;  // per stream: the highest LSN of a group recovery dropped
+  auto note_holes = [&](u16 s, const StreamScan& sc) {
+    if (sc.holes.empty()) return;
+    if (top_hole.size() <= s) top_hole.resize(s + 1u, 0);
+    top_hole[s] = std::max(top_hole[s], *std::max_element(sc.holes.begin(), sc.holes.end()));
+  };
   bool orphans = false;
   auto from_lsn = [&](u16 s) -> u64 { return (m && s < m->start_lsn.size()) ? m->start_lsn[s] : 1; };
   // Observability (S0): where a recovery replays each stream from, until
@@ -1125,6 +1196,7 @@ void Engine::recover() {
     for (u16 s = 0; s < n; ++s) {
       recovery_.wal_records_replayed += scans[s].records;
       recovery_.torn_tails += scans[s].torn_tails;
+      note_holes(s, scans[s]);
       next_lsn[s] = std::max(scans[s].last_lsn + 1, from_lsn(s));
       if (scans[s].last_lsn + 1 == next_lsn[s]) tail_crc[s] = scans[s].last_crc;
     }
@@ -1187,6 +1259,7 @@ void Engine::recover() {
       StreamScan sc = scan_stream(dir, s, from_lsn(s), uuid_, route);
       recovery_.wal_records_replayed += sc.records;
       recovery_.torn_tails += sc.torn_tails;
+      note_holes(s, sc);
       if (s < n) {
         next_lsn[s] = std::max(sc.last_lsn + 1, from_lsn(s));
       } else if (sc.last_lsn > 0) {
@@ -1195,6 +1268,28 @@ void Engine::recover() {
     }
     barrier();
     recovery_.wal_replay_s = since(t2);
+  }
+
+  // Durable before any WAL write, link or client op (AFR-R-33 PO-4).
+  bool forked = false;
+  if (!dir.empty()) {
+    const std::optional<History> h =
+        open_history(dir, history_read, history, standby_(), recovery_.fresh, top_hole, next_lsn, forked);
+    repl::NodeHistory& nh = state_->history;
+    if (h) {
+      nh.id = h->id;
+      nh.known = true;
+    }
+    nh.adopt = [this, dir](const Uuid& id) {
+      History a;
+      a.id = id;
+      write_history(dir, a);
+      if (seed_) {
+        std::lock_guard<std::mutex> g(seed_->mu);
+        seed_->history = id;
+      }
+      std::fprintf(stderr, "snc: standby with no WAL adopted its primary's history\n");
+    };
   }
 
   // 6. Index rebuild and new WAL segments (never append to a possibly torn one).
@@ -1230,7 +1325,7 @@ void Engine::recover() {
   }
 
   if (!cfg_.replica_host.empty() || standby_()) {
-    run_on_all_([&](u16 s) { current_shard()->set_replication(replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, process_cpus_)); });
+    run_on_all_([&](u16 s) { current_shard()->set_replication(replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, process_cpus_, &state_->history)); });
   }
   run_on_all_([&](u16 s) {
     if (tail_crc[s] != 0) current_shard()->set_wal_tail(next_lsn[s] - 1, tail_crc[s]);
@@ -1249,7 +1344,8 @@ void Engine::recover() {
 
   // 8. A changed slot map or orphaned streams need a checkpoint before READY
   // (spec C9) so no object's history spans two streams.
-  if (recovery_.remapped || orphans || recovery_.fresh) {
+  // After a fork, also so a seed never needs WAL across the dropped group.
+  if (recovery_.remapped || orphans || recovery_.fresh || forked) {
     auto t4 = std::chrono::steady_clock::now();
     checkpoint();
     recovery_.final_checkpoint_s = since(t4);
@@ -1258,6 +1354,10 @@ void Engine::recover() {
   recovery_.total_s = since(t0);
 
   seed_ = std::make_unique<Seeding>();
+  {
+    std::lock_guard<std::mutex> g(state_->history.mu);
+    seed_->history = state_->history.id;
+  }
   seed_->wal_pin.assign(n, 0);
   if (cfg_.seed_port != 0) {
     int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -1387,6 +1487,19 @@ double Engine::promote() {
     if (settled) break;
     std::this_thread::sleep_for(std::chrono::microseconds(200));
   }
+  {
+    repl::NodeHistory& nh = state_->history;
+    std::lock_guard<std::mutex> g(nh.mu);
+    if (!nh.known) {
+      nh.id = random_uuid();
+      write_history(cfg_.data_dir, History{nh.id, {}});
+      nh.known = true;
+    }
+    if (seed_) {
+      std::lock_guard<std::mutex> sg(seed_->mu);
+      seed_->history = nh.id;
+    }
+  }
   // 2. The new term, and leases above every ID the old primary minted,
   // durable before anything is served.
   std::atomic<u64> max_seen{0};
@@ -1421,7 +1534,7 @@ double Engine::promote() {
     sh->pause_emits(true);
     sh->set_lease(base + s);
     if (barrier) reseal_from(*barrier);
-    sh->promote(replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, process_cpus_), cfg_.data_dir);
+    sh->promote(replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, process_cpus_, &state_->history), cfg_.data_dir);
   });
   release_emits();
   finish_barrier(false);  // the re-seal durable here, then role "primary"

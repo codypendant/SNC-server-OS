@@ -309,6 +309,70 @@ acceptance; (5) full-range and partial-range catch-up. And Codex's R33-B sequenc
 - **N9 (mutation).** Write `DIR/history` after the first replication answer: T9 fails.
 - **N10 (mutation).** Let a non-empty directory adopt the primary's ID at its handshake: T8 and T10 fail.
 
+## 5c. Implementation on branch `claude/project-thread-kpmmea` (not merged; B1 pin)
+
+cody accepted the rev 3 design as a direction on 2026-12-11 (`docs/handoff/AFR_R33_Owner_Decision.md`). The code
+follows it, with these differences, each for review:
+
+- **Fork LSN.** `forked_through[s]` records the **highest** dropped LSN of stream s, not the lowest. A recovery forks only
+  for a hole above it. With the lowest, a directory holding two holes would fork again at every restart. A stream whose
+  next LSN is at or below its recorded fork was removed by a shard-count change and added back; its entry is reset.
+- **A history refusal does not mark the standby lost.** `lost_` lasts until the primary restarts, so a reseeded standby
+  could not join without one. The refused standby is retried like any refused link. PO-5 still holds: the standby answers
+  nothing but the refusal, and only an answered `Hello` counts as an acknowledgement. INF: while a refused standby stays
+  refused, the primary retains WAL from its last acknowledgement under the existing retention budget.
+- **Seeds above the fork.** Any node that forks, standby or primary, checkpoints before it serves (recovery step 8), so
+  every seed it sends starts above the fork. The seed carries only the ID. A node whose ID is not known yet (a standby
+  that has not met its primary) answers status 3 (retry); a seed with an all-zero ID is fatal for the fetching standby.
+- **Empty standby.** "Empty" means no WAL record, no checkpoint object and every checkpoint start at LSN 1. A standby's own
+  empty startup checkpoint does not count. A new space (`init`) never keeps a history file it finds.
+- **Wire.** `SNCREPL2` (`Hello.history`, HelloAck status 4) and `SNCSEED2` (`SeedHeader.history`). A peer with another
+  magic is answered with a refusal instead of waiting for a longer `Hello`.
+
+**Review (three independent reviewers, told to break it).** Three majors, all fixed with a regression test: a standby
+whose checkpoint held no object but started above LSN 1 counted as empty and adopted its primary's ID (T10, reproduced
+by the reviewer with processes: the promoted standby lacked all of the primary's accounts); a stream removed and added
+back by a shard-count change kept its old fork and did not fork for a new hole (T6b); a standby that forked and was then
+promoted could never seed (T11). Minors fixed: a leftover history file in a new space; T10's damage could leave the file
+valid (1 in 256); a standby that adopted kept an unknown ID for seeds. Held, per the reviewers: PO-1, PO-8 and PO-9 by
+differential fuzzing of old and new readers (4,000 directories); PO-4; the data races and multi-shard adoption; crashes in
+`write_history` and `seed_fetch`; old-version peers. Not changed: a standby that drops a group of its own forks and needs a
+reseed even when the primary could resend the tail (safe, a cost); PO-3 holds for segments at or after the checkpoint
+start, not for older segments kept for a standby (no effect found).
+
+**Tests.** `tests/test_afr_r33.cpp`: T1, T5, T6, T6b, T7, T9, T10. `tests/test_afr_r33.py`: T2 in all four variants
+(`later`, `alone`, `sync`, `heal`; each then promotes S, which serves a=1000 b=1000), T4 (after the hole's segment is
+reclaimed and two primary restarts), T3 failback, T10, T8 reseed, T11. Each T2 variant fails on main `636aed61` ("S
+installed P's WAL across the dropped group (LSN 5): 3 -> 5/6/7") and passes with the fix; the C++ test needs the new
+storage API, so on main it is shown through mutations.
+
+**Mutations** (each applied, built, run, reverted): N4 does not apply (no `applied_lsn` gate exists). Run as: cut groups
+delivered by `read_stream_range`; `holes` never recorded; the handshake skips the comparison; forks ignored; a standby
+with data and no history starts; the seed not writing the history; the history never opened; a zero-object directory
+above LSN 1 counted as empty; a regrown stream keeping its fork; no checkpoint after a standby's fork; a new space keeping
+a leftover history. Results are in the PR.
+
+**Old versions (T12, run when `SNC_OLD_BUILD` names a build of main).** Against `35350528`: a new primary with an old
+standby, and an old primary with a new standby, each refuse the link (the primary degrades, the standby installs nothing),
+and a seed fetch across versions fails and leaves no superblock. An old pair in sync, then upgraded: the primary starts a
+new history, the standby refuses to start until reseeded, and after a reseed the pair syncs and the promoted standby
+serves the primary's balances. Control: with the new build passed as the old one, T12 fails.
+
+**Catch-up endpoints (Codex re-review, T13).** `read_stream_range` filters by LSN, so a range that starts or ends
+inside a group delivers part of it (FACT, T13). The sender's endpoints are the standby's next LSN (its recovered tail),
+the first LSN of the oldest retained flush, and the end of the previous disk read, which was such a first LSN. All are
+group boundaries as long as no flush ends inside a group. The shard appends a group's records within one op and polls
+the WAL only between ops (INF, by inspection), so this held, but nothing enforced it. `WalStream::poll` now fails stop
+instead of starting a flush while the last record appended (by `append` or a standby's `append_raw`) continues a group.
+Negative controls: without the check, or without it for `append_raw`, T13 fails. The fast suites run every transfer and
+session group through it without a stop.
+
+**Trial integration (scratch merge of this branch, main `35350528`, #267, #268 and #269; not pushed).** No conflict in
+`src/`. #269 makes every replicated node take mint leases from lease blocks, so this branch's tests, and #267's
+`test_create_ids`, start replicated nodes that #269 refuses (`test_create_ids` then hangs on its ready pipe instead of
+failing). Given lease blocks (`snc::test::lease_blocks` in C++, `--leases` and a lone lease witness in Python), the fast
+suite passes 61 of 61. Whichever of #266 and #269 merges second carries that test change.
+
 ## 6. Verification requirements
 
 Three-way independent verification, as for every correctness-critical fix: the implementer, an independent reviewer who tries

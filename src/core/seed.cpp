@@ -130,6 +130,7 @@ void Engine::serve_seed() {
       h.seq = seq;
       h.next_lease = sb_.next_lease;
       h.term = sb_.term;
+      std::memcpy(h.history, sd.history.data(), 16);
       if (std::memcmp(req.space_uuid, zero, 16) != 0 &&
           std::memcmp(req.space_uuid, uuid_.data(), 16) != 0) {
         h.status = 1;
@@ -137,6 +138,8 @@ void Engine::serve_seed() {
         h.status = 2;
       } else if (cfg_.seed_gate && !cfg_.seed_gate()) {
         h.status = 3;  // NOT READY not yet on record: the standby retries
+      } else if (sd.history == Uuid{}) {
+        h.status = 3;  // a standby that has not met its primary yet
       } else {
         // Keep this checkpoint, and the WAL from its start, until the
         // standby has caught up past it (or for an hour).
@@ -261,6 +264,10 @@ void Engine::seed_fetch() {
   }
   fsync_dir(cdir);
   fsync_dir(dir + "/ckpt");
+  History hist;
+  std::memcpy(hist.id.data(), h.history, 16);
+  if (hist.id == Uuid{}) storage_fatal("seed: the primary sent no history (AFR-R-33)");
+  write_history(dir, hist);
   // Only now does the directory become a space: a crash before this leaves
   // no superblock, and the next start fetches again.
   Uuid uuid;
