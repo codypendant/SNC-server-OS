@@ -4131,3 +4131,88 @@ or source comments.
     Rust/C++ differences now carry cody's five classes (`rust/README.md`); U-7 is pinned to the C++ behaviour by the
     differential test (specification gap).
 -   **Next action:** stop. Further Rust slices wait for the Rust/C++ comparison plan and cody's authorization.
+
+### 2026-12-11 UTC --- Claude (Claude Code): U-7 durable refusals, evidence and proposed contract
+
+-   **Trigger:** Codex's review relayed by cody 2026-12-11, section 3 (U-7), steps 1-5. Classified **KEEP** (no
+    engine change): docs, a crash repro and a Rust example.
+-   **Output:** `docs/U7_REFUSAL_DURABILITY.md` (disposition, classification of every reply in both engines, prior
+    art, PROPOSED contract R-U7-1..R-U7-5, latency reasoning, test plan); `experiments/u7_refusal_durability/`
+    (fsfreeze power-loss repro over the wire); `rust/examples/u7_refusal.rs`.
+-   **Found:** C++ answers `INSUFFICIENT_FUNDS` and `E_VERSION_CONFLICT` from state a crash then loses (3/3); the Rust
+    `Shard` API does the same; `snc_rs_server` hides it only because it commits before answering. Adjacent: follow-ups
+    run with `allow_undurable`, so a credit's `E_NOT_FOUND` on an undurable tombstone triggers a durable refund
+    (inferred, not reproduced).
+-   **Next action:** cody rules on R-U7-1..R-U7-5 after Codex reviews the text; Rust implements in its own authorized
+    slice; C++ only after B1 closes.
+-   **Revision 2 (Codex re-review, finding U7-A):** replies classified by code path: anything produced after the
+    owner's lookup waits (request errors included); overload, no-memory and fenced stay immediate as non-outcomes that
+    carry no object data (R-U7-4). New repros: request errors reveal an object whose create the crash loses; C++
+    `E_OVERLOADED` carries an undurable version. Contract is now R-U7-1..R-U7-6, still PROPOSED.
+-   **Revision 3 (Codex U7-B, U7-C):** `E_FENCED` is an unknown outcome, resolved only through the session or by
+    reconciliation (R-U7-7). Overload probes show a post-lookup `E_OVERLOADED` reveals presence and the `validate`
+    outcome even without data; M-U7 moves client mutation admission before the lookup (amends S1's R1 placement), every
+    other post-lookup reply waits, and only a read's answer-wait refusal and `E_FENCED` stay immediate, each with a
+    named permitted exposure (P-U7-1, P-U7-2; timing P-U7-3). Still PROPOSED.
+-   **Merged** 2026-12-11 as `0765778` (Codex approved head `26f41a8`; reviews in `docs/handoff/PR258_Codex_Review.md`).
+    cody's "Yes." 19:28 UTC: R-U7-1..7, M-U7, P-U7-1..3 accepted as DESIGN DIRECTION, not frozen
+    (`docs/handoff/U7_Owner_Decision.md`). A-1 unresolved.
+
+### 2026-12-11 UTC --- Claude (Claude Code): U-7 fixed in the Rust engine
+
+-   **Area:** `rust/src/shard.rs` `execute`/`delete`. **REFINE** (the accepted U-7 direction; Rust is not part of B1).
+-   **What changed:** every reply produced after the lookup, whatever its status, waits for the object's (or
+    tombstone's) last write unless `allow_undurable`, or APPLIED on a mutation or delete (R-U7-1, R-U7-5); an
+    opted-out one says `durable` only if what it observed was durable. Rust has no admission, overload or fencing
+    replies, so M-U7 and P-U7-1/2 apply when Stage B adds them. Wire-visible: `snc_rs_server` refusals now carry
+    DURABLE in default mode (timing unchanged, it commits before answering).
+-   **Evidence/tests:** `rust/tests/u7.rs` (6 tests, all 6 fail on the old code); 11/11 negative mutations caught;
+    the differential test compares statuses as before, checks Rust's flag against the rule and only counts the C++
+    refusals that still answer at once (about 1,200 per 5,000 steps). Same-model adversarial review: no break; the
+    `TypeMismatch` site cannot be tested until a second type exists.
+-   **Next:** the C++ fix on its own branch, not merged until B1 closes.
+
+### 2026-12-11 UTC --- Claude (Claude Code): ObjectID reuse after refused creates (AFR-R-34, investigation)
+
+-   **Trigger:** cody's 2026-12-11 review, item 4 (U-5 residual after PR #257). Classified **KEEP**: docs, a Rust test
+    file and a C++ experiment; no engine, format or contract change.
+-   **Found (changes an assumption):** "IDs are never reused" (spec section 1, `docs/S1_ADMISSION.md` section 9) does
+    not hold. A refused create reports its minted ID and leaves no WAL record. Reproduced: Rust and C++ after a damaged
+    or lost newest superblock write; C++ also after a sync failover without lease blocks following a primary restart
+    (no fault), and an acknowledged ID after a failover that lost its create (async, ungated sync degrade, a lost
+    write on the standby). `docs/AFR_LEASE_REUSE.md`, AFR-R-34.
+-   **Revision 2 (Codex ID-A, HOLD):** acknowledged-ID reuse is identity aliasing, not accepted loss; G-01 stays
+    unweakened. Two decisions: M1 (a create answer carries the ID only with status OK) and L1 (a lease authority
+    independent of the data: witness-quorum lease blocks for every replicated group, no promotion without a fresh
+    block, recovery mints above every lease of its block found in the WAL). New: inside a lease block a lost
+    superblock write aborts the restart or re-mints a deleted acknowledged object's ID (B3, B3d).
+-   **Revision 3 (Codex ID-B, HOLD):** rev 2's WAL check withdrawn; the authority is the only source of non-reuse
+    in a replicated group: every start as primary and every promotion takes a fresh block (proof and emulation on
+    the unchanged engine, `docs/AFR_LEASE_REUSE.md` section 7.4). Obligations I-1 to I-5; B3d UNRESOLVED until I-1.
+-   **Next action:** Codex re-review, then cody decides M1 and L1. No engine change before that; C++ stays pinned
+    for B1.
+
+### 2026-12-11 UTC --- Claude (Claude Code): AFR-R-33 end-to-end proof and correction design
+
+-   **Trigger:** cody's pasted Codex review of PR #257, section 2 (AFR-R-33 highest priority). Docs and experiment only.
+    Classified **KEEP** (no engine change; C++ stays pinned for B1).
+-   **Found (FACT, real primary and standby, 4 variants, deterministic):** a torn transfer group reaches a lagging standby
+    through disk catch-up. The promoted standby serves b's credit without a's debit, and in the sync case it loses a later
+    write that it had durably acknowledged (the version rule skips it). Failback passes the tail-CRC check silently.
+    Root cause: `read_stream_range` has no group rule, and `scan_stream`'s `last_lsn`/`last_crc` count dropped records.
+-   **Output:** `docs/AFR_R33_DISPOSITION.md`, `experiments/afr_r33_torn_group/standby_divergence.py`.
+-   **Recommended (design only):** retire and fence. One group-aware cursor for both readers, so catch-up across a dropped
+    group fails closed into reseed. No LSN rewind or reuse (PostgreSQL's 2021 contrecord bug is the cautionary prior art).
+    The tail is set only from complete groups. No format or wire change.
+-   **Next action:** cody decides whether the C++ fix slice runs after B1 (recommended) or as a pin exception.
+-   **Revision 2 (Codex R33-A):** the tail rule `applied_lsn == last_lsn` was unsound: it holds when a discarded group sits
+    below a later good record (case 3 reproduced: a reconnect with an equal final CRC is accepted silently). The gate is now
+    the recorded hole set `H`, recomputed from the retained segments (no format change). While `H` is non-empty every standby
+    of the shard reseeds, and a directory with holes refuses `--standby`. Divergence the pre-fix engine already created is
+    undetectable without a format change: operator reseed rule, a decision for cody.
+-   **Revision 3 (Codex R33-B):** rev 2 released its gate when a checkpoint passed the hole. Reproduced on today's engine
+    (`codex6`): the hole is reclaimed, the primary restarts clean, and the unreseeded standby rejoins with an equal CRC and
+    serves 1005 when promoted. The design now forks a durable random history ID (`DIR/history`) whenever recovery discards
+    a group. The ID is compared in `Hello` and obtained only by seed (or by an empty directory). Every existing standby
+    reseeds once at migration. This needs cody's yes for the wire and on-disk additions. Prior art: PostgreSQL timelines,
+    Oracle RESETLOGS incarnations.

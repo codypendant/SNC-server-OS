@@ -117,3 +117,13 @@ existed. The frozen text above is unchanged; where it differs, these rows apply 
 | A1 (D1) | Shared: Bisection "≥ 600 probes"; Probe minimum "n_min = 3,000 per confirmation run" | A run is invalid for too few probes only below n_min − 3√n_min: at least 527 observed probes per 120 s bisection step and 2,836 per confirmation run. Probes stay random at B = 0.2%; the window T = max(120 s, n_min/(B·R)) with n_min = 3,000, capped at 600 s, is unchanged; misses are judged against the actual n (pass iff misses ≤ floor(0.01 n)). SLO 10 ms, g = 1 ms and every other threshold unchanged |
 | A2 (D3) | B2: Recovery "after 120 s of load" | The SIGKILL aims at 130 s after the workload begins; a kill landing 120 to 140 s after it is accepted, outside that window the run is invalid under the invalid-run rule (rerun once). The actual kill time and every recovery measure are recorded. The 600 s bound to serve and settle after recovery is unchanged |
 | I1 (D2) | B2: Recovery, PASS | Interpretation confirmed by the owner, not a change: when a system's capacity cannot be established (below 2,500 or UNRESOLVED), recovery at 80% of it is not comparable and is not run; the settle-time comparison for that pair is UNRESOLVED, and no PASS is awarded on missing recovery evidence |
+
+### Amendment 2 (B1)
+Owner-approved by cody on 2026-12-11 at 04:39 UTC, "Yes, I approve A3." (`docs/handoff/TRACK_B_B1_Owner_Amendment_A3.md`,
+verbatim), on Codex's review B1-C (`docs/handoff/TRACK_B_TBS3_B1_Codex_Review.md`) and the analysis in
+`docs/handoff/TRACK_B_B1_Probe_Amendment_Proposed.md`. Before any counted B1 run; no B1 number existed. It applies to B1
+only. Amendment 1 is unchanged and still applies to B2 only.
+
+| ID | Amends | Rule from 2026-12-11 |
+|---|---|---|
+| A3 | Shared: Bisection "≥ 600 probes"; Probe minimum "n_min = 3,000 per confirmation run", as applied to B1 | A B1 run is invalid for too few probes only below n_min − 3√n_min: at least 527 observed probes per 120 s bisection step and 2,836 per confirmation run. B = 0.2%, the window T = max(120 s, 3,000/(B·R)) capped at 600 s, the miss rule on the actual n (pass iff misses ≤ floor(0.01 n)), the skipped-probe and 5% budget checks, the 2 ms settlement SLO, g = 200 µs, the 1 ms read and deposit SLOs and every comparison threshold are unchanged |
