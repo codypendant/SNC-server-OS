@@ -117,8 +117,9 @@ void ring_full() {
 
 // Creates waiting for a stopped sync standby, local and forwarded, then the
 // primary is fenced: E_FENCED (in doubt) and the pending-budget refusals
-// all carry the null ID.
-void fenced() {
+// all carry the null ID. With `near`, every create is placed near one
+// object, so all but its owner's are forwarded, and all end E_FENCED.
+void fenced(bool near) {
   const u16 port = free_ports(20000, 32000, 1);
   char pt[] = "/tmp/snc-create-ids-p-XXXXXX", st[] = "/tmp/snc-create-ids-s-XXXXXX";
   const std::string pd = mkdtemp(pt), sd = mkdtemp(st);
@@ -160,18 +161,23 @@ void fenced() {
   Engine::Config c = config(pd);
   c.replica_host = "127.0.0.1";
   c.replica_sync = true;
-  c.pending_budget = 2;
+  c.pending_budget = near ? 64 : 2;
   Engine eng(c);
   eng.start();
   const CreateArgs good = account_args(1);
-  CHECK_EQ(make(eng, 0, kTypeId, ByteView(&good, sizeof(good))).status, Status::OK);
+  const ExecResult first = make(eng, 0, kTypeId, ByteView(&good, sizeof(good)));
+  CHECK_EQ(first.status, Status::OK);
   CHECK_EQ(::kill(standby, SIGSTOP), 0);
 
   std::vector<ExecResult> results(kShards * 8);
   const u64 remote0 = remote_ops(eng), served0 = served_ops(eng), pending0 = pending_refusals(eng);
   std::thread t([&] {
     run_all(
-        eng, 8, [&](u16, u64, Completion d, void* ctx) { create(kTypeId, ByteView(&good, sizeof(good)), {}, d, ctx); },
+        eng, 8,
+        [&](u16, u64, Completion d, void* ctx) {
+          if (near) create_near(first.id, kTypeId, ByteView(&good, sizeof(good)), {}, d, ctx);
+          else create(kTypeId, ByteView(&good, sizeof(good)), {}, d, ctx);
+        },
         [&](u16 s, u64 i, const ExecResult& r) { results[s * 8 + i] = r; });
   });
   std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -187,6 +193,7 @@ void fenced() {
   // Every E_OVERLOADED is the entry's pending budget; every forwarded create
   // reached its owner, so the rest, local and forwarded, ended E_FENCED.
   CHECK(fenced > 0);
+  if (near) CHECK_EQ(remote_ops(eng) - remote0, u64{(kShards - 1) * 8});
   CHECK_EQ(u64{overloaded}, pending_refusals(eng) - pending0);
   CHECK_EQ(u64{fenced} + overloaded, results.size());
   CHECK(remote_ops(eng) > remote0);
@@ -196,7 +203,7 @@ void fenced() {
   CHECK_EQ(::kill(standby, SIGTERM), 0);
   int status = 0;
   CHECK_EQ(::waitpid(standby, &status, 0), standby);
-  std::printf("fenced: %u E_FENCED, %u E_OVERLOADED of %zu creates\n", fenced, overloaded, results.size());
+  std::printf("fenced%s: %u E_FENCED, %u E_OVERLOADED of %zu creates\n", near ? " near" : "", fenced, overloaded, results.size());
   (void)!std::system(("rm -rf " + pd + " " + sd).c_str());
 }
 
@@ -304,7 +311,8 @@ int main() {
   register_type();
   refusals();
   ring_full();
-  fenced();
+  fenced(false);
+  fenced(true);
   gate_replay(false);
   gate_replay(true);
   std::printf("test_create_ids: ok\n");
