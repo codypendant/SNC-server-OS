@@ -1,0 +1,18 @@
+net_bench shards=8 threads=8 depth=1024/thread route=owner misroute=0%
+load: 1000000 objects in 0.40s (2518631 creates/s)
+run: reads=50% seconds=120.00
+  ops/s 319999  errors 0  overloaded 0  stale 0
+  rejected 0 (0.0000% of ops)
+  latency ns  p50 286720  p95 622592  p99 901120  p99.9 45088768
+  sent to non-owner 0.0%  forwarded by server 0.0%
+  mix of total ops (nested flags): read 50.00%  deposit 50.00%  transfer 0.00%  index 0.00%
+  total ops/s 319999  (exec 38399913 + index 0 in 120.00s)  served_all 41600000
+  total latency ns  n 38400000  p50 286720  p95 622592  p99 901120  p99.9 45088768  max 88208156
+  read latency ns  n 19205110  p50 17920  p95 90112  p99 116736  p99.9 9175040  max 87579799
+  deposit latency ns  n 19194890  p50 483328  p95 671744  p99 6815744  p99.9 50331648  max 88208156
+rate: offered 320000 ops/s  warmup 10.00s  window 120.00s  drain limit 10.00s
+  scheduled 41600000  scheduled_in_window 38400000  issued_by_end 41600000  completed_in_window 38399913  achieved 319999 ops/s
+  end_backlog 0 (0.0000% of scheduled_in_window)  in_flight_at_end 69
+  issue lateness ns  p50 432  p99 4736  p99.9 7602176  max 87128881  late_over_1ms 67777
+  drained yes  remaining_unissued 0  remaining_in_flight 0
+  verify: 1000000 accounts, 20794893 deposits, 0 mismatches  scans 2  in_doubt 0  sum 1000000000020794893 expected 1000000000020794893: ok

@@ -1,0 +1,20 @@
+session 2026-12-12T16:11:59Z snc Profile A point 0  b1.py sha256 fe9ef19897f0104b571f2a02dcd1a6d0b175bd609daf296758f0ac9e79ab3981
+bisect 2500 ops/s 120 s: pass  rc 0  read p99 27136 deposit p99 352256  probed 0 misses 0
+bisect 5000 ops/s 120 s: pass  rc 0  read p99 25600 deposit p99 335872  probed 0 misses 0
+bisect 10000 ops/s 120 s: pass  rc 0  read p99 24576 deposit p99 475136  probed 0 misses 0
+bisect 20000 ops/s 120 s: pass  rc 0  read p99 28672 deposit p99 573440  probed 0 misses 0
+bisect 40000 ops/s 120 s: pass  rc 0  read p99 57344 deposit p99 655360  probed 0 misses 0
+bisect 80000 ops/s 120 s: pass  rc 0  read p99 73728 deposit p99 786432  probed 0 misses 0
+bisect 160000 ops/s 120 s: pass  rc 0  read p99 90112 deposit p99 983040  probed 0 misses 0
+bisect 320000 ops/s 120 s: fail (deposit p99 6815744 ns > 1 ms)  rc 0  read p99 116736 deposit p99 6815744  probed 0 misses 0
+bisect 226274 ops/s 120 s: pass  rc 0  read p99 102400 deposit p99 835584  probed 0 misses 0
+bisect 269087 ops/s 120 s: fail (deposit p99 13107200 ns > 1 ms)  rc 0  read p99 112640 deposit p99 13107200  probed 0 misses 0
+bisect 246754 ops/s 120 s: fail (deposit p99 4194304 ns > 1 ms)  rc 0  read p99 108544 deposit p99 4194304  probed 0 misses 0
+bisect 236292 ops/s 120 s: pass  rc 0  read p99 106496 deposit p99 851968  probed 0 misses 0
+confirm 236292 ops/s 120 s: fail (deposit p99 29884416 ns > 1 ms)  rc 0  read p99 102400 deposit p99 29884416  probed 0 misses 0
+confirm 225040 ops/s 120 s: fail (deposit p99 29884416 ns > 1 ms)  rc 0  read p99 106496 deposit p99 29884416  probed 0 misses 0
+confirm 214323 ops/s 120 s: pass  rc 0  read p99 104448 deposit p99 851968  probed 0 misses 0
+confirm 214323 ops/s 120 s: pass  rc 0  read p99 100352 deposit p99 835584  probed 0 misses 0
+confirm 214323 ops/s 120 s: pass  rc 0  read p99 98304 deposit p99 819200  probed 0 misses 0
+DONE capacity 214323 ops/s: three confirmation runs passed
+session exit 0

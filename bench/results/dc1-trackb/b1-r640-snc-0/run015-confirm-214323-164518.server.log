@@ -1,0 +1,16 @@
+snc_server: listening on 127.0.0.1, loopback only (--host)
+recovery: checkpoint before serving in 0.00s
+snc_server shards=8 ports 28288-28295 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=65 ceiling_us=155 step_us=5 update_us=1000 target_ms=30000 max_age_ms=60000
+space uuid a1e73e6c5a6ead877fc6cf464b6ab0eb
+checkpoint: 1000000 objects in 0.32s, 104 WAL segments deleted
+checkpoint: 1000000 objects in 0.36s, 112 WAL segments deleted
+shard 0: requests 3854919 forwarded 0.0% ops_local 3854911 ops_remote 0 served 0
+shard 1: requests 3861544 forwarded 0.0% ops_local 3861544 ops_remote 0 served 0
+shard 2: requests 3857344 forwarded 0.0% ops_local 3857344 ops_remote 0 served 0
+shard 3: requests 3858616 forwarded 0.0% ops_local 3858616 ops_remote 0 served 0
+shard 4: requests 3861289 forwarded 0.0% ops_local 3861289 ops_remote 0 served 0
+shard 5: requests 3854666 forwarded 0.0% ops_local 3854666 ops_remote 0 served 0
+shard 6: requests 3856301 forwarded 0.0% ops_local 3856301 ops_remote 0 served 0
+shard 7: requests 3857319 forwarded 0.0% ops_local 3857319 ops_remote 0 served 0
+total: requests 30861998 forwarded 0.0% frames/recv 1.1 frames/send 1.3 ring msgs/request 0.00
