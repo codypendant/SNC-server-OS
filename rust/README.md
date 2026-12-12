@@ -54,13 +54,8 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | # | Difference | Class | State |
 |---|---|---|---|
 | D-1 | C++ runtime types 1 (sessions) and 2 (slot state): a client create answers `E_BAD_ARGS` there, `E_TYPE_MISMATCH` here | accepted behavioral difference | the types belong to later slices |
-<<<<<<< HEAD
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ still reports the minted ID until its M1 fix merges after B1: C++ defect, the differential test checks Rust's null ID and skips that comparison |
-| D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap | Rust matches C++ until the spec defines the flag |
-=======
-| D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". That the refusal reports the minted ID is not specified: specification gap |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ still says false on every refusal (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
->>>>>>> origin/main
 | D-4 | C4 refusal of a valid record past the last flush window, and the sync of recovered segments at open | C++ defect (C++ lacks both; mid-log WAL corruption drops acknowledged records there) | Rust only; the C++ gap is recorded, not fixed |
 | D-5 | No transfers, index, checkpoints, sessions, multiple shards | accepted behavioral difference | later slices |
 | D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
