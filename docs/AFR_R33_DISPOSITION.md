@@ -358,6 +358,15 @@ and a seed fetch across versions fails and leaves no superblock. An old pair in 
 new history, the standby refuses to start until reseeded, and after a reseed the pair syncs and the promoted standby
 serves the primary's balances. Control: with the new build passed as the old one, T12 fails.
 
+**Catch-up endpoints (Codex re-review, T13).** `read_stream_range` filters by LSN, so a range that starts or ends
+inside a group delivers part of it (FACT, T13). The sender's endpoints are the standby's next LSN (its recovered tail),
+the first LSN of the oldest retained flush, and the end of the previous disk read, which was such a first LSN. All are
+group boundaries as long as no flush ends inside a group. The shard appends a group's records within one op and polls
+the WAL only between ops (INF, by inspection), so this held, but nothing enforced it. `WalStream::poll` now fails stop
+instead of starting a flush while the last record appended (by `append` or a standby's `append_raw`) continues a group.
+Negative controls: without the check, or without it for `append_raw`, T13 fails. The fast suites run every transfer and
+session group through it without a stop.
+
 **Trial integration (scratch merge of this branch, main `35350528`, #267, #268 and #269; not pushed).** No conflict in
 `src/`. #269 makes every replicated node take mint leases from lease blocks, so this branch's tests, and #267's
 `test_create_ids`, start replicated nodes that #269 refuses (`test_create_ids` then hangs on its ready pipe instead of
