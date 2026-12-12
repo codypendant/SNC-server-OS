@@ -54,7 +54,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | # | Difference | Class | State |
 |---|---|---|---|
 | D-1 | C++ runtime types 1 (sessions) and 2 (slot state): a client create answers `E_BAD_ARGS` there, `E_TYPE_MISMATCH` here | accepted behavioral difference | the types belong to later slices |
-| D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". That the refusal reports the minted ID is not specified: specification gap |
+| D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ still reports the minted ID until its M1 fix merges after B1: C++ defect, the differential test checks Rust's null ID and skips that comparison |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ still says false on every refusal (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
 | D-4 | C4 refusal of a valid record past the last flush window, and the sync of recovered segments at open | C++ defect (C++ lacks both; mid-log WAL corruption drops acknowledged records there) | Rust only; the C++ gap is recorded, not fixed |
 | D-5 | No transfers, index, checkpoints, sessions, multiple shards | accepted behavioral difference | later slices |
@@ -131,11 +131,9 @@ lost nothing acknowledged.
   but cost 32-164 ms each to prepare (not adopted); without checkpoints nothing is ever deleted.
 - U-5. Open takes a lease above every lease in the WAL as well as the superblock's `next_lease`, so a superblock that
   falls back to an older copy (one damaged copy, or a rollback of both, R-23) no longer mints a used lease again.
-  Still open: a lease whose only creates were refused leaves no record, so its IDs, reported in those refusals, can
-  be minted again. The C++ engine already mints above every lease it recovered (`Engine` startup, after replay).
-  Reproduced (ignored tests in `tests/lease_reuse.rs`; C++ shares it, and also reissues after a sync failover with no
-  fault): `docs/AFR_LEASE_REUSE.md`, AFR-R-34. The ignored tests are expected-failure evidence. Proposed fix, not
-  applied: a create answer carries the ID only with status OK.
+  A lease whose only creates were refused leaves no record and can be minted again, but since M1 a refused create
+  answers the null ID, so no ID a client saw is reissued (`tests/lease_reuse.rs`; `docs/AFR_LEASE_REUSE.md`,
+  AFR-R-34). Replication, when it comes, needs L1 (section 7.4 there).
 - U-6. C7 is tested with real kernel errors for the flush write (EIO, ENOSPC) and segment creation at rollover
   (ENOSPC). Not reached by a fault: a sync that fails after its write succeeded, the later steps of segment creation
   (header write, syncs), and the sync of recovered segments at open. A flush whose write failed part way can leave
