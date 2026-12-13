@@ -1199,7 +1199,7 @@ std::set<ObjectID> primary_on_a(const std::string& pa) {
 // d as a standby of the primary on A naming B: refused both ways.
 void standby_toward_a(const std::string& d, const std::string& pa) {
   const u16 port = free_ports(20000, 30000, kShards);
-  Engine s(standby_of(d, false, port, kOtherId));
+  Engine s(standby_of(d, true, port, kOtherId));  // snc_server always passes init
   s.start();
   Primary r = start_primary(pa, false, kId, port, 0, 0, true);
   ::usleep(300000);
@@ -1244,7 +1244,7 @@ int standby_start_dies(const std::string& d, u8 point) {
   CHECK(child >= 0);
   if (child == 0) {
     ::prctl(PR_SET_PDEATHSIG, SIGKILL);
-    Engine::Config c = standby_of(d, false, free_ports(20000, 30000, kShards), kOtherId);
+    Engine::Config c = standby_of(d, true, free_ports(20000, 30000, kShards), kOtherId);
     c.debug_role_crash = point;
     Engine s(c);
     s.start();
@@ -1334,6 +1334,23 @@ void role_loss() {
     CHECK(slurp(p + "/role") == "primary\n");
     std::printf("  T7 removal fails: start aborted, role primary\n");
     rm(p), rm(sb);
+  }
+  // T10 a HelloAck refused with the primary's own ID (another space) records
+  // nothing.
+  {
+    const std::string q = tmp(), sb = tmp();
+    const u16 port = free_ports(30000, 34000, kShards);
+    Engine::Config c = standby_of(sb, true, port, kOtherId);
+    c.init_uuid = Uuid{9, 9, 9};
+    Engine s(c);
+    s.start();
+    Primary b = start_primary(q, true, kOtherId, port, 0, 0, true);
+    ::usleep(300000);
+    end(b, true);
+    s.stop();
+    CHECK(!verified(q));
+    std::printf("  T10 refused HelloAck naming the same authority: no record\n");
+    rm(q), rm(sb);
   }
   // T8 a standby restarted as a standby keeps its record and starts as a
   // primary. T9 the former primary then rejoins it: no record until the

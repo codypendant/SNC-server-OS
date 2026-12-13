@@ -2,7 +2,9 @@
 """T11 (docs/AFR_ROLE_LOSS_R_RL2_IMPL.md): R-RL-2's role transition across power
 loss, under dlw.py. Pass: every mark of the engine run is clean, and the
 negative control (role "standby" written before the record is removed) fails
-at least one mark. Needs root, as dlw.py does.
+at least one mark. A third run unlinks without the directory fsync; it is
+reported, not judged (ext4 may order the unlink before the rename anyway).
+Needs root, as dlw.py does.
 
   role.py BUILD [--marks N] [--seconds S] [--build-replay-log]
 """
@@ -15,9 +17,9 @@ import sys
 here = os.path.dirname(os.path.abspath(__file__))
 
 
-def dlw(build, marks, seconds, reversed_, extra):
+def dlw(build, marks, seconds, mode, extra):
     tool = os.path.join(build, "role_power_loss")
-    load = [tool, "load", "d", str(seconds)] + (["reversed"] if reversed_ else [])
+    load = [tool, "load", "d", str(2 * seconds + 10)] + ([mode] if mode else [])
     r = subprocess.run([sys.executable, os.path.join(here, "dlw.py"), "run", "--size-mb", "256", "--marks",
                         str(marks), "--interval", str(seconds / (marks + 2)), "--delay", "0.5", "--tight-ms", "0",
                         "--check", f"{tool} check d"] + extra + ["--"] + load,
@@ -35,10 +37,11 @@ def main():
     ap.add_argument("--build-replay-log", action="store_true")
     a = ap.parse_args()
     extra = ["--build-replay-log"] if a.build_replay_log else []
-    run = dlw(a.build, a.marks, a.seconds, False, extra)
-    control = dlw(a.build, a.marks, a.seconds, True, extra)
+    run = dlw(a.build, a.marks, a.seconds, "", extra)
+    control = dlw(a.build, a.marks, a.seconds, "reversed", extra)
+    nofsync = dlw(a.build, a.marks, a.seconds, "nofsync", extra)
     ok = run.get("result") == "ok" and bool(control.get("failed")) and control.get("rc") == 0
-    print(json.dumps({"run": run, "control": control, "result": "ok" if ok else "FAILED"}))
+    print(json.dumps({"run": run, "control": control, "nofsync (reported)": nofsync, "result": "ok" if ok else "FAILED"}))
     return 0 if ok else 1
 
 

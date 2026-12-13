@@ -1,13 +1,16 @@
 // T11 (docs/AFR_ROLE_LOSS_R_RL2_IMPL.md): R-RL-2's removal of DIR/lease_authority
 // against the later durable role "standby", across power loss, under
 // bench/durability/dlw.py (bench/durability/role.py runs it).
-//   role_power_loss load DIR SECONDS [reversed]   repeat: a primary's directory
-//     with a record, then a start as a standby (from role primary, missing or
-//     malformed); "reversed" instead writes role standby, pauses, then removes
-//     the record (the negative control)
+//   role_power_loss load DIR SECONDS [reversed|nofsync]   repeat: a primary's
+//     directory with a record, then a start as a standby (from role primary,
+//     missing or malformed); "reversed" instead writes role standby, pauses,
+//     then removes the record (the negative control); "nofsync" unlinks the
+//     record without a directory fsync, then writes role standby
 //   DIR relative: under $DLW_MNT.
 //   role_power_loss check DIR   on a replayed image: exit 1 if role "standby"
-//     holds a record, or a start as a primary disagrees with the record
+//     holds a record, or a start as a primary disagrees with the record (a
+//     missing or malformed role beside a record is the primary's own state
+//     before its standby start removed anything: the recovery case, T2)
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -64,7 +67,7 @@ std::string role_of(const std::string& dir) {
   return std::string(b, n > 0 ? static_cast<std::size_t>(n) : 0);
 }
 
-int load(const std::string& dir, double seconds, bool reversed) {
+int load(const std::string& dir, double seconds, const std::string& mode) {
   { Engine e(config(dir, true)); e.start(); e.stop(); }
   const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
   for (int k = 0; std::chrono::steady_clock::now() < end; ++k) {
@@ -72,10 +75,15 @@ int load(const std::string& dir, double seconds, bool reversed) {
     write_lease_authority(dir, kId);
     if (k % 3 == 1) ::unlink((dir + "/role").c_str());
     if (k % 3 == 2) put_role(dir, "garbage\n");
-    if (reversed) {
+    if (mode == "reversed") {
       put_role(dir, "standby\n");
       std::this_thread::sleep_for(std::chrono::milliseconds(20));
       remove_lease_authority(dir);
+      continue;
+    }
+    if (mode == "nofsync") {
+      ::unlink((dir + "/lease_authority").c_str());
+      put_role(dir, "standby\n");
       continue;
     }
     Engine::Config c = config(dir, false);
@@ -99,13 +107,18 @@ int check(const std::string& dir) {
     return 1;
   }
   if (role == "primary\n") return 0;
+  g_next = u64{1} << 48;  // above every block the load took
   bool started = false;
   try {
     Engine e(config(dir, false));
     e.start();
     e.stop();
     started = true;
-  } catch (const std::exception&) {
+  } catch (const std::exception& ex) {
+    if (std::strstr(ex.what(), "never verified its lease authority") == nullptr) {
+      std::printf("FAILED: primary start refused for another reason: %s\n", ex.what());
+      return 1;
+    }
   }
   if (started != record) {
     std::printf("VIOLATION: role %s, record %d, primary start %s\n", role == "missing" ? "missing" : "other",
@@ -123,8 +136,8 @@ std::string under_mount(const char* dir) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc >= 4 && std::strcmp(argv[1], "load") == 0) return load(under_mount(argv[2]), std::stod(argv[3]), argc > 4);
+  if (argc >= 4 && std::strcmp(argv[1], "load") == 0) return load(under_mount(argv[2]), std::stod(argv[3]), argc > 4 ? argv[4] : "");
   if (argc == 3 && std::strcmp(argv[1], "check") == 0) return check(under_mount(argv[2]));
-  std::fprintf(stderr, "usage: role_power_loss load DIR SECONDS [reversed] | check DIR\n");
+  std::fprintf(stderr, "usage: role_power_loss load DIR SECONDS [reversed|nofsync] | check DIR\n");
   return 2;
 }

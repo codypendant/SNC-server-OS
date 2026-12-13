@@ -68,11 +68,16 @@ does not).
 - Workload (test-only driver, engine API, in the mount): repeat many times: put the directory in the "primary with a
   record" state (role `primary`, `DIR/lease_authority` written durably), then start it as a standby with no primary to
   meet (step 2 runs: removal, directory fsync, role `standby`), stop. A variant starts from role missing and malformed.
-- Check on every replayed image: it never holds role `standby` together with a readable record, nor a missing or
-  malformed role together with one; and a start as a primary from the image (with blocks of the named authority) is
-  refused whenever the role does not read exactly `primary`. Any other image is a failure.
+- Check on every replayed image: it never holds role `standby` together with a readable record; and when the role does
+  not read exactly `primary`, a start as a primary from the image (with blocks of the named authority) starts if and
+  only if a readable record is present, and is otherwise refused by the "never verified its lease authority" gate. Any
+  other image or refusal is a failure. (As built: a missing or malformed role beside a record is the workload's own
+  starting state, a role-lost primary before its standby start removes anything, which is the T2 recovery case; the
+  earlier wording that called that pair a failure contradicted T2.)
 - Negative control: a build with step 2's order reversed (role written before the removal) must produce at least one
-  failing mark. A build that drops only the directory fsync is run and reported, but may pass on ext4, whose journal
+  failing mark. (As built: the driver writes role `standby`, waits 20 ms, then removes the record with the engine's own
+  helper, without starting an Engine; it shows the rig catches that pair on disk, not that it would catch the engine's
+  reversed order, whose window is one directory fsync.) A build that drops only the directory fsync is run and reported, but may pass on ext4, whose journal
   can order the unlink before the later rename anyway [INF]; that is a property of the file system, not evidence for
   the fsync, and the fsync stays.
 - Recorded: marks, void marks, per-mark outcome, kernel and file system, as for the `snc_server` dlw job.
