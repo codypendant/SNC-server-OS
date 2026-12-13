@@ -118,7 +118,8 @@ void Engine::serve_seed() {
     SeedHeader h{};
     std::memcpy(h.magic, kSeedMagic, 8);
     std::memcpy(h.space_uuid, uuid_.data(), 16);
-    if (!recv_all(c, &req, sizeof(req)) || std::memcmp(req.magic, kSeedMagic, 8) != 0) {
+    if (!recv_all(c, &req, 8) || std::memcmp(req.magic, kSeedMagic, 8) != 0 ||
+        !recv_all(c, reinterpret_cast<char*>(&req) + 8, sizeof(req) - 8)) {
       ::close(c);
       continue;
     }
@@ -142,6 +143,8 @@ void Engine::serve_seed() {
         h.status = 1;
       } else if (req.lease_authority == 0 || req.lease_authority != cfg_.lease_authority) {
         h.status = 4;
+      } else if (!authority_established_() && (standby_() || sb_.lease_authority != cfg_.lease_authority)) {
+        h.status = 3;  // a standby that has not verified its authority yet (L1-E)
       } else if (seq == 0) {
         h.status = 2;
       } else if (cfg_.seed_gate && !cfg_.seed_gate()) {

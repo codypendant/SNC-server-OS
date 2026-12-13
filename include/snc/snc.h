@@ -924,6 +924,7 @@ class Engine {
   enum class Role : u8 { PRIMARY, STANDBY };
   std::atomic<Role> role_{Role::PRIMARY};
   bool standby_() const { return role_.load() == Role::STANDBY; }
+  bool authority_established_();
   // What term() and lease_block() read: copied from sb_ after each
   // superblock write (commit_superblock_).
   struct SbView {

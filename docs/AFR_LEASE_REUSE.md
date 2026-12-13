@@ -523,7 +523,8 @@ Fix [FACT-SRC]:
 - Every replicated node (`--replica-of`, or `--standby`), and a seed source that mints from blocks (`--seed-port`),
   is refused at start without a named authority, as a multi-group member already was. The configured ID is then
   checked against every block, at start as primary and at promotion (7.7).
-- A standby records the ID it names in its superblock at every start, and refuses to start naming another. So its
+- A standby records the ID it names in its superblock at every start, and refuses to start naming another (replaced
+  in 7.9 by the verified record). So its
   directory, restarted as a primary (without `--standby`, which `snc_server` documents as a way to promote), named
   or not, takes no block from any other authority.
 - A directory last a standby's that recorded none (from before this change) does not start as a primary without a
@@ -575,18 +576,23 @@ evidence that it met a primary of the same authority. Built on #269 with #266 me
   another authority. `SNCSEED3`: `SeedRequest` and `SeedHeader` each end with `u64 lease_authority`; seed status 4 =
   another authority. No `2` structure was extended in place. A peer of another magic is refused (`SNCREPL1`/`2` and
   `SNCSEED1`/`2` against `3`, both directions).
-- **Checks.** The standby refuses a `Hello` whose ID is 0 or not its own (before the history check) and writes
-  nothing. The primary refuses a `HelloAck` whose ID is 0 or not its own and ships no record. The seed source refuses a
+- **Checks.** The standby refuses a `Hello` whose ID is 0 or not its own and writes nothing; it records the ID only
+  once the whole handshake (space, term, authority, history) is accepted. The primary refuses a `HelloAck` whose ID is 0 or not its own and ships no record. The seed source refuses a
   request whose ID is 0 or not its own (status 4, no file sent); the standby refuses a header whose ID is 0 or not its
   own, before writing a file.
 - **Durable evidence.** `DIR/lease_authority` (magic `SNCAUTH1`, the ID, crc32c; 20 bytes; tmp, fsync, rename, fsync
   of the directory) is written by a standby when it first accepts a primary's `Hello`, before it answers, and by a seed
   before the seeded superblock (which also carries the ID). A damaged file refuses the start (reseed). At every start
-  the file's ID must equal the superblock's (when set) and, for a standby, the configured one.
+  the file's ID must equal the superblock's (when set) and, for a standby, the configured one. A file found in a
+  directory without a superblock is removed (not this space's evidence).
+- **Seeds.** A seed source answers (else status 3, retry) only if its own authority is verified, or it is a primary
+  whose superblock names the authority it takes blocks from: a standby without the record does not pass on an
+  authority nobody verified.
 - **Promotion.** Refused, before any block is taken or the term moves, unless the standby verified its authority (the
   file existed at start, or a handshake since wrote it): a standby that never connected or seeded is not promoted, on
   any authority. A directory last a standby's without the file does not start as a primary either (the other way
-  `snc_server` promotes). A promoted standby keeps the file; checkpoints do not touch it.
+  `snc_server` promotes); one whose role file is damaged, lost or legacy (it may hold a standby's records) needs the
+  file or blocks of its own from the named authority (superblock). A promoted standby keeps the file; checkpoints do not touch it.
 - **Migration.** A standby upgraded from an older version has no file: it must handshake with an upgraded primary (or
   be reseeded) before it can be promoted. Old and new nodes refuse each other, so a pair upgrades both nodes before it
   replicates again. Witnesses upgrade before nodes (7.7).
@@ -611,7 +617,18 @@ Tests [FACT-RUN]:
   the seeded standby's header check, reading the file at restart, the seed writing the file, the standby's
   directory/configuration mismatch check.
 
+Review (three reviewers told to break it), round 1 [FACT-RUN, each 8 of 8 reissued, each fixed with a test and a
+mutation]: a never-verified standby directory with its role file damaged or deleted started as a primary; a stray
+file in a new directory counted as evidence; a standby without the record (an upgraded #266 standby) seeded a new
+standby that then had the record for the authority it was configured with, and was promoted on it. Also fixed: the
+record was written on a handshake later refused for its history; a `SNCSEED2` request held the seed thread until its
+60 s timeout.
+
 Unchanged and still open:
+- A directory last a standby's (role `standby`) must handshake or be reseeded before it starts as a primary, even a
+  former primary that was a standby only briefly with no primary to meet: fails closed, costs a reseed.
+- A directory with an unreadable role that took blocks from B, then (misconfigured) was a standby of a primary on A
+  that it never met, starts as a primary on B (two faults: a misconfiguration and a lost role file). Not run.
 - A matching ID says nothing about the counter: a rolled-back or copied authority state with the same ID is caught only
   by the below-used and replicated-ID checks (F9, witness-state durability and monotonic allocation stay mandatory).
 - A directory written before 7.7 (a former primary's, `lease_authority` 0) restarted as a standby takes the configured

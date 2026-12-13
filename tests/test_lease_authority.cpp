@@ -315,15 +315,20 @@ void authority_faults() {
 // block, or changes nothing.
 // A new standby has met a primary naming its authority, unless `met` is false.
 Engine::Config standby(const std::string& d, bool init, u16 port, bool met = true) {
-  if (init && met) {
-    ::mkdir(d.c_str(), 0755);
-    write_lease_authority(d, kId);
-  }
   Engine::Config c = config(d, init);
   c.standby = true;
   c.standby_host = "127.0.0.1";
   c.replica_port = port;
   c.lease_authority = kId;
+  if (init && met) {
+    {
+      Engine e(c);
+      e.start();
+      e.stop();
+    }
+    write_lease_authority(d, kId);
+    c.init = false;
+  }
   return c;
 }
 void promotion() {
@@ -993,6 +998,77 @@ void pair() {
     ::close(c);
     ::close(ls);
     end(q, true);
+  }
+  // A never-verified standby's directory whose role file is damaged or gone
+  // still does not start as a primary.
+  for (const bool gone : {false, true}) {
+    const std::string sd = tmp();
+    {
+      Engine s(standby(sd, true, port, false));
+      s.start();
+      s.stop();
+    }
+    if (gone) {
+      CHECK_EQ(::unlink((sd + "/role").c_str()), 0);
+    } else {
+      put(sd + "/role", "garbage\n");
+    }
+    CHECK(start_refused(config(sd, false), gone ? "role file gone" : "role file damaged", "never verified"));
+    rm(sd);
+  }
+  // A file left in a directory without a space is no evidence.
+  {
+    const std::string sd = tmp();
+    write_lease_authority(sd, kId);
+    Engine s(standby(sd, true, port, false));
+    s.start();
+    CHECK(!verified(sd));
+    refused_or_distinct(s, acked, "a leftover file in a new directory", kUnverified);
+    s.stop();
+    rm(sd);
+  }
+  // A standby that has not verified its authority serves no seed (it would
+  // pass on an authority nobody verified).
+  {
+    const u16 seed = free_ports(42000, 46000, 1);
+    const std::string sd = tmp();
+    Engine::Config c = standby(sd, true, port, false);
+    c.seed_port = seed;
+    {
+      Engine s(c);
+      s.start();
+      Primary q = start_primary(pd, false, kId, port, 0, 0, true);
+      (void)acked_by(q);
+      CHECK(wait_verified(sd));
+      end(q, true);
+      s.stop();
+    }
+    CHECK_EQ(::unlink((sd + "/lease_authority").c_str()), 0);
+    c.init = false;
+    Engine s(c);
+    s.start();
+    for (const bool verified_again : {false, true}) {
+      if (verified_again) {
+        Primary q = start_primary(pd, false, kId, port, 0, 0, true);
+        (void)acked_by(q);
+        CHECK(wait_verified(sd));
+        end(q, true);
+      }
+      const int fd = dial(seed);
+      SeedRequest req{};
+      std::memcpy(req.magic, kSeedMagic, 8);
+      req.lease_authority = kId;
+      CHECK(::send(fd, &req, sizeof req, 0) == static_cast<ssize_t>(sizeof req));
+      const std::string hdr = read_reply(fd, sizeof(SeedHeader));
+      CHECK(hdr.size() >= sizeof(SeedHeader));
+      SeedHeader h;
+      std::memcpy(&h, hdr.data(), sizeof h);
+      std::printf("  seed from a standby %s: status %u\n", verified_again ? "verified" : "not verified", h.status);
+      CHECK(verified_again ? h.status != 3 : h.status == 3);
+      ::close(fd);
+    }
+    s.stop();
+    rm(sd);
   }
   rm(pd);
   g_next += u64{1} << 24;

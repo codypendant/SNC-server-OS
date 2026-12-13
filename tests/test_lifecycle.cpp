@@ -702,8 +702,6 @@ constexpr u64 kBlockLo = kFirstBlockLease, kBlockHi = kFirstBlockLease + 4000;
 // lease block from a fake control plane at promotion. A primary naming its
 // authority met it before (L1-E: otherwise it is not promoted).
 Engine::Config standby_config(const std::string& dir, bool standby) {
-  ::mkdir(dir.c_str(), 0755);
-  write_lease_authority(dir, 1);
   Engine::Config c;
   c.runtime.n_shards = 2;
   c.runtime.pin = false;
@@ -720,6 +718,16 @@ Engine::Config standby_config(const std::string& dir, bool standby) {
     hi = g_next_block += 4000;
     return true;
   };
+  // A new standby that met a primary naming its lease authority (L1-E).
+  if (!read_superblock(dir)) {
+    {
+      Engine eng(c);
+      eng.start();
+      eng.stop();
+    }
+    write_lease_authority(dir, 1);
+  }
+  c.init = false;
   return c;
 }
 

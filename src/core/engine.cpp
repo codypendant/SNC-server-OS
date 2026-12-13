@@ -1034,6 +1034,9 @@ void Engine::recover() {
   // L1-E: the authority a primary's handshake or seed verified here, the
   // only evidence that lets a standby's directory become a primary's.
   u64 verified = 0;
+  if (recovery_.fresh) {
+    ::unlink((dir + "/lease_authority").c_str());  // not this space's evidence
+  }
   const AuthorityRead verified_read = read_lease_authority(dir, verified);
   if (verified_read == AuthorityRead::DAMAGED) {
     throw std::runtime_error("damaged lease_authority file in " + dir + ": reseed this directory");
@@ -1095,9 +1098,13 @@ void Engine::recover() {
   if (!standby_()) {
     after_barrier = role == DirRole::STANDBY || role == DirRole::MALFORMED ||
                     (role == DirRole::MISSING && (sb_.flags & kSbRoleTracked)) || legacy;
-    if (role == DirRole::STANDBY && cfg_.lease_blocks && verified_read != AuthorityRead::OK) {
-      throw std::runtime_error("this data directory was a standby's that never verified its lease authority with a "
-                               "primary: it does not start as a primary");
+    // A standby's directory needs its verified authority; one whose role
+    // is unreadable may also show blocks of its own from the authority.
+    const bool own_blocks = role != DirRole::STANDBY && sb_.lease_authority != 0 &&
+                            sb_.lease_authority == cfg_.lease_authority;
+    if (after_barrier && cfg_.lease_blocks && !authority_established_() && !own_blocks) {
+      throw std::runtime_error("this data directory may hold a standby's records and never verified its lease "
+                               "authority with a primary: it does not start as a primary");
     }
     if (after_barrier) {
       std::fprintf(stderr, "snc: data directory role %s: start barrier before serving\n", role_name(role));
@@ -1493,6 +1500,11 @@ void Engine::finish_barrier(bool synced) {
   std::fprintf(stderr, "snc: start barrier done: serving as a primary\n");
 }
 
+bool Engine::authority_established_() {
+  std::lock_guard<std::mutex> g(state_->authority.mu);
+  return state_->authority.established;
+}
+
 double Engine::promote() {
   Op op(*this);
   if (!op) throw std::logic_error("promote: not a running standby");
@@ -1517,12 +1529,9 @@ double Engine::promote() {
     }
     barrier = std::move(p);
   }
-  {
-    std::lock_guard<std::mutex> g(state_->authority.mu);
-    if (!state_->authority.established) {
-      throw std::runtime_error("promote: this standby never verified its lease authority with a primary "
-                               "(no handshake or seed): not promoted");
-    }
+  if (!authority_established_()) {
+    throw std::runtime_error("promote: this standby never verified its lease authority with a primary "
+                             "(no handshake or seed): not promoted");
   }
   // 0. A fresh lease block first: without one, nothing has changed yet.
   u64 block_lo = 0, block_hi = 0;

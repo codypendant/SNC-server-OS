@@ -694,10 +694,6 @@ bool Receiver::same_authority(u64 id) {
                  cfg_.shard, (unsigned long long)id, (unsigned long long)a.id);
     return false;
   }
-  if (!a.established) {
-    a.establish();
-    a.established = true;
-  }
   return true;
 }
 
@@ -727,6 +723,12 @@ bool Receiver::handshake(u64 next_lsn, u32 tail_crc) {
   } else if (!same_history(h.history)) {
     a.status = kRefusedHistory;
     ++stats_.refused;
+  } else {
+    std::lock_guard<std::mutex> g(cfg_.authority->mu);
+    if (!cfg_.authority->established) {
+      cfg_.authority->establish();
+      cfg_.authority->established = true;
+    }
   }
   const u8* p = reinterpret_cast<const u8*>(&a);
   out_.insert(out_.end(), p, p + sizeof(a));

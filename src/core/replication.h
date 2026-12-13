@@ -66,8 +66,9 @@ inline constexpr u32 kRefusedTerm = 3;    // a primary from an older term (fence
 inline constexpr u32 kRefusedHistory = 4; // another history: this standby must be reseeded
 inline constexpr u32 kRefusedAuthority = 5; // another (or no) lease authority
 
-// The authority this standby names; established once a primary's handshake
-// carried it (made durable by establish before the standby answers).
+// The authority this node names; established once a primary's accepted
+// handshake or a seed carried it, or the node took blocks from it (made
+// durable by establish before the standby answers).
 struct NodeAuthority {
   std::mutex mu;
   u64 id = 0;
