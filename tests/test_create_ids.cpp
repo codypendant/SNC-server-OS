@@ -237,7 +237,7 @@ void on_shard(Engine& eng, u16 s, const std::function<void()>& fn) {
   l.wait();
 }
 
-void gate_replay(bool fence) {
+void gate_replay(bool fence, bool near) {
   char t[] = "/tmp/snc-create-ids-g-XXXXXX";
   const std::string dir = mkdtemp(t);
   Engine::Config c;
@@ -267,9 +267,14 @@ void gate_replay(bool fence) {
   seq.durability = Durability::APPLIED;
   Engine::debug_hold_wal(0, true);
   Answers orig;
-  on_shard(eng, 0, [&] { create(kTypeId, ByteView(&good, sizeof(good)), seq, &Answers::cb, &orig); });
+  const auto send = [&](const ExecOptions& o, Answers* a) {
+    if (near) create_near(src[0], kTypeId, ByteView(&good, sizeof(good)), o, &Answers::cb, a);
+    else create(kTypeId, ByteView(&good, sizeof(good)), o, &Answers::cb, a);
+  };
+  on_shard(eng, 0, [&] { send(seq, &orig); });
   Answers xfers;
-  for (u64 i = 0; eng.stats(0).emits_in_flight <= 1024; ++i) {
+  // A create closes the follow-up gate; a create_near's resend is answered before it.
+  for (u64 i = 0; !near && eng.stats(0).emits_in_flight <= 1024; ++i) {
     CHECK(i < 100000);
     on_shard(eng, 0, [&] {
       ExecOptions o;
@@ -281,7 +286,7 @@ void gate_replay(bool fence) {
   Answers re;
   seq.durability = Durability::DURABLE;
   on_shard(eng, 0, [&] {
-    for (int i = 0; i < 3; ++i) create(kTypeId, ByteView(&good, sizeof(good)), seq, &Answers::cb, &re);
+    for (int i = 0; i < 3; ++i) send(seq, &re);
   });
   if (fence) {
     CHECK_EQ(re.size(), 0u);
@@ -301,8 +306,8 @@ void gate_replay(bool fence) {
   CHECK_EQ(orig.v[0].id == ObjectID{}, fence);
   eng.stop();
   (void)!std::system(("rm -rf " + dir).c_str());
-  std::printf("gate_replay: 3 resends of an applied create behind the closed follow-up gate, %s, null IDs\n",
-              fence ? "held then E_FENCED" : "refused E_OVERLOADED");
+  std::printf("gate_replay: 3 resends of an applied %s, %s, null IDs\n",
+              near ? "create_near" : "create behind the closed follow-up gate", fence ? "held then E_FENCED" : "refused E_OVERLOADED");
 }
 
 }  // namespace
@@ -313,8 +318,10 @@ int main() {
   ring_full();
   fenced(false);
   fenced(true);
-  gate_replay(false);
-  gate_replay(true);
+  for (const bool near : {false, true}) {
+    gate_replay(false, near);
+    gate_replay(true, near);
+  }
   std::printf("test_create_ids: ok\n");
   return 0;
 }
