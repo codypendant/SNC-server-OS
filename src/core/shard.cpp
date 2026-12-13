@@ -539,6 +539,7 @@ u64 Shard::log(RecType type, const ObjectHeader& obj, u16 flags) {
 
 void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
                      const ExecOptions& opts, RunOut& out, bool client) {
+  const OpDescriptor* op = registry().op(op_id);
   if (client && withdrawn_) {
     out.r.status = Status::E_STANDBY;  // fenced: no longer this group's primary
     return;
@@ -547,7 +548,6 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
     // Reads on the standby (docs/REPLICATION.md): READ ops only, and only
     // under a lease, during which the primary acks no write this standby
     // lacks.
-    const OpDescriptor* op = registry().op(op_id);
     if (op == nullptr || op->kind != OpKind::READ || repl_cfg_.receiver.lease_ns == 0) {
       out.r.status = Status::E_STANDBY;
       return;
@@ -560,7 +560,6 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
   }
   if (client && opts.client_id) {
     // Only mutations are sequenced: a read runs again on a retry.
-    const OpDescriptor* op = registry().op(op_id);
     if (op != nullptr && op->kind == OpKind::MUTATE && replay_if_seen(opts, out)) return;
   }
   // Checked here, on the owner, in the same thread as a seal: an op either
@@ -569,26 +568,50 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
     refuse_unserved(static_cast<u16>(hash >> 52), out);
     return;
   }
+  const bool mutates = op != nullptr && op->kind == OpKind::MUTATE;
+  const bool lazy = opts.allow_undurable || (mutates && opts.durability == Durability::APPLIED);
+  // M-U7 (docs/U7_REFUSAL_DURABILITY.md 5.1), amending R1's placement: a
+  // client's request other than a read is admitted before the lookup, from
+  // static worst cases, so that whatever it answers can wait (R-U7-1) and a
+  // refusal here says nothing about the object.
+  const bool reserve = client && mutates && !op->unlogged && !op->followup;
+  if (client && (op == nullptr || op->kind != OpKind::READ)) {
+    const u64 wal_need = reserve ? record_size(registry().type(op->type_id)->max_size) + peer_record_max_ +
+                                       (opts.client_id ? record_size(sizeof(SessionV1)) : 0)
+                                 : 0;
+    const u64 waiter_need = mutates ? (opts.durability == Durability::DURABLE ? sizeof(Waiter) + op->max_result : 0)
+                                    : (lazy ? 0 : sizeof(Waiter));
+    if (!admit(wal_need, waiter_need, out)) return;
+    out.waiter_reserved = true;
+  }
   ObjectHeader* obj = map_.find(target, hash);
+  // R-U7-1, R-U7-5: a client reply produced from here on reveals what the
+  // lookup saw, so it waits for that state unless the request opted out.
+  auto seen = [&](u64 lsn) {
+    if (!client) return;
+    out.r.durable = durable(lsn);
+    if (!lazy) out.wait_lsn = lsn;
+  };
   if (obj == nullptr || obj->deleted()) {
     out.r.status = Status::E_NOT_FOUND;
-    // A just-deleted object reports gone only once the delete is durable.
-    if (obj && !opts.allow_undurable) out.wait_lsn = obj->last_lsn;
+    if (obj) seen(obj->last_lsn);
     return;
   }
-  const OpDescriptor* op = registry().op(op_id);
   if (op == nullptr || (op->kind != OpKind::READ && op->kind != OpKind::MUTATE)) {
     out.r.status = Status::E_UNKNOWN_OP;
+    seen(obj->last_lsn);
     return;
   }
   if (op->type_id != obj->type_id) {
     out.r.status = Status::E_TYPE_MISMATCH;
+    seen(obj->last_lsn);
     return;
   }
   // The reply-only contract (docs/FOLLOWUP_INTAKE_DESIGN.md 3.3): follow-up
   // ops run only as follow-ups, and follow-ups run only follow-up ops.
   if (client && op->followup) {
     out.r.status = Status::E_BAD_ARGS;
+    seen(obj->last_lsn);
     return;
   }
   if (!client && !op->followup) {
@@ -604,11 +627,13 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
   }
   if (args.len > op->max_args) {
     out.r.status = Status::E_BAD_ARGS;
+    seen(obj->last_lsn);
     return;
   }
   out.r.version = obj->version;
   if (opts.expected_version != 0 && opts.expected_version != obj->version) {
     out.r.status = Status::E_VERSION_CONFLICT;
+    seen(obj->last_lsn);
     return;
   }
   const TypeDescriptor* t = registry().type(obj->type_id);
@@ -619,6 +644,7 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
     if (!emit_scratch_.empty()) contract_violation("emit outside apply", op);
     out.r.status = s;
     out.r.app_code = c.app_code_;
+    seen(std::max(obj->last_lsn, c.seen_lsn_));
     return;
   }
   if (op->kind == OpKind::READ) {
@@ -633,9 +659,6 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
 #else
     const bool track = t->index_id != 0;
 #endif
-    // R1 (docs/S1_ADMISSION.md 3): a client's logged mutation reserves its
-    // worst case here, after validate and before apply, its first change.
-    // Follow-ups (client = false) and unlogged ops are not refused.
     // D.1 (docs/FOLLOWUP_INTAKE_DESIGN.md 3.9.1): an invocation that
     // reserved follow-ups starts that many exchanges; refused, before its
     // first change, while this shard's exchange budget is full. Sequenced
@@ -645,18 +668,8 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
       ++stats_.overloaded;
       ++stats_.refused_exchange;
       out.r.status = Status::E_OVERLOADED;
+      seen(std::max(obj->last_lsn, c.seen_lsn_));
       return;
-    }
-    const bool reserve = client && !op->unlogged;
-    if (reserve) {
-      const u64 wal_need = record_size(t->max_size) + peer_record_max_ +
-                           (opts.client_id ? record_size(sizeof(SessionV1)) : 0);
-      const u64 waiter_need = opts.durability == Durability::DURABLE ? sizeof(Waiter) + op->max_result : 0;
-      if (!admit(wal_need, waiter_need, out)) {
-        if (!emit_scratch_.empty()) contract_violation("emit outside apply", op);
-        return;
-      }
-      out.waiter_reserved = true;
     }
     u8 old_key[kMaxIndexKey], new_key[kMaxIndexKey];
     u32 old_len = track ? extract_key(*t, *obj, old_key) : 0;
@@ -790,15 +803,29 @@ void Shard::run_delete(ObjectID target, const ExecOptions& opts, RunOut& out, bo
     refuse_unserved(slot_of(target), out);
     return;
   }
+  // M-U7: admitted before the lookup (one DELETE record, no payload; the
+  // tombstone's ERASE waiter, and the answer's if it waits). Internal
+  // deletes (session expiry) are the shard's own work, not client admission.
+  if (!internal &&
+      !admit(record_size(0), sizeof(Waiter) * (opts.durability == Durability::DURABLE ? 2 : 1), out)) {
+    return;
+  }
+  out.waiter_reserved = !internal;
+  const bool lazy = internal || opts.allow_undurable || opts.durability == Durability::APPLIED;
+  auto seen = [&](u64 lsn) {
+    out.r.durable = durable(lsn);
+    if (!lazy) out.wait_lsn = lsn;
+  };
   ObjectHeader* obj = map_.find(target);
   if (obj == nullptr || obj->deleted()) {
     out.r.status = Status::E_NOT_FOUND;
-    if (obj && !opts.allow_undurable) out.wait_lsn = obj->last_lsn;
+    if (obj) seen(obj->last_lsn);
     return;
   }
   out.r.version = obj->version;
   if (opts.expected_version != 0 && opts.expected_version != obj->version) {
     out.r.status = Status::E_VERSION_CONFLICT;
+    seen(obj->last_lsn);
     return;
   }
   const TypeDescriptor* t = registry().type(obj->type_id);
@@ -810,18 +837,10 @@ void Shard::run_delete(ObjectID target, const ExecOptions& opts, RunOut& out, bo
     if (s != Status::OK) {
       out.r.status = s;
       out.r.app_code = c.app_code_;
+      seen(std::max(obj->last_lsn, c.seen_lsn_));
       return;
     }
   }
-  // R1: after validate, before the delete op's apply or the index erase,
-  // the first change. One DELETE record (no payload); the tombstone's
-  // ERASE waiter, and the answer's waiter if it waits. Internal deletes
-  // (session expiry) are the shard's own work and are not client admission.
-  if (!internal &&
-      !admit(record_size(0), sizeof(Waiter) * (opts.durability == Durability::DURABLE ? 2 : 1), out)) {
-    return;
-  }
-  out.waiter_reserved = !internal;
   if (dop != nullptr) {
     if (dop->apply) dop->apply(c, ByteView{});
     obj = c.obj_;
@@ -2163,10 +2182,15 @@ void Shard::withdraw() {
       case Waiter::Kind::LOCAL:
         w.r.status = Status::E_FENCED;
         w.r.result = ByteView();
+        w.r.version = 0;
+        w.r.app_code = 0;
         w.done(w.ctx, w.r);
         break;
       case Waiter::Kind::REMOTE:
         w.resp.status = static_cast<u16>(Status::E_FENCED);
+        w.resp.expected_version = 0;
+        w.resp.aux = 0;
+        w.resp.len = 0;
         sri_send(w.dst, w.resp, /*must_deliver=*/true);
         if (w.return_args) return_buffer(w.dst, w.return_args);
         break;
@@ -2873,6 +2897,7 @@ ObjectHeader* OpCtx::local(const ObjectID& id, u32 type_id) {
   if (s->slots_.owner[h >> 52] != s->id_) return nullptr;  // another shard's: no map probe
   if (!s->serving(static_cast<u16>(h >> 52))) return nullptr;  // sealed or staged here: not this group's
   ObjectHeader* o = s->map_.find(id, h);
+  if (o != nullptr && o->last_lsn > seen_lsn_) seen_lsn_ = o->last_lsn;
   if (o == nullptr || o->deleted() || o->type_id != type_id) return nullptr;
   if (applying_) {
     peer_ = o;

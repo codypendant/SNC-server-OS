@@ -815,12 +815,14 @@ void check_fenced(const std::string& pd, u16 port, const ObjectID& target) {
     Engine eng(c);
     eng.start();
     std::atomic<int> status{-1};
+    static std::atomic<bool> data{false};  // E_FENCED carries no version, result or app code (P-U7-2)
     const Engine::DataPlane dp = eng.data_plane();
     if (!dp) _exit(3);
     dp.submit(0, [&] {
       AmountArgs a{1, 0};
       execute(target, kOpDeposit, ByteView(&a, sizeof(a)), {},
               [](void* ctx, const ExecResult& r) {
+                data.store(r.version != 0 || r.app_code != 0 || r.result.len != 0);
                 static_cast<std::atomic<int>*>(ctx)->store(static_cast<int>(r.status));
               },
               &status);
@@ -835,6 +837,7 @@ void check_fenced(const std::string& pd, u16 port, const ObjectID& target) {
       std::fprintf(stderr, "fenced primary answered %s\n", status_name(static_cast<Status>(st)));
       _exit(23);
     }
+    if (st == static_cast<int>(Status::E_FENCED) && data.load()) _exit(24);
     for (u16 s = 0; s < kShards; ++s) {
       if (eng.stats(s).repl_live) _exit(21);
     }
