@@ -39,8 +39,10 @@ Why this order:
 
 ## 3. Interactions and follow-ups to carry
 - #269 ↔ #266, #267: lease blocks in replicated test setups (above).
-- `bench/lab/lab.py` needs the new lease-authority flag (`--leases` or `--control`) once #269 is in, or lab clusters
-  with replication will refuse to start.
+- #269 requires `--lease-authority HEX` on every node of a static multi-group configuration (`--cluster` with more
+  than one group); without it the node is refused at start. Under `--control` every group takes blocks from the
+  control quorum. A single-group cluster or replicated pair may omit it. `bench/lab/lab.py` multi-group (Profile B)
+  command lines must gain `--lease-authority HEX` once #269 is in, as a separate reviewed change (lab guard).
 - #268 ↔ Rust: verify the C++ refusal semantics against the accepted Rust behavior (#264) in the differential test.
 - AFR-D-02 stays open after #266 (Codex).
 - Permanent ObjectID uniqueness across startup, promotion, deletion, rollback, migration and supported failover
