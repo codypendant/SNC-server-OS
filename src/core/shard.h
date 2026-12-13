@@ -351,12 +351,14 @@ class Shard {
     // admit_answer_wait itself). Never an exemption: a replay leaves it
     // false (S1.2, docs/S1_2_REPLAY.md).
     bool waiter_reserved = false;
+    bool create = false;  // a create's non-OK answer carries the null ID (AFR-R-34 M1)
   };
 
   struct Pending {
     Completion done = nullptr;
     void* ctx = nullptr;
     u32 gen = 0;
+    bool create = false;
     ObjectID target;  // batched requests: their responses do not carry it
   };
 
@@ -407,6 +409,7 @@ class Shard {
   struct Waiter {
     u64 lsn = 0;
     enum class Kind : u8 { LOCAL, REMOTE, ERASE } kind = Kind::LOCAL;
+    bool create = false;
     // LOCAL
     Completion done = nullptr;
     void* ctx = nullptr;

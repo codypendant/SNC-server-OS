@@ -30,6 +30,12 @@ S1 makes admission resource-specific:
   validation and before their first change. R1 refuses when the op's
   worst-case WAL bytes would exceed the WAL buffer budget, or its waiter
   bytes the waiter budget.
+  **Amended by M-U7** (`docs/U7_REFUSAL_DURABILITY.md` 5.1, accepted as
+  design direction 2026-12-11, `docs/handoff/U7_Owner_Decision.md`): for
+  client mutations and deletes the check now runs before the object lookup,
+  after the session replay and serving checks, from the op's static worst
+  case, so a refusal says nothing about the object and every later reply can
+  wait. Creates already admitted before touching any object.
 - **Unchanged:**
   - `kEmitBacklog` stays 1,024.
   - The wire status of every refusal stays E_OVERLOADED.
@@ -395,9 +401,10 @@ modified.
   routed and ran here. Its answer carries no result and version 0. A
   refused mutation's answer carries the object's current version (read
   before `admit`); neither is a new version.
-- **A refused create still uses up its minted ID**, and the answer
-  carries that ID for an object that does not exist. IDs are never
-  reused, so this is safe; clients must ignore the ID of a non-OK answer.
+- **A refused create still uses up its minted ID**, but every non-OK
+  create answer, `E_FENCED` included, carries the null ID: an ID no client
+  saw can be minted again after a superblock rollback or failover
+  (AFR-R-34, M1, `docs/AFR_LEASE_REUSE.md`).
   Under pressure a create that would fail validation answers
   `E_OVERLOADED`, since `admit` runs before the create's `validate`.
 - **`Shard::poll` reads one relaxed atomic per iteration** for the
