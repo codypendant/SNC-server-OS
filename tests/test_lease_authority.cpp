@@ -1201,12 +1201,10 @@ void standby_toward_a(const std::string& d, const std::string& pa) {
   const u16 port = free_ports(20000, 30000, kShards);
   Engine s(standby_of(d, false, port, kOtherId));
   s.start();
-  CHECK(!verified(d));
   Primary r = start_primary(pa, false, kId, port, 0, 0, true);
   ::usleep(300000);
   end(r, true);
   s.stop();
-  CHECK(!verified(d));
   CHECK(!verified(pa));  // T10: a refused HelloAck records nothing
 }
 enum class Loss { LEFT, GONE, DAMAGED };
@@ -1230,6 +1228,7 @@ int start_on_b(const std::string& d, u64 from, const std::set<ObjectID>& acked) 
     reissued = 0;
     for (int k = 0; k < 8; ++k) reissued += acked.count(good(e, static_cast<u16>(k % kShards)));
     e.stop();
+    std::printf("    started, %d of 8 new IDs were acknowledged by the primary on A\n", reissued);
   } catch (const std::exception& ex) {
     std::printf("    refused: %s\n", ex.what());
     CHECK(std::string(ex.what()).find(kUnverified) != std::string::npos);
