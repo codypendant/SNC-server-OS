@@ -5,7 +5,7 @@ name: durability
 
 on:
   pull_request:
-    paths: ["bench/durability/**", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_screen_runner.py", "tests/test_screen_outbox.py", "tests/test_screen_b1.py", "bench/blk_sample.sh", "bench/screen_rate.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "bench/b2.py", "bench/b2_snc.py", "bench/b2_recover.py", "bench/root_prep.sh", "tests/test_b2.py", "tests/test_snc_read_all.py", "tests/test_snc_recover_card.py", "docs/r640/TB_B2_SNC_RECOVER.md", "tests/test_outbox_reconcile.py", "bench/outbox_reconcile.py", "tests/b2_rehearse.py", "bench/b1.py", "tests/test_b1.py", "tests/b1_rehearse.py", "docs/r640/TB_B1.md", ".github/workflows/durability.yml"]
+    paths: ["bench/durability/**", "src/core/storage.cpp", "src/core/engine.cpp", "bench/net_bench.cpp", "bench/resp_bench.cpp", "bench/garnet/**", "bench/postgres/**", "bench/restate/**", "tests/test_resp_bench.py", "tests/test_garnet_torn_commit.py", "tests/test_pg_outbox_sync.py", "tests/test_observed_check.py", "tests/test_tb1_runner.py", "tests/test_screen_runner.py", "tests/test_screen_outbox.py", "tests/test_screen_b1.py", "bench/blk_sample.sh", "bench/screen_rate.py", "tests/test_restate_settle.py", "bench/results/dc1-trackb/pins.json", "bench/identity.py", "bench/b2.py", "bench/b2_snc.py", "bench/b2_recover.py", "bench/root_prep.sh", "tests/test_b2.py", "tests/test_snc_read_all.py", "tests/test_snc_recover_card.py", "docs/r640/TB_B2_SNC_RECOVER.md", "tests/test_outbox_reconcile.py", "bench/outbox_reconcile.py", "tests/b2_rehearse.py", "bench/b1.py", "tests/test_b1.py", "tests/b1_rehearse.py", "docs/r640/TB_B1.md", ".github/workflows/durability.yml"]
   workflow_dispatch:
 
 permissions:
@@ -59,6 +59,25 @@ jobs:
           path: |
             /var/tmp/dlw/acks
             /var/tmp/dlw/server.log
+
+  role:
+    needs: controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Device-mapper, tools and build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev
+          sudo modprobe dm-log-writes
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target role_power_loss
+      - name: T11 entering standby never leaves a verified-authority record beside a standby role, across power loss
+        run: sudo python3 bench/durability/role.py "$PWD/build" --build-replay-log
 
   snc-b2:
     needs: controls

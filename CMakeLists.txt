@@ -187,6 +187,8 @@ endif()
 add_executable(baseline_server bench/baseline_server.cpp)
 target_link_libraries(baseline_server PRIVATE snc_core)
 
+add_executable(role_power_loss bench/durability/role_power_loss.cpp)
+target_link_libraries(role_power_loss PRIVATE snc_core)
 add_executable(net_bench bench/net_bench.cpp)
 target_link_libraries(net_bench PRIVATE snc_core)
 add_executable(resp_bench bench/resp_bench.cpp)
