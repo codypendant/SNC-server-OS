@@ -309,7 +309,7 @@ acceptance; (5) full-range and partial-range catch-up. And Codex's R33-B sequenc
 - **N9 (mutation).** Write `DIR/history` after the first replication answer: T9 fails.
 - **N10 (mutation).** Let a non-empty directory adopt the primary's ID at its handshake: T8 and T10 fail.
 
-## 5c. Implementation on branch `claude/project-thread-kpmmea` (not merged; B1 pin)
+## 5c. Implementation on branch `claude/project-thread-kpmmea` (merged as PR #266, `0421bf4`, 2026-12-13)
 
 cody accepted the rev 3 design as a direction on 2026-12-11 (`docs/handoff/AFR_R33_Owner_Decision.md`). The code
 follows it, with these differences, each for review:
