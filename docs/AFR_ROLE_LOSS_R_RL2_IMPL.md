@@ -1,6 +1,6 @@
 # R-RL-2 implementation proposal (PROPOSED, not authorized)
 
-Status: **PROPOSED**, docs only. Codex approved `docs/AFR_ROLE_LOSS_RECOVERY.md` (revision 3, merged `cb6d4967`) for
+Status: **PROPOSED**, docs only. Codex APPROVED it for documentation merge at `0a2443fd` with one addition, the power-loss test T11 (recorded below), and recommends that cody authorize R-RL-2 as one bounded C++ slice; that review is not an authorization. Codex approved `docs/AFR_ROLE_LOSS_RECOVERY.md` (revision 3, merged `cb6d4967`) for
 documentation only and asked for R-RL-2 back "as a bounded implementation proposal with its crash-ordering and
 role-transition tests" (re-review of `b5a0d8a`, relayed by cody 2026-12-13 22:06 UTC). **No engine code is authorized**
 until Codex reviews this and cody says yes.
@@ -49,16 +49,33 @@ Each with its negative mutation (the named piece removed alone must make the cas
 | T8 | Standby restarted as a standby (role `standby`) | record kept; promotable without a new handshake (today's behaviour) | remove on every standby start: T8 fails |
 | T9 | Promoted standby later rejoins as a standby of a new primary | record removed at the start, rewritten at the accepted handshake | drop step 2 |
 | T10 | Refused `HelloAck` (other ID, ID 0, status 5, wrong space or history) | primary writes nothing | write before the check |
+| T11 | Power loss during the transition (dm-log-writes, below) | no replayed image pairs a non-`primary` role with a readable record; a primary start from such an image is refused | reverse step 2's order |
 
 Also: `experiments/afr_role_loss/offline_promotion_l1f.cpp` rerun against the implementation with its emulation
 removed (its R-RL-2 rows become the real code's rows; the RL-B rows are unchanged, still 8 of 8, still UNRESOLVED);
 `test_lease_authority`, `test_lease_witness`, `test_afr_r33.py`, `test_fail_closed` unchanged and green; full fast
 suite in Release, ASan+UBSan and TSan at the final head, as for #266 and #269.
 
-Crash ordering: T4-T6 kill the process at fixed points, which proves the program order of durable steps. It does not
-prove the file system's ordering of an unlink and a later rename across power loss: both rely on `fsync_dir` after
-each step, as `write_role` and `write_lease_authority` already do [INF]. A dm-log-writes check is not proposed for a
-20-byte metadata file.
+Crash ordering: T4-T6 kill the process at fixed points, which proves the program order of durable steps, not storage
+order after a sudden power loss. Codex (review of `0a2443fd`, relayed by cody 2026-12-13 23:09 UTC): a 20-byte
+record is not exempt from durability requirements. So the slice adds a power-loss test; T4-T6 and their mutations
+stay.
+
+**T11, power loss (dm-log-writes).** Uses the existing rig `bench/durability/dlw.py run` (loop device under
+dm-log-writes, marks during the run, each mark's log replayed onto a fresh image = the disk after losing every
+volatile cache at that instant) and the `durability.yml` hosted-VM job, which has device-mapper (the cloud container
+does not).
+- Workload (test-only driver, engine API, in the mount): repeat many times: put the directory in the "primary with a
+  record" state (role `primary`, `DIR/lease_authority` written durably), then start it as a standby with no primary to
+  meet (step 2 runs: removal, directory fsync, role `standby`), stop. A variant starts from role missing and malformed.
+- Check on every replayed image: it never holds role `standby` together with a readable record, nor a missing or
+  malformed role together with one; and a start as a primary from the image (with blocks of the named authority) is
+  refused whenever the role does not read exactly `primary`. Any other image is a failure.
+- Negative control: a build with step 2's order reversed (role written before the removal) must produce at least one
+  failing mark. A build that drops only the directory fsync is run and reported, but may pass on ext4, whose journal
+  can order the unlink before the later rename anyway [INF]; that is a property of the file system, not evidence for
+  the fsync, and the fsync stays.
+- Recorded: marks, void marks, per-mark outcome, kernel and file system, as for the `snc_server` dlw job.
 
 ## 3. Risks to check during the build [INF]
 
@@ -73,6 +90,7 @@ each step, as `write_role` and `write_lease_authority` already do [INF]. A dm-lo
 
 ## 4. Decision for cody (after Codex)
 
-Authorize this C++ slice as described (one PR, tests and mutations above, three-way review, merge only with Codex's
-approval), or not. Recommendation: yes. It is the smallest change that gives a primary that met its standby a way back
+Authorize this C++ slice as described (one PR; T1-T11 and their mutations; three-way adversarial verification;
+final-head CI, recovery and replication tests, sanitizer qualification; merge only with Codex's approval), or not. Out
+of scope: RL-B, witness architecture, general disaster-recovery tooling. Recommendation: yes. It is the smallest change that gives a primary that met its standby a way back
 after losing its role file, and in the emulation it refuses every RL-A history the current code refuses.
