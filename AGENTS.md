@@ -4192,6 +4192,19 @@ or source comments.
 -   **Next action:** Codex re-review, then cody decides M1 and L1. No engine change before that; C++ stays pinned
     for B1.
 
+### 2026-12-11 UTC --- Claude (Claude Code): U-7 fixed in the C++ engine (branch only, NOT merged until B1 closes)
+
+-   **Area:** `src/core/shard.cpp` `run_exec`, `run_delete`, `OpCtx::local`, fencing. **REFINE** under the accepted U-7
+    direction (`docs/handoff/U7_Owner_Decision.md`); C++ stays pinned for B1, so this waits on its branch.
+-   **What changed:** every client reply after the lookup waits for what it observed (object or tombstone last LSN,
+    raised by any object `local()` looked up) unless opted out (R-U7-1, R-U7-5); M-U7 moves client mutation and delete
+    admission before the lookup (amends S1 R1 placement, noted in `docs/S1_ADMISSION.md`); the exchange-budget refusal
+    waits; `E_FENCED` carries no version, app code or result (P-U7-2). Follow-ups (`client = false`) unchanged.
+-   **Evidence/tests:** `tests/test_u7.cpp` U1-U9 (U1-U5 fail on main); crash repros 20/20 each with no violation
+    (`experiments/u7_refusal_durability/output-cxx-fix.txt`); negative mutations in the PR. Same-model adversarial
+    review: one real defect fixed (recovered objects have `last_lsn` 0, so refusals about them said not durable).
+-   **Open:** no deterministic test reaches an `E_FENCED` waiter (P-U7-2 checked only if `check_fenced` sees one); a
+    client-run unlogged MUTATE would still answer at once (none is reachable today); A-1 untouched.
 ### 2026-12-11 UTC --- Claude (Claude Code): AFR-R-33 end-to-end proof and correction design
 
 -   **Trigger:** cody's pasted Codex review of PR #257, section 2 (AFR-R-33 highest priority). Docs and experiment only.
@@ -4216,3 +4229,17 @@ or source comments.
     a group. The ID is compared in `Hello` and obtained only by seed (or by an empty directory). Every existing standby
     reseeds once at migration. This needs cody's yes for the wire and on-disk additions. Prior art: PostgreSQL timelines,
     Oracle RESETLOGS incarnations.
+
+### 2026-12-11 UTC --- Claude (Claude Code): AFR-R-33 fix implemented on a branch (not merged)
+
+-   **Trigger:** cody's "Yes." (`docs/handoff/AFR_R33_Owner_Decision.md`): rev 3 as a design direction; build it on a
+    branch, merge only after B1 closes. Classified **REFINE** (recovery, catch-up, handshake, seed; new `DIR/history`,
+    `SNCREPL2`, `SNCSEED2`). C++ on main stays pinned for B1.
+-   **What:** one segment walker under both readers (cut groups never shipped; ranges touching one refused);
+    `StreamScan::holes`; a durable random history ID forked when recovery drops a group, compared in `Hello`, carried by
+    the seed; a non-empty standby with no history refuses to start; an empty one adopts. Differences from the design:
+    `docs/AFR_R33_DISPOSITION.md` 5c.
+-   **Evidence:** `test_afr_r33` (C++) and `test_afr_r33_proc` (processes) pass; the process test fails on main; 11 of 11
+    mutations caught. A three-way review found three majors (fixed, with T6b, T10 and T11 added). ASan/TSan not run yet.
+-   **Next action:** three-way review, CI, then wait for B1 to close. AFR-R-33 is not called fixed before independent
+    verification; AFR-D-02 stays open.

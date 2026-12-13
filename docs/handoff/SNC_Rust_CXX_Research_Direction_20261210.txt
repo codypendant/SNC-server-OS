@@ -1,0 +1,256 @@
+Source: cody, project chat, 2026-12-10 05:22:31 UTC. Filed verbatim by Claude (Claude Code), 2026-12-10, at the
+coordinator's request. Plan written in response: docs/RUST_CXX_COMPARISON_PLAN.md (PROPOSED).
+
+----------------------------------------------------------------------------------------------------
+
+SNC — Next Research Phase: Independent Rust Implementation and Architectural Comparison
+
+Fable, I want to establish the direction for SNC's next research phase following PRs #251–#254 and the decision to begin implementing the engine in Rust.
+
+Our primary objective is to continue investigating state-native computing as an architectural concept.
+
+This research is valuable independently of whether SNC eventually becomes a commercial product.
+
+The underlying question is whether persistent state, object identity, execution, scheduling, durability, and recovery can be integrated into a computing architecture that offers meaningful advantages over conventional operating-system and database separation.
+
+We now have enough evidence and implementation experience to investigate that question through two independent implementations.
+
+1. Rust implementation strategy
+
+Continue developing the Rust-native SNC engine under SNC-ADR-RUST-001.
+
+This is not a source-to-source port of the C++ engine.
+
+The Rust implementation must be designed independently, using:
+
+1. The SNC guarantees specification and accepted contracts as the authoritative behavioral requirements.
+2. Existing research, documented invariants, and prior-art findings.
+3. Rust's ownership, borrowing, concurrency, and type systems as architectural tools.
+4. The C++ implementation as an independently maintained behavioral reference, not as an automatically correct specification.
+
+Do not reproduce C++ implementation decisions merely to achieve identical code structure or behavior.
+
+When Rust and C++ disagree, investigate the discrepancy against the specification.
+
+Every discrepancy must be classified as a Rust defect, C++ defect, accepted behavioral difference, specification gap, or unresolved question.
+
+Known C++ defects must not be propagated into Rust merely to obtain differential-test parity.
+
+Preserve the existing C++ implementation and its accepted benchmark evidence.
+
+2. Current implementation status
+
+PR #253 established the first Rust-native shard with object execution, WAL, recovery, and differential testing.
+
+PR #254 added the initial TCP server, dm-log-writes durability testing, and real kernel write-error fault injection.
+
+These are meaningful milestones.
+
+The initial Rust implementation has passed its differential tests and the recorded durability qualification, including 20 of 20 replay marks and a negative missing-sync mutation.
+
+However, this does not establish performance equivalence with the C++ engine.
+
+The current Rust server still has significant architectural differences, including a single shard, a simpler commit loop, and blocking reply writes.
+
+Do not interpret early performance differences as intrinsic Rust-versus-C++ advantages.
+
+3. Establish three comparison stages
+
+Stage A — Single-shard execution
+
+Compare equivalent operations using the same logical guarantees:
+
+- Object creation and deletion.
+- Reads and state mutations.
+- Version checking and refusals.
+- WAL throughput.
+- Durable commit latency.
+- Recovery time.
+- Memory footprint and CPU consumption.
+
+Separate individual synchronous commits from batched group commits.
+
+Report both throughput and latency distributions, including p50, p95, p99 and p99.9 where the samples support them.
+
+Verify correctness before accepting performance measurements.
+
+Stage B — Equivalent execution architecture
+
+Develop and evaluate Rust's pinned run loop, pipelined group commit, and nonblocking response handling as separately reviewed increments.
+
+Match the relevant C++ architecture closely enough for meaningful comparison without forcing identical internal implementation choices.
+
+Control:
+
+- Hardware and CPU affinity.
+- NUMA placement.
+- Storage device and filesystem.
+- Durability and acknowledgement semantics.
+- Workload and object population.
+- Client implementation and concurrency.
+- Commit batching and measurement windows.
+- Compiler configuration and build optimization.
+
+Where architectural equivalence is impossible or undesirable, explicitly identify the difference and its likely effect on the measurement.
+
+Stage C — Multi-shard state-native architecture
+
+Once the Rust implementation has independently developed the required features, investigate:
+
+- Per-core object ownership.
+- Ownership routing.
+- Cross-shard execution.
+- SPSC messaging.
+- Secondary indexes.
+- Durable follow-ups and transfers.
+- Cross-shard settlement.
+- Recovery with multiple shards.
+
+Eventually reproduce a workload comparable to B2 under equivalent guarantees.
+
+This is the stage most directly relevant to SNC's original architectural hypothesis.
+
+4. Correctness and durability come before performance
+
+Continue the differential-testing approach.
+
+The guarantees specification remains authoritative.
+
+Investigate the open correctness issues before allowing them to become implicit behavior in a second implementation.
+
+Priority questions include:
+
+U-7 — State-dependent refusals
+
+A refusal can depend on a mutation that has not yet become durable.
+
+Determine whether a durable refusal must wait for the object's preceding state changes to become durable.
+
+Specify the externally observable contract, test the crash scenarios, and evaluate both implementations independently.
+
+D-02 / WAL corruption boundary
+
+The Rust engine still cannot always distinguish corruption within the newest segment's final flush window from an ordinary torn tail.
+
+Investigate durable watermarks or equivalent prior-art solutions. Do not claim this guarantee is complete before the ambiguity is resolved.
+
+R-23 — Persistent identity and lease rollback
+
+Evaluate recovery of persistent lease information and the possibility of ObjectID reuse following storage rollback.
+
+C7 — Storage failure
+
+Extend fault-injection coverage to the remaining untested write and sync failure paths when the appropriate slice is authorized.
+
+D-8 — Blocking responses
+
+Address the Rust server's blocking shard-thread socket writes before treating network throughput as comparable.
+
+Every correction must preserve provenance and receive independent verification.
+
+5. B1 remains a separate experiment
+
+Continue handling Track B1 independently of the Rust work.
+
+PR #251 established the PostgreSQL screens. PR #252 contains the B1 runner and execution card awaiting independent review.
+
+Do not change B1's frozen criteria, tuning configurations, or C++ engine to accommodate Rust development.
+
+B1 should measure the C++ state-native architecture against its approved PostgreSQL baseline.
+
+Rust/C++ comparisons form a separate research campaign with their own preregistered criteria.
+
+Do not mix their results or redefine the earlier B2 outcome.
+
+6. Comparison discipline
+
+For each Rust/C++ experiment:
+
+- Freeze the workload and acceptance criteria before the counted measurements.
+- Define precisely which guarantees are equivalent.
+- Verify both implementations against those guarantees.
+- Capture Git commit identities, compiler versions, build flags, runtime settings, hardware and storage configuration.
+- Run repeated measurements and report variance.
+- Include CPU utilization, memory consumption, WAL bytes, commit behavior, and latency—not throughput alone.
+- Preserve negative controls and fault-injection evidence.
+- Investigate unexpected advantages or regressions before drawing conclusions.
+
+Distinguish language effects from implementation effects and architectural effects.
+
+A faster result with weaker durability or recovery guarantees is not an acceptable performance win.
+
+A Rust implementation that structurally prevents classes of correctness errors may represent an architectural advantage even if its performance is similar to C++.
+
+7. Research and product development are separate
+
+SNC's original state-native computing research must remain an independent objective.
+
+The commercial-demand investigation may continue separately. It should inform potential products, not determine whether the fundamental research is worth pursuing.
+
+Likewise, the agent-runtime experiments do not redefine the mission of SNC's state-native engine.
+
+We are not authorizing a general-purpose product build, enterprise platform expansion, or feature development merely because Rust is underway.
+
+Future engineering slices still require their own scope, review and owner authorization.
+
+8. Engineering workflow
+
+Preserve the existing engineering discipline:
+
+- Corpus-first: consult existing specifications, evidence and prior research before investigating a problem.
+- Prior-art first: identify established approaches before inventing new mechanisms.
+- Always verify; never assume.
+- Fix on sight when a genuine defect is identified, within the applicable authorization.
+- Three-way independent verification for code changes and proposed correctness fixes.
+- Versioned manifests, reproducible experiments and evidence provenance.
+- No autonomous scope expansion.
+- No silent contract changes.
+
+Fable is coordinating research planning and decisions in this Claude Project. Claude PM remains the separate implementation agent.
+
+Keep their responsibilities distinct.
+
+9. What I want next
+
+Prepare a bounded SNC Rust/C++ Architectural Comparison Plan for review.
+
+The plan should establish:
+
+1. The current capability and guarantee matrix for C++ and Rust.
+2. The unresolved correctness gaps that affect comparison validity.
+3. The minimum Rust implementation increments needed for a meaningful first benchmark.
+4. A staged benchmarking methodology with explicit comparability criteria.
+5. Required hardware, workload definitions, instrumentation and evidence.
+6. Proposed ownership across engineering and QA lanes.
+7. Estimated effort and stopping conditions for each stage.
+8. Which questions require my decision before work proceeds.
+
+Do not begin additional implementation slices merely because they appear in this proposed roadmap.
+
+Where an existing authorization already covers work, identify it precisely. Where authorization is missing, mark the work as proposed.
+
+I want the plan reviewed for architectural integrity, feasibility and experimental fairness before additional commitments.
+
+10. The underlying research question
+
+We are not trying to prove that Rust is faster than C++, or that SNC must outperform PostgreSQL and Restate everywhere.
+
+We are trying to determine:
+
+What advantages, limitations and correctness challenges arise when persistent state and execution become native parts of the computing architecture rather than separate application, database and operating-system layers?
+
+The independent Rust implementation gives us another way to investigate that question.
+
+If both implementations reach the same architectural conclusions, that strengthens our confidence.
+
+If they disagree, understanding why may be even more valuable.
+
+If established infrastructure matches SNC's advantages once equivalently configured, document that result.
+
+If SNC demonstrates meaningful improvements, identify which architectural properties are responsible.
+
+This is scientific and systems-engineering research. Negative findings, unexpected behavior and unresolved results are valuable when they are reproducible and accurately characterized.
+
+The immediate deliverable is the reviewed comparison plan, not another large implementation commitment.
+
+Preserve the research already completed, continue asking fundamental architectural questions, and let the evidence determine the next experiments.
