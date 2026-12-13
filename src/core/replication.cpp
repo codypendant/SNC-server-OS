@@ -84,6 +84,7 @@ Sender::Sender(const Config& cfg) : cfg_(cfg), next_expected_(cfg.start_lsn) {
   hello_.n_shards = cfg_.n_shards;
   hello_.slot_crc = cfg_.slot_crc;
   hello_.term = cfg_.term;
+  std::memcpy(hello_.history, cfg_.history.data(), 16);
 }
 
 Sender::~Sender() {
@@ -478,8 +479,9 @@ bool Sender::read_acks(u64 now_ns) {
       in_len_ -= sizeof(a);
       if (std::memcmp(a.magic, kMagic, 8) != 0 || a.status != 0) {
         std::fprintf(stderr, "snc: standby refused shard %u (%s)\n", cfg_.shard,
-                     a.status == kRefusedTerm ? "this primary's term is older: it was replaced"
-                                              : "another space, shard count or slot map");
+                     a.status == kRefusedTerm      ? "this primary's term is older: it was replaced"
+                     : a.status == kRefusedHistory ? "it holds another history than this primary: reseed it"
+                                                   : "another space, shard count or slot map");
         if (a.status == kRefusedTerm) fenced_ = true;
         close_link(now_ns);
         retry_at_ = now_ns + 10 * kRetryNs;
@@ -664,6 +666,21 @@ void Receiver::fence(u64 new_term) {
   fencing_ = true;
 }
 
+bool Receiver::same_history(const u8* id) {
+  if (cfg_.history == nullptr) return true;
+  NodeHistory& h = *cfg_.history;
+  std::lock_guard<std::mutex> g(h.mu);
+  if (!h.known) {
+    std::memcpy(h.id.data(), id, 16);
+    h.adopt(h.id);
+    h.known = true;
+  }
+  if (std::memcmp(h.id.data(), id, 16) == 0) return true;
+  std::fprintf(stderr, "snc: standby shard %u: the primary is on another history (AFR-R-33): reseed this standby\n",
+               cfg_.shard);
+  return false;
+}
+
 bool Receiver::handshake(u64 next_lsn, u32 tail_crc) {
   Hello h;
   std::memcpy(&h, in_.data(), sizeof(h));
@@ -682,6 +699,9 @@ bool Receiver::handshake(u64 next_lsn, u32 tail_crc) {
     ++stats_.refused;
   } else if (fencing_) {
     a.status = kRefusedSpace;  // not a standby any more
+    ++stats_.refused;
+  } else if (!same_history(h.history)) {
+    a.status = kRefusedHistory;
     ++stats_.refused;
   }
   const u8* p = reinterpret_cast<const u8*>(&a);
@@ -721,6 +741,16 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
     did = true;
   }
   if (!greeted_) {
+    if (in_len_ >= 8 && std::memcmp(in_.data(), kMagic, 8) != 0) {
+      // Another protocol version: its Hello may be shorter than ours.
+      HelloAck a{};
+      std::memcpy(a.magic, kMagic, 8);
+      a.status = kRefusedSpace;
+      ++stats_.refused;
+      write_some(conn_, reinterpret_cast<const u8*>(&a), sizeof(a));
+      drop();
+      return true;
+    }
     if (in_len_ < sizeof(Hello)) return did;
     // The answer tells the primary this standby holds everything below
     // next_lsn, and the primary counts that as acknowledged (client OKs,
