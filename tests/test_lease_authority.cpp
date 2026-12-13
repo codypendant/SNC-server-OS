@@ -1166,6 +1166,214 @@ void pair() {
               "a verified one is, with no acknowledged ID again; seeds and old protocol versions refused\n");
 }
 
+
+// R-RL-2 (docs/AFR_ROLE_LOSS_R_RL2_IMPL.md): a primary records its authority at
+// its first accepted HelloAck; a start as a standby from any other role removes
+// the record first. B hands out A's blocks where a case needs it.
+Engine::Config standby_of(const std::string& d, bool init, u16 port, u64 named) {
+  Engine::Config c = config(d, init);
+  c.standby = true;
+  c.standby_host = "127.0.0.1";
+  c.replica_port = port;
+  c.lease_authority = named;
+  return c;
+}
+// p: a primary on B whose standby (in sb) connected; both record B.
+void primary_met_standby(const std::string& p, const std::string& sb) {
+  const u16 port = free_ports(30000, 34000, kShards);
+  Engine s(standby_of(sb, true, port, kOtherId));
+  s.start();
+  Primary b = start_primary(p, true, kOtherId, port, 0, 0, true);
+  CHECK(wait_verified(sb));
+  CHECK(wait_verified(p));
+  end(b, true);
+  s.stop();
+}
+std::set<ObjectID> primary_on_a(const std::string& pa) {
+  Primary q = start_primary(pa, true, kId, free_ports(34000, 38000, kShards), 0, 8, false);
+  const std::set<ObjectID> acked = acked_by(q);
+  end(q, false);
+  CHECK_EQ(acked.size(), u64{8});
+  return acked;
+}
+// d as a standby of the primary on A naming B: refused both ways.
+void standby_toward_a(const std::string& d, const std::string& pa) {
+  const u16 port = free_ports(20000, 30000, kShards);
+  Engine s(standby_of(d, false, port, kOtherId));
+  s.start();
+  CHECK(!verified(d));
+  Primary r = start_primary(pa, false, kId, port, 0, 0, true);
+  ::usleep(300000);
+  end(r, true);
+  s.stop();
+  CHECK(!verified(d));
+  CHECK(!verified(pa));  // T10: a refused HelloAck records nothing
+}
+enum class Loss { LEFT, GONE, DAMAGED };
+const char* loss_name(Loss l) { return l == Loss::LEFT ? "left" : l == Loss::GONE ? "gone" : "damaged"; }
+void lose_role(const std::string& d, Loss l) {
+  if (l == Loss::GONE) CHECK_EQ(::unlink((d + "/role").c_str()), 0);
+  if (l == Loss::DAMAGED) put(d + "/role", "garbage\n");
+}
+// d as a primary on B; with `from` B gives those blocks. -1 refused, else
+// how many of 8 new IDs are in `acked`.
+int start_on_b(const std::string& d, u64 from, const std::set<ObjectID>& acked) {
+  g_id = kOtherId;
+  const u64 next = g_next;
+  if (from != 0) g_next = from;
+  int reissued = -1;
+  try {
+    Engine::Config c = config(d, false);
+    c.lease_authority = kOtherId;
+    Engine e(c);
+    e.start();
+    reissued = 0;
+    for (int k = 0; k < 8; ++k) reissued += acked.count(good(e, static_cast<u16>(k % kShards)));
+    e.stop();
+  } catch (const std::exception& ex) {
+    std::printf("    refused: %s\n", ex.what());
+    CHECK(std::string(ex.what()).find(kUnverified) != std::string::npos);
+  }
+  g_next = std::max(g_next, next) + (u64{1} << 24);
+  g_id = kId;
+  return reissued;
+}
+// A standby start of d that dies at `point`, or aborts; returns the status.
+int standby_start_dies(const std::string& d, u8 point) {
+  std::fflush(stdout);
+  const pid_t child = ::fork();
+  CHECK(child >= 0);
+  if (child == 0) {
+    ::prctl(PR_SET_PDEATHSIG, SIGKILL);
+    Engine::Config c = standby_of(d, false, free_ports(20000, 30000, kShards), kOtherId);
+    c.debug_role_crash = point;
+    Engine s(c);
+    s.start();
+    _exit(0);
+  }
+  int st = 0;
+  CHECK_EQ(::waitpid(child, &st, 0), child);
+  return st;
+}
+
+void role_loss() {
+  // T1 RL-A: a primary on B that met its standby, then a standby toward A
+  // naming B, role left, lost or damaged: refused, no ID of A's again.
+  for (const Loss l : {Loss::LEFT, Loss::GONE, Loss::DAMAGED}) {
+    const std::string p = tmp(), sb = tmp(), pa = tmp();
+    primary_met_standby(p, sb);
+    const u64 a_next = g_next;
+    const std::set<ObjectID> acked = primary_on_a(pa);
+    standby_toward_a(p, pa);
+    lose_role(p, l);
+    std::printf("  T1 RL-A, role %s:\n", loss_name(l));
+    CHECK_EQ(start_on_b(p, a_next, acked), -1);
+    rm(p), rm(sb), rm(pa);
+  }
+  // T2 the recovery: the same primary, no standby period, role lost or
+  // damaged: starts through the barrier. T3: one that never met a standby
+  // stays refused.
+  for (const Loss l : {Loss::GONE, Loss::DAMAGED}) {
+    const std::string p = tmp(), sb = tmp(), q = tmp();
+    primary_met_standby(p, sb);
+    lose_role(p, l);
+    CHECK_EQ(start_on_b(p, 0, {}), 0);
+    CHECK(slurp(p + "/role") == "primary\n");
+    Primary q0 = start_primary(q, true, kOtherId, free_ports(34000, 38000, kShards), 0, 0, false);
+    (void)acked_by(q0);
+    end(q0, false);
+    CHECK(!verified(q));
+    lose_role(q, l);
+    std::printf("  T3 never met a standby, role %s:\n", loss_name(l));
+    CHECK_EQ(start_on_b(q, 0, {}), -1);
+    std::printf("  T2 met its standby, role %s: started\n", loss_name(l));
+    rm(p), rm(sb), rm(q);
+  }
+  // T4 a crash after the removal, before role "standby": the old role holds;
+  // an ordinary primary restart. T5 a crash after role "standby": no record,
+  // refused as a primary.
+  {
+    const std::string p = tmp(), sb = tmp();
+    primary_met_standby(p, sb);
+    const int st = standby_start_dies(p, 1);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 9);
+    CHECK(slurp(p + "/role") == "primary\n");
+    CHECK(!verified(p));
+    CHECK_EQ(start_on_b(p, 0, {}), 0);
+    std::printf("  T4 crash before role standby: role primary, no record, restarted as a primary\n");
+    const int st2 = standby_start_dies(p, 2);
+    CHECK(WIFEXITED(st2) && WEXITSTATUS(st2) == 9);
+    CHECK(slurp(p + "/role") == "standby\n");
+    CHECK(!verified(p));
+    std::printf("  T5 crash after role standby:\n");
+    CHECK_EQ(start_on_b(p, 0, {}), -1);
+    rm(p), rm(sb);
+  }
+  // T6 the same crashes from a missing or malformed role: never a primary.
+  for (const Loss l : {Loss::GONE, Loss::DAMAGED}) {
+    for (const u8 point : {u8{1}, u8{2}}) {
+      const std::string p = tmp(), sb = tmp();
+      primary_met_standby(p, sb);
+      lose_role(p, l);
+      const int st = standby_start_dies(p, point);
+      CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 9);
+      CHECK(!verified(p));
+      std::printf("  T6 role %s, crash %u:\n", loss_name(l), point);
+      CHECK_EQ(start_on_b(p, 0, {}), -1);
+      rm(p), rm(sb);
+    }
+  }
+  // T7 the removal fails: the start stops, the role is unchanged.
+  {
+    const std::string p = tmp(), sb = tmp();
+    primary_met_standby(p, sb);
+    CHECK_EQ(::unlink((p + "/lease_authority").c_str()), 0);
+    CHECK_EQ(::mkdir((p + "/lease_authority").c_str(), 0755), 0);
+    put(p + "/lease_authority/x", "x");
+    const int st = standby_start_dies(p, 0);
+    CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT);
+    CHECK(slurp(p + "/role") == "primary\n");
+    std::printf("  T7 removal fails: start aborted, role primary\n");
+    rm(p), rm(sb);
+  }
+  // T8 a standby restarted as a standby keeps its record and starts as a
+  // primary. T9 the former primary then rejoins it: no record until the
+  // handshake, then recorded again.
+  {
+    const std::string p = tmp(), sb = tmp();
+    primary_met_standby(p, sb);
+    { Engine s(standby_of(sb, false, free_ports(20000, 30000, kShards), kOtherId)); s.start(); s.stop(); }
+    CHECK(verified(sb));
+    const u16 port = free_ports(30000, 34000, kShards);
+    Engine s(standby_of(p, false, port, kOtherId));
+    s.start();
+    CHECK(!verified(p));
+    std::fflush(stdout);
+    const pid_t child = ::fork();
+    CHECK(child >= 0);
+    if (child == 0) {
+      ::prctl(PR_SET_PDEATHSIG, SIGKILL);
+      g_id = kOtherId;
+      Engine::Config c = config(sb, false);
+      c.lease_authority = kOtherId;
+      c.replica_host = "127.0.0.1";
+      c.replica_port = port;
+      c.replica_sync = false;
+      Engine e(c);
+      e.start();
+      while (true) ::pause();
+    }
+    CHECK(wait_verified(p));
+    ::kill(child, SIGKILL);
+    int st = 0;
+    CHECK_EQ(::waitpid(child, &st, 0), child);
+    s.stop();
+    std::printf("  T8 standby restarted keeps its record, starts as a primary; T9 the old primary rejoins: "
+                "recorded only at the handshake\n");
+    rm(p), rm(sb);
+  }
+  std::printf("role_loss: R-RL-2 T1-T10 hold\n");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1181,6 +1389,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "two_authorities") two_authorities();
   if (only.empty() || only == "identity") identity();
   if (only.empty() || only == "pair") pair();
+  if (only.empty() || only == "role_loss") role_loss();
   std::printf("test_lease_authority: OK\n");
   return 0;
 }

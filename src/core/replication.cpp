@@ -491,6 +491,13 @@ bool Sender::read_acks(u64 now_ns) {
         retry_at_ = now_ns + 10 * kRetryNs;
         return advanced;
       }
+      if (cfg_.authority != nullptr) {
+        std::lock_guard<std::mutex> g(cfg_.authority->mu);
+        if (!cfg_.authority->established) {
+          cfg_.authority->establish();
+          cfg_.authority->established = true;
+        }
+      }
       verify_ack_ = 0;
       link_acked_ = 0;
       // Below what this primary already counted as acknowledged: the

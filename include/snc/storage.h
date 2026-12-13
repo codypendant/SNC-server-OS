@@ -69,6 +69,7 @@ extern void (*g_debug_write_history)();  // tests only: runs first in write_hist
 enum class AuthorityRead { MISSING, OK, DAMAGED };
 AuthorityRead read_lease_authority(const std::string& data_dir, u64& out);
 void write_lease_authority(const std::string& data_dir, u64 id);
+void remove_lease_authority(const std::string& data_dir);
 
 // ---- Manifest -------------------------------------------------------------------
 
