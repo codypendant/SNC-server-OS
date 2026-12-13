@@ -3,7 +3,7 @@
 Record: pasted by cody 2026-12-13 01:29 UTC, verbatim below. This review is not cody's approval of B1 closure.
 Actions taken: #273 merged at reviewed head 7feddd4 (59377a1); #274 corrected (#269 note now names
 `--lease-authority HEX` for static multi-group configurations). B1 stays open and the C++ pin stays in place until
-cody explicitly approves closure.
+cody explicitly approves closure (approved 2026-12-13 01:29:39 UTC: `TRACK_B_B1_Closure_Owner_Decision.md`).
 
 ---
 

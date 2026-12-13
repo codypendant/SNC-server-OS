@@ -1,8 +1,9 @@
-# Post-B1 C++ integration plan (PROPOSED)
+# Post-B1 C++ integration plan
 
-**Status: PROPOSED.** Nothing here starts before cody approves B1 closure (`TRACK_B_B1_Closure_Record.md`), which
-lifts the C++ benchmark pin. Codex's final assessment (2026-12-12) sets the priority: correctness closure, not
-another performance campaign; no optimization or scope expansion.
+**Status: order ACCEPTED by Codex (2026-12-13); may start.** cody approved B1 closure on 2026-12-13 01:29:39 UTC
+(`TRACK_B_B1_Closure_Owner_Decision.md`), which lifted the C++ benchmark pin. Each PR is integrated by the thread that
+owns it, one at a time, under the gates below. Codex's final assessment (2026-12-12) sets the priority: correctness
+closure, not another performance campaign; no optimization or scope expansion.
 
 ## 1. Order
 One PR at a time onto the real integration head (main after the previous merge):

@@ -1,8 +1,9 @@
-# Track B B1 closure record (PROPOSED, for cody's approval)
+# Track B B1 closure record (CLOSED)
 
-**Status: PROPOSED. B1 is not closed until cody approves this record explicitly.** The C++ benchmark pin (the engine
-is frozen at the B1 commit) lifts only on that approval. Codex's final assessment of 2026-12-12
-(`TRACK_B_B1_Codex_Final_Assessment.md`) asked for this record.
+**Status: CLOSED.** cody approved closure on 2026-12-13 01:29:39 UTC ("Yes, I approve.",
+`TRACK_B_B1_Closure_Owner_Decision.md`) after Codex recommended it (`TRACK_B_B1_Codex_Final_Review_273_274.md`). The
+C++ benchmark pin is lifted. Codex's final assessment of 2026-12-12 (`TRACK_B_B1_Codex_Final_Assessment.md`) asked
+for this record.
 
 ## 1. Classification
 **B1: QUALIFIED NARROW — numerical PASS thresholds exceeded** (Codex, 2026-12-12). The frozen PostgreSQL rule
@@ -66,7 +67,7 @@ probes and probe reads within 3% of B. Failed and passing runs are all kept.
 - As Codex states: the results do not establish that SNC is universally faster than PostgreSQL, production-ready, or
   conformant to the full durability contract.
 
-## 7. Approval asked of cody
+## 7. Approval asked of cody (given 2026-12-13 01:29:39 UTC)
 Approve formal B1 closure on this record. On approval: B1 is closed, the C++ benchmark pin lifts, and the post-B1
-integration plan (`POST_B1_CXX_INTEGRATION_PLAN.md`, PROPOSED) can start under its own gates. No other change
+integration plan (`POST_B1_CXX_INTEGRATION_PLAN.md`) can start under its own gates. No other change
 follows from the approval.
