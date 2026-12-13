@@ -273,10 +273,10 @@ class Cluster:
                            (["--placement-v2"] if self.v2 else []) + ["init", "--nodes", node_list,
                             "--groups", groups_arg], capture_output=True, text=True)
         assert r.returncode == 0, r.stdout + r.stderr
-        # Every node of a cluster of two or more groups names its one lease
-        # authority (docs/AFR_LEASE_REUSE.md 7.7).
+        # Every replicated node names its lease authority
+        # (docs/AFR_LEASE_REUSE.md 7.7, 7.8).
         self.lease_authority = None
-        if groups > 1 and self.bin == BUILD:
+        if self.bin == BUILD:
             r = subprocess.run([f"{self.bin}/snc_ctl", "--control", self.control, "lease-authority"],
                                capture_output=True, text=True)
             assert r.returncode == 0, r.stdout + r.stderr

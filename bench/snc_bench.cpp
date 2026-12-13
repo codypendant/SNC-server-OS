@@ -10,11 +10,11 @@
 //                  [--data-dir DIR] [--group-commit-us N] [--no-direct] [--no-sync]
 //                  [--no-checkpoint] [--io-yield-us N] [--io-cpus 3] [--no-prefetch] [--no-batch]
 //                  [--pages 4k|thp|hugetlb] [--no-restart]
-//                  [--replica-of HOST:PORT [--async-replica] --leases HOST:PORT,...]
+//                  [--replica-of HOST:PORT [--async-replica] --leases HOST:PORT,... --lease-authority ID]
 //
 // With --replica-of the space ships its WAL to a standby (docs/REPLICATION.md)
 // started as: snc_server --shards N --standby PORT --data-dir DIR
-//             --space-uuid 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a --leases HOST:PORT,...
+//             --space-uuid 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a --leases HOST:PORT,... --lease-authority ID
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -67,6 +67,7 @@ struct Args {
   u16 replica_port = 0;
   bool replica_sync = true;
   control::Members leases;
+  u64 lease_authority = 0;
 };
 
 struct ShardDriver {
@@ -299,6 +300,7 @@ Args parse(int argc, char** argv) {
         std::exit(2);
       }
     }
+    else if (k == "--lease-authority") a.lease_authority = std::strtoull(val(), nullptr, 16);
     else if (k == "--pages") {
       std::string v = val();
       if (v == "4k") a.pages = PageMode::SMALL;
@@ -370,6 +372,7 @@ int main(int argc, char** argv) {
     cfg.replica_port = args.replica_port;
     cfg.replica_sync = args.replica_sync;
     cfg.replica_timeout_ms = 0;  // a lost standby should show, not be skipped
+    cfg.lease_authority = args.lease_authority;
     if (!args.leases.empty())
       cfg.lease_blocks = [ms = args.leases](u64 want, u64& lo, u64& hi, u64& authority) {
         return control::take_leases(ms, want, lo, hi, authority);

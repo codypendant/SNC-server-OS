@@ -189,6 +189,7 @@ def run(variant):
     try:
         procs.append(af.Proc(witness_state.lease_authority(BUILD, str(lport), f"{work}/lease")))
         assert af.wait_port(lport)
+        common += ["--lease-authority", witness_state.authority_id(BUILD, lport)]
         S = start(s_args, s_adm)
         P = start(p_args, p_adm)
         args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")

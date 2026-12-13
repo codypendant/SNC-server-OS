@@ -699,8 +699,12 @@ void Engine::start_() {
     state_->serving = true;
     return;
   }
-  if (!cfg_.lease_blocks && (!cfg_.replica_host.empty() || cfg_.standby)) {
-    throw std::runtime_error("a replicated node mints only from lease blocks, and none are configured");
+  // Both members must name it: a standby promoted on another authority
+  // reissues IDs its primary acknowledged and never sent (L1-E). So must a
+  // seed source that mints from blocks.
+  if ((!cfg_.lease_blocks || cfg_.lease_authority == 0) &&
+      (!cfg_.replica_host.empty() || cfg_.standby || (cfg_.seed_port != 0 && cfg_.lease_blocks))) {
+    throw std::runtime_error("a replicated node mints only from lease blocks of its named lease authority");
   }
   recover();
   // Follow-ups were held while shards recovered: one shard's would otherwise
@@ -977,6 +981,14 @@ void Engine::recover() {
     recovery_.fresh = true;
   }
   sb_ = *sb;
+  // A standby binds its directory to the authority it names, so a later
+  // start as primary (restarted without --standby) takes no other.
+  if (standby_()) {
+    if (sb_.lease_authority != 0 && sb_.lease_authority != cfg_.lease_authority) {
+      throw std::runtime_error("the lease authority is not the one this directory took blocks from");
+    }
+    sb_.lease_authority = cfg_.lease_authority;
+  }
   if (!recovery_.fresh) publish_sb_();  // as on disk (a fresh one is published once written)
   std::memcpy(uuid_.data(), sb_.space_uuid, 16);
 
@@ -1016,6 +1028,9 @@ void Engine::recover() {
   if (!standby_()) {
     after_barrier = role == DirRole::STANDBY || role == DirRole::MALFORMED ||
                     (role == DirRole::MISSING && (sb_.flags & kSbRoleTracked)) || legacy;
+    if (after_barrier && cfg_.lease_blocks && cfg_.lease_authority == 0 && sb_.lease_authority == 0) {
+      throw std::runtime_error("this data directory was a standby's: name its lease authority to start it as a primary");
+    }
     if (after_barrier) {
       std::fprintf(stderr, "snc: data directory role %s: start barrier before serving\n", role_name(role));
       if (cfg_.placement_sync && !cfg_.cluster.empty()) {

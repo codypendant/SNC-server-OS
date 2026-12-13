@@ -61,16 +61,18 @@ def run(case, port, seconds):
                            "--id", "0", "--peers", f"127.0.0.1:{lport}", "--new-state", "1"],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_port(lport)
+    la = ["--lease-authority", subprocess.run([f"{BUILD}/snc_ctl", "--control", f"127.0.0.1:{lport}", "lease-authority"],
+                                              capture_output=True, text=True, check=True).stdout.strip()]
     ids = f"{WORK}/ids"
     sb = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "2,2", "--port", str(s_cli), "--standby", str(repl),
          "--data-dir", f"{WORK}/s", "--space-uuid", UUID, "--standby-reads", "200",
-         "--leases", f"127.0.0.1:{lport}"],
+         "--leases", f"127.0.0.1:{lport}"] + la,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_port(s_cli)
     prim = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "0,1", "--port", str(p_cli), "--data-dir", f"{WORK}/p",
-         "--space-uuid", UUID, "--replica-of", f"127.0.0.1:{repl}", "--leases", f"127.0.0.1:{lport}"],
+         "--space-uuid", UUID, "--replica-of", f"127.0.0.1:{repl}", "--leases", f"127.0.0.1:{lport}"] + la,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_port(p_cli)
     # Create the accounts (and the ID list) through the primary.

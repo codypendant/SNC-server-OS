@@ -66,6 +66,7 @@ def scenario_durable():
     p_cli, s_cli, repl, p_adm, s_adm, leases = af.free_ports(6)
     common = ["--space-uuid", "a1" * 16, "--objects", "10000", "--shards", "2", "--leases", f"127.0.0.1:{leases}"]
     procs = [af.Proc(witness_state.lease_authority(BUILD, leases, f"{work}/leases.state"))]
+    common += ["--lease-authority", witness_state.authority_id(BUILD, leases)]
     sb = af.Proc([f"{BUILD}/snc_server", "--port", str(s_cli), "--data-dir", f"{work}/s", "--admin-port", str(s_adm),
                   "--standby", str(repl)] + common)
     procs.append(sb)

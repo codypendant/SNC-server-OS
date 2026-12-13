@@ -470,7 +470,7 @@ Migration rule (fail-closed):
   [FACT-RUN, review A2]. Rule: upgrade every witness before any node runs the new binary, and never run an old one
   after.
 - A seed (reseed, `--rejoin`) does not carry the ID: a seeded standby's directory reads as pre-identity until its
-  first block. A multi-group node is still bound by its configured ID; a pair adopts under the below-used check.
+  first block. Every replicated node is bound by its configured ID (7.8).
 - An old binary reading a new directory ignores the field; written back by it, the field reads 0 and the next
   new binary adopts again under the below-used check.
 - Replacing the authority on purpose is not supported in place: a new authority means new data directories (or a
@@ -497,14 +497,73 @@ the ID at start; recording it at promotion; configured-ID check; directory-ID ch
 
 Unresolved / open:
 - Rollback of the named authority with no evidence above the block in the directory (as before; F9 is the guard).
-- `bench/lab/lab.py` multi-group clusters (Profile B) start nodes without `--lease-authority` and are now refused;
-  its command lines are pinned by the lab guard, so the change is left for a separate, reviewed step.
+- `bench/lab/lab.py`: fixed in 7.8.
 - `experiments/afr_lease_reuse/repro.cpp` (recorded evidence, not built by CMake) uses the old 3-argument
   `lease_blocks` and no longer compiles against this engine; it is left as recorded.
 - `test_s1` failed once in a full `-j4` run on a port collision (`bind ... Address already in use`) and passed when
   rerun; it leaves its processes behind when it fails that way (pre-existing).
-- A single-group cluster and a replicated pair may omit `--lease-authority`; they are then bound to whichever ID
-  their directory first records (no slot can move to another group, so two authorities cannot both mint for it).
+- ~~A replicated pair may omit `--lease-authority`~~: wrong, see 7.8 (L1-E). A standalone node and an unreplicated
+  single-group member still may; nothing else mints for their slots.
+
+### 7.8 Both members of a pair name the authority (L1-E)
+
+Codex (re-review of #269 at 68b9ec2, finding L1-E, a code-level hypothesis): a single replicated pair was not
+required to name its authority, and a seed does not carry it, so a standby whose configuration and directory name
+none is promoted by whichever authority answers. If that is another authority whose counter overlaps the
+primary's, the standby mints IDs the primary acknowledged and never replicated.
+
+Reproduction [FACT-RUN, 68b9ec2 plus the test only]:
+- Real processes (two lone `snc_witness` authorities): an async primary on A acknowledged 16 creates with its
+  standby down; the standby, started on B and promoted, minted 16 IDs, all 16 among the acknowledged ones. With the
+  standby on A: 0.
+- Engine (`test_lease_authority pair`, forked primary, async replica to a port nobody serves): 8 of 8 reissued.
+  Not run: Codex's exact variant (a seeded standby missing only the last writes); its cause is the same.
+
+Fix [FACT-SRC]:
+- Every replicated node (`--replica-of`, or `--standby`), and a seed source that mints from blocks (`--seed-port`),
+  is refused at start without a named authority, as a multi-group member already was. The configured ID is then
+  checked against every block, at start as primary and at promotion (7.7).
+- A standby records the ID it names in its superblock at every start, and refuses to start naming another. So its
+  directory, restarted as a primary (without `--standby`, which `snc_server` documents as a way to promote), named
+  or not, takes no block from any other authority.
+- A directory last a standby's that recorded none (from before this change) does not start as a primary without a
+  named authority.
+- No wire or on-disk format change (the superblock field is 7.7's).
+
+Tests [FACT-RUN]: `test_lease_authority pair`:
+- a standby naming none is refused at start;
+- named A while B answers, its promotion is refused with term 0;
+- its directory (recording A) restarted as a primary unnamed, as a primary naming B, or as a standby naming B:
+  refused;
+- a pre-identity standby directory started as a primary unnamed: refused;
+- a seed source naming none: refused;
+- on A, no acknowledged ID is issued again.
+
+Each check removed in turn fails it: the replicated-node start check (the standby starts and 8 of 8 are reissued),
+the standby's record, its mismatch check, the former-standby check, the seed-source check. `test_lease_witness`
+repeats the pair with real processes (refused at start; promotion refused with role still `s`; the directory
+restarted as a primary on B refused; on A, none reissued). The reproduction script now stops at the standby's start
+("a replicated node mints only from lease blocks of its named lease authority").
+
+Review (three reviewers, told to break it), first round on the start check alone: a standby restarted as a plain
+primary on another authority reissued 16 of 16 [FACT-RUN]; fixed by the record above. Also confirmed: refused
+starts leave the directory byte-identical (SHA-256), apart from the other authority's counter moving on.
+
+Residual [FACT-RUN]: the members are configured, not compared. A primary naming A and a standby that names B from
+its first start (and takes blocks from B) is a configuration error that still reissues (8 of 8 in `pair`, printed,
+not asserted; 16 of 16 with real processes, sync or async). Closing it needs the members to compare IDs: the ID
+carried by the seed or the replication handshake and checked by the standby (Codex's other option), a wire change,
+not built, for cody to decide. AFR-G-01 is unchanged; the rollback protections are unchanged. Old binaries do not
+know the flag and enforce nothing (mixed-version pairs stay exposed). In-memory nodes cannot replicate or be
+promoted, so they are not checked. A directory written before 7.7 (a former primary's, `lease_authority` 0) restarted
+as a standby records the ID it names without proof; its promotion still meets the below-used and replicated-ID
+checks. A copied authority state file (same ID, overlapping counter) stays undetected (F9, 7.7).
+
+Cost: every test, bench script and experiment that starts a replicated node passes `--lease-authority` (read with
+`snc_ctl --control ... lease-authority`); where a standby used to start before its witness, the witness now starts
+first (it learns the space only from a serving primary, so it promotes nothing earlier). `bench/lab/lab.py` reads the
+ID after `snc_ctl init` and passes it to every node (`test_lab_witness_guard` failed without it); its P2 diagnostic
+pair has no lease source at all (since L1) and stays open.
 
 ## 8. What was run and what was read
 

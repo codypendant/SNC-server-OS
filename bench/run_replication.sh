@@ -23,11 +23,12 @@ for rep in $(seq 1 "$reps"); do
           --new-state 1 > "$work/w.log" 2>&1 &
         lw=$!
         sleep 0.5
+        la=$(build/snc_ctl --control 127.0.0.1:$lport lease-authority)
         build/snc_server --shards 2 --cpus 2,3 --port 29000 --standby $port \
-          --data-dir "$work/s" --space-uuid $uuid --leases 127.0.0.1:$lport > "$work/s.log" 2>&1 &
+          --data-dir "$work/s" --space-uuid $uuid --leases 127.0.0.1:$lport --lease-authority $la > "$work/s.log" 2>&1 &
         sb=$!
         sleep 0.5
-        extra=(--replica-of 127.0.0.1:$port --leases 127.0.0.1:$lport)
+        extra=(--replica-of 127.0.0.1:$port --leases 127.0.0.1:$lport --lease-authority $la)
         [ "$mode" = async ] && extra+=(--async-replica)
       fi
       out=$(build/snc_bench --shards 2 --seconds 5 --remote 0 $flags --depth 256 \

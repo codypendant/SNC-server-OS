@@ -63,7 +63,9 @@ def snc_run(a, mode, port):
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         procs.append(lw)
         wait_port(port + 300)
-        leases = ["--leases", f"127.0.0.1:{port + 300}"]
+        authority = subprocess.run([os.path.join(a.build, "snc_ctl"), "--control", f"127.0.0.1:{port + 300}",
+                                    "lease-authority"], capture_output=True, text=True, check=True).stdout.strip()
+        leases = ["--leases", f"127.0.0.1:{port + 300}", "--lease-authority", authority]
         sb = subprocess.Popen([os.path.join(a.build, "snc_server"),
                                "--cpus", ",".join([a.replica_cpus] * 2),
                                "--port", str(port + 100), "--standby", str(port + 200),

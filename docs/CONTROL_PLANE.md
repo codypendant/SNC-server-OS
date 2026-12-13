@@ -251,7 +251,8 @@ from blocks: a node of a multi-group cluster is refused, on disk or in
 memory, since its slots can move to a group minting from the same counter.
 The authority has an identity (body `next N id X`; `LEASES TAKE` answers
 `BLOCK lo hi X`, `LEASES ID` answers `ID X`), recorded in the superblock
-(`lease_authority`) with the first block; a multi-group cluster names it
+(`lease_authority`) with the first block; every replicated node and every
+member of a multi-group cluster names it
 (`--lease-authority`), and a block from another refuses the start or the
 promotion (`docs/AFR_LEASE_REUSE.md` 7.7). The identity does not detect a
 rollback of the authority's state.

@@ -709,6 +709,7 @@ Engine::Config standby_config(const std::string& dir, bool standby) {
   c.standby = standby;
   c.standby_host = "127.0.0.1";
   c.replica_port = standby_port();
+  c.lease_authority = 1;
   c.lease_blocks = [](u64, u64& lo, u64& hi, u64& authority) {
     authority = 1;
     lo = g_next_block;

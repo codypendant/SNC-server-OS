@@ -202,7 +202,8 @@ def l1_defaults(work):
                              "--admin-port", admin, "--seed-port", seed])
         pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1])
         pr.start("standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/s", "--port", sdata,
-                             "--standby", repl, "--leases", f"127.0.0.1:{w}"])
+                             "--standby", repl, "--leases", f"127.0.0.1:{w}",
+                             "--lease-authority", witness_state.authority_id(BUILD, w)])
         expect_bound([data, admin, seed], "127.0.0.1", "primary data/admin/seed")
         expect_bound([sdata, repl], "127.0.0.1", "standby data/replication")
         # A cluster member (in memory, so links open at once): node links.
@@ -234,7 +235,7 @@ def l2_explicit(work):
                              "--host", "0.0.0.0"])
         pr.start("standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/s", "--port", sdata,
                              "--standby", repl, "--host", "0.0.0.0", "--standby-host", "127.0.0.1",
-                             "--leases", f"127.0.0.1:{w}"])
+                             "--leases", f"127.0.0.1:{w}", "--lease-authority", witness_state.authority_id(BUILD, w)])
         expect_bound([data, admin, seed], "0.0.0.0", "primary with --host 0.0.0.0")
         expect_bound([sdata], "0.0.0.0", "standby data with --host 0.0.0.0")
         expect_bound([repl], "127.0.0.1", "standby replication with --standby-host 127.0.0.1")

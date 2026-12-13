@@ -3,6 +3,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <set>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -111,7 +112,7 @@ bool start_refused(const Engine::Config& c, const char* what, const char* why) {
     return std::string(ex.what()).find(why) != std::string::npos;
   }
 }
-const char* kNoAuthority = "none are configured";
+const char* kNoAuthority = "of its named lease authority";
 const char* kUsedBlocks = "minted from lease blocks";
 const char* kNoBlock = "no mint lease block";
 const char* kBelow = "below one this directory used";
@@ -298,6 +299,7 @@ Engine::Config standby(const std::string& d, bool init, u16 port) {
   c.standby = true;
   c.standby_host = "127.0.0.1";
   c.replica_port = port;
+  c.lease_authority = kId;
   return c;
 }
 void promotion() {
@@ -369,6 +371,7 @@ void promotion_in_block() {
     c.replica_host = "127.0.0.1";
     c.replica_port = port;
     c.replica_sync = true;
+    c.lease_authority = kId;
     c.lease_blocks = [primary_block](u64, u64& lo, u64& hi, u64& authority) {
       authority = kId;
       lo = primary_block;
@@ -620,11 +623,9 @@ void identity() {
   set_authority(sd, kId);
   g_id = kOtherId;
   {
-    Engine e(standby(sd, false, port));
-    e.start();
-    CHECK(promote_refused(e, "directory holds another authority", kNotDirs));
-    CHECK_EQ(e.term(), 0u);
-    e.stop();
+    Engine::Config c = standby(sd, false, port);
+    c.lease_authority = kOtherId;
+    CHECK(start_refused(c, "standby whose directory holds another authority", kNotDirs));
   }
   set_authority(sd, 0);
   {
@@ -653,6 +654,120 @@ void identity() {
   std::printf("identity: another, replaced or unnamed authority refused at start and promotion; rollback still by evidence\n");
 }
 
+// L1-E: one replicated pair, its members on two authorities that both start
+// at 2^32. The primary acknowledges creates its async standby never
+// receives; the standby is promoted on its own authority. Every replicated
+// node names the authority, so that standby is refused.
+int reissued_after_promotion(const Engine::Config& c, const std::set<ObjectID>& acked, const char* what) {
+  int reissued = 0;
+  Engine s(c);
+  s.start();
+  (void)s.promote();
+  for (int k = 0; k < 8; ++k) reissued += acked.count(good(s, static_cast<u16>(k % kShards)));
+  s.stop();
+  std::printf("  %s: promoted, %d of 8 new IDs were acknowledged by the old primary\n", what, reissued);
+  return reissued;
+}
+void pair() {
+  const std::string pd = tmp();
+  const u16 port = free_ports(20000, 30000, 1);
+  const u16 nowhere = free_ports(30000, 40000, 1);
+  std::fflush(stdout);
+  int fds[2];
+  CHECK(::pipe(fds) == 0);
+  g_next = kFirstBlockLease;
+  const pid_t child = ::fork();
+  CHECK(child >= 0);
+  if (child == 0) {
+    Engine::Config c = config(pd, true);
+    c.lease_authority = kId;
+    c.replica_host = "127.0.0.1";
+    c.replica_port = nowhere;
+    c.replica_sync = false;
+    Engine p(c);
+    p.start();
+    for (int k = 0; k < 8; ++k) {
+      const ObjectID id = good(p, static_cast<u16>(k % kShards));
+      (void)!::write(fds[1], &id, sizeof id);
+    }
+    p.stop();
+    _exit(0);
+  }
+  ::close(fds[1]);
+  std::set<ObjectID> acked;
+  ObjectID id;
+  while (::read(fds[0], &id, sizeof id) == static_cast<ssize_t>(sizeof id)) acked.insert(id);
+  ::close(fds[0]);
+  int st = 0;
+  CHECK_EQ(::waitpid(child, &st, 0), child);
+  CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+  CHECK_EQ(acked.size(), u64{8});
+
+  // The standby's own authority B, fresh: it starts at 2^32 again.
+  g_id = kOtherId;
+  for (const u64 named : {u64{0}, kOtherId}) {
+    const std::string sd = tmp();
+    g_next = kFirstBlockLease;
+    Engine::Config c = standby(sd, true, port);
+    c.lease_authority = named;
+    if (named == 0) {
+      if (!start_refused(c, "standby naming no authority", kNoAuthority)) {
+        CHECK_EQ(reissued_after_promotion(c, acked, "standby naming no authority"), 0);
+      }
+    } else {
+      // Residual (docs/AFR_LEASE_REUSE.md 7.8): members configured with
+      // different IDs; nothing on the wire compares them.
+      (void)reissued_after_promotion(c, acked, "residual, the standby names B and the primary A");
+    }
+    rm(sd);
+  }
+  // Named A, but B answers: the promotion is refused, the term stays.
+  {
+    const std::string sd = tmp();
+    g_next = kFirstBlockLease;
+    Engine e(standby(sd, true, port));
+    e.start();
+    CHECK(promote_refused(e, "standby names A, B answers", kNotNamed));
+    CHECK_EQ(e.term(), 0u);
+    e.stop();
+    CHECK_EQ(read_superblock(sd)->term, 0u);
+    // The standby recorded A: restarted as a primary (without --standby),
+    // named or not, or as a standby naming B, B is refused.
+    CHECK_EQ(read_superblock(sd)->lease_authority, kId);
+    CHECK(start_refused(config(sd, false), "the standby's directory as a primary, B answers", kNotDirs));
+    Engine::Config named_b = config(sd, false);
+    named_b.lease_authority = kOtherId;
+    CHECK(start_refused(named_b, "the standby's directory as a primary naming B", kNotDirs));
+    Engine::Config standby_b = standby(sd, false, port);
+    standby_b.lease_authority = kOtherId;
+    CHECK(start_refused(standby_b, "the standby's directory as a standby naming B", kNotDirs));
+    // A standby's directory from before it recorded one names its authority.
+    set_authority(sd, 0);
+    CHECK(start_refused(config(sd, false), "a pre-identity standby's directory as a primary, unnamed",
+                        "was a standby's"));
+    rm(sd);
+  }
+  // A seed source minting from blocks names its authority too.
+  {
+    const std::string sd = tmp();
+    Engine::Config c = config(sd, true);
+    c.seed_port = port;
+    CHECK(start_refused(c, "a seed source naming no authority", kNoAuthority));
+    rm(sd);
+  }
+  // On A, the one both name: a block above the primary's.
+  g_id = kId;
+  g_next = kFirstBlockLease + 65536;  // A gave the primary (in the child) its first block
+  {
+    const std::string sd = tmp();
+    CHECK_EQ(reissued_after_promotion(standby(sd, true, port), acked, "standby on A"), 0);
+    rm(sd);
+  }
+  g_next = kFirstBlockLease + (u64{1} << 26);
+  rm(pd);
+  std::printf("pair: a standby naming no authority, or another than the one answering, is refused\n");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -667,6 +782,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "cluster") cluster();
   if (only.empty() || only == "two_authorities") two_authorities();
   if (only.empty() || only == "identity") identity();
+  if (only.empty() || only == "pair") pair();
   std::printf("test_lease_authority: OK\n");
   return 0;
 }

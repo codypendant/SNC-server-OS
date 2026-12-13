@@ -96,9 +96,9 @@
 // member of a multi-group --cluster needs one of the two;
 // docs/AFR_LEASE_REUSE.md 7.4, 7.6). --lease-authority (hex, from
 // `snc_ctl --control ... lease-authority`) names the cluster's one lease
-// authority: required in a cluster of two or more groups, refused blocks
-// from any other (7.7). --standby-reads lets a standby
-// serve reads under leases from its sync primary (E_STALE without one).
+// authority: required on a replicated node and in a cluster of two or more
+// groups; blocks from any other are refused (7.7, 7.8). --standby-reads lets
+// a standby serve reads under leases from its sync primary (E_STALE without one).
 // --rejoin (with --space-uuid): a node started as primary first asks the
 // other node of its pair; if that one is now the primary, the node moves
 // its data directory aside (DIR.stale-TIME) and starts as that primary's

@@ -45,6 +45,13 @@ def leases(adm):
     return (int(m[1]), int(m[2])) if m else None
 
 
+def create_id(cli):
+    args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
+    st, _, oid, _ = fc.request(cli, 2, fc.ACCOUNT, b"\0" * 16, args)
+    assert st == fc.OK, st
+    return bytes(oid)
+
+
 def create(cli):
     args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
     st, _, oid, _ = fc.request(cli, 2, fc.ACCOUNT, b"\0" * 16, args)  # kind 2: CREATE
@@ -89,6 +96,7 @@ def main():
         for i in range(3):
             start_witness(i)
         ident = authority_id(BUILD, wit[0])
+        common += ["--lease-authority", ident]
         sb = start("s", ["--port", s_cli, "--admin-port", s_adm, "--standby", repl])
         assert af.wait_port(s_adm), sb.text()
         assert leases(s_adm) == (0, 0), "a standby took a block"
@@ -149,8 +157,10 @@ def main():
             os.unlink(f"{work}/w{i}")
             start_witness(i)
         assert authority_id(BUILD, wit[0]) != ident
+        refused(start("s", ["--port", s_cli, "--admin-port", s_adm]), "not the one this cluster names")
+        common[-1] = authority_id(BUILD, wit[0])
         refused(start("s", ["--port", s_cli, "--admin-port", s_adm]), "not the one this directory took blocks from")
-        print("  fresh witnesses: another identity; the start is refused")
+        print("  fresh witnesses: another identity; the start is refused, named or not by the configuration")
         two_lone_authorities(work, procs)
         print("test_lease_witness: ok")
     finally:
@@ -193,6 +203,45 @@ def two_lone_authorities(work, procs):
     b = node(1, c1, wa, ida)
     assert af.wait_port(c1), b.text()
     print("  two lone authorities: group 1 on the other one, or naming none, refused; on the named one it starts")
+
+    # L1-E: one async pair. The primary on A acknowledges creates its standby
+    # never receives; the standby must name A, so B cannot promote it.
+    p_cli, p_adm, s_cli, s_adm, repl = af.free_ports(5)
+    common = ["--space-uuid", "c3" * 16, "--objects", "10000", "--shards", "2"]
+
+    def member(name, args):
+        p = af.Proc([str(a) for a in [f"{BUILD}/snc_server", "--data-dir", f"{work}/pair-{name}"] + args + common])
+        procs.append(p)
+        return p
+    pr = member("p", ["--port", p_cli, "--admin-port", p_adm, "--replica-of", f"127.0.0.1:{repl}",
+                      "--async-replica", "--leases", f"127.0.0.1:{wa}", "--lease-authority", ida])
+    assert af.wait_port(p_cli), pr.text()
+    acked = {create_id(p_cli) for _ in range(8)}
+    pr.stop()
+    standby = ["--port", s_cli, "--admin-port", s_adm, "--standby", repl, "--leases", f"127.0.0.1:{wb}"]
+    refused(member("s0", standby), "of its named lease authority")
+    sb = member("s1", standby + ["--lease-authority", ida])
+    assert af.wait_port(s_adm), sb.text()
+    assert af.ask(s_adm, "PROMOTE") == "OK"
+    t_end = time.time() + 30
+    while "promote refused: the lease authority is not the one this cluster names" not in sb.text() \
+            and time.time() < t_end:
+        time.sleep(0.05)
+    assert "promote refused: the lease authority is not the one this cluster names" in sb.text(), sb.text()
+    assert "role=s" in (af.ask(s_adm, "STATUS") or ""), af.ask(s_adm, "STATUS")
+    sb.stop()
+    # Its directory recorded A: restarted as a plain primary on B, refused.
+    refused(member("s1", ["--port", s_cli, "--admin-port", s_adm, "--leases", f"127.0.0.1:{wb}"]),
+            "not the one this directory took blocks from")
+    sb = member("s2", standby[:-1] + [f"127.0.0.1:{wa}", "--lease-authority", ida])
+    assert af.wait_port(s_adm), sb.text()
+    assert af.ask(s_adm, "PROMOTE") == "OK"
+    t_end = time.time() + 30
+    while "role=p" not in (af.ask(s_adm, "STATUS") or "") and "role=n" not in (af.ask(s_adm, "STATUS") or "") \
+            and time.time() < t_end:
+        time.sleep(0.05)
+    assert not acked & {create_id(s_cli) for _ in range(8)}
+    print("  async pair: a standby naming no authority, or promoted by another, refused; on A, no acked ID again")
 
 
 if __name__ == "__main__":

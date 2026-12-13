@@ -456,8 +456,8 @@ class Engine {
     // not call checkpoint() or promote() on this Engine. `authority` is the
     // authority's permanent identity (docs/AFR_LEASE_REUSE.md 7.7).
     std::function<bool(u64 want, u64& lo, u64& hi, u64& authority)> lease_blocks;
-    // The one lease authority of a multi-group cluster, required there:
-    // a block from any other is refused.
+    // The one lease authority, required on a replicated node and in a
+    // multi-group cluster: a block from any other is refused.
     u64 lease_authority = 0;
 
     // Per slot, the arrival on record at start (placement v2; kSlots

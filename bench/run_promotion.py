@@ -68,16 +68,18 @@ def run(port, objects, seconds):
                            "--id", "0", "--peers", f"127.0.0.1:{lport}", "--new-state", "1"],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_port(lport)
+    la = ["--lease-authority", subprocess.run([f"{BUILD}/snc_ctl", "--control", f"127.0.0.1:{lport}", "lease-authority"],
+                                              capture_output=True, text=True, check=True).stdout.strip()]
     sb = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "2,2", "--port", str(sport), "--standby", str(rport),
          "--data-dir", f"{WORK}/s", "--objects", str(objects), "--space-uuid", UUID,
-         "--leases", f"127.0.0.1:{lport}"],
+         "--leases", f"127.0.0.1:{lport}"] + la,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     sr = Reader(sb)
     prim = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "0,1", "--port", str(pport), "--objects", str(objects),
          "--data-dir", f"{WORK}/p", "--replica-of", f"127.0.0.1:{rport}", "--space-uuid", UUID,
-         "--replica-timeout-ms", "0", "--leases", f"127.0.0.1:{lport}"],
+         "--replica-timeout-ms", "0", "--leases", f"127.0.0.1:{lport}"] + la,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     Reader(prim)
     wait_port(pport)
