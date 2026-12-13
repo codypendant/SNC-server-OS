@@ -1284,10 +1284,6 @@ void Engine::recover() {
       History a;
       a.id = id;
       write_history(dir, a);
-      if (seed_) {
-        std::lock_guard<std::mutex> g(seed_->mu);
-        seed_->history = id;
-      }
       std::fprintf(stderr, "snc: standby with no WAL adopted its primary's history\n");
     };
   }
@@ -1344,8 +1340,11 @@ void Engine::recover() {
 
   // 8. A changed slot map or orphaned streams need a checkpoint before READY
   // (spec C9) so no object's history spans two streams.
-  // After a fork, also so a seed never needs WAL across the dropped group.
-  if (recovery_.remapped || orphans || recovery_.fresh || forked) {
+  // A dropped group above the checkpoint start (a fork, or one already
+  // recorded by a crash before this checkpoint): so no seed needs WAL across it.
+  bool hole_above_ckpt = false;
+  for (u16 s = 0; s < std::min<std::size_t>(n, top_hole.size()); ++s) hole_above_ckpt |= top_hole[s] >= from_lsn(s);
+  if (recovery_.remapped || orphans || recovery_.fresh || hole_above_ckpt) {
     auto t4 = std::chrono::steady_clock::now();
     checkpoint();
     recovery_.final_checkpoint_s = since(t4);
@@ -1354,10 +1353,7 @@ void Engine::recover() {
   recovery_.total_s = since(t0);
 
   seed_ = std::make_unique<Seeding>();
-  {
-    std::lock_guard<std::mutex> g(state_->history.mu);
-    seed_->history = state_->history.id;
-  }
+  seed_->history = &state_->history;
   seed_->wal_pin.assign(n, 0);
   if (cfg_.seed_port != 0) {
     int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -1494,10 +1490,6 @@ double Engine::promote() {
       nh.id = random_uuid();
       write_history(cfg_.data_dir, History{nh.id, {}});
       nh.known = true;
-    }
-    if (seed_) {
-      std::lock_guard<std::mutex> sg(seed_->mu);
-      seed_->history = nh.id;
     }
   }
   // 2. The new term, and leases above every ID the old primary minted,

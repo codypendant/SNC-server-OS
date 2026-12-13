@@ -123,6 +123,11 @@ void Engine::serve_seed() {
       continue;
     }
     static const u8 zero[16] = {};
+    Uuid history{};
+    {
+      std::lock_guard<std::mutex> g(sd.history->mu);
+      if (sd.history->known) history = sd.history->id;
+    }
     u64 seq;
     {
       std::lock_guard<std::mutex> g(sd.mu);
@@ -130,7 +135,7 @@ void Engine::serve_seed() {
       h.seq = seq;
       h.next_lease = sb_.next_lease;
       h.term = sb_.term;
-      std::memcpy(h.history, sd.history.data(), 16);
+      std::memcpy(h.history, history.data(), 16);
       if (std::memcmp(req.space_uuid, zero, 16) != 0 &&
           std::memcmp(req.space_uuid, uuid_.data(), 16) != 0) {
         h.status = 1;
@@ -138,7 +143,7 @@ void Engine::serve_seed() {
         h.status = 2;
       } else if (cfg_.seed_gate && !cfg_.seed_gate()) {
         h.status = 3;  // NOT READY not yet on record: the standby retries
-      } else if (sd.history == Uuid{}) {
+      } else if (history == Uuid{}) {
         h.status = 3;  // a standby that has not met its primary yet
       } else {
         // Keep this checkpoint, and the WAL from its start, until the

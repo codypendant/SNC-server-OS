@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "replication.h"
 #include "snc/snc.h"
 
 namespace snc {
@@ -47,7 +48,7 @@ struct Engine::Seeding {
   std::map<u64, int> ckpt_pins;     // checkpoints being sent: not deleted yet
   std::vector<u64> deferred;        // checkpoints to delete once unpinned
   std::vector<u64> wal_pin;         // per shard: keep WAL from here (0 = no pin)
-  Uuid history{};                   // all zero: not known yet (a standby's)
+  repl::NodeHistory* history = nullptr;
   std::chrono::steady_clock::time_point wal_pin_until{};
   std::atomic<bool> stop{false};
   int listen_fd = -1;

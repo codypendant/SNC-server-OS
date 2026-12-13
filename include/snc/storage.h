@@ -52,7 +52,7 @@ Uuid random_uuid();
 
 // ---- History (DIR/history, AFR-R-33) -----------------------------------------------
 // Recovery forks a new random id whenever it drops an atomic group; a standby
-// follows only a primary on the same id (AFR-R-33).
+// follows only a primary on the same id.
 
 struct History {
   Uuid id{};

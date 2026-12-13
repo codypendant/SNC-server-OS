@@ -547,7 +547,7 @@ bool read_stream_range(const std::string& d, u16 stream, u64 from_lsn, u64 to_ls
         const WalRecord r = record_at(buf, at);
         if (r.lsn < next || r.lsn >= to_lsn) continue;
         if (!whole || r.lsn != next) return false;  // a group recovery drops, or a hole
-        if (!fn(buf.data() + at, r.total_len)) return false;  // the caller stopped
+        if (!fn(buf.data() + at, r.total_len)) return false;
         ++next;
       }
       if (!whole) break;

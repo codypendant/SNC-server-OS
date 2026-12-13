@@ -367,6 +367,18 @@ instead of starting a flush while the last record appended (by `append` or a sta
 Negative controls: without the check, or without it for `append_raw`, T13 fails. The fast suites run every transfer and
 session group through it without a stop.
 
+**Final verification after B1 (independent reviewer told to break it, 2026-12-13).** No sequence found that leaves part
+of a group on a standby or ships WAL across a fork. Fixed: (1) a crash after the fork's history write but before its
+checkpoint left the active checkpoint below the hole; the next start did not fork again, so no checkpoint ran and every
+seed's catch-up crossed the hole (the standby was refused, never wrong). Recovery now checkpoints whenever a dropped group
+lies at or above the active checkpoint's start (T14; fails with the old condition). (2) A data race on the seed's copy of
+the history ID; seeding now reads the node's history under its lock, and the copy is gone. Recorded, not changed: a
+directory whose role is standby and that has no history file starts as a primary with a new history, so a standby an old
+binary already contaminated and then restarted as primary during the upgrade serves what it holds (no binary can detect
+that on its disk; the one-time reseed rule covers it); a standby whose frame fails mid-way (a corrupt record or a sender
+bug) can be left with an open group and now fails stop at its next flush instead of flushing half the group; an empty
+standby that adopted an ID stays refused if its primary later forks (a reseed, like any fork).
+
 **Trial integration (scratch merge of this branch, main `35350528`, #267, #268 and #269; not pushed).** No conflict in
 `src/`. #269 makes every replicated node take mint leases from lease blocks, so this branch's tests, and #267's
 `test_create_ids`, start replicated nodes that #269 refuses (`test_create_ids` then hangs on its ready pipe instead of

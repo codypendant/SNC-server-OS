@@ -522,6 +522,44 @@ void t9_crash_window() {
   std::printf("T9: history written before any WAL segment; a crash before it forks at the next start\n");
 }
 
+// A crash after the fork's history write but before its checkpoint: the
+// next start does not fork again, yet must still checkpoint above the hole.
+void t14_crash_before_fork_checkpoint() {
+  const std::string dir = fresh_dir("t14");
+  {
+    Engine eng(config(dir, true));
+    eng.start();
+    const std::vector<ObjectID> ids = make_accounts(eng, 10);
+    eng.checkpoint();
+    transfers(eng, ids, 50, 4);
+    eng.stop();
+  }
+  const u64 hole = tear_last_group(segment_path(dir, 0, list_segments(dir, 0).back()));
+  History h = history_of(dir);
+  h.id = random_uuid();
+  h.forked_through = {hole};
+  write_history(dir, h);
+  auto ckpt_start = [&] {
+    const std::optional<Superblock> sb = read_superblock(dir);
+    CHECK(sb.has_value());
+    const std::optional<Manifest> m = read_manifest(dir, sb->active_ckpt);
+    CHECK(m.has_value());
+    return m->start_lsn[0];
+  };
+  CHECK(ckpt_start() <= hole);
+  {
+    Engine eng(config(dir, false));
+    eng.start();
+    conserved(eng, 10);
+    eng.stop();
+  }
+  CHECK(history_of(dir).id == h.id);
+  CHECK(ckpt_start() > hole);
+  rm_rf(dir);
+  std::printf("T14: a crash between the fork and its checkpoint: the next start checkpoints above LSN %llu\n",
+              (unsigned long long)hole);
+}
+
 void t10_migration() {
   const std::string dir = fresh_dir("t10");
   {
@@ -725,6 +763,7 @@ int main() {
   t5_t6_persistence();
   t6b_regrown_stream();
   t9_crash_window();
+  t14_crash_before_fork_checkpoint();
   t10_migration();
   t13_group_endpoints();
   std::printf("test_afr_r33: OK\n");
