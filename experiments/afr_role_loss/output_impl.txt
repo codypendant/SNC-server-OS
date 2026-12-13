@@ -1,0 +1,19 @@
+  RL-B control (never verified), A's space same as B's: refused
+  RL-B verified on B, A's space same as B's: started, 8 of 8 reissued
+  RL-B verified on B, A's space different: started, 8 of 8 reissued
+  RL-A current code                     role intact : refused
+  RL-A R-RL-1 (emulated)                role intact : refused
+  RL-A R-RL-1 + invalidation (emulated) role intact : refused
+  RL-A current code                     role gone   : refused
+  RL-A R-RL-1 (emulated)                role gone   : refused
+  RL-A R-RL-1 + invalidation (emulated) role gone   : refused
+  RL-A current code                     role damaged: refused
+  RL-A R-RL-1 (emulated)                role damaged: refused
+  RL-A R-RL-1 + invalidation (emulated) role damaged: refused
+  recovery current code                     role gone   : started
+  recovery R-RL-1 (emulated)                role gone   : started
+  recovery R-RL-1 + invalidation (emulated) role gone   : started
+  recovery current code                     role damaged: started
+  recovery R-RL-1 (emulated)                role damaged: started
+  recovery R-RL-1 + invalidation (emulated) role damaged: started
+offline_promotion_l1f: all expected outcomes held
