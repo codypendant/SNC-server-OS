@@ -1,8 +1,9 @@
 # ObjectID reuse after refused creates (U-5 residual, AFR-R-34)
 
-Status: **PROPOSED**, revision 3 (after Codex's final-head re-review: HOLD, finding ID-B). Two separate decisions, one
-recommendation each. No engine, format or contract change is made here; the reproducers are test and experiment files
-only. C++ is pinned for B1 and untouched.
+Status: M1 and L1 **ACCEPTED AS DESIGN DIRECTION** by cody 2026-12-11, nothing frozen
+(`docs/handoff/PR260_Owner_Decision.md`); AFR-G-01 not yet verified. Rust applies M1. The text below is revision 3
+(after Codex's final-head re-review: HOLD, finding ID-B), as approved: two separate decisions, one recommendation
+each; it made no engine, format or contract change, and C++ stays pinned for B1.
 
 Revision 2 withdraws revision 1's proposal to record C7-C9 with the existing data-loss histories. An acknowledged ID
 that later names a different object is identity aliasing, not loss, and the original non-reuse guarantee stays as it

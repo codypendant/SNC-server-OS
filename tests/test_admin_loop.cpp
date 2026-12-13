@@ -686,6 +686,7 @@ struct Fake {
   std::vector<std::string> lines;  // every request line received, in order
   std::vector<std::pair<int, std::string>> by_conn;  // (connection number, line)
   std::vector<int> open;           // to close at the end
+  std::vector<std::thread> workers;
   std::thread acc;
   std::atomic<bool> stop{false};
 
@@ -697,11 +698,9 @@ struct Fake {
         const int fd = ::accept(lfd, nullptr, nullptr);
         if (fd < 0) continue;
         const int id = conns.fetch_add(1) + 1;
-        {
-          std::lock_guard<std::mutex> g(mu);
-          open.push_back(fd);
-        }
-        std::thread([this, fd, id] { serve(fd, id); }).detach();
+        std::lock_guard<std::mutex> g(mu);
+        open.push_back(fd);
+        workers.emplace_back([this, fd, id] { serve(fd, id); });
       }
     });
   }
@@ -709,9 +708,12 @@ struct Fake {
     stop.store(true);
     acc.join();
     ::close(lfd);
-    std::lock_guard<std::mutex> g(mu);
-    for (int fd : open) ::shutdown(fd, SHUT_RDWR);
-    ::usleep(50 * 1000);  // the connection threads see it and end
+    {
+      std::lock_guard<std::mutex> g(mu);
+      for (int fd : open) ::shutdown(fd, SHUT_RDWR);
+    }
+    for (auto& t : workers) t.join();
+    for (int fd : open) ::close(fd);
   }
   void serve(int fd, int id) {
     bool kept = false;

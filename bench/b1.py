@@ -14,7 +14,9 @@ confirmation runs, step down 5% on a failed one; T = max(120, 3,000 / (0.002 R))
               confirmation run (amendment A3); rerun once, twice invalid counts as failing, UNRESOLVED
               if its passing would change the capacity
 There is no recovery run in B1.
-Usage: b1.py SYSTEM POINT SCRATCH --session P [--config PG-NN] [--minutes M]
+Usage: b1.py SYSTEM POINT SCRATCH --session P [--config PG-NN] [--minutes M] [--peer OTHER_SCRATCH]
+--peer: the other system's finished search at this point; confirmation runs then last at least the window it needs,
+so both systems share the largest T (CRITERIA.md Shared, Window).
 The B1_* overrides are honoured only with B1_TEST=1 (tests/test_b1.py).
 """
 import json
@@ -139,8 +141,10 @@ def main():
     system, point, s = sys.argv[1:4]
     arg = lambda k, d=None: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d  # noqa: E731
     session, config, minutes = arg("--session"), arg("--config"), float(arg("--minutes", 60))
+    peer = arg("--peer")
     if system not in ("snc", "postgres") or point not in POINTS or not session:
-        sys.exit("usage: b1.py snc|postgres 0|20 SCRATCH --session P [--config PG-NN] [--minutes M]")
+        sys.exit("usage: b1.py snc|postgres 0|20 SCRATCH --session P [--config PG-NN] [--minutes M] "
+                 "[--peer OTHER]")
     if (system == "postgres") != bool(config):
         sys.exit("--config PG-NN is required for postgres and refused for snc")
     if config:
@@ -171,7 +175,7 @@ def main():
 
     signal.signal(signal.SIGTERM, term)
     try:
-        session_runs(system, point, config, s, session, deadline, report, runs_path, say, child, finish)
+        session_runs(system, point, config, s, session, deadline, report, runs_path, say, child, finish, peer)
     except Stopped:
         say("STOPPED by SIGTERM")
         finish(143)
@@ -180,7 +184,20 @@ def main():
         finish(1)
 
 
-def session_runs(system, point, config, s, session, deadline, report, runs_path, say, child, finish):
+def peer_window(system, point, peer):
+    """The confirmation window the other system's finished search needs at this point (CRITERIA.md Shared, Window:
+    the same T for every system at a point), or None if PEER is not such a search."""
+    path = f"{peer}/runs.jsonl"
+    runs = [json.loads(x) for x in open(path)] if os.path.exists(path) else []
+    step = b2.plan(runs)
+    other = {"snc", "postgres"} - {system}
+    if not runs or any(x["system"] not in other or x["point"] != point for x in runs) \
+            or len({x.get("config") for x in runs}) != 1 or step[0] != "done" or not step[1]:
+        return None
+    return b2.window(step[1])
+
+
+def session_runs(system, point, config, s, session, deadline, report, runs_path, say, child, finish, peer=None):
     say(f"session {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {system} {config or 'Profile A'} point {point}"
         f"  b1.py sha256 {sha256(os.path.abspath(__file__))}")
     host = f"{session}.host.txt"
@@ -199,6 +216,16 @@ def session_runs(system, point, config, s, session, deadline, report, runs_path,
            for x in runs):
         say("INCOMPLETE: runs.jsonl holds runs of another system, point or configuration")
         finish(1)
+    shared = peer and peer_window(system, point, peer)
+    if peer and not shared:
+        say(f"INCOMPLETE: {peer} is not a finished search of the other system at point {point}")
+        finish(1)
+    if shared:
+        say(f"confirmation window at least {shared} s, from {peer}")
+        if any(x["kind"] == "confirm" and x["seconds"] < shared for x in runs):
+            say(f"INCOMPLETE: runs.jsonl holds confirmation runs shorter than {shared} s; rerun the confirmations in a "
+                "new scratch holding only the bisection records")
+            finish(1)
     last = runs[-1]["wall_s"] - runs[-1]["seconds"] if runs else 300
     cap = int(os.environ.get("B1_MAX_RUNS", 0)) if TEST else 0
     done = 0
@@ -209,6 +236,8 @@ def session_runs(system, point, config, s, session, deadline, report, runs_path,
             say(f"DONE capacity {text} ops/s: {step[2]}")
             finish(0)
         kind, rate, seconds = step
+        if kind == "confirm" and shared:
+            seconds = max(seconds, shared)
         if time.time() + last + seconds > deadline or (cap and done == cap):
             say(f"PAUSED before {kind} {rate} ops/s ({seconds} s): it would not end within the session")
             finish(0)

@@ -279,21 +279,21 @@ impl Shard {
         lsn
     }
 
-    /// The ID is minted first, as on the entry shard (spec section 1), so a refused create
-    /// reports the ID it used up.
+    /// The ID is minted first, as on the entry shard (spec section 1). A refused create uses it up
+    /// but answers the null ID: an ID no client saw need not be remembered (AFR-R-34, M1).
     pub fn create(&mut self, type_id: u32, args: &[u8]) -> Pending {
         let id = self.minter.next();
         let Some(t) = type_desc(type_id) else {
-            return self.reply(Status::TypeMismatch, id, 0, 0);
+            return self.reply(Status::TypeMismatch, ObjectId::NULL, 0, 0);
         };
         let op = t.op(t.create_op).expect("type registers its create op");
         let Apply::Create(apply) = op.apply else { unreachable!("create_op is a create") };
         if args.len() > op.max_args {
-            return self.reply(Status::BadArgs, id, 0, 0);
+            return self.reply(Status::BadArgs, ObjectId::NULL, 0, 0);
         }
         let mut payload = vec![0u8; t.initial_size];
         if let Err(rej) = (op.validate)(&payload, args) {
-            return Self::rejected(rej, self.reply(Status::BadArgs, id, 0, 0));
+            return Self::rejected(rej, self.reply(Status::BadArgs, ObjectId::NULL, 0, 0));
         }
         apply(&mut payload, args);
         let o = Object { type_id, schema_ver: t.schema_ver, version: 1, payload, last_lsn: 0, deleted: false };

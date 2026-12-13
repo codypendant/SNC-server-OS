@@ -271,7 +271,12 @@ fn same_operations_same_answers_as_the_cxx_engine() {
         if check_durable && refusal {
             assert!(b.durable, "step {step}: a refusal after the lookup waits (R-U7-1): {b:?}");
         }
-        let (na, nb) = (norm(a, check_durable), norm(b, check_durable));
+        let (mut na, nb) = (norm(a, check_durable), norm(b, check_durable));
+        // AFR-R-34 M1: Rust answers a refused create with the null ID; the C++ engine still reports the minted one.
+        if r.kind == CREATE && nb.0 != Status::Ok {
+            assert!(nb.5, "step {step}: a refused create answered an ID");
+            na.5 = true;
+        }
         assert_eq!(
             na,
             nb,
