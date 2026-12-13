@@ -10,7 +10,7 @@ corpus and prior art first, any override only with independently verifiable evid
 never the `own_blocks` shortcut, AFR-G-01 not weakened, no architectural expansion.
 
 Labels: FACT-SRC (read in source at `c26470b0`), FACT-EXT (primary external source), INF (inference), HYP (not
-checked). Nothing new was run for this document.
+checked). One reproducer was run (section 4).
 
 ## 1. The problem, exactly [FACT-SRC]
 
@@ -105,12 +105,25 @@ already took blocks under. It adds no new way to receive records, so V1 is uncha
 | Crash between the accepted `HelloAck` and the record's rename | no record: refused, as today. Fail closed |
 | Record copied by hand from another directory | the record carries no space UUID, so this is undetectable, like writing `primary` into the role file by hand. **Unresolved**; closing it needs a format change, not proposed |
 
-**Found while checking, not caused by R-RL-1 [INF, not run]:** a directory that verified B as a member of a B pair,
-then started as a standby of A's primary naming B (refused at the `Hello`, no A records), can today start as a primary
-on B through the existing offline-promotion path with its role file intact (`standby`). If B's counter overlaps A's it
-mints IDs A acknowledged, the L1-F outcome reached without role loss. It holds no A data, so it may be the same class
-as two independent authorities with overlapping counters (7.7, 7.8), which the pair handshake cannot see. **For Codex
-to judge**; a test that runs this shape would settle whether it is real before anyone builds R-RL-1.
+**Found while checking, not caused by R-RL-1 [FACT-RUN at `c26470b0`, 3 of 3 runs]:** the L1-F history reaches a
+reissue today **without** role-file loss. Reproducer `experiments/afr_role_loss/offline_promotion_l1f.cpp` (test code
+only, reuses the `test_lease_authority` harness: primaries in child processes over real sockets, one stand-in
+authority counter reset by hand so B hands out A's blocks, as in L1-F; run with `run.sh SRC BUILD`):
+
+1. Directory D starts as a standby naming B; a primary on B connects; D records B.
+2. A primary on A acknowledges 8 creates (its standby port unserved).
+3. D starts as a standby of the primary on A, naming B: both sides refuse the handshake; D receives nothing; its role
+   file stays `standby`.
+4. D starts without `--standby`, naming B (the existing offline promotion): barrier, serves, and **8 of 8** new IDs are
+   IDs the primary on A acknowledged.
+
+Control (step 1 without the primary on B, so no record): step 4 refused ("never verified"), as L1-F's gate intends.
+Diagnostic: B's own primary, which never met A, restarted on B the same way also mints **8 of 8** of A's IDs. So the
+reissue needs only two authorities with overlapping counters and a node on each; D's history adds nothing a plain B
+node lacks, and no check that reads D can tell it apart from one. It is the 7.7/7.8 class (independent authorities;
+in the harness both groups also share one space UUID). Whether that class counts as an L1-F-type defect or a
+configuration outside AFR-G-01's model is **for Codex and cody**; no fix is proposed here. It does not change R-RL-1:
+the reproduced start uses a record written by a standby, which exists today.
 
 ## 5. What stays unresolved
 
@@ -121,7 +134,7 @@ to judge**; a test that runs this shape would settle whether it is real before a
   not separate two authorities with overlapping counters (the L1-F shape on B). **Not proposed**; the operator's word
   alone (hand-written role file, as 7.9 notes) stays unchecked and unsupported.
 - Copied record files (section 4).
-- The L1-F-shaped history through the existing offline-promotion path (section 4), for Codex.
+- The L1-F-shaped history through the existing offline-promotion path: reproduced (section 4), classification for Codex and cody.
 - AFR-G-01 is not claimed beyond what 7.4 to 7.9 test; this design adds no verification of it.
 
 ## 6. If authorized: tests and mutations (not built)
@@ -134,4 +147,3 @@ to judge**; a test that runs this shape would settle whether it is real before a
 - L1-F (gone and damaged) and every 7.9 regression: unchanged.
 - Mutations: drop the primary-side write (role-lost primary refused again); write it on a refused `HelloAck` (the
   L1-F test must then fail).
-- The section 4 offline-promotion shape, as a test, before any build.
