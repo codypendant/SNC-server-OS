@@ -651,7 +651,10 @@ Unchanged and still open:
   former primary that was a standby only briefly with no primary to meet: fails closed, costs a reseed.
 - A primary's own directory whose role file is lost or damaged does not start as a primary (it never verified an
   authority with a primary): fails closed, costs a reseed. With lease blocks configured this replaces the start
-  barrier it used to run.
+  barrier it used to run. `--adopt-role` does not apply (the directory is role-tracked), so a lone surviving primary
+  has no supported way back: restoring its role file by hand is the operator's statement, unchecked.
+- `--adopt-role primary` on a legacy directory (from before role files) is not asked for the record; role tracking
+  predates lease blocks, so such a directory holds no block IDs, and `adopt_primary_check` still applies.
 - A matching ID says nothing about the counter: a rolled-back or copied authority state with the same ID is caught only
   by the below-used and replicated-ID checks (F9, witness-state durability and monotonic allocation stay mandatory).
 - A directory written before 7.7 (a former primary's, `lease_authority` 0) restarted as a standby takes the configured
