@@ -39,6 +39,7 @@ struct SeedHeader {
   u8 history[16];     // and on its history (AFR-R-33)
   u64 lease_authority;  // the authority the primary names; status 4: not the standby's
 };
+static_assert(sizeof(SeedRequest) == 32 && sizeof(SeedHeader) == 80, "SNCSEED3 wire sizes");
 struct SeedFile {
   u32 name_len;       // relative to the checkpoint's directory
   u32 pad;

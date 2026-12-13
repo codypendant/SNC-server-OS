@@ -1099,10 +1099,11 @@ void Engine::recover() {
     after_barrier = role == DirRole::STANDBY || role == DirRole::MALFORMED ||
                     (role == DirRole::MISSING && (sb_.flags & kSbRoleTracked)) || legacy;
     // A standby's directory needs its verified authority; one whose role
-    // is unreadable may also show blocks of its own from the authority.
+    // is unreadable may also show blocks of its own from the authority. A
+    // legacy one is adopted by the operator, checked by adopt_primary_check.
     const bool own_blocks = role != DirRole::STANDBY && sb_.lease_authority != 0 &&
                             sb_.lease_authority == cfg_.lease_authority;
-    if (after_barrier && cfg_.lease_blocks && !authority_established_() && !own_blocks) {
+    if (after_barrier && !legacy && cfg_.lease_blocks && !authority_established_() && !own_blocks) {
       throw std::runtime_error("this data directory may hold a standby's records and never verified its lease "
                                "authority with a primary: it does not start as a primary");
     }

@@ -43,6 +43,7 @@ struct HelloAck {
   u64 next_lsn;     // first LSN the standby does not have
   u64 lease_authority;  // the authority the standby names: a primary refuses another
 };
+static_assert(sizeof(Hello) == 64 && sizeof(HelloAck) == 32, "SNCREPL3 wire sizes");
 struct RecordsHeader {
   u32 len;          // bytes of records that follow
   u32 kind;         // kFrameRecords, or kFrameLease (len 0, first_lsn = echoed lease_ts)

@@ -901,13 +901,11 @@ void pair() {
       s.stop();
     }
     // Old protocol versions: a seed request of the previous version gets no
-    // header; neither does a standby's handshake of the previous version.
+    // header, and does not hold the seed server (it answers the next one).
     const int fd = dial(seed);
     char old_req[24] = {'S', 'N', 'C', 'S', 'E', 'E', 'D', '2'};  // SNCSEED2's request
     CHECK(::send(fd, old_req, sizeof old_req, 0) == static_cast<ssize_t>(sizeof old_req));
-    CHECK(read_reply(fd, 1).empty());
-    ::close(fd);
-    // A request naming B: status 4, no files.
+    // A request naming B, the old one still open: status 4, no files.
     const int fb = dial(seed);
     SeedRequest req{};
     std::memcpy(req.magic, kSeedMagic, 8);
@@ -919,6 +917,8 @@ void pair() {
     std::memcpy(&h, hdr.data(), sizeof h);
     CHECK_EQ(h.status, 4u);
     ::close(fb);
+    CHECK(read_reply(fd, 1).empty());
+    ::close(fd);
     end(q, true);
     // A seed source answering for B, or of the previous version: the standby naming A refuses it.
     for (const bool old : {false, true}) {
@@ -1069,6 +1069,44 @@ void pair() {
     }
     s.stop();
     rm(sd);
+  }
+  // The record damaged, or naming another authority than the superblock: refused.
+  {
+    const std::string sd = tmp();
+    { Engine s(standby(sd, true, port)); s.start(); s.stop(); }
+    put(sd + "/lease_authority", "garbage");
+    CHECK(start_refused(standby(sd, false, port), "damaged record", "damaged lease_authority file"));
+    write_lease_authority(sd, kOtherId);
+    set_authority(sd, kId);
+    CHECK(start_refused(standby(sd, false, port), "record and superblock disagree", kNotDirs));
+    rm(sd);
+  }
+  // A primary's directory from before role files and identities (role and
+  // superblock authority gone): adopted by the operator, it starts; the same
+  // directory role-tracked but with its role file lost does not (no evidence).
+  for (const bool tracked : {false, true}) {
+    const std::string d = tmp();
+    { Engine e(config(d, true)); e.start(); good(e); e.stop(); }
+    Superblock sb = *read_superblock(d);
+    sb.lease_authority = 0;
+    sb.flags = tracked ? kSbRoleTracked : 0;
+    for (int k = 0; k < 2; ++k) {  // both copies
+      ++sb.generation;
+      write_superblock(d, sb);
+    }
+    CHECK_EQ(::unlink((d + "/role").c_str()), 0);
+    Engine::Config c = config(d, false);
+    if (!tracked) c.adopt_role = Engine::Config::AdoptRole::PRIMARY;
+    if (tracked) {
+      CHECK(start_refused(c, "role-tracked, role lost, no evidence", "never verified"));
+    } else {
+      Engine e(c);
+      e.start();
+      good(e);
+      e.stop();
+      std::printf("  a legacy primary's directory, adopted: starts\n");
+    }
+    rm(d);
   }
   rm(pd);
   g_next += u64{1} << 24;

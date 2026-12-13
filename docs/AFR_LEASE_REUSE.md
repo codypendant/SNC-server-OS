@@ -577,7 +577,9 @@ evidence that it met a primary of the same authority. Built on #269 with #266 me
   another authority. No `2` structure was extended in place. A peer of another magic is refused (`SNCREPL1`/`2` and
   `SNCSEED1`/`2` against `3`, both directions).
 - **Checks.** The standby refuses a `Hello` whose ID is 0 or not its own and writes nothing; it records the ID only
-  once the whole handshake (space, term, authority, history) is accepted. The primary refuses a `HelloAck` whose ID is 0 or not its own and ships no record. The seed source refuses a
+  once its own checks (space, term, authority, history) accept the `Hello`. A sync primary whose standby is refused
+  ships nothing and counts no ack; it degrades after `replica_timeout` as with a standby that is down
+  (docs/SYNC_READINESS.md), and the refusal shows in both logs. The primary refuses a `HelloAck` whose ID is 0 or not its own and ships no record. The seed source refuses a
   request whose ID is 0 or not its own (status 4, no file sent); the standby refuses a header whose ID is 0 or not its
   own, before writing a file.
 - **Durable evidence.** `DIR/lease_authority` (magic `SNCAUTH1`, the ID, crc32c; 20 bytes; tmp, fsync, rename, fsync
@@ -591,8 +593,9 @@ evidence that it met a primary of the same authority. Built on #269 with #266 me
 - **Promotion.** Refused, before any block is taken or the term moves, unless the standby verified its authority (the
   file existed at start, or a handshake since wrote it): a standby that never connected or seeded is not promoted, on
   any authority. A directory last a standby's without the file does not start as a primary either (the other way
-  `snc_server` promotes); one whose role file is damaged, lost or legacy (it may hold a standby's records) needs the
-  file or blocks of its own from the named authority (superblock). A promoted standby keeps the file; checkpoints do not touch it.
+  `snc_server` promotes); one whose role file is damaged or lost (it may hold a standby's records) needs the file or
+  blocks of its own from the named authority (superblock). A legacy directory (from before role files) adopted with
+  `--adopt-role primary` is the operator's statement, checked against the group as before (docs/LEGACY_ROLE.md). A promoted standby keeps the file; checkpoints do not touch it.
 - **Migration.** A standby upgraded from an older version has no file: it must handshake with an upgraded primary (or
   be reseeded) before it can be promoted. Old and new nodes refuse each other, so a pair upgrades both nodes before it
   replicates again. Witnesses upgrade before nodes (7.7).
@@ -615,7 +618,9 @@ Tests [FACT-RUN]:
 - Negative mutations, each removed alone, each fails `test_lease_authority`: the promotion gate (8 of 8 reissued), the
   former-standby start check, the standby's handshake check, the primary's `HelloAck` check, the seed source's status 4,
   the seeded standby's header check, reading the file at restart, the seed writing the file, the standby's
-  directory/configuration mismatch check.
+  directory/configuration mismatch check; after review: the start gate for damaged or lost role files, removing a stray
+  record in a new directory, the seed source's own verification, reading the seed magic first, the damaged-record
+  check.
 
 Review (three reviewers told to break it), round 1 [FACT-RUN, each 8 of 8 reissued, each fixed with a test and a
 mutation]: a never-verified standby directory with its role file damaged or deleted started as a primary; a stray
@@ -624,7 +629,15 @@ standby that then had the record for the authority it was configured with, and w
 record was written on a handshake later refused for its history; a `SNCSEED2` request held the seed thread until its
 60 s timeout.
 
+Round 2 [FACT-RUN]: no reissue found (full failover cycle on A, both directions, restarts); a legacy primary's
+directory adopted with `--adopt-role primary` was refused (no identity before 7.7): fixed, tested. Tests added for a
+damaged record, a record disagreeing with the superblock, an old seed request held open while the next is answered;
+wire sizes are `static_assert`ed (64, 32, 32, 80 bytes). Removing the record/superblock agreement check fails no test:
+the standby's mismatch check and `take_lease_block` refuse the same starts (kept as the earlier, clearer refusal).
+
 Unchanged and still open:
+- A role-tracked directory from before 7.7 (superblock authority 0) that lost its role file does not start as a
+  primary: fails closed (reseed, or a handshake as a standby first).
 - A directory last a standby's (role `standby`) must handshake or be reseeded before it starts as a primary, even a
   former primary that was a standby only briefly with no primary to meet: fails closed, costs a reseed.
 - A directory with an unreadable role that took blocks from B, then (misconfigured) was a standby of a primary on A
