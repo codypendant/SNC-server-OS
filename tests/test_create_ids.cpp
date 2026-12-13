@@ -132,6 +132,8 @@ void fenced(bool near) {
     c.init_uuid = kUuid;
     c.wal_segment_bytes = 1u << 20;
     c.replica_port = port;
+    c.lease_blocks = snc::test::lease_blocks;
+    c.lease_authority = snc::test::kLeaseAuthority;
     return c;
   };
   int ready[2];
