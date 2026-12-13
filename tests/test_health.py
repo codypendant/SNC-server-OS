@@ -65,6 +65,9 @@ import tempfile
 import threading
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from witness_state import authority_id  # noqa: E402
+
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 ONLY = sys.argv[2:]
 UUID = "c3" * 16
@@ -378,10 +381,6 @@ class Pair:
         self.nodes = [None, None]
         node_bin = node_bin or f"{BUILD}/snc_server"
         witness_bins = witness_bins or [f"{BUILD}/snc_witness"] * 3
-        self.nodes[1] = Proc([node_bin, "--standby", str(b + 20)] + self.args[1])
-        assert wait_port(self.adm[1], proc=self.nodes[1]), "node 1 did not start\n" + self.nodes[1].text()
-        self.nodes[0] = Proc([node_bin] + self.args[0])
-        assert wait_port(self.adm[0], proc=self.nodes[0]), "node 0 did not start\n" + self.nodes[0].text()
         peers = ",".join(f"127.0.0.1:{p}" for p in self.wit)
         self.w = [Proc([witness_bins[i], "--port", str(self.wit[i]), "--primary", f"127.0.0.1:{node_adm[i][0]}",
                         "--standby", f"127.0.0.1:{node_adm[i][1]}", "--state", f"{self.work}/w{i}.state",
@@ -390,6 +389,15 @@ class Pair:
                        (list(witness_extra) + ["--new-state", "1"] if witness_bins[i] == f"{BUILD}/snc_witness"
                         else []))
                   for i in range(3)]
+        # Both nodes name the witnesses as their lease authority.
+        if node_bin == f"{BUILD}/snc_server":
+            la = ["--lease-authority", authority_id(BUILD, peers)]
+            self.args = [a + la for a in self.args]
+        self.nodes[1] = Proc([node_bin, "--standby", str(b + 20)] + self.args[1])
+        assert wait_port(self.adm[1], proc=self.nodes[1]), "node 1 did not start\n" + self.nodes[1].text()
+        # Node 0 takes its mint lease block from the witnesses as it starts.
+        self.nodes[0] = Proc([node_bin] + self.args[0])
+        assert wait_port(self.adm[0], proc=self.nodes[0]), "node 0 did not start\n" + self.nodes[0].text()
         for i, w in enumerate(self.w):
             if i == blind:
                 continue

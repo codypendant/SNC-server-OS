@@ -25,7 +25,7 @@ import sys
 import tempfile
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from witness_state import first_start  # noqa: E402
+from witness_state import authority_id, first_start  # noqa: E402
 
 
 def free_ports(n, span=1):
@@ -110,6 +110,7 @@ def main():
         r = subprocess.run([f"{build}/snc_ctl", "--control", control, "init", "--nodes", node_list,
                             "--groups", groups], capture_output=True, text=True)
         assert r.returncode == 0, r.stdout + r.stderr
+        authority = authority_id(build, control)
 
         servers = {}
 
@@ -117,7 +118,7 @@ def main():
             g = (i - 1) // 2
             args = [f"{build}/snc_server", "--shards", "2", "--objects", "10000", "--data-dir", f"{work}/n{i}",
                     "--control", control, "--node-id", str(i), "--admin-port", str(admin[i]),
-                    "--witness", control]
+                    "--witness", control, "--lease-authority", authority]
             if standby:
                 args += ["--standby", str(repl[g])]
             else:

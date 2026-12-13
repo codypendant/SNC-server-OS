@@ -112,22 +112,36 @@ inline std::string init(const Members& ms, const Placement& p) {
 // Tries the members in turn for up to wait_ms.
 inline constexpr u64 kLeaseBlock = u64{1} << 16;
 
-inline bool take_leases(const Members& ms, u64 want, u64& lo, u64& hi, int wait_ms = 5000) {
+inline bool take_leases(const Members& ms, u64 want, u64& lo, u64& hi, u64& authority, int wait_ms = 5000) {
   const u64 count = std::max(want, kLeaseBlock);
   const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
   do {
     for (const auto& [h, p] : ms) {
       std::string reply;
       if (!ha::ask(h, p, "LEASES TAKE " + std::to_string(count), reply, 4000)) continue;
-      unsigned long long a = 0, b = 0;
-      if (std::sscanf(reply.c_str(), "BLOCK %llu %llu", &a, &b) == 2 && b >= a + want) {
+      unsigned long long a = 0, b = 0, id = 0;
+      if (std::sscanf(reply.c_str(), "BLOCK %llu %llu %llx", &a, &b, &id) == 3 && b >= a + want) {
         lo = a;
         hi = b;
+        authority = id;
         return true;
       }
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   } while (std::chrono::steady_clock::now() < end);
+  return false;
+}
+
+// The `leases` machine's permanent identity (chosen on first use).
+inline bool lease_authority_id(const Members& ms, u64& id) {
+  for (const auto& [h, p] : ms) {
+    std::string reply;
+    unsigned long long x = 0;
+    if (ha::ask(h, p, "LEASES ID", reply, 4000) && std::sscanf(reply.c_str(), "ID %llx", &x) == 1 && x != 0) {
+      id = x;
+      return true;
+    }
+  }
   return false;
 }
 
@@ -244,9 +258,9 @@ inline void apply(const NodeSetup& s, const Members& ms, Engine::Config& c) {
   c.group_id = s.group;
   c.member = s.member;
   c.init_uuid = s.placement.groups[s.group].space;
-  c.lease_blocks = [ms](u64 want, u64& lo, u64& hi) {
+  c.lease_blocks = [ms](u64 want, u64& lo, u64& hi, u64& authority) {
     const ha::Caller tag("lease_blocks");
-    return take_leases(ms, want, lo, hi);
+    return take_leases(ms, want, lo, hi, authority);
   };
   auto stored = std::make_shared<std::atomic<u64>>(s.placement.epoch);
   const std::string path = c.data_dir + "/placement";

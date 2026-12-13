@@ -233,6 +233,35 @@ void write_history(const std::string& d, const History& h) {
   fsync_dir(d);
 }
 
+constexpr char kAuthorityMagic[8] = {'S', 'N', 'C', 'A', 'U', 'T', 'H', '1'};
+
+AuthorityRead read_lease_authority(const std::string& d, u64& out) {
+  std::vector<u8> b;
+  if (!read_file(d + "/lease_authority", b)) return errno == ENOENT ? AuthorityRead::MISSING : AuthorityRead::DAMAGED;
+  u32 crc = 0;
+  if (b.size() != 20 || std::memcmp(b.data(), kAuthorityMagic, 8) != 0) return AuthorityRead::DAMAGED;
+  std::memcpy(&crc, b.data() + 16, 4);
+  std::memcpy(&out, b.data() + 8, 8);
+  return crc == crc32c(b.data(), 16) && out != 0 ? AuthorityRead::OK : AuthorityRead::DAMAGED;
+}
+
+void write_lease_authority(const std::string& d, u64 id) {
+  u8 b[20];
+  std::memcpy(b, kAuthorityMagic, 8);
+  std::memcpy(b + 8, &id, 8);
+  const u32 crc = crc32c(b, 16);
+  std::memcpy(b + 16, &crc, 4);
+  const std::string path = d + "/lease_authority", tmp = path + ".tmp";
+  const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  if (fd < 0 || ::write(fd, b, sizeof b) != static_cast<ssize_t>(sizeof b) || ::fsync(fd) != 0) {
+    if (fd >= 0) ::close(fd);
+    storage_fatal("cannot write " + tmp);
+  }
+  ::close(fd);
+  if (::rename(tmp.c_str(), path.c_str()) != 0) storage_fatal("cannot rename " + tmp);
+  fsync_dir(d);
+}
+
 // ---- Superblock ------------------------------------------------------------------
 
 Uuid random_uuid() {

@@ -135,11 +135,15 @@ def ctl_flags(profile):
 
 
 def node_args(bin_path, shards, objects, data_dir, control, node_id, admin, cpus, standby_port, replica_of,
-              replica_timeout_ms, profile_args=(), host=None, audit_dir=None):
+              replica_timeout_ms, profile_args=(), host=None, audit_dir=None, lease_authority=None):
     """host: the address every listener binds (--host; snc_server defaults to
-    loopback, docs/LISTENER_EXPOSURE.md). audit_dir: where AUDIT NAME writes."""
+    loopback, docs/LISTENER_EXPOSURE.md). audit_dir: where AUDIT NAME writes.
+    lease_authority: the control members' ID (snc_ctl lease-authority), named
+    by every replicated node (docs/AFR_LEASE_REUSE.md 7.8)."""
     args = [bin_path, "--shards", shards, "--objects", objects, "--data-dir", data_dir, "--control", control,
             "--node-id", node_id, "--admin-port", admin, "--witness", control]
+    if lease_authority is not None:
+        args += ["--lease-authority", lease_authority]
     if host is not None:
         args += ["--host", host]
     if audit_dir is not None:
@@ -319,6 +323,10 @@ class Lab:
         r = drv.sh(init, check=False)
         if r.returncode != 0:
             raise RuntimeError("snc_ctl init: " + r.stdout + r.stderr)
+        r = drv.sh(f"{self.ctl(drv)} lease-authority", check=False)
+        if r.returncode != 0:
+            raise RuntimeError("snc_ctl lease-authority: " + r.stdout + r.stderr)
+        self.lease_authority = r.stdout.strip()
         for k, n in sorted(self.nodes.items(), key=lambda kv: -kv[1]["member"]):
             self.start_node(k, objects=objects, replica_timeout_ms=replica_timeout_ms)
             if n["member"] > 0:
@@ -345,7 +353,8 @@ class Lab:
             replica_of = f"{sn['host'].addr}:{sn['repl']}"
         args = node_args(self.bin(h, "snc_server"), self.shards, objects, f"{self.run_dir}/n{k}", self.control(), k,
                          n["admin"], h.cpus, n["repl"] if n["member"] > 0 else None, replica_of, replica_timeout_ms,
-                         profile_args(self.profile, self.cfg), host=h.addr, audit_dir=f"{self.run_dir}/audit")
+                         profile_args(self.profile, self.cfg), host=h.addr, audit_dir=f"{self.run_dir}/audit",
+                         lease_authority=self.lease_authority)
         # A directory of its own: AUDIT NAME may replace any file in it, and
         # run_dir holds witness state and logs (QA 2).
         h.sh(f"mkdir -p {shlex.quote(self.run_dir)}/audit")

@@ -201,6 +201,8 @@ struct Net {
 
   Engine::Config config(const Node& nd, bool init) {
     Engine::Config c;
+    c.lease_blocks = snc::test::lease_blocks;
+    c.lease_authority = snc::test::kLeaseAuthority;
     c.runtime.n_shards = shards.empty() ? 1 : shards[nd.spec.group];
     c.expected_objects = 1 << 14;
     c.wal_segment_bytes = 4u << 20;

@@ -77,7 +77,7 @@ STRUCTURAL = {
     "--shards", "--cpus", "--host", "--port", "--objects", "--data-dir", "--control", "--node-id", "--admin-port",
     "--report-ms", "--space-uuid", "--seed-port", "--seed-from", "--rejoin", "--standby-host", "--cluster",
     "--group", "--member", "--standby", "--replica-of", "--witness", "--async-replica", "--replica-retain-mib",
-    "--audit-dir",
+    "--audit-dir", "--lease-authority",
 }
 
 WITNESS_STRUCTURAL = {"--port", "--state", "--id", "--peers", "--failover-ms", "--poll-ms", "--group", "--primary",
