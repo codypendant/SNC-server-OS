@@ -11,6 +11,13 @@
 //       Slots are split in contiguous ranges by shard count. Refused once a
 //       map exists (the same map again is accepted).
 //
+//   snc_ctl --control HOST:PORT,... lease-authority
+//       prints the identity of the lease authority those members run (hex;
+//       chosen on first use): every node of a cluster of two or more groups
+//       is started with snc_server --lease-authority ID
+//       (docs/AFR_LEASE_REUSE.md 7.7). --control may name lone --leases
+//       witnesses here.
+//
 //   snc_ctl --control HOST:PORT,... move SLOT GROUP
 //       moves SLOT to replication group GROUP (docs/MIGRATION.md), or
 //       carries on the move of SLOT in progress; prints DONE, ABORTED,
@@ -52,7 +59,7 @@ std::vector<std::string> split(const std::string& s, char sep) {
 
 int usage() {
   std::fprintf(stderr,
-               "usage: snc_ctl --control HOST:PORT,... get\n"
+               "usage: snc_ctl --control HOST:PORT,... get | lease-authority\n"
                "       snc_ctl --control HOST:PORT,... init --nodes ID@HOST:ADMIN,... "
                "--groups SHARDS:NODE/LINK/CLIENT+...,...\n"
                "       snc_ctl --control HOST:PORT,... [--placement-v2] move [--stop-after STEP] [--chunk N] SLOT GROUP | move --abort SLOT\n"
@@ -80,7 +87,7 @@ int main(int argc, char** argv) {
       ++i;
       continue;
     }
-    if (k == "get" || k == "init") {
+    if (k == "get" || k == "init" || k == "lease-authority") {
       cmd = k;
       continue;
     }
@@ -111,6 +118,16 @@ int main(int argc, char** argv) {
       case control::Got::NONE: std::printf("none\n"); return 0;
       case control::Got::UNREACHABLE: std::fprintf(stderr, "snc_ctl: %s\n", why.c_str()); return 1;
     }
+  }
+
+  if (cmd == "lease-authority") {
+    u64 id = 0;
+    if (!control::lease_authority_id(ms, id)) {
+      std::fprintf(stderr, "snc_ctl: no lease authority answered\n");
+      return 1;
+    }
+    std::printf("%016llx\n", (unsigned long long)id);
+    return 0;
   }
 
   if (cmd == "backfill") {

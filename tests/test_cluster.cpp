@@ -30,6 +30,7 @@
 #include "harness.h"
 #include "snc/cluster.h"
 #include "snc/net.h"
+#include "snc/storage.h"
 #include "snc/types/account.h"
 
 using namespace snc;
@@ -172,6 +173,8 @@ Totals totals(Engine& eng, std::map<ObjectID, i64>* balance = nullptr) {
   if (nd.control.empty()) {
     c.cluster = cluster(nd.port_base);
     c.group_id = static_cast<u16>(nd.id);
+    c.lease_blocks = snc::test::lease_blocks;
+    c.lease_authority = snc::test::kLeaseAuthority;
   } else {
     control::Members ms;
     CHECK(control::parse_members(nd.control, ms));
@@ -182,6 +185,24 @@ Totals totals(Engine& eng, std::map<ObjectID, i64>* balance = nullptr) {
       _exit(3);
     }
     control::apply(setup, ms, c);
+    // Every control member down: no lease block from them. A stand-in
+    // authority above theirs keeps the stored-map start covered here
+    // (snc_server refuses it, docs/AFR_LEASE_REUSE.md 7.6).
+    // The cluster's lease authority, as an operator passes it (snc_ctl
+    // lease-authority); with the control plane down, the one on disk.
+    if (setup.stored) {
+      const u64 id = read_superblock(c.data_dir)->lease_authority;
+      c.lease_authority = id;
+      c.lease_blocks = [id](u64 want, u64& lo, u64& hi, u64& authority) {
+        snc::test::lease_blocks(want, lo, hi, authority);
+        authority = id;
+        lo += u64{1} << 40;
+        hi += u64{1} << 40;
+        return true;
+      };
+    } else {
+      CHECK(control::lease_authority_id(ms, c.lease_authority));
+    }
     CHECK_EQ(setup.group, nd.id);
     CHECK_EQ(setup.member, 0u);
     write_file(nd.dir + "/setup." + std::to_string(nd.id) + (init ? "" : ".restart"),
@@ -576,7 +597,8 @@ void test_kill_restart(bool use_control) {
     CHECK(control::parse_members(control_list, ms));
     std::string reply;
     CHECK(ha::ask(ms[0].first, ms[0].second, "READ leases", reply, 1000));
-    CHECK(reply.rfind("STATE " + std::to_string(kNodes) + " next " + std::to_string((u64{1} << 32) + kNodes * 65536), 0) == 0);
+    // One round per block, and one per node asking the authority's ID.
+    CHECK(reply.rfind("STATE " + std::to_string(2 * kNodes) + " next " + std::to_string((u64{1} << 32) + kNodes * 65536) + " id ", 0) == 0);
     std::printf("mint leases: %zu leases in use, from %zu disjoint blocks taken from the control plane (%s)\n",
                 lease_group.size(), blocks.size(), reply.c_str());
     for (pid_t w : witnesses) {
@@ -869,6 +891,8 @@ u64 check_balances(const std::map<ObjectID, i64>& got, const std::vector<Xfer>& 
   const bool standby = me.member != 0;
   const std::string t = tag(me.group, me.member);
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = kShards;
   c.expected_objects = 4096;
   c.data_dir = me.dir + "/m" + t;

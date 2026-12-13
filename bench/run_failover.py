@@ -50,6 +50,7 @@ BUILD = "build"
 WORK = "/tmp/snc-failover-bench"
 UUID = "5a" * 16
 WITNESSES = 1  # --witnesses
+AUTHORITY = None  # the witnesses' lease authority ID, named by both nodes
 DOWN = 0       # --down
 
 
@@ -150,7 +151,7 @@ def node_args(port, node, rearm):
                             (port + 10, port + 50, port + 20, port + 80))
     o_repl = port + 20 if node == 0 else port + 60
     a = ["--port", str(cli), "--data-dir", f"{WORK}/{'ps'[node]}", "--space-uuid", UUID,
-         "--admin-port", str(adm), "--objects", "200000"]
+         "--admin-port", str(adm), "--objects", "200000", "--lease-authority", AUTHORITY]
     if node == 0 or rearm:
         a += ["--replica-of", f"127.0.0.1:{o_repl}", "--replica-timeout-ms", "500",
               "--witness", witness_list(port)]
@@ -164,15 +165,10 @@ def node_args(port, node, rearm):
 
 
 def start(port, rearm=False):
+    global AUTHORITY
     shutil.rmtree(WORK, ignore_errors=True)
     os.makedirs(WORK)
     p_cli, s_cli, wit, p_adm, s_adm = (port + i for i in (0, 10, 30, 40, 50))
-    a, repl, _ = node_args(port, 1, rearm)
-    sb = Proc([f"{BUILD}/snc_server", "--cpus", "2,2", "--standby", str(repl)] + a)
-    wait_port(s_adm, proc=sb)
-    a, _, _ = node_args(port, 0, rearm)
-    prim = Proc([f"{BUILD}/snc_server", "--cpus", "0,1"] + a)
-    wait_port(p_adm, proc=prim)
     peers = ",".join(f"127.0.0.1:{wit + i}" for i in range(WITNESSES))
     w = Witnesses([
         Proc([f"{BUILD}/snc_witness", "--port", str(wit + i), "--primary", f"127.0.0.1:{p_adm}",
@@ -181,6 +177,18 @@ def start(port, rearm=False):
              (["--id", str(i), "--peers", peers] if WITNESSES > 1 else []) +
              ([] if os.path.exists(f"{WORK}/witness{i}.state") else ["--new-state", "1"]))
         for i in range(WITNESSES)])
+    for _ in range(100):
+        r = subprocess.run([f"{BUILD}/snc_ctl", "--control", peers, "lease-authority"], capture_output=True, text=True)
+        if r.returncode == 0:
+            break
+        time.sleep(0.1)
+    AUTHORITY = r.stdout.strip()
+    a, repl, _ = node_args(port, 1, rearm)
+    sb = Proc([f"{BUILD}/snc_server", "--cpus", "2,2", "--standby", str(repl)] + a)
+    wait_port(s_adm, proc=sb)
+    a, _, _ = node_args(port, 0, rearm)
+    prim = Proc([f"{BUILD}/snc_server", "--cpus", "0,1"] + a)
+    wait_port(p_adm, proc=prim)
     if w.wait_for(r"primary up", 10)[0] is None:
         sys.exit("witness never saw the primary\n" + w.text())
     for i in range(DOWN):

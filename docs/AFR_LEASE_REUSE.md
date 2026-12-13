@@ -16,6 +16,10 @@ block the authority has just given** (section 7.4, with a proof and an emulation
 Architectural acceptance and implementation verification stay separate: no mechanism is built, AFR-G-01 is not
 verified, and **B3d stays UNRESOLVED** until an implementation passes the test that reproduced it (obligation I-1).
 
+Since then: rev 3 merged as docs (40980e3); cody's "Yes." makes M1 and L1 design directions
+(`docs/handoff/PR260_Owner_Decision.md`). The C++ implementation of L1 and its tests are in section 7.6 (held until
+B1 closes).
+
 Scope: item 4 of cody's 2026-12-11 review (the residual ObjectID lease problem left open by PR #257). AFR-R-33 and
 U-7 are other threads; U-7 appears only where it touches this item (section 5).
 
@@ -358,6 +362,305 @@ checkpoint commit followed it, because such a commit is itself a later write, an
 after the reservation. So none of their records was reclaimed, and the rebase sees every ID minted under them that an
 OK answer named. Evidence: K3, K3d, and Rust `tests/shard.rs:252`. Beyond the fault model (E0: the directory lost) a
 standalone node reuses IDs, but it has then lost the whole space.
+
+### 7.6 Implementation (C++, after B1)
+
+On its own branch, held until B1 closes [FACT-SRC, FACT-RUN]:
+- `Engine::start` takes a fresh block at every start as a primary; without `lease_blocks` it refuses a replicated
+  node (primary or standby) and a directory that minted from blocks (`lease_hi != 0` or `next_lease >= 2^32`), and,
+  after replay, one whose WAL or checkpoint holds an ID at or above 2^32. With blocks, an ID at or above the fresh
+  block's start refuses the start (the authority rolled back, or another one).
+- `Engine::promote` takes its block through the same check; an ID replicated into it refuses the promotion.
+- A block below 2^32, or below the directory's `max(lease_hi, next_lease)`, is refused (another authority, or one
+  that lost its state).
+- `snc_server` takes blocks from `--control`, else the new `--leases HOST:PORT,...` (lone `snc_witness` processes
+  serving only `LEASES TAKE`, for pairs with no witness gate; refused with `--control`), else `--witness`.
+- A standby's start no longer advances `next_lease` (its restarts used to climb toward the next block and could make
+  a promotion refuse a correct block), and its checkpoint raises `next_lease` above every ID it installed even
+  when it once held a block, so a later promotion refuses a block below them.
+
+Obligations:
+- **I-1** `tests/test_lease_authority.cpp` i1 runs B3, B3d and C5 on the real engine with 2^16 blocks. Before the
+  change B3 aborts ("ObjectID minted twice"), B3d and C5 mint an answered ID again; after it all are distinct.
+  B3d+C (deleted, two checkpoints reclaimed the records, restarted) is distinct before and after. **B3d is
+  closed for C++ by this test**, once merged.
+- **I-2** i2: three starts, three blocks, each above the last; promotion: a fresh block.
+- **I-3** i3: refused without an authority (replicated primary, standby), after blocks (superblock and WAL paths,
+  a seeded `next_lease`).
+- **I-4** promotion: a standby asks for nothing and its create is refused; a promotion without a block changes nothing
+  (term 0 on disk). The window before `set_replication` is read, not tested.
+- **I-5** authority: down, replaced, rolled back (with the superblock), a block inside the one held, a block below a
+  seeded `next_lease`, garbled blocks (below 2^32, past 2^56): each refused. `promotion_in_block`: a block holding an
+  ID the standby received is refused, and the standby's checkpoint raises `next_lease` above those IDs. Each check
+  was removed in turn and its test failed (standby `next_lease` climb, in-block promotion, 2^32 floor, 2^56 ceiling,
+  each half of `max(lease_hi, next_lease)`, the standby checkpoint raise).
+  `tests/test_lease_witness.py`: three replicated `snc_witness`; three starts with fresh blocks, one with a witness
+  down; a majority down refused; witnesses restarted on their state continue above; the promoted standby's block is
+  above all; fresh witnesses (state lost) give a block below one used, refused.
+
+Cost, now measured in the suites: a primary cannot restart while its authority is unreachable. Under `--control` the
+authority is the control members, so a primary no longer starts from its stored map at all; only a standby does.
+`test_migrate` *-restart, `test_fail_closed` F18 and legacy L8 now check that refusal and its reason, then the restart
+once the control plane is back; `test_cluster` keeps the stored-map start covered at the engine level with a stand-in
+authority.
+
+Unresolved (from two independent reviews, none a reuse with a correct authority):
+- Authority rollback (the same authority, an older state) is caught only when the directory holds evidence above the
+  block it gets; F9 stays the guard. Replacement and independent authorities are closed by 7.7.
+- Closed by L1-C (Codex review of #269): a node of a multi-group cluster (`--cluster` with two or more groups, on disk
+  or in memory) is refused without the authority, and an in-memory node with one takes a block too; before, two groups
+  minted from their own counters and could mint one ID twice once a slot moved. `test_lease_authority cluster` (refused
+  both ways; with blocks, two groups' leases are disjoint; each check's removal fails it). A single-group cluster and a
+  standalone node keep their own counter: no slot can move to another group.
+- A standby's shards hold a lease from `next_lease`, which may lie in another node's block; nothing mints there
+  (creates, sessions and slot state are refused on a standby), but that is read, not tested before `set_replication`.
+- A promotion refused by the replicated-ID check has already stopped taking records (`stop_standby`); only an
+  authority rollback reaches it.
+- `test_sync_readiness` s10 (no promotion with a witness majority down) can no longer tell a witness-side regression
+  from the missing lease block. `test_ready_order` mixed-version runs (only with `SNC_OLD_BUILD`) need witnesses
+  that serve `LEASES TAKE`.
+- Other: the `bench/` scripts that start replicated pairs without `--witness`/`--control` (`run_promotion.py`,
+`run_seeding.py`, `run_standby_reads.py`, `run_replication.sh`, `conventional/run_replication.py`) and
+`experiments/afr_r33_torn_group/standby_divergence.py` now start a lone `snc_witness` and pass `--leases`
+(`snc_bench` gained `--leases` for `--replica-of`). Each was run briefly; recorded results were not rerun or changed,
+and `standby_divergence.py` prints the recorded `standby_output.txt` again (IDs aside). Rust has no replication and
+needs no change.
+
+### 7.7 One named authority (L1-D)
+
+Codex (re-review of #269, finding L1-D): every group must take blocks from one shared, verifiable authority. Before
+this, nothing tied a node to *which* authority: two groups each on its own lone authority both got blocks from 2^32,
+and once a slot moved between them, one ObjectID was minted twice [FACT-RUN: `test_lease_authority two_authorities`
+before the change aborted with "ObjectID minted twice"; with `snc_server`, two lone authorities both gave lease
+`0x100000000`, no ID was minted twice only because static nodes cannot move slots, `tools/snc_server.cpp:1375`].
+cody approved the identity design and its format changes ("Yes to identity.", `docs/handoff/PR269_L1D_Owner_Decision.md`).
+
+Prior art [FACT-EXT]: etcd refuses a member whose cluster ID differs ("request cluster ID mismatch", etcd FAQ);
+CockroachDB refuses a node whose stored cluster ID differs from the cluster it joins (cluster setup troubleshooting);
+Kafka stores `cluster.id` in `meta.properties` and refuses a broker whose ID differs (KIP-1262). Each is an ID
+created once and checked at join; none of them detects a rollback of the thing it names.
+
+Design [FACT-SRC]:
+- The `leases` machine's body is `next N id X`. The ID is a random odd 64-bit value chosen at the first round
+  that finds none (a fresh authority, or legacy state from before identities), and every later round keeps it.
+  `LEASES TAKE n` answers `BLOCK lo hi X`; `LEASES ID` answers `ID X` (one Paxos round, like a take of 0).
+  `snc_ctl --control ... lease-authority` prints it.
+- The superblock gains `lease_authority` (u64, 80 to 88 bytes, inside the CRC'd 4 KiB block, format version
+  unchanged): the authority this directory took blocks from, written with the block.
+- `Engine::Config::lease_authority` names the cluster's one authority (`snc_server --lease-authority HEX`).
+  A multi-group cluster is refused without it.
+- Every block is checked, at every start as primary and every promotion (both go through `take_lease_block`; no
+  other path mints from a block): the reply carries an ID, it is the one the configuration names (when it names
+  one), it is the one the directory recorded (when it recorded one), and the block is not below what the directory
+  used. Any mismatch refuses the start or the promotion before the superblock changes (term and lease fields
+  unchanged; a refused first start of a fresh directory can leave its role file and empty directories).
+- One authority across groups: under `--control` (the only mode where slots move) every group takes blocks from
+  the control quorum, so a node naming any other ID is refused. Static `--cluster` nodes name it by configuration
+  only; nothing compares two static groups' IDs, and their slots cannot move.
+
+Migration rule (fail-closed):
+- A directory from before identities (`lease_authority` reads 0; it may hold blocks) adopts the ID of the first
+  authority whose block passes the existing below-used check, and refuses every other ID after that. A fresh
+  replacement authority starts at 2^32, below such a directory's blocks, so it is still refused.
+- Legacy witness state (`next N` with no ID) gets an ID at its next round: the same lineage, now named.
+- An old witness answers `BLOCK lo hi` without an ID: a new node retries until its wait runs out, then refuses
+  ("no mint lease block").
+- An old witness binary in a set that already has an ID writes its next value without it; the next new round then
+  mints another ID, and every node bound to the first is refused from then on, with no in-place recovery
+  [FACT-RUN, review A2]. Rule: upgrade every witness before any node runs the new binary, and never run an old one
+  after.
+- A seed (reseed, `--rejoin`) does not carry the ID: a seeded standby's directory reads as pre-identity until its
+  first block. Every replicated node is bound by its configured ID (7.8).
+- An old binary reading a new directory ignores the field; written back by it, the field reads 0 and the next
+  new binary adopts again under the below-used check.
+- Replacing the authority on purpose is not supported in place: a new authority means new data directories (or a
+  reseed), and a new `--lease-authority` in every node's configuration.
+
+**A matching ID does not protect against rollback.** The ID names the authority, not the state of its counter: a
+witness quorum restored from an older copy keeps its ID and gives blocks again. Only the below-used check catches
+that, and only when this directory holds evidence above the block. The witness-state durability rules
+(`docs/PAXOS_BALLOTS.md` 6 and 9, `--new-state` once, F9) stay mandatory.
+
+Tests [FACT-RUN], each check removed in turn and its test failing (start check without a named authority; recording
+the ID at start; recording it at promotion; configured-ID check; directory-ID check; zero-ID check):
+- `test_lease_authority identity`: the ID recorded and a restart with it; another authority above, a replaced one
+  from 2^32, one without ID, each refused; the same ID rolled back refused only by the below-used check; a configured
+  ID that differs; a pre-identity directory refuses a fresh authority (below-used) and adopts one above, then refuses
+  the old one; promotion with a directory or configured ID that differs is refused with term 0, and with the right
+  one records it.
+- `test_lease_authority two_authorities` (the L1-D reproduction, now a default regression): group B on its own
+  authority is refused; on the shared one, a slot moved from A to B gets IDs not among A's.
+- `test_lease_authority cluster`: no named authority, or another authority, refused on disk and in memory.
+- `tests/test_lease_witness.py`: the ID survives witness restarts; witness state rolled back to an older copy keeps
+  the ID and is refused by the below-used check; fresh witnesses get another ID and are refused for it; two lone
+  authorities with a two-group static cluster: the node on the other one, or naming none, is refused.
+
+Unresolved / open:
+- Rollback of the named authority with no evidence above the block in the directory (as before; F9 is the guard).
+- `bench/lab/lab.py`: fixed in 7.8.
+- `experiments/afr_lease_reuse/repro.cpp` (recorded evidence, not built by CMake) uses the old 3-argument
+  `lease_blocks` and no longer compiles against this engine; it is left as recorded.
+- `test_s1` failed once in a full `-j4` run on a port collision (`bind ... Address already in use`) and passed when
+  rerun; it leaves its processes behind when it fails that way (pre-existing).
+- ~~A replicated pair may omit `--lease-authority`~~: wrong, see 7.8 (L1-E). A standalone node and an unreplicated
+  single-group member still may; nothing else mints for their slots.
+
+### 7.8 Both members of a pair name the authority (L1-E)
+
+Codex (re-review of #269 at 68b9ec2, finding L1-E, a code-level hypothesis): a single replicated pair was not
+required to name its authority, and a seed does not carry it, so a standby whose configuration and directory name
+none is promoted by whichever authority answers. If that is another authority whose counter overlaps the
+primary's, the standby mints IDs the primary acknowledged and never replicated.
+
+Reproduction [FACT-RUN, 68b9ec2 plus the test only]:
+- Real processes (two lone `snc_witness` authorities): an async primary on A acknowledged 16 creates with its
+  standby down; the standby, started on B and promoted, minted 16 IDs, all 16 among the acknowledged ones. With the
+  standby on A: 0.
+- Engine (`test_lease_authority pair`, forked primary, async replica to a port nobody serves): 8 of 8 reissued.
+  Not run: Codex's exact variant (a seeded standby missing only the last writes); its cause is the same.
+
+Fix [FACT-SRC]:
+- Every replicated node (`--replica-of`, or `--standby`), and a seed source that mints from blocks (`--seed-port`),
+  is refused at start without a named authority, as a multi-group member already was. The configured ID is then
+  checked against every block, at start as primary and at promotion (7.7).
+- A standby records the ID it names in its superblock at every start, and refuses to start naming another (replaced
+  in 7.9 by the verified record). So its
+  directory, restarted as a primary (without `--standby`, which `snc_server` documents as a way to promote), named
+  or not, takes no block from any other authority.
+- A directory last a standby's that recorded none (from before this change) does not start as a primary without a
+  named authority.
+- No wire or on-disk format change (the superblock field is 7.7's).
+
+Tests [FACT-RUN]: `test_lease_authority pair`:
+- a standby naming none is refused at start;
+- named A while B answers, its promotion is refused with term 0;
+- its directory (recording A) restarted as a primary unnamed, as a primary naming B, or as a standby naming B:
+  refused;
+- a pre-identity standby directory started as a primary unnamed: refused;
+- a seed source naming none: refused;
+- on A, no acknowledged ID is issued again.
+
+Each check removed in turn fails it: the replicated-node start check (the standby starts and 8 of 8 are reissued),
+the standby's record, its mismatch check, the former-standby check, the seed-source check. `test_lease_witness`
+repeats the pair with real processes (refused at start; promotion refused with role still `s`; the directory
+restarted as a primary on B refused; on A, none reissued). The reproduction script now stops at the standby's start
+("a replicated node mints only from lease blocks of its named lease authority").
+
+Review (three reviewers, told to break it), first round on the start check alone: a standby restarted as a plain
+primary on another authority reissued 16 of 16 [FACT-RUN]; fixed by the record above. Also confirmed: refused
+starts leave the directory byte-identical (SHA-256), apart from the other authority's counter moving on.
+
+Residual [FACT-RUN] (closed by 7.9): the members are configured, not compared. A primary naming A and a standby that names B from
+its first start (and takes blocks from B) is a configuration error that still reissues (8 of 8 in `pair`, printed,
+not asserted; 16 of 16 with real processes, sync or async). Closing it needs the members to compare IDs: the ID
+carried by the seed or the replication handshake and checked by the standby (Codex's other option), a wire change,
+not built, for cody to decide. AFR-G-01 is unchanged; the rollback protections are unchanged. Old binaries do not
+know the flag and enforce nothing (mixed-version pairs stay exposed). In-memory nodes cannot replicate or be
+promoted, so they are not checked. A directory written before 7.7 (a former primary's, `lease_authority` 0) restarted
+as a standby records the ID it names without proof; its promotion still meets the below-used and replicated-ID
+checks. A copied authority state file (same ID, overlapping counter) stays undetected (F9, 7.7).
+
+Cost: every test, bench script and experiment that starts a replicated node passes `--lease-authority` (read with
+`snc_ctl --control ... lease-authority`); where a standby used to start before its witness, the witness now starts
+first (it learns the space only from a serving primary, so it promotes nothing earlier). `bench/lab/lab.py` reads the
+ID after `snc_ctl init` and passes it to every node (`test_lab_witness_guard` failed without it); its P2 diagnostic
+pair has no lease source at all (since L1) and stays open.
+
+### 7.9 The members verify the authority on the wire (L1-E closed)
+
+Owner direction (cody, 2026-12-13, `docs/handoff/PR269_L1E_Owner_Decision.md`): carry the authority ID in the
+replication handshake and the seed, verify it on both sides, fail closed, and promote only a standby with durable
+evidence that it met a primary of the same authority. Built on #269 with #266 merged in [FACT-SRC]:
+
+- **Wire, versioned.** `SNCREPL3`: `Hello` and `HelloAck` each end with `u64 lease_authority`; HelloAck status 5 =
+  another authority. `SNCSEED3`: `SeedRequest` and `SeedHeader` each end with `u64 lease_authority`; seed status 4 =
+  another authority. No `2` structure was extended in place. A peer of another magic is refused (`SNCREPL1`/`2` and
+  `SNCSEED1`/`2` against `3`, both directions).
+- **Checks.** The standby refuses a `Hello` whose ID is 0 or not its own and writes nothing; it records the ID only
+  once its own checks (space, term, authority, history) accept the `Hello`. A sync primary whose standby is refused
+  ships nothing and counts no ack; it degrades after `replica_timeout` as with a standby that is down
+  (docs/SYNC_READINESS.md), and the refusal shows in both logs. The primary refuses a `HelloAck` whose ID is 0 or not its own and ships no record. The seed source refuses a
+  request whose ID is 0 or not its own (status 4, no file sent); the standby refuses a header whose ID is 0 or not its
+  own, before writing a file.
+- **Durable evidence.** `DIR/lease_authority` (magic `SNCAUTH1`, the ID, crc32c; 20 bytes; tmp, fsync, rename, fsync
+  of the directory) is written by a standby when it first accepts a primary's `Hello`, before it answers, and by a seed
+  before the seeded superblock (which also carries the ID). A damaged file refuses the start (reseed). At every start
+  the file's ID must equal the superblock's (when set) and, for a standby, the configured one. A file found in a
+  directory without a superblock is removed (not this space's evidence).
+- **Seeds.** A seed source answers (else status 3, retry) only if its own authority is verified, or it is a primary
+  whose superblock names the authority it takes blocks from: a standby without the record does not pass on an
+  authority nobody verified.
+- **Promotion.** Refused, before any block is taken or the term moves, unless the standby verified its authority (the
+  file existed at start, or a handshake since wrote it): a standby that never connected or seeded is not promoted, on
+  any authority. A directory last a standby's without the file does not start as a primary either (the other way
+  `snc_server` promotes); one whose role file is damaged or lost (it may hold a standby's records) needs the file too:
+  blocks of its own do not show it stayed a primary (L1-F below). A legacy directory (from before role files) adopted with
+  `--adopt-role primary` is the operator's statement, checked against the group as before (docs/LEGACY_ROLE.md). A promoted standby keeps the file; checkpoints do not touch it.
+- **Migration.** A standby upgraded from an older version has no file: it must handshake with an upgraded primary (or
+  be reseeded) before it can be promoted. Old and new nodes refuse each other, so a pair upgrades both nodes before it
+  replicates again. Witnesses upgrade before nodes (7.7).
+
+Tests [FACT-RUN]:
+- `test_lease_authority pair`, primaries in child processes over real sockets, two authorities handing out the same
+  blocks: the 7.8 reproduction (primary on A acks 8, standby down); a standby naming none refused at start; naming B, or
+  A, but never connected: promotion refused (term 0) and its directory refused as a primary; connected to the primary on
+  A while naming B: handshake refused, no file, promotion refused; naming A and verified, then down while the primary
+  acks 8 more, restarted and promoted on A: 0 of 8 reissued, and the directory refuses a later start naming B; seeding
+  naming B refused by the source (start refused, no file), seeding naming A records A; a raw seed request naming B gets
+  status 4 and no file; a fake seed source naming B, or answering `SNCSEED2`, is refused by the standby; a `SNCREPL2`
+  `Hello` is refused and verifies nothing; a fake standby answering with B's ID gets no record.
+- Rollback (`identity`, unchanged): the same ID rolled back below what a directory used is refused by evidence; the ID
+  cannot tell, as before.
+- `test_lease_witness` repeats the pair with real `snc_server` and two lone `snc_witness` authorities.
+- `test_afr_r33.py` T12 with old builds: `origin/main` (`SNCREPL1`) and #266 (`SNCREPL2`) against this build refuse to
+  replicate or seed both ways; an upgraded #266 standby (history, no authority file) refuses promotion until its
+  upgraded primary meets it, then promotes with the primary's balances.
+- Negative mutations, each removed alone, each fails `test_lease_authority`: the promotion gate (8 of 8 reissued), the
+  former-standby start check, the standby's handshake check, the primary's `HelloAck` check, the seed source's status 4,
+  the seeded standby's header check, reading the file at restart, the seed writing the file, the standby's
+  directory/configuration mismatch check; after review: the start gate for damaged or lost role files, removing a stray
+  record in a new directory, the seed source's own verification, reading the seed magic first, the damaged-record
+  check.
+
+Review (three reviewers told to break it), round 1 [FACT-RUN, each 8 of 8 reissued, each fixed with a test and a
+mutation]: a never-verified standby directory with its role file damaged or deleted started as a primary; a stray
+file in a new directory counted as evidence; a standby without the record (an upgraded #266 standby) seeded a new
+standby that then had the record for the authority it was configured with, and was promoted on it. Also fixed: the
+record was written on a handshake later refused for its history; a `SNCSEED2` request held the seed thread until its
+60 s timeout.
+
+Round 2 [FACT-RUN]: no reissue found (full failover cycle on A, both directions, restarts); a legacy primary's
+directory adopted with `--adopt-role primary` was refused (no identity before 7.7): fixed, tested. Tests added for a
+damaged record, a record disagreeing with the superblock, an old seed request held open while the next is answered;
+wire sizes are `static_assert`ed (64, 32, 32, 80 bytes). Removing the record/superblock agreement check fails no test:
+the standby's mismatch check and `take_lease_block` refuse the same starts (kept as the earlier, clearer refusal).
+
+Codex focused review of 030287e1, finding L1-F [FACT-RUN at 030287e1]: the round-1 gate let a directory whose role
+file was missing or damaged start as a primary when its superblock named the configured authority ("blocks of its
+own"). A directory that took blocks from B, then was a standby of the primary on A while naming B (handshake refused,
+no record), its role file then removed or damaged, started as a primary on B with B handing out the primary's
+block: 8 of 8 new IDs were IDs the primary on A had acknowledged, in both cases. Fixed by dropping that shortcut: a
+missing or damaged role stays ambiguous and needs the verified record. `test_lease_authority pair` (L1-F, role gone
+and damaged) refuses both; restoring the old condition reissues 8 of 8 again. `test_fail_closed legacy_primary` now
+expects a tracked primary whose role file was lost to be refused.
+
+Unchanged and still open:
+- A role-tracked directory from before 7.7 (superblock authority 0) that lost its role file does not start as a
+  primary: fails closed (reseed, or a handshake as a standby first).
+- A directory last a standby's (role `standby`) must handshake or be reseeded before it starts as a primary, even a
+  former primary that was a standby only briefly with no primary to meet: fails closed, costs a reseed.
+- A primary's own directory whose role file is lost or damaged does not start as a primary (it never verified an
+  authority with a primary): fails closed, costs a reseed. With lease blocks configured this replaces the start
+  barrier it used to run. `--adopt-role` does not apply (the directory is role-tracked), so a lone surviving primary
+  has no supported way back: restoring its role file by hand is the operator's statement, unchecked.
+- `--adopt-role primary` on a legacy directory (from before role files) is not asked for the record; role tracking
+  predates lease blocks, so such a directory holds no block IDs, and `adopt_primary_check` still applies.
+- A matching ID says nothing about the counter: a rolled-back or copied authority state with the same ID is caught only
+  by the below-used and replicated-ID checks (F9, witness-state durability and monotonic allocation stay mandatory).
+- A directory written before 7.7 (a former primary's, `lease_authority` 0) restarted as a standby takes the configured
+  ID; it still needs a handshake or seed before promotion.
+- Two members configured with the same wrong ID (both B while the primary's blocks came from A) is 7.7's check: the
+  primary itself is refused its block.
 
 ## 8. What was run and what was read
 

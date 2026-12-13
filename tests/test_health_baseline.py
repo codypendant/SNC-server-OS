@@ -76,7 +76,7 @@ import time
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from witness_state import first_start  # noqa: E402
+from witness_state import authority_id, first_start  # noqa: E402
 
 FAILOVER_MS = 1000
 POLL_MS = 100
@@ -200,6 +200,7 @@ class Cluster:
                             f"2:1/{link[1]}/{client[1]}+2/{link[2]}/{client[2]}"],
                            capture_output=True, text=True)
         assert r.returncode == 0, r.stdout + r.stderr
+        self.authority = authority_id(build, self.control)
         self.servers = {}
         self.start(2, standby=True)
         wait(lambda: status(self.admin[2]), "standby up")
@@ -213,7 +214,7 @@ class Cluster:
     def start(self, i, standby):
         args = [f"{self.build}/snc_server", "--shards", "2", "--objects", "10000", "--data-dir",
                 f"{self.work}/n{i}", "--control", self.control, "--node-id", str(i), "--admin-port",
-                str(self.admin[i]), "--witness", self.control, "--debug-admin"]
+                str(self.admin[i]), "--witness", self.control, "--debug-admin", "--lease-authority", self.authority]
         if standby:
             args += ["--standby", str(self.repl)]
         else:

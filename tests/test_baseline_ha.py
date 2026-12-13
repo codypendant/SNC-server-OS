@@ -65,6 +65,7 @@ sys.argv = [sys.argv[0], BUILD]
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_async_failover as af  # noqa: E402
+from witness_state import authority_id  # noqa: E402
 import test_fail_closed as fc  # noqa: E402
 import test_health as th  # noqa: E402
 
@@ -105,13 +106,16 @@ class Group:
         self.p_cli, self.s_cli, self.repl, self.p_adm, self.s_adm, self.wit = af.free_ports(6)
         self.shards, self.checkpoint_s, self.objects = shards, checkpoint_s, objects
         self.sb = self.prim = self.w = None
+        self.authority = None
 
     def common(self, shards):
-        return ["--space-uuid", UUID, "--objects", str(self.objects), "--shards", str(shards)]
+        return ["--space-uuid", UUID, "--objects", str(self.objects), "--shards", str(shards),
+                "--lease-authority", self.authority]
 
     def start_standby(self):
         self.sb = af.Proc([f"{BUILD}/snc_server", "--port", str(self.s_cli), "--data-dir", f"{self.work}/s",
-                           "--admin-port", str(self.s_adm), "--standby", str(self.repl)] + self.common(self.shards))
+                           "--admin-port", str(self.s_adm), "--standby", str(self.repl),
+                           "--leases", f"127.0.0.1:{self.wit}"] + self.common(self.shards))
         assert af.wait_port(self.s_adm), "standby never opened its admin port\n" + self.sb.text()
 
     def start_primary(self, shards=None, wait=True):
@@ -125,17 +129,25 @@ class Group:
         if wait:
             assert af.wait_port(self.p_adm), "primary never opened its admin port\n" + self.prim.text()
 
-    def start_witness(self):
+    def start_witness(self, wait=True):
         self.w = af.Proc([f"{BUILD}/snc_witness", "--port", str(self.wit), "--primary", f"127.0.0.1:{self.p_adm}",
                           "--standby", f"127.0.0.1:{self.s_adm}", "--state", f"{self.work}/witness.state",
                           "--failover-ms", "500", "--poll-ms", "50"] +
                          ([] if os.path.exists(f"{self.work}/witness.state") else ["--new-state", "1"]))
+        self.authority = authority_id(BUILD, self.wit)
+        if wait:
+            self.wait_witness()
+
+    def wait_witness(self):
         assert self.w.wait_for(r"primary up", 15), "witness never saw the primary\n" + self.w.text()
 
     def start(self):
+        # The witness first: both nodes name it as their lease authority, and
+        # the primary takes its mint lease block from it.
+        self.start_witness(wait=False)
         self.start_standby()
         self.start_primary()
-        self.start_witness()
+        self.wait_witness()
 
     def stop(self):
         for p in (self.prim, self.sb, self.w):

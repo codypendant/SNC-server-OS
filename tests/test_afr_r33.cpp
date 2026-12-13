@@ -299,6 +299,8 @@ Engine::Config config(const std::string& dir, bool init) {
   c.init = init;
   c.init_uuid = kUuid;
   c.wal_segment_bytes = 1u << 20;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   return c;
 }
 
@@ -652,8 +654,10 @@ void t10_migration() {
   }
   CHECK(history_of(reused).id != h0.id);
   rm_rf(reused);
-  // A primary without one takes a new history.
+  // A primary without one takes a new history. (dir was last a standby's:
+  // one that met a primary naming its lease authority, L1-E.)
   CHECK_EQ(::unlink((dir + "/history").c_str()), 0);
+  write_lease_authority(dir, snc::test::kLeaseAuthority);
   {
     Engine eng(config(dir, false));
     eng.start();

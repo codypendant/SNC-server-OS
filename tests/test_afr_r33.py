@@ -37,6 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_async_failover as af  # noqa: E402
 import test_fail_closed as fc  # noqa: E402
+import witness_state  # noqa: E402
 
 BUILD = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "build")
 af.BUILD = BUILD
@@ -125,6 +126,9 @@ def main():
     common = ["--space-uuid", "c3" * 16, "--objects", "4096", "--shards", "1"]
     pdir, sdir = f"{work}/p", f"{work}/s"
     procs = []
+    lport = af.free_ports(1)[0]
+    procs.append(af.Proc(witness_state.lease_authority(BUILD, str(lport), f"{work}/lease")))
+    common += ["--leases", f"127.0.0.1:{lport}", "--lease-authority", witness_state.authority_id(BUILD, lport)]
 
     def start(args, adm):
         pr = af.Proc([f"{BUILD}/snc_server"] + args + common)
@@ -242,6 +246,9 @@ def t2(variant):
     common = ["--space-uuid", "c3" * 16, "--objects", "4096", "--shards", "1"]
     pdir, sdir = f"{work}/p", f"{work}/s"
     procs = []
+    lport = af.free_ports(1)[0]
+    procs.append(af.Proc(witness_state.lease_authority(BUILD, str(lport), f"{work}/lease")))
+    common += ["--leases", f"127.0.0.1:{lport}", "--lease-authority", witness_state.authority_id(BUILD, lport)]
 
     def start(args, adm):
         pr = af.Proc([f"{BUILD}/snc_server"] + args + common)
@@ -302,6 +309,9 @@ def t11():
     common = ["--space-uuid", "c3" * 16, "--objects", "4096", "--shards", "1"]
     pdir, sdir, s2dir = f"{work}/p", f"{work}/s", f"{work}/s2"
     procs = []
+    lport = af.free_ports(1)[0]
+    procs.append(af.Proc(witness_state.lease_authority(BUILD, str(lport), f"{work}/lease")))
+    common += ["--leases", f"127.0.0.1:{lport}", "--lease-authority", witness_state.authority_id(BUILD, lport)]
 
     def start(args, adm):
         pr = af.Proc([f"{BUILD}/snc_server"] + args + common)
@@ -349,9 +359,13 @@ def t12(old):
     common = ["--space-uuid", "c3" * 16, "--objects", "4096", "--shards", "1"]
     pdir, sdir = f"{work}/p", f"{work}/s"
     procs = []
+    lport = af.free_ports(1)[0]
+    procs.append(af.Proc(witness_state.lease_authority(BUILD, str(lport), f"{work}/lease")))
+    common += ["--leases", f"127.0.0.1:{lport}", "--lease-authority", witness_state.authority_id(BUILD, lport)]
 
     def start(build, args, adm, wait=True):
-        pr = af.Proc([f"{build}/snc_server"] + args + common)
+        # An old build names no lease authority (it has no such flags).
+        pr = af.Proc([f"{build}/snc_server"] + args + (common if build == BUILD else common[:6]))
         procs.append(pr)
         if wait:
             assert af.wait_port(adm), pr.text()
@@ -397,6 +411,10 @@ def t12(old):
         fc.wait(lambda: kv(p_adm, "RESOURCES").get("wal_unacked") == "0", "T12: old pair in sync")
         stop(P)
         stop(S)
+        if os.path.exists(f"{sdir}/history"):
+            t12_upgrade_named(start, stop, P_args=p_args, s_args=s_args, p_adm=p_adm, s_adm=s_adm,
+                              p_cli=p_cli, s_cli=s_cli, ids=(a, b))
+            return
         P = start(BUILD, p_args, p_adm)
         assert any("no history file: new history" in l for l in P.lines), P.text()
         S = start(BUILD, s_args, s_adm, wait=False)
@@ -419,6 +437,27 @@ def t12(old):
         for pr in procs:
             pr.stop()
         shutil.rmtree(work, ignore_errors=True)
+
+
+def t12_upgrade_named(start, stop, P_args, s_args, p_adm, s_adm, p_cli, s_cli, ids):
+    """An old pair that already keeps a history (AFR-R-33) but names no lease
+    authority (L1-E), upgraded: the standby is not promoted until a primary
+    naming its authority has met it; then it is."""
+    S = start(BUILD, s_args, s_adm)
+    assert af.ask(s_adm, "PROMOTE") == "OK"
+    fc.wait(lambda: any("never verified its lease authority" in l for l in S.lines), "T12: promotion refused", 30)
+    assert kv(s_adm, "STATUS").get("role") == "s"
+    P = start(BUILD, P_args, p_adm)
+    fc.wait(lambda: kv(p_adm, "STATUS").get("degraded") == "0"
+            and kv(p_adm, "RESOURCES").get("wal_unacked") == "0", "T12: upgraded pair in sync", 30)
+    want = [bal(p_cli, x) for x in ids]
+    P.signal(signal.SIGKILL)
+    P.p.wait(timeout=30)
+    S.signal(signal.SIGUSR1)
+    fc.wait(lambda: kv(s_adm, "STATUS").get("role") == "p", "T12: S promoted")
+    assert [bal(s_cli, x) for x in ids] == want, want
+    print("T12: upgraded pair (old build kept a history): the standby, not yet verified, refused promotion; "
+          "once its primary met it, promoted, it serves the primary's balances")
 
 
 if __name__ == "__main__":

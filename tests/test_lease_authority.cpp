@@ -1,0 +1,1186 @@
+// Mint leases come only from the lease authority (docs/AFR_LEASE_REUSE.md 7.4, I-1..I-4).
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/mman.h>
+#include <signal.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <set>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <thread>
+
+#include "../src/core/replication.h"
+#include "../src/core/seed.h"
+#include "check.h"
+#include "harness.h"
+#include "snc/cluster.h"
+#include "snc/storage.h"
+#include "snc/types/account.h"
+#include "snc/wal_format.h"
+
+using namespace snc;
+using namespace snc::account;
+using namespace snc::test;
+
+namespace {
+
+const Uuid kUuid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+constexpr u16 kShards = 2;
+
+// The authority: blocks of 65536 from `next`, or none while down; its
+// identity g_id.
+constexpr u64 kId = 0xa1, kOtherId = 0xb2;
+// Shared with forked primaries, as one authority would be.
+u64& shared_next() {
+  static u64* p = [] {
+    auto* q = static_cast<u64*>(::mmap(nullptr, sizeof(u64), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0));
+    *q = kFirstBlockLease;
+    return q;
+  }();
+  return *p;
+}
+u64& g_next = shared_next();
+u64 g_id = kId;
+bool g_down = false;
+int g_calls = 0;
+bool authority(u64 want, u64& lo, u64& hi, u64& id) {
+  ++g_calls;
+  if (g_down) return false;
+  id = g_id;
+  lo = g_next;
+  hi = g_next += 65536;
+  return want <= hi - lo;
+}
+
+Engine::Config config(const std::string& dir, bool init, bool blocks = true) {
+  Engine::Config c;
+  c.runtime.n_shards = kShards;
+  c.runtime.pin = false;
+  c.expected_objects = 4096;
+  c.data_dir = dir;
+  c.init = init;
+  c.init_uuid = kUuid;
+  c.wal_segment_bytes = 1u << 20;
+  if (blocks) c.lease_blocks = authority;
+  return c;
+}
+
+std::string tmp() {
+  std::string t = "/tmp/snc-lease-auth-XXXXXX";
+  return mkdtemp(t.data());
+}
+void rm(const std::string& d) { (void)!std::system(("rm -rf " + d).c_str()); }
+std::string slurp(const std::string& p) {
+  std::ifstream f(p, std::ios::binary);
+  return {std::istreambuf_iterator<char>(f), {}};
+}
+void put(const std::string& p, const std::string& b) {
+  std::ofstream f(p, std::ios::binary | std::ios::trunc);
+  f << b;
+}
+struct Sbs {
+  std::string a, b;
+};
+Sbs save(const std::string& d) { return {slurp(d + "/superblock.a"), slurp(d + "/superblock.b")}; }
+void restore(const std::string& d, const Sbs& s) {
+  put(d + "/superblock.a", s.a);
+  put(d + "/superblock.b", s.b);
+}
+
+ExecResult create_on(Engine& eng, u16 shard, bool valid, i64 balance = 1) {
+  return one(eng, shard, [&](Completion c, void* ctx) {
+           CreateArgs a{};
+           a.balance_cents = balance;
+           a.email_len = 1;
+           a.email[0] = 'e';
+           a.name_len = 1;
+           a.name[0] = 'n';
+           create(kTypeId, ByteView(&a, valid ? sizeof(a) : 3), {}, c, ctx);
+         }).r;
+}
+ObjectID good(Engine& eng, u16 shard = 0, i64 balance = 1) {
+  ExecResult r = create_on(eng, shard, true, balance);
+  CHECK_EQ(r.status, Status::OK);
+  return r.id;
+}
+void del(Engine& eng, ObjectID id, u16 shard = 0) {
+  const Status st = one(eng, shard, [&](Completion c, void* ctx) { remove(id, {}, c, ctx); }).r.status;
+  if (st != Status::OK) std::printf("delete: %s\n", status_name(st));
+  CHECK_EQ(st, Status::OK);
+}
+
+// Refused, for the reason `why`.
+bool start_refused(const Engine::Config& c, const char* what, const char* why) {
+  try {
+    Engine e(c);
+    e.start();
+    e.stop();
+    return false;
+  } catch (const std::exception& ex) {
+    std::printf("  refused (%s): %s\n", what, ex.what());
+    return std::string(ex.what()).find(why) != std::string::npos;
+  }
+}
+const char* kNoAuthority = "of its named lease authority";
+const char* kUsedBlocks = "minted from lease blocks";
+const char* kNoBlock = "no mint lease block";
+const char* kBelow = "below one this directory used";
+const char* kInBlock = "is in the fresh lease block";
+const char* kNotNamed = "not the one this cluster names";
+const char* kNotDirs = "not the one this directory took blocks from";
+
+// I-1, B3/B3d and the cases around them: an ID answered OK, then the newest superblock write is lost
+// (both copies stay valid, one generation older). The restart mints nothing it answered before.
+enum class After { KEEP, DELETE, DELETE_CHECKPOINT };
+void lost_superblock_write(const char* name, After after) {
+  const std::string d = tmp();
+  { Engine e(config(d, true)); e.start(); e.stop(); }
+  const Sbs before = save(d);
+  ObjectID x[kShards];
+  {
+    Engine e(config(d, false));
+    e.start();
+    for (u16 s = 0; s < kShards; ++s) x[s] = good(e, s, after == After::KEEP ? 1 : 0);
+    if (after != After::KEEP) {
+      for (u16 s = 0; s < kShards; ++s) del(e, x[s], s);
+    }
+    if (after == After::DELETE_CHECKPOINT) {
+      CHECK(e.checkpoint().seq != 0);
+      CHECK(e.checkpoint().seq != 0);  // the second reclaims the segments holding the creates and deletes
+    }
+    e.stop();
+  }
+  // After a checkpoint the newest write is its commit, and the older copy names a checkpoint the
+  // reclaim removed: that restart fails stop, so this case restarts without the fault.
+  if (after != After::DELETE_CHECKPOINT) restore(d, before);
+  {
+    Engine e(config(d, false));
+    e.start();
+    for (int k = 0; k < 64; ++k) {
+      ObjectID y = good(e, static_cast<u16>(k % kShards));
+      for (ObjectID xs : x) CHECK(!(y == xs));
+    }
+    e.stop();
+  }
+  std::printf("%s: no answered ID minted again\n", name);
+  rm(d);
+}
+
+void i1() {
+  lost_superblock_write("B3 lost superblock write, created", After::KEEP);
+  lost_superblock_write("B3d lost superblock write, created then deleted", After::DELETE);
+  lost_superblock_write("B3d+C created, deleted, checkpoints reclaimed the records, restarted",
+                        After::DELETE_CHECKPOINT);
+  // The damaged newest copy (C1/C5): the older one wins.
+  const std::string d = tmp();
+  { Engine e(config(d, true)); e.start(); e.stop(); }
+  ObjectID x;
+  { Engine e(config(d, false)); e.start(); x = good(e, 0, 0); del(e, x); e.stop(); }
+  const auto a = read_superblock(d);
+  CHECK(a.has_value());
+  for (const char* f : {"/superblock.a", "/superblock.b"}) {
+    std::string b = slurp(d + f);
+    Superblock sb{};
+    std::memcpy(&sb, b.data(), sizeof(sb));
+    if (sb.generation == a->generation) {
+      b[200] ^= 1;
+      put(d + f, b);
+    }
+  }
+  CHECK(read_superblock(d)->generation < a->generation);
+  { Engine e(config(d, false)); e.start(); for (int k = 0; k < 64; ++k) CHECK(!(good(e) == x)); e.stop(); }
+  std::printf("C5 damaged newest superblock copy: no answered ID minted again\n");
+  rm(d);
+}
+
+// I-2: every start as a primary takes a fresh block, above every one this directory used.
+void i2() {
+  const std::string d = tmp();
+  u64 last_hi = 0;
+  for (int k = 0; k < 3; ++k) {
+    g_calls = 0;
+    Engine e(config(d, k == 0));
+    e.start();
+    CHECK_EQ(g_calls, 1);
+    const auto [lo, hi] = e.lease_block();
+    CHECK(lo >= last_hi && lo >= kFirstBlockLease);
+    CHECK_EQ(good(e).lease(), lo);
+    last_hi = hi;
+    e.stop();
+  }
+  std::printf("I-2 three starts as primary: three fresh blocks, each above the last\n");
+  rm(d);
+}
+
+// I-3: no counter minting for a replicated node, or in a directory that used blocks.
+void i3() {
+  const std::string d = tmp();
+  Engine::Config p = config(d, true, false);
+  p.replica_host = "127.0.0.1";
+  p.replica_port = free_ports(20000, 30000, 1);
+  CHECK(start_refused(p, "replicated primary, no authority", kNoAuthority));
+  Engine::Config s = config(d, true, false);
+  s.standby = true;
+  s.standby_host = "127.0.0.1";
+  s.replica_port = p.replica_port;
+  CHECK(start_refused(s, "standby, no authority", kNoAuthority));
+  rm(d);
+
+  // Standalone without blocks: the space's own counter, below the block range.
+  const std::string c = tmp();
+  { Engine e(config(c, true, false)); e.start(); CHECK(good(e).lease() < kFirstBlockLease); e.stop(); }
+  const Sbs counter = save(c);
+  // Then with blocks (a configuration change towards the authority is allowed) ...
+  { Engine e(config(c, false)); e.start(); CHECK(good(e).lease() >= kFirstBlockLease); e.stop(); }
+  // ... and never back.
+  CHECK(start_refused(config(c, false, false), "used blocks, started without", kUsedBlocks));
+  // The superblock rolled back to before the blocks: the WAL still holds a block's ID.
+  restore(c, counter);
+  CHECK(start_refused(config(c, false, false), "superblock from before the blocks, block IDs in the WAL", kUsedBlocks));
+  rm(c);
+
+  // A directory seeded from a block-minting primary: next_lease from its block, no block of its own.
+  const std::string e2 = tmp();
+  { Engine e(config(e2, true)); e.start(); e.stop(); }
+  Superblock sb = *read_superblock(e2);
+  sb.lease_lo = sb.lease_hi = 0;
+  ++sb.generation;
+  write_superblock(e2, sb);
+  CHECK(start_refused(config(e2, false, false), "next_lease in the block range, started without", kUsedBlocks));
+  rm(e2);
+  std::printf("I-3 refused: replicated without authority, and counter minting after blocks\n");
+}
+
+// The authority down, replaced or rolled back: nothing is minted.
+void authority_faults() {
+  const std::string d = tmp();
+  { Engine e(config(d, true)); e.start(); e.stop(); }
+  g_down = true;
+  CHECK(start_refused(config(d, false), "authority down", kNoBlock));
+  g_down = false;
+  // A replaced authority starting again from the bottom of the range.
+  const u64 next = g_next;
+  g_next = kFirstBlockLease;
+  CHECK(start_refused(config(d, false), "block below the one held", kBelow));
+  g_next = next;
+  // Rolled back by one block, the superblock too: an ID in the WAL is in the block it gives again.
+  const Sbs before = save(d);
+  const u64 again = g_next;
+  { Engine e(config(d, false)); e.start(); CHECK_EQ(good(e).lease(), again); e.stop(); }
+  restore(d, before);
+  g_next = again;
+  CHECK(start_refused(config(d, false), "authority and superblock rolled back", kInBlock));
+  // A block just above this directory's next lease but below the end of the block it held.
+  const u64 held_hi = read_superblock(d)->lease_hi;
+  g_next = read_superblock(d)->next_lease + 1;
+  CHECK(g_next < held_hi);
+  CHECK(start_refused(config(d, false), "block inside the one held", kBelow));
+  g_next = next + (u64{1} << 24);
+  rm(d);
+  // Seeded: next_lease from the primary's block, no block of its own; a block below that lease.
+  const std::string e2 = tmp();
+  { Engine e(config(e2, true)); e.start(); e.stop(); }
+  Superblock sb = *read_superblock(e2);
+  const u64 seeded_lo = sb.lease_lo;
+  sb.lease_lo = sb.lease_hi = 0;
+  ++sb.generation;
+  write_superblock(e2, sb);
+  g_next = seeded_lo;
+  CHECK(start_refused(config(e2, false), "block below a seeded next lease", kBelow));
+  g_next = next + (u64{2} << 24);
+  rm(e2);
+  // Garbled blocks on a fresh directory: below 2^32, or past the 56-bit lease space.
+  for (u64 lo : {u64{5000}, (u64{1} << 56) - 10}) {
+    const std::string f = tmp();
+    g_next = lo;
+    CHECK(start_refused(config(f, true), "garbled block", kNoBlock));
+    rm(f);
+  }
+  g_next = next + (u64{3} << 24);
+  std::printf("authority down, replaced, rolled back, inside the held block, below a seeded lease, garbled: "
+              "start refused each time\n");
+}
+
+// I-4 and promotion: a standby asks for nothing and mints nothing; its promotion takes a fresh
+// block, or changes nothing.
+// A new standby has met a primary naming its authority, unless `met` is false.
+Engine::Config standby(const std::string& d, bool init, u16 port, bool met = true) {
+  Engine::Config c = config(d, init);
+  c.standby = true;
+  c.standby_host = "127.0.0.1";
+  c.replica_port = port;
+  c.lease_authority = kId;
+  if (init && met) {
+    {
+      Engine e(c);
+      e.start();
+      e.stop();
+    }
+    write_lease_authority(d, kId);
+    c.init = false;
+  }
+  return c;
+}
+void promotion() {
+  const std::string d = tmp();
+  const u16 port = free_ports(20000, 30000, 1);
+  {
+    g_calls = 0;
+    Engine e(standby(d, true, port));
+    e.start();
+    CHECK_EQ(g_calls, 0);
+    CHECK(create_on(e, 0, true).status != Status::OK);
+    g_down = true;
+    bool refused = false;
+    try {
+      (void)e.promote();
+    } catch (const std::exception& ex) {
+      refused = true;
+      std::printf("  promote refused (authority down): %s\n", ex.what());
+    }
+    CHECK(refused);
+    CHECK_EQ(e.term(), 0u);
+    CHECK_EQ(read_superblock(d)->term, 0u);
+    e.stop();
+  }
+  g_down = false;
+  // Restarts as a standby leave next_lease where it was (they used to climb toward the next block).
+  const u64 next_lease = read_superblock(d)->next_lease;
+  for (int k = 0; k < 3; ++k) {
+    Engine e(standby(d, false, port));
+    e.start();
+    e.stop();
+    CHECK_EQ(read_superblock(d)->next_lease, next_lease);
+  }
+  {
+    Engine e(standby(d, false, port));
+    e.start();
+    const u64 lo = g_next;
+    (void)e.promote();
+    CHECK_EQ(e.term(), 1u);
+    CHECK_EQ(e.lease_block().first, lo);
+    CHECK_EQ(good(e).lease(), lo);
+    e.stop();
+  }
+  rm(d);
+  std::printf("I-4/promotion: the standby asked for nothing and minted nothing, its restarts left next_lease; "
+              "promotion took a fresh block, and without one changed nothing\n");
+}
+
+// A promotion whose block holds an ID the standby received by replication (the authority rolled
+// back past its primary's block) is refused.
+void promotion_in_block() {
+  const std::string sd = tmp(), pd = tmp();
+  const u16 port = free_ports(20000, 30000, 1);
+  const u64 primary_block = kFirstBlockLease + (u64{1} << 30);
+  // This directory once held a block of its own, below the primary's.
+  { Engine s(standby(sd, true, port)); s.start(); s.stop(); }
+  Superblock sb = *read_superblock(sd);
+  sb.lease_lo = kFirstBlockLease;
+  sb.lease_hi = kFirstBlockLease + 65536;
+  ++sb.generation;
+  write_superblock(sd, sb);
+  Engine s(standby(sd, false, port));
+  s.start();
+  std::fflush(stdout);
+  const pid_t child = ::fork();
+  CHECK(child >= 0);
+  if (child == 0) {
+    Engine::Config c = config(pd, true);
+    c.replica_host = "127.0.0.1";
+    c.replica_port = port;
+    c.replica_sync = true;
+    c.lease_authority = kId;
+    c.lease_blocks = [primary_block](u64, u64& lo, u64& hi, u64& authority) {
+      authority = kId;
+      lo = primary_block;
+      hi = lo + 65536;
+      return true;
+    };
+    Engine p(c);
+    p.start();
+    for (int k = 0; k < 8; ++k) good(p, static_cast<u16>(k % kShards));
+    p.stop();
+    _exit(0);
+  }
+  int st = 0;
+  CHECK_EQ(::waitpid(child, &st, 0), child);
+  CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+  g_next = primary_block;
+  bool refused = false;
+  try {
+    (void)s.promote();
+  } catch (const std::exception& ex) {
+    refused = std::string(ex.what()).find(kInBlock) != std::string::npos;
+    std::printf("  promote refused (block holds a replicated ID): %s\n", ex.what());
+  }
+  CHECK(refused);
+  CHECK_EQ(s.term(), 0u);
+  CHECK_EQ(read_superblock(sd)->term, 0u);
+  // Its checkpoint records the replicated IDs in next_lease, once their records may go.
+  CHECK(s.checkpoint().seq != 0);
+  CHECK(read_superblock(sd)->next_lease > primary_block);
+  s.stop();
+  g_next = primary_block + (u64{1} << 24);
+  rm(sd);
+  rm(pd);
+  std::printf("promotion into a block holding a replicated ID: refused, term unchanged\n");
+}
+
+// L1-C: once slots can move between groups, two groups minting from their
+// own counters can mint one ID twice (docs/CONTROL_PLANE.md section 11). A
+// node of a multi-group cluster is refused without the authority, on disk
+// and in memory; with it, the two groups mint from disjoint blocks.
+void cluster() {
+  const u16 base = free_ports(20000, 32000, 4);
+  const std::string d = tmp(), gens = tmp();
+  auto member = [&](u16 group, bool on_disk, bool blocks) {
+    Engine::Config c = config(on_disk ? d : "", true, blocks);
+    for (u16 g = 0; g < 2; ++g) {
+      ClusterGroup grp;
+      grp.n_shards = kShards;
+      grp.members.push_back({"127.0.0.1", static_cast<u16>(base + g), static_cast<u16>(base + 2 + g)});
+      c.cluster.push_back(grp);
+    }
+    c.group_id = group;
+    if (blocks) c.lease_authority = kId;
+    if (!on_disk) c.links_generation_file = gens + "/g" + std::to_string(group);
+    return c;
+  };
+  const char* kCluster = "multi-group cluster";
+  CHECK(start_refused(member(0, true, false), "two groups, on disk, no authority", kCluster));
+  CHECK(start_refused(member(0, false, false), "two groups, in memory, no authority", kCluster));
+  Engine::Config unnamed = member(0, false, true);
+  unnamed.lease_authority = 0;
+  CHECK(start_refused(unnamed, "two groups, an authority the cluster does not name", kCluster));
+  g_id = kOtherId;
+  CHECK(start_refused(member(0, false, true), "two groups, in memory, another authority", kNotNamed));
+  g_id = kId;
+  CHECK(!read_superblock(d));
+  g_id = kOtherId;
+  CHECK(start_refused(member(0, true, true), "two groups, on disk, another authority", kNotNamed));
+  g_id = kId;
+  Engine a(member(0, false, true)), b(member(1, false, true));
+  a.start();
+  b.start();
+  constexpr u64 kLease = (u64{1} << 56) - 1;
+  u64 la[kShards], lb[kShards];
+  for (u16 s = 0; s < kShards; ++s) {
+    la[s] = good(a, s).hi & kLease;
+    lb[s] = good(b, s).hi & kLease;
+  }
+  for (u16 s = 0; s < kShards; ++s) {
+    CHECK(la[s] >= kFirstBlockLease && lb[s] >= kFirstBlockLease);
+    for (u16 t = 0; t < kShards; ++t) CHECK(la[s] != lb[t]);
+  }
+  a.stop();
+  b.stop();
+  rm(d);
+  rm(gens);
+  std::printf("cluster: two groups refused without the authority; with it, disjoint leases\n");
+}
+
+// L1-D: two groups of one cluster that names authority kId. Group B
+// pointed at its own authority (another identity, also from 2^32) is
+// refused; with the one authority, slot X moves from A to B and B's
+// mints into X are new IDs. Without the check, B re-mints A's IDs there
+// (the engine aborts: ObjectID minted twice).
+void two_authorities() {
+  struct Authority {
+    u64 id, next = kFirstBlockLease;
+  };
+  Authority shared{kId}, other{kOtherId};
+  const std::string da = tmp(), db = tmp(), db2 = tmp();
+  auto member = [&](const std::string& d, u16 group, Authority* auth) {
+    Engine::Config c = config(d, true, false);
+    for (u16 g = 0; g < 2; ++g) {
+      ClusterGroup grp;
+      grp.n_shards = kShards;
+      grp.members.push_back({"127.0.0.1", 1, 0});
+      c.cluster.push_back(grp);
+    }
+    c.group_id = group;
+    c.lease_authority = kId;
+    c.lease_blocks = [auth](u64 want, u64& lo, u64& hi, u64& id) {
+      id = auth->id;
+      lo = auth->next;
+      hi = auth->next += std::max<u64>(want, 65536);
+      return true;
+    };
+    return c;
+  };
+  CHECK(start_refused(member(db2, 1, &other), "group B on its own authority", kNotNamed));
+  Engine a(member(da, 0, &shared)), b(member(db, 1, &shared));
+  a.start();
+  b.start();
+  const ClusterMap genesis = ClusterMap::make(a.cluster().groups);
+  ObjectID x0;
+  while (x0 == ObjectID{}) {
+    const ObjectID id = good(a, 0);
+    if (genesis.group_of[slot_of(id)] == 0) x0 = id;
+  }
+  const u16 X = slot_of(x0);
+  std::vector<ObjectID> in_x{x0};
+  CreateArgs args{};
+  args.balance_cents = 1;
+  args.email_len = 1;
+  args.email[0] = 'e';
+  args.name_len = 1;
+  args.name[0] = 'n';
+  auto near = [&](Engine& eng) {
+    return one(eng, 1, [&](Completion d, void* ctx) {
+             create_near(x0, kTypeId, ByteView(&args, sizeof(args)), {}, d, ctx);
+           }).r;
+  };
+  for (int i = 0; i < 4; ++i) {
+    const ExecResult r = near(a);
+    CHECK_EQ(r.status, Status::OK);
+    in_x.push_back(r.id);
+  }
+  SlotReport rep;
+  CHECK_EQ(a.seal_slot(X, 0x10, 1, 2, rep), Status::OK);
+  std::vector<SlotObject> objs;
+  u64 count = 0, digest = 0;
+  CHECK_EQ(a.export_slot(X, 0x10, true, {}, objs, count, digest), Status::OK);
+  CHECK_EQ(count, in_x.size());
+  std::array<u8, kSlots> slots = genesis.group_of;
+  slots[X] = 1;
+  std::array<SlotArrival, kSlots> arr{};
+  arr[X] = {0x10, 2};
+  CHECK(a.update_placement(slots, 2, &arr));
+  CHECK_EQ(b.stage_slot(X, 0x10, 0, 2, true, objs, count, digest, rep), Status::OK);
+  CHECK(b.update_placement(slots, 2, &arr));
+  for (int i = 0; i < 4; ++i) {
+    const ExecResult r = near(b);
+    CHECK_EQ(r.status, Status::OK);
+    CHECK(std::find(in_x.begin(), in_x.end(), r.id) == in_x.end());
+  }
+  a.stop();
+  b.stop();
+  for (const auto& d : {da, db, db2}) rm(d);
+  std::printf("two_authorities: another authority refused; with the one, a moved slot gets new IDs\n");
+}
+
+// L1-D: the authority's identity, on disk and at promotion.
+void set_authority(const std::string& d, u64 id) {
+  Superblock sb = *read_superblock(d);
+  sb.lease_authority = id;
+  ++sb.generation;
+  write_superblock(d, sb);
+}
+bool promote_refused(Engine& e, const char* what, const char* why) {
+  try {
+    (void)e.promote();
+    return false;
+  } catch (const std::exception& ex) {
+    std::printf("  promote refused (%s): %s\n", what, ex.what());
+    return std::string(ex.what()).find(why) != std::string::npos;
+  }
+}
+void identity() {
+  const char* kNoId = "has no identity";
+  const std::string d = tmp();
+  g_id = kId;
+  {
+    Engine e(config(d, true));
+    e.start();
+    good(e);
+    e.stop();
+  }
+  CHECK_EQ(read_superblock(d)->lease_authority, kId);
+  {
+    Engine e(config(d, false));
+    e.start();
+    e.stop();
+  }
+  const u64 next = g_next;
+  // Another authority, its counter above: refused (before, it started).
+  g_id = kOtherId;
+  CHECK(start_refused(config(d, false), "another authority, above", kNotDirs));
+  // A replaced authority (fresh state, a new identity, from 2^32).
+  g_next = kFirstBlockLease;
+  CHECK(start_refused(config(d, false), "a replaced authority", kNotDirs));
+  g_next = next;
+  g_id = 0;
+  CHECK(start_refused(config(d, false), "an authority without identity", kNoId));
+  // The same identity rolled back: the identity cannot tell; the block
+  // below what this directory used still refuses it.
+  g_id = kId;
+  g_next = kFirstBlockLease;
+  CHECK(start_refused(config(d, false), "the same authority, rolled back", kBelow));
+  g_next = next;
+  // A configured identity on a single group too.
+  Engine::Config named = config(d, false);
+  named.lease_authority = kOtherId;
+  CHECK(start_refused(named, "an identity the configuration does not name", kNotNamed));
+  // Migration: a directory that took blocks before identities adopts the
+  // first authority whose block passes the directory's own evidence.
+  set_authority(d, 0);
+  g_id = kOtherId;
+  g_next = kFirstBlockLease;
+  CHECK(start_refused(config(d, false), "pre-identity directory, a fresh authority", kBelow));
+  g_next = next;
+  {
+    Engine e(config(d, false));
+    e.start();
+    e.stop();
+  }
+  CHECK_EQ(read_superblock(d)->lease_authority, kOtherId);
+  g_id = kId;
+  CHECK(start_refused(config(d, false), "pre-identity directory, after adopting", kNotDirs));
+  rm(d);
+
+  // Promotion: a standby whose directory holds kId, or whose configuration
+  // names it, is not promoted on another authority; its term stays.
+  const std::string sd = tmp();
+  const u16 port = free_ports(20000, 30000, 1);
+  {
+    Engine e(standby(sd, true, port));
+    e.start();
+    e.stop();
+  }
+  set_authority(sd, kId);
+  g_id = kOtherId;
+  {
+    Engine::Config c = standby(sd, false, port);
+    c.lease_authority = kOtherId;
+    CHECK(start_refused(c, "standby whose directory holds another authority", kNotDirs));
+  }
+  set_authority(sd, 0);
+  {
+    Engine::Config c = standby(sd, false, port);
+    c.lease_authority = kId;
+    Engine e(c);
+    e.start();
+    CHECK(promote_refused(e, "configuration names another authority", kNotNamed));
+    CHECK_EQ(e.term(), 0u);
+    e.stop();
+  }
+  CHECK_EQ(read_superblock(sd)->term, 0u);
+  g_id = kId;
+  {
+    Engine::Config c = standby(sd, false, port);
+    c.lease_authority = kId;
+    Engine e(c);
+    e.start();
+    (void)e.promote();
+    CHECK_EQ(e.term(), 1u);
+    e.stop();
+  }
+  CHECK_EQ(read_superblock(sd)->lease_authority, kId);
+  g_next += u64{1} << 24;
+  rm(sd);
+  std::printf("identity: another, replaced or unnamed authority refused at start and promotion; rollback still by evidence\n");
+}
+
+// L1-E: one replicated pair whose members may name two authorities that
+// both start at 2^32. Each member verifies the other's authority on the wire
+// (handshake, seed), and a standby is promoted only once a primary naming its
+// authority has met it.
+struct Primary {
+  pid_t pid = -1;
+  int ids = -1;  // the IDs it acknowledged, from the child
+};
+// A primary in a child process on authority `id`: async to `port`, serving
+// seeds on `seed` (0: none), `creates` acknowledged creates, then it runs
+// until killed (keep) or stops.
+Primary start_primary(const std::string& pd, bool init, u64 id, u16 port, u16 seed, int creates, bool keep) {
+  std::fflush(stdout);
+  int fds[2];
+  CHECK(::pipe(fds) == 0);
+  const pid_t child = ::fork();
+  CHECK(child >= 0);
+  if (child == 0) {
+    ::prctl(PR_SET_PDEATHSIG, SIGKILL);
+    ::close(fds[0]);
+    g_id = id;
+    Engine::Config c = config(pd, init);
+    c.lease_authority = id;
+    c.replica_host = "127.0.0.1";
+    c.replica_port = port;
+    c.replica_sync = false;
+    c.seed_port = seed;
+    Engine p(c);
+    p.start();
+    for (int k = 0; k < creates; ++k) {
+      const ObjectID oid = good(p, static_cast<u16>(k % kShards));
+      (void)!::write(fds[1], &oid, sizeof oid);
+    }
+    ::close(fds[1]);
+    while (keep) ::pause();
+    p.stop();
+    _exit(0);
+  }
+  ::close(fds[1]);
+  return {child, fds[0]};
+}
+std::set<ObjectID> acked_by(Primary& p) {
+  std::set<ObjectID> acked;
+  ObjectID oid;
+  while (::read(p.ids, &oid, sizeof oid) == static_cast<ssize_t>(sizeof oid)) acked.insert(oid);
+  ::close(p.ids);
+  return acked;
+}
+void end(Primary& p, bool kill) {
+  if (kill) ::kill(p.pid, SIGKILL);
+  int st = 0;
+  CHECK_EQ(::waitpid(p.pid, &st, 0), p.pid);
+  if (!kill) CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+}
+bool verified(const std::string& d) {
+  u64 id = 0;
+  return read_lease_authority(d, id) == AuthorityRead::OK;
+}
+bool wait_verified(const std::string& d) {
+  for (int k = 0; k < 300 && !verified(d); ++k) ::usleep(20000);
+  return verified(d);
+}
+int reissued_after_promotion(Engine& s, const std::set<ObjectID>& acked, const char* what) {
+  int reissued = 0;
+  (void)s.promote();
+  for (int k = 0; k < 8; ++k) reissued += acked.count(good(s, static_cast<u16>(k % kShards)));
+  std::printf("  %s: promoted, %d of 8 new IDs were acknowledged by the old primary\n", what, reissued);
+  return reissued;
+}
+// Promotion refused before anything changed; or, if not refused, no ID the
+// old primary acknowledged issued again.
+void refused_or_distinct(Engine& s, const std::set<ObjectID>& acked, const char* what, const char* why) {
+  try {
+    CHECK_EQ(reissued_after_promotion(s, acked, what), 0);
+    CHECK(!"promotion refused");
+  } catch (const std::exception& ex) {
+    std::printf("  promote refused (%s): %s\n", what, ex.what());
+    CHECK(std::string(ex.what()).find(why) != std::string::npos);
+    CHECK_EQ(s.term(), 0u);
+  }
+}
+std::string read_reply(int fd, std::size_t want) {
+  std::string got;
+  char b[256];
+  timeval tv{3, 0};
+  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+  while (got.size() < want) {
+    const ssize_t r = ::recv(fd, b, sizeof b, 0);
+    if (r <= 0) break;
+    got.append(b, static_cast<std::size_t>(r));
+  }
+  return got;
+}
+int dial(u16 port) {
+  const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_port = htons(port);
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  for (int k = 0; k < 200; ++k) {
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0) return fd;
+    ::usleep(20000);
+  }
+  CHECK(!"connect");
+  return -1;
+}
+const char* kUnverified = "never verified its lease authority";
+
+void pair() {
+  const u16 port = free_ports(20000, 30000, kShards);
+  const u16 nowhere = free_ports(30000, 34000, kShards);
+
+  // The reproduction: the primary on A acknowledges creates its standby never
+  // receives; the standby names B, or A, but never met a primary.
+  // B gives the same blocks A gave the primary, as two fresh authorities would.
+  std::string pd = tmp();
+  const u64 a_first = g_next;
+  Primary p = start_primary(pd, true, kId, nowhere, 0, 8, false);
+  const std::set<ObjectID> acked = acked_by(p);
+  end(p, false);
+  CHECK_EQ(acked.size(), u64{8});
+  for (const u64 named : {u64{0}, kOtherId, kId}) {
+    const std::string sd = tmp();
+    g_id = named == 0 ? kOtherId : named;
+    Engine::Config c = standby(sd, true, port, false);
+    c.lease_authority = named;
+    if (named == 0) {
+      CHECK(start_refused(c, "standby naming no authority", kNoAuthority));
+    } else {
+      {
+        const u64 next = g_next;
+        if (named == kOtherId) g_next = a_first;
+        Engine s(c);
+        s.start();
+        refused_or_distinct(s, acked, named == kId ? "never met a primary, names A" : "never met a primary, names B",
+                            kUnverified);
+        s.stop();
+        g_next = std::max(g_next, next);
+      }
+      CHECK(!verified(sd));
+      CHECK(start_refused(config(sd, false), "its directory as a primary", kUnverified));
+    }
+    rm(sd);
+  }
+  g_id = kId;
+
+  // Connected, naming B against a primary naming A: the standby refuses the
+  // handshake, records nothing, and is not promoted.
+  {
+    const std::string sd = tmp();
+    Engine::Config c = standby(sd, true, port, false);
+    c.lease_authority = kOtherId;
+    Engine s(c);
+    s.start();
+    const u64 a_next = g_next;
+    Primary q = start_primary(pd, false, kId, port, 0, 8, true);
+    const std::set<ObjectID> acked_q = acked_by(q);
+    ::usleep(300000);
+    end(q, true);
+    CHECK(!verified(sd));
+    const u64 next = g_next;
+    g_id = kOtherId;
+    g_next = a_next;
+    refused_or_distinct(s, acked_q, "met a primary naming A, names B", kUnverified);
+    g_id = kId;
+    g_next = std::max(g_next, next);
+    s.stop();
+    rm(sd);
+  }
+
+  // Both name A: the handshake records it; restarted later (the primary gone,
+  // having acknowledged creates the standby never got), it is promoted on A
+  // above the primary's blocks.
+  {
+    const std::string sd = tmp();
+    {
+      Engine s(standby(sd, true, port, false));
+      s.start();
+      Primary q = start_primary(pd, false, kId, port, 0, 0, true);
+      (void)acked_by(q);
+      CHECK(wait_verified(sd));
+      end(q, true);
+      s.stop();
+    }
+    Primary q = start_primary(pd, false, kId, nowhere, 0, 8, false);
+    const std::set<ObjectID> acked_q = acked_by(q);
+    end(q, false);
+    Engine s(standby(sd, false, port));
+    s.start();
+    CHECK_EQ(reissued_after_promotion(s, acked_q, "verified, restarted, promoted on A"), 0);
+    s.stop();
+    // A directory that verified A refuses a standby start naming B.
+    Engine::Config b = standby(sd, false, port);
+    b.lease_authority = kOtherId;
+    CHECK(start_refused(b, "a verified directory as a standby naming B", kNotDirs));
+    rm(sd);
+  }
+
+  // Seeding: the primary on A refuses a standby naming B, and the standby
+  // checks the primary's; a seed from A records A.
+  {
+    const u16 seed = free_ports(34000, 38000, 1);
+    Primary q = start_primary(pd, false, kId, nowhere, seed, 0, true);
+    (void)acked_by(q);
+    const std::string sb = tmp();
+    Engine::Config c = standby(sb + "/s", false, port);
+    c.seed_from = "127.0.0.1:" + std::to_string(seed);
+    c.lease_authority = kOtherId;
+    CHECK(start_refused(c, "seeded from a primary naming A, names B", "names another lease authority"));
+    CHECK(!verified(sb + "/s"));
+    c.lease_authority = kId;
+    {
+      Engine s(c);
+      s.start();
+      CHECK(verified(sb + "/s"));
+      s.stop();
+    }
+    // Old protocol versions: a seed request of the previous version gets no
+    // header, and does not hold the seed server (it answers the next one).
+    const int fd = dial(seed);
+    char old_req[24] = {'S', 'N', 'C', 'S', 'E', 'E', 'D', '2'};  // SNCSEED2's request
+    CHECK(::send(fd, old_req, sizeof old_req, 0) == static_cast<ssize_t>(sizeof old_req));
+    // A request naming B, the old one still open: status 4, no files.
+    const int fb = dial(seed);
+    SeedRequest req{};
+    std::memcpy(req.magic, kSeedMagic, 8);
+    req.lease_authority = kOtherId;
+    CHECK(::send(fb, &req, sizeof req, 0) == static_cast<ssize_t>(sizeof req));
+    const std::string hdr = read_reply(fb, sizeof(SeedHeader) + 1);
+    CHECK_EQ(hdr.size(), sizeof(SeedHeader));
+    SeedHeader h;
+    std::memcpy(&h, hdr.data(), sizeof h);
+    CHECK_EQ(h.status, 4u);
+    ::close(fb);
+    CHECK(read_reply(fd, 1).empty());
+    ::close(fd);
+    end(q, true);
+    // A seed source answering for B, or of the previous version: the standby naming A refuses it.
+    for (const bool old : {false, true}) {
+      const u16 fake = free_ports(38000, 42000, 1);
+      const int ls = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+      const int one = 1;
+      ::setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+      sockaddr_in a{};
+      a.sin_family = AF_INET;
+      a.sin_port = htons(fake);
+      a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      CHECK(::bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && ::listen(ls, 4) == 0);
+      std::thread server([ls, old] {
+        const int c = ::accept(ls, nullptr, nullptr);
+        if (c < 0) return;
+        (void)read_reply(c, sizeof(SeedRequest));
+        SeedHeader h{};
+        std::memcpy(h.magic, kSeedMagic, 8);
+        if (old) h.magic[7] = '2';
+        h.seq = 1;
+        h.next_lease = kFirstBlockLease;
+        h.history[0] = 1;
+        h.lease_authority = kOtherId;
+        (void)!::send(c, &h, sizeof h, 0);
+        ::close(c);
+      });
+      const std::string fd2 = tmp();
+      Engine::Config f = standby(fd2 + "/s", false, port);
+      f.seed_from = "127.0.0.1:" + std::to_string(fake);
+      CHECK(start_refused(f, old ? "seed source of the previous version" : "seed source naming B",
+                          old ? "no answer" : "names another lease authority"));
+      server.join();
+      ::close(ls);
+      CHECK(!verified(fd2 + "/s"));
+      rm(fd2);
+    }
+    rm(sb);
+  }
+  {
+    const std::string sd = tmp();
+    Engine s(standby(sd, true, port, false));
+    s.start();
+    const int fd = dial(port);
+    char old_hello[56] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '2'};
+    CHECK(::send(fd, old_hello, sizeof old_hello, 0) == static_cast<ssize_t>(sizeof old_hello));
+    const std::string ack = read_reply(fd, sizeof(repl::HelloAck));
+    CHECK(ack.size() >= 12 && std::memcmp(ack.data(), repl::kMagic, 8) == 0);
+    u32 status = 0;
+    std::memcpy(&status, ack.data() + 8, 4);
+    CHECK(status != 0);
+    ::close(fd);
+    CHECK(!verified(sd));
+    s.stop();
+    rm(sd);
+  }
+  // A standby that answers the handshake naming another authority: the
+  // primary ships it nothing.
+  {
+    const int ls = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    const int one = 1;
+    ::setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(::bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && ::listen(ls, 4) == 0);
+    Primary q = start_primary(pd, false, kId, port, 0, 0, true);
+    const int c = ::accept(ls, nullptr, nullptr);
+    CHECK(c >= 0);
+    CHECK_EQ(read_reply(c, sizeof(repl::Hello)).size(), sizeof(repl::Hello));
+    repl::HelloAck ack{};
+    std::memcpy(ack.magic, repl::kMagic, 8);
+    ack.next_lsn = 1;
+    ack.lease_authority = kOtherId;
+    CHECK(::send(c, &ack, sizeof ack, 0) == static_cast<ssize_t>(sizeof ack));
+    CHECK(read_reply(c, 1).empty());  // closed: no records
+    ::close(c);
+    ::close(ls);
+    end(q, true);
+  }
+  // A never-verified standby's directory whose role file is damaged or gone
+  // still does not start as a primary.
+  for (const bool gone : {false, true}) {
+    const std::string sd = tmp();
+    {
+      Engine s(standby(sd, true, port, false));
+      s.start();
+      s.stop();
+    }
+    if (gone) {
+      CHECK_EQ(::unlink((sd + "/role").c_str()), 0);
+    } else {
+      put(sd + "/role", "garbage\n");
+    }
+    CHECK(start_refused(config(sd, false), gone ? "role file gone" : "role file damaged", "never verified"));
+    rm(sd);
+  }
+  // A file left in a directory without a space is no evidence.
+  {
+    const std::string sd = tmp();
+    write_lease_authority(sd, kId);
+    Engine s(standby(sd, true, port, false));
+    s.start();
+    CHECK(!verified(sd));
+    refused_or_distinct(s, acked, "a leftover file in a new directory", kUnverified);
+    s.stop();
+    rm(sd);
+  }
+  // A standby that has not verified its authority serves no seed (it would
+  // pass on an authority nobody verified).
+  {
+    const u16 seed = free_ports(42000, 46000, 1);
+    const std::string sd = tmp();
+    Engine::Config c = standby(sd, true, port, false);
+    c.seed_port = seed;
+    {
+      Engine s(c);
+      s.start();
+      Primary q = start_primary(pd, false, kId, port, 0, 0, true);
+      (void)acked_by(q);
+      CHECK(wait_verified(sd));
+      end(q, true);
+      s.stop();
+    }
+    CHECK_EQ(::unlink((sd + "/lease_authority").c_str()), 0);
+    c.init = false;
+    Engine s(c);
+    s.start();
+    for (const bool verified_again : {false, true}) {
+      if (verified_again) {
+        Primary q = start_primary(pd, false, kId, port, 0, 0, true);
+        (void)acked_by(q);
+        CHECK(wait_verified(sd));
+        end(q, true);
+      }
+      const int fd = dial(seed);
+      SeedRequest req{};
+      std::memcpy(req.magic, kSeedMagic, 8);
+      req.lease_authority = kId;
+      CHECK(::send(fd, &req, sizeof req, 0) == static_cast<ssize_t>(sizeof req));
+      const std::string hdr = read_reply(fd, sizeof(SeedHeader));
+      CHECK(hdr.size() >= sizeof(SeedHeader));
+      SeedHeader h;
+      std::memcpy(&h, hdr.data(), sizeof h);
+      std::printf("  seed from a standby %s: status %u\n", verified_again ? "verified" : "not verified", h.status);
+      CHECK(verified_again ? h.status != 3 : h.status == 3);
+      ::close(fd);
+    }
+    s.stop();
+    rm(sd);
+  }
+  // The record damaged, or naming another authority than the superblock: refused.
+  {
+    const std::string sd = tmp();
+    { Engine s(standby(sd, true, port)); s.start(); s.stop(); }
+    put(sd + "/lease_authority", "garbage");
+    CHECK(start_refused(standby(sd, false, port), "damaged record", "damaged lease_authority file"));
+    write_lease_authority(sd, kOtherId);
+    set_authority(sd, kId);
+    CHECK(start_refused(standby(sd, false, port), "record and superblock disagree", kNotDirs));
+    rm(sd);
+  }
+  // A primary's directory from before role files and identities (role and
+  // superblock authority gone): adopted by the operator, it starts; the same
+  // directory role-tracked but with its role file lost does not (no evidence).
+  for (const bool tracked : {false, true}) {
+    const std::string d = tmp();
+    { Engine e(config(d, true)); e.start(); good(e); e.stop(); }
+    Superblock sb = *read_superblock(d);
+    sb.lease_authority = 0;
+    sb.flags = tracked ? kSbRoleTracked : 0;
+    for (int k = 0; k < 2; ++k) {  // both copies
+      ++sb.generation;
+      write_superblock(d, sb);
+    }
+    CHECK_EQ(::unlink((d + "/role").c_str()), 0);
+    Engine::Config c = config(d, false);
+    if (!tracked) c.adopt_role = Engine::Config::AdoptRole::PRIMARY;
+    if (tracked) {
+      CHECK(start_refused(c, "role-tracked, role lost, no evidence", "never verified"));
+    } else {
+      Engine e(c);
+      e.start();
+      good(e);
+      e.stop();
+      std::printf("  a legacy primary's directory, adopted: starts\n");
+    }
+    rm(d);
+  }
+  // L1-F: a directory that took blocks from B, then was a standby of the
+  // primary on A naming B (refused, never verified), its role file lost or
+  // damaged: not started as a primary on B, which gives the primary's blocks.
+  for (const bool gone : {false, true}) {
+    const std::string sd = tmp();
+    g_id = kOtherId;
+    { Engine e(config(sd, true)); e.start(); e.stop(); }
+    CHECK_EQ(read_superblock(sd)->lease_authority, kOtherId);
+    g_id = kId;
+    const u64 a_next = g_next;
+    {
+      Engine::Config c = standby(sd, false, port);
+      c.lease_authority = kOtherId;
+      Engine s(c);
+      s.start();
+      Primary q = start_primary(pd, false, kId, nowhere, 0, 8, false);
+      const std::set<ObjectID> acked_q = acked_by(q);
+      end(q, false);
+      Primary r = start_primary(pd, false, kId, port, 0, 0, true);
+      (void)acked_by(r);
+      ::usleep(300000);
+      end(r, true);
+      s.stop();
+      CHECK(!verified(sd));
+      if (gone) {
+        CHECK_EQ(::unlink((sd + "/role").c_str()), 0);
+      } else {
+        put(sd + "/role", "garbage\n");
+      }
+      g_id = kOtherId;
+      const u64 next = g_next;
+      g_next = a_next;
+      Engine::Config b = config(sd, false);
+      b.lease_authority = kOtherId;
+      try {
+        Engine e(b);
+        e.start();
+        int reissued = 0;
+        for (int k = 0; k < 8; ++k) reissued += acked_q.count(good(e, static_cast<u16>(k % kShards)));
+        std::printf("  L1-F (role %s): started on B, %d of 8 new IDs were acknowledged by the primary on A\n",
+                    gone ? "gone" : "damaged", reissued);
+        e.stop();
+        CHECK(!"start refused");
+      } catch (const std::exception& ex) {
+        std::printf("  refused (L1-F, role %s): %s\n", gone ? "gone" : "damaged", ex.what());
+        CHECK(std::string(ex.what()).find("never verified") != std::string::npos);
+      }
+      g_next = std::max(g_next, next);
+      g_id = kId;
+    }
+    rm(sd);
+  }
+  rm(pd);
+  g_next += u64{1} << 24;
+  std::printf("pair: unverified standbys (never met a primary, or one naming another authority) not promoted; "
+              "a verified one is, with no acknowledged ID again; seeds and old protocol versions refused\n");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  register_type();
+  const std::string only = argc > 1 ? argv[1] : "";
+  if (only.empty() || only == "i1") i1();
+  if (only.empty() || only == "i2") i2();
+  if (only.empty() || only == "i3") i3();
+  if (only.empty() || only == "authority") authority_faults();
+  if (only.empty() || only == "promotion") promotion();
+  if (only.empty() || only == "promotion_in_block") promotion_in_block();
+  if (only.empty() || only == "cluster") cluster();
+  if (only.empty() || only == "two_authorities") two_authorities();
+  if (only.empty() || only == "identity") identity();
+  if (only.empty() || only == "pair") pair();
+  std::printf("test_lease_authority: OK\n");
+  return 0;
+}
