@@ -63,7 +63,8 @@ def setup():
 def run(tmp, system="snc", point="20", env=None, extra=(), minutes="600"):
     e = {k: v for k, v in os.environ.items() if not k.startswith(("PG_", "RESTATE_"))}
     e.update(B1_TEST="1", B1_LOAD=f"{tmp}/fake.py", B1_IDENTITY=f"{tmp}/ident.sh", B1_SERVER_CPUS="0",
-             FAKE_STATE=f"{tmp}/state", FAKE_CAP="10000", **(env or {}))
+             FAKE_STATE=f"{tmp}/state", FAKE_CAP="10000")
+    e.update(env or {})
     p = subprocess.run([sys.executable, "bench/b1.py", system, point, f"{tmp}/s", "--session", f"{tmp}/sess",
                         "--minutes", minutes, *extra], env=e, capture_output=True, text=True)
     status = open(f"{tmp}/s/report/status.txt").read() if os.path.exists(f"{tmp}/s/report/status.txt") else ""
@@ -156,6 +157,66 @@ t = setup()
 run(t, env={"B1_MAX_RUNS": "1"})
 rc, st, runs, argv = run(t, point="0")
 case("runs of another point in runs.jsonl: INCOMPLETE", rc == 1 and "another system, point" in st)
+
+peer = setup()
+run(peer, system="postgres", extra=("--config", "PG-07"), env={"FAKE_CAP": "5000"})
+t = setup()
+rc, st, runs, argv = run(t, extra=("--peer", f"{peer}/s"))
+conf = [x for x in runs if x["kind"] == "confirm"]
+case("--peer: confirmations run the peer's longer window (300 s, not this rate's 150 s); bisection stays 120 s",
+     rc == 0 and "DONE capacity 10000" in st and len(conf) == 3 and all(x["seconds"] == 300 for x in conf)
+     and all(x["seconds"] == 120 for x in runs if x["kind"] == "bisect") and "at least 300 s" in st)
+
+src = setup()
+run(src)
+t = setup()
+os.makedirs(f"{t}/s")
+open(f"{t}/s/runs.jsonl", "w").writelines(x for x in open(f"{src}/s/runs.jsonl") if '"kind": "bisect"' in x)
+before = open(f"{peer}/s/runs.jsonl").read()
+rc, st, runs, argv = run(t, extra=("--peer", f"{peer}/s"))
+new = runs[len([x for x in runs if x["kind"] == "bisect"]):]
+case("bisection copied, peer given: only the confirmation phase reruns, at 300 s; the peer's file is unchanged",
+     rc == 0 and len(argv) == 3 and [x["kind"] for x in new] == ["confirm"] * 3
+     and all(x["seconds"] == 300 for x in new) and open(f"{peer}/s/runs.jsonl").read() == before)
+
+fast = setup()
+run(fast, system="postgres", extra=("--config", "PG-07"), env={"FAKE_CAP": "40000"})
+t = setup()
+rc, st, runs, argv = run(t, env={"FAKE_CAP": "5000"}, extra=("--peer", f"{fast}/s"))
+conf = [x for x in runs if x["kind"] == "confirm"]
+case("--peer needing a shorter window: confirmations keep their own longer one (300 s, not 120 s)",
+     rc == 0 and "DONE capacity 5000" in st and len(conf) == 3 and all(x["seconds"] == 300 for x in conf))
+
+t = setup()
+run(t)
+rc, st, runs, argv = run(t, extra=("--peer", f"{peer}/s"))
+case("--peer on a search whose confirmations ran shorter: INCOMPLETE, no new run",
+     rc == 1 and "confirmation runs shorter than 300 s" in st and len(runs) == len(argv))
+
+mixed = setup()
+os.makedirs(f"{mixed}/s")
+recs = [json.loads(x) for x in open(f"{peer}/s/runs.jsonl")]
+recs[0]["config"] = "PG-08"
+open(f"{mixed}/s/runs.jsonl", "w").writelines(json.dumps(x) + "\n" for x in recs)
+not_b1 = setup()
+os.makedirs(f"{not_b1}/s")
+open(f"{not_b1}/s/runs.jsonl", "w").writelines(json.dumps(dict(json.loads(x), system="restate")) + "\n"
+                                               for x in open(f"{peer}/s/runs.jsonl"))
+
+for name, other in (("--peer with two configurations", f"{mixed}/s"), ("--peer of a non-B1 system", f"{not_b1}/s"),
+                    ("--peer of the same system", f"{src}/s"), ("--peer of another point", None),
+                    ("--peer not finished", None), ("--peer missing", "/nonexistent")):
+    if name == "--peer of another point":
+        o = setup()
+        run(o, system="postgres", point="0", extra=("--config", "PG-07"))
+        other = f"{o}/s"
+    elif name == "--peer not finished":
+        o = setup()
+        run(o, system="postgres", extra=("--config", "PG-07"), env={"B1_MAX_RUNS": "2"})
+        other = f"{o}/s"
+    t = setup()
+    rc, st, runs, argv = run(t, extra=("--peer", other))
+    case(f"{name}: INCOMPLETE, no run", rc == 1 and "is not a finished search of the other system" in st and not argv)
 
 for tmp in TMPS:
     subprocess.run(["rm", "-rf", tmp])
