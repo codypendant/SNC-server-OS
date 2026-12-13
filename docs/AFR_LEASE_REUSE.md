@@ -593,8 +593,8 @@ evidence that it met a primary of the same authority. Built on #269 with #266 me
 - **Promotion.** Refused, before any block is taken or the term moves, unless the standby verified its authority (the
   file existed at start, or a handshake since wrote it): a standby that never connected or seeded is not promoted, on
   any authority. A directory last a standby's without the file does not start as a primary either (the other way
-  `snc_server` promotes); one whose role file is damaged or lost (it may hold a standby's records) needs the file or
-  blocks of its own from the named authority (superblock). A legacy directory (from before role files) adopted with
+  `snc_server` promotes); one whose role file is damaged or lost (it may hold a standby's records) needs the file too:
+  blocks of its own do not show it stayed a primary (L1-F below). A legacy directory (from before role files) adopted with
   `--adopt-role primary` is the operator's statement, checked against the group as before (docs/LEGACY_ROLE.md). A promoted standby keeps the file; checkpoints do not touch it.
 - **Migration.** A standby upgraded from an older version has no file: it must handshake with an upgraded primary (or
   be reseeded) before it can be promoted. Old and new nodes refuse each other, so a pair upgrades both nodes before it
@@ -635,13 +635,23 @@ damaged record, a record disagreeing with the superblock, an old seed request he
 wire sizes are `static_assert`ed (64, 32, 32, 80 bytes). Removing the record/superblock agreement check fails no test:
 the standby's mismatch check and `take_lease_block` refuse the same starts (kept as the earlier, clearer refusal).
 
+Codex focused review of 030287e1, finding L1-F [FACT-RUN at 030287e1]: the round-1 gate let a directory whose role
+file was missing or damaged start as a primary when its superblock named the configured authority ("blocks of its
+own"). A directory that took blocks from B, then was a standby of the primary on A while naming B (handshake refused,
+no record), its role file then removed or damaged, started as a primary on B with B handing out the primary's
+block: 8 of 8 new IDs were IDs the primary on A had acknowledged, in both cases. Fixed by dropping that shortcut: a
+missing or damaged role stays ambiguous and needs the verified record. `test_lease_authority pair` (L1-F, role gone
+and damaged) refuses both; restoring the old condition reissues 8 of 8 again. `test_fail_closed legacy_primary` now
+expects a tracked primary whose role file was lost to be refused.
+
 Unchanged and still open:
 - A role-tracked directory from before 7.7 (superblock authority 0) that lost its role file does not start as a
   primary: fails closed (reseed, or a handshake as a standby first).
 - A directory last a standby's (role `standby`) must handshake or be reseeded before it starts as a primary, even a
   former primary that was a standby only briefly with no primary to meet: fails closed, costs a reseed.
-- A directory with an unreadable role that took blocks from B, then (misconfigured) was a standby of a primary on A
-  that it never met, starts as a primary on B (two faults: a misconfiguration and a lost role file). Not run.
+- A primary's own directory whose role file is lost or damaged does not start as a primary (it never verified an
+  authority with a primary): fails closed, costs a reseed. With lease blocks configured this replaces the start
+  barrier it used to run.
 - A matching ID says nothing about the counter: a rolled-back or copied authority state with the same ID is caught only
   by the below-used and replicated-ID checks (F9, witness-state durability and monotonic allocation stay mandatory).
 - A directory written before 7.7 (a former primary's, `lease_authority` 0) restarted as a standby takes the configured

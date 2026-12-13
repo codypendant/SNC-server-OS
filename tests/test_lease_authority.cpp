@@ -1108,6 +1108,58 @@ void pair() {
     }
     rm(d);
   }
+  // L1-F: a directory that took blocks from B, then was a standby of the
+  // primary on A naming B (refused, never verified), its role file lost or
+  // damaged: not started as a primary on B, which gives the primary's blocks.
+  for (const bool gone : {false, true}) {
+    const std::string sd = tmp();
+    g_id = kOtherId;
+    { Engine e(config(sd, true)); e.start(); e.stop(); }
+    CHECK_EQ(read_superblock(sd)->lease_authority, kOtherId);
+    g_id = kId;
+    const u64 a_next = g_next;
+    {
+      Engine::Config c = standby(sd, false, port);
+      c.lease_authority = kOtherId;
+      Engine s(c);
+      s.start();
+      Primary q = start_primary(pd, false, kId, nowhere, 0, 8, false);
+      const std::set<ObjectID> acked_q = acked_by(q);
+      end(q, false);
+      Primary r = start_primary(pd, false, kId, port, 0, 0, true);
+      (void)acked_by(r);
+      ::usleep(300000);
+      end(r, true);
+      s.stop();
+      CHECK(!verified(sd));
+      if (gone) {
+        CHECK_EQ(::unlink((sd + "/role").c_str()), 0);
+      } else {
+        put(sd + "/role", "garbage\n");
+      }
+      g_id = kOtherId;
+      const u64 next = g_next;
+      g_next = a_next;
+      Engine::Config b = config(sd, false);
+      b.lease_authority = kOtherId;
+      try {
+        Engine e(b);
+        e.start();
+        int reissued = 0;
+        for (int k = 0; k < 8; ++k) reissued += acked_q.count(good(e, static_cast<u16>(k % kShards)));
+        std::printf("  L1-F (role %s): started on B, %d of 8 new IDs were acknowledged by the primary on A\n",
+                    gone ? "gone" : "damaged", reissued);
+        e.stop();
+        CHECK(!"start refused");
+      } catch (const std::exception& ex) {
+        std::printf("  refused (L1-F, role %s): %s\n", gone ? "gone" : "damaged", ex.what());
+        CHECK(std::string(ex.what()).find("never verified") != std::string::npos);
+      }
+      g_next = std::max(g_next, next);
+      g_id = kId;
+    }
+    rm(sd);
+  }
   rm(pd);
   g_next += u64{1} << 24;
   std::printf("pair: unverified standbys (never met a primary, or one naming another authority) not promoted; "

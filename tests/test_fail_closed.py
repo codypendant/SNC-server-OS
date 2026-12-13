@@ -1252,7 +1252,7 @@ def scenario_legacy_primary(c, ev):
     of the adoption's barrier leaves it exactly as ambiguous as before;
     adopted with its standby answering: serves, role "primary", tracked;
     then it restarts as any tracked primary, and --adopt-role cannot
-    re-label it."""
+    re-label it; with its role file lost it does not start as a primary."""
     ids, S = c.create(1, 1, in_slot=5)
     a = owner_primary(c, S)
     qa = c.peer(a)
@@ -1305,17 +1305,17 @@ def scenario_legacy_primary(c, ev):
     c.kill(a)
     c.start(a, extra=["--adopt-role", "primary"])            # matches: a no-op
     wait(lambda: c.role(a) in ("p", "n"), "restarted with a matching --adopt-role", timeout=60)
-    # A role file lost after tracking: the start barrier (a former standby
-    # is assumed), not a refusal and not an optimistic primary.
+    # A role file lost after tracking: it may have been a standby's, and its
+    # blocks do not show it stayed a primary, so without a verified lease
+    # authority it does not start as a primary (L1-F), control plane up or not.
     c.kill(a)
     os.unlink(f"{c.work}/n{a}/role")
     c.control_down()
-    must_fail(c, a, "start barrier")
+    must_fail(c, a, "never verified its lease authority")
     c.control_up()
-    c.start(a)
-    wait(lambda: c.role(a) in ("p", "n"), "tracked, role lost: through the barrier", timeout=60)
+    must_fail(c, a, "never verified its lease authority")
     ev["final"] = (read_role(c, a), tracked(c, a))
-    assert ev["final"] == ("primary\n", True)
+    assert ev["final"] == (None, True)
 
 
 def scenario_legacy_standby(c, ev):
