@@ -1,7 +1,12 @@
 # Recovering a primary after role-file loss (design, PROPOSED)
 
-Status: **PROPOSED**, docs only. Nothing here is accepted, and no code is authorized, until Codex reviews it and cody
-says yes. No wire change, no on-disk format change, no new mode or flag.
+Status: **PROPOSED, revision 2**, docs and test code only. Nothing here is accepted, and no engine code is
+authorized, until Codex reviews it and cody says yes. No wire change, no on-disk format change, no new mode or flag.
+
+Revision 2 answers Codex's review of revision 1 (`3e0262d`, relayed by cody 2026-12-13 20:49 UTC): **HOLD**. RL-A:
+the record R-RL-1 wrote survived a later standby period, which reopens L1-F (confirmed below, 8 of 8). RL-B: classify
+the two-authority reissue. The reproducer now asserts every expected outcome. Revision 1's R-RL-1 is **withdrawn**
+in favour of R-RL-2 (section 3).
 
 Origin: Codex final review of PR #269 at `c26470b0` (relayed by cody 2026-12-13 19:24 UTC), section "Availability
 limitation": a primary that loses `DIR/role` may not restart even with intact data, and a lone surviving primary has
@@ -9,8 +14,9 @@ no supported way back. Codex accepted that as a fail-closed trade-off for now an
 corpus and prior art first, any override only with independently verifiable evidence and explicit authorization,
 never the `own_blocks` shortcut, AFR-G-01 not weakened, no architectural expansion.
 
-Labels: FACT-SRC (read in source at `c26470b0`), FACT-EXT (primary external source), INF (inference), HYP (not
-checked). One reproducer was run (section 4).
+Labels: FACT-SRC (read in source on main `003d1457`, which includes #269 as `f7a8d4c`), FACT-RUN (run on that
+tree), FACT-EXT (primary external source), INF (inference), HYP (not checked). **EMULATED** marks a rule the test
+writes or removes files to model; the engine is unchanged.
 
 ## 1. The problem, exactly [FACT-SRC]
 
@@ -18,10 +24,10 @@ A start as a primary goes through the barrier path when the role is `standby`, m
 role-tracked directory (`engine.cpp:1099`). With lease blocks configured, that path also needs the verified
 authority record `DIR/lease_authority` (`engine.cpp:1103`, L1-F). The record is written in two places only:
 
-- a standby, when it first accepts a primary's `Hello` (`replication.cpp:727-730`);
+- a standby, when it first accepts a primary's `Hello` (`replication.cpp:729`);
 - a seed, before the seeded superblock (`docs/AFR_LEASE_REUSE.md` 7.9).
 
-A primary never writes it. Its `HelloAck` check (`replication.cpp:481`) accepts a standby of the same authority and
+A primary never writes it. Its `HelloAck` check (`replication.cpp:482`) accepts a standby of the same authority and
 records nothing. So:
 
 | Directory, role file lost or damaged | Record | Start as primary today |
@@ -58,92 +64,131 @@ What SNC takes [INF]:
    (TiKV refuses a store that is up; etcd panics if old members are alive). SNC has no such independent checker for a
    lone node today (section 5), so no override is proposed.
 
-## 3. Recommendation: the primary records the authority too
+## 3. Recommendation: R-RL-2, primary evidence that dies at the transition into standby
 
-**R-RL-1.** When a primary accepts a standby's `HelloAck` (status 0, the same nonzero authority ID, the check at
-`replication.cpp:481`), and the directory has no record yet, it writes `DIR/lease_authority` with that ID, durably
-(the existing `write_lease_authority`: tmp, fsync, rename, directory fsync), before it ships the first record. Once per
-directory lifetime; the existing `NodeAuthority::established` flag and mutex already make it once.
+A durable authority ID names the allocator; it does not say which role the directory last had (Codex). Revision 1's
+R-RL-1 used it as if it did: the record a primary wrote outlived a later standby period (RL-A, section 4). Two ways to
+stop that were weighed:
 
-That is the whole change. The start gate, the record format, the wire, the barrier and every check in 7.7 to 7.9 stay
-as they are. A first-generation primary that has met its standby once then holds the same evidence as its standby,
-and a lost or damaged role file sends it down the existing barrier path, as for a promoted standby today.
+| | Mechanism | Verdict |
+|---|---|---|
+| Separate role-provenance evidence | a primary-only marker (new file, or a superblock flag bit) beside the role file | it must still be removed when the directory becomes a standby, or it says nothing about the latest role; so it is the invalidation rule plus an on-disk addition. Rejected (KISS) |
+| **Durable role-transition invalidation** | the existing record is removed whenever a directory enters the standby role from any other role | **Chosen**: same file, same format, one rule |
 
-No new flag [INF]: the start this enables is the start already allowed for a verified standby's directory (an offline
-promotion, `docs/MIGRATION_FAIL_CLOSED.md` table row "Start of a data directory with `DIR/role = standby`"). A flag
-for this case alone would add a mode without adding evidence. If Codex reads a role-lost start as an override that
-needs explicit authorization, the same reading applies to that existing path and should be decided for both.
+**R-RL-2** (both parts; neither alone):
 
-Cost [INF]: one fsync per directory lifetime, on the first accepted handshake. Rust has no replication: nothing to do.
+1. **Write** (unchanged from R-RL-1): when a primary accepts a standby's `HelloAck` (status 0, same nonzero authority ID,
+   `replication.cpp:482`) and holds no record, it writes `DIR/lease_authority` with that ID, durably, before it ships
+   the first record.
+2. **Invalidate**: a start with `--standby` whose role file does not read exactly `standby` (it reads `primary`, is
+   missing or is malformed) removes `DIR/lease_authority` and fsyncs the directory **before** it writes role `standby`
+   (`engine.cpp:1005`). A standby restarting as a standby keeps its record. A crash between the two steps leaves the old
+   role and no record: refused as a primary, fail closed.
 
-What it does **not** fix: row four (a replicated primary whose standby never connected) and directories whose
-primary has not met an upgraded standby yet. They stay refused (section 5).
+The start gate is not changed: a missing or malformed role, or role `standby`, still needs the record (L1-F). The
+record is still not read as a role. What R-RL-2 makes true [INF, from the two rules and 7.9: a standby receives records only after an accepted handshake, which writes the record first]: **a record present
+was written after the directory's last entry into the standby role**, either by a primary that has been a primary ever
+since, or by a standby during its current standby period, verified with a primary of the same authority. So a
+directory that went primary on B, then standby toward A, has no record and stays refused (section 4).
 
-## 4. Why it holds, and attempts to break it
+Costs [INF]: a former primary that rejoins as a standby (role `primary` to `standby`), and a standby that lost its role
+file and restarts as one, cannot be promoted or started as a primary until they handshake with a primary again (which
+rewrites the record). A rejoining old primary does that at once; if its new primary dies first, the rejoiner is stale
+anyway. One fsync per directory lifetime for the write; one unlink and fsync per transition. No new flag.
 
-Two invariants carry it [FACT-SRC for each step, INF for the conclusion]:
+Still fail-closed [FACT-RUN, section 4]: a directory without a record never starts as a primary from an ambiguous or
+standby role. Where primary status cannot be shown this way (a primary that never met a standby) nothing changes
+(section 5).
 
-- **V1.** A directory receives replicated records only after an accepted handshake or a seed, and both write the
-  record first (standby side, `replication.cpp:727-730`; seed, 7.9). After that, a start naming another authority is
-  refused (`engine.cpp`, the standby and record/superblock checks). So a record X means every replicated record in the
-  directory came from a primary of X.
-- **V2.** Every start as a primary takes a fresh block from the configured authority and checks its ID against the
-  configuration, the superblock and the record (7.7). L1's proof (7.4) reads no local state.
+## 4. Evidence and attempts to break it
 
-R-RL-1 adds records only in directories that already mint from X under V2, and writes the ID those directories
-already took blocks under. It adds no new way to receive records, so V1 is unchanged.
+Reproducer `experiments/afr_role_loss/offline_promotion_l1f.cpp` [FACT-RUN, main `003d1457`, 3 of 3 runs, every
+outcome asserted, exit 1 on a miss; output in `experiments/afr_role_loss/output.txt`; `run.sh SRC BUILD`]. Test code
+only; it reuses the `test_lease_authority` harness (primaries in child processes over real sockets; one stand-in
+authority counter, reset by hand so B hands out the blocks A gave, as in L1-F). R-RL-1 and the invalidation rule are
+**EMULATED** by the test writing or removing `DIR/lease_authority` where the proposal would.
 
-| Attempt | Result |
+**RL-A** (Codex's counterexample): P is a legitimate primary on B whose standby connects; P then starts as a standby of
+the primary on A naming B (handshake refused, nothing received, role file `standby`); its role file is then lost,
+damaged or left; P starts as a primary on B, B handing out A's blocks. The primary on A acknowledged 8 creates.
+
+| Model | role left `standby` | role lost | role damaged |
+|---|---|---|---|
+| current code (main) | refused | refused | refused |
+| R-RL-1 (revision 1, emulated) | **8 of 8 reissued** | **8 of 8** | **8 of 8** |
+| R-RL-2 (emulated) | refused | refused | refused |
+
+R-RL-1 reopened L1-F, as Codex found, and not only after role loss: with the role left at `standby` the offline
+promotion took the primary-written record too. **R-RL-1 is withdrawn.** R-RL-2 keeps the current gate's outcome in all
+three.
+
+**Recovery** (what the proposal is for): P met its standby on B, no standby period, role file lost or damaged, restarted
+on B. Current code: refused. R-RL-1 and R-RL-2 (emulated): started.
+
+**Negative mutations** (each makes the reproducer exit 1): the invalidation removed (R-RL-2 rows reissue); the R-RL-1
+write removed (its rows refuse); the RL-B control expected to start.
+
+Other attempts [INF]:
+
+| Attempt | Result under R-RL-2 |
 |---|---|
-| L1-F as reproduced: blocks from B, standby of the primary on A naming B, role lost | handshake refused on both sides, so neither writes a record; still refused. `test_lease_authority pair` L1-F unchanged [INF from the code path] |
-| A fake or misconfigured standby answers `HelloAck` with the primary's ID | the primary records the ID it already took blocks under and checked against the authority's answer (7.7); nothing new is trusted |
-| A `HelloAck` with another ID, ID 0, or a refusal status | rejected at `replication.cpp:481` before any write |
-| Dual primary: the old primary, role lost, restarts after its standby was promoted | the same start as an old primary with its role file intact, plus the barrier; neither more nor less fenced. R2′, term and D-01 rules unchanged. Not widened, not closed |
-| ObjectID reuse with the right authority | fresh block at every start (V2); L1 reads no local state |
-| ObjectID reuse with the wrong authority | the configured, superblock and record IDs must agree, and the block's ID must match (7.7, 7.9) |
-| Stale directory (an old copy restored, role lost) | same as restoring an old copy with its role intact: outside the fault model; only the below-used check may catch it (F9 class). Not widened |
-| Crash between the accepted `HelloAck` and the record's rename | no record: refused, as today. Fail closed |
-| Record copied by hand from another directory | the record carries no space UUID, so this is undetectable, like writing `primary` into the role file by hand. **Unresolved**; closing it needs a format change, not proposed |
+| Primary-written record, role file lost, then started with `--standby` | role reads missing, not `standby`: record removed first |
+| Promoted standby (record kept), later rejoins as a standby of another primary | role `primary` to `standby`: removed; rewritten only by an accepted handshake |
+| A fake standby answers `HelloAck` with the primary's ID | the primary records the ID it already took blocks under (7.7); nothing new is trusted |
+| Dual primary, ObjectID reuse with the right authority, wrong authority, stale directory, crash orders | as revision 1: no path is widened; fresh block at every start; ID agreement checks unchanged; crash leaves no record |
+| A record copied by hand into another directory | undetectable (the record carries no space UUID), like a hand-written role file. **Unresolved** |
 
-**Found while checking, not caused by R-RL-1 [FACT-RUN at `c26470b0`, 3 of 3 runs]:** the L1-F history reaches a
-reissue today **without** role-file loss. Reproducer `experiments/afr_role_loss/offline_promotion_l1f.cpp` (test code
-only, reuses the `test_lease_authority` harness: primaries in child processes over real sockets, one stand-in
-authority counter reset by hand so B hands out A's blocks, as in L1-F; run with `run.sh SRC BUILD`):
+## 5. RL-B: two independent authorities [classification for Codex and cody]
 
-1. Directory D starts as a standby naming B; a primary on B connects; D records B.
-2. A primary on A acknowledges 8 creates (its standby port unserved).
-3. D starts as a standby of the primary on A, naming B: both sides refuse the handshake; D receives nothing; its role
-   file stays `standby`.
-4. D starts without `--standby`, naming B (the existing offline promotion): barrier, serves, and **8 of 8** new IDs are
-   IDs the primary on A acknowledged.
+FACT-RUN (same reproducer, asserted): a directory verified on B as a standby, refused as a standby of the primary on
+A, started as a primary on B with its role file **intact** (today's offline promotion) issues **8 of 8** IDs A
+acknowledged; without the record (control) it is refused. With A's group in a **different** space UUID the same 8 IDs
+are issued (bitwise), in B's space. The #275 revision 1 diagnostic: B's own primary, which never met A, does the same.
+So the collision needs only two authorities whose blocks overlap and a node minting on each; it is not a successful
+mismatched handshake, and every handshake between A and B was refused.
 
-Control (step 1 without the primary on B, so no record): step 4 refused ("never verified"), as L1-F's gate intends.
-Diagnostic: B's own primary, which never met A, restarted on B the same way also mints **8 of 8** of A's IDs. So the
-reissue needs only two authorities with overlapping counters and a node on each; D's history adds nothing a plain B
-node lacks, and no check that reads D can tell it apart from one. It is the 7.7/7.8 class (independent authorities;
-in the harness both groups also share one space UUID). Whether that class counts as an L1-F-type defect or a
-configuration outside AFR-G-01's model is **for Codex and cody**; no fix is proposed here. It does not change R-RL-1:
-the reproduced start uses a record written by a standby, which exists today.
+FACT-SRC / FACT-EXT inputs:
+- AFR-G-01: an ObjectID "is never reused **within a space**" (`docs/SNC_GUARANTEES.md`).
+- A replication group is one space (`docs/CONTROL_PLANE.md`); slots move only under `--control`, where every group
+  takes blocks from the one control quorum (7.7). Seeds and handshakes refuse another space or authority (7.9).
+- A space binds to an authority only locally: the superblock records the authority at the first block (7.7). Nothing
+  registers a space with an authority: the `leases` machine stores `next N id X` only.
+- `snc_server --space-uuid` (`tools/snc_server.cpp:664`) lets an operator initialize any group with a chosen space
+  UUID, and `--control` maps name it too.
 
-## 5. What stays unresolved
+Classification [INF], one recommendation: **an invalid, unsupported multi-authority deployment, currently not
+detected.**
+- Different spaces on different authorities are two independent deployments; their IDs may coincide bitwise, and
+  AFR-G-01, scoped to a space, is not violated by its words.
+- One space served by two authorities needs an operator to give two independently initialized groups the same space
+  UUID (or to copy a directory); the reproducer's shared UUID is the harness's fixed `kUuid`, not a supported path. It
+  contradicts "one group, one space", yet nothing refuses it: the space-to-authority binding lives only on each node.
+- So it is not "a supported configuration insufficiently fenced", and it is not a hole in the namespace contract as
+  written, **provided** "one space, one authority lineage" is a premise of AFR-G-01. That premise is implicit today.
+  Writing it into the register is a decision for Codex and cody, not made here; until then AFR-G-01 stays **PARTIAL**
+  and this case stays **UNRESOLVED**.
 
-- **A primary that never met an upgraded standby** loses its role file: refused, and with no standby no reseed source.
-  No supported recovery. Nothing in SNC today can independently say that this directory was the group's last primary:
-  the witnesses' lease machine stores `next N id X`, not who took a block for which space (7.7). An override would need
-  that, an authority-side record of space and term per block, which is a witness-state format change and would still
-  not separate two authorities with overlapping counters (the L1-F shape on B). **Not proposed**; the operator's word
-  alone (hand-written role file, as 7.9 notes) stays unchecked and unsupported.
+What would settle it: (1) an enumeration, with a test each, of every way a directory obtains its space UUID and
+authority (init, `--space-uuid`, `--control` map, seed, rejoin, promotion, offline promotion, `--adopt-role` on a
+legacy directory whose authority reads 0) showing none gives one space two authorities without a duplicate UUID or a
+directory copy; (2) a ruling whether ObjectIDs must also be unique across spaces (nothing found that moves objects
+between spaces or authorities, INF); (3) if fencing is wanted, the natural place is the authority recording the spaces
+it serves, a witness-state change, not proposed.
+
+## 6. What stays unresolved
+
+- **A primary that never met a standby** (or not since its last entry into the standby role) loses its role file:
+  refused, and with no standby no reseed source. No override is proposed: nothing independent can say the directory
+  was its group's last primary (the authority records no space or term per block, and that still would not separate
+  two overlapping authorities). The operator's word alone stays unsupported.
+- RL-B (section 5): UNRESOLVED pending classification.
 - Copied record files (section 4).
-- The L1-F-shaped history through the existing offline-promotion path: reproduced (section 4), classification for Codex and cody.
-- AFR-G-01 is not claimed beyond what 7.4 to 7.9 test; this design adds no verification of it.
+- AFR-G-01 stays PARTIAL; this design adds no verification of it.
 
-## 6. If authorized: tests and mutations (not built)
+## 7. If authorized: implementation obligations (not built)
 
-- A primary writes the record on its first accepted `HelloAck`, before shipping; not on a refused one (other ID, ID 0,
-  status 5, wrong space or history).
-- A first-generation primary that met its standby, role file deleted and damaged: starts through the barrier, mints
-  distinct IDs, and a later start naming another authority is refused.
-- A primary whose standby never connected, role lost: still refused.
-- L1-F (gone and damaged) and every 7.9 regression: unchanged.
-- Mutations: drop the primary-side write (role-lost primary refused again); write it on a refused `HelloAck` (the
-  L1-F test must then fail).
+- Both R-RL-2 rules in the engine, then the reproducer's RL-A and recovery rows rerun against the real code instead of
+  the emulation, plus: a crash between the unlink and the role write (refused as a primary); a promoted standby that
+  rejoins (record gone until the handshake, then rewritten); a refused `HelloAck` writes nothing.
+- Mutations: each rule removed alone (RL-A reissues, or recovery refuses).
+- `test_lease_authority` and `test_lease_witness` unchanged and green; full suites with sanitizers.
