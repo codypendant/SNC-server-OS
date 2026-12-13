@@ -1,0 +1,65 @@
+# offline_promotion_l1f.cpp at main 003d1457 (includes #269 f7a8d4c), RelWithDebInfo, 3 runs, 2026-12-13T20:53:10Z
+## run 1 (exit 0)
+  RL-B control (never verified), A's space same as B's: refused
+  RL-B verified on B, A's space same as B's: started, 8 of 8 reissued
+  RL-B verified on B, A's space different: started, 8 of 8 reissued
+  RL-A current code                     role intact : refused
+  RL-A R-RL-1 (emulated)                role intact : started, 8 of 8 reissued
+  RL-A R-RL-1 + invalidation (emulated) role intact : refused
+  RL-A current code                     role gone   : refused
+  RL-A R-RL-1 (emulated)                role gone   : started, 8 of 8 reissued
+  RL-A R-RL-1 + invalidation (emulated) role gone   : refused
+  RL-A current code                     role damaged: refused
+  RL-A R-RL-1 (emulated)                role damaged: started, 8 of 8 reissued
+  RL-A R-RL-1 + invalidation (emulated) role damaged: refused
+  recovery current code                     role gone   : refused
+  recovery R-RL-1 (emulated)                role gone   : started
+  recovery R-RL-1 + invalidation (emulated) role gone   : started
+  recovery current code                     role damaged: refused
+  recovery R-RL-1 (emulated)                role damaged: started
+  recovery R-RL-1 + invalidation (emulated) role damaged: started
+offline_promotion_l1f: all expected outcomes held
+## run 2 (exit 0)
+  RL-B control (never verified), A's space same as B's: refused
+  RL-B verified on B, A's space same as B's: started, 8 of 8 reissued
+  RL-B verified on B, A's space different: started, 8 of 8 reissued
+  RL-A current code                     role intact : refused
+  RL-A R-RL-1 (emulated)                role intact : started, 8 of 8 reissued
+  RL-A R-RL-1 + invalidation (emulated) role intact : refused
+  RL-A current code                     role gone   : refused
+  RL-A R-RL-1 (emulated)                role gone   : started, 8 of 8 reissued
+  RL-A R-RL-1 + invalidation (emulated) role gone   : refused
+  RL-A current code                     role damaged: refused
+  RL-A R-RL-1 (emulated)                role damaged: started, 8 of 8 reissued
+  RL-A R-RL-1 + invalidation (emulated) role damaged: refused
+  recovery current code                     role gone   : refused
+  recovery R-RL-1 (emulated)                role gone   : started
+  recovery R-RL-1 + invalidation (emulated) role gone   : started
+  recovery current code                     role damaged: refused
+  recovery R-RL-1 (emulated)                role damaged: started
+  recovery R-RL-1 + invalidation (emulated) role damaged: started
+offline_promotion_l1f: all expected outcomes held
+## run 3 (exit 0)
+  RL-B control (never verified), A's space same as B's: refused
+  RL-B verified on B, A's space same as B's: started, 8 of 8 reissued
+  RL-B verified on B, A's space different: started, 8 of 8 reissued
+  RL-A current code                     role intact : refused
+  RL-A R-RL-1 (emulated)                role intact : started, 8 of 8 reissued
+  RL-A R-RL-1 + invalidation (emulated) role intact : refused
+  RL-A current code                     role gone   : refused
+  RL-A R-RL-1 (emulated)                role gone   : started, 8 of 8 reissued
+  RL-A R-RL-1 + invalidation (emulated) role gone   : refused
+  RL-A current code                     role damaged: refused
+  RL-A R-RL-1 (emulated)                role damaged: started, 8 of 8 reissued
+  RL-A R-RL-1 + invalidation (emulated) role damaged: refused
+  recovery current code                     role gone   : refused
+  recovery R-RL-1 (emulated)                role gone   : started
+  recovery R-RL-1 + invalidation (emulated) role gone   : started
+  recovery current code                     role damaged: refused
+  recovery R-RL-1 (emulated)                role damaged: started
+  recovery R-RL-1 + invalidation (emulated) role damaged: started
+offline_promotion_l1f: all expected outcomes held
+## negative mutations (each must exit 1)
+inval: offline_promotion_l1f.cpp:206: CHECK failed: (rl_a(Model::RRL1_INVALIDATE, r)) == (-1)
+rrl1: offline_promotion_l1f.cpp:205: CHECK failed: (rl_a(Model::RRL1, r)) == (8)
+control: offline_promotion_l1f.cpp:199: CHECK failed: (rl_b(false, kUuid)) == (8)
