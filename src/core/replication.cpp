@@ -85,6 +85,7 @@ Sender::Sender(const Config& cfg) : cfg_(cfg), next_expected_(cfg.start_lsn) {
   hello_.slot_crc = cfg_.slot_crc;
   hello_.term = cfg_.term;
   std::memcpy(hello_.history, cfg_.history.data(), 16);
+  hello_.lease_authority = cfg_.lease_authority;
 }
 
 Sender::~Sender() {
@@ -477,11 +478,14 @@ bool Sender::read_acks(u64 now_ns) {
       std::memcpy(&a, in_, sizeof(a));
       std::memmove(in_, in_ + sizeof(a), in_len_ - sizeof(a));
       in_len_ -= sizeof(a);
-      if (std::memcmp(a.magic, kMagic, 8) != 0 || a.status != 0) {
+      if (std::memcmp(a.magic, kMagic, 8) != 0 || a.status != 0 || a.lease_authority == 0 ||
+          a.lease_authority != cfg_.lease_authority) {
         std::fprintf(stderr, "snc: standby refused shard %u (%s)\n", cfg_.shard,
-                     a.status == kRefusedTerm      ? "this primary's term is older: it was replaced"
-                     : a.status == kRefusedHistory ? "it holds another history than this primary: reseed it"
-                                                   : "another space, shard count or slot map");
+                     a.status == kRefusedTerm        ? "this primary's term is older: it was replaced"
+                     : a.status == kRefusedHistory   ? "it holds another history than this primary: reseed it"
+                     : a.status == kRefusedAuthority || (a.status == 0 && std::memcmp(a.magic, kMagic, 8) == 0)
+                         ? "it names another lease authority than this primary"
+                         : "another space, shard count or slot map");
         if (a.status == kRefusedTerm) fenced_ = true;
         close_link(now_ns);
         retry_at_ = now_ns + 10 * kRetryNs;
@@ -681,6 +685,22 @@ bool Receiver::same_history(const u8* id) {
   return false;
 }
 
+bool Receiver::same_authority(u64 id) {
+  if (cfg_.authority == nullptr) return false;
+  NodeAuthority& a = *cfg_.authority;
+  std::lock_guard<std::mutex> g(a.mu);
+  if (id == 0 || id != a.id) {
+    std::fprintf(stderr, "snc: standby shard %u: the primary names another lease authority (%016llx, here %016llx)\n",
+                 cfg_.shard, (unsigned long long)id, (unsigned long long)a.id);
+    return false;
+  }
+  if (!a.established) {
+    a.establish();
+    a.established = true;
+  }
+  return true;
+}
+
 bool Receiver::handshake(u64 next_lsn, u32 tail_crc) {
   Hello h;
   std::memcpy(&h, in_.data(), sizeof(h));
@@ -690,6 +710,7 @@ bool Receiver::handshake(u64 next_lsn, u32 tail_crc) {
   std::memcpy(a.magic, kMagic, 8);
   a.next_lsn = next_lsn;
   a.last_crc = tail_crc;
+  if (cfg_.authority) a.lease_authority = cfg_.authority->id;
   if (std::memcmp(h.magic, kMagic, 8) != 0 || std::memcmp(h.space_uuid, cfg_.uuid.data(), 16) != 0 ||
       h.shard != cfg_.shard || h.n_shards != cfg_.n_shards || h.slot_crc != cfg_.slot_crc) {
     a.status = kRefusedSpace;
@@ -699,6 +720,9 @@ bool Receiver::handshake(u64 next_lsn, u32 tail_crc) {
     ++stats_.refused;
   } else if (fencing_) {
     a.status = kRefusedSpace;  // not a standby any more
+    ++stats_.refused;
+  } else if (!same_authority(h.lease_authority)) {
+    a.status = kRefusedAuthority;
     ++stats_.refused;
   } else if (!same_history(h.history)) {
     a.status = kRefusedHistory;

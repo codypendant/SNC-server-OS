@@ -25,7 +25,7 @@ namespace snc::repl {
 // Frames, little-endian, on one TCP connection per shard.
 //   primary -> standby: Hello, then Records frames.
 //   standby -> primary: HelloAck, then Ack frames.
-inline constexpr char kMagic[8] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '2'};
+inline constexpr char kMagic[8] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '3'};
 struct Hello {
   char magic[8];
   u8 space_uuid[16];
@@ -34,12 +34,14 @@ struct Hello {
   u32 slot_crc;     // crc32c of the slot map's owner table
   u64 term;         // the primary's term: a standby refuses an older one
   u8 history[16];   // the primary's history (DIR/history): a standby refuses another
+  u64 lease_authority;  // the authority the primary names: a standby refuses another (L1-E)
 };
 struct HelloAck {
   char magic[8];
   u32 status;       // 0 = accepted; otherwise why not (kRefused*)
   u32 last_crc;     // crc32c of record next_lsn - 1 (0 = unknown): detects divergence
   u64 next_lsn;     // first LSN the standby does not have
+  u64 lease_authority;  // the authority the standby names: a primary refuses another
 };
 struct RecordsHeader {
   u32 len;          // bytes of records that follow
@@ -62,6 +64,16 @@ struct Ack {
 inline constexpr u32 kRefusedSpace = 1;   // other space, shard count or slot map
 inline constexpr u32 kRefusedTerm = 3;    // a primary from an older term (fenced)
 inline constexpr u32 kRefusedHistory = 4; // another history: this standby must be reseeded
+inline constexpr u32 kRefusedAuthority = 5; // another (or no) lease authority
+
+// The authority this standby names; established once a primary's handshake
+// carried it (made durable by establish before the standby answers).
+struct NodeAuthority {
+  std::mutex mu;
+  u64 id = 0;
+  bool established = false;
+  std::function<void()> establish;
+};
 
 // Unknown only in an empty standby directory, which adopts its first primary's.
 struct NodeHistory {
@@ -91,6 +103,7 @@ class Sender {
     u64 retain_bytes = 1ull << 30;  // unacked records kept for catch-up
     u64 term = 0;
     Uuid history{};
+    u64 lease_authority = 0;
     int epoll_fd = -1;       // if set, sockets are added here for idle wake-ups
     // This shard's WAL: records the standby lacks that are no longer in
     // memory are read back from here (catch-up from disk).
@@ -249,6 +262,7 @@ class Receiver {
     u32 slot_crc = 0;
     u64 term = 0;            // primaries from an older term are refused
     NodeHistory* history = nullptr;  // primaries on another history are refused
+    NodeAuthority* authority = nullptr;  // primaries naming another authority are refused
     int epoll_fd = -1;       // if set, sockets are added here for idle wake-ups
     u64 lease_ns = 0;        // ask for read leases this long (0: none)
   };
@@ -289,6 +303,7 @@ class Receiver {
   void drop();
   bool handshake(u64 next_lsn, u32 tail_crc);
   bool same_history(const u8* id);
+  bool same_authority(u64 id);
   bool fencing_ = false;
 
   Config cfg_;

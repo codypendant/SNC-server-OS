@@ -327,7 +327,8 @@ follows it, with these differences, each for review:
 - **Empty standby.** "Empty" means no WAL record, no checkpoint object and every checkpoint start at LSN 1. A standby's own
   empty startup checkpoint does not count. A new space (`init`) never keeps a history file it finds.
 - **Wire.** `SNCREPL2` (`Hello.history`, HelloAck status 4) and `SNCSEED2` (`SeedHeader.history`). A peer with another
-  magic is answered with a refusal instead of waiting for a longer `Hello`.
+  magic is answered with a refusal instead of waiting for a longer `Hello`. Since #269: `SNCREPL3`/`SNCSEED3`, which add the lease
+  authority (`docs/AFR_LEASE_REUSE.md` 7.9).
 
 **Review (three independent reviewers, told to break it).** Three majors, all fixed with a regression test: a standby
 whose checkpoint held no object but started above LSN 1 counted as empty and adopted its primary's ID (T10, reproduced

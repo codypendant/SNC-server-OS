@@ -38,6 +38,7 @@
 //       promotion, matching the order
 //   C4  a crash with one of the two held and the other waiting recovers to
 //       one serial prefix
+#include <sys/stat.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -698,8 +699,11 @@ u64 g_next_block = 0;
 constexpr u64 kBlockLo = kFirstBlockLease, kBlockHi = kFirstBlockLease + 4000;
 
 // A lone standby (no primary connects: promotion settles at once), with a
-// lease block from a fake control plane at promotion.
+// lease block from a fake control plane at promotion. A primary naming its
+// authority met it before (L1-E: otherwise it is not promoted).
 Engine::Config standby_config(const std::string& dir, bool standby) {
+  ::mkdir(dir.c_str(), 0755);
+  write_lease_authority(dir, 1);
   Engine::Config c;
   c.runtime.n_shards = 2;
   c.runtime.pin = false;

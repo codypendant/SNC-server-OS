@@ -205,7 +205,7 @@ def two_lone_authorities(work, procs):
     print("  two lone authorities: group 1 on the other one, or naming none, refused; on the named one it starts")
 
     # L1-E: one async pair. The primary on A acknowledges creates its standby
-    # never receives; the standby must name A, so B cannot promote it.
+    # never receives; the standby must name A and have met a primary naming it.
     p_cli, p_adm, s_cli, s_adm, repl = af.free_ports(5)
     common = ["--space-uuid", "c3" * 16, "--objects", "10000", "--shards", "2"]
 
@@ -220,28 +220,68 @@ def two_lone_authorities(work, procs):
     pr.stop()
     standby = ["--port", s_cli, "--admin-port", s_adm, "--standby", repl, "--leases", f"127.0.0.1:{wb}"]
     refused(member("s0", standby), "of its named lease authority")
-    sb = member("s1", standby + ["--lease-authority", ida])
+    sdir = f"{work}/pair-s"
+
+    def promote_refused(proc, why):
+        assert af.wait_port(s_adm), proc.text()
+        assert af.ask(s_adm, "PROMOTE") == "OK"
+        t_end = time.time() + 30
+        while f"promote refused: {why}" not in proc.text() and time.time() < t_end:
+            time.sleep(0.05)
+        assert f"promote refused: {why}" in proc.text(), proc.text()
+        assert "role=s" in (af.ask(s_adm, "STATUS") or ""), af.ask(s_adm, "STATUS")
+        proc.stop()
+
+    def primary():
+        return member("p", ["--port", p_cli, "--admin-port", p_adm, "--replica-of", f"127.0.0.1:{repl}",
+                            "--async-replica", "--leases", f"127.0.0.1:{wa}", "--lease-authority", ida])
+    unverified = "promote: this standby never verified its lease authority with a primary"
+    # Never met a primary, naming B or A: not promoted; its directory does not start as a primary.
+    for named, leases in ((idb, wb), (ida, wa)):
+        shutil.rmtree(sdir, ignore_errors=True)
+        s = ["--port", s_cli, "--admin-port", s_adm, "--standby", repl,
+             "--leases", f"127.0.0.1:{leases}", "--lease-authority", named]
+        promote_refused(member("s", s), unverified)
+        refused(member("s", ["--port", s_cli, "--admin-port", s_adm,
+                             "--leases", f"127.0.0.1:{leases}", "--lease-authority", named]),
+                "never verified its lease authority with a primary")
+    # Met the primary on A naming B: the handshake is refused, nothing verified.
+    shutil.rmtree(sdir, ignore_errors=True)
+    sb = member("s", ["--port", s_cli, "--admin-port", s_adm, "--standby", repl,
+                      "--leases", f"127.0.0.1:{wb}", "--lease-authority", idb])
     assert af.wait_port(s_adm), sb.text()
-    assert af.ask(s_adm, "PROMOTE") == "OK"
+    pr = primary()
     t_end = time.time() + 30
-    while "promote refused: the lease authority is not the one this cluster names" not in sb.text() \
-            and time.time() < t_end:
+    while "names another lease authority" not in sb.text() and time.time() < t_end:
         time.sleep(0.05)
-    assert "promote refused: the lease authority is not the one this cluster names" in sb.text(), sb.text()
-    assert "role=s" in (af.ask(s_adm, "STATUS") or ""), af.ask(s_adm, "STATUS")
+    assert "names another lease authority" in sb.text(), sb.text()
+    pr.stop()
+    assert not os.path.exists(f"{sdir}/lease_authority")
+    promote_refused(sb, unverified)
+    # Naming A: verified by the handshake; down while the primary acknowledges
+    # more; promoted on A, it issues none of them.
+    shutil.rmtree(sdir, ignore_errors=True)
+    s = ["--port", s_cli, "--admin-port", s_adm, "--standby", repl,
+         "--leases", f"127.0.0.1:{wa}", "--lease-authority", ida]
+    sb = member("s", s)
+    assert af.wait_port(s_adm), sb.text()
+    pr = primary()
+    t_end = time.time() + 30
+    while not os.path.exists(f"{sdir}/lease_authority") and time.time() < t_end:
+        time.sleep(0.05)
+    assert os.path.exists(f"{sdir}/lease_authority"), sb.text()
     sb.stop()
-    # Its directory recorded A: restarted as a plain primary on B, refused.
-    refused(member("s1", ["--port", s_cli, "--admin-port", s_adm, "--leases", f"127.0.0.1:{wb}"]),
-            "not the one this directory took blocks from")
-    sb = member("s2", standby[:-1] + [f"127.0.0.1:{wa}", "--lease-authority", ida])
+    assert af.wait_port(p_cli), pr.text()
+    acked |= {create_id(p_cli) for _ in range(8)}
+    pr.stop()
+    sb = member("s", s)
     assert af.wait_port(s_adm), sb.text()
     assert af.ask(s_adm, "PROMOTE") == "OK"
     t_end = time.time() + 30
-    while "role=p" not in (af.ask(s_adm, "STATUS") or "") and "role=n" not in (af.ask(s_adm, "STATUS") or "") \
-            and time.time() < t_end:
+    while "role=p" not in (af.ask(s_adm, "STATUS") or "") and time.time() < t_end:
         time.sleep(0.05)
     assert not acked & {create_id(s_cli) for _ in range(8)}
-    print("  async pair: a standby naming no authority, or promoted by another, refused; on A, no acked ID again")
+    print("  async pair: a standby naming none refused; unverified (never met, or met a primary naming another) not promoted; verified on A, no acked ID again")
 
 
 if __name__ == "__main__":

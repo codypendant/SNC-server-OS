@@ -549,7 +549,7 @@ Review (three reviewers, told to break it), first round on the start check alone
 primary on another authority reissued 16 of 16 [FACT-RUN]; fixed by the record above. Also confirmed: refused
 starts leave the directory byte-identical (SHA-256), apart from the other authority's counter moving on.
 
-Residual [FACT-RUN]: the members are configured, not compared. A primary naming A and a standby that names B from
+Residual [FACT-RUN] (closed by 7.9): the members are configured, not compared. A primary naming A and a standby that names B from
 its first start (and takes blocks from B) is a configuration error that still reissues (8 of 8 in `pair`, printed,
 not asserted; 16 of 16 with real processes, sync or async). Closing it needs the members to compare IDs: the ID
 carried by the seed or the replication handshake and checked by the standby (Codex's other option), a wire change,
@@ -564,6 +564,60 @@ Cost: every test, bench script and experiment that starts a replicated node pass
 first (it learns the space only from a serving primary, so it promotes nothing earlier). `bench/lab/lab.py` reads the
 ID after `snc_ctl init` and passes it to every node (`test_lab_witness_guard` failed without it); its P2 diagnostic
 pair has no lease source at all (since L1) and stays open.
+
+### 7.9 The members verify the authority on the wire (L1-E closed)
+
+Owner direction (cody, 2026-12-13, `docs/handoff/PR269_L1E_Owner_Decision.md`): carry the authority ID in the
+replication handshake and the seed, verify it on both sides, fail closed, and promote only a standby with durable
+evidence that it met a primary of the same authority. Built on #269 with #266 merged in [FACT-SRC]:
+
+- **Wire, versioned.** `SNCREPL3`: `Hello` and `HelloAck` each end with `u64 lease_authority`; HelloAck status 5 =
+  another authority. `SNCSEED3`: `SeedRequest` and `SeedHeader` each end with `u64 lease_authority`; seed status 4 =
+  another authority. No `2` structure was extended in place. A peer of another magic is refused (`SNCREPL1`/`2` and
+  `SNCSEED1`/`2` against `3`, both directions).
+- **Checks.** The standby refuses a `Hello` whose ID is 0 or not its own (before the history check) and writes
+  nothing. The primary refuses a `HelloAck` whose ID is 0 or not its own and ships no record. The seed source refuses a
+  request whose ID is 0 or not its own (status 4, no file sent); the standby refuses a header whose ID is 0 or not its
+  own, before writing a file.
+- **Durable evidence.** `DIR/lease_authority` (magic `SNCAUTH1`, the ID, crc32c; 20 bytes; tmp, fsync, rename, fsync
+  of the directory) is written by a standby when it first accepts a primary's `Hello`, before it answers, and by a seed
+  before the seeded superblock (which also carries the ID). A damaged file refuses the start (reseed). At every start
+  the file's ID must equal the superblock's (when set) and, for a standby, the configured one.
+- **Promotion.** Refused, before any block is taken or the term moves, unless the standby verified its authority (the
+  file existed at start, or a handshake since wrote it): a standby that never connected or seeded is not promoted, on
+  any authority. A directory last a standby's without the file does not start as a primary either (the other way
+  `snc_server` promotes). A promoted standby keeps the file; checkpoints do not touch it.
+- **Migration.** A standby upgraded from an older version has no file: it must handshake with an upgraded primary (or
+  be reseeded) before it can be promoted. Old and new nodes refuse each other, so a pair upgrades both nodes before it
+  replicates again. Witnesses upgrade before nodes (7.7).
+
+Tests [FACT-RUN]:
+- `test_lease_authority pair`, primaries in child processes over real sockets, two authorities handing out the same
+  blocks: the 7.8 reproduction (primary on A acks 8, standby down); a standby naming none refused at start; naming B, or
+  A, but never connected: promotion refused (term 0) and its directory refused as a primary; connected to the primary on
+  A while naming B: handshake refused, no file, promotion refused; naming A and verified, then down while the primary
+  acks 8 more, restarted and promoted on A: 0 of 8 reissued, and the directory refuses a later start naming B; seeding
+  naming B refused by the source (start refused, no file), seeding naming A records A; a raw seed request naming B gets
+  status 4 and no file; a fake seed source naming B, or answering `SNCSEED2`, is refused by the standby; a `SNCREPL2`
+  `Hello` is refused and verifies nothing; a fake standby answering with B's ID gets no record.
+- Rollback (`identity`, unchanged): the same ID rolled back below what a directory used is refused by evidence; the ID
+  cannot tell, as before.
+- `test_lease_witness` repeats the pair with real `snc_server` and two lone `snc_witness` authorities.
+- `test_afr_r33.py` T12 with old builds: `origin/main` (`SNCREPL1`) and #266 (`SNCREPL2`) against this build refuse to
+  replicate or seed both ways; an upgraded #266 standby (history, no authority file) refuses promotion until its
+  upgraded primary meets it, then promotes with the primary's balances.
+- Negative mutations, each removed alone, each fails `test_lease_authority`: the promotion gate (8 of 8 reissued), the
+  former-standby start check, the standby's handshake check, the primary's `HelloAck` check, the seed source's status 4,
+  the seeded standby's header check, reading the file at restart, the seed writing the file, the standby's
+  directory/configuration mismatch check.
+
+Unchanged and still open:
+- A matching ID says nothing about the counter: a rolled-back or copied authority state with the same ID is caught only
+  by the below-used and replicated-ID checks (F9, witness-state durability and monotonic allocation stay mandatory).
+- A directory written before 7.7 (a former primary's, `lease_authority` 0) restarted as a standby takes the configured
+  ID; it still needs a handshake or seed before promotion.
+- Two members configured with the same wrong ID (both B while the primary's blocks came from A) is 7.7's check: the
+  primary itself is refused its block.
 
 ## 8. What was run and what was read
 

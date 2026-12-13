@@ -63,6 +63,13 @@ HistoryRead read_history(const std::string& data_dir, History& out);
 void write_history(const std::string& data_dir, const History& h);
 extern void (*g_debug_write_history)();  // tests only: runs first in write_history
 
+// ---- Verified lease authority (DIR/lease_authority, L1-E) --------------------------
+// Written by a standby once its primary's handshake carried the authority it
+// names: the evidence that it may be promoted. MISSING: never verified.
+enum class AuthorityRead { MISSING, OK, DAMAGED };
+AuthorityRead read_lease_authority(const std::string& data_dir, u64& out);
+void write_lease_authority(const std::string& data_dir, u64 id);
+
 // ---- Manifest -------------------------------------------------------------------
 
 struct Manifest {

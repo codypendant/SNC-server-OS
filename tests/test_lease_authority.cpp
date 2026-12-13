@@ -1,4 +1,11 @@
 // Mint leases come only from the lease authority (docs/AFR_LEASE_REUSE.md 7.4, I-1..I-4).
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/mman.h>
+#include <signal.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -10,7 +17,10 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 
+#include "../src/core/replication.h"
+#include "../src/core/seed.h"
 #include "check.h"
 #include "harness.h"
 #include "snc/cluster.h"
@@ -30,7 +40,16 @@ constexpr u16 kShards = 2;
 // The authority: blocks of 65536 from `next`, or none while down; its
 // identity g_id.
 constexpr u64 kId = 0xa1, kOtherId = 0xb2;
-u64 g_next = kFirstBlockLease;
+// Shared with forked primaries, as one authority would be.
+u64& shared_next() {
+  static u64* p = [] {
+    auto* q = static_cast<u64*>(::mmap(nullptr, sizeof(u64), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0));
+    *q = kFirstBlockLease;
+    return q;
+  }();
+  return *p;
+}
+u64& g_next = shared_next();
 u64 g_id = kId;
 bool g_down = false;
 int g_calls = 0;
@@ -294,7 +313,12 @@ void authority_faults() {
 
 // I-4 and promotion: a standby asks for nothing and mints nothing; its promotion takes a fresh
 // block, or changes nothing.
-Engine::Config standby(const std::string& d, bool init, u16 port) {
+// A new standby has met a primary naming its authority, unless `met` is false.
+Engine::Config standby(const std::string& d, bool init, u16 port, bool met = true) {
+  if (init && met) {
+    ::mkdir(d.c_str(), 0755);
+    write_lease_authority(d, kId);
+  }
   Engine::Config c = config(d, init);
   c.standby = true;
   c.standby_host = "127.0.0.1";
@@ -654,118 +678,326 @@ void identity() {
   std::printf("identity: another, replaced or unnamed authority refused at start and promotion; rollback still by evidence\n");
 }
 
-// L1-E: one replicated pair, its members on two authorities that both start
-// at 2^32. The primary acknowledges creates its async standby never
-// receives; the standby is promoted on its own authority. Every replicated
-// node names the authority, so that standby is refused.
-int reissued_after_promotion(const Engine::Config& c, const std::set<ObjectID>& acked, const char* what) {
-  int reissued = 0;
-  Engine s(c);
-  s.start();
-  (void)s.promote();
-  for (int k = 0; k < 8; ++k) reissued += acked.count(good(s, static_cast<u16>(k % kShards)));
-  s.stop();
-  std::printf("  %s: promoted, %d of 8 new IDs were acknowledged by the old primary\n", what, reissued);
-  return reissued;
-}
-void pair() {
-  const std::string pd = tmp();
-  const u16 port = free_ports(20000, 30000, 1);
-  const u16 nowhere = free_ports(30000, 40000, 1);
+// L1-E: one replicated pair whose members may name two authorities that
+// both start at 2^32. Each member verifies the other's authority on the wire
+// (handshake, seed), and a standby is promoted only once a primary naming its
+// authority has met it.
+struct Primary {
+  pid_t pid = -1;
+  int ids = -1;  // the IDs it acknowledged, from the child
+};
+// A primary in a child process on authority `id`: async to `port`, serving
+// seeds on `seed` (0: none), `creates` acknowledged creates, then it runs
+// until killed (keep) or stops.
+Primary start_primary(const std::string& pd, bool init, u64 id, u16 port, u16 seed, int creates, bool keep) {
   std::fflush(stdout);
   int fds[2];
   CHECK(::pipe(fds) == 0);
-  g_next = kFirstBlockLease;
   const pid_t child = ::fork();
   CHECK(child >= 0);
   if (child == 0) {
-    Engine::Config c = config(pd, true);
-    c.lease_authority = kId;
+    ::prctl(PR_SET_PDEATHSIG, SIGKILL);
+    ::close(fds[0]);
+    g_id = id;
+    Engine::Config c = config(pd, init);
+    c.lease_authority = id;
     c.replica_host = "127.0.0.1";
-    c.replica_port = nowhere;
+    c.replica_port = port;
     c.replica_sync = false;
+    c.seed_port = seed;
     Engine p(c);
     p.start();
-    for (int k = 0; k < 8; ++k) {
-      const ObjectID id = good(p, static_cast<u16>(k % kShards));
-      (void)!::write(fds[1], &id, sizeof id);
+    for (int k = 0; k < creates; ++k) {
+      const ObjectID oid = good(p, static_cast<u16>(k % kShards));
+      (void)!::write(fds[1], &oid, sizeof oid);
     }
+    ::close(fds[1]);
+    while (keep) ::pause();
     p.stop();
     _exit(0);
   }
   ::close(fds[1]);
+  return {child, fds[0]};
+}
+std::set<ObjectID> acked_by(Primary& p) {
   std::set<ObjectID> acked;
-  ObjectID id;
-  while (::read(fds[0], &id, sizeof id) == static_cast<ssize_t>(sizeof id)) acked.insert(id);
-  ::close(fds[0]);
+  ObjectID oid;
+  while (::read(p.ids, &oid, sizeof oid) == static_cast<ssize_t>(sizeof oid)) acked.insert(oid);
+  ::close(p.ids);
+  return acked;
+}
+void end(Primary& p, bool kill) {
+  if (kill) ::kill(p.pid, SIGKILL);
   int st = 0;
-  CHECK_EQ(::waitpid(child, &st, 0), child);
-  CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
-  CHECK_EQ(acked.size(), u64{8});
+  CHECK_EQ(::waitpid(p.pid, &st, 0), p.pid);
+  if (!kill) CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+}
+bool verified(const std::string& d) {
+  u64 id = 0;
+  return read_lease_authority(d, id) == AuthorityRead::OK;
+}
+bool wait_verified(const std::string& d) {
+  for (int k = 0; k < 300 && !verified(d); ++k) ::usleep(20000);
+  return verified(d);
+}
+int reissued_after_promotion(Engine& s, const std::set<ObjectID>& acked, const char* what) {
+  int reissued = 0;
+  (void)s.promote();
+  for (int k = 0; k < 8; ++k) reissued += acked.count(good(s, static_cast<u16>(k % kShards)));
+  std::printf("  %s: promoted, %d of 8 new IDs were acknowledged by the old primary\n", what, reissued);
+  return reissued;
+}
+// Promotion refused before anything changed; or, if not refused, no ID the
+// old primary acknowledged issued again.
+void refused_or_distinct(Engine& s, const std::set<ObjectID>& acked, const char* what, const char* why) {
+  try {
+    CHECK_EQ(reissued_after_promotion(s, acked, what), 0);
+    CHECK(!"promotion refused");
+  } catch (const std::exception& ex) {
+    std::printf("  promote refused (%s): %s\n", what, ex.what());
+    CHECK(std::string(ex.what()).find(why) != std::string::npos);
+    CHECK_EQ(s.term(), 0u);
+  }
+}
+std::string read_reply(int fd, std::size_t want) {
+  std::string got;
+  char b[256];
+  timeval tv{3, 0};
+  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+  while (got.size() < want) {
+    const ssize_t r = ::recv(fd, b, sizeof b, 0);
+    if (r <= 0) break;
+    got.append(b, static_cast<std::size_t>(r));
+  }
+  return got;
+}
+int dial(u16 port) {
+  const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_port = htons(port);
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  for (int k = 0; k < 200; ++k) {
+    if (::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0) return fd;
+    ::usleep(20000);
+  }
+  CHECK(!"connect");
+  return -1;
+}
+const char* kUnverified = "never verified its lease authority";
 
-  // The standby's own authority B, fresh: it starts at 2^32 again.
-  g_id = kOtherId;
-  for (const u64 named : {u64{0}, kOtherId}) {
+void pair() {
+  const u16 port = free_ports(20000, 30000, kShards);
+  const u16 nowhere = free_ports(30000, 34000, kShards);
+
+  // The reproduction: the primary on A acknowledges creates its standby never
+  // receives; the standby names B, or A, but never met a primary.
+  // B gives the same blocks A gave the primary, as two fresh authorities would.
+  std::string pd = tmp();
+  const u64 a_first = g_next;
+  Primary p = start_primary(pd, true, kId, nowhere, 0, 8, false);
+  const std::set<ObjectID> acked = acked_by(p);
+  end(p, false);
+  CHECK_EQ(acked.size(), u64{8});
+  for (const u64 named : {u64{0}, kOtherId, kId}) {
     const std::string sd = tmp();
-    g_next = kFirstBlockLease;
-    Engine::Config c = standby(sd, true, port);
+    g_id = named == 0 ? kOtherId : named;
+    Engine::Config c = standby(sd, true, port, false);
     c.lease_authority = named;
     if (named == 0) {
-      if (!start_refused(c, "standby naming no authority", kNoAuthority)) {
-        CHECK_EQ(reissued_after_promotion(c, acked, "standby naming no authority"), 0);
-      }
+      CHECK(start_refused(c, "standby naming no authority", kNoAuthority));
     } else {
-      // Residual (docs/AFR_LEASE_REUSE.md 7.8): members configured with
-      // different IDs; nothing on the wire compares them.
-      (void)reissued_after_promotion(c, acked, "residual, the standby names B and the primary A");
+      {
+        const u64 next = g_next;
+        if (named == kOtherId) g_next = a_first;
+        Engine s(c);
+        s.start();
+        refused_or_distinct(s, acked, named == kId ? "never met a primary, names A" : "never met a primary, names B",
+                            kUnverified);
+        s.stop();
+        g_next = std::max(g_next, next);
+      }
+      CHECK(!verified(sd));
+      CHECK(start_refused(config(sd, false), "its directory as a primary", kUnverified));
     }
     rm(sd);
   }
-  // Named A, but B answers: the promotion is refused, the term stays.
-  {
-    const std::string sd = tmp();
-    g_next = kFirstBlockLease;
-    Engine e(standby(sd, true, port));
-    e.start();
-    CHECK(promote_refused(e, "standby names A, B answers", kNotNamed));
-    CHECK_EQ(e.term(), 0u);
-    e.stop();
-    CHECK_EQ(read_superblock(sd)->term, 0u);
-    // The standby recorded A: restarted as a primary (without --standby),
-    // named or not, or as a standby naming B, B is refused.
-    CHECK_EQ(read_superblock(sd)->lease_authority, kId);
-    CHECK(start_refused(config(sd, false), "the standby's directory as a primary, B answers", kNotDirs));
-    Engine::Config named_b = config(sd, false);
-    named_b.lease_authority = kOtherId;
-    CHECK(start_refused(named_b, "the standby's directory as a primary naming B", kNotDirs));
-    Engine::Config standby_b = standby(sd, false, port);
-    standby_b.lease_authority = kOtherId;
-    CHECK(start_refused(standby_b, "the standby's directory as a standby naming B", kNotDirs));
-    // A standby's directory from before it recorded one names its authority.
-    set_authority(sd, 0);
-    CHECK(start_refused(config(sd, false), "a pre-identity standby's directory as a primary, unnamed",
-                        "was a standby's"));
-    rm(sd);
-  }
-  // A seed source minting from blocks names its authority too.
-  {
-    const std::string sd = tmp();
-    Engine::Config c = config(sd, true);
-    c.seed_port = port;
-    CHECK(start_refused(c, "a seed source naming no authority", kNoAuthority));
-    rm(sd);
-  }
-  // On A, the one both name: a block above the primary's.
   g_id = kId;
-  g_next = kFirstBlockLease + 65536;  // A gave the primary (in the child) its first block
+
+  // Connected, naming B against a primary naming A: the standby refuses the
+  // handshake, records nothing, and is not promoted.
   {
     const std::string sd = tmp();
-    CHECK_EQ(reissued_after_promotion(standby(sd, true, port), acked, "standby on A"), 0);
+    Engine::Config c = standby(sd, true, port, false);
+    c.lease_authority = kOtherId;
+    Engine s(c);
+    s.start();
+    const u64 a_next = g_next;
+    Primary q = start_primary(pd, false, kId, port, 0, 8, true);
+    const std::set<ObjectID> acked_q = acked_by(q);
+    ::usleep(300000);
+    end(q, true);
+    CHECK(!verified(sd));
+    const u64 next = g_next;
+    g_id = kOtherId;
+    g_next = a_next;
+    refused_or_distinct(s, acked_q, "met a primary naming A, names B", kUnverified);
+    g_id = kId;
+    g_next = std::max(g_next, next);
+    s.stop();
     rm(sd);
   }
-  g_next = kFirstBlockLease + (u64{1} << 26);
+
+  // Both name A: the handshake records it; restarted later (the primary gone,
+  // having acknowledged creates the standby never got), it is promoted on A
+  // above the primary's blocks.
+  {
+    const std::string sd = tmp();
+    {
+      Engine s(standby(sd, true, port, false));
+      s.start();
+      Primary q = start_primary(pd, false, kId, port, 0, 0, true);
+      (void)acked_by(q);
+      CHECK(wait_verified(sd));
+      end(q, true);
+      s.stop();
+    }
+    Primary q = start_primary(pd, false, kId, nowhere, 0, 8, false);
+    const std::set<ObjectID> acked_q = acked_by(q);
+    end(q, false);
+    Engine s(standby(sd, false, port));
+    s.start();
+    CHECK_EQ(reissued_after_promotion(s, acked_q, "verified, restarted, promoted on A"), 0);
+    s.stop();
+    // A directory that verified A refuses a standby start naming B.
+    Engine::Config b = standby(sd, false, port);
+    b.lease_authority = kOtherId;
+    CHECK(start_refused(b, "a verified directory as a standby naming B", kNotDirs));
+    rm(sd);
+  }
+
+  // Seeding: the primary on A refuses a standby naming B, and the standby
+  // checks the primary's; a seed from A records A.
+  {
+    const u16 seed = free_ports(34000, 38000, 1);
+    Primary q = start_primary(pd, false, kId, nowhere, seed, 0, true);
+    (void)acked_by(q);
+    const std::string sb = tmp();
+    Engine::Config c = standby(sb + "/s", false, port);
+    c.seed_from = "127.0.0.1:" + std::to_string(seed);
+    c.lease_authority = kOtherId;
+    CHECK(start_refused(c, "seeded from a primary naming A, names B", "names another lease authority"));
+    CHECK(!verified(sb + "/s"));
+    c.lease_authority = kId;
+    {
+      Engine s(c);
+      s.start();
+      CHECK(verified(sb + "/s"));
+      s.stop();
+    }
+    // Old protocol versions: a seed request of the previous version gets no
+    // header; neither does a standby's handshake of the previous version.
+    const int fd = dial(seed);
+    char old_req[24] = {'S', 'N', 'C', 'S', 'E', 'E', 'D', '2'};  // SNCSEED2's request
+    CHECK(::send(fd, old_req, sizeof old_req, 0) == static_cast<ssize_t>(sizeof old_req));
+    CHECK(read_reply(fd, 1).empty());
+    ::close(fd);
+    // A request naming B: status 4, no files.
+    const int fb = dial(seed);
+    SeedRequest req{};
+    std::memcpy(req.magic, kSeedMagic, 8);
+    req.lease_authority = kOtherId;
+    CHECK(::send(fb, &req, sizeof req, 0) == static_cast<ssize_t>(sizeof req));
+    const std::string hdr = read_reply(fb, sizeof(SeedHeader) + 1);
+    CHECK_EQ(hdr.size(), sizeof(SeedHeader));
+    SeedHeader h;
+    std::memcpy(&h, hdr.data(), sizeof h);
+    CHECK_EQ(h.status, 4u);
+    ::close(fb);
+    end(q, true);
+    // A seed source answering for B, or of the previous version: the standby naming A refuses it.
+    for (const bool old : {false, true}) {
+      const u16 fake = free_ports(38000, 42000, 1);
+      const int ls = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+      const int one = 1;
+      ::setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+      sockaddr_in a{};
+      a.sin_family = AF_INET;
+      a.sin_port = htons(fake);
+      a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+      CHECK(::bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && ::listen(ls, 4) == 0);
+      std::thread server([ls, old] {
+        const int c = ::accept(ls, nullptr, nullptr);
+        if (c < 0) return;
+        (void)read_reply(c, sizeof(SeedRequest));
+        SeedHeader h{};
+        std::memcpy(h.magic, kSeedMagic, 8);
+        if (old) h.magic[7] = '2';
+        h.seq = 1;
+        h.next_lease = kFirstBlockLease;
+        h.history[0] = 1;
+        h.lease_authority = kOtherId;
+        (void)!::send(c, &h, sizeof h, 0);
+        ::close(c);
+      });
+      const std::string fd2 = tmp();
+      Engine::Config f = standby(fd2 + "/s", false, port);
+      f.seed_from = "127.0.0.1:" + std::to_string(fake);
+      CHECK(start_refused(f, old ? "seed source of the previous version" : "seed source naming B",
+                          old ? "no answer" : "names another lease authority"));
+      server.join();
+      ::close(ls);
+      CHECK(!verified(fd2 + "/s"));
+      rm(fd2);
+    }
+    rm(sb);
+  }
+  {
+    const std::string sd = tmp();
+    Engine s(standby(sd, true, port, false));
+    s.start();
+    const int fd = dial(port);
+    char old_hello[56] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '2'};
+    CHECK(::send(fd, old_hello, sizeof old_hello, 0) == static_cast<ssize_t>(sizeof old_hello));
+    const std::string ack = read_reply(fd, sizeof(repl::HelloAck));
+    CHECK(ack.size() >= 12 && std::memcmp(ack.data(), repl::kMagic, 8) == 0);
+    u32 status = 0;
+    std::memcpy(&status, ack.data() + 8, 4);
+    CHECK(status != 0);
+    ::close(fd);
+    CHECK(!verified(sd));
+    s.stop();
+    rm(sd);
+  }
+  // A standby that answers the handshake naming another authority: the
+  // primary ships it nothing.
+  {
+    const int ls = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    const int one = 1;
+    ::setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(::bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && ::listen(ls, 4) == 0);
+    Primary q = start_primary(pd, false, kId, port, 0, 0, true);
+    const int c = ::accept(ls, nullptr, nullptr);
+    CHECK(c >= 0);
+    CHECK_EQ(read_reply(c, sizeof(repl::Hello)).size(), sizeof(repl::Hello));
+    repl::HelloAck ack{};
+    std::memcpy(ack.magic, repl::kMagic, 8);
+    ack.next_lsn = 1;
+    ack.lease_authority = kOtherId;
+    CHECK(::send(c, &ack, sizeof ack, 0) == static_cast<ssize_t>(sizeof ack));
+    CHECK(read_reply(c, 1).empty());  // closed: no records
+    ::close(c);
+    ::close(ls);
+    end(q, true);
+  }
   rm(pd);
-  std::printf("pair: a standby naming no authority, or another than the one answering, is refused\n");
+  g_next += u64{1} << 24;
+  std::printf("pair: unverified standbys (never met a primary, or one naming another authority) not promoted; "
+              "a verified one is, with no acknowledged ID again; seeds and old protocol versions refused\n");
 }
 
 }  // namespace

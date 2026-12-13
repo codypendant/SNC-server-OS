@@ -295,6 +295,7 @@ struct EngineState {
   // generation, and the data directory's lock (invariant M).
   std::unique_ptr<LinksGeneration> links_gen;
   repl::NodeHistory history;
+  repl::NodeAuthority authority;
   int dir_lock = -1;
   ~EngineState() {
     if (dir_lock >= 0) ::close(dir_lock);
@@ -904,7 +905,7 @@ void Engine::open_links_generation_(bool fresh) {
 static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const SlotMap& slots,
                                            const Uuid& uuid_, u64 term, u16 s, bool standby,
                                            const std::atomic<bool>* gate, const std::vector<int>& cpus,
-                                           repl::NodeHistory* history) {
+                                           repl::NodeHistory* history, repl::NodeAuthority* authority) {
   const u16 n = cfg_.runtime.n_shards;
   const u32 crc = repl::slot_map_crc(slots);
   Shard::ReplicaConfig rc;
@@ -919,6 +920,7 @@ static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const Slo
     rc.receiver.term = term;
     rc.receiver.lease_ns = u64{cfg_.standby_read_lease_ms} * 1'000'000;
     rc.receiver.history = history;
+    rc.receiver.authority = authority;
   } else if (!cfg_.replica_host.empty() && (!standby || cfg_.standby_port != 0)) {
     rc.primary = true;
     rc.sender.host = cfg_.replica_host;
@@ -932,6 +934,7 @@ static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const Slo
     rc.sender.reader_cpus = cpus;
     rc.sender.term = term;
     rc.sender.history = history->id;
+    rc.sender.lease_authority = cfg_.lease_authority;
     rc.sync = cfg_.replica_sync;
     rc.timeout_ns = u64{cfg_.replica_timeout_ms} * 1'000'000;
     rc.sender.ack_timeout_ns = rc.timeout_ns;
@@ -1028,13 +1031,30 @@ void Engine::recover() {
     recovery_.fresh = true;
   }
   sb_ = *sb;
-  // A standby binds its directory to the authority it names, so a later
-  // start as primary (restarted without --standby) takes no other.
-  if (standby_()) {
-    if (sb_.lease_authority != 0 && sb_.lease_authority != cfg_.lease_authority) {
+  // L1-E: the authority a primary's handshake or seed verified here, the
+  // only evidence that lets a standby's directory become a primary's.
+  u64 verified = 0;
+  const AuthorityRead verified_read = read_lease_authority(dir, verified);
+  if (verified_read == AuthorityRead::DAMAGED) {
+    throw std::runtime_error("damaged lease_authority file in " + dir + ": reseed this directory");
+  }
+  if (verified_read == AuthorityRead::OK) {
+    if (sb_.lease_authority != 0 && sb_.lease_authority != verified) {
       throw std::runtime_error("the lease authority is not the one this directory took blocks from");
     }
-    sb_.lease_authority = cfg_.lease_authority;
+    sb_.lease_authority = verified;
+  }
+  if (standby_() && sb_.lease_authority != 0 && sb_.lease_authority != cfg_.lease_authority) {
+    throw std::runtime_error("the lease authority is not the one this directory took blocks from");
+  }
+  {
+    repl::NodeAuthority& na = state_->authority;
+    na.id = cfg_.lease_authority;
+    na.established = verified_read == AuthorityRead::OK;
+    na.establish = [dir, id = na.id] {
+      write_lease_authority(dir, id);
+      std::fprintf(stderr, "snc: standby verified its lease authority with its primary\n");
+    };
   }
   if (!recovery_.fresh) publish_sb_();  // as on disk (a fresh one is published once written)
   std::memcpy(uuid_.data(), sb_.space_uuid, 16);
@@ -1075,8 +1095,9 @@ void Engine::recover() {
   if (!standby_()) {
     after_barrier = role == DirRole::STANDBY || role == DirRole::MALFORMED ||
                     (role == DirRole::MISSING && (sb_.flags & kSbRoleTracked)) || legacy;
-    if (after_barrier && cfg_.lease_blocks && cfg_.lease_authority == 0 && sb_.lease_authority == 0) {
-      throw std::runtime_error("this data directory was a standby's: name its lease authority to start it as a primary");
+    if (role == DirRole::STANDBY && cfg_.lease_blocks && verified_read != AuthorityRead::OK) {
+      throw std::runtime_error("this data directory was a standby's that never verified its lease authority with a "
+                               "primary: it does not start as a primary");
     }
     if (after_barrier) {
       std::fprintf(stderr, "snc: data directory role %s: start barrier before serving\n", role_name(role));
@@ -1357,7 +1378,7 @@ void Engine::recover() {
   }
 
   if (!cfg_.replica_host.empty() || standby_()) {
-    run_on_all_([&](u16 s) { current_shard()->set_replication(replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, process_cpus_, &state_->history)); });
+    run_on_all_([&](u16 s) { current_shard()->set_replication(replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, process_cpus_, &state_->history, &state_->authority)); });
   }
   run_on_all_([&](u16 s) {
     if (tail_crc[s] != 0) current_shard()->set_wal_tail(next_lsn[s] - 1, tail_crc[s]);
@@ -1496,6 +1517,13 @@ double Engine::promote() {
     }
     barrier = std::move(p);
   }
+  {
+    std::lock_guard<std::mutex> g(state_->authority.mu);
+    if (!state_->authority.established) {
+      throw std::runtime_error("promote: this standby never verified its lease authority with a primary "
+                               "(no handshake or seed): not promoted");
+    }
+  }
   // 0. A fresh lease block first: without one, nothing has changed yet.
   u64 block_lo = 0, block_hi = 0;
   const u64 authority = take_lease_block(n, block_lo, block_hi);
@@ -1559,7 +1587,7 @@ double Engine::promote() {
     sh->pause_emits(true);
     sh->set_lease(base + s);
     if (barrier) reseal_from(*barrier);
-    sh->promote(replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, process_cpus_, &state_->history), cfg_.data_dir);
+    sh->promote(replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, process_cpus_, &state_->history, &state_->authority), cfg_.data_dir);
   });
   release_emits();
   finish_barrier(false);  // the re-seal durable here, then role "primary"

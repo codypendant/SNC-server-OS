@@ -135,10 +135,13 @@ void Engine::serve_seed() {
       h.seq = seq;
       h.next_lease = sb_.next_lease;
       h.term = sb_.term;
+      h.lease_authority = cfg_.lease_authority;
       std::memcpy(h.history, history.data(), 16);
       if (std::memcmp(req.space_uuid, zero, 16) != 0 &&
           std::memcmp(req.space_uuid, uuid_.data(), 16) != 0) {
         h.status = 1;
+      } else if (req.lease_authority == 0 || req.lease_authority != cfg_.lease_authority) {
+        h.status = 4;
       } else if (seq == 0) {
         h.status = 2;
       } else if (cfg_.seed_gate && !cfg_.seed_gate()) {
@@ -221,6 +224,7 @@ void Engine::seed_fetch() {
     SeedRequest req{};
     std::memcpy(req.magic, kSeedMagic, 8);
     std::memcpy(req.space_uuid, cfg_.init_uuid.data(), 16);
+    req.lease_authority = cfg_.lease_authority;
     if (!send_all(c, &req, sizeof(req)) || !recv_all(c, &h, sizeof(h)) ||
         std::memcmp(h.magic, kSeedMagic, 8) != 0) {
       ::close(c);
@@ -236,8 +240,12 @@ void Engine::seed_fetch() {
   if (c < 0) throw std::runtime_error("seed: cannot connect to " + from + " (or it never served a seed)");
   FdGuard guard{c};
   if (h.status != 0) {
-    throw std::runtime_error(h.status == 1 ? "seed: the primary is another space"
-                                           : "seed: the primary has no checkpoint yet");
+    throw std::runtime_error(h.status == 1   ? "seed: the primary is another space"
+                             : h.status == 4 ? "seed: the primary names another lease authority (L1-E)"
+                                             : "seed: the primary has no checkpoint yet");
+  }
+  if (h.lease_authority == 0 || h.lease_authority != cfg_.lease_authority) {
+    throw std::runtime_error("seed: the primary names another lease authority (L1-E)");
   }
   const std::string cdir = ckpt_dir(dir, h.seq);
   make_dirs(cdir);
@@ -273,6 +281,7 @@ void Engine::seed_fetch() {
   std::memcpy(hist.id.data(), h.history, 16);
   if (hist.id == Uuid{}) storage_fatal("seed: the primary sent no history (AFR-R-33)");
   write_history(dir, hist);
+  write_lease_authority(dir, h.lease_authority);
   // Only now does the directory become a space: a crash before this leaves
   // no superblock, and the next start fetches again.
   Uuid uuid;
@@ -281,6 +290,7 @@ void Engine::seed_fetch() {
   sb.next_lease = h.next_lease;
   sb.active_ckpt = h.seq;
   sb.term = h.term;
+  sb.lease_authority = h.lease_authority;
   sb.generation = 1;
   write_superblock(dir, sb);
   u8 done = 1;
