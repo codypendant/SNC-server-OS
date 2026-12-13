@@ -129,7 +129,9 @@ void check_stage(Engine& eng, const Fixture& f, Status refusal, const char* stag
   CHECK(c.r.id == f.made);
   // New work on the slot is refused, sequenced or not.
   CHECK_EQ(deposit(eng, f, kClient, next_seq++).r.status, refusal);
-  CHECK_EQ(make_near(eng, f, kCreator, next_seq++).r.status, refusal);
+  OneResult m = make_near(eng, f, kCreator, next_seq++);
+  CHECK_EQ(m.r.status, refusal);
+  CHECK(m.r.id == ObjectID{});
   CHECK_EQ(deposit(eng, f, 0, 0).r.status, refusal);
   // Applied once.
   auto [version, balance] = stored(eng, f);
