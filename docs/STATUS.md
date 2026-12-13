@@ -560,6 +560,15 @@ Decided by cody on 2026-11-04.
   DEFERRED, not cancelled; (3) a time-boxed demand check approved in principle. Its criteria are PROPOSED in
   [DEMAND_CHECK_PREREG.md](DEMAND_CHECK_PREREG.md) (revision 2 after Codex's review of #247,
   [handoff/PR247_Codex_Review.md](handoff/PR247_Codex_Review.md)); no outreach until cody approves them.
+- **Track B B1 CLOSED (2026-12-13):** B1: QUALIFIED NARROW — numerical PASS thresholds exceeded. SNC Profile A
+  214,323 / 106,576 ops/s vs PostgreSQL 18 PG-11 20,885 / 11,325 ops/s at 0% / 20% transfers (10.26x, 9.41x); the
+  PostgreSQL rule caps PASS at NARROW. Confirmation-window deviation (SNC 120 s vs PostgreSQL 133 s at 20%) disclosed,
+  non-material per Codex, not rerun. cody approved closure 2026-12-13 01:29:39 UTC
+  ([handoff/TRACK_B_B1_Closure_Owner_Decision.md](handoff/TRACK_B_B1_Closure_Owner_Decision.md); record
+  [handoff/TRACK_B_B1_Closure_Record.md](handoff/TRACK_B_B1_Closure_Record.md)). The C++ benchmark pin is lifted;
+  integration of #266, #268, #267, #269 follows
+  [handoff/POST_B1_CXX_INTEGRATION_PLAN.md](handoff/POST_B1_CXX_INTEGRATION_PLAN.md). Original B1 evidence and the
+  frozen C++ baseline (25316b6) are preserved.
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
