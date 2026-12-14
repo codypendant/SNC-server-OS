@@ -115,9 +115,13 @@ primary shard i                              standby shard i
   handshake check, so a primary that reconnects after its old link died
   takes over, and a port scan or a TCP health check does not drop the live
   link. A refused Hello is answered and closed; the link stays. Connections
-  still owing a whole Hello are kept at most 4 at a time (the oldest closed
-  first) and for at most 1 s each (`Receiver::kMaxPending`, `kHelloNs`). A
-  forged Hello still takes over (AFR-R-21: the port is unauthenticated).
+  still owing a whole Hello are kept at most 4 at a time and for at most
+  1 s each (`Receiver::kMaxPending`, `kHelloNs`); when full, the oldest one
+  from the address holding the most is closed, so silent connections from
+  one host cannot push out a primary connecting from another. Not covered:
+  a flood from the primary's own address or from many addresses can still
+  delay a reconnect whose Hello is slow to arrive; a forged Hello still
+  takes over (AFR-R-21: the port is unauthenticated).
 
 ## Automatic failover
 

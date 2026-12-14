@@ -303,13 +303,16 @@ class Receiver {
   const Stats& stats() const { return stats_; }
 
   // Connections that have not yet sent a whole Hello (AFR-R-42): at most
-  // kMaxPending, the oldest closed first, each for at most kHelloNs.
+  // kMaxPending, each for at most kHelloNs. When full, the oldest one from
+  // the address holding the most is closed, so one flooding host cannot
+  // push out a primary connecting from another.
   static constexpr std::size_t kMaxPending = 4;
   static constexpr u64 kHelloNs = 1'000'000'000;
 
  private:
   struct Pending {
     int fd;
+    u32 addr;
     u64 deadline_ns;
     std::size_t len;
     u8 hello[sizeof(Hello)];

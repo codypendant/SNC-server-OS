@@ -4,7 +4,9 @@
 //
 //   1. A bare connect, a partial Hello, a refused Hello and another
 //      protocol's magic leave the live link in place and acking.
-//   2. Unfinished connections: at most kMaxPending, the oldest closed first.
+//   2. Unfinished connections: at most kMaxPending, the oldest closed first;
+//      when several addresses wait, the oldest of the address holding the
+//      most, so a primary is not pushed out by strays from another host.
 //   3. An unfinished connection is closed at kHelloNs, not before.
 //   4. An admitted Hello still replaces the link (a primary reconnecting),
 //      also behind a full set of stray connections.
@@ -30,8 +32,14 @@ const Uuid kUuid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 constexpr u64 kAuthority = 0xa1;
 u16 g_port = 0;
 
-int dial() {
+int dial(const char* from = nullptr) {
   int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  if (from) {
+    sockaddr_in b{};
+    b.sin_family = AF_INET;
+    ::inet_pton(AF_INET, from, &b.sin_addr);
+    CHECK_EQ(::bind(fd, reinterpret_cast<sockaddr*>(&b), sizeof(b)), 0);
+  }
   sockaddr_in a{};
   a.sin_family = AF_INET;
   a.sin_port = htons(g_port);
@@ -181,6 +189,33 @@ void test_count_bound() {
               extra);
 }
 
+void test_per_source() {
+  Rig r;
+  int p = r.primary();
+  int q = dial();
+  r.poll(1);
+  std::vector<int> strays;
+  for (std::size_t i = 0; i < Receiver::kMaxPending + 2; ++i) {
+    strays.push_back(dial("127.0.0.2"));
+    r.poll(1);
+  }
+  Hello h = hello();
+  send_all(q, &h, sizeof(h));
+  r.poll();
+  HelloAck a;
+  CHECK_EQ(read_n(q, &a, sizeof(a)), sizeof(a));
+  CHECK_EQ(a.status, 0u);
+  CHECK(closed(p));
+  r.acks(q);
+  CHECK(closed(strays[0]));
+  CHECK(open_now(strays.back()));
+  for (int fd : strays) ::close(fd);
+  ::close(p);
+  ::close(q);
+  std::printf("per source: a primary's pending connection outlasts %zu strays from another address\n",
+              strays.size());
+}
+
 void test_deadline() {
   Rig r;
   int p = r.primary();
@@ -246,6 +281,7 @@ int main() {
   g_port = snc::test::free_ports(20000, 32000, 1);
   test_link_kept();
   test_count_bound();
+  test_per_source();
   test_deadline();
   test_reconnect();
   test_fenced();

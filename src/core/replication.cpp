@@ -781,14 +781,27 @@ bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
 
 bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
   bool did = serve_pending(next_lsn, tail_crc, now_ns);
-  for (int c; (c = ::accept(listen_, nullptr, nullptr)) >= 0;) {
+  sockaddr_in peer{};
+  socklen_t peer_len = sizeof(peer);
+  for (int c; (c = ::accept(listen_, reinterpret_cast<sockaddr*>(&peer), &peer_len)) >= 0;
+       peer_len = sizeof(peer)) {
     set_nonblock(c);
     set_nodelay(c);
+    const u32 addr = peer.sin_addr.s_addr;
     if (pending_.size() == kMaxPending) {
-      ::close(pending_.front().fd);
-      pending_.erase(pending_.begin());
+      std::size_t victim = 0, most = 0;
+      for (std::size_t i = 0; i < pending_.size(); ++i) {
+        std::size_t n = addr == pending_[i].addr;
+        for (const Pending& q : pending_) n += q.addr == pending_[i].addr;
+        if (n > most) {
+          most = n;
+          victim = i;
+        }
+      }
+      ::close(pending_[victim].fd);
+      pending_.erase(pending_.begin() + static_cast<long>(victim));
     }
-    pending_.push_back({c, now_ns + kHelloNs, 0, {}});
+    pending_.push_back({c, addr, now_ns + kHelloNs, 0, {}});
     watch(cfg_.epoll_fd, c);
     did |= serve_pending(next_lsn, tail_crc, now_ns);
   }
