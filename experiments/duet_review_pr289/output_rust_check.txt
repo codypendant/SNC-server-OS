@@ -1,0 +1,7 @@
+half-close CREATE: answered 20 of 20, statuses {0}
+GET_BALANCE, sequenced flag, 0 body bytes: status 4
+GET_BALANCE, sequenced flag, 8 body bytes: status 4
+GET_BALANCE, sequenced flag, 24 body bytes: status 4
+one client that never reads, 6 s: rss 5 -> 20 MB
+another client meanwhile: TimeoutError after 5005 ms
+after that client closed: 0 after 1 ms

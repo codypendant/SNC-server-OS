@@ -1,0 +1,100 @@
+== F3 / AFR-R-41 unread answers
+connections 10 seconds 6: rss start 5 MB, during [33, 263, 263, 263], end 263 MB, per connection 25.8 MB
+server CPU over 3 s with those clients idle and unread: 2.81 s
+another client served: True in 0 ms
+server CPU over 3 s after they closed: 0.18 s
+rss 2 s after the clients closed: 214 MB
+connections 40 seconds 6: rss start 5 MB, during [35, 1051, 1051, 1051], end 1051 MB, per connection 26.1 MB
+server CPU over 3 s with those clients idle and unread: 2.81 s
+another client served: True in 0 ms
+server CPU over 3 s after they closed: 0.18 s
+rss 2 s after the clients closed: 1002 MB
+== F4 / AFR-R-42 stray connects
+replica timeout: 0 | pair linked: role=p live=1 degraded=0 blocked=0
+baseline: 20 creates, median 0.4 ms, max 1 ms, not OK 0 []
+6 s with one connect every 50 ms (121 connects): 540 creates, median 0.5 ms, max 1355 ms, not OK 0 []
+  primary STATUS seen: ['role=p live=0 degraded=0 blocked=0', 'role=p live=1 degraded=0 blocked=0']
+6 s with one connect every 2 ms (3863 connects): 1040 creates, median 0.5 ms, max 5005 ms, not OK 1 ['TimeoutError']
+  primary STATUS seen: ['role=p live=0 degraded=0 blocked=0', 'role=p live=1 degraded=0 blocked=0']
+one silent connection held open: 5 creates, median 0.7 ms, max 155 ms, not OK 0 []
+after: 10 creates, median 0.4 ms, max 1 ms, not OK 0 []
+both alive: True
+primary STATUS at end: role=p live=1 degraded=0 blocked=0
+primary killed, standby restarted as primary: acknowledged creates missing 0 of 1614
+replica timeout: default | pair linked: role=p live=1 degraded=0 blocked=0
+baseline: 20 creates, median 0.4 ms, max 1 ms, not OK 0 []
+6 s with one connect every 50 ms (158 connects): 589 creates, median 0.5 ms, max 3756 ms, not OK 0 []
+  primary STATUS seen: ['role=p live=0 degraded=0 blocked=0', 'role=p live=1 degraded=0 blocked=0']
+6 s with one connect every 2 ms (2036 connects): 1484 creates, median 0.5 ms, max 4336 ms, not OK 0 []
+  primary STATUS seen: ['role=p live=0 degraded=0 blocked=0', 'role=p live=1 degraded=0 blocked=0']
+one silent connection held open: 5 creates, median 0.6 ms, max 149 ms, not OK 0 []
+after: 10 creates, median 0.4 ms, max 1 ms, not OK 0 []
+both alive: True
+primary STATUS at end: role=p live=1 degraded=0 blocked=0
+primary killed, standby restarted as primary: acknowledged creates missing 0 of 2108
+== F5a / AFR-R-43 half-close
+TOPOLOGY: answered 20 of 20
+CREATE durable: answered 0 of 20, accounts created 20
+CREATE applied: answered 0 of 20, accounts created 20
+CREATE durable, FIN after 200 ms: answered 20 of 20, accounts created 20
+server alive: True
+== F5b / AFR-R-44 short prefix
+GET_BALANCE, sequenced flag, 0 body bytes: status 0
+GET_BALANCE, sequenced flag, 8 body bytes: status 0
+GET_BALANCE, sequenced flag, 15 body bytes: status 0
+sequenced deposit 100 sent twice, client_id 0 seq 1: statuses [0, 0], replayed flag on 2nd False, balance 1000 -> 1200
+sequenced deposit 100 sent twice, client_id 77 seq 1: statuses [0, 0], replayed flag on 2nd True, balance 1200 -> 1300
+deposit, sequenced flag, 16 body bytes = its args alone (read as prefix client_id 100, seq 1, empty args): status 4, balance 1300
+== F6 / AFR-R-45 misdirected --standby
+[A wrong --lease-authority] primary stopped: role=primary lease_authority_record=True
+  misdirected --standby start: exit 1: snc_server: not started: the lease authority is not the one this directory took blocks from
+  after it: role=standby lease_authority_record=False
+  restart as primary: exit 1: snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary
+  recovery: old standby restarted as primary, balances of the 5 acked objects [1000, 1000, 1000, 1000, 1000]
+  old primary's directory rejoined as its standby: True
+[B right --lease-authority] primary stopped: role=primary lease_authority_record=True
+  misdirected --standby start: started
+  after it: role=standby lease_authority_record=False
+  restart as primary: exit 1: snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary
+[C lone primary with lease blocks] primary stopped: role=primary lease_authority_record=False
+  misdirected --standby start (wrong --lease-authority): exit 1: snc_server: not started: the lease authority is not the one this directory took blocks from
+  after it: role=standby lease_authority_record=False
+  restart as primary: exit 1: snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary
+[D lone primary without lease blocks] primary stopped: role=primary lease_authority_record=False
+  misdirected --standby start: exit 1: snc_server: not started: a replicated node mints only from lease blocks of its named lease authority
+  after it: role=primary lease_authority_record=False
+  restart as primary: started, balances [1000, 1000, 1000, 1000, 1000]
+== Rust server
+Traceback (most recent call last):
+  File "/home/claude/snc-pr289/experiments/afr_r41_r45/rust_check.py", line 8, in <module>
+    srv = Proc([RS, "--data-dir", f"{d}/n", "--port", str(port)], f"{d}/n.log")
+  File "/home/claude/snc-pr289/experiments/afr_r41_r45/lib.py", line 93, in __init__
+    self.start(wait)
+    ~~~~~~~~~~^^^^^^
+  File "/home/claude/snc-pr289/experiments/afr_r41_r45/lib.py", line 96, in start
+    self.p = subprocess.Popen(self.args, stdout=open(self.log, "a"), stderr=subprocess.STDOUT)
+             ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/subprocess.py", line 1040, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        pass_fds, cwd, env,
+                        ^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+                        gid, gids, uid, umask,
+                        ^^^^^^^^^^^^^^^^^^^^^^
+                        start_new_session, process_group)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/subprocess.py", line 1877, in _execute_child
+    self._posix_spawn(args, executable, env, restore_signals, close_fds,
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                      p2cread, p2cwrite,
+                      ^^^^^^^^^^^^^^^^^^
+                      c2pread, c2pwrite,
+                      ^^^^^^^^^^^^^^^^^^
+                      errread, errwrite)
+                      ^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/subprocess.py", line 1821, in _posix_spawn
+    self.pid = os.posix_spawn(executable, args, env, **kwargs)
+               ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/claude/snc-pr289/experiments/afr_r41_r45/../../rust/target/release/snc_rs_server'
+RUN_EXIT=1
