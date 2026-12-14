@@ -1,0 +1,50 @@
+== pr293 F5b
+GET_BALANCE, sequenced flag, 0 body bytes: status 4
+GET_BALANCE, sequenced flag, 8 body bytes: status 4
+GET_BALANCE, sequenced flag, 15 body bytes: status 4
+sequenced deposit 100 sent twice, client_id 0 seq 1: statuses [4, 4], replayed flag on 2nd False, balance 1000 -> 1000
+sequenced deposit 100 sent twice, client_id 77 seq 1: statuses [0, 0], replayed flag on 2nd True, balance 1000 -> 1100
+deposit, sequenced flag, 16 body bytes = its args alone (read as prefix client_id 100, seq 1, empty args): status 4, balance 1100
+== pr294 F6
+[A wrong --lease-authority] primary stopped: role=primary lease_authority_record=True
+  misdirected --standby start: exit 1: snc_server: not started: the lease authority is not the one this directory took blocks from
+  after it: role=primary lease_authority_record=True
+  restart as primary: started
+  recovery: old standby restarted as primary, balances of the 5 acked objects [1000, 1000, 1000, 1000, 1000]
+  old primary's directory rejoined as its standby: True
+[B right --lease-authority] primary stopped: role=primary lease_authority_record=True
+  misdirected --standby start: started
+  after it: role=standby lease_authority_record=False
+  restart as primary: exit 1: snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary
+[C lone primary with lease blocks] primary stopped: role=primary lease_authority_record=False
+  misdirected --standby start (wrong --lease-authority): exit 1: snc_server: not started: the lease authority is not the one this directory took blocks from
+  after it: role=primary lease_authority_record=False
+  restart as primary: started, balances [1000, 1000, 1000, 1000, 1000]
+[D lone primary without lease blocks] primary stopped: role=primary lease_authority_record=False
+  misdirected --standby start: exit 1: snc_server: not started: a replicated node mints only from lease blocks of its named lease authority
+  after it: role=primary lease_authority_record=False
+  restart as primary: started, balances [1000, 1000, 1000, 1000, 1000]
+== qmt F3
+connections 40 seconds 6: rss start 5 MB, during [43, 91, 91, 91], end 91 MB, per connection 2.1 MB
+server CPU over 3 s with those clients idle and unread: 0.22 s
+another client served: True in 0 ms
+server CPU over 3 s after they closed: 0.20 s
+rss 2 s after the clients closed: 82 MB
+== qmt F5a
+TOPOLOGY: answered 20 of 20
+CREATE durable: answered 20 of 20, accounts created 20
+CREATE applied: answered 20 of 20, accounts created 20
+CREATE durable, FIN after 200 ms: answered 20 of 20, accounts created 20
+server alive: True
+== r42 F4
+replica timeout: default | pair linked: role=p live=1 degraded=0 blocked=0
+baseline: 20 creates, median 0.4 ms, max 1 ms, not OK 0 []
+6 s with one connect every 50 ms (120 connects): 5132 creates, median 0.6 ms, max 3 ms, not OK 0 []
+  primary STATUS seen: ['role=p live=1 degraded=0 blocked=0']
+6 s with one connect every 2 ms (2748 connects): 6573 creates, median 0.5 ms, max 31 ms, not OK 0 []
+  primary STATUS seen: ['role=p live=1 degraded=0 blocked=0']
+one silent connection held open: 5 creates, median 0.4 ms, max 1 ms, not OK 0 []
+after: 10 creates, median 0.4 ms, max 1 ms, not OK 0 []
+both alive: True
+primary STATUS at end: role=p live=1 degraded=0 blocked=0
+primary killed, standby restarted as primary: acknowledged creates missing 0 of 11740
