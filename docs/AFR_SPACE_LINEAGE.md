@@ -17,7 +17,9 @@ ordinary standalone primary whose role file is lost, which restarts today; secti
 run of today's behaviour and the proposed refusal, and finds that nothing durable on disk tells such a directory from a
 former standby's. N3 stays fail-closed, and the new standalone limitation is a decision of its own (D7). SL-2: each
 decision in section 10 stands alone, and accepting this document authorizes none of them; N1-N4 do not enforce
-AFR-G-01 across authority quorums that never communicate. SL-3: a second adversarial pass on revision 3 (section 12).
+AFR-G-01 across authority quorums that never communicate, and section 10 states which decisions depend on which.
+SL-3: a second adversarial pass on revision 3 by two reviewers of another model (section 12.2); its findings are
+applied, including a break of the D8 idea.
 
 Labels follow `docs/ENGINEERING_PRINCIPLES.md`: FACT-SRC (read in this repository; `src/` and `tools/` as on main
 `fc2a6f4`), FACT-RUN (run here), FACT-EXT (read in another project's primary source), INF (inferred), HYP (not checked).
@@ -82,7 +84,7 @@ superblock's `lease_authority`; "verified" means `DIR/lease_authority` (7.9).
 |---|---|---|---|---|---|
 | E1 | new directory, primary, no UUID given | `random_uuid()` (`getrandom`, 128 bits; `engine.cpp:1038-1039`, `storage.cpp:273`) | its first block, in the first superblock write (`engine.cpp:1200`) | no (collision about 2^-128 per pair) | unchanged |
 | E2 | new directory, primary, `--space-uuid` or `Config::init_uuid` | the operator (`snc_server.cpp:664`; documented in `docs/REPLICATION.md` "start new on both sides" and `docs/CLUSTER.md` `--space-uuid U0`) | its first block | **yes**: the same UUID on another authority is a second lineage. RL-B's group B got the shared space this way (the harness's `kUuid`) | **N1: refused** |
-| E3 | new directory, standby, `--space-uuid`, no seed | the operator | nothing until an accepted `Hello` writes the verified file (`replication.cpp:727`, `same_authority` `:695-701`); the record stays 0 until the next start reads the file (`engine.cpp:1057`) | not while it stays a standby: a standby mints nothing (A3); its promotion needs the verified file (7.9) | unchanged (an assertion, checked by the handshake before anything is received) |
+| E3 | new directory, standby, `--space-uuid`, no seed | the operator | nothing until an accepted `Hello` writes the verified file (`replication.cpp:727`, `same_authority` `:695-701`); the record stays 0 until the next start reads the file (`engine.cpp:1053-1058`) | not while it stays a standby: a standby mints nothing (A3); its promotion needs the verified file (7.9) | unchanged (an assertion, checked by the handshake before anything is received) |
 | E3b | E3's directory, or any standby's, restarted **without** `--standby` and with **no lease source** | its directory | none: it starts as a standalone counter primary, because the former-standby gate runs only with lease blocks (`engine.cpp:1112`: `... && cfg_.lease_blocks && ...`) and the replicated-node check (`:750-752`) does not apply to a standalone node; the barrier then writes role `primary`. A later start with any authority adopts it (E10) | **yes** [FACT-RUN, review A, engine-level: a standby of space U created naming B, never connected, restarted standalone (minted lease 1, role `primary`, record 0, `lease_hi` 0), then started with a fresh authority B: same space as P on A, **8 of 8 reissued**] | **N3: refused** |
 | E4 | `--control`: the group's space from the placement map | `snc_ctl init` (`random_uuid()` per group, `tools/snc_ctl.cpp:194`), stored by the `placement` machine on the quorum that also runs `leases` (`tools/control.h:260`; `PLACEMENT INIT` chosen once) | the control quorum's blocks; the stored map's `cluster_id` must match | no, unless a map is copied into another quorum | unchanged; N1 keeps the map as the one supplied source |
 | E5 | seed (`--seed-from`, reseed) | the source's superblock (`seed.cpp:291-298`) | `SNCSEED3`: both sides compare the authority ID; the source answers only with a verified authority (`seed.cpp:141-147`) | no | unchanged |
@@ -114,13 +116,18 @@ Engine cannot tell where `init_uuid` came from, so the implementation needs a pr
 (set only by `control::apply`); this is not a format change. `--space-uuid` stays valid for a standby (E3), as an
 assertion the handshake checks.
 
+N1 alone does not keep a supplied UUID from founding a space: a standby created with `--space-uuid` and later started
+as a primary without verification would found it. Only N3 closes that route, so N1's coverage assumes N3 (D7).
+
 ### N2. Adoption only by a founder
 
 A directory has **no authority on record** when its superblock record is 0, it has no verified file, and no handshake
 verified one in this run. Such a directory takes its first authority from its own block only if:
 
-- its role reads `primary` and is tracked (it was created as a primary; a standby reaches that role only through a
-  verified promotion, which leaves the verified file, so it does not reach this rule), and
+- its role reads `primary` and is tracked (it was created as a primary; under N3 a standby reaches that role only
+  through a verified promotion, which leaves the verified file, so it does not reach this rule; **without N3 an E3b
+  directory reaches role `primary` through the barrier, `engine.cpp:1506`, and passes this rule as a founder, so N2's
+  safety assumes N3**, D7), and
 - it never held a block itself (`lease_hi == 0`, its own `next_lease < 2^32`), and its WAL and checkpoint hold no ID at or
   above 2^32.
 
@@ -147,15 +154,20 @@ A legacy directory keeps its own path (`--adopt-role`, E9).
 
 Cost, part 1 [INF]: a standby's directory can no longer be turned into a standalone primary without first meeting its
 primary. Since L1-E a standby cannot start without an authority at all (`engine.cpp:750-752`), so only directories that
-were standbys under an authority and are then started without one are affected.
+were standbys under an authority and are then started without one are affected, and of those only the ones today's
+checks let through: a former standby whose `next_lease` is at or above 2^32 (`:1194-1196`) or that holds an ID minted
+from a block (`:1381-1384`) is already refused standalone, outside the barrier gate. What N3 adds for former standbys
+is the refusal of directories that hold no objects or only IDs minted before their lineage's first block, which is
+E3b's shape: an identity hazard (a second founder of the space), not a data hazard. The full cost falls on standalone
+founders (part 2).
 
 Cost, part 2 (Codex SL-1): **an ordinary standalone primary whose role file is lost or damaged.** Today its start goes
 through the start barrier (`engine.cpp:1108-1109`: role missing and tracked, or malformed), the gate at `:1112` does
 not apply without lease blocks, no placement is asked without a control plane, and the barrier writes role `primary`
 again. Under N3 the same start needs a verified authority, which a node with no lease source can never obtain, so the
-directory never starts again, though its superblock, WAL and checkpoint are intact. [FACT-RUN,
-`experiments/afr_space_lineage/standalone_role_loss.cpp`, `output_fc2a6f4.txt`, unchanged engine, N3 emulated as the
-gate's predicate: a standalone primary with 8 objects, role file removed, and again with it damaged: today **started**
+directory never starts again, though its superblock, WAL and checkpoint are intact. [FACT-RUN for today's outcomes,
+`experiments/afr_space_lineage/standalone_role_loss.cpp`, `output_fc2a6f4.txt`, unchanged engine; N3's outcome is the
+proposed gate's predicate evaluated on the directory, not a run of a changed engine: a standalone primary with 8 objects, role file removed, and again with it damaged: today **started**
 both times (role `primary` rewritten); N3 **refused** both. The E3b directory: today started, N3 refused.]
 
 Can anything durable tell the two apart? The question is whether a directory whose role file is gone (or damaged), with
@@ -183,7 +195,11 @@ counters. The same holds for the history file and for "holds data".
 **Finding [INF from the table; nothing found to the contrary]: with today's on-disk format no durable state tells a
 never-replicated standalone primary's directory from a former standby's once the role file is lost.** Every
 distinguishing fact is either a separate file that the same faults remove, or a counter that other histories move.
-So N3 stays fail-closed and makes no exception, and the standalone limitation is put to cody as its own decision
+The strongest candidate the second review tried, "holds data, every ID below 2^32, no record", is also defeated by a
+history: a standalone founder adopts an authority (P6) and creates nothing afterwards; a standby catches it up by
+handshake (not by seed, which would copy a `next_lease` at or above 2^32, `seed.cpp:293`) and then loses its role and
+verified files; it holds only the founder's pre-adoption IDs, with `next_lease` 1 and record 0 [INF from FACT-SRC,
+not run]. So N3 stays fail-closed and makes no exception, and the standalone limitation is put to cody as its own decision
 (D7). An operator who writes the role file back by hand makes exactly the unverified assertion N3 exists to refuse;
 that stays unsupported (section 7, crafted state).
 
@@ -191,12 +207,19 @@ What would give real provenance, recorded for a later decision (D8), not propose
 "founded as a primary, never a standby", set in the first superblock of a directory created as a primary (not by a
 seed, which writes a fresh superblock without it, `seed.cpp:292-298`), cleared in the superblock that every start
 as a standby commits before any replica record can arrive (`engine.cpp:1208` precedes the workers and replication),
-and never set again. The superblock is written as one checksummed generation, so the flag cannot be lost apart from
-the superblock itself. N3 would then let a directory with the flag start as a primary after role loss, and N2 could
-require the flag for adoption. Limits [INF, not reviewed in depth]: it is a persistent-format change (a new bit in the
-existing `flags` field, no layout change); directories created before it never have it and keep the D7 limitation;
-an old binary keeps unknown flag bits when it writes a superblock back (`wal_format.h:19`), so an old binary run as
-a standby would keep the flag (the mixed-version rule of section 8 already forbids that).
+and never set again. N3 would then let a directory whose role is missing or damaged and whose superblock has the
+flag start as a primary after role loss (an intact role `standby` stays refused whatever the flag says: a crash
+between `write_role` at `:1012` and the commit at `:1208` leaves exactly that), and N2 could require the flag for
+adoption. Limits: it is a persistent-format change (a new bit in the existing `flags` field, no layout change);
+directories created before it never have it and keep the D7 limitation; an old binary keeps unknown flag bits when it
+writes a superblock back (`wal_format.h:19`), so an old binary run as a standby keeps the flag, and so does an
+unstarted copy of a founder's directory. **It does not survive one lost superblock write** (second review, BREAK
+[FACT-SRC]): the superblock has two alternating copies and the valid one with the higher generation wins
+(`storage.cpp:292-325`); if the standby start's commit is lost, the earlier generation with the flag is read back
+after records have arrived, and a later role loss makes the directory look like a founder's. A lost superblock write
+is inside the fault model (AFR-G-02), so with that combined fault (lost write, then role loss) the flag lets a former
+standby through. It is therefore not full provenance either; making it so needs the flag cleared by a write whose
+loss stops the standby from receiving (not designed).
 
 ### N4. Objects move only within one lineage
 
@@ -314,12 +337,19 @@ effect is outside SNC, on clients and records that mix IDs from both: section 9.
   known (UNRESOLVED); the ones known are lab and test directories.
 - **N3:** a standby's directory started standalone, without an authority, is refused. So is **every standalone
   primary whose role file is lost or damaged** (section 4, N3): today it restarts through the start barrier; afterwards
-  it has no supported way back, and its data is reachable only from a copy taken before the fault. This touches every
+  it has no supported way back, and its data is reachable only from a copy taken before the fault. Besides a damaged
+  filesystem or an operator deleting the file, two ordinary events reach this state: a restore from a backup or copy
+  that left out `DIR/role` (permanent, like the loss), and any `open()` error other than ENOENT on the role file
+  (EACCES, EMFILE), which `read_role` reads as damaged (`engine.cpp:188-191`; it clears once the cause is fixed). This touches every
   standalone deployment (Profile A, `docs/EXPERIMENTAL_BASELINE.md`; the Rust engine when it gains replication), not
   only replicated ones; it costs nothing until a role file is lost. Tests that remove or damage a standalone primary's
   role file and expect it to start change with it [HYP: the role file is removed or damaged only in
   `tests/test_fail_closed.py` and `tests/test_lease_authority.cpp`, whose cases run under a control plane or with lease
   blocks; not checked case by case, the implementation slice checks again].
+- **A primary's disk replaced while its peer is gone.** Today an empty directory can be recreated as the space's
+  primary with `--space-uuid` (or `--rejoin --space-uuid` with the peer unreachable) on the same authority, which is
+  harmless for IDs since the authority's blocks stay disjoint. N1 refuses it (N-2) and there is no supported way back:
+  the space continues only from a surviving member's directory.
 - **Pair bootstrap and `--rejoin`.** Every pair harness and the supervisor pattern start the standby first and then
   node 0 with `--rejoin ... --space-uuid U` on an empty directory, so node 0 creates U from the supplied value (E6).
   N1 refuses that. The new order: start the primary without `--space-uuid`, read its generated UUID, then start the
@@ -379,16 +409,29 @@ implementation; a yes to one row is a yes to that row only (Codex SL-2). Rows D1
 
 | # | Decision | What a yes changes | Recommendation |
 |---|---|---|---|
-| D1 | Adopt N1: a space UUID is created once; a directory that can mint never takes a supplied UUID; `--space-uuid` stays for standbys | the established pair bootstrap (standby first, then `--rejoin --space-uuid` on an empty directory) becomes primary first; supplied UUIDs on primaries are refused (section 8) | **Yes.** It closes E2, E6 and the E12 way round with refusals only |
+| D1 | Adopt N1: a space UUID is created once; a directory that can mint never takes a supplied UUID; `--space-uuid` stays for standbys | the established pair bootstrap (standby first, then `--rejoin --space-uuid` on an empty directory) becomes primary first; supplied UUIDs on primaries are refused; a primary's replaced disk can no longer be recreated while its peer is gone (section 8) | **Yes.** It closes E2, E6 and the E12 way round with refusals only |
 | D2 | Adopt N2: only a founder that never held a block adopts an authority by its own block; everything else with no authority on record is reseeded | new permanent refusals: a lone founder whose adoption write was lost, and a lone primary whose superblock an old binary wrote back, cannot start | **Yes.** The alternative trusts a directory whose history cannot be shown |
 | D3 | External identity qualifier: option (b) of section 9 (cluster ID for a `--control` cluster, space UUID otherwise), as a rule for clients and external records, no wire change | point 6's wording is refined for `--control` clusters | **Yes** |
 | D4 | No authority replacement; a space whose authority lost its majority stays unable to mint until a proof-carrying recovery procedure is separately approved; none proposed (the epoch-prefix idea recorded for later) | recorded as an availability limitation; supersedes 7.7's replacement bullet (section 5) | **Yes** |
 | D5 | Adopt N4: objects move only between spaces of one lineage, by refusing Engine-API moves without a control-plane placement source | Engine-API callers lose moves outside `--control`; `snc_server` unchanged | **Yes** |
 | D6 | Point 1 outside `--control`: accept the space's own durable records plus N1-N3 as the binding, instead of an authority-side space registry (a witness-state change that still could not detect a second authority) | the binding stays local; two quorums that never communicate stay undetected (section 6) | **Yes**, with its limits stated in section 4 |
-| D7 | Adopt N3 and **accept the new standalone limitation**: a directory that may hold a standby's records (role `standby`, damaged, or missing and tracked) never starts as a primary without a verified authority, with or without lease blocks; so a standalone primary whose role file is lost or damaged is refused for good | closes E3b; every standalone primary loses today's recovery from role-file loss (section 4, N3; section 8) | **Yes.** No durable state tells such a directory from a former standby's, and a guess is what SL-1 item 5 excludes. Role-file loss needs a damaged filesystem or an operator deleting it; the replicated lone primary already has the same limitation (AFR-R-35) |
-| D8 | A superblock flag "founded as a primary, never a standby" (section 4, N3) that would let a standalone primary created after it ships recover from role-file loss | a persistent-format change (one flag bit); directories created before it keep D7's limitation | **No for now.** Record it; revisit if a standalone deployment needs role-file-loss recovery. It is the one known way to lift D7 without a guess |
+| D7 | Adopt N3 and **accept the new standalone limitation**: a directory that may hold a standby's records (role `standby`, damaged, or missing and tracked) never starts as a primary without a verified authority, with or without lease blocks; so a standalone primary whose role file is lost or damaged is refused for good | closes E3b; every standalone primary loses today's recovery from role-file loss, including a restore that left out the role file (section 4, N3; section 8) | **Yes.** No durable state tells such a directory from a former standby's, and a guess is what SL-1 item 5 excludes. Role-file loss needs a damaged filesystem or an operator deleting it; the replicated lone primary already has the same limitation (AFR-R-35) |
+| D8 | A superblock flag "founded as a primary, never a standby" (section 4, N3) that would let a standalone primary created after it ships recover from role-file loss | a persistent-format change (one flag bit); directories created before it keep D7's limitation | **No for now.** Record it; revisit if a standalone deployment needs role-file-loss recovery. It lifts D7 for new directories, but not under a lost superblock write followed by role loss (section 4, N3), so it is not full provenance |
 
-If D7 is declined, N3 cannot apply to standalone starts and E3b stays open; no alternative that closes it is known.
+Dependencies (second review): the rows are separate decisions, but some recommendations hold only together.
+
+| Decision | Holds alone? | Depends on |
+|---|---|---|
+| D1 (N1) | closes E2 and E6 only | D7: without N3 a standby created with a supplied UUID can still found the space (section 4, N1) |
+| D2 (N2) | no | D7: without N3 an E3b directory reaches role `primary` and passes N2 as a founder |
+| D3 | yes | none |
+| D4 | yes | none |
+| D5 (N4) | yes | none; if declined, E15 stays open (Engine API only) |
+| D6 | no | D1, D2 and D7: the local records suffice only with N1-N3 in place |
+| D7 (N3) | yes | none; if declined, E3b stays open and D1, D2 and D6 lose part of their coverage; no alternative that closes E3b is known |
+| D8 | no | D7 (it only narrows D7's limitation), and it does not survive a lost superblock write (section 4, N3) |
+
+The proposed RL-B classification below holds only if D1, D2, D5 and D7 are all accepted.
 
 RL-B: after Codex's review and the implementation tests below, the proposed classification is that the same-space
 variant is closed for supported configurations by N1-N4, the different-space variant is not an AFR-G-01 violation
@@ -442,15 +485,21 @@ removes the check and makes the test fail):
 - N-9 **standalone role loss (SL-1, D7):** a standalone primary with objects, its role file removed, and again damaged,
   started without a lease source: refused, the directory byte for byte unchanged and refused again on the next
   start; no role file written. With N3 removed: it starts and writes role `primary` (today's behaviour). Built from
-  `experiments/afr_space_lineage/standalone_role_loss.cpp`, which already shows both outcomes on the unchanged engine
-  (N3 emulated): today started, N3 refused.
+  `experiments/afr_space_lineage/standalone_role_loss.cpp`, which runs today's outcome on the unchanged engine and
+  shows N3's only as the proposed gate's predicate; the implementation test must run the real gate and check the
+  directory unchanged.
 - N-10 the provenance table of section 4 as an assertion: a standalone founder with its role file lost, and a verified
   standby with its role and verified files lost, refused alike. With an exception keyed on the history file added,
-  the standby starts (the mutation the test must catch). `next_lease` is excluded by the argument in section 4, not by
-  a test: a standby whose `next_lease` rises below 2^32 needs a primary that minted from its own counter, which a
-  replicated primary no longer does.
+  the standby starts (the mutation the test must catch). Two more histories, not yet run: a standby holding replicated
+  objects (refused standalone today by `:1194-1196` or `:1381-1384`, and by N3 with an authority), and the P6 catch-up
+  standby of section 4 (a founder's pre-adoption IDs only, `next_lease` 1, record 0), refused; with an exception keyed
+  on "holds data, every ID below 2^32" added, the P6 catch-up standby starts.
+- N-11 a lone founder whose adoption write was lost (record 0 again, its own block IDs in the WAL): refused by N2, and
+  again on the next start (C6; an availability limitation, D2).
 
-## 12. Adversarial review of revision 1
+## 12. Adversarial reviews
+
+### 12.1 Revision 1
 
 Three independent reviewers (Opus subagents), each told to break the design: A (entry paths, ran code against
 `fc2a6f4`), B (claims and prior art, fetched the sources), C (bypasses, over-breadth, tests; read-only).
@@ -484,4 +533,32 @@ Three independent reviewers (Opus subagents), each told to break the design: A (
 | B12 | the RL-B rerun had no committed output | GAP | `experiments/afr_role_loss/output_fc2a6f4.txt` |
 
 Not run: N2-N4 were not emulated on the engine; the E3b and E15 breaks were run by reviewer A against the unchanged
-engine (its programs were not kept). A second review round on revision 2 has not been done.
+engine (its programs were not kept). No review round was run on revision 2; Codex reviewed it (HOLD, SL-1 to SL-3).
+
+### 12.2 Revision 3 (Codex SL-3)
+
+Kind of reviewers: two subagents of a different model from revision 1's (Claude Sonnet; revision 1's were Claude
+Opus), each told to break the design and to report unresolved cases as unresolved. They are not independent of the
+author's vendor; Codex's review remains the independent one. Reviewer D read the code and ran the SL-1 experiment
+(attacking the provenance finding, N3, the D8 idea and the experiment); reviewer E read the document against the code
+and the revision-1 counterexamples, read-only.
+
+| # | Finding | Kind | Disposition |
+|---|---|---|---|
+| D1 | no durable distinguisher found; the strongest candidate ("holds data, IDs below 2^32, no record") is defeated by a founder that adopted (P6) and a standby that caught up by handshake | no-break | section 4 records the defeating history; N-10 |
+| D2 | N3's marginal refusal of former standbys covers only directories without block IDs (today's `:1194-1196` and `:1381-1384` refuse the rest); its full cost falls on founders | GAP | section 4, cost part 1 |
+| D5 | `read_role` reads EACCES/EMFILE as damaged; a restore without `DIR/role` is permanent like the loss | GAP | section 8, D7 |
+| D6 | the D8 flag is read back from the older superblock copy after a lost standby-start commit | BREAK (of D8) | D8 qualified: not full provenance; recommendation stays no for now |
+| D7-D9 | D8 must refuse an intact role `standby` whatever the flag; old binaries and unstarted copies keep the flag; set only at a primary's creation | GAP / nit | section 4 (D8 text) |
+| D11 | the experiment shows N3's outcome as a predicate, not a run | OVERCLAIM | section 4 and N-9 reworded |
+| D12 | the provenance run omits a standby holding objects and the P6 catch-up standby | GAP | N-10 (not run) |
+| E1, E2, E3 | N2's and N1's coverage, D6 and the RL-B classification depend on D7 (and D1, D2, D5) without saying so | OVERCLAIM | section 4 (N1, N2), dependency table in section 10 |
+| E4 | the header claimed a second pass that section 12 did not hold | CONTRADICTION | this section |
+| E5 | N1 refuses recreating a replaced primary disk while the peer is gone | GAP | section 8, D1 |
+| E10 | C6 (lone founder after a lost adoption write) had no test | GAP | N-11 |
+| E11 | E15 stays open if D5 is declined | GAP | section 10 table |
+| D4, D10, E6-E9, E13, E14 | no path for a standby's directory to start unverified under N3; the standalone limitation stated consistently; role-file durability; code references; SL-2 wording | no-break | none |
+
+Revision-1 counterexamples and their tests after revision 3: A1/B1 (E3b) N-7 and D7; A2 (E15) N-8 and D5; C1 operator
+misstatement, no test (section 7); C2 N-3; C3 N-4 second start; C5 P2; C6 N-11; C7 N-2 and P3. None was run against
+N1-N4, which are not built; A1/B1 and A2 were run by reviewer A on the unchanged engine.
