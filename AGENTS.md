@@ -4243,3 +4243,16 @@ or source comments.
     mutations caught. A three-way review found three majors (fixed, with T6b, T10 and T11 added). ASan/TSan not run yet.
 -   **Next action:** three-way review, CI, then wait for B1 to close. AFR-R-33 is not called fixed before independent
     verification; AFR-D-02 stays open.
+
+### 2026-12-14 UTC --- Claude (Claude Code): AFR-R-37 history-file stream count hangs startup (fix, not merged)
+
+-   **Trigger:** cody relayed an outside review ("Claude Duet"); its second finding. Classified **KEEP** (a counter
+    width in `open_history`; no format, wire or contract change).
+-   **Found (FACT-RUN, real `snc_server`, 3 of 3):** a `DIR/history` with a valid CRC and 65536 streams makes startup
+    spin forever with the client listener open; 65535 starts; 65537 is refused as damaged. Root cause: a `u16` loop
+    counter over `forked_through`, which `read_history` allows to hold 65536 entries. Only damage or tampering writes it.
+-   **What:** that loop counts with `std::size_t`. The two other `u16` loops run over `top_hole`, bounded by the `sNNN`
+    stream directories (at most 1000): unchanged.
+-   **Evidence:** `test_afr_r33` T15 (a 65536-stream history starts and is kept, child under a 20 s alarm) fails with
+    the old counter; `experiments/history_count_wrap/` before and after.
+-   **Next action:** Codex review; merge on approval.

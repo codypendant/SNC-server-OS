@@ -218,7 +218,7 @@ std::optional<History> open_history(const std::string& dir, HistoryRead got, His
   if (got != HistoryRead::OK && standby) return std::nullopt;
   // A stream removed by a shard-count change starts again at LSN 1.
   bool restarted = false;
-  for (u16 s = 0; s < h.forked_through.size(); ++s) {
+  for (std::size_t s = 0; s < h.forked_through.size(); ++s) {
     const u64 next = s < next_lsn.size() ? next_lsn[s] : 1;
     if (h.forked_through[s] != 0 && h.forked_through[s] >= next) {
       h.forked_through[s] = 0;

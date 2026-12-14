@@ -569,6 +569,9 @@ Decided by cody on 2026-11-04.
   integration of #266, #268, #267, #269 follows
   [handoff/POST_B1_CXX_INTEGRATION_PLAN.md](handoff/POST_B1_CXX_INTEGRATION_PLAN.md). Original B1 evidence and the
   frozen C++ baseline (25316b6) are preserved.
+- **Outside review "Claude Duet" (2026-12-14):** two claimed C++ defects, both reproduced with real processes.
+  AFR-R-37 (a history file with 65536 streams hangs startup, low) has a one-line fix and regression on a branch
+  (unmerged, Codex review). AFR-R-36 (index lookups answer from undurable writes) is recorded separately.
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).

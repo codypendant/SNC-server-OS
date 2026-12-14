@@ -17,6 +17,8 @@
 //      and a crash before it forks again at the next start.
 //   T10 migration: a standby directory holding data with no readable
 //      history is refused; an empty one starts; a primary takes a new one.
+//   T15 AFR-R-37: a well-formed history with 65536 streams (the most
+//      read_history accepts) starts and keeps it.
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -760,6 +762,30 @@ void t13_group_endpoints() {
   std::printf("T13: a range cut inside a group delivers part of it; the WAL refuses to flush inside one\n");
 }
 
+void t15_most_streams() {
+  const std::string dir = fresh_dir("t15");
+  {
+    Engine eng(config(dir, true));
+    eng.start();
+    make_accounts(eng, 1);
+    eng.stop();
+  }
+  History h = history_of(dir);
+  h.forked_through.assign(65536, 0);
+  write_history(dir, h);
+  auto [code, err] = in_child(dir, [&] {
+    ::alarm(20);
+    Engine eng(config(dir, false));
+    eng.start();
+    eng.stop();
+  });
+  if (code != 0) std::fprintf(stderr, "%s\n", err.c_str());
+  CHECK_EQ(code, 0);
+  CHECK(history_of(dir).id == h.id && history_of(dir).forked_through.size() == 65536);
+  rm_rf(dir);
+  std::printf("T15: a history with 65536 streams starts and is kept\n");
+}
+
 int main() {
   register_type();
   t1_storage();
@@ -770,6 +796,7 @@ int main() {
   t14_crash_before_fork_checkpoint();
   t10_migration();
   t13_group_endpoints();
+  t15_most_streams();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }
