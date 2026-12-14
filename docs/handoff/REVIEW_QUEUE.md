@@ -27,7 +27,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #281 AFR-R-36: index lookups answer from undurable writes (evidence, docs; Duet F7) | `2741d3f` | evidence review | Codex | waiting |
 | #282 AFR-R-36: bounded design for durable index lookups (PROPOSED, docs) | `1f2a025` | design review, then cody's decision | Codex | waiting |
 | #286 AFR-R-40: clients can no longer delete system objects or find them by index (Duet F1, F2) | `84ce492` | defect fix | Codex | APPROVE by Codex and Duet at `84ce492`; ready to integrate |
-| #289 AFR-R-41 to AFR-R-45: Duet's F3-F6 verified (docs and reproducers) | `98a6452` | evidence review | Codex, Duet | APPROVE by Codex and Duet at `98a6452`; rebase before merge |
+| #289 AFR-R-41 to AFR-R-45: Duet's F3-F6 verified (docs and reproducers) | `98a6452` | evidence review | Codex, Duet | APPROVE by Codex and Duet at `98a6452`; head now `64608e4` (owning thread filed the review); rebase before merge |
 
 
 ## Recorded verdicts not tied to a queue row
