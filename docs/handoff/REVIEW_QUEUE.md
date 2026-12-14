@@ -30,6 +30,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #293 AFR-R-44: sequenced requests with a short prefix or client_id 0 refused E_BAD_ARGS (Duet F5b) | `cee0ef8` | defect fix | Codex, Duet | waiting |
 | #294 AFR-R-45: a refused `--standby` start no longer demotes a primary's directory (Duet F6) | `569353c` | defect fix | Codex, Duet | waiting |
 | #296 AFR-R-42: a stray connect no longer drops the standby's replication link (Duet F4) | `38b2248` | defect fix | Codex, Duet | waiting |
+| #297 C++: bound unread client output and answer half-closed clients (AFR-R-41, AFR-R-43; Duet F3, F5a) | `9c4e4e4` | defect fix | Codex, Duet | waiting |
 
 
 ## Recorded verdicts not tied to a queue row
