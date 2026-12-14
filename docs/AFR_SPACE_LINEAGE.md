@@ -236,15 +236,22 @@ before it writes anything for the move.
 - **The lineage each side compares** is its own: the authority ID recorded in its superblock (7.7), which every block
   it took was checked against (`take_lease_block`, `engine.cpp:2143-2160`: the block's ID must equal the configured ID
   and the record). It is durable and verified by the authority's own answers, not supplied by a caller (an in-memory Engine has
-  no superblock; its lineage is the ID of the blocks it took). A node with no
+  no superblock and today discards the ID `take_lease_block` returns, `engine.cpp:732-737`, so its record stays 0; the
+  implementation keeps that ID as its in-memory lineage, or in-memory Engines take part in no move). A node with no
   recorded authority (0) takes part in no move: every move call is refused.
-- **What carries the peer's lineage:** every move answer reports the answering node's recorded authority (export and
-  stage answers, and the `SlotReport`); every request that changes state for a move carries the peer's (`seal_slot` the
+- **What carries the peer's lineage:** every move answer reports the answering node's recorded authority (`HAVE`,
+  `ROLE`, `INFO`, export and stage answers, and the `SlotReport`), so the driver has the destination's before any
+  seal, also for an empty slot where no stage precedes the seal (`tools/migrate.h:832-868`); every request that changes state for a move carries the peer's (`seal_slot` the
   destination's, `stage_slot` the source's). The receiving Engine compares it with its own record as the first step of
   the call, before the seal record, before `stage_admit` and before any object is written or any placement adopted for
-  the move, and refuses on a difference with a status that writes nothing. In the order the driver uses (copy ahead,
-  seal, final copy, stage, commit), the first non-final stage is refused, so a cross-lineage move stops before any
-  object is staged and before the source is sealed.
+  the move, and refuses on a difference with a status that writes nothing. The comparison reads the published copy of
+  the record (`publish_sb_`), not `sb_`, which a promotion changes on another thread (`:1584-1590`). In the driver's
+  order (copy ahead, seal, final copy, stage, commit) the first call that would write, a copy-ahead stage or, for an
+  empty slot, the seal, is refused, so a cross-lineage move stops before any object is staged and before the source is
+  sealed.
+- **The driver stops, not loops:** it compares the two groups' reported authorities before it records `PREPARED`, and
+  refuses the move there; a node's lineage refusal has its own status, which the driver treats as abort, not retry
+  (today every non-OK stage or seal in `PREPARED` is retried, `tools/migrate.h:852,864`).
 - **What it costs:** two Engine calls gain one argument and the answers one field; in `snc_server`, the admin move
   verbs `MOVE SEAL`, `MOVE STAGE` gain the peer's authority and `MOVE EXPORT`/`STAGE` answers report it
   (`tools/migrate.h:220-259`; the driver forwards what each side reported). That is a change to the internal admin
@@ -256,10 +263,18 @@ before it writes anything for the move.
   (`tools/control.h:261-263`; the configured `--lease-authority` must match, L1-C/L1-D), so they record the same
   authority and every comparison passes [FACT-RUN for the Engine API below; for `snc_server` INF, P5].
 - **What it does not cover:** a caller that forwards a forged peer ID is a crafted request (section 7); two quorums
-  with one authority ID (a copied or rolled-back authority, F9) pass the comparison, as they pass 7.7's checks.
+  with one authority ID (a copied or rolled-back authority, F9) pass the comparison, as they pass 7.7's checks; and the
+  comparison says nothing about IDs a directory minted from its own counter before it adopted the authority (N2), so
+  two directories of one lineage that each hold pre-adoption IDs below 2^32 pass it (they exist only through the
+  section 7 residuals: two directories created before N1 with one supplied UUID; UNRESOLVED there).
+- **Why the record cannot change under a move [FACT-SRC, second review of revision 4]:** every primary records its
+  authority at start (`engine.cpp:1200`) or promotion (`:1585`, committed before serving); a nonzero record never
+  changes (`:1054`, `:2153`); a promoted destination standby carries the handshake-verified record, equal to its
+  primary's (`seed.cpp:144-146`). A restart or failover in the middle of a move sees the same lineage.
 
 Evidence [FACT-RUN, `experiments/afr_space_lineage/cross_lineage_move.cpp`, `output_fc2a6f4.txt`, unchanged engine;
-the gates are evaluated as predicates on each Engine's callbacks and recorded authority, the move itself runs on
+the gates are evaluated as predicates on each Engine's callbacks and on the authority recorded in its superblock on
+disk after its first start, the move itself runs on
 today's engine, which has neither gate; 3 of 3 runs alike]:
 
 | Case | Revision 3 gate (placement callback present) | Revision 4 gate (same recorded authority) | The move on today's engine |
@@ -512,7 +527,9 @@ Positive (must keep working):
 - P4 a copy of a stopped primary's directory started as its standby.
 - P5 `--control`: `snc_ctl init`, nodes create directories with the map's space, a slot moves, IDs distinct; the
   same through the Engine API with both groups on one authority (shown on today's engine by
-  `cross_lineage_move.cpp`: moved, 64 new IDs distinct), and moves continue after an authority-preserving restart.
+  `cross_lineage_move.cpp`: moved, 64 new IDs distinct), and moves continue after an authority-preserving restart; a move whose destination primary is killed and its standby
+  promoted between copy-ahead and the final stage completes; a group that adopted its authority by N2 and one that
+  recorded it by handshake move slots between them; in-memory Engines on one authority move.
 - P6 a standalone primary (generated UUID) adopts an authority once (N2 allows it), then restarts on it.
 - P7 restart, failback, offline promotion: unchanged results.
 - P8 a directory created before N1 with a supplied UUID still starts.
@@ -538,7 +555,8 @@ removes the check and makes the test fail):
   an authority: refused. With N3 removed: it starts, adopts B later, 8 of 8 reissued.
 - N-8 **N4 (SL-4):** two Engines of one two-group cluster on authorities with overlapping counters, placement
   callbacks supplied to both: the first `stage_slot` (copy ahead) and `seal_slot` are refused, nothing staged, the
-  source not sealed, slot ownership and placement unchanged; the same through `snc_server` admin verbs with the
+  source not sealed, slot ownership and placement unchanged; also for an empty slot (seal first); the driver refuses
+  before `PREPARED` and, given a node's lineage refusal, aborts instead of retrying; the same through `snc_server` admin verbs with the
   driver forwarding each side's report, and with a request that omits the field. With the comparison removed
   (revision 3's callback-presence gate left in place): the move completes and the destination's next mint into the
   slot aborts, "ObjectID minted twice" (today's engine, `experiments/afr_space_lineage/cross_lineage_move.cpp`, 3 of
@@ -628,7 +646,12 @@ and the revision-1 counterexamples, read-only.
 | SL-4 (snc_server) | not raised by Codex: `snc_server`'s per-node check of the move against its own quorum's placement compares neither groups nor authorities | GAP (found while answering) | section 4, N4; the comparison goes into the Engine and the admin move verbs |
 | D7 wording | the standalone limitation must not read as negligible | wording | D7 row and section 8 state the outage |
 
-Not reviewed again: revision 4's N4 text had no new adversarial pass; Codex's focused review is the next one.
+Adversarial pass on revision 4's N4 (one Claude Sonnet subagent, told to break it; it ran the experiment): no
+cross-lineage path found on a supported route (placement adoption, activation, unseal, seed, promotion checked). Gaps
+applied: an empty slot's move seals first, so `HAVE`/`ROLE`/`INFO` report the authority and the seal is gated
+(OVERCLAIM fixed); a lineage refusal must abort the move, not loop in `PREPARED` (liveness); in-memory Engines discard
+the taken authority today; the comparison must read the published record; pre-adoption IDs are not covered (section 7
+residual); P5 gains failover-mid-move, N2-adopted vs handshake-recorded groups, in-memory.
 
 Revision-1 counterexamples and their tests after revision 3: A1/B1 (E3b) N-7 and D7; A2 (E15) N-8 and D5; C1 operator
 misstatement, no test (section 7); C2 N-3; C3 N-4 second start; C5 P2; C6 N-11; C7 N-2 and P3. None was run against
