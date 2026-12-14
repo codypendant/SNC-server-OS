@@ -1352,6 +1352,9 @@ def scenario_legacy_standby(c, ev):
         ev[f"adopted{extra}"] = (read_role(c, qa), tracked(c, qa))
         assert (read_role(c, qa), tracked(c, qa)) == ("standby\n", True)
         wait(lambda: c.caught_up(qa, S, len(ids)), "replicating")
+        # Entering standby from no role removed its authority record (R-RL-2);
+        # caught_up holds from disk at once, so wait for the handshake's.
+        wait(lambda: os.path.exists(f"{c.work}/n{qa}/lease_authority"), "authority verified again")
         c.kill(qa)
         if not extra:
             make_legacy(c, qa)
