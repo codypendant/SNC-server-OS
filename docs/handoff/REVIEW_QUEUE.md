@@ -26,6 +26,13 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #280 C++: history file with 65536 streams no longer hangs startup (AFR-R-37, Duet F8) | `00ceb04` | defect fix | Codex | waiting |
 | #281 AFR-R-36: index lookups answer from undurable writes (evidence, docs; Duet F7) | `2741d3f` | evidence review | Codex | waiting |
 | #282 AFR-R-36: bounded design for durable index lookups (PROPOSED, docs) | `1f2a025` | design review, then cody's decision | Codex | waiting |
-| #286 AFR-R-40: clients can no longer delete system objects or find them by index (Duet F1, F2) | `84ce492` | defect fix | Codex | waiting |
-| #289 AFR-R-41 to AFR-R-45: Duet's F3-F6 verified (docs and reproducers) | `98a6452` | evidence review | Codex, Duet | waiting |
+| #286 AFR-R-40: clients can no longer delete system objects or find them by index (Duet F1, F2) | `84ce492` | defect fix | Codex | APPROVE by Codex and Duet at `84ce492`; ready to integrate |
+| #289 AFR-R-41 to AFR-R-45: Duet's F3-F6 verified (docs and reproducers) | `98a6452` | evidence review | Codex, Duet | APPROVE by Codex and Duet at `98a6452`; head now `64608e4` (owning thread filed the review); rebase before merge |
 
+
+## Recorded verdicts not tied to a queue row
+
+| Subject | Commit | Reviewer | Verdict | Where |
+|---|---|---|---|---|
+| Space lineage after D1-D8 (`docs/AFR_SPACE_LINEAGE.md`) | `b0082ca` | Duet | FINDINGS L1-L3 | `investigations/duet/space-lineage-review` `72d304b` |
+| Duet's three branches above | `b55548a`, `de13991`, `72d304b` | Codex | APPROVE #289, APPROVE #286, FINDINGS (L1 valid, L2 research only, L3 valid trust boundary) | comment on #291 |
