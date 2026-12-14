@@ -1,8 +1,10 @@
 # One lease lineage per space: detecting and refusing a second authority (design)
 
-Status: **PROPOSED, revision 5**, docs only. The premise is ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC,
-`docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). Nothing in this design is accepted or authorized until Codex reviews it
-and cody says yes. No engine, witness, wire-protocol or persistent-format implementation is authorized. **RL-B stays
+Status: **PROPOSED, revision 5**, docs only; Codex APPROVED it FOR DOCUMENTATION MERGE at `7cef58f`
+(2026-12-14 18:54 UTC, `docs/handoff/PR284_Codex_Final_Review.md`) as research and proposed design. The premise is
+ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC, `docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). The merge
+adopts none of D1-D8 (section 10); each needs cody's explicit yes. N1-N4 and N4b are not implemented; SL-5 is closed as
+a design finding and implementation conformance is unverified. No engine, witness, wire-protocol or persistent-format implementation is authorized. **RL-B stays
 UNRESOLVED** and **AFR-G-01 stays PARTIAL**. The witness rollback limits and the F9 requirements
 (`docs/PAXOS_BALLOTS.md` 6, 9) are unchanged.
 
@@ -469,6 +471,7 @@ effect is outside SNC, on clients and records that mix IDs from both: section 9.
 | Slot moves between nodes of different lineages (Engine API; through `snc_server` only on a coincidence of move records) | open until N4 is implemented; a forged forwarded authority ID or two quorums with one ID still pass N4 | UNRESOLVED until N4 is built and tested; forged IDs and F9 stay outside |
 | A lone primary that never met a standby, after role loss | unchanged (AFR-R-35) | ACCEPTED LIMITATION |
 | Directories that adopted a second authority after holding another's blocks with record 0 (pre-7.7, adopted before N2 exists) | their block IDs pass N4 and N4b; nothing on disk tells them apart | UNRESOLVED; audit or reseed (E10) |
+| Cluster admission of independently founded directories whose historical IDs may overlap (counter IDs, including deleted and checkpoint-reclaimed ones, so live objects alone prove nothing) | N4b covers only the moving objects; it does not solve join-time aliasing | UNRESOLVED. **Implementation prerequisite** (Codex final review): before the complete scheme is built, a fail-closed cluster-admission rule for such directories, or a separate owner decision that limits the supported configuration. Recorded only; not designed here |
 | IDs minted from a counter before adoption, in an Engine-API cluster built from earlier standalone directories | moves of their slots refused by N4b; the IDs stay where they are, and the join itself can leave one acknowledged ID routed to another group's object (section 4, N4) | moves: closed by N4b when built; join-time aliasing: UNRESOLVED (Engine API; on `snc_server` only through a supplied UUID equal to a map's space, which N1 refuses) |
 | A standalone primary (no lease source), after role-file loss or damage | starts today through the start barrier; under N3 refused, with no supported way back: no durable state tells it from a former standby's directory (section 4, N3) | NEW LIMITATION, needs cody's acceptance (D7); a format change could lift it for new directories (D8, not proposed now) |
 
