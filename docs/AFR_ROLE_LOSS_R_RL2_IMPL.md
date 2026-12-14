@@ -1,9 +1,15 @@
-# R-RL-2 implementation proposal (PROPOSED, not authorized)
+# R-RL-2 implementation (AUTHORIZED, built in PR #279)
 
-Status: **PROPOSED**, docs only. Codex APPROVED it for documentation merge at `0a2443fd` with one addition, the power-loss test T11 (recorded below), and recommends that cody authorize R-RL-2 as one bounded C++ slice; that review is not an authorization. Codex approved `docs/AFR_ROLE_LOSS_RECOVERY.md` (revision 3, merged `cb6d4967`) for
-documentation only and asked for R-RL-2 back "as a bounded implementation proposal with its crash-ordering and
-role-transition tests" (re-review of `b5a0d8a`, relayed by cody 2026-12-13 22:06 UTC). **No engine code is authorized**
-until Codex reviews this and cody says yes.
+Status: **AUTHORIZED and BUILT.** Owner cody, 2026-12-13 23:10 UTC, "Yes." to the coordinator's ask to build R-RL-2
+as one bounded C++ slice per this document plus the power-loss test T11, with three-way adversarial verification,
+final-head CI, recovery and replication tests and sanitizer qualification before any merge; out of scope RL-B, witness
+architecture changes and general disaster-recovery tooling. Built in PR #279; Codex review of `a84e3063`: CONDITIONAL
+APPROVE, merge after final qualification and the corrections recorded in section 5.
+
+History: Codex APPROVED this proposal for documentation merge at `0a2443fd` with one addition, T11, and recommended
+the slice; that review was not an authorization. Codex approved `docs/AFR_ROLE_LOSS_RECOVERY.md` (revision 3, merged
+`cb6d4967`) for documentation only and asked for R-RL-2 back "as a bounded implementation proposal with its
+crash-ordering and role-transition tests" (re-review of `b5a0d8a`, relayed by cody 2026-12-13 22:06 UTC).
 
 Unchanged by this proposal: the L1-F start gate (`engine.cpp:1099-1106`), AFR-G-01 (PARTIAL), RL-B (UNRESOLVED, a
 separate owner contract decision), the recorded counterexamples, wire and on-disk formats. Rust has no replication:
@@ -40,16 +46,16 @@ Each with its negative mutation (the named piece removed alone must make the cas
 | # | Case | Expected | Mutation |
 |---|---|---|---|
 | T1 | RL-A: primary on B meets its standby (record written), then standby toward A naming B (refused), role left / lost / damaged, start as primary on B with B handing out A's blocks | refused, all three | drop step 2: 8 of 8 reissued |
-| T2 | Recovery: primary on B meets its standby, role lost / damaged, restart on B | starts through the barrier, IDs distinct | drop step 3: refused |
+| T2 | Recovery: primary on B acknowledges 8 creates, meets its standby, role lost / damaged, restart on B | starts through the barrier; none of its 8 acknowledged IDs is issued again; the same start given its own old blocks again is refused and leaves the role lost | drop step 3: refused |
 | T3 | Primary whose standby never connected, role lost | refused (unchanged) | n/a (control) |
 | T4 | Crash point 1: old role `primary`, `debug_role_crash = 1` | role still `primary`, no record; restarts as an ordinary primary; nothing received in the crashed run (standby stats, WAL unchanged) | move the removal after `write_role`: record survives with role `standby` (T5 fails) |
 | T5 | Crash point 2: old role `primary`, `debug_role_crash = 2` | role `standby`, no record; offline primary start refused ("never verified") until a handshake or seed, then allowed | drop step 2 |
 | T6 | Crash points 1 and 2 with old role missing, then malformed | never starts as a primary from either state | drop step 2 |
 | T7 | Removal fails (`DIR/lease_authority` replaced by a non-empty directory, so `unlink` fails) | start stops with `storage_fatal`; role file unchanged | ignore the unlink error |
-| T8 | Standby restarted as a standby (role `standby`) | record kept; promotable without a new handshake (today's behaviour) | remove on every standby start: T8 fails |
+| T8 | Standby restarted as a standby (role `standby`) | record kept; then started as a primary with no peer and no new handshake: starts, role `primary`, none of the old primary's 8 acknowledged IDs issued again | remove on every standby start: T8 fails |
 | T9 | Promoted standby later rejoins as a standby of a new primary | record removed at the start, rewritten at the accepted handshake | drop step 2 |
 | T10 | Refused `HelloAck` (other ID, ID 0, status 5, wrong space or history) | primary writes nothing | write before the check |
-| T11 | Power loss during the transition (dm-log-writes, below) | no replayed image pairs a non-`primary` role with a readable record; a primary start from such an image is refused | reverse step 2's order |
+| T11 | Power loss during the transition (dm-log-writes, below) | no replayed image pairs role `standby` with a readable record; from a non-`primary` role a primary start succeeds exactly when a readable record is present (a missing or malformed role beside valid evidence is the recoverable T2 state) | reverse step 2's order |
 
 Also: `experiments/afr_role_loss/offline_promotion_l1f.cpp` rerun against the implementation with its emulation
 removed (its R-RL-2 rows become the real code's rows; the RL-B rows are unchanged, still 8 of 8, still UNRESOLVED);
@@ -68,7 +74,7 @@ does not).
 - Workload (test-only driver, engine API, in the mount): repeat many times: put the directory in the "primary with a
   record" state (role `primary`, `DIR/lease_authority` written durably), then start it as a standby with no primary to
   meet (step 2 runs: removal, directory fsync, role `standby`), stop. A variant starts from role missing and malformed.
-- Check on every replayed image: it never holds role `standby` together with a readable record; and when the role does
+- Check on every replayed image: role `standby` with stale verification evidence (a readable record) is forbidden; and when the role does
   not read exactly `primary`, a start as a primary from the image (with blocks of the named authority) starts if and
   only if a readable record is present, and is otherwise refused by the "never verified its lease authority" gate. Any
   other image or refusal is a failure. (As built: a missing or malformed role beside a record is the workload's own
@@ -99,3 +105,26 @@ Authorize this C++ slice as described (one PR; T1-T11 and their mutations; three
 final-head CI, recovery and replication tests, sanitizer qualification; merge only with Codex's approval), or not. Out
 of scope: RL-B, witness architecture, general disaster-recovery tooling. Recommendation: yes. It is the smallest change that gives a primary that met its standby a way back
 after losing its role file, and in the emulation it refuses every RL-A history the current code refuses.
+
+## 5. As built (PR #279)
+
+Evidence, GitHub-hosted VM, `durability` workflow job `role` [FACT-RUN]:
+
+| Head | Engine run | Reversed control | No-fsync variant (reported) |
+|---|---|---|---|
+| `a2a37202` (run 49180019270) | 40/40 marks clean | 34/40 marks failed (detected) | 40/40 clean |
+| `a84e3063` (run 49186444085) | 40/40 marks clean | 29/40 marks failed (detected) | 40/40 clean |
+
+The no-fsync variant passes, so T11 does not show by itself that the directory fsync is necessary; on ext4 the later
+role rename and its fsync may persist the unlink anyway [INF]. The fsync stays as the ordering the design requires.
+
+Sanitizer qualification at `a2a37202`: Release, ASan+UBSan and TSan fast suites (ctest -LE slow) 61/61 each, no
+sanitizer reports. `test_fail_closed` legacy_primary pinned the old refusal of a role-lost primary that had met its
+standby; it now asserts the recovery (refused by the start barrier while the control plane is down, serving once it
+answers).
+
+Codex corrections on `a84e3063`: T2 now uses acknowledged IDs and asserts none is issued again; T8 starts the
+restarted standby as a primary with no new handshake; status and T11 wording above. `snc-b2` stays red on the frozen
+B1 identity (any engine change after 833ef22), classified separately; no benchmark criteria or hashes change.
+Unchanged: RL-B UNRESOLVED, AFR-G-01 PARTIAL. A lone primary that never met a standby and loses its role file still
+has no supported way back.

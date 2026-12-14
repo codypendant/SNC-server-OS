@@ -1178,16 +1178,20 @@ Engine::Config standby_of(const std::string& d, bool init, u16 port, u64 named) 
   c.lease_authority = named;
   return c;
 }
-// p: a primary on B whose standby (in sb) connected; both record B.
-void primary_met_standby(const std::string& p, const std::string& sb) {
+// p: a primary on B whose standby (in sb) connected; both record B. Returns
+// the IDs of `creates` acknowledged creates.
+std::set<ObjectID> primary_met_standby(const std::string& p, const std::string& sb, int creates = 0) {
   const u16 port = free_ports(30000, 34000, kShards);
   Engine s(standby_of(sb, true, port, kOtherId));
   s.start();
-  Primary b = start_primary(p, true, kOtherId, port, 0, 0, true);
+  Primary b = start_primary(p, true, kOtherId, port, 0, creates, true);
+  const std::set<ObjectID> acked = acked_by(b);
+  CHECK_EQ(acked.size(), static_cast<u64>(creates));
   CHECK(wait_verified(sb));
   CHECK(wait_verified(p));
   end(b, true);
   s.stop();
+  return acked;
 }
 std::set<ObjectID> primary_on_a(const std::string& pa) {
   Primary q = start_primary(pa, true, kId, free_ports(34000, 38000, kShards), 0, 8, false);
@@ -1270,13 +1274,34 @@ void role_loss() {
     rm(p), rm(sb), rm(pa);
   }
   // T2 the recovery: the same primary, no standby period, role lost or
-  // damaged: starts through the barrier. T3: one that never met a standby
-  // stays refused.
+  // damaged: starts through the barrier, no acknowledged ID again; an
+  // authority handing its old blocks again is refused. T3: one that never
+  // met a standby stays refused.
   for (const Loss l : {Loss::GONE, Loss::DAMAGED}) {
     const std::string p = tmp(), sb = tmp(), q = tmp();
-    primary_met_standby(p, sb);
+    const u64 before = g_next;
+    const std::set<ObjectID> acked = primary_met_standby(p, sb, 8);
     lose_role(p, l);
-    CHECK_EQ(start_on_b(p, 0, {}), 0);
+    {
+      g_id = kOtherId;
+      g_next = before;
+      Engine::Config c = config(p, false);
+      c.lease_authority = kOtherId;
+      bool started = false;
+      try {
+        Engine e(c);
+        e.start();
+        started = true;
+        e.stop();
+      } catch (const std::exception& ex) {
+        std::printf("  T2 its own blocks handed out again, role %s: refused: %s\n", loss_name(l), ex.what());
+      }
+      CHECK(!started);
+      CHECK(slurp(p + "/role") != "primary\n");
+      g_id = kId;
+    }
+    g_next = before + (u64{1} << 24);
+    CHECK_EQ(start_on_b(p, 0, acked), 0);
     CHECK(slurp(p + "/role") == "primary\n");
     Primary q0 = start_primary(q, true, kOtherId, free_ports(34000, 38000, kShards), 0, 0, false);
     (void)acked_by(q0);
@@ -1357,9 +1382,13 @@ void role_loss() {
   // handshake, then recorded again.
   {
     const std::string p = tmp(), sb = tmp();
-    primary_met_standby(p, sb);
+    const std::set<ObjectID> acked = primary_met_standby(p, sb, 8);
     { Engine s(standby_of(sb, false, free_ports(20000, 30000, kShards), kOtherId)); s.start(); s.stop(); }
     CHECK(verified(sb));
+    CHECK(slurp(sb + "/role") == "standby\n");
+    g_next += u64{1} << 24;  // past the blocks the primary's child took
+    CHECK_EQ(start_on_b(sb, 0, acked), 0);  // promoted with no new handshake
+    CHECK(slurp(sb + "/role") == "primary\n");
     const u16 port = free_ports(30000, 34000, kShards);
     Engine s(standby_of(p, false, port, kOtherId));
     s.start();
