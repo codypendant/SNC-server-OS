@@ -1,6 +1,6 @@
 # One lease lineage per space: detecting and refusing a second authority (design)
 
-Status: **PROPOSED, revision 4**, docs only. The premise is ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC,
+Status: **PROPOSED, revision 5**, docs only. The premise is ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC,
 `docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). Nothing in this design is accepted or authorized until Codex reviews it
 and cody says yes. No engine, witness, wire-protocol or persistent-format implementation is authorized. **RL-B stays
 UNRESOLVED** and **AFR-G-01 stays PARTIAL**. The witness rollback limits and the F9 requirements
@@ -27,6 +27,13 @@ lineage. A run on today's engine confirms it: two Engines on different authoriti
 move a slot through the Engine API and the destination then aborts on "ObjectID minted twice". N4 is replaced by an
 explicit comparison of the two sides' recorded authorities, refused before anything is written (section 4, N4;
 section 12.3).
+
+Revision 5 answers Codex's re-review of revision 4 (SL-5, cody's relay 2026-12-14 18:11 UTC): a matching current
+authority says nothing about IDs a directory minted from its own counter before it adopted that authority (N2). Run on
+today's engine, Codex's six steps: two standalone spaces with different UUIDs mint the same IDs, both adopt one
+authority, a slot moves through the Engine API; revision 4's N4 admits it, and the ID the destination had acknowledged
+for its own object (or had issued and deleted) then names the source's object. N4 gains a second rule: **only IDs
+minted from lease blocks move** (section 4, N4, rule N4b; section 12.4).
 
 Labels follow `docs/ENGINEERING_PRINCIPLES.md`: FACT-SRC (read in this repository; `src/` and `tools/` as on main
 `fc2a6f4`), FACT-RUN (run here), FACT-EXT (read in another project's primary source), INF (inferred), HYP (not checked).
@@ -263,10 +270,9 @@ before it writes anything for the move.
   (`tools/control.h:261-263`; the configured `--lease-authority` must match, L1-C/L1-D), so they record the same
   authority and every comparison passes [FACT-RUN for the Engine API below; for `snc_server` INF, P5].
 - **What it does not cover:** a caller that forwards a forged peer ID is a crafted request (section 7); two quorums
-  with one authority ID (a copied or rolled-back authority, F9) pass the comparison, as they pass 7.7's checks; and the
-  comparison says nothing about IDs a directory minted from its own counter before it adopted the authority (N2), so
-  two directories of one lineage that each hold pre-adoption IDs below 2^32 pass it (they exist only through the
-  section 7 residuals: two directories created before N1 with one supplied UUID; UNRESOLVED there).
+  with one authority ID (a copied or rolled-back authority, F9) pass the comparison, as they pass 7.7's checks. IDs a
+  directory minted from its own counter before it adopted the authority are covered by rule N4b below, not by the
+  comparison.
 - **Why the record cannot change under a move [FACT-SRC, second review of revision 4]:** every primary records its
   authority at start (`engine.cpp:1200`) or promotion (`:1585`, committed before serving); a nonzero record never
   changes (`:1054`, `:2153`); a promoted destination standby carries the handshake-verified record, equal to its
@@ -288,6 +294,65 @@ that hands out its blocks (`tools/control.h:261-284`, one member list). A node o
 only if its own quorum happens to have a move in progress with the same ID, slot and step; the check compares neither
 the groups nor the authority. That makes a cross-lineage move through `snc_server` unlikely, not impossible, which is
 why revision 4 puts the comparison into the Engine and the admin verbs rather than relying on it.
+
+**Rule N4b (revision 5, Codex SL-5): only IDs minted from lease blocks move.** A slot whose objects include any ID
+with a lease below 2^32 (minted from a directory's own counter, before it held an authority) does not move: the source
+refuses to export it and the destination refuses to stage it, each checking every object of the request before it
+writes anything; the driver aborts the move. The comparison of authorities cannot cover these IDs, because a counter
+history is not part of the lineage: two directories of different spaces mint the same counter IDs (both counters start
+at 1), and adopting one authority later changes nothing about them.
+
+Why the rule is sufficient for the moving IDs [INF, from `AFR_LEASE_REUSE.md` 7.4 A1, A2]: every ID that can collide
+with a pre-adoption ID is itself a counter ID, below 2^32 (A2: a counter stays below the first block, `engine.cpp:1194-1196`
+and `:1381-1384`; obligation below). An ID at or above 2^32 was minted from a block of the one lineage that N4's
+comparison establishes (a record never changes, IDs reach a directory only by its own mints, replication within its
+space, or earlier moves under the same rules), and that lineage's blocks are disjoint (A1). So an incoming block-minted
+ID collides with no ID the destination holds or ever issued: not its counter IDs (below 2^32), not its own blocks'
+(disjoint), not IDs that arrived by earlier moves (minted once, in another block of the lineage).
+
+Why it survives restarts and checkpoint reclamation: it needs no record of the directory's history. It is decided by
+the IDs being moved, which the move carries anyway. No durable state records a local-mint history today
+[FACT-SRC]: adoption overwrites `next_lease` with the block's start (`engine.cpp:1200-1203`), the WAL is reclaimed, and
+a deleted object's ID leaves the checkpoint; a rule keyed on the destination's history (for example "refuse if the
+destination ever minted from its counter") would need a new persistent marker, a format change that is not proposed.
+
+Cost: a slot that holds an object created before its directory adopted an authority never moves (it stays where it is
+and keeps serving). Under `snc_server` no such slot exists on a supported path (below); for Engine-API clusters built
+from earlier standalone directories, those slots are pinned. No procedure that could establish historical uniqueness
+for them is proposed (none is known that survives reclamation).
+
+Obligation for the implementation [FACT-SRC, found while checking A2]: the start check refuses a counter only when
+`next_lease` itself is at or above 2^32 (`engine.cpp:1194-1196`), while a start uses leases `next_lease` to
+`next_lease + n - 1` (`:1206`), and the post-replay bump uses `max_seen + 1` to `max_seen + n` (`:1389-1390`); a counter
+within `n` of 2^32 would mint a lease at or above 2^32. Unreachable in practice (about 2^32 / n starts), but N4b's
+boundary rests on it: the check becomes `next_lease + n <= 2^32` (and the same for the bump).
+
+`snc_server` today [FACT-SRC]: the mover exists only under `--control` (`snc_server.cpp:1385-1390`). A directory created
+under `--control` takes its space from the map (`tools/control.h:260`), whose spaces `snc_ctl init` generates
+(`snc_ctl.cpp:194`), and takes a block from the control quorum at its first start before any shard mints
+(`control.h:261-264`; `engine.cpp:1198-1203`), so it never minted from a counter. An existing directory started under
+`--control` must hold its group's space (`snc_server.cpp:1141`). That check runs after `eng.start()`, which has already
+taken a block and recorded the authority; it should run before anything is written, as N2 requires. So a counter
+history reaches a `--control` group only through a directory created standalone with `--space-uuid` equal to a map's
+group space: a supported interface today, refused by N1, and left by directories created before N1 (section 7). N4b
+closes the move path for all of them without depending on N1.
+
+Also observed, not a move: an Engine-API node that joins a two-group cluster with counter-minted objects in slots now
+given to another group keeps them inert, and the group that serves those slots may hold its own objects under the same
+IDs, so one acknowledged ID can be routed to another group's object without any move [INF from the run's setup, in
+which both groups hold the same IDs before the move; the routing itself was not exercised]. On `snc_server` this needs the same supplied-UUID path as
+above. Recorded in section 7; the implementation may refuse a multi-group start of a directory holding any live ID
+below 2^32 (cheap, like the check at `:1381-1384`), which does not reach deleted IDs.
+
+Evidence for SL-5 [FACT-RUN, `experiments/afr_space_lineage/pre_adoption_move.cpp`, `output_fc2a6f4.txt`, unchanged
+engine; N2's founder rule checked on disk (today's engine adopts exactly as N2 proposes for these directories); N4 and
+N4b evaluated as predicates; the moves run on today's engine; 3 of 3 runs alike]:
+
+| Case | N2 founder rule | N4 comparison (revision 4) | N4b (block-minted IDs only) | The move on today's engine |
+|---|---|---|---|---|
+| A and B, different generated spaces, each minted the same 8 IDs from its counter (acknowledged: OK returned; A's balance 100, B's 200), both adopted one authority, slot X (A's) moved to B | both pass | admits | **refuses** | moved; the ID B acknowledged for its own object now answers with A's object (balance 100) at B |
+| as above, but B deleted those objects and checkpointed before adopting | both pass | admits | **refuses** | moved; B's issued and deleted ID now names A's object |
+| P5: both groups on the authority from creation | n/a | admits | admits | moved; the object answers at B as itself |
 
 Considered and not proposed: seeding the slot digest with the source's authority, so that the final stage's existing
 digest check (`shard.cpp:4300`) fails across lineages even if a caller forges the forwarded ID. It changes the meaning
@@ -385,11 +450,14 @@ effect is outside SNC, on clients and records that mix IDs from both: section 9.
 | A lone founder whose adoption write was lost | refused by N2, no peer to reseed from | availability limitation (D2) |
 | Slot moves between nodes of different lineages (Engine API; through `snc_server` only on a coincidence of move records) | open until N4 is implemented; a forged forwarded authority ID or two quorums with one ID still pass N4 | UNRESOLVED until N4 is built and tested; forged IDs and F9 stay outside |
 | A lone primary that never met a standby, after role loss | unchanged (AFR-R-35) | ACCEPTED LIMITATION |
+| IDs minted from a counter before adoption, in an Engine-API cluster built from earlier standalone directories | moves of their slots refused by N4b; the IDs stay where they are, and the join itself can leave one acknowledged ID routed to another group's object (section 4, N4) | moves: closed by N4b when built; join-time aliasing: UNRESOLVED (Engine API; on `snc_server` only through a supplied UUID equal to a map's space, which N1 refuses) |
 | A standalone primary (no lease source), after role-file loss or damage | starts today through the start barrier; under N3 refused, with no supported way back: no durable state tells it from a former standby's directory (section 4, N3) | NEW LIMITATION, needs cody's acceptance (D7); a format change could lift it for new directories (D8, not proposed now) |
 
 ## 8. Migration implications
 
 - **No format change.** N1-N4 are refusals; N1 needs one in-memory `Engine::Config` provenance field.
+- **N4b pins slots with pre-adoption objects:** a slot holding any ID below 2^32 never moves. No supported `snc_server`
+  cluster has such slots (section 4, N4); Engine-API clusters assembled from earlier standalone directories do.
 - **N4 changes the admin move verbs:** `MOVE SEAL` and `MOVE STAGE` carry the peer's authority, export and stage answers
   report the node's own. The driver (`snc_ctl move`) and the nodes must be upgraded together; an old driver's request is
   refused as malformed and its move stops before anything is written (it can be aborted and rerun). Engine-API callers
@@ -482,7 +550,7 @@ implementation; a yes to one row is a yes to that row only (Codex SL-2). Rows D1
 | D2 | Adopt N2: only a founder that never held a block adopts an authority by its own block; everything else with no authority on record is reseeded | new permanent refusals: a lone founder whose adoption write was lost, and a lone primary whose superblock an old binary wrote back, cannot start | **Yes.** The alternative trusts a directory whose history cannot be shown |
 | D3 | External identity qualifier: option (b) of section 9 (cluster ID for a `--control` cluster, space UUID otherwise), as a rule for clients and external records, no wire change | point 6's wording is refined for `--control` clusters | **Yes** |
 | D4 | No authority replacement; a space whose authority lost its majority stays unable to mint until a proof-carrying recovery procedure is separately approved; none proposed (the epoch-prefix idea recorded for later) | recorded as an availability limitation; supersedes 7.7's replacement bullet (section 5) | **Yes** |
-| D5 | Adopt N4 (revision 4): a slot moves only between nodes that record the same lease authority; each side compares the peer's reported authority with its own record before writing anything; a node with no recorded authority takes part in no move | two Engine move calls gain an argument; the admin verbs `MOVE SEAL`/`MOVE STAGE` gain a field (driver and nodes upgraded together); legitimate moves under one control quorum unchanged | **Yes** |
+| D5 | Adopt N4 (revision 4): a slot moves only between nodes that record the same lease authority; each side compares the peer's reported authority with its own record before writing anything; a node with no recorded authority takes part in no move; and (N4b, revision 5) only IDs minted from blocks move | two Engine move calls gain an argument; the admin verbs `MOVE SEAL`/`MOVE STAGE` gain a field (driver and nodes upgraded together); legitimate moves under one control quorum unchanged; slots holding objects created before their directory adopted an authority never move | **Yes** |
 | D6 | Point 1 outside `--control`: accept the space's own durable records plus N1-N3 as the binding, instead of an authority-side space registry (a witness-state change that still could not detect a second authority) | the binding stays local; two quorums that never communicate stay undetected (section 6) | **Yes**, with its limits stated in section 4 |
 | D7 | Adopt N3 and **accept the new standalone limitation**: a directory that may hold a standby's records (role `standby`, damaged, or missing and tracked) never starts as a primary without a verified authority, with or without lease blocks; so a standalone primary whose role file is lost or damaged is refused for good | closes E3b; every standalone primary loses today's recovery from role-file loss, including a restore that left out the role file (section 4, N3; section 8) | **Yes, as a research-stage safety choice, with its cost accepted explicitly.** No durable state tells such a directory from a former standby's, and a guess is what SL-1 item 5 excludes. The cost is real, not negligible: one missing or damaged small file (a filesystem fault, an operator's mistake, a backup or restore that skipped it) makes a standalone node's whole data set unservable by SNC, with no repair path, though every object is intact on disk; for a standalone deployment that is an outage that lasts until data is restored from elsewhere. The replicated lone primary already has the same limitation (AFR-R-35) |
 | D8 | A superblock flag "founded as a primary, never a standby" (section 4, N3) that would let a standalone primary created after it ships recover from role-file loss | a persistent-format change (one flag bit); directories created before it keep D7's limitation | **No for now.** Record it; revisit if a standalone deployment needs role-file-loss recovery. It lifts D7 for new directories, but not under a lost superblock write followed by role loss (section 4, N3), so it is not full provenance |
@@ -525,7 +593,7 @@ Positive (must keep working):
 - P3 a seeded standby, a reseed, `--rejoin` with a primary peer, and `--rejoin` on an existing directory after
   bootstrap with an unchanged command line.
 - P4 a copy of a stopped primary's directory started as its standby.
-- P5 `--control`: `snc_ctl init`, nodes create directories with the map's space, a slot moves, IDs distinct; the
+- P5 (N4b must keep it) `--control`: `snc_ctl init`, nodes create directories with the map's space, a slot moves, IDs distinct; the
   same through the Engine API with both groups on one authority (shown on today's engine by
   `cross_lineage_move.cpp`: moved, 64 new IDs distinct), and moves continue after an authority-preserving restart; a move whose destination primary is killed and its standby
   promoted between copy-ahead and the final stage completes; a group that adopted its authority by N2 and one that
@@ -561,6 +629,13 @@ removes the check and makes the test fail):
   (revision 3's callback-presence gate left in place): the move completes and the destination's next mint into the
   slot aborts, "ObjectID minted twice" (today's engine, `experiments/afr_space_lineage/cross_lineage_move.cpp`, 3 of
   3). A node with record 0: every move call refused.
+- N-12 **N4b (SL-5):** two standalone directories with different generated spaces mint the same IDs from their
+  counters (acknowledged), both adopt one authority by N2, and a slot holding such an ID moves through the Engine API:
+  export and stage refused before anything is written, nothing staged, the source not sealed, the driver aborts; again
+  after the destination deleted those objects and checkpointed. With N4b removed (revision 4's comparison left in
+  place): the move completes and the destination's acknowledged ID, and in the second case its deleted issued ID, name
+  the source's object (today's engine, `experiments/afr_space_lineage/pre_adoption_move.cpp`). A slot whose objects
+  were all created after adoption moves. A counter within `n` leases of 2^32: the start refused.
 - N-9 **standalone role loss (SL-1, D7):** a standalone primary with objects, its role file removed, and again damaged,
   started without a lease source: refused, the directory byte for byte unchanged and refused again on the next
   start; no role file written. With N3 removed: it starts and writes role `primary` (today's behaviour). Built from
@@ -652,6 +727,15 @@ applied: an empty slot's move seals first, so `HAVE`/`ROLE`/`INFO` report the au
 (OVERCLAIM fixed); a lineage refusal must abort the move, not loop in `PREPARED` (liveness); in-memory Engines discard
 the taken authority today; the comparison must read the published record; pre-adoption IDs are not covered (section 7
 residual); P5 gains failover-mid-move, N2-adopted vs handshake-recorded groups, in-memory.
+
+### 12.4 Codex's re-review of revision 4 (SL-5)
+
+| # | Finding | Kind | Disposition |
+|---|---|---|---|
+| SL-5 | N4's authority comparison admits moves of IDs minted from a counter before adoption | BREAK (confirmed by run) | `pre_adoption_move.cpp` on today's engine, Codex's six steps: admitted by N4, the destination's acknowledged ID (and a deleted issued one) then names the source's object; rule N4b (only block-minted IDs move), decided by the moving IDs, so it needs no history and survives restarts and reclamation; N-12; P5 kept (run) |
+| SL-5 (snc_server) | the `--control` space check runs after the start has taken a block; a counter history reaches a `--control` group today through a supplied UUID equal to a map's space | GAP (found while answering) | section 4, N4b; N1 closes the supplied-UUID path; the check moves before start |
+| SL-5 (A2) | a counter within `n` leases of 2^32 mints a lease at or above it | GAP (found while answering) | obligation in section 4, N4b; N-12 |
+| SL-5 (join) | an Engine-API cluster joined by directories with counter IDs can route one acknowledged ID to another group's object without a move | GAP (found while answering, INF) | section 7, UNRESOLVED for the Engine API |
 
 Revision-1 counterexamples and their tests after revision 3: A1/B1 (E3b) N-7 and D7; A2 (E15) N-8 and D5; C1 operator
 misstatement, no test (section 7); C2 N-3; C3 N-4 second start; C5 P2; C6 N-11; C7 N-2 and P3. None was run against
