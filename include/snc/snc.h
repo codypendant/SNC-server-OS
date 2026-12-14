@@ -55,11 +55,13 @@ void create(u32 type_id, ByteView init_args, const ExecOptions& opts, Completion
 // (OpCtx::local) belong together. Mints about 4096 IDs per call to find one.
 void create_near(const ObjectID& near, u32 type_id, ByteView init_args, const ExecOptions& opts,
                  Completion done, void* ctx);
+// A system object (type_id < 256) is the runtime's: E_UNKNOWN_OP.
 void remove(ObjectID target, const ExecOptions& opts, Completion done, void* ctx);
 
 // Secondary index lookup (spec section 11): asks every shard, merges, and
 // returns at most `max_results` IDs. Skips objects whose state is not yet
-// durable. Not a snapshot across shards.
+// durable. Not a snapshot across shards. A system index (type_id < 256) is
+// refused E_BAD_ARGS, like an unknown one.
 using IndexCompletion = void (*)(void* ctx, Status s, const ObjectID* ids, u32 n);
 void index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompletion done, void* ctx);
 

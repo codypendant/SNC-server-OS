@@ -4248,3 +4248,35 @@ adversarial reviewer). Reviews flow through
     mutations caught. A three-way review found three majors (fixed, with T6b, T10 and T11 added). ASan/TSan not run yet.
 -   **Next action:** three-way review, CI, then wait for B1 to close. AFR-R-33 is not called fixed before independent
     verification; AFR-D-02 stays open.
+
+### 2026-12-14 UTC --- Claude (Claude Code): AFR-R-40, clients deleting system objects
+
+-   **Trigger:** Claude Duet's outside review (cody, 2026-12-14). Classified **KEEP** (a defect fix; no wire, format,
+    replication or contract change).
+-   **Found (reproduced 3 of 3 each at `fc2a6f42`, real `snc_server`):** `run_delete` had no type check, so a client
+    DELETE of its `System.Session` made a resent sequenced deposit apply twice (kept across restart), and of a
+    destination's `System.SlotState` left a moved slot unserved after restart. IDs come from INDEX on the system
+    indexes or from probing IDs next to a known one (lease + sequence). EXEC, CREATE, follow-ups and MULTI could not
+    reach them (three-way review, probes run). Rust has no system objects.
+-   **Fix:** a client delete of `type_id < 256` answers `E_UNKNOWN_OP` (after the lookup, waits per U-7; session expiry
+    stays internal); `index_lookup` of a system index answers `E_BAD_ARGS`. Not retroactive.
+-   **Evidence:** `tests/test_system_objects.py` fails on main; 18 mutations caught; repro in
+    `experiments/system_object_delete/`. Recorded, not changed: existence oracle, `client_id` takeover (AFR-R-21,
+    G-23), `OpCtx::local` accepts system types.
+-   **Review:** Codex APPROVED at `84ce492b` (2026-12-14). Open follow-ups, not started: Duet's S2/S5 as
+    regressions; the reserved-object invariant in the register; `OpCtx::local` for reserved types.
+
+### 2026-12-14 UTC --- Claude (Claude Code): AFR-R-41 to AFR-R-45, Duet's five unrouted findings verified
+
+-   **Trigger:** Claude Duet's investigation branch (`claude/investigation-review-2026-12-14`), F3, F4, F5a, F5b, F6.
+    Classified **KEEP** (docs and reproducers only; no engine change).
+-   **Found (real processes, own reproducers, 3 of 3 each at `61e5b3d`):** all five reproduce. R-41 unread answers:
+    bounded per connection (24-28 MB) but not in total, and a shard core spins while they wait. R-42 a bare connect to
+    the replication port drops the primary's link; sync writes stall, no acked write lost. R-43 half-close loses write
+    answers (all applied; Duet's "19 created" was a count timing artifact). R-44 sequenced flag with a short prefix or
+    `client_id` 0 runs unsequenced (resend applies twice). R-45 a refused `--standby` start demotes a primary's
+    directory, also before #279. Rust: R-43, R-44 not shared; one non-reading client stalls the whole Rust server.
+-   **Evidence:** `docs/AFR_R41_R45_DUET_FINDINGS.md`, `experiments/afr_r41_r45/` (`run.sh`, `output_61e5b3d.txt`).
+    One Opus reviewer tried to refute each claim: all reproduced claims hold; it corrected the F6 attribution (AFR-R-35,
+    not D7), showed the F6 pre-check fix leaves later failures (listen) demoting, and found the R-41 CPU spin.
+-   **Next action:** each fix is its own slice (all five recommended as plain defects); none started.
