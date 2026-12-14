@@ -2,8 +2,10 @@
 
 Status: **PROPOSED, revision 5**, docs only; Codex APPROVED it FOR DOCUMENTATION MERGE at `7cef58f`
 (2026-12-14 18:54 UTC, `docs/handoff/PR284_Codex_Final_Review.md`) as research and proposed design. The premise is
-ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC, `docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). The merge
-adopts none of D1-D8 (section 10); each needs cody's explicit yes. N1-N4 and N4b are not implemented; SL-5 is closed as
+ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC, `docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). **Owner
+decision 2026-12-14 20:05 UTC (`docs/handoff/SPACE_LINEAGE_D1_D8_Owner_Decision.md`): D1-D7 ACCEPTED as design
+directions, D8 REJECTED for now; nothing frozen or authorized to build.** AFR-R-45 must be fixed before N3 (D7) is
+implemented, and the cluster-admission prerequisite (section 7) stays open. N1-N4 and N4b are not implemented; SL-5 is closed as
 a design finding and implementation conformance is unverified. No engine, witness, wire-protocol or persistent-format implementation is authorized. **RL-B stays
 UNRESOLVED** and **AFR-G-01 stays PARTIAL**. The witness rollback limits and the F9 requirements
 (`docs/PAXOS_BALLOTS.md` 6, 9) are unchanged.
@@ -567,6 +569,9 @@ Recommendation: (b). Today the wire carries no qualifier (create and lookup answ
 clients and to external records.
 
 ## 10. Decisions for cody (each separate, one recommendation each)
+
+Decided 2026-12-14 20:05 UTC by cody: the recommendations below, D1-D7 yes and D8 no, as design directions only
+(`docs/handoff/SPACE_LINEAGE_D1_D8_Owner_Decision.md`); AFR-R-45 (PR #289) must be fixed before N3 is implemented.
 
 Each row is its own owner decision. Accepting or merging this document decides none of them, and none authorizes any
 implementation; a yes to one row is a yes to that row only (Codex SL-2). Rows D1-D6 keep their numbers from revision
