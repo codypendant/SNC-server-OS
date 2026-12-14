@@ -4274,9 +4274,12 @@ adversarial reviewer). Reviews flow through
     killed; the resend to the promoted standby is replayed, +100 once) and `sealed` (Duet S5: the source's SEALED
     SlotState DELETE refused; after a source restart it stays sealed, writes `E_MIGRATING`, and the move finishes DONE
     with the balance intact). `OpCtx::local` of a system type is a handler contract violation (abort; `test_transfer`
-    `local_system_type`). Register: AFR-G-65, runtime-reserved objects change only by runtime-authorized paths.
+    `local_system_type`). The three-way review found an application could register its own READ/MUTATE op on a
+    system type and run it on a Session (reproduced): `Registry::add_op` now refuses reserved types; the runtime uses
+    `add_system_op`. Register: AFR-G-65, runtime-reserved objects change only by runtime-authorized paths.
 -   **Evidence:** with the #286 delete check removed, `failover` and `sealed` fail; without the `local()` check,
-    `local_system_type` fails.
+    `local_system_type` fails; without the `add_op` check, its new case fails. A reviewer with `refused()` relaxed
+    showed both new scenarios still fail on the real consequence (double apply 3/3; source unsealed 3/3).
 
 ### 2026-12-14 UTC --- Claude (Claude Code): AFR-R-41 to AFR-R-45, Duet's five unrouted findings verified
 

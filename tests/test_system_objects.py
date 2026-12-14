@@ -7,7 +7,8 @@ Real snc_server processes.
            neighbouring ID (IDs are lease + sequence), is DELETEd: refused
            E_UNKNOWN_OP. A resend of the deposit is replayed, not applied
            again, before and after a SIGKILL and restart. INDEX on the
-           session index answers E_BAD_ARGS. An empty account still deletes.
+           session index answers E_BAD_ARGS; a client CREATE of a system type
+           answers E_UNKNOWN_OP. An empty account still deletes.
   slot     A slot moved to another group; the system objects next to an
            account minted there afterwards (its SlotState among them) are
            DELETEd: each refused. After the destination restarts it still
@@ -123,6 +124,7 @@ def scenario_session():
         assert len(sessions) == 1, sessions
         assert index(port, SESSION_INDEX, struct.pack("<Q", cid)) == E_BAD_ARGS
         refused(port, sessions)
+        assert [req(port, 2, t)[0] for t in (1, 2)] == [E_UNKNOWN_OP] * 2  # client CREATE of a system type
         st, fl, _ = req(port, EXEC, fc.OP_DEPOSIT, oid, dep, flags=4)
         assert st == fc.OK and fl & REPLAYED, (st, fl)
         assert fc.balance(port, acct) == (fc.OK, 1000100)

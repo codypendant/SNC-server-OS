@@ -29,6 +29,11 @@ void Registry::add_system_type(const TypeDescriptor& t) {
 }
 
 void Registry::add_op(const OpDescriptor& op) {
+  if (op.type_id < kFirstUserTypeId) die("op for a reserved type", op.op_id);
+  add_system_op(op);
+}
+
+void Registry::add_system_op(const OpDescriptor& op) {
   if (op.op_id == 0 || op.op_id >= kMaxOpId) die("op id out of range", op.op_id);
   if (!type(op.type_id)) die("op for unknown type", op.op_id);
   if (op.validate == nullptr) die("op has no validate", op.op_id);

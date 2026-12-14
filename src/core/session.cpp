@@ -37,7 +37,7 @@ void register_session_type() {
     op.name = "System.Session.create";
     op.kind = OpKind::CREATE;
     op.validate = refuse;  // sessions are made by the runtime only
-    r.add_op(op);
+    r.add_system_op(op);
     IndexDescriptor idx;
     idx.index_id = kSessionIndexId;
     idx.type_id = kSessionTypeId;

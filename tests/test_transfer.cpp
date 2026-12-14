@@ -590,7 +590,22 @@ void test_local_system_type() {
     ::waitpid(pid, &st, 0);
     CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT);
   }
-  std::printf("local_system_type: local() of a system type aborts\n");
+  pid_t pid = ::fork();
+  CHECK(pid >= 0);
+  if (pid == 0) {
+    OpDescriptor d;
+    d.op_id = 0x7803;
+    d.type_id = 1;
+    d.name = "Probe.on_session";
+    d.kind = OpKind::MUTATE;
+    d.validate = &probe_ok;
+    reg.add_op(d);
+    _exit(0);
+  }
+  int st = 0;
+  ::waitpid(pid, &st, 0);
+  CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT);
+  std::printf("local_system_type: local() of a system type and add_op on one abort\n");
 }
 
 int main() {
