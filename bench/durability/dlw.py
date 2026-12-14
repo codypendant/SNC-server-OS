@@ -22,7 +22,8 @@ there.
                          later mark runs on the earlier mark's image
                          ($DLW_IMAGE_END_NS its end), which lacks the few
                          updates acknowledged in between, and must exit 1 (at
-                         least a quarter must be non-void)
+                         least a quarter must be non-void); --tight-ms 0 skips
+                         it, for a check that brings its own control
 
 Needs root, dmsetup, the dm-log-writes module and replay-log (xfstests
 src/log-writes, built by --build-replay-log).
@@ -196,7 +197,10 @@ def run(args):
     try:
         rig.up()
         p = subprocess.Popen(args.cmd, env=dict(os.environ, DLW_MNT=rig.mnt))
-        marks, tight = marks_while(rig, p, args.marks, args.interval, args.tight_ms / 1000, args.delay)
+        if args.tight_ms > 0:
+            marks, tight = marks_while(rig, p, args.marks, args.interval, args.tight_ms / 1000, args.delay)
+        else:
+            marks, tight = marks_while(rig, p, args.marks, args.interval, delay=args.delay), []
         rc = p.wait(timeout=600)
         rig.stop_logging()
         check = shlex.split(args.check)
@@ -216,8 +220,8 @@ def run(args):
             void += r == 3
             if r not in (1, 3):
                 missed.append(m)
-        good = (len(marks) == args.marks and not failed and not missed and rejected >= len(marks) // 4
-                and rc == 0)
+        good = (len(marks) == args.marks and not failed and not missed
+                and (args.tight_ms <= 0 or rejected >= len(marks) // 4) and rc == 0)
         print(json.dumps({"marks": len(marks), "failed": failed, "negative": {"rejected": rejected, "void": void,
                           "not_rejected": missed}, "rc": rc, "queue": rig.queue,
                           "result": "ok" if good else "FAILED"}))

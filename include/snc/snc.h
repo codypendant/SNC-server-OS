@@ -498,6 +498,10 @@ class Engine {
     // or exit at once as a crash would (no destructors, nothing flushed).
     u32 debug_barrier_hold_ms = 0;
     bool debug_barrier_crash = false;
+    // Tests only: a start as a standby from another role exits as a crash
+    // would after removing DIR/lease_authority (1) or after writing role
+    // "standby" (2).
+    u8 debug_role_crash = 0;
     // Destination staging (S1, docs/MIGRATION_STAGING.md 3.2): a stage
     // request runs as a chain of shard tasks ("units"), each stopping past
     // move_unit_us of shard time or move_unit_bytes of payload written, and
