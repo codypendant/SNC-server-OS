@@ -7,7 +7,7 @@ Real snc_server processes.
            neighbouring ID (IDs are lease + sequence), is DELETEd: refused
            E_UNKNOWN_OP. A resend of the deposit is replayed, not applied
            again, before and after a SIGKILL and restart. INDEX on the
-           session index answers E_BAD_ARGS.
+           session index answers E_BAD_ARGS. An empty account still deletes.
   slot     A slot moved to another group; the system objects next to an
            account minted there afterwards (its SlotState among them) are
            DELETEd: each refused. After the
@@ -58,6 +58,13 @@ def system_neighbours(port, oid, span=64):
     return [t for t in ids if req(port, EXEC, fc.OP_GET_BALANCE, t)[0] == E_TYPE_MISMATCH]
 
 
+def refused(port, ids):
+    """Each DELETEd under every durability flag: refused."""
+    for t in ids:
+        for flags in (0, 1, 2):
+            assert req(port, DELETE, 0, t, flags=flags)[0] == E_UNKNOWN_OP, (t, flags)
+
+
 def index(port, index_id, key):
     return req(port, INDEX, index_id, args=struct.pack("<II", 16, 0) + key)[0]
 
@@ -86,7 +93,7 @@ def scenario_session():
         sessions = system_neighbours(port, oid)
         assert len(sessions) == 1, sessions
         assert index(port, SESSION_INDEX, struct.pack("<Q", cid)) == E_BAD_ARGS
-        assert req(port, DELETE, 0, sessions[0])[0] == E_UNKNOWN_OP
+        refused(port, sessions)
         st, fl, _ = req(port, EXEC, fc.OP_DEPOSIT, oid, dep, flags=4)
         assert st == fc.OK and fl & REPLAYED, (st, fl)
         assert fc.balance(port, acct) == (fc.OK, 1000100)
@@ -97,6 +104,9 @@ def scenario_session():
         st, fl, _ = req(port, EXEC, fc.OP_DEPOSIT, oid, dep, flags=4)
         assert st == fc.OK and fl & REPLAYED, (st, fl)
         assert fc.balance(port, acct) == (fc.OK, 1000100)
+        empty = struct.pack("<qQBB6s64s96s", 0, 1, 1, 1, b"", b"e", b"n")
+        st, _, eid = req(port, 2, fc.ACCOUNT, args=empty)
+        assert st == fc.OK and req(port, DELETE, 0, eid)[0] == fc.OK
         return {"balance": 1000100}
     finally:
         p.kill()
@@ -124,10 +134,9 @@ def scenario_slot():
                              flags=4)
             assert st == fc.OK, st
             found += system_neighbours(c.client[b], new)
-        assert len(found) >= 3, found
+        assert len(found) == 3, found  # two new Sessions and S's SlotState
         assert index(c.client[b], SLOT_INDEX, struct.pack("<H", S)) == E_BAD_ARGS
-        for t in found:
-            assert req(c.client[b], DELETE, 0, t)[0] == E_UNKNOWN_OP
+        refused(c.client[b], found)
         assert c.info(b, S)["phase"] == 1
         c.kill(b)
         c.start(b)
