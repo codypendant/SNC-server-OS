@@ -26,8 +26,9 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #280 C++: history file with 65536 streams no longer hangs startup (AFR-R-37, Duet F8) | `00ceb04` | defect fix | Codex | waiting |
 | #281 AFR-R-36: index lookups answer from undurable writes (evidence, docs; Duet F7) | `2741d3f` | evidence review | Codex | waiting |
 | #282 AFR-R-36: bounded design for durable index lookups (PROPOSED, docs) | `1f2a025` | design review, then cody's decision | Codex | waiting |
-| #286 AFR-R-40: clients can no longer delete system objects or find them by index (Duet F1, F2) | `84ce492` | defect fix | Codex | APPROVE by Codex and Duet at `84ce492`; ready to integrate |
-| #289 AFR-R-41 to AFR-R-45: Duet's F3-F6 verified (docs and reproducers) | `98a6452` | evidence review | Codex, Duet | APPROVE by Codex and Duet at `98a6452`; head now `64608e4` (owning thread filed the review); rebase before merge |
+| #286 AFR-R-40: clients can no longer delete system objects or find them by index (Duet F1, F2) | `a98fd5d` | defect fix | Codex | APPROVE by Codex and Duet at `84ce492`; later commits file the review and merge main |
+| #293 AFR-R-44: sequenced requests with a short prefix or client_id 0 refused E_BAD_ARGS (Duet F5b) | `cee0ef8` | defect fix | Codex, Duet | waiting |
+| #294 AFR-R-45: a refused `--standby` start no longer demotes a primary's directory (Duet F6) | `569353c` | defect fix | Codex, Duet | waiting |
 
 
 ## Recorded verdicts not tied to a queue row
