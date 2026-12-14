@@ -687,8 +687,9 @@ Decided by cody on 2026-11-04.
 
 - `test_system_objects` (AFR-R-40): system objects (Session, SlotState) are
   the runtime's; a client DELETE is refused and INDEX of a system index
-  answers `E_BAD_ARGS`, so a resend stays exactly-once and a moved slot
-  stays served across a restart.
+  answers `E_BAD_ARGS`, so a resend stays exactly-once (also across a sync
+  failover) and a moved slot stays served, or stays sealed mid-move, across
+  a restart. `OpCtx::local` of a system type aborts (`test_transfer`).
 - `test_persistence`: create, deposit, re-key email, delete; clean restart
   from the WAL alone; checkpoint then more writes; restart with 3 shards
   (slot remap, orphan stream folded into a forced checkpoint) and back to 4;

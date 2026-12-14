@@ -10,11 +10,17 @@ Real snc_server processes.
            session index answers E_BAD_ARGS. An empty account still deletes.
   slot     A slot moved to another group; the system objects next to an
            account minted there afterwards (its SlotState among them) are
-           DELETEd: each refused. After the
-           destination restarts it still serves the slot. INDEX on the
-           slot-state index answers E_BAD_ARGS.
+           DELETEd: each refused. After the destination restarts it still
+           serves the slot. INDEX on the slot-state index answers E_BAD_ARGS.
+  failover A sync pair: the client's Session DELETE is refused at the
+           primary, which is SIGKILLed; the resend to the promoted standby is
+           replayed, not applied again.
+  sealed   A move stopped after STAGED: the source's SEALED SlotState
+           DELETE is refused; after the source restarts it stays sealed
+           (a write there is E_MIGRATING) and the move finishes DONE with
+           the destination holding the balance from before the move.
 
-Usage: test_system_objects.py BUILD_DIR [session|slot ...]
+Usage: test_system_objects.py BUILD_DIR [session|slot|failover|sealed ...]
 """
 import os
 import shutil
@@ -56,6 +62,29 @@ def system_neighbours(port, oid, span=64):
     hi, lo = struct.unpack("<QQ", oid)
     ids = (struct.pack("<QQ", hi, q) for q in range(max(1, lo - span), lo + span) if q != lo)
     return [t for t in ids if req(port, EXEC, fc.OP_GET_BALANCE, t)[0] == E_TYPE_MISMATCH]
+
+
+def seq_create(port, cid):
+    """An account minted by the shard at port (a sequenced create runs where
+    it is sent), seq 1; its ID."""
+    args = struct.pack("<qQBB6s64s96s", 1000000, 1, 1, 1, b"", b"e", b"n")
+    st, _, oid = req(port, 2, fc.ACCOUNT, args=struct.pack("<QQ", cid, 1) + args, flags=4)
+    assert st == fc.OK, st
+    return oid
+
+
+def until(f, timeout=30):
+    """f() until it answers other than overloaded, shutting down, standby,
+    stale, no map yet or fenced."""
+    end = time.time() + timeout
+    while True:
+        try:
+            r = f()
+        except OSError:
+            r = None
+        if (r is not None and r[0] not in (9, 10, 11, 12, 15, 17)) or time.time() > end:
+            return r
+        time.sleep(0.1)
 
 
 def refused(port, ids):
@@ -127,13 +156,8 @@ def scenario_slot():
         # A sequenced create mints on the shard it reaches, a few IDs after
         # that shard's last: one per shard of B finds S's SlotState (and
         # the new Sessions; every system object found is tried).
-        args = struct.pack("<qQBB6s64s96s", 0, 1, 1, 1, b"", b"e", b"n")
-        found = []
-        for shard in range(2):
-            st, _, new = req(c.client[b] + shard, 2, fc.ACCOUNT, args=struct.pack("<QQ", 0x5107 + shard, 1) + args,
-                             flags=4)
-            assert st == fc.OK, st
-            found += system_neighbours(c.client[b], new)
+        found = [t for shard in range(2)
+                 for t in system_neighbours(c.client[b], seq_create(c.client[b] + shard, 0x5107 + shard))]
         assert len(found) == 3, found  # two new Sessions and S's SlotState
         assert index(c.client[b], SLOT_INDEX, struct.pack("<H", S)) == E_BAD_ARGS
         refused(c.client[b], found)
@@ -149,7 +173,62 @@ def scenario_slot():
         shutil.rmtree(work, ignore_errors=True)
 
 
-SCEN = {"session": scenario_session, "slot": scenario_slot}
+def scenario_failover():
+    work = tempfile.mkdtemp(prefix="snc-sysobj-")
+    c = fc.Cluster(work, groups=1, async_replica=False)
+    try:
+        cid = 0x5e55
+        oid = seq_create(c.client[1], cid)
+        acct = "%016x%016x" % struct.unpack("<QQ", oid)
+        dep = struct.pack("<QQqQ", cid, 2, 100, 1)
+        assert req(c.client[1], EXEC, fc.OP_DEPOSIT, oid, dep, flags=4)[0] == fc.OK
+        sessions = system_neighbours(c.client[1], oid)
+        assert len(sessions) == 1, sessions
+        refused(c.client[1], sessions)
+        c.kill(1)
+        c.promote(2)
+        st, fl, _ = until(lambda: req(c.client[2], EXEC, fc.OP_DEPOSIT, oid, dep, flags=4))
+        assert st == fc.OK and fl & REPLAYED, (st, fl)
+        assert fc.balance(c.client[2], acct) == (fc.OK, 1000100)
+        return {"balance": 1000100}
+    finally:
+        c.stop()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def scenario_sealed():
+    work = tempfile.mkdtemp(prefix="snc-sysobj-")
+    c = fc.Cluster(work, groups=2, async_replica=False)
+    try:
+        ids, S = c.create(1, 1, in_slot=4)
+        a = fc.owner_primary(c, S)
+        b = 3 if a == 1 else 1
+        _, bal0 = fc.balance(c.client[a], ids[0])
+        out, err = c.ctl("move", "--stop-after", "staged", S, c.group_of(b))
+        assert out == "STOPPED staged", out + err
+        assert c.info(a, S)["phase"] == 2  # SEALED
+        # Minted after the seal on each of A's shards: S's SlotState and the
+        # two new Sessions.
+        found = [t for shard in range(2)
+                 for t in system_neighbours(c.client[a], seq_create(c.client[a] + shard, 0x5ea1 + shard))]
+        assert len(found) == 3, found
+        refused(c.client[a], found)
+        c.kill(a)
+        c.start(a)
+        fc.wait(lambda: c.role(a) in ("p", "n"), "A restarted")
+        i = c.info(a, S)
+        assert i["phase"] == 2 and i["serving"] == 0, i
+        assert until(lambda: (fc.deposit(c.client[a], ids[0], 777),))[0] == E_MIGRATING
+        out, err = c.ctl("move", S, c.group_of(b))
+        assert out == "DONE", out + err
+        assert fc.balance(c.client[b], ids[0]) == (fc.OK, bal0)
+        return {"slot": S}
+    finally:
+        c.stop()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+SCEN = {"session": scenario_session, "slot": scenario_slot, "failover": scenario_failover, "sealed": scenario_sealed}
 
 
 def main():

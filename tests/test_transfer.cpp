@@ -12,6 +12,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <tuple>
 
 #include "harness.h"
 #include "snc/slot_map.h"
@@ -534,6 +535,64 @@ void test_resend_overloaded() {
               (unsigned long long)queued);
 }
 
+// AFR-R-40: local() never hands an op a runtime system object (type_id <
+// 256); naming a system type is a handler contract violation.
+constexpr u32 kProbeType = 0x7800;
+constexpr OpID kProbeCreate = 0x7801, kProbeLocal = 0x7802;
+Status probe_local(OpCtx& c, const ObjectHeader&, ByteView a) {
+  u32 t;
+  std::memcpy(&t, a.data, sizeof(t));
+  c.local(ObjectID::make(1, 1), t);
+  return Status::OK;
+}
+Status probe_ok(OpCtx&, const ObjectHeader&, ByteView) { return Status::OK; }
+
+ExecResult run_probe(u32 type) {
+  Engine eng(config(1, "", false));
+  eng.start();
+  ObjectID id = one(eng, 0, [&](Completion c, void* ctx) { create(kProbeType, {}, {}, c, ctx); }).r.id;
+  ExecResult r = one(eng, 0, [&](Completion c, void* ctx) {
+                   execute(id, kProbeLocal, ByteView(&type, sizeof(type)), {}, c, ctx);
+                 }).r;
+  eng.stop();
+  return r;
+}
+
+void test_local_system_type() {
+  Registry& reg = registry();
+  TypeDescriptor t;
+  t.type_id = kProbeType;
+  t.name = "Probe";
+  t.initial_size = 8;
+  t.max_size = 8;
+  t.create_op = kProbeCreate;
+  reg.add_type(t);
+  for (auto [id, kind, v] : {std::tuple{kProbeCreate, OpKind::CREATE, &probe_ok},
+                             std::tuple{kProbeLocal, OpKind::MUTATE, &probe_local}}) {
+    OpDescriptor d;
+    d.op_id = id;
+    d.type_id = kProbeType;
+    d.name = "Probe.op";
+    d.kind = kind;
+    d.max_args = sizeof(u32);
+    d.validate = v;
+    reg.add_op(d);
+  }
+  CHECK_EQ(run_probe(kTypeId).status, Status::OK);
+  for (u32 system : {1u, 2u}) {
+    pid_t pid = ::fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+      run_probe(system);
+      _exit(0);
+    }
+    int st = 0;
+    ::waitpid(pid, &st, 0);
+    CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT);
+  }
+  std::printf("local_system_type: local() of a system type aborts\n");
+}
+
 int main() {
   register_type();
   test_memory();
@@ -542,6 +601,7 @@ int main() {
   test_placement();
   test_crash();
   test_resend_overloaded();
+  test_local_system_type();
   std::printf("test_transfer: ok\n");
   return 0;
 }

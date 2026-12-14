@@ -2901,6 +2901,7 @@ u8* OpCtx::resize(u32 new_len) {
 ObjectHeader* OpCtx::local(const ObjectID& id, u32 type_id) {
   Shard* s = tl_shard;
   if (op_ == nullptr || op_->kind != OpKind::MUTATE) contract_violation("local() from a non-MUTATE op", op_);
+  if (type_id < kFirstUserTypeId) contract_violation("local() of a system type", op_);
   if (id == obj_->id) return nullptr;
   if (peer_ != nullptr) {
     if (peer_->id == id) return peer_;
