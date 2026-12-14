@@ -1,0 +1,19 @@
+diff --git a/src/core/shard.cpp b/src/core/shard.cpp
+index 026d2f4..41e7251 100644
+--- a/src/core/shard.cpp
++++ b/src/core/shard.cpp
+@@ -827,6 +827,14 @@ void Shard::run_delete(ObjectID target, const ExecOptions& opts, RunOut& out, bo
+     if (obj) seen(obj->last_lsn);
+     return;
+   }
++  // PROOF OF CONCEPT (Duet), NOT AUTHORIZED FOR PRODUCTION: objects of the
++  // runtime's reserved types (sessions, slot states) are the runtime's own;
++  // only the shard itself deletes them (session expiry runs internal).
++  if (!internal && obj->type_id < kFirstUserTypeId) {
++    out.r.status = Status::E_TYPE_MISMATCH;
++    seen(obj->last_lsn);
++    return;
++  }
+   out.r.version = obj->version;
+   if (opts.expected_version != 0 && opts.expected_version != obj->version) {
+     out.r.status = Status::E_VERSION_CONFLICT;

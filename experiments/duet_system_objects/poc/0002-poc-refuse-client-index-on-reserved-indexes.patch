@@ -1,0 +1,18 @@
+diff --git a/src/net/server.cpp b/src/net/server.cpp
+index 4281ef6..d3c5743 100644
+--- a/src/net/server.cpp
++++ b/src/net/server.cpp
+@@ -109,8 +109,12 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
+     // index_lookup as it is (docs/EXPERIMENTAL_BASELINE.md X1).
+     wire::IndexQueryBody q{};
+     if (args.len >= sizeof(q)) std::memcpy(&q, args.data, sizeof(q));
++    // PROOF OF CONCEPT (Duet), NOT AUTHORIZED FOR PRODUCTION: the runtime's
++    // own indexes (sessions, slot states) are not a client query surface.
++    const IndexDescriptor* idx = registry().index(h.op);
++    const bool reserved_index = idx != nullptr && idx->type_id < kFirstUserTypeId;
+     if ((h.flags & wire::kReqSequenced) || args.len < sizeof(q) || q.max_results < 1 ||
+-        q.max_results > wire::kMaxIndexResults || q.reserved != 0) {
++        q.max_results > wire::kMaxIndexResults || q.reserved != 0 || reserved_index) {
+       ps->cs.respond(c, resp_header(h.req_id, Status::E_BAD_ARGS, kNullId, 0), {});
+       return;
+     }
