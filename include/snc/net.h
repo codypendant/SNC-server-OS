@@ -44,10 +44,11 @@ class ConnSet {
   // Accepts, reads and dispatches whole frames, then writes queued
   // responses. Returns true if it did any work.
   bool poll();
-  // Writes queued responses without reading.
-  void flush();
+  // Writes queued responses without reading. Returns true if it did any work.
+  bool flush();
 
-  // Queues a response on `c`. Dropped if the connection has closed.
+  // Queues a response on `c`. Dropped if the connection has closed; closes
+  // it if the client has left too much output unread.
   void respond(Conn* c, const wire::RespHeader& h, ByteView body);
   // Keeps `c` valid across an asynchronous completion.
   static void hold(Conn* c);
@@ -55,6 +56,8 @@ class ConnSet {
 
   struct Stats {
     u64 accepted = 0;
+    u64 refused = 0;     // connections past the limit
+    u64 overflowed = 0;  // connections closed with too much output unread
     u64 frames_in = 0, frames_out = 0;
     u64 bytes_in = 0, bytes_out = 0;
     u64 recv_calls = 0, send_calls = 0;
@@ -64,6 +67,10 @@ class ConnSet {
  private:
   void accept_all();
   bool read_conn(Conn* c);
+  bool run(Conn* c);
+  void settle(Conn* c);
+  void watch(Conn* c);
+  void mark_dirty(Conn* c);
   void close_conn(Conn* c);
 
   int listen_fd_ = -1;
@@ -73,7 +80,7 @@ class ConnSet {
   void* user_;
   std::vector<ObjectID> batch_;
   std::vector<Conn*> conns_;  // open connections
-  std::vector<Conn*> dirty_;  // connections with queued output (each holds a ref)
+  std::vector<Conn*> dirty_;  // connections with output to send (each holds a ref)
   Stats stats_;
 };
 

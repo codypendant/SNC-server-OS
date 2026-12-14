@@ -17,7 +17,11 @@ namespace snc::net {
 
 namespace {
 constexpr u32 kReadChunk = 64u << 10;
-constexpr std::size_t kMaxQueuedOut = 8u << 20;  // stop reading a client this far behind
+// Output a client has not read: past kOutSoft no more of its requests run,
+// past kOutHard it is closed. Between them only answers already owed land.
+constexpr std::size_t kOutSoft = 1u << 20;
+constexpr std::size_t kOutHard = 8u << 20;
+constexpr std::size_t kMaxConns = 1024;
 constexpr int kMaxEvents = 64;
 
 [[noreturn]] void die(const char* what) {
@@ -29,12 +33,18 @@ constexpr int kMaxEvents = 64;
 struct ConnSet::Conn {
   int fd = -1;
   u32 refs = 1;  // the open connection holds one
+  u32 events = 0;
   bool closed = false;
-  bool dirty = false;
+  bool dirty = false;    // in dirty_, holding a ref
+  bool blocked = false;  // the socket is full; waiting for EPOLLOUT
+  bool eof = false;      // the client shut its side; answer what it sent, then close
   std::vector<u8> in;
   std::size_t in_len = 0;
   std::vector<u8> out;
   std::size_t out_off = 0;
+
+  std::size_t queued() const { return out.size() - out_off; }
+  bool idle() const { return queued() == 0 && refs == 1u + dirty; }
 };
 
 ConnSet::ConnSet(const std::string& host, u16 port, OnRequest on_request, void* user)
@@ -79,12 +89,18 @@ void ConnSet::accept_all() {
   while (true) {
     int fd = ::accept4(listen_fd_, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
     if (fd < 0) return;
+    if (conns_.size() >= kMaxConns) {
+      ::close(fd);
+      ++stats_.refused;
+      continue;
+    }
     int one = 1;
     ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
     auto* c = new Conn;
     c->fd = fd;
+    c->events = EPOLLIN;
     epoll_event ev{};
-    ev.events = EPOLLIN;
+    ev.events = c->events;
     ev.data.ptr = c;
     if (::epoll_ctl(epfd_, EPOLL_CTL_ADD, fd, &ev) != 0) die("epoll_ctl");
     conns_.push_back(c);
@@ -102,21 +118,43 @@ void ConnSet::close_conn(Conn* c) {
   release(c);
 }
 
+// Level-triggered: a readable socket we will not read must leave the set, or
+// the loop wakes for it forever.
+void ConnSet::watch(Conn* c) {
+  u32 want = 0;
+  if (!c->eof && c->queued() <= kOutSoft) want |= EPOLLIN;
+  if (c->blocked) want |= EPOLLOUT;
+  if (want == c->events) return;
+  epoll_event ev{};
+  ev.events = want;
+  ev.data.ptr = c;
+  if (::epoll_ctl(epfd_, EPOLL_CTL_MOD, c->fd, &ev) != 0) die("epoll_ctl");
+  c->events = want;
+}
+
 bool ConnSet::read_conn(Conn* c) {
-  if (c->out.size() - c->out_off > kMaxQueuedOut) return false;  // let it drain first
   if (c->in.size() - c->in_len < kReadChunk) c->in.resize(c->in_len + kReadChunk);
   ssize_t n = ::recv(c->fd, c->in.data() + c->in_len, c->in.size() - c->in_len, MSG_DONTWAIT);
   ++stats_.recv_calls;
-  if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+  if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return false;
+  if (n < 0) {
     close_conn(c);
     return true;
   }
-  if (n < 0) return false;
-  stats_.bytes_in += static_cast<u64>(n);
-  c->in_len += static_cast<std::size_t>(n);
+  if (n == 0) {
+    c->eof = true;
+  } else {
+    stats_.bytes_in += static_cast<u64>(n);
+    c->in_len += static_cast<std::size_t>(n);
+  }
+  run(c);
+  settle(c);
+  return true;
+}
 
-  // Dispatch every whole frame. A handler may respond inline, which only
-  // appends to c->out, so `c` stays valid; hold it anyway for clarity.
+// Runs whole frames until the client owes kOutSoft of unread output; the
+// rest wait in `in` until it drains.
+bool ConnSet::run(Conn* c) {
   if (on_batch_) {
     batch_.clear();
     for (std::size_t p = 0; c->in_len - p >= sizeof(wire::ReqHeader);) {
@@ -129,8 +167,9 @@ bool ConnSet::read_conn(Conn* c) {
     if (!batch_.empty()) on_batch_(user_, batch_.data(), static_cast<u32>(batch_.size()));
   }
   hold(c);
+  bool ran = false;
   std::size_t pos = 0;
-  while (!c->closed && c->in_len - pos >= sizeof(u32)) {
+  while (!c->closed && c->queued() <= kOutSoft && c->in_len - pos >= sizeof(u32)) {
     u32 len;
     std::memcpy(&len, c->in.data() + pos, sizeof(len));
     if (len < sizeof(wire::ReqHeader) || len > wire::kMaxFrame) {
@@ -141,6 +180,7 @@ bool ConnSet::read_conn(Conn* c) {
     wire::ReqHeader h;
     std::memcpy(&h, c->in.data() + pos, sizeof(h));
     ++stats_.frames_in;
+    ran = true;
     on_request_(user_, c, h,
                 ByteView(c->in.data() + pos + sizeof(h), len - static_cast<u32>(sizeof(h))));
     pos += len;
@@ -150,7 +190,16 @@ bool ConnSet::read_conn(Conn* c) {
     c->in_len -= pos;
   }
   release(c);
-  return true;
+  return ran;
+}
+
+void ConnSet::settle(Conn* c) {
+  if (c->closed) return;
+  if (c->eof && c->idle()) {
+    close_conn(c);
+    return;
+  }
+  watch(c);
 }
 
 bool ConnSet::poll() {
@@ -159,62 +208,79 @@ bool ConnSet::poll() {
   bool did = false;
   for (int i = 0; i < n; ++i) {
     auto* c = static_cast<Conn*>(evs[i].data.ptr);
+    const u32 e = evs[i].events;
     if (c == nullptr) {
       accept_all();
       did = true;
+    } else if (e & (EPOLLERR | EPOLLHUP)) {
+      close_conn(c);
+      did = true;
     } else {
-      did |= read_conn(c);
+      if (e & EPOLLOUT) {
+        c->blocked = false;
+        mark_dirty(c);
+      }
+      if (e & EPOLLIN) did |= read_conn(c);
     }
   }
-  if (!dirty_.empty()) {
-    flush();
-    did = true;
-  }
-  return did;
+  return flush() || did;
+}
+
+void ConnSet::mark_dirty(Conn* c) {
+  if (c->dirty) return;
+  c->dirty = true;
+  hold(c);
+  dirty_.push_back(c);
 }
 
 void ConnSet::respond(Conn* c, const wire::RespHeader& h, ByteView body) {
   if (c->closed) return;
+  if (c->queued() + sizeof(h) + body.len > kOutHard) {
+    ++stats_.overflowed;
+    close_conn(c);
+    return;
+  }
   const auto* hp = reinterpret_cast<const u8*>(&h);
   c->out.insert(c->out.end(), hp, hp + sizeof(h));
   if (body.len) c->out.insert(c->out.end(), body.data, body.data + body.len);
   ++stats_.frames_out;
-  if (!c->dirty) {
-    c->dirty = true;
-    hold(c);
-    dirty_.push_back(c);
-  }
+  if (!c->blocked) mark_dirty(c);
 }
 
-void ConnSet::flush() {
-  std::size_t keep = 0;
+// One send per connection; what the socket will not take waits for EPOLLOUT.
+// A connection that drained below kOutSoft runs the requests it held back,
+// which may queue it here again.
+bool ConnSet::flush() {
+  bool did = false;
   for (std::size_t i = 0; i < dirty_.size(); ++i) {
     Conn* c = dirty_[i];
-    bool done = c->closed;
-    if (!done) {
-      ssize_t n = ::send(c->fd, c->out.data() + c->out_off, c->out.size() - c->out_off,
-                         MSG_NOSIGNAL | MSG_DONTWAIT);
+    c->dirty = false;
+    if (!c->closed && c->queued() > 0) {
+      ssize_t n = ::send(c->fd, c->out.data() + c->out_off, c->queued(), MSG_NOSIGNAL | MSG_DONTWAIT);
       ++stats_.send_calls;
       if (n > 0) {
         stats_.bytes_out += static_cast<u64>(n);
         c->out_off += static_cast<std::size_t>(n);
+        did = true;
       } else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
         close_conn(c);
+        did = true;
       }
-      done = c->closed || c->out_off == c->out.size();
-      if (!c->closed && (c->out_off == c->out.size() || c->out_off > (1u << 20))) {
-        c->out.erase(c->out.begin(), c->out.begin() + static_cast<std::ptrdiff_t>(c->out_off));
-        c->out_off = 0;
+      if (!c->closed) {
+        c->blocked = c->queued() > 0;
+        if (c->out_off == c->out.size() || c->out_off > (1u << 20)) {
+          c->out.erase(c->out.begin(), c->out.begin() + static_cast<std::ptrdiff_t>(c->out_off));
+          c->out_off = 0;
+        }
       }
     }
-    if (done) {
-      c->dirty = false;
-      release(c);
-    } else {
-      dirty_[keep++] = c;
-    }
+    if (!c->closed && c->in_len >= sizeof(wire::ReqHeader)) did |= run(c);
+    const bool open = !c->closed;
+    release(c);
+    if (open) settle(c);
   }
-  dirty_.resize(keep);
+  dirty_.clear();
+  return did;
 }
 
 }  // namespace snc::net

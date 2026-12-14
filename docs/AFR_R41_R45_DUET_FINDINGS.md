@@ -50,6 +50,9 @@ bound (keep the rest of the input), stop watching `EPOLLIN` for it until it drai
 shard the way the admin loop does. Regression: the three numbers above (per-connection RSS, idle CPU, other client
 served). The Rust stall is recorded for the Rust lane, not fixed here (Rust work is stopped).
 
+Fixed together with R-43 in `src/net/conn_set.cpp` (one output bound, soft 1 MiB / hard 8 MiB, 1,024 connections per
+shard; `docs/ROUTING.md`). Regressions: `tests/test_conn_set.cpp`. The Rust stall stays open.
+
 ## AFR-R-42 (F4): stray connects to the replication port
 
 FACT-RUN (`f4_stray_connect.py`, with `--replica-timeout-ms 0` and with the default 2000, 3/3 each): one plain TCP
@@ -87,6 +90,9 @@ dropping its connection") (review), never ported to C++.
 
 Disposition: **fix now as a plain defect.** On end of input stop reading, keep the connection until every request
 it holds is answered and flushed, then close.
+
+Fixed with R-41 (same bound). Regressions: `test_conn_set` `half_closed` and `unread_half_closed`, and `test_net`'s
+half-closed CREATE block.
 
 ## AFR-R-44 (F5b): sequenced flag with a short or zero prefix
 
