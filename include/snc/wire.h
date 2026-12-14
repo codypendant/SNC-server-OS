@@ -72,7 +72,8 @@ static_assert(sizeof(RespHeader) == 48);
 // to max_results IDs (the body, n x ObjectID, n = body length / 16):
 // objects whose state is durable, in slots this node serves, not a
 // snapshot across shards. A standby answers E_STANDBY (with or without a
-// read lease). Any shard's error answers that status with no IDs. Not
+// read lease). An unknown or system index (type_id < 256) answers
+// E_BAD_ARGS. Any shard's error answers that status with no IDs. Not
 // sequenced (a read: kReqSequenced is refused). In a cluster each group
 // answers for its own slots; a client asks every group's primary and
 // merges. During a slot move neither group serves the slot between its
