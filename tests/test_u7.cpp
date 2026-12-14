@@ -19,11 +19,16 @@
 //   U9 a refusal forwarded from another shard waits on the owner
 //   U10 fencing answers held LOCAL and REMOTE waiters E_FENCED with no version,
 //      app code or result (P-U7-2)
+//   U11 index lookups (AFR-R-36): on the gathering shard and on a serving
+//      shard, a lookup whose key saw an undurable create, delete, key change or
+//      update waits for it; fencing answers it E_FENCED with no IDs; with no
+//      waiter room only a lookup that would wait is refused
 #include <unistd.h>
 
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <latch>
 #include <limits>
@@ -570,6 +575,224 @@ void test_fenced_waiters() {
   CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
   std::printf("U10 fenced waiters carry no version, app code or result\n");
 }
+// ---- U11 ------------------------------------------------------------------------------
+
+struct Lookups {
+  std::mutex mu;
+  struct Ans {
+    bool got = false;
+    Status s = Status::OK;
+    std::vector<ObjectID> ids;
+  };
+  std::vector<Ans> a;
+  struct Slot {
+    Lookups* l;
+    u32 i;
+  };
+  std::vector<Slot*> slots;
+  ~Lookups() {
+    for (Slot* s : slots) delete s;
+  }
+  static void cb(void* ctx, Status st, const ObjectID* ids, u32 n) {
+    auto* s = static_cast<Slot*>(ctx);
+    std::lock_guard<std::mutex> g(s->l->mu);
+    Ans& x = s->l->a[s->i];
+    x.got = true;
+    x.s = st;
+    x.ids.assign(ids, ids + n);
+  }
+  u32 ask(const std::string& key) {
+    u32 i;
+    Slot* s;
+    {
+      std::lock_guard<std::mutex> g(mu);
+      a.emplace_back();
+      i = static_cast<u32>(a.size() - 1);
+      s = new Slot{this, i};
+      slots.push_back(s);
+    }
+    index_lookup(kEmailIndex, ByteView(key.data(), static_cast<u32>(key.size())), 16, &Lookups::cb, s);
+    return i;
+  }
+  Ans at(u32 i) {
+    for (int k = 0; k < 20000; ++k) {
+      {
+        std::lock_guard<std::mutex> g(mu);
+        if (a[i].got) return a[i];
+      }
+      ::usleep(1000);
+    }
+    CHECK(false);
+    return {};
+  }
+  bool answered(u32 i) {
+    std::lock_guard<std::mutex> g(mu);
+    return a[i].got;
+  }
+};
+
+ObjectID account_with(Engine& eng, const std::string& email, u16 owner) {
+  const SlotMap map = SlotMap::make_default(eng.shard_count());
+  for (u32 guard = 0; guard < 10000; ++guard) {
+    OneResult r = one(eng, 0, [&](Completion cb, void* ctx) {
+      CreateArgs a{};
+      a.created_ns = 1;
+      a.email_len = static_cast<u8>(email.size());
+      std::memcpy(a.email, email.data(), email.size());
+      create(kTypeId, ByteView(&a, sizeof(a)), {}, cb, ctx);
+    });
+    CHECK_EQ(r.r.status, Status::OK);
+    if (map.owner_of(r.r.id) == owner) return r.r.id;
+    OneResult d = one(eng, 0, [&](Completion cb, void* ctx) { remove(r.r.id, {}, cb, ctx); });
+    CHECK_EQ(d.r.status, Status::OK);
+  }
+  CHECK(false);
+  return {};
+}
+
+u32 set_email(Probes& p, ObjectID id, const std::string& email) {
+  SetEmailArgs a{};
+  a.now_ns = 9;
+  a.email_len = static_cast<u8>(email.size());
+  std::memcpy(a.email, email.data(), email.size());
+  return raw(p, id, kOpSetEmail, ByteView(&a, sizeof(a)), opts());
+}
+
+bool has(const Lookups::Ans& x, ObjectID id) {
+  for (const ObjectID& o : x.ids)
+    if (o == id) return true;
+  return false;
+}
+
+// Each change is made on shard 0 (the owner) with its WAL held; lookups for the
+// keys it touched are issued from shard 0 (own partition) and shard 1 (served
+// by shard 0), plus a quiet key that must answer at once.
+void test_index_lookups() {
+  enum Change { DELETE, REKEY, DEPOSIT, CREATE, FENCE };
+  for (Change c : {DELETE, REKEY, DEPOSIT, CREATE, FENCE}) {
+    const std::string dir = temp_dir();
+    Engine eng(config(dir, 2));
+    eng.start();
+    const ObjectID quiet = account_with(eng, "quiet@x", 0);
+    const ObjectID a = c == CREATE ? ObjectID{} : account_with(eng, "alice@x", 0);
+    Probes p;
+    Lookups l;
+    Engine::debug_hold_wal(0, true);
+    u32 m = 0;
+    on_shard(eng, [&] {
+      if (c == DELETE || c == FENCE) m = del(p, a, opts());
+      if (c == REKEY) m = set_email(p, a, "bob@x");
+      if (c == DEPOSIT) m = amount(p, a, kOpDeposit, 5, opts());
+    });
+    ObjectID made{};
+    if (c == CREATE) {
+      on_shard(eng, [&] {
+        CreateArgs ca{};
+        ca.created_ns = 1;
+        ca.email_len = 7;
+        std::memcpy(ca.email, "alice@x", 7);
+        void* ctx = p.next();
+        create(kTypeId, ByteView(&ca, sizeof(ca)), {}, &Probes::cb, ctx);
+        m = static_cast<u32>(p.r.size() - 1);
+      });
+    }
+    std::vector<u32> held, quiet_q;
+    for (u16 s : {u16{0}, u16{1}}) {
+      on_shard(
+          eng,
+          [&] {
+            held.push_back(l.ask("alice@x"));
+            if (c == REKEY) held.push_back(l.ask("bob@x"));
+            quiet_q.push_back(l.ask("quiet@x"));
+          },
+          s);
+    }
+    for (u32 i : quiet_q) {
+      const Lookups::Ans x = l.at(i);
+      CHECK_EQ(x.s, Status::OK);
+      CHECK(x.ids.size() == 1 && x.ids[0] == quiet);
+    }
+    ::usleep(200 * 1000);
+    for (u32 i : held) {
+      if (l.answered(i)) {
+        std::fprintf(stderr, "change %d: lookup %u answered while its change was undurable\n", c, i);
+        CHECK(false);
+      }
+    }
+    if (c == FENCE) {
+      eng.withdraw();
+      for (u32 i : held) {
+        const Lookups::Ans x = l.at(i);
+        CHECK_EQ(x.s, Status::E_FENCED);
+        CHECK(x.ids.empty());
+      }
+      Engine::debug_hold_wal(0, false);
+      eng.stop();
+      CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+      continue;
+    }
+    Engine::debug_hold_wal(0, false);
+    p.wait_all();
+    CHECK_EQ(p.at(m).status, Status::OK);
+    if (c == CREATE) made = p.at(m).id;
+    for (u32 i : held) {
+      const Lookups::Ans x = l.at(i);
+      CHECK_EQ(x.s, Status::OK);
+    }
+    const Lookups::Ans first = l.at(held[0]);
+    if (c == DELETE) CHECK(first.ids.empty());
+    if (c == DEPOSIT) CHECK(has(first, a) && first.ids.size() == 1);
+    if (c == CREATE) CHECK(has(first, made) && first.ids.size() == 1);
+    if (c == REKEY) {
+      CHECK(first.ids.empty());
+      const Lookups::Ans bob = l.at(held[1]);
+      CHECK(has(bob, a) && bob.ids.size() == 1);
+    }
+    eng.stop();
+    CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+  }
+
+  const std::string dir = temp_dir();
+  Engine::Config cfg = config(dir, 2);
+  cfg.waiter_budget_bytes = 1;
+  Engine eng(cfg);
+  eng.start();
+  const ObjectID quiet = account_with(eng, "quiet@x", 0);
+  const ObjectID a = account_with(eng, "alice@x", 0);
+  Probes p;
+  Lookups l;
+  Engine::debug_hold_wal(0, true);
+  u32 w;
+  on_shard(eng, [&] { w = del(p, a, opts()); });
+  u32 own, served, q0, q1;
+  on_shard(eng, [&] {
+    own = l.ask("alice@x");
+    q0 = l.ask("quiet@x");
+  });
+  on_shard(
+      eng,
+      [&] {
+        served = l.ask("alice@x");
+        q1 = l.ask("quiet@x");
+      },
+      1);
+  for (u32 i : {own, served}) {
+    const Lookups::Ans x = l.at(i);
+    CHECK_EQ(x.s, Status::E_OVERLOADED);
+    CHECK(x.ids.empty());
+  }
+  for (u32 i : {q0, q1}) {
+    const Lookups::Ans x = l.at(i);
+    CHECK_EQ(x.s, Status::OK);
+    CHECK(x.ids.size() == 1 && x.ids[0] == quiet);
+  }
+  CHECK(!p.answered(w));
+  Engine::debug_hold_wal(0, false);
+  p.wait_all();
+  eng.stop();
+  CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+  std::printf("U11 index lookups wait for the undurable changes they saw\n");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -580,7 +803,7 @@ int main(int argc, char** argv) {
       {"U4", test_peer},          {"U5", test_tombstone_and_pre_state},
       {"U6", test_after_restart}, {"U7", test_type_and_followup_errors},
       {"U8", test_exchange_gate}, {"U9", test_forwarded},
-      {"U10", test_fenced_waiters},
+      {"U10", test_fenced_waiters}, {"U11", test_index_lookups},
   };
   for (const auto& [name, fn] : tests) {
     bool run = argc == 1;
