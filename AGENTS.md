@@ -4251,8 +4251,12 @@ or source comments.
 -   **Found (FACT-RUN, real `snc_server`, 3 of 3):** a `DIR/history` with a valid CRC and 65536 streams makes startup
     spin forever with the client listener open; 65535 starts; 65537 is refused as damaged. Root cause: a `u16` loop
     counter over `forked_through`, which `read_history` allows to hold 65536 entries. Only damage or tampering writes it.
--   **What:** that loop counts with `std::size_t`. The two other `u16` loops run over `top_hole`, bounded by the `sNNN`
-    stream directories (at most 1000): unchanged.
--   **Evidence:** `test_afr_r33` T15 (a 65536-stream history starts and is kept, child under a 20 s alarm) fails with
-    the old counter; `experiments/history_count_wrap/` before and after.
+-   **What:** `open_history`'s three loops count with `std::size_t`. Adversarial QA disproved the first version's claim
+    that the two `top_hole` loops were unreachable: a torn group in `wal/s65535`, listed through `wal/s-01` (`atoi`),
+    hangs a shard-count change the same way.
+-   **Evidence:** `test_afr_r33` T15 (65536-entry history, stale entry 65535 cleared) and T16 (the `s-01` path), each in
+    a child under a 20 s alarm; restoring `u16` on any of the three loops, or capping the first at 65535, fails them.
+    `experiments/history_count_wrap/` before and after.
+-   **Also found by QA, recorded only:** AFR-R-38 (stream names parsed with `atoi`), AFR-R-39 (`read_file` loads a huge
+    metadata file before checking its size: killed for memory instead of refused).
 -   **Next action:** Codex review; merge on approval.
