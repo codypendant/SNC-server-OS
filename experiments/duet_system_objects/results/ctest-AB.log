@@ -1,0 +1,224 @@
+Test project /home/user/cbpoc
+      Start  1: test_rate_schedule
+      Start  2: test_object_id
+ 1/71 Test  #1: test_rate_schedule ................   Passed    0.02 sec
+      Start  3: test_local_map
+ 2/71 Test  #2: test_object_id ....................   Passed    0.02 sec
+      Start  4: test_pages
+ 3/71 Test  #4: test_pages ........................   Passed    0.75 sec
+      Start  5: test_runtime
+ 4/71 Test  #5: test_runtime ......................   Passed    0.58 sec
+      Start  6: test_execute
+ 5/71 Test  #6: test_execute ......................   Passed    0.23 sec
+      Start  7: test_persistence
+ 6/71 Test  #3: test_local_map ....................   Passed    1.63 sec
+      Start  8: test_crash
+ 7/71 Test  #7: test_persistence ..................   Passed    1.91 sec
+      Start  9: test_net
+ 8/71 Test  #9: test_net ..........................   Passed    0.16 sec
+      Start 10: test_transfer
+ 9/71 Test  #8: test_crash ........................   Passed    2.07 sec
+      Start 11: test_replication
+10/71 Test #10: test_transfer .....................   Passed    5.86 sec
+      Start 12: test_cluster
+11/71 Test #12: test_cluster ......................   Passed    5.69 sec
+      Start 13: test_migrate
+12/71 Test #11: test_replication ..................   Passed   41.18 sec
+      Start 14: test_resend_refusals
+13/71 Test #14: test_resend_refusals ..............   Passed    0.09 sec
+      Start 15: test_proof
+14/71 Test #15: test_proof ........................   Passed    1.02 sec
+      Start 16: test_placement
+15/71 Test #16: test_placement ....................   Passed    0.02 sec
+      Start 17: test_stage_chain
+16/71 Test #17: test_stage_chain ..................   Passed    7.80 sec
+      Start 18: test_gauges
+17/71 Test #18: test_gauges .......................   Passed    0.66 sec
+      Start 19: test_s1_admission
+18/71 Test #19: test_s1_admission .................   Passed    7.88 sec
+      Start 20: test_s2_pacing
+19/71 Test #20: test_s2_pacing ....................   Passed    3.68 sec
+      Start 21: test_s3_writeback
+20/71 Test #13: test_migrate ......................   Passed   88.71 sec
+      Start 22: test_lifecycle
+21/71 Test #21: test_s3_writeback .................   Passed   42.62 sec
+      Start 23: test_s4_sync_tokens
+22/71 Test #22: test_lifecycle ....................   Passed    9.53 sec
+      Start 24: test_admin_loop
+23/71 Test #24: test_admin_loop ...................   Passed    5.70 sec
+      Start 25: test_wal_capacity
+24/71 Test #25: test_wal_capacity .................   Passed    0.23 sec
+      Start 26: test_intake
+25/71 Test #26: test_intake .......................   Passed    4.84 sec
+      Start 27: test_xnode
+26/71 Test #23: test_s4_sync_tokens ...............   Passed   71.45 sec
+      Start 28: test_io_yield
+27/71 Test #28: test_io_yield .....................   Passed    4.10 sec
+      Start 29: test_create_ids
+28/71 Test #29: test_create_ids ...................   Passed    4.64 sec
+      Start 30: test_lease_authority
+29/71 Test #30: test_lease_authority ..............   Passed    3.93 sec
+      Start 31: test_afr_r33
+30/71 Test #31: test_afr_r33 ......................   Passed    3.60 sec
+      Start 32: test_u7
+31/71 Test #32: test_u7 ...........................   Passed    1.83 sec
+      Start 33: test_admin_loop_keep_off
+32/71 Test #33: test_admin_loop_keep_off ..........   Passed    0.14 sec
+      Start 34: test_migrate_keep_off
+33/71 Test #27: test_xnode ........................   Passed   74.26 sec
+      Start 35: test_migrate_conntrack_refuses
+34/71 Test #35: test_migrate_conntrack_refuses ....   Passed    0.01 sec
+      Start 36: test_migrate_conntrack_says_why
+35/71 Test #36: test_migrate_conntrack_says_why ...   Passed    0.01 sec
+      Start 37: test_migrate_conntrack_room
+36/71 Test #37: test_migrate_conntrack_room .......   Passed    0.84 sec
+      Start 38: test_migrate_conntrack_absent
+37/71 Test #38: test_migrate_conntrack_absent .....   Passed    0.92 sec
+      Start 39: test_ha_caller_trace_off
+38/71 Test #39: test_ha_caller_trace_off ..........   Passed    0.02 sec
+      Start 40: test_ha_caller_trace_on
+39/71 Test #40: test_ha_caller_trace_on ...........   Passed    0.02 sec
+      Start 41: test_witness
+40/71 Test #34: test_migrate_keep_off .............   Passed    7.63 sec
+      Start 42: test_async_failover
+41/71 Test #42: test_async_failover ...............   Passed   13.74 sec
+      Start 43: test_lease_witness
+42/71 Test #41: test_witness ......................   Passed   24.63 sec
+      Start 44: test_afr_r33_proc
+43/71 Test #44: test_afr_r33_proc .................   Passed   21.51 sec
+      Start 45: test_control
+44/71 Test #45: test_control ......................   Passed    1.56 sec
+      Start 46: test_health
+45/71 Test #43: test_lease_witness ................***Failed   37.73 sec
+  three starts as primary, one with a witness down: blocks [(4294967296, 4295032832), (4295032832, 4295098368), (4295098368, 4295163904)]
+  a witness majority down: the start is refused
+  witnesses back on their state: a block above all; the standby's promotion took 4295229440-4295294976
+  witnesses rolled back: identity 29026b6a3eefbf23 unchanged; the block below one used here refuses the start
+  fresh witnesses: another identity; the start is refused, named or not by the configuration
+  two lone authorities: group 1 on the other one, or naming none, refused; on the named one it starts
+Traceback (most recent call last):
+  File "/home/claude/snc-poc/tests/test_lease_witness.py", line 288, in <module>
+    main()
+    ~~~~^^
+  File "/home/claude/snc-poc/tests/test_lease_witness.py", line 164, in main
+    two_lone_authorities(work, procs)
+    ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/home/claude/snc-poc/tests/test_lease_witness.py", line 245, in two_lone_authorities
+    refused(member("s", ["--port", s_cli, "--admin-port", s_adm,
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                         "--leases", f"127.0.0.1:{leases}", "--lease-authority", named]),
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            "never verified its lease authority with a primary")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/claude/snc-poc/tests/test_lease_witness.py", line 194, in refused
+    assert why in p.text(), p.text()
+           ^^^^^^^^^^^^^^^
+AssertionError
+
+      Start 47: test_health_baseline
+46/71 Test #47: test_health_baseline ..............   Passed   25.15 sec
+      Start 48: test_gauges_admin
+47/71 Test #48: test_gauges_admin .................   Passed    3.98 sec
+      Start 49: test_ckpt_cli
+48/71 Test #49: test_ckpt_cli .....................   Passed    0.30 sec
+      Start 50: test_default_shards
+49/71 Test #50: test_default_shards ...............   Passed    0.12 sec
+      Start 51: test_cluster_shards
+50/71 Test #51: test_cluster_shards ...............   Passed    2.54 sec
+      Start 52: test_listen_exposure
+51/71 Test #52: test_listen_exposure ..............   Passed    7.14 sec
+      Start 53: test_startup_errors
+52/71 Test #53: test_startup_errors ...............   Passed    1.01 sec
+      Start 54: test_fail_closed
+53/71 Test #46: test_health .......................   Passed  155.21 sec
+      Start 55: test_s1
+54/71 Test #54: test_fail_closed ..................***Failed  141.13 sec
+f1: ok {'slot': 1326, 'source': 1, 'dest': 3, 'dest_standby': 4, 'accounts_before': 31, 'accounts_committed': 41, 'promoted_info': {'phase': 0, 'group': 0, 'move': 0, 'epoch': 0, 'count': 0, 'digest': 0, 'durable': 1, 'serving': 0, 'map_group': 1, 'map_epoch': 2, 'live_count': 31, 'live_digest': 12904129235563988296, 'flags': '0', 'proof': 'missing', 'arrived': '2:2'}, 'read_first_accounts': {'E_MIGRATING': 31}, 'read_later_accounts': {'E_MIGRATING': 10}, 'balance_of_deposited_account': None, 'create_in_slot': 'E_MIGRATING', 'probe': '15 samples, served 0'}
+f2: ok {'slot': 1326, 'source': 1, 'source_standby': 2, 'dest': 3, 'accounts': 31, 'promoted_info': {'phase': 2, 'group': 1, 'move': 2, 'epoch': 2, 'count': 31, 'digest': 12904129235563988296, 'durable': 1, 'serving': 0, 'map_group': 0, 'map_epoch': 1, 'live_count': 31, 'live_digest': 12904129235563988296, 'flags': '0', 'proof': 'sealed', 'arrived': '0:0'}, 'write_at_promoted_source': 'E_MIGRATING', 'commit': 'STOPPED committed', 'dest_activate': 'OK', 'two_serving_after_commit': False, 'write_at_promoted_source_after_commit': 'E_MIGRATING', 'finish': 'DONE', 'balance_at_dest': 1000000}
+f3: ok {'slot': 1326, 'source': 1, 'dest': 3, 'dest_standby': 4, 'accounts_before': 31, 'accounts_committed': 41, 'promoted_info': {'phase': 0, 'group': 0, 'move': 0, 'epoch': 0, 'count': 0, 'digest': 0, 'durable': 1, 'serving': 0, 'map_group': 1, 'map_epoch': 2, 'live_count': 31, 'live_digest': 12904129235563988296, 'flags': '0', 'proof': 'missing', 'arrived': '2:2'}, 'read_first_accounts': {'E_MIGRATING': 31}, 'read_later_accounts': {'E_MIGRATING': 10}, 'balance_of_deposited_account': None, 'create_in_slot': 'E_MIGRATING', 'probe': '15 samples, served 0', 'transfer_into_unproven': 'OK', 'slot_unchanged': True, 'status_unproven': ['unproven=1']}
+f4: ok {'slot': 1326, 'm1': '0x2', 'm1_epoch': 2, 'm3': '0x6', 'm3_epoch': 2, 'promoted_info': {'phase': 3, 'group': 0, 'move': 2, 'epoch': 2, 'count': 21, 'digest': 1835515613204348619, 'durable': 1, 'serving': 0, 'map_group': 1, 'map_epoch': 2, 'live_count': 21, 'live_digest': 1835515613204348619, 'flags': '0', 'proof': 'missing', 'arrived': '6:2'}, 'read_later_accounts': {'E_MIGRATING': 10}}
+f5: ok {'slot': 1326, 'm3': '0x2', 'promoted_info': {'phase': 1, 'group': 0, 'move': 2, 'epoch': 2, 'count': 21, 'digest': 1835515613204348619, 'durable': 1, 'serving': 0, 'map_group': 1, 'map_epoch': 4, 'live_count': 21, 'live_digest': 1835515613204348619, 'flags': '0', 'proof': 'missing', 'arrived': 'c:4'}, 'read_later_accounts': {'E_MIGRATING': 10}}
+f5b: ok {'slot': 1326, 'm5': '0x2', 'before_unseal': {'phase': 2, 'group': 1, 'move': 2, 'epoch': 2, 'count': 21, 'digest': 1835515613204348619, 'durable': 1, 'serving': 0, 'map_group': 0, 'map_epoch': 3, 'live_count': 21, 'live_digest': 1835515613204348619, 'flags': '0', 'proof': 'sealed', 'arrived': '7:3'}, 'driver': 'DONE', 'promoted_info': {'phase': 0, 'group': 1, 'move': 2, 'epoch': 2, 'count': 21, 'digest': 1835515613204348619, 'durable': 1, 'serving': 0, 'map_group': 0, 'map_epoch': 3, 'live_count': 21, 'live_digest': 1835515613204348619, 'flags': '1', 'proof': 'missing', 'arrived': '7:3'}, 'read_later_accounts': {'E_MIGRATING': 10}}
+f6: ok {'slot': 1326, 'promoted_info': {'phase': 2, 'group': 1, 'move': 2, 'epoch': 2, 'count': 11, 'digest': 8752578208065530997, 'durable': 1, 'serving': 0, 'map_group': 0, 'map_epoch': 1, 'live_count': 11, 'live_digest': 8752578208065530997, 'flags': '0', 'proof': 'sealed', 'arrived': '0:0'}, 'write': 'E_MIGRATING', 'finish': 'DONE', 'balance_at_b': 1004242, 'probe': '11 samples, served 0'}
+f7: ok {'slot': 1326, 'roles_seen': ['m', 'p'], 'driver': 'DONE', 'gate_waited': True, 'probe': '1360 samples'}
+f8_f9: ok {'slot': 1326, 'balances_ok': True, 'a_after_restart': {'phase': 2, 'group': 1, 'move': 2, 'epoch': 2, 'count': 11, 'digest': 12709609981747641926, 'durable': 1, 'serving': 0, 'map_group': 1, 'map_epoch': 2, 'live_count': 11, 'live_digest': 12709609981747641926, 'flags': '0', 'proof': 'foreign', 'arrived': '2:2'}, 'probe': '42 samples, A served 0', 'never_moved': 'OK'}
+f10: ok {'prepared': {'a_serving': 1, 'a_flags': '0', 'b_phase': 0, 'b_serving': 0}, 'sealed': {'a_serving': 1, 'a_flags': '1', 'b_phase': 0, 'b_serving': 0}, 'staged': {'a_serving': 1, 'a_flags': '1', 'b_phase': 3, 'b_serving': 0}, 'final_balance': 1000003}
+f11: ok {'slot': 1326, 'moves': 9, 'arrivals': 1, 'balance': 1000009}
+f13:f3: ok {'slot': 1326, 'source': 1, 'dest': 3, 'dest_standby': 4, 'accounts_before': 31, 'accounts_committed': 41, 'promoted_info': {'phase': 0, 'group': 0, 'move': 0, 'epoch': 0, 'count': 0, 'digest': 0, 'durable': 1, 'serving': 0, 'map_group': 1, 'map_epoch': 2, 'live_count': 31, 'live_digest': 12904129235563988296, 'flags': '0', 'proof': 'missing', 'arrived': '2:2'}, 'read_first_accounts': {'E_MIGRATING': 31}, 'read_later_accounts': {'E_MIGRATING': 10}, 'balance_of_deposited_account': None, 'create_in_slot': 'E_MIGRATING', 'probe': '58 samples, served 0', 'transfer_into_unproven': 'OK', 'slot_unchanged': True, 'status_unproven': ['unproven=1']}
+f13:f6: ok {'slot': 1326, 'promoted_info': {'phase': 2, 'group': 1, 'move': 2, 'epoch': 2, 'count': 11, 'digest': 8752578208065530997, 'durable': 1, 'serving': 0, 'map_group': 0, 'map_epoch': 1, 'live_count': 11, 'live_digest': 8752578208065530997, 'flags': '0', 'proof': 'sealed', 'arrived': '0:0'}, 'write': 'E_MIGRATING', 'finish': 'DONE', 'balance_at_b': 1004242, 'probe': '51 samples, served 0'}
+f15: ok {'role_after': 's', 'info': {'phase': 0, 'group': 0, 'move': 0, 'epoch': 0, 'count': 0, 'digest': 0, 'durable': 1, 'serving': 0, 'map_group': 0, 'map_epoch': 1, 'live_count': 6, 'live_digest': 10608692316155999574, 'flags': '0', 'proof': 'ok', 'arrived': '0:0'}, 'role_file': 'standby\n'}
+f17:f1: ok {'slot': 1326, 'source': 1, 'dest': 3, 'dest_standby': 4, 'accounts_before': 31, 'accounts_committed': 41, 'promoted_info': {'phase': 0, 'group': 0, 'move': 0, 'epoch': 0, 'count': 0, 'digest': 0, 'durable': 1, 'serving': 0, 'map_group': 1, 'map_epoch': 2, 'live_count': 31, 'live_digest': 12904129235563988296, 'flags': '0', 'proof': 'missing', 'arrived': '2:2'}, 'read_first_accounts': {'E_MIGRATING': 31}, 'read_later_accounts': {'E_MIGRATING': 10}, 'balance_of_deposited_account': None, 'create_in_slot': 'E_MIGRATING', 'probe': '15 samples, served 0'}
+f17:f5: ok {'slot': 1326, 'm3': '0x2', 'promoted_info': {'phase': 1, 'group': 0, 'move': 2, 'epoch': 2, 'count': 21, 'digest': 1835515613204348619, 'durable': 1, 'serving': 0, 'map_group': 1, 'map_epoch': 4, 'live_count': 21, 'live_digest': 1835515613204348619, 'flags': '0', 'proof': 'missing', 'arrived': 'c:4'}, 'read_later_accounts': {'E_MIGRATING': 10}}
+f17:f6: ok {'slot': 1326, 'promoted_info': {'phase': 2, 'group': 1, 'move': 2, 'epoch': 2, 'count': 11, 'digest': 8752578208065530997, 'durable': 1, 'serving': 0, 'map_group': 0, 'map_epoch': 1, 'live_count': 11, 'live_digest': 8752578208065530997, 'flags': '0', 'proof': 'sealed', 'arrived': '0:0'}, 'write': 'E_MIGRATING', 'finish': 'DONE', 'balance_at_b': 1004242, 'probe': '4 samples, served 0'}
+f18: ok {'rc_control_down': 1, 'slot': 1326, 'info': {'phase': 1, 'group': 0, 'move': 2, 'epoch': 2, 'count': 6, 'digest': 10608692316155999574, 'durable': 1, 'serving': 1, 'map_group': 1, 'map_epoch': 2, 'live_count': 6, 'live_digest': 10608692316155999574, 'flags': '0', 'proof': 'ok', 'arrived': '2:2'}, 'moved': {'OK': 6}, 'never_moved': 'OK'}
+role: ok {'roles': ('primary\n', 'standby\n'), 'crash_rc': 9, 'final_role': 'primary\n'}
+backfill: FAILED; logs in /tmp/snc-fc-backfill-nnlw82io
+Traceback (most recent call last):
+  File "/home/claude/snc-poc/tests/test_fail_closed.py", line 1666, in <module>
+    main()
+    ~~~~^^
+  File "/home/claude/snc-poc/tests/test_fail_closed.py", line 1645, in main
+    c = Cluster(work, **opts)
+  File "/home/claude/snc-poc/tests/test_fail_closed.py", line 288, in __init__
+    wait(lambda: self.role(2 * g + 1) in ("p", "n"), f"primary {2 * g + 1} up")
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/claude/snc-poc/tests/test_fail_closed.py", line 126, in wait
+    raise AssertionError(f"timed out: {what}")
+AssertionError: timed out: primary 1 up
+
+      Start 56: test_profile_check
+55/71 Test #56: test_profile_check ................   Passed    0.10 sec
+      Start 57: test_baseline_retry
+56/71 Test #55: test_s1 ...........................   Passed   61.72 sec
+      Start 58: test_sync_readiness
+57/71 Test #57: test_baseline_retry ...............   Passed  249.58 sec
+      Start 59: test_baseline_move
+58/71 Test #58: test_sync_readiness ...............   Passed  310.19 sec
+      Start 60: test_xnode_proc
+59/71 Test #59: test_baseline_move ................   Passed  112.65 sec
+      Start 61: test_baseline_ha
+60/71 Test #60: test_xnode_proc ...................   Passed   51.28 sec
+      Start 62: test_ready_order
+61/71 Test #61: test_baseline_ha ..................   Passed  126.00 sec
+      Start 63: test_ckpt_failover
+62/71 Test #63: test_ckpt_failover ................   Passed    9.64 sec
+      Start 64: test_paxos_ballots
+63/71 Test #64: test_paxos_ballots ................   Passed    1.91 sec
+      Start 65: test_witness_hardening
+64/71 Test #65: test_witness_hardening ............   Passed    5.85 sec
+      Start 66: test_lab_witness_guard
+65/71 Test #66: test_lab_witness_guard ............   Passed   15.83 sec
+      Start 67: test_index_wire
+66/71 Test #67: test_index_wire ...................   Passed    1.75 sec
+      Start 68: test_pilot
+67/71 Test #68: test_pilot ........................***Failed    1.94 sec
+Traceback (most recent call last):
+  File "/home/claude/snc-poc/tests/test_pilot.py", line 475, in <module>
+    v()
+    ~^^
+  File "/home/claude/snc-poc/tests/test_pilot.py", line 379, in test_freeze_gate_quick_is_not_evidence
+    assert not any("not set" in x or "not a commit" in x or "not an ancestor" in x for x in probs), probs
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ['runner_commit 4250b32aa5e1fdfa34f15b56f8e124b4d3cc73e8 is not a commit in this repository']
+
+      Start 69: test_s6
+68/71 Test #69: test_s6 ...........................   Passed    0.08 sec
+      Start 70: test_net_bench_rate
+69/71 Test #62: test_ready_order ..................   Passed  147.47 sec
+      Start 71: test_net_bench_verify
+70/71 Test #70: test_net_bench_rate ...............   Passed   15.70 sec
+71/71 Test #71: test_net_bench_verify .............   Passed   39.28 sec
+
+96% tests passed, 3 tests failed out of 71
+
+Label Time Summary:
+slow    = 1403.34 sec*proc (10 tests)
+
+Total Test time (real) = 1013.16 sec
+
+The following tests FAILED:
+	 43 - test_lease_witness (Failed)
+	 54 - test_fail_closed (Failed)
+	 68 - test_pilot (Failed)
+Errors while running CTest
+CTEST_EXIT=8

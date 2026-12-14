@@ -1,0 +1,15 @@
+[control] slot 1326: move from node 1 to node 3's group, stopped: 'STOPPED staged'; source phase 2
+[control] source after SIGKILL + restart: phase 2 serving 0
+[control] deposit 777 at the source: E_MIGRATING
+[control] finish the move: 'DONE'
+[control] after the move: source E_MOVED balance None; destination OK balance 1000000; before the move 1000000; deposit acknowledged: False
+RESULT S5.control.seal: expected the source stays sealed across its restart: the write is refused E_MIGRATING and the move finishes DONE; actual source phase 2 serving 0; deposit E_MIGRATING; move 'DONE' -> AS EXPECTED
+RESULT S5.control.loss: expected no acknowledged write lost: refused at the source, or held by whichever node serves the object; actual deposit E_MIGRATING; move 'DONE'; serving balance [1000000] -> AS EXPECTED
+[attack] slot 1326: move from node 1 to node 3's group, stopped: 'STOPPED staged'; source phase 2
+[attack] source DELETE of its slot state: E_TYPE_MISMATCH
+[attack] source after SIGKILL + restart: phase 2 serving 0
+[attack] deposit 777 at the source: E_MIGRATING
+[attack] finish the move: 'DONE'
+[attack] after the move: source E_MOVED balance None; destination OK balance 1000000; before the move 1000000; deposit acknowledged: False
+RESULT S5.attack.seal: expected the source stays sealed across its restart: the write is refused E_MIGRATING and the move finishes DONE; actual source phase 2 serving 0; deposit E_MIGRATING; move 'DONE' -> AS EXPECTED
+RESULT S5.attack.loss: expected no acknowledged write lost: refused at the source, or held by whichever node serves the object; actual deposit E_MIGRATING; move 'DONE'; serving balance [1000000] -> AS EXPECTED

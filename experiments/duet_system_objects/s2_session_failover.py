@@ -50,10 +50,14 @@ def case(name):
             st, sids = index_ids(c.client[1], 0x80000001, struct.pack("<Q", CID))
             print(f"[{name}] INDEX 0x80000001: {sname(st)} ids={[i.hex() for i in sids]}")
             if not sids:
-                print(f"RESULT S2.{name}: NOT RUN on this build: INDEX refused and no other way to find the session ID here")
-                return
-            d = req(c.client[1], hdr(DELETE, 0, target=sids[0]))
-            print(f"[{name}] DELETE session on primary: {sname(d['status'])} durable={bool(d['flags'] & 1)}")
+                sids, _ = system_sweep(c.client[1])
+                print(f"[{name}] INDEX refused; neighbour sweep (as PR #286's test) found {len(sids)} system object(s); deleting each")
+                for t in sids:
+                    d = req(c.client[1], hdr(DELETE, 0, target=t))
+                    print(f"[{name}] DELETE {t.hex()}: {sname(d['status'])}")
+            else:
+                d = req(c.client[1], hdr(DELETE, 0, target=sids[0]))
+                print(f"[{name}] DELETE session on primary: {sname(d['status'])} durable={bool(d['flags'] & 1)}")
         time.sleep(0.5)
         c.kill(1)
         c.promote(2)

@@ -1,0 +1,17 @@
+Test project /home/user/cb286
+    Start 11: test_replication
+1/4 Test #11: test_replication .................   Passed   18.12 sec
+    Start 13: test_migrate
+2/4 Test #13: test_migrate .....................   Passed   77.49 sec
+    Start 54: test_fail_closed
+3/4 Test #54: test_fail_closed .................   Passed  234.05 sec
+    Start 68: test_system_objects
+4/4 Test #68: test_system_objects ..............   Passed    1.05 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Label Time Summary:
+slow    = 234.05 sec*proc (1 test)
+
+Total Test time (real) = 330.71 sec
+CTEST_EXIT=0

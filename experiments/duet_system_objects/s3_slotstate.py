@@ -49,9 +49,12 @@ def case(name):
                 st, sids = index_ids(c.client[k], 0x80000002, struct.pack("<H", slot))
                 print(f"[{name}] node {k} INDEX 0x80000002 key=slot: {sname(st)} ids={[i.hex() for i in sids]}")
                 if not sids:
-                    print(f"RESULT S3.{name}: NOT RUN on this build: INDEX refused and no other way to find the slot-state ID here")
-                    return
-                if sids:
+                    sids, _ = system_sweep(c.client[k])
+                    print(f"[{name}] INDEX refused; neighbour sweep (as PR #286's test) found {len(sids)} system object(s); deleting each")
+                    for t in sids:
+                        d = req(c.client[k], hdr(DELETE, 0, target=t))
+                        print(f"[{name}] DELETE {t.hex()}: {sname(d['status'])}")
+                else:
                     d = req(c.client[k], hdr(DELETE, 0, target=sids[0]))
                     print(f"[{name}] node {k} DELETE slot state: {sname(d['status'])}")
             time.sleep(0.3)

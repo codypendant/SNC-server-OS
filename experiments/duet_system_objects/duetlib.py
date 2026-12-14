@@ -129,3 +129,27 @@ def predicted_next_id(oid):
 
 def zero_account_args(email):
     return struct.pack("<qQBB6s64s96s", 0, 1, len(email), 1, b"", email, b"n")
+
+def system_sweep(port, shards=2, span=64, client_base=0x5D0E7):
+    """Find system objects (type < 256) WITHOUT the INDEX verb, the way PR
+    #286's own test does: a sequenced create on each shard's port mints an ID
+    right after that shard's last, then every ID within +-span of it that
+    exists but is not an Account (EXEC get answers E_TYPE_MISMATCH) is a
+    system object. Returns (ids found, the new account IDs). The sweep itself
+    makes one new Session per shard; callers delete whatever it finds."""
+    found, new_ids = [], []
+    for sh in range(shards):
+        body = struct.pack("<QQ", client_base + sh, 1) + zero_account_args(b"sweep")
+        try:
+            r = req(port + sh, hdr(CREATE, ACCOUNT, body, flags=SEQ))
+        except OSError:
+            continue
+        if r["status"] != 0:
+            continue
+        new_ids.append(r["id"])
+        hi, lo = struct.unpack("<QQ", r["id"])
+        for q in range(max(1, lo - span), lo + span):
+            t = struct.pack("<QQ", hi, q)
+            if q != lo and t not in found and req(port + sh, hdr(EXEC, OP_GET_BALANCE, target=t))["status"] == 2:
+                found.append(t)
+    return found, new_ids

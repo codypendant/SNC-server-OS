@@ -31,7 +31,7 @@ fi
 for v in $VARIANTS; do
   wt="$OUT/src-$v"; b="$OUT/build-$v"
   if [ ! -d "$wt" ]; then
-    git -C "$repo" worktree add --detach "$wt" HEAD >/dev/null
+    git -C "$repo" worktree add -q --detach "$wt" HEAD >/dev/null 2>&1
     case $v in
       A) git -C "$wt" apply "$here/poc/0001-poc-refuse-client-delete-of-reserved-types.patch" ;;
       B) git -C "$wt" apply "$here/poc/0002-poc-refuse-client-index-on-reserved-indexes.patch" ;;
@@ -44,7 +44,7 @@ for v in $VARIANTS; do
   r="$OUT/results-$v.txt"
   {
     echo "variant $v; source $(git -C "$wt" rev-parse HEAD) + $(git -C "$wt" diff --stat | tail -1)"
-    for s in s1_session_local s2_session_failover s3_slotstate s4_surface; do
+    for s in s1_session_local s2_session_failover s3_slotstate s4_surface s5_seal_delete; do
       echo "== $s"
       SNC_BUILD="$b" SNC_TESTS="$wt/tests" timeout 900 python3 -I "$here/$s.py" 2>&1 || echo "($s exited $?)"
     done
