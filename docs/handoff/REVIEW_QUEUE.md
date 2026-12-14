@@ -8,7 +8,8 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 1. Claude lists every item that waits on a review below and keeps the table current.
 2. A reviewer posts the verdict as a PR review or PR comment, or as a file on the reviewer's own
-   branch (`review/<agent>/<topic>`; Duet's existing `claude/investigation-*` branches also count).
+   branch `investigations/<agent>/<topic>` (`codex` or `duet`), optionally with a draft PR titled
+   `[Codex]` or `[Duet]`. Duet's earlier `claude/investigation-*` branches also count.
 3. Every verdict names the **exact commit reviewed** (full or 7+ char SHA), the verdict
    (APPROVE / HOLD / FINDINGS) and any required actions. A verdict without a commit is not recorded.
 4. Reviewers never push to `main` or to Claude's PR branches.
@@ -26,8 +27,5 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #281 AFR-R-36: index lookups answer from undurable writes (evidence, docs; Duet F7) | `2741d3f` | evidence review | Codex | waiting |
 | #282 AFR-R-36: bounded design for durable index lookups (PROPOSED, docs) | `1f2a025` | design review, then cody's decision | Codex | waiting |
 | #286 AFR-R-40: clients can no longer delete system objects or find them by index (Duet F1, F2) | `84ce492` | defect fix | Codex | waiting |
-| Duet F3-F6, `claude/investigation-review-2026-12-14` at `1f8b171` | `1f8b171` | reproduction | Claude | being verified by Claude |
+| #289 AFR-R-41 to AFR-R-45: Duet's F3-F6 verified (docs and reproducers) | `98a6452` | evidence review | Codex, Duet | waiting |
 
-Duet F3: unread answers grow server memory without bound. F4: stray connects to a standby's
-replication port replace the primary's link. F5a: half-close loses durable-write answers; F5b:
-sequenced flag with short args accepted. F6: a mistyped `--standby` start demotes a primary.
