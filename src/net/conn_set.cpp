@@ -21,7 +21,6 @@ constexpr u32 kReadChunk = 64u << 10;
 // past kOutHard it is closed. Between them only answers already owed land.
 constexpr std::size_t kOutSoft = 1u << 20;
 constexpr std::size_t kOutHard = 8u << 20;
-constexpr std::size_t kMaxConns = 1024;
 constexpr int kMaxEvents = 64;
 
 [[noreturn]] void die(const char* what) {
@@ -89,11 +88,6 @@ void ConnSet::accept_all() {
   while (true) {
     int fd = ::accept4(listen_fd_, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
     if (fd < 0) return;
-    if (conns_.size() >= kMaxConns) {
-      ::close(fd);
-      ++stats_.refused;
-      continue;
-    }
     int one = 1;
     ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
     auto* c = new Conn;

@@ -2,12 +2,10 @@
 // from this thread with no engine: a client that never reads holds at most
 // the soft bound of queued answers and no longer wakes the loop; owed answers
 // past the hard bound close it; a client that shuts its side still gets every
-// answer; a malformed frame closes a client; past the connection limit new
-// clients are refused.
+// answer; a malformed frame closes a client.
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -248,39 +246,6 @@ void bad_frame(u16 port) {
   ::close(fd);
 }
 
-// Past the connection limit a new client is closed at once.
-void limit(u16 port) {
-  const std::size_t max_conns = 1024;
-  rlimit rl{};
-  CHECK(::getrlimit(RLIMIT_NOFILE, &rl) == 0);
-  if (rl.rlim_cur < 2 * max_conns + 64) {
-    rl.rlim_cur = std::min<rlim_t>(rl.rlim_max, 2 * max_conns + 64);
-    ::setrlimit(RLIMIT_NOFILE, &rl);
-  }
-  if (rl.rlim_cur < 2 * max_conns + 64) {
-    std::puts("test_conn_set: connection limit skipped (RLIMIT_NOFILE)");
-    return;
-  }
-  Server s;
-  net::ConnSet cs("127.0.0.1", port, &Server::on_request, &s);
-  s.cs = &cs;
-  std::vector<int> fds;
-  for (std::size_t i = 0; i < max_conns; ++i) {
-    fds.push_back(dial(port));
-    cs.poll();
-  }
-  spin(cs, 10);
-  CHECK_EQ(cs.stats().accepted, max_conns);
-  int extra = dial(port);
-  CHECK(closed_by_server(cs, extra));
-  CHECK_EQ(cs.stats().refused, 1u);
-  ::close(extra);
-  const auto one = frames(0, 1);
-  CHECK(::send(fds[0], one.data(), one.size(), 0) == static_cast<ssize_t>(one.size()));
-  CHECK_EQ(drain(cs, fds[0], 1).size(), 1u);
-  for (int fd : fds) ::close(fd);
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -291,7 +256,6 @@ int main(int argc, char** argv) {
   if (want("unread_half_closed")) unread(static_cast<u16>(port + 1), true);
   if (want("overflow")) overflow(static_cast<u16>(port + 2));
   if (want("half_closed")) half_closed(static_cast<u16>(port + 3));
-  if (want("limit")) limit(static_cast<u16>(port + 4));
   if (want("bad_frame")) bad_frame(static_cast<u16>(port + 5));
   std::puts("test_conn_set: OK");
   return 0;

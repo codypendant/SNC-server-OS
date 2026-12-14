@@ -56,7 +56,6 @@ class ConnSet {
 
   struct Stats {
     u64 accepted = 0;
-    u64 refused = 0;     // connections past the limit
     u64 overflowed = 0;  // connections closed with too much output unread
     u64 frames_in = 0, frames_out = 0;
     u64 bytes_in = 0, bytes_out = 0;
