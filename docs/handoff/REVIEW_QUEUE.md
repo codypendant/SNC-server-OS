@@ -29,6 +29,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #286 AFR-R-40: clients can no longer delete system objects or find them by index (Duet F1, F2) | `a98fd5d` | defect fix | Codex | APPROVE by Codex and Duet at `84ce492`; later commits file the review and merge main |
 | #293 AFR-R-44: sequenced requests with a short prefix or client_id 0 refused E_BAD_ARGS (Duet F5b) | `cee0ef8` | defect fix | Codex, Duet | waiting |
 | #294 AFR-R-45: a refused `--standby` start no longer demotes a primary's directory (Duet F6) | `569353c` | defect fix | Codex, Duet | waiting |
+| #296 AFR-R-42: a stray connect no longer drops the standby's replication link (Duet F4) | `38b2248` | defect fix | Codex, Duet | waiting |
 
 
 ## Recorded verdicts not tied to a queue row
