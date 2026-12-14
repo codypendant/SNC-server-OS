@@ -146,3 +146,16 @@ recorded, not fixed by this slice. Successful misdirected starts stay by design 
 
 Power loss (no dm-log-writes here); multi-shard and `--control` clusters for R-41 to R-43; whether R-42 floods can
 delay a witness-driven failover.
+
+## Review
+
+Codex APPROVED this PR as a docs and reproducer record at `98a6452` (`docs/handoff/PR289_Codex_Review.md`); no
+implementation is authorized by it. Duet ran the reproducers independently (`investigations/duet/review-pr289` at
+`b55548a`). Obligations for the fix slices, from that review:
+
+- R-41 and R-43 share bounded output and backpressure, with a regression for a half-closed and for a non-reading
+  client; a connection cap alone is not enough.
+- R-42 never replaces a healthy link on an unauthenticated connect, and bounds pending handshakes by count and
+  deadline.
+- R-44 refuses malformed and zero-`client_id` sequenced requests instead of downgrading them.
+- R-45 preflights the non-mutating refusals before demotion and records the remaining post-mutation failure window.
