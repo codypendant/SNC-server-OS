@@ -40,6 +40,12 @@ SL-5, B deleted its object and checkpointed before joining (an issued ID, gone f
     revision 4 gate (same recorded authority): admits
     added rule (every moving ID minted from a block, lease >= 2^32): refuses
     today's engine: stage accepted; the ID at B after the move: OK, balance 100
+P5: the same adopted directories, a slot holding only objects created after adoption
+    two standalone spaces minted the same 8 IDs from their counters (e.g. lease 1 seq 1)
+    both pass N2's founder rule (tracked primary, record 0, no block, own counter below 2^32)
+    revision 4 gate (same recorded authority): admits
+    added rule (every moving ID minted from a block, lease >= 2^32): admits
+    today's engine: stage accepted; the ID at B after the move: OK, balance 100
 P5: both groups minted from the shared authority from creation
     revision 4 gate (same recorded authority): admits
     added rule (every moving ID minted from a block, lease >= 2^32): admits

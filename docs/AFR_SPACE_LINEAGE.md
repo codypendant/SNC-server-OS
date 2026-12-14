@@ -297,18 +297,35 @@ why revision 4 puts the comparison into the Engine and the admin verbs rather th
 
 **Rule N4b (revision 5, Codex SL-5): only IDs minted from lease blocks move.** A slot whose objects include any ID
 with a lease below 2^32 (minted from a directory's own counter, before it held an authority) does not move: the source
-refuses to export it and the destination refuses to stage it, each checking every object of the request before it
-writes anything; the driver aborts the move. The comparison of authorities cannot cover these IDs, because a counter
+refuses to export it and the destination refuses to stage it, each checking the ID of every entry of the request
+(with or without payload, before the payload/no-payload split, `shard.cpp:4194-4230`) before it writes anything; the
+driver aborts the move. A non-final export skips objects not yet durable (`shard.cpp:4064-4066`), so a counter-ID
+object created during copy-ahead is first seen by the final export: the guarantee is a refusal before the seal's
+final export and the final stage, not before every copy-ahead. Objects copied ahead by then are block-minted and stay
+inert (staged, never activated). The source may instead check every live object of the slot, durable or not, at each
+export, which gives the refusal before any copy-ahead. The comparison of authorities cannot cover these IDs, because a counter
 history is not part of the lineage: two directories of different spaces mint the same counter IDs (both counters start
 at 1), and adopting one authority later changes nothing about them.
 
-Why the rule is sufficient for the moving IDs [INF, from `AFR_LEASE_REUSE.md` 7.4 A1, A2]: every ID that can collide
+Why the rule is sufficient for the moving IDs, for directories that took every block under their recorded authority
+[INF, from `AFR_LEASE_REUSE.md` 7.4 A1, A2; it does not cover reuse inside one block after a lost superblock write,
+AFR-G-02, which stays separate]: every ID that can collide
 with a pre-adoption ID is itself a counter ID, below 2^32 (A2: a counter stays below the first block, `engine.cpp:1194-1196`
 and `:1381-1384`; obligation below). An ID at or above 2^32 was minted from a block of the one lineage that N4's
 comparison establishes (a record never changes, IDs reach a directory only by its own mints, replication within its
 space, or earlier moves under the same rules), and that lineage's blocks are disjoint (A1). So an incoming block-minted
 ID collides with no ID the destination holds or ever issued: not its counter IDs (below 2^32), not its own blocks'
 (disjoint), not IDs that arrived by earlier moves (minted once, in another block of the lineage).
+
+Exception (third review of revision 5, UNRESOLVED): a directory from before 7.7 that held blocks of one authority with
+record 0 and was later started on another already adopted the second one today: `take_lease_block` accepts any
+authority for record 0 and checks only the floor (`engine.cpp:2148-2154`), so it records the second authority while
+holding the first one's IDs at or above 2^32. N2 refuses such an adoption once built; directories already adopted
+this way cannot be told apart now (record set, `lease_hi` nonzero). Their block-minted IDs pass N4 and N4b and can
+collide. They are the E10 population (section 7); only an audit or a reseed reaches them.
+
+A move between two spaces of one authority (every `--control` slot move: each group is its own space) is intended;
+uniqueness across them comes from the authority (section 9).
 
 Why it survives restarts and checkpoint reclamation: it needs no record of the directory's history. It is decided by
 the IDs being moved, which the move carries anyway. No durable state records a local-mint history today
@@ -352,6 +369,7 @@ N4b evaluated as predicates; the moves run on today's engine; 3 of 3 runs alike]
 |---|---|---|---|---|
 | A and B, different generated spaces, each minted the same 8 IDs from its counter (acknowledged: OK returned; A's balance 100, B's 200), both adopted one authority, slot X (A's) moved to B | both pass | admits | **refuses** | moved; the ID B acknowledged for its own object now answers with A's object (balance 100) at B |
 | as above, but B deleted those objects and checkpointed before adopting | both pass | admits | **refuses** | moved; B's issued and deleted ID now names A's object |
+| P5: the same adopted directories, a slot of A's holding only objects created after adoption | both pass | admits | admits | moved; the object answers at B as itself |
 | P5: both groups on the authority from creation | n/a | admits | admits | moved; the object answers at B as itself |
 
 Considered and not proposed: seeding the slot digest with the source's authority, so that the final stage's existing
@@ -450,6 +468,7 @@ effect is outside SNC, on clients and records that mix IDs from both: section 9.
 | A lone founder whose adoption write was lost | refused by N2, no peer to reseed from | availability limitation (D2) |
 | Slot moves between nodes of different lineages (Engine API; through `snc_server` only on a coincidence of move records) | open until N4 is implemented; a forged forwarded authority ID or two quorums with one ID still pass N4 | UNRESOLVED until N4 is built and tested; forged IDs and F9 stay outside |
 | A lone primary that never met a standby, after role loss | unchanged (AFR-R-35) | ACCEPTED LIMITATION |
+| Directories that adopted a second authority after holding another's blocks with record 0 (pre-7.7, adopted before N2 exists) | their block IDs pass N4 and N4b; nothing on disk tells them apart | UNRESOLVED; audit or reseed (E10) |
 | IDs minted from a counter before adoption, in an Engine-API cluster built from earlier standalone directories | moves of their slots refused by N4b; the IDs stay where they are, and the join itself can leave one acknowledged ID routed to another group's object (section 4, N4) | moves: closed by N4b when built; join-time aliasing: UNRESOLVED (Engine API; on `snc_server` only through a supplied UUID equal to a map's space, which N1 refuses) |
 | A standalone primary (no lease source), after role-file loss or damage | starts today through the start barrier; under N3 refused, with no supported way back: no durable state tells it from a former standby's directory (section 4, N3) | NEW LIMITATION, needs cody's acceptance (D7); a format change could lift it for new directories (D8, not proposed now) |
 
@@ -635,7 +654,9 @@ removes the check and makes the test fail):
   after the destination deleted those objects and checkpointed. With N4b removed (revision 4's comparison left in
   place): the move completes and the destination's acknowledged ID, and in the second case its deleted issued ID, name
   the source's object (today's engine, `experiments/afr_space_lineage/pre_adoption_move.cpp`). A slot whose objects
-  were all created after adoption moves. A counter within `n` leases of 2^32: the start refused.
+  were all created after adoption moves (shown on today's engine by the same program). The check covers entries
+  without payload (a request with a `have` list) and the final export, including an object created during copy-ahead.
+  A counter within `n` leases of 2^32: the start refused.
 - N-9 **standalone role loss (SL-1, D7):** a standalone primary with objects, its role file removed, and again damaged,
   started without a lease source: refused, the directory byte for byte unchanged and refused again on the next
   start; no role file written. With N3 removed: it starts and writes role `primary` (today's behaviour). Built from
@@ -736,6 +757,14 @@ residual); P5 gains failover-mid-move, N2-adopted vs handshake-recorded groups, 
 | SL-5 (snc_server) | the `--control` space check runs after the start has taken a block; a counter history reaches a `--control` group today through a supplied UUID equal to a map's space | GAP (found while answering) | section 4, N4b; N1 closes the supplied-UUID path; the check moves before start |
 | SL-5 (A2) | a counter within `n` leases of 2^32 mints a lease at or above it | GAP (found while answering) | obligation in section 4, N4b; N-12 |
 | SL-5 (join) | an Engine-API cluster joined by directories with counter IDs can route one acknowledged ID to another group's object without a move | GAP (found while answering, INF) | section 7, UNRESOLVED for the Engine API |
+
+Adversarial pass on N4b (one Claude Sonnet subagent, told to break it; it ran the experiments): a block-minted ID can
+still collide when a pre-7.7 directory that held another authority's blocks with record 0 already adopted the current
+one (BREAK of the sufficiency argument for that population, INF, not run): recorded as an exception and a section 7
+row, UNRESOLVED. Gaps applied: the non-final export skips undurable objects, so the refusal is guaranteed before the
+final export, not every copy-ahead; the check must cover entries without payload; AFR-G-02 stated out of scope; P5's
+"adopted, post-adoption slot" case added to the run. No break found for counter IDs moving or aliasing outside
+export and stage, counters crossing 2^32 (obligation confirmed), seeds, or the `snc_server` claims.
 
 Revision-1 counterexamples and their tests after revision 3: A1/B1 (E3b) N-7 and D7; A2 (E15) N-8 and D5; C1 operator
 misstatement, no test (section 7); C2 N-3; C3 N-4 second start; C5 P2; C6 N-11; C7 N-2 and P3. None was run against

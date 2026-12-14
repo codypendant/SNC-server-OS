@@ -72,7 +72,7 @@ struct Result {
 // cluster members on that authority from creation. `deleted`: B deleted the
 // colliding object and checkpointed before joining (an issued ID, gone from
 // its state). Slot X (group 0, A's) holds the colliding ID; it moves A -> B.
-Result run(bool counter, bool deleted) {
+Result run(bool counter, bool deleted, bool post = false) {
   const std::string da = tmp(), db = tmp();
   std::vector<ObjectID> ids;
   const ClusterMap genesis0 = ClusterMap::make(member(da, 0, true).cluster);
@@ -112,7 +112,14 @@ Result run(bool counter, bool deleted) {
     b.start();
     const ClusterMap genesis = ClusterMap::make(a.cluster().groups);
     ObjectID x;
-    if (counter) {
+    if (counter && post) {  // a slot of A's holding only objects created after adoption
+      std::set<u16> pre;
+      for (const ObjectID& id : ids) pre.insert(slot_of(id));
+      while (x == ObjectID{}) {
+        const ObjectID id = good(a, 0, 100);
+        if (genesis.group_of[slot_of(id)] == 0 && !pre.count(slot_of(id))) x = id;
+      }
+    } else if (counter) {
       for (const ObjectID& id : ids)
         if (genesis.group_of[slot_of(id)] == 0) x = id;
       CHECK(!(x == ObjectID{}));
@@ -195,6 +202,13 @@ int main() {
     expect(r.r4_admits && !r.rule_admits, "revision 4 admits, the added rule refuses");
     expect(r.staged && r.st_after == Status::OK && r.b_after == 100,
            "today the move completes and B's deleted, issued ID names A's object");
+  }
+  std::printf("P5: the same adopted directories, a slot holding only objects created after adoption\n");
+  {
+    const Result r = run(true, false, true);
+    report(r);
+    expect(r.r4_admits && r.rule_admits, "both rules admit a slot of post-adoption objects");
+    expect(r.staged && r.st_after == Status::OK && r.b_after == 100, "the move completes");
   }
   std::printf("P5: both groups minted from the shared authority from creation\n");
   {
