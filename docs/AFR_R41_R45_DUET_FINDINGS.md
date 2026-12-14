@@ -142,6 +142,14 @@ refuse a start that proceeds today), and R-RL-2's order (remove the record, then
 replica record or seed) stays as it is. Failures that come later (listen, storage) still demote; that residue is
 recorded, not fixed by this slice. Successful misdirected starts stay by design under AFR-R-35.
 
+Fix (#294): instead of a copy of the refusals ahead of step 0, the R-RL-2 step itself moved to just before the
+start's first write (the seed fetch, or the superblock commit); nothing before that writes on a standby start, so
+every read-only refusal now runs first. Entering the standby role, the record is not read. Regression
+`test_lease_authority` role_loss T11; `f6_misdirected_standby.py` on the fix: A and C refused with role `primary` and
+the record kept, C restarts as a primary, B and D unchanged, 3 of 3 (`output_r45_fix.txt`). Remaining window: a
+failure after the superblock commit (`--standby` port in use, replay storage errors, a crash after the role write)
+still demotes.
+
 ## Not checked
 
 Power loss (no dm-log-writes here); multi-shard and `--control` clusters for R-41 to R-43; whether R-42 floods can
