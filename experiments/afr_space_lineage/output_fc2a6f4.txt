@@ -1,0 +1,19 @@
+# experiments/afr_space_lineage/run.sh on main fc2a6f42 (engine unchanged; build /tmp/snc-build, Release), 2026-12-14
+SL-1: standalone primary, role file lost (no lease source anywhere)
+    role file removed                  role (missing) tracked 1 record 0 lease_hi 0 next_lease 3 verified-file 0 history-file 1
+    today:          started
+    N3 (emulated):  refused (may hold a standby's records, never verified)
+    role file damaged                  role (damaged) tracked 1 record 0 lease_hi 0 next_lease 3 verified-file 0 history-file 1
+    today:          started
+    N3 (emulated):  refused (may hold a standby's records, never verified)
+E3b: a standby that never met its primary, started standalone (role intact)
+    never-connected standby            role standby   tracked 1 record 0 lease_hi 0 next_lease 1 verified-file 0 history-file 0
+    today:          started
+    N3 (emulated):  refused
+Provenance: what each directory holds after the fault (role file and verified-authority file lost)
+    standalone founder, role lost      role (missing) tracked 1 record 0 lease_hi 0 next_lease 3 verified-file 0 history-file 1
+    verified standby, both files lost  role (missing) tracked 1 record 0 lease_hi 0 next_lease 1 verified-file 0 history-file 1
+    never-connected standby, role lost role (missing) tracked 1 record 0 lease_hi 0 next_lease 1 verified-file 0 history-file 0
+    founder and verified standby alike in role, tracking, record, lease block, verified file, history file: yes
+    today, standalone start: founder started; verified standby started; never-connected standby started
+all expected outcomes held
