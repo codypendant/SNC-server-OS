@@ -4258,5 +4258,6 @@ or source comments.
 -   **Evidence:** `tests/test_system_objects.py` fails on main; 18 mutations caught; repro in
     `experiments/system_object_delete/`. Recorded, not changed: existence oracle, `client_id` takeover (AFR-R-21,
     G-23), `OpCtx::local` accepts system types.
--   **Next action:** Codex review via cody; not merged.
+-   **Review:** Codex APPROVED at `84ce492b` (2026-12-14). Open follow-ups, not started: Duet's S2/S5 as
+    regressions; the reserved-object invariant in the register; `OpCtx::local` for reserved types.
 
