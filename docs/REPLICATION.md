@@ -110,6 +110,14 @@ primary shard i                              standby shard i
   alone, so such a deployment sets the timeout to 0, keeps a replaced
   primary down, or runs a witness. Reads wait for durability by default and stall the same way; a read
   that skips that wait can still be served by such a primary.
+- **Stray connections (AFR-R-42).** A new connection to a standby's
+  replication port replaces its link only once its Hello passes every
+  handshake check, so a primary that reconnects after its old link died
+  takes over, and a port scan or a TCP health check does not drop the live
+  link. A refused Hello is answered and closed; the link stays. Connections
+  still owing a whole Hello are kept at most 4 at a time (the oldest closed
+  first) and for at most 1 s each (`Receiver::kMaxPending`, `kHelloNs`). A
+  forged Hello still takes over (AFR-R-21: the port is unauthenticated).
 
 ## Automatic failover
 

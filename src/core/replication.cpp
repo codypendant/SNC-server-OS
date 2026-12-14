@@ -657,6 +657,7 @@ Receiver::Receiver(const Config& cfg, Apply apply, void* ctx)
 }
 
 Receiver::~Receiver() {
+  for (const Pending& p : pending_) ::close(p.fd);
   if (conn_ >= 0) ::close(conn_);
   if (listen_ >= 0) ::close(listen_);
 }
@@ -704,32 +705,19 @@ bool Receiver::same_authority(u64 id) {
   return true;
 }
 
-bool Receiver::handshake(u64 next_lsn, u32 tail_crc) {
-  Hello h;
-  std::memcpy(&h, in_.data(), sizeof(h));
-  std::memmove(in_.data(), in_.data() + sizeof(h), in_len_ - sizeof(h));
-  in_len_ -= sizeof(h);
-  HelloAck a{};
-  std::memcpy(a.magic, kMagic, 8);
-  a.next_lsn = next_lsn;
-  a.last_crc = tail_crc;
-  if (cfg_.authority) a.lease_authority = cfg_.authority->id;
+u32 Receiver::admit(const Hello& h) {
+  u32 status = 0;
   if (std::memcmp(h.magic, kMagic, 8) != 0 || std::memcmp(h.space_uuid, cfg_.uuid.data(), 16) != 0 ||
       h.shard != cfg_.shard || h.n_shards != cfg_.n_shards || h.slot_crc != cfg_.slot_crc) {
-    a.status = kRefusedSpace;
-    ++stats_.refused;
+    status = kRefusedSpace;
   } else if (h.term < cfg_.term) {
-    a.status = kRefusedTerm;
-    ++stats_.refused;
+    status = kRefusedTerm;
   } else if (fencing_) {
-    a.status = kRefusedSpace;  // not a standby any more
-    ++stats_.refused;
+    status = kRefusedSpace;  // not a standby any more
   } else if (!same_authority(h.lease_authority)) {
-    a.status = kRefusedAuthority;
-    ++stats_.refused;
+    status = kRefusedAuthority;
   } else if (!same_history(h.history)) {
-    a.status = kRefusedHistory;
-    ++stats_.refused;
+    status = kRefusedHistory;
   } else {
     std::lock_guard<std::mutex> g(cfg_.authority->mu);
     if (!cfg_.authority->established) {
@@ -737,28 +725,72 @@ bool Receiver::handshake(u64 next_lsn, u32 tail_crc) {
       cfg_.authority->established = true;
     }
   }
-  const u8* p = reinterpret_cast<const u8*>(&a);
-  out_.insert(out_.end(), p, p + sizeof(a));
-  greeted_ = a.status == 0;
-  acked_ = next_lsn - 1;
-  return greeted_;
+  if (status != 0) ++stats_.refused;
+  return status;
+}
+
+// A connection becomes the link only once its Hello is admitted; until then
+// the current link is left alone, so a stray connect cannot drop it.
+bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
+  bool did = false;
+  for (std::size_t i = 0; i < pending_.size();) {
+    Pending& p = pending_[i];
+    ssize_t r = ::recv(p.fd, p.hello + p.len, sizeof(Hello) - p.len, 0);
+    if (r > 0) {
+      p.len += static_cast<std::size_t>(r);
+      did = true;
+    }
+    const bool gone = r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR);
+    // Another protocol version: its Hello may be shorter than ours.
+    const bool foreign = p.len >= 8 && std::memcmp(p.hello, kMagic, 8) != 0;
+    if (!gone && !foreign && p.len < sizeof(Hello) && now_ns < p.deadline_ns) {
+      ++i;
+      continue;
+    }
+    if (!gone && (foreign || p.len == sizeof(Hello))) {
+      u32 status = kRefusedSpace;
+      if (!foreign) {
+        Hello h;
+        std::memcpy(&h, p.hello, sizeof(h));
+        status = admit(h);
+      } else {
+        ++stats_.refused;
+      }
+      if (status == 0) {
+        drop();
+        conn_ = p.fd;
+        ++stats_.connects;
+        pending_.erase(pending_.begin() + static_cast<long>(i));
+        did = true;
+        continue;
+      }
+      HelloAck a{};
+      std::memcpy(a.magic, kMagic, 8);
+      a.status = status;
+      a.next_lsn = next_lsn;
+      a.last_crc = tail_crc;
+      if (cfg_.authority) a.lease_authority = cfg_.authority->id;
+      write_some(p.fd, reinterpret_cast<const u8*>(&a), sizeof(a));
+    }
+    ::close(p.fd);
+    pending_.erase(pending_.begin() + static_cast<long>(i));
+    did = true;
+  }
+  return did;
 }
 
 bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
-  bool did = false;
-  {
-    // Accept a primary. A new connection replaces the old one: it is a
-    // primary reconnecting after its old link died.
-    int c = ::accept(listen_, nullptr, nullptr);
-    if (c >= 0) {
-      set_nonblock(c);
-      set_nodelay(c);
-      if (conn_ >= 0) drop();
-      conn_ = c;
-      watch(cfg_.epoll_fd, conn_);
-      ++stats_.connects;
-      did = true;
+  bool did = serve_pending(next_lsn, tail_crc, now_ns);
+  for (int c; (c = ::accept(listen_, nullptr, nullptr)) >= 0;) {
+    set_nonblock(c);
+    set_nodelay(c);
+    if (pending_.size() == kMaxPending) {
+      ::close(pending_.front().fd);
+      pending_.erase(pending_.begin());
     }
+    pending_.push_back({c, now_ns + kHelloNs, 0, {}});
+    watch(cfg_.epoll_fd, c);
+    did |= serve_pending(next_lsn, tail_crc, now_ns);
   }
   if (conn_ < 0) return did;
   // Read.
@@ -774,27 +806,20 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
     did = true;
   }
   if (!greeted_) {
-    if (in_len_ >= 8 && std::memcmp(in_.data(), kMagic, 8) != 0) {
-      // Another protocol version: its Hello may be shorter than ours.
-      HelloAck a{};
-      std::memcpy(a.magic, kMagic, 8);
-      a.status = kRefusedSpace;
-      ++stats_.refused;
-      write_some(conn_, reinterpret_cast<const u8*>(&a), sizeof(a));
-      drop();
-      return true;
-    }
-    if (in_len_ < sizeof(Hello)) return did;
     // The answer tells the primary this standby holds everything below
     // next_lsn, and the primary counts that as acknowledged (client OKs,
     // and sync readiness: docs/SYNC_READINESS.md 3). So answer only once
     // every record written here is durable.
     if (durable_lsn + 1 < next_lsn) return true;
-    if (!handshake(next_lsn, tail_crc)) {
-      write_some(conn_, out_.data(), out_.size());
-      drop();
-      return true;
-    }
+    HelloAck a{};
+    std::memcpy(a.magic, kMagic, 8);
+    a.next_lsn = next_lsn;
+    a.last_crc = tail_crc;
+    a.lease_authority = cfg_.authority->id;
+    const u8* p = reinterpret_cast<const u8*>(&a);
+    out_.insert(out_.end(), p, p + sizeof(a));
+    greeted_ = true;
+    acked_ = next_lsn - 1;
   }
   // Apply whole frames only, so an atomic group never splits.
   std::size_t off = 0;
