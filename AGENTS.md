@@ -4243,3 +4243,14 @@ or source comments.
     mutations caught. A three-way review found three majors (fixed, with T6b, T10 and T11 added). ASan/TSan not run yet.
 -   **Next action:** three-way review, CI, then wait for B1 to close. AFR-R-33 is not called fixed before independent
     verification; AFR-D-02 stays open.
+
+### 2026-12-14 UTC --- Claude (Claude Code): AFR-R-36 index lookups answer from undurable writes (evidence, no fix)
+
+-   **Trigger:** cody relayed an outside review ("Claude Duet"); its first finding. Classified **KEEP** for now: docs and
+    experiment only, because every fix decides CORE_CONTRACTS R-5, which is UNDECIDED.
+-   **Found (FACT-RUN, real `snc_server`, power-loss image by `fsfreeze`, 3 of 3 each):** an undurable delete, email
+    change or plain deposit on alice makes `INDEX alice@x` answer no entry; after the crash the index finds her. Root
+    cause: removals take effect at apply, and `index_find` hides any object whose newest state is undurable. The U-7
+    inventory excluded index lookups on the premise that they hide undurable states; that holds for additions only.
+-   **Output:** `docs/AFR_R36_INDEX_DURABILITY.md`, `experiments/index_removal_durability/`.
+-   **Next action:** cody picks A (latest durable state), B (U-7 wait, recommended) or C (document). Then a C++ slice.
