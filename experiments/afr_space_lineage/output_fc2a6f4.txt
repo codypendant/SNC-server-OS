@@ -1,4 +1,4 @@
-# experiments/afr_space_lineage/run.sh on main fc2a6f42 (engine unchanged; build /tmp/snc-build, Release), 2026-12-14
+# experiments/afr_space_lineage/run.sh on main fc2a6f42 (engine unchanged; build /tmp/snc-build, Release), 2026-12-14. Gates are evaluated as predicates; the moves run on today's engine.
 SL-1: standalone primary, role file lost (no lease source anywhere)
     role file removed                  role (missing) tracked 1 record 0 lease_hi 0 next_lease 3 verified-file 0 history-file 1
     today:          started
@@ -16,4 +16,15 @@ Provenance: what each directory holds after the fault (role file and verified-au
     never-connected standby, role lost role (missing) tracked 1 record 0 lease_hi 0 next_lease 1 verified-file 0 history-file 0
     founder and verified standby alike in role, tracking, record, lease block, verified file, history file: yes
     today, standalone start: founder started; verified standby started; never-connected standby started
+all expected outcomes held
+two lineages (a1 and b2, both counters from 2^32), placement callbacks on both
+    lineage recorded: source a1, destination b2
+    revision 3 gate (placement callbacks present): allows the move
+    revision 4 gate (same recorded lineage on both sides): refuses
+    the move on today's engine (no gate): moved; B's next mint into the slot aborted the engine (ObjectID minted twice)
+one lineage (both groups on authority a1): the legitimate move
+    lineage recorded: source a1, destination a1
+    revision 3 gate (placement callbacks present): allows the move
+    revision 4 gate (same recorded lineage on both sides): allows the move
+    the move on today's engine (no gate): moved; B's new IDs in the slot all distinct
 all expected outcomes held
