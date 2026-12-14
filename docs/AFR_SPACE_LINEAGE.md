@@ -2,8 +2,10 @@
 
 Status: **PROPOSED, revision 5**, docs only; Codex APPROVED it FOR DOCUMENTATION MERGE at `7cef58f`
 (2026-12-14 18:54 UTC, `docs/handoff/PR284_Codex_Final_Review.md`) as research and proposed design. The premise is
-ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC, `docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). The merge
-adopts none of D1-D8 (section 10); each needs cody's explicit yes. N1-N4 and N4b are not implemented; SL-5 is closed as
+ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC, `docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). **Owner
+decision 2026-12-14 20:05 UTC (`docs/handoff/SPACE_LINEAGE_D1_D8_Owner_Decision.md`): D1-D7 ACCEPTED as design
+directions, D8 REJECTED for now; nothing frozen or authorized to build.** AFR-R-45 must be fixed before N3 (D7) is
+implemented, and the cluster-admission prerequisite (section 7) stays open. N1-N4 and N4b are not implemented; SL-5 is closed as
 a design finding and implementation conformance is unverified. No engine, witness, wire-protocol or persistent-format implementation is authorized. **RL-B stays
 UNRESOLVED** and **AFR-G-01 stays PARTIAL**. The witness rollback limits and the F9 requirements
 (`docs/PAXOS_BALLOTS.md` 6, 9) are unchanged.
@@ -272,7 +274,12 @@ before it writes anything for the move.
   (`tools/control.h:261-263`; the configured `--lease-authority` must match, L1-C/L1-D), so they record the same
   authority and every comparison passes [FACT-RUN for the Engine API below; for `snc_server` INF, P5].
 - **What it does not cover:** a caller that forwards a forged peer ID is a crafted request (section 7); two quorums
-  with one authority ID (a copied or rolled-back authority, F9) pass the comparison, as they pass 7.7's checks. IDs a
+  with one authority ID (a copied or rolled-back authority, F9) pass the comparison, as they pass 7.7's checks. The
+  peer's authority reaches each side through the driver over the admin port, which has no authentication today
+  (AFR-F-02, AFR-G-40): anyone who can reach that port can assert a matching value, as they can already send `MOVE STAGE`
+  with objects of their choosing. N4 is therefore an identity binding in the sense of AFR-G-64: it stops
+  misconfiguration, not an attacker; against a hostile admin caller it depends on admin-port authentication, which is
+  left to the security spec (Duet, 2026-12-14, recorded after the merge; section 7). IDs a
   directory minted from its own counter before it adopted the authority are covered by rule N4b below, not by the
   comparison.
 - **Why the record cannot change under a move [FACT-SRC, second review of revision 4]:** every primary records its
@@ -471,6 +478,7 @@ effect is outside SNC, on clients and records that mix IDs from both: section 9.
 | Slot moves between nodes of different lineages (Engine API; through `snc_server` only on a coincidence of move records) | open until N4 is implemented; a forged forwarded authority ID or two quorums with one ID still pass N4 | UNRESOLVED until N4 is built and tested; forged IDs and F9 stay outside |
 | A lone primary that never met a standby, after role loss | unchanged (AFR-R-35) | ACCEPTED LIMITATION |
 | Directories that adopted a second authority after holding another's blocks with record 0 (pre-7.7, adopted before N2 exists) | their block IDs pass N4 and N4b; nothing on disk tells them apart | UNRESOLVED; audit or reseed (E10) |
+| N4 and N4b against a hostile admin-port caller | the peer's authority and the moving objects arrive over the unauthenticated admin port; a caller can assert a matching authority | open: depends on admin-port authentication (AFR-F-02, AFR-G-40); N4 is a misconfiguration check (AFR-G-64 sense) until then |
 | Cluster admission of independently founded directories whose historical IDs may overlap (counter IDs, including deleted and checkpoint-reclaimed ones, so live objects alone prove nothing) | N4b covers only the moving objects; it does not solve join-time aliasing | UNRESOLVED. **Implementation prerequisite** (Codex final review): before the complete scheme is built, a fail-closed cluster-admission rule for such directories, or a separate owner decision that limits the supported configuration. Recorded only; not designed here |
 | IDs minted from a counter before adoption, in an Engine-API cluster built from earlier standalone directories | moves of their slots refused by N4b; the IDs stay where they are, and the join itself can leave one acknowledged ID routed to another group's object (section 4, N4) | moves: closed by N4b when built; join-time aliasing: UNRESOLVED (Engine API; on `snc_server` only through a supplied UUID equal to a map's space, which N1 refuses) |
 | A standalone primary (no lease source), after role-file loss or damage | starts today through the start barrier; under N3 refused, with no supported way back: no durable state tells it from a former standby's directory (section 4, N3) | NEW LIMITATION, needs cody's acceptance (D7); a format change could lift it for new directories (D8, not proposed now) |
@@ -562,6 +570,9 @@ clients and to external records.
 
 ## 10. Decisions for cody (each separate, one recommendation each)
 
+Decided 2026-12-14 20:05 UTC by cody: the recommendations below, D1-D7 yes and D8 no, as design directions only
+(`docs/handoff/SPACE_LINEAGE_D1_D8_Owner_Decision.md`); AFR-R-45 (PR #289) must be fixed before N3 is implemented.
+
 Each row is its own owner decision. Accepting or merging this document decides none of them, and none authorizes any
 implementation; a yes to one row is a yes to that row only (Codex SL-2). Rows D1-D6 keep their numbers from revision
 2; revision 3 splits N3 out of D1 into D7, because N3 carries the standalone limitation, and adds D8.
@@ -574,7 +585,7 @@ implementation; a yes to one row is a yes to that row only (Codex SL-2). Rows D1
 | D4 | No authority replacement; a space whose authority lost its majority stays unable to mint until a proof-carrying recovery procedure is separately approved; none proposed (the epoch-prefix idea recorded for later) | recorded as an availability limitation; supersedes 7.7's replacement bullet (section 5) | **Yes** |
 | D5 | Adopt N4 (revision 4): a slot moves only between nodes that record the same lease authority; each side compares the peer's reported authority with its own record before writing anything; a node with no recorded authority takes part in no move; and (N4b, revision 5) only IDs minted from blocks move | two Engine move calls gain an argument; the admin verbs `MOVE SEAL`/`MOVE STAGE` gain a field (driver and nodes upgraded together); legitimate moves under one control quorum unchanged; slots holding objects created before their directory adopted an authority never move | **Yes** |
 | D6 | Point 1 outside `--control`: accept the space's own durable records plus N1-N3 as the binding, instead of an authority-side space registry (a witness-state change that still could not detect a second authority) | the binding stays local; two quorums that never communicate stay undetected (section 6) | **Yes**, with its limits stated in section 4 |
-| D7 | Adopt N3 and **accept the new standalone limitation**: a directory that may hold a standby's records (role `standby`, damaged, or missing and tracked) never starts as a primary without a verified authority, with or without lease blocks; so a standalone primary whose role file is lost or damaged is refused for good | closes E3b; every standalone primary loses today's recovery from role-file loss, including a restore that left out the role file (section 4, N3; section 8) | **Yes, as a research-stage safety choice, with its cost accepted explicitly.** No durable state tells such a directory from a former standby's, and a guess is what SL-1 item 5 excludes. The cost is real, not negligible: one missing or damaged small file (a filesystem fault, an operator's mistake, a backup or restore that skipped it) makes a standalone node's whole data set unservable by SNC, with no repair path, though every object is intact on disk; for a standalone deployment that is an outage that lasts until data is restored from elsewhere. The replicated lone primary already has the same limitation (AFR-R-35) |
+| D7 | Adopt N3 and **accept the new standalone limitation**: a directory that may hold a standby's records (role `standby`, damaged, or missing and tracked) never starts as a primary without a verified authority, with or without lease blocks; so a standalone primary whose role file is lost or damaged is refused for good | closes E3b; every standalone primary loses today's recovery from role-file loss, including a restore that left out the role file (section 4, N3; section 8) | **Yes, as a research-stage safety choice, with its cost accepted explicitly.** No durable state tells such a directory from a former standby's, and a guess is what SL-1 item 5 excludes. The cost is real, not negligible: one missing or damaged small file (a filesystem fault, an operator's mistake, a backup or restore that skipped it) makes a standalone node's whole data set unservable by SNC, with no repair path, though every object is intact on disk; for a standalone deployment that is an outage that lasts until data is restored from elsewhere, and every write acknowledged after that copy is lost to clients although it is durable on disk: a non-crash fault then costs acknowledged data, which LOCAL_DURABLE otherwise keeps. There is no operator override (`--adopt-role primary` covers only untracked legacy directories), and none is proposed. The replicated lone primary already has the same limitation (AFR-R-35) |
 | D8 | A superblock flag "founded as a primary, never a standby" (section 4, N3) that would let a standalone primary created after it ships recover from role-file loss | a persistent-format change (one flag bit); directories created before it keep D7's limitation | **No for now.** Record it; revisit if a standalone deployment needs role-file-loss recovery. It lifts D7 for new directories, but not under a lost superblock write followed by role loss (section 4, N3), so it is not full provenance |
 
 Dependencies (second review): the rows are separate decisions, but some recommendations hold only together.
@@ -768,6 +779,13 @@ row, UNRESOLVED. Gaps applied: the non-final export skips undurable objects, so 
 final export, not every copy-ahead; the check must cover entries without payload; AFR-G-02 stated out of scope; P5's
 "adopted, post-adoption slot" case added to the run. No break found for counter IDs moving or aliasing outside
 export and stage, counters crossing 2^32 (obligation confirmed), seeds, or the `snc_server` claims.
+
+### 12.5 After the merge (Duet, outside reviewer, relayed by cody 2026-12-14 19:05 UTC; judgment, not run; only a summary was available)
+
+| # | Finding | Kind | Disposition |
+|---|---|---|---|
+| Duet 1 | N4's check trusts a value relayed over the unauthenticated admin port | holds (FACT-SRC: the value is forwarded by the driver, `tools/migrate.h:220-259`; no admin authentication, AFR-G-40 ABSENT) | N4 stated as a misconfiguration check (AFR-G-64 sense); section 7 open item; authentication left to the security spec |
+| Duet 2 | D7 costs more than the doc said | holds in part (INF): the doc named the outage, but not that writes acknowledged after the last copy are lost to clients, nor that no operator override exists | D7 row; Duet's own detail not seen |
 
 Revision-1 counterexamples and their tests after revision 3: A1/B1 (E3b) N-7 and D7; A2 (E15) N-8 and D5; C1 operator
 misstatement, no test (section 7); C2 N-3; C3 N-4 second start; C5 P2; C6 N-11; C7 N-2 and P3. None was run against

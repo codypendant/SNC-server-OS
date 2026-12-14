@@ -155,6 +155,11 @@ For meaningful cross-agent work record: - **Date/time (UTC)** -
 Keep entries concise. Detailed reasoning belongs in docs, PRs, commits,
 or source comments.
 
+Three agents now work on the repo: Claude (only agent that pushes to
+`main`), Codex (the OpenAI GPT reviewer) and Claude Duet (outside
+adversarial reviewer). Reviews flow through
+`docs/handoff/REVIEW_QUEUE.md`, which says how to post verdicts.
+
 ## Agent Handoff Log
 
 ### 2026-10-13 --- ChatGPT architecture review
@@ -4261,3 +4266,17 @@ or source comments.
 -   **Review:** Codex APPROVED at `84ce492b` (2026-12-14). Open follow-ups, not started: Duet's S2/S5 as
     regressions; the reserved-object invariant in the register; `OpCtx::local` for reserved types.
 
+### 2026-12-14 UTC --- Claude (Claude Code): AFR-R-41 to AFR-R-45, Duet's five unrouted findings verified
+
+-   **Trigger:** Claude Duet's investigation branch (`claude/investigation-review-2026-12-14`), F3, F4, F5a, F5b, F6.
+    Classified **KEEP** (docs and reproducers only; no engine change).
+-   **Found (real processes, own reproducers, 3 of 3 each at `61e5b3d`):** all five reproduce. R-41 unread answers:
+    bounded per connection (24-28 MB) but not in total, and a shard core spins while they wait. R-42 a bare connect to
+    the replication port drops the primary's link; sync writes stall, no acked write lost. R-43 half-close loses write
+    answers (all applied; Duet's "19 created" was a count timing artifact). R-44 sequenced flag with a short prefix or
+    `client_id` 0 runs unsequenced (resend applies twice). R-45 a refused `--standby` start demotes a primary's
+    directory, also before #279. Rust: R-43, R-44 not shared; one non-reading client stalls the whole Rust server.
+-   **Evidence:** `docs/AFR_R41_R45_DUET_FINDINGS.md`, `experiments/afr_r41_r45/` (`run.sh`, `output_61e5b3d.txt`).
+    One Opus reviewer tried to refute each claim: all reproduced claims hold; it corrected the F6 attribution (AFR-R-35,
+    not D7), showed the F6 pre-check fix leaves later failures (listen) demoting, and found the R-41 CPU spin.
+-   **Next action:** each fix is its own slice (all five recommended as plain defects); none started.
