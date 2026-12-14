@@ -408,7 +408,7 @@ class Shard {
   // A completion held until its LSN is durable (spec C1, D7).
   struct Waiter {
     u64 lsn = 0;
-    enum class Kind : u8 { LOCAL, REMOTE, ERASE } kind = Kind::LOCAL;
+    enum class Kind : u8 { LOCAL, REMOTE, ERASE, GATHER } kind = Kind::LOCAL;
     bool create = false;
     // LOCAL
     Completion done = nullptr;
@@ -421,6 +421,8 @@ class Shard {
     u8* return_args = nullptr;  // request's external args buffer to hand back
     // ERASE
     ObjectID id;
+    // GATHER: this shard's part of an index lookup; the gather slot and
+    // generation in resp.req_id.
   };
 
   static constexpr u16 kNoShard = 0xffff;
@@ -594,8 +596,10 @@ class Shard {
   u8 peer_key_[kMaxIndexKey];
 #endif
   void index_insert(u32 index_id, const u8* key, u32 len, const ObjectID& id);
-  void index_erase(u32 index_id, const u8* key, u32 len, const ObjectID& id);
-  void index_find(u32 index_id, ByteView key, u32 max_results, std::vector<ObjectID>& out) const;
+  void index_erase(u32 index_id, const u8* key, u32 len, const ObjectID& id, u64 lsn);
+  // Returns the LSN the answer must wait for (0: none).
+  u64 index_find(u32 index_id, ByteView key, u32 max_results, std::vector<ObjectID>& out) const;
+  void gather_part_done(u64 req_id, Status st);
   void rebuild_index();
 
   // Completion paths.
@@ -652,6 +656,14 @@ class Shard {
 
   using IndexMap = std::unordered_map<std::string, std::vector<ObjectID>>;
   std::unordered_map<u32, IndexMap> indexes_;
+  // Index entries removed by records not yet durable, in LSN order (AFR-R-36):
+  // a lookup of the key waits for them.
+  struct IndexRemoval {
+    u64 lsn;
+    u32 index_id;
+    std::string key;
+  };
+  std::deque<IndexRemoval> index_removals_;
 
   std::unique_ptr<WalStream> wal_;
   u64 max_lease_seen_ = 0;

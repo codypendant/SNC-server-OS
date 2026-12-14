@@ -4,10 +4,11 @@ index_lookup's semantics, checked on real snc_server processes.
 
   durable  A sync pair whose standby is SIGSTOPped (--replica-timeout-ms 0:
            the primary never continues alone). An account created then is
-           applied but not durable: INDEX on the primary does not show it,
-           while a durable account with the same email is shown. After
-           SIGCONT the create is acknowledged and INDEX shows both. INDEX
-           on the standby answers E_STANDBY.
+           applied but not durable: an INDEX on the primary for its email
+           is not answered until it is (U-7, AFR-R-36). After SIGCONT the
+           create is acknowledged and that INDEX lists it and the durable
+           account with the same email. INDEX on the standby answers
+           E_STANDBY.
   serving  Two replication groups (placement v2), accounts with one shared
            email, many of them in one slot S. Each group's primary answers
            for the slots it serves; together they list every account once.
@@ -80,7 +81,8 @@ def scenario_durable():
         assert st == fc.OK, st
         st, ids = index(p_cli, b"z@x")
         assert st == fc.OK and ids == [first], (st, ids)
-        # Applied but not durable (no standby ack): hidden.
+        # Applied but not durable (no standby ack): a lookup that sees it
+        # waits for the ack (U-7, AFR-R-36).
         sb.signal(signal.SIGSTOP)
         time.sleep(0.2)
         before = unacked(p_adm)
@@ -101,8 +103,15 @@ def scenario_durable():
         # here; after SIGCONT the answer's ID is the one INDEX then lists.)
         during = unacked(p_adm)
         assert during > 0, during
-        st, ids = index(p_cli, b"z@x")
-        assert st == fc.OK and ids == [first], ("an undurable object was listed", st, ids)
+        q = socket.create_connection(("127.0.0.1", p_cli), 5)
+        q.sendall(frame(INDEX, EMAIL_INDEX, struct.pack("<II", 4096, 0) + b"z@x", 7))
+        time.sleep(0.5)
+        q.settimeout(0.2)
+        try:
+            held = q.recv(48)
+        except socket.timeout:
+            held = b""
+        assert held == b"", "a lookup answered from an undurable create"
         sb.signal(signal.SIGCONT)
         s.settimeout(10)
         resp = b""
@@ -112,11 +121,16 @@ def scenario_durable():
         status, = struct.unpack_from("<H", resp, 6)
         second = resp[24:40]
         assert status == fc.OK, status
+        q.settimeout(10)
+        st, body, _ = read_resp(q)
+        q.close()
+        ids = sorted(body[i:i + 16] for i in range(0, len(body), 16))
+        assert st == fc.OK and ids == sorted([first, second]), ("held lookup", st, ids)
         st, ids = index(p_cli, b"z@x")
         assert st == fc.OK and ids == sorted([first, second]), (st, ids)
         st, _ = index(s_cli, b"z@x")
         assert st == E_STANDBY, st
-        return {"undurable_hidden": True, "unacked_while_hidden": during, "after_ack": len(ids), "standby": "E_STANDBY"}
+        return {"undurable_withheld": True, "unacked_while_withheld": during, "after_ack": len(ids), "standby": "E_STANDBY"}
     finally:
         for p in procs:
             p.stop()
