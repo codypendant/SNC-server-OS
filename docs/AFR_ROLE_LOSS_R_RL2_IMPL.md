@@ -1,6 +1,6 @@
-# R-RL-2 implementation (AUTHORIZED, built in PR #279)
+# R-RL-2 implementation (MERGED, PR #279, `04a8a2be`)
 
-Status: **AUTHORIZED and BUILT.** Owner cody, 2026-12-13 23:10 UTC, "Yes." to the coordinator's ask to build R-RL-2
+Status: **MERGED** 2026-12-14 as `04a8a2be` (squash of #279 at `c12a6701`; final-head full suite green). Owner cody, 2026-12-13 23:10 UTC, "Yes." to the coordinator's ask to build R-RL-2
 as one bounded C++ slice per this document plus the power-loss test T11, with three-way adversarial verification,
 final-head CI, recovery and replication tests and sanitizer qualification before any merge; out of scope RL-B, witness
 architecture changes and general disaster-recovery tooling. Built in PR #279; Codex review of `a84e3063`: CONDITIONAL

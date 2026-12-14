@@ -1,4 +1,8 @@
-# Recovering a primary after role-file loss (design, PROPOSED)
+# Recovering a primary after role-file loss (design; R-RL-2 IMPLEMENTED in #279)
+
+Update 2026-12-14: R-RL-2 (section 3) was authorized by cody (2026-12-13 23:10 UTC) and merged in PR #279 as
+`04a8a2be`; see `docs/AFR_ROLE_LOSS_R_RL2_IMPL.md`. RL-B stays UNRESOLVED and AFR-G-01 PARTIAL. The text below is the
+design as approved.
 
 Status: **PROPOSED, revision 3**, docs and test code only. Nothing here is accepted, and no engine code is
 authorized, until Codex reviews it and cody says yes. No wire change, no on-disk format change, no new mode or flag.
