@@ -1,0 +1,71 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a6ae1a20..6c7aa953 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -58,7 +58,7 @@ if(SNC_SEASTAR)
+ endif()
+ 
+ enable_testing()
+-foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runtime test_execute test_persistence test_crash test_net test_transfer test_replication test_cluster test_migrate test_resend_refusals test_proof test_placement test_stage_chain test_gauges test_s1_admission test_s2_pacing test_s3_writeback test_lifecycle test_s4_sync_tokens test_admin_loop test_wal_capacity test_intake test_xnode test_io_yield test_create_ids test_lease_authority test_afr_r33 test_u7)
++foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runtime test_execute test_persistence test_crash test_net test_transfer test_replication test_cluster test_migrate test_resend_refusals test_proof test_placement test_stage_chain test_gauges test_s1_admission test_s2_pacing test_s3_writeback test_lifecycle test_s4_sync_tokens test_admin_loop test_wal_capacity test_intake test_xnode test_io_yield test_create_ids test_lease_authority test_afr_r33 test_u7 test_qa36a)
+   add_executable(${t} tests/${t}.cpp)
+   target_link_libraries(${t} PRIVATE snc_core)
+   add_test(NAME ${t} COMMAND ${t})
+diff --git a/tests/test_u7.cpp b/tests/test_u7.cpp
+index dda6b60f..4c98005c 100644
+--- a/tests/test_u7.cpp
++++ b/tests/test_u7.cpp
+@@ -793,6 +793,44 @@ void test_index_lookups() {
+   CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+   std::printf("U11 index lookups wait for the undurable changes they saw\n");
+ }
++
++void test_qa_more() {
++  for (int c : {0, 1}) {
++    const std::string dir = temp_dir();
++    Engine eng(config(dir, 2));
++    eng.start();
++    const ObjectID a = account_with(eng, "alice@x", 0);
++    Probes p;
++    Lookups l;
++    Engine::debug_hold_wal(0, true);
++    u32 m1 = 0, m2 = 0;
++    on_shard(eng, [&] {
++      if (c == 0) { m1 = set_email(p, a, "bob@x"); m2 = set_email(p, a, "alice@x"); }
++      if (c == 1) {
++        m1 = del(p, a, opts());
++        CreateArgs ca{};
++        ca.created_ns = 1;
++        ca.email_len = 7;
++        std::memcpy(ca.email, "alice@x", 7);
++        void* ctx = p.next();
++        create(kTypeId, ByteView(&ca, sizeof(ca)), {}, &Probes::cb, ctx);
++        m2 = static_cast<u32>(p.r.size() - 1);
++      }
++    });
++    std::vector<u32> held;
++    for (u16 s : {u16{0}, u16{1}}) on_shard(eng, [&] { held.push_back(l.ask("alice@x")); if (c == 0) held.push_back(l.ask("bob@x")); }, s);
++    ::usleep(200 * 1000);
++    for (u32 i : held) if (l.answered(i)) { std::fprintf(stderr, "QA case %d lookup %u answered early (ids=%zu)\n", c, i, l.at(i).ids.size()); CHECK(false); }
++    Engine::debug_hold_wal(0, false);
++    p.wait_all();
++    (void)m1; (void)m2;
++    for (u32 i : held) CHECK_EQ(l.at(i).s, Status::OK);
++    std::printf("QA case %d: alice ids=%zu\n", c, l.at(held[0]).ids.size());
++    eng.stop();
++    CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
++  }
++  std::printf("QA A->B->A and delete+recreate wait\n");
++}
+ }  // namespace
+ 
+ int main(int argc, char** argv) {
+@@ -803,7 +841,7 @@ int main(int argc, char** argv) {
+       {"U4", test_peer},          {"U5", test_tombstone_and_pre_state},
+       {"U6", test_after_restart}, {"U7", test_type_and_followup_errors},
+       {"U8", test_exchange_gate}, {"U9", test_forwarded},
+-      {"U10", test_fenced_waiters}, {"U11", test_index_lookups},
++      {"U10", test_fenced_waiters}, {"U11", test_index_lookups}, {"QA", test_qa_more},
+   };
+   for (const auto& [name, fn] : tests) {
+     bool run = argc == 1;
