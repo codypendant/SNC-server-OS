@@ -4249,6 +4249,23 @@ adversarial reviewer). Reviews flow through
 -   **Next action:** three-way review, CI, then wait for B1 to close. AFR-R-33 is not called fixed before independent
     verification; AFR-D-02 stays open.
 
+### 2026-12-14 UTC --- Claude (Claude Code): AFR-R-40, clients deleting system objects
+
+-   **Trigger:** Claude Duet's outside review (cody, 2026-12-14). Classified **KEEP** (a defect fix; no wire, format,
+    replication or contract change).
+-   **Found (reproduced 3 of 3 each at `fc2a6f42`, real `snc_server`):** `run_delete` had no type check, so a client
+    DELETE of its `System.Session` made a resent sequenced deposit apply twice (kept across restart), and of a
+    destination's `System.SlotState` left a moved slot unserved after restart. IDs come from INDEX on the system
+    indexes or from probing IDs next to a known one (lease + sequence). EXEC, CREATE, follow-ups and MULTI could not
+    reach them (three-way review, probes run). Rust has no system objects.
+-   **Fix:** a client delete of `type_id < 256` answers `E_UNKNOWN_OP` (after the lookup, waits per U-7; session expiry
+    stays internal); `index_lookup` of a system index answers `E_BAD_ARGS`. Not retroactive.
+-   **Evidence:** `tests/test_system_objects.py` fails on main; 18 mutations caught; repro in
+    `experiments/system_object_delete/`. Recorded, not changed: existence oracle, `client_id` takeover (AFR-R-21,
+    G-23), `OpCtx::local` accepts system types.
+-   **Review:** Codex APPROVED at `84ce492b` (2026-12-14). Open follow-ups, not started: Duet's S2/S5 as
+    regressions; the reserved-object invariant in the register; `OpCtx::local` for reserved types.
+
 ### 2026-12-14 UTC --- Claude (Claude Code): AFR-R-41 to AFR-R-45, Duet's five unrouted findings verified
 
 -   **Trigger:** Claude Duet's investigation branch (`claude/investigation-review-2026-12-14`), F3, F4, F5a, F5b, F6.
