@@ -147,8 +147,11 @@ bool ConnSet::read_conn(Conn* c) {
     stats_.bytes_in += static_cast<u64>(n);
     c->in_len += static_cast<std::size_t>(n);
   }
+  hold(c);
   run(c);
-  settle(c);
+  const bool open = !c->closed;
+  release(c);
+  if (open) settle(c);
   return true;
 }
 

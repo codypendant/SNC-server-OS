@@ -2,7 +2,8 @@
 // from this thread with no engine: a client that never reads holds at most
 // the soft bound of queued answers and no longer wakes the loop; owed answers
 // past the hard bound close it; a client that shuts its side still gets every
-// answer; past the connection limit new clients are refused.
+// answer; a malformed frame closes a client; past the connection limit new
+// clients are refused.
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -234,6 +235,19 @@ void half_closed(u16 port) {
   ::close(fd);
 }
 
+// A frame shorter than a header closes the connection (under ASan: without
+// touching it after it is freed).
+void bad_frame(u16 port) {
+  Server s;
+  net::ConnSet cs("127.0.0.1", port, &Server::on_request, &s);
+  s.cs = &cs;
+  int fd = dial(port);
+  u32 junk[4] = {8, 0, 0, 0};
+  CHECK(::send(fd, junk, sizeof(junk), 0) == sizeof(junk));
+  CHECK(closed_by_server(cs, fd));
+  ::close(fd);
+}
+
 // Past the connection limit a new client is closed at once.
 void limit(u16 port) {
   const std::size_t max_conns = 1024;
@@ -270,7 +284,7 @@ void limit(u16 port) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const u16 port = test::free_ports(26000, 32000, 5);
+  const u16 port = test::free_ports(26000, 32000, 6);
   const std::string only = argc > 1 ? argv[1] : "";
   auto want = [&](const char* name) { return only.empty() || only == name; };
   if (want("unread")) unread(port, false);
@@ -278,6 +292,7 @@ int main(int argc, char** argv) {
   if (want("overflow")) overflow(static_cast<u16>(port + 2));
   if (want("half_closed")) half_closed(static_cast<u16>(port + 3));
   if (want("limit")) limit(static_cast<u16>(port + 4));
+  if (want("bad_frame")) bad_frame(static_cast<u16>(port + 5));
   std::puts("test_conn_set: OK");
   return 0;
 }
