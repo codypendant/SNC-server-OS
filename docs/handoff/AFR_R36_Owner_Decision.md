@@ -88,3 +88,15 @@ cody, 2026-12-15 03:38:31 UTC (verbatim): "Yeah, that works."
 | Item | Status |
 |---|---|
 | The gather charge at 381ffd3d under the D6 refinement | ACCEPTED (resolves Duet's UNRESOLVED item) |
+
+## #317: R-5 / AFR-G-29 contract wording
+
+The coordinator asked cody in the project chat (2026-12-15 04:40:49 UTC) for a yes on PR #317's contract wording, after Codex and Duet approved head `74bb14d`.
+
+cody, 2026-12-15 05:21:50 UTC (verbatim): "Yes."
+
+#317 merged as `a548f10` at 05:22 UTC. Duet, which did not see that message, asked cody separately and recorded his answer at 15:43:06 UTC (verbatim): "Yes, I approved it" (`investigations/duet/review-r41-r45-fixes` `c15be4b`).
+
+| Item | Status |
+|---|---|
+| R-5 / AFR-G-29 wording as merged in #317 (per-shard observation and durability waits, wire INDEX, no IDs on non-OK; AFR-G-29 PARTIAL for standby reads) | ACCEPTED |
