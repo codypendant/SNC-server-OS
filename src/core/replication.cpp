@@ -47,7 +47,7 @@ void set_nodelay(int fd) {
 long write_some(int fd, const u8* p, std::size_t n) {
   std::size_t done = 0;
   while (done < n) {
-    ssize_t w = ::send(fd, p + done, n - done, MSG_NOSIGNAL);
+    ssize_t w = tls::send(fd, p + done, n - done);
     if (w > 0) {
       done += static_cast<std::size_t>(w);
       continue;
@@ -90,7 +90,8 @@ Sender::Sender(const Config& cfg) : cfg_(cfg), next_expected_(cfg.start_lsn) {
 
 Sender::~Sender() {
   stop_disk();
-  if (fd_ >= 0) ::close(fd_);
+  if (job_) tls::drop(job_);
+  else if (fd_ >= 0) tls::close(fd_);
 }
 
 // ---- Catch-up from WAL files ----------------------------------------------------
@@ -357,7 +358,8 @@ void Sender::close_link(u64 now_ns) {
   stop_disk();
   owed_ = 0;
   link_acked_ = 0;
-  if (fd_ >= 0) ::close(fd_);
+  if (job_) tls::drop(job_);
+  else if (fd_ >= 0) tls::close(fd_);
   fd_ = -1;
   if (state_ == State::LIVE) down_since_ = now_ns;
   state_ = State::DOWN;
@@ -381,6 +383,13 @@ void Sender::start_connect(u64 now_ns) {
     retry_at_ = now_ns + kRetryNs;
     return;
   }
+  ip_ = reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr.s_addr;
+  if (!tls::may_dial(ip_)) {
+    ::freeaddrinfo(res);
+    tls::log_refusal("replication", ip_, "plaintext mode dials loopback only");
+    retry_at_ = now_ns + 10 * kRetryNs;
+    return;
+  }
   fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
   set_nonblock(fd_);
   set_nodelay(fd_);
@@ -390,8 +399,13 @@ void Sender::start_connect(u64 now_ns) {
     close_link(now_ns);
     return;
   }
-  state_ = State::CONNECTING;
-  watch(cfg_.epoll_fd, fd_);
+  if (tls::on()) {
+    job_ = tls::connect(fd_, tls::Chan::REPL, cfg_.name, 1000);
+    state_ = State::TLS;
+  } else {
+    state_ = State::CONNECTING;
+    watch(cfg_.epoll_fd, fd_);
+  }
   hello_off_ = 0;
   ++stats_.connects;
 }
@@ -465,7 +479,7 @@ void Sender::position_at(u64 next_lsn, u32 tail_crc, u64 now_ns) {
 bool Sender::read_acks(u64 now_ns) {
   bool advanced = false;
   while (true) {
-    ssize_t r = ::recv(fd_, in_ + in_len_, sizeof(in_) - in_len_, 0);
+    ssize_t r = tls::recv(fd_, in_ + in_len_, sizeof(in_) - in_len_);
     if (r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
       close_link(now_ns);
       return advanced;
@@ -547,6 +561,19 @@ bool Sender::poll(u64 now_ns) {
   switch (state_) {
     case State::DOWN:
       if (now_ns >= retry_at_) start_connect(now_ns);
+      return false;
+    case State::TLS:
+      if (job_->state() == tls::Job::RUNNING) return false;
+      if (job_->state() != tls::Job::OK) {
+        tls::log_refusal("replication", ip_, job_->why());
+        job_.reset();  // the handshake thread closed it
+        fd_ = -1;
+        close_link(now_ns);
+        return false;
+      }
+      job_.reset();
+      watch(cfg_.epoll_fd, fd_);
+      state_ = State::CONNECTING;
       return false;
     case State::CONNECTING: {
       // Connected once the Hello can be written.
@@ -657,13 +684,18 @@ Receiver::Receiver(const Config& cfg, Apply apply, void* ctx)
 }
 
 Receiver::~Receiver() {
-  for (const Pending& p : pending_) ::close(p.fd);
-  if (conn_ >= 0) ::close(conn_);
+  for (Pending& p : pending_) close_pending(p);
+  if (conn_ >= 0) tls::close(conn_);
   if (listen_ >= 0) ::close(listen_);
 }
 
+void Receiver::close_pending(Pending& p) {
+  if (p.job) tls::drop(p.job);
+  else tls::close(p.fd);
+}
+
 void Receiver::drop() {
-  if (conn_ >= 0) ::close(conn_);
+  if (conn_ >= 0) tls::close(conn_);
   conn_ = -1;
   greeted_ = false;
   in_len_ = 0;
@@ -735,7 +767,23 @@ bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
   bool did = false;
   for (std::size_t i = 0; i < pending_.size();) {
     Pending& p = pending_[i];
-    ssize_t r = ::recv(p.fd, p.hello + p.len, sizeof(Hello) - p.len, 0);
+    if (p.job) {
+      const tls::Job::State st = p.job->state();
+      if (st == tls::Job::RUNNING && now_ns < p.deadline_ns) {
+        ++i;
+        continue;
+      }
+      if (st != tls::Job::OK) {
+        tls::log_refusal("replication", p.addr, st == tls::Job::RUNNING ? "handshake deadline" : p.job->why());
+        close_pending(p);
+        pending_.erase(pending_.begin() + static_cast<long>(i));
+        continue;
+      }
+      p.name = p.job->peer().name;
+      p.job.reset();
+      watch(cfg_.epoll_fd, p.fd);
+    }
+    ssize_t r = tls::recv(p.fd, p.hello + p.len, sizeof(Hello) - p.len);
     if (r > 0) {
       p.len += static_cast<std::size_t>(r);
       did = true;
@@ -758,6 +806,10 @@ bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
       }
       if (status == 0) {
         drop();
+        char from[INET_ADDRSTRLEN] = {};
+        ::inet_ntop(AF_INET, &p.addr, from, sizeof(from));
+        std::fprintf(stderr, "snc: standby shard %u: replication link from %s\n", cfg_.shard,
+                     tls::on() ? p.name.c_str() : from);
         conn_ = p.fd;
         ++stats_.connects;
         pending_.erase(pending_.begin() + static_cast<long>(i));
@@ -772,7 +824,7 @@ bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
       if (cfg_.authority) a.lease_authority = cfg_.authority->id;
       write_some(p.fd, reinterpret_cast<const u8*>(&a), sizeof(a));
     }
-    ::close(p.fd);
+    close_pending(p);
     pending_.erase(pending_.begin() + static_cast<long>(i));
     did = true;
   }
@@ -789,27 +841,22 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
     set_nodelay(c);
     const u32 addr = peer.sin_addr.s_addr;
     if (pending_.size() == kMaxPending) {
-      std::size_t victim = 0, most = 0;
-      for (std::size_t i = 0; i < pending_.size(); ++i) {
-        std::size_t n = addr == pending_[i].addr;
-        for (const Pending& q : pending_) n += q.addr == pending_[i].addr;
-        if (n > most) {
-          most = n;
-          victim = i;
-        }
-      }
-      ::close(pending_[victim].fd);
+      std::vector<tls::Pending> v;
+      for (const Pending& q : pending_) v.push_back({q.addr, q.job ? q.job->heard() : tls::on() || q.len > 0});
+      const std::size_t victim = tls::victim(v, addr);
+      close_pending(pending_[victim]);
       pending_.erase(pending_.begin() + static_cast<long>(victim));
     }
-    pending_.push_back({c, addr, now_ns + kHelloNs, 0, {}});
-    watch(cfg_.epoll_fd, c);
+    pending_.push_back({c, addr, now_ns + kHelloNs, 0, {}, nullptr, {}});
+    if (tls::on()) pending_.back().job = tls::accept(c, tls::Chan::REPL, tls::MEMBER, 1000);
+    else watch(cfg_.epoll_fd, c);
     did |= serve_pending(next_lsn, tail_crc, now_ns);
   }
   if (conn_ < 0) return did;
   // Read.
   while (true) {
     if (in_len_ == in_.size()) in_.resize(in_.size() * 2);
-    ssize_t r = ::recv(conn_, in_.data() + in_len_, in_.size() - in_len_, 0);
+    ssize_t r = tls::recv(conn_, in_.data() + in_len_, in_.size() - in_len_);
     if (r == 0 || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
       drop();
       return true;

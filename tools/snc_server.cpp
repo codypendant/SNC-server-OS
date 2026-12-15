@@ -22,6 +22,7 @@
 //                   [--rejoin STANDBY_PORT,PEER_HOST:ADMIN,PEER_HOST:SEED]
 //                   [--cluster GROUP,GROUP,... --group G [--member M]]
 //                   [--control HOST:PORT,... --node-id N] [--leases HOST:PORT,...] [--lease-authority ID]
+//                   [--tls-dir DIR --cluster-name NAME] [--versions]
 //
 // --move-units (docs/MIGRATION_STAGING.md 18): a stage request for a slot
 // moving here runs as a chain of shard tasks of about --move-unit-us
@@ -70,9 +71,15 @@
 // with NAME, also their balances, written to NAME inside --audit-dir only.
 // Listeners (docs/LISTENER_EXPOSURE.md): every one this process opens (client
 // data ports, admin, seed, node links, and the standby's replication ports
-// unless --standby-host says otherwise) binds --host, 127.0.0.1 by default;
-// --host 0.0.0.0 is every interface. None authenticates its peer. A cluster
-// member whose map address is not loopback must be given --host.
+// unless --standby-host says otherwise) binds --host, 127.0.0.1 by default.
+// A cluster member whose map address is not loopback must be given --host.
+// Port authentication (docs/PORT_AUTHENTICATION_DESIGN.md, slice S1):
+// without --tls-dir every bind and dial is loopback only. With --tls-dir
+// (ca.pem, cert.pem, key.pem of a member) and --cluster-name, replication,
+// seed, node links and witness dials are mutual TLS 1.3; each dialed peer is
+// NAME@HOST:PORT (--replica-of, --seed-from, --witness, --leases, --control).
+// Channels S1 does not cover are off: no client listener, and --port,
+// --admin-port and --rejoin refuse start.
 // Automatic failover (snc_witness): --admin-port answers HEALTH, STATUS and
 // PROMOTE lines (role p primary with a replication sender, n primary
 // without one, s standby, f fenced: a newer primary exists, and this node
@@ -388,6 +395,9 @@ int main(int argc, char** argv) {
   long long node_id = -1;
   bool debug_admin = false;  // DEBUG STALL on the admin port (tests only)
   bool admin_keep = true;    // --no-keep: no kept admin connections
+  std::string tls_dir, cluster_name;
+  bool port_given = false;
+  std::vector<std::string> witness_names, lease_names, control_names;
   for (int i = 1; i < argc; ++i) {
     std::string k = argv[i];
     auto val = [&] {
@@ -410,7 +420,16 @@ int main(int argc, char** argv) {
     }
     else if (k == "--cpus") cfg.runtime.cpus = parse_cpus(val());
     else if (k == "--host") ncfg.host = val();
-    else if (k == "--port") ncfg.base_port = static_cast<u16>(std::atoi(val()));
+    else if (k == "--port") {
+      ncfg.base_port = static_cast<u16>(std::atoi(val()));
+      port_given = true;
+    }
+    else if (k == "--tls-dir") tls_dir = val();
+    else if (k == "--cluster-name") cluster_name = val();
+    else if (k == "--versions") {
+      std::printf("%s\n", tls::library().c_str());
+      return 0;
+    }
     else if (k == "--objects") cfg.expected_objects = std::strtoull(val(), nullptr, 10);
     else if (k == "--data-dir") cfg.data_dir = val();
     else if (k == "--group-commit-us") cfg.group_commit_us = static_cast<u32>(std::atoi(val()));
@@ -418,9 +437,10 @@ int main(int argc, char** argv) {
     else if (k == "--spin") cfg.runtime.spin_forever = true;
     else if (k == "--replica-of") {
       std::string v = val();
+      cfg.replica_name = tls::split_name(v);
       auto colon = v.rfind(':');
       if (colon == std::string::npos) {
-        std::fprintf(stderr, "--replica-of takes HOST:PORT\n");
+        std::fprintf(stderr, "--replica-of takes [NAME@]HOST:PORT\n");
         return 2;
       }
       cfg.replica_host = v.substr(0, colon);
@@ -438,7 +458,10 @@ int main(int argc, char** argv) {
     }
     else if (k == "--audit-dir") audit_dir_path = val();
     else if (k == "--seed-port") cfg.seed_port = static_cast<u16>(std::atoi(val()));
-    else if (k == "--seed-from") cfg.seed_from = val();
+    else if (k == "--seed-from") {
+      cfg.seed_from = val();
+      cfg.seed_from_name = tls::split_name(cfg.seed_from);
+    }
     else if (k == "--cluster") {
       // A malformed list is a configuration error: exit 2 with the reason,
       // not an uncaught exception (D4, docs/STARTUP_ERRORS_D4.md).
@@ -471,8 +494,8 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "snc: --links-generation-min %llu: the links generation is raised to at least this\n", n);
     }
     else if (k == "--control") {
-      if (!control::parse_members(val(), control_members)) {
-        std::fprintf(stderr, "--control takes HOST:PORT[,HOST:PORT...]\n");
+      if (!control::parse_members(val(), control_members, &control_names)) {
+        std::fprintf(stderr, "--control takes [NAME@]HOST:PORT[,...]\n");
         return 2;
       }
     }
@@ -625,16 +648,10 @@ int main(int argc, char** argv) {
       }
     }
     else if (k == "--witness" || k == "--leases") {
-      std::istringstream in(val());
-      std::string hp, h;
-      unsigned p = 0;
       auto& to = k == "--witness" ? witnesses : lease_members;
-      while (std::getline(in, hp, ',')) {
-        if (!ha::parse_hostport(hp, h, p)) {
-          std::fprintf(stderr, "%s takes HOST:PORT[,HOST:PORT...]\n", k.c_str());
-          return 2;
-        }
-        to.emplace_back(h, p);
+      if (!control::parse_members(val(), to, k == "--witness" ? &witness_names : &lease_names)) {
+        std::fprintf(stderr, "%s takes [NAME@]HOST:PORT[,...]\n", k.c_str());
+        return 2;
       }
       if (k == "--witness") cfg.replica_degrade_gated = true;
     }
@@ -685,6 +702,42 @@ int main(int argc, char** argv) {
   if ((cfg.debug_barrier_crash || cfg.debug_barrier_hold_ms) && !debug_admin) {
     std::fprintf(stderr, "--debug-barrier is for tests: it needs --debug-admin\n");
     return 2;
+  }
+  if (tls_dir.empty() != cluster_name.empty()) {
+    std::fprintf(stderr, "snc_server: --tls-dir and --cluster-name go together\n");
+    return 2;
+  }
+  if (!tls_dir.empty()) {
+    const std::string why = tls::init(tls_dir, cluster_name, tls::MEMBER);
+    if (!why.empty()) {
+      std::fprintf(stderr, "snc_server: --tls-dir %s: %s\n", tls_dir.c_str(), why.c_str());
+      return 2;
+    }
+    const char* off = port_given ? "--port (the client port)"
+                      : admin_port != 0 ? "--admin-port"
+                      : rejoin_port != 0 ? "--rejoin (it dials an admin port)"
+                                         : nullptr;
+    if (off != nullptr) {
+      std::fprintf(stderr, "snc_server: %s is not authenticated yet, so TLS mode refuses it "
+                           "(docs/PORT_AUTHENTICATION_DESIGN.md 5.7)\n", off);
+      return 2;
+    }
+    const bool standby_source = cfg.standby && !cfg.seed_from.empty();
+    if ((!cfg.replica_host.empty() && cfg.replica_name.empty()) || (standby_source && cfg.seed_from_name.empty())) {
+      std::fprintf(stderr, "snc_server: in TLS mode --replica-of and --seed-from are NAME@HOST:PORT\n");
+      return 2;
+    }
+    std::printf("tls: %s as %s, certificate valid %ld more days, %s\n", cluster_name.c_str(), tls::own_name().c_str(),
+                tls::cert_days(), tls::library().c_str());
+    std::fflush(stdout);
+  }
+  for (const auto* m : {&witnesses, &lease_members, &control_members}) {
+    const auto& names = m == &witnesses ? witness_names : m == &lease_members ? lease_names : control_names;
+    const std::string why = control::bind_members(*m, names);
+    if (!why.empty()) {
+      std::fprintf(stderr, "snc_server: %s\n", why.c_str());
+      return 2;
+    }
   }
   account::register_type();
 
@@ -813,11 +866,10 @@ int main(int argc, char** argv) {
 
   // Listen address (docs/LISTENER_EXPOSURE.md, AFR-S-2). One IPv4 address,
   // --host, for every listener; the standby's replication ports take
-  // --standby-host when it is given. Loopback unless the operator says
-  // otherwise; nothing authenticates a peer, so 0.0.0.0 or a LAN address is
-  // a deliberate choice. A cluster member whose map address (the one other
-  // nodes and clients dial) is not loopback, left on loopback, would start
-  // and then be unreachable: refused here instead, with the fix.
+  // --standby-host when it is given. Off loopback only in TLS mode. A
+  // cluster member whose map address (the one other nodes and clients dial)
+  // is not loopback, left on loopback, would start and then be unreachable:
+  // refused here instead, with the fix.
   if (!ha::valid_listen_host(ncfg.host)) {
     std::fprintf(stderr, "snc_server: --host %s is not an IPv4 address (0.0.0.0 is every interface)\n",
                  ncfg.host.c_str());
@@ -827,6 +879,25 @@ int main(int argc, char** argv) {
   if (!ha::valid_listen_host(cfg.standby_host)) {
     std::fprintf(stderr, "snc_server: --standby-host %s is not an IPv4 address\n", cfg.standby_host.c_str());
     return 2;
+  }
+  for (const std::string* h : {&ncfg.host, &cfg.standby_host}) {
+    in_addr a{};
+    ::inet_pton(AF_INET, h->c_str(), &a);
+    if (!tls::on() && !tls::loopback(a.s_addr)) {
+      std::fprintf(stderr, "snc_server: binding %s needs --tls-dir: without it every listener is loopback only "
+                           "(docs/PORT_AUTHENTICATION_DESIGN.md 5.1)\n", h->c_str());
+      return 2;
+    }
+  }
+  if (tls::on()) {
+    for (const ClusterGroup& g : cfg.cluster) {
+      for (const ClusterMember& m : g.members) {
+        if (m.name.empty()) {
+          std::fprintf(stderr, "snc_server: in TLS mode every --cluster member is NAME@HOST:...\n");
+          return 2;
+        }
+      }
+    }
   }
   cfg.listen_host = ncfg.host;
   if (!cfg.cluster.empty()) {
@@ -838,7 +909,7 @@ int main(int argc, char** argv) {
     if (ha::resolve_ipv4_text(mine, ip) && !ha::bind_serves(ncfg.host, ip)) {
       std::fprintf(stderr, "snc_server: %s names this node (group %u member %u) at %s%s, but its listeners bind "
                            "%s: nothing would answer there. Pass --host %s (or --host 0.0.0.0 for every "
-                           "interface); no listener authenticates its peer (docs/LISTENER_EXPOSURE.md)\n",
+                           "interface), with --tls-dir off loopback (docs/LISTENER_EXPOSURE.md)\n",
                    control_members.empty() ? "--cluster" : "the placement map", cfg.group_id, cfg.member,
                    mine.c_str(), ip != mine ? (" = " + ip).c_str() : "", ncfg.host.c_str(), ip.c_str());
       return 2;
@@ -868,8 +939,8 @@ int main(int argc, char** argv) {
     }
     if (!why.empty()) {
       std::fprintf(stderr, "snc_server: %s on another machine, but every listener binds %s: it could not "
-                           "reach this node. Pass --host with this machine's address (or --host 0.0.0.0); no "
-                           "listener authenticates its peer (docs/LISTENER_EXPOSURE.md)\n",
+                           "reach this node. Pass --host with this machine's address (or --host 0.0.0.0) and "
+                           "--tls-dir (docs/LISTENER_EXPOSURE.md)\n",
                    why.c_str(), ncfg.host.c_str());
       return 2;
     }
@@ -1070,11 +1141,15 @@ int main(int argc, char** argv) {
   sigaddset(&set, SIGUSR1);  // a standby: promote to primary
   pthread_sigmask(SIG_BLOCK, &set, nullptr);
 
-  net::NetServer server(ncfg, cfg.runtime.n_shards);
-  cfg.app_poll = net::NetServer::poll_hook;
-  cfg.app_user = &server;
+  // TLS mode has no client listener until slice S3 (5.7).
+  std::optional<net::NetServer> server;
+  if (!tls::on()) {
+    server.emplace(ncfg, cfg.runtime.n_shards);
+    cfg.app_poll = net::NetServer::poll_hook;
+    cfg.app_user = &*server;
+  }
   // Its own client port is --port unless the list says otherwise.
-  if (!cfg.cluster.empty() && cfg.group_id < cfg.cluster.size() &&
+  if (server && !cfg.cluster.empty() && cfg.group_id < cfg.cluster.size() &&
       cfg.member < cfg.cluster[cfg.group_id].members.size() &&
       cfg.cluster[cfg.group_id].members[cfg.member].client_port == 0) {
     cfg.cluster[cfg.group_id].members[cfg.member].client_port = ncfg.base_port;
@@ -1143,8 +1218,10 @@ int main(int argc, char** argv) {
     eng.stop();
     return 1;
   }
-  std::printf("snc_server shards=%u ports %u-%u durability=%s mint_local=%d\n",
-              cfg.runtime.n_shards, ncfg.base_port, ncfg.base_port + cfg.runtime.n_shards - 1,
+  const std::string ports = server ? std::to_string(ncfg.base_port) + "-" +
+                                         std::to_string(ncfg.base_port + cfg.runtime.n_shards - 1)
+                                   : "none";
+  std::printf("snc_server shards=%u ports %s durability=%s mint_local=%d\n", cfg.runtime.n_shards, ports.c_str(),
               cfg.data_dir.empty() ? "none (in memory)" : "DURABLE (WAL, RWF_DSYNC)",
               cfg.mint_local);
   // The effective checkpoint pacing (docs/S2_PACING.md), so every log
@@ -1916,7 +1993,7 @@ int main(int argc, char** argv) {
 
   u64 req = 0, fwd = 0, recvs = 0, sends = 0, frames = 0, ring = 0;
   for (u16 s = 0; s < cfg.runtime.n_shards; ++s) {
-    net::NetServer::Stats st = server.stats(s);
+    const net::NetServer::Stats st = server ? server->stats(s) : net::NetServer::Stats{};
     ShardStats ss = eng.stats(s);
     std::printf("shard %u: requests %llu forwarded %.1f%% ops_local %llu ops_remote %llu served %llu "
                 "index parts %llu held %llu\n",

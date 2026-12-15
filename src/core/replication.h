@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "snc/storage.h"
+#include "snc/tls.h"
 
 namespace snc::repl {
 
@@ -98,6 +99,7 @@ class Sender {
   struct Config {
     std::string host;
     u16 port = 0;            // this shard's port (base + shard)
+    std::string name;        // TLS mode: the standby's member name
     Uuid uuid{};
     u16 shard = 0;
     u16 n_shards = 0;
@@ -200,7 +202,7 @@ class Sender {
   u64 mem_first() const { return chunks_.empty() ? next_expected_ : chunks_.front().first_lsn; }
   bool send_disk(u64 now_ns, bool& advanced);
   void apply_verified(bool& advanced);
-  enum class State { DOWN, CONNECTING, HELLO, LIVE };
+  enum class State { DOWN, TLS, CONNECTING, HELLO, LIVE };
   struct Chunk {
     u64 first_lsn, last_lsn;
     std::vector<u8> bytes;  // RecordsHeader + records
@@ -215,6 +217,8 @@ class Sender {
   Config cfg_;
   State state_ = State::DOWN;
   int fd_ = -1;
+  std::shared_ptr<tls::Job> job_;  // the handshake, off this thread
+  u32 ip_ = 0;                     // the standby's address, for refusal logs
   u64 retry_at_ = 0;
   u64 down_since_ = 0;
   u64 progress_ns_ = 0;    // live: last time acks advanced, bytes went out, or nothing was owed
@@ -302,10 +306,11 @@ class Receiver {
   };
   const Stats& stats() const { return stats_; }
 
-  // Connections that have not yet sent a whole Hello (AFR-R-42): at most
-  // kMaxPending, each for at most kHelloNs. When full, the oldest one from
-  // the address holding the most is closed, so one flooding host cannot
-  // push out a primary connecting from another.
+  // Connections that have not yet finished their handshake and sent a
+  // whole Hello (AFR-R-42): at most kMaxPending, each for at most kHelloNs.
+  // When full, one goes by tls::victim (docs/PORT_AUTHENTICATION_DESIGN.md
+  // 5.4): from the address holding the most, its oldest silent one first,
+  // so one flooding host cannot push out a primary connecting from another.
   static constexpr std::size_t kMaxPending = 4;
   static constexpr u64 kHelloNs = 1'000'000'000;
 
@@ -316,7 +321,10 @@ class Receiver {
     u64 deadline_ns;
     std::size_t len;
     u8 hello[sizeof(Hello)];
+    std::shared_ptr<tls::Job> job;  // TLS mode, until the handshake ends
+    std::string name;               // TLS mode: the dialer's verified name
   };
+  void close_pending(Pending& p);
   void drop();
   bool serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns);
   u32 admit(const Hello& h);

@@ -23,6 +23,7 @@ struct ClusterMember {
   std::string host;     // where the other groups reach this member
   u16 link_port = 0;    // its shard i listens for follow-ups on link_port + i, while primary
   u16 client_port = 0;  // its shard i serves clients on client_port + i (0: not given)
+  std::string name;     // its member name in TLS mode (docs/PORT_AUTHENTICATION_DESIGN.md 5.2)
 };
 
 struct ClusterGroup {
@@ -79,7 +80,7 @@ struct MovedResult {
 static_assert(sizeof(MovedResult) == 16);
 
 // Groups separated by ',', a group's members by '|', each member
-// "host:link_port:shards[:client_port]" (its group's shard count, repeated
+// "[name@]host:link_port:shards[:client_port]" (its group's shard count, repeated
 // for every member), groups in group-id order. Throws std::invalid_argument
 // on a malformed list or members of one group with different shard counts.
 std::vector<ClusterGroup> parse_cluster(const std::string& text);

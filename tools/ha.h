@@ -26,6 +26,7 @@
 #include <system_error>
 #include <thread>
 
+#include "snc/tls.h"
 #include "snc/trace.h"
 
 namespace snc::ha {
@@ -210,7 +211,8 @@ inline bool read_line(int fd, std::string& out, int timeout_ms) {
     int left = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                     end - std::chrono::steady_clock::now()).count());
     if (left <= 0 || !wait_fd(fd, POLLIN, left)) return false;
-    ssize_t r = ::recv(fd, buf, sizeof(buf), 0);
+    ssize_t r = tls::recv(fd, buf, sizeof(buf));
+    if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
     if (r <= 0) return false;
     if (const void* nl = std::memchr(buf, '\n', static_cast<std::size_t>(r))) {
       out.append(buf, static_cast<std::size_t>(static_cast<const char*>(nl) - buf));
@@ -224,9 +226,10 @@ inline bool read_line(int fd, std::string& out, int timeout_ms) {
 inline bool write_all(int fd, const std::string& s) {
   std::size_t done = 0;
   while (done < s.size()) {
-    ssize_t w = ::send(fd, s.data() + done, s.size() - done, MSG_NOSIGNAL);
+    ssize_t w = tls::send(fd, s.data() + done, s.size() - done);
     if (w <= 0) {
       if (w < 0 && errno == EINTR) continue;
+      if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && wait_fd(fd, POLLOUT, 5000)) continue;
       return false;
     }
     done += static_cast<std::size_t>(w);
@@ -268,6 +271,18 @@ inline bool ask_once(const std::string& host, unsigned port, const std::string& 
     ::close(fd);
     return false;
   }
+  // Plaintext mode dials loopback only; TLS mode only the configured
+  // channels (docs/PORT_AUTHENTICATION_DESIGN.md 5.7).
+  tls::Chan chan = tls::Chan::ADMIN;
+  std::string name;
+  if (!tls::may_dial(a.sin_addr.s_addr) ||
+      (tls::on() && !tls::expected(a.sin_addr.s_addr, static_cast<uint16_t>(port), chan, name))) {
+    tls::log_refusal("dial", a.sin_addr.s_addr,
+                     tls::on() ? "no TLS channel configured for port " + std::to_string(port)
+                               : "plaintext mode dials loopback only");
+    ::close(fd);
+    return false;
+  }
   int r = ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a));
   if (r != 0 && errno != EINPROGRESS) {
     ::close(fd);
@@ -280,10 +295,14 @@ inline bool ask_once(const std::string& host, unsigned port, const std::string& 
     ::close(fd);
     return false;
   }
-  int fl = ::fcntl(fd, F_GETFL);
-  ::fcntl(fd, F_SETFL, fl & ~O_NONBLOCK);
+  std::string why;
+  if (tls::on() && !tls::handshake(fd, false, chan, 0, name, timeout_ms, nullptr, &why)) {
+    tls::log_refusal("dial", a.sin_addr.s_addr, why);
+    ::close(fd);
+    return false;
+  }
   bool ok = write_all(fd, line + "\n") && read_line(fd, reply, timeout_ms);
-  ::close(fd);
+  tls::close(fd);
   return ok;
 }
 
@@ -295,7 +314,7 @@ inline bool keep_enabled() {
     const char* v = std::getenv("SNC_HA_KEEP");
     return v == nullptr || std::strcmp(v, "0") != 0;
   }();
-  return on;
+  return on && !tls::on();
 }
 
 // Verbs the library may resend once, one-shot, after a kept request failed
@@ -475,7 +494,7 @@ class Conn {
     sockaddr_in a{};
     a.sin_family = AF_INET;
     a.sin_port = htons(static_cast<uint16_t>(port_));
-    if (::inet_pton(AF_INET, host_.c_str(), &a.sin_addr) != 1) {
+    if (::inet_pton(AF_INET, host_.c_str(), &a.sin_addr) != 1 || !tls::may_dial(a.sin_addr.s_addr)) {
       ::close(fd);
       return -1;
     }

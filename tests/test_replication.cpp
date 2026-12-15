@@ -28,6 +28,7 @@
 #include <thread>
 
 #include "harness.h"
+#include "snc/tls.h"
 #include "snc/storage.h"
 #include "snc/types/account.h"
 #include "snc/wal_format.h"
@@ -1509,6 +1510,14 @@ void test_retries_failover() {
 
 int main() {
   register_type();
+  // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
+  if (const char* d = std::getenv("SNC_TEST_TLS_DIR")) {
+    const std::string why = snc::tls::init(d, "lab", snc::tls::MEMBER);
+    if (!why.empty()) {
+      std::fprintf(stderr, "TLS: %s\n", why.c_str());
+      return 1;
+    }
+  }
   std::setvbuf(stdout, nullptr, _IOLBF, 0);  // nothing buffered across fork
   // Shards listen on g_port + s, seeds on g_port + 100 and a second standby
   // on g_port + 200 + s: a free run of ports below the ephemeral range

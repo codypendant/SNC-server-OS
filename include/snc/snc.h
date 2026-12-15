@@ -390,6 +390,9 @@ class Engine {
     // replica_port + i.
     std::string replica_host;
     u16 replica_port = 0;
+    // TLS mode: the member names the standby and the seed source must hold
+    // (docs/PORT_AUTHENTICATION_DESIGN.md 5.3).
+    std::string replica_name, seed_from_name;
     bool replica_sync = true;           // durable acks wait for the standby
     u32 replica_timeout_ms = 2000;      // sync: continue without it after this (0 = never)
     u64 replica_retain_bytes = 1ull << 30;  // per shard, unacked records kept for catch-up

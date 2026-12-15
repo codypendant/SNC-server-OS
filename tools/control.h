@@ -28,17 +28,41 @@ namespace snc::control {
 
 using Members = std::vector<std::pair<std::string, unsigned>>;
 
-// "HOST:PORT,HOST:PORT,..."
-inline bool parse_members(const std::string& text, Members& out) {
+// "[NAME@]HOST:PORT,...": NAME is the member's name, required in TLS mode.
+inline bool parse_members(const std::string& text, Members& out, std::vector<std::string>* names = nullptr) {
   std::istringstream in(text);
   std::string hp, h;
   unsigned p = 0;
   out.clear();
+  if (names) names->clear();
   while (std::getline(in, hp, ',')) {
-    if (!ha::parse_hostport(hp, h, p)) return false;
+    const std::string name = tls::split_name(hp);
+    if (!ha::parse_hostport(hp, h, p) || (!name.empty() && !tls::valid_name(name))) return false;
     out.emplace_back(h, p);
+    if (names) names->push_back(name);
   }
   return !out.empty();
+}
+
+// Registers the members as witness channels (docs/PORT_AUTHENTICATION_DESIGN.md
+// 5.3): in TLS mode each must be named, once. "" or why not.
+inline std::string bind_members(const Members& ms, const std::vector<std::string>& names) {
+  for (std::size_t i = 0; i < ms.size(); ++i) {
+    const std::string at = ms[i].first + ":" + std::to_string(ms[i].second);
+    std::string text;
+    in_addr ip{};
+    if (!ha::resolve_ipv4_text(ms[i].first, text) || ::inet_pton(AF_INET, text.c_str(), &ip) != 1) {
+      return at + ": does not resolve to an IPv4 address";
+    }
+    if (!tls::may_dial(ip.s_addr)) return at + ": not loopback, and without --tls-dir every channel is loopback only";
+    const std::string name = i < names.size() ? names[i] : "";
+    if (tls::on() && name.empty()) return at + ": in TLS mode a member is NAME@HOST:PORT";
+    for (std::size_t j = 0; j < i && tls::on(); ++j) {
+      if (names[j] == name) return "the member name " + name + " is given twice";
+    }
+    tls::expect(ip.s_addr, static_cast<uint16_t>(ms[i].second), tls::Chan::WITNESS, name);
+  }
+  return "";
 }
 
 enum class Got { MAP, NONE, UNREACHABLE };

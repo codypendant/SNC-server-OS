@@ -10,6 +10,7 @@
 
 #include "snc/cluster.h"
 #include "snc/net.h"
+#include "snc/tls.h"
 
 namespace snc::net {
 
@@ -37,9 +38,18 @@ bool fetch_map(const std::string& host, u16 port, wire::ClusterBody& b, std::vec
   sockaddr_in a{};
   a.sin_family = AF_INET;
   a.sin_port = htons(port);
-  if (fd < 0 || ::inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1 ||
-      ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) {
+  if (fd < 0 || ::inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1) {
     if (fd >= 0) ::close(fd);
+    why = "connect: " + std::string(std::strerror(errno));
+    return false;
+  }
+  if (tls::on() || !tls::may_dial(a.sin_addr.s_addr)) {
+    ::close(fd);
+    why = "connect: " + host + " refused: the client channel is loopback only, and off in TLS mode";
+    return false;
+  }
+  if (::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) {
+    ::close(fd);
     why = "connect: " + std::string(std::strerror(errno));
     return false;
   }

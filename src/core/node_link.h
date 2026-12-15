@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "snc/cluster.h"
+#include "snc/tls.h"
 
 namespace snc {
 
@@ -282,6 +283,7 @@ class NodeLinks {
   // accepted on `link`? Fences and retires an older incarnation first.
   bool admit_incarnation(u32 link, u16 member, u64 inc, u64 now_ns, int except_in);
   void try_listen(u64 now_ns);
+  void up_out(u32 i, int op);
 
   u16 group_, shard_;
   Options opt_;
@@ -292,6 +294,7 @@ class NodeLinks {
   u64 epoch_;
   int epfd_ = -1;
   int listen_ = -1;
+  tls::Acceptor acc_{"node link", tls::Chan::LINK, tls::MEMBER};
   u16 listen_port_ = 0;
   u64 listen_retry_ns_ = 0;
   std::vector<u32> base_;

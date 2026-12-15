@@ -924,6 +924,7 @@ static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const Slo
   } else if (!cfg_.replica_host.empty() && (!standby || cfg_.standby_port != 0)) {
     rc.primary = true;
     rc.sender.host = cfg_.replica_host;
+    rc.sender.name = cfg_.replica_name;
     rc.sender.port = static_cast<u16>(cfg_.replica_port + s);
     rc.sender.uuid = uuid_;
     rc.sender.shard = s;
