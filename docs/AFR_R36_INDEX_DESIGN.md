@@ -131,3 +131,43 @@ bytes. Results:
 Approve D1 to D7 as the implementation design (recommended), or change it. On approval: one C++ slice built from the
 prototype, with the regressions above, mutation checks, three-way review, the performance comparison and CI, unmerged
 until Codex reviews it.
+
+## 8. Implementation (2026-12-15, branch `claude/afr-r36-index-fix`, for review)
+
+cody approved D1 to D7 as one slice on 2026-12-15 (`docs/handoff/AFR_R36_Owner_Decision.md`). Built as designed,
+with these differences:
+
+- **D1, removals only.** Inserts make no pending entry. Every entry a lookup shows waits on its object's `last_lsn`
+  (D3), which is at least the LSN of the record that inserted it (no assignment lowers `last_lsn`). An inserted entry
+  that is not shown (slot not served, past `max_results`) changes nothing the answer claims. The mutation that drops
+  insert entries was caught by no test, which is why they were removed.
+- **D1, no entries for replication installs.** A standby answers no lookups, and `Engine::promote` waits until every
+  shard has made all it installed durable (`standby_settled`) before it serves.
+- **D1, delete key.** `run_delete` now takes the key before the delete op's apply. Before, a delete op that cleared or
+  rewrote the key erased nothing under the old key: the lookup answered "none" at once, and on main the ID stayed in
+  the old key's list for good (QA-A).
+- **D6, remote IDs.** IDs that other shards return while the own part waits are charged as waiter bytes, or, with no
+  room, the lookup is refused `E_OVERLOADED` with no IDs (QA-B).
+- **D7, standby status.** A shard that has itself withdrawn still answers a new lookup started on it `E_STANDBY`, as
+  before (only an INDEX query reaching it from another shard is `E_FENCED`). Clients see an error either way.
+- **Gauges.** `index_pending` (pending table size). Shards also count index parts answered and held (`ShardStats`,
+  printed at server exit).
+
+**Tests** (each fails on main and on its matching mutation): `test_u7` U11 to U16; `test_index_crash` (fork and crash,
+10 scenarios: deposit, create, delete, A to B, A to B to A, delete and recreate, slot seal, unseal, delete op that
+clears the key, delete op that rewrites it; 9 of the first 10 fail on main, `create` was already safe there);
+`test_index_wire` `failover` (replication paused, rekey, promote: the held lookup on the old primary is `E_FENCED`;
+main answers it at once, 3 of 3).
+
+**Mutations:** 19 tried, 15 caught. The 4 missed were the insert and install entries above, removed as redundant.
+
+**Performance** (preregistered in `experiments/index_removal_durability/perf/PREREG.md`, run on the dev VM, result in
+`perf/devvm-20261215/`): PASS on all four rules. Closed-loop throughput 257,519 vs 263,554 ops/s (0.98x); open-loop
+total p99 3.01 vs 2.82 ms; index p99 1.08 vs 0.62 ms, below main's deposit p99 (3.80 ms) as expected; main answered
+227 lookups "none" for accounts that existed, the fix 0; 186 of 4.16 M index parts waited. Unique emails only: the
+shared-key worst case is not measured.
+
+**Adversarial QA** (three reviewers, scripts outside the repo): real processes (crash images with 1, 2 and 4 shards,
+random load, sync-pair failover) could not break it: 0 violations in 171,598 checked answers, main violated in every
+run. The two holes found in code (QA-A, QA-B above) are fixed with regressions. Not fixed here: the pending table is
+gauged but not budgeted (about 40 bytes per undurable removal, the same window that bounds undurable writes).
