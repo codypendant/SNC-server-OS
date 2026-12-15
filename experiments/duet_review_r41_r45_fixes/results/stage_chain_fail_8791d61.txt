@@ -1,0 +1,130 @@
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: shard 0: slot 2048 staged for move 7 (245 objects)
+snc: stage_chain slot=2048 move=7 objs=245 status=OK units=1 (check 1 put 0 scan 0 drop 0 stage 0) unit_ms p50=0.827 p95=0.827 p99=0.827 max=0.827 (check) put=168 dropped=36 bytes=50592 window_hw=0 window_waits=0 scan_restarts=0 shard_ms=0.8 chain_ms=0.9 wait_ms=1.5 listed_entries=245 gone=36 report_units=0 report_restarts=0 runs=0
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: shard 0: slot 2048 staged for move 7 (245 objects)
+snc: stage_chain slot=2048 move=7 objs=245 status=OK units=594 (check 124 put 168 scan 266 drop 35 stage 1) unit_ms p50=0.001 p95=0.003 p99=0.031 max=0.070 (put) put=168 dropped=36 bytes=50592 window_hw=8928 window_waits=0 scan_restarts=0 shard_ms=1.5 chain_ms=5.1 wait_ms=1.9 listed_entries=245 gone=36 report_units=263 report_restarts=0 runs=1
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: shard 0: slot 2048 staged for move 7 (201 objects)
+snc: stage_chain slot=2048 move=7 objs=201 status=OK units=1 (check 1 put 0 scan 0 drop 0 stage 0) unit_ms p50=0.616 p95=0.616 p99=0.616 max=0.616 (check) put=136 dropped=37 bytes=42904 window_hw=0 window_waits=0 scan_restarts=0 shard_ms=0.6 chain_ms=0.8 wait_ms=1.5 listed_entries=201 gone=37 report_units=0 report_restarts=0 runs=0
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: shard 0: slot 2048 staged for move 7 (201 objects)
+snc: stage_chain slot=2048 move=7 objs=201 status=OK units=490 (check 102 put 135 scan 216 drop 36 stage 1) unit_ms p50=0.001 p95=0.005 p99=0.015 max=0.052 (check) put=136 dropped=37 bytes=42904 window_hw=248 window_waits=173 scan_restarts=0 shard_ms=1.3 chain_ms=222.9 wait_ms=2.6 listed_entries=201 gone=37 report_units=255 report_restarts=0 runs=174
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: shard 0: slot 2048 staged for move 7 (250 objects)
+snc: stage_chain slot=2048 move=7 objs=250 status=OK units=1 (check 1 put 0 scan 0 drop 0 stage 0) unit_ms p50=1.021 p95=1.021 p99=1.021 max=1.022 (check) put=181 dropped=34 bytes=53320 window_hw=0 window_waits=0 scan_restarts=0 shard_ms=1.0 chain_ms=1.1 wait_ms=1.5 listed_entries=250 gone=34 report_units=0 report_restarts=0 runs=0
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: shard 0: slot 2048 staged for move 7 (250 objects)
+snc: stage_chain slot=2048 move=7 objs=250 status=OK units=623 (check 130 put 182 scan 277 drop 33 stage 1) unit_ms p50=0.001 p95=0.002 p99=0.007 max=0.045 (put) put=181 dropped=34 bytes=53320 window_hw=26288 window_waits=0 scan_restarts=0 shard_ms=1.1 chain_ms=3.7 wait_ms=2.5 listed_entries=250 gone=34 report_units=269 report_restarts=0 runs=1
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: shard 0: slot 2048 staged for move 7 (171 objects)
+snc: stage_chain slot=2048 move=7 objs=171 status=OK units=1 (check 1 put 0 scan 0 drop 0 stage 0) unit_ms p50=0.663 p95=0.663 p99=0.663 max=0.663 (check) put=126 dropped=33 bytes=39432 window_hw=0 window_waits=0 scan_restarts=0 shard_ms=0.7 chain_ms=1.0 wait_ms=1.7 listed_entries=171 gone=33 report_units=0 report_restarts=0 runs=0
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: shard 0: slot 2048 staged for move 7 (171 objects)
+snc: stage_chain slot=2048 move=7 objs=171 status=OK units=510 (check 86 put 126 scan 265 drop 32 stage 1) unit_ms p50=0.001 p95=0.006 p99=0.021 max=0.070 (put) put=126 dropped=33 bytes=39432 window_hw=248 window_waits=159 scan_restarts=0 shard_ms=1.4 chain_ms=259.4 wait_ms=2.6 listed_entries=171 gone=33 report_units=216 report_restarts=0 runs=160
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+snc: shard 0: slot 2048 staged for move 7 (305 objects)
+snc: stage_chain slot=2048 move=7 objs=305 status=OK units=1 (check 1 put 0 scan 0 drop 0 stage 0) unit_ms p50=1.002 p95=1.002 p99=1.002 max=1.003 (check) put=213 dropped=36 bytes=61752 window_hw=0 window_waits=0 scan_restarts=0 shard_ms=1.0 chain_ms=2.2 wait_ms=0.6 listed_entries=305 gone=36 report_units=0 report_restarts=0 runs=0
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+snc: shard 0: slot 2048 staged for move 7 (305 objects)
+snc: stage_chain slot=2048 move=7 objs=305 status=OK units=687 (check 154 put 216 scan 281 drop 35 stage 1) unit_ms p50=0.001 p95=0.016 p99=0.031 max=0.080 (put) put=213 dropped=36 bytes=61752 window_hw=8928 window_waits=0 scan_restarts=0 shard_ms=2.0 chain_ms=4.7 wait_ms=2.0 listed_entries=305 gone=36 report_units=280 report_restarts=0 runs=1
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: shard 0: slot 2048 staged for move 7 (204 objects)
+snc: stage_chain slot=2048 move=7 objs=204 status=OK units=1 (check 1 put 0 scan 0 drop 0 stage 0) unit_ms p50=0.681 p95=0.681 p99=0.681 max=0.681 (check) put=136 dropped=34 bytes=42160 window_hw=0 window_waits=0 scan_restarts=0 shard_ms=0.7 chain_ms=0.7 wait_ms=1.6 listed_entries=204 gone=34 report_units=0 report_restarts=0 runs=0
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: shard 0: slot 2048 staged for move 7 (204 objects)
+snc: stage_chain slot=2048 move=7 objs=204 status=OK units=539 (check 103 put 136 scan 266 drop 33 stage 1) unit_ms p50=0.001 p95=0.005 p99=0.006 max=0.024 (stage) put=136 dropped=34 bytes=42160 window_hw=248 window_waits=170 scan_restarts=0 shard_ms=1.3 chain_ms=239.1 wait_ms=4.5 listed_entries=204 gone=34 report_units=286 report_restarts=0 runs=171
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: shard 0: slot 2048 staged for move 9 (20000 objects)
+snc: stage_chain slot=2048 move=9 objs=20000 status=OK units=177 (check 20 put 139 scan 17 drop 0 stage 1) unit_ms p50=1.022 p95=1.168 p99=1.237 max=1.328 (put) put=4000 dropped=0 bytes=992000 window_hw=34720 window_waits=0 scan_restarts=0 shard_ms=183.8 chain_ms=189.5 wait_ms=15.7 listed_entries=20000 gone=0 report_units=15 report_restarts=0 runs=1
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+snc: shard 0: slot 2048 staged for move 9 (300 objects)
+snc: stage_chain slot=2048 move=9 objs=300 status=OK units=301 (check 1 put 299 scan 0 drop 0 stage 1) unit_ms p50=0.003 p95=0.012 p99=0.026 max=0.441 (put) put=300 dropped=0 bytes=74400 window_hw=248 window_waits=300 scan_restarts=0 shard_ms=2.1 chain_ms=375.5 wait_ms=1.6 listed_entries=300 gone=0 report_units=1 report_restarts=0 runs=301
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+debug: stage chain held 800 ms before put unit 2
+snc: shard 0: slot 2048 staged for move 21 (50 objects)
+snc: stage_chain slot=2048 move=21 objs=50 status=OK units=267 (check 36 put 50 scan 180 drop 0 stage 1) unit_ms p50=0.001 p95=0.005 p99=0.026 max=0.056 (stage) put=50 dropped=0 bytes=12400 window_hw=11904 window_waits=0 scan_restarts=0 shard_ms=0.6 chain_ms=802.4 wait_ms=1.6 listed_entries=50 gone=0 report_units=174 report_restarts=0 runs=39
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+debug: stage chain held 800 ms before put unit 2
+snc: stage_chain slot=2048 move=30 objs=50 status=E_MIGRATING units=28 (check 26 put 2 scan 0 drop 0 stage 0) unit_ms p50=0.001 p95=0.005 p99=0.015 max=0.016 (check) put=3 dropped=0 bytes=744 window_hw=744 window_waits=0 scan_restarts=0 shard_ms=0.1 chain_ms=801.0 wait_ms=0.4 listed_entries=50 gone=0 report_units=163 report_restarts=0 runs=29
+snc: node link: cannot listen on 127.0.0.1:1 (Address already in use), retrying
+snc: node link: cannot listen on 127.0.0.1:2 (Address already in use), retrying
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: shard 0: fenced (a newer primary exists), leaving the data plane
+snc: shard 1: fenced (a newer primary exists), leaving the data plane
+snc: stage_chain slot=2048 move=50 objs=50 status=E_FENCED units=35 (check 35 put 0 scan 0 drop 0 stage 0) unit_ms p50=0.001 p95=0.004 p99=0.004 max=0.004 (check) put=0 dropped=0 bytes=0 window_hw=0 window_waits=0 scan_restarts=0 shard_ms=0.1 chain_ms=151.3 wait_ms=3.7 listed_entries=39 gone=0 report_units=135 report_restarts=0 runs=36
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+debug: stage chain held 1200 ms before scan unit 3
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 1: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: node link: refused group 0 shard 0: no such peer (its cluster shape crc bde5a42f, ours bde5a42f)
+snc: shard 0: slot 2048 staged for move 60 (400 objects)
+snc: stage_chain slot=2048 move=60 objs=400 status=OK units=1004 (check 256 put 399 scan 348 drop 0 stage 1) unit_ms p50=0.001 p95=0.005 p99=0.029 max=0.041 (stage) put=400 dropped=0 bytes=99200 window_hw=1736 window_waits=0 scan_restarts=0 shard_ms=2.5 chain_ms=1460.3 wait_ms=2.0 listed_entries=400 gone=0 report_units=304 report_restarts=0 runs=659
+/home/claude/wt-main8791/tests/test_stage_chain.cpp:412: CHECK failed: field(r, "scan_restarts") >= 1
+B round 0: 245 objects, chain 594 units, dropped 36, equal
+B round 1: 201 objects, chain 490 units, dropped 37, equal
+B round 2: 250 objects, chain 623 units, dropped 34, equal
+B round 3: 171 objects, chain 510 units, dropped 33, equal
+B round 4: 305 objects, chain 687 units, dropped 36, equal
+B round 5: 204 objects, chain 539 units, dropped 34, equal
+A: stage_chain slot=2048 move=9 objs=20000 status=OK units=177 (check 20 put 139 scan 17 drop 0 stage 1) unit_ms p50=1.022 p95=1.168 p99=1.237 max=1.328 (put) put=4000 dropped=0 bytes=992000 window_hw=34720 window_waits=0 scan_restarts=0 shard_ms=183.8 chain_ms=189.5 wait_ms=15.7 listed_entries=20000 gone=0 report_units=15 report_restarts=0 runs=1
+W: stage_chain slot=2048 move=9 objs=300 status=OK units=301 (check 1 put 299 scan 0 drop 0 stage 1) unit_ms p50=0.003 p95=0.012 p99=0.026 max=0.441 (put) put=300 dropped=0 bytes=74400 window_hw=248 window_waits=300 scan_restarts=0 shard_ms=2.1 chain_ms=375.5 wait_ms=1.6 listed_entries=300 gone=0 report_units=1 report_restarts=0 runs=301
+I: duplicate E_OVERLOADED, retry OK
+SU: superseded E_MIGRATING, phase 0
+G: stage_chain slot=2048 move=50 objs=50 status=E_FENCED units=35 (check 35 put 0 scan 0 drop 0 stage 0) unit_ms p50=0.001 p95=0.004 p99=0.004 max=0.004 (check) put=0 dropped=0 bytes=0 window_hw=0 window_waits=0 scan_restarts=0 shard_ms=0.1 chain_ms=151.3 wait_ms=3.7 listed_entries=39 gone=0 report_units=135 report_restarts=0 runs=36
+M: stage_chain slot=2048 move=60 objs=400 status=OK units=1004 (check 256 put 399 scan 348 drop 0 stage 1) unit_ms p50=0.001 p95=0.005 p99=0.029 max=0.041 (stage) put=400 dropped=0 bytes=99200 window_hw=1736 window_waits=0 scan_restarts=0 shard_ms=2.5 chain_ms=1460.3 wait_ms=2.0 listed_entries=400 gone=0 report_units=304 report_restarts=0 runs=659

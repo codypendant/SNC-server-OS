@@ -65,3 +65,5 @@ Asked in Duet's project chat whether he approved #317's wording, cody answered a
 (verbatim): "Yes, I approved it". Duet records that as cody's statement that he approved #317's contract wording before
 it merged. When or where he gave that approval is not on record (Duet did not see it). The item is closed.
 Still to do, by Fable on main: file this yes in docs/handoff/AFR_R36_Owner_Decision.md.
+- CONFIRMED 16:05 UTC: the yes is now filed on main in docs/handoff/AFR_R36_Owner_Decision.md by #321 (1ea7a77c),
+  quoting cody's "Yes." at 05:21:50 UTC; Codex approved #321 at 4fef7ac5.
