@@ -402,6 +402,47 @@ void run(const std::string& data_dir, u16 port) {
     ::close(fd);
   }
 
+  // A client that shuts its side right after its creates still gets every
+  // answer, then the server closes (AFR-R-43).
+  {
+    const u64 k = 20;
+    std::vector<u8> req;
+    for (u64 i = 0; i < k; ++i) {
+      CreateArgs a = account_args(10000 + i);
+      wire::ReqHeader q{};
+      q.len = static_cast<u32>(sizeof(q) + sizeof(a));
+      q.kind = wire::Kind::CREATE;
+      q.op = kTypeId;
+      q.req_id = i;
+      const auto* qp = reinterpret_cast<const u8*>(&q);
+      const auto* ap = reinterpret_cast<const u8*>(&a);
+      req.insert(req.end(), qp, qp + sizeof(q));
+      req.insert(req.end(), ap, ap + sizeof(a));
+    }
+    int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0);
+    CHECK(::send(fd, req.data(), req.size(), 0) == static_cast<ssize_t>(req.size()));
+    CHECK(::shutdown(fd, SHUT_WR) == 0);
+    std::vector<u8> got;
+    u8 buf[4096];
+    for (ssize_t r; (r = ::recv(fd, buf, sizeof(buf), 0)) > 0;) got.insert(got.end(), buf, buf + r);
+    ::close(fd);
+    u64 answered = 0;
+    for (std::size_t p = 0; got.size() - p >= sizeof(wire::RespHeader);) {
+      wire::RespHeader h;
+      std::memcpy(&h, got.data() + p, sizeof(h));
+      CHECK_EQ(h.status, u16(Status::OK));
+      CHECK_EQ(h.req_id, answered);
+      ++answered;
+      p += h.len;
+    }
+    CHECK_EQ(answered, k);
+  }
+
   // The original client still works.
   {
     wire::ReqHeader q{};
