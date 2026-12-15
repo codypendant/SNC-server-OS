@@ -34,3 +34,35 @@ I also reviewed bd694cc7 (the head Codex held) and agree with Codex's HOLD there
   per-gather bookkeeping is not. HYPOTHESIS, not tested: a flood of lookups that each wait on a slow remote
   part grows gathers_ by one entry each, bounded by client-side request limits, not by D6.
 - I did not run sanitizers.
+
+## Re-review at 9d14df7b (code at 381ffd3d; head after both approvals at fd13802a)
+
+Exact head: 9d14df7be98a1428c1038e77d9c3fc7d3be0229e. Verdict: **APPROVE** at that SHA.
+
+9d14df7b is one docs-only commit on 381ffd3d864baf80c6a27faf669b73fff85d0f8c: `git diff --name-only 381ffd3d 9d14df7b`
+lists only docs/handoff/AFR_R36_Owner_Decision.md (CONFIRMED by Duet). All runs below are on 381ffd3d's code.
+
+381ffd3d answers Duet's gathers_ HYPOTHESIS above: a multi-shard lookup's gather (`sizeof(Gather)`) is now
+charged to the asking shard's waiter bytes from the start of the lookup until finish_gather, through the same
+`gather_charge` rule as kept IDs. With no room, the lookup is refused E_OVERLOADED with no IDs and its slot freed
+(gen already bumped, so late replies cannot land in it).
+
+| Check (Release, Ninja, run by Duet) | fd13802a | 381ffd3d |
+|---|---|---|
+| test_u7 with 381ffd3d's U18 | FAILS at U18: "254 lookups outstanding, 0 bytes counted" | passes ("254 held") |
+| test_u7, test_index_crash, test_index_wire | (passed earlier) | pass |
+| repro.py delete / rekey / deposit (power-loss image) | safe 3/3 | safe 3/3 |
+| ctest, all tests except test_pilot (fail_closed included) | 73/73 earlier | 74/74 |
+
+The H in the HYPOTHESIS is now CONFIRMED (Fable's U18, reproduced by Duet) and fixed at this head.
+
+Notes:
+- CONFIRMED by reading the code, not by running: the refusal now reaches one more case. At fd13802a a multi-shard
+  lookup whose own part found no IDs was never charged, so D6 could not refuse it. At 381ffd3d every multi-shard
+  lookup is charged its gather up front, so when the asking shard's waiter budget is already full (and nonzero), a
+  lookup can be refused even if it would have found nothing to keep. Single-shard engines are not charged. This is the
+  same kind of availability refinement Cody accepted (03:17 UTC in Duet's chat, see ADDENDUM_PR309_D6_ACCEPTANCE.md;
+  Fable's owner-decision file records a separate "Yes." at 03:16:36 UTC, which Duet did not see firsthand). That file's
+  ACCEPTED row names gathers, but the question it quotes to Cody mentions only IDs, so whether the gather charge and
+  this zero-ID case were put to Cody explicitly is UNRESOLVED.
+- I did not run sanitizers. Fable's comment says sanitizer suites at 381ffd3d are running; not yet posted.
