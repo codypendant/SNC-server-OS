@@ -30,6 +30,7 @@
 //   U15 a held part counts the IDs it holds against the waiter budget
 //   U16 ... and the IDs other shards return while it is held
 //   U17 ... and any IDs kept while another shard's part waits (three shards)
+//   U18 a lookup waiting on another shard counts its gather on the asking shard
 #include <unistd.h>
 
 #include <atomic>
@@ -780,8 +781,8 @@ void test_index_lookups() {
   on_shard(
       eng,
       [&] {
-        served = l.ask("alice@x");
         q1 = l.ask("quiet@x");
+        served = l.ask("alice@x");
       },
       1);
   for (u32 i : {own, served}) {
@@ -789,8 +790,8 @@ void test_index_lookups() {
     CHECK_EQ(x.s, Status::E_OVERLOADED);
     CHECK(x.ids.empty());
   }
-  // From shard 1 nothing is kept while a part is outstanding: answered. From
-  // shard 0, quiet's ID would be kept while shard 1 answers: no room, refused.
+  // Each outstanding lookup is charged its gather and the IDs it keeps. On
+  // shard 1 (no waiter yet) the first fits; on shard 0 nothing does.
   const Lookups::Ans x1 = l.at(q1);
   CHECK_EQ(x1.s, Status::OK);
   CHECK(x1.ids.size() == 1 && x1.ids[0] == quiet);
@@ -988,6 +989,45 @@ void test_index_held_remote_bytes() {
   std::printf("U16 IDs gathered from other shards while a part is held count against its budget\n");
 }
 
+// Lookups waiting on another shard's part each hold a gather on the asking
+// shard: counted against its waiter budget, so their number is bounded there.
+void test_index_outstanding_gathers() {
+  const std::string dir = temp_dir();
+  Engine::Config cfg = config(dir, 2);
+  cfg.waiter_budget_bytes = 64 * 1024;
+  Engine eng(cfg);
+  eng.start();
+  const ObjectID a1 = account_with(eng, "hot@x", 1);
+  Probes p;
+  Lookups l;
+  Engine::debug_hold_wal(1, true);
+  on_shard(eng, [&] { amount(p, a1, kOpDeposit, 1, opts()); }, 1);
+  std::vector<u32> q;
+  on_shard(eng, [&] {
+    for (u32 k = 0; k < 4000; ++k) q.push_back(l.ask("hot@x"));
+  });
+  ::usleep(200 * 1000);
+  u32 outstanding = 0;
+  for (u32 i : q) outstanding += !l.answered(i);
+  const u64 counted = eng.gauges(0)[G_WAITER_BYTES_NOW];
+  if (outstanding == 0 || counted < u64{outstanding} * 32 || counted > cfg.waiter_budget_bytes) {
+    std::fprintf(stderr, "%u lookups outstanding, %llu bytes counted on the asking shard\n", outstanding,
+                 static_cast<unsigned long long>(counted));
+    CHECK(false);
+  }
+  Engine::debug_hold_wal(1, false);
+  p.wait_all();
+  for (u32 i : q) {
+    const Lookups::Ans x = l.at(i);
+    CHECK((x.s == Status::OK && x.ids.size() == 1) || (x.s == Status::E_OVERLOADED && x.ids.empty()));
+  }
+  ::usleep(100 * 1000);
+  for (u16 s = 0; s < 2; ++s) CHECK_EQ(eng.gauges(s)[G_WAITER_BYTES_NOW], u64{0});
+  eng.stop();
+  CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+  std::printf("U18 lookups waiting on another shard are counted on the asking shard (%u held)\n", outstanding);
+}
+
 // Three shards: many matches on shard 1 (durable), one on shard 2 whose part
 // waits. Shard 0 keeps shard 1's IDs until shard 2 answers, whether or not
 // its own part waited first (own_first: shard 0's part waits too and is
@@ -1076,7 +1116,7 @@ int main(int argc, char** argv) {
       {"U14", test_index_withdrawn_server}, {"U15", test_index_held_bytes},
       {"U16", test_index_held_remote_bytes},
       {"U17a", [] { test_index_kept_ids(false); }}, {"U17b", [] { test_index_kept_ids(true); }},
-      {"U17c", [] { test_index_kept_ids(false, true); }},
+      {"U17c", [] { test_index_kept_ids(false, true); }}, {"U18", test_index_outstanding_gathers},
   };
   for (const auto& [name, fn] : tests) {
     bool run = argc == 1;

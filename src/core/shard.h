@@ -605,6 +605,7 @@ class Shard {
   // Returns the LSN the answer must wait for (0: none).
   u64 index_find(u32 index_id, ByteView key, u32 max_results, std::vector<ObjectID>& out) const;
   void gather_part_done(u64 req_id, Status st);
+  bool gather_charge(Gather& g, u64 bytes);
   void gather_keep(Gather& g, const u8* ids, u32 n, bool last);
   void rebuild_index();
 

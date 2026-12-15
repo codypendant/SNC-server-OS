@@ -151,14 +151,18 @@ with these differences:
   answers; with no room the lookup is refused `E_OVERLOADED` with no IDs. Only the part that completes the lookup is
   not charged (its IDs leave at once). So a lookup whose own part need not wait can still be refused when the budget
   is full and it must keep IDs while another shard's part is outstanding. Found by QA-B (own part waiting) and Codex's
-  review of bd694cc7 (own part done or released while another shard's part waits).
+  review of bd694cc7 (own part done or released while another shard's part waits). The gather itself is charged too
+  while a part is outstanding (Duet, at fd13802: lookups waiting on another shard's part held gathers on the asking
+  shard outside its budget, bounded only by the other shards' waiter budgets; U18 shows 254 such lookups counted as 0
+  bytes at fd13802).
 - **D7, standby status.** A shard that has itself withdrawn still answers a new lookup started on it `E_STANDBY`, as
   before (only an INDEX query reaching it from another shard is `E_FENCED`). Clients see an error either way.
 - **Gauges.** `index_pending` (pending table size). Shards also count index parts answered and held (`ShardStats`,
   printed at server exit).
 
 **Tests** (each fails on main and on its matching mutation): `test_u7` U11 to U17 (U17: three shards, the IDs kept
-while a third shard's part waits; a, own part done; b, own part released first; c, fencing); `test_index_crash` (fork and crash,
+while a third shard's part waits; a, own part done; b, own part released first; c, fencing; U18: the gathers of
+lookups waiting on another shard); `test_index_crash` (fork and crash,
 10 scenarios: deposit, create, delete, A to B, A to B to A, delete and recreate, slot seal, unseal, delete op that
 clears the key, delete op that rewrites it; 9 of the first 10 fail on main, `create` was already safe there);
 `test_index_wire` `failover` (replication paused, rekey, promote: the held lookup on the old primary is `E_FENCED`;

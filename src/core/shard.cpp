@@ -1404,6 +1404,12 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
   g.status = Status::OK;
   g.ids.clear();
   g.charged = 0;
+  if (slots_.n_shards > 1 && !gather_charge(g, sizeof(Gather))) {
+    g.done = nullptr;
+    free_gathers_.push_back(slot);
+    done(ctx, Status::E_OVERLOADED, nullptr, 0);
+    return;
+  }
 
   for (u16 s = 0; s < slots_.n_shards; ++s) {
     if (s == id_) continue;
@@ -1462,23 +1468,28 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
   gather_part_done(req, st);
 }
 
+// Counts `bytes` held by an outstanding gather as waiter bytes until it
+// answers; with no room the lookup is refused (D6).
+bool Shard::gather_charge(Gather& g, u64 bytes) {
+  if (!adm_.legacy && wal_ && waiter_bytes_ != 0 && waiter_bytes_ + bytes > adm_.waiter_budget_bytes) {
+    ++stats_.refused_waiter;
+    ++stats_.overloaded;
+    g.status = Status::E_OVERLOADED;
+    return false;
+  }
+  g.charged += bytes;
+  waiter_bytes_ += bytes;
+  if (waiter_bytes_ > waiter_bytes_peak_) waiter_bytes_peak_ = waiter_bytes_;
+  return true;
+}
+
 // Keeps a part's IDs in the gather. Unless the gather finishes with this part,
 // they are charged as waiter bytes until it does (D6), or, with no room, the
 // lookup is refused and they are dropped.
 void Shard::gather_keep(Gather& g, const u8* ids, u32 n, bool last) {
   if (n == 0 || g.status != Status::OK) return;
   const u64 bytes = u64{n} * sizeof(ObjectID);
-  if (!last) {
-    if (!adm_.legacy && wal_ && waiter_bytes_ != 0 && waiter_bytes_ + bytes > adm_.waiter_budget_bytes) {
-      ++stats_.refused_waiter;
-      ++stats_.overloaded;
-      g.status = Status::E_OVERLOADED;
-      return;
-    }
-    g.charged += bytes;
-    waiter_bytes_ += bytes;
-    if (waiter_bytes_ > waiter_bytes_peak_) waiter_bytes_peak_ = waiter_bytes_;
-  }
+  if (!last && !gather_charge(g, bytes)) return;
   const std::size_t at = g.ids.size();
   g.ids.resize(at + n);
   std::memcpy(static_cast<void*>(g.ids.data() + at), ids, bytes);
