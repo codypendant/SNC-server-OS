@@ -1417,7 +1417,49 @@ void role_loss() {
                 "recorded only at the handshake\n");
     rm(p), rm(sb);
   }
-  std::printf("role_loss: R-RL-2 T1-T10 hold\n");
+  // T11 AFR-R-45: a refused standby start leaves a primary's directory as it
+  // was (role, record, superblocks), and it starts again as a primary.
+  {
+    const std::string p = tmp(), sb = tmp(), pa = tmp();
+    primary_met_standby(p, sb, 8);
+    (void)primary_on_a(pa);
+    const auto untouched = [](const std::string& d, const Sbs& before, bool record) {
+      CHECK(slurp(d + "/role") == "primary\n");
+      CHECK_EQ(verified(d), record);
+      const Sbs now = save(d);
+      CHECK(now.a == before.a && now.b == before.b);
+    };
+    const u16 port = free_ports(20000, 30000, kShards);
+    Sbs before = save(p);
+    CHECK(start_refused(standby_of(p, true, port, kId), "T11 replicated primary, wrong authority", kNotDirs));
+    untouched(p, before, true);
+    before = save(pa);
+    CHECK(start_refused(standby_of(pa, true, port, kOtherId), "T11 lone primary, wrong authority", kNotDirs));
+    untouched(pa, before, false);
+    const std::string hist = slurp(p + "/history");
+    CHECK_EQ(::unlink((p + "/history").c_str()), 0);
+    before = save(p);
+    CHECK(start_refused(standby_of(p, true, port, kOtherId), "T11 no history file", "no history file"));
+    untouched(p, before, true);
+    put(p + "/history", hist);
+    CHECK_EQ(start_on_b(p, 0, {}), 0);
+    { Engine e(config(pa, false)); e.start(); e.stop(); }
+    // A record about to be removed refuses nothing: damaged, or naming
+    // another authority than the superblock.
+    put(p + "/lease_authority", "garbage\n");
+    write_lease_authority(pa, kOtherId);
+    for (const auto& [d, named] : {std::pair{p, kOtherId}, std::pair{pa, kId}}) {
+      Engine s(standby_of(d, true, port, named));
+      s.start();
+      s.stop();
+      CHECK(slurp(d + "/role") == "standby\n");
+      CHECK(!verified(d));
+    }
+    std::printf("  T11 refused standby starts: role, record and superblocks unchanged; both start as primaries; "
+                "a damaged or foreign record does not refuse an entry into the standby role\n");
+    rm(p), rm(sb), rm(pa);
+  }
+  std::printf("role_loss: R-RL-2 T1-T11 hold\n");
 }
 }  // namespace
 
