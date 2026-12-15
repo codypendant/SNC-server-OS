@@ -84,3 +84,10 @@ Labels: CONFIRMED = checked in this repo at the commits named; INFERENCE = my re
 | PA-3 TLS mandatory off loopback | Yes |
 | PA-4 session binding stays with AFR-D-05 | Yes |
 | PA-5 S1-S3 in order, one PR each | Yes, with F2 settled in S1 (fix plus test, or recorded as open) |
+
+## Owner decision (recorded 2026-12-15)
+
+cody, 2026-12-15 16:32:54 UTC, in reply to this review's summary: "Hold until fixed". His yes on PA-1 to PA-5 is
+held until the design text fixes F1 (the connecting side requires a `member` certificate of its own cluster from the
+server) and F2 (the #296 stray-connection problem changed in S1 with a reconnect-under-flood test, or recorded as
+open). Duet re-reviews #322 when a new head lands.
