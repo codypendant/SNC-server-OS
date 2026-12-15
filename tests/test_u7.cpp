@@ -29,6 +29,7 @@
 //   U14 a query reaching a withdrawn serving shard answers E_FENCED at once
 //   U15 a held part counts the IDs it holds against the waiter budget
 //   U16 ... and the IDs other shards return while it is held
+//   U17 ... and any IDs kept while another shard's part waits (three shards)
 #include <unistd.h>
 
 #include <atomic>
@@ -788,11 +789,14 @@ void test_index_lookups() {
     CHECK_EQ(x.s, Status::E_OVERLOADED);
     CHECK(x.ids.empty());
   }
-  for (u32 i : {q0, q1}) {
-    const Lookups::Ans x = l.at(i);
-    CHECK_EQ(x.s, Status::OK);
-    CHECK(x.ids.size() == 1 && x.ids[0] == quiet);
-  }
+  // From shard 1 nothing is kept while a part is outstanding: answered. From
+  // shard 0, quiet's ID would be kept while shard 1 answers: no room, refused.
+  const Lookups::Ans x1 = l.at(q1);
+  CHECK_EQ(x1.s, Status::OK);
+  CHECK(x1.ids.size() == 1 && x1.ids[0] == quiet);
+  const Lookups::Ans x0 = l.at(q0);
+  CHECK_EQ(x0.s, Status::E_OVERLOADED);
+  CHECK(x0.ids.empty());
   CHECK(!p.answered(w));
   Engine::debug_hold_wal(0, false);
   p.wait_all();
@@ -983,6 +987,80 @@ void test_index_held_remote_bytes() {
   CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
   std::printf("U16 IDs gathered from other shards while a part is held count against its budget\n");
 }
+
+// Three shards: many matches on shard 1 (durable), one on shard 2 whose part
+// waits. Shard 0 keeps shard 1's IDs until shard 2 answers, whether or not
+// its own part waited first (own_first: shard 0's part waits too and is
+// released before shard 2's).
+void test_index_kept_ids(bool own_first, bool fence = false) {
+  const std::string dir = temp_dir();
+  Engine::Config cfg = config(dir, 3);
+  cfg.waiter_budget_bytes = 4096;
+  Engine eng(cfg);
+  eng.start();
+  const u32 n = 120;
+  for (u32 k = 0; k < n; ++k) account_with(eng, "hot@x", 1);
+  const ObjectID a0 = account_with(eng, "hot@x", 0);
+  const ObjectID a2 = account_with(eng, "hot@x", 2);
+  Probes p;
+  Lookups l;
+  Engine::debug_hold_wal(2, true);
+  on_shard(eng, [&] { amount(p, a2, kOpDeposit, 1, opts()); }, 2);
+  if (own_first) {
+    Engine::debug_hold_wal(0, true);
+    on_shard(eng, [&] { amount(p, a0, kOpDeposit, 1, opts()); });
+  }
+  std::vector<u32> q;
+  for (u32 k = 0; k < 40; ++k) on_shard(eng, [&] { q.push_back(l.ask("hot@x", 100000)); });
+  ::usleep(200 * 1000);
+  if (own_first) {
+    Engine::debug_hold_wal(0, false);
+    ::usleep(200 * 1000);
+  }
+  const u64 kept = eng.gauges(0)[G_WAITER_BYTES_NOW];
+  for (u32 i : q) {
+    if (!l.answered(i)) continue;
+    const Lookups::Ans x = l.at(i);
+    CHECK(x.s == Status::E_OVERLOADED && x.ids.empty());
+  }
+  if (fence) {
+    eng.withdraw();
+    for (u32 i : q) {
+      const Lookups::Ans x = l.at(i);
+      CHECK(x.s != Status::OK && x.ids.empty());
+    }
+    ::usleep(100 * 1000);
+    for (u16 s = 0; s < 3; ++s) CHECK_EQ(eng.gauges(s)[G_WAITER_BYTES_NOW], u64{0});
+    Engine::debug_hold_wal(2, false);
+    eng.stop();
+    CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+    std::printf("U17c fencing answers kept lookups with no IDs and releases what they kept\n");
+    return;
+  }
+  Engine::debug_hold_wal(2, false);
+  p.wait_all();
+  u64 held = 0;
+  for (u32 i : q) {
+    const Lookups::Ans x = l.at(i);
+    if (x.s == Status::OK) {
+      CHECK_EQ(x.ids.size(), std::size_t{n + 2});
+      held += (n + 1) * sizeof(ObjectID);  // shard 1's and shard 0's, kept until shard 2 answered
+    } else {
+      CHECK(x.s == Status::E_OVERLOADED && x.ids.empty());
+    }
+  }
+  if (held > cfg.waiter_budget_bytes || kept > cfg.waiter_budget_bytes || kept < held) {
+    std::fprintf(stderr, "kept %llu bytes of IDs (gauge %llu), budget %llu\n", static_cast<unsigned long long>(held),
+                 static_cast<unsigned long long>(kept), static_cast<unsigned long long>(cfg.waiter_budget_bytes));
+    CHECK(false);
+  }
+  ::usleep(100 * 1000);
+  for (u16 s = 0; s < 3; ++s) CHECK_EQ(eng.gauges(s)[G_WAITER_BYTES_NOW], u64{0});
+  eng.stop();
+  CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+  std::printf("U17%s IDs kept for a lookup until its last part answers count against the budget\n",
+              own_first ? "b" : "a");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -997,6 +1075,8 @@ int main(int argc, char** argv) {
       {"U12", test_index_sequences},   {"U13", test_index_partial_failure},
       {"U14", test_index_withdrawn_server}, {"U15", test_index_held_bytes},
       {"U16", test_index_held_remote_bytes},
+      {"U17a", [] { test_index_kept_ids(false); }}, {"U17b", [] { test_index_kept_ids(true); }},
+      {"U17c", [] { test_index_kept_ids(false, true); }},
   };
   for (const auto& [name, fn] : tests) {
     bool run = argc == 1;

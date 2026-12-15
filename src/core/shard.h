@@ -403,8 +403,7 @@ class Shard {
     u32 max_results = 0;
     Status status = Status::OK;
     std::vector<ObjectID> ids;
-    bool own_held = false;  // the own part waits: remote IDs arriving meanwhile are charged as waiter bytes
-    u64 charged = 0;
+    u64 charged = 0;  // bytes of ids kept while parts are outstanding, counted as waiter bytes
   };
 
   // A completion held until its LSN is durable (spec C1, D7).
@@ -424,7 +423,7 @@ class Shard {
     // ERASE
     ObjectID id;
     // GATHER: this shard's part of an index lookup; the gather slot and
-    // generation in resp.req_id, the bytes of its IDs in resp.len.
+    // generation in resp.req_id (its IDs are charged to the gather).
   };
 
   static constexpr u16 kNoShard = 0xffff;
@@ -606,6 +605,7 @@ class Shard {
   // Returns the LSN the answer must wait for (0: none).
   u64 index_find(u32 index_id, ByteView key, u32 max_results, std::vector<ObjectID>& out) const;
   void gather_part_done(u64 req_id, Status st);
+  void gather_keep(Gather& g, const u8* ids, u32 n, bool last);
   void rebuild_index();
 
   // Completion paths.
@@ -850,7 +850,6 @@ class Shard {
   static u64 waiter_cost(const Waiter& w) {
     u64 b = sizeof(Waiter) + w.result.size();
     if (w.kind == Waiter::Kind::REMOTE && w.resp.len > kMsgInlineBytes) b += w.resp.len;
-    if (w.kind == Waiter::Kind::GATHER) b += w.resp.len;
     return b;
   }
   // S1 admission (docs/S1_ADMISSION.md). admit() is the R1 check: called

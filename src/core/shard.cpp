@@ -1403,7 +1403,6 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
   g.max_results = max_results;
   g.status = Status::OK;
   g.ids.clear();
-  g.own_held = false;
   g.charged = 0;
 
   for (u16 s = 0; s < slots_.n_shards; ++s) {
@@ -1446,23 +1445,43 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
   if (wait != 0 && !durable(wait)) {
     ++stats_.index_parts_held;
     RunOut ro;
-    const u32 held = static_cast<u32>(own.size() * sizeof(ObjectID));
-    if (admit(0, sizeof(Waiter) + held, ro)) {
-      gathers_[slot].ids.insert(gathers_[slot].ids.end(), own.begin(), own.end());
+    if (admit(0, sizeof(Waiter) + own.size() * sizeof(ObjectID), ro)) {
+      gather_keep(gathers_[slot], reinterpret_cast<const u8*>(own.data()), static_cast<u32>(own.size()), false);
       Waiter w;
       w.lsn = wait;
       w.kind = Waiter::Kind::GATHER;
       w.resp.req_id = req;
-      w.resp.len = held;
       defer(std::move(w));
-      gathers_[slot].own_held = true;
       return;
     }
     st = ro.r.status;
   } else {
-    gathers_[slot].ids.insert(gathers_[slot].ids.end(), own.begin(), own.end());
+    gather_keep(gathers_[slot], reinterpret_cast<const u8*>(own.data()), static_cast<u32>(own.size()),
+                gathers_[slot].remaining == 1);
   }
   gather_part_done(req, st);
+}
+
+// Keeps a part's IDs in the gather. Unless the gather finishes with this part,
+// they are charged as waiter bytes until it does (D6), or, with no room, the
+// lookup is refused and they are dropped.
+void Shard::gather_keep(Gather& g, const u8* ids, u32 n, bool last) {
+  if (n == 0 || g.status != Status::OK) return;
+  const u64 bytes = u64{n} * sizeof(ObjectID);
+  if (!last) {
+    if (!adm_.legacy && wal_ && waiter_bytes_ != 0 && waiter_bytes_ + bytes > adm_.waiter_budget_bytes) {
+      ++stats_.refused_waiter;
+      ++stats_.overloaded;
+      g.status = Status::E_OVERLOADED;
+      return;
+    }
+    g.charged += bytes;
+    waiter_bytes_ += bytes;
+    if (waiter_bytes_ > waiter_bytes_peak_) waiter_bytes_peak_ = waiter_bytes_;
+  }
+  const std::size_t at = g.ids.size();
+  g.ids.resize(at + n);
+  std::memcpy(static_cast<void*>(g.ids.data() + at), ids, bytes);
 }
 
 void Shard::gather_part_done(u64 req_id, Status st) {
@@ -1473,9 +1492,6 @@ void Shard::gather_part_done(u64 req_id, Status st) {
     std::abort();
   }
   if (st != Status::OK) g.status = st;
-  waiter_bytes_ -= g.charged;
-  g.charged = 0;
-  g.own_held = false;
   if (--g.remaining == 0) finish_gather(slot);
 }
 
@@ -1486,6 +1502,8 @@ void Shard::finish_gather(u32 slot) {
   Status st = g.status;
   std::vector<ObjectID> ids;
   ids.swap(g.ids);
+  waiter_bytes_ -= g.charged;
+  g.charged = 0;
   if (st != Status::OK) ids.clear();
   if (ids.size() > g.max_results) ids.resize(g.max_results);
   g.done = nullptr;
@@ -1552,24 +1570,7 @@ void Shard::complete_index(const Msg& m) {
     std::abort();
   }
   if (m.status != 0) g.status = static_cast<Status>(m.status);
-  u32 n = m.len / sizeof(ObjectID);
-  if (g.own_held && n != 0) {
-    RunOut ro;
-    if (admit(0, u64{n} * sizeof(ObjectID), ro)) {
-      g.charged += u64{n} * sizeof(ObjectID);
-      waiter_bytes_ += u64{n} * sizeof(ObjectID);
-      if (waiter_bytes_ > waiter_bytes_peak_) waiter_bytes_peak_ = waiter_bytes_;
-    } else {
-      g.status = ro.r.status;
-      n = 0;
-    }
-  }
-  const u8* p = m.data();
-  for (u32 i = 0; i < n; ++i) {
-    ObjectID id;
-    std::memcpy(&id, p + i * sizeof(ObjectID), sizeof(ObjectID));
-    g.ids.push_back(id);
-  }
+  gather_keep(g, m.data(), m.len / sizeof(ObjectID), g.remaining == 1);
   if (m.flags & kMsgArgsExternal) return_buffer(m.src_shard, m.ext.ptr);
   if (--g.remaining == 0) finish_gather(slot);
 }

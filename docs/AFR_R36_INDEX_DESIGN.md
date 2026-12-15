@@ -146,20 +146,25 @@ with these differences:
 - **D1, delete key.** `run_delete` now takes the key before the delete op's apply. Before, a delete op that cleared or
   rewrote the key erased nothing under the old key: the lookup answered "none" at once, and on main the ID stayed in
   the old key's list for good (QA-A).
-- **D6, remote IDs.** IDs that other shards return while the own part waits are charged as waiter bytes, or, with no
-  room, the lookup is refused `E_OVERLOADED` with no IDs (QA-B).
+- **D6, IDs kept by the gathering shard.** Every ID the gathering shard keeps while any part of the lookup is still
+  outstanding (its own part's, and those returned by other shards) is charged as waiter bytes until the lookup
+  answers; with no room the lookup is refused `E_OVERLOADED` with no IDs. Only the part that completes the lookup is
+  not charged (its IDs leave at once). So a lookup whose own part need not wait can still be refused when the budget
+  is full and it must keep IDs while another shard's part is outstanding. Found by QA-B (own part waiting) and Codex's
+  review of bd694cc7 (own part done or released while another shard's part waits).
 - **D7, standby status.** A shard that has itself withdrawn still answers a new lookup started on it `E_STANDBY`, as
   before (only an INDEX query reaching it from another shard is `E_FENCED`). Clients see an error either way.
 - **Gauges.** `index_pending` (pending table size). Shards also count index parts answered and held (`ShardStats`,
   printed at server exit).
 
-**Tests** (each fails on main and on its matching mutation): `test_u7` U11 to U16; `test_index_crash` (fork and crash,
+**Tests** (each fails on main and on its matching mutation): `test_u7` U11 to U17 (U17: three shards, the IDs kept
+while a third shard's part waits; a, own part done; b, own part released first; c, fencing); `test_index_crash` (fork and crash,
 10 scenarios: deposit, create, delete, A to B, A to B to A, delete and recreate, slot seal, unseal, delete op that
 clears the key, delete op that rewrites it; 9 of the first 10 fail on main, `create` was already safe there);
 `test_index_wire` `failover` (replication paused, rekey, promote: the held lookup on the old primary is `E_FENCED`;
 main answers it at once, 3 of 3).
 
-**Mutations:** 19 tried, 15 caught. The 4 missed were the insert and install entries above, removed as redundant.
+**Mutations:** 23 tried, 19 caught. The 4 missed were the insert and install entries above, removed as redundant.
 
 **Performance** (preregistered in `experiments/index_removal_durability/perf/PREREG.md`, run on the dev VM, result in
 `perf/devvm-20261215/`): PASS on all four rules. Closed-loop throughput 257,519 vs 263,554 ops/s (0.98x); open-loop

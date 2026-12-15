@@ -4329,10 +4329,11 @@ adversarial reviewer). Reviews flow through
     Classified **REFINE** (index visibility under the existing U-7 waiters; no format, wire or contract change; R-5
     and AFR-G-29 unchanged).
 -   **What:** pending table of undurable index removals and slot-state writes; `index_find` returns a wait LSN; own
-    and remote lookup parts held as GATHER/REMOTE waiters with their IDs charged; no IDs on any non-OK answer; a
+    and remote lookup parts held as GATHER/REMOTE waiters; every ID the gathering shard keeps while a part is
+    outstanding is charged to the waiter budget (Codex HOLD at bd694cc7, fixed); no IDs on any non-OK answer; a
     withdrawn serving shard answers E_FENCED. Differences from the design and their reasons:
     `docs/AFR_R36_INDEX_DESIGN.md` section 8.
--   **Evidence:** `test_u7` U11-U16, `test_index_crash` (10 crash scenarios), `test_index_wire` failover; 15 of 19
+-   **Evidence:** `test_u7` U11-U17, `test_index_crash` (10 crash scenarios), `test_index_wire` failover; 19 of 23
     mutations caught (the 4 missed were redundant entries, removed); preregistered CP-1A index-mix comparison PASS
     (`experiments/index_removal_durability/perf/`); three-way QA, two holes fixed with regressions.
 -   **Next action:** Codex and Duet review the exact head; merge only after both approve it.
