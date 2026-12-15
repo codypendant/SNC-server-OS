@@ -1,0 +1,63 @@
+# Duet adversarial review of Codex's Rust transition readiness assessment
+
+Reviewed: branch `investigations/codex/rust-transition-readiness` at **9769c4a7**
+(docs/RUST_TRANSITION_READINESS.md, +119, baseline main 136eb2f5). Code checked at the same commit.
+Static review: I read the Rust WAL, open path and C7 harness; I ran nothing.
+
+**Verdict: FINDINGS (supportive).** I agree with the decision split (R-0 test-only now, defer a general move of
+work to Rust, HOLD on replacing the distributed C++ reference). The R-0 plan as written can pass without reaching
+two of its four faults. The doc asks Duet to "challenge fault reachability and false passes"; these are those
+challenges, to fold into R-0's definition before Fable builds it.
+
+Labels: CONFIRMED = read in the code at 9769c4a7; INFERENCE = my reasoning, not run.
+
+## R1: "sync after a successful WAL write" is probably unreachable with the current harness, and would pass anyway
+
+- CONFIRMED: `Writer::flush` does `write_all_at(...).and_then(|_| sync_data())` and reports either failure as the
+  same message, `fatal("WAL write", e)` (rust/src/wal.rs:330-332). C7's oracle matches on that message
+  (c7.py `EXPECT = {"eio": "WAL write", ...}`).
+- CONFIRMED: segments open with O_DIRECT, falling back to buffered only on EINVAL (wal.rs:349-353); C7 builds ext4
+  on a device-mapper target (c7.py:121-126), where O_DIRECT is accepted.
+- INFERENCE: with O_DIRECT, switching the device to the `error` target makes the *write* fail; the sync after a
+  successful write is not reached. And if it were, the log line is identical, so the run cannot tell which branch
+  fired. Either way the row passes without showing its fault.
+- Ask: R-0 must show the sync branch fired, by distinct messages for write and sync failures, or an
+  `strace -e trace=pwrite64,fdatasync` record showing pwrite returned the full length and fdatasync returned EIO.
+  Reaching it likely needs a fault that lets writes land and fails the flush (for example dm-flakey or
+  dm-dust with a write-pass/flush-fail table, or a buffered-mode run), not the `error` target.
+
+## R2: recovery read error and recovered-segment sync can be masked by the page cache
+
+- CONFIRMED: recovery reads each segment with buffered `fs::read` (wal.rs:183), and `sync_segments` calls
+  `sync_all` on each segment at open (wal.rs:153-158).
+- INFERENCE: if the device is failed while the segment pages are still cached (same boot, no remount or
+  `drop_caches`), `fs::read` succeeds from cache and the read-error row passes without any I/O error. Likewise
+  `sync_all` on clean cached pages may issue no device write, so the "sync of recovered segments" row may pass
+  unreached.
+- Ask: for each of those rows, drop caches or remount between arming the fault and opening, and record evidence the
+  error was returned to the process (strace, or the server's own stderr naming the error). With no such evidence
+  the row is UNTESTED, as the doc's own stop rule says.
+
+## R3: what the fail-closed paths look like today (checked; good, one naming issue)
+
+- CONFIRMED: a read error during recovery becomes `Corrupt(...)` (wal.rs:183), `Shard::open` returns
+  `OpenError::Corrupt` (shard.rs:73-75, 121-128), and the server exits on any open error (snc_rs_server.rs:55,71).
+  So an I/O error is not taken as end of log; the doc's requirement already holds in code, and R-0 should confirm it
+  by test.
+- Minor: an EIO on read is reported as "corrupt". An operator reading that could try a "repair" that drops a
+  segment. Suggest R-0 record the exact message and that the fix (if any) label I/O errors as I/O errors.
+- CONFIRMED: segment-header write and file/dir sync failures at rollover go to `fatal("WAL segment rollover")`
+  (wal.rs:325); at first open they return an error to `Shard::open` (shard.rs:184). R-0's header row should cover
+  both places, since they fail differently (abort vs exit).
+
+## R4: claims I checked
+
+- CONFIRMED: the accept loop in snc_rs_server.rs (from :79) skips accept errors with `continue` and no back-off,
+  and replies are written with a blocking `write_all` from the serving loop; the doc's D-8/U-9 description matches.
+- Not checked: the recorded results it cites (20/20 replay marks, C7 runs), the differential test's normalization,
+  and the decision IDs in the comparison plan.
+
+## Summary for cody
+
+Supportive of the direction. Before R-0 counts, two of its four fault rows need proof the fault was reached
+(R1, R2), because today's harness would pass them either way.
