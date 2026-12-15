@@ -58,7 +58,7 @@ if(SNC_SEASTAR)
 endif()
 
 enable_testing()
-foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runtime test_execute test_persistence test_crash test_net test_transfer test_replication test_cluster test_migrate test_resend_refusals test_proof test_placement test_stage_chain test_gauges test_s1_admission test_s2_pacing test_s3_writeback test_lifecycle test_s4_sync_tokens test_admin_loop test_wal_capacity test_intake test_xnode test_io_yield test_create_ids test_lease_authority test_afr_r33 test_u7)
+foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runtime test_execute test_persistence test_crash test_net test_transfer test_replication test_cluster test_migrate test_resend_refusals test_proof test_placement test_stage_chain test_gauges test_s1_admission test_s2_pacing test_s3_writeback test_lifecycle test_s4_sync_tokens test_admin_loop test_wal_capacity test_intake test_xnode test_io_yield test_create_ids test_lease_authority test_afr_r33 test_u7 test_conn_set test_afr_r42)
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE snc_core)
   add_test(NAME ${t} COMMAND ${t})
@@ -170,6 +170,8 @@ if(PYTHON3)
   add_test(NAME test_lab_witness_guard COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lab_witness_guard.py
            ${CMAKE_BINARY_DIR})
   add_test(NAME test_index_wire COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_index_wire.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_system_objects COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_system_objects.py
+           ${CMAKE_BINARY_DIR})
   add_test(NAME test_pilot COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_pilot.py)
   add_test(NAME test_s6 COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_s6.py)
   # net_bench --rate (open loop) and --mix (PR #61 review).

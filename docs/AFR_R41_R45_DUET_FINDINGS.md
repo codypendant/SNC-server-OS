@@ -50,6 +50,12 @@ bound (keep the rest of the input), stop watching `EPOLLIN` for it until it drai
 shard the way the admin loop does. Regression: the three numbers above (per-connection RSS, idle CPU, other client
 served). The Rust stall is recorded for the Rust lane, not fixed here (Rust work is stopped).
 
+Fixed together with R-43 in `src/net/conn_set.cpp` (one output bound, soft 1 MiB / hard 8 MiB; `docs/ROUTING.md`).
+Regressions: `tests/test_conn_set.cpp`. Each connection is now bounded; the total still grows with the number of
+connections. A per-shard connection cap was tried and dropped (Duet, review of #297: a newest-refused cap with no idle
+deadline lets 1,024 idle sockets lock every new client out). Open: a connection limit together with idle deadlines or
+eviction, as its own slice. The Rust stall stays open.
+
 ## AFR-R-42 (F4): stray connects to the replication port
 
 FACT-RUN (`f4_stray_connect.py`, with `--replica-timeout-ms 0` and with the default 2000, 3/3 each): one plain TCP
@@ -87,6 +93,9 @@ dropping its connection") (review), never ported to C++.
 
 Disposition: **fix now as a plain defect.** On end of input stop reading, keep the connection until every request
 it holds is answered and flushed, then close.
+
+Fixed with R-41 (same bound). Regressions: `test_conn_set` `half_closed` and `unread_half_closed`, and `test_net`'s
+half-closed CREATE block.
 
 ## AFR-R-44 (F5b): sequenced flag with a short or zero prefix
 
@@ -149,6 +158,17 @@ every read-only refusal now runs first. Entering the standby role, the record is
 the record kept, C restarts as a primary, B and D unchanged, 3 of 3 (`output_r45_fix.txt`). Remaining window: a
 failure after the superblock commit (`--standby` port in use, replay storage errors, a crash after the role write)
 still demotes.
+
+## Open items after the R-41/R-43 fix (#297, merged `6b718a0`)
+
+- No global client connection quota and no idle deadline. Each connection's output is bounded, but the number of
+  connections is limited only by `RLIMIT_NOFILE`; a limit needs idle deadlines or eviction, as its own slice
+  (Codex, `docs/handoff/PR297_Codex_Review.md`).
+- Duet N1 (CONFIRMED, `investigations/duet/review-r41-r45-fixes` `64d68dc`): at the process fd limit the accept loop
+  spins one core and new clients time out until connections are released. Base `61e5b3d` does the same, so it is not
+  a regression of #297.
+- Rust: one client that never reads stalls the whole Rust server (blocking `write_all` on the run thread). Recorded for
+  the Rust lane.
 
 ## Not checked
 

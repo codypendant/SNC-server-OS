@@ -302,9 +302,24 @@ class Receiver {
   };
   const Stats& stats() const { return stats_; }
 
+  // Connections that have not yet sent a whole Hello (AFR-R-42): at most
+  // kMaxPending, each for at most kHelloNs. When full, the oldest one from
+  // the address holding the most is closed, so one flooding host cannot
+  // push out a primary connecting from another.
+  static constexpr std::size_t kMaxPending = 4;
+  static constexpr u64 kHelloNs = 1'000'000'000;
+
  private:
+  struct Pending {
+    int fd;
+    u32 addr;
+    u64 deadline_ns;
+    std::size_t len;
+    u8 hello[sizeof(Hello)];
+  };
   void drop();
-  bool handshake(u64 next_lsn, u32 tail_crc);
+  bool serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns);
+  u32 admit(const Hello& h);
   bool same_history(const u8* id);
   bool same_authority(u64 id);
   bool fencing_ = false;
@@ -314,6 +329,7 @@ class Receiver {
   void* ctx_;
   int listen_ = -1;
   int conn_ = -1;
+  std::vector<Pending> pending_;
   bool greeted_ = false;
   std::vector<u8> in_;
   std::size_t in_len_ = 0;

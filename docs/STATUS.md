@@ -569,6 +569,12 @@ Decided by cody on 2026-11-04.
   integration of #266, #268, #267, #269 follows
   [handoff/POST_B1_CXX_INTEGRATION_PLAN.md](handoff/POST_B1_CXX_INTEGRATION_PLAN.md). Original B1 evidence and the
   frozen C++ baseline (25316b6) are preserved.
+- **AFR-R-36 (outside review "Claude Duet", 2026-12-14, PROPOSED):** index lookups answer from undurable writes
+  (reproduced, wider than reported). cody chose the U-7 rule as the contract direction; the implementation design is
+  PROPOSED for review ([AFR_R36_INDEX_DESIGN.md](AFR_R36_INDEX_DESIGN.md)). R-5 and AFR-G-29 unchanged until then.
+- **Outside review "Claude Duet" (2026-12-14):** two claimed C++ defects, both reproduced with real processes.
+  AFR-R-37 (a history file with 65536 streams hangs startup, low) is fixed (#280, Codex approved, with
+  regressions T15/T16). AFR-R-36 (index lookups answer from undurable writes) is recorded separately.
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
@@ -685,6 +691,10 @@ Decided by cody on 2026-11-04.
 
 ## How durability is tested
 
+- `test_system_objects` (AFR-R-40): system objects (Session, SlotState) are
+  the runtime's; a client DELETE is refused and INDEX of a system index
+  answers `E_BAD_ARGS`, so a resend stays exactly-once and a moved slot
+  stays served across a restart.
 - `test_persistence`: create, deposit, re-key email, delete; clean restart
   from the WAL alone; checkpoint then more writes; restart with 3 shards
   (slot remap, orphan stream folded into a forced checkpoint) and back to 4;

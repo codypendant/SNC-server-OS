@@ -1,0 +1,76 @@
+# PROTOTYPE build 3aa1261 (branch claude/afr-r36-index-prototype, not for merge). 3 runs per scenario.
+scenario delete: alice@x created, acknowledged durable, index finds her
+filesystem frozen; power-loss image taken
+W  delete alice (DURABLE):              no answer within 0.5 s (withheld)
+L1 INDEX alice@x:                       no answer within 2.0 s (withheld)
+L3 get_balance alice (control):         no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered: INDEX alice@x finds 1 id(s)
+VERDICT: no lookup answered from a removal the crash lost
+scenario delete: alice@x created, acknowledged durable, index finds her
+filesystem frozen; power-loss image taken
+W  delete alice (DURABLE):              no answer within 0.5 s (withheld)
+L1 INDEX alice@x:                       no answer within 2.0 s (withheld)
+L3 get_balance alice (control):         no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered: INDEX alice@x finds 1 id(s)
+VERDICT: no lookup answered from a removal the crash lost
+scenario delete: alice@x created, acknowledged durable, index finds her
+filesystem frozen; power-loss image taken
+W  delete alice (DURABLE):              no answer within 0.5 s (withheld)
+L1 INDEX alice@x:                       no answer within 2.0 s (withheld)
+L3 get_balance alice (control):         no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered: INDEX alice@x finds 1 id(s)
+VERDICT: no lookup answered from a removal the crash lost
+scenario rekey: alice@x created, acknowledged durable, index finds her
+filesystem frozen; power-loss image taken
+W  set_email bob@x (DURABLE):           no answer within 0.5 s (withheld)
+L1 INDEX alice@x:                       no answer within 2.0 s (withheld)
+L2 INDEX bob@x (control):               no answer within 2.0 s (withheld)
+L3 get_balance alice (control):         no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered: INDEX alice@x finds 1 id(s)
+VERDICT: no lookup answered from a removal the crash lost
+scenario rekey: alice@x created, acknowledged durable, index finds her
+filesystem frozen; power-loss image taken
+W  set_email bob@x (DURABLE):           no answer within 0.5 s (withheld)
+L1 INDEX alice@x:                       no answer within 2.0 s (withheld)
+L2 INDEX bob@x (control):               no answer within 2.0 s (withheld)
+L3 get_balance alice (control):         no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered: INDEX alice@x finds 1 id(s)
+VERDICT: no lookup answered from a removal the crash lost
+scenario rekey: alice@x created, acknowledged durable, index finds her
+filesystem frozen; power-loss image taken
+W  set_email bob@x (DURABLE):           no answer within 0.5 s (withheld)
+L1 INDEX alice@x:                       no answer within 2.0 s (withheld)
+L2 INDEX bob@x (control):               no answer within 2.0 s (withheld)
+L3 get_balance alice (control):         no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered: INDEX alice@x finds 1 id(s)
+VERDICT: no lookup answered from a removal the crash lost
+scenario deposit: alice@x created, acknowledged durable, index finds her
+filesystem frozen; power-loss image taken
+W  deposit 1 (DURABLE):                 no answer within 0.5 s (withheld)
+L1 INDEX alice@x:                       no answer within 2.0 s (withheld)
+L3 get_balance alice (control):         no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered: INDEX alice@x finds 1 id(s)
+VERDICT: no lookup answered from a removal the crash lost
+scenario deposit: alice@x created, acknowledged durable, index finds her
+filesystem frozen; power-loss image taken
+W  deposit 1 (DURABLE):                 no answer within 0.5 s (withheld)
+L1 INDEX alice@x:                       no answer within 2.0 s (withheld)
+L3 get_balance alice (control):         no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered: INDEX alice@x finds 1 id(s)
+VERDICT: no lookup answered from a removal the crash lost
+scenario deposit: alice@x created, acknowledged durable, index finds her
+filesystem frozen; power-loss image taken
+W  deposit 1 (DURABLE):                 no answer within 0.5 s (withheld)
+L1 INDEX alice@x:                       no answer within 2.0 s (withheld)
+L3 get_balance alice (control):         no answer within 2.0 s (withheld)
+server killed (crash); serving the power-loss image
+recovered: INDEX alice@x finds 1 id(s)
+VERDICT: no lookup answered from a removal the crash lost
