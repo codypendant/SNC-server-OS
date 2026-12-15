@@ -31,3 +31,20 @@
 | Implementation design D1-D7 | PROPOSED, for review ([AFR_R36_INDEX_DESIGN.md](../AFR_R36_INDEX_DESIGN.md)) |
 | C++ implementation | NOT authorized for merge; prototype on `claude/afr-r36-index-prototype` is evidence only |
 | CORE_CONTRACTS R-5, AFR-G-29 | unchanged until an implementation is tested and verified |
+
+## Implementation decision, 2026-12-15
+
+Codex approved [AFR_R36_INDEX_DESIGN.md](../AFR_R36_INDEX_DESIGN.md) (PR #282, head 1f2a025) as a document only and
+said D1-D7 as implementation choices need cody's own decision. The coordinator asked cody in the project chat
+(2026-12-15 00:37:44 UTC, verbatim excerpt): "Needs you: building the index-lookup fix. GPT approved the design as a
+document only, so building it needs your yes. I recommend yes to all seven choices, built as one slice: ... The cost
+isn't measured yet. The CP-1A comparison and all of GPT's test cases run before anything merges, and both reviewers
+still review the code. Yes?"
+
+cody, 2026-12-15 00:41:45 UTC (verbatim): "Yes."
+
+| Item | Status |
+|---|---|
+| D1-D7 as the implementation design, built as one C++ slice | AUTHORIZED |
+| Merge | only after the preregistered CP-1A index-mix comparison, every case Codex listed, and Codex and Duet approving the exact head |
+| CORE_CONTRACTS R-5, AFR-G-29, AFR-R-36 | unchanged until the implementation is tested and verified |
