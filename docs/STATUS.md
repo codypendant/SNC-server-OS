@@ -573,8 +573,8 @@ Decided by cody on 2026-11-04.
   (reproduced, wider than reported). cody chose the U-7 rule as the contract direction; the implementation design is
   PROPOSED for review ([AFR_R36_INDEX_DESIGN.md](AFR_R36_INDEX_DESIGN.md)). R-5 and AFR-G-29 unchanged until then.
 - **Outside review "Claude Duet" (2026-12-14):** two claimed C++ defects, both reproduced with real processes.
-  AFR-R-37 (a history file with 65536 streams hangs startup, low) has a one-line fix and regression on a branch
-  (merged, Codex approved). AFR-R-36 (index lookups answer from undurable writes) is recorded separately.
+  AFR-R-37 (a history file with 65536 streams hangs startup, low) is fixed (#280, Codex approved, with
+  regressions T15/T16). AFR-R-36 (index lookups answer from undurable writes) is recorded separately.
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
