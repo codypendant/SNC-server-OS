@@ -569,6 +569,9 @@ Decided by cody on 2026-11-04.
   integration of #266, #268, #267, #269 follows
   [handoff/POST_B1_CXX_INTEGRATION_PLAN.md](handoff/POST_B1_CXX_INTEGRATION_PLAN.md). Original B1 evidence and the
   frozen C++ baseline (25316b6) are preserved.
+- **AFR-R-36 (outside review "Claude Duet", 2026-12-14, PROPOSED):** index lookups answer from undurable writes
+  (reproduced, wider than reported). Fix waits for cody's decision on CORE_CONTRACTS R-5
+  ([AFR_R36_INDEX_DURABILITY.md](AFR_R36_INDEX_DURABILITY.md)).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
