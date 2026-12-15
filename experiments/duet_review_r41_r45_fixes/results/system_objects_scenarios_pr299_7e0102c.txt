@@ -1,0 +1,141 @@
+== s1_session_local
+[control] create account OK id=01000000000000010100000000000000 balance=1000
+[control] seq=1 deposit 100: OK replayed=False balance=1100
+[control] INDEX 0x80000001 key=client_id: E_BAD_ARGS ids=[]
+[control] predicted session id 01000000000000010200000000000000 (next mint after the account); equals INDEX result: False
+[control] resend seq=1: OK replayed=True balance=1100
+[control] after SIGKILL + restart: balance=1100
+[control] resend seq=1 after restart: OK replayed=True balance=1100
+RESULT S1.control: expected deposit applied once: balance 1100, resend answered replayed; actual balance 1100 before restart, 1100 after; resend OK replayed=True -> AS EXPECTED
+[index] create account OK id=01000000000000010100000000000000 balance=1000
+[index] seq=1 deposit 100: OK replayed=False balance=1100
+[index] INDEX 0x80000001 key=client_id: E_BAD_ARGS ids=[]
+[index] predicted session id 01000000000000010200000000000000 (next mint after the account); equals INDEX result: False
+[index] DELETE 01000000000000010200000000000000: E_UNKNOWN_OP
+[index] INDEX after delete: E_BAD_ARGS ids=[]
+[index] resend seq=1: OK replayed=True balance=1100
+[index] after SIGKILL + restart: balance=1100
+[index] resend seq=1 after restart: OK replayed=True balance=1100
+RESULT S1.index: expected deposit applied once: balance 1100, resend answered replayed; actual balance 1100 before restart, 1100 after; resend OK replayed=True -> AS EXPECTED
+[checkpoint] create account OK id=01000000000000010100000000000000 balance=1000
+[checkpoint] seq=1 deposit 100: OK replayed=False balance=1100
+[checkpoint] INDEX 0x80000001 key=client_id: E_BAD_ARGS ids=[]
+[checkpoint] predicted session id 01000000000000010200000000000000 (next mint after the account); equals INDEX result: False
+[checkpoint] DELETE 01000000000000010200000000000000: E_UNKNOWN_OP
+[checkpoint] INDEX after delete: E_BAD_ARGS ids=[]
+[checkpoint] resend seq=1: OK replayed=True balance=1100
+[checkpoint] server log lines naming a checkpoint before the SIGKILL: ['recovery: checkpoint before serving in 0.00s', 'checkpoint: 2 objects in 0.00s, 0 WAL segments deleted', 'checkpoint: 2 objects in 0.00s, 0 WAL segments deleted']
+[checkpoint] data dir: ['ckpt', 'history', 'role', 'superblock.a', 'superblock.b', 'wal']
+[checkpoint] after SIGKILL + restart: balance=1100
+[checkpoint] resend seq=1 after restart: OK replayed=True balance=1100
+RESULT S1.checkpoint: expected deposit applied once: balance 1100, resend answered replayed; actual balance 1100 before restart, 1100 after; resend OK replayed=True -> AS EXPECTED
+[predicted] create account OK id=01000000000000010100000000000000 balance=1000
+[predicted] seq=1 deposit 100: OK replayed=False balance=1100
+[predicted] INDEX 0x80000001 key=client_id: E_BAD_ARGS ids=[]
+[predicted] predicted session id 01000000000000010200000000000000 (next mint after the account); equals INDEX result: False
+[predicted] DELETE 01000000000000010200000000000000: E_UNKNOWN_OP
+[predicted] INDEX after delete: E_BAD_ARGS ids=[]
+[predicted] resend seq=1: OK replayed=True balance=1100
+[predicted] after SIGKILL + restart: balance=1100
+[predicted] resend seq=1 after restart: OK replayed=True balance=1100
+RESULT S1.predicted: expected deposit applied once: balance 1100, resend answered replayed; actual balance 1100 before restart, 1100 after; resend OK replayed=True -> AS EXPECTED
+== s2_session_failover
+[control] account 00000000010000010300000000000000 on node 1 port 27097, balance 1000000
+[control] seq=1 deposit 100 on primary: OK balance=1000100
+[control] resend seq=1 to promoted node 2: OK replayed=True balance=1000100
+RESULT S2.control: expected after failover the resend is a replay: balance 1000100; actual OK replayed=True, balance 1000100 -> AS EXPECTED
+[attack] account 00000000010000010300000000000000 on node 1 port 20395, balance 1000000
+[attack] seq=1 deposit 100 on primary: OK balance=1000100
+[attack] INDEX 0x80000001: E_BAD_ARGS ids=[]
+[attack] INDEX refused; neighbour sweep (as PR #286's test) found 4 system object(s); deleting each
+[attack] DELETE 00000000010000010400000000000000: E_UNKNOWN_OP
+[attack] DELETE 00000000010000010600000000000000: E_UNKNOWN_OP
+[attack] DELETE 00000000010000010800000000000000: E_UNKNOWN_OP
+[attack] DELETE 01000000010000010300000000000000: E_UNKNOWN_OP
+[attack] resend seq=1 to promoted node 2: OK replayed=True balance=1000100
+RESULT S2.attack: expected after failover the resend is a replay: balance 1000100; actual OK replayed=True, balance 1000100 -> AS EXPECTED
+== s3_slotstate
+[control] slot 1326: move group of node 1 -> group of node 3: 'DONE'
+[control] objects of slot 1326 now served at node 3: 11 of 20 created
+[control] node 3 MOVE INFO before: serving=1 phase=1 proof=ok
+[control] after SIGKILL + restart of node 3: serving=1 proof=ok; STATUS: role=p term=0 uuid=d7dd9da4c45c07c74e6ee5fb9c9fa6b6 shards=2 live=2 degraded=0 blocked=0 epoch=2 leases=4295098368-4295163904 unproven=0
+[control] moved objects answer at dst {'OK': 11}, at src {'E_MOVED': 11}
+RESULT S3.control: expected all 11 moved objects served at the destination after its restart; actual destination {'OK': 11}, source {'E_MOVED': 11} -> AS EXPECTED
+[attack] slot 3000: move group of node 3 -> group of node 1: 'DONE'
+[attack] objects of slot 3000 now served at node 1: 11 of 20 created
+[attack] node 1 MOVE INFO before: serving=1 phase=1 proof=ok
+[attack] node 3 INDEX 0x80000002 key=slot: E_BAD_ARGS ids=[]
+[attack] INDEX refused; neighbour sweep (as PR #286's test) found 3 system object(s); deleting each
+[attack] DELETE 0000010001000001f96d000000000000: E_UNKNOWN_OP
+[attack] DELETE 0000010001000001fc6d000000000000: E_UNKNOWN_OP
+[attack] DELETE 01000100010000010300000000000000: E_UNKNOWN_OP
+[attack] node 1 INDEX 0x80000002 key=slot: E_BAD_ARGS ids=[]
+[attack] INDEX refused; neighbour sweep (as PR #286's test) found 4 system object(s); deleting each
+[attack] DELETE 00000000010000010400000000000000: E_UNKNOWN_OP
+[attack] DELETE 00000000010000011600000000000000: E_UNKNOWN_OP
+[attack] DELETE 00000000010000012800000000000000: E_UNKNOWN_OP
+[attack] DELETE 01000000010000010600000000000000: E_UNKNOWN_OP
+[attack] node 1 after delete, before restart: serving=1 proof=ok; moved objects at dst: {'OK': 11}; STATUS: role=p term=0 uuid=ad738853ac225b25b3033c66ca5bd72e shards=2 live=2 degraded=0 blocked=0 epoch=2 leases=4294967296-4295032832 unproven=0
+[attack] after SIGKILL + restart of node 1: serving=1 proof=ok; STATUS: role=p term=0 uuid=ad738853ac225b25b3033c66ca5bd72e shards=2 live=2 degraded=0 blocked=0 epoch=2 leases=4295098368-4295163904 unproven=0
+[attack] moved objects answer at dst {'OK': 11}, at src {'E_MOVED': 11}
+RESULT S3.attack: expected all 11 moved objects served at the destination after its restart; actual destination {'OK': 11}, source {'E_MOVED': 11} -> AS EXPECTED
+[attack_dst] slot 1326: move group of node 1 -> group of node 3: 'DONE'
+[attack_dst] objects of slot 1326 now served at node 3: 11 of 20 created
+[attack_dst] node 3 MOVE INFO before: serving=1 phase=1 proof=ok
+[attack_dst] node 3 INDEX 0x80000002 key=slot: E_BAD_ARGS ids=[]
+[attack_dst] INDEX refused; neighbour sweep (as PR #286's test) found 4 system object(s); deleting each
+[attack_dst] DELETE 00000100010000010700000000000000: E_UNKNOWN_OP
+[attack_dst] DELETE 00000100010000011f00000000000000: E_UNKNOWN_OP
+[attack_dst] DELETE 00000100010000012d00000000000000: E_UNKNOWN_OP
+[attack_dst] DELETE 01000100010000010300000000000000: E_UNKNOWN_OP
+[attack_dst] node 3 after delete, before restart: serving=1 proof=ok; moved objects at dst: {'OK': 11}; STATUS: role=p term=0 uuid=346caa875442d15a09a56fdb86dcf363 shards=2 live=2 degraded=0 blocked=0 epoch=2 leases=4295032832-4295098368 unproven=0
+[attack_dst] after SIGKILL + restart of node 3: serving=1 proof=ok; STATUS: role=p term=0 uuid=346caa875442d15a09a56fdb86dcf363 shards=2 live=2 degraded=0 blocked=0 epoch=2 leases=4295098368-4295163904 unproven=0
+[attack_dst] moved objects answer at dst {'OK': 11}, at src {'E_MOVED': 11}
+RESULT S3.attack_dst: expected all 11 moved objects served at the destination after its restart; actual destination {'OK': 11}, source {'E_MOVED': 11} -> AS EXPECTED
+[attack_dst] repair 1, snc_ctl placement backfill: 'NOTHING' ''
+[attack_dst]   then dst {'OK': 11}, serving=1
+[attack_dst] repair 2, move the slot back to node 1's group: 'DONE' 'copy (11 objects): OK 3\n[   0.038] move 0000000000000007 -> staged: OK\n[   0.044] commit move 0000000000000007 at epoch 3: OK\n[   0.048] activated at group 0\n[   0.060] move 0000000000000007 done: OK\n'
+[attack_dst]   then dst {'E_MOVED': 11}, src {'OK': 11}
+== s4_surface
+SURFACE INDEX 0x80000001 (System.Session by client_id): E_BAD_ARGS returned 0 id(s); equals the predicted session ID 01000000000000010200000000000000: False
+SURFACE INDEX 0x80000002 (System.SlotState by slot), unclustered node: E_BAD_ARGS returned 0 id(s)
+SURFACE INDEX 0x80000003 (no such index): E_BAD_ARGS
+SURFACE CREATE type 1, no args: E_UNKNOWN_OP
+SURFACE CREATE type 1, 48-byte args: E_BAD_ARGS
+SURFACE CREATE type 1, sequenced, no args: E_UNKNOWN_OP
+SURFACE CREATE type 1 near the session (create_near): E_UNKNOWN_OP
+SURFACE CREATE type 2, no args: E_UNKNOWN_OP
+SURFACE CREATE type 2, 48-byte args: E_BAD_ARGS
+SURFACE CREATE type 2, sequenced, no args: E_UNKNOWN_OP
+SURFACE CREATE type 2 near the session (create_near): E_UNKNOWN_OP
+SURFACE EXEC op 1 (System.Session.create) on the session object: E_UNKNOWN_OP
+SURFACE EXEC op 2 (System.SlotState.create) on the session object: E_UNKNOWN_OP
+SURFACE EXEC op 1002 (Account.get) on the session object: E_TYPE_MISMATCH
+SURFACE EXEC op 1003 (Account.deposit) on the session object: E_TYPE_MISMATCH
+SURFACE EXEC op 1009 (Account.xfer_credit (follow-up op)) on the session object: E_TYPE_MISMATCH
+SURFACE CREATE Account near the session (create_near): OK id=0100000000000001cc13000000000000 (an ordinary account in the session's slot)
+SURFACE EXEC Account.transfer 50 to the session's ID: OK balance 1100 -> 1050
+SURFACE   ... after the follow-up settles: OK balance 1100 (the credit bounced: the target is not an account)
+SURFACE DELETE the session with a wrong expected_version: E_UNKNOWN_OP
+SURFACE DELETE the session: E_UNKNOWN_OP
+SURFACE DELETE an ordinary account (negative control: must stay allowed): OK
+SURFACE the session object after SIGKILL + restart (EXEC Account.get on it): E_TYPE_MISMATCH E_NOT_FOUND: deleted, and the delete is durable; E_TYPE_MISMATCH: it still exists
+== s5_seal_delete
+[control] slot 1326: move from node 1 to node 3's group, stopped: 'STOPPED staged'; source phase 2
+[control] source after SIGKILL + restart: phase 2 serving 0
+[control] deposit 777 at the source: E_MIGRATING
+[control] finish the move: 'DONE'
+[control] after the move: source E_MOVED balance None; destination OK balance 1000000; before the move 1000000; deposit acknowledged: False
+RESULT S5.control.seal: expected the source stays sealed across its restart: the write is refused E_MIGRATING and the move finishes DONE; actual source phase 2 serving 0; deposit E_MIGRATING; move 'DONE' -> AS EXPECTED
+RESULT S5.control.loss: expected no acknowledged write lost: refused at the source, or held by whichever node serves the object; actual deposit E_MIGRATING; move 'DONE'; serving balance [1000000] -> AS EXPECTED
+[attack] slot 1326: move from node 1 to node 3's group, stopped: 'STOPPED staged'; source phase 2
+[attack] INDEX refused; neighbour sweep (as PR #286's test) found 3 system object(s); deleting each
+[attack] DELETE 00000000010000019d7c010000000000: E_UNKNOWN_OP
+[attack] DELETE 0000000001000001a07c010000000000: E_UNKNOWN_OP
+[attack] DELETE 01000000010000010600000000000000: E_UNKNOWN_OP
+[attack] source after SIGKILL + restart: phase 2 serving 0
+[attack] deposit 777 at the source: E_MIGRATING
+[attack] finish the move: 'DONE'
+[attack] after the move: source E_MOVED balance None; destination OK balance 1000000; before the move 1000000; deposit acknowledged: False
+RESULT S5.attack.seal: expected the source stays sealed across its restart: the write is refused E_MIGRATING and the move finishes DONE; actual source phase 2 serving 0; deposit E_MIGRATING; move 'DONE' -> AS EXPECTED
+RESULT S5.attack.loss: expected no acknowledged write lost: refused at the source, or held by whichever node serves the object; actual deposit E_MIGRATING; move 'DONE'; serving balance [1000000] -> AS EXPECTED
