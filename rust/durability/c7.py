@@ -181,7 +181,7 @@ def first_failure(path, name):
         return None
     bad = lines[i]
     want = {"sync": "fdatasync(", "recovered-sync": "fsync(", "read": "read("}[name]
-    if want not in bad or ".wal>" not in bad or "EIO" not in bad:
+    if want not in bad or ".wal>" not in bad or (name == "read" and "EIO" not in bad):
         return None
     if name == "sync":
         pid = bad.split()[0]
@@ -218,7 +218,7 @@ def case(server, work, name, armed):
     data = os.path.join(mnt, "data")
     os.makedirs(mnt, exist_ok=True)
     with open(img, "wb") as f:
-        f.truncate(256 << 20)
+        f.truncate((256 if name == "enospc" else 512) << 20)
     loop = sh("losetup", "--find", "--show", img)
     linear = f"0 {sh('blockdev', '--getsz', loop)} linear {loop} 0"
     dev, opts = loop, "noatime,data=journal" if name == "sync" else "noatime"
@@ -353,7 +353,7 @@ def case(server, work, name, armed):
             reached = reached and rec.get("leftover", True)
             rec["verdict"] = "PASS" if ok and reached and not bad else "UNTESTED" if not reached else "FAIL"
         else:
-            kept = rec.get("served", rec.get("alive_after_load"))
+            kept = rec["alive_after_load"] and rec.get("served", True)
             rolled = not (name.endswith("-run") or name == "rollover") or rec.get("segments", 0) >= 2
             rec["verdict"] = "PASS" if kept and rolled and not bad and sum(acked) > 0 else "FAIL"
         if armed and sum(acked) == 0:
