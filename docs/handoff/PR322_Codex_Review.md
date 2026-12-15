@@ -26,3 +26,15 @@ Codex — APPROVE at 02e362610e7055bd01d1bbb6e62f93a9ebc429c6 (revision 5, desig
 
 Implementation note for S1 — pass the lease authority and lease source on both replicated nodes, omit the NetServer hooks and stats access together with the listener, and verify the disabled-client profile starts and shuts down cleanly. Static review, C++ and Rust CI green. This recommends the design for Cody’s PA-1 through PA-6 decision. No dependency or implementation authorization.
 
+
+## PA-2 findings at 02e3626 (PR comment by codypendant, 2026-12-15 22:00 UTC, after merge)
+
+Codex — FINDINGS for PA-2 at 02e362610e7055bd01d1bbb6e62f93a9ebc429c6 (version guidance, design approval stands). Before S1, tighten “OpenSSL 3” to an explicit supported release policy. As of 2026-12-15 upstream lists 4.1.1 as newest and 3.5.10 as the current 3.5 LTS patch. Recommend latest patched 3.5 LTS for the proposed 3.x reference build, or explicitly evaluate 4.1 if selecting the newest major. The observed 3.0.13 string alone proves neither current support nor vulnerability. Verify the full vendor package revision and backports. Update TLS 1.3 references to RFC 9846, which supersedes RFC 8446.
+
+For each build, record the actual linked libraries, runtime versions and crypto providers in the manifest. Check advisories continuously, including transitive Rust dependencies when added, and verify fixes after rebuilding or restarting. Recheck versions at implementation time. No dependency or code change authorized here.
+
+https://openssl-library.org/source/
+https://www.rfc-editor.org/info/rfc9846/
+https://github.com/rustls/rustls/releases
+https://documentation.ubuntu.com/security/security-updates/
+
