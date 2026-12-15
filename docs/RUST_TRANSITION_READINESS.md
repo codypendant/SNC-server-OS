@@ -110,6 +110,22 @@ protocol negotiation, certificate rotation and fail-closed startup. Record suppo
 security patch provenance and actual cryptographic providers for each build. Measure each engine
 with equivalent security settings. No TLS work is required to run local R-0.
 
+### Proposed security evidence by stage
+
+Apply Cody's [security principle](ENGINEERING_PRINCIPLES.md) at each decision. The
+[discussion record](handoff/SECURITY_FOUNDATION_20261215.md) explains the proposed release checks.
+Record the commit, configuration, test, observed result and remaining gaps for each applicable claim.
+
+| Decision | Evidence to request |
+| --- | --- |
+| Local R-0 fault tests | Use disposable storage and synthetic inputs without live credentials or external listeners. Verify fault injection stays within the test directory. This exercises durability only. |
+| Rust ownership of a capability | Identify who controls inputs and bound resource use. Document invariants at each unsafe or foreign call and test the relevant error paths. Explain any new dependency and its patch source. |
+| Network exposure | In addition to transport tests above, demonstrate that authenticated callers with insufficient permissions cannot read or mutate protected objects. Verify denials leave no sensitive data in logs. Test resource bounds and continued progress under slow peers. |
+| Deployment | Attach the SBOM, advisory dispositions, running library versions, update and rollback results, and evidence of audit integrity across recovery. Report performance with all required protections enabled. |
+
+Flag missing evidence explicitly. A local pass cannot establish network or deployment readiness.
+A performance gain cannot compensate for a failed security requirement.
+
 ## Review record
 
 | Item | State |
