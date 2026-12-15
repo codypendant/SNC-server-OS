@@ -1,4 +1,8 @@
-# Recovering a primary after role-file loss (design, PROPOSED)
+# Recovering a primary after role-file loss (design; R-RL-2 IMPLEMENTED in #279)
+
+Update 2026-12-14: R-RL-2 (section 3) was authorized by cody (2026-12-13 23:10 UTC) and merged in PR #279 as
+`04a8a2be`; see `docs/AFR_ROLE_LOSS_R_RL2_IMPL.md`. RL-B stays UNRESOLVED and AFR-G-01 PARTIAL. The text below is the
+design as approved.
 
 Status: **PROPOSED, revision 3**, docs and test code only. Nothing here is accepted, and no engine code is
 authorized, until Codex reviews it and cody says yes. No wire change, no on-disk format change, no new mode or flag.
@@ -167,6 +171,11 @@ Other attempts [INF]:
 | A record copied by hand into another directory | undetectable (the record carries no space UUID), like a hand-written role file. **Unresolved** |
 
 ## 5. RL-B: two independent authorities [classification for Codex and cody]
+
+Update 2026-12-14: cody accepted the premise "one space UUID belongs to exactly one authoritative lease-allocation
+lineage" as a premise of AFR-G-01 (`docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). The detection and refusal design
+is `docs/AFR_SPACE_LINEAGE.md` (PROPOSED). RL-B stays UNRESOLVED until that design is reviewed. The text below is
+unchanged.
 
 FACT-RUN (same reproducer, asserted): a directory verified on B as a standby, refused as a standby of the primary on
 A, started as a primary on B with its role file **intact** (today's offline promotion) issues **8 of 8** IDs A

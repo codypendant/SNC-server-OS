@@ -827,6 +827,11 @@ void Shard::run_delete(ObjectID target, const ExecOptions& opts, RunOut& out, bo
     if (obj) seen(obj->last_lsn);
     return;
   }
+  if (!internal && obj->type_id < kFirstUserTypeId) {
+    out.r.status = Status::E_UNKNOWN_OP;  // system objects are the runtime's (AFR-R-40)
+    seen(obj->last_lsn);
+    return;
+  }
   out.r.version = obj->version;
   if (opts.expected_version != 0 && opts.expected_version != obj->version) {
     out.r.status = Status::E_VERSION_CONFLICT;
@@ -1338,7 +1343,8 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
     done(ctx, Status::E_STANDBY, nullptr, 0);
     return;
   }
-  if (registry().index(index_id) == nullptr || key.len > kMaxIndexKey) {
+  const IndexDescriptor* idx = registry().index(index_id);
+  if (idx == nullptr || idx->type_id < kFirstUserTypeId || key.len > kMaxIndexKey) {
     done(ctx, Status::E_BAD_ARGS, nullptr, 0);
     return;
   }
