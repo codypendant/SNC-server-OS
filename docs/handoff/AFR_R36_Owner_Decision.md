@@ -73,3 +73,18 @@ cody, 2026-12-15 03:16:36 UTC (verbatim): "Yes."
 |---|---|
 | D6 as refined: IDs and gathers kept while a part is outstanding count against the waiter budget; with no room the lookup is refused `E_OVERLOADED` with no IDs | ACCEPTED |
 | Merge of #309 | only after Codex and Duet approve the exact head and the sanitizer suites pass |
+
+Follow-up, same day. At 381ffd3d each outstanding lookup's gather (its own bookkeeping) is also charged to the
+waiter budget (Duet's `gathers_` finding, U18), and Duet's addendum marked whether the yes above covered it as
+UNRESOLVED. The coordinator asked cody (2026-12-15 03:32:26 UTC, verbatim):
+
+> One quick follow-up on the yes you just gave. The newest version also counts each waiting lookup's own bookkeeping
+> against the same memory budget, so it can be refused "overloaded" in the same way. It's the same kind of refusal
+> with the same safety. Duet wants to know whether your yes covers it, and I read it as covering it. Correct me if
+> not.
+
+cody, 2026-12-15 03:38:31 UTC (verbatim): "Yeah, that works."
+
+| Item | Status |
+|---|---|
+| The gather charge at 381ffd3d under the D6 refinement | ACCEPTED (resolves Duet's UNRESOLVED item) |
