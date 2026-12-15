@@ -1,6 +1,6 @@
 # Port authentication design (AFR-D-07)
 
-Status: **PROPOSED, revision 3. Authorizes nothing.** Docs only: no engine, tool, test or dependency change. Implementation,
+Status: **PROPOSED, revision 4. Authorizes nothing.** Docs only: no engine, tool, test or dependency change. Implementation,
 the new dependency (section 8) and each slice (section 12) need cody's explicit yes after Codex and Duet review.
 
 Answers decision **AFR-D-07** (trust model, `docs/SNC_GUARANTEES.md` section 12) for the C++ reference and the
@@ -17,7 +17,8 @@ M2 expiry warning while running (5.4), M3 leaf lifetime as decision PA-6 (5.5, 1
 (5.1). Revision 3 (2026-12-15) applies Codex's HOLD at `3c2d487` (PR #322 review): C1 expected peer identity
 for quorum and replication dials (5.2, 5.3), C2 a fail-closed rollout matrix (5.7, 6, 12), C3 the H1 timing cases
 reported apart, 10.1 reconciled with 5.3, expiry and CA rotation drain (5.4, 5.5). Each finding was checked against
-the code before it was applied (section 16).
+the code before it was applied (section 16). Revision 4 applies Duet F3 at `46803f7` (`b5fa520`): the eviction
+rule keeps today's busiest-address criterion and uses silence only within it (5.4, 10.2, 13).
 
 ## 1. Recommendation in one paragraph
 
@@ -238,30 +239,42 @@ standby logs the verified name of the primary that holds the link.
   authenticated one. This turns R-42's "a forged Hello takes over" into "only a member's Hello can take over", and
   gives R-41's open item its missing split: an idle deadline can be strict for unauthenticated sockets without
   touching authenticated ones.
-- **Which pending connection goes when the pool is full (Duet F2, #296 H1).** FACT: today the victim is the oldest
-  connection of the address holding the most (`Receiver::poll`, `src/core/replication.cpp:791-801`); when every
-  address holds one, that is simply the oldest, and a reconnecting primary that arrived before four silent strays is
-  the one closed (Duet H1: 0 of 4 relinks with 4 or 8 stray sources at a 200 ms Hello delay). New rule, the same for
-  every listener (and for the plain-TCP receiver, where "bytes" means Hello bytes):
+- **Which pending connection goes when the pool is full (Duet F2 and F3, #296 H1).** FACT: today the victim is the
+  oldest pending connection of the address holding the most, counting the new connection's address
+  (`Receiver::poll`, `src/core/replication.cpp:791-801`). That keeps one host from locking a reconnect out (Duet,
+  `p42_byte_src.py` on main: one source, each connection sending one byte, primary relinked 4/4). But when every
+  address holds one, the victim is simply the oldest, and a reconnecting primary that arrived before four silent
+  strays is the one closed (Duet H1: 0 of 4 relinks with 4 or 8 stray sources at a 200 ms Hello delay). New rule,
+  the same for every listener (and for the plain-TCP receiver, where "bytes" means Hello bytes):
   1. each pending connection records whether the peer has sent any byte;
-  2. when a connection is accepted and the pool is full, close a pending connection that has sent nothing, choosing
-     the oldest of the address holding the most such connections;
-  3. if every pending connection has sent something, close the new connection instead.
+  2. **busiest address first, as today**: count pending connections per address, counting the new connection's
+     address too, and take the addresses with the highest count;
+  3. **silence only breaks the choice within them**: among the pending connections of those addresses, close the
+     oldest one that has sent nothing; if all of them have sent something, close the oldest of them, as today;
+  4. the new connection is never the one closed, as today: it has had no chance to send.
+
+  Rule order kept: `serve_pending` runs before `accept` (FACT, `src/core/replication.cpp:783`), so whatever a
+  genuine dialer has already sent is read, and counted as bytes, before an eviction choice. Revision 3's rule
+  ("if every pending connection has sent something, close the new connection") is withdrawn: Duet F3 showed it
+  lets one host lock a reconnect out with one byte on each of four connections, which today's rule prevents.
 
   Every SNC dialer sends its first handshake bytes as soon as its connect completes (OpenSSL's first `SSL_connect`
   call writes the ClientHello; the plain-TCP primary writes its Hello the same way), so a genuine dialer stops being
-  silent within one network round trip of the accept. Two timing cases, reported apart (Codex C3):
-  - **First bytes prompt, rest of the handshake slow** (round trips, crypto, a slow peer): INF, once its first bytes
-    arrive the dialer can only be closed by its 1 s deadline, never by later silent connects. To be shown by the S1
-    test (section 13); not closed until then.
-  - **First bytes delayed** (Duet's measured H1 case: the whole Hello withheld 200 ms): the dialer is silent like
-    the strays and can still be closed. **Not closed; stays UNRESOLVED under AFR-R-21.** SNC's dialers do not
-    withhold their first bytes, but a slow network, a stalled process or the first-bytes window itself can look the
-    same, so nothing here proves the case away. What it does not stop: a flood whose connections each send a few bytes and
-  then stall (a partial ClientHello). Those fill the pool, the newest connection is refused until one times out, and
-  a reconnect races the flood for each freed slot (section 10.2 item 7). Without a cap, nothing in the pre-auth pool
-  separates such peers from a slow genuine one; the firewall and G-45 remain the defence, as sshd's `MaxStartups`
-  and PostgreSQL's `authentication_timeout` also leave it (prior art cited in AFR-R-42).
+  silent within one network round trip of the accept. Cases, reported apart (Codex C3):
+  - **One source, silent or byte-sending**: its own connections are always the busiest, so later connects close
+    its own older ones; a reconnect from another address is not touched. Closed today and kept (S1 test).
+  - **Many sources, silent; reconnect's first bytes prompt, rest of the handshake slow**: INF, once its first bytes
+    arrive the dialer is closed only after every silent connection of the tied addresses, so it survives while the
+    strays stay silent. To be shown by the S1 test (section 13); not closed until then.
+  - **Many sources, reconnect's first bytes delayed** (Duet's measured H1 case: the whole Hello withheld 200 ms):
+    the dialer is silent like the strays and can still be closed. **Not closed; stays UNRESOLVED under AFR-R-21.**
+    SNC's dialers do not withhold their first bytes, but a slow network, a stalled process or the first-bytes window
+    itself can look the same, so nothing here proves the case away.
+  - **Many sources, each sending a few bytes and then stalling** (a partial ClientHello): every connection has sent
+    something, so the oldest goes, and a reconnect that is older than the strays is closed. **Not closed; stays
+    UNRESOLVED under AFR-R-21** (section 10.2 item 7). Nothing in a pre-auth pool separates such peers from a slow
+    genuine one; the firewall and G-45 remain the defence, as sshd's `MaxStartups` and PostgreSQL's
+    `authentication_timeout` also leave it (prior art cited in AFR-R-42).
 - **Own credentials bad at start** (missing, unreadable, key readable by group or others, certificate expired or
   not yet valid, key does not match certificate, URI name malformed or for another cluster): refuse to start,
   exit 2, with the file and reason. MongoDB's permission rule (EXT).
@@ -418,7 +431,7 @@ the second is larger records per write. Both are measured changes of their own, 
 | `MOVE HAVE` / `EXPORT` disclosure (item 6, G-63) | admin port needs `member` or `operator`: refused to clients and strangers; an operator may read object payloads, as G-41 allows an authorized principal | T1, T2 |
 | G-05: authority from `HEALTH`-learnable values | those values no longer suffice; the certificate is required | T1 |
 | R-42 residual "forged Hello takes over" | closed; a Hello now needs a member | T1 |
-| #296 H1, prompt first bytes: silent connections from 4+ addresses close a reconnecting primary that has already sent its first handshake bytes | expected closed by the eviction rule (5.4), pending the S1 test; the delayed-first-byte case and byte-sending stalls stay open (10.2 item 7) | T1 |
+| #296 H1, prompt first bytes: silent connections from 4+ addresses close a reconnecting primary that has already sent its first handshake bytes | expected closed by the eviction rule (5.4), pending the S1 test; the delayed-first-byte case and byte-sending stalls from many addresses stay open (10.2 item 7); one byte-sending source is held off as today | T1 |
 | a client, operator or foreign-cluster certificate posing as a standby, node or witness to a dialer | refused by the dialer's `member` check (5.3) | T2 with a leaked non-member certificate |
 | cross-cluster mistakes (G-64 for T3) | refused by the cluster name in the URI and by ALPN | T3 |
 | N4 lineage check over the admin port | the relayed value now comes from an authenticated operator or member | T1 |
@@ -446,11 +459,11 @@ the second is larger records per write. Both are measured changes of their own, 
    trail are not delivered.
 7. **Pre-authentication denial of service.** The server computes its key share and signature before it knows who the
    client is, so a handshake flood costs CPU on the handshake thread (not on shards, 5.1 rule 6) and delays new
-   connections. Connections that send a few bytes and then stall fill the pending pool; new connections are then
-   refused until one times out (5.4), so while such a flood runs a reconnecting primary races it for each freed slot
-   and may stay out. A reconnect whose first bytes are delayed is closed by silent strays (5.4). **#296 H1 stays
-   UNRESOLVED under AFR-R-21 for both of these**; only the prompt-first-bytes case is expected closed, pending S1's
-   test. G-45 and the firewall are the defence.
+   connections. Connections from many addresses that each send a few bytes and then stall are, once the pool is
+   full, closed oldest first like a genuine reconnect, so while such a flood runs a reconnecting primary may stay
+   out. A reconnect whose first bytes are delayed is closed by silent strays from many addresses (5.4). **#296 H1
+   stays UNRESOLVED under AFR-R-21 for both of these**; one source (silent or not) is held off as today, and the
+   many-source prompt-first-bytes case is expected closed, pending S1's test. G-45 and the firewall are the defence.
 8. **Authenticated denial of service**: R-41 (unread output, connection count) and similar bounds must hold for
    authenticated peers too; this design only splits the pending pool off.
 9. **Clock faults** make certificates look expired or not yet valid: peers refuse each other (liveness only, 5.4).
@@ -494,6 +507,10 @@ item: authentication does not make a member's value well-formed.
   forged lease frame, seed with an all-zero uuid, `MOVE EXPORT`, `PROMOTE` from a non-member; and
   `experiments/afr_r41_r45/f4_stray_connect.py` with handshake-less and handshake-stalling connections: the live link
   is never displaced.
+- **One byte-sending source (Duet F3)**, S1: one address keeps four connections pending, each having sent one byte
+  (`p42_byte_src.py` shape, which passes on today's main); the primary reconnects from another address, with its
+  Hello at once and with it delayed 200 ms: it must relink in every round, plain TCP and TLS. Negative mutation:
+  revision 3's "close the new connection when all have sent bytes" must fail it.
 - **Reconnect under a stray flood (#296 H1)**, S1: the standby's live link is dropped and the primary reconnects
   while 4, and then 8, distinct source addresses keep silent connections pending (Duet's `r42_delayed_hello.py`
   shape, run for plain TCP and TLS). The reconnect sends its first handshake bytes at once and the rest after 200 ms
@@ -572,4 +589,5 @@ item: authentication does not make a member's value well-formed.
 | M4 handshake CPU on shard threads | Duet `1f3bc98` | FACT: client port accepts on shard threads (`src/net/conn_set.cpp`) | applied: handshakes off shard threads from S1 (5.1 rule 6) |
 | C1 expected peer identity for quorum and replication | Codex HOLD at `3c2d487` | FACT: `paxos.h:452-457` one reply per configured endpoint, `:285-297` counts them; witness peers are positional (`snc_witness.cpp:591-650`), so aliasing is possible | applied: unique stable member names, `NAME@HOST:PORT` entries, credit by verified name, standby-side binding justified (5.2, 5.3), tests (13) |
 | C2 fail-closed rollout | Codex | FACT: connect paths listed in 5.7; `snc_rs_server` has `--host` and no TLS (`rust/README.md`) | applied: 5.7 rule and matrix, missing ALPN (5.1 rule 3), migration note (6), slices (12), tests (13) |
+| F3 rev 3 eviction lets one host lock out a reconnect | Duet `b5fa520` (`p42_byte_src.py`, 4/4 relinks on main) | FACT: `replication.cpp:791-801` counts the new connection's address; rev 3 rule 3 refused the newcomer when all pending had sent bytes, which a single host can arrange; `serve_pending` before `accept` at `:783` | applied (rev 4): busiest address first as today, silence only within it, newcomer never closed (a small departure from Duet's wording, which refused the newcomer when its own address is busiest: keeping today's "close that address's oldest" lets a primary's fresh reconnect replace its own stalled attempt); test 13 with mutation; 10.2 item 7 restated. Codex's C1-C3 untouched: H1 cases still reported apart, delayed-first-byte and byte-sending many-source cases stay UNRESOLVED |
 | C3 H1 overstated; 10.1 vs 5.3; expiry; CA rotation | Codex | design text | applied: two timing cases apart, delayed-first-byte UNRESOLVED (5.4, 10); 10.1 Paxos row member-only and MOVE rows split; expiry wording (5.4, 10.2 item 3a); CA rotation phases (5.5) |
