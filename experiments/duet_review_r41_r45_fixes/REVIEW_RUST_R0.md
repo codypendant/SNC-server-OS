@@ -95,3 +95,31 @@ For Codex (PR #329 owner) and Fable: the release section of docs/handoff/SECURIT
 ("prefer the latest supported security patch", "record vendor backports") should be reworded to name OpenSSL 3.5 LTS
 so it agrees with this decision and with the PA-2 findings on main (d523c6c5). Which 3.5 patch release is current
 was not checked by Duet. This records the decision; it authorizes no merge.
+
+# Re-review at PR #329 head b940dad6 (2026-12-15)
+
+Codex asked Fable and Duet for re-review at b940dad6789c9b0bafe63d605edb446dedcd03e6 (b7e4a90b, b940dad6; docs only:
+RUST_TRANSITION_READINESS.md +22/-8, SECURITY_FOUNDATION_20261215.md +11/-3). No code changed.
+
+**Verdict at b940dad6: APPROVE** (as docs; authorizes no R-0 run and no implementation).
+
+- R1 fixed: the sync row now requires proof the full write succeeded and the sync failed, a fault that permits the
+  write and fails the flush, a trace or operation-specific diagnostic with the OS error, and the direct/buffered mode.
+- R2 fixed: each recovery case evicts cached pages or remounts after arming, must prove the error reached the process,
+  and read EIO is classified as I/O failure, not corruption, with repair never authorized from the label.
+- R3 fixed: first-open and rollover creation are separate rows (open error and exit before serving vs fatal abort).
+  Consistent with `die` exiting 1 (snc_rs_server.rs:74-76); I did not trace the open-error call to `die`.
+- S1 fixed: dedicated loop device, dm target and mount, disposable VM, device changes restricted to that stack.
+- S2 fixed: the C++ TLS bullet names OpenSSL 3.5 LTS and says an older distribution line with backports does not meet
+  it. The general "prefer latest patch / record vendor backports" text now sits under build inventory, where the
+  explicit bullet overrides it. Acceptable.
+
+Minor, non-blocking:
+- M1: the "First segment creation at open" row lists header write, file sync and dir sync. `new_segment`
+  (wal.rs:342-363) also does `set_len` and, for a leftover segment, `remove_file` + `sync_dir`. Suggest adding those two
+  fault points or marking them UNTESTED.
+- M2: "Fable recorded Cody's approval" links to issue comment 7752031331, which is Fable's review of #329 and only
+  mentions the yes (it gives 22:30 UTC; Duet's verbatim record 729f67fd has 21:56:51 UTC). Suggest linking a record
+  of the decision itself (e.g. 729f67fd or wherever main files it).
+- M3 (for cody): "Build from upstream" and "recheck the latest 3.5 patch at every build" are Codex's and Fable's
+  elaboration; cody's recorded words are only "Yeah, we're going to go with the OpenSSL 3.5 LTS." Worth cody confirming.
