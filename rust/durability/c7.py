@@ -327,12 +327,14 @@ def case(server, work, name, armed):
             sh("rm", "-rf", fill)
         port = free_port()
         proc, up = launch(cmd, port, log)
-        assert up, "server did not restart on restored storage"
-        try:
-            got = balances(port, ids)
-        finally:
-            proc.terminate()
-            proc.wait()
+        rec["restarted"] = up
+        got = [None] * ACCOUNTS
+        if up:
+            try:
+                got = balances(port, ids)
+            finally:
+                proc.terminate()
+        proc.wait()
         rec["recovered"] = sum(g or 0 for g in got) - START * ACCOUNTS
         bad = [(i, got[i], START + acked[i], START + sent[i]) for i in range(ACCOUNTS)
                if got[i] is None or not START + acked[i] <= got[i] <= START + sent[i]]
