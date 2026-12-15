@@ -2121,6 +2121,13 @@ void Engine::debug_stage_stop(int phase, u32 unit, bool crash, u32 hold_ms) {
   std::lock_guard<std::mutex> g(stage_mu_);
   debug_stage_ = DebugStageStop{phase, unit, hold_ms, crash};
   debug_stage_armed_ = true;
+  debug_stage_released_ = false;
+}
+
+void Engine::debug_stage_release() {
+  std::lock_guard<std::mutex> g(stage_mu_);
+  debug_stage_released_ = true;
+  debug_stage_cv_.notify_all();
 }
 
 std::string Engine::last_stage_report() const {
@@ -2143,8 +2150,9 @@ void Engine::debug_stage_point(int phase, u32 unit) {
     std::fflush(stderr);
     _exit(9);
   }
-  std::fprintf(stderr, "debug: stage chain held %u ms before %s unit %u\n", d.hold_ms, name, unit);
-  std::this_thread::sleep_for(std::chrono::milliseconds(d.hold_ms));
+  std::fprintf(stderr, "debug: stage chain held (up to %u ms) before %s unit %u\n", d.hold_ms, name, unit);
+  std::unique_lock<std::mutex> g(stage_mu_);
+  debug_stage_cv_.wait_for(g, std::chrono::milliseconds(d.hold_ms), [this] { return debug_stage_released_; });
 }
 
 u64 Engine::take_lease_block(u16 n, u64& lo, u64& hi) {
