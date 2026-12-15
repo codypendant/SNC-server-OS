@@ -15,6 +15,13 @@ and how the system is configured fairly. SpacetimeDB, Redis and
 PostgreSQL bear on workload A; SpacetimeDB and Orleans on B; Restate and
 DBOS/PostgreSQL on C. DBOS is the null hypothesis.
 
+## Research questions
+
+- [What should a developer have to write?](CORE_APPLICATION_MODEL.md) follows a disputed purchase through recovery, investigation and an isolated policy simulation.
+- [How little Linux does SNC need?](MINIMAL_LINUX.md) proposes measuring userspace, kernel configuration and possible kernel changes separately.
+
+These exploratory notes leave the reference review program and implementation scope unchanged.
+
 ## Status
 
 | Deliverable | Lane | When it is needed | State |
