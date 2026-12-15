@@ -262,6 +262,12 @@ void write_lease_authority(const std::string& d, u64 id) {
   fsync_dir(d);
 }
 
+void remove_lease_authority(const std::string& d) {
+  const std::string path = d + "/lease_authority";
+  if (::unlink(path.c_str()) != 0 && errno != ENOENT) storage_fatal("cannot remove " + path);
+  fsync_dir(d);
+}
+
 // ---- Superblock ------------------------------------------------------------------
 
 Uuid random_uuid() {

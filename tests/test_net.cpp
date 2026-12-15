@@ -317,6 +317,58 @@ void run(const std::string& data_dir, u16 port) {
       CHECK_EQ(got[230].h.status, u16(Status::E_BAD_ARGS));
       CHECK_EQ(got[231].h.status, u16(Status::OK));
     }
+    // AFR-R-44: the sequenced flag with a prefix shorter than SeqPrefix, or
+    // with client_id 0, is refused rather than run unsequenced; a resend of
+    // a valid sequenced deposit is replayed, not applied twice.
+    {
+      const ObjectID a = ids[11];
+      const u16 sh = c.owner_of(a);
+      auto send = [&](u64 req_id, u16 op, const void* p, u32 len) {
+        wire::ReqHeader q{};
+        q.kind = wire::Kind::EXEC;
+        q.op = op;
+        q.req_id = req_id;
+        q.target = a;
+        q.flags = wire::kReqSequenced;
+        c.send(sh, q, ByteView(static_cast<const u8*>(p), len));
+      };
+      auto balance = [&] {
+        wire::ReqHeader q{};
+        q.kind = wire::Kind::EXEC;
+        q.op = kOpGetBalance;
+        q.req_id = 249;
+        q.target = a;
+        c.send(sh, q, {});
+        auto g = collect(c, 1);
+        CHECK_EQ(g[249].h.status, u16(Status::OK));
+        BalanceResult b{};
+        std::memcpy(&b, g[249].body.data(), sizeof(b));
+        return b.balance_cents;
+      };
+      const i64 before = balance();
+      const u8 pad[sizeof(wire::SeqPrefix)] = {};
+      send(240, kOpGetBalance, pad, 0);
+      send(241, kOpGetBalance, pad, 8);
+      send(242, kOpGetBalance, pad, sizeof(pad) - 1);
+      struct {
+        wire::SeqPrefix sp;
+        AmountArgs d;
+      } dep{{0, 1}, {100, 1}};
+      send(243, kOpDeposit, &dep, sizeof(dep));
+      send(244, kOpDeposit, &dep, sizeof(dep));
+      got = collect(c, 5);
+      for (u64 r = 240; r <= 244; ++r) CHECK_EQ(got[r].h.status, u16(Status::E_BAD_ARGS));
+      CHECK_EQ(balance(), before);
+
+      dep.sp.client_id = 77;
+      send(245, kOpDeposit, &dep, sizeof(dep));
+      CHECK_EQ(collect(c, 1)[245].h.status, u16(Status::OK));
+      send(246, kOpDeposit, &dep, sizeof(dep));
+      got = collect(c, 1);
+      CHECK_EQ(got[246].h.status, u16(Status::OK));
+      CHECK(got[246].h.flags & wire::kRespReplayed);
+      CHECK_EQ(balance(), before + 100);
+    }
   }
 
   // A client that disconnects with requests in flight, and one that sends a

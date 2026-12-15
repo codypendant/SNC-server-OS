@@ -106,6 +106,7 @@ class Sender {
     u64 term = 0;
     Uuid history{};
     u64 lease_authority = 0;
+    NodeAuthority* authority = nullptr;  // recorded at the first accepted HelloAck (R-RL-2)
     int epoll_fd = -1;       // if set, sockets are added here for idle wake-ups
     // This shard's WAL: records the standby lacks that are no longer in
     // memory are read back from here (catch-up from disk).
