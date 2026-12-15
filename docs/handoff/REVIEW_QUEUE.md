@@ -23,7 +23,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #299 AFR-R-40 follow-ups: S2/S5 regressions, AFR-G-65 reserved-object invariant, `OpCtx::local` and `Registry::add_op` refuse reserved types (code, tests, register) | `20a56e5` | defect fix | Codex, Duet | APPROVE by Codex and Duet at `7e0102c` |
+| #299 AFR-R-40 follow-ups: S2/S5 regressions, AFR-G-65 reserved-object invariant, `OpCtx::local` and `Registry::add_op` refuse reserved types (code, tests, register) | `423f01a` | defect fix | Codex, Duet | APPROVE by Codex and Duet at `7e0102c`; Codex re-review APPROVE at `20a56e5` (main merge; subject to integrated CI, which never ran on that head) |
 
 
 ## Recorded verdicts not tied to a queue row
