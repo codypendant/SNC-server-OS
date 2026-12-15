@@ -1,0 +1,6 @@
+# PR #332 head f84f588b (ee1d610a is a docs-only queue commit on top), OpenSSL 3.5.10 static, Release build, 2026-12-15
+before   READ placement (member): STATE 0 -
+operator control: 'COMMIT placement 7 forged-a': reply=None state_changed=False
+operator tab:     'COMMIT\tplacement 8 forged-b': reply='OK' state_changed=True
+operator space:   ' COMMIT placement 9 forged-c': reply='OK' state_changed=True
+after    READ placement (member): STATE 9 forged-c

@@ -1,0 +1,42 @@
+# Duet review: PR #332, port authentication S1 (AFR-D-07)
+
+Reviewed head: refs/pull/332/head = ee1d610a (docs-only review-queue commit) over code head **f84f588b**.
+Baseline main: c7ea40b2. Built with tools/build_openssl.sh (OpenSSL 3.5.10, static) and a Release build of
+snc_witness and snc_ctl at f84f588b.
+
+**Verdict at f84f588b: FINDINGS (blocking).** One CONFIRMED hole in the fail-closed refusals: a leaked operator
+certificate can still persist a forged Paxos COMMIT, the exact attack (AFR-R-21 item 4) that S1 says it closes.
+
+## F1 (CONFIRMED, blocking): the member-only gate for acceptor verbs is bypassed by whitespace
+
+`tools/snc_witness.cpp` `serve()` (around line 441) decides "acceptor message?" from
+`line.substr(0, line.find(' '))`, but dispatches with `std::istringstream in(line); in >> verb;`.
+The two disagree on any line whose first token is not delimited by a single leading-free space:
+- `"COMMIT\tplacement 9 x"`: the gate sees `COMMIT\tplacement`, the dispatcher sees `COMMIT`.
+- `" COMMIT placement 9 x"`: the gate sees `""`, the dispatcher sees `COMMIT`.
+The same applies to PREPARE and ACCEPT (by the same code path; only COMMIT was run).
+
+Repro: probes/p43_witness_gate.py (reuses tests/test_port_auth.py helpers). Result
+results/p43_witness_gate_f84f588b.txt, one TLS witness, operator certificate from the cluster CA:
+- control `COMMIT placement 7 forged-a`: closed unanswered, state unchanged (the A2 test's case).
+- tab variant: reply `OK`, state file changed.
+- leading-space variant: reply `OK`, state file changed; a member's `READ placement` then returns `STATE 9 forged-c`.
+Run twice with the same result.
+
+Why A2 passes: tests/test_port_auth.py a2_witness sends only the single-space forms.
+
+Suggested fix (Fable's call): decide the role check on the same token the dispatcher uses (tokenize once, check, then
+dispatch), or move the member check into the acceptor dispatch itself (`paxos::handle` gets the peer role). Add the
+tab and leading-space cases (and PREPARE/ACCEPT) to A2, and assert the chosen value is unchanged, not only the reply.
+
+## Checked by reading only (not run; HYPOTHESIS-free statements of what the code does)
+
+- Role table: witness accepts member|operator and refuses acceptor verbs to non-members (subject to F1); repl, seed
+  and node-link acceptors take member only. This matches the design's table (PORT_AUTHENTICATION_DESIGN.md 183-184).
+- Expected names: in TLS mode snc_server refuses unnamed --replica-of / --seed-from (snc_server.cpp:726) and unnamed or
+  repeated --leases / --witness / --control members (control.h bind_members). The dialer's verify callback checks
+  cluster, member role, expected name and ALPN (tls.cpp verify()).
+- Eviction: tls::victim keeps the rev-4 rule (busiest address counting the newcomer; its oldest silent, else oldest).
+- The kept-connection path in ha.h (plain ::send) is off in TLS mode (`keep_enabled()` returns false when tls::on()).
+
+Not checked: the replication, seed and node-link handshakes end to end; certificate rotation; the Rust server change.
