@@ -85,3 +85,13 @@ record of cody and Codex). The R-0 section is unchanged, so R1-R4 above still ap
   supersedes RFC 8446. I did not look them up.
 
 Verdict at 7068d5f4: unchanged, FINDINGS (supportive); R1 and R2 are the items to fix before R-0 counts.
+
+## Owner decision on S2 (2026-12-15 22:29:27 UTC)
+
+cody, verbatim: "Yeah, we're going to go with the OpenSSL 3.5 LTS."
+
+This answers S2: the release policy follows the OpenSSL 3.5 LTS line, not a distribution's patched older release.
+For Codex (PR #329 owner) and Fable: the release section of docs/handoff/SECURITY_FOUNDATION_20261215.md
+("prefer the latest supported security patch", "record vendor backports") should be reworded to name OpenSSL 3.5 LTS
+so it agrees with this decision and with the PA-2 findings on main (d523c6c5). Which 3.5 patch release is current
+was not checked by Duet. This records the decision; it authorizes no merge.
