@@ -30,3 +30,9 @@ Apply this principle proportionally: a localized, well-understood implementation
 The objective is to build SNC correctly from the beginning by learning from established engineering work while maintaining SNC's independent architecture and state-native design philosophy.
 
 Always verify, never assume.
+
+## Security as a Foundation (cody, 2026-12-15)
+
+> Yes, I absolutely agree. We've been shooting for performance, but security needs to be a part of the foundation as well, especially in this day and age
+
+> I just want to make sure we're using the latest version of everything, OpenSSL, OpenSSL, TLS. I want to make sure we're using the latest version of everything because there's a lot of CVEs out there, you know
