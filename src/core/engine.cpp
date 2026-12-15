@@ -218,15 +218,15 @@ std::optional<History> open_history(const std::string& dir, HistoryRead got, His
   if (got != HistoryRead::OK && standby) return std::nullopt;
   // A stream removed by a shard-count change starts again at LSN 1.
   bool restarted = false;
-  for (u16 s = 0; s < h.forked_through.size(); ++s) {
+  for (std::size_t s = 0; s < h.forked_through.size(); ++s) {
     const u64 next = s < next_lsn.size() ? next_lsn[s] : 1;
     if (h.forked_through[s] != 0 && h.forked_through[s] >= next) {
       h.forked_through[s] = 0;
       restarted = true;
     }
   }
-  u16 at = 0;
-  for (u16 s = 0; s < top_hole.size(); ++s) {
+  std::size_t at = 0;
+  for (std::size_t s = 0; s < top_hole.size(); ++s) {
     const u64 covered = s < h.forked_through.size() ? h.forked_through[s] : 0;
     if (top_hole[s] > covered) {
       dropped = true;
@@ -238,14 +238,14 @@ std::optional<History> open_history(const std::string& dir, HistoryRead got, His
     return h;
   }
   if (h.forked_through.size() < top_hole.size()) h.forked_through.resize(top_hole.size(), 0);
-  for (u16 s = 0; s < top_hole.size(); ++s) h.forked_through[s] = std::max(h.forked_through[s], top_hole[s]);
+  for (std::size_t s = 0; s < top_hole.size(); ++s) h.forked_through[s] = std::max(h.forked_through[s], top_hole[s]);
   h.id = random_uuid();
   write_history(dir, h);
   if (dropped) {
     std::fprintf(stderr,
                  "snc: recovery dropped an incomplete atomic group (stream %u, LSN %llu): new history; %s "
                  "(AFR-R-33)\n",
-                 at, (unsigned long long)top_hole[at],
+                 static_cast<unsigned>(at), (unsigned long long)top_hole[at],
                  standby ? "this standby must be reseeded" : "its standbys must be reseeded");
   } else if (!fresh) {
     std::fprintf(stderr, "snc: %s history file: new history; its standbys must be reseeded (AFR-R-33)\n",
