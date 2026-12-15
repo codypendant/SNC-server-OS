@@ -4280,3 +4280,27 @@ adversarial reviewer). Reviews flow through
     One Opus reviewer tried to refute each claim: all reproduced claims hold; it corrected the F6 attribution (AFR-R-35,
     not D7), showed the F6 pre-check fix leaves later failures (listen) demoting, and found the R-41 CPU spin.
 -   **Next action:** each fix is its own slice (all five recommended as plain defects); none started.
+
+### 2026-12-14 UTC --- Claude (Claude Code): AFR-R-36 index lookups answer from undurable writes (evidence, no fix)
+
+-   **Trigger:** cody relayed an outside review ("Claude Duet"); its first finding. Classified **KEEP** for now: docs and
+    experiment only, because every fix decides CORE_CONTRACTS R-5, which is UNDECIDED.
+-   **Found (FACT-RUN, real `snc_server`, power-loss image by `fsfreeze`, 3 of 3 each):** an undurable delete, email
+    change or plain deposit on alice makes `INDEX alice@x` answer no entry; after the crash the index finds her. Root
+    cause: removals take effect at apply, and `index_find` hides any object whose newest state is undurable. The U-7
+    inventory excluded index lookups on the premise that they hide undurable states; that holds for additions only.
+-   **Output:** `docs/AFR_R36_INDEX_DURABILITY.md`, `experiments/index_removal_durability/`.
+-   **Next action:** cody picks A (latest durable state), B (U-7 wait, recommended) or C (document). Then a C++ slice.
+
+### 2026-12-14 UTC --- Claude (Claude Code): AFR-R-36 bounded design for durable index lookups (for review)
+
+-   **Trigger:** cody chose the U-7 rule as the direction and asked for the minimal design and its cost before any
+    implementation (`docs/handoff/AFR_R36_Owner_Decision.md`). Classified **REFINE**, design only.
+-   **What:** `docs/AFR_R36_INDEX_DESIGN.md` D1-D7: a per-shard pending-change table per key (inserts and removals,
+    hash map plus LSN queue), per-slot state LSNs, a wait LSN from `index_find`, answer the observed state once durable
+    (no re-evaluation), GATHER/REMOTE waiters, admission, no IDs on partial failure, fencing incl. withdrawn serving
+    shards. Prior art: PostgreSQL index visibility, CockroachDB intents, controlled lock violation.
+-   **Evidence:** prototype `claude/afr-r36-index-prototype` (3aa1261, not for merge): U11 9/9 mutations, repro 9/9
+    withheld; three-way QA found an undurable slot seal hole, a withdrawn-shard serving hole and a linear scan cost,
+    all folded into the design.
+-   **Next action:** cody reviews the design (and Codex). R-5 and AFR-G-29 unchanged.

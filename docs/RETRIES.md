@@ -91,7 +91,9 @@ the answer came from a session record.
   (`src/core/session.{h,cpp}`); MUTATE ops and creates are sequenced,
   reads are not (a retried read runs again).
 - Wire: `kReqSequenced` (the body starts with `{client_id, seq}`) and
-  `kRespReplayed`.
+  `kRespReplayed`. A sequenced request whose body is shorter than that
+  prefix, or names `client_id` 0, is refused `E_BAD_ARGS`, never run
+  unsequenced (AFR-R-44).
 - `net::Client::add_endpoint` and `enable_session`: on a failed
   connection, or an `E_STANDBY` answer, it tries the next endpoint until
   one answers as primary (a probe that a standby answers `E_STANDBY`), then
