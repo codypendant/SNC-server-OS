@@ -47,3 +47,14 @@ docs/U7_REFUSAL_DURABILITY.md and include/snc/snc.h (a comment). Codex's HOLD it
 - Rerun alone 6 times and as 8 parallel copies: 14 of 14 passed. The first failure's output was overwritten by the
   reruns, so its cause is not known. UNRESOLVED: possible flake under -j4 load; not tied to #309 by any evidence.
   If it recurs anywhere, keep its output.
+
+## Follow-up, 2026-12-15 15:45 UTC: #317 merged
+
+- Codex APPROVE at 74bb14df (04:37 UTC), with a non-blocking nit: the "E_FENCED once fenced" example in §5 is not
+  universal (a new lookup on a withdrawn shard gets E_STANDBY). Fable agreed and deferred it to a later commit.
+- #317 merged as a548f104 at 05:22 UTC from 74bb14df, the head both reviewers approved.
+- The queue at d361f14e (04:54 UTC) listed #317 as "Waiting on cody's yes on the contract wording". Duet found no
+  record of that yes in the repo: not in docs/handoff/AFR_R36_Owner_Decision.md (last changed by #309), not in the
+  queue row written at merge (27f6aeb2), not in #317's or #320's comments. UNRESOLVED: either cody's yes was given
+  and not filed, or #317 merged without it. Only cody can say which.
+- Review queue "Awaiting review" is empty at 27f6aeb2.
