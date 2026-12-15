@@ -23,7 +23,7 @@ start ("open"):
 The server must stop with the expected exit and message, and must not serve after a failed open. Each case also runs
 unarmed as a control, which must keep serving. Then the storage is restored, the server restarted, and every
 account must hold its start balance plus between its acknowledged and its sent deposits.
-Prints one line per run and writes WORKDIR/c7.json. Exit 0 iff every run holds.
+Prints one line per run and appends it to WORKDIR/c7.jsonl as it finishes; a failed run keeps its image. Exit 0 iff every run holds.
 
 Usage: c7.py SERVER WORKDIR [CASE...]
 """
@@ -173,24 +173,40 @@ def digest(data):
     return h.hexdigest()[:16]
 
 
-def first_failure(path, name):
-    """The first failed traced syscall, if it is the one the case is about; else None (the fault was not reached)."""
-    lines = open(path).read().splitlines()
+def first_failure(lines, name):
+    """The first failed traced syscall, if it is the one the case is about; else None (the fault was not reached).
+    For `sync` it must follow a full pwrite64 by the same thread on the same segment."""
     i = next((i for i, x in enumerate(lines) if " = -1 E" in x), None)
     if i is None:
         return None
     bad = lines[i]
-    want = {"sync": "fdatasync(", "recovered-sync": "fsync(", "read": "read("}[name]
-    if want not in bad or ".wal>" not in bad or (name == "read" and "EIO" not in bad):
+    m = re.match(r"(\d+)\s+(\w+)\((\d+<[^>]*\.wal>).* = -1 (E\w+)", bad)
+    want = {"sync": ("fdatasync", {"EIO", "EROFS"}), "recovered-sync": ("fsync", {"EIO", "EROFS"}),
+            "read": ("read", {"EIO"})}[name]
+    if not m or m.group(2) != want[0] or m.group(4) not in want[1]:
         return None
     if name == "sync":
-        pid = bad.split()[0]
+        pid, fd = m.group(1), m.group(3)
         prev = next((x for x in reversed(lines[:i]) if x.startswith(pid + " ") and "pwrite64(" in x), "")
-        m = re.search(r", (\d+), \d+\) = (\d+)$", prev)
-        if not m or m.group(1) != m.group(2):
+        w = re.match(rf"{pid}\s+pwrite64\({re.escape(fd)}, .*, (\d+), \d+\) = (\d+)$", prev)
+        if not w or w.group(1) != w.group(2):
             return None
         return [prev, bad]
     return [bad]
+
+
+def selftest():
+    seg1, seg2 = "4</m/data/wal/s000/0000000000000001.wal>", "5</m/data/wal/s000/0000000000000002.wal>"
+    ok = [f"7 pwrite64({seg1}, \"\"..., 4096, 8192) = 4096", f"7 fdatasync({seg1}) = -1 EIO (Input/output error)"]
+    assert first_failure(ok, "sync") == ok
+    assert first_failure([ok[0], ok[1].replace("EIO", "EROFS")], "sync")
+    assert first_failure([ok[0].replace(seg1, seg2), ok[1]], "sync") is None  # write on another segment
+    assert first_failure([ok[0].replace("= 4096", "= 512"), ok[1]], "sync") is None  # short write
+    assert first_failure([ok[0].replace("7 ", "8 ", 1), ok[1]], "sync") is None  # another thread
+    assert first_failure([ok[0], ok[1].replace("EIO", "ENOSPC")], "sync") is None
+    assert first_failure([ok[0].replace("= 4096", "= -1 EIO (Input/output error)"), ok[1]], "sync") is None
+    assert first_failure([f"7 read({seg1}, 0x1, 99) = -1 EIO (x)"], "read")
+    assert first_failure([f"7 read(3</m/data/superblock.a>, 0x1, 99) = -1 EIO (x)"], "read") is None
 
 
 def table(rows):
@@ -214,7 +230,8 @@ def read_fault(loop, seg):
 def case(server, work, name, armed):
     site, code, msg = CASES[name]
     rec = {"case": name, "armed": armed, "site": site}
-    img, mnt = os.path.join(work, "c7.img"), os.path.join(work, "c7mnt")
+    tag = f"{name}{'' if armed else '-control'}"
+    img, mnt = os.path.join(work, f"c7-{tag}.img"), os.path.join(work, "c7mnt")
     data = os.path.join(mnt, "data")
     os.makedirs(mnt, exist_ok=True)
     with open(img, "wb") as f:
@@ -225,10 +242,9 @@ def case(server, work, name, armed):
     if name in DM_CASES:
         sh("dmsetup", "create", DM, "--table", linear)
         dev = f"/dev/mapper/{DM}"
-    tag = f"{name}{'' if armed else '-control'}"
     log = open(os.path.join(work, f"c7-{tag}.log"), "w+")
     trace = os.path.join(work, f"c7-{tag}.strace")
-    keep = False
+    keep = True
     try:
         sh("mkfs.ext4", "-q", "-m", "0", "-N", "64", "-E", "nodiscard", dev)
         sh("mount", "-o", opts, dev, mnt)
@@ -345,7 +361,7 @@ def case(server, work, name, armed):
         rec["log"] = [x for x in text.splitlines() if x.startswith("snc") and " port " not in x][:4]
         if armed:
             if name in STRACE:
-                rec["observed"] = first_failure(trace, name)
+                rec["observed"] = first_failure(open(trace).read().splitlines(), name)
             elif name.endswith(("-run", "-open")):
                 rec["observed"] = [x for x in text.splitlines() if "fault injected" in x]
             stopped = rec["exit"] == code and msg in text and (code != 1 or "open: Io(" in text)
@@ -362,6 +378,8 @@ def case(server, work, name, armed):
             rec["verdict"] = "FAIL"
         keep = rec["verdict"] != "PASS"
         print(json.dumps(rec), flush=True)
+        with open(os.path.join(work, "c7.jsonl"), "a") as f:
+            f.write(json.dumps(rec) + "\n")
         return rec
     finally:
         sh("umount", mnt, check=False)
@@ -375,13 +393,11 @@ def case(server, work, name, armed):
 
 
 if __name__ == "__main__":
+    selftest()
     server, work = sys.argv[1], sys.argv[2]
-    names = sys.argv[3:] or list(CASES)
     recs = []
-    for n in names:
+    for n in sys.argv[3:] or list(CASES):
         if n not in ("eio", "enospc", "rollover"):
             recs.append(case(server, work, n, False))
         recs.append(case(server, work, n, True))
-    with open(os.path.join(work, "c7.json"), "w") as f:
-        json.dump(recs, f, indent=1)
     sys.exit(0 if all(r["verdict"] == "PASS" for r in recs) else 1)

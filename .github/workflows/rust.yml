@@ -84,7 +84,7 @@ jobs:
         with:
           name: rust-durability
           path: |
-            /var/tmp/c7/c7.json
+            /var/tmp/c7/c7.jsonl
             /var/tmp/c7/*.log
             /var/tmp/c7/*.strace
       - uses: actions/upload-artifact@v4
