@@ -59,9 +59,10 @@ void create_near(const ObjectID& near, u32 type_id, ByteView init_args, const Ex
 void remove(ObjectID target, const ExecOptions& opts, Completion done, void* ctx);
 
 // Secondary index lookup (spec section 11): asks every shard, merges, and
-// returns at most `max_results` IDs. Skips objects whose state is not yet
-// durable. Not a snapshot across shards. A system index (type_id < 256) is
-// refused E_BAD_ARGS, like an unknown one.
+// returns at most `max_results` IDs. Each shard answers the matches it saw once
+// they are durable (R-5); the IDs are hints, re-read what you act on. Not a
+// snapshot across shards. A non-OK status carries no IDs. A system index
+// (type_id < 256) is refused E_BAD_ARGS, like an unknown one.
 using IndexCompletion = void (*)(void* ctx, Status s, const ObjectID* ids, u32 n);
 void index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompletion done, void* ctx);
 
