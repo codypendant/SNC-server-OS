@@ -1,6 +1,6 @@
 # Port authentication design (AFR-D-07)
 
-Status: **PROPOSED, revision 2. Authorizes nothing.** Docs only: no engine, tool, test or dependency change. Implementation,
+Status: **PROPOSED, revision 3. Authorizes nothing.** Docs only: no engine, tool, test or dependency change. Implementation,
 the new dependency (section 8) and each slice (section 12) need cody's explicit yes after Codex and Duet review.
 
 Answers decision **AFR-D-07** (trust model, `docs/SNC_GUARANTEES.md` section 12) for the C++ reference and the
@@ -14,7 +14,10 @@ Revision 2 (2026-12-15) applies Duet's review of revision 1 at `f54e831`
 (`investigations/duet/review-r41-r45-fixes` `1f3bc98`, `REVIEW_PR322.md`): F1 the dialer's check of the server
 (5.3), F2 the pending-handshake eviction rule and #296 H1 (5.4, 10, 13), M1 Paxos acceptor verbs member-only (5.3),
 M2 expiry warning while running (5.4), M3 leaf lifetime as decision PA-6 (5.5, 15), M4 handshakes off shard threads
-(5.1). Each finding was checked against the code before it was applied (section 16).
+(5.1). Revision 3 (2026-12-15) applies Codex's HOLD at `3c2d487` (PR #322 review): C1 expected peer identity
+for quorum and replication dials (5.2, 5.3), C2 a fail-closed rollout matrix (5.7, 6, 12), C3 the H1 timing cases
+reported apart, 10.1 reconciled with 5.3, expiry and CA rotation drain (5.4, 5.5). Each finding was checked against
+the code before it was applied (section 16).
 
 ## 1. Recommendation in one paragraph
 
@@ -23,8 +26,9 @@ with **one private CA per cluster**. Each certificate carries exactly one URI na
 `snc://<cluster>/<role>/<name>`, with role `member`, `operator` or `client`. A peer that does not present a valid
 certificate from the cluster's CA, for the right cluster and a role the port accepts, gets no byte of SNC protocol:
 the connection ends in the handshake. In the other direction, every dialer requires the server it reaches to hold
-a `member` certificate of its own cluster, so no holder of a client or operator certificate can pose as a node or
-witness. Inside the TLS stream every SNC frame stays byte for byte as it is today. TLS is
+a `member` certificate of its own cluster, and, where its configuration names the peer, that exact member name;
+quorum votes are counted per verified name. No plaintext SNC byte leaves loopback on any channel, listener or dial,
+and a channel a slice has not yet covered is refused rather than left in plaintext. Inside the TLS stream every SNC frame stays byte for byte as it is today. TLS is
 **mandatory on any listener bound to a non-loopback address** and optional on loopback (CI, the R640 benchmarks).
 No plaintext fallback, no negotiation, no in-band upgrade. Session identity (`client_id`) is not bound to the
 principal in this design; that stays with AFR-D-05.
@@ -108,8 +112,10 @@ byte. Rules:
    no client certificate ends the handshake. Both sides then check the other's name (5.3): the accepting side by the
    port's role table, the dialing side by requiring `member` of its own cluster.
 3. **ALPN names the protocol**: `snc-client/1`, `snc-repl/3`, `snc-seed/1`, `snc-link/1`, `snc-admin/1`,
-   `snc-witness/1`. A peer that dials the wrong port fails the handshake (`no_application_protocol`) instead of
-   sending frames the other side misparses. INF: cheap, supported by OpenSSL, rustls and Python `ssl`, and it puts a
+   `snc-witness/1`. ALPN is required on both ends: a ClientHello without ALPN, or with only another protocol, is
+   refused by the server (`no_application_protocol`), and a ServerHello that selects none or another is refused by
+   the client. A peer that dials the wrong port fails the handshake instead of sending frames the other side
+   misparses. INF: cheap, supported by OpenSSL, rustls and Python `ssl`, and it puts a
    version on every handshake, which AFR-D-06 asks for.
 4. **Frames unchanged.** Inside the stream, `ReqHeader` (48 bytes), `RespHeader`, replication `Hello` (64) and
    `HelloAck` (32), Paxos and admin lines are exactly today's bytes (`include/snc/wire.h`,
@@ -140,7 +146,11 @@ name     [a-z0-9._-]{1,63}       node, witness, operator or application name; fo
 ```
 
 A certificate with zero or more than one URI SAN, another scheme, a malformed name or an unknown role is refused
-(SPIFFE's rule, EXT). `member` covers `snc_server` nodes and `snc_witness` processes; `operator` covers `snc_ctl`,
+(SPIFFE's rule, EXT). **A `member` name is unique within its cluster and stable across certificate renewal**: it
+names one process identity, not one key. Nodes are `node-<NodeID>` (the NodeID the placement map already assigns);
+witnesses and pair-mode nodes take the name the operator gives them, and that name appears next to their address
+in every configuration that dials them (5.3). `snc_certs.sh` keeps the list of issued names in the CA directory and
+refuses to issue an existing name to a new key unless `--renew NAME` is given. `member` covers `snc_server` nodes and `snc_witness` processes; `operator` covers `snc_ctl`,
 the lab drivers and test harnesses; `client` covers applications. No CN matching. The certificate's DNS or IP SANs
 are **not** checked: identity is the URI name and the CA, not the address (INF: nodes move between addresses in the
 lab, and address checks add nothing against T1 once the CA is private; they would against a shared public CA, which
@@ -177,16 +187,41 @@ authenticated member that lies is a compromised member, out of contract (section
 cannot vote in Paxos or persist a forged `COMMIT`. The witness tells the two classes apart by the first word of the
 line, already its dispatch key, and answers a refused acceptor message by closing the connection.
 
-**Dialing side (Duet F1).** Every outgoing connection, of every process and every tool, requires the server's
-certificate to chain to `DIR/ca.pem`, be valid now, name this process's `--cluster-name`, and have role `member`;
-otherwise the dialer aborts the handshake (`bad_certificate`, or `access_denied` for a wrong role) and treats it as
-a failed connect. Every listener belongs to `snc_server` or `snc_witness`, both members, so this costs nothing. FACT
-why it matters: the primary dials the standby (`Sender::start_connect`, `src/core/replication.cpp:373`) and counts
+**Dialing side (Duet F1, Codex C1).** Every outgoing connection, of every process and every tool, requires the
+server's certificate to chain to `DIR/ca.pem`, be valid now, name this process's `--cluster-name`, have role
+`member`, and, where the configuration names whom it dials, carry exactly that expected name (the reference
+identity of RFC 9525 section 6, EXT). Otherwise the dialer aborts the handshake (`bad_certificate`, or
+`access_denied` for a wrong role or name) and treats it as a failed connect. Every listener belongs to `snc_server`
+or `snc_witness`, both members, so the role part costs nothing. FACT why it matters: the primary dials the standby (`Sender::start_connect`, `src/core/replication.cpp:373`) and counts
 the standby's `HelloAck` and `Ack` positions as acknowledged. INF: with a chain-only check, an on-path party holding
 any certificate of the CA, a `client` one included, could answer the primary as its standby, receive the WAL
 stream and acknowledge records it never stored, so a failover would lose acknowledged writes. The same shape covers
 a client dialing a node (forged answers), a node dialing a witness (forged Paxos replies) and `snc_ctl` dialing an
 admin port.
+
+Where the expected name comes from, in TLS mode:
+
+| Dial | Expected server name | From |
+|---|---|---|
+| witness to witness (Paxos), node or `snc_ctl` to a witness | the name in that peer's entry, `NAME@HOST:PORT` | `--peers`, `--control`, `--leases` lists |
+| node to node (links, admin `HEALTH` and `MOVE ROLE`, slot-move driver) | `node-<NodeID>` | placement map entry `NodeID@host:admin` |
+| primary to standby (replication), standby to primary (seed) | the peer's name | the group's member in the map (`node-<NodeID>`); pair mode: `--replica NAME@HOST:PORT`, `--seed-from NAME@HOST:PORT` |
+| witness watcher to a node's admin port | the node's name | `--group G=NAME@P:ADMIN,...` (pair mode `--primary`/`--standby` likewise) |
+| client library to the client port | any `member` of the cluster | the client has no node identity to expect; a member answering for another is a compromised member |
+
+In TLS mode a peer entry without a name is refused at start (exit 2), and so is a list that names the same peer
+twice. **Quorum counting is by verified name, not by list position**: the proposer (FACT, `tools/paxos.h:452-457`
+collects one reply per configured endpoint; `:285-297` counts promises and acceptances) credits a reply only when
+the connection's verified name equals that entry's expected name, so two entries that alias one witness give one
+credit at most, a valid member with the wrong name gives none, and a renewed certificate keeps the same voter.
+INF: this stops T3 aliasing (one witness reachable at two configured addresses counted twice) and T2 rerouting
+(an on-path party steering a dial to another genuine member), without assuming a dishonest member.
+
+The **accepting side** of replication keeps today's binding and adds the role check. INF, justified: a standby
+accepts a Hello only if its space uuid, history and term match its own (`src/core/replication.h` `Hello`), and every
+group has its own space uuid, so a member of another group cannot replicate into it; within the group, the only
+peers are the group's members, and a member that claims to be the primary falsely is a compromised member. The
+standby logs the verified name of the primary that holds the link.
 
 ### 5.4 Refusal and failure semantics
 
@@ -215,10 +250,14 @@ admin port.
 
   Every SNC dialer sends its first handshake bytes as soon as its connect completes (OpenSSL's first `SSL_connect`
   call writes the ClientHello; the plain-TCP primary writes its Hello the same way), so a genuine dialer stops being
-  silent within one network round trip of the accept. INF: after that it can only be closed by its 1 s deadline,
-  never by later connects, so silent connections, the case Duet measured, can no longer push it out. A handshake
-  that is slow after its first bytes (round trips, server crypto, a slow peer) stays protected. A dialer that is
-  silent itself for a while looks like a stray and can still be closed; no SNC dialer behaves that way. What it does not stop: a flood whose connections each send a few bytes and
+  silent within one network round trip of the accept. Two timing cases, reported apart (Codex C3):
+  - **First bytes prompt, rest of the handshake slow** (round trips, crypto, a slow peer): INF, once its first bytes
+    arrive the dialer can only be closed by its 1 s deadline, never by later silent connects. To be shown by the S1
+    test (section 13); not closed until then.
+  - **First bytes delayed** (Duet's measured H1 case: the whole Hello withheld 200 ms): the dialer is silent like
+    the strays and can still be closed. **Not closed; stays UNRESOLVED under AFR-R-21.** SNC's dialers do not
+    withhold their first bytes, but a slow network, a stalled process or the first-bytes window itself can look the
+    same, so nothing here proves the case away. What it does not stop: a flood whose connections each send a few bytes and
   then stall (a partial ClientHello). Those fill the pool, the newest connection is refused until one times out, and
   a reconnect races the flood for each freed slot (section 10.2 item 7). Without a cap, nothing in the pre-auth pool
   separates such peers from a slow genuine one; the firewall and G-45 remain the defence, as sshd's `MaxStartups`
@@ -227,9 +266,11 @@ admin port.
   not yet valid, key does not match certificate, URI name malformed or for another cluster): refuse to start,
   exit 2, with the file and reason. MongoDB's permission rule (EXT).
 - **Expiry while running (Duet M2)**: `HEALTH` and `STATUS` report the days until this process's own certificate
-  expires (`cert_days=N`), and the process logs a warning once a day while that is 30 or fewer. A certificate that
-  expires while the process runs is not reloaded (5.5): established connections continue, and new ones fail on both
-  sides until the files are replaced and the process restarted. INF: leaves issued on the same day expire together,
+  expires (`cert_days=N`), and the process logs a warning once a day while that is 30 or fewer. Validity is checked
+  only at the handshake: **an expired certificate blocks new connections, but a connection established before the
+  expiry keeps working past it** until either end closes it or restarts (10.2 item 3a). The process's own expired
+  certificate is not reloaded (5.5): new connections fail on both sides until the files are replaced and the
+  process restarted. INF: leaves issued on the same day expire together,
   so the whole cluster would lose its connections together; `snc_certs.sh issue` takes `--days` so an operator can
   stagger them, and the warning comes 30 days ahead.
 - **Clocks**: certificate validity reads the wall clock. INF: a node whose clock is badly wrong refuses or is refused
@@ -259,8 +300,17 @@ snc_certs.sh issue  <cluster> <role> <name>   # writes <name>/ca.pem, cert.pem, 
 - **Rotation**: issue a new certificate, replace the files, restart the process (rolling, one node at a time; the
   old and new certificate are from the same CA, so the cluster keeps talking). No live reload in the first slices.
 - **Revocation**: none in the first slices (no CRL, no OCSP), like CockroachDB's rotation-based guidance (EXT). To
-  remove a principal before its certificate expires, rotate the CA: new CA, re-issue every certificate, rolling
-  restart with both CAs in `ca.pem` during the change. Section 10 records the gap.
+  remove a principal before its certificate expires, rotate the CA (next item). Section 10 records the gap.
+- **CA rotation**, three rolling phases; a process restart closes all of that process's connections:
+  1. every process (nodes, witnesses, clients, tools) gets `ca.pem` = old CA + new CA, rolling restart;
+  2. every principal gets a leaf from the new CA, except the one being removed, rolling restart;
+  3. every process gets `ca.pem` = new CA only, rolling restart.
+
+  Old trust is gone when the last process finishes phase 3. INF: every connection has a server end on a node or
+  witness, and every node and witness restarts in phase 3 with only the new CA, so no connection authenticated by
+  an old-CA certificate survives that point; during phase 3, processes not yet restarted still accept an old-CA
+  leaf, which is the window a removed principal keeps. Clients not restarted in phase 3 lose their connections
+  when their servers restart, and cannot reconnect until they hold the new CA.
 - Test harnesses create a throwaway CA per run in their scratch directory and delete it with the rest (standing
   cleanup rule).
 
@@ -271,6 +321,36 @@ snc_certs.sh issue  <cluster> <role> <name>   # writes <name>/ca.pem, cert.pem, 
 - **On-disk**: none. No WAL, checkpoint, superblock or witness-state format changes.
 - **Contracts**: G-40 moves from ABSENT to implementable; G-41, G-63, G-64 partly (section 10 table). No frozen
   contract (R2′, R9, D-06, Y-items) is touched. AFR-D-07 itself is an owner decision.
+
+### 5.7 Every channel, and what happens to it (fail-closed rollout)
+
+Rule (Codex C2): **no SNC byte goes to or comes from a non-loopback address in plaintext.** It is enforced at the
+few places every connection passes, so it also covers destinations learned at run time (a placement map, a
+`CLUSTER` reply, an `E_MOVED` refresh, a witness's `--group` list): FACT, the C++ connect paths are
+`net::Client::connect` and `net::ClusterClient` (`src/net/client.cpp`, `cluster_client.cpp:41`), `ha::ask`
+(`tools/ha.h`; used by the witness, Paxos, `snc_ctl` and the slot-move driver), `repl::Sender::start_connect`
+(`src/core/replication.cpp:373`), the seed client (`src/core/seed.cpp`) and node links (`src/core/node_link.cpp`).
+
+- **Without `--tls-dir`**: each of those refuses a non-loopback destination before sending (the connect fails with
+  a named error), and every listener refuses a non-loopback bind (5.1 rule 5).
+- **With `--tls-dir`**: each of those uses TLS for every destination, loopback included, and every listener is TLS.
+  A channel the current slice does not yet cover is refused in TLS mode: the process will not start if it would
+  listen on it or has a configured destination for it, and a destination learned at run time for it fails as a
+  connect error. So a partial slice never leaves a plaintext channel open next to a TLS one.
+
+| Binary or tool | Listens | Dials | S1 (member channels) | S2 (+ witness, admin) | S3 (+ client) |
+|---|---|---|---|---|---|
+| `snc_server` | client, admin, seed, node link, replication | standby, seed source, node links, witnesses, peer admin | TLS: replication, seed, node link. Refused in TLS mode: admin, client, witness use | + admin, witness | + client |
+| `snc_witness` | witness | witnesses, node admin ports | refused in TLS mode (no TLS yet); loopback only otherwise | TLS | TLS |
+| `snc_ctl`, slot-move driver | none | witnesses, node admin ports | refused in TLS mode | TLS | TLS |
+| C++ clients: `net::Client`, `ClusterClient`, `snc_load`, `net_bench` | none | client ports | refused in TLS mode | refused in TLS mode | TLS |
+| `bench/lab/lab.py`, Python tests and harnesses | none (they launch processes) | admin, witness, client ports | plaintext loopback only | + TLS for admin, witness (stdlib `ssl`) | + client |
+| `tools/migrate.h` `AdminServer` (test only) | loopback admin | none | loopback only, as today | unchanged | unchanged |
+| `snc_rs_server` (Rust, `rust/README.md`) | one client port, `--host` | none | **refuses any non-loopback `--host`** (no TLS); outside every secure deployment until the Rust lane adds rustls | same | same |
+| Competitor baselines under `bench/` (PostgreSQL, Restate, Garnet) | their own | their own | out of scope: not SNC channels | | |
+
+In S1, a TLS-mode `snc_server` therefore runs only where its admin and client ports stay on loopback and it uses no
+witness; clusters that need those off loopback wait for S2 and S3.
 
 ## 6. Migration
 
@@ -283,6 +363,8 @@ snc_certs.sh issue  <cluster> <role> <name>   # writes <name>/ca.pem, cert.pem, 
   same `--tls-dir` (Python: stdlib `ssl`, no new package).
 - Mixed versions are not supported with TLS on: an old node cannot join a TLS cluster, and the handshake failure
   says so in its log.
+- Between slices, a cluster runs TLS only if every channel it uses is covered by the slices built so far (5.7); a
+  process that needs an uncovered channel off loopback refuses to start in TLS mode rather than fall back.
 
 ## 7. Alternatives considered
 
@@ -327,14 +409,16 @@ the second is larger records per write. Both are measured changes of their own, 
 
 | Limit | Result | Against |
 |---|---|---|
-| forged `COMMIT` / `PREPARE` (R-21 item 4) | refused: no Paxos byte without a member or operator certificate | T1, T2 |
+| forged `COMMIT` / `PREPARE` / `ACCEPT` (R-21 item 4) | refused: acceptor messages need a `member` certificate (5.3); operators reach only non-acceptor witness verbs | T1, T2, a leaked operator certificate |
+| one witness counted twice through two configured addresses, or a dial steered to another member | no quorum credit without the expected verified name (5.3) | T2, T3 |
 | forged Hello, receiver takeover, WAL injection (R-21 item 5) | refused: replication accepts members only, and TLS protects every later record | T1, T2 |
 | forged lease frame (R-29 forgery part) | refused, same reason | T1, T2 |
 | `PROMOTE` by a stranger (item 3) | refused: admin needs member or operator | T1, T2 |
-| seed checkpoint, `MOVE HAVE` / `EXPORT` disclosure (item 6, G-63) | refused to non-members; encrypted on the wire | T1, T2 |
+| seed checkpoint disclosure (item 6, G-63) | seed port is `member` only; encrypted on the wire | T1, T2 |
+| `MOVE HAVE` / `EXPORT` disclosure (item 6, G-63) | admin port needs `member` or `operator`: refused to clients and strangers; an operator may read object payloads, as G-41 allows an authorized principal | T1, T2 |
 | G-05: authority from `HEALTH`-learnable values | those values no longer suffice; the certificate is required | T1 |
 | R-42 residual "forged Hello takes over" | closed; a Hello now needs a member | T1 |
-| #296 H1, silent connections from 4+ addresses keep a reconnecting primary out | closed for silent connections by the eviction rule (5.4); stays open for connections that send bytes and stall (10.2 item 7) | T1 |
+| #296 H1, prompt first bytes: silent connections from 4+ addresses close a reconnecting primary that has already sent its first handshake bytes | expected closed by the eviction rule (5.4), pending the S1 test; the delayed-first-byte case and byte-sending stalls stay open (10.2 item 7) | T1 |
 | a client, operator or foreign-cluster certificate posing as a standby, node or witness to a dialer | refused by the dialer's `member` check (5.3) | T2 with a leaked non-member certificate |
 | cross-cluster mistakes (G-64 for T3) | refused by the cluster name in the URI and by ALPN | T3 |
 | N4 lineage check over the admin port | the relayed value now comes from an authenticated operator or member | T1 |
@@ -347,6 +431,10 @@ the second is larger records per write. Both are measured changes of their own, 
 3. **No revocation.** A decommissioned node, a leaked operator certificate or a fired application keeps access until
    its certificate expires or the CA is rotated (5.5). One-year default lifetime makes that window long; shorter
    lifetimes or a deny list are later options.
+3a. **Connections outlive certificate validity.** Expiry and CA rotation act only at the next handshake (5.4,
+   5.5); a connection established with a certificate that later expires, or whose CA is being removed, lasts until
+   an end closes it or restarts. Closing a connection when the peer certificate's `notAfter` passes is a later
+   option.
 4. **Loopback without TLS.** Any local user or process on the host still reaches every loopback port, as today
    (`docs/LISTENER_EXPOSURE.md` 6). Passing `--tls-dir` on loopback closes it; making that the default is a choice
    for later, because it would touch every benchmark card.
@@ -360,8 +448,9 @@ the second is larger records per write. Both are measured changes of their own, 
    client is, so a handshake flood costs CPU on the handshake thread (not on shards, 5.1 rule 6) and delays new
    connections. Connections that send a few bytes and then stall fill the pending pool; new connections are then
    refused until one times out (5.4), so while such a flood runs a reconnecting primary races it for each freed slot
-   and may stay out: **#296 H1 stays UNRESOLVED under AFR-R-21 for this variant** (silent connections, the measured
-   case, are closed). G-45 and the firewall are the defence.
+   and may stay out. A reconnect whose first bytes are delayed is closed by silent strays (5.4). **#296 H1 stays
+   UNRESOLVED under AFR-R-21 for both of these**; only the prompt-first-bytes case is expected closed, pending S1's
+   test. G-45 and the firewall are the defence.
 8. **Authenticated denial of service**: R-41 (unread output, connection count) and similar bounds must hold for
    authenticated peers too; this design only splits the pending pool off.
 9. **Clock faults** make certificates look expired or not yet valid: peers refuse each other (liveness only, 5.4).
@@ -382,11 +471,14 @@ item: authentication does not make a member's value well-formed.
 
 ## 12. Proposed slices (each needs cody's yes)
 
-1. **S1 member channels**: replication, seed, node links; `--tls-dir`, `--cluster-name`, the start refusals, the
+1. **S1 member channels**: replication, seed, node links; the loopback-only rule for every plaintext connect path
+   and the TLS-mode refusals of 5.7; the `snc_rs_server` non-loopback refusal; expected names for replication and
+   seed dials; `--tls-dir`, `--cluster-name`, the start refusals, the
    cert script, the handshake thread, the dialer's `member` check, and the pending pool with the new eviction rule
    (5.4), which S1 also applies to today's plain-TCP receiver. Closes items 5, 6 (seed), the R-29 forgery and #296
    H1 for silent connections.
-2. **S2 control channels**: witness and admin, role table with the acceptor-verb split. Closes items 3, 4, 6
+2. **S2 control channels**: witness and admin, role table with the acceptor-verb split, expected names in
+   `--peers`, `--control`, `--leases` and `--group`, quorum counting by verified name. Closes items 3, 4, 6
    (`MOVE`), and the N4 dependency.
 3. **S3 client channel**: client data port, client libraries, tools and Python harness; cost measurement of
    section 9 against the limits above (loopback first, R640 only by cody's card).
@@ -407,17 +499,32 @@ item: authentication does not make a member's value well-formed.
   shape, run for plain TCP and TLS). The reconnect sends its first handshake bytes at once and the rest after 200 ms
   (plain TCP: the first bytes of the Hello, then the remainder; TLS: the ClientHello, then the client's second
   flight), which is how a slow handshake looks from SNC's own dialers: the primary must relink in every round. The
-  run with the whole Hello withheld for 200 ms is also kept, and its outcome is recorded as the stated limit of 5.4,
-  not as a pass. The same
+  run with the whole Hello withheld for 200 ms is kept as a separate result, reported as the open H1 case of 5.4;
+  its outcome changes no verdict. The same
   run with strays that send a partial ClientHello and stall records the outcome as the stated limit (10.2 item 7),
   not as a pass. Negative mutation: restore "oldest of the busiest address" and the silent case must fail.
 - **Dialer checks (F1)**, every dialer (primary to standby, node to node link, node and `snc_ctl` to witness and
   admin, client libraries to the client port): a server presenting a `client` certificate, an `operator`
   certificate, a `member` certificate of another `--cluster-name`, and a certificate of another CA is each refused
   by the dialer, and nothing is sent or counted (the primary acknowledges no record from such a standby).
+- **Expected identity (C1)**: a valid same-cluster `member` with the wrong name answering a configured witness
+  entry gives no promise or acceptance credit; two `--peers` entries that alias one witness are refused at start
+  when they repeat a name, and when they name two different names one of them fails the dial's name check, so the
+  quorum counts that witness once; a proposal needing a majority of 3 does not succeed with one real witness listed
+  twice. Replication: a primary dialing a standby address that answers with another member's certificate refuses
+  it and counts no acknowledgement. Renewal: a witness restarted with a renewed certificate of the same name keeps
+  its vote.
+- **Fail-closed rollout (C2)**, every slice: for each row of 5.7, a non-loopback destination without TLS mode fails
+  before any byte is sent (checked with a listener that records bytes received); in TLS mode, a channel the slice
+  does not cover refuses start or fails the connect; a run-time destination from a `CLUSTER` reply or a map is
+  covered; `snc_rs_server --host` non-loopback refuses to start. Missing ALPN and wrong ALPN are each refused, by the
+  server and by the client.
 - **Witness acceptor verbs (M1)**: `PREPARE`, `ACCEPT` and `COMMIT` from an `operator` certificate are refused and
   change no witness state; `PLACEMENT GET` from the same certificate is answered.
-- **Expiry (M2)**: `HEALTH` shows `cert_days`; a certificate within 30 days logs the daily warning.
+- **Expiry (M2, C3)**: `HEALTH` shows `cert_days`; a certificate within 30 days logs the daily warning; with a
+  short-lived test certificate, a connection established before `notAfter` stays up after it and a new one is
+  refused (the documented 10.2 item 3a behaviour). CA rotation: after phase 3 on every process, an old-CA leaf is
+  refused everywhere and no connection made with one remains.
 - **Shard threads (M4)**, S3: a ClientHello flood on a client port does not raise authenticated clients' p99 on that
   shard beyond the section 9 limit.
 - Start refusals: non-loopback bind without `--tls-dir`; key file readable by others; expired own certificate.
@@ -437,6 +544,8 @@ item: authentication does not make a member's value well-formed.
 - SPIFFE X.509-SVID: https://spiffe.io/docs/latest/spiffe-specs/x509-svid/
 - RFC 8446 (TLS 1.3), sections 6.2 (alerts) and 8 (0-RTT replay): https://www.rfc-editor.org/rfc/rfc8446
 - RFC 9257 (external PSK guidance): https://www.rfc-editor.org/rfc/rfc9257.html
+- RFC 9525 (Service Identity in TLS), section 6 "Verifying Service Identity": the client builds its reference
+  identifiers from its own configuration, independently of what the server presents: https://www.rfc-editor.org/rfc/rfc9525.html
 - rustls features: https://docs.rs/rustls/latest/rustls/manual/_04_features/index.html
 - Linux kernel TLS offload: https://kernel.org/doc/html/latest/networking/tls-offload.html
 
@@ -444,9 +553,9 @@ item: authentication does not make a member's value well-formed.
 
 | ID | Decision | Recommendation |
 |---|---|---|
-| PA-1 | Answer AFR-D-07 with mutual TLS 1.3, one CA per cluster, URI names with roles, cluster name checked on the channel instead of in every message | **Yes** |
+| PA-1 | Answer AFR-D-07 with mutual TLS 1.3, one CA per cluster, URI names with roles, cluster name checked on the channel instead of in every message, dialers checking the expected member name, quorum credit by verified name | **Yes** |
 | PA-2 | Allow OpenSSL 3 as a C++ dependency (and rustls for the Rust lane when it gets networking) | **Yes**, at S1 |
-| PA-3 | TLS mandatory off loopback, optional on loopback | **Yes**; revisit "always" after S3's cost numbers |
+| PA-3 | No plaintext SNC byte off loopback, for listeners and for every dial including run-time destinations (5.7); TLS optional on loopback | **Yes**; revisit "always" after S3's cost numbers |
 | PA-4 | Leave session-principal binding to AFR-D-05 | **Yes** |
 | PA-5 | Implement S1-S3 in order, each its own PR and review | **Yes**, one slice at a time |
 | PA-6 | Default leaf certificate lifetime (5.5) | **1 year** until live reload exists; then shorten (Duet suggests 90 days) |
@@ -461,3 +570,6 @@ item: authentication does not make a member's value well-formed.
 | M2 expiry warning only at start | Duet `1f3bc98` | design text | applied: `cert_days` in HEALTH/STATUS, daily log (5.4) |
 | M3 one-year lifetime | Duet `1f3bc98` | design text | decision PA-6, recommendation kept with reason (5.5) |
 | M4 handshake CPU on shard threads | Duet `1f3bc98` | FACT: client port accepts on shard threads (`src/net/conn_set.cpp`) | applied: handshakes off shard threads from S1 (5.1 rule 6) |
+| C1 expected peer identity for quorum and replication | Codex HOLD at `3c2d487` | FACT: `paxos.h:452-457` one reply per configured endpoint, `:285-297` counts them; witness peers are positional (`snc_witness.cpp:591-650`), so aliasing is possible | applied: unique stable member names, `NAME@HOST:PORT` entries, credit by verified name, standby-side binding justified (5.2, 5.3), tests (13) |
+| C2 fail-closed rollout | Codex | FACT: connect paths listed in 5.7; `snc_rs_server` has `--host` and no TLS (`rust/README.md`) | applied: 5.7 rule and matrix, missing ALPN (5.1 rule 3), migration note (6), slices (12), tests (13) |
+| C3 H1 overstated; 10.1 vs 5.3; expiry; CA rotation | Codex | design text | applied: two timing cases apart, delayed-first-byte UNRESOLVED (5.4, 10); 10.1 Paxos row member-only and MOVE rows split; expiry wording (5.4, 10.2 item 3a); CA rotation phases (5.5) |
