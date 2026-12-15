@@ -570,8 +570,8 @@ Decided by cody on 2026-11-04.
   [handoff/POST_B1_CXX_INTEGRATION_PLAN.md](handoff/POST_B1_CXX_INTEGRATION_PLAN.md). Original B1 evidence and the
   frozen C++ baseline (25316b6) are preserved.
 - **AFR-R-36 (outside review "Claude Duet", 2026-12-14, PROPOSED):** index lookups answer from undurable writes
-  (reproduced, wider than reported). Fix waits for cody's decision on CORE_CONTRACTS R-5
-  ([AFR_R36_INDEX_DURABILITY.md](AFR_R36_INDEX_DURABILITY.md)).
+  (reproduced, wider than reported). cody chose the U-7 rule as the contract direction; the implementation design is
+  PROPOSED for review ([AFR_R36_INDEX_DESIGN.md](AFR_R36_INDEX_DESIGN.md)). R-5 and AFR-G-29 unchanged until then.
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
