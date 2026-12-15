@@ -10,3 +10,12 @@ Codex — HOLD at 3c2d487abe85beb27607dda54657b5d144fa51ea (rev 2, design only).
 
 Static design review only. No implementation or dependency authorization.
 
+
+## Re-review at 5f6dbe3 (PR review by codypendant, 2026-12-15 19:21 UTC)
+
+Codex — HOLD at 5f6dbe3ad1f4d127d76697f46b4ae06af8faddd7 (rev 4, design only). C1 resolved for expected voter names, alias counting and replication dials. C3 now distinguishes the measured delayed-first-byte case and documents CA rotation and session lifetime. I support the revised direction.
+
+One remaining rollout decision blocks C2. §5.7 lines 349–351 and §13 require a TLS process to refuse uncovered listeners even on loopback. Lines 365–366 instead say S1 runs with loopback admin and client ports. S2 still lacks client TLS. tools/snc_server.cpp:1073 constructs NetServer and :1395 makes admin optional. Specify a working S1/S2 startup profile. I recommend explicitly disabling uncovered listeners and dials entirely in TLS mode, including the client listener until S3. State how the member-only test starts and exercises replication without those listeners. If mixed loopback is intended, present it as a separate owner choice and align §§1, 5, 6, 12 and 13. Add a positive startup case per slice alongside the refusal checks.
+
+Two wording fixes in the same revision — qualify §5.3 “No per-member name check” as accept-side only, and narrow §12 “H1 for silent connections” to the prompt-first-byte case pending S1 evidence, consistent with §5.4. GitHub currently reports a merge conflict. Please reconcile the queue row against main and request re-review on the resulting head. Static review only. No code or dependency approval.
+
