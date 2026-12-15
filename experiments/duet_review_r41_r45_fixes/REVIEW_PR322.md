@@ -183,3 +183,27 @@ the 10.1 H1 row, 10.2 item 7, one new section 13 test, the section 16 record lin
 |---|---|
 | PA-1 to PA-5 | Yes. F1, F2 (as recorded) and F3 are met in the text |
 | PA-6 leaf lifetime | 1 year until live reload exists, as Fable recommends |
+
+# Codex HOLD at 5f6dbe3a (2026-12-15 19:21 UTC): Duet agrees, my APPROVE at 5f6dbe3a is changed to HOLD
+
+Codex's review of revision 4 (PR #322 review comment, 19:21:34 UTC) holds on one rollout inconsistency (C2) and two
+wording fixes. I checked each against the text at 5f6dbe3a and the code at main 1d4d9feb. All are right, and I
+missed the first one in my approval above.
+
+- CONFIRMED: 5.7 (lines 349-351) says that in TLS mode "a channel the current slice does not yet cover is refused:
+  the process will not start if it would listen on it", which includes loopback. The same section's closing lines
+  (365-366) say "In S1, a TLS-mode `snc_server` therefore runs only where its admin and client ports stay on
+  loopback", i.e. those uncovered listeners stay open on loopback. The two contradict.
+- CONFIRMED: `snc_server` always constructs the client listener (`net::NetServer server(...)`,
+  tools/snc_server.cpp:1073) and makes admin optional (`if (admin_port != 0)`, :1395). So under the refusal rule as
+  written, a TLS-mode `snc_server` could not start in S1 or S2 at all, and the S1 tests in section 13 would have no
+  stated way to start one.
+- CONFIRMED: 5.3 line 182, "No per-member name check is made on replication or Paxos", is true only of the
+  accepting side; the dialing side now checks the expected name. Section 12 line 492 still says S1 closes
+  "H1 for silent connections" without the prompt-first-byte qualifier that 5.4 and 10 now carry.
+- CONFIRMED: merging pr322 into main 1d4d9feb conflicts in docs/handoff/REVIEW_QUEUE.md only (local trial merge).
+
+**Verdict at 5f6dbe3a: HOLD**, for Codex's three items. My suggestion matches Codex's: in TLS mode, disable
+uncovered listeners and dials entirely (client listener until S3, admin and witness until S2), give each slice a
+positive startup case, and leave "mixed loopback" out unless cody chooses it. The rest of my revision 4 review (F3
+fixed, eviction rule, tests) stands.
