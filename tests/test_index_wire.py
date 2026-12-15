@@ -9,6 +9,12 @@ index_lookup's semantics, checked on real snc_server processes.
            create is acknowledged and that INDEX lists it and the durable
            account with the same email. INDEX on the standby answers
            E_STANDBY.
+  failover A sync pair. The primary's replication is paused (DEBUG
+           REPL-PAUSE) and alice@x is rekeyed to bob@x: applied there, never
+           shipped. INDEX alice@x on the primary is held. The standby is
+           promoted: it lists alice@x under the old key. The held answer on
+           the old primary is then E_FENCED, never an OK without alice
+           (AFR-R-36).
   serving  Two replication groups (placement v2), accounts with one shared
            email, many of them in one slot S. Each group's primary answers
            for the slots it serves; together they list every account once.
@@ -21,7 +27,7 @@ index_lookup's semantics, checked on real snc_server processes.
            The new server answers the existing kinds as before (TOPOLOGY
            and CREATE here; test_net and the suites cover the rest).
 
-Usage: test_index_wire.py BUILD_DIR [durable|serving|compat ...]
+Usage: test_index_wire.py BUILD_DIR [durable|failover|serving|compat ...]
 """
 import os
 import signal
@@ -40,7 +46,7 @@ import witness_state  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 ONLY = sys.argv[2:]
-INDEX, CREATE, TOPOLOGY, ACCOUNT, EMAIL_INDEX = 6, 2, 4, 256, 1
+EXEC, INDEX, CREATE, TOPOLOGY, ACCOUNT, EMAIL_INDEX, SET_EMAIL = 1, 6, 2, 4, 256, 1, 1005
 E_STANDBY, E_BAD_ARGS = 11, 4  # include/snc/types.h Status
 OLD = os.environ.get("SNC_OLD_BUILD")
 
@@ -137,6 +143,65 @@ def scenario_durable():
         shutil.rmtree(work, ignore_errors=True)
 
 
+def scenario_failover():
+    work = tempfile.mkdtemp(prefix="snc-x1f-")
+    p_cli, s_cli, repl, p_adm, s_adm, leases = af.free_ports(6)
+    common = ["--space-uuid", "a2" * 16, "--objects", "10000", "--shards", "2", "--leases", f"127.0.0.1:{leases}"]
+    procs = [af.Proc(witness_state.lease_authority(BUILD, leases, f"{work}/leases.state"))]
+    common += ["--lease-authority", witness_state.authority_id(BUILD, leases)]
+    sb = af.Proc([f"{BUILD}/snc_server", "--port", str(s_cli), "--data-dir", f"{work}/s", "--admin-port", str(s_adm),
+                  "--standby", str(repl)] + common)
+    procs.append(sb)
+    try:
+        assert af.wait_port(s_adm), sb.text()
+        prim = af.Proc([f"{BUILD}/snc_server", "--port", str(p_cli), "--data-dir", f"{work}/p", "--admin-port",
+                        str(p_adm), "--replica-of", f"127.0.0.1:{repl}", "--replica-timeout-ms", "0",
+                        "--debug-admin"] + common)
+        procs.append(prim)
+        assert af.wait_port(p_adm) and af.wait_port(p_cli), prim.text()
+        st, _, alice, _ = fc.request(p_cli, CREATE, ACCOUNT, b"\0" * 16, account_args(b"alice@x"))
+        assert st == fc.OK, st
+        assert index(p_cli, b"alice@x") == (fc.OK, [alice])
+        assert af.ask(p_adm, "DEBUG REPL-PAUSE 1") == "OK"
+        rk = socket.create_connection(("127.0.0.1", p_cli), 5)
+        args = struct.pack("<QB64s7x", 2, 7, b"bob@x")
+        rk.sendall(frame(EXEC, SET_EMAIL, args, 9, alice))
+        time.sleep(0.3)
+        q = socket.create_connection(("127.0.0.1", p_cli), 5)
+        q.sendall(frame(INDEX, EMAIL_INDEX, struct.pack("<II", 4096, 0) + b"alice@x", 7))
+        time.sleep(0.5)
+        q.settimeout(0.2)
+        try:
+            held = q.recv(48)
+        except socket.timeout:
+            held = b""
+        assert held == b"", "a lookup answered from an unreplicated rekey"
+        assert af.ask(s_adm, "PROMOTE", 10) == "OK"
+        deadline = time.time() + 10
+        promoted = index(s_cli, b"alice@x")
+        while promoted[0] == E_STANDBY and time.time() < deadline:
+            time.sleep(0.05)
+            promoted = index(s_cli, b"alice@x")
+        assert promoted == (fc.OK, [alice]), promoted
+        assert index(s_cli, b"bob@x") == (fc.OK, []), "the rekey reached the standby"
+        assert af.ask(p_adm, "DEBUG REPL-PAUSE 0") == "OK"
+        q.settimeout(10)
+        try:
+            st, body, _ = read_resp(q)
+        except (OSError, RuntimeError):
+            st, body = None, b""
+        q.close()
+        rk.close()
+        assert st != fc.OK, ("the old primary answered OK", body)
+        assert st in (fc.E_FENCED, None), st
+        return {"held_before_promote": True, "promoted_lists_alice": True,
+                "old_primary": fc.STATUS.get(st, "closed")}
+    finally:
+        for p in procs:
+            p.stop()
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def scenario_serving():
     work = tempfile.mkdtemp(prefix="snc-x1-")
     c = fc.Cluster(work, groups=2, async_replica=False, v2=True)
@@ -173,8 +238,8 @@ def scenario_serving():
         shutil.rmtree(work, ignore_errors=True)
 
 
-def frame(kind, op, args=b"", req_id=1):
-    return struct.pack("<IBBHIIQ16sQ", 48 + len(args), kind, 0, 0, op, 0, req_id, b"\0" * 16, 0) + args
+def frame(kind, op, args=b"", req_id=1, target=b"\0" * 16):
+    return struct.pack("<IBBHIIQ16sQ", 48 + len(args), kind, 0, 0, op, 0, req_id, target, 0) + args
 
 
 def read_resp(s):
@@ -222,7 +287,7 @@ def scenario_compat():
     return {"old_index": "E_BAD_ARGS, connection kept", "topology_bytes": new[3]}
 
 
-SCEN = {"durable": scenario_durable, "serving": scenario_serving, "compat": scenario_compat}
+SCEN = {"durable": scenario_durable, "failover": scenario_failover, "serving": scenario_serving, "compat": scenario_compat}
 
 
 def main():
