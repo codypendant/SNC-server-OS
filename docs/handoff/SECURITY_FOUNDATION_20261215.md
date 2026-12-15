@@ -29,8 +29,10 @@ The [port authentication design](../PORT_AUTHENTICATION_DESIGN.md) proposes mutu
 client, replication, seed, node-link, admin and witness traffic. OpenSSL would be a runtime dependency
 of TLS-enabled C++ binaries, including during tests. That choice would not bind Rust to OpenSSL.
 The Rust candidate is rustls with a separately reviewed cryptographic provider. Verify their
-interoperability against the same protocol fixtures. PA-1 through PA-6 and each implementation
-slice remain separate owner decisions. The design document alone delivers no protection.
+interoperability against the same protocol fixtures. As [Fable recorded](https://github.com/codypendant/SNC-server-OS/pull/329#issuecomment-7752031331),
+Cody approved the six [#322](https://github.com/codypendant/SNC-server-OS/pull/322)
+authentication design decisions (PA-1 through PA-6) with one-year certificates on December 15.
+Each implementation slice still requires separate approval. The design document alone delivers no protection.
 
 For an agent authorized to make a purchase, inspect the entire path. Which principal requested it?
 Which object and action were authorized under which policy? Was an approval required? Which attempt
@@ -50,7 +52,13 @@ answers none of the business authorization questions. See the
 
 ## Proposed evidence for releases
 
-- **Dependencies.** Inventory direct and transitive components, the OS, kernel, TLS library and
+- **C++ TLS.** [Cody selected OpenSSL 3.5 LTS](https://github.com/codypendant/SNC-server-OS/blob/c90c43c2a9164d0a0d04535be9c34fdd5a7f28df/experiments/duet_review_r41_r45_fixes/REVIEW_RUST_R0.md).
+  Build from upstream. At every build, recheck the latest 3.5 patch and security advisories,
+  record the selected version and verify its source. An older distribution line with backports
+  does not meet this selection.
+- **Rust.** When adding crates, commit Cargo.lock, build with the lockfile enforced and check the
+  full dependency graph against RustSec advisories on every build. Include the crypto provider.
+- **Build inventory.** Inventory direct and transitive components, the OS, kernel, TLS library and
   cryptographic provider. Generate a versioned software bill of materials (SBOM). Record source,
   support window, package revision, build identity and the libraries actually loaded. Prefer the
   latest supported security patch. Evaluate major upgrades explicitly. Record vendor backports
