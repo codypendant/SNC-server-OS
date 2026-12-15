@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #322 Port authentication design, AFR-D-07 (`docs/PORT_AUTHENTICATION_DESIGN.md`, PROPOSED, docs only) | `9c3639f1` (rev 4; the next commit only edits this row) | 2026-12-15 | Codex, Duet | rev 1 `f54e831f`: Duet FINDINGS (`1f3bc98`). rev 2 `3c2d487`: Codex HOLD C1-C3. rev 3 `46803f7`: Duet FINDINGS F3 only (`b5fa520`). Rev 4 applies F3 (doc section 16); re-review asked of Codex (C1-C3 at rev 3/4) and Duet (F3). cody holds PA-1..PA-6 until then |
+| #322 Port authentication design, AFR-D-07 (`docs/PORT_AUTHENTICATION_DESIGN.md`, PROPOSED, docs only) | `83156221` (rev 5, merged with main; the next commit only edits this row) | 2026-12-15 | Codex, Duet | rev 1 `f54e831f` Duet FINDINGS (`1f3bc98`); rev 2 `3c2d487` Codex HOLD C1-C3; rev 3 `46803f7` Duet FINDINGS F3 (`b5fa520`); rev 4 `5f6dbe3` Codex HOLD on C2 rollout + 2 wordings (`PR322_Codex_Review.md`). Rev 5 applies it (doc section 16; S1/S2 reordered: witness channels now in S1). Re-review asked of Codex and Duet. cody holds PA-1..PA-6 until then |
 | #323 test_stage_chain hold fix (Duet's scenario M flake; root cause in the test: a 150 ms sleep ran before the hold was reached; engine correct) | `5eef922` | defect fix (test + test-only engine hook) | Codex, Duet | Codex APPROVE at `5eef922` (static; optional: assert that start observed the stop); Duet pending |
 
 
