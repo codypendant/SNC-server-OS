@@ -79,12 +79,20 @@ stays off so the existing tests keep exercising remote creates.
 **Durability is unchanged.** The response goes out when the op's
 completion runs, which for a DURABLE op is after its WAL record is durable
 (D7). A connection that closes with requests in flight drops their
-responses; the ops themselves still complete.
+responses; the ops themselves still complete. A client that only shuts its
+sending side (half-close) still gets every answer, then the server closes
+(AFR-R-43).
+
+**Unread output (AFR-R-41).** Once a client leaves 1 MiB of answers
+unread, the server stops running its requests and stops reading it; the
+rest wait in the socket until it reads. Answers already owed may take the
+queue past that; at 8 MiB the server closes the connection. Client
+connections are not capped, and an idle one is never closed (open, see
+AFR-R-41 in docs/AFR_R41_R45_DUET_FINDINGS.md).
 
 **Not covered yet:** online rebalance, multi-object ops, index lookups over
-the wire (they still broadcast inside the server), auth and TLS, flow
-control beyond an 8 MiB per-connection output cap, and clients in other
-languages.
+the wire (they still broadcast inside the server), auth and TLS, and
+clients in other languages.
 
 ## Measurements
 
