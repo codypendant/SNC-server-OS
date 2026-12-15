@@ -16,5 +16,5 @@ tar xzf "openssl-$VERSION.tar.gz"
 cd "openssl-$VERSION"
 ./Configure --prefix="$PREFIX" --libdir=lib no-shared no-tests no-docs >/dev/null
 make -j"$(nproc)" >/dev/null
-make install_sw >/dev/null
+make install_sw install_ssldirs >/dev/null
 "$PREFIX/bin/openssl" version

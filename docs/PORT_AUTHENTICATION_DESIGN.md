@@ -1,7 +1,8 @@
 # Port authentication design (AFR-D-07)
 
-Status: **PROPOSED, revision 5. Authorizes nothing.** Docs only: no engine, tool, test or dependency change. Implementation,
-the new dependency (section 8) and each slice (section 12) need cody's explicit yes after Codex and Duet review.
+Status: **ACCEPTED, revision 6.** cody said yes on 2026-12-15 22:30 UTC to PA-1..PA-6 as recommended (section 15),
+with one-year leaf certificates, and to the OpenSSL policy of section 8; slice S1 is authorized. S2 and S3 each still
+need cody's separate yes.
 
 Answers decision **AFR-D-07** (trust model, `docs/SNC_GUARANTEES.md` section 12) for the C++ reference and the
 Rust lane, and is the mechanism behind guarantees AFR-G-40, G-41, G-63 and G-64. Ruling AFR-R-21 depends on it.
@@ -21,7 +22,9 @@ the code before it was applied (section 16). Revision 4 applies Duet F3 at `4680
 rule keeps today's busiest-address criterion and uses silence only within it (5.4, 10.2, 13). Revision 5 applies
 Codex's HOLD at `5f6dbe3` (`docs/handoff/PR322_Codex_Review.md`): in TLS mode an uncovered channel is disabled
 outright, loopback included, with a working startup profile per slice; slices S1 and S2 reordered so that S1
-starts (5.7, 6, 12, 13); two wording fixes (5.3, 12).
+starts (5.7, 6, 12, 13); two wording fixes (5.3, 12). Revision 6 records the owner decisions (15), applies Codex's
+PA-2 findings of 2026-12-15 22:00 UTC (the OpenSSL release policy in 8, RFC 9846 in place of RFC 8446) and the
+deviations found while building S1 (5.4 alerts, 5.5 script synopsis, 17).
 
 ## 1. Recommendation in one paragraph
 
@@ -111,7 +114,7 @@ Outgoing connects are made in the same files plus `src/net/client.cpp`, `src/net
 Proposed: each of these wraps its socket in a TLS 1.3 session after `accept` or `connect` and before the first SNC
 byte. Rules:
 
-1. **TLS 1.3 only**, no TLS 1.2 or earlier, no 0-RTT early data (EXT: RFC 8446 section 8, early data is replayable;
+1. **TLS 1.3 only**, no TLS 1.2 or earlier, no 0-RTT early data (EXT: RFC 9846 section 8, early data is replayable;
    INF: a replayed request must never reach a shard). No session tickets in the first slices (one fewer state to
    reason about; HYP: not needed for cost, see 9).
 2. **Mutual**: both sides present a certificate and verify the other's chain to the cluster CA. A server that gets
@@ -198,7 +201,7 @@ line, already its dispatch key, and answers a refused acceptor message by closin
 server's certificate to chain to `DIR/ca.pem`, be valid now, name this process's `--cluster-name`, have role
 `member`, and, where the configuration names whom it dials, carry exactly that expected name (the reference
 identity of RFC 9525 section 6, EXT). Otherwise the dialer aborts the handshake (`bad_certificate`, or
-`access_denied` for a wrong role or name) and treats it as a failed connect. Every listener belongs to `snc_server`
+`handshake_failure` for a wrong role or name, 5.4) and treats it as a failed connect. Every listener belongs to `snc_server`
 or `snc_witness`, both members, so the role part costs nothing. FACT why it matters: the primary dials the standby (`Sender::start_connect`, `src/core/replication.cpp:373`) and counts
 the standby's `HelloAck` and `Ack` positions as acknowledged. INF: with a chain-only check, an on-path party holding
 any certificate of the CA, a `client` one included, could answer the primary as its standby, receive the WAL
@@ -236,8 +239,11 @@ standby logs the verified name of the primary that holds the link.
   `bad_certificate`, `unknown_ca`, `certificate_expired`, `no_application_protocol`) and the connection closes.
   Nothing was read from it, so no state changed and nothing was disclosed (G-40's "an unauthenticated request changes
   no state"). The server logs once per peer address per minute: address, reason, and the presented URI name if any.
-- **Authenticated, wrong role**: the server sends the TLS `access_denied` alert (EXT: RFC 8446 6.2, "a valid
-  certificate ... was received, but ... the sender decided not to proceed") and closes. Clients report it as an
+- **Authenticated, wrong role**: refused at the handshake and closed (EXT: RFC 9846 section 6, alerts). As built
+  (S1), the alert is `handshake_failure` for a wrong role or name and `bad_certificate` for a wrong cluster or a
+  malformed name: OpenSSL's verify callback offers no public way to choose `access_denied` (FACT, `src/net/tls.cpp`
+  verify callback, `X509_V_ERR_APPLICATION_VERIFICATION`). The alert name is a diagnostic only; nothing is read or
+  sent either way. In TLS 1.3 a client whose certificate the server refuses learns it at its first read. Clients report it as an
   authorization error, distinct from a network error.
 - **Handshake deadline and pending cap**: a connection that has not finished its handshake is *pending*. Each
   listener keeps at most 4 pending connections, each for at most 1 s (FACT, today's replication receiver values,
@@ -301,12 +307,11 @@ standby logs the verified name of the primary that holds the link.
 
 ### 5.5 Key and certificate provisioning
 
-A small script, `tools/snc_certs.sh`, wrapping the `openssl` command line (FACT: OpenSSL 3.0.13 here; it is already
-on every Ubuntu host):
+A small script, `tools/snc_certs.sh`, wrapping the `openssl` command line (any OpenSSL 3; `OPENSSL` picks the binary):
 
 ```
-snc_certs.sh ca     <cluster>                 # once, on the operator's machine: ca.key (0600, stays there), ca.pem
-snc_certs.sh issue  <cluster> <role> <name>   # writes <name>/ca.pem, cert.pem, key.pem (0600)
+snc_certs.sh ca     DIR CLUSTER                          # once, on the operator's machine: DIR/ca.key (0600), DIR/ca.pem
+snc_certs.sh issue  DIR ROLE NAME [--days N] [--renew]   # writes DIR/NAME/ca.pem, cert.pem, key.pem (0600)
 ```
 
 - Keys: ECDSA P-256. INF: supported by OpenSSL, rustls (webpki) and Python `ssl` alike; Ed25519 would also do, P-256
@@ -424,8 +429,16 @@ channel and `snc_ctl`'s witness verbs from the start.
 
 ## 8. Dependencies (need cody's authorization)
 
-- **C++ reference: OpenSSL 3 (`libssl`, `libcrypto`)**, the system library, linked like `liburing` and `libxxhash`
-  are today (FACT: `CMakeLists.txt` finds system libraries; `libssl-dev` 3.0.13 installed here). Apache 2.0 licence.
+- **C++ reference: OpenSSL, the newest patched 3.5 LTS release, built from upstream and linked statically**
+  (decision PA-2, cody 2026-12-15 22:30 UTC, on Codex's PA-2 findings). Not the distribution's package: Ubuntu 24.04
+  ships 3.0.13 with backported fixes, and that version string alone proves neither support nor exposure. As of
+  2026-12-15 upstream lists 4.1.1 as the newest release and 3.5.10 as the current 3.5 LTS patch (FACT, upstream
+  release tags); S1 pins 3.5.10 with its SHA-256 in `tools/build_openssl.sh`, which CI runs (cached by the script's
+  content) before every C++ build. Apache 2.0 licence. Rules: before each build that produces evidence or a release,
+  recheck https://openssl-library.org/source/ and the OpenSSL advisories for a newer 3.5 patch or a CVE, and bump the
+  pin if there is one; each binary prints the linked library and its providers (`snc_server --versions`, the startup
+  log), and `bench/manifest.sh` records it; a fix counts only after a rebuild and restart. A move to 4.x is its own
+  evaluated change.
 - **Rust lane (later, when the Rust engine gets networking): `rustls`**, pure Rust, TLS 1.3, client authentication
   supported (EXT: rustls features page). Not added now; the Rust engine has no network auth today and Rust work is
   stopped.
@@ -599,7 +612,9 @@ item: authentication does not make a member's value well-formed.
 - Redis TLS: https://redis.io/docs/latest/operate/oss_and_stack/management/security/encryption/
 - PostgreSQL SASL and channel binding: https://postgresql.org/docs/current/sasl-authentication.html
 - SPIFFE X.509-SVID: https://spiffe.io/docs/latest/spiffe-specs/x509-svid/
-- RFC 8446 (TLS 1.3), sections 6.2 (alerts) and 8 (0-RTT replay): https://www.rfc-editor.org/rfc/rfc8446
+- RFC 9846 (TLS 1.3, obsoletes RFC 8446), sections 6 (alerts) and 8 (0-RTT and anti-replay):
+  https://www.rfc-editor.org/info/rfc9846
+- OpenSSL releases and support: https://openssl-library.org/source/
 - RFC 9257 (external PSK guidance): https://www.rfc-editor.org/rfc/rfc9257.html
 - RFC 9525 (Service Identity in TLS), section 6 "Verifying Service Identity": the client builds its reference
   identifiers from its own configuration, independently of what the server presents: https://www.rfc-editor.org/rfc/rfc9525.html
@@ -617,6 +632,10 @@ item: authentication does not make a member's value well-formed.
 | PA-5 | Implement S1-S3 in order, each its own PR and review | **Yes**, one slice at a time |
 | PA-6 | Default leaf certificate lifetime (5.5) | **1 year** until live reload exists; then shorten (Duet suggests 90 days) |
 
+**Decided 2026-12-15 22:30 UTC: cody "Yes" to all six as recommended, with one-year certificates (PA-6), and PA-2
+narrowed to the newest patched upstream 3.5 LTS with per-build rechecks (section 8).** S1 authorized; S2 and S3 each
+need a separate yes.
+
 ## 16. Review record
 
 | Item | Source | Checked | Disposition |
@@ -632,3 +651,26 @@ item: authentication does not make a member's value well-formed.
 | F3 rev 3 eviction lets one host lock out a reconnect | Duet `b5fa520` (`p42_byte_src.py`, 4/4 relinks on main) | FACT: `replication.cpp:791-801` counts the new connection's address; rev 3 rule 3 refused the newcomer when all pending had sent bytes, which a single host can arrange; `serve_pending` before `accept` at `:783` | applied (rev 4): busiest address first as today, silence only within it, newcomer never closed (a small departure from Duet's wording, which refused the newcomer when its own address is busiest: keeping today's "close that address's oldest" lets a primary's fresh reconnect replace its own stalled attempt); test 13 with mutation; 10.2 item 7 restated. Codex's C1-C3 untouched: H1 cases still reported apart, delayed-first-byte and byte-sending many-source cases stay UNRESOLVED |
 | C2 rollout: rev 4 let S1 run with loopback admin and client ports, contradicting the TLS-mode refusals; S2 lacked client TLS | Codex HOLD at `5f6dbe3` (`PR322_Codex_Review.md`) | FACT: `NetServer` always constructed (`snc_server.cpp:1073`), admin optional (`:1395`); a replicated node without `--control` needs `--leases` witnesses (`snc_server.cpp:95-98`), so rev 4's S1 (no witness) could not start a TLS pair | applied (rev 5), coordinator's design decision taking Codex's recommendation: uncovered channels disabled outright in TLS mode, loopback included, client listener not constructed until S3; witness channels moved into S1 so S1 starts; startup profile per slice (5.7), positive and negative startup tests (13), aligned in 1, 6, 12. Wording: 5.3 name check qualified as accept side only; 12 H1 claim limited to the prompt-first-byte case pending S1 evidence |
 | C3 H1 overstated; 10.1 vs 5.3; expiry; CA rotation | Codex | design text | applied: two timing cases apart, delayed-first-byte UNRESOLVED (5.4, 10); 10.1 Paxos row member-only and MOVE rows split; expiry wording (5.4, 10.2 item 3a); CA rotation phases (5.5) |
+
+## 17. As built: slice S1
+
+What S1 implements and where it departs from the text above; the PR carries the test record.
+
+- Code: `include/snc/tls.h`, `src/net/tls.cpp` (contexts, URI name check, ALPN callbacks, the handshake thread, the
+  fd-indexed connection table, the pending pool `tls::Acceptor` and the eviction rule `tls::victim`); wired into
+  replication, seed, node links, `ha::ask` (witness, Paxos, `snc_ctl`), `snc_witness`, `snc_ctl` and `snc_server`.
+  Certificates: `tools/snc_certs.sh`. OpenSSL: `tools/build_openssl.sh`.
+- Expected names come from `NAME@HOST:PORT` in `--peers`, `--leases`, `--witness`, `--control`, `--replica-of` and
+  `--seed-from`, and from `name@` members of `--cluster` (the placement map names nodes `node-<NodeID>`). `ha::ask`
+  in TLS mode dials only registered addresses.
+- Alerts: 5.4 above (`handshake_failure` instead of `access_denied`).
+- The pending pool's rule applies to the witness, seed and node link listeners and to the replication receiver, in
+  both modes. The process test of the stray flood relinks under 8 silent sources and one byte-sending source, plain
+  and TLS, but it also passes under the old rule, because SNC's dialers send their first bytes at once; the rule
+  itself is held by `test_tls`, which fails under the old rule. Not built: the run with the second flight delayed
+  200 ms and the withheld-Hello and partial-ClientHello runs of section 13; those cases stay UNRESOLVED (5.4).
+- `cert_days` is in the witness's `HEALTH`; the node's `HEALTH` and `STATUS` are on the admin port, which S1 keeps
+  off in TLS mode, so the node logs it at start and daily within 30 days. In-process TLS: `test_replication`,
+  `test_afr_r33` and `test_tls` also run under `tests/tls_variant.sh`. `test_cluster` stays plaintext: it uses
+  network clients, which TLS mode disables until S3.
+

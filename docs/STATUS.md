@@ -433,6 +433,11 @@ Decided by cody on 2026-11-04.
      without `--host`. `AUDIT NAME` writes only a plain file name inside `--audit-dir`. No authentication yet:
      PROMOTE, forged COMMIT, replication Hello and identity items stay open for the guarantees spec.
      F2 to F4 not started.
+     **AFR-D-07 port authentication, slice S1 (for review; [PORT_AUTHENTICATION_DESIGN.md](PORT_AUTHENTICATION_DESIGN.md)
+     rev 6, PA-1..PA-6 accepted by cody 2026-12-15):** mutual TLS 1.3 (static upstream OpenSSL 3.5.10 LTS) on
+     replication, seed, node links and witness channels, with expected names on every dial and member-only Paxos
+     acceptor verbs. Without `--tls-dir` every bind and dial is loopback only. In TLS mode the client and admin
+     channels are off until S3 and S2. Delayed-first-byte and byte-stall stray cases stay UNRESOLVED (AFR-R-21).
      **SNC-AFR-001 architecture foundation review, Phase 1 (approved, PR #138, [handoff](handoff/PR138_AFR001_Phase1_Codex_Approval.md); [AFR_001_INVENTORY.md](AFR_001_INVENTORY.md)):**
      read-only inventory and immediately critical findings; no code changed. audit-D1 to D4 are still open and
      audit-D2 and audit-D4 are wider than recorded (AFR-F-01: a damaged first record makes recovery delete the

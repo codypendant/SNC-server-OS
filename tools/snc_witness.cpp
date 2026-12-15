@@ -437,7 +437,7 @@ std::string debug_verb(std::istream& in) {
 void serve(int fd, unsigned role) {
   std::string line, reply = "NO bad request";
   if (ha::read_line(fd, line, 500)) {
-    const std::string v = ha::verb_of(line);
+    const std::string v = line.substr(0, line.find(' '));
     if (tls::on() && role != tls::MEMBER && (v == "PREPARE" || v == "ACCEPT" || v == "COMMIT")) {
       tls::close(fd);  // acceptor messages: members only (5.3)
       return;

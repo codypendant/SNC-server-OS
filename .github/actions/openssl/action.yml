@@ -1,0 +1,18 @@
+name: openssl
+description: The pinned upstream OpenSSL LTS (tools/build_openssl.sh) in /opt, cached by the script's content.
+runs:
+  using: composite
+  steps:
+    - id: v
+      shell: bash
+      run: |
+        v=$(sed -n 's/^VERSION=//p' tools/build_openssl.sh)
+        sudo mkdir -p "/opt/openssl-$v" && sudo chown "$USER" "/opt/openssl-$v"
+        echo "dir=/opt/openssl-$v" >> "$GITHUB_OUTPUT"
+        echo "key=openssl-$v-$(sha256sum tools/build_openssl.sh | cut -c1-16)-$ImageOS" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      with:
+        path: ${{ steps.v.outputs.dir }}
+        key: ${{ steps.v.outputs.key }}
+    - shell: bash
+      run: tools/build_openssl.sh && "${{ steps.v.outputs.dir }}/bin/openssl" version -a | head -3
