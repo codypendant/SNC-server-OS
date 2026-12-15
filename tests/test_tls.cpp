@@ -6,10 +6,12 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "snc/tls.h"
 
@@ -117,6 +119,26 @@ static void t_handshakes(const char* dir) {
   for (int i = 0; i < 400 && (js->state() == tls::Job::RUNNING || jc->state() == tls::Job::RUNNING); ++i)
     ::usleep(5000);
   CHECK(js->state() == tls::Job::OK && jc->state() == tls::Job::OK && js->heard());
+  // A paused reader on a small buffer: the accepted bytes stay pending
+  // until flush drives them, with no further send or recv on that side.
+  int small = 4096;
+  ::setsockopt(p.c, SOL_SOCKET, SO_SNDBUF, &small, sizeof(small));
+  ::setsockopt(p.s, SOL_SOCKET, SO_RCVBUF, &small, sizeof(small));
+  std::vector<char> blk(1000, 'z'), got(1 << 16);
+  std::size_t sent = 0, recvd = 0;
+  while (!tls::pending(p.c)) {
+    const ssize_t n = tls::send(p.c, blk.data(), blk.size());
+    CHECK(n > 0);
+    sent += static_cast<std::size_t>(n);
+  }
+  CHECK(tls::send(p.c, blk.data(), blk.size()) < 0 && errno == EAGAIN);
+  for (ssize_t n; (n = tls::recv(p.s, got.data(), got.size())) > 0;) recvd += static_cast<std::size_t>(n);
+  CHECK(recvd < sent && tls::pending(p.c));
+  for (int i = 0; i < 1000 && recvd < sent; ++i) {
+    CHECK(tls::flush(p.c) == 0);
+    for (ssize_t n; (n = tls::recv(p.s, got.data(), got.size())) > 0;) recvd += static_cast<std::size_t>(n);
+  }
+  CHECK(recvd == sent && !tls::pending(p.c));
   tls::close(p.s);
   tls::close(p.c);
   // A silent peer: the job fails at its deadline and the fd is closed.

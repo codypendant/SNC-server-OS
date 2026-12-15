@@ -434,9 +434,11 @@ channel and `snc_ctl`'s witness verbs from the start.
   ships 3.0.13 with backported fixes, and that version string alone proves neither support nor exposure. As of
   2026-12-15 upstream lists 4.1.1 as the newest release and 3.5.10 as the current 3.5 LTS patch (FACT, upstream
   release tags); S1 pins 3.5.10 with its SHA-256 in `tools/build_openssl.sh`, which CI runs (cached by the script's
-  content) before every C++ build. Apache 2.0 licence. Rules: before each build that produces evidence or a release,
-  recheck https://openssl-library.org/source/ and the OpenSSL advisories for a newer 3.5 patch or a CVE, and bump the
-  pin if there is one; each binary prints the linked library and its providers (`snc_server --versions`, the startup
+  content) before every C++ build. Apache 2.0 licence. Rules: every run of the script, a cache hit included, fails
+  if upstream has a newer 3.5 tag or an advisory in OpenSSL's `release-metadata` (`secjson/`, the source of
+  openssl-library.org's vulnerability pages) covers the pin, logs the date of that check, and verifies the installed
+  `libssl.a`, `libcrypto.a` and `bin/openssl` against the hashes recorded when they were built and the pinned version
+  string; bump the pin when it fails; each binary prints the linked library and its providers (`snc_server --versions`, the startup
   log), and `bench/manifest.sh` records it; a fix counts only after a rebuild and restart. A move to 4.x is its own
   evaluated change.
 - **Rust lane (later, when the Rust engine gets networking): `rustls`**, pure Rust, TLS 1.3, client authentication
@@ -666,9 +668,17 @@ What S1 implements and where it departs from the text above; the PR carries the 
 - Alerts: 5.4 above (`handshake_failure` instead of `access_denied`).
 - The pending pool's rule applies to the witness, seed and node link listeners and to the replication receiver, in
   both modes. The process test of the stray flood relinks under 8 silent sources and one byte-sending source, plain
-  and TLS, but it also passes under the old rule, because SNC's dialers send their first bytes at once; the rule
-  itself is held by `test_tls`, which fails under the old rule. Not built: the run with the second flight delayed
-  200 ms and the withheld-Hello and partial-ClientHello runs of section 13; those cases stay UNRESOLVED (5.4).
+  and TLS; that run also passes under the old rule, because SNC's dialers send their first bytes at once. A8's
+  delayed runs pass the primary's first byte at once and the rest 200 ms later through a proxy, under eight silent
+  sources; they relink under the new rule and fail under the old one (oldest of the busiest address), plain and TLS
+  (mutation run). `test_tls` holds the rule too. Not built: the withheld-Hello and partial-ClientHello runs of
+  section 13. A dialer that withholds every byte is silent like the strays and can still be closed; those cases stay
+  UNRESOLVED (5.4).
+- Pending output: TLS ciphertext the socket did not take stays queued per connection; node links, the witness and
+  HA clients drive it on every poll, as plain TCP's unsent bytes are (`tls::pending`, `tls::flush`; `test_tls`
+  holds it with a small buffer and a paused reader). Replication flushes it in each poll's read.
+- Endpoint names: one address may carry one name per channel, and one name one address; `--peers`, `--leases`,
+  `--witness` and `--control` refuse a conflict at start (A5).
 - `cert_days` is in the witness's `HEALTH`; the node's `HEALTH` and `STATUS` are on the admin port, which S1 keeps
   off in TLS mode, so the node logs it at start and daily within 30 days. In-process TLS: `test_replication`,
   `test_afr_r33` and `test_tls` also run under `tests/tls_variant.sh`. `test_cluster` stays plaintext: it uses

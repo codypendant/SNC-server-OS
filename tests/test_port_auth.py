@@ -21,11 +21,15 @@ mutual TLS on the replication, seed, node link and witness channels.
                 whose certificate does not carry its map name is not linked to
   A7 expiry     a link made before the primary's certificate expires stays up
                 after it; a new one is refused; cert_days 0 logs the warning
-  A8 strays     the primary links while eight addresses keep silent
+  A8 strays     the primary relinks while eight addresses keep silent
                 connections pending at the standby and one keeps four that
-                each sent a byte (plain TCP and TLS). A liveness check only:
-                with prompt dialers it also passes under the old eviction
-                rule; test_tls holds the rule itself (5.4)
+                each sent a byte (plain TCP and TLS); then again through a
+                proxy that passes the primary's first byte at once and the
+                rest 200 ms later, under the eight silent addresses. The
+                delayed runs fail under the old rule (oldest of the busiest
+                address), the prompt ones do not. Not covered: a dialer that
+                withholds its whole Hello or ClientHello is silent like the
+                strays and can still be closed (5.4)
 
 Needs tools/snc_certs.sh and an OpenSSL 3.4+ command line for exact validity
 dates (OPENSSL35, default /opt/openssl-3.5.10/bin/openssl)."""
@@ -261,12 +265,35 @@ def a2_witness(work):
         assert tls_ask(w, "PLACEMENT GET", op, alpn=None) is None, "no ALPN was answered"
         assert tls_ask(w, "PLACEMENT GET", op, alpn="snc-repl/3") is None, "wrong ALPN was answered"
         assert plain_ask(w, "PLACEMENT GET") == b"", "plain TCP got bytes"
+        # Acceptor verbs, in every spelling the witness's parser accepts (Duet F1 on #332).
+        forged = []
+        for msg in ("PREPARE placement 5 99 4 -", "ACCEPT placement 5 99 5 forged", "COMMIT placement 5 forged"):
+            verb, rest = msg.split(" ", 1)
+            forged += [msg, f"\t{msg}", f" {msg}", f"  {msg}", f"{verb}\t{rest}", f" \t{verb}  {rest}"]
+        before = tls_ask(w, "READ placement", member)
+        assert before and before.startswith("STATE"), before
         state = open(f"{work}/w1.state", "rb").read()
-        for verb in ("PREPARE placement 1 99 1", "ACCEPT placement 1 99 1 x", "COMMIT placement 1 forged"):
-            assert tls_ask(w, verb, op) is None, f"operator {verb.split()[0]} was answered"
+        for line in forged:
+            assert tls_ask(w, line, op) is None, f"operator {line!r} was answered"
         assert open(f"{work}/w1.state", "rb").read() == state, "an operator acceptor message changed state"
+        assert tls_ask(w, "READ placement", member) == before
+        # And after a reopen of the state file.
+        wp = next(p for p in pr.ps if p.args[0] == WITNESS)
+        wp.kill()
+        wp.wait()
+        args = list(wp.args)
+        i = args.index("--new-state")
+        del args[i:i + 2]
+        lx.wait(lambda: w not in lx.listening(), "witness down")
+        pr.start("w1b", args)
+        lx.wait(lambda: w in lx.listening(), "witness back")
+        assert tls_ask(w, "READ placement", member) == before, "the chosen value changed across a reopen"
         assert tls_ask(w, "PLACEMENT GET", op) is not None
-        print(f"  A2: {len(bad) + 4} refusals, operator acceptor verbs closed, PLACEMENT GET and HEALTH answered")
+        # Control: the same spellings from a member reach the acceptor, so the test would see them.
+        assert tls_ask(w, "\tCOMMIT placement 5 forged", member) == "OK"
+        assert tls_ask(w, "READ placement", member) == "STATE 5 forged", "member control did not reach the acceptor"
+        print(f"  A2: {len(bad) + 4} refusals; {len(forged)} operator acceptor spellings closed, state unchanged across "
+              "a reopen; member control reaches the acceptor; PLACEMENT GET and HEALTH answered")
     finally:
         pr.stop()
 
@@ -416,6 +443,12 @@ def a5_starts(work):
         ("--rejoin in TLS mode", base + ["--rejoin", "7002,127.0.0.1:7003,127.0.0.1:7004"] + tls_args(n), "--rejoin"),
         ("unnamed --leases", base + ["--leases", f"127.0.0.1:{w}"] + tls_args(n), "NAME@"),
         ("repeated name", base + ["--leases", f"{named},n1@127.0.0.1:{w + 1}"] + tls_args(n), "twice"),
+        ("one address, two names", base + ["--leases", f"n1@127.0.0.1:{w},n2@127.0.0.1:{w}"] + tls_args(n),
+         "configured as both"),
+        ("one address, two names across lists", base + ["--witness", named, "--leases", f"n2@127.0.0.1:{w}"]
+         + tls_args(n), "configured as both"),
+        ("one name, two addresses across lists", base + ["--witness", named, "--leases", f"n1@127.0.0.1:{w + 1}"]
+         + tls_args(n), "two addresses"),
         ("unnamed --replica-of", base + ["--replica-of", "127.0.0.1:7005"] + tls_args(n), "NAME@"),
         ("unnamed --cluster member", base + ["--cluster", "127.0.0.1:7006:1:7007", "--group", 0, "--member", 0]
          + tls_args(n), "NAME@"),
@@ -539,14 +572,52 @@ def strays(stop, sources, port, byte):
             s.close()
 
 
+def delay_proxy(stop, port, dest, delay=0.2):
+    """Forwards each connection to dest: the client's first byte at once, the rest after delay."""
+    ls = socket.create_server(("127.0.0.1", port))
+    ls.settimeout(0.1)
+
+    def pipe(a, b, hold):
+        try:
+            if hold:
+                b.sendall(a.recv(1))
+                time.sleep(delay)
+            while (d := a.recv(65536)):
+                b.sendall(d)
+        except OSError:
+            pass
+        for x in (a, b):
+            try:
+                x.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    while not stop.is_set():
+        try:
+            c, _ = ls.accept()
+        except socket.timeout:
+            continue
+        try:
+            u = socket.create_connection(("127.0.0.1", dest))
+        except OSError:
+            c.close()
+            continue
+        c.settimeout(None)
+        threading.Thread(target=pipe, args=(c, u, True), daemon=True).start()
+        threading.Thread(target=pipe, args=(u, c, False), daemon=True).start()
+    ls.close()
+
+
 def a8_strays(work):
-    for tls in (False, True):
+    for tls, delayed in ((False, False), (True, False), (False, True), (True, True)):
         for rnd in range(2):
             pr = lx.Procs(work)
-            ca = CA(work, sub=f"ca{int(tls)}{rnd}")
+            ca = CA(work, sub=f"ca{int(tls)}{int(delayed)}{rnd}")
             stop = threading.Event()
             try:
-                w, repl, seed, pp, sp = lx.free_ports(5, span=10)
+                w, repl, seed, pp, sp, px = lx.free_ports(6, span=12)
+                if delayed:
+                    threading.Thread(target=delay_proxy, args=(stop, px, repl), daemon=True).start()
                 if tls:
                     peers = witnesses(pr, work, ca, ["w1"], [w])
                     auth = authority(peers, ca.issue("operator", "op"))
@@ -561,7 +632,7 @@ def a8_strays(work):
                 for d in ("sp", "ss"):
                     shutil.rmtree(f"{work}/{d}", ignore_errors=True)
                 primary = [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/sp", "--replica-of",
-                           ref("node-b", f"127.0.0.1:{repl}"), "--seed-port", seed, "--leases", peers,
+                           ref("node-b", f"127.0.0.1:{px if delayed else repl}"), "--seed-port", seed, "--leases", peers,
                            "--lease-authority", auth] + pa
                 pr.start("primary", primary)
                 lx.wait(lambda: seed in lx.listening(), "seed")
@@ -574,8 +645,9 @@ def a8_strays(work):
                     print(pr.log("primary"), pr.log("standby"))
                     raise
                 silent = [f"127.0.0.{10 + i}" for i in range(8)]
-                ts = [threading.Thread(target=strays, args=(stop, silent, repl, False), daemon=True),
-                      threading.Thread(target=strays, args=(stop, ["127.0.0.30"] * 4, repl, True), daemon=True)]
+                ts = [threading.Thread(target=strays, args=(stop, silent, repl, False), daemon=True)]
+                if not delayed:
+                    ts.append(threading.Thread(target=strays, args=(stop, ["127.0.0.30"] * 4, repl, True), daemon=True))
                 for t in ts:
                     t.start()
                 time.sleep(1.5)
@@ -584,7 +656,7 @@ def a8_strays(work):
                 p.wait(timeout=20)
                 pr.start("primary2", primary)
                 lx.wait(lambda: pr.log("standby").count("replication link from") >= 2,
-                        f"relink under strays ({'TLS' if tls else 'plain'} round {rnd})", timeout=30)
+                        f"relink under strays ({'TLS' if tls else 'plain'}{' delayed' if delayed else ''} round {rnd})", timeout=30)
             finally:
                 stop.set()
                 pr.stop()
@@ -592,7 +664,8 @@ def a8_strays(work):
                     os.remove(f"{work}/w1.state")
                 except FileNotFoundError:
                     pass
-    print("  A8: relinked in every round under 8 silent sources + 1 source with 4 byte-sending (plain and TLS)")
+    print("  A8: relinked in every round, plain and TLS: prompt under 8 silent + 1 byte-sending source, "
+          "delayed (first byte, rest +200 ms) under 8 silent sources")
 
 
 CASES = {"a1": a1_profile, "a2": a2_witness, "a3": a3_dialer, "a4": a4_names, "a5": a5_starts, "a6": a6_links,

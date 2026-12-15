@@ -234,6 +234,9 @@ inline bool write_all(int fd, const std::string& s) {
     }
     done += static_cast<std::size_t>(w);
   }
+  while (tls::pending(fd)) {
+    if (tls::flush(fd) < 0 || (tls::pending(fd) && !wait_fd(fd, POLLOUT, 5000))) return false;
+  }
   return true;
 }
 

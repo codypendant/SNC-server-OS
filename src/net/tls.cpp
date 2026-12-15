@@ -519,9 +519,23 @@ bool may_dial(const std::string& host) {
   return ok;
 }
 
-void expect(uint32_t ip_be, uint16_t port, Chan chan, const std::string& name) {
+std::string expect(uint32_t ip_be, uint16_t port, Chan chan, const std::string& name) {
   std::lock_guard<std::mutex> g(g_mu);
+  char a[INET_ADDRSTRLEN] = {};
+  ::inet_ntop(AF_INET, &ip_be, a, sizeof(a));
+  const std::string at = std::string(a) + ":" + std::to_string(port);
+  for (const auto& [ep, cn] : g_expect) {
+    const bool same = ep.first == ip_be && ep.second == port;
+    if (same && cn != std::make_pair(chan, name)) {
+      return at + " is configured as both " + (cn.second.empty() ? "unnamed" : cn.second) + " and " +
+             (name.empty() ? "unnamed" : name);
+    }
+    if (!same && !name.empty() && cn.first == chan && cn.second == name) {
+      return name + " is configured at two addresses (" + at + " and another)";
+    }
+  }
   g_expect[{ip_be, port}] = {chan, name};
+  return "";
 }
 
 bool expected(uint32_t ip_be, uint16_t port, Chan& chan, std::string& name) {
@@ -627,6 +641,16 @@ ssize_t send(int fd, const void* p, std::size_t n, int flags) {
   }
   if (flush(c, fd, flags) < 0) return -1;
   return static_cast<ssize_t>(m);
+}
+
+bool pending(int fd) {
+  Conn* c = conn(fd);
+  return c != nullptr && (c->off < c->out.size() || BIO_ctrl_pending(SSL_get_wbio(c->ssl)) > 0);
+}
+
+int flush(int fd) {
+  Conn* c = conn(fd);
+  return c == nullptr ? 0 : flush(c, fd, MSG_DONTWAIT);
 }
 
 int close(int fd) {

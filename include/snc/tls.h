@@ -38,8 +38,9 @@ bool may_dial(uint32_t ip_be);
 bool may_dial(const std::string& host);
 
 // Who answers at ip:port in TLS mode, from the configuration. ha::ask
-// dials only addresses registered here.
-void expect(uint32_t ip_be, uint16_t port, Chan chan, const std::string& name);
+// dials only addresses registered here. "" or the conflict: one address
+// with two names, or one name at two addresses.
+std::string expect(uint32_t ip_be, uint16_t port, Chan chan, const std::string& name);
 bool expected(uint32_t ip_be, uint16_t port, Chan& chan, std::string& name);
 // "NAME@HOST:PORT" or "HOST:PORT": splits off the name ("" without one).
 std::string split_name(std::string& entry);
@@ -84,6 +85,10 @@ bool handshake(int fd, bool server, Chan chan, unsigned roles, const std::string
 ssize_t recv(int fd, void* p, std::size_t n, int flags = 0);
 ssize_t send(int fd, const void* p, std::size_t n, int flags = 0);
 int close(int fd);
+// A send takes all the plaintext it accepts, but a full socket can leave
+// its records owed: the caller drives flush on writability until none are.
+bool pending(int fd);
+int flush(int fd);  // -1 on a socket error
 
 // A refused or failed handshake, logged once a minute per address.
 void log_refusal(const char* where, uint32_t ip_be, const std::string& why);

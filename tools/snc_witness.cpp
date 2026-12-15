@@ -437,15 +437,15 @@ std::string debug_verb(std::istream& in) {
 void serve(int fd, unsigned role) {
   std::string line, reply = "NO bad request";
   if (ha::read_line(fd, line, 500)) {
-    const std::string v = line.substr(0, line.find(' '));
-    if (tls::on() && role != tls::MEMBER && (v == "PREPARE" || v == "ACCEPT" || v == "COMMIT")) {
-      tls::close(fd);  // acceptor messages: members only (5.3)
-      return;
-    }
-    const ha::Caller tag(::snc::trace::enabled() ? "serve " + ha::verb_of(line) : std::string());  // labels this request's own asks
     std::istringstream in(line);
     std::string verb;
     in >> verb;
+    // Acceptor messages: members only (5.3). Gated on the verb dispatch uses.
+    if (tls::on() && role != tls::MEMBER && (verb == "PREPARE" || verb == "ACCEPT" || verb == "COMMIT")) {
+      tls::close(fd);
+      return;
+    }
+    const ha::Caller tag(::snc::trace::enabled() ? "serve " + ha::verb_of(line) : std::string());  // labels this request's own asks
     if (verb == "DEGRADE" || verb == "NOTREADY" || verb == "SYNCED" || verb == "READY") {
       // VERB uuid term [group] [after=N] (docs/SYNC_READINESS.md 7).
       std::string uuid, tok;
@@ -775,7 +775,11 @@ int main(int argc, char** argv) {
                            "only\n", peers[i].host.c_str(), peers[i].port);
       return 2;
     }
-    tls::expect(ip.s_addr, static_cast<uint16_t>(peers[i].port), tls::Chan::WITNESS, names[i]);
+    const std::string why = tls::expect(ip.s_addr, static_cast<uint16_t>(peers[i].port), tls::Chan::WITNESS, names[i]);
+    if (!why.empty()) {
+      std::fprintf(stderr, "snc_witness: --peers: %s\n", why.c_str());
+      return 2;
+    }
   }
   // The state file: created only on a witness's first start, never
   // recreated (docs/PAXOS_BALLOTS.md 6 and 9). A witness that answered

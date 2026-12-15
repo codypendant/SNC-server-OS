@@ -60,7 +60,8 @@ inline std::string bind_members(const Members& ms, const std::vector<std::string
     for (std::size_t j = 0; j < i && tls::on(); ++j) {
       if (names[j] == name) return "the member name " + name + " is given twice";
     }
-    tls::expect(ip.s_addr, static_cast<uint16_t>(ms[i].second), tls::Chan::WITNESS, name);
+    const std::string why = tls::expect(ip.s_addr, static_cast<uint16_t>(ms[i].second), tls::Chan::WITNESS, name);
+    if (!why.empty()) return why;
   }
   return "";
 }

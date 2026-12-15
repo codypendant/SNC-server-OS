@@ -914,7 +914,12 @@ void NodeLinks::on_sync(u32 i, const Frame& fr) {
 
 bool NodeLinks::flush(u32 i, u64 now_ns) {
   Out& o = *out_[i];
-  if (o.state != Out::State::UP || o.off == o.buf.size()) return false;
+  if (o.state != Out::State::UP) return false;
+  if (o.off == o.buf.size()) {
+    if (!tls::pending(o.fd)) return false;
+    if (tls::flush(o.fd) < 0) drop_out(i, now_ns);
+    return false;
+  }
   const ssize_t n = tls::send(o.fd, o.buf.data() + o.off, o.buf.size() - o.off, MSG_DONTWAIT);
   if (n < 0) {
     if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) drop_out(i, now_ns);
@@ -1212,6 +1217,9 @@ bool NodeLinks::poll(u64 now_ns, OnFrame on_frame, void* ctx, u32 budget) {
     push_syncs();
   }
   for (u32 i = 0; i < out_.size(); ++i) busy |= flush(i, now_ns);
+  for (u32 i = 0; i < in_.size(); ++i) {
+    if (in_[i] && tls::pending(in_[i]->fd) && tls::flush(in_[i]->fd) < 0) close_in(i);
+  }
   return busy;
 }
 
