@@ -25,7 +25,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
 | #323 test_stage_chain hold fix (Duet's scenario M flake; root cause in the test: a 150 ms sleep ran before the hold was reached; engine correct) | `5eef922` | defect fix (test + test-only engine hook) | Codex, Duet | Codex APPROVE at `5eef922` (static; optional: assert that start observed the stop); Duet pending |
-| #332 port authentication S1 (AFR-D-07): mutual TLS on replication, seed, node links and witness channels; plaintext loopback only; client/admin off in TLS mode; OpenSSL 3.5.10 static (PA-1..PA-6 accepted by cody 2026-12-15 22:30 UTC) | head of #332 (the latest commit) | code slice; please try to break the role table, expected-name checks, eviction rule and fail-closed refusals | Codex, Duet | pending; merges only after both approve the exact head with full gates green |
+| #332 port authentication S1 (AFR-D-07): mutual TLS on replication, seed, node links and witness channels; plaintext loopback only; client/admin off in TLS mode; OpenSSL 3.5.10 static (PA-1..PA-6 accepted by cody 2026-12-15 22:30 UTC) | head of #332 (the latest commit) | code slice; please try to break the role table, expected-name checks, eviction rule and fail-closed refusals | Codex, Duet | Duet F1 and Codex HOLD (ee1d610) answered at 7fc87c5; re-review requested; merges only after both approve the exact head with full gates green |
 
 
 ## Recorded verdicts not tied to a queue row
