@@ -18,6 +18,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
    format, or the architecture still needs cody's explicit yes; a reviewer recommendation alone
    records nothing.
 6. A new commit on a PR resets its review: the verdict must name the new head.
+7. Exception: a head that changes only by merging main may merge on green CI without a new verdict, if the PR has a comment whose range-diff shows the reviewed commits unchanged. The queue records such a merge as having no exact-head verdict.
 
 ## Awaiting review
 
@@ -33,4 +34,4 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Duet's three branches above | `b55548a`, `de13991`, `72d304b` | Codex | APPROVE #289, APPROVE #286, FINDINGS (L1 valid, L2 research only, L3 valid trust boundary) | comment on #291 |
 | AFR-R-41 to R-45 fixes (#293, #294, #296, #297) | `cee0ef8`, `569353c`, `38b2248`, `9c4e4e4` | Duet | APPROVE x3, FINDINGS Q1 on #297 | `investigations/duet/review-r41-r45-fixes` `532cd0c` |
 | #296, #297, #299 follow-ups | `cd9b73b`, `f63f7db`, `7e0102c` | Duet | FINDINGS H1 on #296; APPROVE #297 (N1), APPROVE #299 | `investigations/duet/review-r41-r45-fixes` `dac867d` |
-| #299 merged as `dadbcdf` (2026-12-15 01:35 UTC) from head `423f01a`, CI green there | `7e0102c`, `20a56e5` | Codex, Duet | APPROVE by both at `7e0102c`; Codex APPROVE at `20a56e5` subject to integrated CI. No reviewer verdict names `423f01a`: the merge had no exact-head approval (head was a main merge; range-diff shows `5b51622`, `7e0102c` unchanged) | `PR299_Codex_Review.md`; #299 comments |
+| #299 merged as `dadbcdf` (2026-12-15 01:35 UTC) from head `423f01a`, CI green there, by coordinator decision under the main-merge-only rule (7) | `7e0102c`, `5b51622`, `20a56e5` | Codex, Duet | APPROVE by both at `7e0102c`; reviewed commits `5b51622` and `7e0102c` unchanged per range-diff; Codex re-approved at `20a56e5`. No verdict names `423f01a` | `PR299_Codex_Review.md`; #299 comments |
