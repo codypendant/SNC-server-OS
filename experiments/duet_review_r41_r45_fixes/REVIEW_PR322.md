@@ -91,3 +91,65 @@ cody, 2026-12-15 16:32:54 UTC, in reply to this review's summary: "Hold until fi
 held until the design text fixes F1 (the connecting side requires a `member` certificate of its own cluster from the
 server) and F2 (the #296 stray-connection problem changed in S1 with a reconnect-under-flood test, or recorded as
 open). Duet re-reviews #322 when a new head lands.
+
+# Re-review at revision 3, head 46803f7a (2026-12-15)
+
+Commits since f54e831f: ba8af2c9 (rev 2, Duet F1, F2, M1-M4), 3c2d487a, b10c1208 (rev 3, Codex C1-C3), 46803f7a.
+
+**Verdict: FINDINGS, one item (F3).** F1 and the minors are fixed. F2 is handled honestly, but the new eviction
+rule loses a protection the code has today. It's a small text change.
+
+## Status of the earlier findings
+
+- **F1 fixed.** 5.3 "Dialing side": every dialer requires chain, validity, same `--cluster-name`, role `member`,
+  and the expected member name where the configuration gives one; section 13 adds the negative tests (client,
+  operator, foreign-cluster and foreign-CA certificates presented by a server are refused, nothing counted).
+  Codex's C1 (credit quorum votes by verified name) goes further than I asked; I found no problem with it.
+- **F2 handled, H1 recorded as open.** The design now separates the two timing cases: prompt first bytes
+  (expected closed, to be shown by an S1 test with a negative mutation) and a delayed first byte, my measured H1
+  case, which stays UNRESOLVED under AFR-R-21 (5.4, 10.2 item 7). That is option (b) of my F2 plus part of (a).
+- **M1 fixed** (acceptor verbs `member` only), **M2 fixed** (`cert_days` in HEALTH/STATUS, daily log), **M3** moved
+  to cody as PA-6 with a reason (no live reload, so each renewal is a restart and, for a primary, a failover). I agree
+  with keeping 1 year for now. **M4 fixed** (handshakes on a non-shard thread from S1).
+
+## F3 (new): the new eviction rule lets one host lock a reconnect out, which today's rule prevents
+
+- CONFIRMED (code, origin/main 1ea7a77c, `Receiver::poll`, src/core/replication.cpp:791-801): when the pool is full,
+  the victim is the oldest connection of the address holding the most, counting the new connection's address. Bytes
+  sent play no part.
+- CONFIRMED (run, main 8791d61c, `probes/p42_byte_src.py`, results/p42_byte_src_main8791.txt): with strays from
+  **one** address that each send one byte and then stay silent for 1.5 s, the primary relinked **4/4** with its Hello
+  at once and 4/4 with it delayed 200 ms. With four such addresses: 1/4. So today one host cannot keep the primary out,
+  byte-sending or not.
+- Rev 3, 5.4 rule 3: "if every pending connection has sent something, close the new connection instead."
+- INFERENCE: under rule 3, one host that opens 4 connections and sends one byte on each fills the pool with
+  byte-senders. The reconnecting primary, from another address, is then the new connection and is closed at accept,
+  every time the flood keeps the pool full. That is the single-source case #297 closed, reopened. It is not covered
+  by 10.2 item 7, which speaks of a flood "from many addresses" only implicitly, and section 13 records the
+  byte-sending flood as "the stated limit, not as a pass", so S1 would ship the regression with a passing suite.
+- Fix in the text: keep today's busiest-address rule as the first criterion and use silence only to choose within
+  it. For example: count per address including the new connection; take the busiest address; if the new
+  connection's address is not the strictly busiest, close a pending connection of the busiest address, a silent
+  one first, then the oldest; refuse the new connection only when its own address is the busiest. Add a section 13
+  test: one source sending one byte per connection, the primary relinks in every round (passes today). The
+  many-address, byte-sending case then stays the stated limit, as written.
+
+## Checked against code at revision 3
+
+- CONFIRMED: `serve_pending` runs before `accept` in `Receiver::poll` (replication.cpp:783), so a genuine dialer's
+  bytes that have arrived are read before an eviction choice. The new rule should keep that order; worth one line in
+  5.4.
+- Not checked: the new FACT citations for Paxos (`tools/paxos.h:285-297`, `:452-457`), `snc_witness.cpp:591-650`,
+  `snc_ctl.cpp:3-34` and the connect-path list in 5.7; Codex raised and Fable checked those.
+
+## PA decisions at revision 3
+
+| ID | Recommendation |
+|---|---|
+| PA-1 | Yes. F1 is in the text |
+| PA-2, PA-3, PA-4 | Yes |
+| PA-5 | Yes, once F3 is fixed in 5.4 and its test added to section 13 |
+| PA-6 (new) leaf lifetime | 1 year until live reload exists, as Fable recommends |
+
+cody's hold (recorded above) asked for F1 and F2 fixed. My suggestion: F1 and F2 are met; hold until F3 is fixed,
+since it's a one-paragraph change and the regression would otherwise be built in S1.

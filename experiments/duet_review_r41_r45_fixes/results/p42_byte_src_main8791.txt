@@ -1,0 +1,8 @@
+# probes/p42_byte_src.py on main 8791d61c (build cb-main8791), 2026-12-15, run from experiments/afr_r41_r45
+# Args: DELAY_MS ROUNDS HOLD_S N_SOURCES BYTE (strays send one byte, then stay silent for HOLD_S)
+== 0 4 1.5 1 1
+flood=True (51 stray connects): relinked within 10 s 4/4, median 0.001 s, max 0.001 s
+== 200 4 1.5 1 1
+flood=True (427 stray connects): relinked within 10 s 4/4, median 0.203 s, max 0.205 s
+== 200 4 1.5 4 1
+flood=True (14654 stray connects): relinked within 10 s 1/4, median 3.129 s, max 3.129 s
