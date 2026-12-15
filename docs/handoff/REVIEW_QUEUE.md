@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #309 AFR-R-36: index lookups wait for durability (D1-D7, cody yes 2026-12-15 00:41 UTC); touches index visibility | `bd694cc` | defect fix | Codex, Duet | waiting; CP-1A comparison PASS, sanitizer suites running |
+| #309 AFR-R-36: index lookups wait for durability (D1-D7, cody yes 2026-12-15 00:41 UTC); touches index visibility | `bd694cc` | defect fix | Codex, Duet | Codex HOLD at `bd694cc` (D6: a gather's IDs held while a remote part waits for durability are outside the waiter budget; reproduce with 3 shards, bound retained gather storage or get owner approval for a narrower guarantee; verify zero IDs on refusal and release on completion/fencing; sanitizer evidence not yet posted); Duet pending |
 | #305 Migration driver: the copying stop fires when fewer than two objects are copied ahead | `6d3f3e6` | defect fix | Codex, Duet | APPROVE by Codex and Duet at `6d3f3e6` (Codex did not run tests; Duet ran test_fail_closed incl. copying_small and its own duet_small, no sanitizers: `investigations/duet/review-r41-r45-fixes` `82f9fa4`) |
 
 
