@@ -25,7 +25,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
 | #309 AFR-R-36: index lookups wait for durability (D1-D7, cody yes 2026-12-15 00:41 UTC); touches index visibility | `bd694cc` | defect fix | Codex, Duet | waiting; CP-1A comparison PASS, sanitizer suites running |
-| #305 Migration driver: the copying stop fires when fewer than two objects are copied ahead | `6d3f3e6` | defect fix | Codex, Duet | Codex APPROVE at `6d3f3e6` (did not run tests; "Fable retains integration authority and Duet gate"); Duet pending |
+| #305 Migration driver: the copying stop fires when fewer than two objects are copied ahead | `6d3f3e6` | defect fix | Codex, Duet | APPROVE by Codex and Duet at `6d3f3e6` (Codex did not run tests; Duet ran test_fail_closed incl. copying_small and its own duet_small, no sanitizers: `investigations/duet/review-r41-r45-fixes` `82f9fa4`) |
 
 
 ## Recorded verdicts not tied to a queue row
