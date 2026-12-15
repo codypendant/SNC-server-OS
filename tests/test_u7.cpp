@@ -23,6 +23,11 @@
 //      shard, a lookup whose key saw an undurable create, delete, key change or
 //      update waits for it; fencing answers it E_FENCED with no IDs; with no
 //      waiter room only a lookup that would wait is refused
+//   U12 A-to-B-to-A, delete then recreate under one key, and a key never
+//      written: the first two wait, the last answers at once
+//   U13 a refused part makes the whole lookup answer with no IDs
+//   U14 a query reaching a withdrawn serving shard answers E_FENCED at once
+//   U15 a held part counts the IDs it holds against the waiter budget
 #include <unistd.h>
 
 #include <atomic>
@@ -37,6 +42,7 @@
 #include <vector>
 
 #include "harness.h"
+#include "snc/gauges.h"
 #include "snc/slot_map.h"
 #include "snc/types/account.h"
 
@@ -793,6 +799,149 @@ void test_index_lookups() {
   CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
   std::printf("U11 index lookups wait for the undurable changes they saw\n");
 }
+// ---- U12-U15 --------------------------------------------------------------------------
+
+void test_index_sequences() {
+  const std::string dir = temp_dir();
+  Engine eng(config(dir, 2));
+  eng.start();
+  const ObjectID a = account_with(eng, "alice@x", 0);
+  const ObjectID d = account_with(eng, "dora@x", 0);
+  Probes p;
+  Lookups l;
+  Engine::debug_hold_wal(0, true);
+  on_shard(eng, [&] {
+    set_email(p, a, "bob@x");
+    set_email(p, a, "alice@x");
+    del(p, d, opts());
+    CreateArgs ca{};
+    ca.created_ns = 1;
+    ca.email_len = 6;
+    std::memcpy(ca.email, "dora@x", 6);
+    create(kTypeId, ByteView(&ca, sizeof(ca)), {}, &Probes::cb, p.next());
+  });
+  std::vector<u32> held;
+  u32 never0 = 0, never1 = 0;
+  for (u16 s : {u16{0}, u16{1}}) {
+    on_shard(
+        eng,
+        [&] {
+          for (const char* k : {"alice@x", "bob@x", "dora@x"}) held.push_back(l.ask(k));
+          (s == 0 ? never0 : never1) = l.ask("never@x");
+        },
+        s);
+  }
+  for (u32 i : {never0, never1}) {
+    const Lookups::Ans x = l.at(i);
+    CHECK_EQ(x.s, Status::OK);
+    CHECK(x.ids.empty());
+  }
+  ::usleep(200 * 1000);
+  for (u32 i : held) CHECK(!l.answered(i));
+  Engine::debug_hold_wal(0, false);
+  p.wait_all();
+  const ObjectID d2 = p.at(3).id;
+  for (u32 k = 0; k < held.size(); ++k) {
+    const Lookups::Ans x = l.at(held[k]);
+    CHECK_EQ(x.s, Status::OK);
+    if (k % 3 == 0) CHECK(x.ids.size() == 1 && x.ids[0] == a);
+    if (k % 3 == 1) CHECK(x.ids.empty());
+    if (k % 3 == 2) CHECK(x.ids.size() == 1 && x.ids[0] == d2);
+  }
+  eng.stop();
+  CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+  std::printf("U12 A-B-A and delete-recreate wait; a never-written key answers at once\n");
+}
+
+void test_index_partial_failure() {
+  const std::string dir = temp_dir();
+  Engine::Config cfg = config(dir, 2);
+  cfg.waiter_budget_bytes = 1;
+  Engine eng(cfg);
+  eng.start();
+  const ObjectID a0 = account_with(eng, "both@x", 0);
+  account_with(eng, "both@x", 1);
+  Probes p;
+  Lookups l;
+  Engine::debug_hold_wal(0, true);
+  u32 w;
+  on_shard(eng, [&] { w = amount(p, a0, kOpDeposit, 1, opts()); });
+  u32 q;
+  on_shard(eng, [&] { q = l.ask("both@x"); });
+  const Lookups::Ans x = l.at(q);
+  CHECK_EQ(x.s, Status::E_OVERLOADED);
+  CHECK(x.ids.empty());
+  CHECK(!p.answered(w));
+  Engine::debug_hold_wal(0, false);
+  p.wait_all();
+  eng.stop();
+  CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+  std::printf("U13 a refused part leaves the lookup with no IDs\n");
+}
+
+void test_index_withdrawn_server() {
+  const std::string dir = temp_dir();
+  Engine eng(config(dir, 2));
+  eng.start();
+  const ObjectID a = account_with(eng, "alice@x", 0);
+  Probes p;
+  Lookups l;
+  Engine::debug_hold_wal(0, true);
+  u32 m;
+  on_shard(eng, [&] { m = amount(p, a, kOpDeposit, 5, opts()); });
+  u32 q = 0;
+  on_shard(
+      eng,
+      [&] {
+        eng.withdraw();
+        ::usleep(300 * 1000);  // shard 0 withdraws; this shard has not polled yet
+        q = l.ask("alice@x");
+      },
+      1);
+  const Lookups::Ans x = l.at(q);
+  CHECK_EQ(x.s, Status::E_FENCED);
+  CHECK(x.ids.empty());
+  Engine::debug_hold_wal(0, false);
+  p.wait_all();
+  CHECK_EQ(p.at(m).status, Status::E_FENCED);
+  eng.stop();
+  CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+  std::printf("U14 a withdrawn serving shard answers E_FENCED with no IDs\n");
+}
+
+void test_index_held_bytes() {
+  const std::string dir = temp_dir();
+  Engine::Config cfg = config(dir, 1);
+  Engine eng(cfg);
+  eng.start();
+  const ObjectID a = account_with(eng, "alice@x", 0);
+  const ObjectID b = account_with(eng, "alice@x", 0);
+  Probes p;
+  Lookups l;
+  Engine::debug_hold_wal(0, true);
+  on_shard(eng, [&] { amount(p, a, kOpDeposit, 1, opts()); });
+  ::usleep(100 * 1000);
+  const u64 before = eng.gauges(0)[G_WAITER_BYTES_NOW];
+  u32 q;
+  on_shard(eng, [&] { q = l.ask("alice@x"); });
+  ::usleep(100 * 1000);
+  CHECK(!l.answered(q));
+  const u64 held = eng.gauges(0)[G_WAITER_BYTES_NOW] - before;
+  if (held != 256 + 2 * sizeof(ObjectID)) {
+    std::fprintf(stderr, "held lookup costs %llu bytes\n", static_cast<unsigned long long>(held));
+    CHECK(false);
+  }
+  Engine::debug_hold_wal(0, false);
+  p.wait_all();
+  const Lookups::Ans x = l.at(q);
+  CHECK(x.s == Status::OK && x.ids.size() == 2);
+  (void)b;
+  ::usleep(100 * 1000);
+  CHECK_EQ(eng.gauges(0)[G_WAITER_BYTES_NOW], u64{0});
+  eng.stop();
+  CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+  std::printf("U15 a held lookup counts the IDs it holds\n");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -804,6 +953,8 @@ int main(int argc, char** argv) {
       {"U6", test_after_restart}, {"U7", test_type_and_followup_errors},
       {"U8", test_exchange_gate}, {"U9", test_forwarded},
       {"U10", test_fenced_waiters}, {"U11", test_index_lookups},
+      {"U12", test_index_sequences},   {"U13", test_index_partial_failure},
+      {"U14", test_index_withdrawn_server}, {"U15", test_index_held_bytes},
   };
   for (const auto& [name, fn] : tests) {
     bool run = argc == 1;

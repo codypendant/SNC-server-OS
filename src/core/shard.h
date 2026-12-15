@@ -422,7 +422,7 @@ class Shard {
     // ERASE
     ObjectID id;
     // GATHER: this shard's part of an index lookup; the gather slot and
-    // generation in resp.req_id.
+    // generation in resp.req_id, the bytes of its IDs in resp.len.
   };
 
   static constexpr u16 kNoShard = 0xffff;
@@ -595,8 +595,11 @@ class Shard {
   u32 peer_len_ = 0, peer_key_len_ = 0;
   u8 peer_key_[kMaxIndexKey];
 #endif
-  void index_insert(u32 index_id, const u8* key, u32 len, const ObjectID& id);
+  // `lsn`: the record that made the change; until durable, lookups of the key wait for it (AFR-R-36).
+  void index_insert(u32 index_id, const u8* key, u32 len, const ObjectID& id, u64 lsn);
   void index_erase(u32 index_id, const u8* key, u32 len, const ObjectID& id, u64 lsn);
+  void index_pending(u32 index_id, const u8* key, u32 len, u64 lsn);
+  u64 index_pending_lsn(u32 index_id, const u8* key, u32 len) const;
   // Returns the LSN the answer must wait for (0: none).
   u64 index_find(u32 index_id, ByteView key, u32 max_results, std::vector<ObjectID>& out) const;
   void gather_part_done(u64 req_id, Status st);
@@ -656,14 +659,11 @@ class Shard {
 
   using IndexMap = std::unordered_map<std::string, std::vector<ObjectID>>;
   std::unordered_map<u32, IndexMap> indexes_;
-  // Index entries removed by records not yet durable, in LSN order (AFR-R-36):
-  // a lookup of the key waits for them.
-  struct IndexRemoval {
-    u64 lsn;
-    u32 index_id;
-    std::string key;
-  };
-  std::deque<IndexRemoval> index_removals_;
+  // Index changes whose records are not yet durable (AFR-R-36): the newest
+  // LSN per (index, key), and the same in LSN order to expire them. A slot
+  // state write is entered as a change to (kSlotStateIndexId, slot).
+  std::unordered_map<std::string, u64> index_pending_;
+  std::deque<std::pair<u64, std::string>> index_pending_order_;
 
   std::unique_ptr<WalStream> wal_;
   u64 max_lease_seen_ = 0;
@@ -847,6 +847,7 @@ class Shard {
   static u64 waiter_cost(const Waiter& w) {
     u64 b = sizeof(Waiter) + w.result.size();
     if (w.kind == Waiter::Kind::REMOTE && w.resp.len > kMsgInlineBytes) b += w.resp.len;
+    if (w.kind == Waiter::Kind::GATHER) b += w.resp.len;
     return b;
   }
   // S1 admission (docs/S1_ADMISSION.md). admit() is the R1 check: called
