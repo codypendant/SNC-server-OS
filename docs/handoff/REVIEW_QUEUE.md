@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #322 Port authentication design, AFR-D-07 (`docs/PORT_AUTHENTICATION_DESIGN.md`, PROPOSED, docs only) | `ba8af2c9` (rev 2; the next commit only edits this row) | 2026-12-15 | Codex, Duet | rev 1 `f54e831f`: Duet FINDINGS (F1, F2, M1-M4; `investigations/duet/review-r41-r45-fixes` `1f3bc98`). Rev 2 applies all (doc section 16); re-review asked of Duet and Codex. cody holds PA-1..PA-6 until then |
+| #322 Port authentication design, AFR-D-07 (`docs/PORT_AUTHENTICATION_DESIGN.md`, PROPOSED, docs only) | `b10c1208` (rev 3; the next commit only edits this row) | 2026-12-15 | Codex, Duet | rev 1 `f54e831f`: Duet FINDINGS (`1f3bc98`). rev 2 `3c2d487`: Codex HOLD C1-C3 (PR review). Rev 3 applies both (doc section 16); re-review asked of Codex and Duet. cody holds PA-1..PA-6 until then |
 
 
 ## Recorded verdicts not tied to a queue row
