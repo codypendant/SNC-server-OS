@@ -272,6 +272,7 @@ enum Gauge : u32 {
   G_XNODE_REJOINS,
   G_LINK_VERSION_REFUSALS,
   G_LINK_ACCOUNTING_REFUSALS,
+  G_INDEX_PENDING,  // index removals whose records are not yet durable (AFR-R-36)
   // When this block was last published (steady clock, ns).
   G_PUBLISHED_NS,
   kGaugeCount
@@ -321,6 +322,7 @@ inline constexpr std::array<const char*, kGaugeCount> kGaugeNames = {
     "xnode_ignored_frames", "xnode_heartbeats_sent", "xnode_silence_closes", "xnode_out_resets",
     "xnode_steers", "xnode_fenced", "xnode_m_conflicts", "xnode_block_leaves", "xnode_rejoins",
     "link_version_refusals", "link_accounting_refusals",
+    "index_pending",
     "published_ns",
 };
 

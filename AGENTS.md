@@ -4337,3 +4337,19 @@ adversarial reviewer). Reviews flow through
     metadata file before checking its size: killed for memory instead of refused).
 -   **Next action:** none for R-37; Codex APPROVED at 00ceb04 (2026-12-15), merged after main was merged in and the
     suites rerun. R-38 and R-39 stay open as their own slices.
+
+### 2026-12-15 UTC --- Claude (Claude Code): AFR-R-36 durable index lookups, C++ fix (for review, not merged)
+
+-   **Trigger:** cody approved D1-D7 as one slice (2026-12-15 00:41 UTC, `docs/handoff/AFR_R36_Owner_Decision.md`).
+    Classified **REFINE** (index visibility under the existing U-7 waiters; no format, wire or contract change; R-5
+    and AFR-G-29 unchanged).
+-   **What:** pending table of undurable index removals and slot-state writes; `index_find` returns a wait LSN; own
+    and remote lookup parts held as GATHER/REMOTE waiters; every ID the gathering shard keeps while a part is
+    outstanding is charged to the waiter budget, and so is the gather itself (Codex HOLD at bd694cc7, Duet note at
+    fd13802, both fixed); no IDs on any non-OK answer; a
+    withdrawn serving shard answers E_FENCED. Differences from the design and their reasons:
+    `docs/AFR_R36_INDEX_DESIGN.md` section 8.
+-   **Evidence:** `test_u7` U11-U18, `test_index_crash` (10 crash scenarios), `test_index_wire` failover; 19 of 23
+    mutations caught (the 4 missed were redundant entries, removed); preregistered CP-1A index-mix comparison PASS
+    (`experiments/index_removal_durability/perf/`); three-way QA, two holes fixed with regressions.
+-   **Next action:** Codex and Duet review the exact head; merge only after both approve it.

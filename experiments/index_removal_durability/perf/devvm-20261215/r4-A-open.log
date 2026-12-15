@@ -1,0 +1,33 @@
+$ /home/user/wt-main/build/net_bench --port 50527 --threads 2 --cpus 2,3 --objects 200000 --mix read=70,deposit=15,transfer=10,index=5 --rate 131000 --warmup 3 --seconds 20
+exit 0
+net_bench shards=2 threads=2 depth=64/thread route=owner misroute=0%
+load: 200000 objects in 0.61s (326043 creates/s)
+run: mix=read=70,deposit=15,transfer=10,index=5 seconds=20.00
+  ops/s 124451  errors 0  overloaded 0  stale 0
+  rejected 0 (0.0000% of ops)
+  latency ns  p50 56320  p95 720896  p99 16252928  p99.9 100663296
+  sent to non-owner 0.0%  forwarded by server 0.0%
+  index ops/s 6548  ok 130968  empty 20  refused 0  errors 0
+  index latency ns  p50 59392  p95 245760  p99 12582912  p99.9 100663296
+  mix of total ops (--mix): read 70.00%  deposit 15.00%  transfer 10.00%  index 5.00%
+  total ops/s 130999  (exec 2489016 + index 130968 in 20.00s)  served_all 3013000
+  total latency ns  n 2620000  p50 56320  p95 655360  p99 16252928  p99.9 100663296  max 129674673
+  read latency ns  n 1833641  p50 29696  p95 200704  p99 15728640  p99.9 100663296  max 124793505
+  deposit latency ns  n 392983  p50 270336  p95 2752512  p99 18350080  p99.9 104857600  max 129632214
+  transfer latency ns  n 262408  p50 270336  p95 2752512  p99 17825792  p99.9 102760448  max 129674673
+  index latency ns  n 130968  p50 59392  p95 245760  p99 12582912  p99.9 100663296  max 124063645
+rate: offered 131000 ops/s  warmup 3.00s  window 20.00s  drain limit 10.00s
+  scheduled 3013000  scheduled_in_window 2620000  issued_by_end 3012997  completed_in_window 2619984  achieved 130999 ops/s
+  end_backlog 3 (0.0001% of scheduled_in_window)  in_flight_at_end 7
+  issue lateness ns  p50 216  p99 10223616  p99.9 96468992  max 124717465  late_over_1ms 45401
+  drained yes  remaining_unissued 0  remaining_in_flight 0
+
+--- server exit 0
+snc_server: listening on 127.0.0.1, loopback only (--host)
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 50527-50528 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+space uuid 5f403a3c1266f9fdfb7af313213e4496
+shard 0: requests 1607468 forwarded 0.0% ops_local 1532238 ops_remote 0 served 0
+shard 1: requests 1605534 forwarded 0.0% ops_local 1530013 ops_remote 0 served 0
+total: requests 3213002 forwarded 0.0% frames/recv 1.5 frames/send 1.6 ring msgs/request 0.28

@@ -1918,11 +1918,13 @@ int main(int argc, char** argv) {
   for (u16 s = 0; s < cfg.runtime.n_shards; ++s) {
     net::NetServer::Stats st = server.stats(s);
     ShardStats ss = eng.stats(s);
-    std::printf("shard %u: requests %llu forwarded %.1f%% ops_local %llu ops_remote %llu served %llu\n",
+    std::printf("shard %u: requests %llu forwarded %.1f%% ops_local %llu ops_remote %llu served %llu "
+                "index parts %llu held %llu\n",
                 s, (unsigned long long)st.requests,
                 100.0 * st.forwarded / std::max<u64>(1, st.requests),
                 (unsigned long long)ss.ops_local, (unsigned long long)ss.ops_remote,
-                (unsigned long long)ss.ops_served);
+                (unsigned long long)ss.ops_served, (unsigned long long)ss.index_parts,
+                (unsigned long long)ss.index_parts_held);
     req += st.requests;
     fwd += st.forwarded;
     recvs += st.conn.recv_calls;
