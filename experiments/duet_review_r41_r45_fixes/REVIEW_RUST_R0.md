@@ -1,7 +1,8 @@
 # Duet adversarial review of Codex's Rust transition readiness assessment
 
-Reviewed: branch `investigations/codex/rust-transition-readiness` at **9769c4a7**
-(docs/RUST_TRANSITION_READINESS.md, +119, baseline main 136eb2f5). Code checked at the same commit.
+Reviewed: branch `investigations/codex/rust-transition-readiness`, now PR #329, first at **9769c4a7**
+(docs/RUST_TRANSITION_READINESS.md, +119, baseline main 136eb2f5), then at head **7068d5f4** (section at the end).
+Code checked at 9769c4a7; the four later commits change no code.
 Static review: I read the Rust WAL, open path and C7 harness; I ran nothing.
 
 **Verdict: FINDINGS (supportive).** I agree with the decision split (R-0 test-only now, defer a general move of
@@ -61,3 +62,26 @@ Labels: CONFIRMED = read in the code at 9769c4a7; INFERENCE = my reasoning, not 
 
 Supportive of the direction. Before R-0 counts, two of its four fault rows need proof the fault was reached
 (R1, R2), because today's harness would pass them either way.
+
+# Addendum at PR #329 head 7068d5f4 (2026-12-15)
+
+Commits since 9769c4a7: 2969d18a, 9eb61919, 70399d4f, 7068d5f4. Docs only: AGENTS.md (+1 principle named),
+docs/ENGINEERING_PRINCIPLES.md (new "Security as a Foundation", cody's words quoted), RUST_TRANSITION_READINESS.md
+(+16, "Proposed security evidence by stage"), new docs/handoff/SECURITY_FOUNDATION_20261215.md (+99, discussion
+record of cody and Codex). The R-0 section is unchanged, so R1-R4 above still apply at 7068d5f4.
+
+- CONFIRMED: the two quotes in ENGINEERING_PRINCIPLES.md are marked as cody's and the record says it authorizes
+  nothing. I can't see the cody-Codex conversation, so I can't confirm the quotes are complete or verbatim.
+- Agree: "a performance gain cannot compensate for a failed security requirement" and "publish deployment numbers
+  with every required protection on" are clear, testable rules.
+- S1 (suggestion): the R-0 evidence row says "verify fault injection stays within the test directory". C7 switches
+  a whole device-mapper device and needs root (c7.py:121-163); the bound is the dm device and its mount, not a
+  directory. Suggest naming the device and mount as the boundary, and requiring a throwaway VM or loop device.
+- S2 (tension to surface to cody): cody asked for "the latest version of everything". Codex's PA-2 findings on main
+  (d523c6c5) recommend the latest patched OpenSSL 3.5 LTS, or evaluating 4.1, rather than Ubuntu's 3.0.13, and the
+  release section says "prefer the latest supported security patch" and "record vendor backports". Those are two
+  different policies (newest upstream vs. a distribution's patched LTS); cody should pick one explicitly before S1.
+- Not checked: the upstream version numbers (OpenSSL 4.1.1 newest, 3.5.10 the 3.5 LTS patch) and that RFC 9846
+  supersedes RFC 8446. I did not look them up.
+
+Verdict at 7068d5f4: unchanged, FINDINGS (supportive); R1 and R2 are the items to fix before R-0 counts.
