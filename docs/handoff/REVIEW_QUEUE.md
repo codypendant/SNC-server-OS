@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #309 AFR-R-36: index lookups wait for durability (D1-D7, cody yes 2026-12-15 00:41 UTC); touches index visibility | `fd13802` | defect fix | Codex, Duet | Codex HOLD at `bd694cc` (D6: a gather's IDs held while a remote part waits for durability are outside the waiter budget; reproduce with 3 shards, bound retained gather storage or get owner approval for a narrower guarantee; verify zero IDs on refusal and release on completion/fencing; sanitizer evidence not yet posted); Duet pending |
+| #309 AFR-R-36: index lookups wait for durability (D1-D7, cody yes 2026-12-15 00:41 UTC); touches index visibility | `fd13802` | defect fix | Codex, Duet | Codex HOLD at `bd694cc` (D6 gather lifetime), resolved: APPROVE by Codex and Duet at `fd13802` (`investigations/duet/review-r41-r45-fixes` `a2828a8`). Codex before merge: ASan/UBSan and TSan evidence for this head; cody to accept the D6 availability refinement (a locally durable part can be refused while its IDs are kept during fan-in) |
 
 
 ## Recorded verdicts not tied to a queue row
