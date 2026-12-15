@@ -85,6 +85,7 @@ class Registry {
   void add_type(const TypeDescriptor& t);
   void add_system_type(const TypeDescriptor& t);  // the runtime's own (reserved ids)
   void add_op(const OpDescriptor& op);
+  void add_system_op(const OpDescriptor& op);  // the runtime's own (reserved types)
   void add_index(const IndexDescriptor& idx);  // also sets the type's index_id
 
   const TypeDescriptor* type(u32 type_id) const;

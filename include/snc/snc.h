@@ -126,7 +126,8 @@ class OpCtx {
   // read it. When apply calls it, the engine treats the object as changed:
   // apply may modify its payload in place (not its length or index key),
   // and the engine bumps its version and logs it in one atomic WAL group
-  // with this op's record. At most one such object per op.
+  // with this op's record. At most one such object per op. A system type
+  // (type_id < 256) is a contract violation.
   ObjectHeader* local(const ObjectID& id, u32 type_id);
 
   // Write the op result (at most the op's max_result). Inline: it runs on

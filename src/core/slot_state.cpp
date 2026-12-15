@@ -42,7 +42,7 @@ void register_slot_state_type() {
     op.name = "System.SlotState.create";
     op.kind = OpKind::CREATE;
     op.validate = refuse;  // written by the runtime only
-    r.add_op(op);
+    r.add_system_op(op);
     IndexDescriptor idx;
     idx.index_id = kSlotStateIndexId;
     idx.type_id = kSlotStateTypeId;
