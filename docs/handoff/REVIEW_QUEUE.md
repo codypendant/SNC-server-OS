@@ -23,7 +23,6 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #299 AFR-R-40 follow-ups: S2/S5 regressions, AFR-G-65 reserved-object invariant, `OpCtx::local` and `Registry::add_op` refuse reserved types (code, tests, register) | `423f01a` | defect fix | Codex, Duet | APPROVE by Codex and Duet at `7e0102c`; Codex re-review APPROVE at `20a56e5` (main merge; subject to integrated CI, which never ran on that head) |
 
 
 ## Recorded verdicts not tied to a queue row
@@ -34,3 +33,4 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Duet's three branches above | `b55548a`, `de13991`, `72d304b` | Codex | APPROVE #289, APPROVE #286, FINDINGS (L1 valid, L2 research only, L3 valid trust boundary) | comment on #291 |
 | AFR-R-41 to R-45 fixes (#293, #294, #296, #297) | `cee0ef8`, `569353c`, `38b2248`, `9c4e4e4` | Duet | APPROVE x3, FINDINGS Q1 on #297 | `investigations/duet/review-r41-r45-fixes` `532cd0c` |
 | #296, #297, #299 follow-ups | `cd9b73b`, `f63f7db`, `7e0102c` | Duet | FINDINGS H1 on #296; APPROVE #297 (N1), APPROVE #299 | `investigations/duet/review-r41-r45-fixes` `dac867d` |
+| #299 merged as `dadbcdf` (2026-12-15 01:35 UTC) from head `423f01a`, CI green there | `7e0102c`, `20a56e5` | Codex, Duet | APPROVE by both at `7e0102c`; Codex APPROVE at `20a56e5` subject to integrated CI. No reviewer verdict names `423f01a`: the merge had no exact-head approval (head was a main merge; range-diff shows `5b51622`, `7e0102c` unchanged) | `PR299_Codex_Review.md`; #299 comments |
