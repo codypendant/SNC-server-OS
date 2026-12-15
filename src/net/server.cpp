@@ -132,9 +132,13 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
   if (h.flags & wire::kReqSequenced) {
     wire::SeqPrefix sp{};
     if (args.len >= sizeof(sp)) std::memcpy(&sp, args.data, sizeof(sp));
+    if (sp.client_id == 0) {
+      ps->cs.respond(c, resp_header(h.req_id, Status::E_BAD_ARGS, kNullId, 0), {});
+      return;
+    }
     opts.client_id = sp.client_id;
     opts.seq = sp.seq;
-    args = args.len >= sizeof(sp) ? ByteView(args.data + sizeof(sp), args.len - sizeof(sp)) : ByteView{};
+    args = ByteView(args.data + sizeof(sp), args.len - static_cast<u32>(sizeof(sp)));
   }
 
   Req* r = ps->get_req();
