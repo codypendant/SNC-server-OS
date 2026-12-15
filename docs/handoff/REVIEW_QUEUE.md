@@ -24,6 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
+| #305 Migration driver: the copying stop fires when fewer than two objects are copied ahead | `6d3f3e6` | defect fix | Codex, Duet | Codex APPROVE at `6d3f3e6` (did not run tests; "Fable retains integration authority and Duet gate"); Duet pending |
 
 
 ## Recorded verdicts not tied to a queue row
