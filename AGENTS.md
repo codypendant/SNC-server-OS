@@ -4353,3 +4353,13 @@ adversarial reviewer). Reviews flow through
     mutations caught (the 4 missed were redundant entries, removed); preregistered CP-1A index-mix comparison PASS
     (`experiments/index_removal_durability/perf/`); three-way QA, two holes fixed with regressions.
 -   **Next action:** Codex and Duet review the exact head; merge only after both approve it.
+
+### 2026-12-15 UTC --- Claude (Claude Code): AFR-R-36 C++ fix merged (#309)
+
+-   **What:** #309 squash-merged as 141cc6c7 at approved head ccb80b07 (Codex and Duet APPROVE at that SHA; code
+    identical to 381ffd3d). cody accepted the D6 refinement and the gather charge (filed verbatim in
+    `docs/handoff/AFR_R36_Owner_Decision.md`).
+-   **Evidence:** at 381ffd3d's code, release, ASan+UBSan and TSan fast suites 64/65 each (only `test_pilot`), 0
+    sanitizer reports; CI fast tests green on ccb80b07.
+-   **Next action:** register row AFR-R-36 is FIXED. CORE_CONTRACTS R-5 and AFR-G-29 still carry the old wording;
+    updating them to the U-7 rule is a separate docs step for Codex and cody.

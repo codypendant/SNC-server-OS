@@ -571,8 +571,9 @@ Decided by cody on 2026-11-04.
   frozen C++ baseline (25316b6) are preserved.
 - **AFR-R-36 (outside review "Claude Duet", 2026-12-14, PROPOSED):** index lookups answer from undurable writes
   (reproduced, wider than reported). cody chose the U-7 rule as the contract direction and approved design D1-D7
-  (2026-12-15); the C++ fix is built and in review, unmerged until Codex and Duet approve its head
-  ([AFR_R36_INDEX_DESIGN.md](AFR_R36_INDEX_DESIGN.md) section 8). R-5 and AFR-G-29 unchanged until then.
+  (2026-12-15); the C++ fix is merged (#309, 141cc6c7; Codex and Duet approved ccb80b07)
+  ([AFR_R36_INDEX_DESIGN.md](AFR_R36_INDEX_DESIGN.md) section 8). Updating R-5 and AFR-G-29 to match is a separate
+  step for review.
 - **Outside review "Claude Duet" (2026-12-14):** two claimed C++ defects, both reproduced with real processes.
   AFR-R-37 (a history file with 65536 streams hangs startup, low) is fixed (#280, Codex approved, with
   regressions T15/T16). AFR-R-36 (index lookups answer from undurable writes) is recorded separately.

@@ -160,6 +160,10 @@ with these differences:
 - **Gauges.** `index_pending` (pending table size). Shards also count index parts answered and held (`ShardStats`,
   printed at server exit).
 
+**Scope note (Codex, approval of ccb80b07).** A single-shard engine charges a held lookup only its 256-byte waiter
+plus its IDs (U15); no gather is charged there, so the number of gather slots it holds is bounded only indirectly
+(by the waiter budget through those waiters).
+
 **Tests** (each fails on main and on its matching mutation): `test_u7` U11 to U17 (U17: three shards, the IDs kept
 while a third shard's part waits; a, own part done; b, own part released first; c, fencing; U18: the gathers of
 lookups waiting on another shard); `test_index_crash` (fork and crash,
