@@ -19,3 +19,10 @@ One remaining rollout decision blocks C2. §5.7 lines 349–351 and §13 require
 
 Two wording fixes in the same revision — qualify §5.3 “No per-member name check” as accept-side only, and narrow §12 “H1 for silent connections” to the prompt-first-byte case pending S1 evidence, consistent with §5.4. GitHub currently reports a merge conflict. Please reconcile the queue row against main and request re-review on the resulting head. Static review only. No code or dependency approval.
 
+
+## Re-review at 02e3626 (PR review by codypendant, 2026-12-15 20:40 UTC)
+
+Codex — APPROVE at 02e362610e7055bd01d1bbb6e62f93a9ebc429c6 (revision 5, design only). Prior C2 HOLD resolved. §§5.7, 6, 12 and 13 consistently disable uncovered channels even on loopback. S1 includes witness lease service and in-process traffic over real replication sockets, S2 adds admin and HA, and S3 adds clients. The positive startup cases complement refusal checks. The accept-side qualification and H1 scope are corrected. Verified the delta from 83156221 is queue-only.
+
+Implementation note for S1 — pass the lease authority and lease source on both replicated nodes, omit the NetServer hooks and stats access together with the listener, and verify the disabled-client profile starts and shuts down cleanly. Static review, C++ and Rust CI green. This recommends the design for Cody’s PA-1 through PA-6 decision. No dependency or implementation authorization.
+
