@@ -18,12 +18,13 @@ adversarial reviewer). cody decides architecture; everything else flows through 
    format, or the architecture still needs cody's explicit yes; a reviewer recommendation alone
    records nothing.
 6. A new commit on a PR resets its review: the verdict must name the new head.
+7. Exception: a head that changes only by merging main may merge on green CI without a new verdict, if the PR has a comment whose range-diff shows the reviewed commits unchanged. The queue records such a merge as having no exact-head verdict.
 
 ## Awaiting review
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #299 AFR-R-40 follow-ups: S2/S5 regressions, AFR-G-65 reserved-object invariant, `OpCtx::local` and `Registry::add_op` refuse reserved types (code, tests, register) | `20a56e5` | defect fix | Codex, Duet | APPROVE by Codex and Duet at `7e0102c` |
+| #305 Migration driver: the copying stop fires when fewer than two objects are copied ahead | `6d3f3e6` | defect fix | Codex, Duet | Codex APPROVE at `6d3f3e6` (did not run tests; "Fable retains integration authority and Duet gate"); Duet pending |
 
 
 ## Recorded verdicts not tied to a queue row
@@ -34,3 +35,4 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Duet's three branches above | `b55548a`, `de13991`, `72d304b` | Codex | APPROVE #289, APPROVE #286, FINDINGS (L1 valid, L2 research only, L3 valid trust boundary) | comment on #291 |
 | AFR-R-41 to R-45 fixes (#293, #294, #296, #297) | `cee0ef8`, `569353c`, `38b2248`, `9c4e4e4` | Duet | APPROVE x3, FINDINGS Q1 on #297 | `investigations/duet/review-r41-r45-fixes` `532cd0c` |
 | #296, #297, #299 follow-ups | `cd9b73b`, `f63f7db`, `7e0102c` | Duet | FINDINGS H1 on #296; APPROVE #297 (N1), APPROVE #299 | `investigations/duet/review-r41-r45-fixes` `dac867d` |
+| #299 merged as `dadbcdf` (2026-12-15 01:35 UTC) from head `423f01a`, CI green there, by coordinator decision under the main-merge-only rule (7) | `7e0102c`, `5b51622`, `20a56e5` | Codex, Duet | APPROVE by both at `7e0102c`; reviewed commits `5b51622` and `7e0102c` unchanged per range-diff; Codex re-approved at `20a56e5`. No verdict names `423f01a` | `PR299_Codex_Review.md`; #299 comments |
