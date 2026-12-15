@@ -1252,7 +1252,8 @@ def scenario_legacy_primary(c, ev):
     of the adoption's barrier leaves it exactly as ambiguous as before;
     adopted with its standby answering: serves, role "primary", tracked;
     then it restarts as any tracked primary, and --adopt-role cannot
-    re-label it; with its role file lost it does not start as a primary."""
+    re-label it; with its role file lost it starts again only through the
+    barrier (it met its standby, so its lease authority is verified)."""
     ids, S = c.create(1, 1, in_slot=5)
     a = owner_primary(c, S)
     qa = c.peer(a)
@@ -1305,17 +1306,21 @@ def scenario_legacy_primary(c, ev):
     c.kill(a)
     c.start(a, extra=["--adopt-role", "primary"])            # matches: a no-op
     wait(lambda: c.role(a) in ("p", "n"), "restarted with a matching --adopt-role", timeout=60)
-    # A role file lost after tracking: it may have been a standby's, and its
-    # blocks do not show it stayed a primary, so without a verified lease
-    # authority it does not start as a primary (L1-F), control plane up or not.
+    # A role file lost after tracking: this primary met its standby, so it
+    # holds a verified lease authority (R-RL-2) and passes L1-F; the start
+    # barrier still needs a linearizable placement read, then it serves.
     c.kill(a)
+    assert os.path.exists(f"{c.work}/n{a}/lease_authority")
     os.unlink(f"{c.work}/n{a}/role")
     c.control_down()
-    must_fail(c, a, "never verified its lease authority")
+    must_fail(c, a, "the control plane did not answer")
+    assert read_role(c, a) is None
     c.control_up()
-    must_fail(c, a, "never verified its lease authority")
+    c.start(a)
+    wait(lambda: c.role(a) in ("p", "n"), "role-lost primary restarted", timeout=60)
+    assert statuses(c.client[a], ids) == {"OK": len(ids)}
     ev["final"] = (read_role(c, a), tracked(c, a))
-    assert ev["final"] == (None, True)
+    assert ev["final"] == ("primary\n", True), ev["final"]
 
 
 def scenario_legacy_standby(c, ev):
@@ -1347,6 +1352,9 @@ def scenario_legacy_standby(c, ev):
         ev[f"adopted{extra}"] = (read_role(c, qa), tracked(c, qa))
         assert (read_role(c, qa), tracked(c, qa)) == ("standby\n", True)
         wait(lambda: c.caught_up(qa, S, len(ids)), "replicating")
+        # Entering standby from no role removed its authority record (R-RL-2);
+        # caught_up holds from disk at once, so wait for the handshake's.
+        wait(lambda: os.path.exists(f"{c.work}/n{qa}/lease_authority"), "authority verified again")
         c.kill(qa)
         if not extra:
             make_legacy(c, qa)

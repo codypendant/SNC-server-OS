@@ -1,0 +1,133 @@
+# run.sh SRC BUILD impl on main fc2a6f4 (R-RL-2 merged), 2026-12-14, Release libsnc_core.a, unchanged reproducer
+snc: standby shard 0: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 0 (it names another lease authority than this primary)
+snc: standby shard 1: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 1 (it names another lease authority than this primary)
+  RL-B control (never verified), A's space same as B's: refused
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: standby shard 1: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 1 (it names another lease authority than this primary)
+snc: standby shard 0: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 0 (it names another lease authority than this primary)
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+  RL-B verified on B, A's space same as B's: started, 8 of 8 reissued
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: standby refused shard 0 (another space, shard count or slot map)
+snc: standby refused shard 1 (another space, shard count or slot map)
+snc: data directory role standby: start barrier before serving
+snc: start barrier done: serving as a primary
+  RL-B verified on B, A's space different: started, 8 of 8 reissued
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: standby shard 0: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby shard 1: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 0 (it names another lease authority than this primary)
+snc: standby refused shard 1 (it names another lease authority than this primary)
+  RL-A current code                     role intact : refused
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: standby shard 0: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 0 (it names another lease authority than this primary)
+snc: standby shard 1: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 1 (it names another lease authority than this primary)
+  RL-A R-RL-1 (emulated)                role intact : refused
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: standby shard 0: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby shard 1: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 0 (it names another lease authority than this primary)
+snc: standby refused shard 1 (it names another lease authority than this primary)
+  RL-A R-RL-1 + invalidation (emulated) role intact : refused
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: standby shard 1: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 1 (it names another lease authority than this primary)
+snc: standby shard 0: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 0 (it names another lease authority than this primary)
+  RL-A current code                     role gone   : refused
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: standby shard 0: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby shard 1: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 1 (it names another lease authority than this primary)
+snc: standby refused shard 0 (it names another lease authority than this primary)
+  RL-A R-RL-1 (emulated)                role gone   : refused
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: standby shard 0: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 0 (it names another lease authority than this primary)
+snc: standby shard 1: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 1 (it names another lease authority than this primary)
+  RL-A R-RL-1 + invalidation (emulated) role gone   : refused
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: standby shard 1: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby shard 0: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 0 (it names another lease authority than this primary)
+snc: standby refused shard 1 (it names another lease authority than this primary)
+  RL-A current code                     role damaged: refused
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: standby shard 0: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 0 (it names another lease authority than this primary)
+snc: standby shard 1: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 1 (it names another lease authority than this primary)
+  RL-A R-RL-1 (emulated)                role damaged: refused
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: standby shard 0: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 0 (it names another lease authority than this primary)
+snc: standby shard 1: the primary names another lease authority (00000000000000a1, here 00000000000000b2)
+snc: standby refused shard 1 (it names another lease authority than this primary)
+  RL-A R-RL-1 + invalidation (emulated) role damaged: refused
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: data directory role missing: start barrier before serving
+snc: start barrier done: serving as a primary
+  recovery current code                     role gone   : started
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: data directory role missing: start barrier before serving
+snc: start barrier done: serving as a primary
+  recovery R-RL-1 (emulated)                role gone   : started
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: data directory role missing: start barrier before serving
+snc: start barrier done: serving as a primary
+  recovery R-RL-1 + invalidation (emulated) role gone   : started
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: data directory role malformed: start barrier before serving
+snc: start barrier done: serving as a primary
+  recovery current code                     role damaged: started
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: data directory role malformed: start barrier before serving
+snc: start barrier done: serving as a primary
+  recovery R-RL-1 (emulated)                role damaged: started
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: lease authority verified with a peer
+snc: data directory role malformed: start barrier before serving
+snc: start barrier done: serving as a primary
+  recovery R-RL-1 + invalidation (emulated) role damaged: started
+offline_promotion_l1f: all expected outcomes held

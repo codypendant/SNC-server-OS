@@ -5,9 +5,17 @@
 // fresh authorities). R-RL-1 and the invalidation rule are EMULATED here (the
 // test writes or removes DIR/lease_authority where the proposal would); the
 // engine is unchanged. Every expected outcome is asserted: exit 1 on a miss.
+// Built with -DRRL2_IMPL (run.sh SRC BUILD impl) against the R-RL-2
+// implementation: the "current code" rows are then the real code's, and an
+// emulation on top of it changes nothing.
 #define main test_lease_authority_main
 #include "test_lease_authority.cpp"
 #undef main
+#ifdef RRL2_IMPL
+constexpr bool kImpl = true;
+#else
+constexpr bool kImpl = false;
+#endif
 
 namespace {
 
@@ -51,7 +59,7 @@ Primary primary_in(const std::string& pd, bool init, u64 id, u16 port, int creat
   return {child, fds[0]};
 }
 
-Engine::Config standby_of(const std::string& d, bool init, u16 port, u64 named) {
+Engine::Config x_standby_of(const std::string& d, bool init, u16 port, u64 named) {
   Engine::Config c = config(d, init);
   c.standby = true;
   c.standby_host = "127.0.0.1";
@@ -74,7 +82,7 @@ std::set<ObjectID> primary_on_a(const std::string& pa, const Uuid& space) {
 // the handshake is refused, nothing arrives.
 void standby_toward_a(const std::string& d, const std::string& pa, const Uuid& space) {
   const u16 port = free_ports(20000, 30000, kShards);
-  Engine s(standby_of(d, false, port, kOtherId));
+  Engine s(x_standby_of(d, false, port, kOtherId));
   s.start();
   Primary r = primary_in(pa, false, kId, port, 0, true, space);
   ::usleep(300000);
@@ -90,7 +98,7 @@ void lose_role(const std::string& d, Role r) {
 
 // d started as a primary naming B, B handing out A's blocks (a_next).
 // Returns -1 if refused, else how many of 8 new IDs A acknowledged.
-int start_on_b(const std::string& d, u64 a_next, const std::set<ObjectID>& acked) {
+int x_start_on_b(const std::string& d, u64 a_next, const std::set<ObjectID>& acked) {
   g_id = kOtherId;
   const u64 next = g_next;
   g_next = a_next;
@@ -120,7 +128,7 @@ int rl_b(bool met_b, const Uuid& space_a) {
   const std::string d = tmp(), pb = tmp(), pa = tmp();
   const u16 port_b = free_ports(30000, 34000, kShards);
   {
-    Engine s(standby_of(d, true, port_b, kOtherId));
+    Engine s(x_standby_of(d, true, port_b, kOtherId));
     s.start();
     if (met_b) {
       Primary b = start_primary(pb, true, kOtherId, port_b, 0, 0, true);
@@ -133,7 +141,7 @@ int rl_b(bool met_b, const Uuid& space_a) {
   const u64 a_next = g_next;
   const std::set<ObjectID> acked = primary_on_a(pa, space_a);
   standby_toward_a(d, pa, space_a);
-  const int r = start_on_b(d, a_next, acked);
+  const int r = x_start_on_b(d, a_next, acked);
   std::printf("  RL-B %s, A's space %s: %s\n", met_b ? "verified on B" : "control (never verified)",
               space_a == kUuid ? "same as B's" : "different", outcome(r).c_str());
   rm(d), rm(pb), rm(pa);
@@ -148,14 +156,14 @@ int rl_a(Model m, Role role) {
   const std::string p = tmp(), sb = tmp(), pa = tmp();
   const u16 port_b = free_ports(30000, 34000, kShards);
   {
-    Engine s(standby_of(sb, true, port_b, kOtherId));
+    Engine s(x_standby_of(sb, true, port_b, kOtherId));
     s.start();
     Primary b = start_primary(p, true, kOtherId, port_b, 0, 0, true);
     CHECK(wait_verified(sb));
     end(b, true);
     s.stop();
   }
-  CHECK(!verified(p));  // current code: a primary records nothing
+  CHECK_EQ(verified(p), kImpl);  // before R-RL-2 a primary records nothing
   if (m != Model::CURRENT) write_lease_authority(p, kOtherId);  // EMULATED R-RL-1
   const u64 a_next = g_next;
   const std::set<ObjectID> acked = primary_on_a(pa, kUuid);
@@ -164,7 +172,7 @@ int rl_a(Model m, Role role) {
   if (m == Model::RRL1_INVALIDATE && slurp(p + "/role") != "standby\n") ::unlink((p + "/lease_authority").c_str());
   standby_toward_a(p, pa, kUuid);
   lose_role(p, role);
-  const int r = start_on_b(p, a_next, acked);
+  const int r = x_start_on_b(p, a_next, acked);
   std::printf("  RL-A %-32s role %-7s: %s\n", model_name(m), role_name(role), outcome(r).c_str());
   rm(p), rm(sb), rm(pa);
   return r;
@@ -176,7 +184,7 @@ int recovery(Model m, Role role) {
   const std::string p = tmp(), sb = tmp();
   const u16 port_b = free_ports(30000, 34000, kShards);
   {
-    Engine s(standby_of(sb, true, port_b, kOtherId));
+    Engine s(x_standby_of(sb, true, port_b, kOtherId));
     s.start();
     Primary b = start_primary(p, true, kOtherId, port_b, 0, 0, true);
     CHECK(wait_verified(sb));
@@ -185,7 +193,7 @@ int recovery(Model m, Role role) {
   }
   if (m != Model::CURRENT) write_lease_authority(p, kOtherId);  // EMULATED R-RL-1
   lose_role(p, role);
-  const int r = start_on_b(p, g_next, {});
+  const int r = x_start_on_b(p, g_next, {});
   std::printf("  recovery %-32s role %-7s: %s\n", model_name(m), role_name(role), r < 0 ? "refused" : "started");
   rm(p), rm(sb);
   return r;
@@ -202,12 +210,12 @@ int main() {
   // RL-A.
   for (const Role r : {Role::INTACT, Role::GONE, Role::DAMAGED}) {
     CHECK_EQ(rl_a(Model::CURRENT, r), -1);
-    CHECK_EQ(rl_a(Model::RRL1, r), 8);
+    CHECK_EQ(rl_a(Model::RRL1, r), kImpl ? -1 : 8);
     CHECK_EQ(rl_a(Model::RRL1_INVALIDATE, r), -1);
   }
   // What R-RL-1 recovers, with and without invalidation.
   for (const Role r : {Role::GONE, Role::DAMAGED}) {
-    CHECK_EQ(recovery(Model::CURRENT, r), -1);
+    CHECK_EQ(recovery(Model::CURRENT, r) >= 0, kImpl);
     CHECK(recovery(Model::RRL1, r) >= 0);
     CHECK(recovery(Model::RRL1_INVALIDATE, r) >= 0);
   }

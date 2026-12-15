@@ -935,6 +935,7 @@ static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const Slo
     rc.sender.term = term;
     rc.sender.history = history->id;
     rc.sender.lease_authority = cfg_.lease_authority;
+    rc.sender.authority = authority;
     rc.sync = cfg_.replica_sync;
     rc.timeout_ns = u64{cfg_.replica_timeout_ms} * 1'000'000;
     rc.sender.ack_timeout_ns = rc.timeout_ns;
@@ -1002,7 +1003,15 @@ void Engine::recover() {
       if (pm && pm->n_shards != cfg_.runtime.n_shards) refuse_cluster_remap(dir, pm->n_shards, cfg_.runtime.n_shards);
     }
   }
-  if (standby_()) write_role(dir, DirRole::STANDBY);
+  if (standby_()) {
+    // R-RL-2 (docs/AFR_ROLE_LOSS_R_RL2_IMPL.md): authority evidence never
+    // outlives an entry into the standby role.
+    const bool entering = role != DirRole::STANDBY;
+    if (entering) remove_lease_authority(dir);
+    if (entering && cfg_.debug_role_crash == 1) ::_exit(9);
+    write_role(dir, DirRole::STANDBY);
+    if (entering && cfg_.debug_role_crash == 2) ::_exit(9);
+  }
 
   // 1. Superblock. A new standby may first fetch a seed from its primary.
   std::optional<Superblock> sb = read_superblock(dir);
@@ -1056,7 +1065,7 @@ void Engine::recover() {
     na.established = verified_read == AuthorityRead::OK;
     na.establish = [dir, id = na.id] {
       write_lease_authority(dir, id);
-      std::fprintf(stderr, "snc: standby verified its lease authority with its primary\n");
+      std::fprintf(stderr, "snc: lease authority verified with a peer\n");
     };
   }
   if (!recovery_.fresh) publish_sb_();  // as on disk (a fresh one is published once written)
