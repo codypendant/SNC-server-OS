@@ -1,6 +1,6 @@
 # Port authentication design (AFR-D-07)
 
-Status: **PROPOSED, revision 4. Authorizes nothing.** Docs only: no engine, tool, test or dependency change. Implementation,
+Status: **PROPOSED, revision 5. Authorizes nothing.** Docs only: no engine, tool, test or dependency change. Implementation,
 the new dependency (section 8) and each slice (section 12) need cody's explicit yes after Codex and Duet review.
 
 Answers decision **AFR-D-07** (trust model, `docs/SNC_GUARANTEES.md` section 12) for the C++ reference and the
@@ -18,7 +18,10 @@ M2 expiry warning while running (5.4), M3 leaf lifetime as decision PA-6 (5.5, 1
 for quorum and replication dials (5.2, 5.3), C2 a fail-closed rollout matrix (5.7, 6, 12), C3 the H1 timing cases
 reported apart, 10.1 reconciled with 5.3, expiry and CA rotation drain (5.4, 5.5). Each finding was checked against
 the code before it was applied (section 16). Revision 4 applies Duet F3 at `46803f7` (`b5fa520`): the eviction
-rule keeps today's busiest-address criterion and uses silence only within it (5.4, 10.2, 13).
+rule keeps today's busiest-address criterion and uses silence only within it (5.4, 10.2, 13). Revision 5 applies
+Codex's HOLD at `5f6dbe3` (`docs/handoff/PR322_Codex_Review.md`): in TLS mode an uncovered channel is disabled
+outright, loopback included, with a working startup profile per slice; slices S1 and S2 reordered so that S1
+starts (5.7, 6, 12, 13); two wording fixes (5.3, 12).
 
 ## 1. Recommendation in one paragraph
 
@@ -29,8 +32,10 @@ certificate from the cluster's CA, for the right cluster and a role the port acc
 the connection ends in the handshake. In the other direction, every dialer requires the server it reaches to hold
 a `member` certificate of its own cluster, and, where its configuration names the peer, that exact member name;
 quorum votes are counted per verified name. No plaintext SNC byte leaves loopback on any channel, listener or dial,
-and a channel a slice has not yet covered is refused rather than left in plaintext. Inside the TLS stream every SNC frame stays byte for byte as it is today. TLS is
-**mandatory on any listener bound to a non-loopback address** and optional on loopback (CI, the R640 benchmarks).
+and in TLS mode a channel the built slices do not cover yet is disabled outright, loopback included. Inside the TLS
+stream every SNC frame stays byte for byte as it is today. A process runs in one of two modes: **TLS mode**
+(`--tls-dir`), where every channel it opens is TLS, or **plaintext mode**, where it may listen on and dial loopback
+only (CI, the R640 benchmarks).
 No plaintext fallback, no negotiation, no in-band upgrade. Session identity (`client_id`) is not bound to the
 principal in this design; that stays with AFR-D-05.
 
@@ -179,8 +184,9 @@ section 7 rules out).
 `member` on the admin port is needed because nodes ask each other `HEALTH` and `MOVE ROLE`
 (FACT, `tools/snc_server.cpp:933`, `:1039`). This table is the coarse authorization of G-41 for the first slices:
 per-verb authorization (for example `HEALTH` for anyone authenticated, `PROMOTE` for operators only) is a later
-refinement and listed as open (section 11). No per-member name check is made on replication or Paxos: an
-authenticated member that lies is a compromised member, out of contract (section 3); the name is logged.
+refinement and listed as open (section 11). On the **accepting side** no per-member name check is made on
+replication or Paxos: an authenticated member that lies is a compromised member, out of contract (section 3); the
+name is logged. Dials do check the expected name (below).
 
 `operator` is needed on the witness port because `snc_ctl` drives `PLACEMENT` and `LEASES` there (FACT,
 `tools/snc_ctl.cpp:3-34`). Acceptor messages are only ever sent witness to witness, so they take `member` only
@@ -347,23 +353,48 @@ few places every connection passes, so it also covers destinations learned at ru
 - **Without `--tls-dir`**: each of those refuses a non-loopback destination before sending (the connect fails with
   a named error), and every listener refuses a non-loopback bind (5.1 rule 5).
 - **With `--tls-dir`**: each of those uses TLS for every destination, loopback included, and every listener is TLS.
-  A channel the current slice does not yet cover is refused in TLS mode: the process will not start if it would
-  listen on it or has a configured destination for it, and a destination learned at run time for it fails as a
-  connect error. So a partial slice never leaves a plaintext channel open next to a TLS one.
+  **A channel the built slices do not cover yet is disabled outright, loopback included** (Codex, review of
+  `5f6dbe3`): its listener is not opened at all, a flag that would open it or configure a destination for it
+  (`--port`, `--admin-port`, `--peer-admin`, and so on) refuses start (exit 2), and a destination learned at run
+  time for it fails as a connect error. FACT: today the client listener is always constructed
+  (`net::NetServer`, `tools/snc_server.cpp:1073`) and the admin listener only with `--admin-port` (`:1395`); in TLS
+  mode before S3, `snc_server` does not construct the client listener. No mixed mode: nothing in TLS mode speaks
+  plaintext, not even on loopback.
 
-| Binary or tool | Listens | Dials | S1 (member channels) | S2 (+ witness, admin) | S3 (+ client) |
+| Binary or tool | Listens | Dials | S1 (member and witness channels) | S2 (+ admin) | S3 (+ client) |
 |---|---|---|---|---|---|
-| `snc_server` | client, admin, seed, node link, replication | standby, seed source, node links, witnesses, peer admin | TLS: replication, seed, node link. Refused in TLS mode: admin, client, witness use | + admin, witness | + client |
-| `snc_witness` | witness | witnesses, node admin ports | refused in TLS mode (no TLS yet); loopback only otherwise | TLS | TLS |
-| `snc_ctl`, slot-move driver | none | witnesses, node admin ports | refused in TLS mode | TLS | TLS |
-| C++ clients: `net::Client`, `ClusterClient`, `snc_load`, `net_bench` | none | client ports | refused in TLS mode | refused in TLS mode | TLS |
-| `bench/lab/lab.py`, Python tests and harnesses | none (they launch processes) | admin, witness, client ports | plaintext loopback only | + TLS for admin, witness (stdlib `ssl`) | + client |
+| `snc_server` | client, admin, seed, node link, replication | standby, seed source, node links, witnesses (`--leases`, `--witness`, `--control`), peer admin | TLS: replication, seed, node link, witness dials. Disabled: client listener (not opened), admin (`--admin-port`, `--peer-admin` refuse start) | + admin | + client |
+| `snc_witness` | witness | witnesses (Paxos), node admin ports (HA watcher) | TLS: witness port, Paxos dials. Disabled: watching nodes (`--primary`, `--standby`, `--group` refuse start), so a TLS witness serves leases and placement only | + watching nodes over TLS admin | TLS |
+| `snc_ctl`, slot-move driver | none | witnesses, node admin ports | TLS: witness verbs (`get`, `init`, `lease-authority`). Disabled: anything that dials an admin port (`move`) | TLS | TLS |
+| C++ clients: `net::Client`, `ClusterClient`, `snc_load`, `net_bench` | none | client ports | disabled in TLS mode | disabled in TLS mode | TLS |
+| `bench/lab/lab.py`, Python tests and harnesses | none (they launch processes) | admin, witness, client ports | plaintext mode (loopback) as today; the S1 TLS tests below | + admin over TLS (stdlib `ssl`) | + client |
 | `tools/migrate.h` `AdminServer` (test only) | loopback admin | none | loopback only, as today | unchanged | unchanged |
 | `snc_rs_server` (Rust, `rust/README.md`) | one client port, `--host` | none | **refuses any non-loopback `--host`** (no TLS); outside every secure deployment until the Rust lane adds rustls | same | same |
 | Competitor baselines under `bench/` (PostgreSQL, Restate, Garnet) | their own | their own | out of scope: not SNC channels | | |
 
-In S1, a TLS-mode `snc_server` therefore runs only where its admin and client ports stay on loopback and it uses no
-witness; clusters that need those off loopback wait for S2 and S3.
+Witness channels are in S1, not S2 as revision 4 had it, because S1 would not start otherwise: FACT, a replicated
+`snc_server` without `--control` takes its mint leases from the witnesses `--leases` names (`tools/snc_server.cpp`
+header, lines 95-98) and needs `--lease-authority` from `snc_ctl lease-authority`, so a TLS pair needs the witness
+channel and `snc_ctl`'s witness verbs from the start.
+
+**Working startup profile per slice (positive cases):**
+
+- **S1**: three `snc_witness` in TLS mode with `--leases` duty only (no node watching); `snc_ctl lease-authority`
+  over TLS; a primary (`--replica NAME@HOST:PORT --leases NAME@...`) and a standby (`--standby`) in TLS mode with
+  no `--port` and no `--admin-port`. Expected: all five start; the standby logs the primary's verified name holding
+  the link; the primary reports the link live and takes a lease block; `/proc/net/tcp` shows only the replication,
+  seed and witness listeners, no client or admin port. Data path: no network client exists in S1 TLS mode, so
+  replicated data under TLS is exercised in process: FACT, `tests/test_replication.cpp`, `test_cluster.cpp` and
+  `test_afr_r33.cpp` run engines in one process that replicate, seed and link over real TCP sockets
+  (`replica_host = "127.0.0.1"`, `test_replication.cpp:71`), through the same `Sender`, `Receiver`, seed and node
+  link code; S1 runs them with the TLS transport, and they must pass unchanged in substance.
+- **S2**: as S1, plus `--admin-port` on both nodes and witnesses watching the pair (`--group G=NAME@...`) over TLS
+  admin. Expected: `HEALTH` and `STATUS` over TLS from an operator certificate; SIGKILL the primary, the witnesses
+  promote the standby by TLS `PROMOTE`, its term rises, the old primary restarted with `--rejoin` comes back as
+  standby; `snc_ctl move` runs on a two-group `--control` cluster over TLS admin (no client data: slots with no
+  objects, or objects created in an S2 in-process test).
+- **S3**: everything, including the client port. The whole suite runs in a CI variant with every process in TLS
+  mode (section 13).
 
 ## 6. Migration
 
@@ -376,8 +407,9 @@ witness; clusters that need those off loopback wait for S2 and S3.
   same `--tls-dir` (Python: stdlib `ssl`, no new package).
 - Mixed versions are not supported with TLS on: an old node cannot join a TLS cluster, and the handshake failure
   says so in its log.
-- Between slices, a cluster runs TLS only if every channel it uses is covered by the slices built so far (5.7); a
-  process that needs an uncovered channel off loopback refuses to start in TLS mode rather than fall back.
+- Between slices, TLS mode is a test and bring-up mode only: an uncovered channel is disabled in TLS mode, loopback
+  included (5.7), so a deployment that needs clients waits for S3 and runs in plaintext mode, on loopback, until
+  then. A process asked for an uncovered channel in TLS mode refuses to start rather than fall back.
 
 ## 7. Alternatives considered
 
@@ -484,15 +516,17 @@ item: authentication does not make a member's value well-formed.
 
 ## 12. Proposed slices (each needs cody's yes)
 
-1. **S1 member channels**: replication, seed, node links; the loopback-only rule for every plaintext connect path
-   and the TLS-mode refusals of 5.7; the `snc_rs_server` non-loopback refusal; expected names for replication and
-   seed dials; `--tls-dir`, `--cluster-name`, the start refusals, the
-   cert script, the handshake thread, the dialer's `member` check, and the pending pool with the new eviction rule
-   (5.4), which S1 also applies to today's plain-TCP receiver. Closes items 5, 6 (seed), the R-29 forgery and #296
-   H1 for silent connections.
-2. **S2 control channels**: witness and admin, role table with the acceptor-verb split, expected names in
-   `--peers`, `--control`, `--leases` and `--group`, quorum counting by verified name. Closes items 3, 4, 6
-   (`MOVE`), and the N4 dependency.
+1. **S1 member and witness channels**: replication, seed, node links, the witness port (role table with the
+   acceptor-verb split, expected names in `--peers`, `--control`, `--leases`, quorum counting by verified name) and
+   `snc_ctl`'s witness verbs; the loopback-only rule for every plaintext connect path and the TLS-mode disabling of
+   5.7 (client listener not opened, admin refused); the `snc_rs_server` non-loopback refusal; `--tls-dir`,
+   `--cluster-name`, the start refusals, the cert script, the handshake thread, the dialer's `member` and name
+   checks, and the pending pool with the new eviction rule (5.4), which S1 also applies to today's plain-TCP
+   receiver. Closes items 4, 5, 6 (seed), the R-29 forgery and the one-source flood (kept from today). For #296 H1
+   it covers only the many-source **prompt-first-byte** case, and only once S1's test shows it (5.4); the
+   delayed-first-byte and byte-stall cases stay UNRESOLVED.
+2. **S2 admin channel**: admin port of nodes, the witness watcher's admin dials, `snc_ctl` and the slot-move
+   driver's admin dials, `--group` expected names. Closes items 3, 6 (`MOVE`), and the N4 dependency.
 3. **S3 client channel**: client data port, client libraries, tools and Python harness; cost measurement of
    section 9 against the limits above (loopback first, R640 only by cody's card).
 4. Later, separately decided: kTLS if S3's cost fails; per-verb authorization; session binding under AFR-D-05; Rust
@@ -545,6 +579,12 @@ item: authentication does not make a member's value well-formed.
 - **Shard threads (M4)**, S3: a ClientHello flood on a client port does not raise authenticated clients' p99 on that
   shard beyond the section 9 limit.
 - Start refusals: non-loopback bind without `--tls-dir`; key file readable by others; expired own certificate.
+- **Startup per slice, positive and negative together**: the slice's profile of 5.7 starts and shows the expected
+  state (S1: link live, lease block taken, only the covered listeners open; S2: failover by TLS `PROMOTE`, `snc_ctl
+  move` over TLS; S3: the whole suite in TLS mode). Next to it, in TLS mode, every uncovered channel of that slice
+  is refused: S1 `--port`, `--admin-port`, `--peer-admin`, a witness with `--group`, `snc_ctl move`, a C++ client;
+  S2 `--port` and a C++ client; and `/proc/net/tcp` shows no client listener in S1 and S2 TLS mode, loopback
+  included.
 - Tampering (T2): flip a byte of a TLS record in flight (a proxy in the test): the connection closes and the
   protocol recovers as after a dropped connection, with no acknowledged write lost.
 - The whole suite passes in a CI variant with TLS on for every process.
@@ -572,7 +612,7 @@ item: authentication does not make a member's value well-formed.
 |---|---|---|
 | PA-1 | Answer AFR-D-07 with mutual TLS 1.3, one CA per cluster, URI names with roles, cluster name checked on the channel instead of in every message, dialers checking the expected member name, quorum credit by verified name | **Yes** |
 | PA-2 | Allow OpenSSL 3 as a C++ dependency (and rustls for the Rust lane when it gets networking) | **Yes**, at S1 |
-| PA-3 | No plaintext SNC byte off loopback, for listeners and for every dial including run-time destinations (5.7); TLS optional on loopback | **Yes**; revisit "always" after S3's cost numbers |
+| PA-3 | No plaintext SNC byte off loopback, for listeners and for every dial including run-time destinations (5.7); plaintext mode allowed on loopback only; in TLS mode every channel is TLS and uncovered channels are disabled | **Yes**; revisit "always" after S3's cost numbers |
 | PA-4 | Leave session-principal binding to AFR-D-05 | **Yes** |
 | PA-5 | Implement S1-S3 in order, each its own PR and review | **Yes**, one slice at a time |
 | PA-6 | Default leaf certificate lifetime (5.5) | **1 year** until live reload exists; then shorten (Duet suggests 90 days) |
@@ -590,4 +630,5 @@ item: authentication does not make a member's value well-formed.
 | C1 expected peer identity for quorum and replication | Codex HOLD at `3c2d487` | FACT: `paxos.h:452-457` one reply per configured endpoint, `:285-297` counts them; witness peers are positional (`snc_witness.cpp:591-650`), so aliasing is possible | applied: unique stable member names, `NAME@HOST:PORT` entries, credit by verified name, standby-side binding justified (5.2, 5.3), tests (13) |
 | C2 fail-closed rollout | Codex | FACT: connect paths listed in 5.7; `snc_rs_server` has `--host` and no TLS (`rust/README.md`) | applied: 5.7 rule and matrix, missing ALPN (5.1 rule 3), migration note (6), slices (12), tests (13) |
 | F3 rev 3 eviction lets one host lock out a reconnect | Duet `b5fa520` (`p42_byte_src.py`, 4/4 relinks on main) | FACT: `replication.cpp:791-801` counts the new connection's address; rev 3 rule 3 refused the newcomer when all pending had sent bytes, which a single host can arrange; `serve_pending` before `accept` at `:783` | applied (rev 4): busiest address first as today, silence only within it, newcomer never closed (a small departure from Duet's wording, which refused the newcomer when its own address is busiest: keeping today's "close that address's oldest" lets a primary's fresh reconnect replace its own stalled attempt); test 13 with mutation; 10.2 item 7 restated. Codex's C1-C3 untouched: H1 cases still reported apart, delayed-first-byte and byte-sending many-source cases stay UNRESOLVED |
+| C2 rollout: rev 4 let S1 run with loopback admin and client ports, contradicting the TLS-mode refusals; S2 lacked client TLS | Codex HOLD at `5f6dbe3` (`PR322_Codex_Review.md`) | FACT: `NetServer` always constructed (`snc_server.cpp:1073`), admin optional (`:1395`); a replicated node without `--control` needs `--leases` witnesses (`snc_server.cpp:95-98`), so rev 4's S1 (no witness) could not start a TLS pair | applied (rev 5), coordinator's design decision taking Codex's recommendation: uncovered channels disabled outright in TLS mode, loopback included, client listener not constructed until S3; witness channels moved into S1 so S1 starts; startup profile per slice (5.7), positive and negative startup tests (13), aligned in 1, 6, 12. Wording: 5.3 name check qualified as accept side only; 12 H1 claim limited to the prompt-first-byte case pending S1 evidence |
 | C3 H1 overstated; 10.1 vs 5.3; expiry; CA rotation | Codex | design text | applied: two timing cases apart, delayed-first-byte UNRESOLVED (5.4, 10); 10.1 Paxos row member-only and MOVE rows split; expiry wording (5.4, 10.2 item 3a); CA rotation phases (5.5) |
