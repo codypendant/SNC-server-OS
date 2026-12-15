@@ -6,4 +6,8 @@ rust-version = "1.89"
 publish = false
 description = "Rust-native SNC engine core (slice 1: one shard, execute, WAL, recovery)"
 
+[features]
+# Test-only failpoints in WAL segment creation (wal.rs `fault`).
+faults = []
+
 [dependencies]

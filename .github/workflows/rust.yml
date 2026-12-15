@@ -27,7 +27,9 @@ jobs:
       - name: Toolchain
         run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
       - name: Format and lint
-        run: cargo fmt --check && cargo clippy --all-targets --release -- -D warnings
+        run: |
+          cargo fmt --check && cargo clippy --all-targets --release -- -D warnings
+          cargo clippy --all-targets --release --features faults -- -D warnings
       - name: Tests
         run: SNC_REQUIRE_DIRECT=1 cargo test --release
       - name: Build the C++ reference server
@@ -52,11 +54,14 @@ jobs:
       - name: Device-mapper, toolchain and net_bench
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
-            || sudo apt-get install -y -q dmsetup libmimalloc-dev libxxhash-dev liburing-dev
+          sudo apt-get install -y -q dmsetup strace libmimalloc-dev libxxhash-dev liburing-dev "linux-modules-extra-$(uname -r)" \
+            || sudo apt-get install -y -q dmsetup strace libmimalloc-dev libxxhash-dev liburing-dev
           sudo modprobe dm-log-writes
+          sudo modprobe dm-flakey
           rustup toolchain install stable --profile minimal && rustup default stable
           cargo build --release --manifest-path rust/Cargo.toml --bin snc_rs_server
+          cargo build --release --manifest-path rust/Cargo.toml --bin snc_rs_server --features faults --target-dir rust/target/faults
+          uname -r; rustc --version; strace -V | head -1; mkfs.ext4 -V 2>&1 | head -1
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build -j "$(nproc)" --target net_bench
       - name: Acknowledged writes survive every mark
@@ -66,22 +71,30 @@ jobs:
             --check "python3 $S check $R $A 1000000000" -- \
             python3 $S load "$R" "$PWD/build/net_bench" $A --threads 2 --objects 3000 --rate 2000 --seconds 14 \
             --transfer 0 --reads 20 --start-balance 1000000000
-      - name: Write and sync errors stop the server, acknowledged deposits survive (spec C7)
+      - name: Storage faults stop the server or its open, acknowledged deposits survive (spec C7, R-0)
         if: ${{ !cancelled() }}
         run: |
           sudo mkdir -p /var/tmp/c7
-          sudo python3 rust/durability/c7.py "$PWD/rust/target/release/snc_rs_server" /var/tmp/c7
-      - name: Keep the ack log and server log
-        if: failure()
+          sudo python3 rust/durability/c7.py "$PWD/rust/target/faults/release/snc_rs_server" /var/tmp/c7
+      - name: Keep the evidence
+        if: ${{ !cancelled() }}
         run: sudo chmod -R a+rX /var/tmp/dlw /var/tmp/c7 || true
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
           name: rust-durability
           path: |
+            /var/tmp/c7/c7.json
+            /var/tmp/c7/*.log
+            /var/tmp/c7/*.strace
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-durability-failure
+          path: |
             /var/tmp/dlw/acks
             /var/tmp/dlw/server.log
-            /var/tmp/c7/*.log
+            /var/tmp/c7/*.img
 
   bench:
     name: rust vs C++ benchmark (on demand)
