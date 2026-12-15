@@ -1058,6 +1058,26 @@ def scenario_f10(c, ev):
     assert bal == 1000003 and c.info(b, S)["serving"] == 1 and c.info(a, S)["serving"] == 0
 
 
+def scenario_copying_small(c, ev):
+    """The copying stop fires with fewer than two objects to copy ahead
+    (an empty slot, a slot of one object)."""
+    c.create(1, 1)
+    found = {}
+    for s in range(4096):
+        i = c.info(1, s)
+        if i["map_group"] == 0 and i["live_count"] < 2:
+            found.setdefault(i["live_count"], s)
+        if len(found) == 2:
+            break
+    assert sorted(found) == [0, 1], found
+    for n, S in sorted(found.items()):
+        out, err = c.ctl("move", "--stop-after", "copying", S, c.group_of(3))
+        assert out == "STOPPED copying", (n, out + err)
+        out, err = c.ctl("move", "--abort", S)
+        assert out == "ABORTED", out + err
+        ev[f"slot_with_{n}"] = S
+
+
 def scenario_f11(c, ev):
     """F11: S moved A to B to C to A three times; after each move one
     group serves it, the placement holds one arrival for it (the latest
@@ -1616,7 +1636,7 @@ def size_measure():
 
 # Every scenario of the fixed code that needs no older build (ctest runs
 # these); compat and f7b need --old.
-ALL = ["f1", "f2", "f3", "f4", "f5", "f5b", "f6", "f7", "f8_f9", "f10", "f11", "f13:f3", "f13:f6", "f15",
+ALL = ["f1", "f2", "f3", "f4", "f5", "f5b", "f6", "f7", "f8_f9", "f10", "copying_small", "f11", "f13:f3", "f13:f6", "f15",
        "f17:f1", "f17:f5", "f17:f6", "f18", "role", "backfill", "stuck", "prepared", "f10_reseal", "f7_prepared",
        "legacy_primary", "legacy_standby", "legacy_stale", "f19", "f19r", "size"]
 

@@ -854,6 +854,7 @@ class Driver {
       }
       if (at < send.size() / 2 && at + step >= send.size() / 2 && stop("copying")) return "STOPPED copying";
     }
+    if (send.size() < 2 && stop("copying")) return "STOPPED copying";  // the loop has no midpoint to stop at
     note("copied " + std::to_string(send.size()) + " objects ahead of the seal");
     if (stop("copied")) return "STOPPED copied";
     const std::string r = ask_node(src, "MOVE SEAL " + std::to_string(m.slot) + " " + hexid(m.id) + " " +
