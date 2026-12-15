@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| Port authentication design, AFR-D-07 (`docs/PORT_AUTHENTICATION_DESIGN.md`, PROPOSED, docs only) | see PR | 2026-12-15 | Codex, Duet | awaiting review; break it: section 10.2 lists the attacks it does not stop. Decisions PA-1..PA-5 are cody's |
+| #322 Port authentication design, AFR-D-07 (`docs/PORT_AUTHENTICATION_DESIGN.md`, PROPOSED, docs only) | `2cc14d1` | 2026-12-15 | Codex, Duet | awaiting review; break it: section 10.2 lists the attacks it does not stop. Decisions PA-1..PA-5 are cody's |
 
 
 ## Recorded verdicts not tied to a queue row
