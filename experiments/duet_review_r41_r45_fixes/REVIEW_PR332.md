@@ -40,3 +40,10 @@ tab and leading-space cases (and PREPARE/ACCEPT) to A2, and assert the chosen va
 - The kept-connection path in ha.h (plain ::send) is off in TLS mode (`keep_enabled()` returns false when tls::on()).
 
 Not checked: the replication, seed and node-link handshakes end to end; certificate rotation; the Rust server change.
+
+## Relation to Codex's HOLD (issue comment 23:26 UTC, at ee1d610a, static)
+
+Codex raised four items: hidden TLS output on node links, conflicting expected names for one endpoint, the section 13
+eviction evidence, and the OpenSSL build-check evidence. None of them is F1, and F1 is not among them. I agree with
+Codex's item 1 from my own reading of tls.cpp send()/flush() (send reports the plaintext accepted while ciphertext can
+stay buffered); I did not test it. I have not checked items 2-4.
