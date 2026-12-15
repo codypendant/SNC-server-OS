@@ -153,3 +153,33 @@ rule loses a protection the code has today. It's a small text change.
 
 cody's hold (recorded above) asked for F1 and F2 fixed. My suggestion: F1 and F2 are met; hold until F3 is fixed,
 since it's a one-paragraph change and the regression would otherwise be built in S1.
+
+# Re-review at revision 4, head 5f6dbe3a (2026-12-15)
+
+Commits since 46803f7a: 9c3639f1 (design rev 4, Duet F3) and 5f6dbe3a (review queue). Diff: 5.4's eviction rule,
+the 10.1 H1 row, 10.2 item 7, one new section 13 test, the section 16 record line. Nothing else changed.
+
+**Verdict: APPROVE at 5f6dbe3a** (design text only; implementation, OpenSSL and each slice still need cody's yes).
+
+- **F3 fixed.** Rule 2 keeps today's criterion (busiest address, counting the newcomer's address); rule 3 uses
+  silence only to choose among the tied busiest addresses; rule 4 never closes the newcomer. CONFIRMED against code:
+  this is today's `Receiver::poll` choice (src/core/replication.cpp:791-801) with a silence preference added inside
+  it, and `serve_pending` still runs before `accept` (:783), which the text now requires.
+- **Fable's departure from my wording is better than my wording.** I suggested refusing the newcomer when its own
+  address is the busiest. Rev 4 instead closes that address's oldest, as today, so a primary's fresh reconnect can
+  replace its own stalled earlier attempt. I agree.
+- INFERENCE, walking the cases through the new rule: one source (silent or byte-sending) only ever loses its own
+  connections, so a reconnect from another address is untouched; many silent sources lose their silent connections
+  before a reconnect that has sent its first bytes; many byte-stalling sources, or a reconnect whose first bytes are
+  delayed, can still close the reconnect. The last two are recorded UNRESOLVED under AFR-R-21 (5.4, 10.2 item 7),
+  which matches what I'd expect and what I measured.
+- Section 13's new test (one byte-sending source, Hello at once and delayed 200 ms, plain TCP and TLS, with
+  revision 3's rule as the negative mutation) would catch F3 if it came back. CONFIRMED: that shape passes on main
+  today (results/p42_byte_src_main8791.txt, 4/4 both ways).
+
+## PA decisions at revision 4
+
+| ID | Recommendation |
+|---|---|
+| PA-1 to PA-5 | Yes. F1, F2 (as recorded) and F3 are met in the text |
+| PA-6 leaf lifetime | 1 year until live reload exists, as Fable recommends |
