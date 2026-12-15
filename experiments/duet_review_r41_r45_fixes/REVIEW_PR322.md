@@ -207,3 +207,34 @@ missed the first one in my approval above.
 uncovered listeners and dials entirely (client listener until S3, admin and witness until S2), give each slice a
 positive startup case, and leave "mixed loopback" out unless cody chooses it. The rest of my revision 4 review (F3
 fixed, eviction rule, tests) stands.
+
+# Re-review at revision 5, head 02e36261 (2026-12-15)
+
+Commits since 5f6dbe3a: 1d4d9feb (main merged), 83156221 (design rev 5, Codex's HOLD at 5f6dbe3a), 02e36261 (queue).
+Also adds docs/handoff/PR322_Codex_Review.md and PR323_Codex_Review.md (Codex reviews filed verbatim).
+
+**Verdict: APPROVE at 02e36261** (design text only; implementation, OpenSSL and each slice still need cody's yes).
+
+- **C2 contradiction fixed.** 5.7 now says an uncovered channel is disabled outright in TLS mode, loopback
+  included; `snc_server` in TLS mode before S3 does not construct the client listener, and `--port`, `--admin-port`,
+  `--peer-admin` refuse start. The old "S1 runs with loopback admin and client ports" sentence is gone. I grepped
+  rev 5 for the old wording ("optional on loopback", "stay on loopback", "S2 control", "H1 for silent"): no hits.
+- **Witness channels moved into S1, with a reason I checked.** CONFIRMED: the snc_server header (tools/snc_server.cpp
+  about lines 94-98) says a replicated node without `--control` needs `--witness` or `--leases` for mint leases, and
+  `--lease-authority` is required on a replicated node. So rev 4's S1 (no witness) could not have started a TLS pair;
+  rev 5's S1 can.
+- **Startup profile per slice** (5.7) and positive plus negative startup tests (13) are present for S1, S2, S3. S1's
+  data path is exercised in process (test_replication, test_cluster, test_afr_r33 over real TCP), which is the only
+  way without a client port. INFERENCE: reasonable; those tests drive the same Sender/Receiver/seed/node-link code.
+- **Wording fixes done:** 5.3 now limits "no per-member name check" to the accepting side; 12 limits the H1 claim
+  to the many-source prompt-first-byte case pending S1's test.
+- Not changed and still as I approved at rev 4: the eviction rule (F3), the dialer checks (F1), H1 cases recorded
+  UNRESOLVED.
+
+## PA decisions at revision 5
+
+| ID | Recommendation |
+|---|---|
+| PA-1, PA-2, PA-4, PA-5 | Yes |
+| PA-3 (now: plaintext mode loopback only; TLS mode all TLS, uncovered channels disabled) | Yes |
+| PA-6 leaf lifetime | 1 year until live reload exists |
