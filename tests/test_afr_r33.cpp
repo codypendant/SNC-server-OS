@@ -17,6 +17,12 @@
 //      and a crash before it forks again at the next start.
 //   T10 migration: a standby directory holding data with no readable
 //      history is refused; an empty one starts; a primary takes a new one.
+//   T15 AFR-R-37: a well-formed history with 65536 streams (the most
+//      read_history accepts) starts and keeps it; a stale entry for stream
+//      65535 is cleared.
+//   T16 AFR-R-37: a torn group in stream 65535, listed through a damaged
+//      WAL directory name, on a shard-count change: recovery forks instead
+//      of hanging.
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -760,6 +766,57 @@ void t13_group_endpoints() {
   std::printf("T13: a range cut inside a group delivers part of it; the WAL refuses to flush inside one\n");
 }
 
+void t15_most_streams() {
+  const std::string dir = fresh_dir("t15");
+  {
+    Engine eng(config(dir, true));
+    eng.start();
+    make_accounts(eng, 1);
+    eng.stop();
+  }
+  History h = history_of(dir);
+  h.forked_through.assign(65536, 0);
+  h.forked_through[65535] = 5;  // no such stream: restarts at LSN 1
+  write_history(dir, h);
+  auto [code, err] = in_child(dir, [&] {
+    ::alarm(20);
+    Engine eng(config(dir, false));
+    eng.start();
+    eng.stop();
+  });
+  if (code != 0) std::fprintf(stderr, "exit %d: %s\n", code, err.c_str());
+  CHECK_EQ(code, 0);
+  const History after = history_of(dir);
+  CHECK(after.id == h.id && after.forked_through.size() == 65536 && after.forked_through[65535] == 0);
+  rm_rf(dir);
+  std::printf("T15: a history with 65536 streams starts and is kept\n");
+}
+
+void t16_hole_in_last_stream() {
+  const std::string dir = fresh_dir("t16");
+  auto start = [&](u16 n, bool init) {
+    Engine::Config c = config(dir, init);
+    c.runtime.n_shards = n;
+    Engine eng(c);
+    eng.start();
+    eng.stop();
+  };
+  start(1, true);
+  const History h0 = history_of(dir);
+  put_segment(dir, 1, build_segment(1, {{{1, true, 64}}}, 65535).bytes, 65535);
+  CHECK_EQ(::mkdir((dir + "/wal/s-01").c_str(), 0755), 0);  // atoi: -1, stream 65535
+  auto [code, err] = in_child(dir, [&] {
+    ::alarm(20);
+    start(2, false);
+  });
+  if (code != 0) std::fprintf(stderr, "exit %d: %s\n", code, err.c_str());
+  CHECK_EQ(code, 0);
+  const History h1 = history_of(dir);
+  CHECK(h1.id != h0.id && h1.forked_through.size() == 65536 && h1.forked_through[65535] == 1);
+  rm_rf(dir);
+  std::printf("T16: a torn group in stream 65535 forks the history\n");
+}
+
 int main() {
   register_type();
   t1_storage();
@@ -770,6 +827,8 @@ int main() {
   t14_crash_before_fork_checkpoint();
   t10_migration();
   t13_group_endpoints();
+  t15_most_streams();
+  t16_hole_in_last_stream();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }

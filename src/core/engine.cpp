@@ -218,15 +218,15 @@ std::optional<History> open_history(const std::string& dir, HistoryRead got, His
   if (got != HistoryRead::OK && standby) return std::nullopt;
   // A stream removed by a shard-count change starts again at LSN 1.
   bool restarted = false;
-  for (u16 s = 0; s < h.forked_through.size(); ++s) {
+  for (std::size_t s = 0; s < h.forked_through.size(); ++s) {
     const u64 next = s < next_lsn.size() ? next_lsn[s] : 1;
     if (h.forked_through[s] != 0 && h.forked_through[s] >= next) {
       h.forked_through[s] = 0;
       restarted = true;
     }
   }
-  u16 at = 0;
-  for (u16 s = 0; s < top_hole.size(); ++s) {
+  std::size_t at = 0;
+  for (std::size_t s = 0; s < top_hole.size(); ++s) {
     const u64 covered = s < h.forked_through.size() ? h.forked_through[s] : 0;
     if (top_hole[s] > covered) {
       dropped = true;
@@ -238,14 +238,14 @@ std::optional<History> open_history(const std::string& dir, HistoryRead got, His
     return h;
   }
   if (h.forked_through.size() < top_hole.size()) h.forked_through.resize(top_hole.size(), 0);
-  for (u16 s = 0; s < top_hole.size(); ++s) h.forked_through[s] = std::max(h.forked_through[s], top_hole[s]);
+  for (std::size_t s = 0; s < top_hole.size(); ++s) h.forked_through[s] = std::max(h.forked_through[s], top_hole[s]);
   h.id = random_uuid();
   write_history(dir, h);
   if (dropped) {
     std::fprintf(stderr,
                  "snc: recovery dropped an incomplete atomic group (stream %u, LSN %llu): new history; %s "
                  "(AFR-R-33)\n",
-                 at, (unsigned long long)top_hole[at],
+                 static_cast<unsigned>(at), (unsigned long long)top_hole[at],
                  standby ? "this standby must be reseeded" : "its standbys must be reseeded");
   } else if (!fresh) {
     std::fprintf(stderr, "snc: %s history file: new history; its standbys must be reseeded (AFR-R-33)\n",
@@ -1003,15 +1003,20 @@ void Engine::recover() {
       if (pm && pm->n_shards != cfg_.runtime.n_shards) refuse_cluster_remap(dir, pm->n_shards, cfg_.runtime.n_shards);
     }
   }
-  if (standby_()) {
-    // R-RL-2 (docs/AFR_ROLE_LOSS_R_RL2_IMPL.md): authority evidence never
-    // outlives an entry into the standby role.
-    const bool entering = role != DirRole::STANDBY;
+  // R-RL-2 (docs/AFR_ROLE_LOSS_R_RL2_IMPL.md): authority evidence never
+  // outlives an entry into the standby role. AFR-R-45: done just before the
+  // first write (a seed, or the superblock commit), so a refused start
+  // leaves the directory as it was.
+  const bool entering = standby_() && role != DirRole::STANDBY;
+  bool role_written = false;
+  const auto enter_standby = [&] {
+    if (!standby_() || role_written) return;
+    role_written = true;
     if (entering) remove_lease_authority(dir);
     if (entering && cfg_.debug_role_crash == 1) ::_exit(9);
     write_role(dir, DirRole::STANDBY);
     if (entering && cfg_.debug_role_crash == 2) ::_exit(9);
-  }
+  };
 
   // 1. Superblock. A new standby may first fetch a seed from its primary.
   std::optional<Superblock> sb = read_superblock(dir);
@@ -1022,6 +1027,7 @@ void Engine::recover() {
       throw std::runtime_error("seed_from: " + dir + " has data but no superblock; clear it first");
     }
     make_dirs(dir);
+    enter_standby();
     seed_fetch();
     sb = read_superblock(dir);
     if (!sb) storage_fatal("seed: superblock not readable after seeding");
@@ -1046,7 +1052,7 @@ void Engine::recover() {
   if (recovery_.fresh) {
     ::unlink((dir + "/lease_authority").c_str());  // not this space's evidence
   }
-  const AuthorityRead verified_read = read_lease_authority(dir, verified);
+  const AuthorityRead verified_read = entering ? AuthorityRead::MISSING : read_lease_authority(dir, verified);
   if (verified_read == AuthorityRead::DAMAGED) {
     throw std::runtime_error("damaged lease_authority file in " + dir + ": reseed this directory");
   }
@@ -1205,6 +1211,7 @@ void Engine::recover() {
   state_->hooks.lease_base = sb_.next_lease;
   if (!standby_()) sb_.next_lease += n;  // a standby mints nothing: its restarts must not climb into blocks
   ++sb_.generation;
+  enter_standby();
   commit_superblock_();
   recovery_.superblock_s = since(t0);
 
