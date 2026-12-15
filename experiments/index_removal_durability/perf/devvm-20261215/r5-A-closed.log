@@ -1,0 +1,28 @@
+$ /home/user/wt-main/build/net_bench --port 52393 --threads 2 --cpus 2,3 --objects 200000 --mix read=70,deposit=15,transfer=10,index=5 --depth 16 --seconds 20
+exit 0
+net_bench shards=2 threads=2 depth=16/thread route=owner misroute=0%
+load: 200000 objects in 1.76s (113762 creates/s)
+run: mix=read=70,deposit=15,transfer=10,index=5 seconds=20.00
+  ops/s 243187  errors 0  overloaded 0  stale 0
+  rejected 0 (0.0000% of ops)
+  latency ns  p50 58368  p95 368640  p99 491520  p99.9 1245184
+  sent to non-owner 0.0%  forwarded by server 0.0%
+  index ops/s 12805  ok 256119  empty 32  refused 0  errors 0
+  index latency ns  p50 79872  p95 192512  p99 270336  p99.9 573440
+  mix of total ops (--mix): read 70.00%  deposit 15.00%  transfer 10.00%  index 5.00%
+  total ops/s 255992  (exec 4863945 + index 256119 in 20.00s)  served_all 5120064
+  total latency ns  n 5120064  p50 59392  p95 360448  p99 491520  p99.9 1212416  max 23761295
+  read latency ns  n 3583205  p50 35840  p95 147456  p99 212992  p99.9 352256  max 17699137
+  deposit latency ns  n 768129  p50 278528  p95 466944  p99 638976  p99.9 2359296  max 23761295
+  transfer latency ns  n 512611  p50 278528  p95 466944  p99 622592  p99.9 2293760  max 23704915
+  index latency ns  n 256119  p50 79872  p95 192512  p99 270336  p99.9 573440  max 4314118
+
+--- server exit 0
+snc_server: listening on 127.0.0.1, loopback only (--host)
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 52393-52394 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+space uuid 98ed26f80cde85571654ce8133609645
+shard 0: requests 2662510 forwarded 0.0% ops_local 2534771 ops_remote 0 served 0
+shard 1: requests 2657556 forwarded 0.0% ops_local 2529174 ops_remote 0 served 0
+total: requests 5320066 forwarded 0.0% frames/recv 3.1 frames/send 2.8 ring msgs/request 0.29
