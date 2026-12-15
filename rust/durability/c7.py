@@ -14,6 +14,9 @@ start ("open"):
   header-write-open   open  the same failpoints at the 1st segment creation of the next start
   header-sync-open
   dir-sync-open
+  set-len-run/-open         failpoint at sizing the new segment, at rollover and at open
+  leftover-remove-open      a failed header write leaves an empty segment; the next start's removal of it,
+  leftover-sync-open        or the directory sync after the removal, fails
   recovered-sync      open  dm-flakey fails every write and flush, reads pass: syncing the recovered segments fails
   read                open  the error target covers the oldest segment's first record block, caches dropped:
                             recovery's read fails (strace shows EIO)
@@ -48,6 +51,10 @@ CASES = {
     "header-write-open": ("open", 1, "error: \"segment header write"),
     "header-sync-open": ("open", 1, "error: \"segment header sync"),
     "dir-sync-open": ("open", 1, "error: \"segment directory sync"),
+    "set-len-run": ("run", ABRT, "WAL segment rollover failed: segment sizing"),
+    "set-len-open": ("open", 1, "error: \"segment sizing"),
+    "leftover-remove-open": ("open", 1, "error: \"leftover segment removal"),
+    "leftover-sync-open": ("open", 1, "error: \"leftover segment directory sync"),
     "recovered-sync": ("open", ABRT, "syncing recovered WAL segments failed"),
     "read": ("open", 1, "error: \"reading "),
 }
@@ -290,6 +297,10 @@ def case(server, work, name, armed):
             if name in DM_CASES:
                 with open("/proc/sys/vm/drop_caches", "w") as f:
                     f.write("3\n")
+            if name.startswith("leftover-"):
+                left, _ = launch(cmd, free_port(), log, dict(os.environ, SNC_FAULT="header-write:1"))
+                left.wait()
+                rec["leftover"] = left.returncode == 1 and len(segments(data)) == rec["segments"] + 1
             fenv = dict(os.environ, SNC_FAULT=env["SNC_FAULT"]) if env else None
             port = free_port()
             proc, up = launch(traced if name in STRACE and armed else cmd, port, log, fenv)
@@ -339,7 +350,8 @@ def case(server, work, name, armed):
             reached = rec.get("observed", True) not in (None, [])
             ok = stopped and reached and not rec.get("served") and (site == "run" or name.endswith("-open")
                                                                      or rec["files_unchanged"])
-            rec["verdict"] = "PASS" if ok and not bad else "UNTESTED" if not reached else "FAIL"
+            reached = reached and rec.get("leftover", True)
+            rec["verdict"] = "PASS" if ok and reached and not bad else "UNTESTED" if not reached else "FAIL"
         else:
             kept = rec.get("served", rec.get("alive_after_load"))
             rolled = not (name.endswith("-run") or name == "rollover") or rec.get("segments", 0) >= 2

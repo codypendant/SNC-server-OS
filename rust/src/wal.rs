@@ -346,8 +346,8 @@ fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::R
     let path = segment_path(dir, first_lsn);
     let sdir = stream_dir(dir);
     if path.exists() {
-        fs::remove_file(&path)?;
-        sync_dir(&sdir)?;
+        fault("leftover-remove").and_then(|_| fs::remove_file(&path)).map_err(context("leftover segment removal"))?;
+        fault("leftover-sync").and_then(|_| sync_dir(&sdir)).map_err(context("leftover segment directory sync"))?;
     }
     let open = |flags| OpenOptions::new().read(true).write(true).create_new(true).custom_flags(flags).open(&path);
     let (file, direct) = match open(O_DIRECT) {
@@ -355,7 +355,7 @@ fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::R
         Err(e) if e.kind() == ErrorKind::InvalidInput => (open(0)?, false),
         Err(e) => return Err(e),
     };
-    file.set_len(bytes)?;
+    fault("set-len").and_then(|_| file.set_len(bytes)).map_err(context("segment sizing"))?;
     let mut block = vec![0u8; 2 * BLOCK];
     let at = block.as_ptr().align_offset(BLOCK);
     block[at..at + FILE_HEADER].copy_from_slice(&file_header(first_lsn, uuid));
