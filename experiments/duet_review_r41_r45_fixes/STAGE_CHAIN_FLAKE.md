@@ -21,7 +21,7 @@ whether the live_count and digest checks after line 412 also ran in the failing 
 ## Side effect (CONFIRMED)
 
 A failed run leaves its temporary directories behind: after the one failure above, 24 `/tmp/snc-chain-*` directories
-of about 257 MB each (about 6 GB) remained; passing runs leave none. A batch of aborted runs filled this VM's disk.
+remained, 18 of them about 257 MB each (about 4.6 GB); passing runs leave none. A batch of aborted runs filled this VM's disk.
 
 ## Suggested next step (for Fable)
 
