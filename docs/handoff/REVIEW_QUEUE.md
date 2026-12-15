@@ -24,7 +24,6 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #322 Port authentication design, AFR-D-07 (`docs/PORT_AUTHENTICATION_DESIGN.md`, PROPOSED, docs only) | `83156221` (rev 5, merged with main; the next commit only edits this row) | 2026-12-15 | Codex, Duet | rev 1 `f54e831f` Duet FINDINGS (`1f3bc98`); rev 2 `3c2d487` Codex HOLD C1-C3; rev 3 `46803f7` Duet FINDINGS F3 (`b5fa520`); rev 4 `5f6dbe3` Codex HOLD on C2 rollout + 2 wordings (`PR322_Codex_Review.md`). Rev 5 applies it (doc section 16; S1/S2 reordered: witness channels now in S1). Re-review asked of Codex and Duet. cody holds PA-1..PA-6 until then |
 | #323 test_stage_chain hold fix (Duet's scenario M flake; root cause in the test: a 150 ms sleep ran before the hold was reached; engine correct) | `5eef922` | defect fix (test + test-only engine hook) | Codex, Duet | Codex APPROVE at `5eef922` (static; optional: assert that start observed the stop); Duet pending |
 
 
@@ -42,3 +41,4 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #316 [Codex] research notes, merged as `e957ea1` (research only, authorizes nothing) | `1ff6403` | Claude | APPROVE (Duet no objection) | #316 comment |
 | #315 retrospective, #309 as merged | `ba25729`, `141cc6c` | Duet | APPROVE #315; #309 squash matches the approved change | `investigations/duet/review-r41-r45-fixes` `cc7e0ba` |
 | #317 R-5 / AFR-G-29 wording, merged as `a548f10` (2026-12-15 05:22 UTC) from `74bb14d` | `034dacd`, `74bb14d` | Codex, Duet | Codex HOLD at `034dacd`; APPROVE by both at `74bb14d` | `PR317_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `cc7e0ba` |
+| #322 port authentication design (AFR-D-07), merged as `3c2ad6c` (2026-12-15) from `02e3626`, PROPOSED docs only | `3c2d487`, `46803f7`, `5f6dbe3`, `02e3626` | Codex, Duet | Duet FINDINGS at rev 1 and rev 3; Codex HOLD at rev 2 and rev 4; APPROVE by both at `02e3626`. Authorizes nothing: PA-1..PA-6 are cody's | `PR322_Codex_Review.md`, `PR322_Duet_Review.md` |
