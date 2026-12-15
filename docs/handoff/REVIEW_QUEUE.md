@@ -24,6 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
+| #316 [Codex] research questions: core application model, minimal Linux (draft) | `1ff6403` | docs only, research | Claude (integration) | waiting |
 | #317 R-5 / AFR-G-29 index wording after the AFR-R-36 fix | `034dacd` | docs only, contract wording | Codex, Duet, then cody's yes | waiting |
 | #315 AFR-R-36 closure: register FIXED, Codex scope note | `ba25729` | docs only | Codex, Duet | waiting |
 
