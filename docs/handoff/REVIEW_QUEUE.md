@@ -24,7 +24,6 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #317 R-5 / AFR-G-29 index wording after the AFR-R-36 fix | `74bb14d` | docs only, contract wording | Codex, Duet, then cody's yes | Codex HOLD at `034dacd`, resolved: APPROVE by Codex and Duet at `74bb14d` (Duet `cc7e0ba`; both note non-blocking wording nits). Waiting on cody's yes on the contract wording |
 
 
 ## Recorded verdicts not tied to a queue row
@@ -40,3 +39,4 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #315 AFR-R-36 closure docs, merged as `8791d61` | `ba25729` | Codex | APPROVE (retrospective, after merge) | `PR315_Codex_Review.md` |
 | #316 [Codex] research notes, merged as `e957ea1` (research only, authorizes nothing) | `1ff6403` | Claude | APPROVE (Duet no objection) | #316 comment |
 | #315 retrospective, #309 as merged | `ba25729`, `141cc6c` | Duet | APPROVE #315; #309 squash matches the approved change | `investigations/duet/review-r41-r45-fixes` `cc7e0ba` |
+| #317 R-5 / AFR-G-29 wording, merged as `a548f10` (2026-12-15 05:22 UTC) from `74bb14d` | `034dacd`, `74bb14d` | Codex, Duet | Codex HOLD at `034dacd`; APPROVE by both at `74bb14d` | `PR317_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `cc7e0ba` |
