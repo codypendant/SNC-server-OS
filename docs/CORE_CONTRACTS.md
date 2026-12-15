@@ -204,8 +204,15 @@ Cross-object reads:
   rate drift) or be replaced by a mechanism that does not depend on
   clocks. **UNDECIDED.**
 - R-5. Index results are hints: the caller MUST re-read the objects it
-  acts on. Whether a durable older match should be returned instead of
-  hidden is **UNDECIDED**.
+  acts on. A lookup MUST NOT answer from an index change that could still
+  be lost under the group's durability guarantee: an insert, a delete, a
+  key change, or the absence of a match. It answers the state it observed
+  once that state is durable, as a default read does (U-7 rule, chosen by
+  cody 2026-12-14 for AFR-R-36; C++ #309). With no waiter room it is
+  refused `E_OVERLOADED`; any answer other than `OK` carries no IDs. Not a
+  snapshot: a lookup over several shards combines each shard's state at a
+  different moment, and nothing is linearizable. (Replaces the earlier
+  UNDECIDED "durable older match returned or hidden": neither; it waits.)
 
 ## 6. Acknowledgement semantics (deliverable H)
 
