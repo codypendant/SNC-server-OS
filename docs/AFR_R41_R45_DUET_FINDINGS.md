@@ -151,6 +151,17 @@ refuse a start that proceeds today), and R-RL-2's order (remove the record, then
 replica record or seed) stays as it is. Failures that come later (listen, storage) still demote; that residue is
 recorded, not fixed by this slice. Successful misdirected starts stay by design under AFR-R-35.
 
+## Open items after the R-41/R-43 fix (#297, merged `6b718a0`)
+
+- No global client connection quota and no idle deadline. Each connection's output is bounded, but the number of
+  connections is limited only by `RLIMIT_NOFILE`; a limit needs idle deadlines or eviction, as its own slice
+  (Codex, `docs/handoff/PR297_Codex_Review.md`).
+- Duet N1 (CONFIRMED, `investigations/duet/review-r41-r45-fixes` `64d68dc`): at the process fd limit the accept loop
+  spins one core and new clients time out until connections are released. Base `61e5b3d` does the same, so it is not
+  a regression of #297.
+- Rust: one client that never reads stalls the whole Rust server (blocking `write_all` on the run thread). Recorded for
+  the Rust lane.
+
 ## Not checked
 
 Power loss (no dm-log-writes here); multi-shard and `--control` clusters for R-41 to R-43; whether R-42 floods can

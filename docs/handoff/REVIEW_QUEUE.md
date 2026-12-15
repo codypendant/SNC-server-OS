@@ -27,7 +27,6 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #282 AFR-R-36: bounded design for durable index lookups (PROPOSED, docs) | `201f4bc` | design review, then cody's decision | Codex | Codex APPROVE at `1f2a025` as PROPOSED design only, implementation NOT authorized (D1-D7 need cody); #281 merged, rebase and recheck |
 | #294 AFR-R-45: a refused `--standby` start no longer demotes a primary's directory (Duet F6) | `35535e2` | defect fix | Codex, Duet | Codex APPROVE at `35535e2` (document snc-b2 identity-gate failure as baseline first); Duet APPROVE at `569353c` (src/tests identical at `35535e2`) |
 | #296 AFR-R-42: a stray connect no longer drops the standby's replication link (Duet F4) | `cd9b73b` | defect fix | Codex, Duet | Codex APPROVE at `cd9b73b` (same-source-IP limit recorded); Duet FINDINGS H1 at `cd9b73b` (4+ stray source addresses still block a slow-Hello reconnect) |
-| #297 C++: bound unread client output and answer half-closed clients (AFR-R-41, AFR-R-43; Duet F3, F5a) | `f63f7db` | defect fix | Codex, Duet | APPROVE by Codex and Duet at `f63f7db`; Duet note N1: accept loop spins at the fd limit (same on base) |
 | #299 AFR-R-40 follow-ups: S2/S5 regressions, AFR-G-65 reserved-object invariant, `OpCtx::local` and `Registry::add_op` refuse reserved types (code, tests, register) | `7e0102c` | defect fix | Codex, Duet | APPROVE by Codex and Duet at `7e0102c` |
 
 
