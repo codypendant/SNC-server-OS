@@ -403,6 +403,8 @@ class Shard {
     u32 max_results = 0;
     Status status = Status::OK;
     std::vector<ObjectID> ids;
+    bool own_held = false;  // the own part waits: remote IDs arriving meanwhile are charged as waiter bytes
+    u64 charged = 0;
   };
 
   // A completion held until its LSN is durable (spec C1, D7).

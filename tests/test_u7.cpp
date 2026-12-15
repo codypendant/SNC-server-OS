@@ -28,6 +28,7 @@
 //   U13 a refused part makes the whole lookup answer with no IDs
 //   U14 a query reaching a withdrawn serving shard answers E_FENCED at once
 //   U15 a held part counts the IDs it holds against the waiter budget
+//   U16 ... and the IDs other shards return while it is held
 #include <unistd.h>
 
 #include <atomic>
@@ -607,7 +608,7 @@ struct Lookups {
     x.s = st;
     x.ids.assign(ids, ids + n);
   }
-  u32 ask(const std::string& key) {
+  u32 ask(const std::string& key, u32 max_results = 16) {
     u32 i;
     Slot* s;
     {
@@ -617,7 +618,7 @@ struct Lookups {
       s = new Slot{this, i};
       slots.push_back(s);
     }
-    index_lookup(kEmailIndex, ByteView(key.data(), static_cast<u32>(key.size())), 16, &Lookups::cb, s);
+    index_lookup(kEmailIndex, ByteView(key.data(), static_cast<u32>(key.size())), max_results, &Lookups::cb, s);
     return i;
   }
   Ans at(u32 i) {
@@ -942,6 +943,46 @@ void test_index_held_bytes() {
   CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
   std::printf("U15 a held lookup counts the IDs it holds\n");
 }
+
+void test_index_held_remote_bytes() {
+  const std::string dir = temp_dir();
+  Engine::Config cfg = config(dir, 2);
+  cfg.waiter_budget_bytes = 4096;
+  Engine eng(cfg);
+  eng.start();
+  const u32 n = 120;
+  for (u32 k = 0; k < n; ++k) account_with(eng, "hot@x", 1);
+  const ObjectID a0 = account_with(eng, "hot@x", 0);
+  Probes p;
+  Lookups l;
+  Engine::debug_hold_wal(0, true);
+  on_shard(eng, [&] { amount(p, a0, kOpDeposit, 1, opts()); });
+  std::vector<u32> q;
+  for (u32 k = 0; k < 40; ++k) on_shard(eng, [&] { q.push_back(l.ask("hot@x", 100000)); });
+  ::usleep(300 * 1000);
+  Engine::debug_hold_wal(0, false);
+  p.wait_all();
+  u64 held = 256;  // the deposit's waiter
+  for (u32 i : q) {
+    const Lookups::Ans x = l.at(i);
+    if (x.s == Status::OK) {
+      CHECK_EQ(x.ids.size(), std::size_t{n + 1});
+      held += 256 + x.ids.size() * sizeof(ObjectID);
+    } else {
+      CHECK(x.s == Status::E_OVERLOADED && x.ids.empty());
+    }
+  }
+  if (held > cfg.waiter_budget_bytes) {
+    std::fprintf(stderr, "held lookups kept %llu bytes, budget %llu\n", static_cast<unsigned long long>(held),
+                 static_cast<unsigned long long>(cfg.waiter_budget_bytes));
+    CHECK(false);
+  }
+  ::usleep(100 * 1000);
+  CHECK_EQ(eng.gauges(0)[G_WAITER_BYTES_NOW], u64{0});
+  eng.stop();
+  CHECK_EQ(std::system(("rm -rf " + dir).c_str()), 0);
+  std::printf("U16 IDs gathered from other shards while a part is held count against its budget\n");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -955,6 +996,7 @@ int main(int argc, char** argv) {
       {"U10", test_fenced_waiters}, {"U11", test_index_lookups},
       {"U12", test_index_sequences},   {"U13", test_index_partial_failure},
       {"U14", test_index_withdrawn_server}, {"U15", test_index_held_bytes},
+      {"U16", test_index_held_remote_bytes},
   };
   for (const auto& [name, fn] : tests) {
     bool run = argc == 1;

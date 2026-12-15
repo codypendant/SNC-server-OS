@@ -851,12 +851,12 @@ void Shard::run_delete(ObjectID target, const ExecOptions& opts, RunOut& out, bo
       return;
     }
   }
+  u8 key[kMaxIndexKey];
+  const u32 key_len = t->index_id ? extract_key(*t, *obj, key) : 0;
   if (dop != nullptr) {
     if (dop->apply) dop->apply(c, ByteView{});
     obj = c.obj_;
   }
-  u8 key[kMaxIndexKey];
-  const u32 key_len = t->index_id ? extract_key(*t, *obj, key) : 0;
   ++obj->version;
   out.r.version = obj->version;
   ++stats_.deletes;
@@ -996,6 +996,7 @@ void Shard::publish_gauges(u64 now, bool force) {
   v[G_WAITERS_PEAK] = waiters_peak_;
   v[G_WAITER_BYTES_NOW] = waiter_bytes_;
   v[G_WAITER_BYTES_PEAK] = waiter_bytes_peak_;
+  v[G_INDEX_PENDING] = index_pending_.size();
   const u64 in_flight = emits_in_flight();
   if (in_flight > emits_peak_) emits_peak_ = in_flight;
   v[G_EMITS_NOW] = in_flight;
@@ -1402,6 +1403,8 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
   g.max_results = max_results;
   g.status = Status::OK;
   g.ids.clear();
+  g.own_held = false;
+  g.charged = 0;
 
   for (u16 s = 0; s < slots_.n_shards; ++s) {
     if (s == id_) continue;
@@ -1452,6 +1455,7 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
       w.resp.req_id = req;
       w.resp.len = held;
       defer(std::move(w));
+      gathers_[slot].own_held = true;
       return;
     }
     st = ro.r.status;
@@ -1469,6 +1473,9 @@ void Shard::gather_part_done(u64 req_id, Status st) {
     std::abort();
   }
   if (st != Status::OK) g.status = st;
+  waiter_bytes_ -= g.charged;
+  g.charged = 0;
+  g.own_held = false;
   if (--g.remaining == 0) finish_gather(slot);
 }
 
@@ -1546,6 +1553,17 @@ void Shard::complete_index(const Msg& m) {
   }
   if (m.status != 0) g.status = static_cast<Status>(m.status);
   u32 n = m.len / sizeof(ObjectID);
+  if (g.own_held && n != 0) {
+    RunOut ro;
+    if (admit(0, u64{n} * sizeof(ObjectID), ro)) {
+      g.charged += u64{n} * sizeof(ObjectID);
+      waiter_bytes_ += u64{n} * sizeof(ObjectID);
+      if (waiter_bytes_ > waiter_bytes_peak_) waiter_bytes_peak_ = waiter_bytes_;
+    } else {
+      g.status = ro.r.status;
+      n = 0;
+    }
+  }
   const u8* p = m.data();
   for (u32 i = 0; i < n; ++i) {
     ObjectID id;

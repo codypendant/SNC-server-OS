@@ -8,6 +8,8 @@
 //   deposit, create, delete, rekey (A to B), aba (A to B to A), recreate
 //   (delete then create under one key): two shards, no cluster
 //   seal, unseal: a slot of group 0 sealed (or unsealed) undurably
+//   delete-clears, delete-rekeys: a type whose delete op clears or rewrites
+//   the indexed key in its apply
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -33,6 +35,49 @@ using namespace snc::test;
 namespace {
 
 constexpr u16 kShards = 2;
+constexpr u32 kQType = 0x7800, kQIndex = 0x51;
+constexpr OpID kQCreate = 0x7801, kQDelete = 0x7802;
+u32 g_index = kEmailIndex;
+int g_delete_mode = 0;  // 1: the delete op clears the key, 2: rewrites it
+
+struct QV1 {
+  u8 len;
+  char key[31];
+};
+Status q_ok(OpCtx&, const ObjectHeader&, ByteView) { return Status::OK; }
+void q_create(OpCtx& c, ByteView a) { std::memcpy(c.obj()->payload(), a.data, sizeof(QV1)); }
+void q_delete(OpCtx& c, ByteView) {
+  auto* v = reinterpret_cast<QV1*>(c.obj()->payload());
+  if (g_delete_mode == 1) v->len = 0;
+  if (g_delete_mode == 2) v->len = static_cast<u8>(std::snprintf(v->key, sizeof(v->key), "gone@x"));
+}
+u32 q_extract(const u8* p, u32, u8* out) {
+  auto* v = reinterpret_cast<const QV1*>(p);
+  std::memcpy(out, v->key, v->len);
+  return v->len;
+}
+void register_q() {
+  Registry& r = registry();
+  TypeDescriptor t;
+  t.type_id = kQType;
+  t.name = "Q";
+  t.initial_size = sizeof(QV1);
+  t.max_size = sizeof(QV1);
+  t.create_op = kQCreate;
+  t.delete_op = kQDelete;
+  r.add_type(t);
+  OpDescriptor c;
+  c.op_id = kQCreate, c.type_id = kQType, c.name = "Q.create", c.kind = OpKind::CREATE;
+  c.max_args = sizeof(QV1), c.validate = q_ok, c.apply = q_create;
+  r.add_op(c);
+  OpDescriptor d;
+  d.op_id = kQDelete, d.type_id = kQType, d.name = "Q.delete", d.kind = OpKind::DELETE;
+  d.validate = q_ok, d.apply = q_delete;
+  r.add_op(d);
+  IndexDescriptor i;
+  i.index_id = kQIndex, i.type_id = kQType, i.name = "Q.key", i.extract = q_extract;
+  r.add_index(i);
+}
 const std::vector<std::string> kKeys = {"alice@x", "bob@x", "quiet@x"};
 
 Engine::Config config(const std::string& dir, bool init, bool cluster) {
@@ -69,6 +114,14 @@ CreateArgs args(const std::string& email) {
 // A durable account in a slot group 0 serves (every slot without a cluster),
 // avoiding `avoid_slot`.
 ObjectID make(Engine& eng, const std::string& email, const ClusterMap* map, int avoid_slot = -1) {
+  if (g_index == kQIndex) {
+    QV1 v{};
+    v.len = static_cast<u8>(email.size());
+    std::memcpy(v.key, email.data(), email.size());
+    OneResult r = one(eng, 0, [&](Completion d, void* ctx) { create(kQType, ByteView(&v, sizeof(v)), {}, d, ctx); });
+    CHECK_EQ(r.r.status, Status::OK);
+    return r.r.id;
+  }
   for (int k = 0; k < 256; ++k) {
     CreateArgs a = args(email);
     OneResult r = one(eng, 0, [&](Completion d, void* ctx) { create(kTypeId, ByteView(&a, sizeof(a)), {}, d, ctx); });
@@ -101,7 +154,7 @@ std::shared_ptr<Ans> ask(Engine& eng, u16 shard, const std::string& key) {
   auto a = std::make_shared<Ans>();
   auto* keep = new std::shared_ptr<Ans>(a);  // released by the answer, leaked if none comes
   eng.data_plane().submit(shard, [keep, key] {
-    index_lookup(kEmailIndex, ByteView(key.data(), static_cast<u32>(key.size())), 1000,
+    index_lookup(g_index, ByteView(key.data(), static_cast<u32>(key.size())), 1000,
                  [](void* c, Status s, const ObjectID* p, u32 n) {
                    auto* k = static_cast<std::shared_ptr<Ans>*>(c);
                    {
@@ -168,7 +221,7 @@ void child(const std::string& scenario, const std::string& dir, int out) {
     });
   } else if (scenario == "create") {
     create_alice();
-  } else if (scenario == "delete") {
+  } else if (scenario == "delete" || scenario == "delete-clears" || scenario == "delete-rekeys") {
     delete_a();
   } else if (scenario == "rekey") {
     set_email("bob@x");
@@ -232,7 +285,7 @@ int run(const std::string& scenario) {
     eng.start();
     for (const std::string& k : kKeys) {
       Status s = Status::OK;
-      const std::vector<ObjectID> ids = lookup(eng, 0, kEmailIndex, k, &s);
+      const std::vector<ObjectID> ids = lookup(eng, 0, g_index, k, &s);
       CHECK_EQ(s, Status::OK);
       recovered[k] = encode(ids);
     }
@@ -272,11 +325,16 @@ int run(const std::string& scenario) {
 
 int main(int argc, char** argv) {
   register_type();
-  const std::vector<std::string> all = {"deposit", "create", "delete", "rekey", "aba", "recreate", "seal", "unseal"};
+  register_q();
+  const std::vector<std::string> all = {"deposit", "create",  "delete",        "rekey",        "aba",
+                                        "recreate", "seal",   "unseal",        "delete-clears", "delete-rekeys"};
   for (const std::string& s : all) {
     bool go = argc == 1;
     for (int k = 1; k < argc; ++k) go |= s == argv[k];
-    if (go) run(s);
+    if (!go) continue;
+    g_index = s.rfind("delete-", 0) == 0 ? kQIndex : kEmailIndex;
+    g_delete_mode = s == "delete-clears" ? 1 : s == "delete-rekeys" ? 2 : 0;
+    run(s);
   }
   return 0;
 }
