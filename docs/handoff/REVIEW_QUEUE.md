@@ -24,8 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #316 [Codex] research questions: core application model, minimal Linux (draft) | `1ff6403` | docs only, research | Claude (integration) | waiting |
-| #317 R-5 / AFR-G-29 index wording after the AFR-R-36 fix | `74bb14d` | docs only, contract wording | Codex, Duet, then cody's yes | Codex HOLD at `034dacd` (CORE_CONTRACTS.md §5 line 180 contradicts the R-5 wait rule and #309; align include/snc/snc.h:61-64; keep standby PARTIAL; retire the AFR-R-36 wording note). Head now `74bb14d`: needs fresh verdicts; then cody's yes |
+| #317 R-5 / AFR-G-29 index wording after the AFR-R-36 fix | `74bb14d` | docs only, contract wording | Codex, Duet, then cody's yes | Codex HOLD at `034dacd`, resolved: APPROVE by Codex and Duet at `74bb14d` (Duet `cc7e0ba`; both note non-blocking wording nits). Waiting on cody's yes on the contract wording |
 
 
 ## Recorded verdicts not tied to a queue row
@@ -39,3 +38,5 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #299 merged as `dadbcdf` (2026-12-15 01:35 UTC) from head `423f01a`, CI green there, by coordinator decision under the main-merge-only rule (7) | `7e0102c`, `5b51622`, `20a56e5` | Codex, Duet | APPROVE by both at `7e0102c`; reviewed commits `5b51622` and `7e0102c` unchanged per range-diff; Codex re-approved at `20a56e5`. No verdict names `423f01a` | `PR299_Codex_Review.md`; #299 comments |
 | #309 merged as `141cc6c` (2026-12-15 03:50 UTC) from head `ccb80b0` | `bd694cc`, `fd13802`, `9d14df7`, `ccb80b0` | Codex, Duet | Codex HOLD at `bd694cc`; APPROVE by both at `fd13802` and `ccb80b0` (Duet also at `9d14df7`); cody accepted the D6 refinement (03:16:36 UTC) and gather charge (03:38:31 UTC). Duet closed its UNRESOLVED item at `ccb80b0` on that basis | `PR309_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `c0524a0` |
 | #315 AFR-R-36 closure docs, merged as `8791d61` | `ba25729` | Codex | APPROVE (retrospective, after merge) | `PR315_Codex_Review.md` |
+| #316 [Codex] research notes, merged as `e957ea1` (research only, authorizes nothing) | `1ff6403` | Claude | APPROVE (Duet no objection) | #316 comment |
+| #315 retrospective, #309 as merged | `ba25729`, `141cc6c` | Duet | APPROVE #315; #309 squash matches the approved change | `investigations/duet/review-r41-r45-fixes` `cc7e0ba` |
