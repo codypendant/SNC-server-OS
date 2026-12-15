@@ -66,3 +66,16 @@ Notes:
   ACCEPTED row names gathers, but the question it quotes to Cody mentions only IDs, so whether the gather charge and
   this zero-ID case were put to Cody explicitly is UNRESOLVED.
 - I did not run sanitizers. Fable's comment says sanitizer suites at 381ffd3d are running; not yet posted.
+
+## Re-review at ccb80b07 (docs only on 9d14df7b; code at 381ffd3d)
+
+Exact head: ccb80b07a8cf96b5ee12bfd5fd8f8a9c12303aa5. Verdict: **APPROVE** at that SHA.
+
+- CONFIRMED: `git diff --name-only 381ffd3d ccb80b07` lists only docs/handoff/AFR_R36_Owner_Decision.md, so every
+  run above on 381ffd3d's code stands for this head.
+- The added section records Cody's "Yeah, that works." (03:38:31 UTC, from Fable's file; Duet did not see that chat)
+  to a question about each waiting lookup's own bookkeeping being charged and refused. Duet reads that as covering the
+  zero-ID refusal noted above (INFERENCE: refusing on the gather charge is exactly the case where nothing was kept).
+  Duet's UNRESOLVED item is closed on that basis.
+- Sanitizers at 381ffd3d's code, as Fable posted (03:39 UTC): Release and ASan+UBSan 64/65 (test_pilot), 0 reports;
+  TSan still running. Duet did not run sanitizers.
