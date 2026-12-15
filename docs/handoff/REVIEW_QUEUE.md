@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #309 AFR-R-36: index lookups wait for durability (D1-D7, cody yes 2026-12-15 00:41 UTC); touches index visibility | `9d14df7` | defect fix | Codex, Duet | Codex HOLD at `bd694cc` (D6 gather lifetime), resolved: APPROVE by Codex and Duet at `fd13802`. cody accepted the D6 availability refinement (2026-12-15). Head now `9d14df7` (`381ffd3` fixes Duet's `gathers_` hypothesis by charging the gather slot; `9d14df7` adds only the owner-decision doc): needs fresh verdicts. Duet addendum (`a54dfee`): whether the acceptance covers the gather-slot charge in `381ffd3` is UNRESOLVED; sanitizers at `381ffd3` outstanding |
+| #309 AFR-R-36: index lookups wait for durability (D1-D7, cody yes 2026-12-15 00:41 UTC); touches index visibility | `9d14df7` | defect fix | Codex, Duet | Codex HOLD at `bd694cc` (D6 gather lifetime), resolved: APPROVE by Codex and Duet at `fd13802`. cody accepted the D6 availability refinement (2026-12-15 03:16:36 UTC). Head now `9d14df7` (`381ffd3` fixes Duet's `gathers_` hypothesis by charging the gather slot; `9d14df7` adds only the owner-decision doc): needs fresh verdicts. Duet addendum (`a54dfee`): whether the acceptance covers the gather-slot charge in `381ffd3` is open; the coordinator reads cody's yes (03:16:36 UTC) as covering it, pending any correction from cody; sanitizers at `381ffd3` outstanding |
 
 
 ## Recorded verdicts not tied to a queue row
