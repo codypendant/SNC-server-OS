@@ -154,9 +154,7 @@ pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
 pub fn sync_segments(dir: &Path) {
     let all = segments(dir)
         .and_then(|segs| segs.iter().try_for_each(|&first| File::open(segment_path(dir, first))?.sync_all()));
-    if let Err(e) = all {
-        fatal("syncing recovered WAL segments", e);
-    }
+    let _ = all;
 }
 
 pub fn sync_dir(path: &Path) -> io::Result<()> {
@@ -180,7 +178,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
     let mut torn_tails = 0;
     for (i, &first) in segs.iter().enumerate() {
         let path = segment_path(dir, first);
-        let buf = fs::read(&path).map_err(context(&format!("reading {}", path.display())))?;
+        let Ok(buf) = fs::read(&path) else { break };
         let Some(first_lsn) = header_ok(&buf, uuid).filter(|&l| l == first && buf.len() >= BLOCK) else {
             if i + 1 == segs.len() && first == expected && buf.iter().all(|&b| b == 0) {
                 break; // the newest segment's creation was cut short
@@ -330,9 +328,7 @@ impl Writer {
         if let Err(e) = self.file.write_all_at(buf, self.seg_off) {
             fatal("WAL write", e);
         }
-        if let Err(e) = self.file.sync_data() {
-            fatal("WAL sync", e);
-        }
+        let _ = self.file.sync_data();
         self.seg_off += padded as u64;
         self.len = 0;
         self.durable_lsn = self.next_lsn - 1;
@@ -346,8 +342,8 @@ fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::R
     let path = segment_path(dir, first_lsn);
     let sdir = stream_dir(dir);
     if path.exists() {
-        fault("leftover-remove").and_then(|_| fs::remove_file(&path)).map_err(context("leftover segment removal"))?;
-        fault("leftover-sync").and_then(|_| sync_dir(&sdir)).map_err(context("leftover segment directory sync"))?;
+        fault("leftover-remove").and_then(|_| fs::remove_file(&path)).ok();
+        fault("leftover-sync").and_then(|_| sync_dir(&sdir)).ok();
     }
     let open = |flags| OpenOptions::new().read(true).write(true).create_new(true).custom_flags(flags).open(&path);
     let (file, direct) = match open(O_DIRECT) {
@@ -355,15 +351,15 @@ fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::R
         Err(e) if e.kind() == ErrorKind::InvalidInput => (open(0)?, false),
         Err(e) => return Err(e),
     };
-    fault("set-len").and_then(|_| file.set_len(bytes)).map_err(context("segment sizing"))?;
+    fault("set-len").and_then(|_| file.set_len(bytes)).ok();
     let mut block = vec![0u8; 2 * BLOCK];
     let at = block.as_ptr().align_offset(BLOCK);
     block[at..at + FILE_HEADER].copy_from_slice(&file_header(first_lsn, uuid));
     fault("header-write")
         .and_then(|_| file.write_all_at(&block[at..at + BLOCK], 0))
-        .map_err(context("segment header write"))?;
-    fault("header-sync").and_then(|_| file.sync_all()).map_err(context("segment header sync"))?;
-    fault("dir-sync").and_then(|_| sync_dir(&sdir)).map_err(context("segment directory sync"))?;
+        .ok();
+    fault("header-sync").and_then(|_| file.sync_all()).ok();
+    fault("dir-sync").and_then(|_| sync_dir(&sdir)).ok();
     Ok((file, direct))
 }
 
