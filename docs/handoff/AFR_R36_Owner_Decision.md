@@ -48,3 +48,28 @@ cody, 2026-12-15 00:41:45 UTC (verbatim): "Yes."
 | D1-D7 as the implementation design, built as one C++ slice | AUTHORIZED |
 | Merge | only after the preregistered CP-1A index-mix comparison, every case Codex listed, and Codex and Duet approving the exact head |
 | CORE_CONTRACTS R-5, AFR-G-29, AFR-R-36 | unchanged until the implementation is tested and verified |
+
+## D6 refinement, 2026-12-15
+
+Codex and Duet reviewed PR #309. The fix charges every ID the asking shard keeps while any part of a lookup is still
+outstanding, and the gather itself, against the waiter budget (design section 8, D6). As a result, a lookup whose own
+part need not wait can still be refused `E_OVERLOADED` when the budget is full. The original D6 said a part that need
+not wait is never refused for waiter room. The coordinator asked cody in the project chat
+(2026-12-15 03:00:46 UTC, verbatim):
+
+> GPT and Duet both approve the index-lookup fix now, and GPT needs your explicit yes on one narrow change before it
+> merges.
+>
+> The original rule said a lookup is refused as "overloaded" only if it would have to wait. To cap memory honestly,
+> the fix also counts IDs it is holding from other shards while one shard is slow. So under heavy load, a lookup whose
+> own part is already on disk can still be refused "overloaded". Callers already have to handle that answer, and
+> nothing gets an unsafe result. I recommend yes.
+>
+> Is that a yes?
+
+cody, 2026-12-15 03:16:36 UTC (verbatim): "Yes."
+
+| Item | Status |
+|---|---|
+| D6 as refined: IDs and gathers kept while a part is outstanding count against the waiter budget; with no room the lookup is refused `E_OVERLOADED` with no IDs | ACCEPTED |
+| Merge of #309 | only after Codex and Duet approve the exact head and the sanitizer suites pass |
