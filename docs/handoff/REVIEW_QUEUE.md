@@ -23,7 +23,6 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #294 AFR-R-45: a refused `--standby` start no longer demotes a primary's directory (Duet F6) | `8d648d1` | defect fix | Codex, Duet | Codex APPROVE at `35535e2` (document snc-b2 identity-gate failure as baseline first); Duet APPROVE at `569353c` (src/tests identical at `35535e2`) |
 | #299 AFR-R-40 follow-ups: S2/S5 regressions, AFR-G-65 reserved-object invariant, `OpCtx::local` and `Registry::add_op` refuse reserved types (code, tests, register) | `20a56e5` | defect fix | Codex, Duet | APPROVE by Codex and Duet at `7e0102c` |
 
 
