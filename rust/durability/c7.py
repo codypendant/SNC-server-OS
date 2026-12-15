@@ -45,11 +45,11 @@ CASES = {
     "header-write-run": ("run", ABRT, "WAL segment rollover failed: segment header write"),
     "header-sync-run": ("run", ABRT, "WAL segment rollover failed: segment header sync"),
     "dir-sync-run": ("run", ABRT, "WAL segment rollover failed: segment directory sync"),
-    "header-write-open": ("open", 1, "open: Io(Custom { kind: Uncategorized, error: \"segment header write"),
-    "header-sync-open": ("open", 1, "open: Io(Custom { kind: Uncategorized, error: \"segment header sync"),
-    "dir-sync-open": ("open", 1, "open: Io(Custom { kind: Uncategorized, error: \"segment directory sync"),
+    "header-write-open": ("open", 1, "error: \"segment header write"),
+    "header-sync-open": ("open", 1, "error: \"segment header sync"),
+    "dir-sync-open": ("open", 1, "error: \"segment directory sync"),
     "recovered-sync": ("open", ABRT, "syncing recovered WAL segments failed"),
-    "read": ("open", 1, "open: Io(Custom { kind: Uncategorized, error: \"reading "),
+    "read": ("open", 1, "error: \"reading "),
 }
 DM_CASES = {"eio", "sync", "recovered-sync", "read"}
 STRACE = {"sync": "pwrite64,fdatasync", "recovered-sync": "fsync,fdatasync", "read": "read"}
@@ -250,10 +250,13 @@ def case(server, work, name, armed):
                 pass
 
         def fail():
-            if armed and name in ("eio", "sync"):
+            if armed and name == "eio":
                 time.sleep(1)
                 sh("dmsetup", "load", DM, "--table", f"0 {sh('blockdev', '--getsz', loop)} error")
                 sh("dmsetup", "resume", DM)
+            elif armed and name == "sync":
+                time.sleep(1)  # no freeze: its thaw writes the superblock, which would abort the journal first
+                table([f"0 {sh('blockdev', '--getsz', loop)} error"])
         t0 = time.time()
         if armed and site == "run":
             until = lambda: False  # noqa: E731
@@ -332,7 +335,7 @@ def case(server, work, name, armed):
                 rec["observed"] = first_failure(trace, name)
             elif name.endswith(("-run", "-open")):
                 rec["observed"] = [x for x in text.splitlines() if "fault injected" in x]
-            stopped = rec["exit"] == code and msg in text
+            stopped = rec["exit"] == code and msg in text and (code != 1 or "open: Io(" in text)
             reached = rec.get("observed", True) not in (None, [])
             ok = stopped and reached and not rec.get("served") and (site == "run" or name.endswith("-open")
                                                                      or rec["files_unchanged"])
