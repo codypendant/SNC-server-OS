@@ -146,7 +146,7 @@ object → apply (no lookup of an existing object).
 | `E_APP` INSUFFICIENT_FUNDS, OVERFLOW, BUSY, NOT_EMPTY | `account.cpp:74, 92, 133, 225, 228, 232` | L (transfer also reads the `local()` peer) | no |
 | `E_TOO_LARGE` from `reserve` | `shard.cpp:2836` | L | no |
 | `E_UNKNOWN_OP` from System types' `refuse` | `session.cpp:10`, `slot_state.cpp:10` | L (reached through `validate`) | no |
-| index lookup results | `shard.cpp:1310-1420` | read; hides non-durable states already (CORE_CONTRACTS 5, R-5) | n/a |
+| index lookup results | `shard.cpp` `index_lookup`, `serve_index` | read; wrongly listed as safe here before: it hid an object during any undurable write (AFR-R-36). Now waits for the state it observed (CORE_CONTRACTS R-5, #309) | n/a |
 
 Not client replies: the migration verbs' statuses (`shard.cpp:3924-4268`, admin protocol between nodes) and
 `net/client.cpp`, `net/cluster_client.cpp`. Follow-up results: section 8, A-1.

@@ -177,7 +177,7 @@ object. There is no multi-object read, snapshot or version-pinned read
 | Owner, default | the applied in-memory state, which can include writes not yet durable | only once the object's last LSN is `durable()` (`shard.cpp:362-364`, `complete_local`); in sync mode that includes the standby's ack | **AS-BUILT — CONTRACT UNDECIDED**. In effect: the answer never reveals a state that could be lost by a covered failover, because it waits for the same point an acknowledgement would. A read that was answered is at least as new as every write acknowledged before it started (single object), **while this node is still the primary**; see the cut-off row below |
 | Owner, `allow_undurable` (`kReqAllowUndurable`) | the applied state | immediately | **AS-BUILT**: may show a state that a crash or failover later loses. Documented as "reads: do not wait" (`snc.h:26`) |
 | Standby, under a read lease | the standby's installed state (whole WAL groups only, `replication.cpp:640`) | once locally durable on the standby; `E_STALE` without a valid lease, `E_STANDBY` for any non-READ op (`shard.cpp:300-313`) | **AS-BUILT — CONTRACT UNDECIDED**. The lease is granted only in sync, non-degraded mode, and the primary may not degrade while a lease it granted is unexpired (`shard.cpp:1501-1515`). The lease uses each side's own clock and a 0.9 factor: **its safety depends on bounded clock rate drift (UNPROVEN)**; with session TTL, one of the two clock dependencies listed in section 14 |
-| Secondary index (`index_lookup`, in-process only; not on the wire) | per shard, objects whose current state is durable and whose slot is served | after a fan-out to every shard | **AS-BUILT — CONTRACT UNDECIDED**: not a snapshot across shards; an object with a write in flight is **hidden** (even though its older durable state matched); a key change in flight hides it under both keys; order is arbitrary and changes at recovery; `max_results` truncation picks an arbitrary subset; a partial failure returns partial results with an error status |
+| Secondary index (`index_lookup`, wire `INDEX`) | per shard, the matches in that shard's applied index for the slots it serves, observed when the shard serves its part | each shard's part once the state it observed is durable (the key's pending removals, each seen slot's state, each shown object's last LSN; `index_find`), after a fan-out to every shard | **R-5** (below, #309): never answers from an index change or a missing match that could still be lost; results are hints the caller re-reads. Not a snapshot across shards: each part is observed at a different moment. Order is arbitrary and changes at recovery; `max_results` truncation picks an arbitrary subset. Any answer other than `OK` (`E_OVERLOADED` without waiter room, `E_FENCED` once fenced) carries no IDs |
 | Slot sealed or staged (migration) | nothing | refused `E_MIGRATING` (own slot) or `E_MOVED` (foreign) | [AS-BUILT] `refuse_unserved` (`shard.cpp:78-91`, checked in `run_exec`); **AS-BUILT — CONTRACT UNDECIDED** for reads |
 | Old primary cut off, before it learns of the new term | its own state, which the new primary may already have overwritten | a default read of an object whose last write is already durable answers **at once** (`durable(last_lsn)` is already true, `shard.cpp:362-364`); only objects with a write in flight wait. It learns the new term only through the standby's refusal or a `NO term` reply from the witnesses, both of which need connectivity | **KNOWN GAP (INFERRED, EL0): stale reads are possible during a partition.** This violates R-2 below; a primary-side read lease (the mirror of the standby's) would close it. After it learns: new reads `E_STANDBY`, waiting reads `E_FENCED` |
 
@@ -204,8 +204,15 @@ Cross-object reads:
   rate drift) or be replaced by a mechanism that does not depend on
   clocks. **UNDECIDED.**
 - R-5. Index results are hints: the caller MUST re-read the objects it
-  acts on. Whether a durable older match should be returned instead of
-  hidden is **UNDECIDED**.
+  acts on. A lookup MUST NOT answer from an index change that could still
+  be lost under the group's durability guarantee: an insert, a delete, a
+  key change, or the absence of a match. It answers the state it observed
+  once that state is durable, as a default read does (U-7 rule, chosen by
+  cody 2026-12-14 for AFR-R-36; C++ #309). With no waiter room it is
+  refused `E_OVERLOADED`; any answer other than `OK` carries no IDs. Not a
+  snapshot: a lookup over several shards combines each shard's state at a
+  different moment, and nothing is linearizable. (Replaces the earlier
+  UNDECIDED "durable older match returned or hidden": neither; it waits.)
 
 ## 6. Acknowledgement semantics (deliverable H)
 
