@@ -24,6 +24,8 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
+| #323 test_stage_chain hold fix (Duet's scenario M flake; root cause in the test: a 150 ms sleep ran before the hold was reached; engine correct) | `5eef922` | defect fix (test + test-only engine hook) | Codex, Duet | waiting |
+| #322 port authentication design (AFR-D-07) | `f54e831` | docs only, design | Codex, Duet, then cody's yes on PA-1 to PA-5 | Duet FINDINGS at `f54e831` (F1 dialer-side server check, F2 #296 H1 under TLS; `investigations/duet/review-r41-r45-fixes` `1f3bc98`); cody: hold until fixed. New head coming |
 
 
 ## Recorded verdicts not tied to a queue row
