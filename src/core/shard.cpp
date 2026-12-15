@@ -716,7 +716,7 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
       if (new_len != old_len || std::memcmp(old_key, new_key, new_len) != 0) {
         if (op->keeps_index_key) contract_violation("op declared keeps_index_key changed the key", op);
         if (old_len) index_erase(t->index_id, old_key, old_len, o->id, o->last_lsn);
-        if (new_len) index_insert(t->index_id, new_key, new_len, o->id, o->last_lsn);
+        if (new_len) index_insert(t->index_id, new_key, new_len, o->id);
       }
     }
     if (reserve) check_reserved(op);
@@ -787,13 +787,13 @@ void Shard::run_create(ObjectID id, u32 type_id, ByteView args, const ExecOption
   if (op->apply) op->apply(c, args);
   ObjectHeader* o = c.obj_;
   o->version = 1;
-  ObjectHeader* session = opts.client_id ? record_session(opts, o->id, 1) : nullptr;
-  o->last_lsn = log(RecType::CREATE, *o);
   if (t->index_id) {
     u8 key[kMaxIndexKey];
     u32 len = extract_key(*t, *o, key);
-    if (len) index_insert(t->index_id, key, len, o->id, o->last_lsn);
+    if (len) index_insert(t->index_id, key, len, o->id);
   }
+  ObjectHeader* session = opts.client_id ? record_session(opts, o->id, 1) : nullptr;
+  o->last_lsn = log(RecType::CREATE, *o);
   check_reserved(op);
   if (session) session->last_lsn = o->last_lsn;
   ++stats_.creates;
@@ -1267,7 +1267,7 @@ ObjectHeader* Shard::record_session(const ExecOptions& opts, const ObjectID& id,
     s->capacity = static_cast<u32>(alloc_.usable(s) - sizeof(ObjectHeader));
     map_.upsert(s);
     index_insert(kSessionIndexId, reinterpret_cast<const u8*>(&opts.client_id),
-                 sizeof(opts.client_id), sid, 0);
+                 sizeof(opts.client_id), sid);
     type = RecType::CREATE;
   }
   SessionV1 v{opts.client_id, opts.seq, id, version, static_cast<u16>(Status::OK), 0,
@@ -1325,9 +1325,8 @@ u64 Shard::index_pending_lsn(u32 index_id, const u8* key, u32 len) const {
   return it == index_pending_.end() ? 0 : it->second;
 }
 
-void Shard::index_insert(u32 index_id, const u8* key, u32 len, const ObjectID& id, u64 lsn) {
+void Shard::index_insert(u32 index_id, const u8* key, u32 len, const ObjectID& id) {
   indexes_[index_id][std::string(reinterpret_cast<const char*>(key), len)].push_back(id);
-  index_pending(index_id, key, len, lsn);
 }
 
 void Shard::index_erase(u32 index_id, const u8* key, u32 len, const ObjectID& id, u64 lsn) {
@@ -1372,7 +1371,7 @@ void Shard::rebuild_index() {
     const TypeDescriptor* t = registry().type(o->type_id);
     if (!t->index_id) return;
     u32 len = extract_key(*t, *o, key);
-    if (len) index_insert(t->index_id, key, len, o->id, 0);
+    if (len) index_insert(t->index_id, key, len, o->id);
   });
 }
 
@@ -1440,7 +1439,9 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
   std::vector<ObjectID> own;
   const u64 wait = index_find(index_id, key, max_results, own);
   Status st = Status::OK;
+  ++stats_.index_parts;
   if (wait != 0 && !durable(wait)) {
+    ++stats_.index_parts_held;
     RunOut ro;
     const u32 held = static_cast<u32>(own.size() * sizeof(ObjectID));
     if (admit(0, sizeof(Waiter) + held, ro)) {
@@ -1493,6 +1494,8 @@ void Shard::serve_index(const Msg& m) {
   RunOut ro;
   const u32 held = ids.size() * sizeof(ObjectID) > kMsgInlineBytes ? ids.size() * sizeof(ObjectID) : 0;
   const bool hold = wait != 0 && !durable(wait);
+  ++stats_.index_parts;
+  stats_.index_parts_held += hold;
   if (hold && !admit(0, sizeof(Waiter) + held, ro)) ids.clear();
   Msg resp;
   zero_header(resp);
@@ -2335,7 +2338,6 @@ void Shard::install_indexed(const WalRecord& r, const u8* payload) {
     std::memcpy(&st, payload, sizeof(st));
     const ObjectHeader* cur = map_.find(r.id);
     if (cur == nullptr || cur->version < r.version) {
-      index_pending(kSlotStateIndexId, reinterpret_cast<const u8*>(&st.slot), sizeof(st.slot), r.lsn);
       set_cache(st.slot, &st);
     }
   }
@@ -2346,16 +2348,17 @@ void Shard::install_indexed(const WalRecord& r, const u8* payload) {
   u32 old_len = o && !o->deleted() ? extract_key(*t, *o, old_key) : 0;
   const u64 old_version = o ? o->version : 0;
   install(r, payload);
+  // No pending entries (lsn 0): a standby answers no lookups, and promotion waits until all it installed is durable.
   o = map_.find(r.id);
   if (o == nullptr) {
-    if (old_len) index_erase(t->index_id, old_key, old_len, r.id, r.lsn);
+    if (old_len) index_erase(t->index_id, old_key, old_len, r.id, 0);
     return;
   }
   if (o->version == old_version) return;  // not applied (version rule)
   u32 new_len = o->deleted() ? 0 : extract_key(*t, *o, new_key);
   if (new_len == old_len && std::memcmp(old_key, new_key, new_len) == 0) return;
-  if (old_len) index_erase(t->index_id, old_key, old_len, r.id, r.lsn);
-  if (new_len) index_insert(t->index_id, new_key, new_len, r.id, r.lsn);
+  if (old_len) index_erase(t->index_id, old_key, old_len, r.id, 0);
+  if (new_len) index_insert(t->index_id, new_key, new_len, r.id);
 }
 
 bool Shard::poll_replication() {
@@ -3755,7 +3758,7 @@ u64 Shard::write_slot_state(u16 slot, const SlotStateV1& st) {
     o->length = sizeof(SlotStateV1);
     o->capacity = static_cast<u32>(alloc_.usable(o) - sizeof(ObjectHeader));
     map_.upsert(o);
-    index_insert(kSlotStateIndexId, reinterpret_cast<const u8*>(&slot), sizeof(slot), sid, 0);
+    index_insert(kSlotStateIndexId, reinterpret_cast<const u8*>(&slot), sizeof(slot), sid);
     type = RecType::CREATE;
   }
   std::memcpy(o->payload(), &st, sizeof(st));
@@ -4214,7 +4217,7 @@ ObjectHeader* Shard::put_image(const SlotObject& so, u64& lsn) {
     u8 key[kMaxIndexKey];
     const u32 new_len = extract_key(*t, *o, key);
     if (old_len) index_erase(t->index_id, old_key, old_len, o->id, lsn);
-    if (new_len) index_insert(t->index_id, key, new_len, o->id, lsn);
+    if (new_len) index_insert(t->index_id, key, new_len, o->id);
     if (trace::enabled()) trace_index_ns_ += trace::now_ns() - t0;
   }
   ++slot_mut_[slot_of(o->id)];

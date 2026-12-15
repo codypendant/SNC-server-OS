@@ -595,8 +595,9 @@ class Shard {
   u32 peer_len_ = 0, peer_key_len_ = 0;
   u8 peer_key_[kMaxIndexKey];
 #endif
-  // `lsn`: the record that made the change; until durable, lookups of the key wait for it (AFR-R-36).
-  void index_insert(u32 index_id, const u8* key, u32 len, const ObjectID& id, u64 lsn);
+  // An entry shown carries its object's LSN, so only removals need a pending entry: `lsn` is the record
+  // that removed it; until durable, lookups of the key wait for it (AFR-R-36).
+  void index_insert(u32 index_id, const u8* key, u32 len, const ObjectID& id);
   void index_erase(u32 index_id, const u8* key, u32 len, const ObjectID& id, u64 lsn);
   void index_pending(u32 index_id, const u8* key, u32 len, u64 lsn);
   u64 index_pending_lsn(u32 index_id, const u8* key, u32 len) const;

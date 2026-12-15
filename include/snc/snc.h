@@ -206,6 +206,8 @@ struct ShardStats {
   u64 heap_arena_bytes = 0;
   u64 heap_arena_misses = 0;              // allocations that spilled to normal pages
   u64 index_lookups_served = 0;
+  u64 index_parts = 0;       // index lookup parts answered here, own and served
+  u64 index_parts_held = 0;  // ... that waited for durability (AFR-R-36)
   u64 deferred_completions = 0;  // completions that waited for durability
   u64 emits = 0;                 // follow-ups emitted (OpCtx::emit)
   u64 emits_sent = 0;            // ... sent to another shard
