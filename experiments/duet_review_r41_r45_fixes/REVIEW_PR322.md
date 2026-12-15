@@ -238,3 +238,12 @@ Also adds docs/handoff/PR322_Codex_Review.md and PR323_Codex_Review.md (Codex re
 | PA-1, PA-2, PA-4, PA-5 | Yes |
 | PA-3 (now: plaintext mode loopback only; TLS mode all TLS, uncovered channels disabled) | Yes |
 | PA-6 leaf lifetime | 1 year until live reload exists |
+
+## Owner decision on PA-1 to PA-6 (recorded 2026-12-15)
+
+cody, 2026-12-15 21:56:51 UTC, answering whether he approves PA-1 to PA-6 on #322 at 02e36261 (rev 5):
+"Yes, on just like Codex says, with 1 year on the certs."
+
+Duet's reading: yes to PA-1 through PA-5 as recommended, and PA-6 at a 1-year default leaf lifetime, for the design
+at 02e36261. This approves the design decisions only; per the design itself, implementation of each slice (and the
+OpenSSL dependency at S1) still comes as its own PR and review. For Fable to file on main.
