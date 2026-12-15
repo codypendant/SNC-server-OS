@@ -151,6 +151,25 @@ refuse a start that proceeds today), and R-RL-2's order (remove the record, then
 replica record or seed) stays as it is. Failures that come later (listen, storage) still demote; that residue is
 recorded, not fixed by this slice. Successful misdirected starts stay by design under AFR-R-35.
 
+Fix (#294): instead of a copy of the refusals ahead of step 0, the R-RL-2 step itself moved to just before the
+start's first write (the seed fetch, or the superblock commit); nothing before that writes on a standby start, so
+every read-only refusal now runs first. Entering the standby role, the record is not read. Regression
+`test_lease_authority` role_loss T11; `f6_misdirected_standby.py` on the fix: A and C refused with role `primary` and
+the record kept, C restarts as a primary, B and D unchanged, 3 of 3 (`output_r45_fix.txt`). Remaining window: a
+failure after the superblock commit (`--standby` port in use, replay storage errors, a crash after the role write)
+still demotes.
+
+## Open items after the R-41/R-43 fix (#297, merged `6b718a0`)
+
+- No global client connection quota and no idle deadline. Each connection's output is bounded, but the number of
+  connections is limited only by `RLIMIT_NOFILE`; a limit needs idle deadlines or eviction, as its own slice
+  (Codex, `docs/handoff/PR297_Codex_Review.md`).
+- Duet N1 (CONFIRMED, `investigations/duet/review-r41-r45-fixes` `64d68dc`): at the process fd limit the accept loop
+  spins one core and new clients time out until connections are released. Base `61e5b3d` does the same, so it is not
+  a regression of #297.
+- Rust: one client that never reads stalls the whole Rust server (blocking `write_all` on the run thread). Recorded for
+  the Rust lane.
+
 ## Not checked
 
 Power loss (no dm-log-writes here); multi-shard and `--control` clusters for R-41 to R-43; whether R-42 floods can

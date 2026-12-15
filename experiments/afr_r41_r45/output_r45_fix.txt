@@ -1,0 +1,58 @@
+# f6_misdirected_standby.py x3 on the AFR-R-45 fix (#294, code as 569353c), Release build, 2026-12-14
+== run 1
+[A wrong --lease-authority] primary stopped: role=primary lease_authority_record=True
+  misdirected --standby start: exit 1: snc_server: not started: the lease authority is not the one this directory took blocks from
+  after it: role=primary lease_authority_record=True
+  restart as primary: started
+  recovery: old standby restarted as primary, balances of the 5 acked objects [1000, 1000, 1000, 1000, 1000]
+  old primary's directory rejoined as its standby: True
+[B right --lease-authority] primary stopped: role=primary lease_authority_record=True
+  misdirected --standby start: started
+  after it: role=standby lease_authority_record=False
+  restart as primary: exit 1: snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary
+[C lone primary with lease blocks] primary stopped: role=primary lease_authority_record=False
+  misdirected --standby start (wrong --lease-authority): exit 1: snc_server: not started: the lease authority is not the one this directory took blocks from
+  after it: role=primary lease_authority_record=False
+  restart as primary: started, balances [1000, 1000, 1000, 1000, 1000]
+[D lone primary without lease blocks] primary stopped: role=primary lease_authority_record=False
+  misdirected --standby start: exit 1: snc_server: not started: a replicated node mints only from lease blocks of its named lease authority
+  after it: role=primary lease_authority_record=False
+  restart as primary: started, balances [1000, 1000, 1000, 1000, 1000]
+== run 2
+[A wrong --lease-authority] primary stopped: role=primary lease_authority_record=True
+  misdirected --standby start: exit 1: snc_server: not started: the lease authority is not the one this directory took blocks from
+  after it: role=primary lease_authority_record=True
+  restart as primary: started
+  recovery: old standby restarted as primary, balances of the 5 acked objects [1000, 1000, 1000, 1000, 1000]
+  old primary's directory rejoined as its standby: True
+[B right --lease-authority] primary stopped: role=primary lease_authority_record=True
+  misdirected --standby start: started
+  after it: role=standby lease_authority_record=False
+  restart as primary: exit 1: snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary
+[C lone primary with lease blocks] primary stopped: role=primary lease_authority_record=False
+  misdirected --standby start (wrong --lease-authority): exit 1: snc_server: not started: the lease authority is not the one this directory took blocks from
+  after it: role=primary lease_authority_record=False
+  restart as primary: started, balances [1000, 1000, 1000, 1000, 1000]
+[D lone primary without lease blocks] primary stopped: role=primary lease_authority_record=False
+  misdirected --standby start: exit 1: snc_server: not started: a replicated node mints only from lease blocks of its named lease authority
+  after it: role=primary lease_authority_record=False
+  restart as primary: started, balances [1000, 1000, 1000, 1000, 1000]
+== run 3
+[A wrong --lease-authority] primary stopped: role=primary lease_authority_record=True
+  misdirected --standby start: exit 1: snc_server: not started: the lease authority is not the one this directory took blocks from
+  after it: role=primary lease_authority_record=True
+  restart as primary: started
+  recovery: old standby restarted as primary, balances of the 5 acked objects [1000, 1000, 1000, 1000, 1000]
+  old primary's directory rejoined as its standby: True
+[B right --lease-authority] primary stopped: role=primary lease_authority_record=True
+  misdirected --standby start: started
+  after it: role=standby lease_authority_record=False
+  restart as primary: exit 1: snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary
+[C lone primary with lease blocks] primary stopped: role=primary lease_authority_record=False
+  misdirected --standby start (wrong --lease-authority): exit 1: snc_server: not started: the lease authority is not the one this directory took blocks from
+  after it: role=primary lease_authority_record=False
+  restart as primary: started, balances [1000, 1000, 1000, 1000, 1000]
+[D lone primary without lease blocks] primary stopped: role=primary lease_authority_record=False
+  misdirected --standby start: exit 1: snc_server: not started: a replicated node mints only from lease blocks of its named lease authority
+  after it: role=primary lease_authority_record=False
+  restart as primary: started, balances [1000, 1000, 1000, 1000, 1000]

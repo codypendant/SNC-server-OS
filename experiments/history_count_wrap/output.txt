@@ -1,0 +1,21 @@
+# before the fix, main 03d3f35
+N=65535: serving (0.1 s)
+N=65536: HANG: running, not serving after 20 s, CPU 21.6 s (20.4 s)
+N=65537: serving (0.1 s); log: snc: a damaged history file: new history; its standbys must be reseeded (AFR-R-33)
+N=65535: serving (0.1 s)
+N=65536: HANG: running, not serving after 20 s, CPU 21.7 s (20.4 s)
+N=65537: serving (0.2 s); log: snc: a damaged history file: new history; its standbys must be reseeded (AFR-R-33)
+N=65535: serving (0.1 s)
+N=65536: HANG: running, not serving after 20 s, CPU 21.6 s (20.4 s)
+N=65537: serving (0.1 s); log: snc: a damaged history file: new history; its standbys must be reseeded (AFR-R-33)
+
+# with the fix
+N=65535: serving (0.1 s)
+N=65536: serving (0.1 s)
+N=65537: serving (0.1 s); log: snc: a damaged history file: new history; its standbys must be reseeded (AFR-R-33)
+N=65535: serving (0.1 s)
+N=65536: serving (0.1 s)
+N=65537: serving (0.1 s); log: snc: a damaged history file: new history; its standbys must be reseeded (AFR-R-33)
+N=65535: serving (0.1 s)
+N=65536: serving (0.1 s)
+N=65537: serving (0.1 s); log: snc: a damaged history file: new history; its standbys must be reseeded (AFR-R-33)
