@@ -123,3 +123,9 @@ Minor, non-blocking:
   of the decision itself (e.g. 729f67fd or wherever main files it).
 - M3 (for cody): "Build from upstream" and "recheck the latest 3.5 patch at every build" are Codex's and Fable's
   elaboration; cody's recorded words are only "Yeah, we're going to go with the OpenSSL 3.5 LTS." Worth cody confirming.
+
+## Owner decision on M3 (2026-12-15 22:38:40 UTC)
+
+Asked whether "build from upstream" and "recheck the latest 3.5 patch at every build" were intended, cody answered,
+verbatim: "Yes, keep both rules". (The reply matches a suggested reply chip word for word, so it may have been a tap.)
+M3 is closed: both rules in PR #329 at b940dad6 stand as cody's decision. This authorizes no merge.
