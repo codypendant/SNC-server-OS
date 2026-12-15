@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #309 AFR-R-36: index lookups wait for durability (D1-D7, cody yes 2026-12-15 00:41 UTC); touches index visibility | `ccb80b0` | defect fix | Codex, Duet | Codex HOLD at `bd694cc` (D6), then APPROVE by Codex and Duet at `fd13802`. `381ffd3` charges the gather slot (Duet's `gathers_` hypothesis); `ccb80b0` adds only owner-decision docs. cody accepted the D6 refinement (03:16:36 UTC) and the gather charge (03:38:31 UTC). Codex APPROVE at `ccb80b0` (scope note for closure: single-shard held lookups bound their slot count only indirectly, U15). Duet pending at `ccb80b0`; TSan pending |
+| #315 AFR-R-36 closure: register FIXED, Codex scope note | `ba25729` | docs only | Codex, Duet | waiting |
 
 
 ## Recorded verdicts not tied to a queue row
@@ -36,3 +36,4 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | AFR-R-41 to R-45 fixes (#293, #294, #296, #297) | `cee0ef8`, `569353c`, `38b2248`, `9c4e4e4` | Duet | APPROVE x3, FINDINGS Q1 on #297 | `investigations/duet/review-r41-r45-fixes` `532cd0c` |
 | #296, #297, #299 follow-ups | `cd9b73b`, `f63f7db`, `7e0102c` | Duet | FINDINGS H1 on #296; APPROVE #297 (N1), APPROVE #299 | `investigations/duet/review-r41-r45-fixes` `dac867d` |
 | #299 merged as `dadbcdf` (2026-12-15 01:35 UTC) from head `423f01a`, CI green there, by coordinator decision under the main-merge-only rule (7) | `7e0102c`, `5b51622`, `20a56e5` | Codex, Duet | APPROVE by both at `7e0102c`; reviewed commits `5b51622` and `7e0102c` unchanged per range-diff; Codex re-approved at `20a56e5`. No verdict names `423f01a` | `PR299_Codex_Review.md`; #299 comments |
+| #309 merged as `141cc6c` (2026-12-15 03:50 UTC) from head `ccb80b0` | `bd694cc`, `fd13802`, `9d14df7`, `ccb80b0` | Codex, Duet | Codex HOLD at `bd694cc`; APPROVE by both at `fd13802` and `ccb80b0` (Duet also at `9d14df7`); cody accepted the D6 refinement (03:16:36 UTC) and gather charge (03:38:31 UTC). Duet closed its UNRESOLVED item at `ccb80b0` on that basis | `PR309_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `c0524a0` |
