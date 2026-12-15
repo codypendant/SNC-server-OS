@@ -64,12 +64,24 @@ and a no-fault control. Preserve the disk image and logs on disagreement.
 
 | Fault point | Required observation |
 | --- | --- |
-| Sync after a successful WAL write | No durable success for the failed flush. Previously acknowledged operations survive reopening on healthy storage. |
-| Segment header write and subsequent file and directory syncs | Show each intended fault was reached. Stop on error. Verify the prior acknowledged prefix and report any manual recovery needed. |
+| Sync after a successful WAL write | Prove the full write succeeded and the subsequent sync failed on that segment. No durable success for that flush. Previously acknowledged operations survive reopening on healthy storage. |
+| First segment creation at open | Inject header write, file sync and directory sync failures separately. Expect an open error and server exit 1 before serving. |
+| Segment creation at rollover | Repeat each creation fault during rollover. Expect a fatal abort. Verify the acknowledged prefix and report any manual recovery needed. |
 | Sync of recovered segments at open | Refuse to serve on the failed open. Verify the acknowledged prefix after a clean retry. |
 | Recovery read error | Fail closed. Preserve evidence that an I/O error was not accepted as end of log or used to discard acknowledged history. |
 
-An unreached fault is **UNTESTED**. A missing acknowledged operation, successful service after a fatal
+Require a trace or operation-specific diagnostic with the actual OS error for each fault.
+The shared "WAL write" message covers both write and sync. Use a fault that permits the write
+and fails the flush. A blanket device failure can stop direct I/O before sync. Record direct
+or buffered mode and distinguish the individual creation steps even when rollover aborts.
+
+For each recovery case, remount or evict cached pages in the disposable VM after arming the fault
+and before reopening. Prove the intended read or recovered-segment sync returned an error to
+the process. Clean pages may need no writeback. Capture the exact diagnostic and classify read
+EIO as an I/O failure even if the current server reports corruption. Never infer media corruption
+or authorize repair from that label.
+
+An unreached or unproven fault is **UNTESTED**. A missing acknowledged operation, successful service after a fatal
 open error, duplicate application or unexplained result **stops advancement**. An issued operation
 with a lost reply may survive. Judge its outcome under the applicable contract. Classify every
 discrepancy using [the comparison register](RUST_CXX_COMPARISON_PLAN.md) and the
@@ -101,8 +113,10 @@ to Cody before the next increment. Keep unknowns visible even when both engines 
 
 [PR #322's proposal](PORT_AUTHENTICATION_DESIGN.md) concerns a distributed reference that already
 has replication and witness channels. Rust already serves TCP v0. It lacks authenticated transport.
-If PA decisions proceed, keep the Rust server outside secure deployments and verify the proposed
-loopback restriction before relying on it. OpenSSL approval for C++ would not select a Rust provider.
+[Fable recorded Cody's approval](https://github.com/codypendant/SNC-server-OS/pull/329#issuecomment-7752031331)
+of PA-1 through PA-6 with one-year certificates. Each implementation slice remains separate.
+Keep the Rust server outside secure deployments and verify the proposed loopback restriction
+before relying on it. The C++ OpenSSL 3.5 LTS selection leaves the Rust provider open.
 
 Share protocol fixtures and expected outcomes across implementations. Before a Rust transport is
 eligible, test compatible clients and servers in both directions, identity and role refusal, missing
@@ -118,7 +132,7 @@ Record the commit, configuration, test, observed result and remaining gaps for e
 
 | Decision | Evidence to request |
 | --- | --- |
-| Local R-0 fault tests | Use disposable storage and synthetic inputs without live credentials or external listeners. Verify fault injection stays within the test directory. This exercises durability only. |
+| Local R-0 fault tests | Use disposable storage and synthetic inputs without live credentials or external listeners. Use a disposable runner VM. Verify the dedicated loop device, device-mapper target and mount before injecting faults. Restrict device changes to that stack. This exercises durability only. |
 | Rust ownership of a capability | Identify who controls inputs and bound resource use. Document invariants at each unsafe or foreign call and test the relevant error paths. Explain any new dependency and its patch source. |
 | Network exposure | In addition to transport tests above, demonstrate that authenticated callers with insufficient permissions cannot read or mutate protected objects. Verify denials leave no sensitive data in logs. Test resource bounds and continued progress under slow peers. |
 | Deployment | Attach the SBOM, advisory dispositions, running library versions, update and rollback results, and evidence of audit integrity across recovery. Report performance with all required protections enabled. |
@@ -131,5 +145,5 @@ A performance gain cannot compensate for a failed security requirement.
 | Item | State |
 | --- | --- |
 | Independent assessment | Codex recommendation at the baseline above |
-| Integration and adversarial review | Requested from Fable and Duet |
-| Owner disposition | Pending. Record the exact scope and commit separately for any authorized work. |
+| Integration and adversarial review | [Fable](https://github.com/codypendant/SNC-server-OS/pull/329#issuecomment-7752031331) and [Duet](https://github.com/codypendant/SNC-server-OS/blob/c90c43c2a9164d0a0d04535be9c34fdd5a7f28df/experiments/duet_review_r41_r45_fixes/REVIEW_RUST_R0.md) reviewed 7068d5f. Revised criteria await re-review. |
+| Owner disposition | R-0 scope is separate from the authentication decisions. Record the exact scope and commit separately for any authorized work. |
