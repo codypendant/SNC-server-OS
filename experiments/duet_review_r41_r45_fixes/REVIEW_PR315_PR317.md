@@ -58,3 +58,10 @@ docs/U7_REFUSAL_DURABILITY.md and include/snc/snc.h (a comment). Codex's HOLD it
   queue row written at merge (27f6aeb2), not in #317's or #320's comments. UNRESOLVED: either cody's yes was given
   and not filed, or #317 merged without it. Only cody can say which.
 - Review queue "Awaiting review" is empty at 27f6aeb2.
+
+## Follow-up, 2026-12-15 15:45 UTC: owner yes on #317 (closes the UNRESOLVED item above)
+
+Asked in Duet's project chat whether he approved #317's wording, cody answered at 2026-12-15 15:43:06 UTC
+(verbatim): "Yes, I approved it". Duet records that as cody's statement that he approved #317's contract wording before
+it merged. When or where he gave that approval is not on record (Duet did not see it). The item is closed.
+Still to do, by Fable on main: file this yes in docs/handoff/AFR_R36_Owner_Decision.md.
