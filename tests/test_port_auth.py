@@ -471,7 +471,7 @@ def a5_starts(work):
     kept = os.path.join(work, "kept")
     os.makedirs(kept)
     open(f"{kept}/marker", "w").close()
-    for seed in ("node-b@127.0.0.1:70x4", "node-b@127.0.0.1", "Bad!@127.0.0.1:7004", "node-b@no.such.host:7004"):
+    for seed in ("node-b@127.0.0.1:70x4", "node-b@127.0.0.1", "Bad!@127.0.0.1:7004", "node-b@no-such-host.invalid:7004"):
         rc, out = lx.run_exit(base + ["--data-dir", kept, "--rejoin", f"7002,node-b@127.0.0.1:7003,{seed}"]
                               + tls_args(n))
         assert rc == 2 and "--rejoin takes" in out, f"--rejoin seed {seed}: exit {rc}\n{out}"
