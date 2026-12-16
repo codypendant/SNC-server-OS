@@ -299,6 +299,8 @@ inline bool ask_once(const std::string& host, unsigned port, const std::string& 
     return false;
   }
   std::string why;
+  const int one = 1;
+  ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));  // the request right after the TLS Finished
   if (tls::on() && !tls::handshake(fd, false, chan, 0, name, timeout_ms, nullptr, &why)) {
     tls::log_refusal("dial", a.sin_addr.s_addr, why);
     ::close(fd);
@@ -307,6 +309,21 @@ inline bool ask_once(const std::string& host, unsigned port, const std::string& 
   bool ok = write_all(fd, line + "\n") && read_line(fd, reply, timeout_ms);
   tls::close(fd);
   return ok;
+}
+
+// Registers host:port as `chan`, answered by `name` (docs/PORT_AUTHENTICATION_DESIGN.md
+// 5.3): in TLS mode the name is required. "" or why not.
+inline std::string expect(const std::string& host, unsigned port, tls::Chan chan, const std::string& name) {
+  const std::string at = host + ":" + std::to_string(port);
+  std::string text;
+  in_addr ip{};
+  if (!resolve_ipv4_text(host, text) || ::inet_pton(AF_INET, text.c_str(), &ip) != 1) {
+    return at + ": does not resolve to an IPv4 address";
+  }
+  if (!tls::may_dial(ip.s_addr)) return at + ": not loopback, and without --tls-dir every channel is loopback only";
+  if (tls::on() && name.empty()) return at + ": in TLS mode a member is NAME@HOST:PORT";
+  if (!name.empty() && !tls::valid_name(name)) return at + ": " + name + " is not a member name";
+  return tls::expect(ip.s_addr, static_cast<uint16_t>(port), chan, name);
 }
 
 // ---- Kept connections (K0) ------------------------------------------------

@@ -44,8 +44,13 @@
 //     protocol error: the connection closes (kept_proto, which also counts
 //     a kept MOVE line not read by its deadline and a reply holding a
 //     newline). A kept line over kLineMax closes without a reply.
-// Keep off (--no-keep): KEEP is not special, so it goes to the worker as an
-// unknown verb, exactly as on a server from before K0.
+// Keep off (--no-keep, and always in TLS mode): KEEP is not special, so it
+// goes to the worker as an unknown verb, exactly as on a server from before K0.
+//
+// TLS mode (docs/PORT_AUTHENTICATION_DESIGN.md S2): accepted connections
+// handshake on the handshake thread (tls::Acceptor, members and operators)
+// before they count as half-read; a reply is sent only once no ciphertext
+// is owed.
 #pragma once
 
 #include <sys/eventfd.h>
@@ -127,9 +132,9 @@ inline u64 mono_ns() {
                               .count());
 }
 
-// For a MOVE handler: completes the line whose first bytes are `got`
-// (blocking fd), by `deadline_ns` (mono_ns). Keeps the line without its
-// newline, as ha::read_line does. `strict` (a kept connection): a byte
+// For a MOVE handler: completes the line whose first bytes are `got`, by
+// `deadline_ns` (mono_ns). Keeps the line without its newline, as
+// ha::read_line does. `strict` (a kept connection): a byte
 // after the newline fails it, since the client sends one request at a
 // time; without it they are dropped, as on a one-shot connection.
 inline bool finish_line(int fd, std::string& got, u64 deadline_ns, bool strict = false) {
@@ -141,8 +146,8 @@ inline bool finish_line(int fd, std::string& got, u64 deadline_ns, bool strict =
     if (now >= deadline_ns || !ha::wait_fd(fd, POLLIN, static_cast<int>((deadline_ns - now) / 1000000) + 1)) {
       return false;
     }
-    ssize_t r = ::recv(fd, buf, sizeof(buf), 0);
-    if (r < 0 && errno == EINTR) continue;
+    ssize_t r = tls::recv(fd, buf, sizeof(buf), 0);
+    if (r < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
     if (r <= 0) return false;
     const std::size_t old = got.size();
     got.append(buf, static_cast<std::size_t>(r));
@@ -156,20 +161,22 @@ inline bool finish_line(int fd, std::string& got, u64 deadline_ns, bool strict =
 
 inline bool write_by(int fd, const std::string& data, u64 deadline_ns) {
   std::size_t off = 0;
-  while (off < data.size()) {
-    const ssize_t r = ::send(fd, data.data() + off, data.size() - off, MSG_NOSIGNAL | MSG_DONTWAIT);
+  while (true) {
+    ssize_t r = 0;
+    if (off < data.size()) r = tls::send(fd, data.data() + off, data.size() - off, MSG_DONTWAIT);
+    else if (tls::pending(fd)) r = tls::flush(fd);
+    else return true;
     if (r < 0 && errno == EINTR) continue;
-    if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-      const u64 now = mono_ns();
-      if (now >= deadline_ns || !ha::wait_fd(fd, POLLOUT, static_cast<int>((deadline_ns - now) / 1000000) + 1)) {
-        return false;
-      }
+    if (r > 0) {
+      off += static_cast<std::size_t>(r);
       continue;
     }
-    if (r <= 0) return false;
-    off += static_cast<std::size_t>(r);
+    if (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK) return false;
+    const u64 now = mono_ns();
+    if (now >= deadline_ns || !ha::wait_fd(fd, POLLOUT, static_cast<int>((deadline_ns - now) / 1000000) + 1)) {
+      return false;
+    }
   }
-  return true;
 }
 
 class Loop {
@@ -181,7 +188,7 @@ class Loop {
     std::function<bool(const std::string& line, std::string& reply)> inline_verb;
     // Heavy verbs, on the worker thread, one at a time.
     std::function<std::string(const std::string& line)> heavy;
-    // MOVE: called with the connection (blocking mode) and the bytes read
+    // MOVE: called with the connection and the bytes read
     // so far, starting at "MOVE "; it must not block the loop (start a
     // thread). It reads the rest of the line itself (finish_line, passing
     // `strict`), then calls done(true, reply), or done(false, "") if the
@@ -200,7 +207,7 @@ class Loop {
         h_(std::move(h)),
         write_ms_(write_ms),
         out_max_(out_max == 0 ? 1 : out_max),
-        keep_(keep.on),
+        keep_(keep.on && !tls::on()),
         idle_ms_(std::clamp(keep.idle_ms, 1, 3600 * 1000)),
         idle_max_(keep_idle_cap(keep.idle_max)) {
     ::fcntl(lfd_, F_SETFL, ::fcntl(lfd_, F_GETFL) | O_NONBLOCK);
@@ -292,13 +299,14 @@ class Loop {
   // As much as the socket takes now.
   static Sent send_some(Out& o) {
     while (o.off < o.buf.size()) {
-      const ssize_t r = ::send(o.fd, o.buf.data() + o.off, o.buf.size() - o.off, MSG_NOSIGNAL | MSG_DONTWAIT);
+      const ssize_t r = tls::send(o.fd, o.buf.data() + o.off, o.buf.size() - o.off, MSG_DONTWAIT);
       if (r < 0 && errno == EINTR) continue;
       if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return Sent::BLOCKED;
       if (r <= 0) return Sent::FAILED;
       o.off += static_cast<std::size_t>(r);
     }
-    return Sent::DONE;
+    if (tls::pending(o.fd) && tls::flush(o.fd) < 0) return Sent::FAILED;
+    return tls::pending(o.fd) ? Sent::BLOCKED : Sent::DONE;
   }
 
   // A reply from the loop thread: sent now if the socket takes it all,
@@ -310,7 +318,7 @@ class Loop {
         if (kid != 0) {
           to_idle(kid, now);
         } else {
-          ::close(fd);
+          tls::close(fd);
         }
         return;
       case Sent::FAILED:
@@ -335,7 +343,7 @@ class Loop {
     if (o.kid != 0) {
       drop_kept(o.kid);
     } else {
-      ::close(o.fd);
+      tls::close(o.fd);
     }
     o.fd = -1;
   }
@@ -401,7 +409,7 @@ class Loop {
   // Closes a kept connection the loop holds.
   void drop_kept(u64 id) {
     if (Kept* k = find_kept(id)) {
-      ::close(k->fd);
+      tls::close(k->fd);
       k->fd = -1;
       set_kept();
     }
@@ -426,7 +434,7 @@ class Loop {
     for (auto it = kept_.begin(); idle > idle_max_ && it != kept_.end(); ++it) {
       if (it->st != KSt::IDLE || it->fd < 0) continue;
       c_.kept_evicted.fetch_add(1);  // before the close a client can observe
-      ::close(it->fd);
+      tls::close(it->fd);
       it->fd = -1;
       --idle;
     }
@@ -435,7 +443,7 @@ class Loop {
   void proto_error(Kept& k, const char* why) {
     SNC_TRACE("admin_kept_proto why=%s bytes=%zu", why, k.buf.size());
     c_.kept_proto.fetch_add(1);  // before the close a client can observe
-    ::close(k.fd);
+    tls::close(k.fd);
     k.fd = -1;  // erased by the loop pass
   }
 
@@ -453,7 +461,7 @@ class Loop {
         return;
       }
     }
-    ::close(fd);
+    tls::close(fd);
   }
 
  private:
@@ -466,9 +474,9 @@ class Loop {
   static void reply_close(int fd, const std::string& reply) {
     const std::string s = reply + "\n";
     ssize_t r;
-    do r = ::send(fd, s.data(), s.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
+    do r = tls::send(fd, s.data(), s.size(), MSG_DONTWAIT);
     while (r < 0 && errno == EINTR);
-    ::close(fd);
+    tls::close(fd);
   }
 
   void set_half(std::size_t n) {
@@ -478,6 +486,7 @@ class Loop {
 
   void run() {
     std::deque<Conn> half;  // oldest first
+    tls::Acceptor acc("admin", tls::Chan::ADMIN, tls::MEMBER | tls::OPERATOR);
     std::vector<pollfd> pfds;
     std::vector<Kept*> kpoll;  // the kept connections in pfds, in order
     while (!stop_.load()) {
@@ -514,6 +523,7 @@ class Loop {
                                     : k->last_ns + static_cast<u64>(idle_ms_) * 1000000);
       }
       if (holding) until(hold_ns);
+      if (acc.busy()) timeout = std::min(timeout, 5);
       int n = ::poll(pfds.data(), pfds.size(), timeout);
       if (n < 0) {
         // Never give up the port: a silent admin port reads as a dead
@@ -579,12 +589,12 @@ class Loop {
           if (k.st == KSt::READING && now >= k.line_ns && now - k.line_ns >= u64{kReadMs} * 1000000) {
             SNC_TRACE("admin_read_fail kept read_ms=%.1f bytes=%zu", (now - k.line_ns) / 1e6, k.buf.size());
             c_.timeouts.fetch_add(1);
-            ::close(k.fd);
+            tls::close(k.fd);
             k.fd = -1;
           } else if (k.st == KSt::IDLE && now >= k.last_ns &&
                      now - k.last_ns >= static_cast<u64>(idle_ms_) * 1000000) {
             c_.kept_idle_closed.fetch_add(1);
-            ::close(k.fd);
+            tls::close(k.fd);
             k.fd = -1;
           }
         }
@@ -623,18 +633,39 @@ class Loop {
       for (auto it = half.begin(); it != half.end();) {
         if (it->fd >= 0 && now - it->accepted_ns >= u64{kReadMs} * 1000000) {
           SNC_TRACE("admin_read_fail read_ms=%.1f bytes=%zu", (now - it->accepted_ns) / 1e6, it->buf.size());
-          ::close(it->fd);
+          tls::close(it->fd);
           it->fd = -1;
           c_.timeouts.fetch_add(1);
         }
         it = it->fd < 0 ? half.erase(it) : it + 1;
       }
-      // Accept everything waiting.
+      // Handshakes ended well join the half-read set, each admitted (and
+      // the oldest evicted past kHalfMax) as it is taken.
+      auto admit = [&] {
+        for (tls::Acceptor::Ready r; acc.take(r);) {
+          if (half.size() >= kHalfMax) {
+            // Evict the oldest: a client that sends its line at once is
+            // never the oldest for long (HEALTH completes in microseconds).
+            tls::close(half.front().fd);
+            half.pop_front();
+            c_.evicted.fetch_add(1);
+          }
+          half.push_back(Conn{r.fd, now, {}});
+          // Most requests are already in the socket: try at once.
+          on_readable(half.back(), now);
+          if (half.back().fd < 0) half.pop_back();
+        }
+      };
+      // Accept everything waiting. Plaintext hands each one on at once, so
+      // kHalfMax bounds the accepted sockets; TLS holds at most
+      // tls::Acceptor::kMaxPending handshakes besides.
       // (A hold set while poll waited takes effect here too.)
       const u64 hold_now = accept_hold_until_ns_.load();
       if (n > 0 && (pfds[0].revents & POLLIN) && !(hold_now != 0 && mono_ns() < hold_now)) {
         while (true) {
-          int fd = ::accept4(lfd_, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK);
+          sockaddr_in peer{};
+          socklen_t len = sizeof(peer);
+          int fd = ::accept4(lfd_, reinterpret_cast<sockaddr*>(&peer), &len, SOCK_CLOEXEC | SOCK_NONBLOCK);
           if (fd < 0) {
             if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM) {
               c_.accept_fail.fetch_add(1);
@@ -642,7 +673,7 @@ class Loop {
               // one (the oldest half-read connection) or back off rather
               // than spin. Kept connections are never closed for this.
               if (!half.empty()) {
-                ::close(half.front().fd);
+                tls::close(half.front().fd);
                 half.pop_front();
                 c_.evicted.fetch_add(1);
               } else {
@@ -651,25 +682,17 @@ class Loop {
             }
             break;
           }
-          if (half.size() >= kHalfMax) {
-            // Evict the oldest: a client that sends its line at once is
-            // never the oldest for long (HEALTH completes in microseconds).
-            ::close(half.front().fd);
-            half.pop_front();
-            c_.evicted.fetch_add(1);
-          }
-          half.push_back(Conn{fd, now, {}});
-          // Most requests are already in the socket: try at once.
-          on_readable(half.back(), now);
-          if (half.back().fd < 0) half.pop_back();
+          acc.add(fd, peer.sin_addr.s_addr);
+          admit();
         }
       }
+      admit();
       set_half(half.size());
     }
-    for (Conn& c : half) ::close(c.fd);
+    for (Conn& c : half) tls::close(c.fd);
     set_half(0);
     for (Out& o : out_) {
-      if (o.kid == 0) ::close(o.fd);  // stopping: unfinished replies end here
+      if (o.kid == 0) tls::close(o.fd);  // stopping: unfinished replies end here
     }
     out_.clear();
     set_out(0);
@@ -684,7 +707,7 @@ class Loop {
       hb_.clear();
     }
     for (Kept& k : kept_) {
-      if (k.fd >= 0 && k.st != KSt::AWAY) ::close(k.fd);
+      if (k.fd >= 0 && k.st != KSt::AWAY) tls::close(k.fd);
     }
     kept_.clear();
     set_kept();
@@ -696,14 +719,14 @@ class Loop {
   void on_kept_readable(Kept& k, u64 now) {
     char buf[16384];
     while (true) {
-      const ssize_t r = ::recv(k.fd, buf, sizeof(buf), 0);
+      const ssize_t r = tls::recv(k.fd, buf, sizeof(buf), 0);
       if (r < 0 && errno == EINTR) continue;
       if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
       if (r <= 0) {  // the client closed it (idle) or it failed
         if (k.st == KSt::READING) {
           SNC_TRACE("admin_read_fail kept read_ms=%.1f bytes=%zu", (now - k.line_ns) / 1e6, k.buf.size());
         }
-        ::close(k.fd);
+        tls::close(k.fd);
         k.fd = -1;
         return;
       }
@@ -769,12 +792,12 @@ class Loop {
   void on_readable(Conn& c, u64 now) {
     char buf[16384];
     while (true) {
-      ssize_t r = ::recv(c.fd, buf, sizeof(buf), 0);
+      ssize_t r = tls::recv(c.fd, buf, sizeof(buf), 0);
       if (r < 0 && errno == EINTR) continue;
       if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
       if (r <= 0) {  // closed or failed before a whole line
         SNC_TRACE("admin_read_fail read_ms=%.1f bytes=%zu", (now - c.accepted_ns) / 1e6, c.buf.size());
-        ::close(c.fd);
+        tls::close(c.fd);
         c.fd = -1;
         return;
       }
@@ -784,11 +807,10 @@ class Loop {
         // a large line never passes through this loop.
         int fd = c.fd;
         c.fd = -1;
-        ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) & ~O_NONBLOCK);
         h_.move(fd, std::move(c.buf), c.accepted_ns + u64{kReadMs} * 1000000, false,
                 [fd](bool line_ok, const std::string& out) {
                   if (line_ok) ha::write_all(fd, out + "\n");
-                  ::close(fd);
+                  tls::close(fd);
                 });
         return;
       }
@@ -819,7 +841,7 @@ class Loop {
     c.fd = -1;
     if (c.buf.size() != 7) {
       c_.kept_proto.fetch_add(1);
-      ::close(fd);
+      tls::close(fd);
       return;
     }
     std::size_t live = 0;
@@ -905,7 +927,7 @@ class Loop {
       } else {
         ::fcntl(j.fd, F_SETFL, ::fcntl(j.fd, F_GETFL) & ~O_NONBLOCK);
         ha::write_all(j.fd, reply + "\n");
-        ::close(j.fd);
+        tls::close(j.fd);
       }
       if (trace::enabled()) {
         const u64 t_end = mono_ns();

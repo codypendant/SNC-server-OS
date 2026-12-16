@@ -4,6 +4,8 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/resource.h>
@@ -28,6 +30,18 @@
 namespace snc::tls {
 
 namespace {
+
+// The process's signals go to the threads that wait for them, never here:
+// a thread started before the caller blocks them would take SIGUSR1 or
+// SIGTERM and end the process.
+template <class F>
+void spawn(F f) {
+  sigset_t all, old;
+  sigfillset(&all);
+  pthread_sigmask(SIG_BLOCK, &all, &old);
+  std::thread(std::move(f)).detach();
+  pthread_sigmask(SIG_SETMASK, &old, nullptr);
+}
 
 using clock = std::chrono::steady_clock;
 
@@ -282,7 +296,7 @@ struct Engine {
       ev.events = EPOLLIN;
       ev.data.ptr = nullptr;
       ::epoll_ctl(x->ep, EPOLL_CTL_ADD, x->efd, &ev);
-      std::thread([x] { x->run(); }).detach();
+      spawn([x] { x->run(); });
       e = x;
     }
     return *e;
@@ -468,13 +482,13 @@ std::string init(const std::string& dir, const std::string& cluster, unsigned ow
   g_cert = mine;
   g_cluster = cluster;
   g_name = n;
-  std::thread([] {
+  spawn([] {
     while (true) {
       const long d = cert_days();
       if (d <= 30) std::fprintf(stderr, "snc: TLS: this process's certificate expires in %ld days\n", d);
       std::this_thread::sleep_for(std::chrono::hours(24));
     }
-  }).detach();
+  });
   return "";
 }
 
@@ -536,6 +550,12 @@ std::string expect(uint32_t ip_be, uint16_t port, Chan chan, const std::string& 
   }
   g_expect[{ip_be, port}] = {chan, name};
   return "";
+}
+
+bool known(uint32_t ip_be) {
+  std::lock_guard<std::mutex> g(g_mu);
+  auto it = g_expect.lower_bound({ip_be, 0});
+  return it != g_expect.end() && it->first.first == ip_be;
 }
 
 bool expected(uint32_t ip_be, uint16_t port, Chan& chan, std::string& name) {
@@ -703,15 +723,21 @@ void Acceptor::add(int fd, uint32_t addr) {
     ready_.push_back({fd, addr, {}});
     return;
   }
-  if (pool_.size() >= kMaxPending) {
-    std::vector<Pending> v;
-    for (const P& p : pool_) v.push_back({p.addr, p.job->heard()});
-    const std::size_t i = victim(v, addr);
+  const bool k = known(addr);
+  std::vector<Pending> v;
+  std::vector<std::size_t> at;
+  for (std::size_t i = 0; i < pool_.size(); ++i) {
+    if (pool_[i].known != k) continue;
+    v.push_back({pool_[i].addr, pool_[i].job->heard()});
+    at.push_back(i);
+  }
+  if (v.size() >= kMaxPending) {
+    const std::size_t i = at[victim(v, addr)];
     drop(pool_[i].job);
     pool_.erase(pool_.begin() + static_cast<long>(i));
   }
   set_nonblock(fd, true);
-  pool_.push_back({accept(fd, chan_, roles_, kMs), addr});
+  pool_.push_back({accept(fd, chan_, roles_, kMs), addr, k});
 }
 
 bool Acceptor::take(Ready& out) {
