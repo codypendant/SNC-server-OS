@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #323 test_stage_chain hold fix (Duet's scenario M flake; root cause in the test: a 150 ms sleep ran before the hold was reached; engine correct) | `5eef922` | defect fix (test + test-only engine hook) | Codex, Duet | Codex APPROVE at `5eef922` (static; optional: assert that start observed the stop); Duet pending |
+| #323 test_stage_chain hold fix (Duet's scenario M flake; root cause in the test: a 150 ms sleep ran before the hold was reached; engine correct) | `694f6db` (main merged into `5eef922`, rule 7) | defect fix (test + test-only engine hook) | Codex, Duet | Codex APPROVE at `5eef922` (static; optional: assert that start observed the stop); Duet pending |
 
 
 ## Recorded verdicts not tied to a queue row
