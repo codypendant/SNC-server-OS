@@ -77,7 +77,7 @@ Engine::Config config(const std::string& dir, const Opts& o) {
   return c;
 }
 
-std::vector<std::string> made_dirs;  // removed at the end (each holds preallocated WAL segments)
+std::vector<std::string> made_dirs;  // removed at exit, failed CHECKs included (each holds preallocated WAL segments)
 
 std::string fresh_dir() {
   char tmpl[] = "/tmp/snc-chain-XXXXXX";
@@ -314,18 +314,20 @@ void bound_and_window() {
   }
 }
 
-// A final stage of `n` objects on its own thread, held before put unit 2.
+// A final stage on its own thread, held before `unit` of `phase` until join().
 struct Held {
   std::thread t;
   std::atomic<int> st{-1};
   SlotReport rep;
-  void start(Engine& eng, u16 slot, u64 move, const std::vector<SlotObject>& v, int phase = 2, u32 unit = 2,
-             u32 hold_ms = 800) {
-    eng.debug_stage_stop(phase, unit, false, hold_ms);
-    t = std::thread([&eng, slot, move, &v, this] { st = static_cast<int>(stage(eng, slot, move, true, v, &rep)); });
-    std::this_thread::sleep_for(std::chrono::milliseconds(150));  // inside the hold
+  Engine* eng = nullptr;
+  void start(Engine& e, u16 slot, u64 move, const std::vector<SlotObject>& v, int phase = 2, u32 unit = 2) {
+    eng = &e;
+    e.debug_stage_stop(phase, unit, false, 60000);
+    t = std::thread([&e, slot, move, &v, this] { st = static_cast<int>(stage(e, slot, move, true, v, &rep)); });
+    while (e.debug_stage_pending() && st.load() == -1) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   Status join() {
+    eng->debug_stage_release();
     t.join();
     return static_cast<Status>(st.load());
   }
@@ -404,7 +406,7 @@ void rehash_during_scan() {
   for (const ObjectID& id : ids_in(slot, 400)) v.push_back(account(id, 1, "m"));
   for (const ObjectID& id : ids_in(other, 6000, 0x9999)) more.push_back(account(id, 1, "o"));
   Held h;
-  h.start(eng, slot, 0x60, v, 3 /* scan */, 3, 1200);
+  h.start(eng, slot, 0x60, v, 3 /* scan */, 3);
   CHECK_EQ(stage(eng, other, 0x61, false, more), Status::OK);  // the same shard's map grows
   CHECK(h.join() == Status::OK);
   const std::string r = eng.last_stage_report();
@@ -464,13 +466,16 @@ void restart_changes_mode() {
 }  // namespace
 
 int main() {
+  std::atexit([] {
+    std::error_code ec;
+    for (const std::string& d : made_dirs) std::filesystem::remove_all(d, ec);
+  });
   register_type();
   equivalence();
   bound_and_window();
   duplicate_supersede_fence();
   rehash_during_scan();
   restart_changes_mode();
-  for (const std::string& d : made_dirs) std::filesystem::remove_all(d);
   std::printf("test_stage_chain: OK\n");
   return 0;
 }

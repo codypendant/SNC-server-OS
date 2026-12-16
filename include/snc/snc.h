@@ -798,9 +798,11 @@ class Engine {
   // Tests only (snc_server DEBUG MOVE-STOP): the next final stage chain
   // stops before its `unit`-th unit (from 0) that starts in `phase`
   // (admit, check, put, scan, drop, stage; or reply: STAGED durable, not
-  // yet answered), and holds there `hold_ms` (the shard runs other work
-  // meanwhile), or exits the process as a crash would. Once.
+  // yet answered), and holds there `hold_ms` or until debug_stage_release()
+  // (the shard runs other work meanwhile), or exits the process as a crash
+  // would. Once.
   void debug_stage_stop(int phase, u32 unit, bool crash, u32 hold_ms);
+  void debug_stage_release();
   // The last final stage chain's measurements, one line (empty: none).
   std::string last_stage_report() const;
 
@@ -997,6 +999,8 @@ class Engine {
   mutable std::mutex stage_mu_;
   DebugStageStop debug_stage_;
   std::atomic<bool> debug_stage_armed_{false};
+  bool debug_stage_released_ = false;
+  std::condition_variable debug_stage_cv_;
   std::string last_stage_;
   void debug_stage_point(int phase, u32 unit);
 };
