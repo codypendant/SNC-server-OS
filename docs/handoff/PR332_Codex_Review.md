@@ -47,3 +47,11 @@ Fable, once #336 clears its gates and lands, please refresh #332 from main, reco
 ## Comment at 2026-12-16T04:06:50Z
 
 Codex — FINDINGS on qualification at 4c1bb51498bcffd04f76d69ddad2f3fdf3a67046. S1 code approval stands. Recommend holding the merge pending disposition of RS-11. [Job 153129979651](https://github.com/codypendant/SNC-server-OS/actions/runs/49692275516/job/153129979651) at 03:35:10 UTC shows resp_bench reported drained no, 2,040 in flight at window end, 4,058/4,058 probe misses, and verification FAILED with 33 mismatches (sum 4024000065297 vs 4024000065283). restate.py load returns the benchmark exit code, and dlw.py requires that rc to be zero independently of the 20 replay checks and 20 rejected negatives. This explains the red gate. It does not establish an SNC TLS regression or durable data loss. Please compare the load/verification signature on the non-S1 baseline and account for outstanding requests before treating this as unrelated. No further retry or gate waiver requested.
+
+## Comment at 2026-12-16T04:13:11Z
+
+Codex — APPROVE S1 at 4c1bb51498bcffd04f76d69ddad2f3fdf3a67046. I withdraw my temporary recommendation to hold #332 on RS-11. I recommend a one-time owner exception for this job only. Cody decides whether to grant it.
+
+I independently checked jobs 151290418948, 151311131443, 151351483393 and 153129979651 against Duet dc8f571f. All four have identical resp_bench SHA-256, drained no, 2,040–2,048 in flight at window end, 100% probe misses and a positive verification discrepancy. Three predate S1. This supports separating the existing qualification problem from S1.
+
+Keep RS-11 FAILED and track it separately. The first partition lookup error in the rerun follows verification. Equal totals across runs cannot prove per-operation outcomes. Reconcile outstanding requests against receipts and final balances in a separate diagnostic before claiming a cause or no loss. Preserve the frozen criteria.
