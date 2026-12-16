@@ -18,7 +18,13 @@ mutual TLS on the admin port and every dial to it.
                 the slot moves (DONE)
   B4 driver     snc_ctl move whose map names node 1's admin port, answered
                 by a member named node-9, sends it nothing; node 2's, answered
-                by node-2, gets MOVE ROLE"""
+                by node-2, gets MOVE ROLE
+  B5 admission  plaintext admin port, descriptor limit 450: 256 silent
+                connections fill the half-read set, then 256 more queue
+                behind DEBUG ACCEPT-HOLD and are accepted in one pass; each
+                is admitted as it is accepted (the oldest evicted past 256),
+                so no accept fails (staged first, 512 sockets would pass the
+                limit) and HEALTH answers"""
 import os
 import shutil
 import signal
@@ -268,7 +274,65 @@ def b4_driver(work):
         pr.stop()
 
 
-CASES = {"b1": b1_failover, "b2": b2_dialers, "b3": b3_move, "b4": b4_driver}
+def sockets(pid):
+    n = 0
+    for fd in os.listdir(f"/proc/{pid}/fd"):
+        try:
+            n += os.readlink(f"/proc/{pid}/fd/{fd}").startswith("socket:")
+        except OSError:
+            pass
+    return n
+
+
+def b5_admission(work):
+    import resource
+    import socket
+    import threading
+    pr = lx.Procs(work)
+    held = []
+    try:
+        (a,) = lx.free_ports(1)
+        limit = lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (450, 450))  # noqa: E731
+        log = open(f"{work}/n.log", "w")
+        p = subprocess.Popen([SERVER, "--shards", "1", "--objects", "1000", "--data-dir", f"{work}/n", "--admin-port",
+                              str(a), "--debug-admin"], stdout=log, stderr=subprocess.STDOUT, preexec_fn=limit)
+        pr.ps.append(p)
+        lx.wait(lambda: a in lx.listening(), "admin port")
+        before = sockets(p.pid)
+
+        def silent(n):
+            for _ in range(n):
+                c = socket.socket()
+                c.settimeout(10)
+                c.connect(("127.0.0.1", a))
+                held.append(c)
+
+        # 256 silent connections fill the half-read set (each has kReadMs,
+        # 500 ms, to send its line); then accepts stop for 300 ms while 256
+        # more queue, all accepted in the pass that ends the hold.
+        t0 = time.time()
+        silent(256)
+        assert pa.plain_ask(a, "DEBUG ACCEPT-HOLD 300").strip() == b"OK"
+        silent(256)
+        queued = time.time() - t0
+        peak = 0
+        end = time.time() + 1
+        while time.time() < end:
+            peak = max(peak, sockets(p.pid))
+            time.sleep(0.002)
+        h = fields(pa.plain_ask(a, "HEALTH").decode())
+        assert queued < 0.3, f"queueing took {queued:.2f} s: the first 256 may have timed out, the test proves nothing"
+        assert h.get("role") and h["adm_accept_fail"] == "0", h
+        assert int(h["adm_evicted"]) >= 200 and h["adm_half_hw"] == "256", h
+        print(f"  B5: 256 silent connections, then 256 accepted in one pass: accept_fail 0, evicted "
+              f"{h['adm_evicted']}, peak sampled {peak - before} admin sockets, HEALTH answered")
+    finally:
+        for c in held:
+            c.close()
+        pr.stop()
+
+
+CASES = {"b1": b1_failover, "b2": b2_dialers, "b3": b3_move, "b4": b4_driver, "b5": b5_admission}
 
 
 def main():

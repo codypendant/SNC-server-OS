@@ -694,7 +694,11 @@ What S1 implements and where it departs from the text above; the PR carries the 
 What S2 adds to S1 and where it departs from the text above; the PR carries the test record.
 
 - Admin port: `tools/admin_loop.h` hands every accepted connection to a `tls::Acceptor` (channel `ADMIN`, `member`
-  and `operator`, 5.3), so the pending pool and its eviction rule (5.4) now cover the admin port too, in both modes.
+  and `operator`, 5.3) and admits what it hands back at once, one accept at a time. Limits: plaintext mode hands a
+  connection on as it is accepted, so the half-read set's 256 (`kHalfMax`, oldest evicted) bounds the accepted
+  sockets as before S2; TLS mode adds at most 4 pending handshakes (`kMaxPending`, the 5.4 eviction rule, which
+  runs in TLS mode only) and a 1 s handshake limit, then the same 256. B5 holds the plaintext bound (Codex HOLD on
+  `e786873`: the first S2 head staged every accepted socket before admitting any).
   A connection joins the half-read set only after its handshake, and reads, writes and closes go through
   `tls::recv`, `tls::send` and `tls::close`. A reply counts as sent only once no ciphertext is owed. Kept
   connections (K0) are off in TLS mode on the server too, as they already were on the client. `HEALTH` carries
@@ -702,7 +706,8 @@ What S2 adds to S1 and where it departs from the text above; the PR carries the 
 - Expected names on admin dials (`ha::expect`): the placement map's nodes as `node-<NodeID>`, registered on every
   map read (`control::get`, `control::sync`, and at node start), so the slot-move driver, `snc_ctl move` and
   `backfill`, and the node's own `--adopt-role` checks dial only the named node. `--rejoin` takes
-  `STANDBY_PORT,NAME@HOST:ADMIN,NAME@HOST:SEED`, and `snc_witness` takes `--primary`, `--standby` and `--group`
+  `STANDBY_PORT,NAME@HOST:ADMIN,NAME@HOST:SEED`, checked whole (both endpoints, both names) before anything touches the
+  data directory (A5), and `snc_witness` takes `--primary`, `--standby` and `--group`
   entries as `NAME@HOST:ADMIN`. In TLS mode a missing name, an invalid one, or a conflict with another channel's
   entry refuses start (A5). `--peer-admin` (5.7) has no flag of its own: the peer admin address is the one inside
   `--rejoin`.
@@ -719,7 +724,8 @@ What S2 adds to S1 and where it departs from the text above; the PR carries the 
   failover by TLS `PROMOTE` to term 1, the old primary back by `--rejoin` as a standby linked from the new primary),
   B2 (the witness watcher and a rejoining node send nothing to an admin port answered by an operator, client,
   other-cluster or wrongly named certificate), B3 (`snc_ctl move` on a two-group TLS `--control` cluster: DONE, slots
-  without objects), B4 (the driver sends nothing to a map node answered by another member's name). `test_port_auth`
-  A5 drops the S1 admin refusals and adds the S2 name refusals.
+  without objects), B4 (the driver sends nothing to a map node answered by another member's name), B5 (plaintext
+  admission bound under a 450-descriptor limit). `test_port_auth` A5 drops the S1 admin refusals and adds the S2
+  name refusals and four malformed `--rejoin` seeds with the data directory unchanged.
 - Not covered by S2: per-verb authorization (`PROMOTE` is open to any member or operator, section 11); kept admin
   connections in TLS mode; a moved slot holding objects over TLS (no TLS data client until S3).

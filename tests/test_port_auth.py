@@ -467,10 +467,21 @@ def a5_starts(work):
         rc, out = lx.run_exit(args)
         assert rc == 2, f"{what}: exit {rc}\n{out}"
         assert word in out, f"{what}: no '{word}' in\n{out}"
+    # --rejoin is checked whole before anything touches the data directory.
+    kept = os.path.join(work, "kept")
+    os.makedirs(kept)
+    open(f"{kept}/marker", "w").close()
+    for seed in ("node-b@127.0.0.1:70x4", "node-b@127.0.0.1", "Bad!@127.0.0.1:7004", "node-b@no.such.host:7004"):
+        rc, out = lx.run_exit(base + ["--data-dir", kept, "--rejoin", f"7002,node-b@127.0.0.1:7003,{seed}"]
+                              + tls_args(n))
+        assert rc == 2 and "--rejoin takes" in out, f"--rejoin seed {seed}: exit {rc}\n{out}"
+        assert os.listdir(kept) == ["marker"], os.listdir(kept)
+        assert not [d for d in os.listdir(work) if d.startswith("kept.stale")], os.listdir(work)
     if os.path.exists(RS):
         rc, out = lx.run_exit([RS, "--data-dir", f"{work}/rs", "--host", "0.0.0.0"])
         assert rc == 2 and "not loopback" in out, out
-    print(f"  A5: {len(cases)} start refusals{' + snc_rs_server' if os.path.exists(RS) else ''}")
+    print(f"  A5: {len(cases)} start refusals, 4 malformed --rejoin seeds with the data directory untouched"
+          f"{' + snc_rs_server' if os.path.exists(RS) else ''}")
 
 
 def established(a, b):

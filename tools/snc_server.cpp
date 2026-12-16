@@ -669,7 +669,14 @@ int main(int argc, char** argv) {
       const bool split = std::getline(in, port, ',') && std::getline(in, admin, ',') && std::getline(in, peer_seed);
       peer_admin_name = tls::split_name(admin);
       peer_seed_name = tls::split_name(peer_seed);
-      if (!split || !ha::parse_hostport(admin, peer_admin_host, peer_admin_port) || peer_seed.empty()) {
+      std::string seed_host, seed_ip;
+      unsigned seed_port = 0;
+      if (!split || !ha::parse_hostport(admin, peer_admin_host, peer_admin_port) ||
+          !ha::parse_hostport(peer_seed, seed_host, seed_port) || seed_port > 65535 ||
+          peer_seed.find_first_not_of("0123456789", peer_seed.rfind(':') + 1) != std::string::npos ||
+          !ha::resolve_ipv4_text(seed_host, seed_ip) ||
+          (!peer_admin_name.empty() && !tls::valid_name(peer_admin_name)) ||
+          (!peer_seed_name.empty() && !tls::valid_name(peer_seed_name))) {
         std::fprintf(stderr, "--rejoin takes STANDBY_PORT,[NAME@]PEER_HOST:ADMIN,[NAME@]PEER_HOST:SEED\n");
         return 2;
       }
@@ -730,8 +737,12 @@ int main(int argc, char** argv) {
     std::fflush(stdout);
   }
   if (rejoin_port != 0 && tls::on()) {
-    if (const std::string why = ha::expect(peer_admin_host, peer_admin_port, tls::Chan::ADMIN, peer_admin_name);
-        !why.empty()) {
+    std::string seed_host;
+    unsigned seed_port = 0;
+    ha::parse_hostport(peer_seed, seed_host, seed_port);
+    std::string why = ha::expect(peer_admin_host, peer_admin_port, tls::Chan::ADMIN, peer_admin_name);
+    if (why.empty()) why = ha::expect(seed_host, seed_port, tls::Chan::SEED, peer_seed_name);
+    if (!why.empty()) {
       std::fprintf(stderr, "snc_server: --rejoin: %s\n", why.c_str());
       return 2;
     }

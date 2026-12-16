@@ -639,7 +639,26 @@ class Loop {
         }
         it = it->fd < 0 ? half.erase(it) : it + 1;
       }
-      // Accept everything waiting.
+      // Handshakes ended well join the half-read set, each admitted (and
+      // the oldest evicted past kHalfMax) as it is taken.
+      auto admit = [&] {
+        for (tls::Acceptor::Ready r; acc.take(r);) {
+          if (half.size() >= kHalfMax) {
+            // Evict the oldest: a client that sends its line at once is
+            // never the oldest for long (HEALTH completes in microseconds).
+            tls::close(half.front().fd);
+            half.pop_front();
+            c_.evicted.fetch_add(1);
+          }
+          half.push_back(Conn{r.fd, now, {}});
+          // Most requests are already in the socket: try at once.
+          on_readable(half.back(), now);
+          if (half.back().fd < 0) half.pop_back();
+        }
+      };
+      // Accept everything waiting. Plaintext hands each one on at once, so
+      // kHalfMax bounds the accepted sockets; TLS holds at most
+      // tls::Acceptor::kMaxPending handshakes besides.
       // (A hold set while poll waited takes effect here too.)
       const u64 hold_now = accept_hold_until_ns_.load();
       if (n > 0 && (pfds[0].revents & POLLIN) && !(hold_now != 0 && mono_ns() < hold_now)) {
@@ -664,21 +683,10 @@ class Loop {
             break;
           }
           acc.add(fd, peer.sin_addr.s_addr);
+          admit();
         }
       }
-      for (tls::Acceptor::Ready r; acc.take(r);) {
-        if (half.size() >= kHalfMax) {
-          // Evict the oldest: a client that sends its line at once is
-          // never the oldest for long (HEALTH completes in microseconds).
-          tls::close(half.front().fd);
-          half.pop_front();
-          c_.evicted.fetch_add(1);
-        }
-        half.push_back(Conn{r.fd, now, {}});
-        // Most requests are already in the socket: try at once.
-        on_readable(half.back(), now);
-        if (half.back().fd < 0) half.pop_back();
-      }
+      admit();
       set_half(half.size());
     }
     for (Conn& c : half) tls::close(c.fd);
