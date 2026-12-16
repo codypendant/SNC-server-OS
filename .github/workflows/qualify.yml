@@ -82,3 +82,13 @@ jobs:
           name: qualification-${{ matrix.id }}
           path: qualification-${{ matrix.id }}.json
           if-no-files-found: error
+      - name: Keep the ack log and server log
+        if: failure()
+        run: sudo chmod -R a+rX /var/tmp/dlw-${{ matrix.id }} || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: qualification-${{ matrix.id }}-logs
+          path: |
+            /var/tmp/dlw-${{ matrix.id }}/acks
+            /var/tmp/dlw-${{ matrix.id }}/server.log
