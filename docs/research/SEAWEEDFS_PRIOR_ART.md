@@ -64,15 +64,43 @@ Keep [SNC acknowledgement stages](../CORE_CONTRACTS.md) distinct from backend su
 across two stores. A temporary outage may prevent retrieval. Never silently return different
 bytes, claim successful verification or repeat an external purchase to reconstruct evidence.
 
-**Candidate protocol, untested.** Reserve a tenant-scoped operation ID, stage the bytes under
-an immutable version and verify length, digest and required persistence. Commit the version,
-digest algorithm, digest, length, policy, provenance and decision together in SNC before
-acknowledging. Reconcile ambiguous replies by operation ID. Reject reuse with different
-content. A backend that cannot demonstrate the required persistence is ineligible for
-that promise. This ordering still needs proof against deletion, restore and concurrent retries.
+### Candidate protocol (untested)
+
+Revised 2026-12-16 after [Duet's design review](https://github.com/codypendant/SNC-server-OS/blob/82a0591a975c3de502df2e9e585d4fa5ab771d1e/experiments/duet_review_r41_r45_fixes/REVIEW_PR339.md).
+These are hypotheses to test before adoption.
+
+1. **Capture once.** Reserve a durable operation ID scoped to a tenant and a restore epoch.
+   Capture the exact bytes before the agent uses them. Bind their length and digest to the
+   reservation and retain them for retries. Never fetch a changing URL again to reconstruct
+   a decision. If capture is lost, record the gap and withhold the evidence guarantee.
+2. **Stage privately.** Give each operation its own immutable object. Exclude cross-tenant
+   deduplication and observable deduplication hits. Verify persistence before publication.
+   For a power-loss claim, cut power immediately after the backend acknowledges a write in
+   an isolated test and verify the exact bytes after recovery. Documentation alone cannot
+   qualify a backend.
+3. **Decide once in SNC.** Commit and expiry compete for the same durable reservation.
+   A conditional transition from RESERVED to COMMITTED must atomically publish the decision,
+   authority, policy, provenance, immutable version, digest algorithm, digest and length.
+   A competing transition from RESERVED to ABORTED permanently excludes commit. A deadline
+   only permits attempting that transition. On a lost reply, read the durable outcome and
+   retry only with the original bytes. Acknowledge only after the required durability stage.
+4. **Collect safely.** A collector may reclaim unpublished bytes only after observing the
+   durable ABORTED outcome for that exact operation. Missing references or elapsed time
+   alone never suffice. Keep the abort record through delayed writes and repeated cleanup.
+   Reclaim committed versions only under the separate retention and deletion policy.
+5. **Restore and verify.** Verify length and digest on every retrieval before releasing
+   content. A backend version ID alone cannot establish identity. After a rollback, fence
+   old writers and collectors, obtain a fresh epoch outside the rollback domain and reconcile
+   outstanding decisions, retained snapshots and deletion records before resuming writes or
+   cleanup. Quarantine unknown objects. If prior outcomes cannot be established, stop rather
+   than reissue IDs or repeat an external effect.
 
 | Injected event | Required observation |
 | --- | --- |
+| Pause a verified writer while expiry and collection run | If commit wins, the collector leaves the object intact. If abort wins, the resumed writer cannot publish or acknowledge. Repeat with delayed uploads and lost replies. |
+| Change the quote at its URL before retry | The decision still references the captured bytes or remains incomplete. |
+| Restore SNC behind the object store and create new operations | No ID reuse or adoption of old staged bytes. A stale collector cannot delete a retained version. |
+| Restore the backend and reuse a version locator for different bytes | Integrity verification rejects the substitution before delivery. |
 | Crash after upload, before SNC commit | No visible committed decision. Reconcile staged bytes without deleting an in-progress retry. |
 | Lost upload or commit reply | Retry resolves to the same version and decision or a visible unknown outcome. No duplicate business action. |
 | Failover immediately after acknowledgement, then restore stores from different points | Reconcile every live reference against retained bytes. Block a complete-recovery claim on any gap. |
