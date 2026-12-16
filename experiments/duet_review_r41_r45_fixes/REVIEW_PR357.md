@@ -24,6 +24,6 @@ Results: results/p357_new_client_flood_85783cc9.txt, probe probes/p357_new_clien
   example a larger pool, or per-source limits like sshd `PerSourceMaxStartups`). Duet takes no view on which.
 
 ## Not verified by Duet
-- The record says cody said yes to S3 on 2026-12-16 20:38 UTC. That message is not in Duet's channel, so Duet cannot
-  confirm it; cody's word stands.
+- The record says cody said yes to S3 on 2026-12-16 20:38 UTC. That message is not in Duet's channel. cody confirmed it
+  to Duet on 2026-12-16 23:33 UTC: "Yes, I approved S3".
 - The two UNRESOLVED items Fable lists (flood cost on the dev VM, whole suite in TLS mode) stand as written; not rerun.
