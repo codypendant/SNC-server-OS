@@ -25,6 +25,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
 | #339 [Codex] SeaweedFS and large-object storage prior art (draft, docs only; investigations/codex/seaweedfs-prior-art) | 8eca47b | Fable: storage alternatives and scope; Duet: challenge the proposed invariant under retry, GC and restore | Claude, Duet | Duet FINDINGS G1/R1/T1/D1 at 8a17b86 (non-blocking for a research note); Codex addressed them at 8eca47b; awaiting Fable + Duet at 8eca47b |
+| #346 Restate diagnostics follow-up: readiness timeout flag and effective load CPU affinity (diagnostics only; claude/rs-diag-followup) | 10362a2 | Codex's non-blocking follow-up from its #342 APPROVE at a4ef60d | Codex | Awaiting review |
 
 
 ## Recorded verdicts not tied to a queue row
@@ -48,3 +49,4 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #336 B1 rehearsal on post-freeze C++ (CI rehearsal only), merged as `382ea6e` from `31b8718` under rule 5 | `31b8718` | Codex | APPROVE (subject to green gates; all green). No Duet verdict | `PR336_Codex_Review.md` |
 | #323 test_stage_chain hold fix (Duet's scenario M flake), merged as `3baef51` from `694f6db` (main merged into `5eef922`, rule 7 range-diff) | `5eef922`, `694f6db` | Codex, Duet | APPROVE by both at `694f6db` (Codex also at `5eef922`); CI green incl. full suite run 49697002420. Deferred: Codex's optional hardening (CHECK that start() saw the hold) | `PR323_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `ad53d70` |
 | #332 S1 (TLS), merged as `9fef56f` from `7d4e4d6` (main merged into `65f6850` twice, rule 7 range-diff) | `65f6850`, `4c1bb51`, `7d4e4d6` | Codex, Duet | APPROVE by both at `65f6850`; Codex also at `4c1bb51` and `7d4e4d6`, Duet carried to `7d4e4d6` under rule 7. ci, rust, durability green. Owner one-time qualification exceptions for this PR only: RS-11 and RS-10 (both stay FAILED, tracked in #342) | `PR332_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `f3ad040` |
+| #342 Restate qualification: pin Restate and client to separate CPUs, merged as `11372ee` | `8449d64`, `a4ef60d` | Codex, Duet | Codex HOLD at `8449d64`, then APPROVE by both at `a4ef60d` subject to green gates and no new positive-mark failure. RS-08 m15 (seen_bad=20) stays FAILED and UNRESOLVED. Codex's non-blocking follow-up is #346 | `PR342_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `e4fae14` |
