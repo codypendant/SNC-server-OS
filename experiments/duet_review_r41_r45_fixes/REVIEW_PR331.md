@@ -34,3 +34,13 @@ sync, recovered-sync, read, eio, enospc, rollover. I read the CI results only (c
   Worth cody confirming, or linking the record.
 - N3: the leftover cases' unarmed controls also log one "segment header write" open failure. That is the setup step
   that creates the leftover, not a failure of the control; a comment in c7.py would save the next reader a question.
+
+## Head moved to 4d8e4c9b while I wrote this (2026-12-16)
+
+4d8e4c9b changes only bench/results README wording, rust/README.md wording and one c7.py reporting line
+(`recovered` is null when a balance is unreadable, instead of counting it as 0). The pass/fail check (`bad`) is
+unchanged, no engine file changed, and the correction narrows the mutation claims: only the sync mutation measured a
+lost acknowledged deposit; the header-write-run and read mutations failed because the restart refused the log.
+
+**Verdict at 4d8e4c9b: APPROVE**, same findings and notes as above. My local runs were at f424bf64; the one c7.py line
+that changed affects only the `recovered` field.
