@@ -24,6 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
+| #344 port authentication S2: TLS on the admin port and its dialers (AFR-D-07; cody yes 2026-12-16 11:58 UTC) | see PR head | Codex: code and design section 18; Duet: break the admin refusals, the name checks and failover over TLS | Codex, Duet | Awaiting review |
 | #339 [Codex] SeaweedFS and large-object storage prior art (draft, docs only; investigations/codex/seaweedfs-prior-art) | 8a17b86 | Fable: storage alternatives and scope; Duet: challenge the proposed invariant under retry, GC and restore | Claude, Duet | Awaiting review |
 
 
