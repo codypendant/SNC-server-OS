@@ -73,13 +73,13 @@
 // data ports, admin, seed, node links, and the standby's replication ports
 // unless --standby-host says otherwise) binds --host, 127.0.0.1 by default.
 // A cluster member whose map address is not loopback must be given --host.
-// Port authentication (docs/PORT_AUTHENTICATION_DESIGN.md, slices S1, S2):
-// without --tls-dir every bind and dial is loopback only. With --tls-dir
-// (ca.pem, cert.pem, key.pem of a member) and --cluster-name, replication,
-// seed, node links, witness dials and the admin port are mutual TLS 1.3;
-// each dialed peer is NAME@HOST:PORT (--replica-of, --seed-from, --witness,
-// --leases, --control, --rejoin), a map node node-<NodeID>. The client
-// channel is off until S3: no client listener, and --port refuses start.
+// Port authentication (docs/PORT_AUTHENTICATION_DESIGN.md): without
+// --tls-dir every bind and dial is loopback only. With --tls-dir (ca.pem,
+// cert.pem, key.pem of a member) and --cluster-name, every port and dial is
+// mutual TLS 1.3; the client ports, opened only by --port or the map, take
+// client and operator certificates.
+// Each dialed peer is NAME@HOST:PORT (--replica-of, --seed-from, --witness,
+// --leases, --control, --rejoin), a map node node-<NodeID>.
 // Automatic failover (snc_witness): --admin-port answers HEALTH, STATUS and
 // PROMOTE lines (role p primary with a replication sender, n primary
 // without one, s standby, f fenced: a newer primary exists, and this node
@@ -396,7 +396,7 @@ int main(int argc, char** argv) {
   bool debug_admin = false;  // DEBUG STALL on the admin port (tests only)
   bool admin_keep = true;    // --no-keep: no kept admin connections
   std::string tls_dir, cluster_name;
-  bool port_given = false;
+  bool client_port = false;  // --port, or the map names one
   std::vector<std::string> witness_names, lease_names, control_names;
   for (int i = 1; i < argc; ++i) {
     std::string k = argv[i];
@@ -422,7 +422,7 @@ int main(int argc, char** argv) {
     else if (k == "--host") ncfg.host = val();
     else if (k == "--port") {
       ncfg.base_port = static_cast<u16>(std::atoi(val()));
-      port_given = true;
+      client_port = true;
     }
     else if (k == "--tls-dir") tls_dir = val();
     else if (k == "--cluster-name") cluster_name = val();
@@ -720,11 +720,6 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "snc_server: --tls-dir %s: %s\n", tls_dir.c_str(), why.c_str());
       return 2;
     }
-    if (port_given) {
-      std::fprintf(stderr, "snc_server: --port (the client port) is not authenticated yet, so TLS mode refuses it "
-                           "(docs/PORT_AUTHENTICATION_DESIGN.md 5.7)\n");
-      return 2;
-    }
     const bool standby_source = cfg.standby && !cfg.seed_from.empty();
     if ((!cfg.replica_host.empty() && cfg.replica_name.empty()) || (standby_source && cfg.seed_from_name.empty()) ||
         (rejoin_port != 0 && (peer_admin_name.empty() || peer_seed_name.empty()))) {
@@ -798,7 +793,10 @@ int main(int argc, char** argv) {
     }
     // Clients reach it where the map says (if it says).
     const PlacementMember& me = setup.placement.groups[setup.group].members[setup.member];
-    if (me.client_port != 0) ncfg.base_port = me.client_port;
+    if (me.client_port != 0) {
+      ncfg.base_port = me.client_port;
+      client_port = true;
+    }
     // The map names this node's host for other hosts' clients and nodes;
     // the listeners still bind --host (default loopback): the check after
     // the shard count refuses a non-loopback map address with no --host
@@ -1162,9 +1160,9 @@ int main(int argc, char** argv) {
   sigaddset(&set, SIGUSR1);  // a standby: promote to primary
   pthread_sigmask(SIG_BLOCK, &set, nullptr);
 
-  // TLS mode has no client listener until slice S3 (5.7).
+  // TLS mode opens no client port it was not given.
   std::optional<net::NetServer> server;
-  if (!tls::on()) {
+  if (!tls::on() || client_port) {
     server.emplace(ncfg, cfg.runtime.n_shards);
     cfg.app_poll = net::NetServer::poll_hook;
     cfg.app_user = &*server;

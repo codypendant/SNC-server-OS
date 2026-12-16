@@ -31,15 +31,21 @@ namespace snc::tls {
 
 namespace {
 
+cpu_set_t g_cpus;  // the CPUs at init, before shards pin themselves
+bool g_cpus_ok = false;
+
 // The process's signals go to the threads that wait for them, never here:
 // a thread started before the caller blocks them would take SIGUSR1 or
-// SIGTERM and end the process.
+// SIGTERM and end the process. Nor on a pinned shard's CPU, when a shard
+// starts it.
 template <class F>
 void spawn(F f) {
   sigset_t all, old;
   sigfillset(&all);
   pthread_sigmask(SIG_BLOCK, &all, &old);
-  std::thread(std::move(f)).detach();
+  std::thread t(std::move(f));
+  if (g_cpus_ok) pthread_setaffinity_np(t.native_handle(), sizeof(g_cpus), &g_cpus);
+  t.detach();
   pthread_sigmask(SIG_SETMASK, &old, nullptr);
 }
 
@@ -434,6 +440,7 @@ const char* alpn(Chan c) {
 
 std::string init(const std::string& dir, const std::string& cluster, unsigned own) {
   if (!name_ok(cluster, false)) return "--cluster-name must be 1-63 of a-z, 0-9, -";
+  g_cpus_ok = sched_getaffinity(0, sizeof(g_cpus), &g_cpus) == 0;
   const std::string ca = dir + "/ca.pem", cert = dir + "/cert.pem", key = dir + "/key.pem";
   for (const std::string& f : {ca, cert, key}) {
     if (::access(f.c_str(), R_OK) != 0) return f + ": " + std::strerror(errno);

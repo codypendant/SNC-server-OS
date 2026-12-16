@@ -438,7 +438,6 @@ def a5_starts(work):
         ("key readable by others", base + tls_args(loose), "key"),
         ("expired own certificate", base + tls_args(old), "expired"),
         ("another cluster's certificate", base + tls_args(n, "lab2"), "lab2"),
-        ("--port in TLS mode", base + ["--port", 7000] + tls_args(n), "--port"),
         ("unnamed --rejoin", base + ["--rejoin", "7002,127.0.0.1:7003,node-b@127.0.0.1:7004"] + tls_args(n),
          "NAME@"),
         ("unnamed --leases", base + ["--leases", f"127.0.0.1:{w}"] + tls_args(n), "NAME@"),

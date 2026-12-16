@@ -21,6 +21,9 @@
 //     the start plus every acknowledged transfer plus some subset of the
 //     in-doubt ones (as tests/test_migrate.cpp checks).
 //
+// --tls-dir DIR --cluster-name NAME: mutual TLS to the client ports, with a
+// client or operator certificate (docs/PORT_AUTHENTICATION_DESIGN.md).
+//
 // Responses are handled as tests/test_migrate.cpp's Workload does: E_MOVED
 // refreshes the map and resends, E_MIGRATING and E_OVERLOADED resend later.
 #include <algorithm>
@@ -45,6 +48,7 @@
 
 #include "../tools/ha.h"
 #include "snc/net.h"
+#include "snc/tls.h"
 #include "snc/types/account.h"
 
 using namespace snc;
@@ -560,6 +564,11 @@ int main(int argc, char** argv) {
     f[argv[i] + 2] = argv[i + 1];
   }
   if ((argc - 2) % 2 != 0) die("every flag takes a value");
+  if (f.count("tls-dir") != f.count("cluster-name")) die("--tls-dir and --cluster-name go together");
+  if (f.count("tls-dir")) {
+    const std::string why = tls::init(f["tls-dir"], f["cluster-name"], tls::CLIENT | tls::OPERATOR);
+    if (!why.empty()) die("--tls-dir: " + why);
+  }
   auto need = [&](const char* k) {
     if (!f.count(k)) die(std::string("missing --") + k);
     return f[k];

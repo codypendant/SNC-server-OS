@@ -20,7 +20,16 @@
 
 #include "snc/wire.h"
 
+namespace snc::tls {
+class Acceptor;
+}
+
 namespace snc::net {
+
+// A blocking client-port connection to host:port; in TLS mode after the
+// handshake (the server must be a member of this cluster). timeout_ms > 0
+// bounds each later send and recv. -1 with *why on failure.
+int dial(const std::string& host, u16 port, int timeout_ms, std::string* why);
 
 class ConnSet {
  public:
@@ -39,6 +48,8 @@ class ConnSet {
   void set_on_batch(OnBatch fn) { on_batch_ = fn; }
 
   // Readable when sockets have work; for sri_watch_fd or an idle poll().
+  // In TLS mode a finished handshake does not make it readable: poll()
+  // picks it up.
   int wait_fd() const { return epfd_; }
 
   // Accepts, reads and dispatches whole frames, then writes queued
@@ -65,6 +76,7 @@ class ConnSet {
 
  private:
   void accept_all();
+  void add_conn(int fd);
   bool read_conn(Conn* c);
   bool run(Conn* c);
   void settle(Conn* c);
@@ -74,6 +86,7 @@ class ConnSet {
 
   int listen_fd_ = -1;
   int epfd_ = -1;
+  std::unique_ptr<tls::Acceptor> acc_;  // TLS mode: handshakes off this thread
   OnRequest on_request_;
   OnBatch on_batch_ = nullptr;
   void* user_;

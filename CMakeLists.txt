@@ -131,6 +131,8 @@ if(PYTHON3)
   add_test(NAME test_port_auth COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_port_auth_admin COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth_admin.py
            ${CMAKE_BINARY_DIR})
+  add_test(NAME test_port_auth_client COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth_client.py
+           ${CMAKE_BINARY_DIR})
   add_test(NAME test_build_openssl COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_build_openssl.py)
   add_test(NAME test_afr_r33_proc COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_afr_r33.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_control COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_control.py ${CMAKE_BINARY_DIR})

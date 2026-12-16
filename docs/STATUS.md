@@ -439,8 +439,10 @@ Decided by cody on 2026-11-04.
      and member-only Paxos acceptor verbs. Without `--tls-dir` every bind and dial is loopback only.
      **Slice S2 (merged #344, `ddc8632`, 2026-12-16):** the admin port and every dial to it (witness
      watcher, `--rejoin`, `--adopt-role` checks, slot-move driver, `snc_ctl move`), named `NAME@HOST:ADMIN` or
-     `node-<NodeID>` from the map; TLS failover and rejoin work, also under a handshake flood from unknown addresses, which still locks out operators at such addresses (design section 18). In TLS mode the client
-     channel stays off until S3. Delayed-first-byte and byte-stall stray cases stay UNRESOLVED (AFR-R-21).
+     `node-<NodeID>` from the map; TLS failover and rejoin work, also under a handshake flood from unknown addresses, which still locks out operators at such addresses (design section 18).
+     **Slice S3 (in review):** the client port and the C++ clients; TLS cost 0.93x throughput, 1.05x p99 on
+     loopback; under a ClientHello flood established clients still lose 0.77x / 3.1x p99 on the dev VM and the
+     whole-suite TLS run is not done (both UNRESOLVED, design section 19). Delayed-first-byte and byte-stall stray cases stay UNRESOLVED (AFR-R-21).
      **SNC-AFR-001 architecture foundation review, Phase 1 (approved, PR #138, [handoff](handoff/PR138_AFR001_Phase1_Codex_Approval.md); [AFR_001_INVENTORY.md](AFR_001_INVENTORY.md)):**
      read-only inventory and immediately critical findings; no code changed. audit-D1 to D4 are still open and
      audit-D2 and audit-D4 are wider than recorded (AFR-F-01: a damaged first record makes recovery delete the

@@ -2,7 +2,7 @@
 
 Status: **ACCEPTED, revision 6.** cody said yes on 2026-12-15 22:30 UTC to PA-1..PA-6 as recommended (section 15),
 with one-year leaf certificates, and to the OpenSSL policy of section 8; slice S1 is authorized (merged, PR #332).
-cody said yes to S2 on 2026-12-16 11:58 UTC; merged as #344 (section 18). cody said yes to S3 on 2026-12-16 20:38 UTC.
+cody said yes to S2 on 2026-12-16 11:58 UTC; merged as #344 (section 18). cody said yes to S3 on 2026-12-16 20:38 UTC (section 19, in review).
 
 Answers decision **AFR-D-07** (trust model, `docs/SNC_GUARANTEES.md` section 12) for the C++ reference and the
 Rust lane, and is the mechanism behind guarantees AFR-G-40, G-41, G-63 and G-64. Ruling AFR-R-21 depends on it.
@@ -754,3 +754,39 @@ What S2 adds to S1 and where it departs from the text above; the PR carries the 
   name refusals and four malformed `--rejoin` seeds with the data directory unchanged.
 - Not covered by S2: per-verb authorization (`PROMOTE` is open to any member or operator, section 11); kept admin
   connections in TLS mode; a moved slot holding objects over TLS (no TLS data client until S3).
+
+## 19. As built: slice S3
+
+What S3 adds and where it departs from the text above; the PR carries the test record.
+
+- Client port: `ConnSet` hands each accepted connection to a `tls::Acceptor` (channel `CLIENT`, `client` and
+  `operator`; a member certificate is refused) and registers it once the handshake thread hands it back; recv, send
+  and close go through `tls::recv`, `tls::send`, `tls::close`, and a connection is idle only when no ciphertext is
+  owed. In TLS mode `snc_server` opens the client port only when `--port` is given or the map names one, so a TLS
+  node without either opens no client listener (as in S1 and S2).
+- C++ clients: `net::dial` (client library, `ClusterClient`'s map fetch, `net_bench`, `snc_load`) checks that the
+  server is a member of the cluster, any name. `net_bench` and `snc_load` take `--tls-dir` and `--cluster-name`
+  together, with a client or operator certificate.
+- Found and fixed (M4): the handshake thread starts on the first accept, from shard 0, and inherited shard 0's CPU.
+  Under a ClientHello flood it took that CPU from the shard: established clients fell to about 0.2x throughput with
+  p99 about 10 ms. Threads `tls.cpp` starts now take the CPUs the process had at `tls::init`. C1 checks that only
+  the shard threads are pinned.
+- Cost, dev VM (4 vCPU; server on CPUs 0-1, `net_bench` on 2, script and flood on 3; 5 reps of 10 s, durable
+  deposits, depth 12; `bench/results/tls-cost-devvm-20261216`): TLS vs plain, medians, 67,310 vs 72,747 ops/s
+  (0.93x) and p99 270 vs 258 us (1.05x): within the section 9 limits. Under the flood (silent TCP and ClientHellos
+  from 127.0.0.2-9, about 9,000 connections/s), TLS vs plain under the same flood: 42,601 vs 55,045 ops/s (0.77x),
+  p99 1.77 vs 0.57 ms (3.1x); before the fix 0.18-0.31x and 24-40x. UNRESOLVED: the M4 limit is not met on this VM.
+  INF, not proven: the rest is the handshake crypto saturating CPU 3, shared with the flood generator; a CPU burner
+  alone on CPU 3 (openssl speed ecdsap256, no flood) moved plain p99 to 1.1-1.6 ms. Settling it needs a host with
+  spare cores (an R640 run needs cody's yes). kTLS not tried (separate yes).
+- Not covered by S3: the whole suite in TLS mode (13). The in-process tests run one identity per process, so a
+  test that is both client and server cannot run in TLS mode, and the process tests start their binaries without
+  TLS arguments; TLS variants cover replication, AFR-R-33, `test_tls` and the `test_port_auth*` profiles.
+  UNRESOLVED; proposed next: one launcher in the Python harness that adds per-role certificates to every process.
+- Tests: `tests/test_port_auth_client.py` C1 (client and operator over TLS on both shards; no certificate,
+  self-signed, other CA, other cluster, expired, two URIs, member, no ALPN, wrong ALPN and plain TCP get no byte;
+  handshakes off the shard CPUs), C2 (`net_bench` over TLS verifies; without `--tls-dir` it fails), C3 (`net_bench`
+  sends nothing to a server with an operator, client or other-cluster certificate), C4 (TLS pair with client ports:
+  `net_bench --session` survives SIGKILL of the primary, verified, term 1). `test_port_auth` A5 drops the `--port`
+  refusal.
+

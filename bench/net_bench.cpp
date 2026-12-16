@@ -8,7 +8,8 @@
 //   --route any       to a uniformly random shard (ownership-blind ingress)
 //   --misroute PCT    with --route owner: PCT% go to a random non-owner shard
 //
-// Usage: net_bench [--host H] [--port P] [--threads T] [--cpus 2,3]
+// Usage: net_bench [--host H] [--port P] [--tls-dir DIR --cluster-name NAME]
+//                  [--threads T] [--cpus 2,3]
 //                  [--objects N] [--seconds S] [--depth D] [--reads PCT]
 //                  [--route owner|any] [--misroute PCT] [--ids FILE]
 //
@@ -85,6 +86,7 @@
 #include "rate_schedule.h"
 #include "zipf.h"
 #include "snc/net.h"
+#include "snc/tls.h"
 #include "snc/types/account.h"
 
 using namespace snc;
@@ -101,6 +103,7 @@ u64 now_ns() {
 
 struct Args {
   std::string host = "127.0.0.1";
+  std::string tls_dir, cluster_name;
   u16 port = 7400;
   u16 threads = 1;
   std::vector<int> cpus;
@@ -788,6 +791,8 @@ Args parse(int argc, char** argv) {
     };
     if (k == "--host") a.host = val();
     else if (k == "--port") a.port = static_cast<u16>(std::atoi(val()));
+    else if (k == "--tls-dir") a.tls_dir = val();
+    else if (k == "--cluster-name") a.cluster_name = val();
     else if (k == "--threads") a.threads = static_cast<u16>(std::atoi(val()));
     else if (k == "--cpus") a.cpus = parse_cpus(val());
     else if (k == "--objects") a.objects = std::strtoull(val(), nullptr, 10);
@@ -864,6 +869,13 @@ Args parse(int argc, char** argv) {
     if (!a.rate || !a.probe_slo_ns) bad("--probe-pct needs --rate and --probe-slo-us");
     if (!given("--probe-grace-us")) a.probe_grace_ns = a.probe_slo_ns / 10;
     if (a.probe_slo_ns + a.probe_grace_ns >= a.drain_s * 1e9) bad("--probe-slo-us plus grace must be under --drain-s");
+  }
+  if (a.tls_dir.empty() != a.cluster_name.empty()) bad("--tls-dir and --cluster-name go together");
+  if (!a.tls_dir.empty()) {
+    if (const std::string why = tls::init(a.tls_dir, a.cluster_name, tls::CLIENT | tls::OPERATOR); !why.empty()) {
+      std::fprintf(stderr, "--tls-dir %s: %s\n", a.tls_dir.c_str(), why.c_str());
+      std::exit(2);
+    }
   }
   return a;
 }
