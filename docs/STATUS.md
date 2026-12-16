@@ -437,7 +437,7 @@ Decided by cody on 2026-11-04.
      rev 6, PA-1..PA-6 accepted by cody 2026-12-15). Slice S1 merged (PR #332):** mutual TLS 1.3 (static upstream
      OpenSSL 3.5.10 LTS) on replication, seed, node links and witness channels, with expected names on every dial
      and member-only Paxos acceptor verbs. Without `--tls-dir` every bind and dial is loopback only.
-     **Slice S2 (for review; authorized by cody 2026-12-16):** the admin port and every dial to it (witness
+     **Slice S2 (merged #344, `ddc8632`, 2026-12-16):** the admin port and every dial to it (witness
      watcher, `--rejoin`, `--adopt-role` checks, slot-move driver, `snc_ctl move`), named `NAME@HOST:ADMIN` or
      `node-<NodeID>` from the map; TLS failover and rejoin work, also under a handshake flood from unknown addresses, which still locks out operators at such addresses (design section 18). In TLS mode the client
      channel stays off until S3. Delayed-first-byte and byte-stall stray cases stay UNRESOLVED (AFR-R-21).

@@ -2,7 +2,7 @@
 
 Status: **ACCEPTED, revision 6.** cody said yes on 2026-12-15 22:30 UTC to PA-1..PA-6 as recommended (section 15),
 with one-year leaf certificates, and to the OpenSSL policy of section 8; slice S1 is authorized (merged, PR #332).
-cody said yes to S2 on 2026-12-16 11:58 UTC (section 18). S3 still needs cody's separate yes.
+cody said yes to S2 on 2026-12-16 11:58 UTC; merged as #344 (section 18). cody said yes to S3 on 2026-12-16 20:38 UTC.
 
 Answers decision **AFR-D-07** (trust model, `docs/SNC_GUARANTEES.md` section 12) for the C++ reference and the
 Rust lane, and is the mechanism behind guarantees AFR-G-40, G-41, G-63 and G-64. Ruling AFR-R-21 depends on it.
@@ -732,6 +732,10 @@ What S2 adds to S1 and where it departs from the text above; the PR carries the 
   (https://kubernetes.io/docs/concepts/cluster-administration/flow-control/); unauthenticated-connection caps as
   OpenSSH `MaxStartups` and `PerSourceMaxStartups` (sshd_config(5)). Ours keys the reservation on the configured
   address, because the role is only known after the handshake the flood blocks.
+  Limits kept at merge (Duet L1-L3): a flood from a peer's own source address (same host or NAT) lands in the
+  protected pool (in Duet's two 20 s runs it halved operator answers without a failover); `tls::expect` entries are
+  never removed, so an address once registered stays protected for the life of the process; and the operator
+  lockout above.
 - Found and fixed: the threads `tls.cpp` starts (the handshake thread and the expiry warning, the latter created in
   `tls::init` before `snc_server` blocks its signals) could take a process-directed `SIGUSR1` or `SIGTERM`. A
   `PROMOTE` (SIGUSR1 to the process) then ended the standby instead of promoting it. Both threads now start with
