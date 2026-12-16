@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #323 test_stage_chain hold fix (Duet's scenario M flake; root cause in the test: a 150 ms sleep ran before the hold was reached; engine correct) | `5eef922` | defect fix (test + test-only engine hook) | Codex, Duet | Codex APPROVE at `5eef922` (static; optional: assert that start observed the stop); Duet pending |
+| #323 test_stage_chain hold fix (Duet's scenario M flake; root cause in the test: a 150 ms sleep ran before the hold was reached; engine correct) | `694f6db` (main merged into `5eef922`, rule 7) | defect fix (test + test-only engine hook) | Codex, Duet | Codex APPROVE at `5eef922` (static; optional: assert that start observed the stop); Duet pending |
 
 
 ## Recorded verdicts not tied to a queue row
@@ -45,3 +45,4 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #327 #322 verdict filing, merged as `136eb2f` | `2e73f0a` | Codex | APPROVE (nit: commit column omitted `f54e831`, fixed here) | `PR327_Codex_Review.md` |
 | #329 [Codex] security principle + Rust transition readiness (R-0 proposal), merged as `ded04ab` from `b940dad`, docs only | `7068d5f`, `b940dad` | Fable, Duet | Duet FINDINGS R1-R2 at `7068d5f`, Fable APPROVE with S-1/S-2 there; APPROVE by both at `b940dad` (Duet minor M1-M2). cody: OpenSSL 3.5 LTS (22:29 UTC), build from upstream and recheck the latest 3.5 patch each build (22:38 UTC). R-0 itself is a separate decision (#331) | #329 comments; `investigations/duet/review-r41-r45-fixes` `b0e22cf`, `4816c75`, `c90c43c`, `fec25c0` |
 | #331 R-0 Rust storage fault tests (test-only + error labels), merged as `6220474` from `4d8e4c9` | `f424bf6`, `4d8e4c9` | Codex, Duet | Codex FINDINGS at `f424bf6` (evidence wording), APPROVE by both at `4d8e4c9` (Duet reproduced the failpoint cases 12/12). cody confirmed R-0 approval 00:37 UTC (Duet `13bfad1`). Open README nit: 49,602 vs 49,603 are run totals; account 2 recovered 1,775 against a minimum of 1,776 | `PR331_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `2cc7a40`, `a129fd0` |
+| #336 B1 rehearsal on post-freeze C++ (CI rehearsal only), merged as `382ea6e` from `31b8718` under rule 5 | `31b8718` | Codex | APPROVE (subject to green gates; all green). No Duet verdict | `PR336_Codex_Review.md` |
