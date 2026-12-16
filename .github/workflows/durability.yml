@@ -107,7 +107,7 @@ jobs:
         run: python3 tests/test_outbox_reconcile.py
       - name: B1 runner (fake loads)
         run: python3 tests/test_b1.py
-      - name: B1 rehearsal, SNC Profile A at both gated points (real identity, one bisection step each)
+      - name: B1 rehearsal, SNC Profile A at both gated points (real identity; after C++ changes it must refuse, then a stub; one bisection step each)
         run: python3 tests/b1_rehearse.py snc 0 && python3 tests/b1_rehearse.py snc 20
       - name: B2 recovery rehearsal, SNC Profile A (kill, restart, judge, settle bound, cleanup)
         run: python3 tests/b2_rehearse.py snc
