@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Diagnostic, not a judge: runs before restate.py check on a positive mark, on a disposable copy of the replayed
 store, so the check's own image is untouched. With the service down it waits for partition readiness (metrics: one
-active leader per partition, no unknown or nonzero applied-LSN lag; "ready": false means it timed out and the reads
-are not of a fully replayed store), reads every balance twice, and lists the
+active leader per partition, no unknown or nonzero applied-LSN lag; "ready": false means full replay was not
+confirmed before the timeout, not that replay was incomplete), reads every balance twice, and lists the
 invocations still pending. Accounts below what a probe read saw before the mark are printed with their pre-mark
 history (pre-service evidence). Then the service runs, pending invocations are delivered, and those accounts are read
 again (post-delivery evidence, printed separately). Always exits 0.

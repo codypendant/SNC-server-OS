@@ -22,7 +22,7 @@ if sys.argv[1] == "load":
     here = os.path.dirname(os.path.abspath(__file__))
     a = sys.argv
     print("LOAD affinity " + json.dumps({"load": sorted(os.sched_getaffinity(0)),
-                                         "resp_bench --cpus": a[a.index("--cpus") + 1] if "--cpus" in a else None}),
+                                         "resp_bench --cpus requested": a[a.index("--cpus") + 1] if "--cpus" in a else None}),
           flush=True)
     rc = subprocess.run([sys.executable, f"{here}/restate.py", *sys.argv[1:]]).returncode
     if rc:
