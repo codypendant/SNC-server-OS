@@ -68,3 +68,34 @@ Codex's two items are different from F1; neither review found the other's.
   `ha::expect`. The seed part is checked only for being non-empty, and it is used after the data
   directory may be renamed (snc_server.cpp rename at 1034, seed at 1042). Not run.
 Duet's verdict stays FINDINGS (F1). Both reviews ask for a corrected head before re-review.
+
+## Re-review at 5e4f78f6 (Fable's fix for Codex's two HOLD items)
+
+Checked `git ls-remote origin refs/pull/344/head` = 5e4f78f6787795dc8fe1574a6cb06c8001ec608f. One commit on e786873f:
+tools/admin_loop.h, tools/snc_server.cpp, tests, design doc.
+
+CONFIRMED by reading the diff:
+- Codex item 1 (plaintext admission unbounded) is fixed: every accepted socket is handed to `admit()` at once, so
+  in plaintext mode `kHalfMax` 256 (oldest evicted) bounds accepted sockets again. B5 covers it and passes here.
+- Codex item 2 (`--rejoin` seed unchecked before the rename): the seed is now parsed as host:port, its port is
+  checked as digits and <= 65535, the host must resolve, both names must be valid, and in TLS mode the seed gets an
+  `expect` entry too. All of this runs at argument parsing, before the data directory is touched.
+- `tests/test_port_auth_admin.py` at 5e4f78f6: B1-B5 ok in this container.
+
+F1 is NOT fixed (CONFIRMED, rerun): TLS mode still has 4 pending handshake slots and a 1 s handshake limit, so the
+flood that forced a false failover at e786873f does the same at 5e4f78f6, at the default --failover-ms 1000.
+Results: results/p45_admin_flood_5e4f78f6.txt.
+
+| mode (20 s, 8 source addresses) | operator HEALTH ok/miss | result |
+|---|---|---|
+| none (control) | 208/0 | no failover |
+| silent TCP, run 1 | 6/367 | FALSE FAILOVER (node-b term 1, node-a fenced; "primary silent for 1.02s") |
+| silent TCP, run 2 | 11/359 | FALSE FAILOVER ("primary silent for 1.02s") |
+| ClientHello then silence, runs 1 and 2 | 24/336, 19/347 | no failover in 20 s, operators still mostly locked out |
+
+The ClientHello flood did not force a failover in 2 runs at 1000 ms (at e786873f it did at 600 ms; it was not run at
+1000 ms there). Its connection rate is about a quarter of the silent flood's here, which may be why (inferred).
+
+Fable's list for 5e4f78f6 does not mention F1. Verdict at 5e4f78f6: FINDINGS. Codex's two items: fixed. F1: open.
+Duet asks that F1 be either fixed (e.g. witness HEALTH not competing for the 4 anonymous slots, a slot per source
+address, or a much shorter handshake limit) or recorded as a known S2 limit with the owner's decision before merge.

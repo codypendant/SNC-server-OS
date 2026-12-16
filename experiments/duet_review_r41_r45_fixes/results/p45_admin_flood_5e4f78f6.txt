@@ -1,0 +1,9 @@
+# p45 at 5e4f78f6 (PR #344 head, Codex HOLD fixes), this container, Release, OpenSSL 3.5.10, --failover-ms 1000 (default), 20 s each, flood from 127.0.0.2..9
+p45 failover_ms=1000 mode=none seconds=20.0 flood_conns=0 flood_err=0 op_health ok=208 miss=0 p50_s=0.0459 max_s=0.0509 | after: node-a role=p term=0; node-b role=s term=0 => no failover
+p45 failover_ms=1000 mode=idleN seconds=20.0 flood_conns=232928 flood_err=0 op_health ok=6 miss=367 p50_s=0.0475 max_s=0.051 | after: node-a role=f term=0; node-b role=p term=1 => FALSE FAILOVER
+  w3: t=7.55 group 0 failover: primary silent for 1.02s, standby promoted to term 1 in 0.084s
+p45 failover_ms=1000 mode=helloN seconds=20.0 flood_conns=53944 flood_err=0 op_health ok=24 miss=336 p50_s=0.0465 max_s=0.0522 | after: node-a role=p term=0; node-b role=s term=0 => no failover
+p45 failover_ms=1000 mode=idleN seconds=20.0 flood_conns=235336 flood_err=0 op_health ok=11 miss=359 p50_s=0.0482 max_s=0.0521 | after: node-a role=f term=0; node-b role=p term=1 => FALSE FAILOVER
+  w3: t=4.78 group 0 failover: primary silent for 1.02s, standby promoted to term 1 in 0.093s
+p45 failover_ms=1000 mode=helloN seconds=20.0 flood_conns=53904 flood_err=0 op_health ok=19 miss=347 p50_s=0.0454 max_s=0.0513 | after: node-a role=p term=0; node-b role=s term=0 => no failover
+# tests/test_port_auth_admin.py at 5e4f78f6: B1-B5 ok
