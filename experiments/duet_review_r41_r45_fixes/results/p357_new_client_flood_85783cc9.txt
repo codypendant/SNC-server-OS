@@ -1,0 +1,7 @@
+Build: PR #357 head 85783cc9 (merge of main into fdac497c), Release, OpenSSL 3.5.10, 4 vCPU container.
+Server 2 shards on CPUs 0,1; flood = bench/tls_cost.py's flood with the chosen sources, 2 threads; new clients = net_bench 0.5 s runs from 127.0.0.1 on CPU 2, 20 s.
+TLS,   no flood:                     attempts=21  ok=21
+TLS,   flood from 127.0.0.2-9:       attempts=191 ok=17   (174x "connect shard 0: TLS: connection closed")
+TLS,   flood from 127.0.0.2-9 again: attempts=178 ok=16
+TLS,   flood from 127.0.0.2 only:    attempts=16  ok=16
+plain, flood from 127.0.0.2-9:       attempts=21  ok=21
