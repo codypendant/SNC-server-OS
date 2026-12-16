@@ -22,7 +22,10 @@
 //      65535 is cleared.
 //   T16 AFR-R-38: a WAL directory entry other than s000..s255 is refused
 //      (it once reached stream 65535 or a second copy of a stream).
+//   T17 AFR-R-39: 32 GiB history, lease_authority and superblock files are
+//      refused without being read.
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -822,6 +825,40 @@ void t16_damaged_stream_names() {
   std::printf("T16: a WAL directory with a noncanonical stream name is refused before any write\n");
 }
 
+void t17_oversized_metadata() {
+  const std::string dir = fresh_dir("t17");
+  {
+    Engine eng(config(dir, true));
+    eng.start();
+    make_accounts(eng, 1);
+    eng.stop();
+  }
+  const u64 gen = read_superblock(dir)->generation;
+  const std::string sb_new = dir + (gen % 2 ? "/superblock.b" : "/superblock.a");
+  write_lease_authority(dir, 7);
+  for (const std::string& f : {dir + "/history", dir + "/lease_authority", sb_new}) {
+    CHECK_EQ(::truncate(f.c_str(), 32ll << 30), 0);
+  }
+  auto [code, err] = in_child(dir, [&] {
+    unsigned long pages = 0;  // headroom of 1 GiB over what the child already maps
+    FILE* f = std::fopen("/proc/self/statm", "r");
+    CHECK(f != nullptr && std::fscanf(f, "%lu", &pages) == 1);
+    std::fclose(f);
+    const rlim_t cap = pages * static_cast<rlim_t>(::sysconf(_SC_PAGESIZE)) + (1ull << 30);
+    const rlimit as{cap, cap};
+    CHECK_EQ(::setrlimit(RLIMIT_AS, &as), 0);
+    History h;
+    CHECK(read_history(dir, h) == HistoryRead::DAMAGED);
+    u64 a = 0;
+    CHECK(read_lease_authority(dir, a) == AuthorityRead::DAMAGED);
+    CHECK(read_superblock(dir)->generation == gen - 1);
+  });
+  if (code != 0) std::fprintf(stderr, "exit %d: %s\n", code, err.c_str());
+  CHECK_EQ(code, 0);
+  rm_rf(dir);
+  std::printf("T17: oversized history, lease_authority and superblock files are refused unread\n");
+}
+
 int main() {
   register_type();
   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
@@ -842,6 +879,7 @@ int main() {
   t13_group_endpoints();
   t15_most_streams();
   t16_damaged_stream_names();
+  t17_oversized_metadata();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }
