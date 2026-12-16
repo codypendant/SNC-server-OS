@@ -48,7 +48,7 @@ inline bool parse_members(const std::string& text, Members& out, std::vector<std
 inline std::string bind_members(const Members& ms, const std::vector<std::string>& names) {
   for (std::size_t i = 0; i < ms.size(); ++i) {
     const std::string name = i < names.size() ? names[i] : "";
-    for (std::size_t j = 0; j < i && tls::on(); ++j) {
+    for (std::size_t j = 0; j < i && tls::on() && !name.empty(); ++j) {
       if (names[j] == name) return "the member name " + name + " is given twice";
     }
     if (const std::string why = ha::expect(ms[i].first, ms[i].second, tls::Chan::WITNESS, name); !why.empty()) {
