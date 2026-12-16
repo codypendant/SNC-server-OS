@@ -100,7 +100,8 @@ SNC_CXX_SERVER=/path/to/snc_server cargo test --release --test differential -- -
   acknowledged create and deposit (`bench/durability/snc.py`'s judge), and the negative control must reject.
 - `rust/durability/c7.py` (same job, root): a client pipelines deposits while the WAL's storage fails. Each case
   runs unarmed as a control first. Afterwards the storage is restored and the server restarted, and every account
-  must hold between its acknowledged and its sent deposits. The cases (R-0 of `docs/RUST_TRANSITION_READINESS.md`)
+  must hold between its acknowledged and its sent deposits. The 13 cases added for R-0 also run an unarmed control
+  first. The cases (R-0 of `docs/RUST_TRANSITION_READINESS.md`)
   are:
   - `eio`, `enospc`, `rollover`: real kernel errors under load at the flush write and at segment creation.
   - `sync`: ext4 `data=journal` lets the write land in the page cache. Then the `error` target makes the flush's sync
@@ -144,7 +145,8 @@ lost nothing acknowledged.
   A lease whose only creates were refused leaves no record and can be minted again, but since M1 a refused create
   answers the null ID, so no ID a client saw is reissued (`tests/lease_reuse.rs`; `docs/AFR_LEASE_REUSE.md`,
   AFR-R-34). Replication, when it comes, needs L1 (section 7.4 there).
-- U-6. Every C7 path in `wal.rs` is now reached by a fault (R-0, above). The segment-creation steps are reached by
+- U-6. The R-0 cases above reach their C7 paths with a fault: sync after a successful write, the six segment-creation
+  steps at rollover and open, the sync of recovered segments, and a recovery read. The segment-creation steps are reached by
   failpoints, not by device faults. A flush whose write failed part way can leave records that recovery then finds
   (seen with ENOSPC: 103 unacknowledged deposits recovered, and 1 after a failed sync). They were never acknowledged,
   so this is within C7, but a client cannot tell them from lost ones.

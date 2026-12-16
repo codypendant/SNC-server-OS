@@ -361,7 +361,7 @@ def case(server, work, name, armed):
             stop(proc)
         else:
             proc.wait()
-        rec["recovered"] = sum(g or 0 for g in got) - START * ACCOUNTS
+        rec["recovered"] = None if None in got else sum(got) - START * ACCOUNTS
         bad = [(i, got[i], START + acked[i], START + sent[i]) for i in range(ACCOUNTS)
                if got[i] is None or not START + acked[i] <= got[i] <= START + sent[i]]
         rec["bad"] = bad[:3]

@@ -6,13 +6,13 @@ R-0 of `docs/RUST_TRANSITION_READINESS.md` (criteria at #329 `b940dad`, merged `
 Runner: GitHub-hosted `ubuntu-24.04` VM (the `rust.yml` job "rust shard under dm-log-writes"), root, loop device
 backed by a file in `/var/tmp/c7`, device-mapper on top where a case needs it. ext4 (`mkfs.ext4 -m 0 -N 64 -E
 nodiscard`, mke2fs 1.47.0), mounted `noatime` (`data=journal` for `sync`). rustc 1.100.1, strace 6.8. Every
-segment was opened with O_DIRECT (`direct_io true` in every row). Each case runs as an unarmed control and then
-armed. Afterwards the storage is restored (dm cases: linear table, `e2fsck -fy`, remount) and the server
+segment was opened with O_DIRECT (`direct_io true` in every row). 16 armed runs: the 13 R-0 cases each run an
+unarmed control first; the three earlier cases (`eio`, `enospc`, `rollover`) run armed only. Afterwards the storage is restored (dm cases: linear table, `e2fsck -fy`, remount) and the server
 restarted on it. Every account must then hold between its acknowledged and its sent deposits.
 
 ## Results
 
-Final head after the mutation revert: `c7-f2b8d2e.jsonl`, 29 of 29 runs PASS. Earlier full pass: `c7-f6adc94.jsonl`.
+Final head after the mutation revert: `c7-f2b8d2e.jsonl`, 29 of 29 runs PASS (16 armed, 13 controls). Earlier full pass: `c7-f6adc94.jsonl`.
 The table quotes `f6adc94`; the `f2b8d2e` rows match except where noted.
 
 | Case | Fault | Observed | Outcome |
@@ -34,15 +34,17 @@ on the restored dm device is a filesystem step, done by the harness in every dm 
 ## Negative check (mutations, reverted)
 
 A mutated engine ignores the sync error in `flush`, treats a read error as end of log, ignores recovered-segment
-sync errors, and ignores every segment-creation step's error. Every new armed case failed against it:
+sync errors, and ignores every segment-creation step's error. All 13 new armed cases failed against it. In the raw
+rows of a run whose restart was refused, `bad` lists accounts with no balance read (`null`), not measured deficits.
 
-- `sync`: the server kept going until the journal-aborted write failed. **One acknowledged deposit was lost.**
-- `header-write-run`: the restart refused the headerless segment (`bad segment header`), and **3 accounts were below
-  their acknowledged balance**. The other rollover cases aborted later with the wrong message (ENOSPC).
+- `sync`: the server kept going until the journal-aborted write failed. **One acknowledged deposit was lost**
+  (an account recovered 49602 against 49603 acknowledged). This is the only mutation that measured a deficit.
+- `header-write-run`: the restart refused the headerless segment (`bad segment header`), so no balance could be read.
+  The other rollover cases aborted later with the wrong message (ENOSPC).
 - The open cases served instead of refusing.
 - `recovered-sync`: the open failed later, at the superblock write, with the wrong exit.
-- `read`: the mutated server served from a log cut at the unreadable segment and replaced segment 1. **3 accounts
-  were below their acknowledged balance**, and the next restart refused the log (`starts at LSN 248545`).
+- `read`: the mutated server served from a log cut at the unreadable segment and replaced segment 1. The next restart
+  refused the log (`starts at LSN 248545`), so no balance could be read.
 - Leftover cases: with only the leftover handling mutated, removal failure fell through to `File exists` and the
   ignored directory sync served. Both FAIL (run locally on loop devices).
 
