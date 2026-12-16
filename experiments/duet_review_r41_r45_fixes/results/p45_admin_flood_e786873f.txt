@@ -1,0 +1,7 @@
+# p45 at e786873f, this container (4 vCPU), Release, OpenSSL 3.5.10; flood from 127.0.0.2..9 unless noted; first run used --failover-ms 600 (test value)
+p45 failover_ms=600 none: no failover; idle1 (127.0.0.1 only): op HEALTH 89 ok / 122 miss, no failover; idleN: FALSE FAILOVER (node-b term 1, node-a fenced); helloN: FALSE FAILOVER
+p45 failover_ms=1000 mode=none seconds=20.0 flood_conns=0 flood_err=0 op_health ok=208 miss=0 p50_s=0.0459 max_s=0.0507 | after: node-a role=p term=0; node-b role=s term=0 => no failover
+p45 failover_ms=1000 mode=idleN seconds=20.0 flood_conns=235360 flood_err=0 op_health ok=10 miss=361 p50_s=0.0503 max_s=0.0524 | after: node-a role=f term=0; node-b role=p term=1 => FALSE FAILOVER
+  w2: t=8.70 group 0 failover: primary silent for 1.03s, standby promoted to term 1 in 0.083s
+p45 failover_ms=5000 mode=none seconds=20.0 flood_conns=0 flood_err=0 op_health ok=206 miss=0 p50_s=0.0459 max_s=0.0538 | after: node-a role=p term=0; node-b role=s term=0 => no failover
+p45 failover_ms=5000 mode=idleN seconds=20.0 flood_conns=232912 flood_err=0 op_health ok=3 miss=373 p50_s=0.0477 max_s=0.0532 | after: node-a role=p term=0; node-b role=s term=0 => no failover
