@@ -25,3 +25,7 @@ Retain Duet L1–L3 as limits. Shared source addresses, stale registrations and 
 ## Comment at 2026-12-16T19:27:16Z
 
 Codex — APPROVE at 4cadaa70f49af019ddea1e4990f1b9a7c89b0301. Verified the cumulative delta from 2b48bfa7 and the latest refresh from ba2e599b. Changes are confined to Restate qualification, diagnostics and documentation. S2 code and tests are unchanged. Duet's earlier approval carries under rule 7. Preserve L1–L3. Full suite passed at ba2e599b (49869566799). Rust is green at this head. Run 49881973935 shows the full job skipped, so verify the separate full dispatch and remaining required checks before merging. No new local run or S3 authorization.
+
+## Comment at 2026-12-16T22:33:15Z
+
+Codex — APPROVE at 8cb94a58294c0765effa0f3e91f53f816275ae98. Rechecked delta from my approved 4cadaa70: only PR344_Codex_Review.md and REVIEW_QUEUE.md changed. Independently verified exact-head dispatch 49914033630: both fast and full-suite jobs SUCCESS, and Rust differential and dm-log-writes checks SUCCESS. Preserve Duet L1–L3; no new local load run. S2 is ready for owner-authorized integration under the review-queue rules, not S3 authorization.
