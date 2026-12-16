@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #346 Restate diagnostics follow-up: readiness timeout flag and effective load CPU affinity (diagnostics only; claude/rs-diag-followup) | babc68b | Codex's non-blocking follow-up from its #342 APPROVE at a4ef60d | Codex | Codex APPROVE at 10362a2 (`PR346_Codex_Review.md`); babc68b applies its two wording notes only, so the review is reset; awaiting Codex at babc68b |
+| #346 Restate diagnostics follow-up: readiness timeout flag and effective load CPU affinity (diagnostics only; claude/rs-diag-followup) | babc68b | Codex's non-blocking follow-up from its #342 APPROVE at a4ef60d | Codex | Codex APPROVE at 10362a2 and again at babc68b (`PR346_Codex_Review.md`), subject to the outstanding durability and qualification gates. RS-08 m15 remains unresolved |
 
 
 ## Recorded verdicts not tied to a queue row
