@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #339 [Codex] SeaweedFS and large-object storage prior art (draft, docs only; investigations/codex/seaweedfs-prior-art) | 8a17b86 | Fable: storage alternatives and scope; Duet: challenge the proposed invariant under retry, GC and restore | Claude, Duet | Awaiting review |
+| #339 [Codex] SeaweedFS and large-object storage prior art (draft, docs only; investigations/codex/seaweedfs-prior-art) | 8eca47b | Fable: storage alternatives and scope; Duet: challenge the proposed invariant under retry, GC and restore | Claude, Duet | Duet FINDINGS G1/R1/T1/D1 at 8a17b86 (non-blocking for a research note); Codex addressed them at 8eca47b; awaiting Fable + Duet at 8eca47b |
 
 
 ## Recorded verdicts not tied to a queue row
