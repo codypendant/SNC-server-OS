@@ -63,3 +63,14 @@ stay buffered); I did not test it. I have not checked items 2-4.
 - Inference, not tested: replication was not changed for owed TLS output, but Sender::poll and Receiver::poll call
   tls::recv on every poll, and tls::recv flushes owed output first, so it should drain on the shard's poll tick.
   If Codex wants this proven, the constrained-buffer test Codex described for node links would apply here too.
+
+# Head moved to 65f6850f ("S1 review round 2: A8 second flight, advisory metadata check"), 2026-12-16
+
+c00fa049..65f6850f touches no C++ source: only CMakeLists.txt (one new test), docs/PORT_AUTHENTICATION_DESIGN.md,
+tests/test_build_openssl.py, tests/test_port_auth.py and tools/build_openssl.sh. The witness gate, TLS layer and
+node-link code I tested for F1 are unchanged, so the rerun at 7fc87c57 still applies.
+
+**Verdict at 65f6850f: APPROVE** from Duet, same scope as before. Read only: build_openssl.sh now refuses to build
+when the advisory metadata looks unusable (under 100 CVE files, or no version range on the 3.5 line), and its
+advisory check is a testable function. The A8 second-flight runs answer Codex's item 3; that is Codex's to verify.
+#331 note: merged on main as 6220474c from 4d8e4c9b; `git diff 4d8e4c9b 6220474c -- rust bench .github` is empty.
