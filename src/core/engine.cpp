@@ -1047,6 +1047,7 @@ void Engine::recover() {
     recovery_.fresh = true;
   }
   sb_ = *sb;
+  list_streams(dir);  // a damaged wal/ is refused before anything is written (AFR-R-38)
   // L1-E: the authority a primary's handshake or seed verified here, the
   // only evidence that lets a standby's directory become a primary's.
   u64 verified = 0;

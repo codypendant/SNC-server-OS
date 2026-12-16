@@ -170,7 +170,12 @@ std::vector<std::string> list_dir(const std::string& path) {
 std::vector<u16> list_streams(const std::string& d) {
   std::vector<u16> out;
   for (const auto& n : list_dir(d + "/wal")) {
-    if (n.size() == 4 && n[0] == 's') out.push_back(static_cast<u16>(std::atoi(n.c_str() + 1)));
+    unsigned s = n.size() == 4 && n[0] == 's' ? 0 : kMaxShards;
+    for (std::size_t i = 1; i < n.size() && s < kMaxShards; ++i) {
+      s = n[i] >= '0' && n[i] <= '9' ? s * 10 + static_cast<unsigned>(n[i] - '0') : kMaxShards;
+    }
+    if (s >= kMaxShards) storage_fatal("unknown entry in WAL directory: " + n);
+    out.push_back(static_cast<u16>(s));
   }
   return out;
 }

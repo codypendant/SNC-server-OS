@@ -581,7 +581,9 @@ Decided by cody on 2026-11-04.
   step for review.
 - **Outside review "Claude Duet" (2026-12-14):** two claimed C++ defects, both reproduced with real processes.
   AFR-R-37 (a history file with 65536 streams hangs startup, low) is fixed (#280, Codex approved, with
-  regressions T15/T16). AFR-R-36 (index lookups answer from undurable writes) is recorded separately.
+  regression T15). AFR-R-36 (index lookups answer from undurable writes) is recorded separately. Its QA
+  found AFR-R-38: noncanonical `wal/` names (`s-01`, `s+00`) were parsed with `atoi`; startup now refuses
+  any entry other than `s000`..`s255` before writing anything (test_afr_r33 T16, for review).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
