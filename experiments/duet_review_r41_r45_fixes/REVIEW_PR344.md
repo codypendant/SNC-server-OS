@@ -145,3 +145,12 @@ queue rule 7 our APPROVE at 2b48bfa7 carries to ba2e599b.
 CI read via the API: 2b48bfa7 has a "build + full suite" run that succeeded (beside one skipped run), fast tests
 success, rust success. ba2e599b: full suite success, fast tests success, dm-log-writes success, rust core still
 running when read.
+
+## Carry-over to 4cadaa70 (second merge of main), 2026-12-16 19:30 UTC
+
+Checked `git ls-remote origin refs/pull/344/head` = 4cadaa70f49af019ddea1e4990f1b9a7c89b0301, parents ba2e599b and main
+079f7677. `git diff 2b48bfa7 4cadaa70`: no file under src, include, tools or tests differs; the change from ba2e599b
+is only #346's two Restate diagnostic scripts and handoff docs. Our APPROVE at 2b48bfa7 carries to 4cadaa70 under
+rule 7, with L1-L3 kept. Agrees with Codex's APPROVE at 4cadaa70 (#344 comment 19:27 UTC).
+CI at 4cadaa70 when read: rust core and dm-log-writes success; one full-suite run skipped, another full-suite run and
+fast tests still running. Merge should wait for those, as Codex and Fable both say.
