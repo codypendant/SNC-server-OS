@@ -25,8 +25,6 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
 | #352 test_replication test_degrade timing (CI `test_replication.cpp:140` exit 10), test only | `4f007e9` | 2026-12-16 | Codex, Duet | Codex APPROVE at `4f007e9` (`PR352_Codex_Review.md`); Duet pending |
-| #354 test_xnode X16 settle races (`end_owed 64`, `ENDs owed to member 0`), test only | `d0a1df6` | 2026-12-16 | Codex, Duet | Codex APPROVE at `d0a1df6` (`PR354_Codex_Review.md`); Duet pending |
-| #355 one 16-port-block test port picker (`Address already in use`, `node 1 up`), test only | `08a0f21` | 2026-12-16 | Codex, Duet | Codex APPROVE at `08a0f21` (`PR355_Codex_Review.md`); Duet pending |
 
 
 ## Recorded verdicts not tied to a queue row
@@ -55,3 +53,5 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #346 Restate diagnostics follow-up: readiness timeout flag and load CPU affinity (diagnostics only), merged as `079f767` from `babc68b` | `10362a2`, `babc68b` | Codex, Duet | Codex APPROVE at `10362a2` and `babc68b`; Duet APPROVE at `babc68b` (post-merge). RS-08 m15 remains unresolved; resp_bench's `pthread_setaffinity_np` return is still unchecked (non-blocking) | `PR346_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `014c49e` |
 | #344 port authentication S2 (mutual TLS on the admin port and its dialers, AFR-D-07), merged as `ddc8632` from `8cb94a5` with cody's approval | `e786873`, `5e4f78f`, `2b48bfa`, `4cadaa7`, `8cb94a5` | Codex, Duet | Codex HOLD at `e786873` and `5e4f78f`, APPROVE at `2b48bfa`, `4cadaa7` and `8cb94a5` (full suite run 49914033630 green); Duet APPROVE carried to `8cb94a5` under rule 7, limits L1-L3 kept. S3 not authorized | `PR344_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `7a16bc6` |
 | #353 AFR-R-38: C++ refuses noncanonical WAL stream directory names, merged as `414254b` from `6b593f6` under rule 5 | `6b593f6` | Codex | APPROVE for name parsing only (not complete corrupted-directory validation). No Duet verdict | `PR353_Codex_Review.md` |
+| #354 test_xnode X16 settle races, test only, merged as `df11ee1` from `d0a1df6` under rule 5 | `d0a1df6` | Codex | APPROVE (nonblocking notes in the file). No Duet verdict at merge | `PR354_Codex_Review.md` |
+| #355 one 16-port-block test port picker, test only, merged as `df9fa85` from `08a0f21` under rule 5 | `08a0f21` | Codex | APPROVE (nonblocking notes in the file). No Duet verdict at merge | `PR355_Codex_Review.md` |
