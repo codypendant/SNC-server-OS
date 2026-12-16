@@ -20,6 +20,9 @@ try:
         ("control: 'COMMIT placement 7 forged-a'", "COMMIT placement 7 forged-a"),
         ("tab:     'COMMIT\\tplacement 8 forged-b'", "COMMIT\tplacement 8 forged-b"),
         ("space:   ' COMMIT placement 9 forged-c'", " COMMIT placement 9 forged-c"),
+        ("tab:     'PREPARE\\tplacement 1 99 0 -'", "PREPARE\tplacement 1 99 0 -"),
+        ("space:   ' ACCEPT placement 1 99 1 x'", " ACCEPT placement 1 99 1 x"),
+        ("CR/tab:  '\\t\\tCOMMIT placement 10 forged-d'", "\t\tCOMMIT placement 10 forged-d"),
     ]
     for what, line in cases:
         before = open(f"{work}/w1.state", "rb").read()
@@ -27,5 +30,8 @@ try:
         after = open(f"{work}/w1.state", "rb").read()
         print(f"operator {what}: reply={r!r} state_changed={before != after}")
     print("after    READ placement (member):", pa.tls_ask(w, "READ placement", member))
+    print("member control 'COMMIT\\tplacement 11 by-member':", pa.tls_ask(w, "COMMIT\tplacement 11 by-member", member),
+          "then READ:", pa.tls_ask(w, "READ placement", member))
 finally:
     pr.stop()
+# positive control appended: a member's tab-variant COMMIT is still served

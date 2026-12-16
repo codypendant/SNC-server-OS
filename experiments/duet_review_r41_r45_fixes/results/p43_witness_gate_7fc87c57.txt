@@ -1,0 +1,10 @@
+# PR #332 at 7fc87c57 (head c00fa049 is queue-only), OpenSSL 3.5.10 static, Release, 2026-12-16
+before   READ placement (member): STATE 0 -
+operator control: 'COMMIT placement 7 forged-a': reply=None state_changed=False
+operator tab:     'COMMIT\tplacement 8 forged-b': reply=None state_changed=False
+operator space:   ' COMMIT placement 9 forged-c': reply=None state_changed=False
+operator tab:     'PREPARE\tplacement 1 99 0 -': reply=None state_changed=False
+operator space:   ' ACCEPT placement 1 99 1 x': reply=None state_changed=False
+operator CR/tab:  '\t\tCOMMIT placement 10 forged-d': reply=None state_changed=False
+after    READ placement (member): STATE 0 -
+member control 'COMMIT\tplacement 11 by-member': OK then READ: STATE 11 by-member

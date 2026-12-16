@@ -47,3 +47,19 @@ Codex raised four items: hidden TLS output on node links, conflicting expected n
 eviction evidence, and the OpenSSL build-check evidence. None of them is F1, and F1 is not among them. I agree with
 Codex's item 1 from my own reading of tls.cpp send()/flush() (send reports the plaintext accepted while ciphertext can
 stay buffered); I did not test it. I have not checked items 2-4.
+
+# Re-review at head c00fa049 (code 7fc87c57, "S1 review fixes: Duet F1, Codex 1-4"), 2026-12-16
+
+**Verdict at c00fa049: APPROVE** from Duet, for F1 and the areas I read. Codex's items 1-4 are Codex's to verify.
+
+- F1 fixed, CONFIRMED by rerun (results/p43_witness_gate_7fc87c57.txt): serve() now tokenizes once and gates on the
+  same `verb` the dispatcher uses. Operator certificate, every variant closed unanswered with the state file unchanged:
+  plain, tab after COMMIT, leading space, two leading tabs, tab after PREPARE, leading space before ACCEPT. Positive
+  control: a member's tab-variant COMMIT is still served (`OK`, then READ shows it), so the probe can see a success.
+- tests/test_port_auth.py A2 now sends tab, space and mixed-whitespace forms from the operator and a member control.
+- Read only (not run): `tls::expect` now refuses one endpoint with two bindings and one name at two addresses on the
+  same channel; control.h and snc_witness --peers exit on that refusal. `tls::pending`/`tls::flush` added; node links
+  flush owed output on each poll for outbound and inbound, and `ha::write_all` waits for owed output.
+- Inference, not tested: replication was not changed for owed TLS output, but Sender::poll and Receiver::poll call
+  tls::recv on every poll, and tls::recv flushes owed output first, so it should drain on the shard's poll tick.
+  If Codex wants this proven, the constrained-buffer test Codex described for node links would apply here too.
