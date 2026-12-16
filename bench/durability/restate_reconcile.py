@@ -3,16 +3,36 @@
 Starts restate-server and the service on $DLW_MNT/restate, waits until no invocation is pending, reads every
 balance, and checks each account against START plus its applied changes ('a'), within its changes in doubt
 ('d': answered in doubt, or sent and never answered, which resp_bench logs as pending). Prints one JSON line.
+Per-account bounds allow one-sided effects of a transfer in doubt, so a pass is consistent with no loss, not proof.
   restate_reconcile.py RESTATE_DIR ACKS START_BALANCE
+  restate_reconcile.py load RESTATE_DIR RESP_BENCH ACKS ARG...   restate.py load; when it fails, reconcile a
+      disposable copy of its store (the load's own store is left as it was), then exit with the load's code
 """
 import json
 import os
+import shutil
+import subprocess
 import sys
 from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import restate  # noqa: E402
 
+if sys.argv[1] == "load":
+    here = os.path.dirname(os.path.abspath(__file__))
+    rc = subprocess.run([sys.executable, f"{here}/restate.py", *sys.argv[1:]]).returncode
+    if rc:
+        mnt, args = os.environ["DLW_MNT"], sys.argv[2:]
+        copy = mnt.rstrip("/") + "-reconcile"
+        shutil.rmtree(copy, ignore_errors=True)
+        os.makedirs(f"{copy}/mnt")
+        try:
+            subprocess.run(["cp", "-a", f"{mnt}/restate", f"{copy}/mnt/"], check=True)
+            start = args[args.index("--start-balance") + 1] if "--start-balance" in args else "0"
+            subprocess.run([sys.executable, __file__, args[0], args[2], start], env=dict(os.environ, DLW_MNT=f"{copy}/mnt"))
+        finally:
+            shutil.rmtree(copy, ignore_errors=True)
+    sys.exit(rc)
 rdir, acks, start = sys.argv[1], sys.argv[2], int(sys.argv[3])
 want, down, up, kinds, ids = Counter(), Counter(), Counter(), Counter(), set()
 pending_dep = 0
