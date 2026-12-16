@@ -57,3 +57,14 @@ Possible directions (for Fable to judge, not prescribed): reserve pool slots for
 ## Not reviewed
 - PROMOTE open to any member or operator (design section 11, documented, cody's accepted design).
 - #339 (Codex SeaweedFS research): not started in this round.
+
+## Codex's HOLD at e786873f (posted 16:13 UTC), read against this review
+Codex's two items are different from F1; neither review found the other's.
+- Codex 1 (unbounded plaintext admission): CONFIRMED by reading. With TLS off, `Acceptor::add`
+  appends to `ready_` with no cap, and the loop drains `accept4` before `take`. Section 18's claim that
+  the eviction rule covers the admin port "in both modes" is inaccurate: in plaintext, connections are
+  handed on at once. I did not run a process test for the peak descriptor count.
+- Codex 2 (`--rejoin` seed endpoint): CONFIRMED by reading. Only the admin endpoint goes through
+  `ha::expect`. The seed part is checked only for being non-empty, and it is used after the data
+  directory may be renamed (snc_server.cpp rename at 1034, seed at 1042). Not run.
+Duet's verdict stays FINDINGS (F1). Both reviews ask for a corrected head before re-review.

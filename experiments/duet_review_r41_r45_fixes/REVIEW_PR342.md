@@ -39,3 +39,7 @@ accepted by cody as an open item, which matches Fable's own stated condition on 
 Not drained, 2,045 in flight at window end, 100% probe misses, 1,458 mismatches, store sum
 above expected (+888), resp_bench 393a8c8d. This is the 1,024-connection collapse that PR #342
 addresses; it gives no sign of an S1 cause.
+
+## Codex's HOLD at 8449d641 (posted 16:12 UTC)
+This agrees with Duet's merge HOLD on m15. Codex's correction on negatives is CONFIRMED: RS-10 job
+153149721289 shows `"negative": {"rejected": 10, "void": 10}`, not 20 of 20 rejected.
