@@ -10,7 +10,10 @@ segment was opened with O_DIRECT (`direct_io true` in every row). Each case runs
 armed. Afterwards the storage is restored (dm cases: linear table, `e2fsck -fy`, remount) and the server
 restarted on it. Every account must then hold between its acknowledged and its sent deposits.
 
-## Results (`c7-<sha>.jsonl`, one line per run)
+## Results
+
+Final head after the mutation revert: `c7-f2b8d2e.jsonl`, 29 of 29 runs PASS. Earlier full pass: `c7-f6adc94.jsonl`.
+The table quotes `f6adc94`; the `f2b8d2e` rows match except where noted.
 
 | Case | Fault | Observed | Outcome |
 | --- | --- | --- | --- |
@@ -22,8 +25,8 @@ restarted on it. Every account must then hold between its acknowledged and its s
 | read | dm `error` over the oldest segment's first record block, caches dropped | `read(4<…/0000000000000001.wal>, …, 67104768) = -1 EIO` | exit 1 `open: Io(… "reading …wal: Input/output error")` (not `Corrupt`), never listened, data files unchanged; 0 acked lost |
 | eio, enospc, rollover | as before | | unchanged, PASS |
 
-Note: in one earlier run (`10f3532`) the failed sync returned EROFS instead of EIO, because the journal had already
-aborted. The oracle accepts EIO or EROFS for the syncs, and only EIO for the read.
+Note: in `10f3532` and in the final run `f2b8d2e` the failed sync returned EROFS instead of EIO (the journal had
+aborted inside the same commit), and the final run recovered no unacknowledged deposit. The oracle accepts EIO or EROFS for the syncs, and only EIO for the read.
 
 No case needed any manual SNC recovery. The clean restart served on the restored storage every time. `e2fsck -fy`
 on the restored dm device is a filesystem step, done by the harness in every dm case.
