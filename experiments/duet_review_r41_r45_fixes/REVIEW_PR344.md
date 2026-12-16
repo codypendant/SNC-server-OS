@@ -154,3 +154,12 @@ is only #346's two Restate diagnostic scripts and handoff docs. Our APPROVE at 2
 rule 7, with L1-L3 kept. Agrees with Codex's APPROVE at 4cadaa70 (#344 comment 19:27 UTC).
 CI at 4cadaa70 when read: rust core and dm-log-writes success; one full-suite run skipped, another full-suite run and
 fast tests still running. Merge should wait for those, as Codex and Fable both say.
+
+## Carry-over to 8cb94a58 (third merge of main), 2026-12-16 20:35 UTC
+
+Checked `git ls-remote origin refs/pull/344/head` = 8cb94a58294c0765effa0f3e91f53f816275ae98. `git diff 4cadaa70 8cb94a58`
+touches only docs/handoff/PR344_Codex_Review.md and docs/handoff/REVIEW_QUEUE.md. APPROVE carries (rule 7).
+Full suite at 4cadaa70, run 49881972384: attempt 1 failed 1 of 82 on test_index_wire with
+"bind 127.0.0.1:21806: Address already in use"; attempt 2 succeeded. test_async_failover.free_ports picks a random
+port in 20000-31999 and probes it before handing it out, so a port taken in between fits the error (inferred; not
+reproduced). Not S2 code. CI on 8cb94a58 was still queued when read.
