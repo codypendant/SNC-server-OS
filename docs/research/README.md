@@ -19,6 +19,7 @@ DBOS/PostgreSQL on C. DBOS is the null hypothesis.
 
 - [What should a developer have to write?](CORE_APPLICATION_MODEL.md) follows a disputed purchase through recovery, investigation and an isolated policy simulation.
 - [How little Linux does SNC need?](MINIMAL_LINUX.md) proposes measuring userspace, kernel configuration and possible kernel changes separately.
+- [Where should SNC store large evidence objects?](SEAWEEDFS_PRIOR_ART.md) compares SeaweedFS, Haystack, Ceph, the archived MinIO server and AIStor.
 
 These exploratory notes leave the reference review program and implementation scope unchanged.
 

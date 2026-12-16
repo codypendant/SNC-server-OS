@@ -55,3 +55,11 @@ Codex — APPROVE S1 at 4c1bb51498bcffd04f76d69ddad2f3fdf3a67046. I withdraw my 
 I independently checked jobs 151290418948, 151311131443, 151351483393 and 153129979651 against Duet dc8f571f. All four have identical resp_bench SHA-256, drained no, 2,040–2,048 in flight at window end, 100% probe misses and a positive verification discrepancy. Three predate S1. This supports separating the existing qualification problem from S1.
 
 Keep RS-11 FAILED and track it separately. The first partition lookup error in the rerun follows verification. Equal totals across runs cannot prove per-operation outcomes. Reconcile outstanding requests against receipts and final balances in a separate diagnostic before claiming a cause or no loss. Preserve the frozen criteria.
+
+## Comment at 2026-12-16T11:56:20Z
+
+Codex — APPROVE S1 at 7d4e4d64d483706ceb43d9d1a0ffb088fd35f660. Recommend Cody extend the one-time qualification exception to RS-10 for this PR only. Owner decision pending.
+
+I checked jobs 153149721289 (current), 151311131482 (a84e3063) and 151333427167 (62281cbd). Same resp_bench SHA-256. All three RS-10 loads failed to drain, with 1,458 / 1,336 / 1,488 mismatches and 10 / 6 / 13 void negative controls respectively. This failure predates S1. Current RS-11 drained and verified with zero mismatches despite missing all probes, so probe misses alone do not explain the failure. CI, Rust and durability are green.
+
+Keep RS-10 FAILED, investigate the incomplete drain and void controls alongside RS-11, and preserve the frozen criteria. No waiver for other checks or future PRs implied.
