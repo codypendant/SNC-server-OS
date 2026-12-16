@@ -28,6 +28,7 @@ import threading
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from witness_state import first_start  # noqa: E402
+from ports import free_ports  # noqa: E402
 
 UUID = "ab" * 16
 
@@ -104,26 +105,6 @@ def make_ready(port, uuid, term=0, group=None):
     r = ask(port, f"READY {uuid} {term}{g} after={n}")
     assert r == f"OK v={n + 1}", (n, r)
     return n + 1
-
-
-def free_ports(n):
-    """n ports free to bind now, below the ephemeral range (32768 up), where
-    the kernel would also hand them to outgoing connections."""
-    ports = []
-    rnd = random.Random(os.getpid() * 7919 + time.time_ns())
-    while len(ports) < n:
-        p = rnd.randrange(20000, 32000)
-        if p in ports:
-            continue
-        s = socket.socket()
-        try:
-            s.bind(("127.0.0.1", p))
-            ports.append(p)
-        except OSError:
-            pass
-        finally:
-            s.close()
-    return ports
 
 
 def state_of(path, machine="ha/0"):

@@ -26,7 +26,6 @@ change the assertions with it.
 Usage: test_async_failover.py BUILD_DIR
 """
 import os
-import random
 import struct
 import re
 import shutil
@@ -40,28 +39,10 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from witness_state import authority_id  # noqa: E402
+from ports import free_ports  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 UUID = "a5" * 16
-
-
-def free_ports(n):
-    """n distinct ports free to bind now, below the ephemeral range."""
-    ports = []
-    rnd = random.Random(os.getpid() * 7919 + time.time_ns())
-    while len(ports) < n:
-        p = rnd.randrange(20000, 32000)
-        if p in ports:
-            continue
-        s = socket.socket()
-        try:
-            s.bind(("127.0.0.1", p))
-            ports.append(p)
-        except OSError:
-            pass
-        finally:
-            s.close()
-    return ports
 
 
 def wait_port(port, timeout=60):

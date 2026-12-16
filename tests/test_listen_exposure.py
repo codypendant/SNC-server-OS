@@ -56,27 +56,11 @@ import tempfile
 import time
 
 import witness_state
+from ports import free_ports
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SERVER = os.path.join(BUILD, "snc_server")
 WITNESS = os.path.join(BUILD, "snc_witness")
-
-
-def free_ports(n, span=1):
-    """A run of n*span free ports below the ephemeral range."""
-    want = n * span
-    for base in range(20000 + (os.getpid() % 400) * 25, 32000, 41):
-        try:
-            for i in range(want):
-                s = socket.socket()
-                try:
-                    s.bind(("0.0.0.0", base + i))
-                finally:
-                    s.close()
-            return [base + i * span for i in range(n)]
-        except OSError:
-            continue
-    raise RuntimeError("no free port run")
 
 
 def listening():

@@ -16,7 +16,6 @@ standby. Checked:
 Usage: test_control.py BUILD_DIR
 """
 import os
-import random
 import shutil
 import signal
 import socket
@@ -26,31 +25,7 @@ import tempfile
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from witness_state import authority_id, first_start  # noqa: E402
-
-
-def free_ports(n, span=1):
-    """n bases, each with `span` consecutive ports free to bind now, below
-    the ephemeral range (32768 up), and not overlapping."""
-    bases, taken = [], set()
-    rnd = random.Random(os.getpid() * 7919 + time.time_ns())
-    while len(bases) < n:
-        b = rnd.randrange(20000, 32000 - span)
-        if any(b + k in taken for k in range(span)):
-            continue
-        socks = []
-        try:
-            for k in range(span):
-                s = socket.socket()
-                socks.append(s)
-                s.bind(("127.0.0.1", b + k))
-            bases.append(b)
-            taken.update(b + k for k in range(span))
-        except OSError:
-            pass
-        finally:
-            for s in socks:
-                s.close()
-    return bases
+from ports import free_ports  # noqa: E402
 
 
 def ask(port, line, timeout=3):
