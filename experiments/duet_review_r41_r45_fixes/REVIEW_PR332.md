@@ -80,3 +80,39 @@ advisory check is a testable function. The A8 second-flight runs answer Codex's 
 `git diff $(git merge-base main 65f6850f) 65f6850f` with `git diff 382ea6ed 4c1bb514`:
 they differ only in index hashes and hunk offsets. CONFIRMED: the PR's content is
 unchanged, so the APPROVE at 65f6850f (d0a02416) carries to 4c1bb514 under queue rule 7.
+
+## RS-11 qualification failure at 4c1bb514 (Dec 16, 04:10 UTC)
+Head is still 4c1bb514; nothing new was pushed. The open question is whether the red
+`restate (RS-11)` job (attempts 1 and 2) points at S1. Evidence: job logs fetched with
+`gh api .../actions/jobs/<id>/logs`, extracts in results/rs11_ci/.
+
+**Verdict: APPROVE of the S1 code stands at 4c1bb514. RS-11 shows no sign of an S1 cause.
+Whether a red RS-11 may block or be waived is cody's call (queue rule 5).**
+
+CONFIRMED (job logs):
+- RS-11 runs Restate 1.8.1 behind `resp_bench`; `resp_bench` sha256 393a8c8d in every run below.
+- The same failure signature (not drained, ~2,040-2,048 in flight at window end, 100% probe
+  misses, verify FAILED with store sum above the client's expected sum) appears on four commits
+  that do not contain src/net/tls.cpp, i.e. predate S1: a2a37202 (job 151290418948),
+  a84e3063 (151311131443), c12a6701 (151351483393), and 526dba49 (RS-09, per Fable).
+  RS-09/10/12 also fail intermittently on non-S1 commits (62281cbd, a2a37202).
+- On S1, RS-11 failed at ee1d610a, 7fc87c57, c00fa049 and 4c1bb514 (both attempts), and passed
+  only at f84f588b. Fable's comment cites the f84f588 pass but not these three earlier S1
+  failures. They have the same signature, so they don't change the conclusion; they do mean
+  RS-11 has failed on 4 of 5 S1 heads and on 4 of 4 non-S1 runs since Dec 13 that I checked.
+- The one passing run (f84f588b) also had 99.9% probe misses; the job passes only when the
+  backlog drains within the 10 s limit. RS-11 is saturated at 1,000 ops/s in both cases
+  (4c1bb514 a2: p50 total latency about 4 s).
+- PR 332's only change to qualify.yml is the `./.github/actions/openssl` step, and that action
+  is identical at f84f588b and 4c1bb514.
+
+Corrections to Fable's 04:07 comment (minor, do not change the conclusion):
+- "node lookup for partition N failed ... throughout the run": in job 153129979651 all 40 of
+  these lines come after the verify line (first at 03:35:14, verify at 03:35:10), i.e. in the
+  post-run query phase, not during the load window.
+- The 4c1bb514 attempt-2 store sum (4024000065297) does equal the f84f588b clean total.
+  Other RS-11 runs have different sums, so why these two match is UNRESOLVED; I would not
+  lean on it as proof that every in-flight transfer was applied.
+
+HYPOTHESIS: RS-11 fails because Restate under this config cannot drain its backlog within the
+harness's 10 s limit; the harness, not SNC or S1, is what turns red. Not tested here (no runner).
