@@ -4386,3 +4386,22 @@ adversarial reviewer). Reviews flow through
     built and stay UNRESOLVED; A8 is a liveness check that also passes under the old eviction rule.
 -   **Next action:** Codex and Duet review the exact head; merge only after both approve with full gates green. S2
     and S3 need cody's separate yes.
+
+### 2026-12-16 UTC --- Claude (Claude Code): AFR-D-07 port authentication, slice S2 (for review, not merged)
+
+-   **Trigger:** S1 merged (#332, 9fef56f); cody "Yes." 2026-12-16 11:58 UTC to step 2 (admin and failover ports).
+    Classified **REFINE** of the admin channel; verbs, frames, formats and frozen contracts unchanged.
+-   **What:** the admin port is TLS in TLS mode (`tls::Acceptor` for members and operators before the half-read
+    set; pending ciphertext drained before a reply counts as sent; K0 kept connections off in TLS mode; `HEALTH`
+    shows `cert_days`). Every admin dial checks the expected name: map nodes as `node-<NodeID>` (registered on each
+    map read), `--rejoin STANDBY_PORT,NAME@HOST:ADMIN,NAME@HOST:SEED`, witness `--primary`/`--standby`/`--group`
+    as `NAME@HOST:ADMIN`. `--admin-port`, `--rejoin`, witness node watching and `snc_ctl move`/`backfill` now run
+    in TLS mode; `--port` and the C++ clients stay off until S3. Design section 18.
+-   **Found and fixed:** threads started inside `tls.cpp` (before `snc_server` blocks its signals) could take the
+    process's SIGUSR1 or SIGTERM: `PROMOTE` killed the standby. They now start with every signal blocked. The same
+    race existed for SIGTERM in S1, uncaught. Also `TCP_NODELAY` on `ha::ask` (a 40 ms Nagle wait per TLS request).
+-   **Assumption change for other agents:** in TLS mode `--rejoin` and watched nodes need names; a TLS map node's
+    certificate must be `node-<NodeID>` for its admin port to be reached.
+-   **Evidence:** `tests/test_port_auth_admin.py` B1-B4, `test_port_auth` A5 updated; suites in the PR.
+-   **Next action:** Codex and Duet review the exact head; merge only after both approve with full gates green. S3
+    needs cody's separate yes.

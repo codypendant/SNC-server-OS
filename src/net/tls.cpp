@@ -4,6 +4,8 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <sys/epoll.h>
 #include <sys/eventfd.h>
 #include <sys/resource.h>
@@ -28,6 +30,18 @@
 namespace snc::tls {
 
 namespace {
+
+// The process's signals go to the threads that wait for them, never here:
+// a thread started before the caller blocks them would take SIGUSR1 or
+// SIGTERM and end the process.
+template <class F>
+void spawn(F f) {
+  sigset_t all, old;
+  sigfillset(&all);
+  pthread_sigmask(SIG_BLOCK, &all, &old);
+  std::thread(std::move(f)).detach();
+  pthread_sigmask(SIG_SETMASK, &old, nullptr);
+}
 
 using clock = std::chrono::steady_clock;
 
@@ -282,7 +296,7 @@ struct Engine {
       ev.events = EPOLLIN;
       ev.data.ptr = nullptr;
       ::epoll_ctl(x->ep, EPOLL_CTL_ADD, x->efd, &ev);
-      std::thread([x] { x->run(); }).detach();
+      spawn([x] { x->run(); });
       e = x;
     }
     return *e;
@@ -468,13 +482,13 @@ std::string init(const std::string& dir, const std::string& cluster, unsigned ow
   g_cert = mine;
   g_cluster = cluster;
   g_name = n;
-  std::thread([] {
+  spawn([] {
     while (true) {
       const long d = cert_days();
       if (d <= 30) std::fprintf(stderr, "snc: TLS: this process's certificate expires in %ld days\n", d);
       std::this_thread::sleep_for(std::chrono::hours(24));
     }
-  }).detach();
+  });
   return "";
 }
 

@@ -39,8 +39,8 @@
 // started with snc_server --control ... --node-id ID.
 // --tls-dir DIR --cluster-name NAME (docs/PORT_AUTHENTICATION_DESIGN.md):
 // mutual TLS with an operator certificate; --control entries are then
-// NAME@HOST:PORT. move and placement backfill dial admin ports, which TLS
-// mode does not cover yet: refused. Without --tls-dir, loopback only.
+// NAME@HOST:PORT, and move and backfill expect each map node's admin port
+// to answer as node-<NodeID>. Without --tls-dir, loopback only.
 #include <algorithm>
 #include <cstdio>
 #include <sstream>
@@ -121,11 +121,6 @@ int main(int argc, char** argv) {
   if (!tls_dir.empty()) {
     if (const std::string why = tls::init(tls_dir, cluster_name, tls::OPERATOR); !why.empty()) {
       std::fprintf(stderr, "snc_ctl: TLS: %s\n", why.c_str());
-      return 2;
-    }
-    if (cmd == "move" || cmd == "backfill") {
-      std::fprintf(stderr, "snc_ctl: %s dials admin ports, which TLS mode does not cover yet "
-                           "(docs/PORT_AUTHENTICATION_DESIGN.md 5.7)\n", cmd.c_str());
       return 2;
     }
   }

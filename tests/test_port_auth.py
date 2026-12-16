@@ -15,8 +15,8 @@ mutual TLS on the replication, seed, node link and witness channels.
   A4 names      a witness entry answered by a valid member with another name
                 gives no Paxos credit: no majority, no lease block
   A5 starts     start refusals: plaintext off loopback, key mode, expired own
-                certificate, uncovered channels in TLS mode, missing or
-                repeated names, --tls-dir without --cluster-name
+                certificate, --port in TLS mode, missing or repeated names
+                (admin peers included), --tls-dir without --cluster-name
   A6 links      node links between two TLS cluster members come up; a member
                 whose certificate does not carry its map name is not linked to
   A7 expiry     a link made before the primary's certificate expires stays up
@@ -439,8 +439,8 @@ def a5_starts(work):
         ("expired own certificate", base + tls_args(old), "expired"),
         ("another cluster's certificate", base + tls_args(n, "lab2"), "lab2"),
         ("--port in TLS mode", base + ["--port", 7000] + tls_args(n), "--port"),
-        ("--admin-port in TLS mode", base + ["--admin-port", 7001] + tls_args(n), "--admin-port"),
-        ("--rejoin in TLS mode", base + ["--rejoin", "7002,127.0.0.1:7003,127.0.0.1:7004"] + tls_args(n), "--rejoin"),
+        ("unnamed --rejoin", base + ["--rejoin", "7002,127.0.0.1:7003,node-b@127.0.0.1:7004"] + tls_args(n),
+         "NAME@"),
         ("unnamed --leases", base + ["--leases", f"127.0.0.1:{w}"] + tls_args(n), "NAME@"),
         ("repeated name", base + ["--leases", f"{named},n1@127.0.0.1:{w + 1}"] + tls_args(n), "twice"),
         ("one address, two names", base + ["--leases", f"n1@127.0.0.1:{w},n2@127.0.0.1:{w}"] + tls_args(n),
@@ -452,11 +452,16 @@ def a5_starts(work):
         ("unnamed --replica-of", base + ["--replica-of", "127.0.0.1:7005"] + tls_args(n), "NAME@"),
         ("unnamed --cluster member", base + ["--cluster", "127.0.0.1:7006:1:7007", "--group", 0, "--member", 0]
          + tls_args(n), "NAME@"),
-        ("witness watching nodes in TLS mode",
-         [WITNESS, "--port", w, "--state", f"{work}/y", "--new-state", 1, "--primary", "127.0.0.1:7008",
-          "--standby", "127.0.0.1:7009", "--peers", f"node-a@127.0.0.1:{w}"] + tls_args(n), "admin channel"),
-        ("snc_ctl move in TLS mode", [CTL, "--control", named] + tls_args(ca.issue("operator", "op"))
-         + ["move", 1, 1], "move"),
+        ("witness watching an unnamed node",
+         [WITNESS, "--port", w, "--state", f"{work}/y", "--new-state", 1, "--primary", "node-x@127.0.0.1:7008",
+          "--standby", "127.0.0.1:7009", "--peers", f"node-a@127.0.0.1:{w}"] + tls_args(n), "NAME@"),
+        ("witness --group with an unnamed node",
+         [WITNESS, "--port", w, "--state", f"{work}/z", "--new-state", 1, "--group",
+          "1=127.0.0.1:7010,node-y@127.0.0.1:7011", "--peers", f"node-a@127.0.0.1:{w}"] + tls_args(n), "NAME@"),
+        ("watched node named as a witness",
+         [WITNESS, "--port", w, "--state", f"{work}/v", "--new-state", 1, "--primary", f"node-a@127.0.0.1:{w}",
+          "--standby", "node-y@127.0.0.1:7011", "--peers", f"node-a@127.0.0.1:{w}"] + tls_args(n),
+         "configured as both"),
     ]
     for what, args, word in cases:
         rc, out = lx.run_exit(args)

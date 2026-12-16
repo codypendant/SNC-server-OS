@@ -19,7 +19,7 @@
 //                   [--ckpt-walk-batch N] [--ckpt-walk-min-us N] [--ckpt-walk-max-us N]
 //                   [--ckpt-walk-ceiling-us N] [--ckpt-walk-step-us N]
 //                   [--ckpt-io legacy|dsync] [--ckpt-window N] [--ckpt-sync-tokens K]
-//                   [--rejoin STANDBY_PORT,PEER_HOST:ADMIN,PEER_HOST:SEED]
+//                   [--rejoin STANDBY_PORT,[NAME@]PEER_HOST:ADMIN,[NAME@]PEER_HOST:SEED]
 //                   [--cluster GROUP,GROUP,... --group G [--member M]]
 //                   [--control HOST:PORT,... --node-id N] [--leases HOST:PORT,...] [--lease-authority ID]
 //                   [--tls-dir DIR --cluster-name NAME] [--versions]
@@ -73,13 +73,13 @@
 // data ports, admin, seed, node links, and the standby's replication ports
 // unless --standby-host says otherwise) binds --host, 127.0.0.1 by default.
 // A cluster member whose map address is not loopback must be given --host.
-// Port authentication (docs/PORT_AUTHENTICATION_DESIGN.md, slice S1):
+// Port authentication (docs/PORT_AUTHENTICATION_DESIGN.md, slices S1, S2):
 // without --tls-dir every bind and dial is loopback only. With --tls-dir
 // (ca.pem, cert.pem, key.pem of a member) and --cluster-name, replication,
-// seed, node links and witness dials are mutual TLS 1.3; each dialed peer is
-// NAME@HOST:PORT (--replica-of, --seed-from, --witness, --leases, --control).
-// Channels S1 does not cover are off: no client listener, and --port,
-// --admin-port and --rejoin refuse start.
+// seed, node links, witness dials and the admin port are mutual TLS 1.3;
+// each dialed peer is NAME@HOST:PORT (--replica-of, --seed-from, --witness,
+// --leases, --control, --rejoin), a map node node-<NodeID>. The client
+// channel is off until S3: no client listener, and --port refuses start.
 // Automatic failover (snc_witness): --admin-port answers HEALTH, STATUS and
 // PROMOTE lines (role p primary with a replication sender, n primary
 // without one, s standby, f fenced: a newer primary exists, and this node
@@ -388,7 +388,7 @@ int main(int argc, char** argv) {
   double checkpoint_s = 0;  // checkpoint every this many seconds (0 = never)
   // Rejoin (see the header): the other node's admin and seed ports, and the
   // port to listen on as its standby.
-  std::string peer_admin_host, peer_seed;
+  std::string peer_admin_host, peer_seed, peer_admin_name, peer_seed_name;
   unsigned peer_admin_port = 0;
   u16 rejoin_port = 0;
   control::Members control_members;
@@ -664,13 +664,13 @@ int main(int argc, char** argv) {
       }
     }
     else if (k == "--rejoin") {
-      // --rejoin STANDBY_PORT,PEER_HOST:ADMIN,PEER_HOST:SEED
       std::istringstream in(val());
       std::string port, admin;
-      if (!std::getline(in, port, ',') || !std::getline(in, admin, ',') ||
-          !std::getline(in, peer_seed) ||
-          !ha::parse_hostport(admin, peer_admin_host, peer_admin_port) || peer_seed.empty()) {
-        std::fprintf(stderr, "--rejoin takes STANDBY_PORT,PEER_HOST:ADMIN,PEER_HOST:SEED\n");
+      const bool split = std::getline(in, port, ',') && std::getline(in, admin, ',') && std::getline(in, peer_seed);
+      peer_admin_name = tls::split_name(admin);
+      peer_seed_name = tls::split_name(peer_seed);
+      if (!split || !ha::parse_hostport(admin, peer_admin_host, peer_admin_port) || peer_seed.empty()) {
+        std::fprintf(stderr, "--rejoin takes STANDBY_PORT,[NAME@]PEER_HOST:ADMIN,[NAME@]PEER_HOST:SEED\n");
         return 2;
       }
       rejoin_port = static_cast<u16>(std::atoi(port.c_str()));
@@ -713,23 +713,28 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "snc_server: --tls-dir %s: %s\n", tls_dir.c_str(), why.c_str());
       return 2;
     }
-    const char* off = port_given ? "--port (the client port)"
-                      : admin_port != 0 ? "--admin-port"
-                      : rejoin_port != 0 ? "--rejoin (it dials an admin port)"
-                                         : nullptr;
-    if (off != nullptr) {
-      std::fprintf(stderr, "snc_server: %s is not authenticated yet, so TLS mode refuses it "
-                           "(docs/PORT_AUTHENTICATION_DESIGN.md 5.7)\n", off);
+    if (port_given) {
+      std::fprintf(stderr, "snc_server: --port (the client port) is not authenticated yet, so TLS mode refuses it "
+                           "(docs/PORT_AUTHENTICATION_DESIGN.md 5.7)\n");
       return 2;
     }
     const bool standby_source = cfg.standby && !cfg.seed_from.empty();
-    if ((!cfg.replica_host.empty() && cfg.replica_name.empty()) || (standby_source && cfg.seed_from_name.empty())) {
-      std::fprintf(stderr, "snc_server: in TLS mode --replica-of and --seed-from are NAME@HOST:PORT\n");
+    if ((!cfg.replica_host.empty() && cfg.replica_name.empty()) || (standby_source && cfg.seed_from_name.empty()) ||
+        (rejoin_port != 0 && (peer_admin_name.empty() || peer_seed_name.empty()))) {
+      std::fprintf(stderr, "snc_server: in TLS mode --replica-of, --seed-from and both --rejoin peers are "
+                           "NAME@HOST:PORT\n");
       return 2;
     }
     std::printf("tls: %s as %s, certificate valid %ld more days, %s\n", cluster_name.c_str(), tls::own_name().c_str(),
                 tls::cert_days(), tls::library().c_str());
     std::fflush(stdout);
+  }
+  if (rejoin_port != 0 && tls::on()) {
+    if (const std::string why = ha::expect(peer_admin_host, peer_admin_port, tls::Chan::ADMIN, peer_admin_name);
+        !why.empty()) {
+      std::fprintf(stderr, "snc_server: --rejoin: %s\n", why.c_str());
+      return 2;
+    }
   }
   for (const auto* m : {&witnesses, &lease_members, &control_members}) {
     const auto& names = m == &witnesses ? witness_names : m == &lease_members ? lease_names : control_names;
@@ -762,6 +767,10 @@ int main(int argc, char** argv) {
     if (!control::resolve(control_members, cfg.data_dir, static_cast<u32>(node_id), 10000, setup, why)) {
       std::fprintf(stderr, "control: %s\n", why.c_str());
       return 1;
+    }
+    if (const std::string bad = control::bind_nodes(setup.placement); !bad.empty()) {
+      std::fprintf(stderr, "control: the placement map's admin ports: %s\n", bad.c_str());
+      return 2;
     }
     control::apply(setup, control_members, cfg);
     my_group = setup.group;
@@ -1031,6 +1040,7 @@ int main(int argc, char** argv) {
       cfg.standby = true;
       cfg.standby_port = rejoin_port;
       cfg.seed_from = peer_seed;
+      cfg.seed_from_name = peer_seed_name;
       std::printf("rejoin: starting as its standby, seeded from %s\n", peer_seed.c_str());
     } else {
       std::printf("rejoin: the other node is %s; starting as primary\n",
@@ -1358,6 +1368,10 @@ int main(int argc, char** argv) {
     const u64 tick = main_tick.load();
     n += std::snprintf(b + n, sizeof(b) - n, " main_ms=%llu", (unsigned long long)(now > tick ? (now - tick) / 1000000 : 0));
     clamp();
+    if (tls::on()) {
+      n += std::snprintf(b + n, sizeof(b) - n, " cert_days=%ld", tls::cert_days());
+      clamp();
+    }
     if (const admin::Loop* al = admin_loop.load()) {
       const admin::Counters& c = al->counters();
       n += std::snprintf(b + n, sizeof(b) - n, " adm_q=%llu adm_q_hw=%llu adm_busy=%llu adm_half=%llu adm_half_hw=%llu "

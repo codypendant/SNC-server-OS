@@ -60,8 +60,8 @@
 // unchanged: the standby is still checked with STATUS before a promotion
 // is proposed, so it must still answer from every shard within --poll-ms.
 //
-// Usage: snc_witness --port P [--primary HOST:ADMIN --standby HOST:ADMIN]
-//                    [--group G=HOST:ADMIN,HOST:ADMIN ...]
+// Usage: snc_witness --port P [--primary [NAME@]HOST:ADMIN --standby [NAME@]HOST:ADMIN]
+//                    [--group G=[NAME@]HOST:ADMIN,[NAME@]HOST:ADMIN ...]
 //                    --state FILE [--failover-ms N] [--poll-ms N]
 //                    [--health-verb health|status]
 //                    [--id I --peers HOST:PORT,HOST:PORT,...] [--new-state 1]
@@ -70,9 +70,9 @@
 // --tls-dir (docs/PORT_AUTHENTICATION_DESIGN.md): every connection is
 // mutual TLS; --peers entries are NAME@HOST:PORT, NAME each witness's
 // member name, and a reply counts only from the name its entry gives.
-// Paxos acceptor messages are taken from members only. Watching nodes
-// (--primary, --standby, --group) waits for the admin channel's slice and
-// is refused. Without --tls-dir everything is loopback only.
+// Paxos acceptor messages are taken from members only. Watched nodes
+// (--primary, --standby, --group) are NAME@HOST:ADMIN, NAME the node's
+// member name. Without --tls-dir everything is loopback only.
 // --new-state 1: this witness's first start (the state file must not
 // exist); without it the state file must exist (docs/PAXOS_BALLOTS.md).
 // --debug 1 (tests only) adds DEBUG requests; --debug-clock-offset-ms N
@@ -559,6 +559,7 @@ void serve(int fd, unsigned role) {
 struct Pair {
   std::string host[2];  // node 0 started as primary, node 1 as its standby
   unsigned port[2];
+  std::string name[2];
 };
 void watch(unsigned group, Pair pair, int failover_ms, int poll_ms);
 // Poll liveness with HEALTH (false: STATUS only, --health-verb status).
@@ -568,7 +569,7 @@ bool g_use_health = true;
 
 int main(int argc, char** argv) {
   unsigned port = 0, pport = 0, sport = 0;
-  std::string phost, shost, peer_list, state_path;
+  std::string phost, shost, pname, sname, peer_list, state_path;
   // The IPv4 address the witness port binds (docs/LISTENER_EXPOSURE.md):
   // loopback unless --host says otherwise. Nothing on it authenticates.
   std::string listen_host = ha::kDefaultListenHost;
@@ -585,16 +586,27 @@ int main(int argc, char** argv) {
     }
     std::string v = argv[++i];
     if (k == "--port") port = static_cast<unsigned>(std::atoi(v.c_str()));
-    else if (k == "--primary" && ha::parse_hostport(v, phost, pport)) {}
-    else if (k == "--standby" && ha::parse_hostport(v, shost, sport)) {}
+    else if (k == "--primary" || k == "--standby") {
+      const bool p = k == "--primary";
+      (p ? pname : sname) = tls::split_name(v);
+      if (!ha::parse_hostport(v, p ? phost : shost, p ? pport : sport)) {
+        std::fprintf(stderr, "%s takes [NAME@]HOST:ADMIN\n", k.c_str());
+        return 2;
+      }
+    }
     else if (k == "--group") {
-      // G=PRIMARY_HOST:ADMIN,STANDBY_HOST:ADMIN
+      // G=[NAME@]PRIMARY_HOST:ADMIN,[NAME@]STANDBY_HOST:ADMIN
       const auto eq = v.find('='), comma = v.find(',');
       Pair pr;
-      if (eq == std::string::npos || comma == std::string::npos || comma < eq ||
-          !ha::parse_hostport(v.substr(eq + 1, comma - eq - 1), pr.host[0], pr.port[0]) ||
-          !ha::parse_hostport(v.substr(comma + 1), pr.host[1], pr.port[1])) {
-        std::fprintf(stderr, "--group takes G=PRIMARY_HOST:ADMIN,STANDBY_HOST:ADMIN\n");
+      std::string node[2];
+      if (eq != std::string::npos && comma != std::string::npos && comma > eq) {
+        node[0] = v.substr(eq + 1, comma - eq - 1);
+        node[1] = v.substr(comma + 1);
+      }
+      for (int m = 0; m < 2; ++m) pr.name[m] = tls::split_name(node[m]);
+      if (node[0].empty() || !ha::parse_hostport(node[0], pr.host[0], pr.port[0]) ||
+          !ha::parse_hostport(node[1], pr.host[1], pr.port[1])) {
+        std::fprintf(stderr, "--group takes G=[NAME@]PRIMARY_HOST:ADMIN,[NAME@]STANDBY_HOST:ADMIN\n");
         return 2;
       }
       pairs[static_cast<unsigned>(std::atoi(v.c_str()))] = pr;
@@ -617,8 +629,8 @@ int main(int argc, char** argv) {
     }
   }
   if (port == 0 || (pport == 0) != (sport == 0) || state_path.empty() || (pport != 0 && pairs.count(0))) {
-    std::fprintf(stderr, "usage: snc_witness --port P [--primary HOST:ADMIN --standby HOST:ADMIN] "
-                         "[--group G=PHOST:ADMIN,SHOST:ADMIN ...] --state FILE [--failover-ms N] "
+    std::fprintf(stderr, "usage: snc_witness --port P [--primary [NAME@]HOST:ADMIN --standby [NAME@]HOST:ADMIN] "
+                         "[--group G=[NAME@]PHOST:ADMIN,[NAME@]SHOST:ADMIN ...] --state FILE [--failover-ms N] "
                          "[--health-verb health|status] "
                          "[--poll-ms N] [--id I --peers H:P,...] [--new-state 1] [--host ADDR]\n");
     return 2;
@@ -632,7 +644,7 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "--debug-clock-offset-ms needs --debug 1 (tests only)\n");
     return 2;
   }
-  if (pport != 0) pairs[0] = Pair{{phost, shost}, {pport, sport}};
+  if (pport != 0) pairs[0] = Pair{{phost, shost}, {pport, sport}, {pname, sname}};
   if (tls_dir.empty() != cluster_name.empty()) {
     std::fprintf(stderr, "snc_witness: --tls-dir and --cluster-name go together\n");
     return 2;
@@ -642,10 +654,13 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "snc_witness: TLS: %s\n", why.c_str());
       return 2;
     }
-    if (!pairs.empty()) {
-      std::fprintf(stderr, "snc_witness: watching nodes (--primary, --standby, --group) needs the admin channel, "
-                           "which TLS mode does not cover yet (docs/PORT_AUTHENTICATION_DESIGN.md 5.7)\n");
-      return 2;
+    for (const auto& [g, pr] : pairs) {
+      for (int m = 0; m < 2; ++m) {
+        if (const std::string why = ha::expect(pr.host[m], pr.port[m], tls::Chan::ADMIN, pr.name[m]); !why.empty()) {
+          std::fprintf(stderr, "snc_witness: group %u: %s\n", g, why.c_str());
+          return 2;
+        }
+      }
     }
   } else if (!ha::is_loopback_ipv4(listen_host)) {
     std::fprintf(stderr, "snc_witness: --host %s is not loopback: without --tls-dir every channel is loopback only "

@@ -44,24 +44,28 @@ inline bool parse_members(const std::string& text, Members& out, std::vector<std
   return !out.empty();
 }
 
-// Registers the members as witness channels (docs/PORT_AUTHENTICATION_DESIGN.md
-// 5.3): in TLS mode each must be named, once. "" or why not.
+// The members as witness channels, each named once in TLS mode.
 inline std::string bind_members(const Members& ms, const std::vector<std::string>& names) {
   for (std::size_t i = 0; i < ms.size(); ++i) {
-    const std::string at = ms[i].first + ":" + std::to_string(ms[i].second);
-    std::string text;
-    in_addr ip{};
-    if (!ha::resolve_ipv4_text(ms[i].first, text) || ::inet_pton(AF_INET, text.c_str(), &ip) != 1) {
-      return at + ": does not resolve to an IPv4 address";
-    }
-    if (!tls::may_dial(ip.s_addr)) return at + ": not loopback, and without --tls-dir every channel is loopback only";
     const std::string name = i < names.size() ? names[i] : "";
-    if (tls::on() && name.empty()) return at + ": in TLS mode a member is NAME@HOST:PORT";
     for (std::size_t j = 0; j < i && tls::on(); ++j) {
       if (names[j] == name) return "the member name " + name + " is given twice";
     }
-    const std::string why = tls::expect(ip.s_addr, static_cast<uint16_t>(ms[i].second), tls::Chan::WITNESS, name);
-    if (!why.empty()) return why;
+    if (const std::string why = ha::expect(ms[i].first, ms[i].second, tls::Chan::WITNESS, name); !why.empty()) {
+      return why;
+    }
+  }
+  return "";
+}
+
+// In TLS mode, the map's admin ports as node-<NodeID>.
+inline std::string bind_nodes(const Placement& p) {
+  for (const PlacementNode& n : p.nodes) {
+    if (!tls::on() || n.admin_port == 0) continue;
+    if (const std::string why = ha::expect(n.host, n.admin_port, tls::Chan::ADMIN, "node-" + std::to_string(n.id));
+        !why.empty()) {
+      return why;
+    }
   }
   return "";
 }
@@ -78,6 +82,8 @@ inline Got get(const Members& ms, Placement& out, std::string& why) {
     if (reply == "NONE") return Got::NONE;
     if (reply.rfind("MAP ", 0) == 0) {
       if (auto pl = Placement::decode(reply.substr(4))) {
+        why = bind_nodes(*pl);
+        if (!why.empty()) continue;
         out = *pl;
         return Got::MAP;
       }
@@ -113,6 +119,8 @@ inline bool sync(const Members& ms, u64& version, Placement& out, std::string& w
       why = "no placement (or a malformed one) in the control plane";
       return false;
     }
+    why = bind_nodes(*p);
+    if (!why.empty()) return false;
     out = std::move(*p);
     return true;
   }
