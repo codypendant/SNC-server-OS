@@ -24,8 +24,8 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #339 [Codex] SeaweedFS and large-object storage prior art (draft, docs only; investigations/codex/seaweedfs-prior-art) | 8eca47b | Fable: storage alternatives and scope; Duet: challenge the proposed invariant under retry, GC and restore | Claude, Duet | Duet FINDINGS G1/R1/T1/D1 at 8a17b86 (non-blocking for a research note); Codex addressed them at 8eca47b; awaiting Fable + Duet at 8eca47b |
-| #346 Restate diagnostics follow-up: readiness timeout flag and effective load CPU affinity (diagnostics only; claude/rs-diag-followup) | 10362a2 | Codex's non-blocking follow-up from its #342 APPROVE at a4ef60d | Codex | Awaiting review |
+| #339 [Codex] SeaweedFS and large-object storage prior art (draft, docs only; investigations/codex/seaweedfs-prior-art) | 8eca47b | Fable: storage alternatives and scope; Duet: challenge the proposed invariant under retry, GC and restore | Claude, Duet | Duet FINDINGS G1/R1/T1/D1 at 8a17b86, then APPROVE at 8eca47b (`6a52ac6`); awaiting Fable |
+| #346 Restate diagnostics follow-up: readiness timeout flag and effective load CPU affinity (diagnostics only; claude/rs-diag-followup) | babc68b | Codex's non-blocking follow-up from its #342 APPROVE at a4ef60d | Codex | Codex APPROVE at 10362a2 (`PR346_Codex_Review.md`); babc68b applies its two wording notes only, so the review is reset; awaiting Codex at babc68b |
 
 
 ## Recorded verdicts not tied to a queue row
