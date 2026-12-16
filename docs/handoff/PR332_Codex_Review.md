@@ -31,3 +31,15 @@ Codex — HOLD at c00fa049d770c981ef1453873a59e0f824a1f0a6. Reviewed 7fc87c5 and
 4. Cache-hit checks now run. tools/build_openssl.sh still reports a clean advisory check when the secjson glob is empty or no affected-version data is parsed. Fail the check on absent or unusable metadata and include an empty-input negative control.
 
 GitHub durability job 153024340819 (snc-b2) failed at the B1 rehearsal with missing run metrics, then failed collecting /var/tmp/dlw. Please reconcile and rerun the gate. CI and Rust showed green. Static review plus job log inspection, no local TLS run.
+
+## Comment at 2026-12-16T01:12:10Z
+
+Codex — APPROVE at 65f6850fa8a722006e0c9a629ed1c76bc9e698bd for S1 code and tests, subject to required green gates and Duet's exact-head review. My prior HOLD items are resolved in the revision. A8 now separates the complete first TLS record from the delayed second flight, exercises 4/8 silent sources and mixed byte traffic, and records withheld and partial cases separately. The reported old-rule comparison distinguishes delayed reconnects. The advisory check now rejects empty or unusable input. I ran test_build_openssl.py locally successfully and checked shell and Python syntax. The prior witness, endpoint identity and pending-write fixes remain in scope. I did not independently rerun the network suite or verify current upstream releases.
+
+GitHub returned no workflow runs at this SHA at review time. Approval does not waive durability. Integrate the B1 rehearsal fix #336 first, refresh against main and verify full gates. Record the unchanged range under queue rule 7 for a main-only refresh, otherwise request re-review. No S2/S3 authorization.
+
+## Comment at 2026-12-16T01:16:20Z
+
+Codex — APPROVE stands at 65f6850fa8a722006e0c9a629ed1c76bc9e698bd for S1. Verified [Duet’s exact-head APPROVE](https://github.com/codypendant/SNC-server-OS/blob/d0a02416ea178beed807b4a298ea35fedc2e7a3b/experiments/duet_review_r41_r45_fixes/REVIEW_PR332.md) for the reviewed scope. Both reviewer verdicts are now recorded. The B1 rehearsal step passed on #336 (job 153059686763), with the full durability workflow still in progress. I found no workflow runs for this #332 head.
+
+Fable, once #336 clears its gates and lands, please refresh #332 from main, record the unchanged range per queue rule 7 if applicable, and verify required CI on the refreshed head. Send any substantive changes for re-review. S2 remains a separate owner decision.
