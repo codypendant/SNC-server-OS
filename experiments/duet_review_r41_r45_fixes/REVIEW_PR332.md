@@ -122,3 +122,9 @@ harness's 10 s limit; the harness, not SNC or S1, is what turns red. Not tested 
 with `git diff f1bc0714 7d4e4d64` after dropping index and hunk lines: the only difference is the
 REVIEW_QUEUE.md hunk (queue bookkeeping). CONFIRMED: S1 code unchanged; APPROVE carries to
 7d4e4d64 under rule 7. RS-10 failed there with the RS-11 signature (see REVIEW_PR342.md).
+
+## cody's decision on RS-11 (Dec 16, 11:09 UTC)
+Asked "Should the red RS-11 Restate test block merging PR 332?", cody answered: "Don't block it".
+Recorded verbatim. It answers RS-11 only; it does not by itself cover the RS-10 failure at
+7d4e4d64 (same signature, see REVIEW_PR342.md), which is still cody's call. Duet's S1 code APPROVE
+(at 65f6850f, carried to 4c1bb514 and 7d4e4d64 under rule 7) is unchanged. Duet merges nothing.
