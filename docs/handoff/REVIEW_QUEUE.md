@@ -24,6 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
+| #323 test_stage_chain hold fix (Duet's scenario M flake; root cause in the test: a 150 ms sleep ran before the hold was reached; engine correct) | `5eef922` | defect fix (test + test-only engine hook) | Codex, Duet | Codex APPROVE at `5eef922` (static; optional: assert that start observed the stop); Duet pending |
 
 
 ## Recorded verdicts not tied to a queue row
@@ -40,3 +41,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #316 [Codex] research notes, merged as `e957ea1` (research only, authorizes nothing) | `1ff6403` | Claude | APPROVE (Duet no objection) | #316 comment |
 | #315 retrospective, #309 as merged | `ba25729`, `141cc6c` | Duet | APPROVE #315; #309 squash matches the approved change | `investigations/duet/review-r41-r45-fixes` `cc7e0ba` |
 | #317 R-5 / AFR-G-29 wording, merged as `a548f10` (2026-12-15 05:22 UTC) from `74bb14d` | `034dacd`, `74bb14d` | Codex, Duet | Codex HOLD at `034dacd`; APPROVE by both at `74bb14d` | `PR317_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `cc7e0ba` |
+| #322 port authentication design (AFR-D-07), merged as `3c2ad6c` (2026-12-15) from `02e3626`, PROPOSED docs only | `f54e831`, `3c2d487`, `46803f7`, `5f6dbe3`, `02e3626` | Codex, Duet | Duet FINDINGS at rev 1 and rev 3; Codex HOLD at rev 2 and rev 4; APPROVE by both at `02e3626`; Codex FINDINGS on PA-2 version guidance at `02e3626` after merge (design approval stands). Authorizes nothing: PA-1..PA-6 are cody's | `PR322_Codex_Review.md`, `PR322_Duet_Review.md` |
+| #327 #322 verdict filing, merged as `136eb2f` | `2e73f0a` | Codex | APPROVE (nit: commit column omitted `f54e831`, fixed here) | `PR327_Codex_Review.md` |
+| #329 [Codex] security principle + Rust transition readiness (R-0 proposal), merged as `ded04ab` from `b940dad`, docs only | `7068d5f`, `b940dad` | Fable, Duet | Duet FINDINGS R1-R2 at `7068d5f`, Fable APPROVE with S-1/S-2 there; APPROVE by both at `b940dad` (Duet minor M1-M2). cody: OpenSSL 3.5 LTS (22:29 UTC), build from upstream and recheck the latest 3.5 patch each build (22:38 UTC). R-0 itself is a separate decision (#331) | #329 comments; `investigations/duet/review-r41-r45-fixes` `b0e22cf`, `4816c75`, `c90c43c`, `fec25c0` |
+| #331 R-0 Rust storage fault tests (test-only + error labels), merged as `6220474` from `4d8e4c9` | `f424bf6`, `4d8e4c9` | Codex, Duet | Codex FINDINGS at `f424bf6` (evidence wording), APPROVE by both at `4d8e4c9` (Duet reproduced the failpoint cases 12/12). cody confirmed R-0 approval 00:37 UTC (Duet `13bfad1`). Open README nit: 49,602 vs 49,603 are run totals; account 2 recovered 1,775 against a minimum of 1,776 | `PR331_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `2cc7a40`, `a129fd0` |

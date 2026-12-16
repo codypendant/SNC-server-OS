@@ -132,7 +132,8 @@ migration path.
 ## Engineering Principles
 
 Standing owner principles, recorded verbatim in `docs/ENGINEERING_PRINCIPLES.md`, apply to every
-agent. Currently: **Research Before Architectural Reinvention** (2026-11-16).
+agent. They include **Research Before Architectural Reinvention** (2026-11-16) and
+**Security as a Foundation** (2026-12-15).
 
 ## Architecture Review Priorities
 

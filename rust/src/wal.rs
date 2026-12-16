@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::crc32c::crc32c;
 use crate::id::{ObjectId, le64};
+use crate::shard::OpenError;
 
 pub const BLOCK: usize = 4096;
 pub const FORMAT: u16 = 1;
@@ -162,9 +163,6 @@ pub fn sync_dir(path: &Path) -> io::Result<()> {
     File::open(path)?.sync_all()
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct Corrupt(pub String);
-
 pub struct ScanEnd {
     /// The LSN the stream continues with.
     pub next_lsn: u64,
@@ -174,21 +172,23 @@ pub struct ScanEnd {
 /// Delivers the stream's records in LSN order. A segment ends at its first record that is invalid,
 /// out of sequence, or a zero block (spec "End of log"). Anything valid more than one flush past
 /// that end cannot be a torn tail and is refused as corruption (C4); a gap between segments too.
-pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, Corrupt> {
-    let segs = segments(dir).map_err(|e| Corrupt(format!("listing segments: {e}")))?;
+/// A read error is an I/O error, never an end of log.
+pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
+    let corrupt = |m: String| Err(OpenError::Corrupt(m));
+    let segs = segments(dir).map_err(context("listing WAL segments"))?;
     let mut expected = 1;
     let mut torn_tails = 0;
     for (i, &first) in segs.iter().enumerate() {
         let path = segment_path(dir, first);
-        let buf = fs::read(&path).map_err(|e| Corrupt(format!("{}: {e}", path.display())))?;
+        let buf = fs::read(&path).map_err(context(&format!("reading {}", path.display())))?;
         let Some(first_lsn) = header_ok(&buf, uuid).filter(|&l| l == first && buf.len() >= BLOCK) else {
             if i + 1 == segs.len() && first == expected && buf.iter().all(|&b| b == 0) {
                 break; // the newest segment's creation was cut short
             }
-            return Err(Corrupt(format!("{}: bad segment header", path.display())));
+            return corrupt(format!("{}: bad segment header", path.display()));
         };
         if first_lsn != expected {
-            return Err(Corrupt(format!("{}: starts at LSN {first_lsn}, stream is at {expected}", path.display())));
+            return corrupt(format!("{}: starts at LSN {first_lsn}, stream is at {expected}", path.display()));
         }
         let mut off = BLOCK;
         let end = loop {
@@ -210,10 +210,10 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
             }
         };
         if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH) {
-            return Err(Corrupt(format!(
+            return corrupt(format!(
                 "{}: valid record at offset {at} after the log ended at {end} (LSN {expected})",
                 path.display()
-            )));
+            ));
         }
         if buf[end..].iter().any(|&b| b != 0) {
             torn_tails += 1;
@@ -327,8 +327,11 @@ impl Writer {
         }
         let buf = &mut self.raw[self.start..self.start + padded];
         buf[self.len..].fill(0);
-        if let Err(e) = self.file.write_all_at(buf, self.seg_off).and_then(|_| self.file.sync_data()) {
+        if let Err(e) = self.file.write_all_at(buf, self.seg_off) {
             fatal("WAL write", e);
+        }
+        if let Err(e) = self.file.sync_data() {
+            fatal("WAL sync", e);
         }
         self.seg_off += padded as u64;
         self.len = 0;
@@ -343,8 +346,8 @@ fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::R
     let path = segment_path(dir, first_lsn);
     let sdir = stream_dir(dir);
     if path.exists() {
-        fs::remove_file(&path)?;
-        sync_dir(&sdir)?;
+        fault("leftover-remove").and_then(|_| fs::remove_file(&path)).map_err(context("leftover segment removal"))?;
+        fault("leftover-sync").and_then(|_| sync_dir(&sdir)).map_err(context("leftover segment directory sync"))?;
     }
     let open = |flags| OpenOptions::new().read(true).write(true).create_new(true).custom_flags(flags).open(&path);
     let (file, direct) = match open(O_DIRECT) {
@@ -352,14 +355,39 @@ fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::R
         Err(e) if e.kind() == ErrorKind::InvalidInput => (open(0)?, false),
         Err(e) => return Err(e),
     };
-    file.set_len(bytes)?;
+    fault("set-len").and_then(|_| file.set_len(bytes)).map_err(context("segment sizing"))?;
     let mut block = vec![0u8; 2 * BLOCK];
     let at = block.as_ptr().align_offset(BLOCK);
     block[at..at + FILE_HEADER].copy_from_slice(&file_header(first_lsn, uuid));
-    file.write_all_at(&block[at..at + BLOCK], 0)?;
-    file.sync_all()?;
-    sync_dir(&sdir)?;
+    fault("header-write")
+        .and_then(|_| file.write_all_at(&block[at..at + BLOCK], 0))
+        .map_err(context("segment header write"))?;
+    fault("header-sync").and_then(|_| file.sync_all()).map_err(context("segment header sync"))?;
+    fault("dir-sync").and_then(|_| sync_dir(&sdir)).map_err(context("segment directory sync"))?;
     Ok((file, direct))
+}
+
+fn context(what: &str) -> impl FnOnce(io::Error) -> io::Error + '_ {
+    move |e| io::Error::new(e.kind(), format!("{what}: {e}"))
+}
+
+/// Test builds only (`--features faults`): SNC_FAULT=POINT:N fails the N-th pass through POINT with EIO.
+#[cfg(feature = "faults")]
+fn fault(point: &str) -> io::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static PASSES: AtomicU64 = AtomicU64::new(0);
+    let spec = std::env::var("SNC_FAULT").unwrap_or_default();
+    let Some((p, n)) = spec.split_once(':').filter(|(p, _)| *p == point) else { return Ok(()) };
+    if PASSES.fetch_add(1, Ordering::Relaxed) + 1 != n.parse::<u64>().unwrap_or(0) {
+        return Ok(());
+    }
+    eprintln!("snc: fault injected: {p} pass {n}");
+    Err(io::Error::from_raw_os_error(5))
+}
+
+#[cfg(not(feature = "faults"))]
+fn fault(_: &str) -> io::Result<()> {
+    Ok(())
 }
 
 pub fn fatal(what: &str, e: io::Error) -> ! {
