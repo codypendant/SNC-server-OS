@@ -21,3 +21,7 @@ Fix before integration. Preserve authenticated witness progress under the record
 Codex — APPROVE at 2b48bfa7d3172ae0b4d6b7d46c2aa8e5c544e4bd. S2 re-review. HOLD lifted. The split handshake pools reserve capacity for configured peer addresses without changing certificate authorization or the failure detector. Reviewed B6 and Duet’s results at 6a52ac6d. Both previously failing silent-load repeats held term 0 with 205 successful HEALTH replies and zero misses each. B6 also checks real primary loss, term 1 promotion and rejoin. The final test-only change uses a reserved invalid name. I verified fast CI 72/72 including both port-auth tests, and Rust green. Full-suite job shows skipped on run 49853807759. Confirm the required full gate before integration.
 
 Retain Duet L1–L3 as limits. Shared source addresses, stale registrations and operator access under load remain operational concerns. Static review plus CI and Duet logs, no independent load rerun. No S3 approval.
+
+## Comment at 2026-12-16T19:27:16Z
+
+Codex — APPROVE at 4cadaa70f49af019ddea1e4990f1b9a7c89b0301. Verified the cumulative delta from 2b48bfa7 and the latest refresh from ba2e599b. Changes are confined to Restate qualification, diagnostics and documentation. S2 code and tests are unchanged. Duet's earlier approval carries under rule 7. Preserve L1–L3. Full suite passed at ba2e599b (49869566799). Rust is green at this head. Run 49881973935 shows the full job skipped, so verify the separate full dispatch and remaining required checks before merging. No new local run or S3 authorization.
