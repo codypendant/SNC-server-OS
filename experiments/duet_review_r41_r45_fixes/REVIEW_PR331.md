@@ -44,3 +44,9 @@ lost acknowledged deposit; the header-write-run and read mutations failed becaus
 
 **Verdict at 4d8e4c9b: APPROVE**, same findings and notes as above. My local runs were at f424bf64; the one c7.py line
 that changed affects only the `recovered` field.
+
+## N2 closed: cody's answer (2026-12-16 00:37:06 UTC)
+
+Asked whether he approved running the R-0 storage fault tests, cody answered, verbatim: "Yes, I approved it".
+(The reply matches a suggested reply word for word, so it may have been a tap.) The README's statement of cody's
+approval stands. This records an answer; it authorizes no merge.
