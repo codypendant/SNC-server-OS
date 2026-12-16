@@ -32,6 +32,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
       - name: Device-mapper, tools and build dependencies
         run: |
           sudo apt-get update -q
@@ -66,6 +67,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
       - name: Device-mapper, tools and build dependencies
         run: |
           sudo apt-get update -q
@@ -87,6 +89,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: ./.github/actions/openssl
       - name: Device-mapper, tools and build dependencies
         run: |
           sudo apt-get update -q
@@ -136,6 +139,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
       - name: Device-mapper, PostgreSQL 18 (PGDG) and build dependencies
         run: |
           sudo apt-get update -q
@@ -195,6 +199,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
       - name: Device-mapper and build dependencies
         run: |
           sudo apt-get update -q
@@ -237,6 +242,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
       - name: .NET and build dependencies
         run: |
           sudo apt-get update -q
@@ -277,6 +283,7 @@ jobs:
           - {device: RandomAccess, expect: lose}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
       - name: Device-mapper, .NET and build dependencies
         run: |
           sudo apt-get update -q

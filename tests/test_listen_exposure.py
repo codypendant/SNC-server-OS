@@ -12,9 +12,9 @@ it gave, or the file system after one admin request.
      ports, a cluster member's node-link ports and the witness port all
      listen on 127.0.0.1 only; with a non-loopback address of this machine
      at hand, a connection to it is refused.
-  L2 explicit --host 0.0.0.0 (snc_server and snc_witness) binds every
-     interface, and --standby-host still overrides the replication ports:
-     the deliberate opt-in works.
+  L2 plaintext --host 0.0.0.0 (snc_server and snc_witness) is refused; in
+     TLS mode it binds every interface, and --standby-host still overrides
+     the replication port.
   L3 AUDIT with a path does not touch the file the path names (on the old
      code it truncated it, any peer of the admin port could); AUDIT NAME
      without --audit-dir is refused; with it, the balances land in the
@@ -29,8 +29,9 @@ it gave, or the file system after one admin request.
      --audit-dir equal to or inside --data-dir (also through a symbolic
      link) or holding --links-generation-file; --host that is not an IPv4
      address; a map address the bind does not serve (127.0.0.2 on the
-     default 127.0.0.1, or a different --host); a loopback-bound node whose
-     --witness, --seed-from or --replica-of (with --seed-port) peer is on
+     default 127.0.0.1, or a different --host); a plaintext --witness off
+     loopback (dials are loopback only without TLS); a loopback-bound node
+     whose --seed-from or --replica-of (with --seed-port) peer is on
      another machine, and a loopback-bound witness watching nodes on
      another machine. A map naming the node by a name that resolves to
      loopback starts; with --host 0.0.0.0 the member listens on every interface.
@@ -226,23 +227,36 @@ def l1_defaults(work):
 
 
 def l2_explicit(work):
+    """Off loopback needs TLS (docs/PORT_AUTHENTICATION_DESIGN.md 5.1 rule 5):
+    plaintext --host 0.0.0.0 is refused; with --tls-dir it binds every
+    interface, and --standby-host still overrides the replication port."""
+    data, sdata, repl, w = free_ports(4)
+    for args in ([SERVER, "--shards", 1, "--objects", 1000, "--port", data, "--host", "0.0.0.0"],
+                 [WITNESS, "--port", w, "--state", f"{work}/x.state", "--new-state", 1, "--host", "0.0.0.0"]):
+        rc, out = run_exit(args)
+        assert rc == 2 and ("--tls-dir" in out or "loopback" in out), (args[0], rc, out)
+    certs = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "snc_certs.sh")
+    for c in (["ca", f"{work}/ca", "lab"], ["issue", f"{work}/ca", "member", "w1"],
+              ["issue", f"{work}/ca", "member", "node-b"], ["issue", f"{work}/ca", "operator", "op"]):
+        subprocess.run([certs] + c, check=True, capture_output=True)
+    tls = lambda n: ["--tls-dir", f"{work}/ca/{n}", "--cluster-name", "lab"]  # noqa: E731
     pr = Procs(work)
     try:
-        data, admin, seed, sdata, repl, w = free_ports(6)
-        pr.start("primary", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/p", "--port", data,
-                             "--admin-port", admin, "--seed-port", seed, "--host", "0.0.0.0"])
-        pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1,
-                             "--host", "0.0.0.0"])
-        pr.start("standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/s", "--port", sdata,
-                             "--standby", repl, "--host", "0.0.0.0", "--standby-host", "127.0.0.1",
-                             "--leases", f"127.0.0.1:{w}", "--lease-authority", witness_state.authority_id(BUILD, w)])
-        expect_bound([data, admin, seed], "0.0.0.0", "primary with --host 0.0.0.0")
-        expect_bound([sdata], "0.0.0.0", "standby data with --host 0.0.0.0")
-        expect_bound([repl], "127.0.0.1", "standby replication with --standby-host 127.0.0.1")
-        assert "every interface" in pr.log("primary"), pr.log("primary")
-        expect_bound([w], "0.0.0.0", "witness with --host 0.0.0.0")
-        r = ask(admin, "HEALTH")
-        assert r.startswith("role="), r
+        pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1, "--id", 0,
+                             "--peers", f"w1@127.0.0.1:{w}", "--host", "0.0.0.0"] + tls("w1"))
+        expect_bound([w], "0.0.0.0", "TLS witness with --host 0.0.0.0")
+        r = subprocess.run([os.path.join(BUILD, "snc_ctl"), "--control", f"w1@127.0.0.1:{w}", *tls("op"),
+                            "lease-authority"], capture_output=True, text=True, timeout=30)
+        assert r.returncode == 0, r.stderr
+        for host, repl_host in (("0.0.0.0", "127.0.0.1"), ("0.0.0.0", "0.0.0.0")):
+            p = pr.start(f"standby-{repl_host}", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir",
+                                                  f"{work}/s-{repl_host}", "--standby", repl, "--host", host,
+                                                  "--standby-host", repl_host, "--leases", f"w1@127.0.0.1:{w}",
+                                                  "--lease-authority", r.stdout.strip()] + tls("node-b"))
+            expect_bound([repl], repl_host, f"TLS standby replication with --standby-host {repl_host}")
+            p.kill()
+            p.wait()
+            wait(lambda: repl not in listening(), "standby gone")
     finally:
         pr.stop()
 
@@ -312,15 +326,11 @@ def l4_refusals(work):
         rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
                             "--member", 0, "--links-generation-file", f"{work}/gen", "--leases", f"127.0.0.1:{w}"] + la)
         assert rc == 2 and "--host 192.0.2.77" in out, (rc, out)
-        # The same map with the address given (or 0.0.0.0) is not refused for it.
-        pr = Procs(work)
-        try:
-            pr.start("open", [SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
-                              "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "0.0.0.0",
-                              "--leases", f"127.0.0.1:{w}"] + la)
-            expect_bound([c0, l0], "0.0.0.0", "member with --host 0.0.0.0")
-        finally:
-            pr.stop()
+        # The same map with --host 0.0.0.0 needs --tls-dir (5.1 rule 5).
+        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
+                            "--member", 0, "--links-generation-file", f"{work}/gen", "--host", "0.0.0.0",
+                            "--leases", f"127.0.0.1:{w}"] + la)
+        assert rc == 2 and "--tls-dir" in out, (rc, out)
         # An explicit --host 127.0.0.1 is refused the same way (no listener
         # would serve the map's address).
         rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--cluster", cluster, "--group", 0,
@@ -338,7 +348,10 @@ def l4_refusals(work):
         leases.stop()
     # Peers on another machine that dial back (QA 2), each refused on loopback.
     (adm,) = free_ports(1)
-    for extra, word in ((["--admin-port", adm, "--witness", "192.0.2.77:1"], "--witness"),
+    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--admin-port", adm, "--witness",
+                        "192.0.2.77:1"])
+    assert rc == 2 and "loopback only" in out, (rc, out)  # plaintext dials loopback only (5.7)
+    for extra, word in (
                         (["--data-dir", f"{work}/sb", "--standby", adm, "--seed-from", "192.0.2.77:1"], "--seed-from"),
                         (["--data-dir", f"{work}/pr", "--replica-of", "192.0.2.77:1", "--seed-port", adm],
                          "--replica-of")):
@@ -393,10 +406,10 @@ def l4_refusals(work):
         rc, out = run_exit([WITNESS, "--port", a, "--state", f"{work}/w.state", "--new-state", 1, "--id", 0,
                             "--peers", peers, "--host", "127.0.0.1"])
         assert rc == 2 and f"--host {other}" in out, (rc, out)
-        # This machine's own LAN address is not "another machine" (QA 1).
+        # Plaintext never dials off loopback, this machine's own LAN address included (5.7).
         rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--admin-port", adm,
                             "--witness", f"{other}:1"], timeout=3)
-        assert rc is None, (rc, out)
+        assert rc == 2 and "loopback only" in out, (rc, out)
         print(f"  L4: witness refusal checked at {other}")
     else:
         print("  L4: no non-loopback address here; the witness refusal is not exercised")

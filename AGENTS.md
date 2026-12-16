@@ -4364,3 +4364,25 @@ adversarial reviewer). Reviews flow through
     sanitizer reports; CI fast tests green on ccb80b07.
 -   **Next action:** register row AFR-R-36 is FIXED. CORE_CONTRACTS R-5 and AFR-G-29 still carry the old wording;
     updating them to the U-7 rule is a separate docs step for Codex and cody.
+
+### 2026-12-15 UTC --- Claude (Claude Code): AFR-D-07 port authentication, slice S1 (for review, not merged)
+
+-   **Trigger:** cody "Yes" 2026-12-15 22:30 UTC to PA-1..PA-6 (one-year certificates) and the OpenSSL policy
+    (newest patched upstream 3.5 LTS, rechecked per build). Classified **REFINE** of every member and witness
+    channel; frames, on-disk formats and frozen contracts unchanged. Design rev 6 records the decisions, Codex's PA-2
+    findings (RFC 9846, release policy) and the as-built notes (section 17).
+-   **What:** mutual TLS 1.3 (static OpenSSL 3.5.10, `tools/build_openssl.sh`, cached in CI) on replication, seed,
+    node links and witness channels; URI names `snc://cluster/role/name`, ALPN per channel, expected names on every
+    dial (`NAME@HOST:PORT`), quorum credit by verified name, Paxos acceptor verbs member-only, handshakes on one
+    non-shard thread, the 5.4 pending pool on every member listener. Plaintext mode binds and dials loopback only
+    (all C++ connect paths and `snc_rs_server`). TLS mode: no client listener, `--port`/`--admin-port`/`--rejoin`,
+    witness node watching and `snc_ctl move` refused. `tools/snc_certs.sh` issues certificates.
+-   **Found and fixed while testing:** the witness's member-only check read a two-word verb, so an operator's
+    `PREPARE`/`ACCEPT`/`COMMIT` passed; `test_port_auth` A2 caught it.
+-   **Assumption change for other agents:** without `--tls-dir`, `--host 0.0.0.0` or any off-loopback peer now
+    refuses start; multi-machine runs (lab.py, R640 cards) need TLS mode, which has no client or admin port until
+    S2/S3.
+-   **Open:** the delayed-second-flight, withheld-Hello and partial-ClientHello stray cases of section 13 are not
+    built and stay UNRESOLVED; A8 is a liveness check that also passes under the old eviction rule.
+-   **Next action:** Codex and Duet review the exact head; merge only after both approve with full gates green. S2
+    and S3 need cody's separate yes.

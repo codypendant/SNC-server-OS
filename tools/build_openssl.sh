@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Builds the pinned upstream OpenSSL LTS (static) into PREFIX for the C++
+# reference (docs/PORT_AUTHENTICATION_DESIGN.md 8). Every run, a cache hit
+# included, checks upstream (no newer 3.5 tag, no advisory affecting the pin)
+# and verifies the installed libraries against the pin.
+set -euo pipefail
+VERSION=3.5.10
+SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+
+# Fails unless the CVE JSON in $1 is usable and none of it covers version $2.
+advisories() {
+python3 - "$1" "$2" <<'EOF'
+import glob, json, re, sys
+v = lambda s: tuple(int(re.match(r"\d*", x).group() or 0) for x in s.split("."))
+pin, hits, ranges, line = v(sys.argv[2]), [], 0, 0
+files = glob.glob(sys.argv[1] + "/CVE-*.json")
+for f in files:
+    for a in json.load(open(f)).get("containers", {}).get("cna", {}).get("affected", []):
+        for r in a.get("versions", []):
+            ranges += 1
+            line += r.get("version", "").startswith(sys.argv[2].rsplit(".", 1)[0] + ".")
+            lo, lt, le = r.get("version", ""), r.get("lessThan"), r.get("lessThanOrEqual")
+            if r.get("status") != "affected" or not lo[:1].isdigit() or v(lo) > pin:
+                continue
+            if (pin < v(lt)) if lt else (pin <= v(le)) if le else pin == v(lo):
+                hits.append(f.rsplit("/", 1)[1][:-5])
+if len(files) < 100 or ranges < len(files) or not line:
+    sys.exit("build_openssl: advisory metadata unusable: %d files, %d version ranges, %d for this release line"
+             % (len(files), ranges, line))
+if hits:
+    sys.exit("build_openssl: advisories affect %s: %s" % (sys.argv[2], " ".join(sorted(hits))))
+EOF
+}
+if [[ ${1:-} == --advisories ]]; then advisories "$2" "$3"; exit; fi
+PREFIX=${1:-/opt/openssl-$VERSION}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+latest=$(git ls-remote --tags https://github.com/openssl/openssl "openssl-${VERSION%.*}.*" |
+  sed -n 's|.*refs/tags/openssl-\([0-9.]*\)$|\1|p' | sort -V | tail -1)
+[[ -n $latest ]] || { echo "build_openssl: no upstream tags read" >&2; exit 1; }
+[[ $latest == "$VERSION" ]] || { echo "build_openssl: upstream has $latest, pin is $VERSION: bump it" >&2; exit 1; }
+git clone -q --depth 1 https://github.com/openssl/release-metadata "$work/meta"
+advisories "$work/meta/secjson" "$VERSION"
+echo "build_openssl: checked $(date -u +%FT%TZ): newest ${VERSION%.*} tag $latest; no advisory affects $VERSION" \
+  "(release-metadata $(git -C "$work/meta" log -1 --format='%h %cs'))"
+
+if [[ ! -f $PREFIX/lib/libssl.a ]]; then
+  cd "$work"
+  curl -fsSLO "https://github.com/openssl/openssl/releases/download/openssl-$VERSION/openssl-$VERSION.tar.gz"
+  echo "$SHA256  openssl-$VERSION.tar.gz" | sha256sum -c -
+  tar xzf "openssl-$VERSION.tar.gz"
+  cd "openssl-$VERSION"
+  ./Configure --prefix="$PREFIX" --libdir=lib no-shared no-tests no-docs >/dev/null
+  make -j"$(nproc)" >/dev/null
+  make install_sw install_ssldirs >/dev/null
+  (cd "$PREFIX" && sha256sum lib/libssl.a lib/libcrypto.a bin/openssl > built.sha256)
+fi
+(cd "$PREFIX" && sha256sum -c --quiet built.sha256)
+grep -qa "OpenSSL $VERSION " "$PREFIX/lib/libcrypto.a" || { echo "build_openssl: libcrypto.a is not $VERSION" >&2; exit 1; }
+[[ $("$PREFIX/bin/openssl" version) == "OpenSSL $VERSION "* ]] || { echo "build_openssl: bin/openssl is not $VERSION" >&2; exit 1; }
+"$PREFIX/bin/openssl" version

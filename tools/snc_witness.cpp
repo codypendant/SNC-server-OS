@@ -65,8 +65,14 @@
 //                    --state FILE [--failover-ms N] [--poll-ms N]
 //                    [--health-verb health|status]
 //                    [--id I --peers HOST:PORT,HOST:PORT,...] [--new-state 1]
-//                    [--debug 1]
+//                    [--debug 1] [--tls-dir DIR --cluster-name NAME]
 // --peers lists every witness, this one included at index --id.
+// --tls-dir (docs/PORT_AUTHENTICATION_DESIGN.md): every connection is
+// mutual TLS; --peers entries are NAME@HOST:PORT, NAME each witness's
+// member name, and a reply counts only from the name its entry gives.
+// Paxos acceptor messages are taken from members only. Watching nodes
+// (--primary, --standby, --group) waits for the admin channel's slice and
+// is refused. Without --tls-dir everything is loopback only.
 // --new-state 1: this witness's first start (the state file must not
 // exist); without it the state file must exist (docs/PAXOS_BALLOTS.md).
 // --debug 1 (tests only) adds DEBUG requests; --debug-clock-offset-ms N
@@ -428,13 +434,18 @@ std::string debug_verb(std::istream& in) {
   return "NO bad request";
 }
 
-void serve(int fd) {
+void serve(int fd, unsigned role) {
   std::string line, reply = "NO bad request";
   if (ha::read_line(fd, line, 500)) {
-    const ha::Caller tag(::snc::trace::enabled() ? "serve " + ha::verb_of(line) : std::string());  // labels this request's own asks
     std::istringstream in(line);
     std::string verb;
     in >> verb;
+    // Acceptor messages: members only (5.3). Gated on the verb dispatch uses.
+    if (tls::on() && role != tls::MEMBER && (verb == "PREPARE" || verb == "ACCEPT" || verb == "COMMIT")) {
+      tls::close(fd);
+      return;
+    }
+    const ha::Caller tag(::snc::trace::enabled() ? "serve " + ha::verb_of(line) : std::string());  // labels this request's own asks
     if (verb == "DEGRADE" || verb == "NOTREADY" || verb == "SYNCED" || verb == "READY") {
       // VERB uuid term [group] [after=N] (docs/SYNC_READINESS.md 7).
       std::string uuid, tok;
@@ -535,12 +546,14 @@ void serve(int fd) {
       reply = placement(in);
     } else if (verb == "LEASES") {
       reply = leases(in);
+    } else if (verb == "HEALTH") {
+      reply = "OK cert_days=" + std::to_string(tls::cert_days());
     } else if (!px.handle(verb, in, reply)) {
       reply = "NO unknown request";
     }
   }
   ha::write_all(fd, reply + "\n");
-  ::close(fd);
+  tls::close(fd);
 }
 
 struct Pair {
@@ -563,6 +576,7 @@ int main(int argc, char** argv) {
   unsigned self_id = 0;
   int failover_ms = 1000, poll_ms = 100;
   bool new_state = false;
+  std::string tls_dir, cluster_name;
   for (int i = 1; i < argc; ++i) {
     std::string k = argv[i];
     if (i + 1 >= argc) {
@@ -595,6 +609,8 @@ int main(int argc, char** argv) {
     else if (k == "--debug") g_debug = v == "1";
     else if (k == "--debug-clock-offset-ms") px.debug_clock_offset_ms.store(std::atoll(v.c_str()));
     else if (k == "--new-state" && (v == "0" || v == "1")) new_state = v == "1";
+    else if (k == "--tls-dir") tls_dir = v;
+    else if (k == "--cluster-name") cluster_name = v;
     else {
       std::fprintf(stderr, "bad flag %s %s\n", k.c_str(), v.c_str());
       return 2;
@@ -617,6 +633,25 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (pport != 0) pairs[0] = Pair{{phost, shost}, {pport, sport}};
+  if (tls_dir.empty() != cluster_name.empty()) {
+    std::fprintf(stderr, "snc_witness: --tls-dir and --cluster-name go together\n");
+    return 2;
+  }
+  if (!tls_dir.empty()) {
+    if (const std::string why = tls::init(tls_dir, cluster_name, tls::MEMBER); !why.empty()) {
+      std::fprintf(stderr, "snc_witness: TLS: %s\n", why.c_str());
+      return 2;
+    }
+    if (!pairs.empty()) {
+      std::fprintf(stderr, "snc_witness: watching nodes (--primary, --standby, --group) needs the admin channel, "
+                           "which TLS mode does not cover yet (docs/PORT_AUTHENTICATION_DESIGN.md 5.7)\n");
+      return 2;
+    }
+  } else if (!ha::is_loopback_ipv4(listen_host)) {
+    std::fprintf(stderr, "snc_witness: --host %s is not loopback: without --tls-dir every channel is loopback only "
+                         "(docs/PORT_AUTHENTICATION_DESIGN.md 5.1)\n", listen_host.c_str());
+    return 2;
+  }
   // Watched nodes on another machine dial this witness (SYNCED, READY,
   // DEGRADE; QA 2): a loopback bind would leave them unable to.
   if (ha::is_loopback_ipv4(listen_host)) {
@@ -633,19 +668,37 @@ int main(int argc, char** argv) {
   }
   for (auto& [g, pr] : pairs) watched_groups.push_back(g);
   std::vector<paxos::Peer> peers;
+  std::vector<std::string> names;
   if (peer_list.empty()) {
     peers.push_back({"127.0.0.1", port});
+    names.push_back(tls::own_name());
     self_id = 0;
   } else {
     std::istringstream in(peer_list);
     std::string hp;
     while (std::getline(in, hp, ',')) {
       paxos::Peer p;
-      if (!ha::parse_hostport(hp, p.host, p.port)) {
+      const std::string name = tls::split_name(hp);
+      if (!ha::parse_hostport(hp, p.host, p.port) || (!name.empty() && !tls::valid_name(name))) {
         std::fprintf(stderr, "bad peer %s\n", hp.c_str());
         return 2;
       }
+      if (tls::on() && name.empty()) {
+        std::fprintf(stderr, "snc_witness: in TLS mode every --peers entry is NAME@HOST:PORT (%s has no name)\n",
+                     hp.c_str());
+        return 2;
+      }
+      if (std::find(names.begin(), names.end(), name) != names.end() && !name.empty()) {
+        std::fprintf(stderr, "snc_witness: --peers names %s twice: one witness would count twice\n", name.c_str());
+        return 2;
+      }
       peers.push_back(p);
+      names.push_back(name);
+    }
+    if (tls::on() && self_id < names.size() && names[self_id] != tls::own_name()) {
+      std::fprintf(stderr, "snc_witness: --peers names this witness (--id %u) %s, but its certificate is %s\n",
+                   self_id, names[self_id].c_str(), tls::own_name().c_str());
+      return 2;
     }
     if (self_id >= peers.size() || peers[self_id].port != port || peers.size() > 63) {
       std::fprintf(stderr, "--id must index this witness (port %u) in --peers\n", port);
@@ -711,6 +764,23 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
+  for (std::size_t i = 0; i < peers.size(); ++i) {
+    in_addr ip{};
+    if (!resolve_ipv4(peers[i].host, ip)) {
+      std::fprintf(stderr, "peer %s:%u: cannot resolve its host\n", peers[i].host.c_str(), peers[i].port);
+      return 2;
+    }
+    if (!tls::may_dial(ip.s_addr)) {
+      std::fprintf(stderr, "snc_witness: peer %s:%u is not loopback: without --tls-dir every channel is loopback "
+                           "only\n", peers[i].host.c_str(), peers[i].port);
+      return 2;
+    }
+    const std::string why = tls::expect(ip.s_addr, static_cast<uint16_t>(peers[i].port), tls::Chan::WITNESS, names[i]);
+    if (!why.empty()) {
+      std::fprintf(stderr, "snc_witness: --peers: %s\n", why.c_str());
+      return 2;
+    }
+  }
   // The state file: created only on a witness's first start, never
   // recreated (docs/PAXOS_BALLOTS.md 6 and 9). A witness that answered
   // Paxos requests and lost its state must not come back as itself.
@@ -759,11 +829,21 @@ int main(int argc, char** argv) {
   std::fflush(stdout);
 
   // Requests: Paxos messages from witnesses, and the primary's.
+  if (tls::on()) {
+    std::printf("snc_witness: TLS as %s in cluster %s (%s), certificate expires in %ld days\n",
+                tls::own_name().c_str(), tls::cluster().c_str(), tls::library().c_str(), tls::cert_days());
+  }
+  std::fflush(stdout);
   std::thread([lfd] {
+    tls::Acceptor acc("witness", tls::Chan::WITNESS, tls::MEMBER | tls::OPERATOR);
     while (true) {
-      if (!ha::wait_fd(lfd, POLLIN, 1000)) continue;
-      int fd = ::accept4(lfd, nullptr, nullptr, SOCK_CLOEXEC);
-      if (fd >= 0) std::thread(serve, fd).detach();
+      if (ha::wait_fd(lfd, POLLIN, acc.busy() ? 5 : 1000)) {
+        sockaddr_in peer{};
+        socklen_t len = sizeof(peer);
+        const int fd = ::accept4(lfd, reinterpret_cast<sockaddr*>(&peer), &len, SOCK_CLOEXEC | SOCK_NONBLOCK);
+        if (fd >= 0) acc.add(fd, peer.sin_addr.s_addr);
+      }
+      for (tls::Acceptor::Ready r; acc.take(r);) std::thread(serve, r.fd, r.peer.role).detach();
     }
   }).detach();
   // One watcher per group, each on its own machine: a failover in one

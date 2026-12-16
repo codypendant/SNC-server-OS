@@ -33,6 +33,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # test_pilot checks the CP-1A freeze against git history
+      - uses: ./.github/actions/openssl
       - name: Install dependencies
         run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
       - name: Configure (clean RelWithDebInfo build)
@@ -60,6 +61,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: ./.github/actions/openssl
       - name: Install dependencies
         run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
       - name: Configure (clean RelWithDebInfo build)

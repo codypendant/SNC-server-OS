@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "snc/net.h"
+#include "snc/tls.h"
 
 namespace snc::net {
 
@@ -40,7 +41,9 @@ int dial(const std::string& host, u16 port, int timeout_ms = 0) {
   sockaddr_in a{};
   a.sin_family = AF_INET;
   a.sin_port = htons(port);
-  if (::inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1 ||
+  // The client channel: loopback only, and off in TLS mode until slice S3
+  // (docs/PORT_AUTHENTICATION_DESIGN.md 5.7).
+  if (::inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1 || tls::on() || !tls::may_dial(a.sin_addr.s_addr) ||
       ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) {
     ::close(fd);
     return -1;

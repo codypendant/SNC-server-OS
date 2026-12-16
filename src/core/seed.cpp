@@ -19,6 +19,7 @@
 #include <stdexcept>
 
 #include "snc/storage.h"
+#include "snc/tls.h"
 
 namespace snc {
 
@@ -27,7 +28,7 @@ namespace {
 bool send_all(int fd, const void* p, std::size_t n) {
   const u8* b = static_cast<const u8*>(p);
   while (n > 0) {
-    ssize_t w = ::send(fd, b, n, MSG_NOSIGNAL);
+    ssize_t w = tls::send(fd, b, n);
     if (w < 0 && errno == EINTR) continue;
     if (w <= 0) return false;
     b += w;
@@ -39,7 +40,7 @@ bool send_all(int fd, const void* p, std::size_t n) {
 bool recv_all(int fd, void* p, std::size_t n) {
   u8* b = static_cast<u8*>(p);
   while (n > 0) {
-    ssize_t r = ::recv(fd, b, n, 0);
+    ssize_t r = tls::recv(fd, b, n);
     if (r < 0 && errno == EINTR) continue;
     if (r <= 0) return false;
     b += r;
@@ -98,7 +99,7 @@ void remove_ckpt_dir(const std::string& dir) {
 struct FdGuard {
   int fd;
   ~FdGuard() {
-    if (fd >= 0) ::close(fd);
+    if (fd >= 0) tls::close(fd);
   }
 };
 
@@ -108,11 +109,19 @@ struct FdGuard {
 
 void Engine::serve_seed() {
   Seeding& sd = *seed_;
+  tls::Acceptor acc("seed", tls::Chan::SEED, tls::MEMBER);
   while (!sd.stop.load()) {
     pollfd p{sd.listen_fd, POLLIN, 0};
-    if (::poll(&p, 1, 200) <= 0) continue;
-    int c = ::accept(sd.listen_fd, nullptr, nullptr);
-    if (c < 0) continue;
+    if (::poll(&p, 1, acc.busy() ? 5 : 200) > 0) {
+      sockaddr_in peer{};
+      socklen_t len = sizeof(peer);
+      const int a = ::accept4(sd.listen_fd, reinterpret_cast<sockaddr*>(&peer), &len, SOCK_CLOEXEC | SOCK_NONBLOCK);
+      if (a >= 0) acc.add(a, peer.sin_addr.s_addr);
+    }
+    tls::Acceptor::Ready ready;
+    if (!acc.take(ready)) continue;
+    const int c = ready.fd;
+    ::fcntl(c, F_SETFL, ::fcntl(c, F_GETFL) & ~O_NONBLOCK);
     set_timeouts(c, 60);
     SeedRequest req;
     SeedHeader h{};
@@ -120,7 +129,7 @@ void Engine::serve_seed() {
     std::memcpy(h.space_uuid, uuid_.data(), 16);
     if (!recv_all(c, &req, 8) || std::memcmp(req.magic, kSeedMagic, 8) != 0 ||
         !recv_all(c, reinterpret_cast<char*>(&req) + 8, sizeof(req) - 8)) {
-      ::close(c);
+      tls::close(c);
       continue;
     }
     static const u8 zero[16] = {};
@@ -165,7 +174,7 @@ void Engine::serve_seed() {
     }
     if (h.status != 0) {
       send_all(c, &h, sizeof(h));
-      ::close(c);
+      tls::close(c);
       continue;
     }
     const std::string dir = ckpt_dir(cfg_.data_dir, seq);
@@ -180,7 +189,7 @@ void Engine::serve_seed() {
     if (ok) ok = recv_all(c, &done, 1);  // the standby has written and synced it all
     std::fprintf(stderr, "snc: seed of checkpoint %llu %s\n", (unsigned long long)seq,
                  ok ? "sent" : "failed");
-    ::close(c);
+    tls::close(c);
     std::lock_guard<std::mutex> g(sd.mu);
     if (--sd.ckpt_pins[seq] == 0) {
       sd.ckpt_pins.erase(seq);
@@ -209,6 +218,10 @@ void Engine::seed_fetch() {
   if (::getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || res == nullptr) {
     throw std::runtime_error("seed: cannot resolve " + from);
   }
+  if (!tls::may_dial(reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr.s_addr)) {
+    ::freeaddrinfo(res);
+    throw std::runtime_error("seed: " + from + " is not loopback, and without --tls-dir every channel is loopback only");
+  }
   int c = -1;
   SeedHeader h;
   // Status 3: the primary is recording NOT READY with its witnesses before
@@ -223,6 +236,12 @@ void Engine::seed_fetch() {
       ::usleep(100000);
     }
     if (c < 0) break;
+    std::string why;
+    if (tls::on() && !tls::handshake(c, false, tls::Chan::SEED, 0, cfg_.seed_from_name, 1000, nullptr, &why)) {
+      ::close(c);
+      ::freeaddrinfo(res);
+      throw std::runtime_error("seed: TLS to " + from + ": " + why);
+    }
     set_timeouts(c, 60);
     SeedRequest req{};
     std::memcpy(req.magic, kSeedMagic, 8);
@@ -230,12 +249,12 @@ void Engine::seed_fetch() {
     req.lease_authority = cfg_.lease_authority;
     if (!send_all(c, &req, sizeof(req)) || !recv_all(c, &h, sizeof(h)) ||
         std::memcmp(h.magic, kSeedMagic, 8) != 0) {
-      ::close(c);
+      tls::close(c);
       ::freeaddrinfo(res);
       throw std::runtime_error("seed: no answer from " + from);
     }
     if (h.status != 3) break;
-    ::close(c);
+    tls::close(c);
     c = -1;
     ::usleep(200000);
   }

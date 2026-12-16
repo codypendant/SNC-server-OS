@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "harness.h"
+#include "snc/tls.h"
 #include "snc/storage.h"
 #include "snc/types/account.h"
 #include "snc/wal_format.h"
@@ -819,6 +820,14 @@ void t16_hole_in_last_stream() {
 
 int main() {
   register_type();
+  // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
+  if (const char* d = std::getenv("SNC_TEST_TLS_DIR")) {
+    const std::string why = snc::tls::init(d, "lab", snc::tls::MEMBER);
+    if (!why.empty()) {
+      std::fprintf(stderr, "TLS: %s\n", why.c_str());
+      return 1;
+    }
+  }
   t1_storage();
   t7_property();
   t5_t6_persistence();

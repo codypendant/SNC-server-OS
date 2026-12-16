@@ -102,8 +102,11 @@ struct NodeLinks::Out {
   // The group's members, at this shard's port on each; `at` is the one
   // tried now. Whichever accepts is the primary: a standby does not listen.
   std::vector<std::pair<std::string, u16>> members;
+  std::vector<std::string> names;  // TLS mode: each member's name
   std::size_t at = 0;
   int fd = -1;
+  std::shared_ptr<tls::Job> job;  // the handshake, off this thread
+  u32 ip = 0;
   u64 retry_ns = 0, since_ns = 0;
   std::vector<u8> buf;
   std::size_t off = 0;
@@ -171,6 +174,7 @@ NodeLinks::NodeLinks(const ClusterMap& map, u16 group, u16 shard, const Options&
       auto o = std::make_unique<Out>();
       for (const ClusterMember& m : map.groups[g].members) {
         o->members.emplace_back(m.host, static_cast<u16>(m.link_port + s));
+        o->names.push_back(m.name);
       }
       out_.push_back(std::move(o));
     }
@@ -186,10 +190,11 @@ NodeLinks::NodeLinks(const ClusterMap& map, u16 group, u16 shard, const Options&
 
 NodeLinks::~NodeLinks() {
   for (auto& o : out_) {
-    if (o->fd >= 0) ::close(o->fd);
+    if (o->job) tls::drop(o->job);
+    else if (o->fd >= 0) tls::close(o->fd);
   }
   for (auto& in : in_) {
-    if (in && in->fd >= 0) ::close(in->fd);
+    if (in && in->fd >= 0) tls::close(in->fd);
   }
   if (listen_ >= 0) ::close(listen_);
   if (epfd_ >= 0) ::close(epfd_);
@@ -245,6 +250,13 @@ void NodeLinks::start_connect(u32 i, u64 now_ns) {
     o.at = (o.at + 1) % o.members.size();
     return;
   }
+  o.ip = reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr.s_addr;
+  if (!tls::may_dial(o.ip)) {
+    ::freeaddrinfo(res);
+    tls::log_refusal("node link", o.ip, "plaintext mode dials loopback only");
+    o.at = (o.at + 1) % o.members.size();
+    return;
+  }
   o.fd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
   nodelay(o.fd);
   if (debug_out_sndbuf > 0) ::setsockopt(o.fd, SOL_SOCKET, SO_SNDBUF, &debug_out_sndbuf, sizeof(debug_out_sndbuf));
@@ -258,7 +270,8 @@ void NodeLinks::start_connect(u32 i, u64 now_ns) {
   }
   o.state = Out::State::CONNECTING;
   o.since_ns = now_ns;
-  watch(epfd_, o.fd, EPOLLOUT | EPOLLIN | EPOLLRDHUP, tag(kTagOut, i));
+  if (tls::on()) o.job = tls::connect(o.fd, tls::Chan::LINK, o.names[o.at], 1000);
+  else watch(epfd_, o.fd, EPOLLOUT | EPOLLIN | EPOLLRDHUP, tag(kTagOut, i));
 }
 
 // Down, by failure or refusal: the next attempt tries the group's next
@@ -266,10 +279,12 @@ void NodeLinks::start_connect(u32 i, u64 now_ns) {
 void NodeLinks::drop_out(u32 i, u64 now_ns, bool reset) {
   Out& o = *out_[i];
   o.at = (o.at + 1) % o.members.size();
-  if (o.fd >= 0) {
+  if (o.job) {
+    tls::drop(o.job);
+  } else if (o.fd >= 0) {
     ::epoll_ctl(epfd_, EPOLL_CTL_DEL, o.fd, nullptr);
     if (reset) linger_reset(o.fd);
-    ::close(o.fd);
+    tls::close(o.fd);
   }
   o.fd = -1;
   o.state = Out::State::DOWN;
@@ -485,7 +500,7 @@ bool NodeLinks::read_ack(u32 i, u64 now_ns) {
   Out& o = *out_[i];
   u8 b[sizeof(HelloAck) + 1];
   const std::size_t want = o.identified ? 1 : sizeof(HelloAck) - o.ack_have;
-  const ssize_t r = ::recv(o.fd, b, want, MSG_DONTWAIT);
+  const ssize_t r = tls::recv(o.fd, b, want, MSG_DONTWAIT);
   if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return true;
   if (r <= 0 || o.identified) {
     if (r > 0) std::fprintf(stderr, "snc: node link: bytes after the HelloAck on link %u, closing\n", i);
@@ -899,8 +914,13 @@ void NodeLinks::on_sync(u32 i, const Frame& fr) {
 
 bool NodeLinks::flush(u32 i, u64 now_ns) {
   Out& o = *out_[i];
-  if (o.state != Out::State::UP || o.off == o.buf.size()) return false;
-  const ssize_t n = ::send(o.fd, o.buf.data() + o.off, o.buf.size() - o.off, MSG_NOSIGNAL | MSG_DONTWAIT);
+  if (o.state != Out::State::UP) return false;
+  if (o.off == o.buf.size()) {
+    if (!tls::pending(o.fd)) return false;
+    if (tls::flush(o.fd) < 0) drop_out(i, now_ns);
+    return false;
+  }
+  const ssize_t n = tls::send(o.fd, o.buf.data() + o.off, o.buf.size() - o.off, MSG_DONTWAIT);
   if (n < 0) {
     if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) drop_out(i, now_ns);
     return false;
@@ -918,9 +938,15 @@ bool NodeLinks::flush(u32 i, u64 now_ns) {
 
 void NodeLinks::accept_all() {
   while (true) {
-    const int fd = ::accept4(listen_, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
-    if (fd < 0) return;
+    sockaddr_in peer{};
+    socklen_t len = sizeof(peer);
+    const int fd = ::accept4(listen_, reinterpret_cast<sockaddr*>(&peer), &len, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    if (fd < 0) break;
     nodelay(fd);
+    acc_.add(fd, peer.sin_addr.s_addr);
+  }
+  for (tls::Acceptor::Ready r; acc_.take(r);) {
+    const int fd = r.fd;
     u32 i = 0;
     while (i < in_.size() && in_[i]) ++i;
     if (i == in_.size()) in_.emplace_back();
@@ -945,7 +971,7 @@ void NodeLinks::pause_reads(bool on) {
 void NodeLinks::close_in(u32 i, bool reset) {
   if (!in_[i]->muted) ::epoll_ctl(epfd_, EPOLL_CTL_DEL, in_[i]->fd, nullptr);
   if (reset) linger_reset(in_[i]->fd);
-  ::close(in_[i]->fd);
+  tls::close(in_[i]->fd);
   in_[i].reset();
 }
 
@@ -988,7 +1014,7 @@ bool NodeLinks::accept_hello(u32 i, const HelloV2& h) {
   a.member = opt_.member;
   // A fresh socket's send buffer is empty: 32 bytes go at once, or the
   // connection is no good.
-  if (::send(in.fd, &a, sizeof(a), MSG_NOSIGNAL | MSG_DONTWAIT) != static_cast<ssize_t>(sizeof(a))) return false;
+  if (tls::send(in.fd, &a, sizeof(a), MSG_DONTWAIT) != static_cast<ssize_t>(sizeof(a))) return false;
   in.hello = true;
   // A new connection: the sender's link was down, and what it sent here
   // meanwhile is lost. Resume here too, so this shard's objects ask again
@@ -1051,7 +1077,7 @@ bool NodeLinks::read_in(u32 i, OnFrame on_frame, void* ctx, u32& budget) {
       in.backlog = in.have >= sizeof(Frame);
       if (in.backlog) return true;
     }
-    const ssize_t n = ::recv(in.fd, in.buf.data() + in.have, in.buf.size() - in.have, MSG_DONTWAIT);
+    const ssize_t n = tls::recv(in.fd, in.buf.data() + in.have, in.buf.size() - in.have, MSG_DONTWAIT);
     if (n == 0) return false;
     if (n < 0) return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
     in.have += static_cast<std::size_t>(n);
@@ -1079,6 +1105,35 @@ bool NodeLinks::read_in(u32 i, OnFrame on_frame, void* ctx, u32& budget) {
   }
 }
 
+// The connection is up (TLS: its handshake ended): the Hello goes first.
+void NodeLinks::up_out(u32 i, int op) {
+  Out& o = *out_[i];
+  o.state = Out::State::UP;
+  watch(epfd_, o.fd, EPOLLIN | EPOLLRDHUP, tag(kTagOut, i), op);
+  o.conn = nonce();
+  o.conn_seq = o.next_seq++;
+  o.ack_have = 0;
+  o.identified = false;
+  HelloV2 h{};
+  h.magic = kMagic;
+  h.group = group_;
+  h.shard = shard_;
+  h.crc = crc_;
+  h.version = kVersion;
+  h.epoch = epoch_;
+  h.conn = o.conn;
+  h.incarnation = opt_.incarnation;
+  h.member = opt_.member;
+  h.flags = opt_.accounting ? kFlagAccounting : 0;
+  h.conn_seq = o.conn_seq;
+  const u8* p = reinterpret_cast<const u8*>(&h);
+  o.buf.assign(p, p + sizeof(h));
+  o.off = 0;
+  // Resume runs at binding with accounting (2.4); without it, at connect.
+  if (!opt_.accounting) connected_ = true;
+  ++connects_;
+}
+
 bool NodeLinks::poll(u64 now_ns, OnFrame on_frame, void* ctx, u32 budget) {
   bool busy = false;
   now_ns_ = now_ns;
@@ -1100,8 +1155,20 @@ bool NodeLinks::poll(u64 now_ns, OnFrame on_frame, void* ctx, u32 budget) {
     // Invariant M (2.1): no Out connection before this instance holds its
     // listener.
     if (o.state == Out::State::DOWN && now_ns >= o.retry_ns && listen_ >= 0) start_connect(i, now_ns);
+    if (o.state == Out::State::CONNECTING && o.job && o.job->state() != tls::Job::RUNNING) {
+      if (o.job->state() == tls::Job::OK) {
+        o.job.reset();
+        up_out(i, EPOLL_CTL_ADD);
+      } else {
+        tls::log_refusal("node link", o.ip, o.job->why());
+        o.job.reset();  // the handshake thread closed it
+        o.fd = -1;
+        drop_out(i, now_ns);
+      }
+    }
     if (o.state == Out::State::CONNECTING && now_ns - o.since_ns >= kConnectTimeoutNs) drop_out(i, now_ns);
   }
+  if (acc_.busy()) accept_all();
   epoll_event evs[64];
   const int n = ::epoll_wait(epfd_, evs, 64, 0);
   for (int k = 0; k < n; ++k) {
@@ -1137,30 +1204,7 @@ bool NodeLinks::poll(u64 now_ns, OnFrame on_frame, void* ctx, u32 budget) {
           continue;
         }
         if (!(e & EPOLLOUT)) continue;
-        o.state = Out::State::UP;
-        watch(epfd_, o.fd, EPOLLIN | EPOLLRDHUP, tag(kTagOut, i), EPOLL_CTL_MOD);
-        o.conn = nonce();
-        o.conn_seq = o.next_seq++;
-        o.ack_have = 0;
-        o.identified = false;
-        HelloV2 h{};
-        h.magic = kMagic;
-        h.group = group_;
-        h.shard = shard_;
-        h.crc = crc_;
-        h.version = kVersion;
-        h.epoch = epoch_;
-        h.conn = o.conn;
-        h.incarnation = opt_.incarnation;
-        h.member = opt_.member;
-        h.flags = opt_.accounting ? kFlagAccounting : 0;
-        h.conn_seq = o.conn_seq;
-        const u8* p = reinterpret_cast<const u8*>(&h);
-        o.buf.assign(p, p + sizeof(h));
-        o.off = 0;
-        // Resume runs at binding with accounting (2.4); without it, at connect.
-        if (!opt_.accounting) connected_ = true;
-        ++connects_;
+        up_out(i, EPOLL_CTL_MOD);
       } else if (o.state == Out::State::UP) {
         // The peer sends one HelloAck and nothing else: anything more,
         // or a hang-up, closes the connection.
@@ -1173,6 +1217,9 @@ bool NodeLinks::poll(u64 now_ns, OnFrame on_frame, void* ctx, u32 budget) {
     push_syncs();
   }
   for (u32 i = 0; i < out_.size(); ++i) busy |= flush(i, now_ns);
+  for (u32 i = 0; i < in_.size(); ++i) {
+    if (in_[i] && tls::pending(in_[i]->fd) && tls::flush(in_[i]->fd) < 0) close_in(i);
+  }
   return busy;
 }
 

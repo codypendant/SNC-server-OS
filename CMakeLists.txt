@@ -12,6 +12,14 @@ find_package(Threads REQUIRED)
 find_library(MIMALLOC_LIB mimalloc REQUIRED)
 find_library(XXHASH_LIB xxhash REQUIRED)
 find_library(URING_LIB uring REQUIRED)
+# Upstream OpenSSL LTS, built static by tools/build_openssl.sh
+# (docs/PORT_AUTHENTICATION_DESIGN.md 8); not the distribution's.
+set(OPENSSL_ROOT_DIR /opt/openssl-3.5.10 CACHE PATH "OpenSSL prefix")
+set(OPENSSL_USE_STATIC_LIBS TRUE)
+if(NOT EXISTS ${OPENSSL_ROOT_DIR}/lib/libssl.a)
+  message(FATAL_ERROR "No OpenSSL in ${OPENSSL_ROOT_DIR}: run tools/build_openssl.sh")
+endif()
+find_package(OpenSSL 3.5 REQUIRED)
 
 add_compile_options(-Wall -Wextra -Wno-missing-field-initializers)
 
@@ -38,9 +46,13 @@ set(SNC_CORE_SOURCES
   src/net/cluster_client.cpp
   src/types/account.cpp)
 
+add_library(snc_tls src/net/tls.cpp)
+target_include_directories(snc_tls PUBLIC include)
+target_link_libraries(snc_tls PUBLIC Threads::Threads PRIVATE OpenSSL::SSL OpenSSL::Crypto ${CMAKE_DL_LIBS})
+
 add_library(snc_core ${SNC_CORE_SOURCES} src/native/runtime.cpp)
 target_include_directories(snc_core PUBLIC include)
-target_link_libraries(snc_core PUBLIC Threads::Threads ${MIMALLOC_LIB} ${XXHASH_LIB} ${URING_LIB})
+target_link_libraries(snc_core PUBLIC snc_tls Threads::Threads ${MIMALLOC_LIB} ${XXHASH_LIB} ${URING_LIB})
 
 # The same core on the Seastar backend (docs/SEASTAR.md). Off by default:
 # needs a Seastar build, e.g. -DSNC_SEASTAR=ON -DCMAKE_PREFIX_PATH=<seastar prefix>.
@@ -49,7 +61,7 @@ if(SNC_SEASTAR)
   find_package(Seastar REQUIRED)
   add_library(snc_core_seastar ${SNC_CORE_SOURCES} src/seastar/runtime.cc)
   target_include_directories(snc_core_seastar PUBLIC include)
-  target_link_libraries(snc_core_seastar PUBLIC Seastar::seastar Threads::Threads ${MIMALLOC_LIB}
+  target_link_libraries(snc_core_seastar PUBLIC snc_tls Seastar::seastar Threads::Threads ${MIMALLOC_LIB}
                         ${XXHASH_LIB} ${URING_LIB})
   set_target_properties(snc_core_seastar PROPERTIES CXX_STANDARD 23)
   add_executable(snc_bench_seastar bench/snc_bench.cpp)
@@ -58,7 +70,7 @@ if(SNC_SEASTAR)
 endif()
 
 enable_testing()
-foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runtime test_execute test_persistence test_crash test_net test_transfer test_replication test_cluster test_migrate test_resend_refusals test_proof test_placement test_stage_chain test_gauges test_s1_admission test_s2_pacing test_s3_writeback test_lifecycle test_s4_sync_tokens test_admin_loop test_wal_capacity test_intake test_xnode test_io_yield test_create_ids test_lease_authority test_afr_r33 test_u7 test_index_crash test_conn_set test_afr_r42)
+foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runtime test_execute test_persistence test_crash test_net test_transfer test_replication test_cluster test_migrate test_resend_refusals test_proof test_placement test_stage_chain test_gauges test_s1_admission test_s2_pacing test_s3_writeback test_lifecycle test_s4_sync_tokens test_admin_loop test_wal_capacity test_intake test_xnode test_io_yield test_create_ids test_lease_authority test_afr_r33 test_u7 test_index_crash test_conn_set test_afr_r42 test_tls)
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE snc_core)
   add_test(NAME ${t} COMMAND ${t})
@@ -100,11 +112,11 @@ target_link_libraries(snc_server PRIVATE snc_core)
 add_executable(snc_ctl tools/snc_ctl.cpp)
 target_link_libraries(snc_ctl PRIVATE snc_core)
 add_executable(snc_witness tools/snc_witness.cpp)
-target_link_libraries(snc_witness PRIVATE Threads::Threads)
+target_link_libraries(snc_witness PRIVATE snc_tls Threads::Threads)
 target_include_directories(snc_witness PRIVATE ${CMAKE_SOURCE_DIR}/include)
 # ha::Caller trace labels: no work with tracing off, correct paths with it on
 add_executable(test_ha_caller tests/test_ha_caller.cpp)
-target_link_libraries(test_ha_caller PRIVATE Threads::Threads)
+target_link_libraries(test_ha_caller PRIVATE snc_tls Threads::Threads)
 target_include_directories(test_ha_caller PRIVATE ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/tools)
 add_test(NAME test_ha_caller_trace_off COMMAND ${CMAKE_COMMAND} -E env --unset=SNC_TRACE $<TARGET_FILE:test_ha_caller>)
 add_test(NAME test_ha_caller_trace_on COMMAND ${CMAKE_COMMAND} -E env SNC_TRACE=1 $<TARGET_FILE:test_ha_caller>)
@@ -113,6 +125,11 @@ if(PYTHON3)
   add_test(NAME test_witness COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_witness.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_async_failover COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_async_failover.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_lease_witness COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lease_witness.py ${CMAKE_BINARY_DIR})
+  foreach(t test_replication test_afr_r33 test_tls)
+    add_test(NAME ${t}_tls COMMAND ${CMAKE_SOURCE_DIR}/tests/tls_variant.sh $<TARGET_FILE:${t}>)
+  endforeach()
+  add_test(NAME test_port_auth COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_build_openssl COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_build_openssl.py)
   add_test(NAME test_afr_r33_proc COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_afr_r33.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_control COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_control.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_health COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_health.py ${CMAKE_BINARY_DIR})

@@ -37,6 +37,10 @@
 //
 // --control lists the control members (the witnesses). Nodes are then
 // started with snc_server --control ... --node-id ID.
+// --tls-dir DIR --cluster-name NAME (docs/PORT_AUTHENTICATION_DESIGN.md):
+// mutual TLS with an operator certificate; --control entries are then
+// NAME@HOST:PORT. move and placement backfill dial admin ports, which TLS
+// mode does not cover yet: refused. Without --tls-dir, loopback only.
 #include <algorithm>
 #include <cstdio>
 #include <sstream>
@@ -73,7 +77,8 @@ int usage() {
 
 int main(int argc, char** argv) {
   control::Members ms;
-  std::string cmd, nodes_arg, groups_arg;
+  std::vector<std::string> names;
+  std::string cmd, nodes_arg, groups_arg, tls_dir, cluster_name;
   std::vector<std::string> move_args;
   bool v2 = false;
   for (int i = 1; i < argc; ++i) {
@@ -99,7 +104,11 @@ int main(int argc, char** argv) {
     if (i + 1 >= argc) return usage();
     const std::string v = argv[++i];
     if (k == "--control") {
-      if (!control::parse_members(v, ms)) return usage();
+      if (!control::parse_members(v, ms, &names)) return usage();
+    } else if (k == "--tls-dir") {
+      tls_dir = v;
+    } else if (k == "--cluster-name") {
+      cluster_name = v;
     } else if (k == "--nodes") {
       nodes_arg = v;
     } else if (k == "--groups") {
@@ -108,7 +117,22 @@ int main(int argc, char** argv) {
       return usage();
     }
   }
-  if (ms.empty() || cmd.empty()) return usage();
+  if (ms.empty() || cmd.empty() || tls_dir.empty() != cluster_name.empty()) return usage();
+  if (!tls_dir.empty()) {
+    if (const std::string why = tls::init(tls_dir, cluster_name, tls::OPERATOR); !why.empty()) {
+      std::fprintf(stderr, "snc_ctl: TLS: %s\n", why.c_str());
+      return 2;
+    }
+    if (cmd == "move" || cmd == "backfill") {
+      std::fprintf(stderr, "snc_ctl: %s dials admin ports, which TLS mode does not cover yet "
+                           "(docs/PORT_AUTHENTICATION_DESIGN.md 5.7)\n", cmd.c_str());
+      return 2;
+    }
+  }
+  if (const std::string why = control::bind_members(ms, names); !why.empty()) {
+    std::fprintf(stderr, "snc_ctl: --control %s\n", why.c_str());
+    return 2;
+  }
 
   if (cmd == "get") {
     Placement p;

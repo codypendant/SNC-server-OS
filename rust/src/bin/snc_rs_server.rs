@@ -49,6 +49,11 @@ fn main() {
         }
     }
     let dir = dir.unwrap_or_else(|| usage());
+    // No authentication here, so loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.7).
+    if !host.parse::<std::net::Ipv4Addr>().is_ok_and(|a| a.is_loopback()) {
+        eprintln!("snc_rs_server: --host {host} is not loopback, and this server does not authenticate peers");
+        exit(2);
+    }
     if std::fs::read_dir(&dir).map_or(true, |mut d| d.next().is_none()) {
         init(&dir).unwrap_or_else(|e| die("init", e));
     }

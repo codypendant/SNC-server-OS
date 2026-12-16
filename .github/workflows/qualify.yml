@@ -22,6 +22,7 @@ jobs:
              OB-01, OB-02, OB-03, OB-04, OB-05, OB-06, OB-07, OB-08, OB-09, OB-10, OB-11, OB-12]
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
       - name: Device-mapper, PostgreSQL 18 (PGDG) and build dependencies
         run: |
           sudo apt-get update -q
@@ -61,6 +62,7 @@ jobs:
         id: [RS-01, RS-02, RS-03, RS-04, RS-05, RS-06, RS-07, RS-08, RS-09, RS-10, RS-11, RS-12]
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
       - name: Device-mapper and build dependencies
         run: |
           sudo apt-get update -q

@@ -8,7 +8,8 @@
 #
 # NAME: a short label (no hostnames or addresses needed). DATA_DIR: where the
 # SNC data directories go (its filesystem and mount options are recorded).
-# NIC: the test interfaces (ethtool). Missing tools are reported, not fatal.
+# NIC: the test interfaces (ethtool). BUILD: the build directory (default
+# build). Missing tools are reported, not fatal.
 # Nothing here prints secrets; it does print hardware serial-free inventory.
 # Review the file before committing (it may include public IP addresses in
 # `ip -br addr`: remove them if the host is not disposable).
@@ -126,5 +127,7 @@ run cmake --version
 run ninja --version
 run python3 --version
 run ldd --version
+# The OpenSSL linked into the binaries (static), with its providers (docs/PORT_AUTHENTICATION_DESIGN.md 8).
+run "${BUILD:-build}/snc_server" --versions
 echo "### experiment network topology"
 echo "(fill in by hand: which hosts share which switch or link, link speeds, and the role of each host)"

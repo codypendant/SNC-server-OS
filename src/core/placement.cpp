@@ -289,7 +289,7 @@ std::vector<ClusterGroup> Placement::cluster_groups() const {
     c.n_shards = g.n_shards;
     for (const PlacementMember& m : g.members) {
       const PlacementNode* nd = node(m.node);
-      c.members.push_back({nd ? nd->host : std::string(), m.link_port, m.client_port});
+      c.members.push_back({nd ? nd->host : std::string(), m.link_port, m.client_port, "node-" + std::to_string(m.node)});
     }
     out.push_back(std::move(c));
   }

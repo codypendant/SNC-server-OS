@@ -75,8 +75,10 @@ std::vector<ClusterGroup> parse_cluster(const std::string& text) {
   for (const std::string& g : split(text, ',')) {
     ClusterGroup group;
     for (const std::string& e : split(g, '|')) {
-      // host:link_port:shards[:client_port]; the host may not contain ':'.
-      const std::vector<std::string> f = split(e, ':');
+      // [name@]host:link_port:shards[:client_port]; the host may not contain ':'.
+      const auto at = e.find('@');
+      const std::string name = at == std::string::npos ? "" : e.substr(0, at);
+      const std::vector<std::string> f = split(at == std::string::npos ? e : e.substr(at + 1), ':');
       if (f.size() != 3 && f.size() != 4) {
         throw std::invalid_argument("cluster: expected host:link_port:shards[:client_port], got '" + e + "'");
       }
@@ -95,7 +97,7 @@ std::vector<ClusterGroup> parse_cluster(const std::string& text) {
         throw std::invalid_argument("cluster: members of one group with different shard counts in '" + g + "'");
       }
       group.n_shards = static_cast<u16>(shards);
-      group.members.push_back({f[0], static_cast<u16>(port), static_cast<u16>(client)});
+      group.members.push_back({f[0], static_cast<u16>(port), static_cast<u16>(client), name});
     }
     out.push_back(std::move(group));
   }
