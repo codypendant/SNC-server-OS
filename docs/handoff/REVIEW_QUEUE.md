@@ -24,6 +24,9 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
+| #352 test_replication test_degrade timing (CI `test_replication.cpp:140` exit 10), test only | `4f007e9` | 2026-12-16 | Codex, Duet | Awaiting review; CI green |
+| #354 test_xnode X16 settle races (`end_owed 64`, `ENDs owed to member 0`), test only | `d0a1df6` | 2026-12-16 | Codex, Duet | Awaiting review |
+| #355 one 16-port-block test port picker (`Address already in use`, `node 1 up`), test only | `08a0f21` | 2026-12-16 | Codex, Duet | Awaiting review |
 
 
 ## Recorded verdicts not tied to a queue row
