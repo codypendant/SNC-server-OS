@@ -439,7 +439,7 @@ Decided by cody on 2026-11-04.
      and member-only Paxos acceptor verbs. Without `--tls-dir` every bind and dial is loopback only.
      **Slice S2 (for review; authorized by cody 2026-12-16):** the admin port and every dial to it (witness
      watcher, `--rejoin`, `--adopt-role` checks, slot-move driver, `snc_ctl move`), named `NAME@HOST:ADMIN` or
-     `node-<NodeID>` from the map; TLS failover and rejoin work (design section 18). In TLS mode the client
+     `node-<NodeID>` from the map; TLS failover and rejoin work, also under a handshake flood from unknown addresses, which still locks out operators at such addresses (design section 18). In TLS mode the client
      channel stays off until S3. Delayed-first-byte and byte-stall stray cases stay UNRESOLVED (AFR-R-21).
      **SNC-AFR-001 architecture foundation review, Phase 1 (approved, PR #138, [handoff](handoff/PR138_AFR001_Phase1_Codex_Approval.md); [AFR_001_INVENTORY.md](AFR_001_INVENTORY.md)):**
      read-only inventory and immediately critical findings; no code changed. audit-D1 to D4 are still open and

@@ -107,9 +107,9 @@ def client_ctx(d, alpn):
     return c
 
 
-def tls_ask(port, line, d, alpn="snc-witness/1", timeout=5.0):
+def tls_ask(port, line, d, alpn="snc-witness/1", timeout=5.0, src=None):
     """The reply line, or None when nothing came back (refused or closed)."""
-    raw = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+    raw = socket.create_connection(("127.0.0.1", port), timeout=timeout, source_address=src and (src, 0))
     try:
         s = client_ctx(d, alpn).wrap_socket(raw)
         s.sendall((line + "\n").encode())

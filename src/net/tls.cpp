@@ -552,6 +552,12 @@ std::string expect(uint32_t ip_be, uint16_t port, Chan chan, const std::string& 
   return "";
 }
 
+bool known(uint32_t ip_be) {
+  std::lock_guard<std::mutex> g(g_mu);
+  auto it = g_expect.lower_bound({ip_be, 0});
+  return it != g_expect.end() && it->first.first == ip_be;
+}
+
 bool expected(uint32_t ip_be, uint16_t port, Chan& chan, std::string& name) {
   std::lock_guard<std::mutex> g(g_mu);
   auto it = g_expect.find({ip_be, port});
@@ -717,15 +723,21 @@ void Acceptor::add(int fd, uint32_t addr) {
     ready_.push_back({fd, addr, {}});
     return;
   }
-  if (pool_.size() >= kMaxPending) {
-    std::vector<Pending> v;
-    for (const P& p : pool_) v.push_back({p.addr, p.job->heard()});
-    const std::size_t i = victim(v, addr);
+  const bool k = known(addr);
+  std::vector<Pending> v;
+  std::vector<std::size_t> at;
+  for (std::size_t i = 0; i < pool_.size(); ++i) {
+    if (pool_[i].known != k) continue;
+    v.push_back({pool_[i].addr, pool_[i].job->heard()});
+    at.push_back(i);
+  }
+  if (v.size() >= kMaxPending) {
+    const std::size_t i = at[victim(v, addr)];
     drop(pool_[i].job);
     pool_.erase(pool_.begin() + static_cast<long>(i));
   }
   set_nonblock(fd, true);
-  pool_.push_back({accept(fd, chan_, roles_, kMs), addr});
+  pool_.push_back({accept(fd, chan_, roles_, kMs), addr, k});
 }
 
 bool Acceptor::take(Ready& out) {

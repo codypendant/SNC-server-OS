@@ -42,6 +42,8 @@ bool may_dial(const std::string& host);
 // with two names, or one name at two addresses.
 std::string expect(uint32_t ip_be, uint16_t port, Chan chan, const std::string& name);
 bool expected(uint32_t ip_be, uint16_t port, Chan& chan, std::string& name);
+// Some registered endpoint is at this address.
+bool known(uint32_t ip_be);
 // "NAME@HOST:PORT" or "HOST:PORT": splits off the name ("" without one).
 std::string split_name(std::string& entry);
 bool valid_name(const std::string& name);
@@ -102,8 +104,10 @@ struct Pending {
 };
 std::size_t victim(const std::vector<Pending>& pool, uint32_t new_addr);
 
-// Accepted connections until their handshake ends: at most kMaxPending,
-// each for at most kMs. Plaintext mode hands them on at once.
+// Accepted connections until their handshake ends, each for at most kMs:
+// at most kMaxPending from known addresses and kMaxPending from others, so
+// strangers cannot crowd out configured peers. Plaintext mode hands them
+// on at once.
 class Acceptor {
  public:
   static constexpr std::size_t kMaxPending = 4;
@@ -127,6 +131,7 @@ class Acceptor {
   struct P {
     std::shared_ptr<Job> job;
     uint32_t addr;
+    bool known;
   };
   const char* where_;
   Chan chan_;

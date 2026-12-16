@@ -24,7 +24,13 @@ mutual TLS on the admin port and every dial to it.
                 behind DEBUG ACCEPT-HOLD and are accepted in one pass; each
                 is admitted as it is accepted (the oldest evicted past 256),
                 so no accept fails (staged first, 512 sockets would pass the
-                limit) and HEALTH answers"""
+                limit) and HEALTH answers
+  B6 flood      silent TCP from 127.0.0.2-9 floods the primary's TLS admin
+                port: the witnesses' address keeps its handshake slots, so
+                HEALTH from it keeps answering, the term stays 0 and no
+                witness fails over (Duet F1). Control: SIGKILL the primary
+                with both admin ports flooded: node-b is promoted to term 1
+                and node-a rejoins as its standby"""
 import os
 import shutil
 import signal
@@ -42,9 +48,9 @@ ADMIN = "snc-admin/1"
 UUID = "5a" * 16
 
 
-def admin(port, line, d, alpn=ADMIN):
+def admin(port, line, d, alpn=ADMIN, src=None):
     try:
-        return pa.tls_ask(port, line, d, alpn=alpn)
+        return pa.tls_ask(port, line, d, alpn=alpn, src=src)
     except OSError:
         return None
 
@@ -66,33 +72,38 @@ def watchers(pr, work, ca, wp, watch, extra=()):
     return peers
 
 
+def pair(pr, work, ca):
+    """B1's cluster up to READY: three witnesses, node-a primary, node-b standby."""
+    p = lx.free_ports(9, span=2)
+    wp, (adm_a, adm_b, repl_a, repl_b, seed_a, seed_b) = p[:3], p[3:]
+    peers = watchers(pr, work, ca, wp, ["--primary", f"node-a@127.0.0.1:{adm_a}",
+                                        "--standby", f"node-b@127.0.0.1:{adm_b}"])
+    op = ca.issue("operator", "op")
+    auth = pa.authority(peers, op)
+    common = ["--shards", 1, "--objects", 1000, "--space-uuid", UUID, "--witness", peers,
+              "--lease-authority", auth, "--replica-timeout-ms", 500]
+    a = [SERVER, "--data-dir", f"{work}/a", "--admin-port", adm_a, "--replica-of", f"node-b@127.0.0.1:{repl_b}",
+         "--seed-port", seed_a, "--rejoin", f"{repl_a},node-b@127.0.0.1:{adm_b},node-b@127.0.0.1:{seed_b}",
+         *common] + pa.tls_args(ca.issue("member", "node-a"))
+    pr.start("b", [SERVER, "--data-dir", f"{work}/b", "--admin-port", adm_b, "--standby", repl_b,
+                   "--replica-of", f"node-a@127.0.0.1:{repl_a}", "--seed-port", seed_b, *common]
+             + pa.tls_args(ca.issue("member", "node-b")))
+    lx.wait(lambda: adm_b in lx.listening(), "node-b admin port")
+    pr.start("a", a)
+    lx.wait(lambda: fields(admin(adm_a, "HEALTH", op)).get("role") == "p", "node-a primary over TLS admin")
+    lx.wait(lambda: (pa.tls_ask(wp[0], "READ ha/0", op) or "").split()[4:5] == ["0"], "group READY", 30)
+    return wp, adm_a, adm_b, repl_b, seed_a, seed_b, op, a
+
+
 def b1_failover(work):
     pr = lx.Procs(work)
     ca = pa.CA(work)
     try:
-        p = lx.free_ports(9, span=2)
-        wp, (adm_a, adm_b, repl_a, repl_b, seed_a, seed_b) = p[:3], p[3:]
-        peers = watchers(pr, work, ca, wp, ["--primary", f"node-a@127.0.0.1:{adm_a}",
-                                            "--standby", f"node-b@127.0.0.1:{adm_b}"])
-        op = ca.issue("operator", "op")
-        auth = pa.authority(peers, op)
-        common = ["--shards", 1, "--objects", 1000, "--space-uuid", UUID, "--witness", peers,
-                  "--lease-authority", auth, "--replica-timeout-ms", 500]
-        a = [SERVER, "--data-dir", f"{work}/a", "--admin-port", adm_a, "--replica-of", f"node-b@127.0.0.1:{repl_b}",
-             "--seed-port", seed_a, "--rejoin", f"{repl_a},node-b@127.0.0.1:{adm_b},node-b@127.0.0.1:{seed_b}",
-             *common] + pa.tls_args(ca.issue("member", "node-a"))
-        pr.start("b", [SERVER, "--data-dir", f"{work}/b", "--admin-port", adm_b, "--standby", repl_b,
-                       "--replica-of", f"node-a@127.0.0.1:{repl_a}", "--seed-port", seed_b, *common]
-                 + pa.tls_args(ca.issue("member", "node-b")))
-        lx.wait(lambda: adm_b in lx.listening(), "node-b admin port")
-        pr.start("a", a)
-        lx.wait(lambda: fields(admin(adm_a, "HEALTH", op)).get("role") == "p", "node-a primary over TLS admin")
+        wp, adm_a, adm_b, repl_b, seed_a, seed_b, op, a = pair(pr, work, ca)
         h = fields(admin(adm_a, "HEALTH", op))
         assert h["term"] == "0" and h["cert_days"].startswith("36"), h
         assert fields(admin(adm_b, "STATUS", op)).get("role") == "s"
         assert fields(admin(adm_b, "HEALTH", f"{ca.dir}/w1")).get("role") == "s", "a member is refused"
-        # Ready: the witnesses hold the primary and its standby in sync.
-        lx.wait(lambda: (pa.tls_ask(wp[0], "READ ha/0", op) or "").split()[4:5] == ["0"], "group READY", 30)
         nodes = [p for p in pr.ps if p.args[0] == SERVER]
         ports = set().union(*(pa.owned_listeners(p.pid) for p in nodes))
         assert ports == {adm_a, adm_b, repl_b, seed_a, seed_b}, f"unexpected listeners {sorted(ports)}"
@@ -332,10 +343,94 @@ def b5_admission(work):
         pr.stop()
 
 
-CASES = {"b1": b1_failover, "b2": b2_dialers, "b3": b3_move, "b4": b4_driver, "b5": b5_admission}
+def flood(ports, seconds):
+    """Silent TCP connections to ports from 127.0.0.2-9 (Duet's p45), as fast as they go."""
+    import socket
+    import threading
+    end = time.time() + seconds
+
+    def run():
+        held = []
+        while time.time() < end:
+            for src in range(2, 10):
+                for port in ports:
+                    s = socket.socket()
+                    s.bind((f"127.0.0.{src}", 0))
+                    s.setblocking(False)
+                    try:
+                        s.connect(("127.0.0.1", port))
+                    except OSError:
+                        pass
+                    held.append(s)
+            if len(held) > 800:
+                for s in held[:400]:
+                    s.close()
+                del held[:400]
+            time.sleep(0.002)
+        for s in held:
+            s.close()
+
+    ths = [threading.Thread(target=run) for _ in range(4)]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join()
+
+
+def flooding(ports, seconds):
+    return subprocess.Popen([sys.executable, os.path.abspath(__file__), lx.BUILD, "flood", ",".join(map(str, ports)),
+                             str(seconds)])
+
+
+def b6_flood(work):
+    pr = lx.Procs(work)
+    ca = pa.CA(work)
+    fl = []
+    try:
+        wp, adm_a, adm_b, repl_b, seed_a, seed_b, op, a = pair(pr, work, ca)
+        fl.append(flooding([adm_a], 8))
+        time.sleep(1)
+        ok, gap, last = 0, 0.0, time.time()
+        end = time.time() + 6
+        while time.time() < end:
+            if fields(admin(adm_a, "HEALTH", op)).get("role") == "p":
+                ok += 1
+                gap, last = max(gap, time.time() - last), time.time()
+            time.sleep(0.05)
+        far = sum(fields(admin(adm_a, "HEALTH", op, src="127.0.0.10")).get("role") == "p" for _ in range(20))
+        ha, hb = fields(admin(adm_a, "HEALTH", op)), fields(admin(adm_b, "HEALTH", op))
+        assert (ha.get("role"), ha.get("term"), hb.get("role"), hb.get("term")) == ("p", "0", "s", "0"), (ha, hb)
+        assert ok >= 40 and gap < 0.6, f"HEALTH from a known address: {ok} answers, longest gap {gap:.2f} s"
+        assert not any("failover" in pr.log(f"w{i}") for i in (1, 2, 3)), "a witness failed over"
+        # Control: the primary really lost while both admin ports are flooded.
+        fl.append(flooding([adm_a, adm_b], 30))
+        node_a = next(p for p in pr.ps if p.args[:3] == a[:3] and p.poll() is None)
+        node_a.send_signal(signal.SIGKILL)
+        node_a.wait()
+        t0 = time.time()
+        h = lx.wait(lambda: (lambda f: f if f.get("role") in ("p", "n") else None)(fields(admin(adm_b, "HEALTH", op))),
+                    "node-b promoted under flood", 20)
+        took = time.time() - t0
+        assert h["term"] == "1", h
+        pr.start("a2", a)
+        lx.wait(lambda: fields(admin(adm_a, "HEALTH", op)).get("role") == "s", "node-a standby under flood", 30)
+        lx.wait(lambda: "replication link from node-b" in pr.log("a2"), "node-a linked from node-b", 30)
+        print(f"  B6: silent flood from 127.0.0.2-9 on the primary's admin port: term 0, no failover, {ok} HEALTH "
+              f"answers in 6 s from a witness's address (longest gap {gap:.2f} s), {far}/20 from 127.0.0.10; "
+              f"primary SIGKILLed under flood: node-b term 1 seen {took:.1f} s later, node-a rejoined as standby")
+    finally:
+        for f in fl:
+            f.kill()
+            f.wait()
+        pr.stop()
+
+
+CASES = {"b1": b1_failover, "b2": b2_dialers, "b3": b3_move, "b4": b4_driver, "b5": b5_admission, "b6": b6_flood}
 
 
 def main():
+    if sys.argv[2:3] == ["flood"]:
+        return flood([int(p) for p in sys.argv[3].split(",")], float(sys.argv[4]))
     pick = sys.argv[2:] or list(CASES)
     for name in pick:
         work = tempfile.mkdtemp(prefix=f"snc-pa2-{name}-")

@@ -697,7 +697,7 @@ What S2 adds to S1 and where it departs from the text above; the PR carries the 
   and `operator`, 5.3) and admits what it hands back at once, one accept at a time. Limits: plaintext mode hands a
   connection on as it is accepted, so the half-read set's 256 (`kHalfMax`, oldest evicted) bounds the accepted
   sockets as before S2; TLS mode adds at most 4 pending handshakes (`kMaxPending`, the 5.4 eviction rule, which
-  runs in TLS mode only) and a 1 s handshake limit, then the same 256. B5 holds the plaintext bound (Codex HOLD on
+  runs in TLS mode only) from known addresses plus 4 from others, and a 1 s handshake limit, then the same 256. B5 holds the plaintext bound (Codex HOLD on
   `e786873`: the first S2 head staged every accepted socket before admitting any).
   A connection joins the half-read set only after its handshake, and reads, writes and closes go through
   `tls::recv`, `tls::send` and `tls::close`. A reply counts as sent only once no ciphertext is owed. Kept
@@ -713,6 +713,25 @@ What S2 adds to S1 and where it departs from the text above; the PR carries the 
   `--rejoin`.
 - Still off in TLS mode: `--port` (start refused) and the C++ clients. No client listener opens (B1 checks the
   listening ports).
+- Handshake slots by source (Duet F1, Codex HOLD on `5e4f78f`): with one 4-slot pool, silent TCP from eight
+  addresses (about 11,000 connections/s) evicted the witnesses' handshakes and forced a false failover at the default
+  `--failover-ms 1000`. `tls::Acceptor` now keeps two pools of 4, one for addresses some `tls::expect` entry names
+  (witnesses, `--control`/`--leases` members, the peer, the map's nodes) and one for every other address; the 5.4 rule
+  runs inside each. Strangers can no longer evict a configured peer's handshake; the failure-detection settings are
+  unchanged. This covers every `Acceptor` (S1's member channels too). It assumes a peer dials from the address it is
+  configured at; a host whose outgoing source address differs falls in the other pool. Results, Duet's p45 at
+  `--failover-ms 1000`, 20 s each: before (Duet), idle flood 2 of 2 runs false failover; after, idle 3 of 3 and ClientHello
+  2 of 2 with term 0 and no fencing; operator `HEALTH` from 127.0.0.1 answered 206 of 206 in each run.
+  Operator availability, reported apart: an operator at an address the node does not know shares the strangers'
+  pool and is mostly locked out while the flood lasts (p45 with the operator at 127.0.0.10: control 207/0, idle
+  flood 24 answered / 343 missed, ClientHello flood 87/225; B6 5 to 8 of 20). Restoring it needs either a per-source
+  limit that an attacker with many addresses defeats, or rate limits in front of the port (firewall, section 10.2).
+  Prior art: reserved capacity for privileged callers, as PostgreSQL's `superuser_reserved_connections` and
+  `reserved_connections` (https://www.postgresql.org/docs/current/runtime-config-connection.html) and Kubernetes
+  API Priority and Fairness's separate priority levels for system traffic
+  (https://kubernetes.io/docs/concepts/cluster-administration/flow-control/); unauthenticated-connection caps as
+  OpenSSH `MaxStartups` and `PerSourceMaxStartups` (sshd_config(5)). Ours keys the reservation on the configured
+  address, because the role is only known after the handshake the flood blocks.
 - Found and fixed: the threads `tls.cpp` starts (the handshake thread and the expiry warning, the latter created in
   `tls::init` before `snc_server` blocks its signals) could take a process-directed `SIGUSR1` or `SIGTERM`. A
   `PROMOTE` (SIGUSR1 to the process) then ended the standby instead of promoting it. Both threads now start with
@@ -725,7 +744,9 @@ What S2 adds to S1 and where it departs from the text above; the PR carries the 
   B2 (the witness watcher and a rejoining node send nothing to an admin port answered by an operator, client,
   other-cluster or wrongly named certificate), B3 (`snc_ctl move` on a two-group TLS `--control` cluster: DONE, slots
   without objects), B4 (the driver sends nothing to a map node answered by another member's name), B5 (plaintext
-  admission bound under a 450-descriptor limit). `test_port_auth` A5 drops the S1 admin refusals and adds the S2
+  admission bound under a 450-descriptor limit), B6 (silent flood from 127.0.0.2-9 on the primary's admin port: term
+  0, no failover, `HEALTH` from the witnesses' address with no gap over 0.6 s; control: SIGKILL the primary with
+  both admin ports flooded, promotion to term 1 and rejoin as standby). With the two pools merged B6 fails 2 of 2. `test_port_auth` A5 drops the S1 admin refusals and adds the S2
   name refusals and four malformed `--rejoin` seeds with the data directory unchanged.
 - Not covered by S2: per-verb authorization (`PROMOTE` is open to any member or operator, section 11); kept admin
   connections in TLS mode; a moved slot holding objects over TLS (no TLS data client until S3).

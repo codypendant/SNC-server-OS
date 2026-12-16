@@ -4400,6 +4400,9 @@ adversarial reviewer). Reviews flow through
 -   **Found and fixed:** threads started inside `tls.cpp` (before `snc_server` blocks its signals) could take the
     process's SIGUSR1 or SIGTERM: `PROMOTE` killed the standby. They now start with every signal blocked. The same
     race existed for SIGTERM in S1, uncaught. Also `TCP_NODELAY` on `ha::ask` (a 40 ms Nagle wait per TLS request).
+    Duet F1 (an unauthenticated handshake flood forced a false failover): `tls::Acceptor` keeps 4 handshake slots
+    for addresses named by `tls::expect` and 4 for all others (B6). Operators at unknown addresses stay mostly
+    locked out during such a flood (section 18).
 -   **Assumption change for other agents:** in TLS mode `--rejoin` and watched nodes need names; a TLS map node's
     certificate must be `node-<NodeID>` for its admin port to be reached.
 -   **Evidence:** `tests/test_port_auth_admin.py` B1-B4, `test_port_auth` A5 updated; suites in the PR.
