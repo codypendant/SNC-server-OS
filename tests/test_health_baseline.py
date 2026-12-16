@@ -63,7 +63,6 @@ Usage: test_health_baseline.py BUILD_DIR [SCENARIO ...]   (default: all)
 """
 import json
 import os
-import random
 import re
 import resource
 import shutil
@@ -77,6 +76,7 @@ from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from witness_state import authority_id, first_start  # noqa: E402
+from ports import free_ports  # noqa: E402
 
 FAILOVER_MS = 1000
 POLL_MS = 100
@@ -101,29 +101,6 @@ HA_KINDS = [
 
 TRACE = re.compile(r"^T (\d+) (\d+) ha_ask caller=(\S+) verb=(.*) port=(\d+) conn=(\S+) ok=([01])$")
 SUSPECT = re.compile(r"^T (\d+) \d+ witness_suspect ")
-
-
-def free_ports(n, span=1):
-    bases, taken = [], set()
-    rnd = random.Random(os.getpid() * 7919 + time.time_ns())
-    while len(bases) < n:
-        b = rnd.randrange(20000, 32000 - span)
-        if any(b + k in taken for k in range(span)):
-            continue
-        socks = []
-        try:
-            for k in range(span):
-                s = socket.socket()
-                socks.append(s)
-                s.bind(("127.0.0.1", b + k))
-            bases.append(b)
-            taken.update(b + k for k in range(span))
-        except OSError:
-            pass
-        finally:
-            for s in socks:
-                s.close()
-    return bases
 
 
 def ask(port, line, timeout=3):
