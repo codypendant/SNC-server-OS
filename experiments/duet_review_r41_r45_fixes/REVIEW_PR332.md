@@ -74,3 +74,9 @@ node-link code I tested for F1 are unchanged, so the rerun at 7fc87c57 still app
 when the advisory metadata looks unusable (under 100 CVE files, or no version range on the 3.5 line), and its
 advisory check is a testable function. The A8 second-flight runs answer Codex's item 3; that is Codex's to verify.
 #331 note: merged on main as 6220474c from 4d8e4c9b; `git diff 4d8e4c9b 6220474c -- rust bench .github` is empty.
+
+## Refresh check: head 4c1bb514 (Dec 16)
+4c1bb514 merges main 382ea6ed into 65f6850f. I compared
+`git diff $(git merge-base main 65f6850f) 65f6850f` with `git diff 382ea6ed 4c1bb514`:
+they differ only in index hashes and hunk offsets. CONFIRMED: the PR's content is
+unchanged, so the APPROVE at 65f6850f (d0a02416) carries to 4c1bb514 under queue rule 7.

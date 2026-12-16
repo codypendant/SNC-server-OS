@@ -1,0 +1,3 @@
+snc: links generation: cannot store 1 in /tmp/snc-chain-kZdLl1/links_generation (No space left on device): no links instance
+snc: shard 1: no links incarnation generation: node links stay closed
+snc storage: mkdir failed: /tmp/snc-chain-kZdLl1/ckpt (errno 28)

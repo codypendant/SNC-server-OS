@@ -1,0 +1,3 @@
+SU: superseded E_MIGRATING, phase 0
+G: stage_chain slot=2048 move=50 objs=50 status=E_FENCED units=38 (check 36 put 2 scan 0 drop 0 stage 0) unit_ms p50=0.001 p95=0.006 p99=0.039 max=0.040 (check) put=3 dropped=0 bytes=744 window_hw=496 window_waits=0 scan_restarts=0 shard_ms=0.1 chain_ms=897.4 wait_ms=2.2 listed_entries=50 gone=0 report_units=92 report_restarts=0 runs=39
+M: stage_chain slot=2048 move=60 objs=400 status=OK units=869 (check 193 put 400 scan 275 drop 0 stage 1) unit_ms p50=0.001 p95=0.005 p99=0.014 max=0.036 (put) put=400 dropped=0 bytes=99200 window_hw=2728 window_waits=0 scan_restarts=0 shard_ms=1.8 chain_ms=2872.8 wait_ms=5.0 listed_entries=400 gone=0 report_units=255 report_restarts=0 runs=597
