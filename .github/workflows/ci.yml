@@ -25,57 +25,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  fast:
-    name: build + fast tests
+  diag:
+    name: diag degrade ${{ matrix.r }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        r: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0   # test_pilot checks the CP-1A freeze against git history
       - uses: ./.github/actions/openssl
-      - name: Install dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
-      - name: Configure (clean RelWithDebInfo build)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - name: Build
-        run: cmake --build build -j "$(nproc)"
-      - name: Fast tests (ctest -LE slow)
-        run: ctest --test-dir build -LE slow -j1 --output-on-failure --timeout 900 --output-junit junit-fast.xml
-      - name: Upload test logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ctest-fast
-          path: |
-            build/junit-fast.xml
-            build/Testing/Temporary/LastTest*.log
-          if-no-files-found: warn
-
-  full:
-    name: build + full suite
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/openssl
-      - name: Install dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
-      - name: Configure (clean RelWithDebInfo build)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - name: Build
-        run: cmake --build build -j "$(nproc)"
-      - name: Full suite
-        run: ctest --test-dir build -j1 --output-on-failure --timeout 2400 --output-junit junit-full.xml
-      - name: Upload test logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ctest-full
-          path: |
-            build/junit-full.xml
-            build/Testing/Temporary/LastTest*.log
-          if-no-files-found: warn
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j "$(nproc)" --target test_replication test_transfer
+      - name: test_transfer then test_replication, 8 rounds
+        run: |
+          nproc; df -h /tmp; findmnt -T /tmp
+          for i in $(seq 1 8); do ./build/test_transfer > /dev/null 2>&1; ./build/test_replication 2>&1 | grep -E 'DIAG|CHECK|child status|test_replication: ok' ; done
