@@ -21,15 +21,15 @@ mutual TLS on the replication, seed, node link and witness channels.
                 whose certificate does not carry its map name is not linked to
   A7 expiry     a link made before the primary's certificate expires stays up
                 after it; a new one is refused; cert_days 0 logs the warning
-  A8 strays     the primary relinks while eight addresses keep silent
-                connections pending at the standby and one keeps four that
-                each sent a byte (plain TCP and TLS); then again through a
-                proxy that passes the primary's first byte at once and the
-                rest 200 ms later, under the eight silent addresses. The
-                delayed runs fail under the old rule (oldest of the busiest
-                address), the prompt ones do not. Not covered: a dialer that
-                withholds its whole Hello or ClientHello is silent like the
-                strays and can still be closed (5.4)
+  A8 strays     the primary relinks under strays at the standby: direct,
+                with 8 silent sources and one sending bytes on 4 connections;
+                through a proxy that passes a whole ClientHello at once and
+                the TLS second flight 200 ms later, or (plain) the Hello's
+                first byte at once and the rest later, under 4 or 8 silent
+                sources, with and without the byte source. The delayed runs
+                without the byte source fail under the old rule (oldest of
+                the busiest address). Recorded as limits, not required: a
+                partial ClientHello and a withheld Hello or ClientHello (5.4)
 
 Needs tools/snc_certs.sh and an OpenSSL 3.4+ command line for exact validity
 dates (OPENSSL35, default /opt/openssl-3.5.10/bin/openssl)."""
@@ -572,15 +572,30 @@ def strays(stop, sources, port, byte):
             s.close()
 
 
-def delay_proxy(stop, port, dest, delay=0.2):
-    """Forwards each connection to dest: the client's first byte at once, the rest after delay."""
+def recv_exact(s, n):
+    b = b""
+    while len(b) < n:
+        d = s.recv(n - len(b))
+        if not d:
+            raise OSError("closed")
+        b += d
+    return b
+
+
+def delay_proxy(stop, port, dest, first, delay=0.2):
+    """Forwards each connection to dest. The client's first bytes go at once (first: "byte" one byte,
+    "flight" its whole first TLS record, "withhold" none), the rest after delay."""
     ls = socket.create_server(("127.0.0.1", port))
     ls.settimeout(0.1)
 
     def pipe(a, b, hold):
         try:
             if hold:
-                b.sendall(a.recv(1))
+                if first == "byte":
+                    b.sendall(recv_exact(a, 1))
+                elif first == "flight":
+                    h = recv_exact(a, 5)
+                    b.sendall(h + recv_exact(a, int.from_bytes(h[3:5], "big")))
                 time.sleep(delay)
             while (d := a.recv(65536)):
                 b.sendall(d)
@@ -608,64 +623,76 @@ def delay_proxy(stop, port, dest, delay=0.2):
     ls.close()
 
 
+def relink(work, tag, tls, first, n_silent, byte_src, timeout=30):
+    """Restarts the primary under strays at the standby's replication port; True if it relinks."""
+    pr = lx.Procs(work)
+    ca = CA(work, sub=f"ca-{tag}")
+    stop = threading.Event()
+    try:
+        w, repl, seed, pp, sp, px = lx.free_ports(6, span=12)
+        if first:
+            threading.Thread(target=delay_proxy, args=(stop, px, repl, first), daemon=True).start()
+        if tls:
+            peers = witnesses(pr, work, ca, ["w1"], [w])
+            auth = authority(peers, ca.issue("operator", "op"))
+            pa, sb = tls_args(ca.issue("member", "node-a")), tls_args(ca.issue("member", "node-b"))
+            ref = lambda n, h: f"{n}@{h}"  # noqa: E731
+        else:
+            pr.start("w1", lx.witness_state.lease_authority(BUILD, w, f"{work}/w1.state"))
+            peers = f"127.0.0.1:{w}"
+            auth = lx.witness_state.authority_id(BUILD, w)
+            pa, sb = ["--port", pp], ["--port", sp]
+            ref = lambda n, h: h  # noqa: E731
+        for d in ("sp", "ss"):
+            shutil.rmtree(f"{work}/{d}", ignore_errors=True)
+        primary = [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/sp", "--replica-of",
+                   ref("node-b", f"127.0.0.1:{px if first else repl}"), "--seed-port", seed, "--leases", peers,
+                   "--lease-authority", auth] + pa
+        pr.start("primary", primary)
+        lx.wait(lambda: seed in lx.listening(), "seed")
+        pr.start("standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/ss",
+                             "--standby", repl, "--seed-from", ref("node-a", f"127.0.0.1:{seed}"),
+                             "--leases", peers, "--lease-authority", auth] + sb)
+        lx.wait(lambda: "replication link from" in pr.log("standby"), "first link", timeout=timeout)
+        ts = [threading.Thread(target=strays, args=(stop, [f"127.0.0.{10 + i}" for i in range(n_silent)], repl,
+                                                    False), daemon=True)]
+        if byte_src:
+            ts.append(threading.Thread(target=strays, args=(stop, ["127.0.0.30"] * 4, repl, True), daemon=True))
+        for t in ts:
+            t.start()
+        time.sleep(1.5)
+        p = next(x for x in pr.ps if x.args == [str(a) for a in primary])
+        p.send_signal(signal.SIGTERM)
+        p.wait(timeout=20)
+        pr.start("primary2", primary)
+        try:
+            lx.wait(lambda: pr.log("standby").count("replication link from") >= 2, "relink", timeout=timeout)
+            return True
+        except AssertionError:
+            return False
+    finally:
+        stop.set()
+        pr.stop()
+        try:
+            os.remove(f"{work}/w1.state")
+        except FileNotFoundError:
+            pass
+
+
 def a8_strays(work):
-    for tls, delayed in ((False, False), (True, False), (False, True), (True, True)):
+    # (TLS, first bytes through the proxy or None for direct, silent sources, byte-sending source)
+    must = [(False, None, 8, True), (True, None, 8, True),
+            (True, "flight", 4, False), (True, "flight", 8, False), (True, "flight", 8, True),
+            (False, "byte", 4, False), (False, "byte", 8, False), (False, "byte", 8, True)]
+    for tls, first, n, byte in must:
         for rnd in range(2):
-            pr = lx.Procs(work)
-            ca = CA(work, sub=f"ca{int(tls)}{int(delayed)}{rnd}")
-            stop = threading.Event()
-            try:
-                w, repl, seed, pp, sp, px = lx.free_ports(6, span=12)
-                if delayed:
-                    threading.Thread(target=delay_proxy, args=(stop, px, repl), daemon=True).start()
-                if tls:
-                    peers = witnesses(pr, work, ca, ["w1"], [w])
-                    auth = authority(peers, ca.issue("operator", "op"))
-                    pa, sb = tls_args(ca.issue("member", "node-a")), tls_args(ca.issue("member", "node-b"))
-                    ref = lambda n, h: f"{n}@{h}"  # noqa: E731
-                else:
-                    pr.start("w1", lx.witness_state.lease_authority(BUILD, w, f"{work}/w1.state"))
-                    peers = f"127.0.0.1:{w}"
-                    auth = lx.witness_state.authority_id(BUILD, w)
-                    pa, sb = ["--port", pp], ["--port", sp]
-                    ref = lambda n, h: h  # noqa: E731
-                for d in ("sp", "ss"):
-                    shutil.rmtree(f"{work}/{d}", ignore_errors=True)
-                primary = [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/sp", "--replica-of",
-                           ref("node-b", f"127.0.0.1:{px if delayed else repl}"), "--seed-port", seed, "--leases", peers,
-                           "--lease-authority", auth] + pa
-                pr.start("primary", primary)
-                lx.wait(lambda: seed in lx.listening(), "seed")
-                pr.start("standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/ss",
-                                     "--standby", repl, "--seed-from", ref("node-a", f"127.0.0.1:{seed}"),
-                                     "--leases", peers, "--lease-authority", auth] + sb)
-                try:
-                    lx.wait(lambda: "replication link from" in pr.log("standby"), "first link")
-                except AssertionError:
-                    print(pr.log("primary"), pr.log("standby"))
-                    raise
-                silent = [f"127.0.0.{10 + i}" for i in range(8)]
-                ts = [threading.Thread(target=strays, args=(stop, silent, repl, False), daemon=True)]
-                if not delayed:
-                    ts.append(threading.Thread(target=strays, args=(stop, ["127.0.0.30"] * 4, repl, True), daemon=True))
-                for t in ts:
-                    t.start()
-                time.sleep(1.5)
-                p = next(x for x in pr.ps if x.args == [str(a) for a in primary])
-                p.send_signal(signal.SIGTERM)
-                p.wait(timeout=20)
-                pr.start("primary2", primary)
-                lx.wait(lambda: pr.log("standby").count("replication link from") >= 2,
-                        f"relink under strays ({'TLS' if tls else 'plain'}{' delayed' if delayed else ''} round {rnd})", timeout=30)
-            finally:
-                stop.set()
-                pr.stop()
-                try:
-                    os.remove(f"{work}/w1.state")
-                except FileNotFoundError:
-                    pass
-    print("  A8: relinked in every round, plain and TLS: prompt under 8 silent + 1 byte-sending source, "
-          "delayed (first byte, rest +200 ms) under 8 silent sources")
+            what = f"{'TLS' if tls else 'plain'} {first or 'prompt'} {n} silent{' +bytes' if byte else ''}"
+            assert relink(work, f"{int(tls)}{first}{n}{int(byte)}{rnd}", tls, first, n, byte), f"no relink: {what}"
+            print(f"  A8: relinked, {what}, round {rnd}")
+    for tls, first in ((True, "byte"), (False, "withhold"), (True, "withhold")):
+        ok = relink(work, f"lim{int(tls)}{first}", tls, first, 8, False, timeout=10)
+        print(f"  A8 limit (not required): {'TLS' if tls else 'plain'} {first}, 8 silent: "
+              f"{'relinked' if ok else 'no relink in 10 s'}")
 
 
 CASES = {"a1": a1_profile, "a2": a2_witness, "a3": a3_dialer, "a4": a4_names, "a5": a5_starts, "a6": a6_links,

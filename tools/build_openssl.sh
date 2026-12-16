@@ -6,6 +6,32 @@
 set -euo pipefail
 VERSION=3.5.10
 SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+
+# Fails unless the CVE JSON in $1 is usable and none of it covers version $2.
+advisories() {
+python3 - "$1" "$2" <<'EOF'
+import glob, json, re, sys
+v = lambda s: tuple(int(re.match(r"\d*", x).group() or 0) for x in s.split("."))
+pin, hits, ranges, line = v(sys.argv[2]), [], 0, 0
+files = glob.glob(sys.argv[1] + "/CVE-*.json")
+for f in files:
+    for a in json.load(open(f)).get("containers", {}).get("cna", {}).get("affected", []):
+        for r in a.get("versions", []):
+            ranges += 1
+            line += r.get("version", "").startswith(sys.argv[2].rsplit(".", 1)[0] + ".")
+            lo, lt, le = r.get("version", ""), r.get("lessThan"), r.get("lessThanOrEqual")
+            if r.get("status") != "affected" or not lo[:1].isdigit() or v(lo) > pin:
+                continue
+            if (pin < v(lt)) if lt else (pin <= v(le)) if le else pin == v(lo):
+                hits.append(f.rsplit("/", 1)[1][:-5])
+if len(files) < 100 or ranges < len(files) or not line:
+    sys.exit("build_openssl: advisory metadata unusable: %d files, %d version ranges, %d for this release line"
+             % (len(files), ranges, line))
+if hits:
+    sys.exit("build_openssl: advisories affect %s: %s" % (sys.argv[2], " ".join(sorted(hits))))
+EOF
+}
+if [[ ${1:-} == --advisories ]]; then advisories "$2" "$3"; exit; fi
 PREFIX=${1:-/opt/openssl-$VERSION}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -15,21 +41,7 @@ latest=$(git ls-remote --tags https://github.com/openssl/openssl "openssl-${VERS
 [[ -n $latest ]] || { echo "build_openssl: no upstream tags read" >&2; exit 1; }
 [[ $latest == "$VERSION" ]] || { echo "build_openssl: upstream has $latest, pin is $VERSION: bump it" >&2; exit 1; }
 git clone -q --depth 1 https://github.com/openssl/release-metadata "$work/meta"
-python3 - "$work/meta/secjson" "$VERSION" <<'EOF'
-import glob, json, re, sys
-v = lambda s: tuple(int(re.match(r"\d*", x).group() or 0) for x in s.split("."))
-pin, hits = v(sys.argv[2]), []
-for f in glob.glob(sys.argv[1] + "/*.json"):
-    for a in json.load(open(f)).get("containers", {}).get("cna", {}).get("affected", []):
-        for r in a.get("versions", []):
-            lo, lt, le = r.get("version", ""), r.get("lessThan"), r.get("lessThanOrEqual")
-            if r.get("status") != "affected" or not lo[:1].isdigit() or v(lo) > pin:
-                continue
-            if (pin < v(lt)) if lt else (pin <= v(le)) if le else pin == v(lo):
-                hits.append(f.rsplit("/", 1)[1][:-5])
-if hits:
-    sys.exit("build_openssl: advisories affect %s: %s" % (sys.argv[2], " ".join(sorted(hits))))
-EOF
+advisories "$work/meta/secjson" "$VERSION"
 echo "build_openssl: checked $(date -u +%FT%TZ): newest ${VERSION%.*} tag $latest; no advisory affects $VERSION" \
   "(release-metadata $(git -C "$work/meta" log -1 --format='%h %cs'))"
 

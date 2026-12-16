@@ -436,7 +436,8 @@ channel and `snc_ctl`'s witness verbs from the start.
   release tags); S1 pins 3.5.10 with its SHA-256 in `tools/build_openssl.sh`, which CI runs (cached by the script's
   content) before every C++ build. Apache 2.0 licence. Rules: every run of the script, a cache hit included, fails
   if upstream has a newer 3.5 tag or an advisory in OpenSSL's `release-metadata` (`secjson/`, the source of
-  openssl-library.org's vulnerability pages) covers the pin, logs the date of that check, and verifies the installed
+  openssl-library.org's vulnerability pages) covers the pin or that metadata is missing or unusable (fewer than 100
+  CVE files, fewer version ranges than files, or no range on the pin's release line; `test_build_openssl`), logs the date of that check, and verifies the installed
   `libssl.a`, `libcrypto.a` and `bin/openssl` against the hashes recorded when they were built and the pinned version
   string; bump the pin when it fails; each binary prints the linked library and its providers (`snc_server --versions`, the startup
   log), and `bench/manifest.sh` records it; a fix counts only after a rebuild and restart. A move to 4.x is its own
@@ -669,11 +670,14 @@ What S1 implements and where it departs from the text above; the PR carries the 
 - The pending pool's rule applies to the witness, seed and node link listeners and to the replication receiver, in
   both modes. The process test of the stray flood relinks under 8 silent sources and one byte-sending source, plain
   and TLS; that run also passes under the old rule, because SNC's dialers send their first bytes at once. A8's
-  delayed runs pass the primary's first byte at once and the rest 200 ms later through a proxy, under eight silent
-  sources; they relink under the new rule and fail under the old one (oldest of the busiest address), plain and TLS
-  (mutation run). `test_tls` holds the rule too. Not built: the withheld-Hello and partial-ClientHello runs of
-  section 13. A dialer that withholds every byte is silent like the strays and can still be closed; those cases stay
-  UNRESOLVED (5.4).
+  delayed runs go through a proxy: in TLS it passes the whole ClientHello at once and the client's second flight
+  200 ms later (section 13), in plain TCP the Hello's first byte at once and the rest later, each under 4 and 8 silent
+  sources and under 8 silent sources plus the byte-sending one. All relink under the new rule; the runs without the
+  byte-sending source fail under the old one (oldest of the busiest address), plain and TLS, 8 of 8 (mutation run;
+  with it the old rule relinked 3 of 4). `test_tls`
+  holds the rule too. Recorded as limits, not required: a partial ClientHello (one byte, then 200 ms) relinked; a
+  withheld Hello or ClientHello (nothing for 200 ms) did not relink in 10 s under 8 silent sources, plain and TLS,
+  since such a dialer is silent like the strays. Those cases stay UNRESOLVED (5.4).
 - Pending output: TLS ciphertext the socket did not take stays queued per connection; node links, the witness and
   HA clients drive it on every poll, as plain TCP's unsent bytes are (`tls::pending`, `tls::flush`; `test_tls`
   holds it with a small buffer and a paused reader). Replication flushes it in each poll's read.
