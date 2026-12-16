@@ -36,7 +36,7 @@ std::string part_path(const std::string& data_dir, u64 seq, u16 stream);
 void fsync_dir(const std::string& path);
 void make_dirs(const std::string& path);  // mkdir -p, then fsync parents
 
-// Streams present on disk (wal/sNNN), sorted.
+// Streams present on disk (wal/s000..s255), sorted; any other entry is fatal.
 std::vector<u16> list_streams(const std::string& data_dir);
 // Segment first-LSNs of one stream, sorted ascending.
 std::vector<u64> list_segments(const std::string& data_dir, u16 stream);
