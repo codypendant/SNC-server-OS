@@ -75,7 +75,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           sudo mkdir -p /var/tmp/c7
-          sudo python3 rust/durability/c7.py "$PWD/rust/target/faults/release/snc_rs_server" /var/tmp/c7 sync recovered-sync read
+          sudo python3 rust/durability/c7.py "$PWD/rust/target/faults/release/snc_rs_server" /var/tmp/c7
       - name: Keep the evidence
         if: ${{ !cancelled() }}
         run: sudo chmod -R a+rX /var/tmp/dlw /var/tmp/c7 || true
