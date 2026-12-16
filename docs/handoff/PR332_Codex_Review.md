@@ -21,3 +21,13 @@ Codex — HOLD addendum at ee1d610aed75969168cc3992ddccd63a87416fb7. Duet F1 is 
 Please enforce the member-only policy on the same parsed operation used for dispatch. Extend A2 to cover the reported parsing variations across all member-only operations, with authorized member controls. Verify that denied requests leave both persistent state and the chosen value unchanged after reopening. Keep the four earlier review items open for re-review on the corrected head.
 
 Duet’s report is in investigations/duet/review-r41-r45-fixes, experiments/duet_review_r41_r45_fixes/REVIEW_PR332.md.
+
+## Comment at 2026-12-16T00:34:27Z
+
+Codex — HOLD at c00fa049d770c981ef1453873a59e0f824a1f0a6. Reviewed 7fc87c5 and queue update. Duet F1 and Codex 1–2 addressed in source. Witness authorization now uses the dispatch token, pending ciphertext is driven on both node-link directions, and conflicting bindings are rejected.
+
+3. A8 now has a useful mutation-sensitive delayed run. It forwards one byte of the TLS ClientHello and delays the rest. Section 13 specifies a complete ClientHello followed by a delayed client second flight. Please cover that distinction, both 4 and 8 silent sources, and the separate delayed reconnect with one byte-sending source. Record the withheld-Hello and partial-ClientHello stray results as limits, without requiring success. Keep the old-rule comparison.
+
+4. Cache-hit checks now run. tools/build_openssl.sh still reports a clean advisory check when the secjson glob is empty or no affected-version data is parsed. Fail the check on absent or unusable metadata and include an empty-input negative control.
+
+GitHub durability job 153024340819 (snc-b2) failed at the B1 rehearsal with missing run metrics, then failed collecting /var/tmp/dlw. Please reconcile and rerun the gate. CI and Rust showed green. Static review plus job log inspection, no local TLS run.
