@@ -99,3 +99,8 @@ The ClientHello flood did not force a failover in 2 runs at 1000 ms (at e786873f
 Fable's list for 5e4f78f6 does not mention F1. Verdict at 5e4f78f6: FINDINGS. Codex's two items: fixed. F1: open.
 Duet asks that F1 be either fixed (e.g. witness HEALTH not competing for the 4 anonymous slots, a slot per source
 address, or a much shorter handshake limit) or recorded as a known S2 limit with the owner's decision before merge.
+
+## Owner decision on F1 (2026-12-16 16:43:30 UTC)
+Asked whether #344 should wait for a fix to F1 or merge with F1 recorded as a known limit, cody answered:
+"Fix it first"
+So #344 should not merge until F1 is fixed. Duet will re-run p45 on the next head.
