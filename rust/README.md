@@ -98,11 +98,22 @@ SNC_CXX_SERVER=/path/to/snc_server cargo test --release --test differential -- -
 - `rust/durability/rs.py` and the `durability` job in `.github/workflows/rust.yml`: `net_bench` against
   `snc_rs_server` under dm-log-writes on a GitHub-hosted VM; at every mark the replayed image must hold every
   acknowledged create and deposit (`bench/durability/snc.py`'s judge), and the negative control must reject.
-- `rust/durability/c7.py` (same job, root): a client pipelines deposits while the WAL's device fails with real
-  kernel errors: `eio` (device-mapper table switched to `error` under load), `enospc` (filesystem nearly full),
-  `rollover` (no inode left for the next segment). The server must abort with the C7 message of that path, and after
-  the device is restored every account must hold between its acknowledged and its sent deposits. Locally, with the
-  flush's error ignored, the server kept acknowledging and the check failed.
+- `rust/durability/c7.py` (same job, root): a client pipelines deposits while the WAL's storage fails. Each case
+  runs unarmed as a control first. Afterwards the storage is restored and the server restarted, and every account
+  must hold between its acknowledged and its sent deposits. The 13 cases added for R-0 also run an unarmed control
+  first. The cases (R-0 of `docs/RUST_TRANSITION_READINESS.md`)
+  are:
+  - `eio`, `enospc`, `rollover`: real kernel errors under load at the flush write and at segment creation.
+  - `sync`: ext4 `data=journal` lets the write land in the page cache. Then the `error` target makes the flush's sync
+    fail, and strace shows the full `pwrite64` followed by the failing `fdatasync` on the same segment.
+  - Segment creation at rollover and at the first open (`header-write`, `header-sync`, `dir-sync`, `set-len`,
+    `leftover-remove`, `leftover-sync`): a test-only failpoint (`--features faults`, `SNC_FAULT=POINT:N`). Rollover
+    aborts, and open exits 1 before listening.
+  - `recovered-sync`: dm-flakey fails every write and flush and lets reads pass. The `fsync` of a recovered segment
+    returns EIO and the server aborts before serving, with the data files unchanged.
+  - `read`: the `error` target covers the oldest segment's first record block, with caches dropped. The `read` gets
+    EIO, and open exits 1 with an I/O error, not "corrupt", with the data files unchanged.
+  Results: `bench/results/rust-r0-20261215/`.
 - Mutation check: 11 deliberate bugs (C4 check removed, window 0, early release, no write, no version gate, no lease
   bump, tombstone not awaited, padding skip broken, LSN check off, no directory lock, segment gap accepted) are each
   caught by a test.
@@ -134,11 +145,11 @@ lost nothing acknowledged.
   A lease whose only creates were refused leaves no record and can be minted again, but since M1 a refused create
   answers the null ID, so no ID a client saw is reissued (`tests/lease_reuse.rs`; `docs/AFR_LEASE_REUSE.md`,
   AFR-R-34). Replication, when it comes, needs L1 (section 7.4 there).
-- U-6. C7 is tested with real kernel errors for the flush write (EIO, ENOSPC) and segment creation at rollover
-  (ENOSPC). Not reached by a fault: a sync that fails after its write succeeded, the later steps of segment creation
-  (header write, syncs), and the sync of recovered segments at open. A flush whose write failed part way can leave
-  records that recovery then finds (seen with ENOSPC: 103 unacknowledged deposits recovered); they were never
-  acknowledged, so this is within C7, but a client cannot tell them from lost ones.
+- U-6. The R-0 cases above reach their C7 paths with a fault: sync after a successful write, the six segment-creation
+  steps at rollover and open, the sync of recovered segments, and a recovery read. The segment-creation steps are reached by
+  failpoints, not by device faults. A flush whose write failed part way can leave records that recovery then finds
+  (seen with ENOSPC: 103 unacknowledged deposits recovered, and 1 after a failed sync). They were never acknowledged,
+  so this is within C7, but a client cannot tell them from lost ones.
 - U-8. A crash in the middle of `init` leaves a directory that is not empty, so the server does not init it again and
   `open` reports it corrupt (or not initialized) although it never held data; it needs a manual delete.
 - U-9. `snc_rs_server`'s accept loop retries at once on a persistent accept error (EMFILE), spinning a core.

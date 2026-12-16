@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::id::{Minter, ObjectId};
 use crate::space::{self, Superblock};
 use crate::types::{Apply, Reject, Status, op_desc, type_desc};
-use crate::wal::{self, Corrupt, RecType, Record, Writer};
+use crate::wal::{self, RecType, Record, Writer};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Durability {
@@ -67,12 +67,6 @@ pub enum OpenError {
 impl From<io::Error> for OpenError {
     fn from(e: io::Error) -> Self {
         OpenError::Io(e)
-    }
-}
-
-impl From<Corrupt> for OpenError {
-    fn from(c: Corrupt) -> Self {
-        OpenError::Corrupt(c.0)
     }
 }
 
