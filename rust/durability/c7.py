@@ -98,7 +98,7 @@ def free_port():
 
 def launch(cmd, port, log, env=None):
     """Starts the server; returns it and whether it listened before exiting."""
-    p = subprocess.Popen(cmd + ["--port", str(port)], stderr=log, env=env)
+    p = subprocess.Popen(cmd + ["--port", str(port)], stderr=log, env=env, start_new_session=True)
     for _ in range(800):
         try:
             socket.create_connection(("127.0.0.1", port), 0.2).close()
@@ -107,9 +107,20 @@ def launch(cmd, port, log, env=None):
             if p.poll() is not None:
                 return p, False
             time.sleep(0.025)
-    p.kill()
-    p.wait()
+    stop(p)
     return p, False
+
+
+def stop(p, sig=signal.SIGTERM):
+    """Signals the server's whole session, so a server under strace goes too, and waits for it."""
+    try:
+        os.killpg(p.pid, sig)
+        p.wait(30)
+    except ProcessLookupError:
+        p.wait()
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        p.wait()
 
 
 def load(port, fault, until):
@@ -148,7 +159,7 @@ def load(port, fault, until):
 
 
 def balances(port, ids):
-    s = socket.create_connection(("127.0.0.1", port))
+    s = socket.create_connection(("127.0.0.1", port), 30)
     s.sendall(b"".join(frame(EXEC, GET_BALANCE, i, x) for i, x in enumerate(ids)))
     out = [None] * len(ids)
     r = replies(s)
@@ -292,14 +303,12 @@ def case(server, work, name, armed):
             try:
                 proc.wait(30)
             except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
+                stop(proc, signal.SIGKILL)
             rec["exit"] = proc.returncode
         else:
             rec["alive_after_load"] = proc.poll() is None
             rec["segments"] = len(segments(data))
-            proc.terminate()
-            proc.wait()
+            stop(proc)
         conn.close()
         rec.update(acked=sum(acked), sent=sum(sent))
         if site == "open":
@@ -314,16 +323,15 @@ def case(server, work, name, armed):
                 with open("/proc/sys/vm/drop_caches", "w") as f:
                     f.write("3\n")
             if name.startswith("leftover-"):
-                left, _ = launch(cmd, free_port(), log, dict(os.environ, SNC_FAULT="header-write:1"))
-                left.wait()
+                left, served = launch(cmd, free_port(), log, dict(os.environ, SNC_FAULT="header-write:1"))
+                stop(left) if served else left.wait()
                 rec["leftover"] = left.returncode == 1 and len(segments(data)) == rec["segments"] + 1
             fenv = dict(os.environ, SNC_FAULT=env["SNC_FAULT"]) if env else None
             port = free_port()
             proc, up = launch(traced if name in STRACE and armed else cmd, port, log, fenv)
             rec["served"] = up
             if up:
-                proc.terminate()
-            proc.wait()
+                stop(proc)
             rec["exit"] = None if up else proc.returncode
             if name in DM_CASES:
                 table([linear])
@@ -348,9 +356,11 @@ def case(server, work, name, armed):
         if up:
             try:
                 got = balances(port, ids)
-            finally:
-                proc.terminate()
-        proc.wait()
+            except (OSError, StopIteration) as e:
+                rec["restart_error"] = repr(e)
+            stop(proc)
+        else:
+            proc.wait()
         rec["recovered"] = sum(g or 0 for g in got) - START * ACCOUNTS
         bad = [(i, got[i], START + acked[i], START + sent[i]) for i in range(ACCOUNTS)
                if got[i] is None or not START + acked[i] <= got[i] <= START + sent[i]]
