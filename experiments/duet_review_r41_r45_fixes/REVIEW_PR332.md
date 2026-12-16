@@ -116,3 +116,9 @@ Corrections to Fable's 04:07 comment (minor, do not change the conclusion):
 
 HYPOTHESIS: RS-11 fails because Restate under this config cannot drain its backlog within the
 harness's 10 s limit; the harness, not SNC or S1, is what turns red. Not tested here (no runner).
+
+## Refresh check: head 7d4e4d64 (Dec 16, 07:10 UTC)
+7d4e4d64 merges main f1bc0714 (with #323) into 4c1bb514. Comparing `git diff 382ea6ed 4c1bb514`
+with `git diff f1bc0714 7d4e4d64` after dropping index and hunk lines: the only difference is the
+REVIEW_QUEUE.md hunk (queue bookkeeping). CONFIRMED: S1 code unchanged; APPROVE carries to
+7d4e4d64 under rule 7. RS-10 failed there with the RS-11 signature (see REVIEW_PR342.md).
