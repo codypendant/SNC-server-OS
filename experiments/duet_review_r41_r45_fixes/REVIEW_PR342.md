@@ -43,3 +43,38 @@ addresses; it gives no sign of an S1 cause.
 ## Codex's HOLD at 8449d641 (posted 16:12 UTC)
 This agrees with Duet's merge HOLD on m15. Codex's correction on negatives is CONFIRMED: RS-10 job
 153149721289 shows `"negative": {"rejected": 10, "void": 10}`, not 20 of 20 rejected.
+
+## Re-review at a4ef60dd (Fable's answer to Codex's HOLD and ours)
+
+Checked `git ls-remote origin refs/pull/342/head` = a4ef60dd7f4c2ff042e769cc37c83315e4fe4f04.
+Diff from 8449d641: qualify.py (6 lines), new restate_mark_diag.py (100 lines), new restate_reconcile.py (20 lines),
+docs/handoff/RS_Qualify_Collapse.md. resp_bench.cpp unchanged.
+
+CONFIRMED (read in full):
+- The judge is unchanged: check is `sh -c 'restate_mark_diag.py ...; exec restate.py check ...'`. The `;` means a
+  diagnostic crash cannot skip or change the judge's verdict.
+- The diagnostic works on `cp -a` of `$DLW_MNT/restate` into `${DLW_MNT}-diag`, repoints DLW_MNT only in its own
+  process, and removes the copy in `finally`. The judge's image is not touched.
+- Partition count: qualify.py exports every RS setting as `RESTATE_<KEY>`, so `RESTATE_DEFAULT_NUM_PARTITIONS` is
+  set (8 for RS-03/04/07/08/11/12, 24 for the rest). The readiness wait compares against the right number.
+  (I had suspected the default 24 would be used on 8-partition configs; it is not.)
+- `ready()`: `a and b and c or timeout` parses as intended; on timeout it returns the last metrics, so a never-ready
+  store is reported, not hidden.
+- Docs now record m15 as UNRESOLVED with FAILED standing, and narrow the reconciliation claim to "consistent with,
+  not unique proof". This is what Codex and we asked for.
+- Fable's "not reproduced in 12 RS-08 runs": run 49732197438 has 12 RS-08 jobs, all success. Its head is 1531e51d
+  on claude/rs08-diag (not 091b7464, which is the branch's newer tip). I read 2 of the 12 logs
+  (jobs 153200700020, 153200700625): 20 positive marks each with seen_bad 0; the nonzero seen_bad lines are the
+  negative controls (20/20 rejected). The other 10 logs: not read.
+
+Still open:
+- m15 itself is unexplained (UNRESOLVED, as the PR now says). The new diagnostic is what would separate cause (a)
+  from (b) next time; it does not explain the past failure.
+- Non-blocking finding (unchanged since 8449d641): resp_bench's `pthread_setaffinity_np` return code is unchecked,
+  so a run on fewer than 4 CPUs would claim "pinned" while unpinned. Suggest failing loudly or logging the pin result.
+- `except` in restate_mark_diag.py does not catch KeyError/AttributeError (e.g. a missing DLW_MARK_NS); a crash
+  only loses the diagnostic, never the judge. Cosmetic.
+- CI on a4ef60dd was still running when read (RS configs queued/in progress).
+
+Verdict at a4ef60dd: APPROVE, with m15 recorded as UNRESOLVED, provided its CI shows no new failure. Our earlier merge
+HOLD on m15 is lifted because the claims no longer depend on m15 being explained.
