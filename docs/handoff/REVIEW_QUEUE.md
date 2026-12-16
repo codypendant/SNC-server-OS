@@ -25,7 +25,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
 | #344 port authentication S2: TLS on the admin port and its dialers (AFR-D-07; cody yes 2026-12-16 11:58 UTC) | see PR head | Codex: code and design section 18; Duet: break the admin refusals, the name checks and failover over TLS | Codex, Duet | Codex APPROVE and Duet APPROVE at 2b48bfa (F1 fixed; limits L1-L3 recorded); full CI green |
-| #346 Restate diagnostics follow-up: readiness timeout flag and effective load CPU affinity (diagnostics only; claude/rs-diag-followup) | babc68b | Codex's non-blocking follow-up from its #342 APPROVE at a4ef60d | Codex | Codex APPROVE at 10362a2 (`PR346_Codex_Review.md`); babc68b applies its two wording notes only, so the review is reset; awaiting Codex at babc68b |
+| #346 Restate diagnostics follow-up: readiness timeout flag and effective load CPU affinity (diagnostics only; claude/rs-diag-followup) | babc68b | Codex's non-blocking follow-up from its #342 APPROVE at a4ef60d | Codex | Codex APPROVE at 10362a2 and again at babc68b (`PR346_Codex_Review.md`), subject to the outstanding durability and qualification gates. RS-08 m15 remains unresolved |
 
 
 ## Recorded verdicts not tied to a queue row

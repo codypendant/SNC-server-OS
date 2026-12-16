@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Diagnostic, not a judge: runs before restate.py check on a positive mark, on a disposable copy of the replayed
 store, so the check's own image is untouched. With the service down it waits for partition readiness (metrics: one
-active leader per partition, no unknown or nonzero applied-LSN lag), reads every balance twice, and lists the
+active leader per partition, no unknown or nonzero applied-LSN lag; "ready": false means full replay was not
+confirmed before the timeout, not that replay was incomplete), reads every balance twice, and lists the
 invocations still pending. Accounts below what a probe read saw before the mark are printed with their pre-mark
 history (pre-service evidence). Then the service runs, pending invocations are delivered, and those accounts are read
 again (post-delivery evidence, printed separately). Always exits 0.
@@ -29,11 +30,13 @@ def ready(parts, timeout=120):
             leaders = int(re.search(r"^restate_num_active_partition_leaders\{[^}]*\} (\d+)", m, re.M).group(1))
             unknown = int(re.search(r"^restate_partition_num_unknown_applied_lsn_lag\{[^}]*\} (\d+)", m, re.M).group(1))
             lag = max(float(x) for x in re.findall(r"^restate_partition_applied_lsn_lag\{[^}]*\} (\S+)", m, re.M))
-            if leaders == parts and unknown == 0 and lag == 0 or time.time() > t0 + timeout:
-                return {"leaders": leaders, "unknown_lag": unknown, "max_lag": lag, "s": round(time.time() - t0, 1)}
+            ok = leaders == parts and unknown == 0 and lag == 0
+            if ok or time.time() > t0 + timeout:
+                return {"ready": ok, "leaders": leaders, "unknown_lag": unknown, "max_lag": lag,
+                        "s": round(time.time() - t0, 1)}
         except (OSError, AttributeError, ValueError):
             if time.time() > t0 + timeout:
-                return {"metrics": "unavailable", "s": round(time.time() - t0, 1)}
+                return {"ready": False, "metrics": "unavailable", "s": round(time.time() - t0, 1)}
         time.sleep(0.5)
 
 
