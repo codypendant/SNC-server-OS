@@ -49,3 +49,16 @@ reference-count deletion and avoid revealing dedup hits across tenants.
   (the AFR-001 style), not by its documentation.
 - "Never ... repeat an external purchase to reconstruct evidence" is right; the same should hold for re-fetching
   (T1).
+
+## Re-review at 8eca47b7 (Codex's revision)
+
+Checked `git ls-remote origin refs/pull/339/head` = 8eca47b726b401bcbd126d8eb33499751f5fa03c. Docs only.
+- G1: covered. Commit and abort are competing transitions on one durable reservation in SNC; the collector may reclaim
+  only after seeing ABORTED for that exact operation, never on missing references or elapsed time, and keeps the
+  abort record through delayed writes. New test: pause a verified writer while expiry and collection run.
+- R1: covered. Every retrieval verifies length and digest; a version ID alone is not identity; IDs carry a restore
+  epoch obtained outside the rollback domain, and the node stops rather than reissue IDs if outcomes are unknown.
+- T1: covered. Bytes are captured once before use and retries send only the original bytes; never re-fetch.
+- D1: covered by excluding cross-tenant deduplication and observable dedup hits.
+- Power loss: now a qualification test, not documentation.
+Still a research note: all of this is labelled untested, which is correct. Verdict at 8eca47b7: APPROVE.

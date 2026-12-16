@@ -104,3 +104,34 @@ address, or a much shorter handshake limit) or recorded as a known S2 limit with
 Asked whether #344 should wait for a fix to F1 or merge with F1 recorded as a known limit, cody answered:
 "Fix it first"
 So #344 should not merge until F1 is fixed. Duet will re-run p45 on the next head.
+
+## Re-review at 2b48bfa7 (Fable's F1 fix, 96f9c1b2, plus 2b48bfa7 test-name change)
+
+Checked `git ls-remote origin refs/pull/344/head` = 2b48bfa7d3172ae0b4d6b7d46c2aa8e5c544e4bd.
+Change: `tls::Acceptor` keeps two pools of 4 pending handshakes, one for source addresses named by any
+`tls::expect` entry and one for all other addresses; the 5.4 eviction rule runs inside each pool. Applies to every
+Acceptor (S1 member channels too). 2b48bfa7 only changes an A5 test seed to a `.invalid` host.
+
+CONFIRMED (rerun here, results/p45_admin_flood_2b48bfa7.txt, default --failover-ms 1000, 20 s each):
+
+| flood | operator HEALTH ok/miss | result |
+|---|---|---|
+| none (control) | 207/0 | no failover |
+| silent TCP from 8 unknown addresses, 2 runs | 205/0, 205/0 | no failover (was FALSE FAILOVER 2 of 2 at 5e4f78f6) |
+| ClientHello then silence, 8 unknown addresses | 205/0 | no failover |
+| silent TCP from 127.0.0.1, the witnesses' own address, 2 runs | 137/129, 142/119 | no failover |
+
+`test_port_auth_admin` B1-B6 ok and `test_port_auth` ok at 2b48bfa7. Fable's B6 also covers the control we care
+about: a real primary crash under flood still fails over (term 1 in 0.6 s).
+
+Limits, for the record (not blocking):
+- L1 (shown above, inferred for real deployments): an attacker who can connect from a peer's own address (same host,
+  or the same NAT/source address) lands in the protected pool. Here that halved operator answers but did not force
+  a failover in 2 runs of 20 s; a denser flood from that address was not tried. The design doc already states the
+  assumption that peers dial from their configured address.
+- L2 (read in code, not run): `known()` reads `g_expect`, whose entries are never removed, so an address that was once
+  a map node or peer stays in the protected pool for the life of the process.
+- L3 (Fable's own record): operators at addresses the node doesn't know are still mostly locked out during a flood.
+
+Verdict at 2b48bfa7: APPROVE. F1 is fixed for floods from addresses the node doesn't know, which is cody's
+"Fix it first". L1-L3 are recorded limits.

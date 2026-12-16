@@ -1,0 +1,8 @@
+# p45 at 2b48bfa7 (PR #344 head, F1 fix 96f9c1b2), this container, Release, OpenSSL 3.5.10, --failover-ms 1000, 20 s each. Operator HEALTH is sent from 127.0.0.1 (a known address). idleN/helloN flood from 127.0.0.2..9; idle1 floods from 127.0.0.1, the witnesses' own address.
+p45 failover_ms=1000 mode=none seconds=20.0 flood_conns=0 flood_err=0 op_health ok=207 miss=0 p50_s=0.0459 max_s=0.0501 | after: node-a role=p term=0; node-b role=s term=0 => no failover
+p45 failover_ms=1000 mode=idleN seconds=20.0 flood_conns=260256 flood_err=0 op_health ok=205 miss=0 p50_s=0.0461 max_s=0.0588 | after: node-a role=p term=0; node-b role=s term=0 => no failover
+p45 failover_ms=1000 mode=idleN seconds=20.0 flood_conns=261376 flood_err=0 op_health ok=205 miss=0 p50_s=0.0461 max_s=0.053 | after: node-a role=p term=0; node-b role=s term=0 => no failover
+p45 failover_ms=1000 mode=helloN seconds=20.0 flood_conns=55632 flood_err=0 op_health ok=205 miss=0 p50_s=0.0461 max_s=0.0537 | after: node-a role=p term=0; node-b role=s term=0 => no failover
+p45 failover_ms=1000 mode=idle1 seconds=20.0 flood_conns=36693 flood_err=0 op_health ok=137 miss=129 p50_s=0.046 max_s=0.0532 | after: node-a role=p term=0; node-b role=s term=0 => no failover
+p45 failover_ms=1000 mode=idle1 seconds=20.0 flood_conns=36673 flood_err=0 op_health ok=142 miss=119 p50_s=0.046 max_s=0.058 | after: node-a role=p term=0; node-b role=s term=0 => no failover
+# tests at 2b48bfa7: test_port_auth_admin B1-B6 ok; test_port_auth ok
