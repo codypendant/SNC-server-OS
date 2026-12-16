@@ -135,3 +135,13 @@ Limits, for the record (not blocking):
 
 Verdict at 2b48bfa7: APPROVE. F1 is fixed for floods from addresses the node doesn't know, which is cody's
 "Fix it first". L1-L3 are recorded limits.
+
+## Carry-over to ba2e599b (merge of main into S2), 2026-12-16 19:15 UTC
+
+Checked `git ls-remote origin refs/pull/344/head` = ba2e599b2c97447a28182280fa434e98a23da4c7, parents 2b48bfa7 and main
+8c5dae7b. `git diff 2b48bfa7 ba2e599b` touches only files that came from main (bench/durability Restate scripts,
+qualify.yml, handoff reviews, the SeaweedFS note); no file under src, include, tools or tests changes. Under review
+queue rule 7 our APPROVE at 2b48bfa7 carries to ba2e599b.
+CI read via the API: 2b48bfa7 has a "build + full suite" run that succeeded (beside one skipped run), fast tests
+success, rust success. ba2e599b: full suite success, fast tests success, dm-log-writes success, rust core still
+running when read.
