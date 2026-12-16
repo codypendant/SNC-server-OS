@@ -25,6 +25,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
 | #323 test_stage_chain hold fix (Duet's scenario M flake; root cause in the test: a 150 ms sleep ran before the hold was reached; engine correct) | `5eef922` | defect fix (test + test-only engine hook) | Codex, Duet | Codex APPROVE at `5eef922` (static; optional: assert that start observed the stop); Duet pending |
+| #331 R-0 Rust storage fault tests (approved by cody 2026-12-15 22:30 UTC; test-only + error labels) | `f424bf6` | test + error labels | Codex, Duet | Ready for final review: clean run at `f2b8d2e` passed 29/29, all mutations caught. Codex interim FINDINGS at `f6adc94` (sync target match, per-case images; `PR331_Codex_Review.md`) to recheck |
 
 
 ## Recorded verdicts not tied to a queue row
