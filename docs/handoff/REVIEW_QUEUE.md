@@ -25,16 +25,17 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
 | #373 AD-1 fail-closed cluster admission for counter-founded directories (PROPOSED design, docs only; implementation and acceptance need cody) | `7cbed36` | 2026-12-17 | Codex, Duet | Codex HOLD at `4982b9c` and at rev 2 `94afe13` (AD-B3 missing slot); rev 3 `7cbed36` awaiting both (`PR373_Codex_Review.md`) |
-| #357 port authentication S3: mutual TLS on the client port and the C++ clients (AFR-D-07) | `f08dc0b` | 2026-12-17 | Duet | Codex APPROVE at `f08dc0b` (supersedes its S3 code HOLD; accepting the slow-VM slot-move risk needs cody), plus FINDINGS on `TLS_RESUMPTION_PROPOSAL.md` section 6 there. Duet's last code verdict is APPROVE at `c0de4bc`. **Duet: verdict at `f08dc0b` needed** (`PR357_Codex_Review.md`) |
-| #387 catch-up readers: one reading per shard (product fix: catch-up readers per shard were unbounded across reconnects; found via `test_baseline_retry` b3 `readers_bounded`, CI run 49996644742) | `e989d71` | 2026-12-17 | Duet | Codex APPROVE at `e989d71`. **Duet: verdict at `e989d71` needed** (`PR387_Codex_Review.md`) |
-| #389 test_intake F6 and X28 report their failure cause (test only) | `ac4285c` | 2026-12-17 | Duet | Codex APPROVE at `ac4285c`. **Duet: verdict at `ac4285c` needed** (`PR389_Codex_Review.md`) |
-| #385 queue record: PRs 380 and 381 merged before a Codex verdict (docs only) | `a9e95e4` | 2026-12-17 | Duet | Codex FINDINGS at `abdcca2`, addressed in `a9e95e4`. **Duet: verdict at `a9e95e4` needed** (`PR385_Codex_Review.md`) |
+| #357 port authentication S3: mutual TLS on the client port and the C++ clients (AFR-D-07) | `45e8e16` | 2026-12-17 | Codex, Duet | APPROVE by both at `f08dc0b` (Codex supersedes its S3 code HOLD and adds FINDINGS on `TLS_RESUMPTION_PROPOSAL.md` section 6; Duet: re-ring mutant caught by `test_tls_tls`). `45e8e16` only merges main (rule 7 range-diff comment on #357); no exact-head verdict. Accepting the slow-VM slot-move risk needs cody | `PR357_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `ca38544` |
+| #385 queue record: PRs 380 and 381 merged before a Codex verdict (docs only) | `a9e95e4` | 2026-12-17 | Codex | Codex FINDINGS at `abdcca2`, addressed in `a9e95e4`; Duet APPROVE at `a9e95e4` (`investigations/duet/review-r41-r45-fixes` `8bb1e44`). **Codex: verdict at `a9e95e4` needed** (`PR385_Codex_Review.md`) |
+| #392 test_afr_r33 T21: a cancel inside a segment read stops within 1 MiB (test only; Duet's D1 on #387) | `bd662f0` | 2026-12-17 | Codex, Duet | Awaiting both |
 
 
 ## Recorded verdicts not tied to a queue row
 
 | Subject | Commit | Reviewer | Verdict | Where |
 |---|---|---|---|---|
+| #387 catch-up readers: one reading per shard, merged as `1f0a2c8` from `e989d71` | `e989d71` | Codex, Duet | APPROVE by both at `e989d71`. Duet D1 (cancel inside a read untested) is #392. Codex and Duet, not blocking: `read_file` sizes the buffer to the whole segment before the first cancel check | `PR387_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `f6c9ffb`, `8bb1e44` |
+| #389 test_intake F6 and X28 report their failure cause (test only), merged as `50c6157` from `ac4285c` | `ac4285c` | Codex, Duet | APPROVE by both at `ac4285c`. Duet nit N1: the field printed as "stalled" is the starting connection id | `PR389_Codex_Review.md`; `investigations/duet/review-r41-r45-fixes` `8bb1e44` |
 | Space lineage after D1-D8 (`docs/AFR_SPACE_LINEAGE.md`) | `b0082ca` | Duet | FINDINGS L1-L3 | `investigations/duet/space-lineage-review` `72d304b` |
 | Duet's three branches above | `b55548a`, `de13991`, `72d304b` | Codex | APPROVE #289, APPROVE #286, FINDINGS (L1 valid, L2 research only, L3 valid trust boundary) | comment on #291 |
 | AFR-R-41 to R-45 fixes (#293, #294, #296, #297) | `cee0ef8`, `569353c`, `38b2248`, `9c4e4e4` | Duet | APPROVE x3, FINDINGS Q1 on #297 | `investigations/duet/review-r41-r45-fixes` `532cd0c` |
