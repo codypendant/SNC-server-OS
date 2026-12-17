@@ -81,8 +81,123 @@ code is `TLS_RESUMPTION_EXPERIMENT.patch` (against `src/net/tls.cpp` at `c0de4bc
 - TLS 1.3 (RFC 8446, revised as RFC 9846): a PSK from a ticket replaces the certificate in the resumed
   handshake; with (EC)DHE it keeps forward secrecy (https://www.rfc-editor.org/rfc/rfc9846.html 2.2).
 
-## 6. Asked of Codex and Duet
+## 6. The real choice: resumption or kept connections
+
+### 6.1 Where a copy-ahead STAGE spends its time
+
+Each copy-ahead request (4 objects) is one `MOVE STAGE` from the driver to the destination's admin port. The
+destination's handler checks the move with `PLACEMENT SYNC` to one witness (`migrate.h` `current()`), and that
+witness runs `read_linear` (`paxos.h`): a READ round and a PREPARE round, each a one-shot ask to all three
+witnesses, itself included, run in parallel and joined. So each STAGE makes 8 dials in 4 sequential levels:
+
+| Level | Dials | Plain | TLS | TLS + resumption |
+|---|---|---|---|---|
+| driver to destination (`MOVE STAGE`) | 1 | about 0.12 | about 2.5 | about 1.6 |
+| destination to witness (`PLACEMENT SYNC`) | 1 | 0.12 | 2.51 | 1.58 |
+| witness READ round | 3 | +0.36 | +3.46 | +2.32 |
+| witness PREPARE round (one synced promise per acceptor) | 3 | +1.67 | +4.73 | +3.36 |
+| `PLACEMENT SYNC` total | 7 | 2.15 | 10.7 | 7.3 |
+| whole STAGE in `test_s1` health (copy time / 2,500) | 8 | 8.0 | 24.2 | 19.6 |
+
+Milliseconds, p50 of 600 one-shot asks against three idle witnesses on the dev VM (4 vCPU), measured at
+`232e497`. The witness rows are measured. The driver row is assumed equal to the destination row, because it is
+the same one-shot dial to a different server. The last row comes from section 1. The witnesses' CPU for the same
+1,800 asks was 2.5 s plain, 18.1 s TLS, and 12.3 s with resumption.
+
+Under the test's load, each STAGE costs more than the sum of its idle levels. The extra over plain is 16.2 ms in
+TLS against 10.9 ms idle (a factor of 1.49), and 11.6 ms with resumption against 6.6 ms idle (1.77). INFERRED:
+the dialing and handshaking share the 4 vCPUs with the shards and the writer. The estimates below scale the idle
+saving of each level by these factors.
+
+Plain mode needs 20.1 s for the same copy. 2.15 of its 8.0 ms per STAGE is the placement read, and 1.67 ms of that
+is the PREPARE round's synced promise. No connection change removes that promise. The rest of a plain STAGE is
+the destination's staging and durable write.
+
+### 6.2 Options (copy-ahead time out of 60 s)
+
+| Option | Removes | Estimate | Basis |
+|---|---|---|---|
+| none (TLS today) | nothing | 60.3-60.9 s | measured, fails |
+| resumption only (section 2) | about 40% of each handshake's cost | 46.9-51.3 s | measured |
+| K-node only: SYNC from the MOVE handler on a kept connection | 1 of 8 dials | about 51 s | INFERRED |
+| resumption + K-node | as both | about 42 s | INFERRED |
+| K-drv + K-node: also the driver's MOVE steps kept | 2 of 8 | about 43 s | INFERRED |
+| K-both: K-node + the witness READ and PREPARE rounds kept | 7 of 8 | about 29 s | INFERRED |
+| K-all: K-both + K-drv | 8 of 8 | about 20-21 s (plain) | INFERRED |
+
+K-node alone barely helps, because 6 of the 8 dials are the witness's own rounds, and 2 of those are dials to
+itself. A kept connection is assumed to cost what a plain request costs. Its symmetric crypto is not measured,
+and it is small next to a handshake.
+
+### 6.3 What each option changes in accepted design text
+
+- **Resumption:** `PORT_AUTHENTICATION_DESIGN.md` section 5 ("No session tickets in the first slices") and the
+  out-of-scope list in section 11.
+- **K-drv:** the driver's MOVE steps are already on the closed list of #130
+  (`CONTROL_CONNECTIONS_DESIGN.md` 4.2). But kept connections are off in TLS mode on both sides
+  (`PORT_AUTHENTICATION_DESIGN.md` 18). The change turns them on in TLS mode for listed callers.
+- **K-node:** adds a caller to the closed list: the MOVE handler's `PLACEMENT SYNC`. The SYNC of the start
+  barrier and of a promotion stay one-shot (4.2, 4.5). The witness's `serve()` keep handling (4.4) is designed
+  but not built; K1 has not started.
+- **K-both:** contradicts two statements in #130: "Every READ inside `propose` and `read_linear` ... stays
+  one-shot" (4.2), and section 6, where Paxos writes stay one-shot unless their own proposal says otherwise.
+  PREPARE writes a promise. To keep the HA path one-shot, as 4.5 decided, the witness keeps its rounds only for
+  a SYNC whose request is marked as coming from a MOVE handler. A start-barrier or promotion SYNC, and every
+  `ha/<g>` machine, stays one-shot.
+- **All K options** need the K1 library and pool, and both servers' keep handling with TLS.
+
+### 6.4 Failure modes each adds
+
+- **Resumption:** see sections 2 and 3: a stale identity is re-checked on every resumption, rotation means a
+  restart, and tickets are keyed per channel.
+- **K, stale connection after a failover or witness restart:** the peer's socket is gone, so the next request
+  fails at once or at its deadline. For READ and SYNC that is a lost read, retried one-shot (#130 4.7). For a
+  PREPARE it is a missing promise, and `read_linear` already retries with a new ballot. Deadlines per request
+  are unchanged, so failure detection is unchanged.
+- **K, certificate rotation and expiry:** rotation is a restart, which closes the kept connections with it. A
+  peer certificate that expires while a connection stays open keeps working until the connection closes. The
+  design already records this for every open connection (`PORT_AUTHENTICATION_DESIGN.md` 5.4, 10.2 item 3a).
+  Kept connections make that window as long as the connection lives. Proposed: check the stored peer
+  certificate's expiry at each checkout, or cap a kept connection's age below the expiry warning.
+- **K, fencing on a kept link:** fencing rests on ballots, terms and epochs in the payloads, not on the
+  connection (#130 4.5). One request at a time with an echoed sequence number means a late reply is never
+  taken for a new one. A connection is closed on any timeout or mismatch.
+- **K, under a flood:** kept connections skip the acceptor's handshake slots, so placement reads keep working
+  while strangers flood. Re-dialing a broken one competes for the known-address pool of 4, as a one-shot dial
+  does today.
+- **K, descriptors:** bounded by #130's idle caps (4.3, 4.4). Each witness holds about two per peer, plus one
+  per node that moves slots.
+
+### 6.5 Recommendation
+
+**K-all on the slot-move placement-read path, not resumption.** That means four things:
+- the driver's MOVE steps kept in TLS mode;
+- the MOVE handler's SYNC on a kept connection;
+- the witness's READ and PREPARE rounds kept for that SYNC only;
+- everything on the HA path staying one-shot.
+
+The reasons:
+- It removes the cause rather than discounting it: 8 handshakes per STAGE become 0.
+- It is the only option estimated to bring TLS back to plain (about 20 s). Resumption leaves 9-13 s of headroom,
+  and K-node gives about the same.
+- Its failure modes are the ones #130 already reasons about.
+
+What it costs:
+- It is the larger build: the K1 pool, keep handling in the witness's `serve()`, and kept TLS connections.
+- It changes #130's closed list and two of its one-shot statements, and the port-auth rule that keeps
+  connections off in TLS mode. Those changes go to cody after Codex and Duet rule.
+
+**Until then:**
+- Resumption stays unapplied.
+- The test deadline and the linearizable read are unchanged.
+- `test_s1` health stays a known TLS-mode failure in CI, recorded rather than skipped. It is the reviewers' call
+  whether that blocks S3.
+- Even with K-all, plain mode's 20 s is the floor: the synced promise and the staging remain.
+
+## 7. Asked of Codex and Duet
 
 Break it: stale identity after rotation or expiry, ticket reuse across roles, ALPN channels or addresses, a
 ticket offered to a different process at the same address, interaction with the acceptor slots under a flood,
-and whether the margin in section 1 is enough to keep it at all.
+and whether the margin in section 1 is enough to keep it at all. Then rule on section 6: the per-level numbers,
+the estimates and their load factor, the design-text changes, the failure modes of kept connections (above all
+a kept PREPARE, and expiry on a long-lived connection), and the recommendation.
