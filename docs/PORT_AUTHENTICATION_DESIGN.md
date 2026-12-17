@@ -808,6 +808,14 @@ What S3 adds and where it departs from the text above; the PR carries the test r
   sat in TIME_WAIT on the flood's own source ports; past about half of them `bind()` took about 3 ms instead of
   10 us. The generator now closes with a reset and runs on a fixed 11,600/s schedule; card `TB_S3_TLS_COST_2.md`.
   For information only: medians would have given 0.986x / 1.016x (G1) and 0.947x / 1.016x (G2, unequal floods).
+- R640 run 2 (`TB_S3_TLS_COST_2.md` at `75f2ef7`, approved by Codex and Duet, cody's yes 02:47 UTC; branch
+  `r640-s3-tls-cost-2`, fb92b74): **G1 PASS, G2 PASS**, 28 of 28 reps, no INCOMPLETE reason. G1 TLS vs plain 0.987x
+  throughput (36,883 vs 37,370 ops/s), 1.016x p99 (516 vs 508 us); G2 TLS+flood vs plain+flood 0.948x (35,159 vs
+  37,072 ops/s), 1.016x p99 (524 vs 516 us); throughput CV under 0.7% in every mode. Every flood rep held 11,600
+  connects/s and 5,800 ClientHellos/s in the window, 0 errors; connections the server let complete: about 11,580/s
+  plain, 7,480/s TLS. A newly preregistered experiment (reset-closed fixed-rate flood; only the section 9 limits
+  carried over), never pooled with run 1. G2 covers this 8-address flood's cost only, not admission or DoS
+  resistance in general (the 64+ source limit above stands). The dev VM's flood numbers above stay as recorded.
 - Not covered by S3: the whole suite in TLS mode (13). The in-process tests run one identity per process, so a
   test that is both client and server cannot run in TLS mode, and the process tests start their binaries without
   TLS arguments; TLS variants cover replication, AFR-R-33, `test_tls` and the `test_port_auth*` profiles.
