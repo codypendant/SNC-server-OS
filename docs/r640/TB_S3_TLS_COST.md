@@ -28,7 +28,7 @@ flood generator, the handshake thread and the client shared 4 CPUs. Here every p
   `VERDICT` and writes it to `tls_cost.json`, with each mode's min, max and coefficient of variation, and the server
   threads' CPUs and CPU ticks halfway through each flood rep (the handshake thread must be on 10 or 12).
 - Scope: the flood comes from 8 addresses, so with at most 4 handshakes per address it holds at most 32 of the 64
-  stranger slots; G2 measures cost with the pool never full. A flood from 64 or more addresses fills it and locks out
+  stranger slots: the flood does not exhaust the pool, and G2 measures cost, not admission. A flood from 64 or more addresses fills it and locks out
   new clients (Duet, PR #357 round 1); that limit is recorded in design section 19 and not measured here.
 - One run counts. A runner error or a stop before `VERDICT` is `INCOMPLETE`; nothing is rerun without a new card.
 
