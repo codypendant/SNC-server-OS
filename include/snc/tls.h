@@ -105,12 +105,15 @@ struct Pending {
 std::size_t victim(const std::vector<Pending>& pool, uint32_t new_addr);
 
 // Accepted connections until their handshake ends, each for at most kMs:
-// at most kMaxPending from known addresses and kMaxPending from others, so
-// strangers cannot crowd out configured peers. Plaintext mode hands them
-// on at once.
+// at most kMaxPending from known addresses, so strangers cannot crowd out
+// configured peers, and kMaxStrangers from others, at most kPerSource from
+// any one address, so a few flooding addresses cannot crowd out the rest.
+// Plaintext mode hands them on at once.
 class Acceptor {
  public:
   static constexpr std::size_t kMaxPending = 4;
+  static constexpr std::size_t kMaxStrangers = 64;
+  static constexpr std::size_t kPerSource = 4;
   static constexpr int kMs = 1000;
   struct Ready {
     int fd;

@@ -194,6 +194,7 @@ bool Client::open(const std::string& host, u16 base_port) {
     l.in_len = 0;
     l.out.clear();
     l.out_off = 0;
+    l.want_out = false;
     epoll_event ev{};
     ev.events = EPOLLIN;
     ev.data.u32 = s;
@@ -259,17 +260,32 @@ bool Client::fail_over() {
 }
 
 bool Client::flush_all() {
-  for (Link& l : links_) {
-    if (l.out_off == l.out.size() && !tls::pending(l.fd)) continue;
-    ssize_t n = tls::send(l.fd, l.out.data() + l.out_off, l.out.size() - l.out_off, MSG_NOSIGNAL | MSG_DONTWAIT);
-    if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
-      error_ = std::string("send: ") + std::strerror(errno);
-      return false;
+  for (u32 s = 0; s < links_.size(); ++s) {
+    Link& l = links_[s];
+    while (l.out_off < l.out.size() || tls::pending(l.fd)) {
+      ssize_t n = tls::send(l.fd, l.out.data() + l.out_off, l.out.size() - l.out_off, MSG_NOSIGNAL | MSG_DONTWAIT);
+      if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) break;
+      if (n < 0) {
+        error_ = std::string("send: ") + std::strerror(errno);
+        return false;
+      }
+      l.out_off += static_cast<std::size_t>(n);
+      if (n == 0 && !tls::pending(l.fd)) break;
     }
-    if (n > 0) l.out_off += static_cast<std::size_t>(n);
     if (l.out_off == l.out.size()) {
       l.out.clear();
       l.out_off = 0;
+    }
+    const bool owed = !l.out.empty() || tls::pending(l.fd);
+    if (owed != l.want_out) {
+      epoll_event ev{};
+      ev.events = EPOLLIN | (owed ? EPOLLOUT : 0u);
+      ev.data.u32 = s;
+      if (::epoll_ctl(epfd_, EPOLL_CTL_MOD, l.fd, &ev) != 0) {
+        error_ = std::string("epoll_ctl: ") + std::strerror(errno);
+        return false;
+      }
+      l.want_out = owed;
     }
   }
   return true;
@@ -396,10 +412,12 @@ int Client::poll(OnResponse on, void* ctx, int timeout_ms) {
   int n = ::epoll_wait(epfd_, evs, 64, timeout_ms);
   int got = 0;
   for (int i = 0; i < n; ++i) {
+    if (!(evs[i].events & (EPOLLIN | EPOLLERR | EPOLLHUP))) continue;
     int r = read_link(links_[evs[i].data.u32], on, ctx);
     if (r < 0) return fail_over() ? got : -1;
     got += r;
   }
+  if (n > 0 && !flush_all()) return fail_over() ? got : -1;
   if (timed) {
     const i64 now = now_ns();
     bool waiting = false;

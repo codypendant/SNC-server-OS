@@ -87,8 +87,10 @@ void ConnSet::release(Conn* c) {
   if (--c->refs == 0) delete c;
 }
 
+// At most 16 a poll, so a connection flood leaves the shard its other work;
+// the listener is level-triggered, so the rest come next poll.
 void ConnSet::accept_all() {
-  while (true) {
+  for (int i = 0; i < 16; ++i) {
     sockaddr_in a{};
     socklen_t al = sizeof(a);
     int fd = ::accept4(listen_fd_, reinterpret_cast<sockaddr*>(&a), &al, SOCK_NONBLOCK | SOCK_CLOEXEC);

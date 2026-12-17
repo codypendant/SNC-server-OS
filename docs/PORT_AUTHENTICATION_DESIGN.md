@@ -769,24 +769,39 @@ What S3 adds and where it departs from the text above; the PR carries the test r
   together, with a client or operator certificate.
 - Found and fixed (M4): the handshake thread starts on the first accept, from shard 0, and inherited shard 0's CPU.
   Under a ClientHello flood it took that CPU from the shard: established clients fell to about 0.2x throughput with
-  p99 about 10 ms. Threads `tls.cpp` starts now take the CPUs the process had at `tls::init`. C1 checks that only
-  the shard threads are pinned.
+  p99 about 10 ms. Threads `tls.cpp` starts now take the CPUs the process had at `tls::init`, less every CPU a thread
+  of the process is pinned to alone (the shards), unless that leaves none; a failed affinity call is logged. A shard
+  accepts at most 16 connections a poll. A mitigation, not M4's closure (Codex B3 on `85783cc`). C1 checks that no
+  thread shares a shard's CPU.
+- Found and fixed (Codex B2 on `85783cc`): `net::Client` sent one `tls::send` (at most 64 KiB) a poll and waited
+  for answers only, so with more queued and no answer due it sent 64 KiB per poll timeout (reproduced: 327,680 of
+  4,192,000 bytes in 10 s against a server that reads slowly and never answers). It now sends until the socket is
+  full and waits for `EPOLLOUT` while anything is owed (`test_tls_write`, TLS variant).
+- Found and fixed (Duet F1 on `85783cc`): every client shared the strangers' 4 handshake slots, so under a flood from
+  127.0.0.2-9 new clients got in 17 of 191 times. The strangers' pool is now 64 (`kMaxStrangers`) with at most 4 per
+  address (`kPerSource`; a fifth evicts that address's own oldest). Duet's probe after: 26 of 26 and 27 of 27 (8
+  addresses), 26 of 26 (32 addresses), 26 of 26 (one address). C5 checks 20 of 20 new clients under the 8-address
+  flood; with the old pool it gets 5 of 20. Prior art: OpenSSH `PerSourceMaxStartups` (sshd_config(5)) and nginx
+  `limit_conn` keyed on the client address (https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html). Limit:
+  more than 16 addresses each holding 4 fill the pool again; this covers the admin port's strangers (L3) too.
 - Cost, dev VM (4 vCPU; server on CPUs 0-1, `net_bench` on 2, script and flood on 3; 5 reps of 10 s, durable
-  deposits, depth 12; `bench/results/tls-cost-devvm-20261216`): TLS vs plain, medians, 67,310 vs 72,747 ops/s
-  (0.93x) and p99 270 vs 258 us (1.05x): within the section 9 limits. Under the flood (silent TCP and ClientHellos
-  from 127.0.0.2-9, about 9,000 connections/s), TLS vs plain under the same flood: 42,601 vs 55,045 ops/s (0.77x),
-  p99 1.77 vs 0.57 ms (3.1x); before the fix 0.18-0.31x and 24-40x. UNRESOLVED: the M4 limit is not met on this VM.
-  INF, not proven: the rest is the handshake crypto saturating CPU 3, shared with the flood generator; a CPU burner
-  alone on CPU 3 (openssl speed ecdsap256, no flood) moved plain p99 to 1.1-1.6 ms. Settling it needs a host with
-  spare cores (an R640 run needs cody's yes). kTLS not tried (separate yes).
+  deposits, depth 12; medians). Before the review fixes (`bench/results/tls-cost-devvm-20261216`): TLS vs plain
+  0.93x throughput, 1.05x p99; under the flood (silent TCP and ClientHellos from 127.0.0.2-9, about 9,000
+  connections/s) TLS vs plain under the same flood 0.77x, 3.1x p99. After them (`bench/results/tls-cost-devvm-20261217`):
+  without the flood three runs gave 0.93x / 1.15x, 0.95x / 1.03x and 0.92x / 1.00x (one of three over the p99
+  limit); under the flood 38,267 vs 56,030 ops/s (0.68x), p99 2.23 vs 0.54 ms (4.1x), worse than before because the
+  larger strangers' pool now completes more of the flood's handshakes. OPEN LIMIT, UNPROVEN CAUSE: under a handshake
+  flood the section 9 limits are not met on this VM. kTLS, an R640 run or a revised acceptance are cody's call.
 - Not covered by S3: the whole suite in TLS mode (13). The in-process tests run one identity per process, so a
   test that is both client and server cannot run in TLS mode, and the process tests start their binaries without
   TLS arguments; TLS variants cover replication, AFR-R-33, `test_tls` and the `test_port_auth*` profiles.
-  UNRESOLVED; proposed next: one launcher in the Python harness that adds per-role certificates to every process.
+  UNRESOLVED here; a stacked PR runs the process tests through one launcher that gives every process its
+  certificate and peer names.
 - Tests: `tests/test_port_auth_client.py` C1 (client and operator over TLS on both shards; no certificate,
   self-signed, other CA, other cluster, expired, two URIs, member, no ALPN, wrong ALPN and plain TCP get no byte;
   handshakes off the shard CPUs), C2 (`net_bench` over TLS verifies; without `--tls-dir` it fails), C3 (`net_bench`
   sends nothing to a server with an operator, client or other-cluster certificate), C4 (TLS pair with client ports:
-  `net_bench --session` survives SIGKILL of the primary, verified, term 1). `test_port_auth` A5 drops the `--port`
-  refusal.
+  `net_bench --session` survives SIGKILL of the primary, verified, term 1), C5 (new clients under the 8-address
+  flood); `test_tls_write` (a client keeps sending to a slow server that never answers). `test_port_auth` A5
+  drops the `--port` refusal.
 

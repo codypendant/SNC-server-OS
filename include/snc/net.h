@@ -193,6 +193,7 @@ class Client {
     int fd = -1;
     std::vector<u8> out;
     std::size_t out_off = 0;
+    bool want_out = false;  // registered for EPOLLOUT: the socket took less than was owed
     std::vector<u8> in;
     std::size_t in_len = 0;
     // Session: unanswered requests in send order, to resend after a failover.

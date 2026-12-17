@@ -21,12 +21,15 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_listen_exposure as lx  # noqa: E402
 import test_port_auth as pa  # noqa: E402
 import test_port_auth_admin as pb  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bench"))
+import tls_cost  # noqa: E402
 
 SERVER, BENCH = pa.SERVER, os.path.join(pa.BUILD, "net_bench")
 CLIENT = "snc-client/1"
@@ -72,19 +75,19 @@ def node(pr, work, ca, name, port, extra=()):
     lx.wait(lambda: port in lx.listening() and port + 1 in lx.listening(), f"{name} client ports")
 
 
-def pinned_threads(pid):
-    def cpus(t):
-        with open(f"/proc/{pid}/task/{t}/status") as f:
-            return f.read().split("Cpus_allowed_list:")[1].split()[0]
-    with open(f"/proc/{pid}/task/{pid}/status") as f:
-        own = f.read().split("Cpus_allowed_list:")[1].split()[0]
-    n = 0
+def shared_cpu(pid):
+    """Threads pinned to one CPU that another such thread also has (a shard's
+    CPU taken by the handshake thread)."""
+    seen = []
     for t in os.listdir(f"/proc/{pid}/task"):
         with open(f"/proc/{pid}/task/{t}/comm") as f:
             if f.read().startswith("iou-"):
                 continue
-        n += cpus(t) != own
-    return n
+        with open(f"/proc/{pid}/task/{t}/status") as f:
+            cpus = f.read().split("Cpus_allowed_list:")[1].split()[0]
+        if cpus.isdigit():
+            seen.append(cpus)
+    return len(seen) - len(set(seen))
 
 
 def c1_port(work):
@@ -116,8 +119,7 @@ def c1_port(work):
                 got = b""
         assert got == b"", f"plain TCP got {got!r}"
         assert tls_request(p, app, probe) is not None, "the node stopped answering"
-        pinned = pinned_threads(pr.ps[0].pid)
-        assert pinned == 2, f"{pinned} threads share the shards' CPUs (the handshake thread must not)"
+        assert shared_cpu(pr.ps[0].pid) == 0, "a thread shares a shard's CPU (the handshake thread must not)"
         print(f"  C1: client and operator answered over TLS on both shards; {len(bad) + 3} refusals got no byte;"
               " handshakes ran off the shards' CPUs")
     finally:
@@ -164,6 +166,35 @@ def c3_dialer(work):
     print(f"  C3: net_bench sent nothing to {len(cases) - 1} wrong servers; the control got its TOPOLOGY")
 
 
+def c5_flood(work):
+    """Duet F1 on #357: new clients get in while eight addresses flood the
+    client ports with silent TCP and ClientHellos."""
+    pr = lx.Procs(work)
+    ca = pa.CA(work)
+    stop, count = threading.Event(), [0]
+    fl = []
+    try:
+        (p,) = lx.free_ports(1, span=2)
+        node(pr, work, ca, "node-a", p)
+        app = ca.issue("client", "app1")
+        r = tls_request(p, app, frame(CREATE, ACCOUNT, args=account(b"f@x")))
+        assert r and r[0] == 0, r
+        probe = frame(EXEC, OP_GET_BALANCE, r[1])
+        fl = [threading.Thread(target=tls_cost.flood, args=([p, p + 1], stop, count)) for _ in range(2)]
+        for f in fl:
+            f.start()
+        time.sleep(3)
+        got = sum(tls_request(p + i % 2, app, probe) is not None for i in range(20))
+        assert count[0] > 1000, f"the flood made only {count[0]} connections"
+        assert got == 20, f"{got} of 20 new clients answered during the flood"
+        print(f"  C5: 20 of 20 new clients answered while {count[0]} flood connections came from 8 addresses")
+    finally:
+        stop.set()
+        for f in fl:
+            f.join()
+        pr.stop()
+
+
 def c4_failover(work):
     pr = lx.Procs(work)
     ca = pa.CA(work)
@@ -190,7 +221,7 @@ def c4_failover(work):
         pr.stop()
 
 
-CASES = {"c1": c1_port, "c2": c2_clients, "c3": c3_dialer, "c4": c4_failover}
+CASES = {"c1": c1_port, "c2": c2_clients, "c3": c3_dialer, "c4": c4_failover, "c5": c5_flood}
 
 
 def main():

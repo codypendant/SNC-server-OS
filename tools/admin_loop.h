@@ -658,7 +658,7 @@ class Loop {
       };
       // Accept everything waiting. Plaintext hands each one on at once, so
       // kHalfMax bounds the accepted sockets; TLS holds at most
-      // tls::Acceptor::kMaxPending handshakes besides.
+      // tls::Acceptor::kMaxPending + kMaxStrangers handshakes besides.
       // (A hold set while poll waited takes effect here too.)
       const u64 hold_now = accept_hold_until_ns_.load();
       if (n > 0 && (pfds[0].revents & POLLIN) && !(hold_now != 0 && mono_ns() < hold_now)) {

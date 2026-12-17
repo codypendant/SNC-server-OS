@@ -7,4 +7,5 @@ trap 'rm -rf "$dir"' EXIT
 tools=$(cd "$(dirname "$0")/../tools" && pwd)
 "$tools/snc_certs.sh" ca "$dir/ca" lab >/dev/null
 "$tools/snc_certs.sh" issue "$dir/ca" member node >/dev/null
+"$tools/snc_certs.sh" issue "$dir/ca" client app >/dev/null
 SNC_TEST_TLS_DIR=$dir/ca/node "$@"
