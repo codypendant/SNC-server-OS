@@ -27,6 +27,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <system_error>
 #include <thread>
 
 namespace snc::tls {
@@ -624,7 +625,9 @@ std::shared_ptr<Job> connect(int fd, Chan chan, const std::string& name, int ms)
   return Engine::get().submit(fd, Check{false, chan, 0, name, {}, ""}, ms, nullptr);
 }
 
-Bell::Bell() : fd(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)) {}
+Bell::Bell() : fd(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)) {
+  if (fd < 0) throw std::system_error(errno, std::generic_category(), "eventfd");
+}
 Bell::~Bell() { ::close(fd); }
 void Bell::ring() const {
   const uint64_t one = 1;
@@ -807,6 +810,7 @@ bool Acceptor::take(Ready& out) {
   if (ready_.empty()) return false;
   out = ready_.front();
   ready_.erase(ready_.begin());
+  if (!ready_.empty()) bell_->ring();
   return true;
 }
 

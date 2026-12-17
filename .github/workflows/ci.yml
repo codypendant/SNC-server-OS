@@ -2,8 +2,8 @@
 # fast: every pull request and push to main; `ctest -LE slow` (all C++ unit
 #       tests and the quick Python tests).
 # full: pushes to main, nightly and on demand; the whole ctest suite.
-# tls: the same, for the process tests (`ctest -L tls_suite`) with every snc
-#      binary in TLS mode (tests/tls_suite.sh).
+# tls: every pull request, plus full's triggers; the process tests
+#      (`ctest -L tls_suite`) with every snc binary in TLS mode (tests/tls_suite.sh).
 # R640-only work (benchmarks, pilots, storage experiments) never runs here.
 # Tests run serially (-j1), the project's convention for headline evidence:
 # many tests start process clusters on randomly chosen free port blocks and
@@ -84,7 +84,6 @@ jobs:
 
   tls:
     name: build + process tests in TLS mode
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:

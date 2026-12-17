@@ -6,6 +6,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -182,7 +183,7 @@ def _context(member):
 def _create_connection(address, *a, **kw):
     """A test's own connection: TLS as an operator, unless its first bytes
     already are TLS. Ports the map assigns are not known here, so every
-    connection goes this way; a test's own servers accept both (_Served)."""
+    connection goes this way; a test's own servers accept TLS only (_Served)."""
     s = _connect(address, *a, **kw)
     s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     return _Lazy(s, (_owner(address[1]) or "").startswith("w-"))
@@ -200,8 +201,8 @@ def proxy(listen_port, target_port):
 
 
 class _Served(_Lazy):
-    """A test's own server (a fake node or witness): TLS as n-PORT, when the
-    peer starts with a TLS handshake."""
+    """A test's own server (a fake node or witness): TLS as n-PORT. A peer
+    that starts in plaintext is closed, so a plaintext regression fails."""
 
     def __init__(self, s, port):
         super().__init__(s)
@@ -215,14 +216,18 @@ class _Served(_Lazy):
             first = self._s.recv(1, socket.MSG_PEEK)
         except OSError:
             return
-        if first == b"\x16":
-            d = cert("member", f"n-{self._port}")
-            c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            c.verify_mode = ssl.CERT_REQUIRED
-            c.load_verify_locations(f"{d}/ca.pem")
-            c.load_cert_chain(f"{d}/cert.pem", f"{d}/key.pem")
-            c.set_alpn_protocols(_ALPN)
-            self._s = c.wrap_socket(self._s, server_side=True)
+        if first != b"\x16":
+            if first:
+                sys.stderr.write(f"tls_suite: plaintext connection to the test's server on port {self._port}, closed\n")
+            self._s.close()
+            return
+        d = cert("member", f"n-{self._port}")
+        c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        c.verify_mode = ssl.CERT_REQUIRED
+        c.load_verify_locations(f"{d}/ca.pem")
+        c.load_cert_chain(f"{d}/cert.pem", f"{d}/key.pem")
+        c.set_alpn_protocols(_ALPN)
+        self._s = c.wrap_socket(self._s, server_side=True)
 
     def _first(self, data):
         self._peek()

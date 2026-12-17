@@ -164,6 +164,16 @@ static void t_handshakes(const char* dir) {
   for (int i = 0; i < 400 && jd->state() == tls::Job::RUNNING; ++i) ::usleep(5000);
   tls::close(p.s);
   tls::close(p.c);
+  // Two handshakes ended before one take: the fd stays readable for the second.
+  auto p1 = pair(), p2 = pair();
+  acc.add(p1.s, ip("127.0.0.1"));
+  acc.add(p2.s, ip("127.0.0.1"));
+  auto j1 = tls::connect(p1.c, tls::Chan::LINK, "node", 2000), j2 = tls::connect(p2.c, tls::Chan::LINK, "node", 2000);
+  for (int i = 0; i < 400 && (j1->state() == tls::Job::RUNNING || j2->state() == tls::Job::RUNNING); ++i) ::usleep(5000);
+  CHECK(j1->state() == tls::Job::OK && j2->state() == tls::Job::OK);
+  ::usleep(500000);  // the server side ends just after the client's Finished
+  CHECK(acc.take(r) && readable(0) && acc.take(r) && !readable(0));
+  for (int fd : {p1.s, p1.c, p2.s, p2.c}) tls::close(fd);
   p = pair();
   acc.add(p.s, ip("127.0.0.1"));  // silent: fails at tls::Acceptor::kMs
   CHECK(!readable(tls::Acceptor::kMs / 2) && readable(2 * tls::Acceptor::kMs) && !acc.take(r) && !readable(0));
