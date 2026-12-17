@@ -965,6 +965,29 @@ void t20_alias_reclaim() {
   std::printf("T20: a segment alias stops the checkpoint before it deletes a segment it still needs\n");
 }
 
+// T21 (#387): a catch-up read cancelled inside a segment larger than one
+// read stops at the next 1 MiB read, before the segment's records are walked.
+void t21_cancel_in_read() {
+  const std::string dir = fresh_dir("t21");
+  std::vector<Rec> recs;
+  for (u64 l = 1; l <= 4096; ++l) recs.push_back({l, false, 1000});
+  const Built b = build_segment(1, {recs});
+  CHECK(b.bytes.size() > (3u << 20));
+  put_segment(dir, 1, b.bytes);
+  CHECK(read_range(dir, 1, 4097).lsns.size() == 4096);
+  int stops = 0;
+  u64 delivered = 0;
+  const bool ok = read_stream_range(dir, 0, 1, 4097, kUuid, [&](const u8*, u32) {
+    ++delivered;
+    return true;
+  }, [&] { return ++stops >= 2; });
+  CHECK(!ok);
+  CHECK_EQ(stops, 2);
+  CHECK_EQ(delivered, 0u);
+  std::printf("T21 cancel in read: %zu-byte segment, stopped after the first 1 MiB read\n", b.bytes.size());
+  rm_rf(dir);
+}
+
 int main() {
   register_type();
   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
@@ -989,6 +1012,7 @@ int main() {
   t18_unreadable_wal_dirs();
   t19_damaged_segment_names();
   t20_alias_reclaim();
+  t21_cancel_in_read();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }

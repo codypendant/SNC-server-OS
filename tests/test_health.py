@@ -394,7 +394,12 @@ class Pair:
                   for i in range(3)]
         # Both nodes name the witnesses as their lease authority.
         if node_bin == f"{BUILD}/snc_server":
-            la = ["--lease-authority", authority_id(BUILD, peers)]
+            try:
+                la = ["--lease-authority", authority_id(BUILD, peers)]
+            except RuntimeError as e:
+                print(f"lease authority: {e}\n" + "\n".join(
+                    f"-- w{i} (exit {x.p.poll()})\n" + x.text() for i, x in enumerate(self.w)), flush=True)
+                raise
             self.args = [a + la for a in self.args]
         self.nodes[1] = Proc([node_bin, "--standby", str(b + 20)] + self.args[1])
         assert wait_port(self.adm[1], proc=self.nodes[1]), "node 1 did not start\n" + self.nodes[1].text()

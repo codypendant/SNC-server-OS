@@ -38,5 +38,6 @@ def authority_id(build, port, timeout=20):
         if r.returncode == 0:
             return r.stdout.strip()
         if time.time() > end:
-            raise RuntimeError(f"no lease authority identity: {r.stderr}")
+            raise RuntimeError(f"no lease authority identity after {timeout} s: snc_ctl exit {r.returncode}, "
+                               f"stdout {r.stdout.strip()!r}, stderr {r.stderr.strip()!r}")
         time.sleep(0.1)
