@@ -37,3 +37,9 @@ Base: main 8949c801. One commit, +135/-16.
 ## Limits
 - Run on one 4-CPU container, not GitHub's runner. Two runs of each variant.
 - The full ctest suite was not run, only test_replication.
+
+## Addendum, 15:40 UTC Dec 17: Codex's note
+Codex notes that read_file resizes the buffer to the whole segment before the first cancel check.
+CONFIRMED by reading storage.cpp at e989d719: `out.resize(st.st_size)` runs before the loop, so a
+cancelled reader still allocates up to one segment (64 MiB) once, though it reads at most 1 MiB more.
+I agree it isn't blocking. Verdict unchanged: APPROVE at e989d719.
