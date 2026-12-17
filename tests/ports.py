@@ -1,7 +1,7 @@
 """Free ports for process tests, below the ephemeral range (32768 up).
 
 A server listens on base + s for each shard s, so every base handed out owns
-a whole BLOCK of ports, and this process never hands out a block twice
+whole BLOCKs of ports, and this process never hands out a block twice
 before cycling through all of them."""
 import os
 import random
@@ -14,17 +14,21 @@ _next = random.Random(os.getpid() * 7919 + time.time_ns()).randrange(_N)
 
 
 def free_ports(n, span=1):
-    """n bases, each starting `span` (at most BLOCK) consecutive free ports."""
+    """n bases, each starting `span` consecutive free ports (whole blocks)."""
     global _next
-    assert 1 <= span <= BLOCK, span
+    k = -(-span // BLOCK)
+    assert 1 <= k <= _N, span
     bases = []
     for _ in range(_N):
         if len(bases) == n:
             return bases
-        b = LO + _next * BLOCK
-        _next = (_next + 1) % _N
+        i = _next
+        _next = (i + k) % _N
+        if i + k > _N:
+            continue
+        b = LO + i * BLOCK
         try:
-            for p in range(b, b + BLOCK):
+            for p in range(b, b + k * BLOCK):
                 with socket.socket() as s:
                     s.bind(("0.0.0.0", p))
         except OSError:
@@ -32,4 +36,4 @@ def free_ports(n, span=1):
         bases.append(b)
     if len(bases) == n:
         return bases
-    raise RuntimeError(f"no {n} free port blocks in {LO}-{HI}")
+    raise RuntimeError(f"no {n} free runs of {span} ports in {LO}-{HI}")

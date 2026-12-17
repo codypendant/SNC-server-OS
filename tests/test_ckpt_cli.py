@@ -22,27 +22,20 @@ Usage: test_ckpt_cli.py BUILD_DIR
 import os
 import re
 import signal
-import socket
 import subprocess
 import sys
 import time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ports import free_ports  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SERVER = os.path.join(BUILD, "snc_server")
 LINE = re.compile(r"^ckpt_pacing: (.*)$", re.M)
 
 
-def free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    p = s.getsockname()[1]
-    s.close()
-    return p
-
-
 def refused(*flags):
     """The server must exit 2 at once, with a message, and start nothing."""
-    r = subprocess.run([SERVER, "--shards", "1", "--port", str(free_port()), *flags],
+    r = subprocess.run([SERVER, "--shards", "1", "--port", str(free_ports(1)[0]), *flags],
                        capture_output=True, text=True, timeout=30)
     out = r.stdout + r.stderr
     assert r.returncode == 2, f"{flags}: rc {r.returncode}, want 2\n{out}"
@@ -54,7 +47,7 @@ def refused(*flags):
 
 def started(*flags):
     """Start, read the effective pacing line, stop. Returns it as a dict."""
-    p = subprocess.Popen([SERVER, "--shards", "1", "--port", str(free_port()), *flags],
+    p = subprocess.Popen([SERVER, "--shards", "1", "--port", str(free_ports(1)[0]), *flags],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     lines, got = [], None
     t_end = time.time() + 30
