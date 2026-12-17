@@ -161,9 +161,10 @@ def no_promotion(pr, k, seconds):
     return True, seen
 
 
-def first_failover(pr, res, rejoin_delay=0.0):
+def first_failover(pr, res, rejoin_delay=0.0, before_rejoin=None):
     """READY at term 0; node 0 killed; node 1 promoted to term 1 NOT READY;
-    after rejoin_delay node 0 restarts with --rejoin (not waited for)."""
+    before_rejoin(), if given; after rejoin_delay node 0 restarts with
+    --rejoin (not waited for)."""
     st = pr.wait_ready(30, term=0)
     assert st, f"never READY at term 0: {pr.state()}"
     pr.nodes[0].signal(signal.SIGKILL)
@@ -173,6 +174,8 @@ def first_failover(pr, res, rejoin_delay=0.0):
     res["promoted_state"] = st
     # A promotion records NOT READY for the new term.
     res["promotion_not_ready"] = st[1] == 1 and st[3] is True
+    if before_rejoin:
+        before_rejoin()
     time.sleep(rejoin_delay)
     pr.old_nodes.append(pr.nodes[0])
     pr.nodes[0] = th.Proc([f"{BUILD}/snc_server"] + pr.args[0])

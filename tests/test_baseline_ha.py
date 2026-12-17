@@ -412,7 +412,13 @@ def gauge_sums(g):
         "shard_durable_lsn": [int(g.get(f"s{s}.wal_durable_lsn", 0)) for s in range(n)],
         "skew_ms": round((max(pub) - min(pub)) / 1e6, 1) if n and min(pub) > 0 else None,
         "consistent": n > 0 and all(g.get(f"s{s}.consistent") == "1" for s in range(n)),
+        # Failure evidence for undurable_bounded: where the records came from.
+        "shards": [{k: int(g.get(f"s{s}.{k}", 0)) for k in SHARD_KEYS} for s in range(n)],
     }
+
+
+SHARD_KEYS = ("published_ns", "waiters_now", "wal_undurable", "wal_next_lsn", "wal_durable_lsn", "wal_flushes",
+              "wal_active_bytes_now", "ckpt_phase", "pending_now", "emits_now")
 
 
 # drain_rule, preregistered for q4 (docs/handoff/PR72_S1_Review.txt 9).
@@ -434,32 +440,23 @@ def gauge_sums(g):
 #               EVERY shard that had waiting answers in the interval (one
 #               shard whose own sync stalls shows no excess; the others'
 #               progress must not hide it);
-#   bounded   = the summed undurable count never exceeds the clients'
-#               window plus DRAIN_UNDURABLE_SLACK records (internal records
-#               with no client answer) in any sample of the interval. Under
-#               a closed-loop load that is what "not ever-growing" can
-#               mean: a growing client backlog must pass the window.
-#               (S1.2 correction: the S1.1 rule also required last-half
-#               mean <= first-half mean + 10% of the window. The count
-#               swings by ~100 inside the window as syncs batch, so that
-#               trend test failed healthy runs: 3 of 5 Release reruns,
-#               docs/S1_2_REPLAY.md section 9.)
-#               Only samples whose shards published within
-#               DRAIN_MAX_SKEW_MS of each other count for it: a sum of
-#               per-shard counts taken further apart is not one instant
-#               of the closed loop, and can pass the window while no
-#               instant does (D.2 review-fix TSan suite: one sample of
-#               280 with its two shards 84.5 ms apart, every coherent
-#               sample at most 256; bench/results/
-#               xnode-d2-review-fixes-devvm-20261110/README.md). Release
-#               skews are under 1 ms; TSan's were at most 14.1 ms in 4
-#               instrumented runs.
+#   bounded   = in every sample, undurable records with no waiting answer,
+#               counted per shard and summed over shards, are at most
+#               DRAIN_UNDURABLE_SLACK, and each shard's undurable count is
+#               within the clients' window. Each shard's difference is one
+#               instant; their sum can add differences from instants up to
+#               skew_ms apart, so it errs toward failing.
+#               Not the summed count: shards publish at their own
+#               instants, and a flush batch released on one shard between
+#               two blocks is counted again as new requests on the other
+#               (D.2 TSan suite: 280 with blocks 84.5 ms apart; hosted q4:
+#               5 of 192 runs summed 273-298 with blocks 0.1-0.5 ms apart
+#               and every shard's undurable equal to its waiters).
 # One sample is never a verdict (see h1_measurement).
 DRAIN_WINDOW_S = 5.0
 DRAIN_MIN_SAMPLES = 10            # sampler runs ~10/s in Release; >= 2/s under sanitizers
 DRAIN_MAX_EXCESS_FRAC = 0.2
 DRAIN_UNDURABLE_SLACK = 16
-DRAIN_MAX_SKEW_MS = 20.0
 
 
 def median(vals):
@@ -492,10 +489,15 @@ def drain_rule(samples, window):
            "undurable_median": median(und), "undurable_max": max(und),
            "undurable_first_half_mean": round(first, 1), "undurable_last_half_mean": round(last, 1)}
     out["drained"] = median(ex) == 0 and with_excess / n <= DRAIN_MAX_EXCESS_FRAC and progressed
-    coherent = [r["undurable"] for r in samples if r.get("skew_ms") is None or r["skew_ms"] <= DRAIN_MAX_SKEW_MS]
-    out["bounded_samples"] = len(coherent)
-    out["bounded_excluded_skewed"] = n - len(coherent)
-    out["bounded"] = len(coherent) >= DRAIN_MIN_SAMPLES and max(coherent) <= window + DRAIN_UNDURABLE_SLACK
+    # Differences taken per shard, where one block is one instant: the summed
+    # count is not (5 of 192 hosted q4 runs summed 273-298 with every shard's
+    # undurable equal to its waiters, blocks 0.1-0.5 ms apart around a flush
+    # batch). Reported only.
+    free = [sum(max(0, sh["wal_undurable"] - sh["waiters_now"]) for sh in r["shards"]) for r in samples]
+    own = [max(sh["wal_undurable"] for sh in r["shards"]) for r in samples]
+    out["without_waiter_max"] = max(free)
+    out["shard_undurable_max"] = max(own)
+    out["bounded"] = max(free) <= DRAIN_UNDURABLE_SLACK and max(own) <= window
     return out
 
 
@@ -524,6 +526,7 @@ def scenario_h1_measurement(work):
         return {"waiters": waiters, "undurable": undurable,
                 "excess": sum(max(0, a - b) for a, b in zip(w, u)),
                 "durable_lsn": sum(lsn), "shard_waiters": w, "shard_durable_lsn": lsn,
+                "shards": [{"waiters_now": a, "wal_undurable": b} for a, b in zip(w, u)],
                 "skew_ms": 0.3, "consistent": True}
 
     # 2. Drained but sync-bound: waiters near the window, every one on an
@@ -533,22 +536,29 @@ def scenario_h1_measurement(work):
     blocked = [sample(i, 256, i % 9) for i in range(50)]
     # 4. Stalled: no excess, but nothing becomes durable.
     stalled = [dict(sample(i, 256, 256), durable_lsn=2000, shard_durable_lsn=[1000, 1000]) for i in range(50)]
-    # 5. Growing undurable backlog.
-    growing = [sample(i, 6 * i, 6 * i) for i in range(50)]  # passes the window at i = 46
+    # 5. Growing backlog of undurable records no client waits on.
+    growing = [sample(i, 200, 200 + i) for i in range(50)]  # past the slack at i = 33
     # 7. Healthy but swinging (the S1.2 Release failure's shape): first half
     # near 145, last half near 206, never past the window.
     swinging = [sample(i, u, u) for i, u in enumerate([145] * 25 + [206] * 24 + [256])]
     # 6. One shard's own sync stalls: no excess there, the summed LSN still rises.
     one_stalled = [sample(i, 250, 250, lsn1=1000) for i in range(50)]
-    # 8. Pinned at the window, with one sum over shards published 84.5 ms
-    # apart at 280 (the D.2 review-fix TSan failure's shape): not an instant.
-    # The same 280 with its shards 0.3 ms apart is a real excess.
+    # 8. Pinned at the window, with one sum over shards at 280 and every
+    # shard's undurable equal to its waiters (the D.2 TSan shape at 84.5 ms
+    # apart, the hosted q4 shape at 0.3 ms): not an instant, not a breach.
     skewed = [sample(i, 256, 256) for i in range(49)] + [dict(sample(49, 280, 280), skew_ms=84.5)]
-    coherent_over = [sample(i, 256, 256) for i in range(49)] + [sample(49, 280, 280)]
+    summed_over = [sample(i, 256, 256) for i in range(49)] + [sample(49, 280, 280)]
+    # 9. One shard holds 17 undurable records with no waiting answer.
+    without_waiter = [sample(i, 240, 240) for i in range(49)] + [sample(49, 240, 274)]
+    # 10. One shard's own undurable count past the window.
+    shard_over = [sample(i, 240, 240) for i in range(49)] + [sample(49, 514, 514)]
+    # 11. Every sample, both shards: 9 records with no waiting answer each, 18 in all.
+    split_excess = [sample(i, 256, 274) for i in range(50)]
     out["old_rule_on_drained"] = drained[-1]["waiters"] < window       # one end sample
     out["rule"] = {k: drain_rule(v, window) for k, v in
                    (("drained", drained), ("blocked", blocked), ("stalled", stalled), ("growing", growing), ("one_shard_stalled", one_stalled), ("swinging", swinging),
-                    ("skewed", skewed), ("coherent_over", coherent_over),
+                    ("skewed", skewed), ("summed_over", summed_over), ("without_waiter", without_waiter),
+                    ("shard_over", shard_over), ("split_excess", split_excess),
                     ("short", drained[:5]))}
     r = out["rule"]
     out["checks"] = {
@@ -561,8 +571,11 @@ def scenario_h1_measurement(work):
         "rule_fails_one_shard_stalled": r["one_shard_stalled"]["drained"] is False,
         "rule_passes_swinging_series": r["swinging"]["drained"] and r["swinging"]["bounded"],
         "rule_needs_enough_samples": r["short"]["drained"] is False,
-        "rule_ignores_skewed_sum": r["skewed"]["bounded"] and r["skewed"]["bounded_excluded_skewed"] == 1,
-        "rule_fails_coherent_excess": r["coherent_over"]["bounded"] is False,
+        "rule_ignores_skewed_sum": r["skewed"]["bounded"],
+        "rule_ignores_summed_count": r["summed_over"]["bounded"],
+        "rule_fails_record_without_waiter": r["without_waiter"]["bounded"] is False,
+        "rule_fails_shard_past_window": r["shard_over"]["bounded"] is False,
+        "rule_fails_split_excess": r["split_excess"]["bounded"] is False,
     }
     out["pass"] = all(out["checks"].values())
     return out
@@ -656,6 +669,11 @@ def scenario_q4(work, delay):
         out["drain"]["skew_ms_max"] = max((r["skew_ms"] or 0) for r in tail) if tail else None
         out["drain"]["end_sample_waiters"] = end["waiters"]
         out["drain"]["end_sample_undurable"] = end["wal_undurable"]
+        # Every tail sample, per shard: undurable records beyond waiting answers are records no client
+        # waits on; LSN and flush deltas between samples show what was appended and synced.
+        out["drain"]["series"] = [
+            {"t": t, "skew_ms": r["skew_ms"], "undurable": r["undurable"], "waiters": r["waiters"],
+             "shards": r["shards"]} for t, r in sampler.gauges if t >= t_end - DRAIN_WINDOW_S and r["consistent"]]
         blocked = [r for t, r in sampler.gauges if t_stop + 0.3 <= t <= (t_grant or t_end) and r["consistent"]]
         if len(blocked) >= DRAIN_MIN_SAMPLES:
             out["while_blocked_drain"] = drain_rule(blocked, window)

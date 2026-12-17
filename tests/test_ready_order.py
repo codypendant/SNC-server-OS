@@ -54,6 +54,7 @@ sys.argv = [sys.argv[0], BUILD]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_health as th  # noqa: E402
 import test_sync_readiness as sr  # noqa: E402
+sr.JSON_DIR = JSON_DIR  # keep_logs writes there on failure
 
 CHAR = os.environ.get("SNC_CHAR") == "1"  # characterize the pre-fix behavior
 DEBUG = ("--debug", "1")
@@ -244,8 +245,14 @@ def c3_two_failovers(pr):
     res = {}
     b = sr.Bench(pr, 60)
     time.sleep(2)
-    assert all(r == "OK" for r in debug_all(pr, "HOLD"))  # only READY waits; the term-0 one is on record
-    sr.first_failover(pr, res)
+
+    # Held after the first failover, not before: a standby stalling under the
+    # load makes the primary record NOT READY at term 0, and the term-0 READY
+    # that follows would then be held for good.
+    def hold():
+        assert all(r == "OK" for r in debug_all(pr, "HOLD"))  # only READY waits
+
+    sr.first_failover(pr, res, before_rejoin=hold)
     sr.rejoined(pr)
     assert wait_until(lambda: held_total(pr) >= 1, 60), pr.nodes[1].lines[-10:]
     grant_alone(pr, 1, 0)

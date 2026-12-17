@@ -53,7 +53,6 @@ SNC_SANITIZED is unset; under ASan/TSan they are printed, not asserted.
 Usage: test_health.py BUILD_DIR [TEST ...]   (default: all)
 """
 import os
-import random
 import re
 import shutil
 import signal
@@ -67,6 +66,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from witness_state import authority_id  # noqa: E402
+from ports import free_ports  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 ONLY = sys.argv[2:]
@@ -79,23 +79,9 @@ def log(*a):
     print(*a, flush=True)
 
 
-def free_block(n, step=1):
-    """A random base port such that base + i*step (i < n) are all free."""
-    rnd = random.Random(os.getpid() * 7919 + time.time_ns())
-    while True:
-        base = rnd.randrange(20000, 31000)
-        socks, ok = [], True
-        for i in range(n):
-            s = socket.socket()
-            try:
-                s.bind(("127.0.0.1", base + i * step))
-            except OSError:
-                ok = False
-            socks.append(s)
-        for s in socks:
-            s.close()
-        if ok:
-            return base
+def free_block(n):
+    """A base port with n free ports from it, never one this process handed out before."""
+    return free_ports(1, span=n)[0]
 
 
 def wait_port(port, timeout=60, proc=None):

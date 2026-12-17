@@ -230,6 +230,9 @@ def x7(work, stop_not_kill=False):
         time.sleep(3)
         g1 = gauges(c, 1)
         q0 = g_sum(g1, "xnode_quarantines")
+        # A standby that stalls under the load is granted away (NOT READY), and a primary
+        # lost while NOT READY is correctly not replaced: fail over a READY one.
+        fc.wait(lambda: (fc.ha_state(c, 1) or (0, 0, True))[2] is False, "group 1 READY", timeout=60)
         if stop_not_kill:
             c.server[3].send_signal(signal.SIGSTOP)
         else:
