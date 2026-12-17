@@ -802,6 +802,12 @@ What S3 adds and where it departs from the text above; the PR carries the test r
   larger strangers' pool now completes more of the flood's handshakes. OPEN LIMIT, UNPROVEN CAUSE: under a handshake
   flood the section 9 limits are not met on this VM. cody said yes on 2026-12-17 00:42 UTC to an R640 run with spare
   cores, limits and method frozen in `docs/r640/TB_S3_TLS_COST.md`; kTLS or a revised acceptance stay his call.
+- R640 run 1 (`TB_S3_TLS_COST.md` at `b07fe21`, branch `r640-s3-tls-cost`): INCOMPLETE, never a verdict. The flood
+  was not matched between modes (median in-window ClientHellos/s 2,635 plain+flood, 5,861 TLS+flood; TLS rep 0
+  337/s). Root cause, reproduced on the dev VM: the flood closed with FIN, so against the plain server its sockets
+  sat in TIME_WAIT on the flood's own source ports; past about half of them `bind()` took about 3 ms instead of
+  10 us. The generator now closes with a reset and runs on a fixed 11,600/s schedule; card `TB_S3_TLS_COST_2.md`.
+  For information only: medians would have given 0.986x / 1.016x (G1) and 0.947x / 1.016x (G2, unequal floods).
 - Not covered by S3: the whole suite in TLS mode (13). The in-process tests run one identity per process, so a
   test that is both client and server cannot run in TLS mode, and the process tests start their binaries without
   TLS arguments; TLS variants cover replication, AFR-R-33, `test_tls` and the `test_port_auth*` profiles.

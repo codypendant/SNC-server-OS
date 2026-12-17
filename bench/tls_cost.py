@@ -2,7 +2,7 @@
 
   tls_cost.py BUILD OUT --approved SHA [--reps N] [--seconds S] [--flood]
               [--server-cpus 0,1] [--server-mask CPUS] [--bench-cpu 2]
-              [--data-root DIR] [--openssl "OpenSSL 3.5.10"]
+              [--data-root DIR] [--openssl "OpenSSL 3.5.10"] [--flood-rate 11600]
 
 One snc_server (a shard per --server-cpus entry, durable WAL under
 --data-root) per rep and mode, plain then TLS, alternating; net_bench
@@ -11,7 +11,8 @@ taskset on CPUs of its own. --server-mask starts the server under taskset, so
 its other threads (the TLS handshake thread among them) run on those CPUs less
 the shards'. --flood adds a plain and a TLS rep with silent TCP and
 ClientHello connections from 127.0.0.2-9 on the client ports, from two
-threads, from before net_bench starts until it exits (M4).
+threads at --flood-rate connections/s in all (half send a ClientHello) on a
+fixed schedule, from before net_bench starts until it exits (M4).
 
 The verdict is section 9's limits: TLS vs plain, and TLS vs plain under the
 same flood, each at least 0.90x throughput and at most 1.10x p99 (medians).
@@ -20,9 +21,11 @@ It is INCOMPLETE, never PASS, when the conditions cannot be shown: HEAD not
 dynamically or another OpenSSL than --openssl, CPUs not distinct cores of one
 node, any error in a rep, or, in any 0.5 s sample inside net_bench's measured
 window, a process unread, a thread off its CPUs, or a flood worker dead or
-idle; or floods of the two modes not matched: in-window ClientHellos sent
-whole and connections established (seen at close), each per second within
-25% and 1000/s or more. Writes OUT/tls_cost.json and per-rep logs in OUT/logs;
+idle, or a flood rep's in-window connects or whole ClientHellos per second
+under 95% of the schedule; or floods of the two modes not matched (median
+in-window connects/s and ClientHellos/s within 25%, 1000/s or more).
+Connections established (seen at close) are recorded, not gated: how many
+the server lets complete is its answer to the flood, not the flood. Writes OUT/tls_cost.json and per-rep logs in OUT/logs;
 exits 3 on INCOMPLETE."""
 import argparse
 import errno
@@ -33,6 +36,7 @@ import shutil
 import socket
 import ssl
 import statistics
+import struct
 import subprocess
 import sys
 import tempfile
@@ -68,10 +72,17 @@ def hello():
     return o.read()
 
 
-def flood(ports, stop, n):
-    """Odd sources send a ClientHello and wait; even ones stay silent. Counts
+def flood(ports, stop, n, rate=5800):
+    """rate connections/s on a fixed schedule, whatever the server does: each
+    batch of 16 (sources 127.0.0.2-9 x ports, cycled) is due at a set time,
+    and a late worker catches up. Odd sources send a ClientHello and wait;
+    even ones stay silent. Sockets close with a reset, so none sits in
+    TIME_WAIT on the flood's ports (a closed-loop flood that closed with FIN
+    slowed bind() about 300x once half the ports were in TIME_WAIT). Counts
     into n; an exception ends the worker and is kept in n["exception"]."""
     held = []
+    rst = struct.pack("ii", 1, 0)
+    order = [(src, p) for src in range(2, 10) for p in ports]
 
     def close(socks):
         for s in socks:
@@ -84,28 +95,34 @@ def flood(ports, stop, n):
 
     try:
         ch = hello()
+        t0, i = time.monotonic(), 0
         while not stop.is_set():
-            for src in range(2, 10):
-                for p in ports:
-                    s = socket.socket()
-                    s.bind((f"127.0.0.{src}", 0))
-                    s.setblocking(False)
-                    n["attempts"] += 1
-                    e = s.connect_ex(("127.0.0.1", p))
-                    if e not in (0, errno.EINPROGRESS):
-                        n["errors"] += 1
-                        s.close()
-                        continue
-                    if src % 2:
-                        try:
-                            n["hellos"] += s.send(ch) == len(ch)
-                        except OSError:
-                            n["hello_errors"] += 1
-                    held.append(s)
+            wait = t0 + i * 16 / rate - time.monotonic()
+            if wait > 0:
+                stop.wait(wait)
+                continue
+            for k in range(16):
+                src, p = order[(i * 16 + k) % len(order)]
+                s = socket.socket()
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, rst)
+                s.bind((f"127.0.0.{src}", 0))
+                s.setblocking(False)
+                n["attempts"] += 1
+                e = s.connect_ex(("127.0.0.1", p))
+                if e not in (0, errno.EINPROGRESS):
+                    n["errors"] += 1
+                    s.close()
+                    continue
+                if src % 2:
+                    try:
+                        n["hellos"] += s.send(ch) == len(ch)
+                    except OSError:
+                        n["hello_errors"] += 1
+                held.append(s)
+            i += 1
             if len(held) > 800:
                 close(held[:400])
                 del held[:400]
-            time.sleep(0.002)
     except Exception as e:  # noqa: BLE001
         n["exception"] = repr(e)
     finally:
@@ -199,7 +216,7 @@ def placement(a, samples, tls, lo, hi):
     return sorted(bad)
 
 
-def flood_window(samples, lo, hi):
+def flood_window(samples, lo, hi, target):
     """Counts per second between the first and last samples inside [lo, hi],
     and reasons the flood workers were not alive and working all along."""
     inside = [s for s in samples if lo <= s["ns"] <= hi]
@@ -217,6 +234,9 @@ def flood_window(samples, lo, hi):
     first, last = inside[0], inside[-1]
     dt = (last["ns"] - first["ns"]) / 1e9
     rate = {k + "_s": sum(b[k] - a[k] for a, b in zip(first["flood"], last["flood"])) / dt for k in COUNTS}
+    for k, want in (("attempts_s", target), ("hellos_s", target / 2)):
+        if rate[k] < 0.95 * want:
+            bad.add(f"flood {k} {rate[k]:.0f} under 95% of {want:.0f}")
     return rate, sorted(bad)
 
 
@@ -291,7 +311,7 @@ def rep(a, work, ca, tls, flooded, log):
         if flooded:
             for _ in range(2):
                 n = dict.fromkeys(COUNTS, 0)
-                workers.append((threading.Thread(target=flood, args=(ports, stop, n)), n))
+                workers.append((threading.Thread(target=flood, args=(ports, stop, n, a.flood_rate / 2)), n))
             for w, _ in workers:
                 w.start()
         b = ["--tls-dir", f"{ca.dir}/app", "--cluster-name", "lab"] if tls else []
@@ -323,7 +343,7 @@ def rep(a, work, ca, tls, flooded, log):
                     bad.append(f"{what} TLS line lacks {a.openssl}")
         if flooded:
             r["flood_counts"] = [dict(n) for _, n in workers]
-            r["flood_window"], why = flood_window(samples, lo, hi)
+            r["flood_window"], why = flood_window(samples, lo, hi, a.flood_rate)
             bad += why
         bad += placement(a, samples, tls, lo, hi)
         r["incomplete"] = bad
@@ -363,6 +383,7 @@ def main():
     ap.add_argument("--bench-cpu", default="2")
     ap.add_argument("--data-root")
     ap.add_argument("--openssl", default="OpenSSL 3.5.10")
+    ap.add_argument("--flood-rate", type=float, default=11600)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     env, bad = preflight(a)
@@ -399,7 +420,7 @@ def main():
                     med[name[m]].update({q: statistics.median(xs), q + "_min": min(xs), q + "_max": max(xs),
                                          q + "_cv": statistics.pstdev(xs) / statistics.mean(xs)})
                 if m[1]:
-                    for q in ("hellos_s", "connected_s"):
+                    for q in ("attempts_s", "hellos_s", "connected_s"):
                         med[name[m]]["flood_" + q] = statistics.median(r["flood_window"].get(q, 0) for r in sel)
             for k in med:
                 base = "plain+flood" if k == "tls+flood" else "plain"
@@ -407,7 +428,7 @@ def main():
                     med[k]["ops_ratio"] = med[k]["ops_s"] / med[base]["ops_s"]
                     med[k]["p99_ratio"] = med[k]["p99_ns"] / med[base]["p99_ns"]
             if a.flood:
-                for q in ("hellos_s", "connected_s"):
+                for q in ("attempts_s", "hellos_s"):
                     p, t = med["plain+flood"]["flood_" + q], med["tls+flood"]["flood_" + q]
                     if min(p, t) < 1000 or not 0.75 <= t / p <= 1.25:
                         bad.append(f"floods not matched in the window: {q} plain {p:.0f}, TLS {t:.0f}")

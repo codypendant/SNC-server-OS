@@ -442,7 +442,8 @@ Decided by cody on 2026-11-04.
      `node-<NodeID>` from the map; TLS failover and rejoin work, also under a handshake flood from unknown addresses, which still locks out operators at such addresses (design section 18).
      **Slice S3 (in review):** the client port and the C++ clients; TLS cost on loopback 0.92-0.95x throughput,
      1.00-1.15x p99 over three runs; under a ClientHello flood established clients lose 0.68x / 4.1x p99 against
-     plain under the same flood on the dev VM (open limit, cause unproven), and the whole-suite TLS run is not done
+     plain under the same flood on the dev VM (open limit, cause unproven); the first R640 run is INCOMPLETE (flood
+     generator not matched between modes, fixed; second card pending); the whole-suite TLS run is not done
      (design section 19). Delayed-first-byte and byte-stall stray cases stay UNRESOLVED (AFR-R-21).
      **SNC-AFR-001 architecture foundation review, Phase 1 (approved, PR #138, [handoff](handoff/PR138_AFR001_Phase1_Codex_Approval.md); [AFR_001_INVENTORY.md](AFR_001_INVENTORY.md)):**
      read-only inventory and immediately critical findings; no code changed. audit-D1 to D4 are still open and

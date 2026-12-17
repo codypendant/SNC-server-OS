@@ -1,5 +1,9 @@
 # R640 card S3-TLS: TLS cost on the client port, with and without a handshake flood
 
+**RAN ONCE at `b07fe21`, 2026-12-17 01:49-01:57 UTC: INCOMPLETE** (branch `r640-s3-tls-cost`, 0b3241c): floods not
+matched between modes, caused by the flood generator (TIME_WAIT on its own ports against the plain server). Never
+cited as a pass. Do not run this card again; the second run is `TB_S3_TLS_COST_2.md`.
+
 **Time: about 25 minutes**: OpenSSL build about 5, SNC build about 5, the runs about 10 (7 reps of 4 modes, 10 s each).
 
 For Claude Code on the R640, started inside the lab's checkout of codypendant/SNC-server-OS, with the approved commit
