@@ -1004,9 +1004,23 @@ void test_degrade(u32 idle_ms) {
     auto ids = create_accounts(eng, 8);
     double first = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     if (first < 0.3) _exit(10);  // the first acks waited for the timeout
+    std::vector<ShardStats> s0;
+    for (u16 s = 0; s < kShards; ++s) s0.push_back(eng.stats(s));
     t0 = std::chrono::steady_clock::now();
     create_accounts(eng, 64);
     double after = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    for (u16 s = 0; s < kShards; ++s) {
+      const ShardStats b = eng.stats(s);
+      std::string h;
+      for (int i = 0; i < 24; ++i) {
+        u64 d = b.wal.flush_us_log2[i] - s0[s].wal.flush_us_log2[i];
+        if (d) h += " " + std::to_string(1u << i) + "us:" + std::to_string(d);
+      }
+      std::printf("DIAG idle %u first %.3f after %.3f shard %u flushes %llu seg_opens %llu degraded %d hist%s\n", idle_ms,
+                  first, after, s, (unsigned long long)(b.wal.flushes - s0[s].wal.flushes),
+                  (unsigned long long)(b.wal.segment_opens - s0[s].wal.segment_opens), b.repl_degraded, h.c_str());
+    }
+    std::fflush(stdout);
     if (after > 0.2) _exit(11);  // and later ones do not
     for (u16 s = 0; s < kShards; ++s) {
       if (!eng.stats(s).repl_degraded) _exit(12);
