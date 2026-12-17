@@ -105,7 +105,7 @@ bool pending(int fd);
 int flush(int fd);  // -1 on a socket error
 
 // A refused or failed handshake, logged once a minute per address.
-void log_refusal(const char* where, uint32_t ip_be, const std::string& why);
+void log_refusal(const char* where, uint32_t ip_be, const std::string& why, bool evicted = false);
 
 // Pending connections, oldest first: which one goes when the pool is full
 // and one from new_addr arrives (5.4). The busiest address, counting the
