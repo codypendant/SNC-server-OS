@@ -54,6 +54,7 @@ sys.argv = [sys.argv[0], BUILD]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_health as th  # noqa: E402
 import test_sync_readiness as sr  # noqa: E402
+sr.JSON_DIR = JSON_DIR
 
 CHAR = os.environ.get("SNC_CHAR") == "1"  # characterize the pre-fix behavior
 DEBUG = ("--debug", "1")

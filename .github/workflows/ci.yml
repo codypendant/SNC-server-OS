@@ -27,88 +27,39 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  fast:
-    name: build + fast tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0   # test_pilot checks the CP-1A freeze against git history
-      - uses: ./.github/actions/openssl
-      - name: Install dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
-      - name: Configure (clean RelWithDebInfo build)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - name: Build
-        run: cmake --build build -j "$(nproc)"
-      - name: Fast tests (ctest -LE slow)
-        run: ctest --test-dir build -LE slow -j1 --output-on-failure --timeout 900 --output-junit junit-fast.xml
-      - name: Upload test logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ctest-fast
-          path: |
-            build/junit-fast.xml
-            build/Testing/Temporary/LastTest*.log
-          if-no-files-found: warn
-
-  full:
-    name: build + full suite
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/openssl
-      - name: Install dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
-      - name: Configure (clean RelWithDebInfo build)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - name: Build
-        run: cmake --build build -j "$(nproc)"
-      - name: Full suite
-        run: ctest --test-dir build -j1 --output-on-failure --timeout 2400 --output-junit junit-full.xml
-      - name: Upload test logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ctest-full
-          path: |
-            build/junit-full.xml
-            build/Testing/Temporary/LastTest*.log
-          if-no-files-found: warn
-
-  tls:
-    name: build + process tests in TLS mode
+  diag:
+    name: diag x7 c3 ${{ matrix.mode }} ${{ matrix.r }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [tls, plain]
+        r: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/openssl
-      - name: Install dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
-      - name: Configure (clean RelWithDebInfo build)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - name: Build
-        run: cmake --build build -j "$(nproc)"
-      - name: Process tests in TLS mode
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j "$(nproc)"
+      - name: x7 and c3 x10
         run: |
-          SNC_TEST_TLS=1 PYTHONPATH="$PWD/tests/tls_suite" \
-            ctest --test-dir build -L tls_suite -j1 --output-on-failure --timeout 2400 --output-junit junit-tls.xml
-      - name: Slot-move time in TLS mode (test_s1 health)
+          set +e
+          nproc
+          if [ "${{ matrix.mode }}" = tls ]; then export SNC_TEST_TLS=1 PYTHONPATH="$PWD/tests/tls_suite"; fi
+          mkdir -p /tmp/keep
+          for i in $(seq 10); do
+            timeout 600 python3 tests/test_xnode_proc.py build x7 > /tmp/x7.txt 2>&1; rc=$?
+            echo "RUN x7 $i rc=$rc :: $(grep -E '"scenario": "x7"' /tmp/x7.txt | cut -c1-300)"
+            if [ $rc != 0 ]; then cat /tmp/x7.txt | cut -c1-3000; for d in /tmp/snc-xproc-*; do cp -r $d /tmp/keep/x7-$i; done; fi
+            rm -rf /tmp/c3j
+            timeout 600 python3 tests/test_ready_order.py build c3_two_failovers --json /tmp/c3j > /tmp/c3.txt 2>&1; rc=$?
+            echo "RUN c3 $i rc=$rc :: $(grep -E '^(PASS|FAIL) c3' /tmp/c3.txt | cut -c1-300)"
+            if [ $rc != 0 ]; then cat /tmp/c3.txt | cut -c1-3000; mkdir -p /tmp/keep/c3-$i; cp /tmp/c3j/* /tmp/keep/c3-$i/; grep -v "^$" /tmp/c3j/*_logs.txt | grep -v "^ok\|deposit" | tail -150; fi
+            rm -rf /tmp/snc-*
+          done
+      - uses: actions/upload-artifact@v4
         if: always()
-        run: |
-          grep -h "^health: " build/Testing/Temporary/LastTest.log || true
-      - name: Upload test logs
-        if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: ctest-tls
-          path: |
-            build/junit-tls.xml
-            build/Testing/Temporary/LastTest*.log
-          if-no-files-found: warn
+          name: keep-${{ matrix.mode }}-${{ matrix.r }}
+          path: /tmp/keep
+          if-no-files-found: ignore
