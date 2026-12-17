@@ -440,9 +440,12 @@ SHARD_KEYS = ("published_ns", "waiters_now", "wal_undurable", "wal_next_lsn", "w
 #               EVERY shard that had waiting answers in the interval (one
 #               shard whose own sync stalls shows no excess; the others'
 #               progress must not hide it);
-#   bounded   = in every sample, on every shard: undurable records with
-#               no waiting answer are at most DRAIN_UNDURABLE_SLACK, and the
-#               shard's undurable count is within the clients' window.
+#   bounded   = in every sample, undurable records with no waiting answer,
+#               counted per shard and summed over shards, are at most
+#               DRAIN_UNDURABLE_SLACK, and each shard's undurable count is
+#               within the clients' window. Each shard's difference is one
+#               instant; their sum can add differences from instants up to
+#               skew_ms apart, so it errs toward failing.
 #               Not the summed count: shards publish at their own
 #               instants, and a flush batch released on one shard between
 #               two blocks is counted again as new requests on the other
@@ -486,11 +489,11 @@ def drain_rule(samples, window):
            "undurable_median": median(und), "undurable_max": max(und),
            "undurable_first_half_mean": round(first, 1), "undurable_last_half_mean": round(last, 1)}
     out["drained"] = median(ex) == 0 and with_excess / n <= DRAIN_MAX_EXCESS_FRAC and progressed
-    # Judged per shard, where one block is one instant: the summed count is
-    # not (5 of 192 hosted q4 runs summed 273-298 with every shard's
+    # Differences taken per shard, where one block is one instant: the summed
+    # count is not (5 of 192 hosted q4 runs summed 273-298 with every shard's
     # undurable equal to its waiters, blocks 0.1-0.5 ms apart around a flush
     # batch). Reported only.
-    free = [max(sh["wal_undurable"] - sh["waiters_now"] for sh in r["shards"]) for r in samples]
+    free = [sum(max(0, sh["wal_undurable"] - sh["waiters_now"]) for sh in r["shards"]) for r in samples]
     own = [max(sh["wal_undurable"] for sh in r["shards"]) for r in samples]
     out["without_waiter_max"] = max(free)
     out["shard_undurable_max"] = max(own)
@@ -549,11 +552,13 @@ def scenario_h1_measurement(work):
     without_waiter = [sample(i, 240, 240) for i in range(49)] + [sample(49, 240, 274)]
     # 10. One shard's own undurable count past the window.
     shard_over = [sample(i, 240, 240) for i in range(49)] + [sample(49, 514, 514)]
+    # 11. Every sample, both shards: 9 records with no waiting answer each, 18 in all.
+    split_excess = [sample(i, 256, 274) for i in range(50)]
     out["old_rule_on_drained"] = drained[-1]["waiters"] < window       # one end sample
     out["rule"] = {k: drain_rule(v, window) for k, v in
                    (("drained", drained), ("blocked", blocked), ("stalled", stalled), ("growing", growing), ("one_shard_stalled", one_stalled), ("swinging", swinging),
                     ("skewed", skewed), ("summed_over", summed_over), ("without_waiter", without_waiter),
-                    ("shard_over", shard_over),
+                    ("shard_over", shard_over), ("split_excess", split_excess),
                     ("short", drained[:5]))}
     r = out["rule"]
     out["checks"] = {
@@ -570,6 +575,7 @@ def scenario_h1_measurement(work):
         "rule_ignores_summed_count": r["summed_over"]["bounded"],
         "rule_fails_record_without_waiter": r["without_waiter"]["bounded"] is False,
         "rule_fails_shard_past_window": r["shard_over"]["bounded"] is False,
+        "rule_fails_split_excess": r["split_excess"]["bounded"] is False,
     }
     out["pass"] = all(out["checks"].values())
     return out
