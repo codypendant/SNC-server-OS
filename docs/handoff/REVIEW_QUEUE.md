@@ -30,6 +30,8 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #392 test_afr_r33 T21: a cancel inside a segment read stops within 1 MiB (test only; Duet's D1 on #387) | `bd662f0` | 2026-12-17 | Codex | Duet APPROVE at `bd662f0` (D1 closed; mutant M2 fails T21) (`investigations/duet/review-r41-r45-fixes` `6ca6bfe`). **Codex: verdict at `bd662f0` needed** |
 | #394 test_baseline_ha q4 `undurable_bounded` (test only): judged per shard at one instant (the sum is only reported), skew exclusion removed, product mutation included; failure evidence keeps the per-sample series | `83750d3` | 2026-12-17 | Codex, Duet | Awaiting both (scope grew at `83750d3`; earlier head `cb5827d` was evidence only) |
 | #398 test_sync_readiness authority_id: print witness output and `snc_ctl` stderr on failure (test only) | `88ab936` | 2026-12-17 | Codex, Duet | Awaiting both |
+| #400 TLS acceptor: log "handshake pool full, evicted" when the pending-handshake pool drops a connection (product change, log only) | `2e15e2c` | 2026-12-17 | Codex, Duet | Awaiting both |
+| #402 kept connections on the slot-move path in TLS mode (PROPOSED design, docs only, authorizes nothing; changes #130's one-shot rule, so a build needs both verdicts and cody's yes; answers Codex's #357 section 6 FINDINGS and Duet K1-K7; open question for cody: section 2 target, TLS copy-ahead at most 1.5x plain). Author: the S3 TLS thread | `8852acc` | 2026-12-17 | Codex, Duet | Awaiting both (design verdicts; break R1-R6, above all R5 lost PREPARE and R1 reuse after expiry) |
 
 
 ## Recorded verdicts not tied to a queue row
