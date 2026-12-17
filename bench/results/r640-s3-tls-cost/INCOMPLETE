@@ -1,0 +1,5 @@
+INCOMPLETE: no PASS/FAIL verdict
+INCOMPLETE:
+  floods not matched in the window: hellos_s plain 2635, TLS 5861
+  floods not matched in the window: connected_s plain 5277, TLS 7471
+VERDICT {"tls": "INCOMPLETE", "tls+flood": "INCOMPLETE"}

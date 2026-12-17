@@ -1,0 +1,17 @@
+tls: lab as node, certificate valid 364 more days, OpenSSL 3.5.10 1 Dec 2026, providers: default
+snc_server: listening on 127.0.0.1, loopback only (--host)
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 23184-23185 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+space uuid 393e15f19f82b94b89771a8ddda138e0
+snc: client: TLS refused 127.0.0.2: connection closed
+snc: client: TLS refused 127.0.0.3: connection closed
+snc: client: TLS refused 127.0.0.5: connection closed
+snc: client: TLS refused 127.0.0.6: connection closed
+snc: client: TLS refused 127.0.0.7: connection closed
+snc: client: TLS refused 127.0.0.8: connection closed
+snc: client: TLS refused 127.0.0.4: connection closed
+snc: client: TLS refused 127.0.0.9: connection closed
+shard 0: requests 235549 forwarded 0.0% ops_local 235548 ops_remote 0 served 0 index parts 0 held 0
+shard 1: requests 233914 forwarded 0.0% ops_local 233914 ops_remote 0 served 0 index parts 0 held 0
+total: requests 469463 forwarded 0.0% frames/recv 2.0 frames/send 3.6 ring msgs/request 0.00

@@ -1,0 +1,85 @@
+{"head": "b07fe21f5172df6031f2f899e396fa5da6a48f16", "snc_server_versions": "OpenSSL 3.5.10 1 Dec 2026, providers: default", "cpus": [8]}
+{"tls": false, "flood": false, "ops_s": 32844.0, "p99_ns": 589824.0, "window_ns": [3236448273832, 3241448558162, 3246448842493], "flood_ns": null, "incomplete": [], "rep": 0, "mode": "plain"}
+{"tls": true, "flood": false, "ops_s": 35882.0, "p99_ns": 524288.0, "window_ns": [3249862645643, 3254862993482, 3259863341321], "flood_ns": null, "incomplete": [], "rep": 0, "mode": "tls"}
+{"tls": false, "flood": true, "ops_s": 36599.0, "p99_ns": 516096.0, "window_ns": [3262912677528, 3267914598909, 3272916520291], "flood_ns": [3259971785395, 3272981434465], "flood_counts": [{"attempts": 57456, "errors": 0, "hellos": 28728, "hello_errors": 0, "connected": 57456}, {"attempts": 57360, "errors": 0, "hellos": 28680, "hello_errors": 0, "connected": 57360}], "flood_window": {"attempts_s": 8365.912045205667, "errors_s": 0.0, "hellos_s": 4182.903613145444, "hello_errors_s": 0.0, "connected_s": 8343.585616357874}, "incomplete": [], "rep": 0, "mode": "plain+flood"}
+{"tls": true, "flood": true, "ops_s": 36943.0, "p99_ns": 516096.0, "window_ns": [3276760650803, 3281761095855, 3286761540908], "flood_ns": [3273842338043, 3286850277337], "flood_counts": [{"attempts": 4368, "errors": 0, "hellos": 2184, "hello_errors": 0, "connected": 4294}, {"attempts": 4368, "errors": 0, "hellos": 2184, "hello_errors": 0, "connected": 4322}], "flood_window": {"attempts_s": 673.8963768920215, "errors_s": 0.0, "hellos_s": 336.84370838757786, "hello_errors_s": 0.0, "connected_s": 659.3736487698524}, "incomplete": [], "rep": 0, "mode": "tls+flood"}
+{"tls": false, "flood": false, "ops_s": 37402.0, "p99_ns": 507904.0, "window_ns": [3290528921748, 3295529204959, 3300529488171], "flood_ns": null, "incomplete": [], "rep": 1, "mode": "plain"}
+{"tls": true, "flood": false, "ops_s": 36926.0, "p99_ns": 516096.0, "window_ns": [3304274365996, 3309274799584, 3314275233172], "flood_ns": null, "incomplete": [], "rep": 1, "mode": "tls"}
+{"tls": false, "flood": true, "ops_s": 37452.0, "p99_ns": 516096.0, "window_ns": [3318051159083, 3323051452109, 3328051745135], "flood_ns": [3315181764306, 3328069391746], "flood_counts": [{"attempts": 25232, "errors": 0, "hellos": 12616, "hello_errors": 0, "connected": 25232}, {"attempts": 25248, "errors": 0, "hellos": 12624, "hello_errors": 0, "connected": 25248}], "flood_window": {"attempts_s": 4728.978847757798, "errors_s": 0.0, "hellos_s": 2364.5941075209885, "hello_errors_s": 0.0, "connected_s": 4757.034063837824}, "incomplete": [], "rep": 1, "mode": "plain+flood"}
+{"tls": true, "flood": true, "ops_s": 35297.0, "p99_ns": 524288.0, "window_ns": [3331964963307, 3336965414013, 3341965864720], "flood_ns": [3328913068803, 3341992949252], "flood_counts": [{"attempts": 76656, "errors": 0, "hellos": 38328, "hello_errors": 0, "connected": 47410}, {"attempts": 76656, "errors": 0, "hellos": 38328, "hello_errors": 0, "connected": 50110}], "flood_window": {"attempts_s": 11729.558095369608, "errors_s": 0.0, "hellos_s": 5864.779047684804, "hello_errors_s": 0.0, "connected_s": 7471.006003565427}, "incomplete": [], "rep": 1, "mode": "tls+flood"}
+{"tls": false, "flood": false, "ops_s": 37351.0, "p99_ns": 507904.0, "window_ns": [3345559743237, 3350560059741, 3355560376246], "flood_ns": null, "incomplete": [], "rep": 2, "mode": "plain"}
+{"tls": true, "flood": false, "ops_s": 36914.0, "p99_ns": 516096.0, "window_ns": [3359175233108, 3364175601236, 3369175969364], "flood_ns": null, "incomplete": [], "rep": 2, "mode": "tls"}
+{"tls": false, "flood": true, "ops_s": 37305.0, "p99_ns": 516096.0, "window_ns": [3372889633047, 3377892322989, 3382895012932], "flood_ns": [3369953025481, 3382965288653], "flood_counts": [{"attempts": 38688, "errors": 0, "hellos": 19344, "hello_errors": 0, "connected": 38688}, {"attempts": 38656, "errors": 0, "hellos": 19328, "hello_errors": 0, "connected": 38656}], "flood_window": {"attempts_s": 4353.705353611791, "errors_s": 0.0, "hellos_s": 2176.8526768058955, "hello_errors_s": 0.0, "connected_s": 4342.40355142474}, "incomplete": [], "rep": 2, "mode": "plain+flood"}
+{"tls": true, "flood": true, "ops_s": 35335.0, "p99_ns": 524288.0, "window_ns": [3387150528855, 3392150890196, 3397151251538], "flood_ns": [3384202296499, 3397214374814], "flood_counts": [{"attempts": 65376, "errors": 0, "hellos": 32688, "hello_errors": 0, "connected": 41685}, {"attempts": 65536, "errors": 0, "hellos": 32768, "hello_errors": 0, "connected": 42562}], "flood_window": {"attempts_s": 11722.693314815271, "errors_s": 0.0, "hellos_s": 5861.346657407636, "hello_errors_s": 0.0, "connected_s": 7518.397852423393}, "incomplete": [], "rep": 2, "mode": "tls+flood"}
+{"tls": false, "flood": false, "ops_s": 37184.0, "p99_ns": 516096.0, "window_ns": [3401036302612, 3406036625211, 3411036947811], "flood_ns": null, "incomplete": [], "rep": 3, "mode": "plain"}
+{"tls": true, "flood": false, "ops_s": 36843.0, "p99_ns": 516096.0, "window_ns": [3414724676137, 3419725054873, 3424725433609], "flood_ns": null, "incomplete": [], "rep": 3, "mode": "tls"}
+{"tls": false, "flood": true, "ops_s": 34646.0, "p99_ns": 557056.0, "window_ns": [3428574178591, 3433574736058, 3438575293526], "flood_ns": [3425537442425, 3438619249192], "flood_counts": [{"attempts": 47184, "errors": 0, "hellos": 23592, "hello_errors": 0, "connected": 47184}, {"attempts": 47168, "errors": 0, "hellos": 23584, "hello_errors": 0, "connected": 47168}], "flood_window": {"attempts_s": 5534.317304307106, "errors_s": 0.0, "hellos_s": 2767.158652153553, "hello_errors_s": 0.0, "connected_s": 5488.286514188108}, "incomplete": [], "rep": 3, "mode": "plain+flood"}
+{"tls": true, "flood": true, "ops_s": 34689.0, "p99_ns": 540672.0, "window_ns": [3442832586224, 3447832941441, 3452833296659], "flood_ns": [3439650051047, 3452861037433], "flood_counts": [{"attempts": 77136, "errors": 0, "hellos": 38568, "hello_errors": 0, "connected": 48301}, {"attempts": 76992, "errors": 0, "hellos": 38496, "hello_errors": 0, "connected": 50360}], "flood_window": {"attempts_s": 11724.919710944661, "errors_s": 0.0, "hellos_s": 5862.459855472331, "hello_errors_s": 0.0, "connected_s": 7519.90813982952}, "incomplete": [], "rep": 3, "mode": "tls+flood"}
+{"tls": false, "flood": false, "ops_s": 37436.0, "p99_ns": 507904.0, "window_ns": [3456658015853, 3461658303365, 3466658590877], "flood_ns": null, "incomplete": [], "rep": 4, "mode": "plain"}
+{"tls": true, "flood": false, "ops_s": 36798.0, "p99_ns": 516096.0, "window_ns": [3470385760346, 3475386120898, 3480386481451], "flood_ns": null, "incomplete": [], "rep": 4, "mode": "tls"}
+{"tls": false, "flood": true, "ops_s": 37457.0, "p99_ns": 507904.0, "window_ns": [3484133128955, 3489133406218, 3494133683482], "flood_ns": [3481247154007, 3494182469622], "flood_counts": [{"attempts": 37616, "errors": 0, "hellos": 18808, "hello_errors": 0, "connected": 37616}, {"attempts": 37616, "errors": 0, "hellos": 18808, "hello_errors": 0, "connected": 37616}], "flood_window": {"attempts_s": 5270.761639547949, "errors_s": 0.0, "hellos_s": 2635.3808197739745, "hello_errors_s": 0.0, "connected_s": 5277.463180094101}, "incomplete": [], "rep": 4, "mode": "plain+flood"}
+{"tls": true, "flood": true, "ops_s": 35321.0, "p99_ns": 524288.0, "window_ns": [3498249785166, 3503250326751, 3508250868336], "flood_ns": [3495225567343, 3508312785429], "flood_counts": [{"attempts": 70016, "errors": 0, "hellos": 35008, "hello_errors": 0, "connected": 44026}, {"attempts": 69952, "errors": 0, "hellos": 34976, "hello_errors": 0, "connected": 46221}], "flood_window": {"attempts_s": 11721.283861914811, "errors_s": 0.0, "hellos_s": 5860.641930957406, "hello_errors_s": 0.0, "connected_s": 7470.136665146453}, "incomplete": [], "rep": 4, "mode": "tls+flood"}
+{"tls": false, "flood": false, "ops_s": 37405.0, "p99_ns": 507904.0, "window_ns": [3512013246901, 3517013536833, 3522013826765], "flood_ns": null, "incomplete": [], "rep": 5, "mode": "plain"}
+{"tls": true, "flood": false, "ops_s": 36729.0, "p99_ns": 516096.0, "window_ns": [3525825623163, 3530826046604, 3535826470045], "flood_ns": null, "incomplete": [], "rep": 5, "mode": "tls"}
+{"tls": false, "flood": true, "ops_s": 37692.0, "p99_ns": 507904.0, "window_ns": [3539618124472, 3544621313976, 3549624503481], "flood_ns": [3536675191416, 3549667398372], "flood_counts": [{"attempts": 33360, "errors": 0, "hellos": 16680, "hello_errors": 0, "connected": 33360}, {"attempts": 33472, "errors": 0, "hellos": 16736, "hello_errors": 0, "connected": 33472}], "flood_window": {"attempts_s": 3337.208096598628, "errors_s": 0.0, "hellos_s": 1668.5517360427289, "hello_errors_s": 0.0, "connected_s": 3347.9844214551867}, "incomplete": [], "rep": 5, "mode": "plain+flood"}
+{"tls": true, "flood": true, "ops_s": 35320.0, "p99_ns": 524288.0, "window_ns": [3553736365182, 3558736884346, 3563737403510], "flood_ns": [3550691302428, 3563799272686], "flood_counts": [{"attempts": 77056, "errors": 0, "hellos": 38528, "hello_errors": 0, "connected": 47913}, {"attempts": 76896, "errors": 0, "hellos": 38448, "hello_errors": 0, "connected": 50500}], "flood_window": {"attempts_s": 11774.168761448484, "errors_s": 0.0, "hellos_s": 5887.084380724242, "hello_errors_s": 0.0, "connected_s": 7533.744590842907}, "incomplete": [], "rep": 5, "mode": "tls+flood"}
+{"tls": false, "flood": false, "ops_s": 37361.0, "p99_ns": 516096.0, "window_ns": [3567553720453, 3572554022971, 3577554325490], "flood_ns": null, "incomplete": [], "rep": 6, "mode": "plain"}
+{"tls": true, "flood": false, "ops_s": 36933.0, "p99_ns": 516096.0, "window_ns": [3581210458655, 3586210844288, 3591211229922], "flood_ns": null, "incomplete": [], "rep": 6, "mode": "tls"}
+{"tls": false, "flood": true, "ops_s": 34966.0, "p99_ns": 540672.0, "window_ns": [3594932789925, 3599933374953, 3604933959981], "flood_ns": [3592011225799, 3605002232744], "flood_counts": [{"attempts": 48368, "errors": 0, "hellos": 24184, "hello_errors": 0, "connected": 48368}, {"attempts": 48192, "errors": 0, "hellos": 24096, "hello_errors": 0, "connected": 48192}], "flood_window": {"attempts_s": 6206.205025121103, "errors_s": 0.0, "hellos_s": 3103.1025125605515, "hello_errors_s": 0.0, "connected_s": 6244.76329513131}, "incomplete": [], "rep": 6, "mode": "plain+flood"}
+{"tls": true, "flood": true, "ops_s": 34283.0, "p99_ns": 557056.0, "window_ns": [3609434675355, 3614434995626, 3619435315898], "flood_ns": [3606145613296, 3619476673054], "flood_counts": [{"attempts": 71152, "errors": 0, "hellos": 35576, "hello_errors": 0, "connected": 46201}, {"attempts": 71248, "errors": 0, "hellos": 35624, "hello_errors": 0, "connected": 45691}], "flood_window": {"attempts_s": 11600.080729254143, "errors_s": 0.0, "hellos_s": 5800.0403646270715, "hello_errors_s": 0.0, "connected_s": 7427.290225352402}, "incomplete": [], "rep": 6, "mode": "tls+flood"}
+{
+ "plain": {
+  "ops_s": 37361.0,
+  "ops_s_min": 32844.0,
+  "ops_s_max": 37436.0,
+  "ops_s_cv": 0.04306181688191345,
+  "p99_ns": 507904.0,
+  "p99_ns_min": 507904.0,
+  "p99_ns_max": 589824.0,
+  "p99_ns_cv": 0.053530656440866915
+ },
+ "tls": {
+  "ops_s": 36843.0,
+  "ops_s_min": 35882.0,
+  "ops_s_max": 36933.0,
+  "ops_s_cv": 0.009484488289085624,
+  "p99_ns": 516096.0,
+  "p99_ns_min": 516096.0,
+  "p99_ns_max": 524288.0,
+  "p99_ns_cv": 0.0055418319972470095,
+  "ops_ratio": 0.9861352747517464,
+  "p99_ratio": 1.0161290322580645
+ },
+ "plain+flood": {
+  "ops_s": 37305.0,
+  "ops_s_min": 34646.0,
+  "ops_s_max": 37692.0,
+  "ops_s_cv": 0.03206859887754523,
+  "p99_ns": 516096.0,
+  "p99_ns_min": 507904.0,
+  "p99_ns_max": 557056.0,
+  "p99_ns_cv": 0.03287905695010977,
+  "flood_hellos_s": 2635.3808197739745,
+  "flood_connected_s": 5277.463180094101,
+  "ops_ratio": 0.9985011107839726,
+  "p99_ratio": 1.0161290322580645
+ },
+ "tls+flood": {
+  "ops_s": 35320.0,
+  "ops_s_min": 34283.0,
+  "ops_s_max": 36943.0,
+  "ops_s_cv": 0.021693934211020324,
+  "p99_ns": 524288.0,
+  "p99_ns_min": 516096.0,
+  "p99_ns_max": 557056.0,
+  "p99_ns_cv": 0.024382695402179386,
+  "flood_hellos_s": 5861.346657407636,
+  "flood_connected_s": 7471.006003565427,
+  "ops_ratio": 0.9467899745342447,
+  "p99_ratio": 1.0158730158730158
+ }
+}
+INCOMPLETE:
+  floods not matched in the window: hellos_s plain 2635, TLS 5861
+  floods not matched in the window: connected_s plain 5277, TLS 7471
+VERDICT {"tls": "INCOMPLETE", "tls+flood": "INCOMPLETE"}

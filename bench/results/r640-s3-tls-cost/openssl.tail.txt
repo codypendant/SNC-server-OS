@@ -1,0 +1,39 @@
+build_openssl: checked 2026-12-17T01:49:47Z: newest 3.5 tag 3.5.10; no advisory affects 3.5.10 (release-metadata a96fff9 2026-12-01)
+openssl-3.5.10.tar.gz: OK
+DEBUG: all keys: APPLINKDIR, BINDIR, CMAKECONFIGDIR, COMMENT, ENGINESDIR, INCLUDEDIR, LDLIBS, LIBDIR, MODULESDIR, PKGCONFIGDIR, PREFIX, VERSION, libdir
+Use of uninitialized value in concatenation (.) or string at util/mkinstallvars.pl line 55.
+DEBUG: LIBDIR = , libdir =  => Use of uninitialized value in concatenation (.) or string at util/mkinstallvars.pl line 57.
+LIBDIR = 
+No value given for CMAKECONFIGDIR
+No value given for PKGCONFIGDIR
+No value given for libdir
+DEBUG: PREFIX = . => PREFIX = /tmp/tmp.KH7ibPXsxN/openssl-3.5.10
+Use of uninitialized value in concatenation (.) or string at util/mkinstallvars.pl line 72.
+DEBUG: libdir =  => Use of uninitialized value in concatenation (.) or string at util/mkinstallvars.pl line 75.
+libdir = 
+DEBUG: BINDIR = apps => BINDIR = /tmp/tmp.KH7ibPXsxN/openssl-3.5.10/apps, BINDIR_REL_PREFIX = apps
+DEBUG: LIBDIR = Use of uninitialized value in print at util/mkinstallvars.pl line 91.
+ => Use of uninitialized value in concatenation (.) or string at util/mkinstallvars.pl line 108.
+LIBDIR = /tmp/tmp.KH7ibPXsxN/openssl-3.5.10, LIBDIR_REL_PREFIX = 
+DEBUG: INCLUDEDIR = [ include, ./include ] => INCLUDEDIR = [ /tmp/tmp.KH7ibPXsxN/openssl-3.5.10/include, /tmp/tmp.KH7ibPXsxN/openssl-3.5.10/include ], INCLUDEDIR_REL_PREFIX = [ include, ./include ]
+DEBUG: APPLINKDIR = ms => APPLINKDIR = /tmp/tmp.KH7ibPXsxN/openssl-3.5.10/ms, APPLINKDIR_REL_PREFIX = ms
+DEBUG: ENGINESDIR = engines => ENGINESDIR = /tmp/tmp.KH7ibPXsxN/openssl-3.5.10/engines, ENGINESDIR_REL_LIBDIR = engines
+DEBUG: MODULESDIR = providers => MODULESDIR = /tmp/tmp.KH7ibPXsxN/openssl-3.5.10/providers, MODULESDIR_REL_LIBDIR = providers
+DEBUG: PKGCONFIGDIR = . => PKGCONFIGDIR = /tmp/tmp.KH7ibPXsxN/openssl-3.5.10, PKGCONFIGDIR_REL_LIBDIR = .
+DEBUG: CMAKECONFIGDIR = . => CMAKECONFIGDIR = /tmp/tmp.KH7ibPXsxN/openssl-3.5.10, CMAKECONFIGDIR_REL_LIBDIR = .
+Use of uninitialized value in join or string at util/mkinstallvars.pl line 157.
+DEBUG: all keys: APPLINKDIR, BINDIR, CMAKECONFIGDIR, COMMENT, ENGINESDIR, INCLUDEDIR, LDLIBS, LIBDIR, MODULESDIR, PKGCONFIGDIR, PREFIX, VERSION, libdir
+DEBUG: LIBDIR = lib, libdir = /home/solo/openssl-3.5.10/lib => LIBDIR = lib
+No value given for COMMENT
+DEBUG: PREFIX = /home/solo/openssl-3.5.10 => PREFIX = /home/solo/openssl-3.5.10
+DEBUG: libdir = /home/solo/openssl-3.5.10/lib => libdir = /home/solo/openssl-3.5.10/lib
+DEBUG: BINDIR = bin => BINDIR = /home/solo/openssl-3.5.10/bin, BINDIR_REL_PREFIX = bin
+DEBUG: LIBDIR = lib => LIBDIR = /home/solo/openssl-3.5.10/lib, LIBDIR_REL_PREFIX = lib
+DEBUG: INCLUDEDIR = include => INCLUDEDIR = /home/solo/openssl-3.5.10/include, INCLUDEDIR_REL_PREFIX = include
+DEBUG: APPLINKDIR = include/openssl => APPLINKDIR = /home/solo/openssl-3.5.10/include/openssl, APPLINKDIR_REL_PREFIX = include/openssl
+DEBUG: ENGINESDIR = /home/solo/openssl-3.5.10/lib/engines-3 => ENGINESDIR = /home/solo/openssl-3.5.10/lib/engines-3, ENGINESDIR_REL_LIBDIR = engines-3
+DEBUG: MODULESDIR = /home/solo/openssl-3.5.10/lib/ossl-modules => MODULESDIR = /home/solo/openssl-3.5.10/lib/ossl-modules, MODULESDIR_REL_LIBDIR = ossl-modules
+DEBUG: PKGCONFIGDIR = /home/solo/openssl-3.5.10/lib/pkgconfig => PKGCONFIGDIR = /home/solo/openssl-3.5.10/lib/pkgconfig, PKGCONFIGDIR_REL_LIBDIR = pkgconfig
+DEBUG: CMAKECONFIGDIR = /home/solo/openssl-3.5.10/lib/cmake/OpenSSL => CMAKECONFIGDIR = /home/solo/openssl-3.5.10/lib/cmake/OpenSSL, CMAKECONFIGDIR_REL_LIBDIR = cmake/OpenSSL
+Use of uninitialized value in concatenation (.) or string at util/mkinstallvars.pl line 137.
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)

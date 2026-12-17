@@ -1,0 +1,9 @@
+tls: lab as node, certificate valid 364 more days, OpenSSL 3.5.10 1 Dec 2026, providers: default
+snc_server: listening on 127.0.0.1, loopback only (--host)
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 23536-23537 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+space uuid 3b1275e78297b63a4d34c5cfadfec98a
+shard 0: requests 234486 forwarded 0.0% ops_local 234485 ops_remote 0 served 0 index parts 0 held 0
+shard 1: requests 234875 forwarded 0.0% ops_local 234875 ops_remote 0 served 0 index parts 0 held 0
+total: requests 469361 forwarded 0.0% frames/recv 2.0 frames/send 3.6 ring msgs/request 0.00
