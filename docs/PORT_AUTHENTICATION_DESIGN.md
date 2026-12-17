@@ -786,8 +786,10 @@ What S3 adds and where it departs from the text above; the PR carries the test r
   covers the admin port's strangers (L3) too. LIMIT, for cody: enough addresses fill the pool again. Duet at `bdf5409`:
   new clients got in 26/26, 24/24 and 22/22 under floods from 8, 24 and 32 addresses, but 4 of 1,275 and 3 of 1,375
   from 64 and 2 of 1,224 from 128 (plain server under 64: 27/27); the threshold on that host is between 32 and 64.
-  So admission holds up to 32 flooding sources; from 64, new clients at unknown addresses are mostly locked out while
-  the flood lasts. Established connections keep running and configured peers use their own pool. The pool is not
+  These hold for that host, those address counts and that flood only. Within them, admission held up to 32 flooding
+  sources; from 64, new clients at unknown addresses were mostly locked out while the flood lasted. Established
+  connections kept running and configured peers use their own pool of 4, which a flood from those peers' own
+  addresses can still fill: this is not DoS immunity. The pool is not
   grown again: any finite pool falls to enough sources times the per-source cap. Defence beyond it belongs to the
   network layer, rate limits per source in front of the port (nftables meters,
   https://wiki.nftables.org/wiki-nftables/index.php/Meters; section 10.2).

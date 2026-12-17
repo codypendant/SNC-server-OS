@@ -171,7 +171,7 @@ def c5_flood(work):
     client ports with silent TCP and ClientHellos."""
     pr = lx.Procs(work)
     ca = pa.CA(work)
-    stop, count = threading.Event(), [0]
+    stop, count = threading.Event(), dict.fromkeys(("attempts", "errors", "hellos", "hello_errors", "connected"), 0)
     fl = []
     try:
         (p,) = lx.free_ports(1, span=2)
@@ -185,9 +185,9 @@ def c5_flood(work):
             f.start()
         time.sleep(3)
         got = sum(tls_request(p + i % 2, app, probe) is not None for i in range(20))
-        assert count[0] > 1000, f"the flood made only {count[0]} connections"
+        assert count['attempts'] > 1000, f"the flood made only {count['attempts']} connection attempts"
         assert got == 20, f"{got} of 20 new clients answered during the flood"
-        print(f"  C5: 20 of 20 new clients answered while {count[0]} flood connections came from 8 addresses")
+        print(f"  C5: 20 of 20 new clients answered while {count['attempts']} flood connection attempts came from 8 addresses")
     finally:
         stop.set()
         for f in fl:
