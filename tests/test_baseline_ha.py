@@ -669,6 +669,9 @@ def scenario_q4(work, delay):
             "memory_growth_is_retention": rss_rate < RSS_PER_RETAINED * max(ret_rate, 0) + 5 * (1 << 20),
         }
         out["pass"] = all(out["checks"].values())
+        if not out["checks"]["granted"]:
+            out["logs"] = {"at_s": round(time.time() - t0, 1), "witness": g.w.lines[-80:],
+                           "primary": g.prim.lines[-80:], "standby": g.sb.lines[-30:]}
     finally:
         if load:
             load.stop()
@@ -701,7 +704,7 @@ def main():
         line = json.dumps(r)
         if not r.get("pass"):
             # The verdict first: the full line below is cut at 4000 characters.
-            summary = {k: r.get(k) for k in ("checks", "error", "drain", "while_blocked_drain") if k in r}
+            summary = {k: r.get(k) for k in ("checks", "error", "drain", "while_blocked_drain", "logs") if k in r}
             print("FAIL-SUMMARY " + name + " " + json.dumps(summary), flush=True)
         print(("PASS " if r.get("pass") else "FAIL ") + name + " " + line[:4000], flush=True)
         if JSON_DIR:
