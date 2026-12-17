@@ -561,10 +561,16 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
   u64 expected = 0;  // next LSN the stream must continue with; 0 = not started
   std::vector<u8> buf;
   std::vector<std::size_t> group;
+  // Covered entirely by the checkpoint: a later real segment (not a stray
+  // under a segment name, AFR-R-48) starts at or before from_lsn. Not read.
+  auto covered = [&](std::size_t si) {
+    for (std::size_t j = si + 1; j < segs.size() && segs[j] <= from_lsn; ++j) {
+      if (segment_header_ok(d, stream, segs[j], uuid)) return true;
+    }
+    return false;
+  };
   for (std::size_t si = 0; si < segs.size(); ++si) {
-    // Covered entirely by the checkpoint (the next segment starts at or
-    // before from_lsn): not read. Deleted after the next checkpoint anyway.
-    if (si + 1 < segs.size() && segs[si + 1] <= from_lsn && segment_header_ok(d, stream, segs[si + 1], uuid)) continue;
+    if (covered(si)) continue;
     std::string path = segment_path(d, stream, segs[si]);
     if (!read_file(path, buf)) storage_fatal("cannot read WAL segment " + path);
     FileHeader h{};

@@ -1023,6 +1023,24 @@ void t22_canonical_stray_reclaim() {
   std::printf("T22: a stray file under a segment name does not get the active segment reclaimed\n");
 }
 
+// A stray below the checkpoint must not make recovery read a covered segment
+// and then stop on a gap (AFR-R-48 adversarial QA).
+void t23_stray_below_checkpoint() {
+  const std::string dir = fresh_dir("t22");
+  put_segment(dir, 1, build_segment(1, {{{1, false, 64}}}).bytes);
+  std::FILE* f = std::fopen(segment_path(dir, 0, 2).c_str(), "w");
+  CHECK(f != nullptr);
+  std::fclose(f);
+  put_segment(dir, 3, build_segment(3, {{{3, false, 64}, {4, false, 64}}}).bytes);
+  put_segment(dir, 5, build_segment(5, {{{5, false, 64}}}).bytes);
+  CHECK(scan_lsns(dir, 5) == std::vector<u64>{5});
+  auto [code, err] = in_child(dir, [&] { scan_lsns(dir, 1); });
+  CHECK(code != 0);
+  CHECK(err.find("bad WAL segment header: " + segment_path(dir, 0, 2)) != std::string::npos);
+  rm_rf(dir);
+  std::printf("T23: a stray below the checkpoint is skipped with the segments it lies among\n");
+}
+
 int main() {
   register_type();
   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
@@ -1049,6 +1067,7 @@ int main() {
   t20_alias_reclaim();
   t21_cancel_in_read();
   t22_canonical_stray_reclaim();
+  t23_stray_below_checkpoint();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }
