@@ -24,6 +24,9 @@
 //      (it once reached stream 65535 or a second copy of a stream).
 //   T17 AFR-R-39: 32 GiB history, lease_authority and superblock files are
 //      refused without being read.
+//   T18: a WAL directory listing or segment read that fails (here EMFILE, a
+//      dangling segment) and a stream entry that is not a directory stop
+//      recovery instead of reading as empty; catch-up reports them as failed.
 #include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -859,6 +862,42 @@ void t17_oversized_metadata() {
   std::printf("T17: oversized history, lease_authority and superblock files are refused unread\n");
 }
 
+void t18_unreadable_wal_dirs() {
+  const std::string dir = fresh_dir("t18");
+  put_segment(dir, 1, build_segment(1, {{{1, false, 64}}}).bytes);
+  CHECK(scan_lsns(dir, 1) == std::vector<u64>{1});
+  auto [code, err] = in_child(dir, [&] {
+    const rlimit nofile{0, 0};
+    CHECK_EQ(::setrlimit(RLIMIT_NOFILE, &nofile), 0);
+    list_segments(dir, 0);
+  });
+  CHECK(code != 0);
+  CHECK(err.find("cannot list " + stream_dir(dir, 0)) != std::string::npos);
+  auto [code2, err2] = in_child(dir, [&] {
+    std::FILE* f = std::fopen((dir + "/wal/s001").c_str(), "w");
+    CHECK(f != nullptr);
+    std::fclose(f);
+    list_streams(dir);
+  });
+  CHECK(code2 != 0);
+  CHECK(err2.find("not a directory in WAL directory: s001") != std::string::npos);
+  CHECK(list_segments(dir, 7).empty());
+  auto [code3, err3] = in_child(dir, [&] {
+    const rlimit nofile{0, 0};
+    CHECK_EQ(::setrlimit(RLIMIT_NOFILE, &nofile), 0);
+    bool failed = false;
+    CHECK(list_segments(dir, 0, &failed).empty() && failed);
+    CHECK(!read_stream_range(dir, 0, 1, 2, kUuid, [](const u8*, u32) { return true; }));
+  });
+  CHECK_EQ(code3, 0);
+  CHECK_EQ(::symlink("/nonexistent", segment_path(dir, 0, 2).c_str()), 0);
+  auto [code4, err4] = in_child(dir, [&] { scan_lsns(dir, 2); });
+  CHECK(code4 != 0);
+  CHECK(err4.find("cannot read WAL segment " + segment_path(dir, 0, 2)) != std::string::npos);
+  rm_rf(dir);
+  std::printf("T18: an unlistable stream, an unreadable segment or a non-directory stream stops recovery\n");
+}
+
 int main() {
   register_type();
   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
@@ -880,6 +919,7 @@ int main() {
   t15_most_streams();
   t16_damaged_stream_names();
   t17_oversized_metadata();
+  t18_unreadable_wal_dirs();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }
