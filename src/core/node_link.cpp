@@ -165,6 +165,7 @@ NodeLinks::NodeLinks(const ClusterMap& map, u16 group, u16 shard, const Options&
   for (const ClusterGroup& g : map.groups) n_shards_.push_back(g.n_shards);
   epfd_ = ::epoll_create1(EPOLL_CLOEXEC);
   sri_watch_fd(epfd_);
+  watch(epfd_, acc_.fd(), EPOLLIN, tag(kTagListen, 0));  // handshakes ended: accept_all takes them
   base_.assign(map.groups.size(), 0);
   for (u16 g = 0; g < map.groups.size(); ++g) {
     base_[g] = static_cast<u32>(out_.size());
@@ -1169,7 +1170,6 @@ bool NodeLinks::poll(u64 now_ns, OnFrame on_frame, void* ctx, u32 budget) {
     }
     if (o.state == Out::State::CONNECTING && now_ns - o.since_ns >= kConnectTimeoutNs) drop_out(i, now_ns);
   }
-  if (acc_.busy()) accept_all();
   epoll_event evs[64];
   const int n = ::epoll_wait(epfd_, evs, 64, 0);
   for (int k = 0; k < n; ++k) {

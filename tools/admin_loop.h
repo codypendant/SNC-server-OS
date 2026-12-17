@@ -509,6 +509,7 @@ class Loop {
       }
       const std::size_t ebase = pfds.size();
       pfds.push_back({efd_, POLLIN, 0});
+      pfds.push_back({acc.fd(), POLLIN, 0});  // handshakes ended; admit() takes them
       // Wake for the next read or write deadline, or to see stop_.
       int timeout = 100;
       const u64 now0 = mono_ns();
@@ -523,7 +524,6 @@ class Loop {
                                     : k->last_ns + static_cast<u64>(idle_ms_) * 1000000);
       }
       if (holding) until(hold_ns);
-      if (acc.busy()) timeout = std::min(timeout, 5);
       int n = ::poll(pfds.data(), pfds.size(), timeout);
       if (n < 0) {
         // Never give up the port: a silent admin port reads as a dead
@@ -658,7 +658,7 @@ class Loop {
       };
       // Accept everything waiting. Plaintext hands each one on at once, so
       // kHalfMax bounds the accepted sockets; TLS holds at most
-      // tls::Acceptor::kMaxPending handshakes besides.
+      // tls::Acceptor::kMaxPending + kMaxStrangers handshakes besides.
       // (A hold set while poll waited takes effect here too.)
       const u64 hold_now = accept_hold_until_ns_.load();
       if (n > 0 && (pfds[0].revents & POLLIN) && !(hold_now != 0 && mono_ns() < hold_now)) {

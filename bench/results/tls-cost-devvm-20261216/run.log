@@ -1,0 +1,44 @@
+{"tls": false, "flood": false, "ops_s": 73714.0, "p99_ns": 262144.0, "flood_conns": 0, "rep": 0}
+{"tls": true, "flood": false, "ops_s": 69087.0, "p99_ns": 262144.0, "flood_conns": 0, "rep": 0}
+{"tls": false, "flood": true, "ops_s": 63715.0, "p99_ns": 434176.0, "flood_conns": 116144, "rep": 0}
+{"tls": true, "flood": true, "ops_s": 38512.0, "p99_ns": 1703936.0, "flood_conns": 94048, "rep": 0}
+{"tls": false, "flood": false, "ops_s": 76296.0, "p99_ns": 237568.0, "flood_conns": 0, "rep": 1}
+{"tls": true, "flood": false, "ops_s": 69418.0, "p99_ns": 270336.0, "flood_conns": 0, "rep": 1}
+{"tls": false, "flood": true, "ops_s": 55601.0, "p99_ns": 524288.0, "flood_conns": 113568, "rep": 1}
+{"tls": true, "flood": true, "ops_s": 42601.0, "p99_ns": 1802240.0, "flood_conns": 86944, "rep": 1}
+{"tls": false, "flood": false, "ops_s": 70326.0, "p99_ns": 278528.0, "flood_conns": 0, "rep": 2}
+{"tls": true, "flood": false, "ops_s": 64837.0, "p99_ns": 327680.0, "flood_conns": 0, "rep": 2}
+{"tls": false, "flood": true, "ops_s": 53565.0, "p99_ns": 573440.0, "flood_conns": 104848, "rep": 2}
+{"tls": true, "flood": true, "ops_s": 43703.0, "p99_ns": 1769472.0, "flood_conns": 97328, "rep": 2}
+{"tls": false, "flood": false, "ops_s": 72475.0, "p99_ns": 258048.0, "flood_conns": 0, "rep": 3}
+{"tls": true, "flood": false, "ops_s": 66213.0, "p99_ns": 294912.0, "flood_conns": 0, "rep": 3}
+{"tls": false, "flood": true, "ops_s": 55045.0, "p99_ns": 589824.0, "flood_conns": 107920, "rep": 3}
+{"tls": true, "flood": true, "ops_s": 39325.0, "p99_ns": 1769472.0, "flood_conns": 92416, "rep": 3}
+{"tls": false, "flood": false, "ops_s": 72747.0, "p99_ns": 258048.0, "flood_conns": 0, "rep": 4}
+{"tls": true, "flood": false, "ops_s": 67310.0, "p99_ns": 262144.0, "flood_conns": 0, "rep": 4}
+{"tls": false, "flood": true, "ops_s": 51836.0, "p99_ns": 589824.0, "flood_conns": 107232, "rep": 4}
+{"tls": true, "flood": true, "ops_s": 44294.0, "p99_ns": 1671168.0, "flood_conns": 93904, "rep": 4}
+{
+ "plain": {
+  "ops_s": 72747.0,
+  "p99_ns": 258048.0
+ },
+ "tls": {
+  "ops_s": 67310.0,
+  "p99_ns": 270336.0,
+  "ops_ratio": 0.9252615228119373,
+  "p99_ratio": 1.0476190476190477
+ },
+ "plain+flood": {
+  "ops_s": 55045.0,
+  "p99_ns": 573440.0,
+  "ops_ratio": 0.7566635050242622,
+  "p99_ratio": 2.2222222222222223
+ },
+ "tls+flood": {
+  "ops_s": 42601.0,
+  "p99_ns": 1769472.0,
+  "ops_ratio": 0.7739304205649923,
+  "p99_ratio": 3.085714285714286
+ }
+}

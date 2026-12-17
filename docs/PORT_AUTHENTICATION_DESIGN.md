@@ -2,7 +2,7 @@
 
 Status: **ACCEPTED, revision 6.** cody said yes on 2026-12-15 22:30 UTC to PA-1..PA-6 as recommended (section 15),
 with one-year leaf certificates, and to the OpenSSL policy of section 8; slice S1 is authorized (merged, PR #332).
-cody said yes to S2 on 2026-12-16 11:58 UTC (section 18). S3 still needs cody's separate yes.
+cody said yes to S2 on 2026-12-16 11:58 UTC; merged as #344 (section 18). cody said yes to S3 on 2026-12-16 20:38 UTC (section 19, in review).
 
 Answers decision **AFR-D-07** (trust model, `docs/SNC_GUARANTEES.md` section 12) for the C++ reference and the
 Rust lane, and is the mechanism behind guarantees AFR-G-40, G-41, G-63 and G-64. Ruling AFR-R-21 depends on it.
@@ -732,6 +732,10 @@ What S2 adds to S1 and where it departs from the text above; the PR carries the 
   (https://kubernetes.io/docs/concepts/cluster-administration/flow-control/); unauthenticated-connection caps as
   OpenSSH `MaxStartups` and `PerSourceMaxStartups` (sshd_config(5)). Ours keys the reservation on the configured
   address, because the role is only known after the handshake the flood blocks.
+  Limits kept at merge (Duet L1-L3): a flood from a peer's own source address (same host or NAT) lands in the
+  protected pool (in Duet's two 20 s runs it halved operator answers without a failover); `tls::expect` entries are
+  never removed, so an address once registered stays protected for the life of the process; and the operator
+  lockout above.
 - Found and fixed: the threads `tls.cpp` starts (the handshake thread and the expiry warning, the latter created in
   `tls::init` before `snc_server` blocks its signals) could take a process-directed `SIGUSR1` or `SIGTERM`. A
   `PROMOTE` (SIGUSR1 to the process) then ended the standby instead of promoting it. Both threads now start with
@@ -750,3 +754,101 @@ What S2 adds to S1 and where it departs from the text above; the PR carries the 
   name refusals and four malformed `--rejoin` seeds with the data directory unchanged.
 - Not covered by S2: per-verb authorization (`PROMOTE` is open to any member or operator, section 11); kept admin
   connections in TLS mode; a moved slot holding objects over TLS (no TLS data client until S3).
+
+## 19. As built: slice S3
+
+What S3 adds and where it departs from the text above; the PR carries the test record.
+
+- Client port: `ConnSet` hands each accepted connection to a `tls::Acceptor` (channel `CLIENT`, `client` and
+  `operator`; a member certificate is refused) and registers it once the handshake thread hands it back; recv, send
+  and close go through `tls::recv`, `tls::send`, `tls::close`, and a connection is idle only when no ciphertext is
+  owed. In TLS mode `snc_server` opens the client port only when `--port` is given or the map names one, so a TLS
+  node without either opens no client listener (as in S1 and S2).
+- C++ clients: `net::dial` (client library, `ClusterClient`'s map fetch, `net_bench`, `snc_load`) checks that the
+  server is a member of the cluster, any name. `net_bench` and `snc_load` take `--tls-dir` and `--cluster-name`
+  together, with a client or operator certificate.
+- Found and fixed (M4): the handshake thread starts on the first accept, from shard 0, and inherited shard 0's CPU.
+  Under a ClientHello flood it took that CPU from the shard: established clients fell to about 0.2x throughput with
+  p99 about 10 ms. Threads `tls.cpp` starts now take the CPUs the process had at `tls::init`, less every CPU a thread
+  of the process is pinned to alone (the shards), unless that leaves none; a failed affinity call is logged. A shard
+  accepts at most 16 connections a poll. A mitigation, not M4's closure (Codex B3 on `85783cc`). C1 checks that no
+  thread shares a shard's CPU.
+- Found and fixed (Codex B2 on `85783cc`): `net::Client` sent one `tls::send` (at most 64 KiB) a poll and waited
+  for answers only, so with more queued and no answer due it sent 64 KiB per poll timeout (reproduced: 327,680 of
+  4,192,000 bytes in 10 s against a server that reads slowly and never answers). It now sends until the socket is
+  full and waits for `EPOLLOUT` while anything is owed (`test_tls_write`, TLS variant).
+- Found and fixed (Duet F1 on `85783cc`): every client shared the strangers' 4 handshake slots, so under a flood from
+  127.0.0.2-9 new clients got in 17 of 191 times. The strangers' pool is now 64 (`kMaxStrangers`) with at most 4 per
+  address (`kPerSource`; a fifth evicts that address's own oldest). Duet's probe after: 26 of 26 and 27 of 27 (8
+  addresses), 26 of 26 (32 addresses), 26 of 26 (one address). C5 checks 20 of 20 new clients under the 8-address
+  flood; with the old pool it gets 5 of 20. Prior art: OpenSSH `PerSourceMaxStartups` (sshd_config(5)) and nginx
+  `limit_conn` keyed on the client address (https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html). It
+  covers the admin port's strangers (L3) too. LIMIT, for cody: enough addresses fill the pool again. Duet at `bdf5409`:
+  new clients got in 26/26, 24/24 and 22/22 under floods from 8, 24 and 32 addresses, but 4 of 1,275 and 3 of 1,375
+  from 64 and 2 of 1,224 from 128 (plain server under 64: 27/27); the threshold on that host is between 32 and 64.
+  These hold for that host, those address counts and that flood only. Within them, admission held up to 32 flooding
+  sources; from 64, new clients at unknown addresses were mostly locked out while the flood lasted. Established
+  connections kept running and configured peers use their own pool of 4, which a flood from those peers' own
+  addresses can still fill: this is not DoS immunity. The pool is not
+  grown again: any finite pool falls to enough sources times the per-source cap. Defence beyond it belongs to the
+  network layer, rate limits per source in front of the port (nftables meters,
+  https://wiki.nftables.org/wiki-nftables/index.php/Meters; section 10.2).
+- Cost, dev VM (4 vCPU; server on CPUs 0-1, `net_bench` on 2, script and flood on 3; 5 reps of 10 s, durable
+  deposits, depth 12; medians). Before the review fixes (`bench/results/tls-cost-devvm-20261216`): TLS vs plain
+  0.93x throughput, 1.05x p99; under the flood (silent TCP and ClientHellos from 127.0.0.2-9, about 9,000
+  connections/s) TLS vs plain under the same flood 0.77x, 3.1x p99. After them (`bench/results/tls-cost-devvm-20261217`):
+  without the flood three runs gave 0.93x / 1.15x, 0.95x / 1.03x and 0.92x / 1.00x (one of three over the p99
+  limit); under the flood 38,267 vs 56,030 ops/s (0.68x), p99 2.23 vs 0.54 ms (4.1x), worse than before because the
+  larger strangers' pool now completes more of the flood's handshakes. OPEN LIMIT, UNPROVEN CAUSE: under a handshake
+  flood the section 9 limits are not met on this VM. cody said yes on 2026-12-17 00:42 UTC to an R640 run with spare
+  cores, limits and method frozen in `docs/r640/TB_S3_TLS_COST.md`; kTLS or a revised acceptance stay his call.
+- R640 run 1 (`TB_S3_TLS_COST.md` at `b07fe21`, branch `r640-s3-tls-cost`): INCOMPLETE, never a verdict. The flood
+  was not matched between modes (median in-window ClientHellos/s 2,635 plain+flood, 5,861 TLS+flood; TLS rep 0
+  337/s). Root cause, reproduced on the dev VM: the flood closed with FIN, so against the plain server its sockets
+  sat in TIME_WAIT on the flood's own source ports; past about half of them `bind()` took about 3 ms instead of
+  10 us. The generator now closes with a reset and runs on a fixed 11,600/s schedule; card `TB_S3_TLS_COST_2.md`.
+  For information only: medians would have given 0.986x / 1.016x (G1) and 0.947x / 1.016x (G2, unequal floods).
+- R640 run 2 (`TB_S3_TLS_COST_2.md` at `75f2ef7`, approved by Codex and Duet, cody's yes 02:47 UTC; branch
+  `r640-s3-tls-cost-2`, fb92b74): **G1 PASS, G2 PASS**, 28 of 28 reps, no INCOMPLETE reason. G1 TLS vs plain 0.987x
+  throughput (36,883 vs 37,370 ops/s), 1.016x p99 (516 vs 508 us); G2 TLS+flood vs plain+flood 0.948x (35,159 vs
+  37,072 ops/s), 1.016x p99 (524 vs 516 us); throughput CV under 0.7% in every mode. Every flood rep held 11,600
+  connects/s and 5,800 ClientHellos/s in the window, 0 errors; connections the server let complete: about 11,580/s
+  plain, 7,480/s TLS. A newly preregistered experiment (reset-closed fixed-rate flood; only the section 9 limits
+  carried over), never pooled with run 1. G2 covers this 8-address flood's cost only, not admission or DoS
+  resistance in general (the 64+ source limit above stands). The dev VM's flood numbers above stay as recorded.
+- The process tests in TLS mode (13): `tests/tls_suite.sh` (ctest label `tls_suite`, CI job `tls`) starts every
+  `snc_server`, `snc_witness`, `snc_ctl`, `net_bench` and `snc_load` a test runs with a certificate of its role and a
+  name for every peer it dials, and makes the test's own sockets TLS (an operator, a member towards a witness).
+  Where a dialer names a port before anything listens there, the harness cannot know the owner's name, so the pair
+  fixture (`test_health.Pair`) and the control-plane tests name their nodes. Cases that check a plaintext-only rule
+  skip in TLS mode and say so: plaintext refusals (`test_listen_exposure` l2, l4), KEEP on the admin port
+  (`test_health_baseline` kept, emfile_idle), the half-read eviction count under 300 silent connections
+  (`test_health` T11: they never finish a handshake, the acceptor's pool bounds them), and `test_fail_closed` size.
+  Not covered: `test_lab_witness_guard` (`lab.py` starts processes through a shell) and the in-process C++ tests
+  beyond their TLS variants.
+- Found and fixed by the suite: a finished handshake waited for its acceptor's 5 ms poll tick (witness, admin, seed;
+  node links and the client port on their next poll), so every one-shot TLS ask paid up to 5 ms more. `Acceptor::fd()`
+  is now an eventfd the handshake thread rings when a handshake ends; every acceptor loop polls it. An idle witness
+  ask went from 5.7 to 2.4 ms (plain 0.12 ms; `test_tls` checks the fd). `HEALTH`'s `cert_days` moved to the end of
+  the line: inserted mid-line it broke the append-only key order `test_gauges_admin` checks.
+- KNOWN LIMIT, slot-move copy speed in TLS mode. Each copy-ahead `STAGE` (4 objects in `test_s1` health) opens 8
+  one-shot TLS connections in 4 sequential levels:
+  - the driver to the destination;
+  - the destination's `PLACEMENT SYNC` to a witness;
+  - that witness's READ round to all three witnesses, itself included;
+  - its PREPARE round to the same three.
+
+  A one-shot ask costs about 1.1 ms of dialer CPU and 1.3 ms of server CPU. On the dev VM (4 vCPU) the SYNC is
+  10.7 ms in TLS, 2.15 ms plain, and a STAGE is about 24 ms in TLS, 8 ms plain. `test_s1` health (10,000 objects)
+  ends its copy ahead at 56.8-60.9 s of the driver's 60 s deadline on the dev VM, against 20.1 s plain. The test
+  prints the time (`health:` line), and the CI `tls` job echoes it. The deadline and the linearizable read are
+  unchanged; nothing is skipped. The fix under review is `docs/TLS_RESUMPTION_PROPOSAL.md`: session resumption,
+  or kept connections on this path (section 6).
+- Tests: `tests/test_port_auth_client.py` C1 (client and operator over TLS on both shards; no certificate,
+  self-signed, other CA, other cluster, expired, two URIs, member, no ALPN, wrong ALPN and plain TCP get no byte;
+  handshakes off the shard CPUs), C2 (`net_bench` over TLS verifies; without `--tls-dir` it fails), C3 (`net_bench`
+  sends nothing to a server with an operator, client or other-cluster certificate), C4 (TLS pair with client ports:
+  `net_bench --session` survives SIGKILL of the primary, verified, term 1), C5 (new clients under the 8-address
+  flood); `test_tls_write` (a client keeps sending to a slow server that never answers). `test_port_auth` A5
+  drops the `--port` refusal.
+

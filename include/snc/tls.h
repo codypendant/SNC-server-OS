@@ -53,6 +53,17 @@ struct Peer {
   std::string name;
 };
 
+// An eventfd, readable once a handshake it was given to has ended.
+struct Bell {
+  int fd;
+  Bell();
+  ~Bell();
+  Bell(const Bell&) = delete;
+  Bell& operator=(const Bell&) = delete;
+  void ring() const;
+  void clear() const;
+};
+
 class Job {
  public:
   enum State { RUNNING, OK, FAILED, DROPPED };
@@ -70,12 +81,13 @@ class Job {
   int fd_ = -1;
   Peer peer_;
   std::string why_;
+  std::shared_ptr<const Bell> bell_;
 };
 
 // On the handshake thread, within ms; fd must be non-blocking. accept: the
 // peer must hold one of `roles`; connect: the server must be a member of
 // this cluster, named `name` unless it is empty. The Job owns fd until OK.
-std::shared_ptr<Job> accept(int fd, Chan chan, unsigned roles, int ms);
+std::shared_ptr<Job> accept(int fd, Chan chan, unsigned roles, int ms, std::shared_ptr<const Bell> bell = nullptr);
 std::shared_ptr<Job> connect(int fd, Chan chan, const std::string& name, int ms);
 // Ends a job and closes its fd, whatever its state.
 void drop(std::shared_ptr<Job>& job);
@@ -105,12 +117,15 @@ struct Pending {
 std::size_t victim(const std::vector<Pending>& pool, uint32_t new_addr);
 
 // Accepted connections until their handshake ends, each for at most kMs:
-// at most kMaxPending from known addresses and kMaxPending from others, so
-// strangers cannot crowd out configured peers. Plaintext mode hands them
-// on at once.
+// at most kMaxPending from known addresses, so strangers cannot crowd out
+// configured peers, and kMaxStrangers from others, at most kPerSource from
+// any one address, so a few flooding addresses cannot crowd out the rest.
+// Plaintext mode hands them on at once.
 class Acceptor {
  public:
   static constexpr std::size_t kMaxPending = 4;
+  static constexpr std::size_t kMaxStrangers = 64;
+  static constexpr std::size_t kPerSource = 4;
   static constexpr int kMs = 1000;
   struct Ready {
     int fd;
@@ -125,7 +140,8 @@ class Acceptor {
   void add(int fd, uint32_t addr);
   // Handshakes that ended well; failed ones are closed and logged.
   bool take(Ready& out);
-  bool busy() const { return !pool_.empty(); }
+  // Readable when take may have more: poll it with the listener.
+  int fd() const { return bell_->fd; }
 
  private:
   struct P {
@@ -138,6 +154,7 @@ class Acceptor {
   unsigned roles_;
   std::vector<P> pool_;
   std::vector<Ready> ready_;
+  std::shared_ptr<const Bell> bell_ = std::make_shared<const Bell>();
 };
 
 }  // namespace snc::tls

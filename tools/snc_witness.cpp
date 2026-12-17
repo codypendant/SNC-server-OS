@@ -852,7 +852,8 @@ int main(int argc, char** argv) {
   std::thread([lfd] {
     tls::Acceptor acc("witness", tls::Chan::WITNESS, tls::MEMBER | tls::OPERATOR);
     while (true) {
-      if (ha::wait_fd(lfd, POLLIN, acc.busy() ? 5 : 1000)) {
+      pollfd p[2] = {{lfd, POLLIN, 0}, {acc.fd(), POLLIN, 0}};
+      if (::poll(p, 2, 1000) > 0 && p[0].revents) {
         sockaddr_in peer{};
         socklen_t len = sizeof(peer);
         const int fd = ::accept4(lfd, reinterpret_cast<sockaddr*>(&peer), &len, SOCK_CLOEXEC | SOCK_NONBLOCK);

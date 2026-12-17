@@ -92,6 +92,8 @@ struct NodeHistory {
 // Process-wide: one engine per process (snc_server).
 void set_debug_pause(bool on);
 bool debug_paused();
+// Tests only: every catch-up reader stalls in its WAL read, cancelled or not.
+void set_debug_stall_reads(bool on);
 
 // Primary side, one per shard.
 class Sender {
@@ -189,6 +191,7 @@ class Sender {
     std::deque<std::vector<u8>> frames;
     std::size_t bytes = 0;
     bool done = false, ok = true, diverged = false;
+    bool reading = false;  // past the wait for the shard's previous reader
     // Set by stop_disk(): the reader stops producing at its next record
     // (docs/BASELINE_READINESS.md B3). Read without the lock per record.
     std::atomic<bool> cancel{false};
@@ -243,6 +246,9 @@ class Sender {
   std::size_t partial_off_ = 0;
   u64 next_expected_ = 1;  // LSN after the last record queued by on_flush
   std::shared_ptr<DiskRead> disk_;
+  // The last cancelled reader that had begun reading; the next one waits
+  // for it, so a shard has one reader reading at a time.
+  std::shared_ptr<DiskRead> stopping_;
   u64 disk_to_ = 0;
   u64 verify_ack_ = 0;  // the standby's tail, acked once the disk reader has checked it
   std::vector<u8> disk_frame_;
