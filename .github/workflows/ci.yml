@@ -57,6 +57,7 @@ jobs:
                         [(y["wal_undurable"], y["waiters_now"], y["wal_next_lsn"], y["wal_durable_lsn"], y["wal_flushes"], y["wal_active_bytes_now"], y["ckpt_phase"], y["pending_now"], y["emits_now"]) for y in x["shards"]])
           PY
           if [ $(( ${{ matrix.r }} % 2 )) = 0 ]; then for b in 1 2; do (timeout 2700 sh -c 'while :; do :; done' &) ; done; echo burners; fi
+          set +e
           for i in $(seq 24); do
             rm -rf /tmp/q4j
             timeout 300 python3 tests/test_baseline_ha.py build q4_normal --json /tmp/q4j > /tmp/out.txt 2>&1
