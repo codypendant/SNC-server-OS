@@ -19,12 +19,22 @@ adversarial reviewer). cody decides architecture; everything else flows through 
    records nothing.
 6. A new commit on a PR resets its review: the verdict must name the new head.
 7. Exception: a head that changes only by merging main may merge on green CI without a new verdict, if the PR has a comment whose range-diff shows the reviewed commits unchanged. The queue records such a merge as having no exact-head verdict.
+8. Every SNC decision by cody gets adversarial review, including decisions that accept an agent's
+   recommendation. Record the decision and its scope. Fable and Duet each challenge the assumptions,
+   strongest counterexample, alternatives and residual risks, and give their own reasoned verdict.
+   Link each verdict to the decision revision it covers. If the substance changes, revisit the affected
+   conclusions. See [the standing principle](../ENGINEERING_PRINCIPLES.md#adversarial-review-of-owner-decisions-cody-2026-12-16).
+9. Before implementing an architectural decision, require explicit APPROVE verdicts from **both
+   Fable and Duet** on the decision itself. Owner assent, authorship, a merged design document,
+   passing CI and implementation reviews cannot substitute for those verdicts. Keep implementation
+   on HOLD if either approval is missing. Bring unresolved objections back to cody with evidence
+   and options. Existing owner authorization and code review requirements still apply.
 
 ## Awaiting review
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #373 AD-1 fail-closed cluster admission for counter-founded directories (PROPOSED design, docs only; implementation and acceptance need cody) | `7cbed36` | 2026-12-17 | Codex, Duet | Codex HOLD at `4982b9c` and at rev 2 `94afe13` (AD-B3 missing slot); rev 3 `7cbed36` awaiting both (`PR373_Codex_Review.md`) |
+| #373 AD revision 3, owner decision on counter-based directories joining a cluster | `7cbed36` | 2026-12-17 | Fable, Duet | Design merged as `fb4f321`. [Codex design approval and owner direction](https://github.com/codypendant/SNC-server-OS/pull/373#pullrequestreview-6385843188). **Implementation HOLD** pending both adversarial decision approvals and existing prerequisites. Review the production default and migration proposals separately from AD. |
 
 
 ## Recorded verdicts not tied to a queue row
