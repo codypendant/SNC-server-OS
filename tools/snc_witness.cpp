@@ -195,7 +195,7 @@ std::string propose(unsigned group, F change, u64* version = nullptr, bool fresh
 
 // Placement requests (snc_ctl, nodes):
 //   PLACEMENT GET          -> MAP <body> | NONE | NO <why>   (a majority read: may be behind)
-//   PLACEMENT SYNC         -> STATE <version> <body>         (linearizable, docs/MIGRATION.md)
+//   PLACEMENT SYNC [MOVE]  -> STATE <version> <body>         (linearizable, docs/MIGRATION.md; MOVE: a slot move asks)
 //   PLACEMENT INIT <body>  -> OK | NO <why>   (only once; the same body again is OK)
 //   PLACEMENT CAS V <body> -> OK | NO version <current> | NO <why>
 //       the body becomes version V+1 if V is the latest (slot moves; the
@@ -209,8 +209,11 @@ std::string placement(std::istream& in) {
     return v.body.empty() ? "NONE" : "MAP " + v.body;
   }
   if (what == "SYNC") {
+    // "SYNC MOVE": a slot move's read, whose rounds use kept connections.
+    std::string from;
+    in >> from;
     paxos::Value v;
-    if (!px.read_linear(kPlacement, v)) return "NO no quorum";
+    if (!px.read_linear(kPlacement, v, 3000, from == "MOVE")) return "NO no quorum";
     return "STATE " + v.str();
   }
   if (what == "CAS") {
@@ -317,7 +320,8 @@ std::vector<unsigned> watched_groups;  // set before any request is served
 // readiness request (SYNCED, READY) that arrives wait, before its
 // proposal, until DEBUG RELEASE: the deterministic form of a request
 // delayed in this witness's proposal queue. DEBUG HELD reports how many
-// wait now and how many have waited.
+// wait now and how many have waited. DEBUG STALL-PROMISE MS N holds the
+// next N promises MS after they are durable, before the reply (R5 tests).
 bool g_debug = false;
 std::mutex hold_mu;
 std::condition_variable hold_cv;
@@ -378,6 +382,13 @@ std::string debug_verb(std::istream& in) {
     return "OK released " + std::to_string(held_now);
   }
   if (what == "HELD") return "HELD " + std::to_string(held_now) + " " + std::to_string(held_total);
+  if (what == "STALL-PROMISE") {
+    int ms = 0, n = 0;
+    if (!(in >> ms >> n)) return "NO bad request";
+    px.debug_stall_ms.store(ms);
+    px.debug_stalls.store(n);
+    return "OK";
+  }
   if (what == "SKIP-COMMIT") {
     int n = 0;
     in >> n;
@@ -434,17 +445,15 @@ std::string debug_verb(std::istream& in) {
   return "NO bad request";
 }
 
-void serve(int fd, unsigned role) {
-  std::string line, reply = "NO bad request";
-  if (ha::read_line(fd, line, 500)) {
+// One request's reply; false: close without one.
+bool answer(const std::string& line, unsigned role, std::string& reply) {
+  reply = "NO bad request";
+  {
     std::istringstream in(line);
     std::string verb;
     in >> verb;
     // Acceptor messages: members only (5.3). Gated on the verb dispatch uses.
-    if (tls::on() && role != tls::MEMBER && (verb == "PREPARE" || verb == "ACCEPT" || verb == "COMMIT")) {
-      tls::close(fd);
-      return;
-    }
+    if (tls::on() && role != tls::MEMBER && (verb == "PREPARE" || verb == "ACCEPT" || verb == "COMMIT")) return false;
     const ha::Caller tag(::snc::trace::enabled() ? "serve " + ha::verb_of(line) : std::string());  // labels this request's own asks
     if (verb == "DEGRADE" || verb == "NOTREADY" || verb == "SYNCED" || verb == "READY") {
       // VERB uuid term [group] [after=N] (docs/SYNC_READINESS.md 7).
@@ -552,7 +561,51 @@ void serve(int fd, unsigned role) {
       reply = "NO unknown request";
     }
   }
-  ha::write_all(fd, reply + "\n");
+  return true;
+}
+
+// Kept connections in TLS mode (docs/KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md,
+// as the admin port's, docs/CONTROL_CONNECTIONS_DESIGN.md 4.1): "KEEP 1" from
+// a member is answered "OK keep"; then one "K <seq> <line>" at a time, each
+// answered "<seq> <reply>". At most kKeptPerPeer per address; closed when
+// idle kKeepIdleMs, at the age cap, when the peer's chain is no longer
+// valid, or on a malformed request.
+constexpr int kKeepIdleMs = 30000;
+constexpr int kKeptPerPeer = 8;
+std::mutex kept_mu;
+std::map<uint32_t, int> kept_from;
+
+void serve_kept(int fd, unsigned role, uint32_t addr) {
+  const auto until = ha::keep_until(fd);
+  {
+    std::lock_guard<std::mutex> g(kept_mu);
+    if (kept_from[addr] >= kKeptPerPeer || until <= std::chrono::system_clock::now()) {
+      ha::write_all(fd, "NO keep full\n");
+      tls::close(fd);
+      return;
+    }
+    ++kept_from[addr];
+  }
+  std::string line, reply;
+  bool ok = ha::write_all(fd, "OK keep\n");
+  while (ok && ha::read_line(fd, line, kKeepIdleMs) && ha::keep_ok(fd, until, "on the witness port")) {
+    const std::size_t sp = line.find(' ', 2);
+    if (line.compare(0, 2, "K ") != 0 || sp == std::string::npos || sp == 2 ||
+        line.find_first_not_of("0123456789", 2) != sp || !answer(line.substr(sp + 1), role, reply)) {
+      break;
+    }
+    ok = ha::write_all(fd, line.substr(2, sp - 2) + " " + reply + "\n");
+  }
+  tls::close(fd);
+  std::lock_guard<std::mutex> g(kept_mu);
+  if (--kept_from[addr] == 0) kept_from.erase(addr);
+}
+
+void serve(int fd, unsigned role, uint32_t addr) {
+  std::string line, reply = "NO bad request";
+  const bool got = ha::read_line(fd, line, 500);
+  if (got && line == "KEEP 1" && tls::on() && role == tls::MEMBER) return serve_kept(fd, role, addr);
+  if (!got || answer(line, role, reply)) ha::write_all(fd, reply + "\n");
   tls::close(fd);
 }
 
@@ -859,7 +912,7 @@ int main(int argc, char** argv) {
         const int fd = ::accept4(lfd, reinterpret_cast<sockaddr*>(&peer), &len, SOCK_CLOEXEC | SOCK_NONBLOCK);
         if (fd >= 0) acc.add(fd, peer.sin_addr.s_addr);
       }
-      for (tls::Acceptor::Ready r; acc.take(r);) std::thread(serve, r.fd, r.peer.role).detach();
+      for (tls::Acceptor::Ready r; acc.take(r);) std::thread(serve, r.fd, r.peer.role, r.addr).detach();
     }
   }).detach();
   // One watcher per group, each on its own machine: a failover in one

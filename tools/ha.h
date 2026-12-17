@@ -15,6 +15,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <cstdio>
 #include <cstring>
 
 #include <algorithm>
@@ -329,12 +330,38 @@ inline std::string expect(const std::string& host, unsigned port, tls::Chan chan
 // ---- Kept connections (K0) ------------------------------------------------
 //
 // Off with SNC_HA_KEEP=0 in the environment: every request is one-shot.
-inline bool keep_enabled() {
+// In TLS mode only for the slot-move callers that ask for it
+// (docs/KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md).
+inline bool keep_enabled(bool in_tls = false) {
   static const bool on = [] {
     const char* v = std::getenv("SNC_HA_KEEP");
     return v == nullptr || std::strcmp(v, "0") != 0;
   }();
-  return on && !tls::on();
+  return on && (in_tls || !tls::on());
+}
+
+// A kept TLS connection (proposal R1, R2) closes after an hour, or from 30
+// days before the first certificate in the peer's chain expires (the expiry
+// warning); before each request its chain is checked again.
+inline std::chrono::system_clock::time_point keep_until(int fd) {
+  auto until = std::chrono::system_clock::now() + std::chrono::hours(1);
+  if (const long long at = tls::chain_not_after(fd); at != 0) {
+    until = std::min(until, std::chrono::system_clock::from_time_t(at) - std::chrono::hours(24 * 30));
+  }
+  return until;
+}
+// False, with the reason logged, when the kept connection `what` must close.
+inline bool keep_ok(int fd, std::chrono::system_clock::time_point until, const std::string& what) {
+  std::string why;
+  if (std::chrono::system_clock::now() >= until) {
+    why = "age cap";
+  } else if (!tls::chain_valid(fd, &why)) {
+    why = "peer chain invalid: " + why;
+  } else {
+    return true;
+  }
+  std::fprintf(stderr, "snc: kept connection %s closed: %s\n", what.c_str(), why.c_str());
+  return false;
 }
 
 // Verbs the library may resend once, one-shot, after a kept request failed
@@ -354,7 +381,7 @@ inline bool read_only_verb(const std::string& line) {
 inline void close_rst(int fd) {
   linger l{1, 0};
   ::setsockopt(fd, SOL_SOCKET, SO_LINGER, &l, sizeof(l));
-  ::close(fd);
+  tls::close(fd);
 }
 
 // One kept connection to one admin port, for an eligible caller only
@@ -382,7 +409,9 @@ class Conn {
   static constexpr int kRetryMs = 60000;
   static constexpr int kHandshakeMs = 1000;
 
-  Conn(std::string host, unsigned port) : host_(std::move(host)), port_(port) {}
+  // in_tls: also in TLS mode, with the checks of keep_until and keep_ok.
+  Conn(std::string host, unsigned port, bool in_tls = false)
+      : host_(std::move(host)), port_(port), tls_(in_tls) {}
   ~Conn() {
     std::thread t;
     {
@@ -391,7 +420,7 @@ class Conn {
       t = std::move(hs_);
     }
     if (t.joinable()) t.join();
-    if (fd_ >= 0) ::close(fd_);
+    if (fd_ >= 0) tls::close(fd_);
   }
   Conn(const Conn&) = delete;
   Conn& operator=(const Conn&) = delete;
@@ -404,7 +433,7 @@ class Conn {
       std::unique_lock<std::mutex> g(mu_);
       if (fd_ >= 0 && !in_use_) {
         const bool stale = t0 - idle_since_ >= std::chrono::milliseconds(kIdleMs);
-        if (stale || !idle_ok(fd_)) {
+        if (stale || !idle_ok(fd_) || (tls::on() && !keep_ok(fd_, until_, "to port " + std::to_string(port_)))) {
           close_rst(fd_);  // idle too long, or the server closed it (EOF, RST, stray bytes)
           fd_ = -1;
         } else {
@@ -465,7 +494,7 @@ class Conn {
   // connection; the server did support keep-alive, so try again at once).
   void start_handshake(std::unique_lock<std::mutex>& g, bool now_ok = false) {
     (void)g;
-    if (!keep_enabled() || stop_ || handshaking_ || fd_ >= 0) return;
+    if (!keep_enabled(tls_) || stop_ || handshaking_ || fd_ >= 0) return;
     const auto now = std::chrono::steady_clock::now();
     if (!now_ok && now < next_try_) return;
     if (hs_.joinable()) hs_.join();  // finished: handshaking_ is false
@@ -493,7 +522,8 @@ class Conn {
       ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
       std::string got;
       bool any = false;
-      ok = send_by(fd, "KEEP 1\n", left()) && read_reply(fd, got, left(), any) && got == "OK keep";
+      ok = tls_handshake(fd, left()) && send_by(fd, "KEEP 1\n", left()) && read_reply(fd, got, left(), any) &&
+           got == "OK keep";
     }
     trace_ask("KEEP 1", port_, "handshake", ok);  // A2(a): a KEEP is visible in the trace
     std::lock_guard<std::mutex> g(mu_);
@@ -502,10 +532,29 @@ class Conn {
       fd_ = fd;
       used_ = false;
       idle_since_ = std::chrono::steady_clock::now();
+      until_ = keep_until(fd);
       return;
     }
     if (fd >= 0) close_rst(fd);
     next_try_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(kRetryMs);
+  }
+
+  // In TLS mode, as ask_once: only to the member configured at host:port,
+  // and not when its chain is already within the expiry warning.
+  bool tls_handshake(int fd, int timeout_ms) const {
+    if (!tls::on()) return true;
+    in_addr ip{};
+    tls::Chan chan = tls::Chan::ADMIN;
+    std::string name, why;
+    if (::inet_pton(AF_INET, host_.c_str(), &ip) != 1 ||
+        !tls::expected(ip.s_addr, static_cast<uint16_t>(port_), chan, name)) {
+      return false;
+    }
+    if (!tls::handshake(fd, false, chan, 0, name, timeout_ms, nullptr, &why)) {
+      tls::log_refusal("dial", ip.s_addr, why);
+      return false;
+    }
+    return keep_until(fd) > std::chrono::system_clock::now();
   }
 
   int connect_to(int timeout_ms) const {
@@ -535,7 +584,7 @@ class Conn {
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     std::size_t off = 0;
     while (off < s.size()) {
-      const ssize_t r = ::send(fd, s.data() + off, s.size() - off, MSG_NOSIGNAL);
+      const ssize_t r = tls::send(fd, s.data() + off, s.size() - off, MSG_NOSIGNAL);
       if (r < 0 && errno == EINTR) continue;
       if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
         const int left = static_cast<int>(
@@ -545,6 +594,11 @@ class Conn {
       }
       if (r <= 0) return false;
       off += static_cast<std::size_t>(r);
+    }
+    while (tls::pending(fd)) {
+      const int left = static_cast<int>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count());
+      if (tls::flush(fd) < 0 || (tls::pending(fd) && (left <= 0 || !wait_fd(fd, POLLOUT, left)))) return false;
     }
     return true;
   }
@@ -559,7 +613,7 @@ class Conn {
       const int left = static_cast<int>(
           std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count());
       if (left <= 0 || !wait_fd(fd, POLLIN, left)) return false;
-      const ssize_t r = ::recv(fd, buf, sizeof(buf), 0);
+      const ssize_t r = tls::recv(fd, buf, sizeof(buf), 0);
       if (r < 0 && errno == EINTR) continue;
       if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
       if (r <= 0) return false;
@@ -593,6 +647,8 @@ class Conn {
 
   const std::string host_;
   const unsigned port_;
+  const bool tls_;
+  std::chrono::system_clock::time_point until_{};
   std::mutex mu_;
   int fd_ = -1;  // the confirmed connection, while not in use or in use by one request
   bool in_use_ = false, used_ = false, handshaking_ = false, stop_ = false;

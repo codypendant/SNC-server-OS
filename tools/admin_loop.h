@@ -44,8 +44,11 @@
 //     protocol error: the connection closes (kept_proto, which also counts
 //     a kept MOVE line not read by its deadline and a reply holding a
 //     newline). A kept line over kLineMax closes without a reply.
-// Keep off (--no-keep, and always in TLS mode): KEEP is not special, so it
-// goes to the worker as an unknown verb, exactly as on a server from before K0.
+// In TLS mode (docs/KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md R1-R3) also: at
+// most kKeptPerPeer from one address, and before each request the client's
+// chain is checked again and the age cap applied (ha::keep_ok).
+// Keep off (--no-keep): KEEP is not special, so it goes to the worker as an
+// unknown verb, exactly as on a server from before K0.
 //
 // TLS mode (docs/PORT_AUTHENTICATION_DESIGN.md S2): accepted connections
 // handshake on the handshake thread (tls::Acceptor, members and operators)
@@ -87,6 +90,7 @@ inline constexpr int kWriteMs = 5000;
 inline constexpr std::size_t kOutMax = 64;
 inline constexpr int kKeepIdleMs = 30000;  // design 4.3: the client closes at 20 s, first
 inline constexpr std::size_t kKeepIdleCap = 64;
+inline constexpr std::size_t kKeptPerPeer = 8;
 
 struct Counters {
   std::atomic<unsigned long long> queue_depth{0}, queue_hw{0}, busy{0};
@@ -207,7 +211,7 @@ class Loop {
         h_(std::move(h)),
         write_ms_(write_ms),
         out_max_(out_max == 0 ? 1 : out_max),
-        keep_(keep.on && !tls::on()),
+        keep_(keep.on),
         idle_ms_(std::clamp(keep.idle_ms, 1, 3600 * 1000)),
         idle_max_(keep_idle_cap(keep.idle_max)) {
     ::fcntl(lfd_, F_SETFL, ::fcntl(lfd_, F_GETFL) | O_NONBLOCK);
@@ -261,6 +265,7 @@ class Loop {
     int fd;
     u64 accepted_ns;
     std::string buf;
+    uint32_t addr = 0;
   };
   struct Job {
     int fd;
@@ -289,6 +294,8 @@ class Loop {
     u64 last_ns;  // entered IDLE (the idle deadline counts from here)
     u64 line_ns;  // first byte of the request being read
     std::string buf;
+    uint32_t addr = 0;
+    std::chrono::system_clock::time_point until{};  // TLS: ha::keep_until
   };
   struct Back {
     u64 id;
@@ -650,7 +657,7 @@ class Loop {
             half.pop_front();
             c_.evicted.fetch_add(1);
           }
-          half.push_back(Conn{r.fd, now, {}});
+          half.push_back(Conn{r.fd, now, {}, r.addr});
           // Most requests are already in the socket: try at once.
           on_readable(half.back(), now);
           if (half.back().fd < 0) half.pop_back();
@@ -731,6 +738,11 @@ class Loop {
         return;
       }
       if (k.st == KSt::IDLE) {
+        if (tls::on() && !ha::keep_ok(k.fd, k.until, "on the admin port")) {
+          tls::close(k.fd);
+          k.fd = -1;
+          return;
+        }
         k.st = KSt::READING;
         k.line_ns = now;
       }
@@ -844,15 +856,19 @@ class Loop {
       tls::close(fd);
       return;
     }
-    std::size_t live = 0;
-    for (const Kept& k : kept_) live += k.fd >= 0 ? 1 : 0;
-    if (live >= 2 * idle_max_) {
+    std::size_t live = 0, peer = 0;
+    for (const Kept& k : kept_) {
+      live += k.fd >= 0 ? 1 : 0;
+      peer += k.fd >= 0 && k.addr == c.addr ? 1 : 0;
+    }
+    const auto until = ha::keep_until(fd);
+    if (live >= 2 * idle_max_ || (tls::on() && (peer >= kKeptPerPeer || until <= std::chrono::system_clock::now()))) {
       c_.keep_full.fetch_add(1);
       reply(fd, "NO keep full", now);
       return;
     }
     const u64 id = ++next_kid_;
-    kept_.push_back(Kept{fd, id, KSt::SENDING, now, 0, {}});
+    kept_.push_back(Kept{fd, id, KSt::SENDING, now, 0, {}, c.addr, until});
     set_kept();
     c_.keep_ok.fetch_add(1);
     reply(fd, "OK keep", now, id);

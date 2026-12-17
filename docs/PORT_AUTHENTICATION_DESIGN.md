@@ -842,8 +842,25 @@ What S3 adds and where it departs from the text above; the PR carries the test r
   10.7 ms in TLS, 2.15 ms plain, and a STAGE is about 24 ms in TLS, 8 ms plain. `test_s1` health (10,000 objects)
   ends its copy ahead at 56.8-60.9 s of the driver's 60 s deadline on the dev VM, against 20.1 s plain. The test
   prints the time (`health:` line), and the CI `tls` job echoes it. The deadline and the linearizable read are
-  unchanged; nothing is skipped. The fix under review is `docs/TLS_RESUMPTION_PROPOSAL.md`: session resumption,
-  or kept connections on this path (section 6).
+  unchanged; nothing is skipped. Addressed by kept connections on this path (next item).
+- Kept connections on the slot-move path, TLS mode only
+  ([KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md](KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md) rev 4, approved by cody
+  2026-12-17; this changes K0's "keep off in TLS"). Kept: the driver's asks to nodes (`migrate::Driver`), the
+  destination's `PLACEMENT SYNC MOVE` to each witness, and that marked SYNC's READ and PREPARE rounds between
+  witnesses, the witness's own acceptor included. Every other ask, the whole HA path, and ACCEPT and COMMIT stay
+  one-shot. Rules as built:
+  - R1, R2: before each reuse and before dispatching each request read from a kept connection, both ends check
+    every certificate of the verified peer chain (`tls::chain_valid`) and the age cap: one hour, and never past
+    30 days before the chain's first expiry (`ha::keep_until`). They close with `peer chain invalid: ...` or
+    `age cap`. A chain within the expiry warning is never kept.
+  - R3: the dialer runs the same name and member check as a one-shot dial before `KEEP 1`.
+  - R4, R5: any timeout or error closes the connection with RST; a lost reply counts as a missing reply, and
+    `read_linear` is unchanged (a failed round retries on a higher ballot).
+  - R6: at most 8 kept connections per peer address on the admin port and on the witness (`NO keep full`); a
+    refused or failed KEEP falls back to one-shot asks and is retried after 60 s, as in K0.
+  - Tests: `test_tls_keep` (leaf, intermediate: expiry at both ends of one connection, age cap) and
+    `test_kept_move.py` (mark, silent, local, quorum, rotation). Debug hook: `DEBUG STALL-PROMISE MS N` behind
+    `snc_witness --debug 1`.
 - Tests: `tests/test_port_auth_client.py` C1 (client and operator over TLS on both shards; no certificate,
   self-signed, other CA, other cluster, expired, two URIs, member, no ALPN, wrong ALPN and plain TCP get no byte;
   handshakes off the shard CPUs), C2 (`net_bench` over TLS verifies; without `--tls-dir` it fails), C3 (`net_bench`

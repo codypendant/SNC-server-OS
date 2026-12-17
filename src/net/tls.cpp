@@ -25,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <map>
 #include <mutex>
 #include <system_error>
@@ -733,6 +734,33 @@ int close(int fd) {
     g_conns[static_cast<std::size_t>(fd)] = nullptr;
   }
   return ::close(fd);
+}
+
+bool chain_valid(int fd, std::string* why) {
+  Conn* c = conn(fd);
+  if (c == nullptr) return true;
+  STACK_OF(X509)* ch = SSL_get0_verified_chain(c->ssl);
+  std::string w;
+  if (ch == nullptr || sk_X509_num(ch) == 0) w = "no verified peer chain";
+  for (int i = 0; w.empty() && i < sk_X509_num(ch); ++i) {
+    if (expired(sk_X509_value(ch, i), w)) w = (i == 0 ? "the peer certificate " : "a certificate in its chain ") + w;
+  }
+  if (w.empty()) return true;
+  if (why) *why = w;
+  return false;
+}
+
+long long chain_not_after(int fd) {
+  Conn* c = conn(fd);
+  STACK_OF(X509)* ch = c ? SSL_get0_verified_chain(c->ssl) : nullptr;
+  long long first = 0;
+  for (int i = 0; ch != nullptr && i < sk_X509_num(ch); ++i) {
+    tm t{};
+    if (ASN1_TIME_to_tm(X509_get0_notAfter(sk_X509_value(ch, i)), &t) != 1) continue;
+    const long long at = timegm(&t);
+    if (first == 0 || at < first) first = at;
+  }
+  return first;
 }
 
 void log_refusal(const char* where, uint32_t ip_be, const std::string& why) {

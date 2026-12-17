@@ -38,7 +38,9 @@ Labels: **Observed** (source, log or counter), **Inferred**, **Open**.
    - **Only listed requests may be kept** (4.2): the test probe, the migration driver's MOVE steps, the
      engine's periodic placement poll, and the Paxos READ broadcast of the PLACEMENT GET handler that answers
      it. Every other Paxos request stays one-shot, including the READ round that begins every `propose` and
-     `read_linear`.
+     `read_linear`. Exception, in TLS mode only ([KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md](KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md),
+     rules R1-R6): a slot move's destination marks its PLACEMENT SYNC (`PLACEMENT SYNC MOVE`), and that SYNC's
+     READ and PREPARE rounds are kept.
    - **Opt-in keep-alive**, negotiated per connection by an explicit handshake that old servers refuse quickly
      and harmlessly, and that never runs on a request's path.
    - **One request at a time**, each tagged with a sequence number that its reply echoes.
@@ -56,8 +58,8 @@ Labels: **Observed** (source, log or counter), **Inferred**, **Open**.
    eligible product callers (HEALTH and the HA path excluded), K3 the measurement. Each is its own PR, stopped
    for review.
 6. **What it does not reduce.** Witness health polls (about 10 × G connections a second per witness host)
-   and every Paxos write stay one-shot, so in a deployment with many groups they may remain the largest
-   steady source. Changing that needs its own evidence-based proposal.
+   and every Paxos write stay one-shot (except the PREPARE of a marked SYNC, item 4), so in a deployment with
+   many groups they may remain the largest steady source. Changing that needs its own evidence-based proposal.
 
 ## 1. Scope
 
@@ -185,7 +187,13 @@ quarter" of the connections. It made 81%.
   - the READ broadcast that the witness's PLACEMENT GET handler makes through `read_latest`. `propose` and
     `read_linear` also begin with `read_latest` (`paxos.h`), so the choice cannot sit in `read_latest`
     itself: it is a `pooled` parameter on `read_latest`, false by default, that only the PLACEMENT GET
-    handler sets. Every READ inside `propose` and `read_linear`, on every machine, stays one-shot.
+    handler sets. Every READ inside `propose` and `read_linear`, on every machine, stays one-shot, except in a
+    marked SYNC (next item).
+  - in TLS mode only, under rules R1-R6 of
+    [KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md](KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md): the MOVE handler's
+    PLACEMENT SYNC, sent as `PLACEMENT SYNC MOVE`, and, for a SYNC so marked, the witness's READ and PREPARE
+    rounds of `read_linear` (`kept` parameters on `read_linear`, `read_latest` and `broadcast`). Its ACCEPT and
+    COMMIT, and every unmarked SYNC (start barrier, promotion), stay one-shot.
 - **Pool and lanes.** The pool is keyed by (host, port, lane). The lanes are control, move and probe, so a
   short request never shares a connection with a long one.
   - Each key holds a small free list, filled only by background handshakes and capped at 4.
@@ -274,7 +282,8 @@ quarter" of the connections. It made 81%.
   deadlines, and K2 does not touch them:
   - the witness watcher: HEALTH with its STATUS fallback, STATUS to the standby, PROMOTE (`watch`);
   - every Paxos request of `propose` and `read_linear` on every machine (their opening READ round, PREPARE,
-    ACCEPT and COMMIT), to peers and to self.
+    ACCEPT and COMMIT), to peers and to self. The one exception, a slot move's marked SYNC (4.2), is not on
+    this path: the start barrier's and a promotion's SYNC are unmarked.
     That covers the `ha/<group>` decisions of `watch`, readiness and start, and the `placement` and `leases`
     writes;
   - `snc_server`'s readiness requests (`ask_witness`: DEGRADE, NOTREADY, READY, SYNCED);
