@@ -38,7 +38,7 @@ srv = subprocess.Popen([f"{build}/snc_server", "--shards", "2", "--cpus", "0,1",
 stop = threading.Event(); fl = []
 try:
     lx.wait(lambda: port in lx.listening() and port + 1 in lx.listening(), "client ports")
-    srcs = {"none": [], "multi": list(range(2, 10)), "single": [2]}[mode]
+    srcs = {"none": [], "multi": list(range(2, 10)), "single": [2]}.get(mode) or list(range(2, 2 + int(mode[1:])))  # nN = N sources
     if srcs:
         fl = [threading.Thread(target=flood, args=([port, port + 1], stop, srcs)) for _ in range(2)]
         for f in fl: f.start()

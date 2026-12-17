@@ -1,0 +1,9 @@
+Build: PR #357 head bdf5409b (round 1 fixes d3d3760 + R640 card), Release, OpenSSL 3.5.10, 4 vCPU container.
+Same probe as at 85783cc9; mode nN = flood from N source addresses 127.0.0.2.. (both client ports, 2 threads); 20 s each.
+TLS,   flood from 8 addresses:    attempts=26   ok=26
+TLS,   flood from 24 addresses:   attempts=24   ok=24
+TLS,   flood from 32 addresses:   attempts=22   ok=22
+TLS,   flood from 64 addresses:   attempts=1275 ok=4
+TLS,   flood from 64 addresses:   attempts=1375 ok=3   (second run)
+TLS,   flood from 128 addresses:  attempts=1224 ok=2
+plain, flood from 64 addresses:   attempts=27   ok=27
