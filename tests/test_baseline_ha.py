@@ -412,7 +412,13 @@ def gauge_sums(g):
         "shard_durable_lsn": [int(g.get(f"s{s}.wal_durable_lsn", 0)) for s in range(n)],
         "skew_ms": round((max(pub) - min(pub)) / 1e6, 1) if n and min(pub) > 0 else None,
         "consistent": n > 0 and all(g.get(f"s{s}.consistent") == "1" for s in range(n)),
+        # Failure evidence for undurable_bounded: where the records came from.
+        "shards": [{k: int(g.get(f"s{s}.{k}", 0)) for k in SHARD_KEYS} for s in range(n)],
     }
+
+
+SHARD_KEYS = ("published_ns", "waiters_now", "wal_undurable", "wal_next_lsn", "wal_durable_lsn", "wal_flushes",
+              "wal_active_bytes_now", "ckpt_phase", "pending_now", "emits_now")
 
 
 # drain_rule, preregistered for q4 (docs/handoff/PR72_S1_Review.txt 9).
@@ -656,6 +662,11 @@ def scenario_q4(work, delay):
         out["drain"]["skew_ms_max"] = max((r["skew_ms"] or 0) for r in tail) if tail else None
         out["drain"]["end_sample_waiters"] = end["waiters"]
         out["drain"]["end_sample_undurable"] = end["wal_undurable"]
+        # Every tail sample, per shard: undurable records beyond waiting answers are records no client
+        # waits on; LSN and flush deltas between samples show what was appended and synced.
+        out["drain"]["series"] = [
+            {"t": t, "skew_ms": r["skew_ms"], "undurable": r["undurable"], "waiters": r["waiters"],
+             "shards": r["shards"]} for t, r in sampler.gauges if t >= t_end - DRAIN_WINDOW_S and r["consistent"]]
         blocked = [r for t, r in sampler.gauges if t_stop + 0.3 <= t <= (t_grant or t_end) and r["consistent"]]
         if len(blocked) >= DRAIN_MIN_SAMPLES:
             out["while_blocked_drain"] = drain_rule(blocked, window)
