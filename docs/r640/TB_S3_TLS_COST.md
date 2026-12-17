@@ -37,8 +37,10 @@ flood generator, the handshake thread and the client shared 4 CPUs. Here every p
   output directory not empty, a binary linking libssl dynamically or not OpenSSL 3.5.10, the CPUs in use not distinct
   cores (`lscpu -e`, no SMT siblings) of one NUMA node, any sample in a measured window with a shard thread off its
   CPU, the handshake thread (`snc-tls`, by TID) allowed or running outside 10 and 12, a net_bench thread off its CPUs,
-  fewer than 3 samples in a window, a flood not covering the window, or the two flood modes' median attempts/s more
-  than 25% apart or under 1000/s. The runner then exits 3 and lists the reasons.
+  fewer than 3 samples in a window, any sample in a window without the server's, net_bench's and the runner's
+  threads, a runner thread off CPU 8, a flood worker dead, failed or without new connects and ClientHellos in any
+  sample interval of the window, a rep that errs or times out (net_bench is killed and reaped first), or the two
+  flood modes' median in-window attempts/s more than 25% apart or under 1000/s. The runner then exits 3 and lists the reasons.
 - Scope: the flood comes from 8 addresses, so with at most 4 handshakes per address it holds at most 32 of the 64
   stranger slots: the flood does not exhaust the pool, and G2 measures cost, not admission. A flood from 64 or more addresses fills it and locks out
   new clients (Duet, PR #357 round 1); that limit is recorded in design section 19 and not measured here.
@@ -97,9 +99,10 @@ anything (and show the last 30 lines of `/srv/snc-data/s3-tls-cost.openssl.log` 
 
 ## 4. Run (Claude Code)
 ```bash
+APPROVED=<the full SHA from cody's paste line>
 cd "$(git rev-parse --show-toplevel)"; mkdir /srv/snc-data/s3-tls-cost
 OPENSSL35=$HOME/openssl-3.5.10/bin/openssl taskset -c 8 python3 bench/tls_cost.py build-s3 /srv/snc-data/s3-tls-cost.out \
-  --reps 7 --seconds 10 --flood --server-cpus 2,4 --server-mask 2,4,10,12 --bench-cpu 6 \
+  --approved "$APPROVED" --reps 7 --seconds 10 --flood --server-cpus 2,4 --server-mask 2,4,10,12 --bench-cpu 6 \
   --data-root /srv/snc-data/s3-tls-cost > /srv/snc-data/s3-tls-cost.run.log 2>&1; echo "runner exit $?"
 grep -c '"rep"' /srv/snc-data/s3-tls-cost.run.log; grep VERDICT /srv/snc-data/s3-tls-cost.run.log || echo "INCOMPLETE"
 ```
@@ -109,11 +112,12 @@ Expect `runner exit 0`, 28 rep lines and a `VERDICT` line. `runner exit 3` means
 ## 5. Push the results (Claude Code)
 ```bash
 cd "$(git rev-parse --show-toplevel)"; R=bench/results/r640-s3-tls-cost; mkdir -p "$R"
-cp /srv/snc-data/s3-tls-cost.run.log /srv/snc-data/s3-tls-cost.host.txt /srv/snc-data/s3-tls-cost.idle.txt \
-  /srv/snc-data/s3-tls-cost.sudo.txt /srv/snc-data/s3-tls-cost.commit.txt "$R"/
+for f in run.log host.txt idle.txt sudo.txt commit.txt; do
+  cp "/srv/snc-data/s3-tls-cost.$f" "$R"/ || echo "INCOMPLETE: no s3-tls-cost.$f" | tee -a "$R/INCOMPLETE"; done
 cp -r /srv/snc-data/s3-tls-cost.out/logs "$R"/ 2>/dev/null
 cp /srv/snc-data/s3-tls-cost.out/tls_cost.json "$R"/ 2>/dev/null || echo "INCOMPLETE: no tls_cost.json" | tee "$R/INCOMPLETE"
-grep -q '^VERDICT {"tls": "[PF]' "$R/s3-tls-cost.run.log" || grep -A20 '^INCOMPLETE' "$R/s3-tls-cost.run.log" | tee -a "$R/INCOMPLETE"
+grep -q '^VERDICT {"tls": "[PF]' "$R/s3-tls-cost.run.log" \
+  || { echo "INCOMPLETE: no PASS/FAIL verdict"; grep -A40 '^INCOMPLETE' "$R/s3-tls-cost.run.log"; } | tee -a "$R/INCOMPLETE"
 tail -n 40 /srv/snc-data/s3-tls-cost.openssl.log > "$R/openssl.tail.txt"; lscpu > "$R/lscpu.txt"
 git checkout -b r640-s3-tls-cost && git add "$R" && git commit -q -m "R640 S3-TLS: TLS cost on the client port, with and without a handshake flood" \
   && git push -u origin r640-s3-tls-cost && echo "PUSHED"
