@@ -1307,7 +1307,8 @@ void x26_not_bound() {
     sleep_ms(200);
     LinkProxy& p0 = net.px(0, static_cast<u16>(1 + m0));
     p0.set(LinkProxy::HOLD, LinkProxy::PASS);  // items on member m0's wire, never delivered
-    sleep_ms(50);
+    const u64 pushed = entry(A, 1, m0).out.pushed;
+    wait_until([&] { return entry(A, 1, m0).out.pushed > pushed; }, "an item held on member m0's wire");
     p0.refuse(true);
     p0.cut();
     const auto t0 = Clock::now();
