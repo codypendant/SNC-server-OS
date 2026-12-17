@@ -590,7 +590,8 @@ Decided by cody on 2026-11-04.
   AFR-R-39: an oversized history file was read whole before its size check; history, lease_authority
   and superblock reads now refuse a file above the format's size unread (test_afr_r33 T17, #360 merged).
   AFR-R-46: recovery no longer reads a WAL stream it cannot list, or a newest segment it cannot open, as
-  empty (test_afr_r33 T18, for review).
+  empty (test_afr_r33 T18, #367 merged). AFR-R-47: a noncanonical segment name could alias a live segment, which
+  checkpoint reclaim then deleted; only canonical names and `spare.tmp` are accepted now (T19, T20, for review).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).

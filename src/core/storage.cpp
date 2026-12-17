@@ -205,9 +205,20 @@ std::vector<u16> list_streams(const std::string& d) {
 std::vector<u64> list_segments(const std::string& d, u16 stream, bool* failed) {
   std::vector<u64> out;
   for (const auto& n : list_dir(stream_dir(d, stream), false, failed)) {
-    if (n.size() == 20 && n.substr(16) == ".wal") {
-      out.push_back(std::strtoull(n.substr(0, 16).c_str(), nullptr, 16));
+    if (n == "spare.tmp") continue;
+    u64 lsn = 0;
+    bool ok = n.size() == 20 && n.compare(16, 4, ".wal") == 0;
+    for (std::size_t i = 0; i < 16 && ok; ++i) {
+      const char c = n[i];
+      ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+      lsn = lsn << 4 | static_cast<u64>(c <= '9' ? c - '0' : c - 'a' + 10);
     }
+    if (!ok) {  // a name read loosely could alias a live segment, which reclaim then deletes (AFR-R-47)
+      if (!failed) storage_fatal("unknown entry in WAL stream directory " + stream_dir(d, stream) + ": " + n);
+      *failed = true;
+      return {};
+    }
+    out.push_back(lsn);
   }
   std::sort(out.begin(), out.end());
   return out;
