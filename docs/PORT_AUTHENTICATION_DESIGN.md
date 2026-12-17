@@ -816,11 +816,26 @@ What S3 adds and where it departs from the text above; the PR carries the test r
   plain, 7,480/s TLS. A newly preregistered experiment (reset-closed fixed-rate flood; only the section 9 limits
   carried over), never pooled with run 1. G2 covers this 8-address flood's cost only, not admission or DoS
   resistance in general (the 64+ source limit above stands). The dev VM's flood numbers above stay as recorded.
-- Not covered by S3: the whole suite in TLS mode (13). The in-process tests run one identity per process, so a
-  test that is both client and server cannot run in TLS mode, and the process tests start their binaries without
-  TLS arguments; TLS variants cover replication, AFR-R-33, `test_tls` and the `test_port_auth*` profiles.
-  UNRESOLVED here; a stacked PR runs the process tests through one launcher that gives every process its
-  certificate and peer names.
+- The process tests in TLS mode (13): `tests/tls_suite.sh` (ctest label `tls_suite`, CI job `tls`) starts every
+  `snc_server`, `snc_witness`, `snc_ctl`, `net_bench` and `snc_load` a test runs with a certificate of its role and a
+  name for every peer it dials, and makes the test's own sockets TLS (an operator, a member towards a witness).
+  Where a dialer names a port before anything listens there, the harness cannot know the owner's name, so the pair
+  fixture (`test_health.Pair`) and the control-plane tests name their nodes. Cases that check a plaintext-only rule
+  skip in TLS mode and say so: plaintext refusals (`test_listen_exposure` l2, l4), KEEP on the admin port
+  (`test_health_baseline` kept, emfile_idle), the half-read eviction count under 300 silent connections
+  (`test_health` T11: they never finish a handshake, the acceptor's pool bounds them), and `test_fail_closed` size.
+  Not covered: `test_lab_witness_guard` (`lab.py` starts processes through a shell) and the in-process C++ tests
+  beyond their TLS variants.
+- Found and fixed by the suite: a finished handshake waited for its acceptor's 5 ms poll tick (witness, admin, seed;
+  node links and the client port on their next poll), so every one-shot TLS ask paid up to 5 ms more. `Acceptor::fd()`
+  is now an eventfd the handshake thread rings when a handshake ends; every acceptor loop polls it. An idle witness
+  ask went from 5.7 to 2.4 ms (plain 0.12 ms; `test_tls` checks the fd). `HEALTH`'s `cert_days` moved to the end of
+  the line: inserted mid-line it broke the append-only key order `test_gauges_admin` checks.
+- OPEN, measured on the dev VM: what remains of a one-shot TLS ask is handshake CPU, about 1.1 ms in the dialer and
+  1.3 ms in the server (OpenSSL 3.5.10, P-256 certificates, 300 sequential asks to an idle witness). Paths that ask
+  per step pay it several times per step: a slot move's copy ahead does a linearizable placement read (node to
+  witness, then two Paxos rounds) per `STAGE`, about 16 ms in TLS mode, so `test_s1` health (10,000 objects, 4 per
+  request) takes about 55 s of its driver's 60 s deadline and fails under load.
 - Tests: `tests/test_port_auth_client.py` C1 (client and operator over TLS on both shards; no certificate,
   self-signed, other CA, other cluster, expired, two URIs, member, no ALPN, wrong ALPN and plain TCP get no byte;
   handshakes off the shard CPUs), C2 (`net_bench` over TLS verifies; without `--tls-dir` it fails), C3 (`net_bench`

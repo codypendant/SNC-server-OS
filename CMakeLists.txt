@@ -210,11 +210,13 @@ if(PYTHON3)
                        test_baseline_move test_baseline_ha test_ready_order PROPERTIES LABELS slow)
   # The process tests CI runs again with every snc binary in TLS mode:
   # SNC_TEST_TLS=1 and tests/tls_suite on PYTHONPATH (tests/tls_suite.sh).
+  # Not test_lab_witness_guard: bench/lab/lab.py starts its processes through
+  # a shell, which the launcher does not reach.
   set_property(TEST test_witness test_async_failover test_lease_witness test_afr_r33_proc test_control test_health
                test_health_baseline test_gauges_admin test_ckpt_cli test_default_shards test_cluster_shards
                test_listen_exposure test_startup_errors test_fail_closed test_s1 test_baseline_retry test_sync_readiness
                test_baseline_move test_xnode_proc test_baseline_ha test_ready_order test_ckpt_failover test_paxos_ballots
-               test_witness_hardening test_lab_witness_guard test_index_wire test_system_objects test_net_bench_rate
+               test_witness_hardening test_index_wire test_system_objects test_net_bench_rate
                test_net_bench_verify APPEND PROPERTY LABELS tls_suite)
 endif()
 
