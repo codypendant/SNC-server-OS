@@ -693,6 +693,8 @@ class Engine {
   // Tests only: every replication sender in this process stops shipping
   // (on) or resumes (off). See repl::set_debug_pause.
   static void debug_pause_replication(bool on);
+  // Tests only: every catch-up reader's WAL read stalls (cancelled or not).
+  static void debug_stall_catchup_reads(bool on);
   // Tests only: shard `shard` starts no WAL flush while on, so its appends
   // stay in the active buffer and its waiters wait (docs/S1_ADMISSION.md 6).
   static void debug_hold_wal(u16 shard, bool on);

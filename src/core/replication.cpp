@@ -26,9 +26,11 @@ namespace snc::repl {
 
 namespace {
 std::atomic<bool> g_debug_pause{false};
+std::atomic<bool> g_debug_stall_reads{false};
 }  // namespace
 
 void set_debug_pause(bool on) { g_debug_pause.store(on); }
+void set_debug_stall_reads(bool on) { g_debug_stall_reads.store(on); }
 bool debug_paused() { return g_debug_pause.load(std::memory_order_relaxed); }
 
 namespace {
@@ -131,8 +133,8 @@ void Sender::start_disk(u64 from, u64 to, u32 verify_crc) {
   auto d = std::make_shared<DiskRead>();
   disk_ = d;
   disk_to_ = to;
-  std::thread([d, dir = cfg_.data_dir, shard = cfg_.shard, uuid = cfg_.uuid, from, to, verify_crc,
-               cpus = cfg_.reader_cpus] {
+  std::thread([d, prev = stopping_, dir = cfg_.data_dir, shard = cfg_.shard, uuid = cfg_.uuid, from, to,
+               verify_crc, cpus = cfg_.reader_cpus]() mutable {
     // Not on the shard's core, which this thread inherited, and behind
     // the shards wherever it runs: on the process's own CPUs, never on
     // CPUs outside them (docs/CPU_PLACEMENT_R1.md D1).
@@ -141,15 +143,30 @@ void Sender::start_disk(u64 from, u64 to, u32 verify_crc) {
                    shard, std::strerror(errno));
     }
     ::setpriority(PRIO_PROCESS, static_cast<id_t>(::gettid()), 10);
-    g_readers_live.fetch_add(1, std::memory_order_relaxed);
     g_started.fetch_add(1, std::memory_order_relaxed);
+    auto cancelled = [&] { return d->cancel.load(std::memory_order_relaxed); };
+    if (prev) {
+      std::unique_lock<std::mutex> g(prev->mu);
+      prev->cv.wait(g, [&] { return prev->done || cancelled(); });
+    }
+    prev.reset();
+    {
+      std::lock_guard<std::mutex> g(d->mu);
+      if (cancelled()) {
+        d->ok = false;
+        d->done = true;
+        d->cv.notify_all();
+        return;
+      }
+      d->reading = true;
+    }
+    g_readers_live.fetch_add(1, std::memory_order_relaxed);
     std::vector<u8> f;
     u64 first = 0, last = 0;
     bool checking = verify_crc != 0, bad = false;
     // Cancellation means stop producing (docs/BASELINE_READINESS.md B3):
     // once stop_disk() has run, this reader reads, allocates and queues
-    // nothing more. Its queued frames go with the last reference to d.
-    auto cancelled = [&] { return d->cancel.load(std::memory_order_relaxed); };
+    // nothing more.
     auto push = [&] {
       if (f.empty()) return true;
       RecordsHeader h{static_cast<u32>(f.size() - sizeof(RecordsHeader)), 0, first, last};
@@ -184,17 +201,21 @@ void Sender::start_disk(u64 from, u64 to, u32 verify_crc) {
       std::memcpy(&flags, rec + offsetof(WalRecord, flags), 2);
       if (f.size() >= kDiskFrame && !(flags & kRecGroupNext)) return push();
       return true;
-    }, cancelled);
+    }, [&] {
+      while (g_debug_stall_reads.load(std::memory_order_relaxed)) {  // a stalled read
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      return cancelled();
+    });
     if (!bad && !cancelled()) push();
     if (cancelled()) g_stopped_on_cancel.fetch_add(1, std::memory_order_relaxed);
     std::vector<u8>().swap(f);
-    {
-      std::lock_guard<std::mutex> g(d->mu);
-      d->ok = ok && !bad;
-      d->diverged = bad;
-      d->done = true;
-    }
     g_readers_live.fetch_sub(1, std::memory_order_relaxed);
+    std::lock_guard<std::mutex> g(d->mu);
+    d->ok = ok && !bad;
+    d->diverged = bad;
+    d->done = true;
+    d->cv.notify_all();
   }).detach();
 }
 
@@ -203,6 +224,15 @@ void Sender::stop_disk() {
     std::lock_guard<std::mutex> g(disk_->mu);
     disk_->cancel.store(true, std::memory_order_relaxed);
     disk_->cv.notify_all();
+    queued_sub(disk_->bytes);
+    disk_->bytes = 0;
+    disk_->frames.clear();
+    if (disk_->reading && !disk_->done) stopping_ = disk_;
+  }
+  if (stopping_ && stopping_ != disk_) {
+    // Wakes a reader of disk_ still waiting for it.
+    std::lock_guard<std::mutex> g(stopping_->mu);
+    stopping_->cv.notify_all();
   }
   disk_.reset();
   disk_frame_.clear();

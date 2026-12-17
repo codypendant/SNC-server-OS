@@ -34,7 +34,9 @@ u8* aligned_block(std::size_t bytes) {
   return static_cast<u8*>(p);
 }
 
-bool read_file(const std::string& path, std::vector<u8>& out, std::size_t max = SIZE_MAX) {
+// With stop, reads 1 MiB at a time and gives up once stop() is true.
+bool read_file(const std::string& path, std::vector<u8>& out, std::size_t max = SIZE_MAX,
+               const std::function<bool()>& stop = nullptr) {
   int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
   if (fd < 0) return false;
   struct stat st;
@@ -49,8 +51,13 @@ bool read_file(const std::string& path, std::vector<u8>& out, std::size_t max = 
   }
   out.resize(static_cast<std::size_t>(st.st_size));
   std::size_t got = 0;
+  const std::size_t step = stop ? std::size_t{1} << 20 : out.size();
   while (got < out.size()) {
-    ssize_t n = ::pread(fd, out.data() + got, out.size() - got, static_cast<off_t>(got));
+    if (stop && stop()) {
+      ::close(fd);
+      return false;
+    }
+    ssize_t n = ::pread(fd, out.data() + got, std::min(step, out.size() - got), static_cast<off_t>(got));
     if (n <= 0) {
       if (n < 0 && errno == EINTR) continue;
       ::close(fd);
@@ -593,8 +600,7 @@ bool read_stream_range(const std::string& d, u16 stream, u64 from_lsn, u64 to_ls
   for (std::size_t si = 0; si < segs.size() && next < to_lsn; ++si) {
     if (si + 1 < segs.size() && segs[si + 1] <= next) continue;  // all before `next`
     if (segs[si] > next) return false;  // the segment holding `next` is gone
-    if (stopped()) return false;
-    if (!read_file(segment_path(d, stream, segs[si]), buf)) return false;  // deleted meanwhile
+    if (!read_file(segment_path(d, stream, segs[si]), buf, SIZE_MAX, stopped)) return false;  // or deleted
     FileHeader h{};
     if (buf.size() < kBlock) return false;
     std::memcpy(&h, buf.data(), sizeof(h));

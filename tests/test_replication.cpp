@@ -627,6 +627,73 @@ void test_reader_placement() {
   rm_rf(pd + " " + sd);
 }
 
+// 3c. A cancelled catch-up reader stalled inside its WAL read while the
+// standby reconnects again and again: each shard still has one reader
+// reading (docs/BASELINE_READINESS.md B3), and catch-up completes once the
+// read returns.
+void test_stalled_reader() {
+  std::string pd = temp_dir("p"), sd = temp_dir("s");
+  int go[2], ready[2];
+  CHECK_EQ(::pipe(go), 0);
+  CHECK_EQ(::pipe(ready), 0);
+  constexpr int kRestarts = 3;
+  pid_t pid = ::fork();
+  CHECK(pid >= 0);
+  if (pid == 0) {
+    ::close(go[1]);
+    ::close(ready[0]);
+    Engine::Config c = primary_config(pd, true, /*sync=*/false, 0);
+    c.replica_retain_bytes = 64u << 10;
+    Engine eng(c);
+    eng.start();
+    auto ids = create_accounts(eng, 200);
+    auto dep = create_accounts(eng, 64);
+    workload(eng, ids, dep, 2000, 1, [](const ExecResult&) {});
+    if (!eng.wait_emits()) _exit(8);
+    Engine::debug_stall_catchup_reads(true);
+    auto wait_gauge = [](auto pred) {
+      for (int i = 0; i < 20000; ++i) {
+        if (pred(repl_disk_gauges())) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      return false;
+    };
+    char b = 1;
+    for (int r = 0; r <= kRestarts; ++r) {
+      const u64 started = repl_disk_gauges().started;
+      if (::write(ready[1], &b, 1) != 1) _exit(3);
+      if (::read(go[0], &b, 1) != 1) _exit(3);  // the standby is (re)started
+      if (!wait_gauge([&](const ReplDiskGauges& g) { return g.started >= started + kShards; })) _exit(21);
+      if (r == 0 && !wait_gauge([](const ReplDiskGauges& g) { return g.readers_live == kShards; })) _exit(22);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const ReplDiskGauges g = repl_disk_gauges();
+    std::printf("stalled reader: %llu readers live after %d reconnects (%llu started)\n",
+                (unsigned long long)g.readers_live, kRestarts, (unsigned long long)g.started);
+    if (g.readers_live > kShards) _exit(23);
+    Engine::debug_stall_catchup_reads(false);
+    wait_replicated(eng);
+    if (!wait_gauge([](const ReplDiskGauges& g) { return g.readers_live == 0 && g.queued_bytes == 0; })) _exit(24);
+    eng.stop();
+    _exit(0);
+  }
+  ::close(go[0]);
+  ::close(ready[1]);
+  char b;
+  pid_t sb = -1;
+  for (int r = 0; r <= kRestarts; ++r) {
+    CHECK_EQ(::read(ready[0], &b, 1), 1);
+    if (sb > 0) stop_child(sb);
+    sb = start_standby(sd, r == 0);
+    CHECK_EQ(::write(go[1], &b, 1), 1);
+  }
+  wait_ok(pid);
+  stop_child(sb);
+  auto a = log_of(pd), s = log_of(sd);
+  for (u16 i = 0; i < kShards; ++i) CHECK(same_log(a[i], s[i]));
+  rm_rf(pd + " " + sd);
+}
+
 // 4. A standby down while its primary writes and checkpoints past what
 // memory holds catches up from the primary's WAL files when it returns.
 void test_outage() {
@@ -1545,6 +1612,7 @@ int main() {
   test_late(Late::SEED);
   test_late(Late::SLOW);
   test_reader_placement();
+  test_stalled_reader();
   test_outage();
   test_diverged();
   test_promote();
