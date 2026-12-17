@@ -29,6 +29,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #385 queue record: PRs 380 and 381 merged before a Codex verdict (docs only) | `a9e95e4` | 2026-12-17 | Codex | Codex FINDINGS at `abdcca2`, addressed in `a9e95e4`; Duet APPROVE at `a9e95e4` (`investigations/duet/review-r41-r45-fixes` `8bb1e44`). **Codex: verdict at `a9e95e4` needed** (`PR385_Codex_Review.md`) |
 | #392 test_afr_r33 T21: a cancel inside a segment read stops within 1 MiB (test only; Duet's D1 on #387) | `bd662f0` | 2026-12-17 | Codex | Duet APPROVE at `bd662f0` (D1 closed; mutant M2 fails T21) (`investigations/duet/review-r41-r45-fixes` `6ca6bfe`). **Codex: verdict at `bd662f0` needed** |
 | #394 test_baseline_ha q4: keep per-shard gauge series of the drain tail (test only: per-sample undurable series in the failure evidence) | `cb5827d` | 2026-12-17 | Codex, Duet | Awaiting both |
+| #398 test_sync_readiness authority_id: print witness output and `snc_ctl` stderr on failure (test only) | `88ab936` | 2026-12-17 | Codex, Duet | Awaiting both |
 
 
 ## Recorded verdicts not tied to a queue row
