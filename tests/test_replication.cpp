@@ -1004,10 +1004,14 @@ void test_degrade(u32 idle_ms) {
     auto ids = create_accounts(eng, 8);
     double first = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     if (first < 0.3) _exit(10);  // the first acks waited for the timeout
+    u64 waits = 0;
+    for (u16 s = 0; s < kShards; ++s) waits += eng.stats(s).repl_waits;
+    if (waits == 0) _exit(13);
     t0 = std::chrono::steady_clock::now();
     create_accounts(eng, 64);
     double after = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    if (after > 0.2) _exit(11);  // and later ones do not
+    for (u16 s = 0; s < kShards; ++s) waits -= eng.stats(s).repl_waits;
+    if (waits != 0) _exit(11);  // and later ones do not
     for (u16 s = 0; s < kShards; ++s) {
       if (!eng.stats(s).repl_degraded) _exit(12);
     }
