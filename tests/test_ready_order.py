@@ -244,8 +244,14 @@ def c3_two_failovers(pr):
     res = {}
     b = sr.Bench(pr, 60)
     time.sleep(2)
-    assert all(r == "OK" for r in debug_all(pr, "HOLD"))  # only READY waits; the term-0 one is on record
-    sr.first_failover(pr, res)
+
+    # Held after the first failover, not before: a standby stalling under the
+    # load makes the primary record NOT READY at term 0, and the term-0 READY
+    # that follows would then be held for good.
+    def hold():
+        assert all(r == "OK" for r in debug_all(pr, "HOLD"))  # only READY waits
+
+    sr.first_failover(pr, res, before_rejoin=hold)
     sr.rejoined(pr)
     assert wait_until(lambda: held_total(pr) >= 1, 60), pr.nodes[1].lines[-10:]
     grant_alone(pr, 1, 0)
