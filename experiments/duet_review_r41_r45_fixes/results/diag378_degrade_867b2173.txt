@@ -1,0 +1,1020 @@
+plain DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.317 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.317 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.317 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.317 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.002 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.304 after 0.002 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.304 after 0.002 shard 2 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+plain DIAG idle 0 first 0.304 after 0.002 shard 3 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 0 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 1 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 0 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+tls DIAG idle 0 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 3 seg_opens 0 degraded 1 hist 64us:1 128us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.000 shard 0 flushes 1 seg_opens 0 degraded 1 hist 64us:1
+plain DIAG idle 200 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 3 seg_opens 0 degraded 1 hist 128us:2 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 3 seg_opens 0 degraded 1 hist 64us:1 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 32us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 32us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.305 after 0.002 shard 0 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 0 first 0.305 after 0.002 shard 1 flushes 3 seg_opens 0 degraded 1 hist 256us:3
+plain DIAG idle 0 first 0.305 after 0.002 shard 2 flushes 3 seg_opens 0 degraded 1 hist 256us:2 512us:1
+plain DIAG idle 0 first 0.305 after 0.002 shard 3 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.308 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.308 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.308 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.308 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.004 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.004 shard 1 flushes 2 seg_opens 0 degraded 1 hist 512us:1 2048us:1
+tls DIAG idle 200 first 0.304 after 0.004 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.004 shard 3 flushes 2 seg_opens 0 degraded 1 hist 512us:1 1024us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.002 shard 0 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+plain DIAG idle 200 first 0.304 after 0.002 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.304 after 0.002 shard 2 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+plain DIAG idle 200 first 0.304 after 0.002 shard 3 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.002 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.305 after 0.002 shard 1 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+plain DIAG idle 0 first 0.305 after 0.002 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.305 after 0.002 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.307 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.307 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.307 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.307 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.003 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 2048us:1
+plain DIAG idle 0 first 0.304 after 0.003 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 2048us:1
+plain DIAG idle 0 first 0.304 after 0.003 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 2048us:1
+plain DIAG idle 0 first 0.304 after 0.003 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 2048us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.306 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.302 after 0.001 shard 0 flushes 3 seg_opens 0 degraded 1 hist 64us:1 128us:2
+plain DIAG idle 200 first 0.302 after 0.001 shard 1 flushes 1 seg_opens 0 degraded 1 hist 128us:1
+plain DIAG idle 200 first 0.302 after 0.001 shard 2 flushes 3 seg_opens 0 degraded 1 hist 64us:2 128us:1
+plain DIAG idle 200 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.001 shard 1 flushes 3 seg_opens 0 degraded 1 hist 32us:1 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.001 shard 2 flushes 3 seg_opens 0 degraded 1 hist 64us:1 128us:2
+tls DIAG idle 0 first 0.302 after 0.001 shard 3 flushes 3 seg_opens 0 degraded 1 hist 128us:3
+tls DIAG idle 200 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+tls DIAG idle 200 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 32us:1 128us:1
+tls DIAG idle 200 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.302 after 0.000 shard 0 flushes 1 seg_opens 0 degraded 1 hist 64us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.302 after 0.000 shard 2 flushes 1 seg_opens 0 degraded 1 hist 128us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.000 shard 1 flushes 3 seg_opens 0 degraded 1 hist 32us:1 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 0 flushes 1 seg_opens 0 degraded 1 hist 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.000 shard 2 flushes 1 seg_opens 0 degraded 1 hist 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 32us:1 128us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+plain DIAG idle 200 first 0.302 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+tls DIAG idle 0 first 0.302 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.302 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+plain DIAG idle 200 first 0.302 after 0.001 shard 0 flushes 1 seg_opens 0 degraded 1 hist 128us:1
+plain DIAG idle 200 first 0.302 after 0.001 shard 1 flushes 1 seg_opens 0 degraded 1 hist 64us:1
+plain DIAG idle 200 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 32us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 0 flushes 1 seg_opens 0 degraded 1 hist 64us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+tls DIAG idle 0 first 0.302 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 32us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+plain DIAG idle 0 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+plain DIAG idle 200 first 0.302 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+plain DIAG idle 200 first 0.302 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.302 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+plain DIAG idle 0 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 32us:1 64us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 0 flushes 1 seg_opens 0 degraded 1 hist 64us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+plain DIAG idle 200 first 0.302 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.317 after 0.192 shard 0 flushes 2 seg_opens 0 degraded 1 hist 32768us:1 131072us:1
+plain DIAG idle 0 first 0.317 after 0.192 shard 1 flushes 2 seg_opens 0 degraded 1 hist 32768us:1 131072us:1
+plain DIAG idle 0 first 0.317 after 0.192 shard 2 flushes 2 seg_opens 0 degraded 1 hist 16384us:1 131072us:1
+plain DIAG idle 0 first 0.317 after 0.192 shard 3 flushes 1 seg_opens 0 degraded 1 hist 131072us:1
+plain DIAG idle 200 first 0.325 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.325 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.325 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.325 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.305 after 0.036 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.305 after 0.036 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 32768us:1
+tls DIAG idle 200 first 0.305 after 0.036 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 32768us:1
+tls DIAG idle 200 first 0.305 after 0.036 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.335 after 0.034 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.335 after 0.034 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.335 after 0.034 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 32768us:1
+plain DIAG idle 0 first 0.335 after 0.034 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.317 after 0.022 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 4096us:1
+tls DIAG idle 0 first 0.317 after 0.022 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 16384us:1
+tls DIAG idle 0 first 0.317 after 0.022 shard 2 flushes 2 seg_opens 0 degraded 1 hist 512us:1 4096us:1
+tls DIAG idle 0 first 0.317 after 0.022 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.317 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+tls DIAG idle 200 first 0.317 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.317 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.317 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 0 first 0.460 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.460 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.460 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.460 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 1 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 200 first 0.306 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.306 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.325 after 0.207 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 131072us:1
+tls DIAG idle 0 first 0.325 after 0.207 shard 1 flushes 2 seg_opens 0 degraded 1 hist 512us:2
+tls DIAG idle 0 first 0.325 after 0.207 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.325 after 0.207 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.316 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.316 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.316 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.316 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.305 after 0.055 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 32768us:1
+plain DIAG idle 200 first 0.305 after 0.055 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.305 after 0.055 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.305 after 0.055 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 32768us:1
+tls DIAG idle 0 first 0.322 after 0.055 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 8192us:1
+tls DIAG idle 0 first 0.322 after 0.055 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 32768us:1
+tls DIAG idle 0 first 0.322 after 0.055 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 8192us:1
+tls DIAG idle 0 first 0.322 after 0.055 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 8192us:1
+tls DIAG idle 200 first 0.305 after 0.002 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 1024us:1
+tls DIAG idle 200 first 0.305 after 0.002 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.305 after 0.002 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.305 after 0.002 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.335 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.335 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.335 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.335 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.031 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.031 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.031 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.031 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 16384us:1
+tls DIAG idle 0 first 0.305 after 0.055 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 32768us:1
+tls DIAG idle 0 first 0.305 after 0.055 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 32768us:1
+tls DIAG idle 0 first 0.305 after 0.055 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 32768us:1
+tls DIAG idle 0 first 0.305 after 0.055 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 32768us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.020 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 1024us:1
+plain DIAG idle 0 first 0.304 after 0.020 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.020 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 16384us:1
+plain DIAG idle 0 first 0.304 after 0.020 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 1024us:1
+plain DIAG idle 200 first 0.392 after 0.007 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.392 after 0.007 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 4096us:1
+plain DIAG idle 200 first 0.392 after 0.007 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 4096us:1
+plain DIAG idle 200 first 0.392 after 0.007 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 0 first 0.304 after 0.147 shard 0 flushes 2 seg_opens 0 degraded 1 hist 512us:1 131072us:1
+tls DIAG idle 0 first 0.304 after 0.147 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.147 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.147 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 131072us:1
+tls DIAG idle 200 first 0.818 after 0.012 shard 0 flushes 2 seg_opens 0 degraded 1 hist 1024us:1 8192us:1
+tls DIAG idle 200 first 0.818 after 0.012 shard 1 flushes 2 seg_opens 0 degraded 1 hist 1024us:1 8192us:1
+tls DIAG idle 200 first 0.818 after 0.012 shard 2 flushes 2 seg_opens 0 degraded 1 hist 1024us:1 8192us:1
+tls DIAG idle 200 first 0.818 after 0.012 shard 3 flushes 2 seg_opens 0 degraded 1 hist 1024us:1 8192us:1
+plain DIAG idle 0 first 0.312 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.312 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.312 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.312 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.305 after 0.113 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 8192us:1
+tls DIAG idle 0 first 0.305 after 0.113 shard 1 flushes 2 seg_opens 0 degraded 1 hist 1024us:1 65536us:1
+tls DIAG idle 0 first 0.305 after 0.113 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 8192us:1
+tls DIAG idle 0 first 0.305 after 0.113 shard 3 flushes 2 seg_opens 0 degraded 1 hist 8192us:1 65536us:1
+tls DIAG idle 200 first 0.493 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.493 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.493 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.493 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.515 after 0.092 shard 0 flushes 2 seg_opens 0 degraded 1 hist 4096us:1 16384us:1
+plain DIAG idle 0 first 0.515 after 0.092 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 16384us:1
+plain DIAG idle 0 first 0.515 after 0.092 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 16384us:1
+plain DIAG idle 0 first 0.515 after 0.092 shard 3 flushes 2 seg_opens 0 degraded 1 hist 16384us:1 65536us:1
+plain DIAG idle 200 first 0.318 after 0.002 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.318 after 0.002 shard 1 flushes 1 seg_opens 0 degraded 1 hist 512us:1
+plain DIAG idle 200 first 0.318 after 0.002 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.318 after 0.002 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 1024us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.452 after 0.015 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 2048us:1
+tls DIAG idle 200 first 0.452 after 0.015 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.452 after 0.015 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+tls DIAG idle 200 first 0.452 after 0.015 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:1 8192us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 0 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 1 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 2 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 200 first 0.305 after 0.001 shard 3 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 512us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 1 seg_opens 0 degraded 1 hist 128us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 1 seg_opens 0 degraded 1 hist 128us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:1 512us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 0 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 1 flushes 1 seg_opens 0 degraded 1 hist 256us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.305 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 0 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+tls DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 256us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 3 seg_opens 0 degraded 1 hist 32us:1 64us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 3 seg_opens 0 degraded 1 hist 64us:1 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.000 shard 3 flushes 3 seg_opens 0 degraded 1 hist 32us:1 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+tls DIAG idle 0 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 0 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.302 after 0.001 shard 3 flushes 3 seg_opens 0 degraded 1 hist 64us:2 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.302 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+tls DIAG idle 0 first 0.302 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.302 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 32us:1 128us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 256us:1
+plain DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 32us:1 128us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 0 flushes 1 seg_opens 0 degraded 1 hist 64us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 1 flushes 1 seg_opens 0 degraded 1 hist 128us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 2 flushes 1 seg_opens 0 degraded 1 hist 128us:1
+plain DIAG idle 200 first 0.302 after 0.000 shard 3 flushes 1 seg_opens 0 degraded 1 hist 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.302 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.302 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.302 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.302 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.000 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.000 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.303 after 0.000 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.303 after 0.000 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 0 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+plain DIAG idle 0 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 0 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 32us:1 128us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+plain DIAG idle 200 first 0.304 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+plain DIAG idle 200 first 0.304 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.302 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 0 first 0.302 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 0 first 0.302 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 0 flushes 2 seg_opens 0 degraded 1 hist 128us:1 256us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 1 flushes 2 seg_opens 0 degraded 1 hist 64us:1 128us:1
+tls DIAG idle 200 first 0.303 after 0.001 shard 2 flushes 2 seg_opens 0 degraded 1 hist 128us:2
+tls DIAG idle 200 first 0.303 after 0.001 shard 3 flushes 2 seg_opens 0 degraded 1 hist 128us:2
