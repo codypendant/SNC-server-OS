@@ -24,9 +24,10 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #368 test_xnode X19: hold the blocked primary in the links until A reconnects (test only, plus the tests-only hook `NodeLinks::debug_hold_leave`) | `0d7aa42` | 2026-12-17 | Codex, Duet | Awaiting review; root cause and 3/64 -> 0/80 stress in the PR |
-| #369 test_xnode X26: cut only once an item is held on the wire (test only) | `1088c27` | 2026-12-17 | Codex, Duet | Awaiting review; reproduces the CI log of run 49924842115 deterministically |
-| #371 move the last four port pickers to tests/ports.py; spans over 16 ports as whole blocks (test only) | `75f1566` | 2026-12-17 | Codex, Duet | Awaiting review |
+| #368 test_xnode X19: hold the blocked primary in the links until A reconnects (test only, plus the tests-only hook `NodeLinks::debug_hold_leave`) | `0d7aa42` | 2026-12-17 | Codex, Duet | APPROVE by Codex and Duet at `0d7aa42` (`PR368_Codex_Review.md`; Duet `e8cd49b`) |
+| #369 test_xnode X26: cut only once an item is held on the wire (test only) | `1088c27` | 2026-12-17 | Codex, Duet | APPROVE by Codex and Duet at `1088c27` (`PR369_Codex_Review.md`; Duet `e8cd49b`) |
+| #371 move the last four port pickers to tests/ports.py; spans over 16 ports as whole blocks (test only) | `b9e041e` | 2026-12-17 | Codex, Duet | Codex HOLD at `75f1566`; APPROVE by Codex and Duet at `b9e041e` (`PR371_Codex_Review.md`; Duet `e8cd49b`) |
+| #373 AD-1 fail-closed cluster admission for counter-founded directories (PROPOSED design, docs only; implementation and acceptance need cody) | `94afe13` | 2026-12-17 | Codex, Duet | Rev 2 for Codex HOLD AD-B1..B3 at `4982b9c` (`PR373_Codex_Review.md`); awaiting both |
 
 
 ## Recorded verdicts not tied to a queue row
