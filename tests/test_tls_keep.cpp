@@ -1,7 +1,11 @@
-// Kept TLS connections' certificate checks (docs/KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md
-// R1, R2) at both ends of one connection: a certificate in the peer chain
-// expires while the connection stays open. MODE leaf: the leaf expires;
-// MODE intermediate: an intermediate CA does while the leaf stays valid.
+// Kept TLS connections (docs/KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md). MODE leaf,
+// intermediate (R1, R2): a certificate in the peer chain expires while one
+// connection stays open, checked at both ends: the leaf, or an intermediate CA
+// while the leaf stays valid. MODE conn: ha::Conn in TLS mode against a
+// scripted server: a cold request makes one dial, not two (R3); send and reply
+// share one deadline; an unparsed request's reply closes the link (R4).
+#include <arpa/inet.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -10,11 +14,14 @@
 #include <openssl/pem.h>
 #include <openssl/x509v3.h>
 
+#include <atomic>
 #include <chrono>
+#include <functional>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "../tools/ha.h"
 #include "snc/tls.h"
@@ -62,14 +69,113 @@ static void write(const std::string& path, X509* a, X509* b = nullptr) {
   std::fclose(f);
 }
 
+
+// A TLS server on loopback running script(fd, n) on its n-th connection,
+// counting connections open at once.
+struct Server {
+  int lfd = -1;
+  uint16_t port = 0;
+  std::atomic<int> open{0}, peak{0}, total{0};
+  std::thread t;
+  std::vector<std::thread> conns;
+  explicit Server(std::function<void(int, int)> script) {
+    lfd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(::bind(lfd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0 && ::listen(lfd, 16) == 0);
+    socklen_t len = sizeof(a);
+    ::getsockname(lfd, reinterpret_cast<sockaddr*>(&a), &len);
+    port = ntohs(a.sin_port);
+    CHECK(tls::expect(htonl(INADDR_LOOPBACK), port, tls::Chan::WITNESS, "").empty());
+    t = std::thread([this, script] {
+      for (;;) {
+        const int fd = ::accept4(lfd, nullptr, nullptr, SOCK_CLOEXEC);
+        if (fd < 0) return;
+        const int n = ++total;
+        peak.store(std::max(peak.load(), ++open));
+        conns.emplace_back([this, fd, n, script] {
+          if (tls::handshake(fd, true, tls::Chan::WITNESS, tls::MEMBER, "", 2000, nullptr, nullptr)) script(fd, n);
+          tls::close(fd);
+          --open;
+        });
+      }
+    });
+  }
+  ~Server() {
+    ::shutdown(lfd, SHUT_RDWR);
+    ::close(lfd);
+    t.join();
+    for (auto& c : conns) c.join();
+  }
+};
+
+// Answers KEEP 1 and then n requests "K s x" with "s <reply(x)>".
+void kept(int fd, int n, const std::function<std::string(const std::string&)>& reply) {
+  std::string line;
+  if (!ha::read_line(fd, line, 2000) || line != "KEEP 1" || !ha::write_all(fd, "OK keep\n")) return;
+  for (int i = 0; i < n && ha::read_line(fd, line, 3000); ++i) {
+    const auto sp = line.find(' ', 2);
+    ha::write_all(fd, line.substr(2, sp - 2) + " " + reply(line.substr(sp + 1)) + "\n");
+  }
+}
+
+void conn_tests() {
+  using clk = std::chrono::steady_clock;
+  std::string r;
+  {  // R3: a cold request's only dial is the KEEP one; later ones reuse it.
+    Server s([](int fd, int) { kept(fd, 3, [](const std::string& x) { return x + "-ok"; }); });
+    ha::Conn c("127.0.0.1", s.port, true);
+    CHECK(c.ask("PING", r, 2000) && r == "PING-ok" && c.kept());
+    CHECK(c.ask("PING", r, 2000) && r == "PING-ok");
+    CHECK(s.total == 1 && s.peak == 1);
+  }
+  {  // R3, refused: one-shot after the refusal, never two dials at once.
+    Server s([](int fd, int n) {
+      std::string line;
+      if (!ha::read_line(fd, line, 2000)) return;
+      ha::write_all(fd, n == 1 ? "NO keep full\n" : line + "-oneshot\n");
+    });
+    ha::Conn c("127.0.0.1", s.port, true);
+    CHECK(c.ask("PING", r, 2000) && r == "PING-oneshot" && !c.kept());
+    CHECK(c.ask("PING", r, 2000) && r == "PING-oneshot");  // no KEEP retry within 60 s
+    CHECK(s.total == 3 && s.peak == 1);
+  }
+  {  // One deadline: a send held 300 ms, then a reply 300 ms later, fails a 500 ms request.
+    Server s([](int fd, int) {
+      std::string line;
+      if (!ha::read_line(fd, line, 2000) || !ha::write_all(fd, "OK keep\n")) return;
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      if (!ha::read_line(fd, line, 3000)) return;
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+      ha::write_all(fd, line.substr(2, line.find(' ', 2) - 2) + " late\n");
+    });
+    ha::Conn c("127.0.0.1", s.port, true);
+    const auto t0 = clk::now();
+    CHECK(!c.ask("PUT " + std::string(32u << 20, 'x'), r, 500));
+    CHECK(clk::now() - t0 < std::chrono::milliseconds(560));
+    CHECK(!c.kept());
+  }
+  {  // R4: an unparsed request is answered, then the link is closed.
+    Server s([](int fd, int n) {
+      kept(fd, 1, [n](const std::string& x) { return n == 1 ? std::string("NO bad request") : x + "-ok"; });
+    });
+    ha::Conn c("127.0.0.1", s.port, true);
+    CHECK(c.ask("BAD", r, 2000) && r == "NO bad request" && !c.kept());
+    CHECK(c.ask("PING", r, 2000) && r == "PING-ok" && c.kept());
+    CHECK(s.total == 2);
+  }
+}
+
 int main(int argc, char** argv) {
   CHECK(argc == 2);
-  const bool leaf = std::string(argv[1]) == "leaf";
+  const std::string mode = argv[1];
+  const bool leaf = mode == "leaf", conn = mode == "conn";
   char tmpl[] = "/tmp/snc-tlskeep.XXXXXX";
   const std::string dir = ::mkdtemp(tmpl);
   EVP_PKEY *rk = key(), *ik = key(), *lk = key();
   X509* root = cert(rk, "root", nullptr, nullptr, 86400L * 3650, true, nullptr);
-  X509* mid = cert(ik, "mid", root, rk, leaf ? 86400L * 3650 : 3, true, nullptr);
+  X509* mid = cert(ik, "mid", root, rk, leaf || conn ? 86400L * 3650 : 3, true, nullptr);
   X509* me = cert(lk, "node", mid, ik, leaf ? 3 : 86400L * 365, false, "URI:snc://lab/member/node");
   write(dir + "/ca.pem", root, mid);
   write(dir + "/cert.pem", me);
@@ -78,6 +184,13 @@ int main(int argc, char** argv) {
   std::fclose(f);
   ::chmod((dir + "/key.pem").c_str(), 0600);
   CHECK(tls::init(dir, "lab", tls::MEMBER).empty());
+  for (const char* n : {"/ca.pem", "/cert.pem", "/key.pem"}) ::unlink((dir + n).c_str());
+  ::rmdir(dir.c_str());
+  if (conn) {
+    conn_tests();
+    std::printf("test_tls_keep conn: ok\n");
+    return 0;
+  }
 
   int sv[2];
   CHECK(::socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
@@ -111,7 +224,5 @@ int main(int argc, char** argv) {
   CHECK(tls::chain_valid(sv[0], nullptr) && tls::chain_not_after(sv[0]) == 0);
   ::close(sv[0]);
   ::close(sv[1]);
-  for (const char* n : {"/ca.pem", "/cert.pem", "/key.pem"}) ::unlink((dir + n).c_str());
-  ::rmdir(dir.c_str());
   std::printf("test_tls_keep %s: ok\n", argv[1]);
 }

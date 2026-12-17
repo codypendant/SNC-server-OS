@@ -392,10 +392,13 @@ inline void close_rst(int fd) {
 //     handshake; only later requests use the result. A failed handshake
 //     (old server, --no-keep, NO busy, timeout) is retried at most once per
 //     60 s, and nothing prefixed is ever sent to a server that did not
-//     answer "OK keep" on that connection.
+//     answer "OK keep" on that connection. In TLS mode (proposal R3) the
+//     handshake is instead the request's own dial, on its deadline, so a
+//     request never has two dials open; refused, the request goes one-shot.
 //   - One request at a time: a caller that finds it in use goes one-shot.
-//   - A request is "K <seq> <line>"; the reply must be "<seq> <reply>" with
-//     nothing after it. On timeout, short reply, EOF, error, a wrong
+//   - A request is "K <seq> <line>", sent and answered by one deadline; the
+//     reply must be "<seq> <reply>" with nothing after it. A reply saying the
+//     server could not parse the request is returned, then the link closed. On timeout, short reply, EOF, error, a wrong
 //     sequence number or stray bytes, the connection is closed with RST and
 //     never reused, and the request returns false: false means "unknown",
 //     never "not executed".
@@ -442,33 +445,52 @@ class Conn {
           in_use_ = true;
         }
       }
-      if (fd < 0) {
-        start_handshake(g);
+      if (fd < 0 && tls_ && keep_enabled(true) && !in_use_ && !stop_ && t0 >= next_try_) {
+        // TLS (proposal R3): the KEEP dial is this request's only dial, on
+        // its deadline, so no request makes two dials at once.
+        in_use_ = true;
         g.unlock();
-        return ha::ask(host_, port_, line, reply, timeout_ms);
+        std::chrono::system_clock::time_point until{};
+        const int nfd = dial_keep(left(t0, timeout_ms), until);
+        g.lock();
+        if (nfd >= 0) {
+          fd = fd_ = nfd;
+          until_ = until;
+          used_ = false;
+        } else {
+          in_use_ = false;
+          next_try_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(kRetryMs);
+        }
+      }
+      if (fd < 0) {
+        if (!tls_) start_handshake(g);
+        g.unlock();
+        const int l = left(t0, timeout_ms);
+        return l > 0 && ha::ask(host_, port_, line, reply, l);
       }
     }
     bool any_byte = false;
-    const bool ok = request(fd, line, reply, timeout_ms, any_byte);
+    const bool ok = request(fd, line, reply, t0 + std::chrono::milliseconds(timeout_ms), any_byte);
+    // A request the server could not parse: answered, but never reuse the link (R4).
+    const bool keep = ok && reply != "NO bad request" && reply != "NO unknown request";
     trace_ask(line, port_, "kept", ok);
     {
       std::unique_lock<std::mutex> g(mu_);
       in_use_ = false;
-      if (ok) {
+      if (keep) {
         used_ = true;
         idle_since_ = std::chrono::steady_clock::now();
       } else {
         close_rst(fd_);
         fd_ = -1;
-        start_handshake(g, /*now_ok=*/true);
+        if (tls_) next_try_ = std::chrono::steady_clock::now();
+        else if (!ok) start_handshake(g, /*now_ok=*/true);
       }
     }
     if (ok) return true;
     if (reused && !any_byte && read_only_verb(line)) {
-      const int left = timeout_ms - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                         std::chrono::steady_clock::now() - t0)
-                                                         .count());
-      if (left > 0) return ha::ask(host_, port_, line, reply, left);
+      const int l = left(t0, timeout_ms);
+      if (l > 0) return ha::ask(host_, port_, line, reply, l);
     }
     return false;
   }
@@ -509,34 +531,46 @@ class Conn {
   // One kHandshakeMs budget for the connect, the send and the reply
   // together, so a silent server holds the destructor at most that long.
   void handshake() {
-    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(kHandshakeMs);
-    const auto left = [&] {
-      return std::max(1, static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                              end - std::chrono::steady_clock::now())
-                                              .count()));
-    };
-    int fd = connect_to(kHandshakeMs);
+    std::chrono::system_clock::time_point until{};
+    const int fd = dial_keep(kHandshakeMs, until);
+    std::lock_guard<std::mutex> g(mu_);
+    handshaking_ = false;
+    if (fd >= 0 && !stop_) {
+      fd_ = fd;
+      used_ = false;
+      idle_since_ = std::chrono::steady_clock::now();
+      until_ = until;
+      return;
+    }
+    if (fd >= 0) close_rst(fd);
+    next_try_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(kRetryMs);
+  }
+
+  static int left(std::chrono::steady_clock::time_point t0, int timeout_ms) {
+    return timeout_ms - static_cast<int>(
+                            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
+                                .count());
+  }
+
+  // Connect, TLS, "KEEP 1" -> "OK keep", all within ms: the fd, or -1.
+  int dial_keep(int ms, std::chrono::system_clock::time_point& until) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto l = [&] { return std::max(1, left(t0, ms)); };
+    int fd = ms > 0 ? connect_to(ms) : -1;
     bool ok = false;
     if (fd >= 0) {
       int one = 1;
       ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
       std::string got;
       bool any = false;
-      ok = tls_handshake(fd, left()) && send_by(fd, "KEEP 1\n", left()) && read_reply(fd, got, left(), any) &&
+      ok = tls_handshake(fd, l()) && send_by(fd, "KEEP 1\n", l()) && read_reply(fd, got, l(), any) &&
            got == "OK keep";
     }
     trace_ask("KEEP 1", port_, "handshake", ok);  // A2(a): a KEEP is visible in the trace
-    std::lock_guard<std::mutex> g(mu_);
-    handshaking_ = false;
-    if (ok && !stop_) {
-      fd_ = fd;
-      used_ = false;
-      idle_since_ = std::chrono::steady_clock::now();
-      until_ = keep_until(fd);
-      return;
-    }
-    if (fd >= 0) close_rst(fd);
-    next_try_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(kRetryMs);
+    if (!ok && fd >= 0) close_rst(fd);
+    if (!ok) return -1;
+    until = keep_until(fd);
+    return fd;
   }
 
   // In TLS mode, as ask_once: only to the member configured at host:port,
@@ -629,15 +663,20 @@ class Conn {
     return false;
   }
 
-  // One request on the kept connection fd: send bounded by timeout_ms,
-  // then the reply within timeout_ms of the send's end (design 4.2).
-  bool request(int fd, const std::string& line, std::string& reply, int timeout_ms, bool& any) {
+  // One request on the kept connection fd: send and reply by one deadline.
+  bool request(int fd, const std::string& line, std::string& reply, std::chrono::steady_clock::time_point end,
+               bool& any) {
+    const auto l = [&] {
+      return static_cast<int>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count());
+    };
     const std::string seq = std::to_string(++seq_);
-    const unsigned uto = static_cast<unsigned>(std::max(1, timeout_ms));
+    if (l() <= 0) return false;
+    const unsigned uto = static_cast<unsigned>(l());
     ::setsockopt(fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &uto, sizeof(uto));
-    if (!send_by(fd, "K " + seq + " " + line + "\n", timeout_ms)) return false;
+    if (!send_by(fd, "K " + seq + " " + line + "\n", l())) return false;
     std::string got;
-    if (!read_reply(fd, got, timeout_ms, any)) return false;
+    if (l() <= 0 || !read_reply(fd, got, l(), any)) return false;
     if (got.size() < seq.size() + 1 || got.compare(0, seq.size(), seq) != 0 || got[seq.size()] != ' ') {
       return false;  // not this request's reply
     }

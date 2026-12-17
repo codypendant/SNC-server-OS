@@ -128,6 +128,7 @@ target_link_libraries(test_tls_keep PRIVATE snc_tls OpenSSL::SSL Threads::Thread
 target_include_directories(test_tls_keep PRIVATE ${CMAKE_SOURCE_DIR}/include ${CMAKE_SOURCE_DIR}/tools)
 add_test(NAME test_tls_keep_leaf COMMAND test_tls_keep leaf)
 add_test(NAME test_tls_keep_intermediate COMMAND test_tls_keep intermediate)
+add_test(NAME test_tls_keep_conn COMMAND test_tls_keep conn)
 find_program(PYTHON3 python3)
 if(PYTHON3)
   add_test(NAME test_ports COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_ports.py)
