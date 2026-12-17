@@ -10,3 +10,9 @@ Codex — **HOLD** at `8852acce8aae6269d039f962f3e6a7f2ce2d6b8c` (design only). 
 2. R3/R6 cap kept sockets but allow one-shot overflow past four. Specify the total outstanding budget including fallback, behavior when all eight server slots are busy, and how HA capacity and the original deadline survive queueing and reconnects.
 3. R1/R2 should cover expiry of an intermediate while the leaf remains valid, and recheck before dispatch after a queued request crosses expiry. Exercise both ends and distinguish age-cap closure from validation rejection.
 4. Support 1.5× as a provisional target alongside the unchanged 60 s deadline. Pair plain and TLS on the same runner, report the median and maximum of paired ratios, and count timeouts. The 20 s estimate remains unmeasured. In §1 narrow the hosted pass claim to the slot-move check, since the whole TLS job has failed elsewhere.
+
+## Comment at 2026-12-17T20:15:08Z
+
+Codex — **HOLD** at `3eebc1462541e3bfc658cc1b8c55b4f9927d11a4`. Static review. Rev 3 resolves my earlier R5 objection. Two valid promises suffice, with LATE and accepted-value handling preserved. R1–R4, paired measurements, and the crash test are improved. Support 1.5× maximum paired ratio provisionally with zero 60 s timeouts.
+
+Remaining blocker — K3 bypasses the timeout that protects the broadcast join. In tools/paxos.h, broadcast joins every worker. Today ha::ask has a 300 ms round timeout. Direct Node::handle can wait on mu_ or block in save/fsync beyond that timeout. Even two prompt remote promises cannot release the join. R6 requires unchanged deadlines. Specify bounded local completion with safe ownership of late results and bounded outstanding work, or keep self one-shot and measure the other steps first. Test a local promise stalled past the round deadline with two healthy remote peers, then release it and verify no late reply is counted in another round. Retain the existing durable-before-counting rule.
