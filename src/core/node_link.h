@@ -205,6 +205,8 @@ class NodeLinks {
   // already queued still drain). 0: off (no instance has incarnation 0).
   static std::atomic<u64> debug_blocked_incarnation;
   static std::atomic<u64> debug_full_incarnation;
+  // Tests only (X19): a blocked shard stays in the links past T_block.
+  static std::atomic<bool> debug_hold_leave;
 
   // Opens the listener; call on the shard's thread.
   NodeLinks(const ClusterMap& map, u16 group, u16 shard, const Options& opt);

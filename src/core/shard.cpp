@@ -950,6 +950,11 @@ void Shard::release_waiters() {
       }
     }
   }
+  if (repl_hold_ && !waiters_.empty() && waiters_.front().lsn > repl_held_lsn_ &&
+      lsn_local_durable(waiters_.front().lsn)) {
+    repl_held_lsn_ = waiters_.front().lsn;
+    ++repl_waits_;
+  }
 }
 
 bool Shard::poll() {
@@ -2185,7 +2190,7 @@ bool Shard::poll_blocked() {
   if (xnode_blocked_since_ == 0) xnode_blocked_since_ = now;
   if (links_) {
     links_->set_blocked(true);
-    if (now - xnode_blocked_since_ >= xnode_.block_ns) {
+    if (now - xnode_blocked_since_ >= xnode_.block_ns && !NodeLinks::debug_hold_leave.load(std::memory_order_relaxed)) {
       std::fprintf(stderr, "snc: shard %u: blocked for T_block (no standby acknowledging), leaving the node links\n",
                    id_);
       leave_links();
@@ -2973,6 +2978,7 @@ ShardStats Shard::stats() const {
     s.repl_live = sender_->live();
     s.repl_degraded = repl_degraded_;
     s.repl_blocked = repl_blocked_;
+    s.repl_waits = repl_waits_;
     s.repl_lost = sender_->lost();
     s.repl_acked_lsn = sender_->acked_lsn();
     s.repl_bytes = sender_->stats().bytes_sent;

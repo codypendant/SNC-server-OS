@@ -1307,15 +1307,16 @@ void x26_not_bound() {
     sleep_ms(200);
     LinkProxy& p0 = net.px(0, static_cast<u16>(1 + m0));
     p0.set(LinkProxy::HOLD, LinkProxy::PASS);  // items on member m0's wire, never delivered
-    sleep_ms(50);
+    const u64 pushed = entry(A, 1, m0).out.pushed;
+    wait_until([&] { return entry(A, 1, m0).out.pushed > pushed; }, "an item held on member m0's wire");
     p0.refuse(true);
     p0.cut();
-    const auto t0 = Clock::now();
     wait_until([&] { return bound_to(A, 1, m1); }, "failed over to the other member");
     ab.stop();
     wait_until([&] { return quarantined(A, 1, m0); }, "the first member quarantined", 10);
-    after = since(t0);
     const EntryView v = entry(A, 1, m0);
+    // The binding may have gone before the cut (m0 hears nothing from A while held).
+    after = (Clock::now().time_since_epoch() - std::chrono::nanoseconds(v.e.bound_ns)).count() / 1e9;
     // Still connected and unblocked: not the In-down or blocked trigger. (Its own
     // links quarantine us meanwhile, its In side from us being down, and
     // reconnect: that is the design, 2.8 trigger 1 at the peer.)
@@ -2222,7 +2223,7 @@ void x19_variant(bool undeliverable) {
   Engine& P = *net.nodes[1].eng;
   wait_until([&] { return bound_to(A, 1, 0) && bound_to(P, 0, 0); }, "bound");
   const u64 inc_p = entry(A, 1, 0).e.inc;
-  double t_pb = -1, t_ab = -1, t_left = -1, t_q = -1;
+  double t_pb = -1, t_ab = -1, t_left = -1, t_q = -1, t_free = -1;
   bool bound_while_blocked = false, survived_leave = false, recut = false, reidentified = false;
   u64 cut_conn = 0;
   u64 bindings_at_bit = 0;
@@ -2235,11 +2236,16 @@ void x19_variant(bool undeliverable) {
       sleep_ms(100);
     }
     bindings_at_bit = entry(A, 1, 0).c.bindings;  // (the bit may be seen on the first sample)
+    // P stays in the links until A's Out connection is back, so the
+    // reconnect (by way of S, two retries, held off here past T_block) is
+    // to the blocked P.
+    NodeLinks::debug_hold_leave = !undeliverable;
     net.repl[1]->refuse(true);
     net.repl[1]->cut();
     const auto t0 = Clock::now();
-    while (t_q < 0) {
-      CHECK_MSG(since(t0) < 10, "%s: no quarantine (pb %.3f ab %.3f left %.3f)", name, t_pb, t_ab, t_left);
+    while (t_q < 0 || NodeLinks::debug_hold_leave) {
+      CHECK_MSG(since(t0) < 10, "%s: no quarantine or no reconnect (pb %.3f ab %.3f left %.3f)", name, t_pb, t_ab,
+                t_left);
       const double now = since(t0);
       if (t_pb < 0 && gauges(P)[G_XNODE_BLOCKED] != 0) t_pb = now;
       const EntryView v = entry(A, 1, 0);
@@ -2254,13 +2260,19 @@ void x19_variant(bool undeliverable) {
         // trigger stays the first due): it reconnects (HelloAck and SYNC
         // from the blocked P) but must not bind.
         cut_conn = v.out.conn;
+        net.px(0, 1).refuse(true);
         net.px(0, 1).cut();
         recut = true;
       }
+      if (recut && t_pb >= 0 && now - t_pb > kBlockMs / 1000.0 + 0.05) net.px(0, 1).refuse(false);
       if (recut && t_left < 0 && v.out.identified && v.out.conn != cut_conn) reidentified = true;
+      if (reidentified && NodeLinks::debug_hold_leave) {
+        t_free = now;
+        NodeLinks::debug_hold_leave = false;
+      }
       if (t_left < 0 && gauges(P)[G_XNODE_LEFT] != 0) t_left = now;
       if (t_left >= 0 && !survived_leave && v.blocked_since != 0 && now > t_left + 0.02) survived_leave = true;
-      if (v.e.inc == inc_p && v.e.state == NodeLinks::EntryState::QUARANTINED) {
+      if (t_q < 0 && v.e.inc == inc_p && v.e.state == NodeLinks::EntryState::QUARANTINED) {
         t_q = now;
         at_q = v;
       }
@@ -2283,8 +2295,10 @@ void x19_variant(bool undeliverable) {
     }
     wait_until([&] { return gauges(P)[G_XNODE_LEFT] != 0; }, "P leaves the links", 5);
     if (t_left < 0) t_left = since(t0);
-    CHECK_MSG((t_left - t_pb) * 1000 >= kBlockMs - 30 && (t_left - t_pb) * 1000 <= kBlockMs + 150,
-              "%s: P left %.0f ms after the block (T_block %u)", name, (t_left - t_pb) * 1000, kBlockMs);
+    const double due = std::max(t_pb + kBlockMs / 1000.0, t_free);
+    CHECK_MSG((t_left - t_pb) * 1000 >= kBlockMs - 30 && (t_left - due) * 1000 <= 150,
+              "%s: P left %.0f ms after the block (T_block %u, held to %.0f ms)", name, (t_left - t_pb) * 1000,
+              kBlockMs, (t_free - t_pb) * 1000);
     if (!undeliverable) CHECK(entry(A, 1, 0).blocked_since != 0 || entry(A, 1, 0).e.inc != inc_p);
     ab.stop();
     pa.stop();

@@ -38,8 +38,9 @@ void make_dirs(const std::string& path);  // mkdir -p, then fsync parents
 
 // Streams present on disk (wal/s000..s255), sorted; any other entry is fatal.
 std::vector<u16> list_streams(const std::string& data_dir);
-// Segment first-LSNs of one stream, sorted ascending.
-std::vector<u64> list_segments(const std::string& data_dir, u16 stream);
+// Segment first-LSNs of one stream, sorted; any entry but a canonical segment
+// name or spare.tmp is fatal, or with `failed` given, reported there.
+std::vector<u64> list_segments(const std::string& data_dir, u16 stream, bool* failed = nullptr);
 
 // ---- Superblock ----------------------------------------------------------------
 

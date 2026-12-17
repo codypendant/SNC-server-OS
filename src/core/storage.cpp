@@ -158,14 +158,31 @@ void make_dirs(const std::string& path) {
 }
 
 namespace {
-std::vector<std::string> list_dir(const std::string& path) {
+// A missing directory lists as empty. Any other failure is fatal, or with
+// `failed` given, reported there; never read as an empty directory.
+std::vector<std::string> list_dir(const std::string& path, bool dirs_only, bool* failed = nullptr) {
   std::vector<std::string> out;
+  auto fail = [&](const std::string& what) {
+    if (!failed) storage_fatal(what);
+    *failed = true;
+    out.clear();
+  };
   DIR* d = ::opendir(path.c_str());
-  if (d == nullptr) return out;
+  if (d == nullptr) {
+    if (errno != ENOENT) fail("cannot list " + path);
+    return out;
+  }
+  errno = 0;
   while (dirent* e = ::readdir(d)) {
     std::string n = e->d_name;
-    if (n != "." && n != "..") out.push_back(n);
+    if (n == "." || n == "..") continue;
+    struct stat st;
+    if (dirs_only && ::fstatat(::dirfd(d), e->d_name, &st, 0) != 0) storage_fatal("cannot stat WAL directory entry " + n);
+    if (dirs_only && !S_ISDIR(st.st_mode)) storage_fatal("not a directory in WAL directory: " + n);
+    out.push_back(std::move(n));
+    errno = 0;
   }
+  if (errno != 0) fail("cannot list " + path);
   ::closedir(d);
   std::sort(out.begin(), out.end());
   return out;
@@ -174,7 +191,7 @@ std::vector<std::string> list_dir(const std::string& path) {
 
 std::vector<u16> list_streams(const std::string& d) {
   std::vector<u16> out;
-  for (const auto& n : list_dir(d + "/wal")) {
+  for (const auto& n : list_dir(d + "/wal", true)) {
     unsigned s = n.size() == 4 && n[0] == 's' ? 0 : kMaxShards;
     for (std::size_t i = 1; i < n.size() && s < kMaxShards; ++i) {
       s = n[i] >= '0' && n[i] <= '9' ? s * 10 + static_cast<unsigned>(n[i] - '0') : kMaxShards;
@@ -185,12 +202,23 @@ std::vector<u16> list_streams(const std::string& d) {
   return out;
 }
 
-std::vector<u64> list_segments(const std::string& d, u16 stream) {
+std::vector<u64> list_segments(const std::string& d, u16 stream, bool* failed) {
   std::vector<u64> out;
-  for (const auto& n : list_dir(stream_dir(d, stream))) {
-    if (n.size() == 20 && n.substr(16) == ".wal") {
-      out.push_back(std::strtoull(n.substr(0, 16).c_str(), nullptr, 16));
+  for (const auto& n : list_dir(stream_dir(d, stream), false, failed)) {
+    if (n == "spare.tmp") continue;
+    u64 lsn = 0;
+    bool ok = n.size() == 20 && n.compare(16, 4, ".wal") == 0;
+    for (std::size_t i = 0; i < 16 && ok; ++i) {
+      const char c = n[i];
+      ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+      lsn = lsn << 4 | static_cast<u64>(c <= '9' ? c - '0' : c - 'a' + 10);
     }
+    if (!ok) {  // a name read loosely could alias a live segment, which reclaim then deletes (AFR-R-47)
+      if (!failed) storage_fatal("unknown entry in WAL stream directory " + stream_dir(d, stream) + ": " + n);
+      *failed = true;
+      return {};
+    }
+    out.push_back(lsn);
   }
   std::sort(out.begin(), out.end());
   return out;
@@ -522,7 +550,7 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
     // before from_lsn): not read. Deleted after the next checkpoint anyway.
     if (si + 1 < segs.size() && segs[si + 1] <= from_lsn) continue;
     std::string path = segment_path(d, stream, segs[si]);
-    read_file(path, buf);
+    if (!read_file(path, buf)) storage_fatal("cannot read WAL segment " + path);
     FileHeader h{};
     if (buf.size() >= sizeof(h)) std::memcpy(&h, buf.data(), sizeof(h));
     if (buf.size() < kBlock || !header_ok(h, kWalMagic, stream, uuid)) {
@@ -567,7 +595,9 @@ bool read_stream_range(const std::string& d, u16 stream, u64 from_lsn, u64 to_ls
                        const std::function<bool()>& stop) {
   if (from_lsn >= to_lsn) return true;
   auto stopped = [&] { return stop && stop(); };
-  std::vector<u64> segs = list_segments(d, stream);
+  bool failed = false;
+  std::vector<u64> segs = list_segments(d, stream, &failed);
+  if (failed) return false;
   u64 next = from_lsn;
   std::vector<u8> buf;
   std::vector<std::size_t> group;

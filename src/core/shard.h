@@ -681,6 +681,7 @@ class Shard {
   bool repl_hold_ = false;      // sync replication in force: durable() waits for acks
   bool repl_degraded_ = false;  // sync, but continuing without the standby
   bool repl_blocked_ = false;  // overdue, but the degrade gate is closed
+  u64 repl_waits_ = 0, repl_held_lsn_ = 0;
   int repl_epfd_ = -1;          // the replication sockets, for idle wake-ups
   u64 tail_lsn_ = 0;            // standby: last record in its WAL, and its crc
   u32 tail_crc_ = 0;
