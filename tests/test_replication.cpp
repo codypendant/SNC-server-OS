@@ -1006,7 +1006,6 @@ void test_degrade(u32 idle_ms) {
     if (first < 0.3) _exit(10);  // the first acks waited for the timeout
     u64 waits = 0;
     for (u16 s = 0; s < kShards; ++s) waits += eng.stats(s).repl_waits;
-    if (waits == 0) _exit(13);
     t0 = std::chrono::steady_clock::now();
     create_accounts(eng, 64);
     double after = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -1044,6 +1043,14 @@ void test_gated() {
     std::this_thread::sleep_for(std::chrono::milliseconds(600));
     if (done.load()) _exit(30);  // past the timeout, but not granted
     if (eng.replication_status().blocked != kShards) _exit(31);
+    // Held for the standby once locally durable (test_degrade relies on this count).
+    for (int i = 0;; ++i) {
+      u64 waits = 0;
+      for (u16 s = 0; s < kShards; ++s) waits += eng.stats(s).repl_waits;
+      if (waits > 0) break;
+      if (i == 10000) _exit(33);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     auto t0 = std::chrono::steady_clock::now();
     eng.allow_degrade(true);
     t.join();
