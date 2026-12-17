@@ -32,6 +32,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #404 test_baseline_ha q4_normal: when not granted, print the last witness, primary and standby log lines with capture time on the FAIL-SUMMARY line (test only; evidence for the unresolved q4 grant failure) | `3c5104b` | 2026-12-17 | Duet | Codex APPROVE at `3c5104b` (`PR404_Codex_Review.md`). **Duet: verdict at `3c5104b` needed** |
 | #409 test_xnode_proc x7 and test_ready_order c3 fail over a READY primary (test only; fixes both TLS-mode failures in run 50147560054, test races on a slow runner reproduced with a 3 s standby SIGSTOP) | `1afc4a0` | 2026-12-17 | Codex, Duet | Awaiting both |
 | #411 test_ready_order keeps process logs on failure (test only, one line: `sr.JSON_DIR = JSON_DIR`; without it keep_logs never wrote them) | `0dc3e63` | 2026-12-17 | Codex, Duet | Awaiting both |
+| #412 Pair never reuses ports within one test process (test only; fixes test_baseline_retry r11_guard "no lease authority answered" in TLS mode: a reused block gave witnesses stale peer names) | `e0d5a5d` | 2026-12-17 | Codex, Duet | Awaiting both |
 
 
 ## Recorded verdicts not tied to a queue row
