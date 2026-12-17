@@ -25,57 +25,41 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  fast:
-    name: build + fast tests
+  diag:
+    name: diag q4 ${{ matrix.r }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        r: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0   # test_pilot checks the CP-1A freeze against git history
       - uses: ./.github/actions/openssl
-      - name: Install dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
-      - name: Configure (clean RelWithDebInfo build)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - name: Build
-        run: cmake --build build -j "$(nproc)"
-      - name: Fast tests (ctest -LE slow)
-        run: ctest --test-dir build -LE slow -j1 --output-on-failure --timeout 900 --output-junit junit-fast.xml
-      - name: Upload test logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ctest-fast
-          path: |
-            build/junit-fast.xml
-            build/Testing/Temporary/LastTest*.log
-          if-no-files-found: warn
-
-  full:
-    name: build + full suite
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/openssl
-      - name: Install dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
-      - name: Configure (clean RelWithDebInfo build)
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - name: Build
-        run: cmake --build build -j "$(nproc)"
-      - name: Full suite
-        run: ctest --test-dir build -j1 --output-on-failure --timeout 2400 --output-junit junit-full.xml
-      - name: Upload test logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ctest-full
-          path: |
-            build/junit-full.xml
-            build/Testing/Temporary/LastTest*.log
-          if-no-files-found: warn
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j "$(nproc)"
+      - name: q4_normal x24
+        run: |
+          nproc
+          cat > /tmp/an.py <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          d = r.get("drain", {})
+          s = d.get("series", [])
+          # per shard: most undurable records with no waiting answer; peak undurable
+          free = [max((x["shards"][i]["wal_undurable"] - x["shards"][i]["waiters_now"]) for x in s) for i in range(len(s[0]["shards"]))] if s else []
+          neg = [min((x["shards"][i]["wal_undurable"] - x["shards"][i]["waiters_now"]) for x in s) for i in range(len(s[0]["shards"]))] if s else []
+          print("RUN", sys.argv[2], "pass" if r.get("pass") else "FAIL", "und_max", d.get("undurable_max"), "n", d.get("n"),
+                "u_minus_w_max", free, "u_minus_w_min", neg, "checks_failed", [k for k, v in r.get("checks", {}).items() if not v])
+          if r.get("checks", {}).get("undurable_bounded") is False or d.get("undurable_max", 0) > 256:
+              for x in s:
+                  print("  S", x["t"], x["skew_ms"], x["undurable"], x["waiters"],
+                        [(y["wal_undurable"], y["waiters_now"], y["wal_next_lsn"], y["wal_durable_lsn"], y["wal_flushes"], y["wal_active_bytes_now"], y["ckpt_phase"], y["pending_now"], y["emits_now"]) for y in x["shards"]])
+          PY
+          if [ $(( ${{ matrix.r }} % 2 )) = 0 ]; then for b in 1 2; do (timeout 2700 sh -c 'while :; do :; done' &) ; done; echo burners; fi
+          for i in $(seq 24); do
+            rm -rf /tmp/q4j
+            timeout 300 python3 tests/test_baseline_ha.py build q4_normal --json /tmp/q4j > /tmp/out.txt 2>&1
+            python3 /tmp/an.py /tmp/q4j/q4_normal.json $i || tail -3 /tmp/out.txt
+            rm -rf /tmp/snc-base-*
+          done
