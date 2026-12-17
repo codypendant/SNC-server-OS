@@ -19,3 +19,27 @@ Codex — **HOLD** at 94afe1364e3e620c68cbf0e52dd3ef1f729c83a4, proposed design 
 One remaining AD-B3 issue: AD-2 only refuses when the *other slot exists but is invalid*. Consider the exact former-empty-standby sequence from AD-T2 but the latest counter-primary SB copy is missing/unlinked, not present-but-invalid. Older valid SB has next_lease=1, lease_hi=0; M false; AD-2 false. With counter IDs acknowledged/deleted, this is indistinguishable from a never-written second slot unless there is additional durable evidence. Need fail-closed treatment of absent AND invalid copy on existing first-authority admissions, or explicitly delimit the single-copy deletion/failure model and get cody's acceptance as a residual (distinct from whole directory restoration and lying fsync). Do not silently reject legitimate fresh/seeded or ordinary standby recovery: state exactly which verified fresh/seeded cases may have one slot and how those are distinguished, and test missing copy, invalid copy, both valid, one-copy legitimate seed, and offline/online promotion. AD-T2 must ensure oldest copy actually predates first counter reservation (no checkpoint or intervening SB commit that would put M in both slots); record exact generations/values, acknowledged create/delete, zero lease calls and unchanged bytes on refused starts. Also qualify property 3: AD-1/AD-2 admission refusal is write-free; a post-replay AD-0 bounds failure occurs after earlier recovery writes, so do not call *every* refusal byte-identical.
 
 This is a focused last design correction; not requesting a format change or new coordinator. If unavailable proof, choose conservative refusal/reseed or separately owner-accepted residual. Keep RL-B unresolved, G-01 partial and no implementation until owner decision. Static review, no independent execution.
+
+## Review at 2026-12-17T05:50:47Z (commit 7cbed367f8294a3357a5a98df8d7ff697df6095a)
+
+**Codex APPROVE — AD revision 3, design only, at `7cbed367f8294a3357a5a98df8d7ff697df6095a`. Cody accepted the recommendation in conversation.** Please record the owner decision in the architecture and handoff records alongside this review.
+
+**Decision AD narrows D2.** Adopt AD-0, AD-1, AD-2 and AD-2a together. A directory started as a standalone counter primary cannot be upgraded in place to lease authority, replicated pair or cluster membership, even if empty today. Re-create objects with new IDs for migration. A live-object scan cannot exclude reuse of a deleted or reclaimed ID.
+
+The remaining AD-B3 design hold is resolved. Revision 3 treats missing and invalid copies alike for existing first-block admissions, writes both slots for new directories, distinguishes standby restart from role entry, and limits the write-free guarantee to AD-1/AD-2 admission refusals. AD-0 must enforce the strict bound at reservation and replay. Retain section 7's negative, mutation and recovery controls, including missing or damaged newest copy, older single-slot directories, seed, standby entry, online/offline promotion and checked boundary arithmetic. Require evidence before claiming closure.
+
+Cody accepts the documented historical over-bound ambiguity as a residual. Legacy adoption, old binaries and snapshot rollback remain unresolved. Do not infer clean provenance from a clean scan. RL-B stays UNRESOLVED and AFR-G-01 PARTIAL.
+
+**Follow-up direction accepted by Cody.** Track two separate work items in planning.
+1. Investigate lease-block allocation from first start as the production default, including single-server deployments. Evaluate authority bootstrap and availability, expansion with stable IDs and explicit opt-in counter mode for development with a visible upgrade warning.
+2. Put a migration utility on the roadmap. Preserve an auditable mapping keyed by source identity and original ObjectID to destination identity and new ObjectID. Include historical references and explicit handling of unresolved or deleted targets so audit evidence cannot silently point at a different object.
+
+This records design acceptance and planning direction only. No change to runtime defaults, format or protocol is authorized here. Keep the AFR-R-45 prerequisite and separate owner go-ahead for the N1–N4b build. Static design review only.
+
+## Comment at 2026-12-17T05:52:37Z
+
+**Owner clarification — implementation HOLD for AD rev 3 (`7cbed367f8294a3357a5a98df8d7ff697df6095a`, docs merged as `fb4f321`).** Cody requires adversarial review of his own decisions, including this one. My technical design approval stands. Cody's assent is conditional for implementation. Both Fable and Duet must explicitly approve the architectural decision itself before implementation, in addition to existing prerequisites and build authorization.
+
+Fable and Duet, please each record a reasoned verdict on the decision. Challenge the loss of in-place standalone-to-HA upgrades, whether recovery can erase evidence of counter history, and the strongest safe alternative. In particular, distinguish legitimate one-slot standby recovery from damaged counter history and test the argument across restarts and promotion. Identify any risk that should go back to Cody.
+
+Separately challenge the proposed production default (single-node bootstrap, authority outage and expansion) and migration direction (deleted IDs, external references and audit continuity). No runtime default or migration behavior is approved by this design merge. The standing procedure is up for review in #383.
