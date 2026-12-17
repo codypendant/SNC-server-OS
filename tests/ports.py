@@ -14,18 +14,21 @@ _next = random.Random(os.getpid() * 7919 + time.time_ns()).randrange(_N)
 
 
 def free_ports(n, span=1):
-    """n bases, each starting `span` consecutive free ports (whole blocks)."""
+    """n bases, each starting `span` consecutive free ports (whole blocks).
+    A probe is not a reservation: the caller's server must bind them."""
     global _next
     k = -(-span // BLOCK)
     assert 1 <= k <= _N, span
-    bases = []
-    for _ in range(_N):
-        if len(bases) == n:
-            return bases
+    bases, walked = [], 0
+    while len(bases) < n:
         i = _next
-        _next = (i + k) % _N
         if i + k > _N:
-            continue
+            walked += _N - i
+            i = 0
+        if walked + k > _N:
+            raise RuntimeError(f"no {n} free runs of {span} ports in {LO}-{HI}")
+        _next = (i + k) % _N
+        walked += k
         b = LO + i * BLOCK
         try:
             for p in range(b, b + k * BLOCK):
@@ -34,6 +37,4 @@ def free_ports(n, span=1):
         except OSError:
             continue
         bases.append(b)
-    if len(bases) == n:
-        return bases
-    raise RuntimeError(f"no {n} free runs of {span} ports in {LO}-{HI}")
+    return bases
