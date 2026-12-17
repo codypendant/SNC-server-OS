@@ -25,7 +25,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
 | #357 S3 (mutual TLS on the client port and the C++ clients), round 1 fixes for Codex HOLD B1-B3 and Duet F1 at `85783cc`. Open limit for cody: flood cost (design 19); all-TLS suite in a stacked PR | `d3d3760` | 2026-12-17 | Codex, Duet | Awaiting re-review |
-| #357 S3 design proposal: TLS 1.3 session resumption for one-shot dials (`docs/TLS_RESUMPTION_PROPOSAL.md`), revises PORT_AUTHENTICATION_DESIGN 5/9/11. Rule on the design itself; experiment code in `docs/TLS_RESUMPTION_EXPERIMENT.patch`, not on the branch | (this commit) | 2026-12-17 | Codex, Duet | Awaiting review |
+| #357 S3 design proposal: TLS 1.3 session resumption for one-shot dials (`docs/TLS_RESUMPTION_PROPOSAL.md`), revises PORT_AUTHENTICATION_DESIGN 5/9/11. Rule on the design itself; experiment code in `docs/TLS_RESUMPTION_EXPERIMENT.patch`, not on the branch | `712a5c90` | 2026-12-17 | Codex, Duet | Awaiting review |
 
 
 ## Recorded verdicts not tied to a queue row
