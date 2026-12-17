@@ -22,38 +22,21 @@ import os
 import re
 import selectors
 import signal
-import socket
 import subprocess
 import sys
 import time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ports import free_ports  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SERVER = os.path.join(BUILD, "snc_server")
 LINE = re.compile(r"^snc_server shards=(\d+) ports", re.M)
 
 
-def free_ports(n):
-    """A run of n free ports below the ephemeral range."""
-    for base in range(20000 + (os.getpid() % 500) * 20, 32000, 37):
-        socks = []
-        try:
-            for i in range(n):
-                s = socket.socket()
-                s.bind(("127.0.0.1", base + i))
-                socks.append(s)
-            return base
-        except OSError:
-            continue
-        finally:
-            for s in socks:
-                s.close()
-    raise RuntimeError("no free port run")
-
-
 def shards_under(cpus, *flags):
     """Start the server on `cpus` (None: the test's own set); its shard count."""
     allowed = sorted(os.sched_getaffinity(0))
-    port = free_ports(len(allowed) + 1)
+    (port,) = free_ports(1, len(allowed) + 1)
 
     def pin():
         if cpus is not None:

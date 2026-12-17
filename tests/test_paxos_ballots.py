@@ -35,6 +35,8 @@ import subprocess
 import sys
 import tempfile
 import time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ports import free_ports  # noqa: E402
 
 ARGS = list(sys.argv[1:])
 JSON_DIR = None
@@ -44,18 +46,6 @@ if "--json" in ARGS:
     del ARGS[i:i + 2]
 BUILD = ARGS[0] if ARGS else "build"
 ONLY = ARGS[1:]
-
-
-def free_ports(n):
-    socks, ports = [], []
-    for _ in range(n):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        socks.append(s)
-        ports.append(s.getsockname()[1])
-    for s in socks:
-        s.close()
-    return ports
 
 
 def ask(port, line, timeout=5):
