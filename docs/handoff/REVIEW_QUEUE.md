@@ -32,6 +32,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #398 test_sync_readiness authority_id: print witness output and `snc_ctl` stderr on failure (test only) | `88ab936` | 2026-12-17 | Codex, Duet | Awaiting both |
 | #400 TLS acceptor: log "handshake pool full, evicted" when the pending-handshake pool drops a connection (product change, log only) | `2e15e2c` | 2026-12-17 | Codex, Duet | Awaiting both |
 | #402 kept connections on the slot-move path in TLS mode (PROPOSED design, docs only, authorizes nothing; changes #130's one-shot rule, so a build needs both verdicts and cody's yes; answers Codex's #357 section 6 FINDINGS and Duet K1-K7; open question for cody: section 2 target, TLS copy-ahead at most 1.5x plain). Author: the S3 TLS thread | `8852acc` | 2026-12-17 | Codex, Duet | Awaiting both (design verdicts; break R1-R6, above all R5 lost PREPARE and R1 reuse after expiry) |
+| #404 test_baseline_ha q4_normal: when not granted, print the last witness, primary and standby log lines with capture time on the FAIL-SUMMARY line (test only; evidence for the unresolved q4 grant failure) | `3c5104b` | 2026-12-17 | Codex, Duet | Awaiting both |
 
 
 ## Recorded verdicts not tied to a queue row
