@@ -41,6 +41,8 @@ std::vector<u16> list_streams(const std::string& data_dir);
 // Segment first-LSNs of one stream, sorted; any entry but a canonical segment
 // name or spare.tmp is fatal, or with `failed` given, reported there.
 std::vector<u64> list_segments(const std::string& data_dir, u16 stream, bool* failed = nullptr);
+// The segment's file starts with a valid header for this stream, space and first LSN.
+bool segment_header_ok(const std::string& data_dir, u16 stream, u64 first_lsn, const Uuid& uuid);
 
 // ---- Superblock ----------------------------------------------------------------
 

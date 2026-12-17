@@ -988,6 +988,41 @@ void t21_cancel_in_read() {
   rm_rf(dir);
 }
 
+// A stray file under the canonical name of the next LSN made reclaim delete
+// the active segment; with few later writes the empty stray then passed as a
+// crash-created newest segment, and the writes were lost without an error.
+void t22_canonical_stray_reclaim() {
+  const std::string dir = fresh_dir("t22");
+  auto [code, err] = in_child(dir, [&] {
+    Engine eng(config(dir, true));
+    eng.start();
+    make_accounts(eng, 8000);
+    const std::vector<u64> segs = list_segments(dir, 0);
+    CHECK(segs.size() >= 2);
+    std::FILE* f = std::fopen(segment_path(dir, 0, segs.back() + 1).c_str(), "w");
+    CHECK(f != nullptr);
+    std::fclose(f);
+    eng.checkpoint();
+    make_accounts(eng, 50);
+    std::_Exit(0);
+  });
+  if (code != 0) std::fprintf(stderr, "child exit %d: %s\n", code, err.c_str());
+  CHECK_EQ(code, 0);
+  auto [code2, err2] = in_child(dir, [&] {
+    Engine eng(config(dir, false));
+    eng.start();
+    u64 n = 0;
+    eng.for_each_object(0, [&](const ObjectHeader& h) { n += h.type_id == kTypeId; });
+    if (n != 8050) std::fprintf(stderr, "recovered %llu of 8050 accounts\n", (unsigned long long)n);
+    CHECK_EQ(n, 8050u);
+    eng.stop();
+  });
+  if (code2 != 0) std::fprintf(stderr, "restart exit %d: %s\n", code2, err2.c_str());
+  CHECK_EQ(code2, 0);
+  rm_rf(dir);
+  std::printf("T22: a stray file under a segment name does not get the active segment reclaimed\n");
+}
+
 int main() {
   register_type();
   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
@@ -1013,6 +1048,7 @@ int main() {
   t19_damaged_segment_names();
   t20_alias_reclaim();
   t21_cancel_in_read();
+  t22_canonical_stray_reclaim();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }

@@ -231,6 +231,15 @@ std::vector<u64> list_segments(const std::string& d, u16 stream, bool* failed) {
   return out;
 }
 
+bool segment_header_ok(const std::string& d, u16 stream, u64 first_lsn, const Uuid& uuid) {
+  const int fd = ::open(segment_path(d, stream, first_lsn).c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  FileHeader h{};
+  const bool got = ::pread(fd, &h, sizeof(h), 0) == static_cast<ssize_t>(sizeof(h));
+  ::close(fd);
+  return got && header_ok(h, kWalMagic, stream, uuid) && h.first_lsn == first_lsn;
+}
+
 // ---- History -------------------------------------------------------------------------
 
 namespace {
@@ -555,7 +564,7 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
   for (std::size_t si = 0; si < segs.size(); ++si) {
     // Covered entirely by the checkpoint (the next segment starts at or
     // before from_lsn): not read. Deleted after the next checkpoint anyway.
-    if (si + 1 < segs.size() && segs[si + 1] <= from_lsn) continue;
+    if (si + 1 < segs.size() && segs[si + 1] <= from_lsn && segment_header_ok(d, stream, segs[si + 1], uuid)) continue;
     std::string path = segment_path(d, stream, segs[si]);
     if (!read_file(path, buf)) storage_fatal("cannot read WAL segment " + path);
     FileHeader h{};
