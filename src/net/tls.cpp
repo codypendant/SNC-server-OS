@@ -788,6 +788,7 @@ void Acceptor::add(int fd, uint32_t addr) {
   }
   if (v.size() >= (k ? kMaxPending : kMaxStrangers) || (!k && same >= kPerSource)) {
     const std::size_t i = at[victim(v, addr)];
+    log_refusal(where_, pool_[i].addr, "handshake pool full, evicted");
     drop(pool_[i].job);
     pool_.erase(pool_.begin() + static_cast<long>(i));
   }
