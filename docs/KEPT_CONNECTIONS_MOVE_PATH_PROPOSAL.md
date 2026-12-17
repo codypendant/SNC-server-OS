@@ -5,7 +5,8 @@ changes #130's one-shot rule (`CONTROL_CONNECTIONS_DESIGN.md` 4.2, section 6) an
 keeps K0 connections off in TLS mode. It replaces section 6.5 of `TLS_RESUMPTION_PROPOSAL.md` (on #357's branch)
 and answers Codex's section 6 findings (#357 comment 7810393870) and Duet's K1-K7
 (`investigations/duet/review-r41-r45-fixes`, `REVIEW_PR382_and_TLS_PROPOSAL_s6.md`). Revision 2 answers Codex's
-HOLD at `8852acce` (#402 comment 7819236883): R1, R2, R3, R5, R6, sections 1, 2 and 5, and the tests.
+HOLD at `8852acce` (#402 comment 7819236883): R1, R2, R3, R5, R6, sections 1, 2 and 5, and the tests. Revision 3
+answers Duet's HOLD at `8852acce` (`361dd7a`): D2 (K3's code path and its crash test) and D3 (ACCEPT and COMMIT).
 
 ## 1. Problem
 
@@ -14,6 +15,11 @@ Every copy-ahead `MOVE STAGE` (4 objects) makes 8 one-shot dials in 4 sequential
 2. the destination's `PLACEMENT SYNC` to one witness;
 3. that witness's READ round, to all 3 witnesses, itself included;
 4. its PREPARE round, to the same 3, with one synced promise each.
+
+If the PREPARE round finds an unfinished value (`best != 0` in `read_linear`), an ACCEPT round and a COMMIT round
+follow, 3 more dials each. That happens only when a move's read races an unfinished write on the same machine,
+and the idle measurements below never hit it. It is out of scope here: those rounds stay one-shot (section 3), and
+section 5 counts how often a marked SYNC takes that path.
 
 Idle p50 per level, dev VM (4 vCPU), in ms:
 
@@ -52,8 +58,13 @@ same runner (section 5). The 20 s estimate for K-all is not measured.
 The rules below hold in TLS mode, and on the MOVE placement path only.
 
 - **K3 first (Duet), no rule change.** A witness answers its own acceptor in-process instead of dialing itself.
-  That removes 2 of the 6 witness dials. A promise is synced before it counts, exactly as on the wire. This is
-  built and measured on its own before anything below.
+  That removes 2 of the 6 witness dials. In `Node::broadcast` (`tools/paxos.h`), the entry for `peers_[self_]`
+  calls `Node::handle(verb, in, reply)` with the request parsed the way `snc_witness`'s `serve()` parses it: the verb
+  read from an `istringstream`, then the rest of the stream. So it runs the same acceptor code, under the same
+  `mu_` lock, as a request from the wire. `handle()` calls `save()` (write, fsync, rename, directory fsync) before
+  it sets the reply, so the in-process PROMISE or ACCEPTED counts only after it is on disk, as on the wire. Like the
+  rest of this proposal, it applies only to a marked SYNC; using it on every broadcast is a separate decision. This
+  is built and measured on its own before anything below.
 - **K-drv.** The driver's MOVE steps use kept connections. They are already on #130's closed list (4.2). This
   turns that list on in TLS mode, for the driver only.
 - **K-node.** The MOVE handler's `PLACEMENT SYNC` uses a kept connection. The start-barrier and promotion SYNCs
@@ -105,7 +116,7 @@ measured before the next one:
 - Measured only on the MOVE path, loaded and end to end.
 - Copy-ahead time and STAGE p50/p99 in `test_s1` health, with 10 plain and TLS pairs run on the same runner, on the
   dev VM and on hosted runners. Report the median and the maximum of the paired TLS/plain ratios, and count timeouts.
-- Reconnect counts and descriptor high-water marks.
+- Reconnect counts, descriptor high-water marks, and how many marked SYNCs took the ACCEPT and COMMIT path.
 - Steps in order: K3, then K3 + K-drv + K-node, then all four.
 - Pass criterion (section 2): the maximum paired ratio is at most 1.5x, there are 0 timeouts at the 60 s deadline,
   and there is no new failure in the full or `tls` suites.
@@ -129,6 +140,8 @@ measured before the next one:
 - **Saturated reconnects:** witnesses restart during a move while strangers flood the acceptor, and all 8 server
   slots are held. The move finishes or fails within its deadlines; outstanding dials never exceed the one-shot
   baseline; no HA-path ask is delayed beyond today's.
+- **K3 crash after an in-process promise:** a debug hook kills the witness right after its own in-process PROMISE
+  is counted by `read_linear`. After a restart, its state file holds that promise's ballot.
 - **Mark misuse:** a marked SYNC from a non-MOVE caller returns exactly what an unmarked one returns.
 
 ## 7. Design text this changes (after approval, in the same PR as the build)
