@@ -1,0 +1,13 @@
+tls: OpenSSL 3.5.10 1 Dec 2026, providers: default
+window: steady ns 7030034614553 7040035294000
+net_bench shards=2 threads=1 depth=12/thread route=owner misroute=0%
+load: 100000 objects in 2.80s (35774 creates/s)
+run: reads=0% seconds=10.00
+  ops/s 36902  errors 0  overloaded 0  stale 0
+  rejected 0 (0.0000% of ops)
+  latency ns  p50 319488  p95 425984  p99 516096  p99.9 688128
+  sent to non-owner 0.0%  forwarded by server 0.0%
+  mix of total ops (nested flags): read 0.00%  deposit 100.00%  transfer 0.00%  index 0.00%
+  total ops/s 36902  (exec 369049 + index 0 in 10.00s)  served_all 369049
+  total latency ns  n 369049  p50 319488  p95 425984  p99 516096  p99.9 688128  max 4661430
+  deposit latency ns  n 369049  p50 319488  p95 425984  p99 516096  p99.9 688128  max 4661430

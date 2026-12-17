@@ -1,0 +1,2 @@
+build_openssl: checked 2026-12-17T02:52:35Z: newest 3.5 tag 3.5.10; no advisory affects 3.5.10 (release-metadata a96fff9 2026-12-01)
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
