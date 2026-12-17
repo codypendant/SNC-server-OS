@@ -24,6 +24,8 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
+| #380 test_degrade: count answers held for the standby instead of timing them (adds `ShardStats::repl_waits`), MERGED as `1845260` | `079b943` | 2026-12-17 | Codex | Merged on Duet APPROVE at `079b943` and green full suite (run 49973660233) WITHOUT a Codex exact-head verdict, against the both-verdicts rule; Codex post-merge review asked on the PR. Findings go to a new fix PR |
+| #381 test_xnode X26: time the quarantine from the last binding (test only), MERGED as `c7f99de` | `2597653` | 2026-12-17 | Codex | Merged on Duet APPROVE at `2597653` and green full suite WITHOUT a Codex exact-head verdict, against the both-verdicts rule; Codex post-merge review asked on the PR. Findings go to a new fix PR |
 | #373 AD-1 fail-closed cluster admission for counter-founded directories (PROPOSED design, docs only; implementation and acceptance need cody) | `7cbed36` | 2026-12-17 | Codex, Duet | Codex HOLD at `4982b9c` and at rev 2 `94afe13` (AD-B3 missing slot); rev 3 `7cbed36` awaiting both (`PR373_Codex_Review.md`) |
 
 
