@@ -34,12 +34,17 @@ u8* aligned_block(std::size_t bytes) {
   return static_cast<u8*>(p);
 }
 
-bool read_file(const std::string& path, std::vector<u8>& out) {
+bool read_file(const std::string& path, std::vector<u8>& out, std::size_t max = SIZE_MAX) {
   int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
   if (fd < 0) return false;
   struct stat st;
   if (::fstat(fd, &st) != 0) {
     ::close(fd);
+    return false;
+  }
+  if (static_cast<u64>(st.st_size) > max) {  // refused unread (AFR-R-39)
+    ::close(fd);
+    errno = EFBIG;
     return false;
   }
   out.resize(static_cast<std::size_t>(st.st_size));
@@ -200,7 +205,7 @@ constexpr std::size_t kHistoryHead = 8 + 16 + 4 + 4;
 
 HistoryRead read_history(const std::string& d, History& out) {
   std::vector<u8> b;
-  if (!read_file(d + "/history", b)) return errno == ENOENT ? HistoryRead::MISSING : HistoryRead::DAMAGED;
+  if (!read_file(d + "/history", b, kHistoryHead + 8 * 65536 + 4)) return errno == ENOENT ? HistoryRead::MISSING : HistoryRead::DAMAGED;
   u32 n = 0, crc = 0;
   if (b.size() >= kHistoryHead) std::memcpy(&n, b.data() + 24, 4);
   if (b.size() < kHistoryHead + 4 || n > 65536 || b.size() != kHistoryHead + 8ull * n + 4 ||
@@ -242,7 +247,7 @@ constexpr char kAuthorityMagic[8] = {'S', 'N', 'C', 'A', 'U', 'T', 'H', '1'};
 
 AuthorityRead read_lease_authority(const std::string& d, u64& out) {
   std::vector<u8> b;
-  if (!read_file(d + "/lease_authority", b)) return errno == ENOENT ? AuthorityRead::MISSING : AuthorityRead::DAMAGED;
+  if (!read_file(d + "/lease_authority", b, 20)) return errno == ENOENT ? AuthorityRead::MISSING : AuthorityRead::DAMAGED;
   u32 crc = 0;
   if (b.size() != 20 || std::memcmp(b.data(), kAuthorityMagic, 8) != 0) return AuthorityRead::DAMAGED;
   std::memcpy(&crc, b.data() + 16, 4);
@@ -298,7 +303,7 @@ std::optional<Superblock> read_superblock(const std::string& d) {
   std::optional<Superblock> best;
   for (const char* name : {"/superblock.a", "/superblock.b"}) {
     std::vector<u8> buf;
-    if (!read_file(d + name, buf) || buf.size() != kBlock) continue;
+    if (!read_file(d + name, buf, kBlock) || buf.size() != kBlock) continue;
     Superblock sb;
     std::memcpy(&sb, buf.data(), sizeof(sb));
     u32 stored = sb.crc32c;
