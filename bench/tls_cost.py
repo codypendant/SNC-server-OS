@@ -1,13 +1,19 @@
 """TLS cost on the client path (docs/PORT_AUTHENTICATION_DESIGN.md 9).
 
-  tls_cost.py BUILD OUT [--reps N] [--seconds S] [--flood]
+  tls_cost.py BUILD OUT [--reps N] [--seconds S] [--flood] [--server-cpus 0,1]
+              [--server-mask CPUS] [--bench-cpu 2] [--data-root DIR]
 
-One snc_server (2 shards on CPUs 0,1, durable WAL) per rep and mode, plain
-then TLS, alternating; net_bench (CPU 2, closed loop, deposits) against
-it; run the script itself on CPU 3 (taskset). --flood adds a plain and a TLS rep with silent TCP and ClientHello connections from
-127.0.0.2-9 on both client ports, from 2 s into the run, once net_bench's
-connections are up (M4: established clients under a handshake flood). Prints one line per
-rep and the medians, and writes OUT/tls_cost.json."""
+One snc_server (a shard per --server-cpus entry, durable WAL under
+--data-root) per rep and mode, plain then TLS, alternating; net_bench
+(--bench-cpu, closed loop, deposits) against it; run the script itself on a
+CPU of its own (taskset). --server-mask starts the server under taskset, so
+its other threads (the TLS handshake thread among them) run on those CPUs
+less the shards'. --flood adds a plain and a TLS rep with silent TCP and
+ClientHello connections from 127.0.0.2-9 on the client ports, from 2 s into
+the run, once net_bench's connections are up (M4). Prints one line per rep and
+the medians, and writes OUT/tls_cost.json with the verdict of section 9's
+limits: TLS vs plain, and TLS vs plain under the same flood, each at least
+0.90x throughput and at most 1.10x p99 (medians)."""
 import argparse
 import json
 import os
@@ -69,30 +75,51 @@ def flood(ports, stop, count):
         s.close()
 
 
-def rep(build, work, ca, tls, seconds, flooded):
-    (port,) = lx.free_ports(1, span=2)
-    data = tempfile.mkdtemp(dir=work)
+def threads(pid):
+    """Each server thread's name, allowed CPUs and CPU ticks."""
+    out = []
+    for t in sorted(os.listdir(f"/proc/{pid}/task")):
+        try:
+            with open(f"/proc/{pid}/task/{t}/status") as f:
+                st = f.read()
+            with open(f"/proc/{pid}/task/{t}/stat") as f:
+                ticks = sum(map(int, f.read().rsplit(")", 1)[1].split()[11:13]))
+        except OSError:
+            continue
+        out.append([st.split("Name:")[1].split()[0], st.split("Cpus_allowed_list:")[1].split()[0], ticks])
+    return out
+
+
+def rep(a, work, ca, tls, flooded):
+    build, seconds, shards = a.build, a.seconds, len(a.server_cpus.split(","))
+    (port,) = lx.free_ports(1, span=shards)
+    data = tempfile.mkdtemp(dir=a.data_root or work)
     t = pa.tls_args(f"{ca.dir}/node") if tls else []
-    srv = subprocess.Popen([f"{build}/snc_server", "--shards", "2", "--cpus", "0,1", "--objects", "200000",
-                            "--data-dir", data, "--port", str(port), *map(str, t)],
+    mask = ["taskset", "-c", a.server_mask] if a.server_mask else []
+    srv = subprocess.Popen([*mask, f"{build}/snc_server", "--shards", str(shards), "--cpus", a.server_cpus,
+                            "--objects", "200000", "--data-dir", data, "--port", str(port), *map(str, t)],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ports = [port + i for i in range(shards)]
     stop, count = threading.Event(), [0]
-    fl = []
+    fl, seen = [], []
     try:
-        lx.wait(lambda: port in lx.listening() and port + 1 in lx.listening(), "client ports")
+        lx.wait(lambda: all(p in lx.listening() for p in ports), "client ports")
         if flooded:
-            fl = [threading.Thread(target=flood, args=([port, port + 1], stop, count)) for _ in range(2)]
+            fl = [threading.Thread(target=flood, args=(ports, stop, count)) for _ in range(2)]
             for f in fl:
                 f.start()
+            snap = threading.Timer(seconds / 2 + 2, lambda: seen.extend(threads(srv.pid)))
+            snap.start()
+            fl.append(snap)
         b = ["--tls-dir", f"{ca.dir}/app", "--cluster-name", "lab"] if tls else []
-        r = subprocess.run([f"{build}/net_bench", "--port", str(port), "--threads", "1", "--cpus", "2",
+        r = subprocess.run([f"{build}/net_bench", "--port", str(port), "--threads", "1", "--cpus", a.bench_cpu,
                             "--objects", "100000", "--seconds", str(seconds), "--depth", "12", "--reads", "0", *b],
                            capture_output=True, text=True, timeout=seconds * 4 + 120)
         if r.returncode != 0:
             raise RuntimeError(r.stdout + r.stderr)
         ops = float(r.stdout.split("ops/s ")[1].split()[0])
         p99 = float(r.stdout.split(" p99 ")[1].split()[0])
-        return {"tls": tls, "flood": flooded, "ops_s": ops, "p99_ns": p99, "flood_conns": count[0]}
+        return {"tls": tls, "flood": flooded, "ops_s": ops, "p99_ns": p99, "flood_conns": count[0], "threads": seen}
     finally:
         stop.set()
         for f in fl:
@@ -109,6 +136,10 @@ def main():
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--seconds", type=float, default=10)
     ap.add_argument("--flood", action="store_true")
+    ap.add_argument("--server-cpus", default="0,1")
+    ap.add_argument("--server-mask")
+    ap.add_argument("--bench-cpu", default="2")
+    ap.add_argument("--data-root")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     work = tempfile.mkdtemp(prefix="snc-tlscost-")
@@ -120,7 +151,7 @@ def main():
         modes = [(False, False), (True, False)] + ([(False, True), (True, True)] if a.flood else [])
         for i in range(a.reps):
             for tls, fl in modes:
-                r = rep(a.build, work, ca, tls, a.seconds, fl)
+                r = rep(a, work, ca, tls, fl)
                 r["rep"] = i
                 runs.append(r)
                 print(json.dumps(r), flush=True)
@@ -128,16 +159,22 @@ def main():
         for tls, fl in modes:
             k = ("tls" if tls else "plain") + ("+flood" if fl else "")
             sel = [r for r in runs if r["tls"] == tls and r["flood"] == fl]
-            med[k] = {"ops_s": statistics.median(r["ops_s"] for r in sel),
-                      "p99_ns": statistics.median(r["p99_ns"] for r in sel)}
+            med[k] = {}
+            for m in ("ops_s", "p99_ns"):
+                xs = [r[m] for r in sel]
+                med[k].update({m: statistics.median(xs), m + "_min": min(xs), m + "_max": max(xs),
+                               m + "_cv": statistics.pstdev(xs) / statistics.mean(xs)})
         for k in med:
             base = "plain+flood" if k == "tls+flood" else "plain"
             if k != base:
                 med[k]["ops_ratio"] = med[k]["ops_s"] / med[base]["ops_s"]
                 med[k]["p99_ratio"] = med[k]["p99_ns"] / med[base]["p99_ns"]
+        verdict = {k: "PASS" if med[k]["ops_ratio"] >= 0.90 and med[k]["p99_ratio"] <= 1.10 else "FAIL"
+                   for k in ("tls", "tls+flood") if k in med}
         print(json.dumps(med, indent=1))
+        print("VERDICT", json.dumps(verdict))
         with open(os.path.join(a.out, "tls_cost.json"), "w") as f:
-            json.dump({"runs": runs, "medians": med, "args": vars(a)}, f, indent=1)
+            json.dump({"runs": runs, "medians": med, "verdict": verdict, "args": vars(a)}, f, indent=1)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

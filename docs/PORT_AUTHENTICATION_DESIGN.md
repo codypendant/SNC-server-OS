@@ -791,7 +791,8 @@ What S3 adds and where it departs from the text above; the PR carries the test r
   without the flood three runs gave 0.93x / 1.15x, 0.95x / 1.03x and 0.92x / 1.00x (one of three over the p99
   limit); under the flood 38,267 vs 56,030 ops/s (0.68x), p99 2.23 vs 0.54 ms (4.1x), worse than before because the
   larger strangers' pool now completes more of the flood's handshakes. OPEN LIMIT, UNPROVEN CAUSE: under a handshake
-  flood the section 9 limits are not met on this VM. kTLS, an R640 run or a revised acceptance are cody's call.
+  flood the section 9 limits are not met on this VM. cody said yes on 2026-12-17 00:42 UTC to an R640 run with spare
+  cores, limits and method frozen in `docs/r640/TB_S3_TLS_COST.md`; kTLS or a revised acceptance stay his call.
 - Not covered by S3: the whole suite in TLS mode (13). The in-process tests run one identity per process, so a
   test that is both client and server cannot run in TLS mode, and the process tests start their binaries without
   TLS arguments; TLS variants cover replication, AFR-R-33, `test_tls` and the `test_port_auth*` profiles.
