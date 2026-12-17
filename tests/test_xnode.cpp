@@ -652,6 +652,10 @@ void wait_until(const std::function<bool()>& pred, const char* what, double time
   }
 }
 
+void pause_emits(Engine& eng, bool on) {
+  for (u16 sh = 0; sh < eng.shard_count(); ++sh) on_shard(eng, sh, [on] { current_shard()->pause_emits(on); });
+}
+
 bool bound_to(Engine& eng, u16 group, u16 member) {
   const EntryView v = entry(eng, group, member);
   return v.links && v.out.bound && v.out.member == member;
@@ -1673,13 +1677,16 @@ void x16_end_switch() {
   {
     Load a0(net, L, 0, 2), a1(net, L, 1, 2);
     sleep_ms(150);
-    // Switch B's Out connection to member 1: member 0's items B holds or
-    // still receives (until member 0 quarantines) end with ENDs owed to it.
+    // Switch B's Out connection to member 1 while B holds items of member
+    // 0's (its follow-ups paused): they end with ENDs owed to member 0.
+    pause_emits(B, true);
+    wait_until([&] { return entry(B, 0, 0).e.held_for > 0; }, "B holds member 0's items", 20);
     ends_m1 = net.px(2, 1).total().ends;
     net.px(2, 0).refuse(true);
     net.px(2, 0).cut();
     ends_m0 = net.px(2, 0).total().ends;
     wait_until([&] { return bound_to(B, 0, 1); }, "B bound to member 1", 20);
+    pause_emits(B, false);
     wait_until([&] { return entry(B, 0, 0).e.end_owed > 0 && net.px(2, 1).total().ends > ends_m1; },
                "ENDs owed to member 0, ENDs sent to member 1", 20);
     a0.stop();
@@ -1692,6 +1699,15 @@ void x16_end_switch() {
   const EntryView v = entry(B, 0, 0);
   CHECK_EQ(v.e.end_owed, 0u);  // discarded at the retirement
   CHECK_EQ(net.px(2, 0).total().ends, ends_m0);  // never sent toward member 0
+  // Member 1's exchanges with B end while B is bound to it: ENDs owed to
+  // member 1 go only on that binding.
+  Engine& M1 = *net.nodes[1].eng;
+  wait_until([&] {
+    const EntryView b = entry(B, 0, 1), m = entry(M1, 1, 0);
+    u64 live = 0;
+    for (u16 sh = 0; sh < M1.shard_count(); ++sh) live += M1.stats(sh).exchanges_live;
+    return b.e.held_for == 0 && b.e.end_owed == 0 && m.e.count == 0 && live == 0;
+  }, "member 1's exchanges with B ended", 20);
   // B's Out connection now moves to the new instance of member 0: it binds
   // with nothing owed from the old one; its count stays exact.
   net.px(2, 0).refuse(false);

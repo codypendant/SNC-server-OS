@@ -30,45 +30,20 @@ Usage: test_startup_errors.py BUILD_DIR
 """
 import hashlib
 import os
-import random
 import re
 import selectors
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import tempfile
 import time
+from ports import free_ports  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SERVER = os.path.join(BUILD, "snc_server")
 LINE = re.compile(r"^snc_server shards=(\d+) ports", re.M)
 UUID = "d4" * 16
-
-
-def free_ports(n, span=4):
-    """n bases with `span` consecutive free ports each, below the ephemeral range."""
-    bases, taken = [], set()
-    rnd = random.Random(os.getpid() * 7919 + time.time_ns())
-    while len(bases) < n:
-        b = rnd.randrange(20000, 32000 - span)
-        if any(b + k in taken for k in range(span)):
-            continue
-        socks = []
-        try:
-            for k in range(span):
-                s = socket.socket()
-                s.bind(("127.0.0.1", b + k))
-                socks.append(s)
-        except OSError:
-            continue
-        finally:
-            for s in socks:
-                s.close()
-        bases.append(b)
-        taken.update(b + k for k in range(span))
-    return bases
 
 
 def run(args, env=None, want_line=True, timeout=30):

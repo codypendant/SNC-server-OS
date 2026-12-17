@@ -124,6 +124,7 @@ add_test(NAME test_ha_caller_trace_off COMMAND ${CMAKE_COMMAND} -E env --unset=S
 add_test(NAME test_ha_caller_trace_on COMMAND ${CMAKE_COMMAND} -E env SNC_TRACE=1 $<TARGET_FILE:test_ha_caller>)
 find_program(PYTHON3 python3)
 if(PYTHON3)
+  add_test(NAME test_ports COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_ports.py)
   add_test(NAME test_witness COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_witness.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_async_failover COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_async_failover.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_lease_witness COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lease_witness.py ${CMAKE_BINARY_DIR})

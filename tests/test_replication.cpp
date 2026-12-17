@@ -990,17 +990,20 @@ void test_promote() {
 
 // 6. Sync with no standby: durable acks wait for the timeout, then the
 // primary continues and reports itself degraded.
-void test_degrade() {
+void test_degrade(u32 idle_ms) {
   std::string pd = temp_dir("p");
   pid_t pid = ::fork();
   CHECK(pid >= 0);
   if (pid == 0) {
     Engine eng(primary_config(pd, true, true, 300));
-    eng.start();
     auto t0 = std::chrono::steady_clock::now();
+    eng.start();
+    // The timeout runs from the first try to reach the standby, inside
+    // start(): an idle (or slow) start counts toward it.
+    std::this_thread::sleep_for(std::chrono::milliseconds(idle_ms));
     auto ids = create_accounts(eng, 8);
     double first = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    if (first < 0.15) _exit(10);  // the first acks waited for the timeout
+    if (first < 0.3) _exit(10);  // the first acks waited for the timeout
     t0 = std::chrono::steady_clock::now();
     create_accounts(eng, 64);
     double after = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -1541,7 +1544,8 @@ int main() {
   test_retries_local();
   test_session_ttl();
   test_retries_failover();
-  test_degrade();
+  test_degrade(0);
+  test_degrade(200);
   std::printf("test_replication: ok\n");
   return 0;
 }
