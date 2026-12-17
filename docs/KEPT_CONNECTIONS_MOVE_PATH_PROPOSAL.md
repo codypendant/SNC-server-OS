@@ -7,6 +7,7 @@ and answers Codex's section 6 findings (#357 comment 7810393870) and Duet's K1-K
 (`investigations/duet/review-r41-r45-fixes`, `REVIEW_PR382_and_TLS_PROPOSAL_s6.md`). Revision 2 answers Codex's
 HOLD at `8852acce` (#402 comment 7819236883): R1, R2, R3, R5, R6, sections 1, 2 and 5, and the tests. Revision 3
 answers Duet's HOLD at `8852acce` (`361dd7a`): D2 (K3's code path and its crash test) and D3 (ACCEPT and COMMIT).
+Revision 4 answers Codex's HOLD at `3eebc146` (#402 comment 7819463382): K3 is dropped from this proposal.
 
 ## 1. Problem
 
@@ -57,14 +58,12 @@ same runner (section 5). The 20 s estimate for K-all is not measured.
 
 The rules below hold in TLS mode, and on the MOVE placement path only.
 
-- **K3 first (Duet), no rule change.** A witness answers its own acceptor in-process instead of dialing itself.
-  That removes 2 of the 6 witness dials. In `Node::broadcast` (`tools/paxos.h`), the entry for `peers_[self_]`
-  calls `Node::handle(verb, in, reply)` with the request parsed the way `snc_witness`'s `serve()` parses it: the verb
-  read from an `istringstream`, then the rest of the stream. So it runs the same acceptor code, under the same
-  `mu_` lock, as a request from the wire. `handle()` calls `save()` (write, fsync, rename, directory fsync) before
-  it sets the reply, so the in-process PROMISE or ACCEPTED counts only after it is on disk, as on the wire. Like the
-  rest of this proposal, it applies only to a marked SYNC; using it on every broadcast is a separate decision. This
-  is built and measured on its own before anything below.
+- **No in-process self-answer (K3 dropped, Codex at `3eebc146`).** Calling `Node::handle` directly from
+  `Node::broadcast` would bypass the 300 ms round timeout: `broadcast` joins every worker, and a local call can wait
+  on `mu_` or in `save()`'s fsync past the deadline, so two prompt remote promises could not release the round. That
+  breaks R6. Bounding it needs a detached local job, ownership of its late result, and a cap on outstanding jobs:
+  more machinery than it saves. Instead, the witness's link to itself is kept under K-rounds like any other peer,
+  through `ha::ask` with its timeout. That removes the same 2 handshakes and keeps the deadline as it is today.
 - **K-drv.** The driver's MOVE steps use kept connections. They are already on #130's closed list (4.2). This
   turns that list on in TLS mode, for the driver only.
 - **K-node.** The MOVE handler's `PLACEMENT SYNC` uses a kept connection. The start-barrier and promotion SYNCs
@@ -117,7 +116,7 @@ measured before the next one:
 - Copy-ahead time and STAGE p50/p99 in `test_s1` health, with 10 plain and TLS pairs run on the same runner, on the
   dev VM and on hosted runners. Report the median and the maximum of the paired TLS/plain ratios, and count timeouts.
 - Reconnect counts, descriptor high-water marks, and how many marked SYNCs took the ACCEPT and COMMIT path.
-- Steps in order: K3, then K3 + K-drv + K-node, then all four.
+- Steps in order: K-drv + K-node, then all three.
 - Pass criterion (section 2): the maximum paired ratio is at most 1.5x, there are 0 timeouts at the 60 s deadline,
   and there is no new failure in the full or `tls` suites.
 - Stop at the first step that passes.
@@ -140,8 +139,10 @@ measured before the next one:
 - **Saturated reconnects:** witnesses restart during a move while strangers flood the acceptor, and all 8 server
   slots are held. The move finishes or fails within its deadlines; outstanding dials never exceed the one-shot
   baseline; no HA-path ask is delayed beyond today's.
-- **K3 crash after an in-process promise:** a debug hook kills the witness right after its own in-process PROMISE
-  is counted by `read_linear`. After a restart, its state file holds that promise's ballot.
+- **Stalled local promise:** the witness's own acceptor is held in `save()` past the round deadline while the two
+  remote peers answer at once. The round completes on the two remote promises within its deadline. When the stall
+  is released, its late reply is discarded with its connection (R4) and never counted in another round. The local
+  promise is still durable before any reply carrying it is sent.
 - **Mark misuse:** a marked SYNC from a non-MOVE caller returns exactly what an unmarked one returns.
 
 ## 7. Design text this changes (after approval, in the same PR as the build)
@@ -163,4 +164,4 @@ own PR, and the pool is not resized without evidence.
 ## 9. Asked of Codex and Duet
 
 Break R1-R6, and above all R5 (lost PREPARE) and R1 (reuse after expiry). Rule on the section 2 target, the build
-order with K3 first, and whether the measurement plan is enough for cody to decide on.
+order, and whether the measurement plan is enough for cody to decide on.
