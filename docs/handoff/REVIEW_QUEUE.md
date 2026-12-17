@@ -19,6 +19,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
    records nothing.
 6. A new commit on a PR resets its review: the verdict must name the new head.
 7. Exception: a head that changes only by merging main may merge on green CI without a new verdict, if the PR has a comment whose range-diff shows the reviewed commits unchanged. The queue records such a merge as having no exact-head verdict.
+8. Only queue PRs edit this file. A work PR never touches it, so a queue conflict never moves a reviewed head. To add or change a work PR's row, ask the queue thread, which records it in a queue PR.
 
 ## Awaiting review
 
