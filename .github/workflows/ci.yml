@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   diag:
-    name: diag q4 ${{ matrix.r }}
+    name: diag q4 grant ${{ matrix.r }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     strategy:
@@ -56,11 +56,11 @@ jobs:
                   print("  S", x["t"], x["skew_ms"], x["undurable"], x["waiters"],
                         [(y["wal_undurable"], y["waiters_now"], y["wal_next_lsn"], y["wal_durable_lsn"], y["wal_flushes"], y["wal_active_bytes_now"], y["ckpt_phase"], y["pending_now"], y["emits_now"]) for y in x["shards"]])
           PY
-          if [ $(( ${{ matrix.r }} % 2 )) = 0 ]; then for b in 1 2; do (timeout 2700 sh -c 'while :; do :; done' &) ; done; echo burners; fi
+          for b in 1 2 3; do (timeout 2700 sh -c 'while :; do :; done' &) ; done; echo burners
           set +e
           for i in $(seq 24); do
             rm -rf /tmp/q4j
             timeout 300 python3 tests/test_baseline_ha.py build q4_normal --json /tmp/q4j > /tmp/out.txt 2>&1
-            python3 /tmp/an.py /tmp/q4j/q4_normal.json $i || tail -3 /tmp/out.txt
+            python3 -c "import json,sys; r=json.load(open('/tmp/q4j/q4_normal.json')); print('RUN', $i, 'pass' if r.get('pass') else 'FAIL', [k for k,v in r.get('checks',{}).items() if not v], r.get('error')); [print('  LOG', k, l) for k, v in r.get('logs', {}).items() for l in v]" || tail -3 /tmp/out.txt
             rm -rf /tmp/snc-base-*
           done
