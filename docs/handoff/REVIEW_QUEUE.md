@@ -32,6 +32,8 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #411 test_ready_order keeps process logs on failure (test only, one line: `sr.JSON_DIR = JSON_DIR`; without it keep_logs never wrote them) | `0dc3e63` | 2026-12-17 | Codex, Duet | APPROVE by both at `0dc3e63` (Codex `PR411_Codex_Review.md`: does not waive a red TLS job; Duet `investigations/duet/review-r41-r45-fixes` `83c02a5`). **Both verdicts at the head** |
 | #412 Pair never reuses ports within one test process (test only; fixes test_baseline_retry r11_guard "no lease authority answered" in TLS mode: a reused block gave witnesses stale peer names) | `e0d5a5d` | 2026-12-17 | Codex, Duet | APPROVE by both at `e0d5a5d` (Codex `PR412_Codex_Review.md`: qualify never-reuse as before allocator wrap; probes can't reserve across processes; original failure not proven eliminated. Duet `investigations/duet/review-r41-r45-fixes` `9c372b0`: TLS test_baseline_retry 13/13, r11_guard fix INFERRED, not reproduced). **Both verdicts at the head** |
 | #415 AFR-R-48: reclaim and recovery check segment headers, not just names (product fix: silent loss of acknowledged writes) | `e568b99` | 2026-12-17 | Codex, Duet | Awaiting both |
+| #416 TLS evictions get their own refusal-log rate limit (product change in tls.cpp; #400's Duet note E1; new test_tls_tls case fails without it) | `1387388` | 2026-12-17 | Codex, Duet | Awaiting both |
+| #417 test_xnode X28 counts replies and ENDs from the stall, not from zero (test only) | `aa9968e` | 2026-12-17 | Codex, Duet | Awaiting both |
 
 
 ## Recorded verdicts not tied to a queue row
