@@ -782,8 +782,10 @@ What S3 adds and where it departs from the text above; the PR carries the test r
   address (`kPerSource`; a fifth evicts that address's own oldest). Duet's probe after: 26 of 26 and 27 of 27 (8
   addresses), 26 of 26 (32 addresses), 26 of 26 (one address). C5 checks 20 of 20 new clients under the 8-address
   flood; with the old pool it gets 5 of 20. Prior art: OpenSSH `PerSourceMaxStartups` (sshd_config(5)) and nginx
-  `limit_conn` keyed on the client address (https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html). Limit:
-  more than 16 addresses each holding 4 fill the pool again; this covers the admin port's strangers (L3) too.
+  `limit_conn` keyed on the client address (https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html). It
+  covers the admin port's strangers (L3) too. LIMIT, for cody: enough addresses fill the pool again. Duet at `bdf5409`:
+  new clients got in 26/26, 24/24 and 22/22 under floods from 8, 24 and 32 addresses, but 4 of 1,275 and 3 of 1,375
+  from 64 and 2 of 1,224 from 128 (plain server under 64: 27/27); the threshold on that host is between 32 and 64.
 - Cost, dev VM (4 vCPU; server on CPUs 0-1, `net_bench` on 2, script and flood on 3; 5 reps of 10 s, durable
   deposits, depth 12; medians). Before the review fixes (`bench/results/tls-cost-devvm-20261216`): TLS vs plain
   0.93x throughput, 1.05x p99; under the flood (silent TCP and ClientHellos from 127.0.0.2-9, about 9,000

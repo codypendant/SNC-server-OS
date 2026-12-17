@@ -27,6 +27,9 @@ flood generator, the handshake thread and the client shared 4 CPUs. Here every p
   plain+flood (M4), each PASS when throughput is at least 0.90x and p99 at most 1.10x, else FAIL. The runner prints
   `VERDICT` and writes it to `tls_cost.json`, with each mode's min, max and coefficient of variation, and the server
   threads' CPUs and CPU ticks halfway through each flood rep (the handshake thread must be on 10 or 12).
+- Scope: the flood comes from 8 addresses, so with at most 4 handshakes per address it holds at most 32 of the 64
+  stranger slots; G2 measures cost with the pool never full. A flood from 64 or more addresses fills it and locks out
+  new clients (Duet, PR #357 round 1); that limit is recorded in design section 19 and not measured here.
 - One run counts. A runner error or a stop before `VERDICT` is `INCOMPLETE`; nothing is rerun without a new card.
 
 **Root.** Under cody's decision of 2026-12-06 (`docs/r640/README.md`, Root), step 2 is run by Claude Code itself
@@ -94,7 +97,7 @@ cp /srv/snc-data/s3-tls-cost.out/tls_cost.json "$R"/ 2>/dev/null || echo "INCOMP
 tail -n 40 /srv/snc-data/s3-tls-cost.openssl.log > "$R/openssl.tail.txt"; lscpu > "$R/lscpu.txt"
 git checkout -b r640-s3-tls-cost && git add "$R" && git commit -q -m "R640 S3-TLS: TLS cost on the client port, with and without a handshake flood" \
   && git push -u origin r640-s3-tls-cost && echo "PUSHED"
-grep VERDICT "$R/run.log"
+grep VERDICT "$R/s3-tls-cost.run.log"
 ```
 Report `PUSHED` and the `VERDICT` line. Then `git checkout main` so the next card starts from main. Leave
 `/srv/snc-data/s3-tls-cost*` and `build-s3/` in place.
