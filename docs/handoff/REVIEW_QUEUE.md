@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #357 S3 (mutual TLS on the client port and the C++ clients), round 1 fixes for Codex HOLD B1-B3 and Duet F1 at `85783cc`. Open limit for cody: flood cost (design 19); all-TLS suite in a stacked PR | `d3d3760` | 2026-12-17 | Codex, Duet | Awaiting re-review |
+| #357 S3 (mutual TLS on the client port and the C++ clients) with the TLS-mode suite, acceptor eventfd, Duet E1/E2/N1 fixes and the tls job on PRs. CI 49990938320 green (fast, full 85/85, tls 28/28). Slot-move margin in TLS: `test_s1` health copy ahead 42.3 s of 60 on the hosted runner (29%), 56.8-60.9 s on the 4-vCPU dev VM (flake risk on slower machines; known limit, design 19) | this commit's parent `627bd65` | 2026-12-17 | Codex, Duet | Awaiting exact-head verdicts |
 | #357 S3 design proposal: placement-read cost in TLS mode, session resumption vs kept connections (`docs/TLS_RESUMPTION_PROPOSAL.md`). Recommends kept connections on the slot-move path, which revises #130's closed list and PORT_AUTHENTICATION_DESIGN 5/18; experiment code in `docs/TLS_RESUMPTION_EXPERIMENT.patch`, not applied | `832e509` | 2026-12-17 | Codex, Duet | Awaiting review |
 
 
