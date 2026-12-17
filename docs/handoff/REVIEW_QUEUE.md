@@ -34,6 +34,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | #415 AFR-R-48: reclaim and recovery check segment headers, not just names (product fix: silent loss of acknowledged writes) | `e568b99` | 2026-12-17 | Codex, Duet | Awaiting both |
 | #416 TLS evictions get their own refusal-log rate limit (product change in tls.cpp; #400's Duet note E1; new test_tls_tls case fails without it) | `1387388` | 2026-12-17 | Codex, Duet | Awaiting both |
 | #417 test_xnode X28 counts replies and ENDs from the stall, not from zero (test only) | `aa9968e` | 2026-12-17 | Codex, Duet | Awaiting both |
+| #418 test_baseline_retry q5_kill_kill: print FAIL-EVIDENCE (witness state, node 0 STATUS and time, eligibility traces) when the second promotion is missing (test only; diagnostics for #391's TLS rerun) | `90391b3` | 2026-12-17 | Codex, Duet | Awaiting both |
 
 
 ## Recorded verdicts not tied to a queue row
