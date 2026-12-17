@@ -20,7 +20,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 6. A new commit on a PR resets its review: the verdict must name the new head.
 7. Exception: a head that changes only by merging main may merge on green CI without a new verdict, if the PR has a comment whose range-diff shows the reviewed commits unchanged. The queue records such a merge as having no exact-head verdict.
 8. Only queue PRs edit this file. A work PR never touches it, so a queue conflict never moves a reviewed head. To add or change a work PR's row, ask the queue thread, which records it in a queue PR.
-9. Temporary, while kept connections (#402) are pending (coordinator, 2026-12-17): a `tls` job that is red only on `test_s1` health copy-ahead over 60 s does not block a merge, provided the PR records the run and the copy-ahead time. This is the limit cody accepted when #357 merged. Any other `tls` failure blocks until explained. The rule ends when kept connections land.
+9. Temporary, while kept connections (#402) are pending (coordinator, 2026-12-17, revised after Codex's HOLD on #414): a `tls` job that is red only on `test_s1` health copy-ahead over 60 s requires one rerun, and both runs are recorded on the PR with their copy-ahead times. If the rerun is green, or red only on something else already excluded, the normal rule applies. The exception never applies to PRs that touch MOVE, TLS or acceptor code. If the rerun fails the same way on a PR that touches none of those, it does not merge automatically: the coordinator decides per PR and the call is recorded in this queue, as with #391. Any other `tls` failure blocks. The rule expires when kept connections land.
 
 ## Awaiting review
 
