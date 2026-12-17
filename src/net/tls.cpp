@@ -60,11 +60,12 @@ cpu_set_t spare_cpus() {
 // SIGTERM and end the process. Nor on a shard's CPU when a spare one exists:
 // a shard starts the handshake thread.
 template <class F>
-void spawn(F f) {
+void spawn(const char* name, F f) {
   sigset_t all, old;
   sigfillset(&all);
   pthread_sigmask(SIG_BLOCK, &all, &old);
   std::thread t(std::move(f));
+  pthread_setname_np(t.native_handle(), name);
   if (g_cpus_ok) {
     const cpu_set_t c = spare_cpus();
     if (const int e = pthread_setaffinity_np(t.native_handle(), sizeof(c), &c); e != 0) {
@@ -328,7 +329,7 @@ struct Engine {
       ev.events = EPOLLIN;
       ev.data.ptr = nullptr;
       ::epoll_ctl(x->ep, EPOLL_CTL_ADD, x->efd, &ev);
-      spawn([x] { x->run(); });
+      spawn("snc-tls", [x] { x->run(); });
       e = x;
     }
     return *e;
@@ -515,7 +516,7 @@ std::string init(const std::string& dir, const std::string& cluster, unsigned ow
   g_cert = mine;
   g_cluster = cluster;
   g_name = n;
-  spawn([] {
+  spawn("snc-tls-expiry", [] {
     while (true) {
       const long d = cert_days();
       if (d <= 30) std::fprintf(stderr, "snc: TLS: this process's certificate expires in %ld days\n", d);

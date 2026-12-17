@@ -219,7 +219,10 @@ void pin(int cpu) {
   cpu_set_t set;
   CPU_ZERO(&set);
   CPU_SET(cpu, &set);
-  pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
+  if (const int e = pthread_setaffinity_np(pthread_self(), sizeof(set), &set); e != 0) {
+    std::fprintf(stderr, "net_bench: pin to CPU %d: %s\n", cpu, std::strerror(e));
+    std::exit(2);
+  }
 }
 
 void on_load(void* ctx, const wire::RespHeader& h, ByteView) {
@@ -876,6 +879,7 @@ Args parse(int argc, char** argv) {
       std::fprintf(stderr, "--tls-dir %s: %s\n", a.tls_dir.c_str(), why.c_str());
       std::exit(2);
     }
+    std::printf("tls: %s\n", tls::library().c_str());
   }
   return a;
 }
@@ -1039,7 +1043,10 @@ int main(int argc, char** argv) {
     std::this_thread::sleep_for(std::chrono::duration<double>(a.seconds));
     sh.phase.store(kDrain, std::memory_order_release);
     for (auto& th : ts) th.join();
-    run_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
+    const auto t2 = std::chrono::steady_clock::now();
+    run_s = std::chrono::duration<double>(t2 - t1).count();
+    std::printf("window: steady ns %lld %lld\n", static_cast<long long>(t1.time_since_epoch().count()),
+                static_cast<long long>(t2.time_since_epoch().count()));
   }
 
   if (!a.ack_log.empty() && !write_acks(threads, sh)) return 1;
