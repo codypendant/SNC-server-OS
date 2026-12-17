@@ -1311,12 +1311,12 @@ void x26_not_bound() {
     wait_until([&] { return entry(A, 1, m0).out.pushed > pushed; }, "an item held on member m0's wire");
     p0.refuse(true);
     p0.cut();
-    const auto t0 = Clock::now();
     wait_until([&] { return bound_to(A, 1, m1); }, "failed over to the other member");
     ab.stop();
     wait_until([&] { return quarantined(A, 1, m0); }, "the first member quarantined", 10);
-    after = since(t0);
     const EntryView v = entry(A, 1, m0);
+    // The binding may have gone before the cut (m0 hears nothing from A while held).
+    after = (Clock::now().time_since_epoch() - std::chrono::nanoseconds(v.e.bound_ns)).count() / 1e9;
     // Still connected and unblocked: not the In-down or blocked trigger. (Its own
     // links quarantine us meanwhile, its In side from us being down, and
     // reconnect: that is the design, 2.8 trigger 1 at the peer.)
