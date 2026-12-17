@@ -192,11 +192,15 @@ class Sender {
     // Set by stop_disk(): the reader stops producing at its next record
     // (docs/BASELINE_READINESS.md B3). Read without the lock per record.
     std::atomic<bool> cancel{false};
+    std::atomic<int> phase{0};  // DBG 0 queued, 1 running, 2 in read_file?, 3 exiting, 4 gone
     ~DiskRead();  // frames never sent leave the process-wide gauge
   };
   // Reads [from, to). With verify_crc, first checks that record from - 1
   // has that crc (the standby's last record matches ours).
   void start_disk(u64 from, u64 to, u32 verify_crc = 0);
+ public:
+  struct DiskReadDbg { std::weak_ptr<DiskRead> d; std::shared_ptr<std::atomic<int>> ph; std::shared_ptr<std::atomic<bool>> c; };
+ private:
   void diverged(u64 now_ns, u64 lsn);
   void stop_disk();
   u64 mem_first() const { return chunks_.empty() ? next_expected_ : chunks_.front().first_lsn; }

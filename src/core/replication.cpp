@@ -127,8 +127,21 @@ bool leave_shard_cpu(const std::vector<int>& cpus) {
   return rc == 0;
 }
 
+static std::mutex g_dbg_mu;
+static std::vector<std::shared_ptr<Sender::DiskReadDbg>> g_dbg;
 void Sender::start_disk(u64 from, u64 to, u32 verify_crc) {
   auto d = std::make_shared<DiskRead>();
+  {
+    std::lock_guard<std::mutex> g(g_dbg_mu);
+    int n[2][5] = {};
+    std::vector<std::shared_ptr<DiskReadDbg>> keep;
+    for (auto& w : g_dbg) { auto p = w->d.lock(); if (!p) { if (w->ph) { int ph = w->ph->load(); if (ph < 4) { n[w->c->load()][ph]++; keep.push_back(w);} } continue; } int ph = p->phase.load(); if (ph < 4) { n[p->cancel.load()][ph]++; keep.push_back(w);} }
+    g_dbg = keep;
+    int live = 0; for (auto& a : n) for (int x : a) live += x;
+    if (live >= 3) if (FILE* df = std::fopen("/tmp/dbgr.log", "a")) { std::fprintf(df, "DBGR shard %u live %d: ok q%d r%d x%d | cancelled q%d r%d x%d\n", cfg_.shard, live, n[0][0], n[0][1], n[0][3], n[1][0], n[1][1], n[1][3]); std::fclose(df); }
+    auto e = std::make_shared<DiskReadDbg>(); e->d = d; e->ph = std::shared_ptr<std::atomic<int>>(d, &d->phase); e->c = std::shared_ptr<std::atomic<bool>>(d, &d->cancel);
+    g_dbg.push_back(e);
+  }
   disk_ = d;
   disk_to_ = to;
   std::thread([d, dir = cfg_.data_dir, shard = cfg_.shard, uuid = cfg_.uuid, from, to, verify_crc,
@@ -141,6 +154,7 @@ void Sender::start_disk(u64 from, u64 to, u32 verify_crc) {
                    shard, std::strerror(errno));
     }
     ::setpriority(PRIO_PROCESS, static_cast<id_t>(::gettid()), 10);
+    d->phase = 1;
     g_readers_live.fetch_add(1, std::memory_order_relaxed);
     g_started.fetch_add(1, std::memory_order_relaxed);
     std::vector<u8> f;
@@ -194,7 +208,9 @@ void Sender::start_disk(u64 from, u64 to, u32 verify_crc) {
       d->diverged = bad;
       d->done = true;
     }
+    d->phase = 3;
     g_readers_live.fetch_sub(1, std::memory_order_relaxed);
+    d->phase = 4;
   }).detach();
 }
 
