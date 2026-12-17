@@ -25,6 +25,7 @@ namespace snc {
 void (*NodeLinks::debug_sync_probe)(const NodeLinks::SyncProbe& p) = nullptr;
 int NodeLinks::debug_out_sndbuf = 0;
 std::atomic<u64> NodeLinks::debug_blocked_incarnation{0};
+std::atomic<bool> NodeLinks::debug_hold_leave{false};
 std::atomic<u64> NodeLinks::debug_full_incarnation{0};
 
 // Wire v2 Hello (docs/CROSS_NODE_EXCHANGE_DESIGN.md 2.2).
