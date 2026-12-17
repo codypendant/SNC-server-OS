@@ -25,7 +25,10 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
 | #373 AD-1 fail-closed cluster admission for counter-founded directories (PROPOSED design, docs only; merged `fb4f321`; OWNER ACCEPTED AD 2026-12-17 11:22 UTC, `AD_Owner_Decision.md`; build needs Fable's rev 4 APPROVE, AFR-R-45 and cody's go) | rev 4 (this PR) | 2026-12-17 | Fable, Duet | Codex APPROVE rev 3 `7cbed36` (`PR373_Codex_Review.md`); Fable HOLD at `7cbed36` on F-1 (`PR373_Fable_Review.md`), F-1 withdrawn as blocking on `experiments/afr_cluster_admission/F1_RESULT.md`, APPROVE expected at rev 4; F-2 is a condition for cody. No Duet verdict |
-| #387 catch-up readers: one reading per shard (product fix: catch-up readers per shard were unbounded across reconnects; found via `test_baseline_retry` b3 `readers_bounded`, CI run 49996644742) | `e989d71` | 2026-12-17 | Codex, Duet | Awaiting both |
+| #357 port authentication S3: mutual TLS on the client port and the C++ clients (AFR-D-07) | `f08dc0b` | 2026-12-17 | Duet | Codex APPROVE at `f08dc0b` (supersedes its S3 code HOLD; accepting the slow-VM slot-move risk needs cody), plus FINDINGS on `TLS_RESUMPTION_PROPOSAL.md` section 6 there. Duet's last code verdict is APPROVE at `c0de4bc`. **Duet: verdict at `f08dc0b` needed** (`PR357_Codex_Review.md`) |
+| #387 catch-up readers: one reading per shard (product fix: catch-up readers per shard were unbounded across reconnects; found via `test_baseline_retry` b3 `readers_bounded`, CI run 49996644742) | `e989d71` | 2026-12-17 | Duet | Codex APPROVE at `e989d71`. **Duet: verdict at `e989d71` needed** (`PR387_Codex_Review.md`) |
+| #389 test_intake F6 and X28 report their failure cause (test only) | `ac4285c` | 2026-12-17 | Duet | Codex APPROVE at `ac4285c`. **Duet: verdict at `ac4285c` needed** (`PR389_Codex_Review.md`) |
+| #385 queue record: PRs 380 and 381 merged before a Codex verdict (docs only) | `a9e95e4` | 2026-12-17 | Duet | Codex FINDINGS at `abdcca2`, addressed in `a9e95e4`. **Duet: verdict at `a9e95e4` needed** (`PR385_Codex_Review.md`) |
 
 
 ## Recorded verdicts not tied to a queue row
