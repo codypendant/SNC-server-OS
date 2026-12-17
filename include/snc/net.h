@@ -48,8 +48,6 @@ class ConnSet {
   void set_on_batch(OnBatch fn) { on_batch_ = fn; }
 
   // Readable when sockets have work; for sri_watch_fd or an idle poll().
-  // In TLS mode a finished handshake does not make it readable: poll()
-  // picks it up.
   int wait_fd() const { return epfd_; }
 
   // Accepts, reads and dispatches whole frames, then writes queued

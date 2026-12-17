@@ -340,9 +340,10 @@ struct Engine {
     (void)!::write(efd, &one, sizeof(one));
   }
 
-  std::shared_ptr<Job> submit(int fd, Check check, int ms) {
+  std::shared_ptr<Job> submit(int fd, Check check, int ms, std::shared_ptr<const Bell> bell) {
     auto job = std::make_shared<Job>();
     job->fd_ = fd;
+    job->bell_ = std::move(bell);
     auto it = std::make_unique<Item>();
     it->job = job;
     it->check = std::move(check);
@@ -361,7 +362,9 @@ struct Engine {
     if (it.ssl) SSL_free(it.ssl);
     ::close(it.job->fd_);
     int s = Job::RUNNING;
-    it.job->state_.compare_exchange_strong(s, Job::FAILED, std::memory_order_acq_rel);
+    if (it.job->state_.compare_exchange_strong(s, Job::FAILED, std::memory_order_acq_rel) && it.job->bell_) {
+      it.job->bell_->ring();
+    }
   }
 
   // false: done with it (published or failed).
@@ -400,6 +403,8 @@ struct Engine {
     int s = Job::RUNNING;
     if (!it.job->state_.compare_exchange_strong(s, Job::OK, std::memory_order_acq_rel)) {
       ::snc::tls::close(it.job->fd_);  // dropped meanwhile
+    } else if (it.job->bell_) {
+      it.job->bell_->ring();
     }
     return false;
   }
@@ -611,12 +616,23 @@ std::string split_name(std::string& entry) {
 
 bool valid_name(const std::string& name) { return name_ok(name, true); }
 
-std::shared_ptr<Job> accept(int fd, Chan chan, unsigned roles, int ms) {
-  return Engine::get().submit(fd, Check{true, chan, roles, "", {}, ""}, ms);
+std::shared_ptr<Job> accept(int fd, Chan chan, unsigned roles, int ms, std::shared_ptr<const Bell> bell) {
+  return Engine::get().submit(fd, Check{true, chan, roles, "", {}, ""}, ms, std::move(bell));
 }
 
 std::shared_ptr<Job> connect(int fd, Chan chan, const std::string& name, int ms) {
-  return Engine::get().submit(fd, Check{false, chan, 0, name, {}, ""}, ms);
+  return Engine::get().submit(fd, Check{false, chan, 0, name, {}, ""}, ms, nullptr);
+}
+
+Bell::Bell() : fd(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)) {}
+Bell::~Bell() { ::close(fd); }
+void Bell::ring() const {
+  const uint64_t one = 1;
+  (void)!::write(fd, &one, sizeof(one));
+}
+void Bell::clear() const {
+  uint64_t v;
+  (void)!::read(fd, &v, sizeof(v));
 }
 
 void drop(std::shared_ptr<Job>& job) {
@@ -773,10 +789,11 @@ void Acceptor::add(int fd, uint32_t addr) {
     pool_.erase(pool_.begin() + static_cast<long>(i));
   }
   set_nonblock(fd, true);
-  pool_.push_back({accept(fd, chan_, roles_, kMs), addr, k});
+  pool_.push_back({accept(fd, chan_, roles_, kMs, bell_), addr, k});
 }
 
 bool Acceptor::take(Ready& out) {
+  bell_->clear();
   for (std::size_t i = 0; i < pool_.size();) {
     const Job::State s = pool_[i].job->state();
     if (s == Job::RUNNING) {

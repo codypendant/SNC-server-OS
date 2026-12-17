@@ -12,6 +12,7 @@ The workflow is `.github/workflows/ci.yml`, on GitHub-hosted `ubuntu-24.04` runn
 |---|---|---|---|
 | `fast` (build + fast tests) | every pull request (any base), every push to `main`, nightly, on demand | clean RelWithDebInfo build of every target, then `ctest -LE slow -j1` | 30 min |
 | `full` (build + full suite) | pushes to `main`, nightly (07:17 UTC), on demand (`workflow_dispatch`) | clean build, then the whole suite, `ctest -j1` | 90 min |
+| `tls` (process tests in TLS mode) | as `full` | clean build, then `ctest -L tls_suite -j1` with `SNC_TEST_TLS=1` and `tests/tls_suite` on `PYTHONPATH` | 120 min |
 
 Both jobs install only the three documented dependencies (`libmimalloc-dev libxxhash-dev
 liburing-dev`), check out full git history (`tests/test_pilot.py` verifies the CP-1A freeze
@@ -63,7 +64,14 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build -j
 ctest --test-dir build -LE slow -j1 --output-on-failure   # what every PR runs
 ctest --test-dir build -j1 --output-on-failure            # the full suite
+SNC_TEST_TLS=1 PYTHONPATH=$PWD/tests/tls_suite ctest --test-dir build -L tls_suite -j1 --output-on-failure
+tests/tls_suite.sh python3 tests/test_health.py build     # one process test in TLS mode
 ```
+
+The `tls_suite` label marks the process tests: `tests/tls_suite/sitecustomize.py` gives every
+`snc_server`, `snc_witness`, `snc_ctl`, `net_bench` and `snc_load` they start a certificate of its
+role and a name for every peer it dials, and makes the test's own sockets TLS. A test that checks a
+plaintext-only rule (a plaintext refusal, KEEP on the admin port) skips that case in TLS mode and says so.
 
 ## What CI does not run (by design)
 

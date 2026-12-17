@@ -1377,10 +1377,6 @@ int main(int argc, char** argv) {
     const u64 tick = main_tick.load();
     n += std::snprintf(b + n, sizeof(b) - n, " main_ms=%llu", (unsigned long long)(now > tick ? (now - tick) / 1000000 : 0));
     clamp();
-    if (tls::on()) {
-      n += std::snprintf(b + n, sizeof(b) - n, " cert_days=%ld", tls::cert_days());
-      clamp();
-    }
     if (const admin::Loop* al = admin_loop.load()) {
       const admin::Counters& c = al->counters();
       n += std::snprintf(b + n, sizeof(b) - n, " adm_q=%llu adm_q_hw=%llu adm_busy=%llu adm_half=%llu adm_half_hw=%llu "
@@ -1475,6 +1471,10 @@ int main(int argc, char** argv) {
                          "adm_kept_evicted=%llu adm_kept_proto=%llu",
                          c.kept.load(), c.keep_ok.load(), c.keep_full.load(), c.kept_idle_closed.load(),
                          c.kept_evicted.load(), c.kept_proto.load());
+      clamp();
+    }
+    if (tls::on()) {
+      n += std::snprintf(b + n, sizeof(b) - n, " cert_days=%ld", tls::cert_days());
       clamp();
     }
     return std::string(b);

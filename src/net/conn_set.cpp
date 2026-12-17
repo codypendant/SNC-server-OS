@@ -68,7 +68,10 @@ ConnSet::ConnSet(const std::string& host, u16 port, OnRequest on_request, void* 
   ev.events = EPOLLIN;
   ev.data.ptr = nullptr;  // the listener
   if (::epoll_ctl(epfd_, EPOLL_CTL_ADD, listen_fd_, &ev) != 0) die("epoll_ctl");
-  if (tls::on()) acc_ = std::make_unique<tls::Acceptor>("client", tls::Chan::CLIENT, tls::CLIENT | tls::OPERATOR);
+  if (tls::on()) {
+    acc_ = std::make_unique<tls::Acceptor>("client", tls::Chan::CLIENT, tls::CLIENT | tls::OPERATOR);
+    if (::epoll_ctl(epfd_, EPOLL_CTL_ADD, acc_->fd(), &ev) != 0) die("epoll_ctl");  // handshakes ended
+  }
 }
 
 ConnSet::~ConnSet() {

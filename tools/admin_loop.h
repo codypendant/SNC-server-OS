@@ -509,6 +509,7 @@ class Loop {
       }
       const std::size_t ebase = pfds.size();
       pfds.push_back({efd_, POLLIN, 0});
+      pfds.push_back({acc.fd(), POLLIN, 0});  // handshakes ended; admit() takes them
       // Wake for the next read or write deadline, or to see stop_.
       int timeout = 100;
       const u64 now0 = mono_ns();
@@ -523,7 +524,6 @@ class Loop {
                                     : k->last_ns + static_cast<u64>(idle_ms_) * 1000000);
       }
       if (holding) until(hold_ns);
-      if (acc.busy()) timeout = std::min(timeout, 5);
       int n = ::poll(pfds.data(), pfds.size(), timeout);
       if (n < 0) {
         // Never give up the port: a silent admin port reads as a dead

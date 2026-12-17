@@ -230,7 +230,7 @@ class Cluster:
                 args += ["--debug", "1"]  # DEBUG HOLD (docs/SYNC_READINESS.md 7)
             if ha:
                 for g in range(groups):
-                    args += ["--group", f"{g}=127.0.0.1:{self.admin[2 * g + 1]},127.0.0.1:{self.admin[2 * g + 2]}"]
+                    args += ["--group", f"{g}=node-{2 * g + 1}@127.0.0.1:{self.admin[2 * g + 1]},node-{2 * g + 2}@127.0.0.1:{self.admin[2 * g + 2]}"]
             self.wargs.append(args)
             self.start_witness(i)
         # Wait until every witness listens: a fixed sleep raced witness
@@ -317,7 +317,7 @@ class Cluster:
         if standby_of is not None:
             args += ["--standby", str(self.repl[k])]
         else:
-            args += ["--replica-of", f"127.0.0.1:{self.repl[self.peer(k)]}", "--replica-timeout-ms", "300"]
+            args += ["--replica-of", f"node-{self.peer(k)}@127.0.0.1:{self.repl[self.peer(k)]}", "--replica-timeout-ms", "300"]
             if self.async_replica:
                 args += ["--async-replica"]
         if self.how == "ha":
@@ -933,7 +933,7 @@ def scenario_f19(c, ev, forced=False):
     if forced:  # before b rejoins: its first proof is the READY held
         assert all(ask(w, "DEBUG HOLD") == "OK" for w in c.wports), "witnesses without --debug"
     shutil.move(f"{c.work}/n{b}", f"{c.work}/n{b}.aside")
-    c.start(b, standby_of=qb, extra=["--seed-from", f"127.0.0.1:{seed}"])
+    c.start(b, standby_of=qb, extra=["--seed-from", f"node-{qb}@127.0.0.1:{seed}"])
     wait(lambda: c.role(b) == "s", "B's old primary rejoined as a standby", timeout=60)
     alone = 0
     if forced:
@@ -1627,7 +1627,10 @@ def main():
     results = {}
     for name in names:
         if name == "size":
-            size_measure()
+            if os.environ.get("SNC_TEST_TLS"):
+                print("size: skipped in TLS mode (test_placement dials the witnesses in plaintext)")
+            else:
+                size_measure()
             continue
         mode, _, base = name.rpartition(":")
         fn = globals()[f"scenario_{base}"]
