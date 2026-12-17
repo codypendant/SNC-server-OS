@@ -48,6 +48,7 @@ docs/MIGRATION_STAGING.md 18.4).
 Usage: test_s1.py BUILD_DIR [SCENARIO ...]
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -390,6 +391,11 @@ def scenario_health(c, ev):
     out, err = ctl_result(p, o)
     stop[0] = True
     th.join()
+    # The driver's own clock against its 60 s deadline (TLS margin, docs/TLS_RESUMPTION_PROPOSAL.md 6).
+    stamps = re.findall(r"^\[\s*([\d.]+)\] (.*)$", err, re.M)
+    ev["copied_s"] = next((float(t) for t, line in stamps if line.startswith("copied")), None)
+    ev["driver_s"] = float(stamps[-1][0]) if stamps else None
+    print(f"health: copy ahead done at {ev['copied_s']} s, driver at {ev['driver_s']} s, deadline 60 s", flush=True)
     assert out == "STOPPED staged", out + err
     s.check_staged(c, s.b)
     ch = chains(c, s.b, s.S)[-1]

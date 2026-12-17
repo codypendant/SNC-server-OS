@@ -831,11 +831,19 @@ What S3 adds and where it departs from the text above; the PR carries the test r
   is now an eventfd the handshake thread rings when a handshake ends; every acceptor loop polls it. An idle witness
   ask went from 5.7 to 2.4 ms (plain 0.12 ms; `test_tls` checks the fd). `HEALTH`'s `cert_days` moved to the end of
   the line: inserted mid-line it broke the append-only key order `test_gauges_admin` checks.
-- OPEN, measured on the dev VM: what remains of a one-shot TLS ask is handshake CPU, about 1.1 ms in the dialer and
-  1.3 ms in the server (OpenSSL 3.5.10, P-256 certificates, 300 sequential asks to an idle witness). Paths that ask
-  per step pay it several times per step: a slot move's copy ahead does a linearizable placement read (node to
-  witness, then two Paxos rounds) per `STAGE`, about 16 ms in TLS mode, so `test_s1` health (10,000 objects, 4 per
-  request) takes about 55 s of its driver's 60 s deadline and fails under load.
+- KNOWN LIMIT, slot-move copy speed in TLS mode. Each copy-ahead `STAGE` (4 objects in `test_s1` health) opens 8
+  one-shot TLS connections in 4 sequential levels:
+  - the driver to the destination;
+  - the destination's `PLACEMENT SYNC` to a witness;
+  - that witness's READ round to all three witnesses, itself included;
+  - its PREPARE round to the same three.
+
+  A one-shot ask costs about 1.1 ms of dialer CPU and 1.3 ms of server CPU. On the dev VM (4 vCPU) the SYNC is
+  10.7 ms in TLS, 2.15 ms plain, and a STAGE is about 24 ms in TLS, 8 ms plain. `test_s1` health (10,000 objects)
+  ends its copy ahead at 56.8-60.9 s of the driver's 60 s deadline on the dev VM, against 20.1 s plain. The test
+  prints the time (`health:` line), and the CI `tls` job echoes it. The deadline and the linearizable read are
+  unchanged; nothing is skipped. The fix under review is `docs/TLS_RESUMPTION_PROPOSAL.md`: session resumption,
+  or kept connections on this path (section 6).
 - Tests: `tests/test_port_auth_client.py` C1 (client and operator over TLS on both shards; no certificate,
   self-signed, other CA, other cluster, expired, two URIs, member, no ALPN, wrong ALPN and plain TCP get no byte;
   handshakes off the shard CPUs), C2 (`net_bench` over TLS verifies; without `--tls-dir` it fails), C3 (`net_bench`
