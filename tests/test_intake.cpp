@@ -409,6 +409,7 @@ std::pair<int, std::string> in_child(const std::string& dir, const std::function
     while ((k = std::fread(buf, 1, sizeof(buf), f)) > 0) text.append(buf, k);
     std::fclose(f);
   }
+  if (WIFEXITED(ws)) text += "\n(child exited " + std::to_string(WEXITSTATUS(ws)) + ")\n";
   return {WIFSIGNALED(ws) ? WTERMSIG(ws) : 0, text};
 }
 
@@ -1204,6 +1205,7 @@ void test_crash_recovery() {
     std::fprintf(stderr, "child: %llu transfers admitted, %llu follow-ups gated on d, %llu staged; killing\n", (unsigned long long)ok, (unsigned long long)eng.stats(kD).followups_gated, (unsigned long long)eng.stats(kD).followups_staged_now);
     ::raise(SIGKILL);
   });
+  if (sig != SIGKILL) std::fprintf(stderr, "F6: child not killed (signal %d), stderr:\n%s\n", sig, err.c_str());
   CHECK_EQ(sig, SIGKILL);
   long long m0 = 0;
   {

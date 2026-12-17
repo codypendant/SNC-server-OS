@@ -1222,15 +1222,27 @@ void x28_barrier() {
     // Wait until p's kernel buffers are full and frames encoded after that
     // (counted replies and ENDs among them) sit in Out::buf.
     u64 rp = 0, es = 0;
-    wait_until([&] {
-      const EntryView v = entry(B, 0, 0);
+    EntryView v;
+    const auto t0 = Clock::now();
+    while (true) {
+      v = entry(B, 0, 0);
       if (v.out.queued < 64 * 64) {
         rp = v.c.replies_pushed;
         es = v.c.ends_sent;
-        return false;
+      } else if (v.c.replies_pushed > rp && v.c.ends_sent > es && v.out.conn == v0.out.conn) {
+        break;
       }
-      return v.c.replies_pushed > rp && v.c.ends_sent > es && v.out.conn == v0.out.conn;
-    }, "counted replies and ENDs encoded into p's Out::buf behind full kernel buffers", 60);
+      CHECK_MSG(since(t0) < 60,
+                "timed out: counted replies and ENDs encoded into p's Out::buf behind full kernel buffers "
+                "(out: up %d bound %d conn %llu, stalled %llu, queued %llu; replies %llu since %llu, ends %llu "
+                "since %llu; entry state %d count %llu; ins %u debt %llu blocked_since %llu)",
+                v.out.up, v.out.bound, (unsigned long long)v.out.conn, (unsigned long long)v0.out.conn,
+                (unsigned long long)v.out.queued, (unsigned long long)v.c.replies_pushed,
+                (unsigned long long)rp, (unsigned long long)v.c.ends_sent, (unsigned long long)es,
+                static_cast<int>(v.e.state), (unsigned long long)v.e.count, v.ins,
+                (unsigned long long)v.debt, (unsigned long long)v.blocked_since);
+      sleep_ms(2);
+    }
     queued = entry(B, 0, 0).out.queued;
     ab.stop();
     ab2.stop();
