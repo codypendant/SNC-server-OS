@@ -1,4 +1,4 @@
-# A killed process's WAL write can land after it is reaped (rev 2)
+# AFR-R-49: a killed process's WAL write can land after it is reaped (evidence, rev 2)
 
 Found from test_crash, CI run 50173242519 job 154726598261 (PR #415 head e568b99):
 "WAL gap before segment (spec C4): /tmp/snc-crash-HiKYbt/wal/s002/0000000000000db8.wal".
@@ -92,3 +92,6 @@ start, after the WAL below it is gone. Needs the new process to checkpoint withi
 - Fix directions, untested and not reviewed: hold the data-dir lock until the ring is gone (e.g. register
   the lock fd in each ring so it is released only by io_ring_exit_work); or recovery fsyncs and settles
   before reusing anything; and never reuse a checkpoint part inode (unlink before create, as WAL segments do).
+
+Rerun 2026-12-17 23:45 UTC on this container, no disk load, via run.sh: 6/100 and 2/100 trials changed after reap;
+late_wal_state output identical to the above (FACT-RUN). `experiments/wal_gap_late_write/run.sh BUILD_DIR` builds and runs all three.

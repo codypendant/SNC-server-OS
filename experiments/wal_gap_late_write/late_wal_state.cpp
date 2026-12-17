@@ -1,5 +1,5 @@
 #define main afr_r33_main
-#include "/home/user/wt-seg/tests/test_afr_r33.cpp"
+#include "../../tests/test_afr_r33.cpp"
 #undef main
 // Late write after recovery: the dead writer's flush 11..15 lands in P after a
 // new process recovered P as 1..10 and acked 11..13 in its own segment 11.
