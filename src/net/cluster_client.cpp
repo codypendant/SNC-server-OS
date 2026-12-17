@@ -18,7 +18,7 @@ namespace {
 bool io_all(int fd, void* p, std::size_t n, bool write) {
   u8* b = static_cast<u8*>(p);
   while (n > 0) {
-    const ssize_t r = write ? ::send(fd, b, n, MSG_NOSIGNAL) : ::recv(fd, b, n, 0);
+    const ssize_t r = write ? tls::send(fd, b, n, MSG_NOSIGNAL) : tls::recv(fd, b, n, 0);
     if (r <= 0) return false;
     b += r;
     n -= static_cast<std::size_t>(r);
@@ -34,27 +34,11 @@ ClusterClient::~ClusterClient() {
 namespace {
 // The CLUSTER body of host:port (any shard of any member answers).
 bool fetch_map(const std::string& host, u16 port, wire::ClusterBody& b, std::vector<u8>& body, std::string& why) {
-  const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-  sockaddr_in a{};
-  a.sin_family = AF_INET;
-  a.sin_port = htons(port);
-  if (fd < 0 || ::inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1) {
-    if (fd >= 0) ::close(fd);
-    why = "connect: " + std::string(std::strerror(errno));
+  const int fd = dial(host, port, 2000, &why);
+  if (fd < 0) {
+    why = "connect: " + why;
     return false;
   }
-  if (tls::on() || !tls::may_dial(a.sin_addr.s_addr)) {
-    ::close(fd);
-    why = "connect: " + host + " refused: the client channel is loopback only, and off in TLS mode";
-    return false;
-  }
-  if (::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) {
-    ::close(fd);
-    why = "connect: " + std::string(std::strerror(errno));
-    return false;
-  }
-  timeval tv{2, 0};
-  ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
   wire::ReqHeader q{};
   q.len = sizeof(q);
   q.kind = wire::Kind::CLUSTER;
@@ -65,7 +49,7 @@ bool fetch_map(const std::string& host, u16 port, wire::ClusterBody& b, std::vec
     body.resize(h.len - sizeof(h));
     ok = io_all(fd, body.data(), body.size(), false);
   }
-  ::close(fd);
+  tls::close(fd);
   if (!ok) {
     why = "cluster map: no valid answer";
     return false;

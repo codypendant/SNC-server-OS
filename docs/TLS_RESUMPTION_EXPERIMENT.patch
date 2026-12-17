@@ -1,0 +1,196 @@
+diff --git a/src/net/tls.cpp b/src/net/tls.cpp
+index 86010c59..969a94a8 100644
+--- a/src/net/tls.cpp
++++ b/src/net/tls.cpp
+@@ -25,6 +25,7 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++#include <ctime>
+ #include <map>
+ #include <mutex>
+ #include <thread>
+@@ -103,6 +104,37 @@ std::mutex g_mu;  // g_expect and g_logged
+ std::map<std::pair<uint32_t, uint16_t>, std::pair<Chan, std::string>> g_expect;
+ std::map<uint32_t, clock::time_point> g_logged;
+ 
++// Resumption (docs/PORT_AUTHENTICATION_DESIGN.md 5.6): a dialer keeps the
++// last ticket per channel, expected name and address, and uses it once.
++constexpr long kTicketS = 300;
++constexpr std::size_t kTickets = 1024;
++int g_key_idx = -1;  // a dialer's cache key, on its SSL
++std::mutex g_tmu;
++std::map<std::string, SSL_SESSION*> g_tickets;
++
++int keep_ticket(SSL* ssl, SSL_SESSION* s) {
++  const auto* key = static_cast<const std::string*>(SSL_get_ex_data(ssl, g_key_idx));
++  if (key == nullptr || !SSL_SESSION_is_resumable(s)) return 0;
++  std::lock_guard<std::mutex> g(g_tmu);
++  if (g_tickets.size() >= kTickets && g_tickets.count(*key) == 0) {
++    for (auto& t : g_tickets) SSL_SESSION_free(t.second);
++    g_tickets.clear();
++  }
++  SSL_SESSION*& slot = g_tickets[*key];
++  if (slot) SSL_SESSION_free(slot);
++  slot = s;
++  return 1;
++}
++
++SSL_SESSION* take_ticket(const std::string& key) {
++  std::lock_guard<std::mutex> g(g_tmu);
++  const auto it = g_tickets.find(key);
++  if (it == g_tickets.end()) return nullptr;
++  SSL_SESSION* s = it->second;
++  g_tickets.erase(it);
++  return s;
++}
++
+ Conn* conn(int fd) {
+   return fd >= 0 && static_cast<std::size_t>(fd) < g_conns.size() ? g_conns[static_cast<std::size_t>(fd)] : nullptr;
+ }
+@@ -145,18 +177,13 @@ std::string identity(X509* cert, std::string& cluster, unsigned& role, std::stri
+ 
+ const char* role_name(unsigned r) { return r == MEMBER ? "member" : r == OPERATOR ? "operator" : "client"; }
+ 
+-int verify(int ok, X509_STORE_CTX* x) {
+-  SSL* ssl = static_cast<SSL*>(X509_STORE_CTX_get_ex_data(x, SSL_get_ex_data_X509_STORE_CTX_idx()));
+-  Check* c = static_cast<Check*>(SSL_get_ex_data(ssl, g_idx));
+-  if (!ok) {
+-    if (c->why.empty()) c->why = X509_verify_cert_error_string(X509_STORE_CTX_get_error(x));
+-    return 0;
+-  }
+-  if (X509_STORE_CTX_get_error_depth(x) != 0) return 1;
++// The peer's leaf, checked against what this side accepts; sets c->peer.
++// "" or why not.
++std::string admit(SSL* ssl, Check* c, X509* cert, int& err) {
+   std::string cluster, name, why;
+   unsigned role = 0;
+-  why = identity(X509_STORE_CTX_get_current_cert(x), cluster, role, name);
+-  int err = X509_V_ERR_CERT_REJECTED;
++  why = identity(cert, cluster, role, name);
++  err = X509_V_ERR_CERT_REJECTED;
+   if (why.empty() && cluster != g_cluster) why = "cluster " + cluster + ", not " + g_cluster;
+   if (why.empty()) {
+     err = X509_V_ERR_APPLICATION_VERIFICATION;
+@@ -174,11 +201,21 @@ int verify(int ok, X509_STORE_CTX* x) {
+       if (n != std::strlen(want) || std::memcmp(p, want, n) != 0) why = std::string("the server did not select ") + want;
+     }
+   }
+-  if (why.empty()) {
+-    c->peer = Peer{role, name};
+-    return 1;
++  if (why.empty()) c->peer = Peer{role, name};
++  return why;
++}
++
++int verify(int ok, X509_STORE_CTX* x) {
++  SSL* ssl = static_cast<SSL*>(X509_STORE_CTX_get_ex_data(x, SSL_get_ex_data_X509_STORE_CTX_idx()));
++  Check* c = static_cast<Check*>(SSL_get_ex_data(ssl, g_idx));
++  if (!ok) {
++    if (c->why.empty()) c->why = X509_verify_cert_error_string(X509_STORE_CTX_get_error(x));
++    return 0;
+   }
+-  c->why = why;
++  if (X509_STORE_CTX_get_error_depth(x) != 0) return 1;
++  int err = 0;
++  c->why = admit(ssl, c, X509_STORE_CTX_get_current_cert(x), err);
++  if (c->why.empty()) return 1;
+   X509_STORE_CTX_set_error(x, err);
+   return 0;
+ }
+@@ -236,6 +273,18 @@ SSL* start(int fd, Check* c) {
+     wire[0] = static_cast<unsigned char>(std::strlen(a));
+     std::memcpy(wire + 1, a, wire[0]);
+     SSL_set_alpn_protos(ssl, wire, wire[0] + 1u);
++    sockaddr_in at{};
++    socklen_t len = sizeof(at);
++    char ip[INET_ADDRSTRLEN] = "?";
++    if (::getpeername(fd, reinterpret_cast<sockaddr*>(&at), &len) == 0 && at.sin_family == AF_INET &&
++        ::inet_ntop(AF_INET, &at.sin_addr, ip, sizeof(ip)) != nullptr) {
++      auto* key = new std::string(std::string(a) + " " + c->name + "@" + ip + ":" + std::to_string(ntohs(at.sin_port)));
++      SSL_set_ex_data(ssl, g_key_idx, key);
++      if (SSL_SESSION* s = take_ticket(*key)) {
++        if (SSL_SESSION_get_time_ex(s) + SSL_SESSION_get_timeout(s) > std::time(nullptr)) SSL_set_session(ssl, s);
++        SSL_SESSION_free(s);
++      }
++    }
+     SSL_set_connect_state(ssl);
+   }
+   return ssl;
+@@ -299,6 +348,19 @@ bool expired(X509* cert, std::string& why) {
+   return false;
+ }
+ 
++// A resumed handshake runs no verify callback: the peer certificate the
++// ticket carries is checked as a full handshake checks it, expiry included.
++bool resumed_ok(SSL* ssl, Check& c) {
++  if (!SSL_session_reused(ssl)) return true;
++  X509* cert = SSL_get0_peer_certificate(ssl);
++  std::string why;
++  int err = 0;
++  if (cert == nullptr) c.why = "resumed without a certificate";
++  else if (expired(cert, why)) c.why = "the certificate " + why;
++  else c.why = admit(ssl, &c, cert, err);
++  return c.why.empty();
++}
++
+ }  // namespace
+ 
+ // ---- The handshake thread ---------------------------------------------------
+@@ -386,7 +448,7 @@ struct Engine {
+     }
+     short want = 0;
+     const int r = step(it.ssl, want);
+-    if (r < 0) {
++    if (r < 0 || (r == 1 && !resumed_ok(it.ssl, it.check))) {
+       fail(it, ssl_error(it.check));
+       return false;
+     }
+@@ -488,9 +550,15 @@ std::string init(const std::string& dir, const std::string& cluster, unsigned ow
+   };
+   SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
+   SSL_CTX_set_max_proto_version(ctx, TLS1_3_VERSION);
+-  SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET | SSL_OP_IGNORE_UNEXPECTED_EOF);
+-  SSL_CTX_set_num_tickets(ctx, 0);
+-  SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
++  // Stateless tickets under a key this process draws at start; resumption
++  // keeps (EC)DHE (no SSL_OP_ALLOW_NO_DHE_KEX) and sends no early data.
++  SSL_CTX_set_options(ctx, SSL_OP_IGNORE_UNEXPECTED_EOF);
++  SSL_CTX_set_num_tickets(ctx, 1);
++  SSL_CTX_set_timeout(ctx, kTicketS);
++  SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_CLIENT | SSL_SESS_CACHE_NO_INTERNAL_STORE);
++  SSL_CTX_sess_set_new_cb(ctx, keep_ticket);
++  static const unsigned char sid[] = "snc";
++  SSL_CTX_set_session_id_context(ctx, sid, sizeof(sid) - 1);  // resumption with client certificates needs one
+   SSL_CTX_set_max_early_data(ctx, 0);
+   if (SSL_CTX_use_certificate_chain_file(ctx, cert.c_str()) != 1) return refuse(cert + ": not a certificate");
+   if (SSL_CTX_use_PrivateKey_file(ctx, key.c_str(), SSL_FILETYPE_PEM) != 1) return refuse(key + ": not a key");
+@@ -517,6 +585,10 @@ std::string init(const std::string& dir, const std::string& cluster, unsigned ow
+   ::getrlimit(RLIMIT_NOFILE, &rl);
+   g_conns.assign(std::min<rlim_t>(rl.rlim_cur, 1u << 20), nullptr);
+   g_idx = SSL_get_ex_new_index(0, nullptr, nullptr, nullptr, nullptr);
++  g_key_idx = SSL_get_ex_new_index(0, nullptr, nullptr, nullptr,
++                                   [](void*, void* p, CRYPTO_EX_DATA*, int, long, void*) {
++                                     delete static_cast<std::string*>(p);
++                                   });
+   g_ctx = ctx;
+   g_cert = mine;
+   g_cluster = cluster;
+@@ -665,6 +737,7 @@ bool handshake(int fd, bool server, Chan chan, unsigned roles, const std::string
+     }
+   }
+   ::fcntl(fd, F_SETFL, fl);
++  if (r == 1 && !resumed_ok(ssl, c)) r = -1;
+   if (r < 0) {
+     if (why) *why = ssl_error(c);
+     if (ssl) SSL_free(ssl);
+@@ -725,6 +798,9 @@ int flush(int fd) {
+ 
+ int close(int fd) {
+   if (Conn* c = conn(fd)) {
++    // Marked shut down, nothing sent: otherwise SSL_free makes this
++    // connection's ticket unusable (TLS 1.3 needs no clean close to resume).
++    SSL_set_shutdown(c->ssl, SSL_SENT_SHUTDOWN | SSL_RECEIVED_SHUTDOWN);
+     SSL_free(c->ssl);
+     delete c;
+     g_conns[static_cast<std::size_t>(fd)] = nullptr;

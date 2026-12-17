@@ -166,7 +166,7 @@ class Cluster:
         for i, w in enumerate(self.wports):
             args = [f"{build}/snc_witness", "--port", str(w), "--state", f"{work}/w{i}", "--id", str(i),
                     "--peers", self.control, "--failover-ms", str(FAILOVER_MS), "--poll-ms", str(POLL_MS),
-                    "--group", f"0=127.0.0.1:{watch1},127.0.0.1:{self.admin[2]}"]
+                    "--group", f"0=node-1@127.0.0.1:{watch1},node-2@127.0.0.1:{self.admin[2]}"]
             # stderr (the SNC_TRACE lines) apart from stdout, which is block
             # buffered and could split a trace line.
             self.procs.append(subprocess.Popen(first_start(args), stdout=open(f"{work}/w{i}.log", "w"),
@@ -496,6 +496,9 @@ def main():
     }
     kill_asks = None
     for name in want:
+        if name in ("kept", "emfile_idle") and os.environ.get("SNC_TEST_TLS"):
+            print(f"baseline {name}: skipped in TLS mode, where the admin port keeps no connection (by design)")
+            continue
         if name == "kept":
             r = kept_real(build)
             results[name] = {"replies": [x[:60] for x in r]}

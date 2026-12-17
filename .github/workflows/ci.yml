@@ -2,6 +2,8 @@
 # fast: every pull request and push to main; `ctest -LE slow` (all C++ unit
 #       tests and the quick Python tests).
 # full: pushes to main, nightly and on demand; the whole ctest suite.
+# tls: every pull request, plus full's triggers; the process tests
+#      (`ctest -L tls_suite`) with every snc binary in TLS mode (tests/tls_suite.sh).
 # R640-only work (benchmarks, pilots, storage experiments) never runs here.
 # Tests run serially (-j1), the project's convention for headline evidence:
 # many tests start process clusters on randomly chosen free port blocks and
@@ -77,5 +79,36 @@ jobs:
           name: ctest-full
           path: |
             build/junit-full.xml
+            build/Testing/Temporary/LastTest*.log
+          if-no-files-found: warn
+
+  tls:
+    name: build + process tests in TLS mode
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
+      - name: Install dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+      - name: Configure (clean RelWithDebInfo build)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Process tests in TLS mode
+        run: |
+          SNC_TEST_TLS=1 PYTHONPATH="$PWD/tests/tls_suite" \
+            ctest --test-dir build -L tls_suite -j1 --output-on-failure --timeout 2400 --output-junit junit-tls.xml
+      - name: Slot-move time in TLS mode (test_s1 health)
+        if: always()
+        run: |
+          grep -h "^health: " build/Testing/Temporary/LastTest.log || true
+      - name: Upload test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctest-tls
+          path: |
+            build/junit-tls.xml
             build/Testing/Temporary/LastTest*.log
           if-no-files-found: warn

@@ -20,7 +20,16 @@
 
 #include "snc/wire.h"
 
+namespace snc::tls {
+class Acceptor;
+}
+
 namespace snc::net {
+
+// A blocking client-port connection to host:port; in TLS mode after the
+// handshake (the server must be a member of this cluster). timeout_ms > 0
+// bounds each later send and recv. -1 with *why on failure.
+int dial(const std::string& host, u16 port, int timeout_ms, std::string* why);
 
 class ConnSet {
  public:
@@ -65,6 +74,7 @@ class ConnSet {
 
  private:
   void accept_all();
+  void add_conn(int fd);
   bool read_conn(Conn* c);
   bool run(Conn* c);
   void settle(Conn* c);
@@ -74,6 +84,7 @@ class ConnSet {
 
   int listen_fd_ = -1;
   int epfd_ = -1;
+  std::unique_ptr<tls::Acceptor> acc_;  // TLS mode: handshakes off this thread
   OnRequest on_request_;
   OnBatch on_batch_ = nullptr;
   void* user_;
@@ -180,6 +191,7 @@ class Client {
     int fd = -1;
     std::vector<u8> out;
     std::size_t out_off = 0;
+    bool want_out = false;  // registered for EPOLLOUT: the socket took less than was owed
     std::vector<u8> in;
     std::size_t in_len = 0;
     // Session: unanswered requests in send order, to resend after a failover.

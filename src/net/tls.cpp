@@ -1,6 +1,7 @@
 #include "snc/tls.h"
 
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <poll.h>
@@ -22,24 +23,57 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <system_error>
 #include <thread>
 
 namespace snc::tls {
 
 namespace {
 
+cpu_set_t g_cpus;  // the CPUs at init, before shards pin themselves
+bool g_cpus_ok = false;
+
+// The CPUs of init, less those a thread of this process is pinned to alone
+// (the shards); all of them when that leaves none.
+cpu_set_t spare_cpus() {
+  cpu_set_t out = g_cpus;
+  if (DIR* d = ::opendir("/proc/self/task")) {
+    while (dirent* e = ::readdir(d)) {
+      cpu_set_t t;
+      const pid_t tid = static_cast<pid_t>(std::atoi(e->d_name));
+      if (tid > 0 && sched_getaffinity(tid, sizeof(t), &t) == 0 && CPU_COUNT(&t) == 1) {
+        for (int c = 0; c < CPU_SETSIZE; ++c) {
+          if (CPU_ISSET(c, &t)) CPU_CLR(c, &out);
+        }
+      }
+    }
+    ::closedir(d);
+  }
+  return CPU_COUNT(&out) > 0 ? out : g_cpus;
+}
+
 // The process's signals go to the threads that wait for them, never here:
 // a thread started before the caller blocks them would take SIGUSR1 or
-// SIGTERM and end the process.
+// SIGTERM and end the process. Nor on a shard's CPU when a spare one exists:
+// a shard starts the handshake thread.
 template <class F>
-void spawn(F f) {
+void spawn(const char* name, F f) {
   sigset_t all, old;
   sigfillset(&all);
   pthread_sigmask(SIG_BLOCK, &all, &old);
-  std::thread(std::move(f)).detach();
+  std::thread t(std::move(f));
+  pthread_setname_np(t.native_handle(), name);
+  if (g_cpus_ok) {
+    const cpu_set_t c = spare_cpus();
+    if (const int e = pthread_setaffinity_np(t.native_handle(), sizeof(c), &c); e != 0) {
+      std::fprintf(stderr, "snc: TLS thread CPUs not set: %s\n", std::strerror(e));
+    }
+  }
+  t.detach();
   pthread_sigmask(SIG_SETMASK, &old, nullptr);
 }
 
@@ -296,7 +330,7 @@ struct Engine {
       ev.events = EPOLLIN;
       ev.data.ptr = nullptr;
       ::epoll_ctl(x->ep, EPOLL_CTL_ADD, x->efd, &ev);
-      spawn([x] { x->run(); });
+      spawn("snc-tls", [x] { x->run(); });
       e = x;
     }
     return *e;
@@ -307,9 +341,10 @@ struct Engine {
     (void)!::write(efd, &one, sizeof(one));
   }
 
-  std::shared_ptr<Job> submit(int fd, Check check, int ms) {
+  std::shared_ptr<Job> submit(int fd, Check check, int ms, std::shared_ptr<const Bell> bell) {
     auto job = std::make_shared<Job>();
     job->fd_ = fd;
+    job->bell_ = std::move(bell);
     auto it = std::make_unique<Item>();
     it->job = job;
     it->check = std::move(check);
@@ -328,7 +363,9 @@ struct Engine {
     if (it.ssl) SSL_free(it.ssl);
     ::close(it.job->fd_);
     int s = Job::RUNNING;
-    it.job->state_.compare_exchange_strong(s, Job::FAILED, std::memory_order_acq_rel);
+    if (it.job->state_.compare_exchange_strong(s, Job::FAILED, std::memory_order_acq_rel) && it.job->bell_) {
+      it.job->bell_->ring();
+    }
   }
 
   // false: done with it (published or failed).
@@ -367,6 +404,8 @@ struct Engine {
     int s = Job::RUNNING;
     if (!it.job->state_.compare_exchange_strong(s, Job::OK, std::memory_order_acq_rel)) {
       ::snc::tls::close(it.job->fd_);  // dropped meanwhile
+    } else if (it.job->bell_) {
+      it.job->bell_->ring();
     }
     return false;
   }
@@ -434,6 +473,7 @@ const char* alpn(Chan c) {
 
 std::string init(const std::string& dir, const std::string& cluster, unsigned own) {
   if (!name_ok(cluster, false)) return "--cluster-name must be 1-63 of a-z, 0-9, -";
+  g_cpus_ok = sched_getaffinity(0, sizeof(g_cpus), &g_cpus) == 0;
   const std::string ca = dir + "/ca.pem", cert = dir + "/cert.pem", key = dir + "/key.pem";
   for (const std::string& f : {ca, cert, key}) {
     if (::access(f.c_str(), R_OK) != 0) return f + ": " + std::strerror(errno);
@@ -482,7 +522,7 @@ std::string init(const std::string& dir, const std::string& cluster, unsigned ow
   g_cert = mine;
   g_cluster = cluster;
   g_name = n;
-  spawn([] {
+  spawn("snc-tls-expiry", [] {
     while (true) {
       const long d = cert_days();
       if (d <= 30) std::fprintf(stderr, "snc: TLS: this process's certificate expires in %ld days\n", d);
@@ -577,12 +617,25 @@ std::string split_name(std::string& entry) {
 
 bool valid_name(const std::string& name) { return name_ok(name, true); }
 
-std::shared_ptr<Job> accept(int fd, Chan chan, unsigned roles, int ms) {
-  return Engine::get().submit(fd, Check{true, chan, roles, "", {}, ""}, ms);
+std::shared_ptr<Job> accept(int fd, Chan chan, unsigned roles, int ms, std::shared_ptr<const Bell> bell) {
+  return Engine::get().submit(fd, Check{true, chan, roles, "", {}, ""}, ms, std::move(bell));
 }
 
 std::shared_ptr<Job> connect(int fd, Chan chan, const std::string& name, int ms) {
-  return Engine::get().submit(fd, Check{false, chan, 0, name, {}, ""}, ms);
+  return Engine::get().submit(fd, Check{false, chan, 0, name, {}, ""}, ms, nullptr);
+}
+
+Bell::Bell() : fd(::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)) {
+  if (fd < 0) throw std::system_error(errno, std::generic_category(), "eventfd");
+}
+Bell::~Bell() { ::close(fd); }
+void Bell::ring() const {
+  const uint64_t one = 1;
+  (void)!::write(fd, &one, sizeof(one));
+}
+void Bell::clear() const {
+  uint64_t v;
+  (void)!::read(fd, &v, sizeof(v));
 }
 
 void drop(std::shared_ptr<Job>& job) {
@@ -726,21 +779,24 @@ void Acceptor::add(int fd, uint32_t addr) {
   const bool k = known(addr);
   std::vector<Pending> v;
   std::vector<std::size_t> at;
+  std::size_t same = 0;
   for (std::size_t i = 0; i < pool_.size(); ++i) {
     if (pool_[i].known != k) continue;
     v.push_back({pool_[i].addr, pool_[i].job->heard()});
     at.push_back(i);
+    same += pool_[i].addr == addr;
   }
-  if (v.size() >= kMaxPending) {
+  if (v.size() >= (k ? kMaxPending : kMaxStrangers) || (!k && same >= kPerSource)) {
     const std::size_t i = at[victim(v, addr)];
     drop(pool_[i].job);
     pool_.erase(pool_.begin() + static_cast<long>(i));
   }
   set_nonblock(fd, true);
-  pool_.push_back({accept(fd, chan_, roles_, kMs), addr, k});
+  pool_.push_back({accept(fd, chan_, roles_, kMs, bell_), addr, k});
 }
 
 bool Acceptor::take(Ready& out) {
+  bell_->clear();
   for (std::size_t i = 0; i < pool_.size();) {
     const Job::State s = pool_[i].job->state();
     if (s == Job::RUNNING) {
@@ -754,6 +810,7 @@ bool Acceptor::take(Ready& out) {
   if (ready_.empty()) return false;
   out = ready_.front();
   ready_.erase(ready_.begin());
+  if (!ready_.empty()) bell_->ring();
   return true;
 }
 

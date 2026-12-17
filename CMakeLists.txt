@@ -75,6 +75,8 @@ foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runti
   target_link_libraries(${t} PRIVATE snc_core)
   add_test(NAME ${t} COMMAND ${t})
 endforeach()
+add_executable(test_tls_write tests/test_tls_write.cpp)
+target_link_libraries(test_tls_write PRIVATE snc_core OpenSSL::SSL)
 # ha::Conn with SNC_HA_KEEP=0: never a KEEP (K0, docs/CONTROL_CONNECTIONS_DESIGN.md 4.2)
 add_test(NAME test_admin_loop_keep_off COMMAND ${CMAKE_COMMAND} -E env SNC_HA_KEEP=0 $<TARGET_FILE:test_admin_loop>)
 # test_migrate's probe with keep-alive off (SNC_HA_KEEP=0): one scenario with a node restart
@@ -126,11 +128,13 @@ if(PYTHON3)
   add_test(NAME test_witness COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_witness.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_async_failover COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_async_failover.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_lease_witness COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lease_witness.py ${CMAKE_BINARY_DIR})
-  foreach(t test_replication test_afr_r33 test_tls)
+  foreach(t test_replication test_afr_r33 test_tls test_tls_write)
     add_test(NAME ${t}_tls COMMAND ${CMAKE_SOURCE_DIR}/tests/tls_variant.sh $<TARGET_FILE:${t}>)
   endforeach()
   add_test(NAME test_port_auth COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_port_auth_admin COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth_admin.py
+           ${CMAKE_BINARY_DIR})
+  add_test(NAME test_port_auth_client COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_port_auth_client.py
            ${CMAKE_BINARY_DIR})
   add_test(NAME test_build_openssl COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_build_openssl.py)
   add_test(NAME test_afr_r33_proc COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_afr_r33.py ${CMAKE_BINARY_DIR})
@@ -204,6 +208,16 @@ if(PYTHON3)
   # whole suite (slow tests included) on pushes to main, nightly and on demand.
   set_tests_properties(test_xnode test_health test_health_baseline test_fail_closed test_s1 test_baseline_retry test_sync_readiness
                        test_baseline_move test_baseline_ha test_ready_order PROPERTIES LABELS slow)
+  # The process tests CI runs again with every snc binary in TLS mode:
+  # SNC_TEST_TLS=1 and tests/tls_suite on PYTHONPATH (tests/tls_suite.sh).
+  # Not test_lab_witness_guard: bench/lab/lab.py starts its processes through
+  # a shell, which the launcher does not reach.
+  set_property(TEST test_witness test_async_failover test_lease_witness test_afr_r33_proc test_control test_health
+               test_health_baseline test_gauges_admin test_ckpt_cli test_default_shards test_cluster_shards
+               test_listen_exposure test_startup_errors test_fail_closed test_s1 test_baseline_retry test_sync_readiness
+               test_baseline_move test_xnode_proc test_baseline_ha test_ready_order test_ckpt_failover test_paxos_ballots
+               test_witness_hardening test_index_wire test_system_objects test_net_bench_rate
+               test_net_bench_verify APPEND PROPERTY LABELS tls_suite)
 endif()
 
 add_executable(baseline_server bench/baseline_server.cpp)

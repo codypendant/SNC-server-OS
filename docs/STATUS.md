@@ -437,10 +437,16 @@ Decided by cody on 2026-11-04.
      rev 6, PA-1..PA-6 accepted by cody 2026-12-15). Slice S1 merged (PR #332):** mutual TLS 1.3 (static upstream
      OpenSSL 3.5.10 LTS) on replication, seed, node links and witness channels, with expected names on every dial
      and member-only Paxos acceptor verbs. Without `--tls-dir` every bind and dial is loopback only.
-     **Slice S2 (for review; authorized by cody 2026-12-16):** the admin port and every dial to it (witness
+     **Slice S2 (merged #344, `ddc8632`, 2026-12-16):** the admin port and every dial to it (witness
      watcher, `--rejoin`, `--adopt-role` checks, slot-move driver, `snc_ctl move`), named `NAME@HOST:ADMIN` or
-     `node-<NodeID>` from the map; TLS failover and rejoin work, also under a handshake flood from unknown addresses, which still locks out operators at such addresses (design section 18). In TLS mode the client
-     channel stays off until S3. Delayed-first-byte and byte-stall stray cases stay UNRESOLVED (AFR-R-21).
+     `node-<NodeID>` from the map; TLS failover and rejoin work, also under a handshake flood from unknown addresses, which still locks out operators at such addresses (design section 18).
+     **Slice S3 (in review):** the client port and the C++ clients; TLS cost on loopback 0.92-0.95x throughput,
+     1.00-1.15x p99 over three runs; under a ClientHello flood established clients lose 0.68x / 4.1x p99 against
+     plain under the same flood on the dev VM (open limit, cause unproven); the first R640 run is INCOMPLETE (flood
+     generator not matched between modes); the second, with a fixed-rate flood, passed both limits (0.987x / 1.016x
+     p99 without a flood, 0.948x / 1.016x under it). The process tests run in TLS mode (`ctest -L tls_suite`, CI
+     job `tls`); that run found and fixed a 5 ms handshake pickup tick, and leaves one-shot TLS asks at about 2.4 ms
+     of handshake CPU, which puts `test_s1` health at its 60 s move deadline (open, design section 19). Delayed-first-byte and byte-stall stray cases stay UNRESOLVED (AFR-R-21).
      **SNC-AFR-001 architecture foundation review, Phase 1 (approved, PR #138, [handoff](handoff/PR138_AFR001_Phase1_Codex_Approval.md); [AFR_001_INVENTORY.md](AFR_001_INVENTORY.md)):**
      read-only inventory and immediately critical findings; no code changed. audit-D1 to D4 are still open and
      audit-D2 and audit-D4 are wider than recorded (AFR-F-01: a damaged first record makes recovery delete the

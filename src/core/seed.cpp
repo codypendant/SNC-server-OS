@@ -111,8 +111,8 @@ void Engine::serve_seed() {
   Seeding& sd = *seed_;
   tls::Acceptor acc("seed", tls::Chan::SEED, tls::MEMBER);
   while (!sd.stop.load()) {
-    pollfd p{sd.listen_fd, POLLIN, 0};
-    if (::poll(&p, 1, acc.busy() ? 5 : 200) > 0) {
+    pollfd p[2] = {{sd.listen_fd, POLLIN, 0}, {acc.fd(), POLLIN, 0}};
+    if (::poll(p, 2, 200) > 0 && p[0].revents) {
       sockaddr_in peer{};
       socklen_t len = sizeof(peer);
       const int a = ::accept4(sd.listen_fd, reinterpret_cast<sockaddr*>(&peer), &len, SOCK_CLOEXEC | SOCK_NONBLOCK);

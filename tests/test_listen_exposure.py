@@ -437,6 +437,9 @@ def main():
     names = sys.argv[2:] or list(CASES)
     failed = []
     for name in names:
+        if name in ("l2_explicit", "l4_refusals") and os.environ.get("SNC_TEST_TLS"):
+            print(f"{name}: skipped in TLS mode (checks plaintext refusals; l2 runs its own TLS processes)")
+            continue
         work = tempfile.mkdtemp(prefix=f"snc-listen-{name}-")
         try:
             CASES[name](work)

@@ -4408,3 +4408,25 @@ adversarial reviewer). Reviews flow through
 -   **Evidence:** `tests/test_port_auth_admin.py` B1-B4, `test_port_auth` A5 updated; suites in the PR.
 -   **Next action:** Codex and Duet review the exact head; merge only after both approve with full gates green. S3
     needs cody's separate yes.
+
+### 2026-12-16 UTC --- Claude (Claude Code): AFR-D-07 port authentication, slice S3 (for review, not merged)
+
+-   **Trigger:** S2 merged (#344, ddc8632); cody "Yes." 2026-12-16 20:38 UTC to S3 (client port, C++ clients and
+    tools, Python harness, all-TLS CI run, cost check with limits 10% throughput / 10% p99, loopback first).
+    Classified **REFINE** of the client channel; frames, verbs and frozen contracts unchanged.
+-   **What:** the client port is mutual TLS in TLS mode (`ConnSet` behind a `tls::Acceptor`, client and operator
+    roles; opened only with `--port` or a map client port). `net::dial` checks the server is a cluster member;
+    `net_bench` and `snc_load` take `--tls-dir` with `--cluster-name`. Design section 19.
+-   **Found and fixed:** the handshake thread inherited shard 0's CPU (started from the first accept), so a
+    ClientHello flood starved shard 0 (0.2x, p99 ~10 ms). Threads `tls.cpp` starts take the CPUs of `tls::init`.
+-   **Evidence:** `tests/test_port_auth_client.py` C1-C4; `bench/tls_cost.py`, results in
+    `bench/results/tls-cost-devvm-20261216` (TLS 0.93x ops, 1.05x p99).
+-   **UNRESOLVED:** under the flood established clients still lose (0.77x, 3.1x p99 vs plain under the same flood) on
+    the 4-vCPU dev VM; whole suite in TLS mode not done (design 19).
+-   **Review round 1 (Codex HOLD B1-B3, Duet F1 at `85783cc`):** B2 reproduced and fixed (`net::Client` sent 64 KiB
+    per poll with nothing answered; now sends until the socket is full and waits for EPOLLOUT; `test_tls_write`).
+    B3 mitigated (TLS threads avoid CPUs a shard is pinned to, affinity errors logged, 16 accepts a poll). F1 fixed:
+    strangers' pool 64, at most 4 per address (C5; Duet's probe 26/26 from 17/191). Flood cost re-measured worse
+    (0.68x, 4.1x p99): open limit for cody. All-TLS suite moves to a stacked PR.
+-   **Next action:** Codex and Duet review the exact head; cody decides on the flood limit (kTLS, R640, or revised
+    acceptance each need his yes).

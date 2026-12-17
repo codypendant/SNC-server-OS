@@ -72,10 +72,11 @@ def watchers(pr, work, ca, wp, watch, extra=()):
     return peers
 
 
-def pair(pr, work, ca):
-    """B1's cluster up to READY: three witnesses, node-a primary, node-b standby."""
-    p = lx.free_ports(9, span=2)
-    wp, (adm_a, adm_b, repl_a, repl_b, seed_a, seed_b) = p[:3], p[3:]
+def pair(pr, work, ca, client=False):
+    """B1's cluster up to READY: three witnesses, node-a primary, node-b standby;
+    with client, client ports ports[0] and ports[1]."""
+    p = lx.free_ports(11, span=2)
+    wp, (adm_a, adm_b, repl_a, repl_b, seed_a, seed_b), ports = p[:3], p[3:9], p[9:] if client else None
     peers = watchers(pr, work, ca, wp, ["--primary", f"node-a@127.0.0.1:{adm_a}",
                                         "--standby", f"node-b@127.0.0.1:{adm_b}"])
     op = ca.issue("operator", "op")
@@ -84,22 +85,22 @@ def pair(pr, work, ca):
               "--lease-authority", auth, "--replica-timeout-ms", 500]
     a = [SERVER, "--data-dir", f"{work}/a", "--admin-port", adm_a, "--replica-of", f"node-b@127.0.0.1:{repl_b}",
          "--seed-port", seed_a, "--rejoin", f"{repl_a},node-b@127.0.0.1:{adm_b},node-b@127.0.0.1:{seed_b}",
-         *common] + pa.tls_args(ca.issue("member", "node-a"))
+         *common, *(["--port", ports[0]] if ports else [])] + pa.tls_args(ca.issue("member", "node-a"))
     pr.start("b", [SERVER, "--data-dir", f"{work}/b", "--admin-port", adm_b, "--standby", repl_b,
-                   "--replica-of", f"node-a@127.0.0.1:{repl_a}", "--seed-port", seed_b, *common]
-             + pa.tls_args(ca.issue("member", "node-b")))
+                   "--replica-of", f"node-a@127.0.0.1:{repl_a}", "--seed-port", seed_b, *common,
+                   *(["--port", ports[1]] if ports else [])] + pa.tls_args(ca.issue("member", "node-b")))
     lx.wait(lambda: adm_b in lx.listening(), "node-b admin port")
     pr.start("a", a)
     lx.wait(lambda: fields(admin(adm_a, "HEALTH", op)).get("role") == "p", "node-a primary over TLS admin")
     lx.wait(lambda: (pa.tls_ask(wp[0], "READ ha/0", op) or "").split()[4:5] == ["0"], "group READY", 30)
-    return wp, adm_a, adm_b, repl_b, seed_a, seed_b, op, a
+    return wp, adm_a, adm_b, repl_b, seed_a, seed_b, op, a, ports
 
 
 def b1_failover(work):
     pr = lx.Procs(work)
     ca = pa.CA(work)
     try:
-        wp, adm_a, adm_b, repl_b, seed_a, seed_b, op, a = pair(pr, work, ca)
+        wp, adm_a, adm_b, repl_b, seed_a, seed_b, op, a, _ = pair(pr, work, ca)
         h = fields(admin(adm_a, "HEALTH", op))
         assert h["term"] == "0" and h["cert_days"].startswith("36"), h
         assert fields(admin(adm_b, "STATUS", op)).get("role") == "s"
@@ -387,7 +388,7 @@ def b6_flood(work):
     ca = pa.CA(work)
     fl = []
     try:
-        wp, adm_a, adm_b, repl_b, seed_a, seed_b, op, a = pair(pr, work, ca)
+        wp, adm_a, adm_b, repl_b, seed_a, seed_b, op, a, _ = pair(pr, work, ca)
         fl.append(flooding([adm_a], 8))
         time.sleep(1)
         ok, gap, last = 0, 0.0, time.time()

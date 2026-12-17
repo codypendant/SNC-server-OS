@@ -28,9 +28,9 @@ i64 now_ns() {
       .count();
 }
 
-// timeout_ms > 0 bounds each blocking send and recv on the socket (the
-// handshake), so a hung node fails the step instead of stalling it.
-int dial(const std::string& host, u16 port, int timeout_ms = 0) {
+}  // namespace
+
+int dial(const std::string& host, u16 port, int timeout_ms, std::string* why) {
   int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (fd < 0) return -1;
   if (timeout_ms > 0) {
@@ -41,22 +41,35 @@ int dial(const std::string& host, u16 port, int timeout_ms = 0) {
   sockaddr_in a{};
   a.sin_family = AF_INET;
   a.sin_port = htons(port);
-  // The client channel: loopback only, and off in TLS mode until slice S3
-  // (docs/PORT_AUTHENTICATION_DESIGN.md 5.7).
-  if (::inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1 || tls::on() || !tls::may_dial(a.sin_addr.s_addr) ||
-      ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) {
+  if (::inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1 || !tls::may_dial(a.sin_addr.s_addr)) {
+    ::close(fd);
+    errno = EACCES;
+    if (why) *why = host + ": plaintext mode dials loopback only";
+    return -1;
+  }
+  if (::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0) {
+    if (why) *why = std::strerror(errno);
     ::close(fd);
     return -1;
   }
   int one = 1;
   ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+  std::string w;
+  if (tls::on() && !tls::handshake(fd, false, tls::Chan::CLIENT, 0, "", timeout_ms > 0 ? timeout_ms : 5000, nullptr, &w)) {
+    ::close(fd);
+    errno = ECONNREFUSED;
+    if (why) *why = "TLS: " + w;
+    return -1;
+  }
   return fd;
 }
+
+namespace {
 
 bool write_all(int fd, const void* p, std::size_t n) {
   const u8* b = static_cast<const u8*>(p);
   while (n > 0) {
-    ssize_t w = ::send(fd, b, n, MSG_NOSIGNAL);
+    ssize_t w = tls::send(fd, b, n, MSG_NOSIGNAL);
     if (w <= 0) return false;
     b += w;
     n -= static_cast<std::size_t>(w);
@@ -67,7 +80,7 @@ bool write_all(int fd, const void* p, std::size_t n) {
 bool read_all(int fd, void* p, std::size_t n) {
   u8* b = static_cast<u8*>(p);
   while (n > 0) {
-    ssize_t r = ::recv(fd, b, n, 0);
+    ssize_t r = tls::recv(fd, b, n, 0);
     if (r <= 0) return false;
     b += r;
     n -= static_cast<std::size_t>(r);
@@ -80,7 +93,7 @@ Client::~Client() { close_links(); }
 
 void Client::close_links() {
   for (Link& l : links_) {
-    if (l.fd >= 0) ::close(l.fd);
+    if (l.fd >= 0) tls::close(l.fd);
     l.fd = -1;
   }
   if (epfd_ >= 0) ::close(epfd_);
@@ -111,8 +124,12 @@ bool Client::open(const std::string& host, u16 base_port) {
     return false;
   };
   const int tmo = client_id_ != 0 ? request_timeout_ms_ : 0;
-  int fd0 = dial(host, base_port, tmo);
-  if (fd0 < 0) return fail("connect shard 0");
+  std::string why;
+  int fd0 = dial(host, base_port, tmo, &why);
+  if (fd0 < 0) {
+    error_ = "connect shard 0: " + why;
+    return false;
+  }
 
   wire::ReqHeader q{};
   q.len = sizeof(q);
@@ -120,11 +137,11 @@ bool Client::open(const std::string& host, u16 base_port) {
   wire::RespHeader h;
   wire::TopologyBody b;
   if (!write_all(fd0, &q, sizeof(q)) || !read_all(fd0, &h, sizeof(h))) {
-    ::close(fd0);
+    tls::close(fd0);
     return fail("topology");
   }
   if (h.kind != wire::Kind::RESP || h.len != sizeof(h) + sizeof(b) || !read_all(fd0, &b, sizeof(b))) {
-    ::close(fd0);
+    tls::close(fd0);
     errno = EPROTO;
     return fail("topology");
   }
@@ -135,22 +152,22 @@ bool Client::open(const std::string& host, u16 base_port) {
     p.kind = wire::Kind::EXEC;
     wire::RespHeader r;
     if (!write_all(fd0, &p, sizeof(p)) || !read_all(fd0, &r, sizeof(r))) {
-      ::close(fd0);
+      tls::close(fd0);
       return fail("probe");
     }
     std::vector<u8> body(r.len > sizeof(r) ? r.len - sizeof(r) : 0);
     if (!body.empty() && !read_all(fd0, body.data(), body.size())) {
-      ::close(fd0);
+      tls::close(fd0);
       return fail("probe");
     }
     if (static_cast<Status>(r.status) == Status::E_STANDBY) {
-      ::close(fd0);
+      tls::close(fd0);
       errno = EAGAIN;
       return fail("a standby");
     }
   }
   if (!links_.empty() && b.n_shards != map_.n_shards) {
-    ::close(fd0);
+    tls::close(fd0);
     errno = EPROTO;
     return fail("another shard count");
   }
@@ -163,8 +180,11 @@ bool Client::open(const std::string& host, u16 base_port) {
   links_.resize(map_.n_shards);
   links_[0].fd = fd0;
   for (u16 s = 1; s < map_.n_shards; ++s) {
-    links_[s].fd = dial(host, static_cast<u16>(base_port + s), tmo);
-    if (links_[s].fd < 0) return fail("connect shard");
+    links_[s].fd = dial(host, static_cast<u16>(base_port + s), tmo, &why);
+    if (links_[s].fd < 0) {
+      error_ = "connect shard: " + why;
+      return false;
+    }
   }
   for (u16 s = 0; s < map_.n_shards; ++s) {
     Link& l = links_[s];
@@ -174,6 +194,7 @@ bool Client::open(const std::string& host, u16 base_port) {
     l.in_len = 0;
     l.out.clear();
     l.out_off = 0;
+    l.want_out = false;
     epoll_event ev{};
     ev.events = EPOLLIN;
     ev.data.u32 = s;
@@ -239,18 +260,32 @@ bool Client::fail_over() {
 }
 
 bool Client::flush_all() {
-  for (Link& l : links_) {
-    if (l.out_off == l.out.size()) continue;
-    ssize_t n = ::send(l.fd, l.out.data() + l.out_off, l.out.size() - l.out_off,
-                       MSG_NOSIGNAL | MSG_DONTWAIT);
-    if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
-      error_ = std::string("send: ") + std::strerror(errno);
-      return false;
+  for (u32 s = 0; s < links_.size(); ++s) {
+    Link& l = links_[s];
+    while (l.out_off < l.out.size() || tls::pending(l.fd)) {
+      ssize_t n = tls::send(l.fd, l.out.data() + l.out_off, l.out.size() - l.out_off, MSG_NOSIGNAL | MSG_DONTWAIT);
+      if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) break;
+      if (n < 0) {
+        error_ = std::string("send: ") + std::strerror(errno);
+        return false;
+      }
+      l.out_off += static_cast<std::size_t>(n);
+      if (n == 0 && !tls::pending(l.fd)) break;
     }
-    if (n > 0) l.out_off += static_cast<std::size_t>(n);
     if (l.out_off == l.out.size()) {
       l.out.clear();
       l.out_off = 0;
+    }
+    const bool owed = !l.out.empty() || tls::pending(l.fd);
+    if (owed != l.want_out) {
+      epoll_event ev{};
+      ev.events = EPOLLIN | (owed ? EPOLLOUT : 0u);
+      ev.data.u32 = s;
+      if (::epoll_ctl(epfd_, EPOLL_CTL_MOD, l.fd, &ev) != 0) {
+        error_ = std::string("epoll_ctl: ") + std::strerror(errno);
+        return false;
+      }
+      l.want_out = owed;
     }
   }
   return true;
@@ -258,7 +293,7 @@ bool Client::flush_all() {
 
 int Client::read_link(Link& l, OnResponse on, void* ctx) {
   if (l.in.size() - l.in_len < kReadChunk / 2) l.in.resize(l.in.size() * 2);
-  ssize_t n = ::recv(l.fd, l.in.data() + l.in_len, l.in.size() - l.in_len, MSG_DONTWAIT);
+  ssize_t n = tls::recv(l.fd, l.in.data() + l.in_len, l.in.size() - l.in_len, MSG_DONTWAIT);
   if (n == 0) {
     error_ = "server closed the connection";
     return -1;
@@ -377,10 +412,12 @@ int Client::poll(OnResponse on, void* ctx, int timeout_ms) {
   int n = ::epoll_wait(epfd_, evs, 64, timeout_ms);
   int got = 0;
   for (int i = 0; i < n; ++i) {
+    if (!(evs[i].events & (EPOLLIN | EPOLLERR | EPOLLHUP))) continue;
     int r = read_link(links_[evs[i].data.u32], on, ctx);
     if (r < 0) return fail_over() ? got : -1;
     got += r;
   }
+  if (n > 0 && !flush_all()) return fail_over() ? got : -1;
   if (timed) {
     const i64 now = now_ns();
     bool waiting = false;

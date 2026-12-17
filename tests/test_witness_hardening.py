@@ -226,7 +226,8 @@ def h5():
     a, b, c = free_ports(3)
     cases = [
         # --id names another port.
-        refused_config(f"127.0.0.1:{a},127.0.0.1:{b},127.0.0.1:{c}", 1, a, "--id must index"),
+        refused_config(f"127.0.0.1:{a},127.0.0.1:{b},127.0.0.1:{c}", 1, a,
+                       "its certificate is" if os.environ.get("SNC_TEST_TLS") else "--id must index"),
         # --id names an address that is not this machine's (TEST-NET-1).
         refused_config(f"192.0.2.1:{a},127.0.0.1:{b},127.0.0.1:{c}", 0, a, "not an address of this machine"),
         # Another entry reaches this witness's own port on this machine.
