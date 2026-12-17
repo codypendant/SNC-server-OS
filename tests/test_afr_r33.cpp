@@ -898,6 +898,73 @@ void t18_unreadable_wal_dirs() {
   std::printf("T18: an unlistable stream, an unreadable segment or a non-directory stream stops recovery\n");
 }
 
+void t19_damaged_segment_names() {
+  const std::string dir = fresh_dir("t19");
+  put_segment(dir, 1, build_segment(1, {{{1, false, 64}}}).bytes);
+  put_segment(dir, 3, build_segment(3, {{{3, false, 64}}}).bytes);
+  for (const char* name : {"+000000000000003.wal", " 000000000000003.wal", "0x00000000000003.wal",
+                           "000000000000000G.wal", "000000000000000A.wal", "-000000000000001.wal",
+                           "000000000000003.wal", "00000000000000003.wal", "0000000000000003.WAL",
+                           "0000000000000003.wal.bak", "segment"}) {
+    const std::string path = stream_dir(dir, 0) + "/" + name;
+    std::FILE* f = std::fopen(path.c_str(), "w");
+    CHECK(f != nullptr);
+    std::fclose(f);
+    auto [code, err] = in_child(dir, [&] { scan_lsns(dir, 1); });
+    CHECK(code != 0);
+    CHECK(err.find("unknown entry in WAL stream directory " + stream_dir(dir, 0) + ": " + name) != std::string::npos);
+    auto [code2, err2] = in_child(dir, [&] {
+      bool failed = false;
+      CHECK(list_segments(dir, 0, &failed).empty() && failed);
+    });
+    CHECK_EQ(code2, 0);
+    CHECK_EQ(::unlink(path.c_str()), 0);
+  }
+  std::FILE* f = std::fopen((stream_dir(dir, 0) + "/spare.tmp").c_str(), "w");
+  CHECK(f != nullptr);
+  std::fclose(f);
+  CHECK(list_segments(dir, 0) == (std::vector<u64>{1, 3}));
+  rm_rf(dir);
+  std::printf("T19: a stream directory entry that is not a canonical segment name is refused\n");
+}
+
+// A noncanonical name that parses to a live segment's LSN made checkpoint
+// reclamation delete that segment while it still held records after the
+// checkpoint.
+void t20_alias_reclaim() {
+  const std::string dir = fresh_dir("t20");
+  auto [code, err] = in_child(dir, [&] {
+    Engine eng(config(dir, true));
+    eng.start();
+    make_accounts(eng, 8000);
+    const std::vector<u64> segs = list_segments(dir, 0);
+    CHECK(segs.size() >= 2);
+    const std::string alias = stream_dir(dir, 0) + "/+" + segment_path(dir, 0, segs.back()).substr(stream_dir(dir, 0).size() + 2);
+    std::FILE* f = std::fopen(alias.c_str(), "w");
+    CHECK(f != nullptr);
+    std::fclose(f);
+    eng.checkpoint();
+    CHECK_EQ(::unlink(alias.c_str()), 0);
+    make_accounts(eng, 500);
+    std::_Exit(0);
+  });
+  CHECK_EQ(std::system(("rm -f '" + stream_dir(dir, 0) + "'/+*").c_str()), 0);
+  auto [code2, err2] = in_child(dir, [&] {
+    Engine eng(config(dir, false));
+    eng.start();
+    u64 n = 0;
+    eng.for_each_object(0, [&](const ObjectHeader& h) { n += h.type_id == kTypeId; });
+    CHECK_EQ(n, 8000u);
+    eng.stop();
+  });
+  if (code2 != 0) std::fprintf(stderr, "restart exit %d: %s\n", code2, err2.c_str());
+  CHECK(code != 0);
+  CHECK(err.find("unknown entry in WAL stream directory") != std::string::npos);
+  CHECK_EQ(code2, 0);
+  rm_rf(dir);
+  std::printf("T20: a segment alias stops the checkpoint before it deletes a segment it still needs\n");
+}
+
 int main() {
   register_type();
   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
@@ -920,6 +987,8 @@ int main() {
   t16_damaged_stream_names();
   t17_oversized_metadata();
   t18_unreadable_wal_dirs();
+  t19_damaged_segment_names();
+  t20_alias_reclaim();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }
