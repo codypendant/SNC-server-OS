@@ -1,0 +1,67 @@
+AD-T2: newest copy damaged
+    verified empty standby                   role standby   a:valid gen 2 next_lease 1  b:valid gen 1 next_lease 1
+    ok: role standby, no counter yet
+    after counter run (8 acked creates)      role primary   a:valid gen 2 next_lease 1  b:valid gen 3 next_lease 3
+    ok: role file already 'primary' when the first create was acknowledged (got primary)
+    fault, role as left                      role primary   a:valid gen 2 next_lease 1  b:absent/invalid gen 0 next_lease 0
+    recovery reads next_lease 1 lease_hi 0: M is false (hidden)
+    --standby start: started (entering: AD-2 applies)
+    ok: role as left: the --standby start is not an own-role start
+    verified empty standby                   role standby   a:valid gen 2 next_lease 1  b:valid gen 1 next_lease 1
+    ok: role standby, no counter yet
+    after counter run (8 acked creates)      role primary   a:valid gen 2 next_lease 1  b:valid gen 3 next_lease 3
+    ok: role file already 'primary' when the first create was acknowledged (got primary)
+    fault, role file removed                 role (missing) a:valid gen 2 next_lease 1  b:absent/invalid gen 0 next_lease 0
+    recovery reads next_lease 1 lease_hi 0: M is false (hidden)
+    --standby start: started (entering: AD-2 applies)
+    ok: role file removed: the --standby start is not an own-role start
+    verified empty standby                   role standby   a:valid gen 2 next_lease 1  b:valid gen 1 next_lease 1
+    ok: role standby, no counter yet
+    after counter run (8 acked creates)      role primary   a:valid gen 2 next_lease 1  b:valid gen 3 next_lease 3
+    ok: role file already 'primary' when the first create was acknowledged (got primary)
+    fault, role file removed, --adopt-role standby role (missing) a:valid gen 2 next_lease 1  b:absent/invalid gen 0 next_lease 0
+    recovery reads next_lease 1 lease_hi 0: M is false (hidden)
+    --standby start: refused: --adopt-role standby: data directory /tmp/snc-lease-auth-M3CcYU already has role missing (a recorded role is never overridden)
+    ok: role file removed, --adopt-role standby: the --standby start is not an own-role start
+    verified empty standby                   role standby   a:valid gen 2 next_lease 1  b:valid gen 1 next_lease 1
+    ok: role standby, no counter yet
+    after counter run (8 acked creates)      role primary   a:valid gen 2 next_lease 1  b:valid gen 3 next_lease 3
+    ok: role file already 'primary' when the first create was acknowledged (got primary)
+    fault, role file damaged                 role (damaged) a:valid gen 2 next_lease 1  b:absent/invalid gen 0 next_lease 0
+    recovery reads next_lease 1 lease_hi 0: M is false (hidden)
+    --standby start: started (entering: AD-2 applies)
+    ok: role file damaged: the --standby start is not an own-role start
+AD-T2c: newest copy removed
+    verified empty standby                   role standby   a:valid gen 2 next_lease 1  b:valid gen 1 next_lease 1
+    ok: role standby, no counter yet
+    after counter run (8 acked creates)      role primary   a:valid gen 2 next_lease 1  b:valid gen 3 next_lease 3
+    ok: role file already 'primary' when the first create was acknowledged (got primary)
+    fault, role as left                      role primary   a:valid gen 2 next_lease 1  b:absent/invalid gen 0 next_lease 0
+    recovery reads next_lease 1 lease_hi 0: M is false (hidden)
+    --standby start: started (entering: AD-2 applies)
+    ok: role as left: the --standby start is not an own-role start
+    verified empty standby                   role standby   a:valid gen 2 next_lease 1  b:valid gen 1 next_lease 1
+    ok: role standby, no counter yet
+    after counter run (8 acked creates)      role primary   a:valid gen 2 next_lease 1  b:valid gen 3 next_lease 3
+    ok: role file already 'primary' when the first create was acknowledged (got primary)
+    fault, role file removed                 role (missing) a:valid gen 2 next_lease 1  b:absent/invalid gen 0 next_lease 0
+    recovery reads next_lease 1 lease_hi 0: M is false (hidden)
+    --standby start: started (entering: AD-2 applies)
+    ok: role file removed: the --standby start is not an own-role start
+    verified empty standby                   role standby   a:valid gen 2 next_lease 1  b:valid gen 1 next_lease 1
+    ok: role standby, no counter yet
+    after counter run (8 acked creates)      role primary   a:valid gen 2 next_lease 1  b:valid gen 3 next_lease 3
+    ok: role file already 'primary' when the first create was acknowledged (got primary)
+    fault, role file removed, --adopt-role standby role (missing) a:valid gen 2 next_lease 1  b:absent/invalid gen 0 next_lease 0
+    recovery reads next_lease 1 lease_hi 0: M is false (hidden)
+    --standby start: refused: --adopt-role standby: data directory /tmp/snc-lease-auth-FlF6cu already has role missing (a recorded role is never overridden)
+    ok: role file removed, --adopt-role standby: the --standby start is not an own-role start
+    verified empty standby                   role standby   a:valid gen 2 next_lease 1  b:valid gen 1 next_lease 1
+    ok: role standby, no counter yet
+    after counter run (8 acked creates)      role primary   a:valid gen 2 next_lease 1  b:valid gen 3 next_lease 3
+    ok: role file already 'primary' when the first create was acknowledged (got primary)
+    fault, role file damaged                 role (damaged) a:valid gen 2 next_lease 1  b:absent/invalid gen 0 next_lease 0
+    recovery reads next_lease 1 lease_hi 0: M is false (hidden)
+    --standby start: started (entering: AD-2 applies)
+    ok: role file damaged: the --standby start is not an own-role start
+all expected outcomes held

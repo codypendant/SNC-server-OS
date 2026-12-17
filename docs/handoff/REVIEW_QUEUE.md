@@ -24,7 +24,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #373 AD-1 fail-closed cluster admission for counter-founded directories (PROPOSED design, docs only; implementation and acceptance need cody) | `7cbed36` | 2026-12-17 | Codex, Duet | Codex HOLD at `4982b9c` and at rev 2 `94afe13` (AD-B3 missing slot); rev 3 `7cbed36` awaiting both (`PR373_Codex_Review.md`) |
+| #373 AD-1 fail-closed cluster admission for counter-founded directories (PROPOSED design, docs only; merged `fb4f321`; OWNER ACCEPTED AD 2026-12-17 11:22 UTC, `AD_Owner_Decision.md`; build needs Fable's rev 4 APPROVE, AFR-R-45 and cody's go) | rev 4 (this PR) | 2026-12-17 | Fable, Duet | Codex APPROVE rev 3 `7cbed36` (`PR373_Codex_Review.md`); Fable HOLD at `7cbed36` on F-1 (`PR373_Fable_Review.md`), F-1 withdrawn as blocking on `experiments/afr_cluster_admission/F1_RESULT.md`, APPROVE expected at rev 4; F-2 is a condition for cody. No Duet verdict |
 | #387 catch-up readers: one reading per shard (product fix: catch-up readers per shard were unbounded across reconnects; found via `test_baseline_retry` b3 `readers_bounded`, CI run 49996644742) | `e989d71` | 2026-12-17 | Codex, Duet | Awaiting both |
 
 
