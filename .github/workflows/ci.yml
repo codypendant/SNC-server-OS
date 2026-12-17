@@ -112,3 +112,19 @@ jobs:
             build/junit-tls.xml
             build/Testing/Temporary/LastTest*.log
           if-no-files-found: warn
+
+  kept-pairs:
+    name: "temporary: slot-move plain/TLS pairs"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
+      - name: Install dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+      - name: Configure (clean RelWithDebInfo build)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Ten pairs
+        run: python3 bench/kept_move_pairs.py build 10
