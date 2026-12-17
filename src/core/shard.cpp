@@ -950,6 +950,11 @@ void Shard::release_waiters() {
       }
     }
   }
+  if (repl_hold_ && !waiters_.empty() && waiters_.front().lsn > repl_held_lsn_ &&
+      lsn_local_durable(waiters_.front().lsn)) {
+    repl_held_lsn_ = waiters_.front().lsn;
+    ++repl_waits_;
+  }
 }
 
 bool Shard::poll() {
@@ -2973,6 +2978,7 @@ ShardStats Shard::stats() const {
     s.repl_live = sender_->live();
     s.repl_degraded = repl_degraded_;
     s.repl_blocked = repl_blocked_;
+    s.repl_waits = repl_waits_;
     s.repl_lost = sender_->lost();
     s.repl_acked_lsn = sender_->acked_lsn();
     s.repl_bytes = sender_->stats().bytes_sent;

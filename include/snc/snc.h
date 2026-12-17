@@ -253,6 +253,7 @@ struct ShardStats {
   u64 sessions_expired = 0;         // standby: reads refused for want of a lease (E_STALE)
   bool repl_lost = false;      // primary: the standby must be reseeded
   u64 repl_acked_lsn = 0;      // primary: the standby is durable up to here
+  u64 repl_waits = 0;          // primary, sync: answers held, locally durable, for the standby's ack
   u64 repl_bytes = 0;          // primary: bytes shipped
   u64 repl_retained_bytes = 0; // primary: unacked records kept in memory
   u64 repl_records = 0;        // standby: records applied
