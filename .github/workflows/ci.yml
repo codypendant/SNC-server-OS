@@ -101,7 +101,8 @@ jobs:
             ctest --test-dir build -L tls_suite -j1 --output-on-failure --timeout 2400 --output-junit junit-tls.xml
       - name: Slot-move time in TLS mode (test_s1 health)
         if: always()
-        run: grep -h "^health: " build/Testing/Temporary/LastTest.log || true
+        run: |
+          grep -h "^health: " build/Testing/Temporary/LastTest.log || true
       - name: Upload test logs
         if: always()
         uses: actions/upload-artifact@v4
