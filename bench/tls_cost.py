@@ -20,13 +20,15 @@ It is INCOMPLETE, never PASS, when the conditions cannot be shown: HEAD not
 dynamically or another OpenSSL than --openssl, CPUs not distinct cores of one
 node, any error in a rep, or, in any 0.5 s sample inside net_bench's measured
 window, a process unread, a thread off its CPUs, or a flood worker dead or
-idle; or floods of the two modes not matched (in-window attempts/s within
-25%, 1000/s or more). Writes OUT/tls_cost.json and per-rep logs in OUT/logs;
+idle; or floods of the two modes not matched: in-window ClientHellos sent
+whole and connections established (seen at close), each per second within
+25% and 1000/s or more. Writes OUT/tls_cost.json and per-rep logs in OUT/logs;
 exits 3 on INCOMPLETE."""
 import argparse
 import errno
 import json
 import os
+import resource
 import shutil
 import socket
 import ssl
@@ -239,7 +241,14 @@ def topology(a):
 
 
 def preflight(a):
+    """Reasons the run cannot count. Raises the open-file limit first: two
+    flood workers hold up to about 1,700 sockets."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft < 65536 and hard > soft:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (min(hard, 65536), hard))
     bad = topology(a)
+    if resource.getrlimit(resource.RLIMIT_NOFILE)[0] < 4096:
+        bad.append(f"open-file limit {resource.getrlimit(resource.RLIMIT_NOFILE)} below 4096")
     head = subprocess.run(["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     dirty = subprocess.run(["git", "-C", REPO, "status", "--porcelain"], capture_output=True, text=True).stdout
     if head != a.approved:
@@ -390,17 +399,18 @@ def main():
                     med[name[m]].update({q: statistics.median(xs), q + "_min": min(xs), q + "_max": max(xs),
                                          q + "_cv": statistics.pstdev(xs) / statistics.mean(xs)})
                 if m[1]:
-                    med[name[m]]["flood_attempts_s"] = statistics.median(
-                        r["flood_window"].get("attempts_s", 0) for r in sel)
+                    for q in ("hellos_s", "connected_s"):
+                        med[name[m]]["flood_" + q] = statistics.median(r["flood_window"].get(q, 0) for r in sel)
             for k in med:
                 base = "plain+flood" if k == "tls+flood" else "plain"
                 if k != base:
                     med[k]["ops_ratio"] = med[k]["ops_s"] / med[base]["ops_s"]
                     med[k]["p99_ratio"] = med[k]["p99_ns"] / med[base]["p99_ns"]
             if a.flood:
-                p, t = med["plain+flood"]["flood_attempts_s"], med["tls+flood"]["flood_attempts_s"]
-                if min(p, t) < 1000 or not 0.75 <= t / p <= 1.25:
-                    bad.append(f"floods not matched in the window: plain {p:.0f}/s, TLS {t:.0f}/s")
+                for q in ("hellos_s", "connected_s"):
+                    p, t = med["plain+flood"]["flood_" + q], med["tls+flood"]["flood_" + q]
+                    if min(p, t) < 1000 or not 0.75 <= t / p <= 1.25:
+                        bad.append(f"floods not matched in the window: {q} plain {p:.0f}, TLS {t:.0f}")
             verdict = {k: "PASS" if med[k]["ops_ratio"] >= 0.90 and med[k]["p99_ratio"] <= 1.10 else "FAIL"
                        for k in ("tls", "tls+flood") if k in med}
             print(json.dumps(med, indent=1))

@@ -40,7 +40,10 @@ flood generator, the handshake thread and the client shared 4 CPUs. Here every p
   fewer than 3 samples in a window, any sample in a window without the server's, net_bench's and the runner's
   threads, a runner thread off CPU 8, a flood worker dead, failed or without new connects and ClientHellos in any
   sample interval of the window, a rep that errs or times out (net_bench is killed and reaped first), or the two
-  flood modes' median in-window attempts/s more than 25% apart or under 1000/s. The runner then exits 3 and lists the reasons.
+  flood modes' median in-window ClientHellos sent whole per second, or connections established per second (counted
+  at close), more than 25% apart or under 1000/s. The runner raises its open-file limit (`RLIMIT_NOFILE`) to the
+  hard limit, at most 65,536, before any rep, since the flood holds about 1,700 sockets; below 4,096 it is
+  INCOMPLETE before any rep. The runner then exits 3 and lists the reasons.
 - Scope: the flood comes from 8 addresses, so with at most 4 handshakes per address it holds at most 32 of the 64
   stranger slots: the flood does not exhaust the pool, and G2 measures cost, not admission. A flood from 64 or more addresses fills it and locks out
   new clients (Duet, PR #357 round 1); that limit is recorded in design section 19 and not measured here.
@@ -65,11 +68,11 @@ cd "$(git rev-parse --show-toplevel)" && git status --short && git log --oneline
 git remote get-url origin; findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
 for p in /srv/snc-data/s3-tls-cost /srv/snc-data/s3-tls-cost.out /srv/snc-data/s3-tls-cost.run.log bench/results/r640-s3-tls-cost; do test -e "$p" && echo "EARLIER RUN EXISTS: $p"; done
 { pgrep -a -x 'snc_server|net_bench|resp_bench|restate-server|postgres|fio|blktrace'; pgrep -af '^python3 bench/'; } || echo "nothing running"
-command -v perl make gcc g++ cmake python3 git > /dev/null && echo "tools ok"; nproc; lscpu | grep -E '^NUMA node[01] CPU'
+command -v perl make gcc g++ cmake python3 git > /dev/null && echo "tools ok"; echo "nofile $(ulimit -Sn) $(ulimit -Hn)"; nproc; lscpu | grep -E '^NUMA node[01] CPU'
 ```
 Stop and report if `git status` lists any change, `commit ok` is missing, the remote is not
 codypendant/SNC-server-OS, `/srv/snc-data` is not a mounted device, less than 20 GB is free there, `EARLIER RUN
-EXISTS` is printed, anything is running, `tools ok` is missing, or NUMA node 0 is not the even CPUs.
+EXISTS` is printed, anything is running, `tools ok` is missing, the second `nofile` number (hard limit) is below 4096, or NUMA node 0 is not the even CPUs.
 
 ## 2. Root: host settings and idle baseline (Claude Code, `sudo -n`)
 `bench/root_prep.sh` sets the governor and `numa_balancing` (they reset at every reboot), checks the data device is
