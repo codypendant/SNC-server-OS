@@ -2185,7 +2185,7 @@ bool Shard::poll_blocked() {
   if (xnode_blocked_since_ == 0) xnode_blocked_since_ = now;
   if (links_) {
     links_->set_blocked(true);
-    if (now - xnode_blocked_since_ >= xnode_.block_ns) {
+    if (now - xnode_blocked_since_ >= xnode_.block_ns && !NodeLinks::debug_hold_leave.load(std::memory_order_relaxed)) {
       std::fprintf(stderr, "snc: shard %u: blocked for T_block (no standby acknowledging), leaving the node links\n",
                    id_);
       leave_links();
