@@ -36,3 +36,7 @@ Always verify, never assume.
 > Yes, I absolutely agree. We've been shooting for performance, but security needs to be a part of the foundation as well, especially in this day and age
 
 > I just want to make sure we're using the latest version of everything, OpenSSL, OpenSSL, TLS. I want to make sure we're using the latest version of everything because there's a lot of CVEs out there, you know
+
+## Adversarial review of owner decisions (cody, 2026-12-16)
+
+> Implementation also remains subject to Fable and Duet's approval of our architectural decision. I want any of my decisions adversarially reviewed as well. I am not infallible
