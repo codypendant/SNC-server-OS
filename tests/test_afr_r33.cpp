@@ -1026,7 +1026,7 @@ void t22_canonical_stray_reclaim() {
 // A stray below the checkpoint must not make recovery read a covered segment
 // and then stop on a gap (AFR-R-48 adversarial QA).
 void t23_stray_below_checkpoint() {
-  const std::string dir = fresh_dir("t22");
+  const std::string dir = fresh_dir("t23");
   put_segment(dir, 1, build_segment(1, {{{1, false, 64}}}).bytes);
   std::FILE* f = std::fopen(segment_path(dir, 0, 2).c_str(), "w");
   CHECK(f != nullptr);

@@ -599,7 +599,7 @@ Decided by cody on 2026-11-04.
   empty (test_afr_r33 T18, #367 merged). AFR-R-47: a noncanonical segment name could alias a live segment, which
   checkpoint reclaim then deleted; only canonical names and `spare.tmp` are accepted now (T19, T20, #382 merged).
   AFR-R-48: a stray file under a canonical segment name could get the live segment reclaimed and skipped at
-  recovery; both now need the next segment's header to check out (T21, T22, for review).
+  recovery; both now need the next segment's header to check out (T22, T23, for review).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
