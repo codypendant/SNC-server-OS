@@ -41,3 +41,9 @@ Engine for the runs: the build of 3c31cbf7 used before. The #394 changes since t
   checks before dispatch; paired ratios; section 1 narrowed).
 - This approves the design text only. It authorizes no build. The 1.5x target and the change to
   #130's one-shot rule still need cody's yes. I didn't check whether Codex has given a verdict at 8900514c.
+
+## Addendum, 21:00 UTC: #391 (AD rev 4 and owner decision): APPROVE carried to 5279b8f0 (rule 7)
+- 5279b8f0 adds only three merges of main on top of b70bcc75, the rev 4 commit I approved.
+- CONFIRMED: `git diff origin/main 5279b8f0` holds the same 10 AD files as b70bcc75, with
+  REVIEW_QUEUE.md context lines from main as the only differences.
+- At 20:59 UTC the GitHub API showed #391 still open and not merged; main was da9889b8.
