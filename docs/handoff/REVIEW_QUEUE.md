@@ -25,6 +25,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
 | #373 AD-1 fail-closed cluster admission for counter-founded directories (PROPOSED design, docs only; implementation and acceptance need cody) | `7cbed36` | 2026-12-17 | Codex, Duet | Codex HOLD at `4982b9c` and at rev 2 `94afe13` (AD-B3 missing slot); rev 3 `7cbed36` awaiting both (`PR373_Codex_Review.md`) |
+| #387 catch-up readers: one reading per shard (product fix: catch-up readers per shard were unbounded across reconnects; found via `test_baseline_retry` b3 `readers_bounded`, CI run 49996644742) | `e989d71` | 2026-12-17 | Codex, Duet | Awaiting both |
 
 
 ## Recorded verdicts not tied to a queue row
