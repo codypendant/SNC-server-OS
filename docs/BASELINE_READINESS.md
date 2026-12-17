@@ -448,6 +448,12 @@ Evidence: [`bench/results/blocker-fixes-20261105/`](../bench/results/blocker-fix
   the reader. A cancelled reader reads, allocates and queues nothing more,
   frees its read-ahead (its destructor subtracts it from the gauge) and
   exits. The queue limit (16 MiB per reader) is unchanged.
+- **Follow-up (2026-12-17):** a cancelled reader could still be inside a
+  whole 64 MiB segment read while reconnects started new readers (CI saw 6
+  live on 2 shards). Segments are now read 1 MiB at a time with the cancel
+  checked between reads, and a new reader waits for the shard's cancelled
+  one to finish before it reads: one reader reading per shard
+  (`test_replication` `test_stalled_reader`).
 - **Gauges** (`RESOURCES`): `disk_readers`, `disk_queued`,
   `disk_queued_hwm`, `disk_started`, `disk_stopped_on_cancel`.
 - **Tests:** `test_baseline_retry.py b3_stalled_catchup` (in `ctest`):
