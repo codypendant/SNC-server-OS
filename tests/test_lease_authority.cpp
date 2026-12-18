@@ -1824,6 +1824,16 @@ void admission2() {
     { Engine e(config(sd, false)); e.start(); e.stop(); }
     rm(sd);
   }
+  // A deposed block primary with a torn older copy rejoins as a standby: not a
+  // first block, and nothing older than a block copy can be counter history.
+  {
+    const std::string d = tmp();
+    { Engine e(config(d, true)); e.start(); e.stop(); }
+    const std::string n = newest_slot(d);
+    damage(n.back() == 'a' ? d + "/superblock.b" : d + "/superblock.a");
+    { Engine e(standby(d, false, port)); e.start(); e.stop(); }
+    rm(d);
+  }
   std::printf("admission2: a first block needs both superblock copies; new directories write both\n");
 }
 

@@ -231,21 +231,38 @@ start that fails after its superblock commit still demotes a lone primary) and c
 | Slice | What | Where | Tests |
 |---|---|---|---|
 | 1 | AD-0 at the counter start (before the step 7 commit) and at the post-replay bump (before its commit); AD-1 right after the superblock read on every start with lease blocks (primary, `--standby`, `--adopt-role`, cluster member) and first in `promote()`; a seed whose source minted from its own counter is refused before any seed file is written; the counter-mode start-up warning on every counter start | `src/core/engine.cpp` (`refuse_counter_history`, `kCounterSpent`), `src/core/seed.cpp` | `test_lease_authority admission`: AD-T1 (primary, `--standby`, legacy `--adopt-role primary` with zero `adopt_primary_check` calls), AD-T3 (2 shards and 1 shard), AD-T4, AD-T5 (bounds of M), AD-T5b, the seed case, AD-T5c (start and replay: last permitted, equality, crossing; a start with blocks after each refusal), AD-T6, the warning on a first start and a restart. Each AD-1 refusal: every file byte-identical, zero authority calls. `i3` now runs its block-to-counter checks on a directory with blocks from the first start (AD-T8) |
-| 2 | AD-2 right after AD-1, for every start that would take an existing directory's first block (a `--standby` start entering the role, a primary start with blocks while `lease_hi == 0`) and in `promote()`: both superblock copies must be valid, a missing copy counting as invalid; a fresh or just-seeded directory is exempt. AD-2a: a new directory writes a generation 0 copy just before the step 7 commit | `src/core/engine.cpp` (`refuse_one_copy`), `src/core/storage.cpp` (`both_superblocks_valid`) | `test_lease_authority admission2`: AD-T2d (both copies while the first start is up: block primary, counter primary, standby, seeded standby; offline and online promotion), AD-T2 and AD-T2c with the role file left, removed and damaged, plus `--adopt-role standby` (AD-T2f), each refused untouched with zero authority calls, the hidden copy shown by `next_lease == 1`; AD-T2e and AD-T2b (one copy missing or torn: refused, one restart in its own role rewrites it, then the promotion passes) |
+| 2 | AD-2 right after AD-1, for every start that would take an existing directory's first block, that is with `lease_hi == 0`: a `--standby` start entering the role, or a primary start with blocks; and in `promote()`. Both superblock copies must be valid, a missing copy counting as invalid; a fresh or just-seeded directory is exempt. AD-2a: a new directory writes the copy it is about to commit a second time, as generation 0, just before the step 7 commit | `src/core/engine.cpp` (`refuse_one_copy`), `src/core/storage.cpp` (`both_superblocks_valid`) | `test_lease_authority admission2`: AD-T2d (both copies while the first start is up: block primary, counter primary, standby, seeded standby; offline and online promotion), AD-T2 and AD-T2c with the role file left, removed and damaged, plus `--adopt-role standby` (AD-T2f), each refused untouched with zero authority calls, the hidden copy shown by `next_lease == 1`; AD-T2e and AD-T2b (one copy missing or torn: refused, one restart in its own role rewrites it, then the promotion passes); a deposed block primary with a torn older copy rejoining as a standby starts |
 
 Mutations (each run against `test_lease_authority admission`): 14 of 15 caught, including the check placed at step 7,
 just before step 7, for primaries only, M's bounds moved by one, AD-0 at `>` or after its superblock commit, the seed
 check removed, and the warning on fresh directories only. Survivor: `lease_hi == 0` dropped from M, which changes no
 reachable state (a directory with a block always has `next_lease > 2^32`).
 
-Slice 2 mutations (`test_lease_authority admission2`): 6 of 8 caught (AD-2 dropped; a missing copy accepted; AD-2
-for primaries only, for entering standbys only, or with a missing or damaged role exempt; the seeded exemption dropped).
+Slice 2 mutations (`test_lease_authority admission2`): 7 of 9 caught (AD-2 dropped; a missing copy accepted; AD-2
+for primaries only, for entering standbys only, or with a missing or damaged role exempt; the seeded exemption dropped;
+the `lease_hi == 0` gate dropped for entering standbys).
 Survivors: the `promote()` check (a running standby's own start already rewrote the other copy, so both are valid; defence
 in depth, as in slice 1), and the AD-2a write. Section 4 says only the step 7 commit is written at creation; that was
 wrong (FACT-SRC): a fresh start also checkpoints before serving (`engine.cpp`, the `recovery_.fresh` checkpoint in
 `recover()`), which commits the second copy. So AD-2a only matters if the process dies between the step 7 commit and
 that checkpoint, before any ID is acknowledged; without it, the next first-block start would be refused until one
 restart in its own role. No test reaches that window.
+
+Slice 2 reading and limits, stated:
+
+- **`lease_hi == 0` gates both kinds of start.** Section 4 lists "a `--standby` start entering the role" without it.
+  A directory whose surviving copy has `lease_hi != 0` is not taking its first block, and cannot hide counter history:
+  a counter start refuses any directory with `lease_hi != 0`, and every later commit keeps it, so the lost copy had
+  blocks too (FACT-SRC; QA reproduced the false refusal of a deposed block primary rejoining as a standby after a torn
+  write, now a test).
+- **Untracked legacy standbys with one copy are reseeded.** Section 4 says such a directory recovers by one start in
+  its current role; for a directory with no role file and no `kSbRoleTracked`, every `--standby` start is an entering
+  one, so AD-2 refuses it, and the message says to reseed it (FACT-RUN, QA).
+- **The window section 4 relies on.** A counter start on a standby-role directory that dies before `finish_barrier`
+  writes role `primary` leaves role `standby` with a raised `next_lease`. If its newest copy is then lost, a restart
+  in its own role is admitted and rewrites both copies with `next_lease == 1`, and an offline promotion takes a block
+  (FACT-RUN, QA). Nothing was acknowledged in that window (emits held, serving set after `recover()`), so no
+  acknowledged ID can repeat; this is section 4's ordering argument, not a new gap.
 
 Slice 1 limits, stated:
 
