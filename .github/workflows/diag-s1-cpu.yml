@@ -1,0 +1,32 @@
+# Diagnosis only, never merged: test_s1 health copy-ahead time against the runner's CPU.
+name: diag-s1-cpu
+on:
+  push:
+    branches: [diag/s1-copy-ahead-cpu]
+permissions:
+  contents: read
+jobs:
+  s1:
+    name: s1 ${{ matrix.i }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        i: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j "$(nproc)"
+      - name: CPU and crypto speed
+        run: |
+          grep -m1 "model name" /proc/cpuinfo; nproc; uname -r
+          o=$(ls -d /opt/openssl-*)/bin/openssl
+          $o speed -seconds 3 ecdsap256 ecdhp256 2>/dev/null | tail -4
+      - name: test_s1 health, TLS x2 and plain x1
+        run: |
+          for m in tls tls plain; do
+            if [ $m = tls ]; then e="SNC_TEST_TLS=1 PYTHONPATH=$PWD/tests/tls_suite"; else e=; fi
+            env $e python3 tests/test_s1.py build health 2>&1 | grep -E "^health:|^(PASS|FAIL) health" | cut -c1-200 | sed "s/^/$m /" || true
+          done
