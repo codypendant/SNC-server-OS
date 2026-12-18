@@ -72,3 +72,27 @@ and tests are unchanged, so the code verdict carries over: **APPROVE at 8b3ff361
   equals b03abd71. Fine.
 - N-5 (suggestion): step 5 deletes `$T` with any kept failure directories in `data/`. If a fix run fails,
   tar that directory into the results first; its WAL is the evidence.
+
+## Addendum 2: the R640 results (T3 010ad015, T3b 90672747), PR head still 8b3ff361
+Checked against the committed files, not only the PR comment.
+- T3 (CONFIRMED from `bench/results/r640-afr-r49-t3/`): kernel 6.8.0-155-generic, `/srv/snc-data` ext4 on
+  /dev/sdb1, test_crash built at 8b3ff361 with only the data-dir template changed (`test_crash.patch`).
+  Fix 0 failures in 1,638 runs; main 0 WAL gaps in 1,655. The control did not reproduce, so by the card's
+  own rule the run is INCONCLUSIVE. I agree.
+- T3b (CONFIRMED from `bench/results/r640-afr-r49-t3b/probe.txt` and `late_write_after_reap.c` at 8b3ff361):
+  same kernel and disk. Mode 0 (fallocated, no barrier): 10 of 200 trials had blocks written after the reap.
+  Mode 2 (the same, plus a blocking flock on the written file before reading): 0 of 200, and the flock
+  waited more than 1 ms in 198 of 200 (the probe prints only waits over 1 ms; all 198 printed values are
+  2.1 ms or more). If the barrier did nothing, 0 of 200 at mode 0's 5% rate has probability about
+  0.95^200 ≈ 4e-5 (INFERRED, binomial).
+- What this shows: the kernel defect is real on the R640's kernel and disk, and the flock mechanism closes it
+  there (FACT-RUN, probe level). It does not show the product end to end on the R640: that is the hosted
+  AWS-kernel run (main 10/471, fix 0/244) plus test_io_fence. That test_crash restarts too late to see it
+  on this SSD is INFERRED, not shown.
+
+**Verdict at 8b3ff361: APPROVE to merge on this evidence, with one owner decision recorded.** Design
+section 9 names "T3 on /srv/snc-data" as the merge condition. T3 came back INCONCLUSIVE, and Fable's comment
+reads T3 plus T3b as meeting the condition. That substitutes a probe for the named test, which changes a
+condition of a design cody approved, so it is cody's call, not the coordinator's. I support it; please record
+cody's yes (or his no) in the PR or the decision record. C-1 (the card's kernel line) should be corrected
+in the same change; C-2 is moot for this run.
