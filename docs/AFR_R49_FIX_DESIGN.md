@@ -1,8 +1,16 @@
-# AFR-R-49 fix design: a restart must not read a file that a dead process can still write (PROPOSED, rev 4)
+# AFR-R-49 fix design: a restart must not read a file that a dead process can still write (PROPOSED, rev 5)
 
 Status: design only. No code is authorized. Codex and Duet review it, then it goes to cody.
 Evidence: experiments/wal_gap_late_write/FINDING.md (PR #421).
-Rev 4 answers the PR #422 holds from Codex (docs/handoff/PR422_Codex_Review.md) and Duet (3bcafe0), which
+Rev 5 answers Codex's hold on rev 4 (comment 7826274258), which concerns the scope of 4.4's attestation:
+- adoption needs a verified drain, which in practice means a host reboot after the last unfenced writer
+  (Rule Q);
+- integrity is separate (Rule I: recovery check plus whole-node reseed of suspect standbys), with what
+  can't be detected stated;
+- T9 now includes the A/B/C case;
+- rollback is prohibited.
+
+Rev 4 answered the PR #422 holds from Codex (docs/handoff/PR422_Codex_Review.md) and Duet (3bcafe0), which
 the coordinator joins:
 - no success on elapsed time: the io_fence marker, a refusal, and an operator attestation (section 4.4);
 - fail closed on every walk error and on symlinks;
@@ -147,18 +155,36 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
        by a binary without I/O fencing (AFR-R-49); start once with --io-fence-adopt after confirming
        its last process stopped cleanly, or after a reboot of this host".
        - No wait, however long, changes this.
-   - Operator path past (d): confirm one of these:
-     - the old binary's last process exited by a clean stop (SIGTERM / snc_ctl stop, exit status 0),
-       not a kill or crash;
-     - the host has rebooted since that process last ran. A reboot ends every in-flight request.
-     - Then start once with `--io-fence-adopt`. It writes io_fence, runs the barrier and proceeds.
-       Later starts don't need the flag. The flag is an attestation, recorded as a startup log line.
-     - Given on a directory that already has io_fence, it changes nothing.
-   - Downgrade (residual, flagged): an old binary run on a directory with io_fence ignores the file
-     and writes without flocks. The marker then claims more than is true.
-     - Rule: to run an old binary, delete io_fence first. The next new-binary start then refuses at (d)
-       until attested.
-     - Rollback is already an open blocker (R-23); this adds one step to it.
+   - Operator path past (d) (rev 5). This is about quiescence only: no unfenced process that ever
+     wrote this directory may still have I/O outstanding.
+     - A clean exit of the last process is not enough. Counterexample (Codex): unfenced A dies with a
+       write in flight; unfenced B starts and stops cleanly before A's write lands.
+     - **RULE Q (needs cody's yes):** adopt only after the host has rebooted since the last unfenced
+       writer of this directory ran. That is the one drain an operator can verify; a reboot ends every
+       in-flight request.
+     - Not accepted, named for completeness (INF, untested): `/sys/block/<dev>/inflight` reading `0 0` on
+       a data device dedicated to SNC, with SNC stopped. Block-layer requests of a dead process are
+       counted there, but shared devices and stacked devices make it hard to read correctly.
+     - Unknown history: reboot. A flag cannot infer history; `--io-fence-adopt` only records the
+       operator's attestation of Rule Q (a startup log line). It writes io_fence, runs the barrier and
+       proceeds. Later starts don't need it, and on a directory that already has io_fence it changes
+       nothing.
+   - Integrity is separate; the flag does not grant it. It matters if the directory was ever restarted
+     unfenced after an unclean stop, or its history is unknown.
+     - **RULE I (needs cody's yes):**
+       - (a) The primary's own recovery is the check that exists: it either refuses with "WAL gap"
+         (FINDING 4a) or passes.
+       - (b) Every standby that caught up from this node across such a restart is suspect and gets a
+         whole-node reseed (OD-13) before it is trusted or promoted.
+     - What cannot be detected:
+       - a standby that already applied the dead writer's unacknowledged records in place of acked ones
+         shows no error anywhere; SNC has no cross-node record comparison;
+       - a passing primary recovery does not prove that no standby diverged;
+       - a late write that landed before recovery read the file looks like an ordinary durable tail.
+         That one is harmless (unacked records may survive a crash).
+   - **Rollback: PROHIBITED (needs cody's yes).** No old binary may start on a directory that has io_fence.
+     - Deleting the marker can't protect the old binary: it runs no barrier.
+     - This joins R-23 (rollback is already a blocker). No removal tool is proposed.
 5. Unchanged: recovery order, the existing formats, the wire and the write path.
 
 ## 5. Breaking it
@@ -177,7 +203,8 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
 | Checkpoint parts | Covered (F-1). The barrier also drains them, so FINDING 4b's counter-argument is no longer load-bearing. |
 | Uncommitted part reused at seq = active_ckpt + 1 | Same path. The barrier has drained the dead writer before the new open's O_TRUNC. |
 | Old binary died, new binary starts | io_fence is absent and data is present, so the start refuses at 4(d), whatever the elapsed time. The operator attests a clean stop or a reboot with --io-fence-adopt (section 4.4). |
-| Old binary run after io_fence exists (downgrade) | The marker over-claims. Rule: delete io_fence before running an old binary (4.4 residual). |
+| Old binary run after io_fence exists (downgrade) | Prohibited (4.4). Deleting the marker alone would not protect the old binary's reads. |
+| Unfenced A dies with I/O in flight, unfenced B starts and stops cleanly, then C adopts (Codex) | Rule Q: a reboot after B (the last unfenced writer). Rule I: B was an unfenced restart after an unclean stop, so A's node's standbys that caught up across B get a whole-node reseed. T9 case. |
 | io_fence written, then a crash before any ring write | Locks are taken from the first write on, so the marker is never ahead of the protection. |
 | NFS | nfs_flock emulates flock with POSIX locks (fs/nfs/file.c), dropped at filp_close on exit, so the barrier is absent. No worse than today (INF). |
 | overlayfs, FUSE, CIFS | Not examined; overlayfs and network filesystems are already unsupported. |
@@ -231,6 +258,10 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
   - With --io-fence-adopt it proceeds and writes io_fence.
   - The next plain start proceeds.
   - A corrupt io_fence refuses (b).
+  - A/B/C: an unfenced writer A holds a segment open, and a clean start/stop on the same dir (B) leaves
+    A's file open. The new binary C refuses without the flag, however long it waits.
+    - The test can't check the operator's attestation. It checks that nothing short of the flag admits.
+      The unknown-history decision (reboot, then Rule I) is the upgrade notes' checklist, not code.
 - **T10, fail-closed walk.** Each of these refuses, naming the path:
   - a symlink at each level;
   - a FIFO in wal/s000/;
