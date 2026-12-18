@@ -11,8 +11,9 @@ detached and is polled. If a step says stop, stop and report.
 **Why.** AFR-R-49 (`docs/AFR_R49_FIX_DESIGN.md`): a SIGKILLed process's in-flight io_uring WAL write can land after
 the reap, so a restart reads a segment the dead process is still writing ("WAL gap"). The fix makes writers flock
 their files and a start wait for those locks. Design section 9 makes this run on the R640's data disk and kernel the
-merge condition. Hosted runner (kernel 7.0.0-1020-azure, 45 min, 3 loops per arm under dd load): main 10 WAL gaps in
-762 runs, the fix 0 in 706.
+merge condition. Hosted runners (45 min per job, 3 jobs per arm under dd load) came up on two kernels:
+on 7.0.0-1018-aws main had 10 WAL gaps in 471 runs and the fix 0 in 244; on 7.0.0-1020-azure main 0 in 291, the
+fix 0 in 462.
 
 **What runs.** `experiments/wal_gap_late_write/t3_loop.sh`, as user solo: `test_crash` (SIGKILL mid-write, restart,
 check every acknowledged write) in a loop, three loops for main and three for the fix, side by side, for 45 minutes,
@@ -79,3 +80,9 @@ git worktree remove --force "$T/src-main"; git worktree remove --force "$T/src-f
 [ -e "$T" ] && echo "CLEANUP FAILED"; git checkout main
 ```
 Report `PUSHED`, the six `RESULT` lines and PASS / FAIL / INCONCLUSIVE.
+
+## Outcome (2026-12-18)
+Run at 8b3ff361 on kernel 6.8.0-155 (branch `r640-afr-r49-t3`, 010ad015): fix 0 failures in 1,638 runs, main 0 WAL
+gaps in 1,655: INCONCLUSIVE. The late-write probe (T3b, branch `r640-afr-r49-t3b`, 90672747) on the same disk and
+load: 10 of 200 trials changed after the reap without the flock barrier, 0 of 200 with it. cody accepted T3 plus
+T3b as the R640 condition (card tap, 2026-12-18 12:43:06 UTC); #431 merged.

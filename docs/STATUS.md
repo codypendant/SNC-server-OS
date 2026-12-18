@@ -602,7 +602,7 @@ Decided by cody on 2026-11-04.
   recovery; both now need the next segment's header to check out (T22, T23, #415 merged).
   AFR-R-49: a SIGKILLed process's in-flight io_uring WAL write could land after the reap; writers now flock
   every ring-written file and a start waits for those locks before reading, with an `io_fence` marker for
-  upgrades (test_io_fence, for review; R640 T3 pending).
+  upgrades (test_io_fence, #431 merged; R640 evidence in docs/r640/AFR_R49_T3.md).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
