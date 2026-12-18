@@ -26,7 +26,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #441 cluster admission slice 1: AD-0, AD-1 and a counter-mode warning (author: the lineage thread) | `afd2af9` | 2026-12-18 | Codex, Duet | Codex APPROVE at `afd2af9` (slice 1 only; keep `lease_hi == 0` as specified, the surviving mutant is equivalent on reachable states; test_lease_authority passed in run 50353524580; keep AD-B3 open for slice 2 and the section 10 exceptions to the write-free claim) (`PR441_Codex_Review.md`, comment 7849182951). **Duet: verdict at `afd2af9` needed**; full CI dispatched |
+| #441 cluster admission slice 1: AD-0, AD-1 and a counter-mode warning (author: the lineage thread) | `afd2af9` | 2026-12-18 | Codex, Duet | Codex APPROVE at `afd2af9` (slice 1 only; keep `lease_hi == 0` as specified, the surviving mutant is equivalent on reachable states; test_lease_authority passed in run 50353524580; keep AD-B3 open for slice 2 and the section 10 exceptions to the write-free claim) (`PR441_Codex_Review.md`, comment 7849182951). Duet APPROVE at `afd2af9` (`REVIEW_PR441_afd2af98.md`, Duet `3ed86aa`: no blocking findings; mutants on AD-1, seed check, both AD-0 bounds and the warning all fail, `promote()` check survives as unreachable; notes N-1 the seed check omits `lease_hi == 0`, safe, a comment would help; N-2 a refused counter-source seed has already run `enter_standby()` and `make_dirs`, so "before any seed file is written" is accurate, "untouched" would not be; AD-B3 open until slice 2). Both verdicts at `afd2af9`; awaiting green CI and cody's merge card |
 
 
 ## Recorded verdicts not tied to a queue row
