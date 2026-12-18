@@ -281,6 +281,13 @@ void refuse_counter_history(const Superblock& sb) {
   }
 }
 
+void refuse_one_copy(const std::string& dir) {
+  if (!both_superblocks_valid(dir)) {
+    throw std::runtime_error("a superblock copy in " + dir + " is missing or damaged, and a first lease block needs "
+                             "both (AD-2): start it once in its current role to rewrite it, or reseed it");
+  }
+}
+
 }  // namespace
 
 struct EngineState {
@@ -1064,7 +1071,12 @@ void Engine::recover() {
   }
   sb_ = *sb;
   list_streams(dir);  // a damaged wal/ is refused before anything is written (AFR-R-38)
-  if (cfg_.lease_blocks) refuse_counter_history(sb_);
+  if (cfg_.lease_blocks) {
+    refuse_counter_history(sb_);
+    // AD-2: a first block only on both superblock copies, so a lost newest
+    // copy cannot hide counter history behind an older one.
+    if (!recovery_.fresh && !seeded && (entering || (!standby_() && sb_.lease_hi == 0))) refuse_one_copy(dir);
+  }
   // L1-E: the authority a primary's handshake or seed verified here, the
   // only evidence that lets a standby's directory become a primary's.
   u64 verified = 0;
@@ -1257,7 +1269,12 @@ void Engine::recover() {
       repl_fds.v.push_back(fd);
     }
   }
-  if (recovery_.fresh) enter_standby();  // nothing here to demote
+  if (recovery_.fresh) {
+    enter_standby();  // nothing here to demote
+    Superblock first = sb_;  // AD-2a: both copies from the first start
+    --first.generation;
+    write_superblock(dir, first);
+  }
   commit_superblock_();
   recovery_.superblock_s = since(t0);
 
@@ -1588,6 +1605,7 @@ double Engine::promote() {
     throw std::logic_error("promote: not a running standby");
   }
   refuse_counter_history(sb_);
+  refuse_one_copy(cfg_.data_dir);
   const auto t0 = std::chrono::steady_clock::now();
   const u16 n = cfg_.runtime.n_shards;
   // The start barrier (docs/MIGRATION_FAIL_CLOSED.md 5a), first: this

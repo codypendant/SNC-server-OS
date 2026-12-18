@@ -58,6 +58,7 @@ std::optional<Superblock> read_superblock(const std::string& data_dir);
 // Writes the copy not holding `sb.generation - 1`, i.e. never the active copy
 // (spec C6), and syncs it.
 void write_superblock(const std::string& data_dir, const Superblock& sb);
+bool both_superblocks_valid(const std::string& data_dir);
 Superblock new_superblock(const Uuid& uuid);
 Uuid random_uuid();
 

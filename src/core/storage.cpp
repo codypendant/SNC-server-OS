@@ -433,22 +433,33 @@ Superblock new_superblock(const Uuid& uuid) {
   return sb;
 }
 
+namespace {
+std::optional<Superblock> read_slot(const std::string& path) {
+  std::vector<u8> buf;
+  if (!read_file(path, buf, kBlock) || buf.size() != kBlock) return std::nullopt;
+  Superblock sb;
+  std::memcpy(&sb, buf.data(), sizeof(sb));
+  u32 stored = sb.crc32c;
+  std::memset(buf.data() + offsetof(Superblock, crc32c), 0, 4);
+  if (std::memcmp(sb.magic, kSuperMagic, 8) != 0 || sb.format != kFormatVersion ||
+      crc32c(buf.data(), kBlock) != stored) {
+    return std::nullopt;
+  }
+  return sb;
+}
+}  // namespace
+
 std::optional<Superblock> read_superblock(const std::string& d) {
   std::optional<Superblock> best;
   for (const char* name : {"/superblock.a", "/superblock.b"}) {
-    std::vector<u8> buf;
-    if (!read_file(d + name, buf, kBlock) || buf.size() != kBlock) continue;
-    Superblock sb;
-    std::memcpy(&sb, buf.data(), sizeof(sb));
-    u32 stored = sb.crc32c;
-    std::memset(buf.data() + offsetof(Superblock, crc32c), 0, 4);
-    if (std::memcmp(sb.magic, kSuperMagic, 8) != 0 || sb.format != kFormatVersion ||
-        crc32c(buf.data(), kBlock) != stored) {
-      continue;
-    }
-    if (!best || sb.generation > best->generation) best = sb;
+    const std::optional<Superblock> sb = read_slot(d + name);
+    if (sb && (!best || sb->generation > best->generation)) best = sb;
   }
   return best;
+}
+
+bool both_superblocks_valid(const std::string& d) {
+  return read_slot(d + "/superblock.a") && read_slot(d + "/superblock.b");
 }
 
 void write_superblock(const std::string& d, const Superblock& sb_in) {

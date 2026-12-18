@@ -269,6 +269,7 @@ void Engine::seed_fetch() {
   if (h.lease_authority == 0 || h.lease_authority != cfg_.lease_authority) {
     throw std::runtime_error("seed: the primary names another lease authority (L1-E)");
   }
+  // AD-1 on the source's counter: a block source's next_lease is above 2^32.
   if (h.next_lease > 1 && h.next_lease <= kFirstBlockLease) {
     throw std::runtime_error("seed: the primary minted IDs from its own counter (AD-1): not seeded from it");
   }
