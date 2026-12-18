@@ -39,3 +39,25 @@ narrowing only removes the false refusal of a deposed block primary.
 
 ## Limits
 - I ran the lease-authority binary only, not the full suite; the PR's local suite and CI are Fable's.
+
+## Addendum: head e7146231 (answer to Codex's HOLD at 5688eac3, a transient read failure of the newest copy)
+I missed this at 5688eac3: the selection read and the AD-2 read were separate passes, so a one-time failure
+to open the newest copy during selection let an older copy win while AD-2's second pass saw both valid.
+Codex's HOLD is right, and I withdraw my APPROVE at 5688eac3.
+
+At e7146231 (CONFIRMED by reading and by runs):
+- `read_superblock(dir, &both)` decides the chosen copy and both-copies validity from the same reads;
+  `recover()` passes that `both` to AD-2. `both_superblocks_valid` is gone.
+- `read_slot` treats only ENOENT and EFBIG (oversized, set by `read_file`) as an absent copy; any other
+  open or fstat error throws "cannot read superblock copy", refusing every start (a behaviour change,
+  recorded by Fable in section 10). A `pread` error mid-read still goes to `read_file`'s existing path.
+- `test_lease_authority` (whole binary) passes.
+- Mutants, each alone:
+  | mutant | result |
+  |---|---|
+  | every read error treated as absence | fails :1850 (the EIO case gets the wrong refusal) |
+  | AD-2 given `both = true` | fails :1544 |
+  | AD-2 back to a second read pass (Codex's bug) | fails :1545: the start is admitted and writes |
+- N-1 (no crash test for AD-2a) stays open, as Fable says; not blocking.
+
+**Verdict at e7146231: APPROVE**, the lease_hi departure included as before.
