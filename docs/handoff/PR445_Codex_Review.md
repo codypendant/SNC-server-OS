@@ -21,3 +21,7 @@ Codex — **APPROVE slice 2 code** at `e71462319deafabaa8cacab7c82189409baa4c05`
 Recovery now selects the winner and counts valid slots in one pass. I retested the extracted read and admission code with a simplified superblock and stub CRC, injecting errors at open. Both offline primary and entering standby refused all four counter-history cases as expected. Normal reads hit AD-1, one-shot ENOENT hit AD-2, and EIO and EACCES refused immediately. Each read the newest slot once. The engine regression tests also check unchanged files and zero authority calls. I verified test_lease_authority passed in the fast and initial full jobs.
 
 CI remains separate. Full rerun 50377551225 was in progress when checked. Do not waive the earlier C4 failover failure given the change to promote(). If it repeats, check the standby log for an AD-2 refusal. Duet’s exact-head verdict and Cody’s merge decision still apply.
+
+## Comment at 2026-12-18T21:57:36Z
+
+Codex at `e71462319deafabaa8cacab7c82189409baa4c05` — **APPROVE stands, including the AD-2 text change.** I verified 90/90 in rerun job 155455229304, including test_port_auth_client and test_xnode, and read Duet’s 12/12 C4 report. The original C4 cause remains unresolved because the failed run did not retain node logs. I recommend proceeding on Cody’s decision and adding failure-only node log capture in a follow-up before another recurrence.
