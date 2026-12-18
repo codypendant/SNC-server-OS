@@ -16,16 +16,30 @@ int main() {
   std::printf("recovery before the late write: %zu records\n", scan_lsns(dir, 1).size());
   put_segment(dir, 11, build_segment(11, {fresh}).bytes);
   put_segment(dir, 1, full.bytes);  // the late write lands
-  std::vector<u32> sizes;
-  const bool ok = read_stream_range(dir, 0, 1, 14, kUuid, [&](const u8* rec, u32) {
-    WalRecord w; std::memcpy(&w, rec, sizeof(w));
-    if (w.lsn >= 11) sizes.push_back(w.total_len);
-    return true;
-  });
-  std::printf("catch-up read 1..13 ok=%d; LSN 11..13 record sizes:", ok);
-  for (u32 s : sizes) std::printf(" %u", s);
-  std::printf("  (acked records are %u bytes, the dead writer's %u)\n", record_size(50), record_size(10));
+  // Catch-up from `from` to 13: sizes of LSN 11..13 as delivered. Sender may
+  // start at L-1 to check the tail CRC, so 10 must be tried as well as 11.
+  auto catch_up = [&](u64 from) {
+    std::vector<u32> sizes;
+    const bool ok = read_stream_range(dir, 0, from, 14, kUuid, [&](const u8* rec, u32) {
+      WalRecord w; std::memcpy(&w, rec, sizeof(w));
+      if (w.lsn >= 11) sizes.push_back(w.total_len);
+      return true;
+    });
+    std::printf("catch-up read %llu..13 ok=%d; LSN 11..13 record sizes:", (unsigned long long)from, ok);
+    for (u32 s : sizes) std::printf(" %u", s);
+    std::printf("\n");
+    return ok ? sizes : std::vector<u32>{};
+  };
+  const std::vector<u32> dead(3, record_size(10)), acked(3, record_size(50));
+  std::printf("acked records are %u bytes, the dead writer's %u\n", record_size(50), record_size(10));
+  int bad = 0;
+  bad += catch_up(1) != dead;
+  bad += catch_up(10) != dead;
+  bad += catch_up(11) != acked;
   auto [code, err] = in_child(dir, [&] { scan_lsns(dir, 1); });
   std::printf("restart scan: exit %d: %s\n", code, err.c_str());
+  bad += code != 134 || err.find("WAL gap before segment") == std::string::npos;
   rm_rf(dir);
+  std::printf(bad ? "UNEXPECTED: %d observation(s) differ from the finding\n" : "all observations as in the finding\n", bad);
+  return bad != 0;
 }
