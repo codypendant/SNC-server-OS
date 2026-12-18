@@ -22,8 +22,9 @@
 2. The io_fence file: a new auxiliary file in the data directory. No existing format changes.
 3. Rule Q: a directory last written by a pre-fix binary is adopted (`--io-fence-adopt`) only after the
    machine's kernel has rebooted since that binary last ran.
-4. Rule I: if a pre-fix directory was restarted after a crash or kill, every standby that caught up from
-   it across that restart gets a whole-node reseed (OD-13) before it is trusted. The primary's own
+4. Rule I: if a pre-fix directory was restarted after a crash or kill, or its history is unknown, every
+   standby that caught up from it across such a restart (or at all, when the history is unknown) gets a
+   whole-node reseed (OD-13) before it is trusted. The primary's own
    recovery check either refuses with the gap or passes.
 5. Rollback prohibited: no old binary on a directory that has io_fence. This joins R-23.
 
