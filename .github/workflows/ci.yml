@@ -112,30 +112,3 @@ jobs:
             build/junit-tls.xml
             build/Testing/Temporary/LastTest*.log
           if-no-files-found: warn
-
-  kept-pairs:
-    name: "temporary: slot-move modes, main vs PR (${{ matrix.n }})"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4, 5, 6]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/openssl
-      - name: Install dependencies
-        run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
-      - name: CPU
-        run: lscpu | grep -E "Model name|^CPU\(s\)|Flags" | cut -c1-200
-      - name: Build PR head and main
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j "$(nproc)"
-          git worktree add ../main origin/main
-          cmake -S ../main -B build-main -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build-main -j "$(nproc)"
-      - name: main, one pair
-        run: python3 bench/kept_move_pairs.py build-main 1 || true
-      - name: PR head, one pair
-        run: python3 bench/kept_move_pairs.py build 1 || true
