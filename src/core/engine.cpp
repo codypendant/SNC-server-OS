@@ -21,6 +21,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 #include "links_generation.h"
 #include "seed.h"
@@ -1147,7 +1148,9 @@ void Engine::recover() {
   // adopted as a primary's: until its barrier has written role "primary",
   // a crash must leave it exactly as ambiguous as before (refused again
   // without --adopt-role), not "tracked, role missing".
-  if (!legacy) sb_.flags |= kSbRoleTracked;
+  // AFR-R-45: a standby's role is written late, so the same holds until then.
+  const bool track_after_role = standby_() && !role_written && !(sb_.flags & kSbRoleTracked);
+  if (!legacy && !track_after_role) sb_.flags |= kSbRoleTracked;
 
   // 2. Manifest and type catalog.
   std::optional<Manifest> m;
@@ -1213,7 +1216,25 @@ void Engine::recover() {
   state_->hooks.lease_base = sb_.next_lease;
   if (!standby_()) sb_.next_lease += n;  // a standby mints nothing: its restarts must not climb into blocks
   ++sb_.generation;
-  enter_standby();
+  // AFR-R-45: a standby's replica ports are taken before anything is
+  // written, and the role is written only once nothing but the receivers is
+  // left to start, so a start that fails in between leaves the role as it was.
+  struct Fds {
+    std::vector<int> v;
+    ~Fds() { for (int f : v) ::close(f); }
+  } repl_fds;
+  if (standby_()) {
+    const u16 base = cfg_.standby_port ? cfg_.standby_port : cfg_.replica_port;
+    for (u16 s = 0; s < n; ++s) {
+      const int fd = repl::listen_on(cfg_.standby_host, static_cast<u16>(base + s));
+      if (fd < 0) {
+        const std::string err = std::strerror(errno);
+        throw std::runtime_error("standby cannot listen on " + cfg_.standby_host + ":" + std::to_string(base + s) + ": " + err);
+      }
+      repl_fds.v.push_back(fd);
+    }
+  }
+  if (recovery_.fresh) enter_standby();  // nothing here to demote
   commit_superblock_();
   recovery_.superblock_s = since(t0);
 
@@ -1400,8 +1421,18 @@ void Engine::recover() {
     }
   }
 
+  enter_standby();
+  if (track_after_role) {
+    sb_.flags |= kSbRoleTracked;
+    ++sb_.generation;
+    commit_superblock_();
+  }
   if (!cfg_.replica_host.empty() || standby_()) {
-    run_on_all_([&](u16 s) { current_shard()->set_replication(replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, process_cpus_, &state_->history, &state_->authority)); });
+    run_on_all_([&](u16 s) {
+      Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, process_cpus_, &state_->history, &state_->authority);
+      if (s < repl_fds.v.size()) rc.receiver.listen_fd = std::exchange(repl_fds.v[s], -1);
+      current_shard()->set_replication(rc);
+    });
   }
   run_on_all_([&](u16 s) {
     if (tail_crc[s] != 0) current_shard()->set_wal_tail(next_lsn[s] - 1, tail_crc[s]);

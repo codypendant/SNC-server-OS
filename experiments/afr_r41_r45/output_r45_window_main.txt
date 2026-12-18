@@ -1,0 +1,4 @@
+[E lone primary, replica port taken] primary stopped: role=primary lease_authority_record=False
+  misdirected --standby start: exit -6: snc: standby cannot listen on 127.0.0.1:37688: Address already in use
+  after it: role=standby lease_authority_record=False
+  restart as primary: exit 1: snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary

@@ -159,6 +159,21 @@ the record kept, C restarts as a primary, B and D unchanged, 3 of 3 (`output_r45
 failure after the superblock commit (`--standby` port in use, replay storage errors, a crash after the role write)
 still demotes.
 
+Window narrowed (follow-up slice): reproduced on main. A lone primary's directory is given a `--standby` start whose replica port is taken. It aborts after writing role `standby`, and then refuses to start as a primary (`f6b_standby_window.py`, `output_r45_window_main.txt`).
+
+Fix:
+- The replica ports are bound before the superblock commit, so a taken port is a clean refusal.
+- The R-RL-2 step (remove the record, write role `standby`) runs just before the receivers start. That is after replay, the history file and the links generation.
+- A directory without kSbRoleTracked gets it only in a superblock commit after the role write, so a crash in between leaves a legacy directory as ambiguous as before. A QA reviewer found that case by experiment.
+
+The R-RL-2 order still holds: the record goes before the role, and both come before any receiver, replica record or new WAL segment. The seed path is unchanged.
+
+The line references in `docs/AFR_ROLE_LOSS_R_RL2_IMPL.md` describe the code as it was then. Results:
+- `output_r45_window_fix.txt`: refused with exit 1, role still `primary`, restarts as a primary with its balances.
+- `test_lease_authority` role_loss T12 (port in use, replicated and lone primaries) and T13 (legacy directory, crash before the role write).
+
+Still open: failures after the role write (new WAL segments, the step-8 checkpoint, a standby's `--seed-port` bind, snc_server's admin-port bind) and a crash after it.
+
 ## Open items after the R-41/R-43 fix (#297, merged `6b718a0`)
 
 - No global client connection quota and no idle deadline. Each connection's output is bounded, but the number of
