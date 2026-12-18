@@ -26,7 +26,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #437 AFR-R-49 docs after #431: hosted T3 kernels (Duet's C-1 correction in the card), R640 outcome, AFR-R-49 register row and STATUS marked merged (docs only; author: the lineage thread) | `9973ae9` | 2026-12-18 | Codex, Duet | **Codex and Duet: verdicts at `9973ae9` needed** |
+| #437 AFR-R-49 docs after #431: hosted T3 kernels (Duet's C-1 correction in the card), R640 outcome, AFR-R-49 register row and STATUS marked merged (docs only; author: the lineage thread) | `9973ae9` | 2026-12-18 | Codex, Duet | Duet APPROVE at `9973ae9` (`REVIEW_PR437_9973ae91.md`, Duet `fe4a2ca`: C-1 kernels and R640 numbers confirmed; nonblocking nit N-1: register row evidence column says "T3 rate test under disk load, hosted and R640", suggests "T3 hosted; T3b probe on the R640"). Duet also confirms the #431 (`5d2d814`) and #428 (`63ae076`) merges match the approved heads. **Codex: verdict at `9973ae9` needed** |
 
 
 ## Recorded verdicts not tied to a queue row
