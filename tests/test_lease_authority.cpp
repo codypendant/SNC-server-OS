@@ -1834,6 +1834,36 @@ void admission2() {
     { Engine e(standby(d, false, port)); e.start(); e.stop(); }
     rm(d);
   }
+  // The mirror, lease_hi 0 with a torn older copy: an entering standby start
+  // (role file gone) is refused.
+  {
+    const std::string sd = tmp();
+    { Engine e(standby(sd, true, port)); e.start(); e.stop(); }
+    const std::string n = newest_slot(sd);
+    damage(n.back() == 'a' ? sd + "/superblock.b" : sd + "/superblock.a");
+    ::unlink((sd + "/role").c_str());
+    CHECK(refused_untouched(standby(sd, false, port), "AD-2 entering standby, lease_hi 0, torn older copy", kOneCopy));
+    rm(sd);
+  }
+  // The newest copy took the first block, the older one did not; the newest
+  // lost: refused, the surviving copy has lease_hi 0.
+  {
+    const std::string sd = tmp();
+    { Engine e(standby(sd, true, port)); e.start(); e.stop(); }
+    const pid_t child = ::fork();
+    if (child == 0) {
+      Engine e(config(sd, false));
+      e.start();
+      ::_exit(0);
+    }
+    int st = 0;
+    CHECK_EQ(::waitpid(child, &st, 0), child);
+    CHECK(read_superblock(sd)->lease_hi != 0);
+    ::unlink(newest_slot(sd).c_str());
+    CHECK_EQ(read_superblock(sd)->lease_hi, 0u);
+    CHECK(refused_untouched(config(sd, false), "AD-2 first block lost, older copy lease_hi 0", kOneCopy));
+    rm(sd);
+  }
   std::printf("admission2: a first block needs both superblock copies; new directories write both\n");
 }
 

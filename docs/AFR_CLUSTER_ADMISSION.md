@@ -81,8 +81,11 @@ covers every way in:
 
 **AD-2 (both copies before a first block; rev 3).** A start that would take an existing directory's first block,
 that is a primary start with blocks while `lease_hi == 0` (offline promotion included), a `--standby` start entering
-the role, or an online `promote()`, refuses unless **both** superblock slots hold valid copies. A missing slot and an
-invalid slot are treated alike.
+the role while `lease_hi == 0`, or an online `promote()`, refuses unless **both** superblock slots hold valid copies. A
+missing slot and an invalid slot are treated alike. (Slice 2 departure from rev 4, which listed the entering standby
+start without `lease_hi == 0`: a surviving copy with `lease_hi != 0` holds a block, a counter start refuses
+`lease_hi != 0` and no later commit clears it, so no counter run can sit behind it; refusing it, for example a deposed
+block primary rejoining as a standby after a torn write, bought no safety. Section 10.)
 
 Why both: Codex's AD-B3 counterexample (rev 1) and its rev 2 follow-up. A former empty standby holds a valid copy with
 `next_lease == 1`; its first counter start writes the other slot and mints; if that newest copy is then damaged *or
@@ -90,8 +93,10 @@ removed*, recovery reads `next_lease == 1` and M is gone. Rev 2 refused only the
 a slot never written.
 
 What makes a missing slot unambiguous: **AD-2a.** A new directory writes its initial superblock (generation 0, slot
-`a`) before step 7 commits generation 1 (slot `b`); today only the step 7 commit is written (`engine.cpp:1046`, `:1217`).
-That is one more write of the existing format at creation, no new field. A seeded directory already has two slots after
+`a`) before step 7 commits generation 1 (slot `b`). Rev 4 said only the step 7 commit is written at creation; that was
+wrong: a fresh start also checkpoints before serving, which commits the second copy, so AD-2a only covers a process
+that dies between the step 7 commit and that checkpoint, before any ID is acknowledged (section 10). That is one more
+write of the existing format at creation, no new field. A seeded directory already has two slots after
 its first start: the seed writes one (`seed.cpp:311-317`) and step 7 the other. So with AD-2a every directory that has
 completed one start under an AD binary holds two valid copies, and a missing or invalid slot on an existing directory
 means damage or removal.
