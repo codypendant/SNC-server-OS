@@ -3,7 +3,7 @@
 Status: design only. No code is authorized. Codex and Duet review it, then it goes to cody.
 Evidence: experiments/wal_gap_late_write/FINDING.md (PR #421).
 Rev 5 answers Codex's hold on rev 4 (comment 7826274258), which concerns the scope of 4.4's attestation:
-- adoption needs a verified drain, which in practice means a host reboot after the last unfenced writer
+- adoption needs a verified drain, which in practice means a kernel reboot after the last unfenced writer
   (Rule Q);
 - integrity is separate (Rule I: recovery check plus whole-node reseed of suspect standbys), with what
   can't be detected stated;
@@ -144,8 +144,8 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
      - D-06 (storage-format direction) is conditionally accepted, not frozen, and does not list the
        directory's auxiliary files. I read this as no change to a frozen format. Cody's yes is asked
        anyway, with the design.
-   - Decision at start, after the dir lock and before the barrier. It uses directory listings only, no
-     file reads.
+   - Decision at start, after the dir lock and before the barrier. It reads only directory listings and
+     io_fence itself, none of the data files (Duet N2).
      - a. io_fence valid: run the barrier, proceed.
      - b. io_fence present but unreadable or invalid: storage_fatal.
      - c. io_fence absent, and nothing under wal/ or ckpt/ (a new or empty directory, or one a seed is
@@ -153,14 +153,14 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
      - d. io_fence absent and data present: the last writer was a binary without flocks, and nothing on
        disk says whether it stopped cleanly. Refuse: storage_fatal "this data directory was last written
        by a binary without I/O fencing (AFR-R-49); start once with --io-fence-adopt after confirming
-       its last process stopped cleanly, or after a reboot of this host".
+       the machine's kernel has rebooted since its last process ran (Rule Q)".
        - No wait, however long, changes this.
    - Operator path past (d) (rev 5). This is about quiescence only: no unfenced process that ever
      wrote this directory may still have I/O outstanding.
      - A clean exit of the last process is not enough. Counterexample (Codex): unfenced A dies with a
        write in flight; unfenced B starts and stops cleanly before A's write lands.
-     - **RULE Q (needs cody's yes):** adopt only after the host has rebooted since the last unfenced
-       writer of this directory ran. That is the one drain an operator can verify; a reboot ends every
+     - **RULE Q (needs cody's yes):** adopt only after the machine's kernel has rebooted since the
+       last unfenced writer of this directory ran. A container restart is not a reboot (Duet N1). That is the one drain an operator can verify; a reboot ends every
        in-flight request.
      - Not accepted, named for completeness (INF, untested): `/sys/block/<dev>/inflight` reading `0 0` on
        a data device dedicated to SNC, with SNC stopped. Block-layer requests of a dead process are
