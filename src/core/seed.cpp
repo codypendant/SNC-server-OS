@@ -269,6 +269,9 @@ void Engine::seed_fetch() {
   if (h.lease_authority == 0 || h.lease_authority != cfg_.lease_authority) {
     throw std::runtime_error("seed: the primary names another lease authority (L1-E)");
   }
+  if (h.next_lease > 1 && h.next_lease <= kFirstBlockLease) {
+    throw std::runtime_error("seed: the primary minted IDs from its own counter (AD-1): not seeded from it");
+  }
   const std::string cdir = ckpt_dir(dir, h.seq);
   make_dirs(cdir);
   std::vector<u8> buf(1u << 20);

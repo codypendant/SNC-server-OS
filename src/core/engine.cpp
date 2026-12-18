@@ -267,6 +267,20 @@ void remove_tree(const std::string& path) {
   ::rmdir(path.c_str());
 }
 
+// AD-0 (docs/AFR_CLUSTER_ADMISSION.md 4): a counter stays below the first block.
+const char* const kCounterSpent =
+    "this directory's own lease counter would reach the lease-block range (2^32): it does not start";
+
+// AD-1: a directory that ever minted from its own counter never takes a
+// block, in any role. Its IDs may repeat another directory's.
+void refuse_counter_history(const Superblock& sb) {
+  if (sb.lease_hi == 0 && sb.next_lease > 1 && sb.next_lease <= kFirstBlockLease) {
+    throw std::runtime_error(
+        "this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease "
+        "authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks");
+  }
+}
+
 }  // namespace
 
 struct EngineState {
@@ -1050,6 +1064,7 @@ void Engine::recover() {
   }
   sb_ = *sb;
   list_streams(dir);  // a damaged wal/ is refused before anything is written (AFR-R-38)
+  if (cfg_.lease_blocks) refuse_counter_history(sb_);
   // L1-E: the authority a primary's handshake or seed verified here, the
   // only evidence that lets a standby's directory become a primary's.
   u64 verified = 0;
@@ -1206,6 +1221,13 @@ void Engine::recover() {
   if (!cfg_.lease_blocks) {
     if (sb_.lease_hi != 0 || sb_.next_lease >= kFirstBlockLease) {
       throw std::runtime_error("this directory minted from lease blocks: it starts only with them");
+    }
+    if (!standby_()) {
+      if (sb_.next_lease + n >= kFirstBlockLease) throw std::runtime_error(kCounterSpent);
+      std::fprintf(stderr,
+                   "snc: WARNING: counter mode (no lease blocks): IDs from this directory's own counter. It can "
+                   "never join a lease authority, a replicated pair or a cluster later (AD-1); start a new "
+                   "directory with lease blocks for that\n");
     }
   } else if (!standby_()) {
     u64 lo = 0, hi = 0;
@@ -1414,6 +1436,7 @@ void Engine::recover() {
       if (max_seen.load() >= kFirstBlockLease) {
         throw std::runtime_error("this directory holds IDs minted from lease blocks: it starts only with them");
       }
+      if (max_seen.load() + 1 + n >= kFirstBlockLease) throw std::runtime_error(kCounterSpent);
       u64 base = max_seen.load() + 1;
       sb_.next_lease = base + n;
       ++sb_.generation;
@@ -1564,6 +1587,7 @@ double Engine::promote() {
   if (!running_ || !standby_() || cfg_.data_dir.empty()) {
     throw std::logic_error("promote: not a running standby");
   }
+  refuse_counter_history(sb_);
   const auto t0 = std::chrono::steady_clock::now();
   const u16 n = cfg_.runtime.n_shards;
   // The start barrier (docs/MIGRATION_FAIL_CLOSED.md 5a), first: this
