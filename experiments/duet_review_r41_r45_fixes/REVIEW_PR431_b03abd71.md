@@ -60,3 +60,15 @@ about 0.01); main 1 to 4 is INCONCLUSIVE, with the option to run longer.
 - I did not run T3 myself; the hosted numbers are from GitHub's job logs, not my machine.
 - The R640 run is still the merge condition.
 - Full CI at b03abd71 was in progress when I looked.
+
+## Addendum: head 8b3ff361 (T3 card rev 2)
+`git diff b03abd71 8b3ff361` touches only `docs/r640/AFR_R49_T3.md` and `t3_loop.sh` (CONFIRMED); src, include
+and tests are unchanged, so the code verdict carries over: **APPROVE at 8b3ff361**, same two card corrections.
+- C-1 and C-2 above still apply to rev 2 word for word (the kernel line and the PASS rule are unchanged).
+- Rev 2 drops root and the mount namespace and instead edits the `mkdtemp` template in each worktree's
+  `tests/test_crash.cpp` to a path under `/srv/snc-data/afr-r49-t3/data/`. I read it (CONFIRMED): the template
+  is a `char[]` sized by its initializer, so the longer string is safe, and `mkdtemp` gives each run its own
+  directory, so six parallel loops do not collide. Step 1 checks both builds' commits and that HEAD's code
+  equals b03abd71. Fine.
+- N-5 (suggestion): step 5 deletes `$T` with any kept failure directories in `data/`. If a fix run fails,
+  tar that directory into the results first; its WAL is the evidence.
