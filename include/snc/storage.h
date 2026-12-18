@@ -36,6 +36,14 @@ std::string part_path(const std::string& data_dir, u64 seq, u16 stream);
 void fsync_dir(const std::string& path);
 void make_dirs(const std::string& path);  // mkdir -p, then fsync parents
 
+// AFR-R-49 (docs/AFR_R49_FIX_DESIGN.md). Every file a ring writes is locked by
+// its writer, never unlocked: the lock lasts as long as any of its I/O.
+void lock_ring_file(int fd, const std::string& path);
+// At start, after the data-directory lock and before anything reads: the
+// io_fence check, then a wait for every lock under wal/ and ckpt/ (refused
+// after wait_ms of waiting). adopt: Rule Q was confirmed by the operator.
+void io_fence_start(const std::string& data_dir, bool adopt, u32 wait_ms);
+
 // Streams present on disk (wal/s000..s255), sorted; any other entry is fatal.
 std::vector<u16> list_streams(const std::string& data_dir);
 // Segment first-LSNs of one stream, sorted; any entry but a canonical segment

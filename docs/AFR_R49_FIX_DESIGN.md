@@ -1,6 +1,6 @@
-# AFR-R-49 fix design: a restart must not read a file that a dead process can still write (PROPOSED, rev 5)
+# AFR-R-49 fix design: a restart must not read a file that a dead process can still write (rev 5)
 
-Status: design only. No code is authorized. Codex and Duet review it, then it goes to cody.
+Status: approved by cody 2026-12-18 (docs/handoff/AFR_R49_Owner_Decision.md); built as section 10 describes.
 Evidence: experiments/wal_gap_late_write/FINDING.md (PR #421).
 Rev 5 answers Codex's hold on rev 4 (comment 7826274258), which concerns the scope of 4.4's attestation:
 - adoption needs a verified drain, which in practice means a kernel reboot after the last unfenced writer
@@ -279,3 +279,33 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
 - Building the fix needs cody's separate authorization after Codex and Duet approve this design. Merging
   it needs R640 qualification: T3 on /srv/snc-data.
 - Kernel 6.8 has the same exit logic (FINDING 2, read), so the defect is expected there too (INF).
+
+## 10. As built
+- Code: `lock_ring_file` and `io_fence_start` (src/core/storage.cpp); the three writer calls; the start
+  call right after the data-dir lock (engine.cpp); `Config::io_fence_adopt`, `Config::io_fence_wait_ms`
+  (default 120000; tests shorten it); `snc_server --io-fence-adopt`.
+- Differences from section 4:
+  - (d) and the 120 s refusal throw `std::runtime_error`, like the other start refusals, instead of
+    `storage_fatal`: the start fails before any write either way, and snc_server exits nonzero with the
+    message. A damaged marker and walk errors stay `storage_fatal`.
+  - The refusal message gives the bound in ms.
+- Tests: tests/test_io_fence.cpp, T1, T2, T4-T10. Mutants (each alone, all caught): each of the three
+  writer locks removed, the barrier's lock loop removed, the ckpt/ walk removed, ckpt/ walked only after
+  the (d) decision, the bound reset per file, the (d) check removed, the marker's crc check removed,
+  lstat replaced by stat. T10 cannot make ckpt/<seq>/ unreadable: tests run as root, and root reads it anyway.
+- T3: see the PR. The R640 run on /srv/snc-data stays the merge condition (section 9).
+
+### Upgrade checklist (Rule Q and Rule I)
+1. Stop SNC on the node. Reboot the machine (a container restart is not a reboot).
+2. Start the new binary once with `--io-fence-adopt`. It logs the attestation and writes `io_fence`.
+   Later starts need no flag.
+3. If this directory was ever restarted by an unfenced binary after an unclean stop, or its history is
+   unknown: its own recovery is the check (a "WAL gap" refusal or a pass), and every standby that
+   caught up from it across such a restart is reseeded whole (OD-13) before it is trusted or promoted.
+4. Never start an older binary on a directory that has `io_fence`. Nothing detects it: the marker stays
+   valid, the old binary takes no locks, and the next fenced start finds none to wait for.
+5. `--io-fence-adopt` is for that one start. Left in a service file, it would adopt again, unchecked, a
+   directory that later lost its marker.
+6. `wal/`, `ckpt/` and their subdirectories must be real directories. A symlink at any level is refused
+   now (it was followed before); use a bind mount instead.
+
