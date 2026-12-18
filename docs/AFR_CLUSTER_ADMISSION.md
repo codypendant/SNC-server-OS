@@ -1,6 +1,6 @@
 # Cluster admission of independently founded directories (design)
 
-Status: **ACCEPTED by the owner as design** on 2026-12-17 (cody, "Yes.", `docs/handoff/AD_Owner_Decision.md`); rev 4, after Codex HOLDs at `4982b9c` and `94afe13` and Fable's F-1 at `7cbed36`. **Build go 2026-12-18 17:04:54 UTC** (cody: "Go."); slice 1 built: AD-0, AD-1 and the counter-mode warning (section 10). AD-2 and AD-2a are not built yet. This answers the implementation prerequisite in Codex's final review of #284
+Status: **ACCEPTED by the owner as design** on 2026-12-17 (cody, "Yes.", `docs/handoff/AD_Owner_Decision.md`); rev 4, after Codex HOLDs at `4982b9c` and `94afe13` and Fable's F-1 at `7cbed36`. **Build go 2026-12-18 17:04:54 UTC** (cody: "Go."); slices 1 and 2 built: AD-0, AD-1, the counter-mode warning, AD-2 and AD-2a (section 10). This answers the implementation prerequisite in Codex's final review of #284
 (`docs/handoff/PR284_Codex_Final_Review.md`): "a fail-closed cluster-admission rule for independently founded
 directories with potentially overlapping historical IDs, or ... a separate owner decision explicitly limiting the
 supported configuration", deleted and checkpoint-reclaimed IDs included. **RL-B stays UNRESOLVED** and **AFR-G-01 stays PARTIAL**. F9 and the witness rollback limits are unchanged.
@@ -81,8 +81,11 @@ covers every way in:
 
 **AD-2 (both copies before a first block; rev 3).** A start that would take an existing directory's first block,
 that is a primary start with blocks while `lease_hi == 0` (offline promotion included), a `--standby` start entering
-the role, or an online `promote()`, refuses unless **both** superblock slots hold valid copies. A missing slot and an
-invalid slot are treated alike.
+the role while `lease_hi == 0`, or an online `promote()`, refuses unless **both** superblock slots hold valid copies. A
+missing slot and an invalid slot are treated alike. (Slice 2 departure from rev 4, which listed the entering standby
+start without `lease_hi == 0`: a surviving copy with `lease_hi != 0` holds a block, a counter start refuses
+`lease_hi != 0` and no later commit clears it, so no counter run can sit behind it; refusing it, for example a deposed
+block primary rejoining as a standby after a torn write, bought no safety. Section 10.)
 
 Why both: Codex's AD-B3 counterexample (rev 1) and its rev 2 follow-up. A former empty standby holds a valid copy with
 `next_lease == 1`; its first counter start writes the other slot and mints; if that newest copy is then damaged *or
@@ -90,8 +93,10 @@ removed*, recovery reads `next_lease == 1` and M is gone. Rev 2 refused only the
 a slot never written.
 
 What makes a missing slot unambiguous: **AD-2a.** A new directory writes its initial superblock (generation 0, slot
-`a`) before step 7 commits generation 1 (slot `b`); today only the step 7 commit is written (`engine.cpp:1046`, `:1217`).
-That is one more write of the existing format at creation, no new field. A seeded directory already has two slots after
+`a`) before step 7 commits generation 1 (slot `b`). Rev 4 said only the step 7 commit is written at creation; that was
+wrong: a fresh start also checkpoints before serving, which commits the second copy, so AD-2a only covers a process
+that dies between the step 7 commit and that checkpoint, before any ID is acknowledged (section 10). That is one more
+write of the existing format at creation, no new field. A seeded directory already has two slots after
 its first start: the seed writes one (`seed.cpp:311-317`) and step 7 the other. So with AD-2a every directory that has
 completed one start under an AD binary holds two valid copies, and a missing or invalid slot on an existing directory
 means damage or removal.
@@ -231,22 +236,57 @@ start that fails after its superblock commit still demotes a lone primary) and c
 | Slice | What | Where | Tests |
 |---|---|---|---|
 | 1 | AD-0 at the counter start (before the step 7 commit) and at the post-replay bump (before its commit); AD-1 right after the superblock read on every start with lease blocks (primary, `--standby`, `--adopt-role`, cluster member) and first in `promote()`; a seed whose source minted from its own counter is refused before any seed file is written; the counter-mode start-up warning on every counter start | `src/core/engine.cpp` (`refuse_counter_history`, `kCounterSpent`), `src/core/seed.cpp` | `test_lease_authority admission`: AD-T1 (primary, `--standby`, legacy `--adopt-role primary` with zero `adopt_primary_check` calls), AD-T3 (2 shards and 1 shard), AD-T4, AD-T5 (bounds of M), AD-T5b, the seed case, AD-T5c (start and replay: last permitted, equality, crossing; a start with blocks after each refusal), AD-T6, the warning on a first start and a restart. Each AD-1 refusal: every file byte-identical, zero authority calls. `i3` now runs its block-to-counter checks on a directory with blocks from the first start (AD-T8) |
+| 2 | AD-2 right after AD-1, for every start that would take an existing directory's first block, that is with `lease_hi == 0`: a `--standby` start entering the role, or a primary start with blocks; and in `promote()`. Both superblock copies must be valid, a missing copy counting as invalid; a fresh or just-seeded directory is exempt. AD-2a: a new directory writes the copy it is about to commit a second time, as generation 0, just before the step 7 commit | `src/core/engine.cpp` (`refuse_one_copy`), `src/core/storage.cpp` (`both_superblocks_valid`) | `test_lease_authority admission2`: AD-T2d (both copies while the first start is up: block primary, counter primary, standby, seeded standby; offline and online promotion), AD-T2 and AD-T2c with the role file left, removed and damaged, plus `--adopt-role standby` (AD-T2f), each refused untouched with zero authority calls, the hidden copy shown by `next_lease == 1`; AD-T2e and AD-T2b (one copy missing or torn: refused, one restart in its own role rewrites it, then the promotion passes); a deposed block primary with a torn older copy rejoining as a standby starts |
 
 Mutations (each run against `test_lease_authority admission`): 14 of 15 caught, including the check placed at step 7,
 just before step 7, for primaries only, M's bounds moved by one, AD-0 at `>` or after its superblock commit, the seed
 check removed, and the warning on fresh directories only. Survivor: `lease_hi == 0` dropped from M, which changes no
 reachable state (a directory with a block always has `next_lease > 2^32`).
 
+Slice 2 mutations (`test_lease_authority admission2`): 7 of 9 caught (AD-2 dropped; a missing copy accepted; AD-2
+for primaries only, for entering standbys only, or with a missing or damaged role exempt; the seeded exemption dropped;
+the `lease_hi == 0` gate dropped for entering standbys).
+Survivors: the `promote()` check (a running standby's own start already rewrote the other copy, so both are valid; defence
+in depth, as in slice 1), and the AD-2a write. Section 4 says only the step 7 commit is written at creation; that was
+wrong (FACT-SRC): a fresh start also checkpoints before serving (`engine.cpp`, the `recovery_.fresh` checkpoint in
+`recover()`), which commits the second copy. So AD-2a only matters if the process dies between the step 7 commit and
+that checkpoint, before any ID is acknowledged; without it, the next first-block start would be refused until one
+restart in its own role. No test reaches that window.
+
+Codex HOLD at `5688eac3`: recovery chose the copy in one pass and AD-2 counted valid copies in a second, so one failed
+read of the newest copy during the first pass let AD-1 see the older copy and AD-2 then see two. Now
+`read_superblock(dir, &both)` gives the chosen copy and the count from the same reads, and a copy that exists but
+cannot be read (any error but `ENOENT`; an oversized file stays "invalid") refuses the start, for every start, not only
+first-block ones. Tests: `debug_fail_superblock_read_once` on the newest copy of an AD-T2 directory, absent once and
+`EIO` once, for an entering standby and an offline primary start: refused, files unchanged, zero authority calls. Both
+mutants (two passes; read errors treated as absence) are caught.
+
+Slice 2 reading and limits, stated:
+
+- **`lease_hi == 0` gates both kinds of start.** Section 4 lists "a `--standby` start entering the role" without it.
+  A directory whose surviving copy has `lease_hi != 0` is not taking its first block, and cannot hide counter history:
+  a counter start refuses any directory with `lease_hi != 0`, and every later commit keeps it, so the lost copy had
+  blocks too (FACT-SRC; QA reproduced the false refusal of a deposed block primary rejoining as a standby after a torn
+  write, now a test).
+- **Untracked legacy standbys with one copy are reseeded.** Section 4 says such a directory recovers by one start in
+  its current role; for a directory with no role file and no `kSbRoleTracked`, every `--standby` start is an entering
+  one, so AD-2 refuses it, and the message says to reseed it (FACT-RUN, QA).
+- **The window section 4 relies on.** A counter start on a standby-role directory that dies before `finish_barrier`
+  writes role `primary` leaves role `standby` with a raised `next_lease`. If its newest copy is then lost, a restart
+  in its own role is admitted and rewrites both copies with `next_lease == 1`, and an offline promotion takes a block
+  (FACT-RUN, QA). Nothing was acknowledged in that window (emits held, serving set after `recover()`), so no
+  acknowledged ID can repeat; this is section 4's ordering argument, not a new gap.
+
 Slice 1 limits, stated:
 
-- **AD-1 reads the superblock copy recovery picks.** If the newest copy is damaged or removed and the older one
-  predates the counter start, M is gone and a start with blocks is admitted (Codex AD-B3; reproduced by QA). AD-2 and
-  AD-2a (slice 2) close it; until then slice 1 alone is not the whole rule.
+- **AD-1 reads the superblock copy recovery picks.** A damaged or removed newest copy could hide M (Codex AD-B3);
+  slice 2's AD-2 closes it (AD-T2, AD-T2c).
 - The `promote()` check is defence in depth: a running standby passed AD-1 at entry, and no test reaches it.
 - `io_fence_start` runs before AD-1 and writes its marker into a directory with data and none only under
   `--io-fence-adopt`, so an AD-1 refusal on that start is not byte-identical for that one file.
-- A seed from a counter source is refused after the new standby has written its role file into its empty directory
-  (as every refused seed is); no superblock, checkpoint, history or authority file is written.
+- A seed from a counter source is refused after the new standby has created its directories and written its role
+  file (as every refused seed is), so the directory is not untouched; no superblock, checkpoint, history or authority
+  file is written (Duet N-2).
 - `snc_server --control` resolves its node and placement (`control::resolve`, `tools/control.h`) before the engine
   starts: it writes `DIR/node` and `DIR/placement` and asks the control members, which are also the lease
   authority, so a counter directory refused there is not byte-identical and the control plane was contacted. This is

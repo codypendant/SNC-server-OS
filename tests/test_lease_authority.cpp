@@ -1710,6 +1710,181 @@ void admission() {
   std::printf("admission: counter history refused at every lease-block start, untouched; counter bounded below 2^32\n");
 }
 
+// AD-2, AD-2a: a first block only on both superblock copies; new directories
+// write both.
+void damage(const std::string& p) {
+  std::string b = slurp(p);
+  b[40] ^= 0x5a;
+  put(p, b);
+}
+const char* kOneCopy = "needs both (AD-2)";
+bool both_valid(const std::string& d) {
+  bool both = false;
+  (void)read_superblock(d, &both);
+  return both;
+}
+// A former empty standby run once as a counter primary, killed before any
+// checkpoint: its newest copy shows the counter, the other does not.
+std::string ad_t2(u16 port) {
+  const std::string d = tmp();
+  { Engine e(standby(d, true, port)); e.start(); e.stop(); }
+  CHECK(both_valid(d));
+  const pid_t child = ::fork();
+  if (child == 0) {
+    Engine e(config(d, false, false));
+    e.start();
+    std::vector<ObjectID> ids;
+    for (int k = 0; k < 4; ++k) ids.push_back(good(e, static_cast<u16>(k % kShards), 0));
+    del(e, ids[0], 0);
+    ::_exit(0);
+  }
+  int st = 0;
+  CHECK_EQ(::waitpid(child, &st, 0), child);
+  CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+  const Superblock sb = *read_superblock(d);
+  CHECK_EQ(sb.lease_hi, 0u);
+  CHECK_EQ(sb.next_lease, 1u + kShards);
+  return d;
+}
+std::string newest_slot(const std::string& d) {
+  return d + (read_superblock(d)->generation % 2 ? "/superblock.b" : "/superblock.a");
+}
+void admission2() {
+  const u16 port = free_ports(20000, 30000, kShards);
+  // AD-T2d, AD-2a: both copies valid once a first start is up, as a primary
+  // (with blocks or without), a standby, or a seeded standby.
+  {
+    const std::string d = tmp(), c = tmp(), sd = tmp(), seeded = tmp();
+    Engine::Config src = config(d, true);
+    src.lease_authority = kId;
+    src.seed_port = free_ports(34000, 38000, 1);
+    for (const Engine::Config& x : {src, config(c, true, false), standby(sd, true, port, false)}) {
+      Engine e(x);
+      e.start();
+      CHECK(both_valid(x.data_dir));
+      if (x.seed_port != 0) {
+        (void)e.checkpoint();
+        Engine::Config f = standby(seeded + "/s", false, port, false);
+        f.seed_from = "127.0.0.1:" + std::to_string(src.seed_port);
+        Engine s2(f);
+        s2.start();
+        CHECK(both_valid(f.data_dir));
+        s2.stop();
+      }
+      e.stop();
+    }
+    write_lease_authority(sd, kId);
+    // Promoted offline, and online.
+    { Engine e(config(sd, false)); e.start(); CHECK(good(e).lease() >= kFirstBlockLease); e.stop(); }
+    const std::string so = tmp();
+    { Engine e(standby(so, true, port)); e.start(); e.stop(); }
+    {
+      Engine e(standby(so, false, port));
+      e.start();
+      (void)e.promote();
+      CHECK(good(e).lease() >= kFirstBlockLease);
+      e.stop();
+    }
+    for (const auto& x : {d, c, sd, so, seeded}) rm(x);
+  }
+  // AD-T2, AD-T2c, AD-T2f: the newest copy damaged or removed, the role file
+  // as left, removed, damaged; every lease-block start refused, untouched.
+  for (const bool removed : {false, true}) {
+    for (const char* role : {"left", "removed", "damaged"}) {
+      const std::string d = ad_t2(port);
+      const std::string n = newest_slot(d);
+      if (removed) {
+        ::unlink(n.c_str());
+      } else {
+        damage(n);
+      }
+      CHECK_EQ(read_superblock(d)->next_lease, 1u);  // the counter is hidden
+      if (std::string(role) == "removed") ::unlink((d + "/role").c_str());
+      if (std::string(role) == "damaged") put(d + "/role", "prim");
+      CHECK(refused_untouched(config(d, false), "AD-T2 primary with blocks", kOneCopy));
+      CHECK(refused_untouched(standby(d, false, port), "AD-T2 --standby", kOneCopy));
+      if (std::string(role) == "removed") {
+        Engine::Config a = standby(d, false, port);
+        a.adopt_role = Engine::Config::AdoptRole::STANDBY;
+        CHECK(refused_untouched(a, "AD-T2f --adopt-role standby", "never overridden"));
+      }
+      rm(d);
+    }
+  }
+  // AD-T2e, AD-T2b: one copy (an older binary's directory, or a torn one):
+  // refused at a first block; a restart in its own role rewrites it.
+  for (const bool torn : {false, true}) {
+    const std::string sd = tmp();
+    { Engine e(standby(sd, true, port)); e.start(); e.stop(); }
+    const std::string n = newest_slot(sd);
+    const std::string other = n.back() == 'a' ? sd + "/superblock.b" : sd + "/superblock.a";
+    if (torn) {
+      damage(other);
+    } else {
+      ::unlink(other.c_str());
+    }
+    CHECK(refused_untouched(config(sd, false), "AD-T2e offline promotion, one copy", kOneCopy));
+    { Engine e(standby(sd, false, port)); e.start(); e.stop(); }
+    CHECK(both_valid(sd));
+    { Engine e(config(sd, false)); e.start(); e.stop(); }
+    rm(sd);
+  }
+  // A deposed block primary with a torn older copy rejoins as a standby: not a
+  // first block, and nothing older than a block copy can be counter history.
+  {
+    const std::string d = tmp();
+    { Engine e(config(d, true)); e.start(); e.stop(); }
+    const std::string n = newest_slot(d);
+    damage(n.back() == 'a' ? d + "/superblock.b" : d + "/superblock.a");
+    { Engine e(standby(d, false, port)); e.start(); e.stop(); }
+    rm(d);
+  }
+  // One failed read of the newest copy (Codex at 5688eac3): the copy chosen
+  // and the count of valid copies come from the same reads; an error other
+  // than absence refuses the start.
+  for (const int err : {ENOENT, EIO}) {
+    const std::string d = ad_t2(port);
+    for (const bool as_standby : {true, false}) {
+      Engine::Config c = as_standby ? standby(d, false, port) : config(d, false);
+      debug_fail_superblock_read_once(newest_slot(d), err);
+      CHECK(refused_untouched(c, err == EIO ? "AD-2 newest copy unreadable once" : "AD-2 newest copy absent once",
+                              err == EIO ? "cannot read superblock copy" : kOneCopy));
+    }
+    rm(d);
+  }
+  // The mirror, lease_hi 0 with a torn older copy: an entering standby start
+  // (role file gone) is refused.
+  {
+    const std::string sd = tmp();
+    { Engine e(standby(sd, true, port)); e.start(); e.stop(); }
+    const std::string n = newest_slot(sd);
+    damage(n.back() == 'a' ? sd + "/superblock.b" : sd + "/superblock.a");
+    ::unlink((sd + "/role").c_str());
+    CHECK(refused_untouched(standby(sd, false, port), "AD-2 entering standby, lease_hi 0, torn older copy", kOneCopy));
+    rm(sd);
+  }
+  // The newest copy took the first block, the older one did not; the newest
+  // lost: refused, the surviving copy has lease_hi 0.
+  {
+    const std::string sd = tmp();
+    { Engine e(standby(sd, true, port)); e.start(); e.stop(); }
+    const pid_t child = ::fork();
+    if (child == 0) {
+      Engine e(config(sd, false));
+      e.start();
+      ::_exit(0);
+    }
+    int st = 0;
+    CHECK_EQ(::waitpid(child, &st, 0), child);
+    CHECK(read_superblock(sd)->lease_hi != 0);
+    ::unlink(newest_slot(sd).c_str());
+    CHECK_EQ(read_superblock(sd)->lease_hi, 0u);
+    CHECK(refused_untouched(config(sd, false), "AD-2 first block lost, older copy lease_hi 0", kOneCopy));
+    rm(sd);
+  }
+  std::printf("admission2: a first block needs both superblock copies; new directories write both\n");
+}
+
 int main(int argc, char** argv) {
   register_type();
   const std::string only = argc > 1 ? argv[1] : "";
@@ -1725,6 +1900,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "pair") pair();
   if (only.empty() || only == "role_loss") role_loss();
   if (only.empty() || only == "admission") admission();
+  if (only.empty() || only == "admission2") admission2();
   std::printf("test_lease_authority: OK\n");
   return 0;
 }

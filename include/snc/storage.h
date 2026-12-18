@@ -54,7 +54,10 @@ bool segment_header_ok(const std::string& data_dir, u16 stream, u64 first_lsn, c
 
 // ---- Superblock ----------------------------------------------------------------
 
-std::optional<Superblock> read_superblock(const std::string& data_dir);
+// both: set to whether both copies are valid, from the same reads.
+std::optional<Superblock> read_superblock(const std::string& data_dir, bool* both = nullptr);
+// Tests only: the next read of `path` fails with `err`.
+void debug_fail_superblock_read_once(const std::string& path, int err);
 // Writes the copy not holding `sb.generation - 1`, i.e. never the active copy
 // (spec C6), and syncs it.
 void write_superblock(const std::string& data_dir, const Superblock& sb);
