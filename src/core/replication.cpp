@@ -694,16 +694,26 @@ bool Sender::poll(u64 now_ns) {
 
 // ---- Receiver -----------------------------------------------------------------
 
-Receiver::Receiver(const Config& cfg, Apply apply, void* ctx)
-    : cfg_(cfg), apply_(apply), ctx_(ctx) {
-  listen_ = ::socket(AF_INET, SOCK_STREAM, 0);
+int listen_on(const std::string& host, u16 port) {
+  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) return -1;
   int one = 1;
-  ::setsockopt(listen_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+  ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
   sockaddr_in a{};
   a.sin_family = AF_INET;
-  a.sin_port = htons(cfg_.port);
-  if (::inet_pton(AF_INET, cfg_.host.c_str(), &a.sin_addr) != 1 ||
-      ::bind(listen_, reinterpret_cast<sockaddr*>(&a), sizeof(a)) != 0 || ::listen(listen_, 4) != 0) {
+  a.sin_port = htons(port);
+  if (::inet_pton(AF_INET, host.c_str(), &a.sin_addr) != 1) errno = EINVAL;
+  else if (::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0 && ::listen(fd, 4) == 0) return fd;
+  const int e = errno;
+  ::close(fd);
+  errno = e;
+  return -1;
+}
+
+Receiver::Receiver(const Config& cfg, Apply apply, void* ctx)
+    : cfg_(cfg), apply_(apply), ctx_(ctx) {
+  listen_ = cfg_.listen_fd >= 0 ? cfg_.listen_fd : listen_on(cfg_.host, cfg_.port);
+  if (listen_ < 0) {
     std::fprintf(stderr, "snc: standby cannot listen on %s:%u: %s\n", cfg_.host.c_str(), cfg_.port,
                  std::strerror(errno));
     std::abort();

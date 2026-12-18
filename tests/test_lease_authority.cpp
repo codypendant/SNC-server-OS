@@ -1242,13 +1242,13 @@ int start_on_b(const std::string& d, u64 from, const std::set<ObjectID>& acked) 
   return reissued;
 }
 // A standby start of d that dies at `point`, or aborts; returns the status.
-int standby_start_dies(const std::string& d, u8 point) {
+int standby_start_dies(const std::string& d, u8 point, u64 named = kOtherId) {
   std::fflush(stdout);
   const pid_t child = ::fork();
   CHECK(child >= 0);
   if (child == 0) {
     ::prctl(PR_SET_PDEATHSIG, SIGKILL);
-    Engine::Config c = standby_of(d, true, free_ports(20000, 30000, kShards), kOtherId);
+    Engine::Config c = standby_of(d, true, free_ports(20000, 30000, kShards), named);
     c.debug_role_crash = point;
     Engine s(c);
     s.start();
@@ -1459,7 +1459,63 @@ void role_loss() {
                 "a damaged or foreign record does not refuse an entry into the standby role\n");
     rm(p), rm(sb), rm(pa);
   }
-  std::printf("role_loss: R-RL-2 T1-T11 hold\n");
+  // T12 AFR-R-45: a standby start that gets past every check but cannot
+  // listen on its replica port leaves the directory as it was.
+  {
+    const std::string p = tmp(), sb = tmp(), pa = tmp();
+    primary_met_standby(p, sb, 8);
+    (void)primary_on_a(pa);
+    const u16 port = free_ports(20000, 30000, kShards);
+    const int blocker = repl::listen_on("127.0.0.1", port);
+    CHECK(blocker >= 0);
+    for (const auto& [d, named, record] : {std::tuple{p, kOtherId, true}, std::tuple{pa, kId, false}}) {
+      const Sbs before = save(d);
+      CHECK(start_refused(standby_of(d, true, port, named), "T12 replica port in use", "standby cannot listen"));
+      CHECK(slurp(d + "/role") == "primary\n");
+      CHECK_EQ(verified(d), record);
+      const Sbs now = save(d);
+      CHECK(now.a == before.a && now.b == before.b);
+    }
+    ::close(blocker);
+    CHECK_EQ(start_on_b(p, 0, {}), 0);
+    { Engine e(config(pa, false)); e.start(); e.stop(); }
+    std::printf("  T12 standby start with its replica port in use: refused before any write; both start as primaries\n");
+    rm(p), rm(sb), rm(pa);
+  }
+  // T13 AFR-R-45: a legacy directory whose standby start dies before its
+  // role write stays untracked (not "tracked, role missing"); once the start
+  // completes, it is tracked with role "standby".
+  {
+    const std::string d = tmp();
+    { Engine e(config(d, true)); e.start(); e.stop(); }
+    Superblock sb = *read_superblock(d);
+    sb.flags = 0;
+    for (int k = 0; k < 2; ++k) {
+      ++sb.generation;
+      write_superblock(d, sb);
+    }
+    CHECK_EQ(::unlink((d + "/role").c_str()), 0);
+    const int st = standby_start_dies(d, 1, g_id);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 9);
+    CHECK(::access((d + "/role").c_str(), F_OK) != 0);
+    CHECK(!(read_superblock(d)->flags & kSbRoleTracked));
+    { Engine s(standby_of(d, true, free_ports(20000, 30000, kShards), g_id)); s.start(); s.stop(); }
+    CHECK(slurp(d + "/role") == "standby\n");
+    CHECK(read_superblock(d)->flags & kSbRoleTracked);
+    std::printf("  T13 legacy directory, standby start dies before the role write: still untracked; "
+                "a completed start tracks it as a standby\n");
+    rm(d);
+    // A fresh standby directory writes its role before its first superblock,
+    // as before: one that dies there holds nothing and starts as a primary.
+    const std::string f = tmp();
+    const int fs = standby_start_dies(f, 1, g_id);
+    CHECK(WIFEXITED(fs) && WEXITSTATUS(fs) == 9);
+    CHECK(!read_superblock(f));
+    { Engine e(config(f, true)); e.start(); e.stop(); }
+    std::printf("  T13 fresh standby directory, same crash: starts as a primary\n");
+    rm(f);
+  }
+  std::printf("role_loss: R-RL-2 T1-T13 hold\n");
 }
 }  // namespace
 

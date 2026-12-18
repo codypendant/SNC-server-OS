@@ -278,6 +278,7 @@ class Receiver {
     NodeAuthority* authority = nullptr;  // primaries naming another authority are refused
     int epoll_fd = -1;       // if set, sockets are added here for idle wake-ups
     u64 lease_ns = 0;        // ask for read leases this long (0: none)
+    int listen_fd = -1;      // already listening (listen_on), owned from here on
   };
   // `apply` runs for each record of a whole frame, in order; it returns
   // false if the record cannot follow the WAL (an LSN gap), which drops the
@@ -361,5 +362,7 @@ u32 slot_map_crc(const SlotMap& m);
 // False, with errno set, if it could not (the thread stays where it is).
 // For threads started from a pinned shard thread (docs/CPU_PLACEMENT_R1.md D1).
 bool leave_shard_cpu(const std::vector<int>& cpus);
+// A listening TCP socket on host:port, or -1 with errno set.
+int listen_on(const std::string& host, u16 port);
 
 }  // namespace snc::repl
