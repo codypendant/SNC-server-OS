@@ -26,6 +26,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
+| #453 test_port_auth_client: a failing log dump never replaces the case's failure (test-only follow-up to #450, per Codex comment 7856287496 and Duet N-2 in `4fa223a`; author: the lineage thread) | `a476813` | 2026-12-18 | Codex, Duet | **Codex and Duet: verdicts at `a476813` needed** |
 
 
 ## Recorded verdicts not tied to a queue row
