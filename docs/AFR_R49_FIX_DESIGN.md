@@ -202,7 +202,7 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
 | Seed | Seed writes are synchronous write+fsync, not ring writes (FACT-SRC), so no flock is needed. |
 | Checkpoint parts | Covered (F-1). The barrier also drains them, so FINDING 4b's counter-argument is no longer load-bearing. |
 | Uncommitted part reused at seq = active_ckpt + 1 | Same path. The barrier has drained the dead writer before the new open's O_TRUNC. |
-| Old binary died, new binary starts | io_fence is absent and data is present, so the start refuses at 4(d), whatever the elapsed time. The operator attests a clean stop or a reboot with --io-fence-adopt (section 4.4). |
+| Old binary died, new binary starts | io_fence is absent and data is present, so the start refuses at 4(d), whatever the elapsed time. Only a kernel reboot since the last unfenced writer qualifies (Rule Q); the operator then attests it with --io-fence-adopt (section 4.4). |
 | Old binary run after io_fence exists (downgrade) | Prohibited (4.4). Deleting the marker alone would not protect the old binary's reads. |
 | Unfenced A dies with I/O in flight, unfenced B starts and stops cleanly, then C adopts (Codex) | Rule Q: a reboot after B (the last unfenced writer). Rule I: B was an unfenced restart after an unclean stop, so A's node's standbys that caught up across B get a whole-node reseed. T9 case. |
 | io_fence written, then a crash before any ring write | Locks are taken from the first write on, so the marker is never ahead of the protection. |
@@ -258,7 +258,8 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
   - With --io-fence-adopt it proceeds and writes io_fence.
   - The next plain start proceeds.
   - A corrupt io_fence refuses (b).
-  - A/B/C: an unfenced writer A holds a segment open, and a clean start/stop on the same dir (B) leaves
+  - A/B/C: an unfenced writer A holds a segment open, and a clean start/stop on the same dir by an old
+    (unfenced) binary or a stand-in for one (B; a new-binary B would itself refuse at (d)) leaves
     A's file open. The new binary C refuses without the flag, however long it waits.
     - The test can't check the operator's attestation. It checks that nothing short of the flag admits.
       The unknown-history decision (reboot, then Rule I) is the upgrade notes' checklist, not code.
