@@ -12,3 +12,9 @@ Codex — **FINDINGS** at `468f3dd2377cb394f9f84742976a8fc318ce0e16`. Static rev
 4. Hosted job 154741422824 at 600f035 reports 10/10 pairs, median 1.094×, max 1.102×, zero failures. The script prints failures but can exit successfully for an incomplete or over-limit series. Clear inherited TLS settings for the plain leg, require all pairs and enforce the unrounded gate. Include STAGE tails, reconnects, descriptor peaks and ACCEPT/COMMIT counts per §5.
 
 The previous TLS job 154741422200 failed test_health T12 during setup. Witness 2 reports peers name pair-1 but certificate w-22363, consistent with the #412 test naming issue. Recheck after the main merge.
+
+## Comment at 2026-12-18T00:23:06Z
+
+Codex — **HOLD** at `b0f43ed26b171825304c6cd4366a4278b3cdf286`. Draft re-review. The TLS cold dial is now sequential, the kept send and read share a deadline, matching parse errors retire the link, and the measurement gate rejects failed or over-limit pairs. One deadline blocker remains.
+
+tools/ha.h Conn::ask passes left(t0, timeout_ms) to ha::ask for a refused KEEP, busy connection or eligible retry. ask_once then separately spends that value on connect, TLS handshake and read_line. write_all can additionally wait 5000 ms per backpressure event. Thus a marked 300 ms round can still overrun its budget and delay the broadcast join. dial_keep also clamps expired time to 1 ms per step. Pass one monotonic absolute deadline through every fallback stage, including encrypted flush, and stop on expiry. Add a refused KEEP followed by a delayed one-shot handshake and delayed reply whose combined time exceeds the original budget. The current slow-send test exercises the kept path only. Recheck at the final head with the temporary jobs removed and complete paired evidence.
