@@ -1,8 +1,16 @@
-# AFR-R-49 fix design: a restart must not read a file that a dead process can still write (PROPOSED, rev 3)
+# AFR-R-49 fix design: a restart must not read a file that a dead process can still write (PROPOSED, rev 4)
 
 Status: design only. No code is authorized. Codex and Duet review it, then it goes to cody.
 Evidence: experiments/wal_gap_late_write/FINDING.md (PR #421).
-Rev 3 folds in the coordinator's review of rev 2 (F-1..F-5).
+Rev 4 answers the PR #422 holds from Codex (docs/handoff/PR422_Codex_Review.md) and Duet (3bcafe0), which
+the coordinator joins:
+- no success on elapsed time: the io_fence marker, a refusal, and an operator attestation (section 4.4);
+- fail closed on every walk error and on symlinks;
+- the barrier comes before the first read_manifest;
+- the writer never calls LOCK_UN;
+- writer-side tests on all three paths, with mutants;
+- T6 also covers seastar.
+Rev 3 folded in the coordinator's review of rev 2 (F-1..F-5).
 - The rule now covers checkpoint parts (F-1).
 - The fd invariant has a guard (F-2).
 - The upgrade rule is stated (F-3).
@@ -82,14 +90,22 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
    - The part is opened O_TRUNC before its flock. That is safe because the barrier has already drained
      every dead writer by then; the part is opened only while serving.
 2. Barrier (engine.cpp start).
-   - When: after the data-dir lock (~969), before anything reads wal/ or ckpt/ (list_streams ~1026,
-     scans ~1186, manifest and part reads).
-   - What (F-4): every regular file directly in `wal/s*/` and `ckpt/*/`, any name.
-   - That covers segments, spare.tmp, parts, and the manifest and its temp file too. Locking those is
-     harmless, and walking whole directories keeps the rule free of name lists.
-   - How: open O_RDONLY|O_NOFOLLOW|O_CLOEXEC, flock LOCK_EX|LOCK_NB, retry every 10 ms, close once taken.
-   - If any file is still locked after 120 s: storage_fatal "file still locked after 120 s: <path>; an
-     earlier process's I/O has not finished". Bounded; never hangs.
+   - When: right after the data-dir lock (~969-974), before anything else reads the directory. That is
+     before read_role, before the --cluster remap check's read_superblock/read_manifest at ~1003, and
+     before list_streams (~1026) and the scans (~1186).
+   - What (F-4): every entry directly in `wal/`, `wal/s*/`, `ckpt/` and `ckpt/*/`.
+   - Fail closed (storage_fatal, naming the path) on:
+     - any opendir, readdir, lstat or open error;
+     - a symlink at any level (wal, wal/sNNN, ckpt, ckpt/<seq>, or a file);
+     - any entry that is not a directory where a directory is expected, or not a regular file where a
+       file is expected.
+     - lstat comes before open, so a FIFO is never opened. Name checks (R-38, R-47) stay where they are.
+   - Lock: open O_RDONLY|O_NOFOLLOW|O_CLOEXEC, flock LOCK_EX|LOCK_NB, close once taken.
+     - EWOULDBLOCK: retry every 10 ms. EINTR: retry. Any other flock error is fatal.
+   - Bound: 120 s of lock retries in total, summed over all files; the walk and opens don't count.
+     - Past it: storage_fatal "file still locked after 120 s: <path>; an earlier process's I/O has not
+       finished".
+     - A refusal; elapsed time never turns into success.
 3. Invariant (F-2): the lock lives as long as the dead process's I/O only because each ring request
    takes its own reference to the open file (E3). This needs:
    - non-fixed fds, i.e. no io_uring_register_files;
@@ -104,9 +120,46 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
      waits for it or refuses (safe).
    - SQPOLL: teardown waits for requests (E1, reported).
 
+   - The writer never calls flock(LOCK_UN). Its lock ends only with the open file's last reference,
+     which is what ties it to in-flight I/O.
+
    Guard: the test T6 below fails if runtime.cpp's ring setup gains flags, register_files, or shared-ring
    attach. Any change to it must revisit this section.
-4. Unchanged: recovery order, formats, the wire and the write path.
+4. io_fence: telling a lock-holding last writer from an unknown one (F-3, rev 4).
+   - State: a new file `DIR/io_fence`, holding 8 bytes "SNCIOF01" plus a crc32c.
+     - Written once, synchronously: tmp, fsync, rename, dir fsync, the same way as links_generation.
+     - Meaning: every writer of this directory since the file exists holds the writer flocks above.
+     - It is never removed or rewritten by SNC.
+   - Format: superblock, manifest, WAL, parts and the wire are unchanged. It is a new file in the
+     directory, next to role, lease_authority and links_generation.
+     - FLAG FOR CODY: this adds a file to the on-disk layout.
+     - D-06 (storage-format direction) is conditionally accepted, not frozen, and does not list the
+       directory's auxiliary files. I read this as no change to a frozen format. Cody's yes is asked
+       anyway, with the design.
+   - Decision at start, after the dir lock and before the barrier. It uses directory listings only, no
+     file reads.
+     - a. io_fence valid: run the barrier, proceed.
+     - b. io_fence present but unreadable or invalid: storage_fatal.
+     - c. io_fence absent, and nothing under wal/ or ckpt/ (a new or empty directory, or one a seed is
+       about to fill): write io_fence, then proceed. Seed writes are synchronous.
+     - d. io_fence absent and data present: the last writer was a binary without flocks, and nothing on
+       disk says whether it stopped cleanly. Refuse: storage_fatal "this data directory was last written
+       by a binary without I/O fencing (AFR-R-49); start once with --io-fence-adopt after confirming
+       its last process stopped cleanly, or after a reboot of this host".
+       - No wait, however long, changes this.
+   - Operator path past (d): confirm one of these:
+     - the old binary's last process exited by a clean stop (SIGTERM / snc_ctl stop, exit status 0),
+       not a kill or crash;
+     - the host has rebooted since that process last ran. A reboot ends every in-flight request.
+     - Then start once with `--io-fence-adopt`. It writes io_fence, runs the barrier and proceeds.
+       Later starts don't need the flag. The flag is an attestation, recorded as a startup log line.
+     - Given on a directory that already has io_fence, it changes nothing.
+   - Downgrade (residual, flagged): an old binary run on a directory with io_fence ignores the file
+     and writes without flocks. The marker then claims more than is true.
+     - Rule: to run an old binary, delete io_fence first. The next new-binary start then refuses at (d)
+       until attested.
+     - Rollback is already an open blocker (R-23); this adds one step to it.
+5. Unchanged: recovery order, the existing formats, the wire and the write path.
 
 ## 5. Breaking it
 
@@ -123,7 +176,9 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
 | Seed | Seed writes are synchronous write+fsync, not ring writes (FACT-SRC), so no flock is needed. |
 | Checkpoint parts | Covered (F-1). The barrier also drains them, so FINDING 4b's counter-argument is no longer load-bearing. |
 | Uncommitted part reused at seq = active_ckpt + 1 | Same path. The barrier has drained the dead writer before the new open's O_TRUNC. |
-| Old binary died, new binary starts | The old writer held no flock, so the barrier sees nothing. Operational rule, proposed (F-3): upgrade only from a clean stop of the old binary. If the old process was killed or crashed, wait 120 s (the barrier's own bound) before the first start of the new binary. To go in the upgrade notes. The other rule considered, a grace wait on every first start, can't tell an old dir from a new one without a format marker, so it is not proposed. |
+| Old binary died, new binary starts | io_fence is absent and data is present, so the start refuses at 4(d), whatever the elapsed time. The operator attests a clean stop or a reboot with --io-fence-adopt (section 4.4). |
+| Old binary run after io_fence exists (downgrade) | The marker over-claims. Rule: delete io_fence before running an old binary (4.4 residual). |
+| io_fence written, then a crash before any ring write | Locks are taken from the first write on, so the marker is never ahead of the protection. |
 | NFS | nfs_flock emulates flock with POSIX locks (fs/nfs/file.c), dropped at filp_close on exit, so the barrier is absent. No worse than today (INF). |
 | overlayfs, FUSE, CIFS | Not examined; overlayfs and network filesystems are already unsupported. |
 | Device that never completes the I/O | Refuses after 120 s, naming the file. |
@@ -138,7 +193,8 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
 ## 7. Retirement
 - Once the supported kernel floor has E2 (7.4+ or a vendor backport), SIGKILLed requests finish before
   the reap and the locks are always free at start.
-- Then delete the barrier, the three flock calls and T6, about 20 lines.
+- Then delete the barrier, the three flock calls and T6, about 20 lines. io_fence and its check stay until
+  no supported binary lacks the flocks; after that, (d) only concerns pre-fix directories.
 - No runtime kernel-version switch (KISS).
 
 ## 8. Tests (regression first, F1)
@@ -153,10 +209,33 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
   - Before the fix: a few percent of trials (FINDING 3).
 - **T4.** An in-process stop/start on the same dir passes the barrier without waiting.
 - **T5.** Two live engines are still refused by the dir lock.
-- **T6, the F-2 guard.** A source tripwire: fail if src/native/runtime.cpp's ring init passes flags
-  other than 0, or if src/ calls io_uring_register_files or sets up SQPOLL or ATTACH_WQ. The message
-  points to this section.
+- **T6, the F-2 guard.** A source tripwire. It fails if either runtime's ring init passes flags other
+  than 0:
+  - src/native/runtime.cpp:514;
+  - src/seastar/runtime.cc:257.
+
+  It also fails if src/ calls io_uring_register_files or io_uring_register_files_update, or sets up
+  SQPOLL or ATTACH_WQ. io_uring_register_eventfd and register_iowq_aff are allowed, since they don't
+  touch files. The failure message points to this section.
 - **T7.** A part being written by another open file blocks the barrier, as T1 does for segments.
+- **T8, writer side, deterministic.**
+  - After each of the three writer paths, a separate open of the file gets EWOULDBLOCK from
+    flock(LOCK_EX|LOCK_NB). The paths are WalStream::open_segment, SegmentPreparer::prepare followed by
+    take_spare's rename (checked under the segment name), and the part open.
+  - Mutants: removing each flock call, one at a time, must fail T8.
+- **T9, upgrade.**
+  - Set up a directory with WAL and ckpt data and no io_fence, plus an unprotected writer: a child
+    holding the segment open with no flock.
+  - Start the engine with a shortened test bound, and again after a delay beyond that bound. Both must
+    refuse at (d). Elapsed time never admits.
+  - With --io-fence-adopt it proceeds and writes io_fence.
+  - The next plain start proceeds.
+  - A corrupt io_fence refuses (b).
+- **T10, fail-closed walk.** Each of these refuses, naming the path:
+  - a symlink at each level;
+  - a FIFO in wal/s000/;
+  - an unreadable ckpt/<seq>/;
+  - a file in place of wal/s000.
 
 ## 9. Scope of the claim (F-5)
 - Shown only on ext4, kernel 6.18.44, on this cloud container. Not tested: XFS, btrfs, other kernels,
@@ -165,4 +244,6 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
   at /srv/snc-data on the Samsung SAS SSD, Ubuntu 24.04 kernel 6.8.0-149-generic.
 - AFR-R-49 is not called closed on the R640 until T3 has run on that mount and kernel. That needs
   cody's hands (R640 card).
+- Building the fix needs cody's separate authorization after Codex and Duet approve this design. Merging
+  it needs R640 qualification: T3 on /srv/snc-data.
 - Kernel 6.8 has the same exit logic (FINDING 2, read), so the defect is expected there too (INF).
