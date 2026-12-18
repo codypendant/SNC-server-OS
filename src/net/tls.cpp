@@ -103,7 +103,7 @@ std::vector<Conn*> g_conns;  // by fd; sized once at init
 int g_idx = -1;
 std::mutex g_mu;  // g_expect and g_logged
 std::map<std::pair<uint32_t, uint16_t>, std::pair<Chan, std::string>> g_expect;
-std::map<uint32_t, clock::time_point> g_logged;
+std::map<uint64_t, clock::time_point> g_logged;
 
 Conn* conn(int fd) {
   return fd >= 0 && static_cast<std::size_t>(fd) < g_conns.size() ? g_conns[static_cast<std::size_t>(fd)] : nullptr;
@@ -765,13 +765,14 @@ long long chain_not_after(int fd) {
   return first;
 }
 
-void log_refusal(const char* where, uint32_t ip_be, const std::string& why) {
+void log_refusal(const char* where, uint32_t ip_be, const std::string& why, bool evicted) {
   {
     std::lock_guard<std::mutex> g(g_mu);
     const auto now = clock::now();
-    auto it = g_logged.find(ip_be);
+    const uint64_t key = uint64_t{evicted} << 32 | ip_be;  // evictions are rate-limited apart from refusals
+    auto it = g_logged.find(key);
     if (it != g_logged.end() && now - it->second < std::chrono::minutes(1)) return;
-    g_logged[ip_be] = now;
+    g_logged[key] = now;
   }
   char a[INET_ADDRSTRLEN] = "?";
   in_addr x{ip_be};
@@ -818,7 +819,7 @@ void Acceptor::add(int fd, uint32_t addr) {
   }
   if (v.size() >= (k ? kMaxPending : kMaxStrangers) || (!k && same >= kPerSource)) {
     const std::size_t i = at[victim(v, addr)];
-    log_refusal(where_, pool_[i].addr, "handshake pool full, evicted");
+    log_refusal(where_, pool_[i].addr, "handshake pool full, evicted", true);
     drop(pool_[i].job);
     pool_.erase(pool_.begin() + static_cast<long>(i));
   }

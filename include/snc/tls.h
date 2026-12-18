@@ -111,7 +111,7 @@ bool chain_valid(int fd, std::string* why);
 long long chain_not_after(int fd);
 
 // A refused or failed handshake, logged once a minute per address.
-void log_refusal(const char* where, uint32_t ip_be, const std::string& why);
+void log_refusal(const char* where, uint32_t ip_be, const std::string& why, bool evicted = false);
 
 // Pending connections, oldest first: which one goes when the pool is full
 // and one from new_addr arrives (5.4). The busiest address, counting the

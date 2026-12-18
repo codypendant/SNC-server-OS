@@ -1765,7 +1765,9 @@ CheckpointReport Engine::checkpoint() {
         needed = false;
         --held;
       }
-      if (!needed) {
+      // Only a real segment i+1 ends segment i: a stray file under a segment
+      // name must not get live records deleted (AFR-R-48).
+      if (!needed && segment_header_ok(dir, s, segs[i + 1], uuid_)) {
         ::unlink(segment_path(dir, s, segs[i]).c_str());
         ++rep.segments_deleted;
       }

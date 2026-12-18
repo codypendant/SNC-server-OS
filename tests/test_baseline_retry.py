@@ -79,6 +79,7 @@ if "--json" in ARGS:
     del ARGS[i:i + 2]
 BUILD = ARGS[0] if ARGS else "build"
 SCENARIOS = ARGS[1:]
+os.environ.setdefault("SNC_TRACE", "1")  # the witnesses' eligibility decisions, for no_promotion_evidence
 sys.argv = [sys.argv[0], BUILD]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_health as th  # noqa: E402
@@ -340,6 +341,21 @@ def unacked(pr, k):
     return int(v) if v is not None else None
 
 
+def no_promotion_evidence(pr):
+    """Why the witnesses did not promote node 0: each witness's own state,
+    node 0's STATUS (they need it within --poll-ms) and their traces."""
+    status = []
+    for _ in range(3):
+        r, s = th.ask(pr.adm[0], "STATUS", 1.0)
+        status.append([r, round(s * 1000, 1)])
+    trace = re.compile(r"witness_(propose|ask .*node=0)")
+    logs = [[l for l in w.lines if trace.search(l) or not l.startswith("T ")][-30:] +
+            [l for l in w.lines if "witness_suspect" in l][-2:] for w in pr.w]
+    return {"witnesses": [th.ask(p, "READ ha/0", 1.0)[0] for p in pr.wit], "node0_status": status,
+            "witness_logs": logs,
+            "node0_log": [l for l in pr.nodes[0].lines if not l.startswith("T ")][-30:]}
+
+
 def two_failovers(pr, second, caught_up=True, rejoin_delay=0.0):
     """second: kill or stop. caught_up: the second failure waits until node
     0 has caught up (node 1's unacknowledged WAL down to the client's
@@ -394,6 +410,8 @@ def two_failovers(pr, second, caught_up=True, rejoin_delay=0.0):
     st = wait_state(pr, 0, 20)
     res["second_promoted_s"] = round(time.time() - t, 2) if st else None
     res["term_2"] = st[1] if st else None
+    if caught_up and not st:
+        res["no_promotion"] = no_promotion_evidence(pr)
     res["bench"] = r = b.wait(180)
     if caught_up:
         ok = bool(st) and exact(r) and r.get("max_resend_age_ms", BOUND_MS) < BOUND_MS
@@ -554,7 +572,10 @@ def main():
         except Exception as e:  # noqa: BLE001
             r = {"pass": False, "error": f"{type(e).__name__}: {e}"}
         r["scenario"], r["seconds"] = name, round(time.time() - t, 1)
+        ev = r.pop("no_promotion", None)
         print(("PASS " if r.get("pass") else "FAIL ") + name + " " + json.dumps(r)[:3000], flush=True)
+        if ev:
+            print("FAIL-EVIDENCE " + name + " " + json.dumps(ev), flush=True)
         if JSON_DIR:
             os.makedirs(JSON_DIR, exist_ok=True)
             with open(f"{JSON_DIR}/{name}.json", "w") as f:

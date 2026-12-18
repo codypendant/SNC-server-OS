@@ -178,6 +178,26 @@ static void t_handshakes(const char* dir) {
   acc.add(p.s, ip("127.0.0.1"));  // silent: fails at tls::Acceptor::kMs
   CHECK(!readable(tls::Acceptor::kMs / 2) && readable(2 * tls::Acceptor::kMs) && !acc.take(r) && !readable(0));
   ::close(p.c);
+  // That refusal was logged; an eviction from the same address in the same
+  // minute is logged too.
+  std::fflush(stderr);
+  const int saved = ::dup(2);
+  std::FILE* log = std::tmpfile();
+  ::dup2(::fileno(log), 2);
+  std::vector<Pair> held;
+  for (int i = 0; i < 16; ++i) {
+    held.push_back(pair());
+    acc.add(held.back().s, ip("127.0.0.1"));
+  }
+  std::fflush(stderr);
+  ::dup2(saved, 2);
+  ::close(saved);
+  std::string text(4096, '\0');
+  std::rewind(log);
+  text.resize(std::fread(text.data(), 1, text.size(), log));
+  std::fclose(log);
+  CHECK(text.find("handshake pool full, evicted") != std::string::npos);
+  for (const Pair& h : held) ::close(h.c);
 }
 
 int main() {

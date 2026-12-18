@@ -1220,8 +1220,10 @@ void x28_barrier() {
       if (c.conn == stalled_conn) order0 = c.order.size();
     }
     // Wait until p's kernel buffers are full and frames encoded after that
-    // (counted replies and ENDs among them) sit in Out::buf.
-    u64 rp = 0, es = 0;
+    // (counted replies and ENDs among them) sit in Out::buf. Counted from the
+    // stall: frames encoded before it may already be delivered.
+    const EntryView vs = entry(B, 0, 0);
+    u64 rp = vs.c.replies_pushed, es = vs.c.ends_sent;
     EntryView v;
     const auto t0 = Clock::now();
     while (true) {
