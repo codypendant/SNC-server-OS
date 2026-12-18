@@ -26,7 +26,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
-| #441 cluster admission slice 1: AD-0, AD-1 and a counter-mode warning (author: the lineage thread) | `afd2af9` | 2026-12-18 | Codex, Duet | **Codex and Duet: verdicts at `afd2af9` needed**; full CI dispatched |
+| #441 cluster admission slice 1: AD-0, AD-1 and a counter-mode warning (author: the lineage thread) | `afd2af9` | 2026-12-18 | Codex, Duet | Codex APPROVE at `afd2af9` (slice 1 only; keep `lease_hi == 0` as specified, the surviving mutant is equivalent on reachable states; test_lease_authority passed in run 50353524580; keep AD-B3 open for slice 2 and the section 10 exceptions to the write-free claim) (`PR441_Codex_Review.md`, comment 7849182951). **Duet: verdict at `afd2af9` needed**; full CI dispatched |
 
 
 ## Recorded verdicts not tied to a queue row
