@@ -1587,6 +1587,7 @@ double Engine::promote() {
   if (!running_ || !standby_() || cfg_.data_dir.empty()) {
     throw std::logic_error("promote: not a running standby");
   }
+  refuse_counter_history(sb_);
   const auto t0 = std::chrono::steady_clock::now();
   const u16 n = cfg_.runtime.n_shards;
   // The start barrier (docs/MIGRATION_FAIL_CLOSED.md 5a), first: this
@@ -1604,7 +1605,6 @@ double Engine::promote() {
     throw std::runtime_error("promote: this standby never verified its lease authority with a primary "
                              "(no handshake or seed): not promoted");
   }
-  refuse_counter_history(sb_);
   // 0. A fresh lease block first: without one, nothing has changed yet.
   u64 block_lo = 0, block_hi = 0;
   const u64 authority = take_lease_block(n, block_lo, block_hi);

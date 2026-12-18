@@ -1578,7 +1578,10 @@ void admission() {
     ::unlink((c + "/role").c_str());
     Engine::Config a = config(c, false);
     a.adopt_role = Engine::Config::AdoptRole::PRIMARY;
+    int asked = 0;
+    a.adopt_primary_check = [&asked](const Uuid&, u64) { ++asked; };
     CHECK(refused_untouched(a, "AD-T1 legacy --adopt-role primary", kCounter));
+    CHECK_EQ(asked, 0);
   }
   // AD-T6: two counter directories as the groups of one cluster.
   const std::string c2 = counter_dir(8);
@@ -1601,12 +1604,42 @@ void admission() {
   const std::string c3 = counter_dir(0);
   CHECK(refused_untouched(config(c3, false), "AD-T3 counter start, no creates", kCounter));
   rm(c3);
+  {
+    const std::string d = tmp();
+    Engine::Config one_shard = config(d, true, false);
+    one_shard.runtime.n_shards = 1;
+    { Engine e(one_shard); e.start(); e.stop(); }
+    CHECK_EQ(read_superblock(d)->next_lease, 2u);
+    Engine::Config b1 = config(d, false);
+    b1.runtime.n_shards = 1;
+    CHECK(refused_untouched(b1, "AD-T3 one shard, next_lease 2", kCounter));
+    rm(d);
+  }
   // AD-T5b: a standby that met its authority, restarted as a counter primary.
   const std::string sd = tmp();
   { Engine e(standby(sd, true, port)); e.start(); e.stop(); }
   CHECK(verified(sd));
   { Engine e(config(sd, false, false)); e.start(); (void)good(e); e.stop(); }
   CHECK(refused_untouched(config(sd, false), "AD-T5b verified ex-standby after counter creates", kCounter));
+  {
+    // Its counter IDs are not seeded into a standby either.
+    Engine::Config src = config(sd, false, false);
+    src.lease_authority = kId;
+    src.seed_port = free_ports(34000, 38000, 1);
+    Engine e(src);
+    e.start();
+    (void)e.checkpoint();
+    const std::string fresh = tmp();
+    Engine::Config c = standby(fresh + "/s", true, port, false);
+    c.seed_from = "127.0.0.1:" + std::to_string(src.seed_port);
+    g_calls = 0;
+    CHECK(start_refused(c, "AD-1 seed from a counter primary", "minted IDs from its own counter"));
+    CHECK_EQ(g_calls, 0);
+    CHECK(!read_superblock(fresh + "/s"));
+    CHECK(!std::filesystem::exists(fresh + "/s/ckpt") || std::filesystem::is_empty(fresh + "/s/ckpt"));
+    e.stop();
+    rm(fresh);
+  }
   rm(sd);
   // AD-T4, AD-T5 and the bounds of M: lease_hi 0 with next_lease 1 or above
   // 2^32 (a standby's checkpoint) starts; 2^32 is counter history.
@@ -1624,6 +1657,7 @@ void admission() {
     const std::string d = counter_dir(0);
     set_counter(d, next);
     CHECK(start_refused(config(d, false, false), "AD-T5c counter at the bound", kSpent));
+    CHECK(refused_untouched(config(d, false), "AD-T5c blocks after the refusal", kCounter));
     rm(d);
   }
   {
@@ -1631,20 +1665,24 @@ void admission() {
     set_counter(d, last);
     { Engine e(config(d, false, false)); e.start(); e.stop(); }
     CHECK(start_refused(config(d, false, false), "AD-T5c restart after the last start", kSpent));
+    CHECK(refused_untouched(config(d, false), "AD-T5c blocks after the refusal", kCounter));
     rm(d);
   }
-  for (u64 at : {kFirstBlockLease - 4, kFirstBlockLease - 3}) {
+  // Replayed IDs above the superblock's counter: max_seen + 1 + n < 2^32.
+  // From `at`, shard 1 mints at + 1.
+  for (u64 at : {kFirstBlockLease - 5, kFirstBlockLease - 4, kFirstBlockLease - 3}) {
     const std::string d = counter_dir(0);
     set_counter(d, at);
-    { Engine e(config(d, false, false)); e.start(); CHECK_EQ(good(e, 0).lease(), at); e.stop(); }
+    { Engine e(config(d, false, false)); e.start(); CHECK_EQ(good(e, 1).lease(), at + 1); e.stop(); }
     set_counter(d, 2);
-    if (at + 1 + kShards < kFirstBlockLease) {
+    if (at + 2 + kShards < kFirstBlockLease) {
       Engine e(config(d, false, false));
       e.start();
-      CHECK_EQ(good(e, 0).lease(), at + 1);
+      CHECK_EQ(good(e, 0).lease(), at + 2);
       e.stop();
     } else {
       CHECK(start_refused(config(d, false, false), "AD-T5c replayed ID at the bound", kSpent));
+      CHECK(refused_untouched(config(d, false), "AD-T5c blocks after the refusal", kCounter));
     }
     rm(d);
   }
@@ -1658,10 +1696,14 @@ void admission() {
     ::dup2(fd, 2);
     { Engine e(config(d, true, false)); e.start(); e.stop(); }
     std::fflush(stderr);
+    const std::size_t first = slurp(log).size();
+    { Engine e(config(d, false, false)); e.start(); e.stop(); }
+    std::fflush(stderr);
     ::dup2(saved, 2);
     ::close(saved);
     ::close(fd);
-    CHECK(slurp(log).find("WARNING: counter mode") != std::string::npos);
+    CHECK(slurp(log).find("WARNING: counter mode") < first);
+    CHECK(slurp(log).find("WARNING: counter mode", first) != std::string::npos);
     ::unlink(log);
     rm(d);
   }

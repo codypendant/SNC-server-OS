@@ -230,10 +230,24 @@ start that fails after its superblock commit still demotes a lone primary) and c
 
 | Slice | What | Where | Tests |
 |---|---|---|---|
-| 1 | AD-0 at the counter start and the post-replay bump; AD-1 right after the superblock read on every start with lease blocks (primary, `--standby`, `--adopt-role`, cluster member) and at the top of `promote()`; the counter-mode start-up warning | `src/core/engine.cpp` (`refuse_counter_history`, `kCounterSpent`, step 7, post-replay bump, `promote()`) | `test_lease_authority admission`: AD-T1 (primary, `--standby`, legacy `--adopt-role primary`), AD-T3, AD-T4, AD-T5 (bounds of M), AD-T5b, AD-T5c (start and replay bounds), AD-T6, the warning. Each AD-1 refusal: every file byte-identical, zero authority calls. `i3` now starts its block-to-counter checks on a directory with blocks from the first start (AD-T8) |
+| 1 | AD-0 at the counter start (before the step 7 commit) and at the post-replay bump (before its commit); AD-1 right after the superblock read on every start with lease blocks (primary, `--standby`, `--adopt-role`, cluster member) and first in `promote()`; a seed whose source minted from its own counter is refused before any seed file is written; the counter-mode start-up warning on every counter start | `src/core/engine.cpp` (`refuse_counter_history`, `kCounterSpent`), `src/core/seed.cpp` | `test_lease_authority admission`: AD-T1 (primary, `--standby`, legacy `--adopt-role primary` with zero `adopt_primary_check` calls), AD-T3 (2 shards and 1 shard), AD-T4, AD-T5 (bounds of M), AD-T5b, the seed case, AD-T5c (start and replay: last permitted, equality, crossing; a start with blocks after each refusal), AD-T6, the warning on a first start and a restart. Each AD-1 refusal: every file byte-identical, zero authority calls. `i3` now runs its block-to-counter checks on a directory with blocks from the first start (AD-T8) |
 
-Slice 1 limits, stated: the `promote()` check is defence in depth (a running standby passed AD-1 at entry) and no test
-reaches it. `io_fence_start` runs before AD-1 and writes its marker into a directory with data and none only under
-`--io-fence-adopt`, so an AD-1 refusal on that start is not byte-identical for that one file. Mutation `lease_hi == 0`
-dropped from M survives: a directory with a block always has `next_lease > 2^32`, so the term changes no reachable
-state.
+Mutations (each run against `test_lease_authority admission`): 14 of 15 caught, including the check placed at step 7,
+just before step 7, for primaries only, M's bounds moved by one, AD-0 at `>` or after its superblock commit, the seed
+check removed, and the warning on fresh directories only. Survivor: `lease_hi == 0` dropped from M, which changes no
+reachable state (a directory with a block always has `next_lease > 2^32`).
+
+Slice 1 limits, stated:
+
+- **AD-1 reads the superblock copy recovery picks.** If the newest copy is damaged or removed and the older one
+  predates the counter start, M is gone and a start with blocks is admitted (Codex AD-B3; reproduced by QA). AD-2 and
+  AD-2a (slice 2) close it; until then slice 1 alone is not the whole rule.
+- The `promote()` check is defence in depth: a running standby passed AD-1 at entry, and no test reaches it.
+- `io_fence_start` runs before AD-1 and writes its marker into a directory with data and none only under
+  `--io-fence-adopt`, so an AD-1 refusal on that start is not byte-identical for that one file.
+- A seed from a counter source is refused after the new standby has written its role file into its empty directory
+  (as every refused seed is); no superblock, checkpoint, history or authority file is written.
+- `snc_server --control` resolves its node and placement (`control::resolve`, `tools/control.h`) before the engine
+  starts: it writes `DIR/node` and `DIR/placement` and asks the control members, which are also the lease
+  authority, so a counter directory refused there is not byte-identical and the control plane was contacted. This is
+  so for every refused `--control` start; it is not an admission call, and A3 is refused regardless.
