@@ -1,0 +1,15 @@
+6.8.0-155-generic
+TARGET        FSTYPE SOURCE    OPTIONS
+/srv/snc-data ext4   /dev/sdb1 rw,relatime,stripe=2
+RESULT main-2 runs=551 failed=0 wal_gap=0 still_locked=0
+RESULT fix-2 runs=546 failed=0 wal_gap=0 still_locked=0
+RESULT fix-3 runs=546 failed=0 wal_gap=0 still_locked=0
+RESULT fix-1 runs=546 failed=0 wal_gap=0 still_locked=0
+RESULT main-1 runs=552 failed=0 wal_gap=0 still_locked=0
+RESULT main-3 runs=552 failed=0 wal_gap=0 still_locked=0
+RESULT fix-1 runs=546 failed=0 wal_gap=0 still_locked=0
+RESULT fix-2 runs=546 failed=0 wal_gap=0 still_locked=0
+RESULT fix-3 runs=546 failed=0 wal_gap=0 still_locked=0
+RESULT main-1 runs=552 failed=0 wal_gap=0 still_locked=0
+RESULT main-2 runs=551 failed=0 wal_gap=0 still_locked=0
+RESULT main-3 runs=552 failed=0 wal_gap=0 still_locked=0

@@ -1,0 +1,13 @@
+diff --git a/tests/test_crash.cpp b/tests/test_crash.cpp
+index d5a3552a..dc4aed30 100644
+--- a/tests/test_crash.cpp
++++ b/tests/test_crash.cpp
+@@ -145,7 +145,7 @@ void send_ack(const ExecResult& r) {
+ 
+ int main(int argc, char** argv) {
+   register_type();
+-  char tmpl[] = "/tmp/snc-crash-XXXXXX";
++  char tmpl[] = "/srv/snc-data/afr-r49-t3/data/snc-crash-XXXXXX";
+   g_dir = mkdtemp(tmpl);
+   u32 rounds = argc > 1 ? static_cast<u32>(std::atoi(argv[1])) : 4;
+ 
