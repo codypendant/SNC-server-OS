@@ -32,6 +32,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -281,7 +283,7 @@ class NodeHandler {
   // that: Driver::settle_owner).
   bool current(u16 slot, u64 move, PlacementMove::State want, std::string& why) {
     Snapshot sn;
-    if (!sync(ms_, sn, why)) return false;
+    if (!sync_move(sn, why)) return false;
     const PlacementMove& m = sn.p.move;
     if (m.id != move || m.slot != slot || m.state != want) {
       why = "not the step of the move in progress";
@@ -309,8 +311,27 @@ class NodeHandler {
     return (st == Status::OK ? "OK " : std::string("NO ") + status_name(st) + " ") + report_text(out);
   }
 
+  // The MOVE handler's linear read (K-node): in TLS mode on one kept
+  // connection per control member, marked so that the witness runs its own
+  // rounds on kept connections too (K-rounds).
+  bool sync_move(Snapshot& sn, std::string& why) {
+    if (!tls::on()) return sync(ms_, sn, why);
+    return control::sync(ms_, sn.version, sn.p, why, [this](const std::string& h, unsigned port, std::string& reply) {
+      ha::Conn* c;
+      {
+        std::lock_guard<std::mutex> g(conns_mu_);
+        std::unique_ptr<ha::Conn>& p = conns_[h + ":" + std::to_string(port)];
+        if (!p) p = std::make_unique<ha::Conn>(h, port, true);
+        c = p.get();
+      }
+      return c->ask("PLACEMENT SYNC MOVE", reply, 4000);
+    });
+  }
+
   Engine& eng_;
   control::Members ms_;
+  std::mutex conns_mu_;
+  std::map<std::string, std::unique_ptr<ha::Conn>> conns_;
   u16 group_;
   std::function<char()> role_;
 };
@@ -674,7 +695,7 @@ class Driver {
   std::string ask_node(const Node& n, const std::string& line) {
     std::string reply;
     const u64 t0 = trace::enabled() ? trace::now_ns() : 0;
-    const bool ok = ha::ask(n.host, n.port, line, reply, 15000);
+    const bool ok = ask(n, line, reply);
     SNC_TRACE("driver_ask port=%u req=%.32s bytes=%zu ok=%d ms=%.1f reply_bytes=%zu reply=%.40s", n.port,
               line.c_str() + (line.rfind("MOVE ", 0) == 0 ? 5 : 0), line.size(), ok ? 1 : 0,
               trace::enabled() ? (trace::now_ns() - t0) / 1e6 : 0.0, reply.size(), reply.c_str());
@@ -1004,7 +1025,16 @@ class Driver {
     }
   }
 
+  // In TLS mode one kept connection per node (docs/KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md, K-drv).
+  bool ask(const Node& n, const std::string& line, std::string& reply) {
+    if (!tls::on()) return ha::ask(n.host, n.port, line, reply, 15000);
+    std::unique_ptr<ha::Conn>& c = conns_[n.host + ":" + std::to_string(n.port)];
+    if (!c) c = std::make_unique<ha::Conn>(n.host, n.port, true);
+    return c->ask(line, reply, 15000);
+  }
+
   control::Members ms_;
+  std::map<std::string, std::unique_ptr<ha::Conn>> conns_;
 };
 
 }  // namespace snc::migrate

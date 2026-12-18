@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <random>
 #include <sstream>
@@ -71,6 +72,9 @@ class Node {
   // values this process gets chosen are not announced with COMMIT, so the
   // other acceptors keep them accepted but unlearned.
   std::atomic<int> debug_skip_commits{0};
+  // Tests only (DEBUG STALL-PROMISE ms n): the next n promises are synced,
+  // then held ms before their reply, the acceptor locked, as a slow fsync.
+  std::atomic<int> debug_stall_ms{0}, debug_stalls{0};
   // Tests only (snc_witness --debug 1; docs/PAXOS_BALLOTS.md): added to
   // the wall clock that ballots are taken from, to stand for a clock that
   // stepped back; and every ballot this process puts on the wire, kept in
@@ -111,6 +115,8 @@ class Node {
     legacy_ = legacy;
     peers_ = std::move(peers);
     self_ = self;
+    kept_.clear();
+    for (const Peer& p : peers_) kept_.push_back(std::make_unique<ha::Conn>(p.host, p.port, true));
     load();
   }
   std::size_t majority() const { return peers_.size() / 2 + 1; }
@@ -177,6 +183,9 @@ class Node {
         } else {
           a.promised = ballot;
           save();
+          if (debug_stalls.load() > 0 && debug_stalls.fetch_sub(1) > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(debug_stall_ms.load()));
+          }
           reply = "PROMISE " + std::to_string(a.acc_ballot) + " " + a.acc_value.str();
         }
       }
@@ -209,11 +218,11 @@ class Node {
 
   // The newest value of m a majority reports: chosen, since only chosen
   // values are reported. Fails without a majority.
-  bool read_latest(const std::string& m, Value& out) {
+  bool read_latest(const std::string& m, Value& out, bool kept = false) {
     ha::Caller tag("read_latest");
     std::size_t n = 0;
     out = Value{};
-    for (const Reply& r : broadcast("READ " + m, 300)) {
+    for (const Reply& r : broadcast("READ " + m, 300, kept)) {
       if (!r.ok) continue;
       std::istringstream in(r.line);
       std::string tag;
@@ -240,8 +249,11 @@ class Node {
   // acceptor of any majority accepted it, or has learned it: LATE), and
   // phase 2 finishes it before the read is answered. Costs a promise (one
   // synced write) per acceptor; for decisions that must not act on a stale
-  // value (docs/MIGRATION.md), not for polling.
-  bool read_linear(const std::string& m, Value& out, int deadline_ms = 3000) {
+  // value (docs/MIGRATION.md), not for polling. kept: the READ and PREPARE
+  // rounds go on kept connections in TLS mode, for a slot move's read only
+  // (docs/KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md, K-rounds); a lost reply
+  // counts as a missing one, exactly as on a one-shot connection.
+  bool read_linear(const std::string& m, Value& out, int deadline_ms = 3000, bool kept = false) {
     ha::Caller tag("read_linear");
     std::lock_guard<std::mutex> serial(one_at_a_time_);
     thread_local std::mt19937 rng(std::random_device{}());
@@ -249,7 +261,7 @@ class Node {
     auto backoff = [&] { std::this_thread::sleep_for(std::chrono::milliseconds(2 + rng() % 20)); };
     while (std::chrono::steady_clock::now() < end) {
       Value base;
-      if (!read_latest(m, base)) {
+      if (!read_latest(m, base, kept)) {
         backoff();
         continue;
       }
@@ -259,7 +271,7 @@ class Node {
       u64 best = 0;
       Value value;
       bool late = false;
-      for (const Reply& r : broadcast("PREPARE" + vb + base.str(), 300)) {
+      for (const Reply& r : broadcast("PREPARE" + vb + base.str(), 300, kept)) {
         if (!r.ok) continue;
         std::istringstream in(r.line);
         std::string tag;
@@ -448,13 +460,15 @@ class Node {
     open_instance(a, s.version + 1);
   }
 
-  std::vector<Reply> broadcast(const std::string& line, int timeout_ms) {
+  std::vector<Reply> broadcast(const std::string& line, int timeout_ms, bool kept = false) {
     std::vector<Reply> r(peers_.size());
     std::vector<std::thread> ts;
+    kept = kept && tls::on();
     for (std::size_t i = 0; i < peers_.size(); ++i) {
       ts.emplace_back([&, i, path = ha::caller_path()] {
         ha::Caller::Adopt from(path);  // label the ask with the broadcaster's caller path
-        r[i].ok = ha::ask(peers_[i].host, peers_[i].port, line, r[i].line, timeout_ms);
+        r[i].ok = kept ? kept_[i]->ask(line, r[i].line, timeout_ms)
+                       : ha::ask(peers_[i].host, peers_[i].port, line, r[i].line, timeout_ms);
       });
     }
     for (auto& t : ts) t.join();
@@ -613,6 +627,7 @@ class Node {
   std::map<std::string, Acceptor> acc_;
   std::string path_, legacy_;
   std::vector<Peer> peers_;
+  std::vector<std::unique_ptr<ha::Conn>> kept_;  // by peer: read_linear's kept rounds
   unsigned self_ = 0;
   u64 ballot_counter_ = 0;
   std::vector<u64> debug_ballots_;

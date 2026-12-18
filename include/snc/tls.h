@@ -104,6 +104,12 @@ int close(int fd);
 bool pending(int fd);
 int flush(int fd);  // -1 on a socket error
 
+// A kept connection's peer chain (docs/KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md
+// R1, R2): every certificate in it valid now, else why not; when its first
+// certificate expires (seconds since the epoch). True and 0 for a plaintext fd.
+bool chain_valid(int fd, std::string* why);
+long long chain_not_after(int fd);
+
 // A refused or failed handshake, logged once a minute per address.
 void log_refusal(const char* where, uint32_t ip_be, const std::string& why, bool evicted = false);
 

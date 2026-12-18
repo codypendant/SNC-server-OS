@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -98,12 +99,14 @@ inline Got get(const Members& ms, Placement& out, std::string& why) {
 // The placement, linearizably (PLACEMENT SYNC): the control plane's latest,
 // with the placement machine's version. Decisions that must not rest on a
 // stale view use it: unsealing, the driver's next step, and the start
-// barrier (docs/MIGRATION_FAIL_CLOSED.md 5a).
-inline bool sync(const Members& ms, u64& version, Placement& out, std::string& why) {
+// barrier (docs/MIGRATION_FAIL_CLOSED.md 5a). `ask` sends the request to
+// one member (the MOVE handler's goes on a kept connection).
+using SyncAsk = std::function<bool(const std::string& host, unsigned port, std::string& reply)>;
+inline bool sync(const Members& ms, u64& version, Placement& out, std::string& why, const SyncAsk& ask = nullptr) {
   why = "no control member answered";
   for (const auto& [h, port] : ms) {
     std::string reply;
-    if (!ha::ask(h, port, "PLACEMENT SYNC", reply, 4000)) continue;
+    if (!(ask ? ask(h, port, reply) : ha::ask(h, port, "PLACEMENT SYNC", reply, 4000))) continue;
     std::istringstream in(reply);
     std::string tag;
     if (!(in >> tag) || tag != "STATE" || !(in >> version)) {

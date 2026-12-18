@@ -18,6 +18,11 @@ on:
   schedule:
     - cron: "17 7 * * *"
   workflow_dispatch:
+    inputs:
+      kept_pairs:
+        description: "Also run 10 plain/TLS pairs of test_s1 health (bench/kept_move_pairs.py)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -112,3 +117,22 @@ jobs:
             build/junit-tls.xml
             build/Testing/Temporary/LastTest*.log
           if-no-files-found: warn
+
+  kept-pairs:
+    name: slot-move plain/TLS pairs (on request)
+    if: github.event_name == 'workflow_dispatch' && inputs.kept_pairs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
+      - name: Install dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+      - name: CPU
+        run: lscpu | grep -E "Model name|^CPU\\(s\\)"
+      - name: Configure (clean RelWithDebInfo build)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - name: Build
+        run: cmake --build build -j "$(nproc)"
+      - name: Ten pairs
+        run: python3 bench/kept_move_pairs.py build 10

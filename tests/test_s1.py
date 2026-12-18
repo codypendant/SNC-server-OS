@@ -47,6 +47,7 @@ docs/MIGRATION_STAGING.md 18.4).
 
 Usage: test_s1.py BUILD_DIR [SCENARIO ...]
 """
+import json
 import os
 import re
 import shutil
@@ -363,6 +364,28 @@ def scenario_fence(c, ev):
     s.finish(c, s.qb, ev)
 
 
+def move_stats(c, err, path):
+    """With SNC_TRACE=1 (bench/kept_move_pairs.py): the driver's STAGE
+    latencies, KEEP handshakes, and the witness rounds of PLACEMENT SYNC."""
+    stage = sorted(float(m) for m in re.findall(r"driver_ask .*req=STAGE .* ok=1 ms=([0-9.]+)", err))
+    logs = err + "".join(open(os.path.join(c.work, f)).read() for f in os.listdir(c.work) if f.endswith(".log"))
+    asks = [(c, v.split()[0], k, o) for c, v, k, o in
+            re.findall(r"ha_ask caller=(\S+) verb=(.+?) port=\d+ conn=(\S+) ok=(\d)", logs)]
+    sync = [a for a in asks if "PLACEMENT_SYNC" in a[0]]
+
+    def pct(q):
+        return stage[min(len(stage) - 1, int(q * len(stage)))] if stage else None
+
+    out = {"stage_n": len(stage), "stage_p50_ms": pct(.5), "stage_p99_ms": pct(.99), "stage_max_ms": pct(1),
+           "keep_ok": sum(1 for a in asks if a[1] == "KEEP" and a[3] == "1"),
+           "keep_failed": sum(1 for a in asks if a[1] == "KEEP" and a[3] == "0")}
+    for verb in ("READ", "PREPARE", "ACCEPT", "COMMIT"):
+        for conn in ("kept", "oneshot"):
+            out[f"sync_{verb}_{conn}"] = sum(1 for a in sync if a[1] == verb and a[2] == conn)
+    with open(path, "w") as f:
+        json.dump(out, f)
+
+
 def scenario_health(c, ev):
     """S1-15/16 with the default budget: 10,000 accounts, those the writer
     changes during the copy ahead (thousands) put by the final."""
@@ -396,6 +419,8 @@ def scenario_health(c, ev):
     ev["copied_s"] = next((float(t) for t, line in stamps if line.startswith("copied")), None)
     ev["driver_s"] = float(stamps[-1][0]) if stamps else None
     print(f"health: copy ahead done at {ev['copied_s']} s, driver at {ev['driver_s']} s, deadline 60 s", flush=True)
+    if os.environ.get("SNC_S1_STATS"):
+        move_stats(c, err, os.environ["SNC_S1_STATS"])
     assert out == "STOPPED staged", out + err
     s.check_staged(c, s.b)
     ch = chains(c, s.b, s.S)[-1]
