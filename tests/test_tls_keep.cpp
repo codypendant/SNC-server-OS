@@ -71,14 +71,15 @@ static void write(const std::string& path, X509* a, X509* b = nullptr) {
 
 
 // A TLS server on loopback running script(fd, n) on its n-th connection,
-// counting connections open at once.
+// counting connections open at once; the handshake of connection slow_n
+// starts slow_ms late.
 struct Server {
   int lfd = -1;
   uint16_t port = 0;
   std::atomic<int> open{0}, peak{0}, total{0};
   std::thread t;
   std::vector<std::thread> conns;
-  explicit Server(std::function<void(int, int)> script) {
+  explicit Server(std::function<void(int, int)> script, int slow_n = 0, int slow_ms = 0) {
     lfd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     sockaddr_in a{};
     a.sin_family = AF_INET;
@@ -88,13 +89,14 @@ struct Server {
     ::getsockname(lfd, reinterpret_cast<sockaddr*>(&a), &len);
     port = ntohs(a.sin_port);
     CHECK(tls::expect(htonl(INADDR_LOOPBACK), port, tls::Chan::WITNESS, "").empty());
-    t = std::thread([this, script] {
+    t = std::thread([this, script, slow_n, slow_ms] {
       for (;;) {
         const int fd = ::accept4(lfd, nullptr, nullptr, SOCK_CLOEXEC);
         if (fd < 0) return;
         const int n = ++total;
         peak.store(std::max(peak.load(), ++open));
-        conns.emplace_back([this, fd, n, script] {
+        conns.emplace_back([this, fd, n, script, slow_n, slow_ms] {
+          if (n == slow_n) std::this_thread::sleep_for(std::chrono::milliseconds(slow_ms));
           if (tls::handshake(fd, true, tls::Chan::WITNESS, tls::MEMBER, "", 2000, nullptr, nullptr)) script(fd, n);
           tls::close(fd);
           --open;
@@ -155,6 +157,25 @@ void conn_tests() {
     CHECK(!c.ask("PUT " + std::string(32u << 20, 'x'), r, 500));
     CHECK(clk::now() - t0 < std::chrono::milliseconds(560));
     CHECK(!c.kept());
+  }
+  {  // One deadline through the fallback: KEEP refused, then a one-shot whose
+     // handshake starts 300 ms late and whose reply comes 300 ms later.
+    Server s(
+        [](int fd, int n) {
+          std::string line;
+          if (!ha::read_line(fd, line, 2000)) return;
+          if (n == 1) {
+            ha::write_all(fd, "NO keep full\n");
+            return;
+          }
+          std::this_thread::sleep_for(std::chrono::milliseconds(300));
+          ha::write_all(fd, line + "-late\n");
+        },
+        2, 300);
+    ha::Conn c("127.0.0.1", s.port, true);
+    const auto t0 = clk::now();
+    CHECK(!c.ask("PING", r, 500));
+    CHECK(clk::now() - t0 < std::chrono::milliseconds(560));
   }
   {  // R4: an unparsed request is answered, then the link is closed.
     Server s([](int fd, int n) {
