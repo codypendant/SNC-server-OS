@@ -61,3 +61,15 @@ At e7146231 (CONFIRMED by reading and by runs):
 - N-1 (no crash test for AD-2a) stays open, as Fable says; not blocking.
 
 **Verdict at e7146231: APPROVE**, the lease_hi departure included as before.
+
+### CI at e7146231 (checked 2026-12-18 21:40 UTC)
+- First full-suite run (job 155427387549) failed `test_xnode` X26 and `test_port_auth_client` c4
+  (`failover: no primary answered: a standby: Resource temporarily unavailable`). CONFIRMED from the job log.
+- Rerun of the failed jobs (job 155455229304): success, 90 of 90 tests passed. CONFIRMED from the job log.
+- c4 locally at e7146231 (4 CPUs): 4 of 4 runs passed alone and 8 of 8 passed with 6 busy-loop processes
+  competing for the CPUs. In all 12 runs, the kept node logs held no superblock or AD-2 refusal, only TLS
+  "connection closed" lines from the killed primary. CONFIRMED.
+- I could not fetch the failed run's artifacts (blocked from this session), so I have not seen node-b's log from
+  the failed CI run. That c4 failure is not caused by this PR is INFERRED, not proven. I found no earlier
+  c4 failure in the failed full-suite jobs I searched, so it may be a new flake.
+- Verdict unchanged: **APPROVE at e7146231.**
