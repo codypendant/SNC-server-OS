@@ -1718,12 +1718,17 @@ void damage(const std::string& p) {
   put(p, b);
 }
 const char* kOneCopy = "needs both (AD-2)";
+bool both_valid(const std::string& d) {
+  bool both = false;
+  (void)read_superblock(d, &both);
+  return both;
+}
 // A former empty standby run once as a counter primary, killed before any
 // checkpoint: its newest copy shows the counter, the other does not.
 std::string ad_t2(u16 port) {
   const std::string d = tmp();
   { Engine e(standby(d, true, port)); e.start(); e.stop(); }
-  CHECK(both_superblocks_valid(d));
+  CHECK(both_valid(d));
   const pid_t child = ::fork();
   if (child == 0) {
     Engine e(config(d, false, false));
@@ -1756,14 +1761,14 @@ void admission2() {
     for (const Engine::Config& x : {src, config(c, true, false), standby(sd, true, port, false)}) {
       Engine e(x);
       e.start();
-      CHECK(both_superblocks_valid(x.data_dir));
+      CHECK(both_valid(x.data_dir));
       if (x.seed_port != 0) {
         (void)e.checkpoint();
         Engine::Config f = standby(seeded + "/s", false, port, false);
         f.seed_from = "127.0.0.1:" + std::to_string(src.seed_port);
         Engine s2(f);
         s2.start();
-        CHECK(both_superblocks_valid(f.data_dir));
+        CHECK(both_valid(f.data_dir));
         s2.stop();
       }
       e.stop();
@@ -1820,7 +1825,7 @@ void admission2() {
     }
     CHECK(refused_untouched(config(sd, false), "AD-T2e offline promotion, one copy", kOneCopy));
     { Engine e(standby(sd, false, port)); e.start(); e.stop(); }
-    CHECK(both_superblocks_valid(sd));
+    CHECK(both_valid(sd));
     { Engine e(config(sd, false)); e.start(); e.stop(); }
     rm(sd);
   }
@@ -1832,6 +1837,19 @@ void admission2() {
     const std::string n = newest_slot(d);
     damage(n.back() == 'a' ? d + "/superblock.b" : d + "/superblock.a");
     { Engine e(standby(d, false, port)); e.start(); e.stop(); }
+    rm(d);
+  }
+  // One failed read of the newest copy (Codex at 5688eac3): the copy chosen
+  // and the count of valid copies come from the same reads; an error other
+  // than absence refuses the start.
+  for (const int err : {ENOENT, EIO}) {
+    const std::string d = ad_t2(port);
+    for (const bool as_standby : {true, false}) {
+      Engine::Config c = as_standby ? standby(d, false, port) : config(d, false);
+      debug_fail_superblock_read_once(newest_slot(d), err);
+      CHECK(refused_untouched(c, err == EIO ? "AD-2 newest copy unreadable once" : "AD-2 newest copy absent once",
+                              err == EIO ? "cannot read superblock copy" : kOneCopy));
+    }
     rm(d);
   }
   // The mirror, lease_hi 0 with a torn older copy: an entering standby start

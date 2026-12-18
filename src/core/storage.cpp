@@ -434,9 +434,24 @@ Superblock new_superblock(const Uuid& uuid) {
 }
 
 namespace {
+std::string g_fail_slot;
+int g_fail_errno = 0;
+// A missing copy is absent; any other failure to read one refuses the start.
 std::optional<Superblock> read_slot(const std::string& path) {
   std::vector<u8> buf;
-  if (!read_file(path, buf, kBlock) || buf.size() != kBlock) return std::nullopt;
+  bool ok;
+  if (path == g_fail_slot) {
+    g_fail_slot.clear();
+    errno = g_fail_errno;
+    ok = false;
+  } else {
+    ok = read_file(path, buf, kBlock);
+  }
+  if (!ok) {
+    if (errno == ENOENT || errno == EFBIG) return std::nullopt;
+    throw std::runtime_error("cannot read superblock copy " + path + ": " + std::strerror(errno));
+  }
+  if (buf.size() != kBlock) return std::nullopt;
   Superblock sb;
   std::memcpy(&sb, buf.data(), sizeof(sb));
   u32 stored = sb.crc32c;
@@ -449,17 +464,22 @@ std::optional<Superblock> read_slot(const std::string& path) {
 }
 }  // namespace
 
-std::optional<Superblock> read_superblock(const std::string& d) {
-  std::optional<Superblock> best;
-  for (const char* name : {"/superblock.a", "/superblock.b"}) {
-    const std::optional<Superblock> sb = read_slot(d + name);
-    if (sb && (!best || sb->generation > best->generation)) best = sb;
-  }
-  return best;
+void debug_fail_superblock_read_once(const std::string& path, int err) {
+  g_fail_slot = path;
+  g_fail_errno = err;
 }
 
-bool both_superblocks_valid(const std::string& d) {
-  return read_slot(d + "/superblock.a") && read_slot(d + "/superblock.b");
+std::optional<Superblock> read_superblock(const std::string& d, bool* both) {
+  std::optional<Superblock> best;
+  int valid = 0;
+  for (const char* name : {"/superblock.a", "/superblock.b"}) {
+    const std::optional<Superblock> sb = read_slot(d + name);
+    if (!sb) continue;
+    ++valid;
+    if (!best || sb->generation > best->generation) best = sb;
+  }
+  if (both) *both = valid == 2;
+  return best;
 }
 
 void write_superblock(const std::string& d, const Superblock& sb_in) {

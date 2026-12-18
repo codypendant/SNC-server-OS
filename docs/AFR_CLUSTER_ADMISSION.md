@@ -253,6 +253,14 @@ wrong (FACT-SRC): a fresh start also checkpoints before serving (`engine.cpp`, t
 that checkpoint, before any ID is acknowledged; without it, the next first-block start would be refused until one
 restart in its own role. No test reaches that window.
 
+Codex HOLD at `5688eac3`: recovery chose the copy in one pass and AD-2 counted valid copies in a second, so one failed
+read of the newest copy during the first pass let AD-1 see the older copy and AD-2 then see two. Now
+`read_superblock(dir, &both)` gives the chosen copy and the count from the same reads, and a copy that exists but
+cannot be read (any error but `ENOENT`; an oversized file stays "invalid") refuses the start, for every start, not only
+first-block ones. Tests: `debug_fail_superblock_read_once` on the newest copy of an AD-T2 directory, absent once and
+`EIO` once, for an entering standby and an offline primary start: refused, files unchanged, zero authority calls. Both
+mutants (two passes; read errors treated as absence) are caught.
+
 Slice 2 reading and limits, stated:
 
 - **`lease_hi == 0` gates both kinds of start.** Section 4 lists "a `--standby` start entering the role" without it.

@@ -281,8 +281,8 @@ void refuse_counter_history(const Superblock& sb) {
   }
 }
 
-void refuse_one_copy(const std::string& dir) {
-  if (!both_superblocks_valid(dir)) {
+void refuse_one_copy(const std::string& dir, bool both) {
+  if (!both) {
     throw std::runtime_error("a superblock copy in " + dir + " is missing or damaged, and a first lease block needs "
                              "both (AD-2): if it is a standby whose role file reads \"standby\", restart it once as one to "
                              "rewrite it; otherwise reseed it");
@@ -1044,7 +1044,8 @@ void Engine::recover() {
   };
 
   // 1. Superblock. A new standby may first fetch a seed from its primary.
-  std::optional<Superblock> sb = read_superblock(dir);
+  bool both = false;
+  std::optional<Superblock> sb = read_superblock(dir, &both);
   bool seeded = false;
   if (!sb && !cfg_.seed_from.empty()) {
     bool has_data = !list_streams(dir).empty() || ::access((dir + "/ckpt").c_str(), F_OK) == 0;
@@ -1076,7 +1077,7 @@ void Engine::recover() {
     refuse_counter_history(sb_);
     // AD-2: a first block only on both superblock copies, so a lost newest
     // copy cannot hide counter history behind an older one.
-    if (!recovery_.fresh && !seeded && sb_.lease_hi == 0 && (entering || !standby_())) refuse_one_copy(dir);
+    if (!recovery_.fresh && !seeded && sb_.lease_hi == 0 && (entering || !standby_())) refuse_one_copy(dir, both);
   }
   // L1-E: the authority a primary's handshake or seed verified here, the
   // only evidence that lets a standby's directory become a primary's.
@@ -1606,7 +1607,11 @@ double Engine::promote() {
     throw std::logic_error("promote: not a running standby");
   }
   refuse_counter_history(sb_);
-  refuse_one_copy(cfg_.data_dir);
+  {
+    bool both = false;
+    (void)read_superblock(cfg_.data_dir, &both);
+    refuse_one_copy(cfg_.data_dir, both);
+  }
   const auto t0 = std::chrono::steady_clock::now();
   const u16 n = cfg_.runtime.n_shards;
   // The start barrier (docs/MIGRATION_FAIL_CLOSED.md 5a), first: this
