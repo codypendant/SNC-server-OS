@@ -857,7 +857,16 @@ What S3 adds and where it departs from the text above; the PR carries the test r
   - R4, R5: any timeout or error closes the connection with RST; a lost reply counts as a missing reply, and
     `read_linear` is unchanged (a failed round retries on a higher ballot).
   - R6: at most 8 kept connections per peer address on the admin port and on the witness (`NO keep full`); a
-    refused or failed KEEP falls back to one-shot asks and is retried after 60 s, as in K0.
+    refused or failed KEEP falls back to one-shot asks and is retried after 60 s, as in K0. In TLS mode the KEEP
+    dial is the request's own dial, so a request never has two dials open.
+  - One deadline: a kept request, its KEEP dial and its one-shot fallback (`ha::ask_by`) all run against one
+    absolute `ha::Deadline`. Every wait (connect, TLS handshake, send and TLS flush, reply) gets its time from
+    `ha::left_ms`, an expired budget never reaches `poll`, a signal resumes a wait toward the same deadline, and a
+    reply after it is not accepted.
+  - Not changed, recorded as a limit: the one-shot `ha::ask` of every other caller, the HA path included, still
+    gives connect, handshake and read each the full timeout, and `write_all` may wait 5 s per stalled write, so an
+    unmarked Paxos round's 300 ms ask can take longer than 300 ms. Only the shared helpers' signal handling changed
+    there (`wait_fd`, `read_line`, `tls::handshake`).
   - Tests: `test_tls_keep` (leaf, intermediate: expiry at both ends of one connection, age cap) and
     `test_kept_move.py` (mark, silent, local, quorum, rotation). Debug hook: `DEBUG STALL-PROMISE MS N` behind
     `snc_witness --debug 1`.

@@ -192,36 +192,53 @@ inline int listen_on(const std::string& host, unsigned port, int backlog = 16) {
   return fd;
 }
 
-// Waits up to timeout_ms for fd to be ready for events.
-inline bool wait_fd(int fd, short events, int timeout_ms) {
-  pollfd p{fd, events, 0};
-  int r;
-  do r = ::poll(&p, 1, timeout_ms);
-  while (r < 0 && errno == EINTR);
-  return r > 0;
+// A request's deadline (docs/KEPT_CONNECTIONS_MOVE_PATH_PROPOSAL.md R6). Every
+// wait on the kept and fallback paths takes it and asks left_ms, so an
+// expired budget never reaches poll and a signal never restarts a wait.
+using Deadline = std::chrono::steady_clock::time_point;
+inline Deadline deadline_in(int ms) { return std::chrono::steady_clock::now() + std::chrono::milliseconds(ms); }
+inline int left_ms(Deadline end) {
+  return static_cast<int>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count());
 }
 
-// Reads one line (without the newline) within timeout_ms. One request or
-// reply per connection, so whatever follows the line is not kept. Lines
-// carry a placement map (a few KiB) or a slot's objects (docs/MIGRATION.md).
-inline bool read_line(int fd, std::string& out, int timeout_ms) {
+inline bool wait_by(int fd, short events, Deadline end) {
+  pollfd p{fd, events, 0};
+  for (int left; (left = left_ms(end)) > 0;) {
+    const int r = ::poll(&p, 1, left);
+    if (r >= 0 || errno != EINTR) return r > 0;
+  }
+  return false;
+}
+
+// Waits up to timeout_ms for fd to be ready for events (0: a check).
+inline bool wait_fd(int fd, short events, int timeout_ms) {
+  if (timeout_ms > 0) return wait_by(fd, events, deadline_in(timeout_ms));
+  pollfd p{fd, events, 0};
+  return ::poll(&p, 1, 0) > 0;
+}
+
+// Reads one line (without the newline) by end. One request or reply per
+// connection, so whatever follows the line is not kept. Lines carry a
+// placement map (a few KiB) or a slot's objects (docs/MIGRATION.md).
+inline bool read_line_by(int fd, std::string& out, Deadline end) {
   out.clear();
-  auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
   char buf[65536];
   while (out.size() < (std::size_t{1} << 28)) {
-    int left = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                    end - std::chrono::steady_clock::now()).count());
-    if (left <= 0 || !wait_fd(fd, POLLIN, left)) return false;
+    if (!wait_by(fd, POLLIN, end)) return false;
     ssize_t r = tls::recv(fd, buf, sizeof(buf));
     if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
     if (r <= 0) return false;
     if (const void* nl = std::memchr(buf, '\n', static_cast<std::size_t>(r))) {
       out.append(buf, static_cast<std::size_t>(static_cast<const char*>(nl) - buf));
-      return true;
+      return left_ms(end) >= 0;
     }
     out.append(buf, static_cast<std::size_t>(r));
   }
   return false;
+}
+inline bool read_line(int fd, std::string& out, int timeout_ms) {
+  return read_line_by(fd, out, deadline_in(timeout_ms));
 }
 
 inline bool write_all(int fd, const std::string& s) {
@@ -251,35 +268,30 @@ inline void trace_ask(const std::string& line, unsigned port, const char* conn, 
                      conn, ok ? 1 : 0);
 }
 
-// All of s by the deadline, without blocking past it (the socket is
-// non-blocking).
-inline bool send_by(int fd, const std::string& s, int timeout_ms) {
-  const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+// All of s by end, the TLS records flushed (the socket is non-blocking).
+inline bool send_by(int fd, const std::string& s, Deadline end) {
   std::size_t off = 0;
   while (off < s.size()) {
+    if (left_ms(end) <= 0) return false;
     const ssize_t r = tls::send(fd, s.data() + off, s.size() - off, MSG_NOSIGNAL);
     if (r < 0 && errno == EINTR) continue;
     if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-      const int left = static_cast<int>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count());
-      if (left <= 0 || !wait_fd(fd, POLLOUT, left)) return false;
+      if (!wait_by(fd, POLLOUT, end)) return false;
       continue;
     }
     if (r <= 0) return false;
     off += static_cast<std::size_t>(r);
   }
   while (tls::pending(fd)) {
-    const int left = static_cast<int>(
-        std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count());
-    if (tls::flush(fd) < 0 || (tls::pending(fd) && (left <= 0 || !wait_fd(fd, POLLOUT, left)))) return false;
+    if (tls::flush(fd) < 0 || (tls::pending(fd) && !wait_by(fd, POLLOUT, end))) return false;
   }
-  return true;
+  return left_ms(end) >= 0;
 }
 
 // One connection: connect, send `line`, read one reply line (ask's body).
-// With end, every step stops at that deadline instead of taking timeout_ms.
+// Each step may take timeout_ms; with end, all of them together stop there.
 inline bool ask_once(const std::string& host, unsigned port, const std::string& line, std::string& reply,
-                     int timeout_ms, const std::chrono::steady_clock::time_point* end = nullptr);
+                     int timeout_ms, const Deadline* end = nullptr);
 
 // Sends `line` to host:port and reads the reply, all within timeout_ms. One
 // connection per request (docs/CONTROL_CONNECTIONS_DESIGN.md). With
@@ -293,21 +305,16 @@ inline bool ask(const std::string& host, unsigned port, const std::string& line,
 
 // As ask, by an absolute deadline (a kept connection's fallback).
 inline bool ask_by(const std::string& host, unsigned port, const std::string& line, std::string& reply,
-                   std::chrono::steady_clock::time_point end) {
+                   Deadline end) {
   const bool ok = ask_once(host, port, line, reply, 0, &end);
   trace_ask(line, port, "oneshot", ok);
   return ok;
 }
 
 inline bool ask_once(const std::string& host, unsigned port, const std::string& line, std::string& reply,
-                     int timeout_ms, const std::chrono::steady_clock::time_point* end) {
-  const auto ms = [&] {
-    return end ? static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                      *end - std::chrono::steady_clock::now())
-                                      .count())
-               : timeout_ms;
-  };
-  if (ms() <= 0) return false;
+                     int timeout_ms, const Deadline* end) {
+  const auto by = [&] { return end ? *end : deadline_in(timeout_ms); };
+  if (left_ms(by()) <= 0) return false;
   int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
   sockaddr_in a{};
   a.sin_family = AF_INET;
@@ -335,7 +342,7 @@ inline bool ask_once(const std::string& host, unsigned port, const std::string& 
   }
   int err = 0;
   socklen_t len = sizeof(err);
-  if (r != 0 && (!wait_fd(fd, POLLOUT, ms()) ||
+  if (r != 0 && (!wait_by(fd, POLLOUT, by()) ||
                  ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0)) {
     ::close(fd);
     return false;
@@ -343,13 +350,13 @@ inline bool ask_once(const std::string& host, unsigned port, const std::string& 
   std::string why;
   const int one = 1;
   ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));  // the request right after the TLS Finished
-  if (ms() <= 0 || (tls::on() && !tls::handshake(fd, false, chan, 0, name, ms(), nullptr, &why))) {
+  if (left_ms(by()) <= 0 || (tls::on() && !tls::handshake(fd, false, chan, 0, name, left_ms(by()), nullptr, &why))) {
     if (!why.empty()) tls::log_refusal("dial", a.sin_addr.s_addr, why);
     ::close(fd);
     return false;
   }
-  const bool sent = end ? ms() > 0 && send_by(fd, line + "\n", ms()) : write_all(fd, line + "\n");
-  bool ok = sent && ms() > 0 && read_line(fd, reply, ms());
+  const bool sent = end ? send_by(fd, line + "\n", *end) : write_all(fd, line + "\n");
+  bool ok = sent && read_line_by(fd, reply, by());
   tls::close(fd);
   return ok;
 }
@@ -472,6 +479,8 @@ class Conn {
 
   bool ask(const std::string& line, std::string& reply, int timeout_ms) {
     const auto t0 = std::chrono::steady_clock::now();
+    const Deadline end = t0 + std::chrono::milliseconds(timeout_ms);
+    if (left_ms(end) <= 0) return false;
     int fd = -1;
     bool reused = false;
     {
@@ -493,7 +502,7 @@ class Conn {
         in_use_ = true;
         g.unlock();
         std::chrono::system_clock::time_point until{};
-        const int nfd = dial_keep(left(t0, timeout_ms), until);
+        const int nfd = dial_keep(end, until);
         g.lock();
         if (nfd >= 0) {
           fd = fd_ = nfd;
@@ -507,11 +516,11 @@ class Conn {
       if (fd < 0) {
         if (!tls_) start_handshake(g);
         g.unlock();
-        return ask_by(host_, port_, line, reply, t0 + std::chrono::milliseconds(timeout_ms));
+        return ask_by(host_, port_, line, reply, end);
       }
     }
     bool any_byte = false;
-    const bool ok = request(fd, line, reply, t0 + std::chrono::milliseconds(timeout_ms), any_byte);
+    const bool ok = request(fd, line, reply, end, any_byte);
     // A request the server could not parse: answered, but never reuse the link (R4).
     const bool keep = ok && reply != "NO bad request" && reply != "NO unknown request";
     trace_ask(line, port_, "kept", ok);
@@ -530,7 +539,7 @@ class Conn {
     }
     if (ok) return true;
     if (reused && !any_byte && read_only_verb(line)) {
-      return ask_by(host_, port_, line, reply, t0 + std::chrono::milliseconds(timeout_ms));
+      return ask_by(host_, port_, line, reply, end);
     }
     return false;
   }
@@ -572,7 +581,7 @@ class Conn {
   // together, so a silent server holds the destructor at most that long.
   void handshake() {
     std::chrono::system_clock::time_point until{};
-    const int fd = dial_keep(kHandshakeMs, until);
+    const int fd = dial_keep(deadline_in(kHandshakeMs), until);
     std::lock_guard<std::mutex> g(mu_);
     handshaking_ = false;
     if (fd >= 0 && !stop_) {
@@ -586,25 +595,17 @@ class Conn {
     next_try_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(kRetryMs);
   }
 
-  static int left(std::chrono::steady_clock::time_point t0, int timeout_ms) {
-    return timeout_ms - static_cast<int>(
-                            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
-                                .count());
-  }
-
-  // Connect, TLS, "KEEP 1" -> "OK keep", all within ms: the fd, or -1.
-  int dial_keep(int ms, std::chrono::system_clock::time_point& until) {
-    const auto t0 = std::chrono::steady_clock::now();
-    const auto l = [&] { return left(t0, ms); };
-    int fd = ms > 0 ? connect_to(ms) : -1;
+  // Connect, TLS, "KEEP 1" -> "OK keep", all by end: the fd, or -1.
+  int dial_keep(Deadline end, std::chrono::system_clock::time_point& until) {
+    int fd = connect_to(end);
     bool ok = false;
     if (fd >= 0) {
       int one = 1;
       ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
       std::string got;
       bool any = false;
-      ok = l() > 0 && tls_handshake(fd, l()) && l() > 0 && send_by(fd, "KEEP 1\n", l()) && l() > 0 &&
-           read_reply(fd, got, l(), any) && got == "OK keep";
+      ok = tls_handshake(fd, end) && send_by(fd, "KEEP 1\n", end) && read_reply(fd, got, end, any) &&
+           got == "OK keep";
     }
     trace_ask("KEEP 1", port_, "handshake", ok);  // A2(a): a KEEP is visible in the trace
     if (!ok && fd >= 0) close_rst(fd);
@@ -615,7 +616,8 @@ class Conn {
 
   // In TLS mode, as ask_once: only to the member configured at host:port,
   // and not when its chain is already within the expiry warning.
-  bool tls_handshake(int fd, int timeout_ms) const {
+  bool tls_handshake(int fd, Deadline end) const {
+    if (left_ms(end) <= 0) return false;
     if (!tls::on()) return true;
     in_addr ip{};
     tls::Chan chan = tls::Chan::ADMIN;
@@ -624,14 +626,15 @@ class Conn {
         !tls::expected(ip.s_addr, static_cast<uint16_t>(port_), chan, name)) {
       return false;
     }
-    if (!tls::handshake(fd, false, chan, 0, name, timeout_ms, nullptr, &why)) {
+    if (!tls::handshake(fd, false, chan, 0, name, left_ms(end), nullptr, &why)) {
       tls::log_refusal("dial", ip.s_addr, why);
       return false;
     }
-    return keep_until(fd) > std::chrono::system_clock::now();
+    return left_ms(end) >= 0 && keep_until(fd) > std::chrono::system_clock::now();
   }
 
-  int connect_to(int timeout_ms) const {
+  int connect_to(Deadline end) const {
+    if (left_ms(end) <= 0) return -1;
     int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (fd < 0) return -1;
     sockaddr_in a{};
@@ -644,7 +647,7 @@ class Conn {
     const int r = ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a));
     int err = 0;
     socklen_t len = sizeof(err);
-    if (r != 0 && (errno != EINPROGRESS || !wait_fd(fd, POLLOUT, timeout_ms) ||
+    if (r != 0 && (errno != EINPROGRESS || !wait_by(fd, POLLOUT, end) ||
                    ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0)) {
       ::close(fd);
       return -1;
@@ -653,16 +656,13 @@ class Conn {
   }
 
 
-  // One reply line within timeout_ms; false if anything follows its
-  // newline (the server sends one reply per request). any: a byte arrived.
-  static bool read_reply(int fd, std::string& out, int timeout_ms, bool& any) {
+  // One reply line by end; false if anything follows its newline (the
+  // server sends one reply per request). any: a byte arrived.
+  static bool read_reply(int fd, std::string& out, Deadline end, bool& any) {
     out.clear();
-    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     char buf[65536];
     while (out.size() < (std::size_t{1} << 28)) {
-      const int left = static_cast<int>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count());
-      if (left <= 0 || !wait_fd(fd, POLLIN, left)) return false;
+      if (!wait_by(fd, POLLIN, end)) return false;
       const ssize_t r = tls::recv(fd, buf, sizeof(buf), 0);
       if (r < 0 && errno == EINTR) continue;
       if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) continue;
@@ -673,26 +673,22 @@ class Conn {
       if (nl != std::string::npos) {
         if (nl + 1 != out.size()) return false;  // stray bytes after the reply
         out.resize(nl);
-        return true;
+        return left_ms(end) >= 0;
       }
     }
     return false;
   }
 
   // One request on the kept connection fd: send and reply by one deadline.
-  bool request(int fd, const std::string& line, std::string& reply, std::chrono::steady_clock::time_point end,
-               bool& any) {
-    const auto l = [&] {
-      return static_cast<int>(
-          std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count());
-    };
+  bool request(int fd, const std::string& line, std::string& reply, Deadline end, bool& any) {
     const std::string seq = std::to_string(++seq_);
-    if (l() <= 0) return false;
-    const unsigned uto = static_cast<unsigned>(l());
+    const int left = left_ms(end);
+    if (left <= 0) return false;
+    const unsigned uto = static_cast<unsigned>(left);
     ::setsockopt(fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &uto, sizeof(uto));
-    if (!send_by(fd, "K " + seq + " " + line + "\n", l())) return false;
+    if (!send_by(fd, "K " + seq + " " + line + "\n", end)) return false;
     std::string got;
-    if (l() <= 0 || !read_reply(fd, got, l(), any)) return false;
+    if (!read_reply(fd, got, end, any)) return false;
     if (got.size() < seq.size() + 1 || got.compare(0, seq.size(), seq) != 0 || got[seq.size()] != ' ') {
       return false;  // not this request's reply
     }

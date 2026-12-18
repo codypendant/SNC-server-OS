@@ -663,7 +663,9 @@ bool handshake(int fd, bool server, Chan chan, unsigned roles, const std::string
     if (r != 0) break;
     const int left = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(end - clock::now()).count());
     pollfd p{fd, want, 0};
-    if (left <= 0 || ::poll(&p, 1, left) <= 0) {
+    const int pr = left > 0 ? ::poll(&p, 1, left) : 0;
+    if (pr < 0 && errno == EINTR) continue;  // the deadline is end, not left
+    if (pr <= 0) {
       c.why = "handshake deadline";
       r = -1;
     }

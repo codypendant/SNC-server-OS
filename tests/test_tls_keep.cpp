@@ -5,6 +5,8 @@
 // scripted server: a cold request makes one dial, not two (R3); send and reply
 // share one deadline; an unparsed request's reply closes the link (R4).
 #include <arpa/inet.h>
+#include <pthread.h>
+#include <signal.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -122,6 +124,24 @@ void kept(int fd, int n, const std::function<std::string(const std::string&)>& r
   }
 }
 
+// Signals this thread every 50 ms, n times, with a handler that does nothing
+// (no SA_RESTART): each wait in the request is interrupted.
+struct Interrupts {
+  std::thread t;
+  explicit Interrupts(int n) {
+    struct sigaction sa {};
+    sa.sa_handler = [](int) {};
+    ::sigaction(SIGUSR1, &sa, nullptr);
+    t = std::thread([self = ::pthread_self(), n] {
+      for (int i = 0; i < n; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        ::pthread_kill(self, SIGUSR1);
+      }
+    });
+  }
+  ~Interrupts() { t.join(); }
+};
+
 void conn_tests() {
   using clk = std::chrono::steady_clock;
   std::string r;
@@ -153,8 +173,9 @@ void conn_tests() {
       ha::write_all(fd, line.substr(2, line.find(' ', 2) - 2) + " late\n");
     });
     ha::Conn c("127.0.0.1", s.port, true);
+    const std::string req = "PUT " + std::string(32u << 20, 'x');
     const auto t0 = clk::now();
-    CHECK(!c.ask("PUT " + std::string(32u << 20, 'x'), r, 500));
+    CHECK(!c.ask(req, r, 500));
     CHECK(clk::now() - t0 < std::chrono::milliseconds(560));
     CHECK(!c.kept());
   }
@@ -176,6 +197,75 @@ void conn_tests() {
     const auto t0 = clk::now();
     CHECK(!c.ask("PING", r, 500));
     CHECK(clk::now() - t0 < std::chrono::milliseconds(560));
+  }
+  {  // Interrupted waits keep the deadline: a reply 350 ms late fails a 300 ms
+     // request, on a kept link and on the one-shot fallback after a refused KEEP.
+    for (const bool refuse : {false, true}) {
+      Server s([refuse](int fd, int) {
+        std::string line;
+        if (!ha::read_line(fd, line, 2000)) return;
+        if (!refuse) {
+          if (!ha::write_all(fd, "OK keep\n") || !ha::read_line(fd, line, 2000)) return;
+          line = line.substr(2, line.find(' ', 2) - 2) + " late";
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        ha::write_all(fd, refuse ? "NO keep full\n" : line + "\n");
+      });
+      ha::Conn c("127.0.0.1", s.port, true);
+      Interrupts sig(10);
+      const auto t0 = clk::now();
+      CHECK(!c.ask("PING", r, 300));
+      CHECK(clk::now() - t0 < std::chrono::milliseconds(340));
+    }
+  }
+  {  // Break pass: a 300 ms request, signalled every 50 ms, against a peer 350 ms
+     // slow at each stage (handshake, KEEP reply, reading the request, reply),
+     // kept and after a refused KEEP: each fails within its deadline.
+    enum Stage { HS, KEEP, READ, REPLY };
+    for (const bool refuse : {false, true}) {
+      for (const Stage st : {HS, KEEP, READ, REPLY}) {
+        if (refuse && st == KEEP) continue;
+        const int slow_conn = st == HS ? (refuse ? 2 : 1) : 0;
+        Server s(
+            [refuse, st](int fd, int n) {
+              std::string line;
+              const auto late = [] { std::this_thread::sleep_for(std::chrono::milliseconds(350)); };
+              if (refuse && n == 1) {
+                if (ha::read_line(fd, line, 2000)) ha::write_all(fd, "NO keep full\n");
+                return;
+              }
+              if (!refuse) {
+                if (!ha::read_line(fd, line, 2000)) return;
+                if (st == KEEP) late();
+                if (!ha::write_all(fd, "OK keep\n")) return;
+              }
+              if (st == READ) late();
+              if (!ha::read_line(fd, line, 3000)) return;
+              if (st == REPLY) late();
+              ha::write_all(fd, refuse ? line + "\n" : line.substr(2, line.find(' ', 2) - 2) + " ok\n");
+            },
+            slow_conn, 350);
+        ha::Conn c("127.0.0.1", s.port, true);
+        const std::string req = st == READ ? "PUT " + std::string(32u << 20, 'x') : std::string("PING");
+        Interrupts sig(10);
+        const auto t0 = clk::now();
+        CHECK(!c.ask(req, r, 300));
+        const auto took = clk::now() - t0;
+        if (took >= std::chrono::milliseconds(345)) {  // before the peer's 350 ms
+          std::fprintf(stderr, "stage %d refuse %d took %lld ms\n", st, refuse,
+                       static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()));
+          CHECK(false);
+        }
+      }
+    }
+  }
+  {  // Zero and expired budgets: false at once, no dial, a kept link untouched.
+    Server s([](int fd, int) { kept(fd, 2, [](const std::string& x) { return x + "-ok"; }); });
+    ha::Conn c("127.0.0.1", s.port, true);
+    CHECK(!c.ask("PING", r, 0) && !c.ask("PING", r, -5) && s.total == 0);
+    CHECK(c.ask("PING", r, 2000) && c.kept());
+    CHECK(!c.ask("PING", r, 0) && c.kept());
+    CHECK(c.ask("PING", r, 2000) && r == "PING-ok" && s.total == 1);
   }
   {  // R4: an unparsed request is answered, then the link is closed.
     Server s([](int fd, int n) {
