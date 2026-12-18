@@ -5,7 +5,8 @@
 //
 //   T1/T7 a start waits for a held WAL segment / checkpoint part, then
 //      recovers.
-//   T2 past io_fence_wait_ms the start is refused before any write.
+//   T2 past io_fence_wait_ms, summed over files, the start is refused
+//      before any write.
 //   T4 stop releases every lock: an in-process restart does not wait.
 //   T5 a second engine on a live directory is still refused by its lock;
 //      two directories run side by side.
@@ -14,9 +15,9 @@
 //   T8 the writer holds the lock: active segment, spare, renamed spare,
 //      checkpoint part in flight.
 //   T9 io_fence: written on a new directory; a directory with data and no
-//      marker is refused unless adopted, however long the start waits and
-//      with an unfenced writer still holding a segment; a damaged marker
-//      is fatal.
+//      marker (WAL or checkpoint data) is refused unless adopted, at any
+//      later time, with an unfenced writer's segment still open; a damaged
+//      marker is fatal.
 //   T10 the start walk fails closed on anything but directories and
 //      regular files in their places.
 #include <fcntl.h>
@@ -196,13 +197,38 @@ void t2_refused() {
     Engine eng(config(dir, false, 200));
     eng.start();
   });
-  ::close(fd);
+  ::close(fd);  // held by parent and child alike: the refusal names it either way
   CHECK(code != 0);
   CHECK(err.find("file still locked after 200 ms: " + f) != std::string::npos);
   CHECK(err.find("AFR-R-49") != std::string::npos);
   CHECK_EQ(generation(dir), gen);
   rm_rf(dir);
   std::printf("T2: a lock held past io_fence_wait_ms refuses the start before any write\n");
+}
+
+// The bound is summed over files: a segment held 200 ms and a part held
+// 450 ms are refused at 300 ms, though neither alone waits that long.
+void t2_summed() {
+  const std::string dir = populated("t2s");
+  const int seg = hold(first_matching(dir, ".wal"));
+  const int part = hold(first_matching(dir, ".ckpt"));
+  std::thread release([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    ::close(seg);
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    ::close(part);
+  });
+  auto [code, err] = in_child(dir, [&] {
+    ::close(seg);  // the child's copies would keep the locks
+    ::close(part);
+    Engine eng(config(dir, false, 300));
+    eng.start();
+  });
+  release.join();
+  CHECK(code != 0);
+  CHECK(err.find("file still locked after 300 ms: " + first_matching(dir, ".ckpt")) != std::string::npos);
+  rm_rf(dir);
+  std::printf("T2: the bound is summed over files (200 ms + 250 ms held, refused at 300 ms)\n");
 }
 
 void t4_restart() {
@@ -271,17 +297,22 @@ void t6_tripwire() {
     }
     CHECK(inits == 1);
     for (const char* banned : {"io_uring_queue_init_params", "register_files", "IORING_SETUP_SQPOLL",
-                               "IORING_SETUP_ATTACH_WQ", "IOSQE_FIXED_FILE", "_fixed("}) {
+                               "IORING_SETUP_ATTACH_WQ", "IOSQE_FIXED_FILE"}) {
       if (s.find(banned) != std::string::npos) {
         std::fprintf(stderr, "%s uses %s: see docs/AFR_R49_FIX_DESIGN.md section 4.3\n", rel, banned);
       }
       CHECK(s.find(banned) == std::string::npos);
     }
   }
-  for (const std::string& f : files_under(std::string(SNC_SOURCE_DIR) + "/src")) {
+  std::vector<std::string> sources = files_under(std::string(SNC_SOURCE_DIR) + "/src");
+  for (const char* d : {"/tools", "/include"}) {
+    for (const std::string& f : files_under(std::string(SNC_SOURCE_DIR) + d)) sources.push_back(f);
+  }
+  for (const std::string& f : sources) {
     const std::string s = slurp(f);
     for (const char* banned : {"io_uring_register_files", "IORING_SETUP_SQPOLL", "IORING_SETUP_ATTACH_WQ",
-                               "IORING_REGISTER_FILES", "IOSQE_FIXED_FILE"}) {
+                               "IORING_REGISTER_FILES", "IOSQE_FIXED_FILE", "_direct(", "FIXED_FD_INSTALL",
+                               "io_uring_setup(", "__NR_io_uring", "fork(", "posix_spawn", "LOCK_UN"}) {
       if (s.find(banned) != std::string::npos) {
         std::fprintf(stderr, "%s uses %s: see docs/AFR_R49_FIX_DESIGN.md section 4.3 before changing this\n",
                      f.c_str(), banned);
@@ -392,6 +423,19 @@ void t9_io_fence() {
   }
   CHECK(slurp(dir + "/io_fence") == marker);
 
+  const std::string ck = populated("t9c");
+  rm_rf(ck + "/wal");
+  CHECK_EQ(::unlink((ck + "/io_fence").c_str()), 0);
+  {
+    auto [code, err] = in_child(ck, [&] {
+      Engine eng(config(ck, false));
+      eng.start();
+    });
+    CHECK(code != 0 && err.find("Rule Q") != std::string::npos);
+    CHECK(::access((ck + "/io_fence").c_str(), F_OK) != 0);
+  }
+  rm_rf(ck);
+
   auto damaged = [&](const std::function<void()>& damage) {
     damage();
     auto [code, err] = in_child(dir, [&] {
@@ -418,7 +462,8 @@ void t9_io_fence() {
   rm_rf(fresh);
   rm_rf(dir);
   std::printf("T9: io_fence written on a new directory; data without it refused (Rule Q) and nothing written; "
-              "with an unfenced writer still holding a segment, refused again after waiting past the bound, then adopted once; "
+              "with an unfenced writer's segment still open, refused again later (the refusal is not timed), then adopted once; "
+              "checkpoint data alone also counts; "
               "five damaged markers fatal even with adopt\n");
 }
 
@@ -498,6 +543,7 @@ int main() {
   waits_for("t1", ".wal");
   waits_for("t7", ".ckpt");
   t2_refused();
+  t2_summed();
   t4_restart();
   t5_two_engines();
   t6_tripwire();

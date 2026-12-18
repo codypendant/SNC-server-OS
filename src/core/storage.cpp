@@ -260,7 +260,7 @@ void io_fence_start(const std::string& d, bool adopt, u32 wait_ms) {
     const u32 crc = crc32c(kFenceMagic, 8);
     std::memcpy(b + 8, &crc, 4);
     const std::string tmp = fence + ".tmp";
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0644);
     if (fd < 0 || ::write(fd, b, sizeof(b)) != static_cast<ssize_t>(sizeof(b)) || ::fsync(fd) != 0 ||
         ::close(fd) != 0 || ::rename(tmp.c_str(), fence.c_str()) != 0) {
       storage_fatal("cannot write " + fence);

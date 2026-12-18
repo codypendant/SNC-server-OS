@@ -289,9 +289,10 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
     `storage_fatal`: the start fails before any write either way, and snc_server exits nonzero with the
     message. A damaged marker and walk errors stay `storage_fatal`.
   - The refusal message gives the bound in ms.
-- Tests: tests/test_io_fence.cpp, T1, T2, T4-T10. Mutants (each removed alone, all caught): the three
-  writer locks, the barrier's lock loop, the ckpt/ walk, the (d) check, the marker's crc check, lstat
-  replaced by stat. T10 cannot make ckpt/<seq>/ unreadable: tests run as root, and root reads it anyway.
+- Tests: tests/test_io_fence.cpp, T1, T2, T4-T10. Mutants (each alone, all caught): each of the three
+  writer locks removed, the barrier's lock loop removed, the ckpt/ walk removed, ckpt/ walked only after
+  the (d) decision, the bound reset per file, the (d) check removed, the marker's crc check removed,
+  lstat replaced by stat. T10 cannot make ckpt/<seq>/ unreadable: tests run as root, and root reads it anyway.
 - T3: see the PR. The R640 run on /srv/snc-data stays the merge condition (section 9).
 
 ### Upgrade checklist (Rule Q and Rule I)
@@ -301,5 +302,10 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
 3. If this directory was ever restarted by an unfenced binary after an unclean stop, or its history is
    unknown: its own recovery is the check (a "WAL gap" refusal or a pass), and every standby that
    caught up from it across such a restart is reseeded whole (OD-13) before it is trusted or promoted.
-4. Never start an older binary on a directory that has `io_fence`.
+4. Never start an older binary on a directory that has `io_fence`. Nothing detects it: the marker stays
+   valid, the old binary takes no locks, and the next fenced start finds none to wait for.
+5. `--io-fence-adopt` is for that one start. Left in a service file, it would adopt again, unchecked, a
+   directory that later lost its marker.
+6. `wal/`, `ckpt/` and their subdirectories must be real directories. A symlink at any level is refused
+   now (it was followed before); use a bind mount instead.
 
