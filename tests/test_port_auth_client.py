@@ -12,6 +12,7 @@ mutual TLS on the client port and the C++ clients.
   C4 failover   net_bench with a session over TLS runs through a SIGKILL of
                 the primary of a witnessed TLS pair and verifies every
                 acknowledged write"""
+import collections
 import glob
 import os
 import shutil
@@ -227,8 +228,12 @@ CASES = {"c1": c1_port, "c2": c2_clients, "c3": c3_dialer, "c4": c4_failover, "c
 
 def dump_logs(work):
     for path in sorted(glob.glob(os.path.join(work, "**", "*.log"), recursive=True)):
-        with open(path, errors="replace") as f:
-            tail = f.readlines()[-80:]
+        try:
+            with open(path, errors="replace") as f:
+                tail = collections.deque(f, maxlen=80)
+        except OSError as e:
+            print(f"--- {os.path.relpath(path, work)}: unreadable ({e})")
+            continue
         print(f"--- {os.path.relpath(path, work)} (last {len(tail)} lines)")
         print("".join(tail), end="")
 
@@ -240,7 +245,10 @@ def main():
         try:
             CASES[name](work)
         except BaseException:
-            dump_logs(work)
+            try:
+                dump_logs(work)
+            except Exception as e:  # the case's own failure is the one to report
+                print(f"--- log dump failed: {e!r}")
             raise
         finally:
             if os.environ.get("SNC_KEEP"):
