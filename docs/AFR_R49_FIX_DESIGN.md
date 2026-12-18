@@ -293,7 +293,8 @@ FACT-RUN on 6.18.44, ext4, under dd load; raw output in experiments/wal_gap_late
   writer locks removed, the barrier's lock loop removed, the ckpt/ walk removed, ckpt/ walked only after
   the (d) decision, the bound reset per file, the (d) check removed, the marker's crc check removed,
   lstat replaced by stat. T10 cannot make ckpt/<seq>/ unreadable: tests run as root, and root reads it anyway.
-- T3: see the PR. The R640 run on /srv/snc-data stays the merge condition (section 9).
+- T3: hosted and R640 results in docs/r640/AFR_R49_T3.md. On the R640, T3 was inconclusive and the late-write
+  probe (T3b) stood in for it, by cody's decision of 2026-12-18.
 
 ### Upgrade checklist (Rule Q and Rule I)
 1. Stop SNC on the node. Reboot the machine (a container restart is not a reboot).
