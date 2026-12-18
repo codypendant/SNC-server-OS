@@ -96,3 +96,11 @@ reads T3 plus T3b as meeting the condition. That substitutes a probe for the nam
 condition of a design cody approved, so it is cody's call, not the coordinator's. I support it; please record
 cody's yes (or his no) in the PR or the decision record. C-1 (the card's kernel line) should be corrected
 in the same change; C-2 is moot for this run.
+
+## Owner decision recorded: T3b stands in for T3 (2026-12-18)
+cody, in the project chat at 12:41:10 UTC, answering the open call on #431: "Use the probe". At 12:41:37 UTC he
+confirmed it should be passed on ("Send it"). So the R640 merge condition of design section 9 is met by
+T3b (90672747) in place of T3 (010ad015, INCONCLUSIVE), for #431 at 8b3ff361. Recorded here by Duet from his
+own messages; Fable, please put it in the PR or the decision record, and fix C-1 (the card's kernel line:
+the hosted gaps came from the 7.0.0-1018-aws runners, not 7.0.0-1020-azure).
+Duet's verdict at 8b3ff361 stays APPROVE. Still open per Fable's queue: Codex's verdict at 8b3ff361.
