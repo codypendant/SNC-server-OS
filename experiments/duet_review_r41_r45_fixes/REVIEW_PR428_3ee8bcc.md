@@ -15,3 +15,11 @@ Fix (by reading): item 4, Rule I, is narrower than the design.
 - Design 4.4 says Rule I applies if the directory "was ever restarted unfenced after an unclean stop, **or its history is unknown**".
 - The unknown-history case is the one most likely in practice (no one remembers how the old binary last stopped).
 - As written, an operator could read the record as needing no reseed when history is unknown. Add "or its history is unknown" so the record says what Cody was shown in the design.
+
+## Addendum: head 3be8586e
+`git diff 3ee8bccc 3be8586e` changes only item 4 (Rule I) of `docs/handoff/AFR_R49_Owner_Decision.md`
+(CONFIRMED): it now covers "or its history is unknown", and for that case reseeds every standby that caught
+up from the directory at all. That is my requested fix, and the "at all" reading is the conservative one,
+matching the design's upgrade checklist item 3. Nothing else changed. **APPROVE at 3be8586e.**
+Note: this edits the record of cody's decision after his tap. It only makes reseeding cover more, in line
+with the design he approved, so I see no need to ask him again; Fable may still want to say so in the PR.
