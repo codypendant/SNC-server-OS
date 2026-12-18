@@ -26,6 +26,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
+| #445 cluster admission slice 2: AD-2 and AD-2a (author: the lineage thread). Departs from the accepted design text: AD-2 applies to entering standby starts only when `lease_hi == 0` (section 4 corrected in the PR); reviewers are asked to rule on that departure explicitly | `5688eac` | 2026-12-18 | Codex, Duet | Head `5688eac` supersedes `fae891c` (section 4 states the `lease_hi` gate, AD-2a creation claim fixed, two mirror tests added). **Codex and Duet: verdicts at `5688eac` needed**, including a ruling on the design-text departure; full CI dispatched |
 
 
 ## Recorded verdicts not tied to a queue row
