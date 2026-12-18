@@ -39,3 +39,17 @@ attached".
 
 No build. Implementation still needs Fable's exact-head APPROVE at rev 4, the AFR-R-45 prerequisite fixed, and cody's
 separate go. No runtime default, format or protocol change is approved. RL-B stays UNRESOLVED and AFR-G-01 PARTIAL.
+
+## Build go (2026-12-18)
+
+- **17:04:54 UTC, cody, in the project chat (verbatim):** "Go."
+- **What it answered:** the coordinator's post of 16:57:15 UTC: "The next step is building cluster admission, the
+  design you said yes to yesterday. ... The one thing missing is your build go ... I recommend go. It would be six small
+  slices, one PR each, starting with the admission check plus the loud counter-mode startup warning. Each goes through
+  Codex and Duet and comes to you for the merge tap. One consequence to know up front: slice 5 means a
+  standby-capable directory can no longer be started as a standalone primary without verification."
+- **Prerequisites met:** rev 4 on main (`a7696af`, PR #391) with Fable, Duet and Codex approval; AFR-R-45 fixed (PR #424).
+- **Authorized:** building AD-0, AD-1 (with the warning), AD-2, AD-2a and N1-N4b, as designed, one PR per slice, each
+  merged on Codex and Duet verdicts at the exact head and cody's merge tap. Any format, wire or contract change found
+  to be needed goes back to the coordinator first.
+

@@ -10,6 +10,8 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <filesystem>
+#include <map>
 #include <set>
 #include <cstdio>
 #include <cstdlib>
@@ -239,15 +241,19 @@ void i3() {
   // Standalone without blocks: the space's own counter, below the block range.
   const std::string c = tmp();
   { Engine e(config(c, true, false)); e.start(); CHECK(good(e).lease() < kFirstBlockLease); e.stop(); }
-  const Sbs counter = save(c);
-  // Then with blocks (a configuration change towards the authority is allowed) ...
-  { Engine e(config(c, false)); e.start(); CHECK(good(e).lease() >= kFirstBlockLease); e.stop(); }
-  // ... and never back.
-  CHECK(start_refused(config(c, false, false), "used blocks, started without", kUsedBlocks));
-  // The superblock rolled back to before the blocks: the WAL still holds a block's ID.
-  restore(c, counter);
-  CHECK(start_refused(config(c, false, false), "superblock from before the blocks, block IDs in the WAL", kUsedBlocks));
   rm(c);
+  // With blocks, never back.
+  const std::string b = tmp();
+  { Engine e(config(b, true)); e.start(); CHECK(good(e).lease() >= kFirstBlockLease); e.stop(); }
+  CHECK(start_refused(config(b, false, false), "used blocks, started without", kUsedBlocks));
+  // The superblock rolled back to before the blocks: the WAL still holds a block's ID.
+  Superblock pre = *read_superblock(b);
+  pre.lease_lo = pre.lease_hi = 0;
+  pre.next_lease = 1;
+  ++pre.generation;
+  write_superblock(b, pre);
+  CHECK(start_refused(config(b, false, false), "superblock from before the blocks, block IDs in the WAL", kUsedBlocks));
+  rm(b);
 
   // A directory seeded from a block-minting primary: next_lease from its block, no block of its own.
   const std::string e2 = tmp();
@@ -1519,6 +1525,149 @@ void role_loss() {
 }
 }  // namespace
 
+// AD-0, AD-1 (docs/AFR_CLUSTER_ADMISSION.md 4): a directory that minted from
+// its own counter never takes a block, in any role; refused before anything
+// is written or asked of the authority.
+std::map<std::string, std::string> files(const std::string& d) {
+  std::map<std::string, std::string> m;
+  for (const auto& e : std::filesystem::recursive_directory_iterator(d)) {
+    m[e.path().string()] = e.is_regular_file() ? slurp(e.path().string()) : "<dir>";
+  }
+  return m;
+}
+const char* kCounter = "minted IDs from its own counter";
+const char* kSpent = "would reach the lease-block range";
+bool refused_untouched(const Engine::Config& c, const char* what, const char* why) {
+  const auto before = files(c.data_dir);
+  g_calls = 0;
+  const bool r = start_refused(c, what, why);
+  CHECK_EQ(g_calls, 0);
+  CHECK(files(c.data_dir) == before);
+  return r;
+}
+void set_counter(const std::string& d, u64 next) {
+  Superblock sb = *read_superblock(d);
+  sb.lease_lo = sb.lease_hi = 0;
+  sb.next_lease = next;
+  ++sb.generation;
+  write_superblock(d, sb);
+}
+std::string counter_dir(int creates) {
+  const std::string d = tmp();
+  Engine e(config(d, true, false));
+  e.start();
+  std::vector<ObjectID> ids;
+  for (int k = 0; k < creates; ++k) ids.push_back(good(e, static_cast<u16>(k % kShards), 0));
+  for (std::size_t k = 0; k < ids.size(); k += 2) del(e, ids[k], static_cast<u16>(k % kShards));
+  if (creates) (void)e.checkpoint();
+  e.stop();
+  return d;
+}
+void admission() {
+  const u16 port = free_ports(20000, 30000, kShards);
+  // AD-T1: creates, deletes, a checkpoint; every lease-block start refused.
+  const std::string c = counter_dir(8);
+  CHECK(refused_untouched(config(c, false), "AD-T1 primary with blocks", kCounter));
+  CHECK(refused_untouched(standby(c, false, port), "AD-T1 --standby", kCounter));
+  CHECK(slurp(c + "/role") == "primary\n");
+  {
+    Superblock sb = *read_superblock(c);
+    sb.flags &= static_cast<u16>(~kSbRoleTracked);
+    ++sb.generation;
+    write_superblock(c, sb);
+    ::unlink((c + "/role").c_str());
+    Engine::Config a = config(c, false);
+    a.adopt_role = Engine::Config::AdoptRole::PRIMARY;
+    CHECK(refused_untouched(a, "AD-T1 legacy --adopt-role primary", kCounter));
+  }
+  // AD-T6: two counter directories as the groups of one cluster.
+  const std::string c2 = counter_dir(8);
+  for (u16 g = 0; g < 2; ++g) {
+    Engine::Config m = config(g == 0 ? c : c2, false);
+    m.adopt_role = g == 0 ? Engine::Config::AdoptRole::PRIMARY : Engine::Config::AdoptRole::NONE;
+    for (u16 k = 0; k < 2; ++k) {
+      ClusterGroup grp;
+      grp.n_shards = kShards;
+      grp.members.push_back({"127.0.0.1", 1, 0});
+      m.cluster.push_back(grp);
+    }
+    m.group_id = g;
+    m.lease_authority = kId;
+    CHECK(refused_untouched(m, "AD-T6 counter directory as a cluster group", kCounter));
+  }
+  rm(c);
+  rm(c2);
+  // AD-T3: started once, nothing created.
+  const std::string c3 = counter_dir(0);
+  CHECK(refused_untouched(config(c3, false), "AD-T3 counter start, no creates", kCounter));
+  rm(c3);
+  // AD-T5b: a standby that met its authority, restarted as a counter primary.
+  const std::string sd = tmp();
+  { Engine e(standby(sd, true, port)); e.start(); e.stop(); }
+  CHECK(verified(sd));
+  { Engine e(config(sd, false, false)); e.start(); (void)good(e); e.stop(); }
+  CHECK(refused_untouched(config(sd, false), "AD-T5b verified ex-standby after counter creates", kCounter));
+  rm(sd);
+  // AD-T4, AD-T5 and the bounds of M: lease_hi 0 with next_lease 1 or above
+  // 2^32 (a standby's checkpoint) starts; 2^32 is counter history.
+  const std::string b = tmp();
+  { Engine e(config(b, true)); e.start(); (void)good(e); e.stop(); }
+  { Engine e(config(b, false)); e.start(); e.stop(); }
+  set_counter(b, kFirstBlockLease + 1);
+  { Engine e(config(b, false)); e.start(); e.stop(); }
+  set_counter(b, kFirstBlockLease);
+  CHECK(refused_untouched(config(b, false), "AD-T5c next_lease 2^32", kCounter));
+  rm(b);
+  // AD-T5c: the counter stays below 2^32, at start and after replay.
+  const u64 last = kFirstBlockLease - kShards - 1;
+  for (u64 next : {last + 1, kFirstBlockLease - 1}) {
+    const std::string d = counter_dir(0);
+    set_counter(d, next);
+    CHECK(start_refused(config(d, false, false), "AD-T5c counter at the bound", kSpent));
+    rm(d);
+  }
+  {
+    const std::string d = counter_dir(0);
+    set_counter(d, last);
+    { Engine e(config(d, false, false)); e.start(); e.stop(); }
+    CHECK(start_refused(config(d, false, false), "AD-T5c restart after the last start", kSpent));
+    rm(d);
+  }
+  for (u64 at : {kFirstBlockLease - 4, kFirstBlockLease - 3}) {
+    const std::string d = counter_dir(0);
+    set_counter(d, at);
+    { Engine e(config(d, false, false)); e.start(); CHECK_EQ(good(e, 0).lease(), at); e.stop(); }
+    set_counter(d, 2);
+    if (at + 1 + kShards < kFirstBlockLease) {
+      Engine e(config(d, false, false));
+      e.start();
+      CHECK_EQ(good(e, 0).lease(), at + 1);
+      e.stop();
+    } else {
+      CHECK(start_refused(config(d, false, false), "AD-T5c replayed ID at the bound", kSpent));
+    }
+    rm(d);
+  }
+  // The start-up warning, on every counter start.
+  {
+    const std::string d = tmp();
+    char log[] = "/tmp/snc-lease-auth-log-XXXXXX";
+    const int fd = ::mkstemp(log);
+    std::fflush(stderr);
+    const int saved = ::dup(2);
+    ::dup2(fd, 2);
+    { Engine e(config(d, true, false)); e.start(); e.stop(); }
+    std::fflush(stderr);
+    ::dup2(saved, 2);
+    ::close(saved);
+    ::close(fd);
+    CHECK(slurp(log).find("WARNING: counter mode") != std::string::npos);
+    ::unlink(log);
+    rm(d);
+  }
+  std::printf("admission: counter history refused at every lease-block start, untouched; counter bounded below 2^32\n");
+}
+
 int main(int argc, char** argv) {
   register_type();
   const std::string only = argc > 1 ? argv[1] : "";
@@ -1533,6 +1682,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "identity") identity();
   if (only.empty() || only == "pair") pair();
   if (only.empty() || only == "role_loss") role_loss();
+  if (only.empty() || only == "admission") admission();
   std::printf("test_lease_authority: OK\n");
   return 0;
 }

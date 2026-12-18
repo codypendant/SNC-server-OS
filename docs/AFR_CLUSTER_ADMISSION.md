@@ -1,10 +1,9 @@
 # Cluster admission of independently founded directories (design)
 
-Status: **ACCEPTED by the owner as design** on 2026-12-17 (cody, "Yes.", `docs/handoff/AD_Owner_Decision.md`); not built (rev 4, after Codex HOLDs at `4982b9c` and `94afe13` and Fable's F-1 at `7cbed36`), docs only. This answers the implementation prerequisite in Codex's final review of #284
+Status: **ACCEPTED by the owner as design** on 2026-12-17 (cody, "Yes.", `docs/handoff/AD_Owner_Decision.md`); rev 4, after Codex HOLDs at `4982b9c` and `94afe13` and Fable's F-1 at `7cbed36`. **Build go 2026-12-18 17:04:54 UTC** (cody: "Go."); slice 1 built: AD-0, AD-1 and the counter-mode warning (section 10). AD-2 and AD-2a are not built yet. This answers the implementation prerequisite in Codex's final review of #284
 (`docs/handoff/PR284_Codex_Final_Review.md`): "a fail-closed cluster-admission rule for independently founded
 directories with potentially overlapping historical IDs, or ... a separate owner decision explicitly limiting the
-supported configuration", deleted and checkpoint-reclaimed IDs included. Nothing here is implemented or authorized to build.
-**RL-B stays UNRESOLVED** and **AFR-G-01 stays PARTIAL**. F9 and the witness rollback limits are unchanged.
+supported configuration", deleted and checkpoint-reclaimed IDs included. **RL-B stays UNRESOLVED** and **AFR-G-01 stays PARTIAL**. F9 and the witness rollback limits are unchanged.
 
 Labels follow `docs/ENGINEERING_PRINCIPLES.md`: FACT-SRC (read here, main `1668d95`), FACT-EXT (another project's
 primary source), INF (inferred), HYP (not checked).
@@ -226,3 +225,15 @@ start that fails after its superblock commit still demotes a lone primary) and c
 | 1 | Codex AD-B3 | property 2 assumed no older pre-counter copy; old binaries and rollback | AD-2; property 2 rewritten; residual rows for old binaries, rollback, lost writes; AD-T2, AD-T2b |
 | 2 | Codex (HOLD, `94afe13`) | AD-2 missed a removed (not damaged) newest copy; property 3 overclaimed for AD-0's post-replay refusal | AD-2 needs both slots valid, AD-2a makes a missing slot unambiguous, single-slot dirs from older binaries handled; property 3 qualified; AD-T2 pins generations, AD-T2c, AD-T2d, AD-T2e |
 | 3 | Fable F-1 (HOLD, `7cbed36`) | the own-role standby restart AD-2 exempts could launder an AD-T2/AD-T2c directory | not reachable: own role = role file exactly `standby`, written `primary` before serving (FACT-RUN, `experiments/afr_cluster_admission/`); definition and proof in section 4, AD-T2f, AD-T2g and mutations, hand-written role file a section 6 residual. Fable withdrew F-1 as blocking on this evidence |
+
+## 10. Implementation
+
+| Slice | What | Where | Tests |
+|---|---|---|---|
+| 1 | AD-0 at the counter start and the post-replay bump; AD-1 right after the superblock read on every start with lease blocks (primary, `--standby`, `--adopt-role`, cluster member) and at the top of `promote()`; the counter-mode start-up warning | `src/core/engine.cpp` (`refuse_counter_history`, `kCounterSpent`, step 7, post-replay bump, `promote()`) | `test_lease_authority admission`: AD-T1 (primary, `--standby`, legacy `--adopt-role primary`), AD-T3, AD-T4, AD-T5 (bounds of M), AD-T5b, AD-T5c (start and replay bounds), AD-T6, the warning. Each AD-1 refusal: every file byte-identical, zero authority calls. `i3` now starts its block-to-counter checks on a directory with blocks from the first start (AD-T8) |
+
+Slice 1 limits, stated: the `promote()` check is defence in depth (a running standby passed AD-1 at entry) and no test
+reaches it. `io_fence_start` runs before AD-1 and writes its marker into a directory with data and none only under
+`--io-fence-adopt`, so an AD-1 refusal on that start is not byte-identical for that one file. Mutation `lease_hi == 0`
+dropped from M survives: a directory with a block always has `next_lease > 2^32`, so the term changes no reachable
+state.
