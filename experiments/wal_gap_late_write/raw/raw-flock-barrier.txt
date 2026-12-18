@@ -1,0 +1,213 @@
+trial 1: 128 -> 192 written blocks after reap
+trial 7: 192 -> 256 written blocks after reap
+trial 8: 320 -> 384 written blocks after reap
+trial 13: 320 -> 384 written blocks after reap
+trial 30: 0 -> 64 written blocks after reap
+trial 39: 384 -> 448 written blocks after reap
+trial 43: 384 -> 448 written blocks after reap
+trial 60: 0 -> 64 written blocks after reap
+trial 90: 0 -> 64 written blocks after reap
+trial 95: 192 -> 256 written blocks after reap
+trial 96: 192 -> 256 written blocks after reap
+mode 0 (fallocated): 11 of 100 trials changed after reap
+trial 0: barrier waited 9083 us
+trial 1: barrier waited 39808 us
+trial 2: barrier waited 20904 us
+trial 3: barrier waited 23547 us
+trial 4: barrier waited 20926 us
+trial 5: barrier waited 17929 us
+trial 6: barrier waited 8483 us
+trial 7: barrier waited 4479 us
+trial 9: barrier waited 23124 us
+trial 10: barrier waited 16729 us
+trial 11: barrier waited 51864 us
+trial 12: barrier waited 25497 us
+trial 13: barrier waited 17229 us
+trial 14: barrier waited 22561 us
+trial 15: barrier waited 13859 us
+trial 16: barrier waited 19584 us
+trial 17: barrier waited 13721 us
+trial 18: barrier waited 20314 us
+trial 19: barrier waited 15696 us
+trial 20: barrier waited 5707 us
+trial 21: barrier waited 5692 us
+trial 22: barrier waited 20110 us
+trial 23: barrier waited 21520 us
+trial 24: barrier waited 22058 us
+trial 25: barrier waited 15200 us
+trial 26: barrier waited 13542 us
+trial 27: barrier waited 21566 us
+trial 28: barrier waited 14819 us
+trial 29: barrier waited 52578 us
+trial 30: barrier waited 22175 us
+trial 31: barrier waited 23217 us
+trial 32: barrier waited 35802 us
+trial 33: barrier waited 17823 us
+trial 34: barrier waited 15038 us
+trial 35: barrier waited 15395 us
+trial 36: barrier waited 20405 us
+trial 37: barrier waited 18682 us
+trial 38: barrier waited 20531 us
+trial 40: barrier waited 19720 us
+trial 41: barrier waited 18768 us
+trial 42: barrier waited 23114 us
+trial 43: barrier waited 60506 us
+trial 44: barrier waited 5309 us
+trial 45: barrier waited 15451 us
+trial 46: barrier waited 14667 us
+trial 47: barrier waited 20270 us
+trial 48: barrier waited 20374 us
+trial 49: barrier waited 21923 us
+trial 50: barrier waited 22007 us
+trial 51: barrier waited 23074 us
+trial 52: barrier waited 12675 us
+trial 53: barrier waited 52799 us
+trial 54: barrier waited 15404 us
+trial 55: barrier waited 19712 us
+trial 56: barrier waited 25878 us
+trial 57: barrier waited 17040 us
+trial 58: barrier waited 20641 us
+trial 59: barrier waited 18825 us
+trial 60: barrier waited 18016 us
+trial 61: barrier waited 19282 us
+trial 62: barrier waited 19288 us
+trial 63: barrier waited 23026 us
+trial 64: barrier waited 10578 us
+trial 65: barrier waited 20724 us
+trial 66: barrier waited 21251 us
+trial 67: barrier waited 13461 us
+trial 68: barrier waited 20929 us
+trial 69: barrier waited 30727 us
+trial 70: barrier waited 18946 us
+trial 71: barrier waited 17973 us
+trial 72: barrier waited 16208 us
+trial 74: barrier waited 19604 us
+trial 75: barrier waited 12852 us
+trial 76: barrier waited 20808 us
+trial 77: barrier waited 14491 us
+trial 78: barrier waited 20556 us
+trial 79: barrier waited 22594 us
+trial 80: barrier waited 12795 us
+trial 81: barrier waited 20505 us
+trial 82: barrier waited 17734 us
+trial 83: barrier waited 41963 us
+trial 84: barrier waited 13621 us
+trial 85: barrier waited 14948 us
+trial 86: barrier waited 12909 us
+trial 87: barrier waited 7858 us
+trial 88: barrier waited 14673 us
+trial 89: barrier waited 44240 us
+trial 90: barrier waited 19943 us
+trial 91: barrier waited 23564 us
+trial 92: barrier waited 17585 us
+trial 93: barrier waited 19825 us
+trial 94: barrier waited 24723 us
+trial 95: barrier waited 15495 us
+trial 96: barrier waited 24332 us
+trial 97: barrier waited 13373 us
+trial 98: barrier waited 14571 us
+mode 2 (fallocated + flock barrier): 0 of 100 trials changed after reap; barrier waited > 1 ms in 96
+trial 0: 0 -> 64 written blocks after reap
+trial 3: 128 -> 192 written blocks after reap
+trial 4: 192 -> 256 written blocks after reap
+trial 7: 128 -> 192 written blocks after reap
+trial 20: 64 -> 128 written blocks after reap
+trial 30: 0 -> 64 written blocks after reap
+trial 50: 192 -> 256 written blocks after reap
+trial 62: 0 -> 64 written blocks after reap
+trial 65: 192 -> 256 written blocks after reap
+trial 66: 192 -> 256 written blocks after reap
+trial 68: 256 -> 320 written blocks after reap
+trial 81: 0 -> 64 written blocks after reap
+trial 90: 0 -> 64 written blocks after reap
+mode 0 (fallocated): 13 of 100 trials changed after reap
+trial 0: barrier waited 19463 us
+trial 1: barrier waited 27427 us
+trial 2: barrier waited 16718 us
+trial 6: barrier waited 14204 us
+trial 7: barrier waited 23574 us
+trial 8: barrier waited 23642 us
+trial 9: barrier waited 16297 us
+trial 10: barrier waited 20702 us
+trial 11: barrier waited 17224 us
+trial 12: barrier waited 21100 us
+trial 14: barrier waited 28254 us
+trial 15: barrier waited 5347 us
+trial 16: barrier waited 16309 us
+trial 18: barrier waited 23176 us
+trial 19: barrier waited 20768 us
+trial 20: barrier waited 24091 us
+trial 21: barrier waited 17690 us
+trial 22: barrier waited 16275 us
+trial 23: barrier waited 19962 us
+trial 24: barrier waited 14568 us
+trial 25: barrier waited 13617 us
+trial 26: barrier waited 37698 us
+trial 27: barrier waited 15522 us
+trial 28: barrier waited 14460 us
+trial 30: barrier waited 15916 us
+trial 33: barrier waited 21601 us
+trial 34: barrier waited 13404 us
+trial 35: barrier waited 18336 us
+trial 36: barrier waited 7513 us
+trial 37: barrier waited 15985 us
+trial 38: barrier waited 8547 us
+trial 39: barrier waited 22326 us
+trial 40: barrier waited 19475 us
+trial 41: barrier waited 19834 us
+trial 42: barrier waited 19972 us
+trial 43: barrier waited 5562 us
+trial 45: barrier waited 17137 us
+trial 46: barrier waited 18042 us
+trial 47: barrier waited 19307 us
+trial 48: barrier waited 4312 us
+trial 49: barrier waited 6167 us
+trial 50: barrier waited 16189 us
+trial 51: barrier waited 17315 us
+trial 52: barrier waited 12815 us
+trial 53: barrier waited 17716 us
+trial 54: barrier waited 19534 us
+trial 55: barrier waited 14641 us
+trial 56: barrier waited 24589 us
+trial 57: barrier waited 23829 us
+trial 58: barrier waited 13705 us
+trial 59: barrier waited 41214 us
+trial 60: barrier waited 21264 us
+trial 61: barrier waited 20609 us
+trial 62: barrier waited 15769 us
+trial 63: barrier waited 45032 us
+trial 64: barrier waited 6333 us
+trial 65: barrier waited 16429 us
+trial 66: barrier waited 20562 us
+trial 67: barrier waited 18596 us
+trial 68: barrier waited 19465 us
+trial 69: barrier waited 19768 us
+trial 70: barrier waited 14763 us
+trial 71: barrier waited 16875 us
+trial 72: barrier waited 18435 us
+trial 73: barrier waited 16205 us
+trial 75: barrier waited 17097 us
+trial 76: barrier waited 20604 us
+trial 77: barrier waited 40246 us
+trial 78: barrier waited 17343 us
+trial 79: barrier waited 19690 us
+trial 80: barrier waited 17944 us
+trial 81: barrier waited 4476 us
+trial 82: barrier waited 18519 us
+trial 83: barrier waited 21103 us
+trial 84: barrier waited 21812 us
+trial 85: barrier waited 18481 us
+trial 86: barrier waited 18176 us
+trial 87: barrier waited 14560 us
+trial 88: barrier waited 12768 us
+trial 90: barrier waited 18609 us
+trial 91: barrier waited 24597 us
+trial 92: barrier waited 20869 us
+trial 93: barrier waited 23993 us
+trial 94: barrier waited 16401 us
+trial 95: barrier waited 15741 us
+trial 96: barrier waited 22543 us
+trial 97: barrier waited 21083 us
+trial 98: barrier waited 17260 us
+trial 99: barrier waited 19626 us
+mode 2 (fallocated + flock barrier): 0 of 100 trials changed after reap; barrier waited > 1 ms in 89

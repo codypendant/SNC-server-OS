@@ -1,0 +1,34 @@
+6.18.44-fc-v2771
+TARGET FSTYPE SOURCE   OPTIONS
+/      ext4   /dev/vda rw,relatime,discard,nobarrier,no_prefetch_block_bitmaps,resv_strict,resuid=65534,resgid=65534
+trial 9: 320 -> 384 written blocks after reap
+trial 31: 128 -> 192 written blocks after reap
+trial 32: 192 -> 256 written blocks after reap
+trial 60: 0 -> 64 written blocks after reap
+trial 90: 64 -> 128 written blocks after reap
+trial 96: 384 -> 448 written blocks after reap
+mode 0 (fallocated): 6 of 100 trials changed after reap
+trial 0: 128 -> 192 written blocks after reap
+trial 2: 256 -> 320 written blocks after reap
+trial 3: 256 -> 320 written blocks after reap
+trial 60: 192 -> 256 written blocks after reap
+trial 63: 192 -> 256 written blocks after reap
+trial 91: 128 -> 192 written blocks after reap
+trial 92: 256 -> 320 written blocks after reap
+mode 1 (written extents): 7 of 100 trials changed after reap
+trial 6: bytes changed after reap
+mode 6 (DIO child, no rewrite: bytes change after reap (detector check)): 1 of 100 trials changed after rewrite (0 already bad right after)
+mode 2 (DIO child, parent overwrites (positive control)): 0 of 100 trials changed after rewrite (0 already bad right after)
+mode 1 (DIO child, parent O_TRUNC): 0 of 100 trials changed after rewrite (0 already bad right after)
+mode 3 (DIO child, ftruncate grow+shrink drain, overwrite): 0 of 100 trials changed after rewrite (0 already bad right after)
+mode 4 (DIO child, fallocate KEEP_SIZE drain, overwrite): 0 of 100 trials changed after rewrite (0 already bad right after)
+mode 0 (buffered child, parent O_TRUNC (checkpoint part)): 0 of 100 trials changed after rewrite (0 already bad right after)
+mode 5 (buffered child, parent overwrites): 0 of 100 trials changed after rewrite (0 already bad right after)
+recovery before the late write: 10 records
+acked records are 112 bytes, the dead writer's 72
+catch-up read 1..13 ok=1; LSN 11..13 record sizes: 72 72 72
+catch-up read 10..13 ok=1; LSN 11..13 record sizes: 72 72 72
+catch-up read 11..13 ok=1; LSN 11..13 record sizes: 112 112 112
+restart scan: exit 134: snc storage: WAL gap before segment (spec C4): /tmp/snc-r33-late-sngg5o/wal/s000/000000000000000b.wal (errno 0)
+
+all observations as in the finding
