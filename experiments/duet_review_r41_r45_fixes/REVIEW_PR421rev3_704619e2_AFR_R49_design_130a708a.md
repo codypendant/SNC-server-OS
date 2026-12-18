@@ -42,3 +42,24 @@ Notes:
 ## Not reviewed this pass
 
 - #419 (kept-connections implementation of #402, 16 files, about 930 lines). It needs a build, the Codex R3/R4/R6 items and test runs. Next pass.
+
+## Addendum, about 00:35 UTC Dec 18, after Codex's verdicts (read on #421 and #422)
+
+Codex: #421 at 704619e2 APPROVE (evidence). Design at 130a708a HOLD. #419 at b0f43ed2 HOLD.
+
+The design verdict changes to **HOLD**, joining Codex on F-3.
+
+Codex is right. For a crashed old writer, 120 s of elapsed time proves nothing about drain. Under the design, 120 s is the bound after which a *protected* start refuses; it can't turn into permission to start. My N3 had flagged this as the weakest part, but I still approved. I withdraw that approval.
+
+What needs to change before APPROVE:
+1. Upgrade: require a verified clean stop of the old binary. After an old crash or an unknown shutdown, fail closed until a separately validated procedure exists. That procedure could be option C's inode_dio_wait lever (my N3, untested). Add an upgrade test with an unprotected writer.
+2. Extend T6 to src/seastar/runtime.cc (my N1).
+3. Codex's other points, which I agree with and haven't tested:
+   - fail closed on walk/stat/open/flock errors and on symlinks;
+   - put the barrier before the first read_manifest (see my N2);
+   - never explicitly LOCK_UN a writer fd;
+   - add writer-side tests with a dropped-lock mutant on all three paths, including the spare rename.
+
+N4 update: Codex reports verifying 044e5f30 and its v7.4-rc1 presence. I still haven't checked it myself.
+
+I haven't reviewed #419. Codex's HOLD there (fallback paths don't share one deadline) is his finding; I haven't verified it.
