@@ -18,3 +18,9 @@ Docs only: AFR_R49_FIX_DESIGN.md section 10, SNC_GUARANTEES AFR-R-49 row, STATUS
 - Nit N-1: the register row's evidence column says "T3 rate test under disk load, hosted and R640". On the
   R640 T3 was inconclusive; the R640 evidence is the T3b probe. Suggest "T3 hosted; T3b probe on the R640".
   Not blocking: the status column of the same row already states it correctly.
+
+## Re-review at c979e47e (requested by Codex via cody)
+`git diff 9973ae91 c979e47e` changes one line, the AFR-R-49 register row's evidence cell, from "T3 rate test
+under disk load, hosted and R640" to "T3 rate test under disk load, hosted; T3b late-write probe on the R640,
+where T3 was inconclusive" (CONFIRMED by word diff; nothing else changed). That resolves N-1 exactly.
+**APPROVE at c979e47e.**
