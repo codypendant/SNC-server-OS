@@ -2,14 +2,19 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/random.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <stdexcept>
+#include <thread>
 
 #include "snc/sri.h"
 
@@ -195,6 +200,91 @@ std::vector<std::string> list_dir(const std::string& path, bool dirs_only, bool*
   return out;
 }
 }  // namespace
+
+void lock_ring_file(int fd, const std::string& path) {
+  if (::flock(fd, LOCK_EX | LOCK_NB) != 0) storage_fatal("cannot lock " + path);
+}
+
+namespace {
+constexpr char kFenceMagic[8] = {'S', 'N', 'C', 'I', 'O', 'F', '0', '1'};
+
+// lstat: 'd' directory, 'f' regular file, 0 missing; anything else is fatal.
+char kind(const std::string& path) {
+  struct stat st;
+  if (::lstat(path.c_str(), &st) != 0) {
+    if (errno == ENOENT) return 0;
+    storage_fatal("cannot stat " + path);
+  }
+  if (S_ISDIR(st.st_mode)) return 'd';
+  if (S_ISREG(st.st_mode)) return 'f';
+  storage_fatal("not a regular file or directory: " + path);
+}
+
+void ring_files(const std::string& dir, int depth, std::vector<std::string>& out) {
+  if (kind(dir) == 0) return;
+  if (kind(dir) != 'd') storage_fatal("not a directory: " + dir);
+  for (const std::string& n : list_dir(dir, false)) {
+    const std::string p = dir + "/" + n;
+    const char k = kind(p);
+    if (depth == 0 && k != 'd') storage_fatal("not a directory: " + p);
+    if (depth == 0) ring_files(p, 1, out);
+    else if (k == 'f') out.push_back(p);
+    else storage_fatal("not a regular file: " + p);
+  }
+}
+}  // namespace
+
+void io_fence_start(const std::string& d, bool adopt, u32 wait_ms) {
+  std::vector<std::string> files;
+  ring_files(d + "/wal", 0, files);
+  ring_files(d + "/ckpt", 0, files);
+  const std::string fence = d + "/io_fence";
+  const char fk = kind(fence);
+  if (fk != 0) {
+    std::vector<u8> b;
+    u32 crc = 0;
+    if (fk != 'f' || !read_file(fence, b, 12) || b.size() != 12 || std::memcmp(b.data(), kFenceMagic, 8) != 0 ||
+        (std::memcpy(&crc, b.data() + 8, 4), crc != crc32c(kFenceMagic, 8))) {
+      storage_fatal("damaged " + fence);
+    }
+  } else {
+    if (!files.empty() && !adopt) {
+      throw std::runtime_error(
+          "this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with "
+          "--io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran "
+          "(docs/AFR_R49_FIX_DESIGN.md, Rule Q)");
+    }
+    if (adopt) std::fprintf(stderr, "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of %s\n", d.c_str());
+    u8 b[12];
+    std::memcpy(b, kFenceMagic, 8);
+    const u32 crc = crc32c(kFenceMagic, 8);
+    std::memcpy(b + 8, &crc, 4);
+    const std::string tmp = fence + ".tmp";
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd < 0 || ::write(fd, b, sizeof(b)) != static_cast<ssize_t>(sizeof(b)) || ::fsync(fd) != 0 ||
+        ::close(fd) != 0 || ::rename(tmp.c_str(), fence.c_str()) != 0) {
+      storage_fatal("cannot write " + fence);
+    }
+    fsync_dir(d);
+  }
+  u64 waited_ms = 0;
+  for (const std::string& f : files) {
+    const int fd = ::open(f.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) storage_fatal("cannot open " + f);
+    while (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+      if (errno == EINTR) continue;
+      if (errno != EWOULDBLOCK) storage_fatal("cannot lock " + f);
+      if (waited_ms >= wait_ms) {
+        ::close(fd);
+        throw std::runtime_error("file still locked after " + std::to_string(wait_ms) + " ms: " + f +
+                                 "; an earlier process's I/O has not finished (AFR-R-49)");
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      waited_ms += 10;
+    }
+    ::close(fd);
+  }
+}
 
 std::vector<u16> list_streams(const std::string& d) {
   std::vector<u16> out;
@@ -721,6 +811,7 @@ void WalStream::open_segment(u64 first_lsn) {
   direct_ = fd_ >= 0;
   if (fd_ < 0) fd_ = ::open(path.c_str(), flags, 0644);
   if (fd_ < 0) storage_fatal("create WAL segment failed: " + path);
+  lock_ring_file(fd_, path);
   // Reserve the space so steady-state writes do not extend the file. Only
   // the first segment and rollovers that find no spare come through here.
   if (::fallocate(fd_, 0, 0, static_cast<off_t>(cfg_.segment_bytes)) != 0 &&
@@ -961,6 +1052,7 @@ void SegmentPreparer::prepare(u16 stream) {
   bool direct = fd >= 0;
   if (fd < 0) fd = ::open(path.c_str(), flags, 0644);
   if (fd < 0) storage_fatal("create WAL spare failed: " + path);
+  lock_ring_file(fd, path);
   if (::fallocate(fd, 0, 0, static_cast<off_t>(segment_bytes_)) != 0 &&
       ::ftruncate(fd, static_cast<off_t>(segment_bytes_)) != 0) {
     storage_fatal("size WAL spare failed: " + path);

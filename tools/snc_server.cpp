@@ -11,6 +11,7 @@
 //                   [--checkpoint-s N] [--replica-retain-mib N] [--catchup-mib-s N]
 //                   [--admin-port P [--debug-admin] [--no-keep]] [--witness HOST:PORT] [--standby-reads LEASE_MS]
 //                   [--adopt-role primary|standby]
+//                   [--io-fence-adopt]
 //                   [--move-units on|off] [--move-unit-us N] [--move-unit-bytes N]
 //                   [--move-window-bytes N]
 //                   [--admission s1|legacy] [--waiter-budget-bytes N]
@@ -635,6 +636,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--adopt-role takes primary or standby\n");
         return 2;
       }
+    }
+    else if (k == "--io-fence-adopt") {
+      cfg.io_fence_adopt = true;  // AFR-R-49 Rule Q: only after a kernel reboot since the last unfenced writer
     }
     else if (k == "--debug-barrier") {
       // Tests only (needs --debug-admin): hold:MS or crash, at the end of

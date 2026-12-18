@@ -2497,6 +2497,7 @@ void Shard::begin_checkpoint(const std::string& data_dir, const Uuid& uuid, u64 
   c.path = part_path(data_dir, seq, id_);
   c.fd = ::open(c.path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
   if (c.fd < 0) storage_fatal("create checkpoint part failed: " + c.path);
+  lock_ring_file(c.fd, c.path);
   FileHeader h{};
   std::memcpy(h.magic, "SNCCKP01", 8);
   h.format = kFormatVersion;

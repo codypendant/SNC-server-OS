@@ -485,6 +485,9 @@ class Engine {
     // Refused on a new directory, or one whose recorded role differs.
     enum class AdoptRole : u8 { NONE, PRIMARY, STANDBY };
     AdoptRole adopt_role = AdoptRole::NONE;
+    // AFR-R-49 Rule Q, confirmed by the operator (docs/AFR_R49_FIX_DESIGN.md).
+    bool io_fence_adopt = false;
+    u32 io_fence_wait_ms = 120'000;
     // Called (space UUID, superblock term) before a legacy directory is
     // adopted as a primary's; throws std::runtime_error to refuse.
     std::function<void(const Uuid& space, u64 term)> adopt_primary_check;

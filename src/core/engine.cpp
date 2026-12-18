@@ -973,6 +973,7 @@ void Engine::recover() {
     }
     state_->dir_lock = lfd;
   }
+  io_fence_start(dir, cfg_.io_fence_adopt, cfg_.io_fence_wait_ms);
   DirRole role = read_role(dir);
   using Adopt = Config::AdoptRole;
   // --adopt-role (docs/LEGACY_ROLE.md) is checked before anything is
