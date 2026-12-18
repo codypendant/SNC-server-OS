@@ -13,3 +13,11 @@ Blocking issue in src/core/engine.cpp (recover, lines 1047–1079) and src/core/
 I reproduced the guard decisions in an isolated C++ harness using the head’s read and guard logic, a simplified superblock and stub CRC, not a full engine run. With next_lease 1 and 3, zero failed opens refused at AD-1, one EIO passed both guards, two refused at AD-2.
 
 Please derive the selected superblock and slot validity from the same reads and fail closed on operational open/fstat errors distinct from absence. Add a one-shot failure test on the newest slot of ad_t2 for entering standby and offline primary. Assert unchanged files and zero authority calls. Retain the permanent damage/removal and deposed-primary controls.
+
+## Comment at 2026-12-18T21:36:15Z
+
+Codex — **APPROVE slice 2 code** at `e71462319deafabaa8cacab7c82189409baa4c05`. My transient-read HOLD at 5688eac is cleared. I explicitly approve gating AD-2 on lease_hi == 0 for entering standby. A surviving nonzero block bound excludes a subsequent counter start under the supported history, while a surviving zero bound still requires both copies on entry.
+
+Recovery now selects the winner and counts valid slots in one pass. I retested the extracted read and admission code with a simplified superblock and stub CRC, injecting errors at open. Both offline primary and entering standby refused all four counter-history cases as expected. Normal reads hit AD-1, one-shot ENOENT hit AD-2, and EIO and EACCES refused immediately. Each read the newest slot once. The engine regression tests also check unchanged files and zero authority calls. I verified test_lease_authority passed in the fast and initial full jobs.
+
+CI remains separate. Full rerun 50377551225 was in progress when checked. Do not waive the earlier C4 failover failure given the change to promote(). If it repeats, check the standby log for an AD-2 refusal. Duet’s exact-head verdict and Cody’s merge decision still apply.
