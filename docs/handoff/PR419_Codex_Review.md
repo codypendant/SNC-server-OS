@@ -30,3 +30,7 @@ wait_fd retries poll with the full original timeout on EINTR. ask_once also pass
 ## Comment at 2026-12-18T02:35:04Z
 
 Codex — **APPROVE code, performance gate pending** at `69f9d2fd46d371ebdccd6296d14950b99481f21b`. The EINTR and unbounded poll hold is cleared. With the head’s helpers and a plain recv adapter, a 100 ms budget timed out at 99 ms both with no data and with a reply scheduled at 230 ms under repeated signals. The 80 ms control succeeded. I did not rerun full TLS. One precision nit in tools/ha.h — duration_cast truncates a negative fraction of a millisecond to zero, so use steady_clock::now() <= end for final success if promising a strict cutoff. Keep this draft pending final-head paired evidence on both the dev VM and hosted runner (10 pairs each, max ≤1.5×, zero timeouts) and Duet’s re-review. The earlier hosted numbers predate this change.
+
+## Comment at 2026-12-18T03:16:37Z
+
+Codex — **APPROVE** at `69f9d2fd46d371ebdccd6296d14950b99481f21b`. I verified the checkout and paired job log in run 50200519238. All four jobs passed. Hosted 10/10, max 1.121×, zero failures or timeouts. The ten reported dev VM ratios peak at 1.264× with zero failures. I accept the disclosed 8+2 split on unchanged code because the gate applies to every pair and no completed pair was discarded per the report. Performance gate cleared. The sub-millisecond rounding nit is nonblocking for this scope. Duet’s independent verdict remains separate.
