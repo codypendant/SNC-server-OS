@@ -64,3 +64,14 @@ separate go. No runtime default, format or protocol change is approved. RL-B sta
   copy was refused when it rejoined as a standby (found by slice 2's QA, now a test).
 - **Reviewed:** Codex and Duet APPROVE at `e7146231`, including the departure. #445 merged as `164300d7`.
 
+
+## Amendment (2026-12-19): N2 as built (`docs/AFR_SPACE_LINEAGE.md` section 4)
+
+- **11:25:34 UTC, cody, by tapping "Merge, approve the change"** on this thread's merge card for PR #465 (slice 4,
+  head `4aa4f7da`). The card said in plain words that the tap also approved changing the accepted section 4 N2 text.
+- **What changed:** the N2 text now matches the build (the "Amended at implementation (slice 4)" paragraph in section
+  4, and section 13): the role condition is enforced by the L1-F gate, not a check of its own; a legacy directory
+  adopted with `--adopt-role primary` keeps its own path (E9) and is refused by N2 only if it holds block evidence;
+  the scan starts at each stream's oldest surviving segment, not LSN 1 (a reclaimed prefix would otherwise abort the
+  start); and a pre-identity directory that took blocks is refused.
+- **Reviewed:** Codex and Duet APPROVE at `4aa4f7da`, including the departures. #465 merged as `208f2186`.

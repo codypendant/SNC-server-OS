@@ -2099,6 +2099,37 @@ void n2() {
   CHECK(reclaimed);
   forget_authority(d, 0, 1);
   refused_twice(d, "N-11 a deleted ID, only in a covered segment");
+  // The only evidence in the oldest surviving segment, with newer ones after it: a counter-minted
+  // object X (its segment then removed, as a reclaimed prefix), one block ID, then deposits to X
+  // until its stream rolls to a newer segment holding X's records alone.
+  d = tmp();
+  {
+    Engine e(config(d, true, false));
+    e.start();
+    const ObjectID x = good(e, 0, 0);
+    e.stop();
+    forget_authority(d, 0, 1);
+    Engine f(config(d, false));
+    f.start();
+    (void)good(f, 0);
+    const std::size_t held_in = list_segments(d, 0).size();
+    CHECK_EQ(held_in, 2u);  // X's segment, then the block ID's
+    AmountArgs a{1, 0};
+    for (int n = 0; list_segments(d, 0).size() == held_in; ++n) {
+      CHECK(n < 1000000);
+      CHECK_EQ(one(f, 0, [&](Completion c, void* ctx) { execute(x, kOpDeposit, ByteView(&a, sizeof a), {}, c, ctx); })
+                   .r.status,
+               Status::OK);
+    }
+    f.stop();
+  }
+  {
+    const std::vector<u64> segs = list_segments(d, 0);
+    CHECK(segs.size() >= 3 && segs[0] == 1);
+    CHECK_EQ(::unlink(segment_path(d, 0, segs[0]).c_str()), 0);
+  }
+  forget_authority(d, 0, 1);
+  refused_twice(d, "N-11 block ID only in an older segment");
   // One ID, at the block's first lease (2^32 exactly).
   const u64 saved = g_next;
   g_next = kFirstBlockLease;
@@ -2107,11 +2138,11 @@ void n2() {
   forget_authority(d, 0, 1);
   refused_twice(d, "N-11 one ID at lease 2^32");
   // Outside N2: the same directory as a standby (its primary's handshake decides, P2), and
-  // without lease blocks (it minted from them: refused as before).
+  // without lease blocks (never verified: refused by N3).
   d = block_dir(false);
   forget_authority(d, 0, read_superblock(d)->next_lease);
   { Engine e(standby(d, false, free_ports(20000, 30000, kShards), false)); e.start(); e.stop(); }
-  CHECK(start_refused(config(d, false, false), "N-4 directory without lease blocks", "minted from lease blocks"));
+  CHECK(start_refused(config(d, false, false), "N-4 directory without lease blocks", kUnverified));
   rm(d);
   // A founder whose first start recorded nothing (record 0, no block, no data): adopts.
   d = block_dir(false, 0);
@@ -2131,6 +2162,72 @@ void n2() {
               "block IDs in its WAL or checkpoint) is refused untouched, twice, and starts as a standby; a new "
               "primary, and a founder that recorded nothing, adopt\n");
 }
+// N3: a directory that may hold a standby's records (role standby, damaged, or missing and tracked)
+// never starts as a primary without a verified authority, with or without lease blocks (D7).
+void n3() {
+  const u16 port = free_ports(20000, 30000, kShards);
+  const auto refused_both = [](const std::string& d, const char* what) {
+    CHECK(refused_untouched(config(d, false, false), what, kUnverified));
+    CHECK(refused_untouched(config(d, false), what, kUnverified));
+  };
+  // E3b: a never-verified standby's directory started standalone, its role intact, gone or damaged.
+  for (const char* fault : {"intact", "gone", "damaged"}) {
+    const std::string d = tmp();
+    { Engine s(standby(d, true, port, false)); s.start(); s.stop(); }
+    if (fault[0] == 'g') CHECK_EQ(::unlink((d + "/role").c_str()), 0);
+    if (fault[0] == 'd') put(d + "/role", "garbage\n");
+    std::printf("  N3 never-verified standby, role %s:\n", fault);
+    refused_both(d, "N3 standby");
+    rm(d);
+  }
+  // D7's cost: a standalone counter primary whose role file is lost or damaged is refused for good;
+  // with its role intact it restarts and serves.
+  for (const char* fault : {"intact", "gone", "damaged"}) {
+    const std::string d = counter_dir(4);
+    if (fault[0] == 'g') CHECK_EQ(::unlink((d + "/role").c_str()), 0);
+    if (fault[0] == 'd') put(d + "/role", "garbage\n");
+    if (fault[0] == 'i') {
+      Engine e(config(d, false, false));
+      e.start();
+      (void)good(e);
+      e.stop();
+    } else {
+      std::printf("  N3 standalone primary, role %s:\n", fault);
+      CHECK(refused_untouched(config(d, false, false), "N3 standalone primary", kUnverified));
+    }
+    rm(d);
+  }
+  // A verified standby's directory (the primary's handshake wrote the file), no data, started standalone:
+  // N3 lets it through, and it serves as a counter primary.
+  {
+    const std::string pd = tmp();
+    Primary p = start_primary(pd, true, kId, port, 0, 0, false);
+    end(p, false);
+    g_space = space_of(pd);
+    const std::string d = tmp();
+    {
+      Engine s(standby(d, true, port, false));
+      s.start();
+      Primary q = start_primary(pd, false, kId, port, 0, 0, true);
+      (void)acked_by(q);
+      CHECK(wait_verified(d));
+      end(q, true);
+      s.stop();
+    }
+    {
+      Engine e(config(d, false, false));
+      e.start();
+      (void)good(e);
+      e.stop();
+    }
+    g_space = kUuid;
+    rm(pd);
+    rm(d);
+  }
+  std::printf("N3: a possible standby's directory never starts as a primary unverified, with or without lease "
+              "blocks; a standalone primary with its role file lost or damaged is refused (D7)\n");
+}
+
 int main(int argc, char** argv) {
   register_type();
   const std::string only = argc > 1 ? argv[1] : "";
@@ -2149,6 +2246,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "admission2") admission2();
   if (only.empty() || only == "n1") n1();
   if (only.empty() || only == "n2") n2();
+  if (only.empty() || only == "n3") n3();
   std::printf("test_lease_authority: OK\n");
   return 0;
 }
