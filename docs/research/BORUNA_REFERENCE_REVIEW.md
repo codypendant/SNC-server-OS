@@ -2,7 +2,7 @@
 
 Codex · 2026-12-18 · Research only · [Experiment and reproduction](../../experiments/boruna_replay/README.md)
 
-**Recommendation.** Test a small adapter that associates a recorded decision with the exact
+**HYP — separate authorization required for each comparison arm and any adapter.** Test a small adapter that associates a recorded decision with the exact
 versions of the objects it read. Keep Boruna's SQLite implementation as the baseline.
 Defer any backend replacement. The [Track A result](../../bench/results/dc1-tracka/COUNTED_RESULT.md)
 did not establish a product direction. This study opens no Core work and changes no acceptance criteria.
@@ -13,6 +13,8 @@ did not establish a product direction. This study opens no Core work and changes
 `4477c6dd21ec18f724c20626160c725fd4d0d589`, [MIT](https://github.com/escapeboy/boruna/blob/4477c6dd21ec18f724c20626160c725fd4d0d589/LICENSE). It does not imply execution.
 **DOCUMENTED** means a project or catalogue description. **PAPER** means a research proposal.
 **PROPOSED** identifies our questions. SNC CURRENT refers to [SNC at 44341b2d](https://github.com/codypendant/SNC-server-OS/blob/44341b2dc2b2eb1b403c0de7965d442869205903/docs/STATUS.md).
+SHIPPED maps to FACT-SRC for inspected code, DOCUMENTED and PAPER to EXT,
+interpretations to INF and PROPOSED to HYP. Local outcomes are FACT-RUN only for the stated model.
 Unexamined dimensions carry no comparative verdict. This focused review covers decision evidence
 and recovery. It leaves scheduling, dormancy, migration, backpressure, locality and timers unscored.
 
@@ -33,7 +35,19 @@ independent evidence from the supplier. A successful replay alone cannot answer 
 | Acknowledgement, external effects and failure ambiguity | The VM records calls and results. Neither a call nor an absent result establishes the supplier's final state. This is an inference from the interface. | Separate intent, attempt, receipt and reconciliation. Do not resubmit an ambiguous order on the strength of a replay. |
 | Upgrades | EventLog has a version field and rejects versions above 2 in from_json. | Preserve the decoder and policy version alongside retained evidence. Test older logs with missing evidence fields. |
 
+**INF — scope of equality.** At the pin, verify_full uses unwrap_or_default on
+each event serialization. Two errors at the same position would produce equal empty
+strings. Reachability with real upstream types is untested. Do not treat this as
+evidence of a reachable defect or rely on the comparison as a general integrity check.
+
 ## 3. Comparison and adoption choices
+
+SNC evidence at the cited commit, by inspection only. [Core contracts §7](../CORE_CONTRACTS.md#7-retry-and-deduplication-work-order-part-v)
+names test_net, test_replication, test_resend_refusals and test_cluster. It scopes replay
+to sequenced mutations within the session horizon, excluding reads and unsequenced requests.
+[STATUS, test_persistence](https://github.com/codypendant/SNC-server-OS/blob/44341b2dc2b2eb1b403c0de7965d442869205903/docs/STATUS.md#L727-L731)
+covers restart from WAL and checkpoints. INF — these tests do not establish arbitrary
+historical queries after reclamation.
 
 | Mechanism | SNC CURRENT | PROPOSED test | Reference | Decision |
 | --- | --- | --- | --- | --- |
@@ -53,8 +67,10 @@ versions. Exclude credentials. Restrict evidence access and report deleted evide
 **Observed in a model only.** The [SQLite probe](../../experiments/boruna_replay/purchase.py)
 exits before supplier acceptance, after acceptance and after receipt storage. The first two
 look identical locally. With trusted lookup the second reconciles to one sale. The first stays
-unknown. Both ordinary and optimized Python runs passed. The Rust comparison is unrun.
-This establishes a simple baseline that SNC must improve on.
+unknown. Duplicate or contradictory sales also stay unknown. The model checks drift
+against a fixed historical tuple and compares stored ceilings, including a changed-ceiling
+control. These are expected branch outcomes for a later comparison. No system benchmark
+was run. Duet exercised replay with substitute types only. Real Rust types remain untested.
 
 **PROPOSED next comparison.** Freeze the same supplier, crash schedule, model responses, retention
 rules and approval semantics for both arms. First run an unmodified pinned Boruna workspace

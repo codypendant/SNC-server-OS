@@ -10,6 +10,8 @@ Only [Boruna](BORUNA_REFERENCE_REVIEW.md) received a pinned source review. No co
 the other projects is imported. Treat the project pages below as mutable discovery links
 consulted on the date above. Recheck licenses and pin versions before source comparisons.
 
+SHIPPED denotes FACT-SRC. DOCUMENTED and PAPER denote EXT. Proposed tests are HYP.
+
 ## What to test first
 
 1. **Evidence after a crash.** Start with Boruna and the simplest SQLite baseline. Reconstruct
