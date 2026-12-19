@@ -651,21 +651,16 @@ void identity() {
   Engine::Config named = config(d, false);
   named.lease_authority = kOtherId;
   CHECK(start_refused(named, "an identity the configuration does not name", kNotNamed));
-  // Migration: a directory that took blocks before identities adopts the
-  // first authority whose block passes the directory's own evidence.
+  // A directory that took blocks before identities (no authority on record)
+  // never adopts one (N2): refused whatever the authority offers.
   set_authority(d, 0);
   g_id = kOtherId;
   g_next = kFirstBlockLease;
-  CHECK(start_refused(config(d, false), "pre-identity directory, a fresh authority", kBelow));
+  CHECK(start_refused(config(d, false), "pre-identity directory, a fresh authority", "held a lease block (N2)"));
   g_next = next;
-  {
-    Engine e(config(d, false));
-    e.start();
-    e.stop();
-  }
-  CHECK_EQ(read_superblock(d)->lease_authority, kOtherId);
+  CHECK(start_refused(config(d, false), "pre-identity directory, above its use", "held a lease block (N2)"));
+  CHECK_EQ(read_superblock(d)->lease_authority, 0u);
   g_id = kId;
-  CHECK(start_refused(config(d, false), "pre-identity directory, after adopting", kNotDirs));
   rm(d);
 
   // Promotion: a standby whose directory holds kId, or whose configuration
@@ -1115,8 +1110,9 @@ void pair() {
     rm(sd);
   }
   // A primary's directory from before role files and identities (role and
-  // superblock authority gone): adopted by the operator, it starts; the same
-  // directory role-tracked but with its role file lost does not (no evidence).
+  // superblock authority gone) that took blocks: refused even when the
+  // operator adopts it (N2); the same directory role-tracked but with its
+  // role file lost is refused as a possible standby's (no evidence).
   for (const bool tracked : {false, true}) {
     const std::string d = tmp();
     { Engine e(config(d, true)); e.start(); good(e); e.stop(); }
@@ -1133,11 +1129,7 @@ void pair() {
     if (tracked) {
       CHECK(start_refused(c, "role-tracked, role lost, no evidence", "never verified"));
     } else {
-      Engine e(c);
-      e.start();
-      good(e);
-      e.stop();
-      std::printf("  a legacy primary's directory, adopted: starts\n");
+      CHECK(start_refused(c, "a legacy primary's directory that took blocks, adopted", "held a lease block (N2)"));
     }
     rm(d);
   }
@@ -2021,6 +2013,93 @@ void n1() {
               "supplied UUID with placement callbacks or without; the map's UUID and an existing directory's "
               "start; a standby takes a supplied UUID\n");
 }
+// N2 (docs/AFR_SPACE_LINEAGE.md section 4): a directory with no authority on record takes its
+// first one only if it never held a block; anything else is refused before anything is written
+// or asked, on every start.
+const char* kN2 = "held a lease block (N2)";
+void forget_authority(const std::string& d, u64 lease_hi, u64 next_lease) {
+  Superblock sb = *read_superblock(d);
+  sb.lease_authority = 0;
+  sb.lease_lo = lease_hi ? sb.lease_lo : 0;
+  sb.lease_hi = lease_hi;
+  sb.next_lease = next_lease;
+  ++sb.generation;
+  write_superblock(d, sb);
+}
+void n2() {
+  const auto refused_twice = [](const std::string& d, const char* what) {
+    g_id = kOtherId;
+    CHECK(refused_untouched(config(d, false), what, kN2));
+    CHECK(refused_untouched(config(d, false), what, kN2));
+    g_id = kId;
+    rm(d);
+  };
+  const auto block_dir = [](bool checkpoint, int creates = 8) {
+    const std::string d = tmp();
+    Engine e(config(d, true));
+    e.start();
+    for (int k = 0; k < creates; ++k) (void)good(e, static_cast<u16>(k % kShards));
+    if (checkpoint) (void)e.checkpoint();
+    e.stop();
+    return d;
+  };
+  // N-4: the record lost, the block still on record (no IDs minted from it; the counter low).
+  std::string d = block_dir(false, 0);
+  forget_authority(d, read_superblock(d)->lease_hi, 1);
+  refused_twice(d, "N-4 record 0, lease_hi set");
+  // N-4: no block on record, the counter above 2^32 (a standby's checkpoint, outside N2's founders).
+  d = block_dir(false, 0);
+  forget_authority(d, 0, read_superblock(d)->next_lease);
+  refused_twice(d, "N-4 record 0, next_lease above 2^32");
+  // N-11: the adoption write lost: nothing on record, the block's IDs in the WAL, or in the checkpoint.
+  d = block_dir(false);
+  forget_authority(d, 0, 1);
+  refused_twice(d, "N-11 block IDs in the WAL");
+  d = block_dir(true);
+  forget_authority(d, 0, 1);
+  refused_twice(d, "N-11 block IDs in the checkpoint");
+  // Only in the checkpoint: restarted (a new segment) and checkpointed, the WAL that held them is gone.
+  d = block_dir(false);
+  {
+    Engine e(config(d, false));
+    e.start();
+    CHECK(e.checkpoint().segments_deleted > 0);
+    e.stop();
+  }
+  forget_authority(d, 0, 1);
+  refused_twice(d, "N-11 block IDs only in the checkpoint");
+  // One ID, at the block's first lease (2^32 exactly).
+  const u64 saved = g_next;
+  g_next = kFirstBlockLease;
+  d = block_dir(false, 1);
+  g_next = saved;
+  forget_authority(d, 0, 1);
+  refused_twice(d, "N-11 one ID at lease 2^32");
+  // Outside N2: the same directory as a standby (its primary's handshake decides, P2), and
+  // without lease blocks (it minted from them: refused as before).
+  d = block_dir(false);
+  forget_authority(d, 0, read_superblock(d)->next_lease);
+  { Engine e(standby(d, false, free_ports(20000, 30000, kShards), false)); e.start(); e.stop(); }
+  CHECK(start_refused(config(d, false, false), "N-4 directory without lease blocks", "minted from lease blocks"));
+  rm(d);
+  // A founder whose first start recorded nothing (record 0, no block, no data): adopts.
+  d = block_dir(false, 0);
+  forget_authority(d, 0, 1);
+  g_id = kOtherId;
+  { Engine e(config(d, false)); e.start(); (void)good(e); e.stop(); }
+  CHECK_EQ(read_superblock(d)->lease_authority, kOtherId);
+  g_id = kId;
+  rm(d);
+  // P1: a new primary adopts; restarted, it keeps its authority.
+  d = tmp();
+  { Engine e(config(d, true)); e.start(); (void)good(e); e.stop(); }
+  CHECK_EQ(read_superblock(d)->lease_authority, kId);
+  { Engine e(config(d, false)); e.start(); (void)good(e); e.stop(); }
+  rm(d);
+  std::printf("N2: a directory with no authority on record that held a block (lease_hi, a counter above 2^32, "
+              "block IDs in its WAL or checkpoint) is refused untouched, twice, and starts as a standby; a new "
+              "primary, and a founder that recorded nothing, adopt\n");
+}
 int main(int argc, char** argv) {
   register_type();
   const std::string only = argc > 1 ? argv[1] : "";
@@ -2038,6 +2117,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "admission") admission();
   if (only.empty() || only == "admission2") admission2();
   if (only.empty() || only == "n1") n1();
+  if (only.empty() || only == "n2") n2();
   std::printf("test_lease_authority: OK\n");
   return 0;
 }

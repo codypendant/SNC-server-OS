@@ -459,9 +459,10 @@ Design [FACT-SRC]:
   only; nothing compares two static groups' IDs, and their slots cannot move.
 
 Migration rule (fail-closed):
-- A directory from before identities (`lease_authority` reads 0; it may hold blocks) adopts the ID of the first
-  authority whose block passes the existing below-used check, and refuses every other ID after that. A fresh
-  replacement authority starts at 2^32, below such a directory's blocks, so it is still refused.
+- A directory from before identities (`lease_authority` reads 0; it may hold blocks) adopted the ID of the first
+  authority whose block passed the existing below-used check. Since N2 (`docs/AFR_SPACE_LINEAGE.md` section 4,
+  cluster admission slice 4) one that held a block never adopts: it is refused and must be reseeded from a verified
+  peer.
 - Legacy witness state (`next N` with no ID) gets an ID at its next round: the same lineage, now named.
 - An old witness answers `BLOCK lo hi` without an ID: a new node retries until its wait runs out, then refuses
   ("no mint lease block").
