@@ -1069,7 +1069,7 @@ void test_promote() {
 // 6. Sync with no standby: durable acks wait for the timeout, then the
 // primary continues and reports itself degraded.
 void test_degrade(u32 idle_ms) {
-  std::string pd = primary_dir();
+  std::string pd = temp_dir("p");
   pid_t pid = ::fork();
   CHECK(pid >= 0);
   if (pid == 0) {
@@ -1088,7 +1088,15 @@ void test_degrade(u32 idle_ms) {
     create_accounts(eng, 64);
     double after = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     for (u16 s = 0; s < kShards; ++s) waits -= eng.stats(s).repl_waits;
-    if (waits != 0) _exit(11);  // and later ones do not
+    if (waits != 0) {  // and later ones do not
+      for (u16 s = 0; s < kShards; ++s) {
+        const ShardStats st = eng.stats(s);
+        std::fprintf(stderr, "degrade: shard %u repl_waits %llu degraded %d blocked %d live %d\n", s,
+                     (unsigned long long)st.repl_waits, (int)st.repl_degraded, (int)st.repl_blocked,
+                     (int)st.repl_live);
+      }
+      _exit(11);
+    }
     for (u16 s = 0; s < kShards; ++s) {
       if (!eng.stats(s).repl_degraded) _exit(12);
     }
@@ -1105,7 +1113,7 @@ void test_degrade(u32 idle_ms) {
 // 8. A gated sync primary (a witness decides) waits past the timeout until
 // allow_degrade(true).
 void test_gated() {
-  std::string pd = primary_dir();
+  std::string pd = temp_dir("p");
   pid_t pid = ::fork();
   CHECK(pid >= 0);
   if (pid == 0) {

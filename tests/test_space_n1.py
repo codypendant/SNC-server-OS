@@ -104,7 +104,7 @@ def main():
                               f"127.0.0.1:{j_repl}", "--seed-port", str(s_repl)] + la,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(p)
-        mine = next(m[1] for m in (re.search(r"^space uuid (\w+)", x) for x in p.stdout) if m)
+        mine = re.search(r"^space uuid (\w+)", wait_line(p, r"^space uuid "))[1]
         wait_port(p_adm)
         j = subprocess.Popen([se.SERVER] + base + ["--data-dir", f"{work}/j", "--space-uuid", mine,
                              "--rejoin", f"{j_repl},127.0.0.1:{p_adm},127.0.0.1:{s_repl}"] + la,

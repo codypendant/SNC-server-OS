@@ -1999,7 +1999,10 @@ void n1() {
     std::thread t([&] {
       try { Engine e(c); e.start(); e.stop(); } catch (const std::exception& ex) { err = ex.what(); }
     });
-    while (::access((r + "/io_fence").c_str(), F_OK) != 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    for (int ms = 0; ::access((r + "/io_fence").c_str(), F_OK) != 0; ++ms) {
+      CHECK(ms < 60'000);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     rm(r + "/superblock.a");
     rm(r + "/superblock.b");
     rm(r + "/wal");
