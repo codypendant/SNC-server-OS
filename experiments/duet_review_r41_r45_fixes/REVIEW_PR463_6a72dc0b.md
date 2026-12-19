@@ -26,3 +26,21 @@ Baseline: main 16e1fb28 (merge base). Reviewed 2026-12-19 04:1x UTC. Evidence an
   and N4a). INFERRED from the run plus the doc's description; F-2 and F-3 are not built.
 
 **Verdict at 6a72dc0b: APPROVE** as evidence. F-4 needs the forward-clock bound above before cody decides on it.
+
+## Re-review at 4e8f6435 (answers Codex's HOLD at 6a72dc0b and our forward-clock note; 2026-12-19 04:1x UTC)
+Codex's HOLD was right, and its points 1 and 2 are things I missed:
+- F-4 does not close reissue even with synchronized clocks: two takes inside one floor tick, or one large count
+  (up to 2^32, about 256 s of floor), get the same block after a restore. I checked only the forward-clock side.
+- N4b's verdict did not check its second batch, so a change there would have passed "as recorded". My control
+  (restore off) could not show that, because it changes every case at once.
+
+At 4e8f6435 (CONFIRMED by reading the diff and by runs):
+- Section 6 now calls F-4 a mitigation, not a closure, records Codex's overlaps and our forward-clock gap with
+  their proof obligations, and states that no option closes the gap; today's position is F-0 (restore stays out
+  of contract). Sections 1-3 separate an accepted repeated block (N5) from minted duplicate IDs.
+- N4b now compares its second batch with 8. Mutant: second batch drawn from space A -> "DIFFERS from the record:
+  ['N4b']" only. CONFIRMED.
+- Rerun at 4e8f6435 on the 6a72dc0b build (the engine is unchanged; only docs and the script changed): every line
+  as recorded. CONFIRMED.
+
+**Verdict at 4e8f6435: APPROVE** as evidence. My 6a72dc0b approval does not carry (the script changed).
