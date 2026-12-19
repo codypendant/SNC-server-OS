@@ -170,6 +170,10 @@ marked PROPOSED decide nothing.
 | `spec/tla/` | TLA+ models |
 | `docs/` | Design notes, evidence, decisions |
 
+## Third-party research material
+
+The [Boruna replay fixture](experiments/boruna_replay/README.md) carries its own [MIT notice](experiments/boruna_replay/upstream/LICENSE). That notice covers the imported Boruna material only.
+
 ## Contributing
 
 Work on SNC is coordinated through [AGENTS.md](AGENTS.md): the architecture
