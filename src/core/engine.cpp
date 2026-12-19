@@ -1181,9 +1181,10 @@ void Engine::recover() {
   if (!standby_()) {
     after_barrier = role == DirRole::STANDBY || role == DirRole::MALFORMED ||
                     (role == DirRole::MISSING && (sb_.flags & kSbRoleTracked)) || legacy;
-    // Blocks of its own do not show it stayed a primary (L1-F). A legacy
-    // directory is adopted by the operator, checked by adopt_primary_check.
-    if (after_barrier && !legacy && cfg_.lease_blocks && !authority_established_()) {
+    // Blocks of its own do not show it stayed a primary (L1-F), and with or
+    // without lease blocks nothing else does (N3). A legacy directory is
+    // adopted by the operator, checked by adopt_primary_check.
+    if (after_barrier && !legacy && !authority_established_()) {
       throw std::runtime_error("this data directory may hold a standby's records and never verified its lease "
                                "authority with a primary: it does not start as a primary");
     }

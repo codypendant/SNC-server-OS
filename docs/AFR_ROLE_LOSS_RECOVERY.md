@@ -31,7 +31,8 @@ writes or removes files to model; the engine is unchanged.
 
 A start as a primary goes through the barrier path when the role is `standby`, malformed, or missing in a
 role-tracked directory (`engine.cpp:1099`). With lease blocks configured, that path also needs the verified
-authority record `DIR/lease_authority` (`engine.cpp:1103`, L1-F). The record is written in two places only:
+authority record `DIR/lease_authority` (`engine.cpp:1103`, L1-F); since N3 (`docs/AFR_SPACE_LINEAGE.md` 4, cluster
+admission slice 5) it needs it without lease blocks too. The record is written in two places only:
 
 - a standby, when it first accepts a primary's `Hello` (`replication.cpp:729`);
 - a seed, before the seeded superblock (`docs/AFR_LEASE_REUSE.md` 7.9).
