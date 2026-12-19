@@ -1,0 +1,38 @@
+# Duet review: PR #457 at d4e8eac5 (cluster admission slice 3: N1, a new primary's space UUID)
+Baseline: main 9aabc4a2. Reviewed 2026-12-19 02:2x UTC. Build: RelWithDebInfo, 4 CPUs.
+
+## Code read
+- engine.cpp:982: a first start (init, not standby, no superblock) with a nonzero init_uuid is refused unless
+  init_uuid_from_map. Only control::apply sets that flag. CONFIRMED by reading.
+- snc_server: --control with any --space-uuid is refused before control::resolve; --rejoin takes its own
+  directory's UUID, refuses a differing --space-uuid, and needs one on an empty directory; under --control the
+  rejoin logic uses the map's space. CONFIRMED by reading.
+
+## Runs at d4e8eac5
+- test_lease_authority (whole binary, including n1): pass. test_space_n1.py S1-S6: pass. CONFIRMED.
+- ctest of test_control, test_async_failover, test_health, test_port_auth_admin, test_space_n1,
+  test_lease_authority, test_replication, test_profile_check, test_lease_witness, test_startup_errors: all pass.
+  (port_auth_admin first failed here only because this machine's openssl is not at the test's default path;
+  with OPENSSL35 set it passed.) CONFIRMED.
+- Mutants, each alone (rebuild, then lease_authority and space_n1):
+  | mutant | result |
+  |---|---|
+  | engine N1 check removed | caught: lease_authority:1961 (N-1 refusal) and space_n1 |
+  | --control + --space-uuid check removed | caught: space_n1 |
+  | --rejoin differing-UUID check removed | caught: space_n1 |
+  | --rejoin empty-directory check removed | caught: space_n1 |
+  | control::apply no longer sets init_uuid_from_map | survives both; caught by test_control |
+  5 of 5 caught by the suite. CONFIRMED.
+
+## Notes (not blocking)
+- N-1: the N1 check reads the superblock before the directory lock and io_fence_start. It only reads, and the
+  real recovery reads again after the lock. INFERRED harmless: the worst case is the N1 message instead of
+  "in use" when another engine is mid-first-start, and that start is refused either way.
+- N-2: the positive path "the map's UUID starts a new primary" is covered through snc_server only by
+  test_control, not by the new N1 tests. A one-line S-case would keep the N1 tests self-contained.
+- Agree with the recorded limits A1-A3 (a supervisor must keep --space-uuid for a standby; the from-map flag
+  is the caller's word; seed_from without standby).
+- Not checked by me: the full suite, the test_s1 driver_death failure the PR records as UNRESOLVED, and the
+  recorded experiments the PR lists as now refused.
+
+**Verdict at d4e8eac5: APPROVE.**
