@@ -2099,9 +2099,9 @@ void n2() {
   CHECK(reclaimed);
   forget_authority(d, 0, 1);
   refused_twice(d, "N-11 a deleted ID, only in a covered segment");
-  // The only evidence in the oldest surviving segment, with newer ones after it: a counter-minted
-  // object X (its segment then removed, as a reclaimed prefix), one block ID, then deposits to X
-  // until its stream rolls to a newer segment holding X's records alone.
+  // The only evidence in the oldest surviving segment, with newer ones after it, and none in the
+  // checkpoint: a counter-minted object X, a checkpoint that covers it (X's segment reclaimed), one
+  // block ID, then deposits to X until its stream rolls to a newer segment holding X's records alone.
   d = tmp();
   {
     Engine e(config(d, true, false));
@@ -2111,22 +2111,20 @@ void n2() {
     forget_authority(d, 0, 1);
     Engine f(config(d, false));
     f.start();
+    CHECK(f.checkpoint().segments_deleted > 0);
     (void)good(f, 0);
-    const std::size_t held_in = list_segments(d, 0).size();
-    CHECK_EQ(held_in, 2u);  // X's segment, then the block ID's
+    const std::vector<u64> held_in = list_segments(d, 0);
     AmountArgs a{1, 0};
-    for (int n = 0; list_segments(d, 0).size() == held_in; ++n) {
+    for (int n = 0; list_segments(d, 0).size() == held_in.size(); ++n) {
       CHECK(n < 1000000);
       CHECK_EQ(one(f, 0, [&](Completion c, void* ctx) { execute(x, kOpDeposit, ByteView(&a, sizeof a), {}, c, ctx); })
                    .r.status,
                Status::OK);
     }
     f.stop();
-  }
-  {
-    const std::vector<u64> segs = list_segments(d, 0);
-    CHECK(segs.size() >= 3 && segs[0] == 1);
-    CHECK_EQ(::unlink(segment_path(d, 0, segs[0]).c_str()), 0);
+    std::printf("  segments with the block ID %zu (first %llu), after the deposits %zu\n", held_in.size(),
+                static_cast<unsigned long long>(held_in.front()), list_segments(d, 0).size());
+    CHECK(held_in.size() == 1 && held_in.front() > 1 && list_segments(d, 0).front() == held_in.front());
   }
   forget_authority(d, 0, 1);
   refused_twice(d, "N-11 block ID only in an older segment");
