@@ -1,5 +1,10 @@
 # Decision evidence experiment (DE-1): preregistration
 
+> **PARKED (cody, 2026-12-19 01:35 UTC).** Not scheduled; no stage is authorized. cody: "Is there anything in this
+> that's going to solve a current engineering problem that we're facing? If not, I think I'd rather just continue with
+> what we're doing and just leave this as something for in the near future to look at." It solves no current
+> engineering problem, so it is kept as a reviewed record for later. Section 10's decisions are not being asked.
+
 **Revision 1 · PROPOSED · 2026-12-19 · docs only.** This plan authorizes nothing. Building the harness or either arm,
 adding an SNC application type, fetching Boruna, and every run each need cody's separate go after he has read it
 (section 10). No result of any kind exists yet. Every statement about outcomes below is a prediction.
