@@ -59,3 +59,16 @@ Runs at 45a3e359:
 - Not checked: the S6 failed-seed probe Fable describes; the full suite.
 
 **Verdict at 45a3e359: APPROVE.** My approval at d4e8eac5 does not carry (source changed).
+
+## Re-review at 4426d397 (2026-12-19 03:1x UTC)
+- Tests only; no engine or snc_server change since 45a3e359. CONFIRMED (diff: 3 test files).
+- test_degrade and test_gated are back on a fresh directory, identical to main's setup (no diff against main
+  in those functions). On exit 11 the child now prints per-shard repl_waits/degraded/blocked/live; the assertion
+  is unchanged. The io_fence wait in n1 has a 60 s bound; S6's first UUID read uses the bounded wait_line.
+  CONFIRMED by reading.
+- Runs: test_lease_authority OK; test_space_n1 ok; test_replication and test_replication_tls 3 of 3 each. CONFIRMED.
+- The test_replication_tls exit-11 failure at 45a3e359 stays UNRESOLVED; I did not reproduce it. With the
+  setup reverted, this PR no longer touches that test's setup. That it was not this PR's change is INFERRED.
+- CI at 4426d397 was still running when checked.
+
+**Verdict at 4426d397: APPROVE.** Merge still needs green CI per the queue rules.
