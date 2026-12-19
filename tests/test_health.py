@@ -108,10 +108,10 @@ class Proc:
         for line in self.p.stdout:
             self.lines.append(line.rstrip())
 
-    def wait_for(self, pattern, timeout):
+    def wait_for(self, pattern, timeout, since=0):
         t_end = time.time() + timeout
         while time.time() < t_end:
-            for l in list(self.lines):
+            for l in list(self.lines)[since:]:
                 if re.search(pattern, l):
                     return l
             time.sleep(0.01)
@@ -356,7 +356,7 @@ class Pair:
             node_adm[blind] = [b + 98, b + 99]
         # Names for TLS mode (tests/tls_suite.sh); plaintext ignores them, builds before it refuse them.
         nm = ("pair-0@", "pair-1@") if node_bin is None and witness_bins is None else ("", "")
-        common = ["--space-uuid", UUID, "--objects", objects, "--shards", "2", "--debug-admin",
+        common = ["--objects", objects, "--shards", "2", "--debug-admin",
                   "--replica-timeout-ms", "500"] + list(extra)
         self.args = [
             ["--cpus", "0,1", "--port", str(self.cli[0]), "--data-dir", f"{self.work}/n0", "--admin-port",
@@ -387,11 +387,18 @@ class Pair:
                     f"-- w{i} (exit {x.p.poll()})\n" + x.text() for i, x in enumerate(self.w)), flush=True)
                 raise
             self.args = [a + la for a in self.args]
+        # Node 0 founds the space (its first start, without --rejoin) and takes
+        # its mint lease block from the witnesses; node 1 joins with its UUID (N1).
+        first = self.args[0][:]
+        i = first.index("--rejoin")
+        del first[i:i + 2]
+        self.nodes[0] = Proc([node_bin] + first)
+        assert wait_port(self.adm[0], proc=self.nodes[0]), "node 0 did not start\n" + self.nodes[0].text()
+        self.uuid = fields(ask(self.adm[0], "HEALTH", 3)[0]).get("uuid")
+        assert self.uuid, "node 0 reported no space\n" + self.nodes[0].text()
+        self.args[1] += ["--space-uuid", self.uuid]
         self.nodes[1] = Proc([node_bin, "--standby", str(b + 20)] + self.args[1])
         assert wait_port(self.adm[1], proc=self.nodes[1]), "node 1 did not start\n" + self.nodes[1].text()
-        # Node 0 takes its mint lease block from the witnesses as it starts.
-        self.nodes[0] = Proc([node_bin] + self.args[0])
-        assert wait_port(self.adm[0], proc=self.nodes[0]), "node 0 did not start\n" + self.nodes[0].text()
         for i, w in enumerate(self.w):
             if i == blind:
                 continue

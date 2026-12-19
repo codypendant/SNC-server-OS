@@ -32,6 +32,7 @@ Prints facts only; exits 0 whatever it finds. Usage: standby_divergence.py BUILD
 """
 import glob
 import os
+import re
 import shutil
 import signal
 import struct
@@ -47,7 +48,6 @@ import witness_state  # noqa: E402
 
 BUILD = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "build")
 af.BUILD = BUILD
-UUID = "c3" * 16
 GROUP_NEXT = 1
 TYPES = {1: "CREATE", 2: "UPDATE", 3: "DELETE"}
 
@@ -168,7 +168,7 @@ def run(variant):
     print(f"=== variant {variant} ===")
     work = tempfile.mkdtemp(prefix="snc-r33-")
     p_cli, p_adm, s_cli, s_adm, r_s, r_p, lport = af.free_ports(7)
-    common = ["--space-uuid", UUID, "--objects", "4096", "--shards", "1", "--leases", f"127.0.0.1:{lport}"]
+    common = ["--objects", "4096", "--shards", "1", "--leases", f"127.0.0.1:{lport}"]
     pdir, sdir = f"{work}/p", f"{work}/s"
     procs = []
 
@@ -190,8 +190,9 @@ def run(variant):
         procs.append(af.Proc(witness_state.lease_authority(BUILD, str(lport), f"{work}/lease")))
         assert af.wait_port(lport)
         common += ["--lease-authority", witness_state.authority_id(BUILD, lport)]
-        S = start(s_args, s_adm)
         P = start(p_args, p_adm)
+        s_args += ["--space-uuid", re.search(r"uuid=(\w+)", af.ask(p_adm, "HEALTH") or "")[1]]  # N1
+        S = start(s_args, s_adm)
         args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
         st_a, _, a, _ = fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)
         st_b, _, b, _ = fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)

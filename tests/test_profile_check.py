@@ -87,7 +87,7 @@ def valid_b():
     g.server(b_standby())
     g.server(b_primary())
     # A restart of the same directory with the same shards, and a rejoin.
-    g.server(b_primary(extra=["--rejoin", "21170,h2:21180,h2:21190", "--seed-port", 21190, "--space-uuid", "ab" * 16]))
+    g.server(b_primary(extra=["--rejoin", "21170,h2:21180,h2:21190", "--seed-port", 21190]))
     assert g.report()["deviations_made"] == [], g.report()
 
 

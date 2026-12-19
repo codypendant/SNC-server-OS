@@ -1,6 +1,8 @@
 // Mint leases come only from the lease authority (docs/AFR_LEASE_REUSE.md 7.4, I-1..I-4).
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <signal.h>
 #include <sys/prctl.h>
@@ -71,10 +73,18 @@ Engine::Config config(const std::string& dir, bool init, bool blocks = true) {
   c.expected_objects = 4096;
   c.data_dir = dir;
   c.init = init;
-  c.init_uuid = kUuid;
   c.wal_segment_bytes = 1u << 20;
   if (blocks) c.lease_blocks = authority;
   return c;
+}
+
+// The space a new standby joins: a primary's generated one once the test has founded it (N1).
+Uuid g_space = kUuid;
+
+Uuid space_of(const std::string& d) {
+  Uuid u;
+  std::memcpy(u.data(), read_superblock(d)->space_uuid, 16);
+  return u;
 }
 
 std::string tmp() {
@@ -324,6 +334,7 @@ Engine::Config standby(const std::string& d, bool init, u16 port, bool met = tru
   Engine::Config c = config(d, init);
   c.standby = true;
   c.standby_host = "127.0.0.1";
+  c.init_uuid = g_space;
   c.replica_port = port;
   c.lease_authority = kId;
   if (init && met) {
@@ -389,15 +400,10 @@ void promotion_in_block() {
   const std::string sd = tmp(), pd = tmp();
   const u16 port = free_ports(20000, 30000, 1);
   const u64 primary_block = kFirstBlockLease + (u64{1} << 30);
-  // This directory once held a block of its own, below the primary's.
-  { Engine s(standby(sd, true, port)); s.start(); s.stop(); }
-  Superblock sb = *read_superblock(sd);
-  sb.lease_lo = kFirstBlockLease;
-  sb.lease_hi = kFirstBlockLease + 65536;
-  ++sb.generation;
-  write_superblock(sd, sb);
-  Engine s(standby(sd, false, port));
-  s.start();
+  // The primary founds its space and waits; then this directory, which once
+  // held a block of its own below the primary's, joins it.
+  int ready[2], go[2];
+  CHECK(::pipe(ready) == 0 && ::pipe(go) == 0);
   std::fflush(stdout);
   const pid_t child = ::fork();
   CHECK(child >= 0);
@@ -415,13 +421,29 @@ void promotion_in_block() {
     };
     Engine p(c);
     p.start();
+    (void)!::write(ready[1], "r", 1);
+    char b;
+    (void)!::read(go[0], &b, 1);
     for (int k = 0; k < 8; ++k) good(p, static_cast<u16>(k % kShards));
     p.stop();
     _exit(0);
   }
+  char b;
+  CHECK_EQ(::read(ready[0], &b, 1), 1);
+  g_space = space_of(pd);
+  { Engine s(standby(sd, true, port)); s.start(); s.stop(); }
+  Superblock sb = *read_superblock(sd);
+  sb.lease_lo = kFirstBlockLease;
+  sb.lease_hi = kFirstBlockLease + 65536;
+  ++sb.generation;
+  write_superblock(sd, sb);
+  Engine s(standby(sd, false, port));
+  s.start();
+  CHECK_EQ(::write(go[1], "g", 1), 1);
   int st = 0;
   CHECK_EQ(::waitpid(child, &st, 0), child);
   CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+  for (int fd : {ready[0], ready[1], go[0], go[1]}) ::close(fd);
   g_next = primary_block;
   bool refused = false;
   try {
@@ -700,7 +722,9 @@ struct Primary {
 // A primary in a child process on authority `id`: async to `port`, serving
 // seeds on `seed` (0: none), `creates` acknowledged creates, then it runs
 // until killed (keep) or stops.
-Primary start_primary(const std::string& pd, bool init, u64 id, u16 port, u16 seed, int creates, bool keep) {
+// space: a directory of that space created as before N1 (P8), for RL-B states N1 now refuses at creation.
+Primary start_primary(const std::string& pd, bool init, u64 id, u16 port, u16 seed, int creates, bool keep,
+                      const Uuid& space = {}) {
   std::fflush(stdout);
   int fds[2];
   CHECK(::pipe(fds) == 0);
@@ -711,6 +735,8 @@ Primary start_primary(const std::string& pd, bool init, u64 id, u16 port, u16 se
     ::close(fds[0]);
     g_id = id;
     Engine::Config c = config(pd, init);
+    c.init_uuid = space;
+    c.init_uuid_from_map = space != Uuid{};
     c.lease_authority = id;
     c.replica_host = "127.0.0.1";
     c.replica_port = port;
@@ -810,6 +836,7 @@ void pair() {
   const std::set<ObjectID> acked = acked_by(p);
   end(p, false);
   CHECK_EQ(acked.size(), u64{8});
+  g_space = space_of(pd);
   for (const u64 named : {u64{0}, kOtherId, kId}) {
     const std::string sd = tmp();
     g_id = named == 0 ? kOtherId : named;
@@ -1120,7 +1147,14 @@ void pair() {
   for (const bool gone : {false, true}) {
     const std::string sd = tmp();
     g_id = kOtherId;
-    { Engine e(config(sd, true)); e.start(); e.stop(); }
+    {
+      Engine::Config c = config(sd, true);
+      c.init_uuid = space_of(pd);  // pd's space, created on B as before N1 (P8): RL-B
+      c.init_uuid_from_map = true;
+      Engine e(c);
+      e.start();
+      e.stop();
+    }
     CHECK_EQ(read_superblock(sd)->lease_authority, kOtherId);
     g_id = kId;
     const u64 a_next = g_next;
@@ -1180,6 +1214,7 @@ Engine::Config standby_of(const std::string& d, bool init, u16 port, u64 named) 
   Engine::Config c = config(d, init);
   c.standby = true;
   c.standby_host = "127.0.0.1";
+  c.init_uuid = g_space;
   c.replica_port = port;
   c.lease_authority = named;
   return c;
@@ -1188,19 +1223,21 @@ Engine::Config standby_of(const std::string& d, bool init, u16 port, u64 named) 
 // the IDs of `creates` acknowledged creates.
 std::set<ObjectID> primary_met_standby(const std::string& p, const std::string& sb, int creates = 0) {
   const u16 port = free_ports(30000, 34000, kShards);
-  Engine s(standby_of(sb, true, port, kOtherId));
-  s.start();
   Primary b = start_primary(p, true, kOtherId, port, 0, creates, true);
   const std::set<ObjectID> acked = acked_by(b);
   CHECK_EQ(acked.size(), static_cast<u64>(creates));
+  g_space = space_of(p);
+  Engine s(standby_of(sb, true, port, kOtherId));
+  s.start();
   CHECK(wait_verified(sb));
   CHECK(wait_verified(p));
   end(b, true);
   s.stop();
   return acked;
 }
-std::set<ObjectID> primary_on_a(const std::string& pa) {
-  Primary q = start_primary(pa, true, kId, free_ports(34000, 38000, kShards), 0, 8, false);
+// pa: a primary on A of p's space (RL-B, as created before N1).
+std::set<ObjectID> primary_on_a(const std::string& pa, const std::string& p) {
+  Primary q = start_primary(pa, true, kId, free_ports(34000, 38000, kShards), 0, 8, false, space_of(p));
   const std::set<ObjectID> acked = acked_by(q);
   end(q, false);
   CHECK_EQ(acked.size(), u64{8});
@@ -1272,7 +1309,7 @@ void role_loss() {
     const std::string p = tmp(), sb = tmp(), pa = tmp();
     primary_met_standby(p, sb);
     const u64 a_next = g_next;
-    const std::set<ObjectID> acked = primary_on_a(pa);
+    const std::set<ObjectID> acked = primary_on_a(pa, p);
     standby_toward_a(p, pa);
     lose_role(p, l);
     std::printf("  T1 RL-A, role %s:\n", loss_name(l));
@@ -1428,7 +1465,7 @@ void role_loss() {
   {
     const std::string p = tmp(), sb = tmp(), pa = tmp();
     primary_met_standby(p, sb, 8);
-    (void)primary_on_a(pa);
+    (void)primary_on_a(pa, p);
     const auto untouched = [](const std::string& d, const Sbs& before, bool record) {
       CHECK(slurp(d + "/role") == "primary\n");
       CHECK_EQ(verified(d), record);
@@ -1470,7 +1507,7 @@ void role_loss() {
   {
     const std::string p = tmp(), sb = tmp(), pa = tmp();
     primary_met_standby(p, sb, 8);
-    (void)primary_on_a(pa);
+    (void)primary_on_a(pa, p);
     const u16 port = free_ports(20000, 30000, kShards);
     const int blocker = repl::listen_on("127.0.0.1", port);
     CHECK(blocker >= 0);
@@ -1766,6 +1803,7 @@ void admission2() {
         (void)e.checkpoint();
         Engine::Config f = standby(seeded + "/s", false, port, false);
         f.seed_from = "127.0.0.1:" + std::to_string(src.seed_port);
+        f.init_uuid = space_of(d);
         Engine s2(f);
         s2.start();
         CHECK(both_valid(f.data_dir));
@@ -1885,6 +1923,104 @@ void admission2() {
   std::printf("admission2: a first block needs both superblock copies; new directories write both\n");
 }
 
+// N1 (docs/AFR_SPACE_LINEAGE.md section 4): a new primary's space UUID is generated, or the
+// placement map's; any other is refused before anything is written.
+const char* kN1 = "never supplied (N1)";
+bool n1_refused(const Engine::Config& c, const char* what, const std::set<ObjectID>& acked = {}) {
+  const auto before = files(c.data_dir);
+  g_calls = 0;
+  try {
+    Engine e(c);
+    e.start();
+    int again = 0;
+    for (int k = 0; k < 8; ++k) again += static_cast<int>(acked.count(good(e, static_cast<u16>(k % kShards))));
+    std::printf("  %s: started, %d of 8 new IDs reissued\n", what, again);
+    e.stop();
+    return false;
+  } catch (const std::exception& ex) {
+    std::printf("  refused (%s): %s\n", what, ex.what());
+    CHECK_EQ(g_calls, 0);
+    CHECK(files(c.data_dir) == before);
+    return std::string(ex.what()).find(kN1) != std::string::npos;
+  }
+}
+void n1() {
+  // N-1, RL-B at its root: B's primary created with A's space, on another authority that gives
+  // it A's blocks (two fresh authorities).
+  const std::string pa = tmp(), pb = tmp(), pm = tmp();
+  const u64 first = g_next;
+  std::set<ObjectID> acked;
+  {
+    Engine a(config(pa, true));
+    a.start();
+    for (int k = 0; k < 8; ++k) acked.insert(good(a, static_cast<u16>(k % kShards)));
+    a.stop();
+  }
+  Engine::Config b = config(pb, true);
+  b.init_uuid = space_of(pa);
+  g_id = kOtherId;
+  g_next = first;
+  CHECK(n1_refused(b, "N-1 B's new primary with A's space", acked));
+  g_id = kId;
+  g_next = std::max(g_next, first + (u64{1} << 24));
+  // N-3: an Engine whose UUID does not come from the map, with placement callbacks or without.
+  const Uuid u{7, 7, 7, 7};
+  Engine::Config m = config(pm, true);
+  m.init_uuid = u;
+  m.placement_sync = [](Placement&) { return false; };
+  CHECK(n1_refused(m, "N-3 placement_sync, a UUID not from the map"));
+  m.placement_sync = nullptr;
+  CHECK(n1_refused(m, "N-3 a supplied UUID, no map"));
+  // From the map: created with it (P5). P8: a directory created with a supplied UUID (as before
+  // N1) restarts with the same command line.
+  m.init_uuid_from_map = true;
+  { Engine e(m); e.start(); (void)good(e); e.stop(); }
+  CHECK(space_of(pm) == u);
+  m.init_uuid_from_map = false;
+  { Engine e(m); e.start(); (void)good(e); e.stop(); }
+  CHECK(space_of(pm) == u);
+  // The superblock read before the lock and the one that creates the space disagree: present
+  // at the first, gone at the second. The start is held on a locked WAL file (AFR-R-49 walk)
+  // until the directory is emptied.
+  {
+    const std::string r = tmp();
+    { Engine e(config(r, true)); e.start(); e.stop(); }
+    rm(r + "/wal");
+    rm(r + "/ckpt");
+    rm(r + "/io_fence");
+    std::filesystem::create_directories(r + "/wal/s000");
+    put(r + "/wal/s000/0000000000000000.wal", "");
+    const int held = ::open((r + "/wal/s000/0000000000000000.wal").c_str(), O_RDONLY | O_CLOEXEC);
+    CHECK(held >= 0 && ::flock(held, LOCK_EX) == 0);
+    Engine::Config c = config(r, true);
+    c.init_uuid = u;
+    c.io_fence_adopt = true;
+    std::string err = "started";
+    std::thread t([&] {
+      try { Engine e(c); e.start(); e.stop(); } catch (const std::exception& ex) { err = ex.what(); }
+    });
+    for (int ms = 0; ::access((r + "/io_fence").c_str(), F_OK) != 0; ++ms) {
+      CHECK(ms < 60'000);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    rm(r + "/superblock.a");
+    rm(r + "/superblock.b");
+    rm(r + "/wal");
+    ::close(held);
+    t.join();
+    std::printf("  superblock gone after the first read: %s\n", err.c_str());
+    CHECK(err.find(kN1) != std::string::npos);
+    CHECK(!read_superblock(r));
+    rm(r);
+  }
+  // A standby takes a supplied UUID (E3).
+  const std::string sd = tmp();
+  { Engine e(standby(sd, true, free_ports(20000, 30000, kShards), false)); e.start(); e.stop(); }
+  for (const auto& d : {pa, pb, pm, sd}) rm(d);
+  std::printf("N1: a new primary with another space's UUID refused untouched (RL-B root), so is one with a "
+              "supplied UUID with placement callbacks or without; the map's UUID and an existing directory's "
+              "start; a standby takes a supplied UUID\n");
+}
 int main(int argc, char** argv) {
   register_type();
   const std::string only = argc > 1 ? argv[1] : "";
@@ -1901,6 +2037,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "role_loss") role_loss();
   if (only.empty() || only == "admission") admission();
   if (only.empty() || only == "admission2") admission2();
+  if (only.empty() || only == "n1") n1();
   std::printf("test_lease_authority: OK\n");
   return 0;
 }

@@ -46,7 +46,6 @@ from ports import free_ports  # noqa: E402
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SERVER = os.path.join(BUILD, "snc_server")
 LINE = re.compile(r"^snc_server shards=(\d+) ports", re.M)
-UUID = "d3" * 16
 
 
 def run(args, cpus=None, want_line=True, timeout=30):
@@ -185,18 +184,18 @@ def main():
 
         # K7
         d = f"{work}/k7"
-        n, _ = run(["--shards", "3", "--objects", "1000", "--port", str(port), "--space-uuid", UUID,
+        n, _ = run(["--shards", "3", "--objects", "1000", "--port", str(port),
                     "--data-dir", d])
         assert n == 3
         before = listing(d)
-        member = ["--objects", "1000", "--port", str(port), "--space-uuid", UUID, "--data-dir", d, "--cluster",
+        member = ["--objects", "1000", "--port", str(port), "--data-dir", d, "--cluster",
                   f"127.0.0.1:{link2}:2", "--group", "0", "--member", "0", "--links-generation-min", "1"]
         refused(member, 1, "holds 3 shards, but its group has 2", "refusing to remap")
         assert listing(d) == before, f"K7: the refused start changed the directory\n{before}\n{listing(d)}"
         # As a standby too: refused before its role file is written.
         refused(member + ["--standby", str(sport), "--leases", "127.0.0.1:1", "--lease-authority", "1"], 1, "holds 3 shards, but its group has 2", "refusing to remap")
         assert listing(d) == before, f"K7: the refused standby start changed the directory\n{listing(d)}"
-        n, text = run(["--shards", "3", "--objects", "1000", "--port", str(port), "--space-uuid", UUID,
+        n, text = run(["--shards", "3", "--objects", "1000", "--port", str(port),
                        "--data-dir", d])
         assert n == 3 and "shard count changed" not in text, f"K7: directory was changed\n{text}"
         print("K7 a 3-shard directory as a 2-shard group's member (primary or standby): refused, every file's "

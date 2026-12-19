@@ -221,8 +221,6 @@ struct Net {
     }
     c.group_id = nd.spec.group;
     c.member = nd.spec.member;
-    // One space per group: members share its UUID (a standby's is its primary's).
-    c.init_uuid = Uuid{static_cast<u8>(0xB0 + nd.spec.group), 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
     for (u16 g = 0; g < members.size(); ++g) {
       ClusterGroup grp;
       grp.n_shards = shards.empty() ? 1 : shards[g];
@@ -257,6 +255,8 @@ struct Net {
       c.standby = true;
       c.standby_host = "127.0.0.1";
       c.replica_port = nd.repl_port;
+      const Node& primary = nodes[nd.spec.standby_of];
+      if (primary.eng) c.init_uuid = primary.eng->space_uuid();  // its primary's generated space (N1)
     }
     if (tweak) tweak(c, nd);
     return c;
@@ -272,12 +272,12 @@ struct Net {
     nd.eng = std::move(e);
   }
   void start_all() {
-    // Standbys first: their primaries connect to them.
-    for (u16 i = 0; i < nodes.size(); ++i) {
-      if (nodes[i].spec.standby_of >= 0) start(i);
-    }
+    // Primaries first: a standby takes its primary's space.
     for (u16 i = 0; i < nodes.size(); ++i) {
       if (nodes[i].spec.standby_of < 0) start(i);
+    }
+    for (u16 i = 0; i < nodes.size(); ++i) {
+      if (nodes[i].spec.standby_of >= 0) start(i);
     }
   }
   void stop(u16 i) {

@@ -897,12 +897,15 @@ u64 check_balances(const std::map<ObjectID, i64>& got, const std::vector<Xfer>& 
   c.expected_objects = 4096;
   c.data_dir = me.dir + "/m" + t;
   c.init = true;
-  c.init_uuid = Uuid{static_cast<u8>(0xA0 + me.group), 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
   c.wal_segment_bytes = 1u << 20;
   c.cluster = cluster(me.port_base, 2);
   c.group_id = static_cast<u16>(me.group);
   c.member = static_cast<u16>(me.member);
   if (standby) {
+    // Its primary's generated space (N1).
+    std::optional<Superblock> sb;
+    while (!(sb = read_superblock(me.dir + "/m" + tag(me.group, 0)))) ::usleep(10000);
+    std::memcpy(c.init_uuid.data(), sb->space_uuid, 16);
     c.standby = true;
     c.standby_host = "127.0.0.1";
     c.replica_port = repl_port(me.port_base, me.group);
@@ -1064,13 +1067,14 @@ void test_group_failover(bool live_fence) {
   const std::string dir = mkdtemp(tmpl);
   const u16 port_base = free_ports(26000, 32000, kNodes * 40);
   const ClusterMap map = ClusterMap::make(cluster(port_base, 2));
-  // pids[g][m]; standbys first, so every primary's first ack has one.
+  // pids[g][m]; primaries first (a standby takes its primary's space), then
+  // standbys; a primary's acks always wait for its standby.
   std::vector<std::vector<pid_t>> pids(kNodes, std::vector<pid_t>(2, -1));
+  for (u32 g = 0; g < kNodes; ++g) pids[g][0] = spawn_member({dir, g, 0, port_base, live_fence});
   for (u32 g = 0; g < kNodes; ++g) {
     pids[g][1] = spawn_member({dir, g, 1, port_base, live_fence});
     wait_for(dir + "/up." + tag(g, 1), 30);
   }
-  for (u32 g = 0; g < kNodes; ++g) pids[g][0] = spawn_member({dir, g, 0, port_base, live_fence});
 
   // Group 1's primary dies in the middle of its transfers, and of the
   // others' transfers to it.

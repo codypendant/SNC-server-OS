@@ -310,7 +310,7 @@ def s5_stale_synced(pr):
     res["halfway"] = catching_up(pr, res, 0.2)
     assert res["halfway"], res
     # The old term's SYNCED (what node 0 said at term 0), replayed.
-    res["stale_replies"] = [th.ask(p, f"SYNCED {th.UUID} 0", 3)[0] for p in pr.wit]
+    res["stale_replies"] = [th.ask(p, f"SYNCED {pr.uuid} 0", 3)[0] for p in pr.wit]
     res["refused"] = all(r and r.startswith("NO term 0 was replaced by 1") for r in res["stale_replies"])
     res["state_after"] = pr.state()
     pr.nodes[1].signal(signal.SIGKILL)

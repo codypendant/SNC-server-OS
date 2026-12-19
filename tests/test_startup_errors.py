@@ -43,7 +43,6 @@ from ports import free_ports  # noqa: E402
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SERVER = os.path.join(BUILD, "snc_server")
 LINE = re.compile(r"^snc_server shards=(\d+) ports", re.M)
-UUID = "d4" * 16
 
 
 def run(args, env=None, want_line=True, timeout=30):
@@ -150,7 +149,7 @@ def main():
 
         # E5
         d = f"{work}/data"
-        dir_args = base + ["--space-uuid", UUID, "--data-dir", d]
+        dir_args = base + ["--data-dir", d]
         n, _ = run(dir_args)
         assert n == 2
         before = listing(d)

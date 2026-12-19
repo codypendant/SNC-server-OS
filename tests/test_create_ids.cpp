@@ -24,7 +24,6 @@ using namespace snc::test;
 namespace {
 
 constexpr u16 kShards = 4;
-const Uuid kUuid = {7, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 
 CreateArgs account_args(i64 balance) {
   CreateArgs a{};
@@ -123,19 +122,26 @@ void fenced(bool near) {
   const u16 port = free_ports(20000, 32000, 1);
   char pt[] = "/tmp/snc-create-ids-p-XXXXXX", st[] = "/tmp/snc-create-ids-s-XXXXXX";
   const std::string pd = mkdtemp(pt), sd = mkdtemp(st);
+  Uuid space{};  // the primary's, generated (N1)
   auto config = [&](const std::string& dir) {
     Engine::Config c;
     c.runtime.n_shards = kShards;
     c.expected_objects = 4096;
     c.data_dir = dir;
     c.init = true;
-    c.init_uuid = kUuid;
+    c.init_uuid = space;
     c.wal_segment_bytes = 1u << 20;
     c.replica_port = port;
     c.lease_blocks = snc::test::lease_blocks;
     c.lease_authority = snc::test::kLeaseAuthority;
     return c;
   };
+  {
+    Engine e(config(pd));
+    e.start();
+    space = e.space_uuid();
+    e.stop();
+  }
   int ready[2];
   CHECK_EQ(::pipe(ready), 0);
   const pid_t standby = ::fork();

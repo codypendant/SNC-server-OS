@@ -30,6 +30,7 @@ index_lookup's semantics, checked on real snc_server processes.
 Usage: test_index_wire.py BUILD_DIR [durable|failover|serving|compat ...]
 """
 import os
+import re
 import signal
 import socket
 import struct
@@ -71,18 +72,20 @@ def account_args(email):
 def scenario_durable():
     work = tempfile.mkdtemp(prefix="snc-x1-")
     p_cli, s_cli, repl, p_adm, s_adm, leases = af.free_ports(6)
-    common = ["--space-uuid", "a1" * 16, "--objects", "10000", "--shards", "2", "--leases", f"127.0.0.1:{leases}"]
+    common = ["--objects", "10000", "--shards", "2", "--leases", f"127.0.0.1:{leases}"]
     procs = [af.Proc(witness_state.lease_authority(BUILD, leases, f"{work}/leases.state"))]
     common += ["--lease-authority", witness_state.authority_id(BUILD, leases)]
-    sb = af.Proc([f"{BUILD}/snc_server", "--port", str(s_cli), "--data-dir", f"{work}/s", "--admin-port", str(s_adm),
-                  "--standby", str(repl)] + common)
-    procs.append(sb)
     try:
-        assert af.wait_port(s_adm), sb.text()
         prim = af.Proc([f"{BUILD}/snc_server", "--port", str(p_cli), "--data-dir", f"{work}/p", "--admin-port",
                         str(p_adm), "--replica-of", f"127.0.0.1:{repl}", "--replica-timeout-ms", "0"] + common)
         procs.append(prim)
         assert af.wait_port(p_adm) and af.wait_port(p_cli), prim.text()
+        # The standby joins the space the primary founded (N1).
+        uuid = re.search(r"uuid=(\w+)", af.ask(p_adm, "HEALTH") or "").group(1)
+        sb = af.Proc([f"{BUILD}/snc_server", "--port", str(s_cli), "--data-dir", f"{work}/s", "--admin-port",
+                      str(s_adm), "--standby", str(repl), "--space-uuid", uuid] + common)
+        procs.append(sb)
+        assert af.wait_port(s_adm), sb.text()
         st, _, first, _ = fc.request(p_cli, CREATE, ACCOUNT, b"\0" * 16, account_args(b"z@x"))
         assert st == fc.OK, st
         st, ids = index(p_cli, b"z@x")
@@ -146,19 +149,21 @@ def scenario_durable():
 def scenario_failover():
     work = tempfile.mkdtemp(prefix="snc-x1f-")
     p_cli, s_cli, repl, p_adm, s_adm, leases = af.free_ports(6)
-    common = ["--space-uuid", "a2" * 16, "--objects", "10000", "--shards", "2", "--leases", f"127.0.0.1:{leases}"]
+    common = ["--objects", "10000", "--shards", "2", "--leases", f"127.0.0.1:{leases}"]
     procs = [af.Proc(witness_state.lease_authority(BUILD, leases, f"{work}/leases.state"))]
     common += ["--lease-authority", witness_state.authority_id(BUILD, leases)]
-    sb = af.Proc([f"{BUILD}/snc_server", "--port", str(s_cli), "--data-dir", f"{work}/s", "--admin-port", str(s_adm),
-                  "--standby", str(repl)] + common)
-    procs.append(sb)
     try:
-        assert af.wait_port(s_adm), sb.text()
         prim = af.Proc([f"{BUILD}/snc_server", "--port", str(p_cli), "--data-dir", f"{work}/p", "--admin-port",
                         str(p_adm), "--replica-of", f"127.0.0.1:{repl}", "--replica-timeout-ms", "0",
                         "--debug-admin"] + common)
         procs.append(prim)
         assert af.wait_port(p_adm) and af.wait_port(p_cli), prim.text()
+        # The standby joins the space the primary founded (N1).
+        uuid = re.search(r"uuid=(\w+)", af.ask(p_adm, "HEALTH") or "").group(1)
+        sb = af.Proc([f"{BUILD}/snc_server", "--port", str(s_cli), "--data-dir", f"{work}/s", "--admin-port",
+                      str(s_adm), "--standby", str(repl), "--space-uuid", uuid] + common)
+        procs.append(sb)
+        assert af.wait_port(s_adm), sb.text()
         st, _, alice, _ = fc.request(p_cli, CREATE, ACCOUNT, b"\0" * 16, account_args(b"alice@x"))
         assert st == fc.OK, st
         assert index(p_cli, b"alice@x") == (fc.OK, [alice])
@@ -259,7 +264,7 @@ def index_then_topology(build):
     work = tempfile.mkdtemp(prefix="snc-x1-")
     cli, adm = af.free_ports(2)
     p = af.Proc([f"{build}/snc_server", "--port", str(cli), "--data-dir", f"{work}/n", "--admin-port", str(adm),
-                 "--space-uuid", "a2" * 16, "--objects", "1000", "--shards", "2"])
+                 "--objects", "1000", "--shards", "2"])
     try:
         assert af.wait_port(adm) and af.wait_port(cli), p.text()
         with socket.create_connection(("127.0.0.1", cli), 5) as s:

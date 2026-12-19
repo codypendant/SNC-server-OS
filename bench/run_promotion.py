@@ -25,7 +25,6 @@ import time
 
 BUILD = "build"
 WORK = "/tmp/snc-promote-bench"
-UUID = "5a" * 16
 
 
 def wait_port(port, timeout=60):
@@ -52,6 +51,17 @@ class Reader(threading.Thread):
             self.lines.append((time.time(), line.rstrip()))
 
 
+def space_of(reader, timeout=60):
+    """The space UUID a started snc_server prints ("space uuid HEX")."""
+    t_end = time.time() + timeout
+    while time.time() < t_end:
+        for _, line in reader.lines:
+            if line.startswith("space uuid "):
+                return line.split()[2]
+        time.sleep(0.05)
+    raise RuntimeError("no space uuid line:\n" + "\n".join(l for _, l in reader.lines))
+
+
 def net_bench(port, objects, seconds):
     out = subprocess.run(
         [f"{BUILD}/net_bench", "--port", str(port), "--threads", "1", "--cpus", "3",
@@ -70,18 +80,20 @@ def run(port, objects, seconds):
     wait_port(lport)
     la = ["--lease-authority", subprocess.run([f"{BUILD}/snc_ctl", "--control", f"127.0.0.1:{lport}", "lease-authority"],
                                               capture_output=True, text=True, check=True).stdout.strip()]
+    # The primary founds the space; the standby joins with its UUID (N1).
+    prim = subprocess.Popen(
+        [f"{BUILD}/snc_server", "--cpus", "0,1", "--port", str(pport), "--objects", str(objects),
+         "--data-dir", f"{WORK}/p", "--replica-of", f"127.0.0.1:{rport}",
+         "--replica-timeout-ms", "0", "--leases", f"127.0.0.1:{lport}"] + la,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    pr = Reader(prim)
+    uuid = space_of(pr)
     sb = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "2,2", "--port", str(sport), "--standby", str(rport),
-         "--data-dir", f"{WORK}/s", "--objects", str(objects), "--space-uuid", UUID,
+         "--data-dir", f"{WORK}/s", "--objects", str(objects), "--space-uuid", uuid,
          "--leases", f"127.0.0.1:{lport}"] + la,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     sr = Reader(sb)
-    prim = subprocess.Popen(
-        [f"{BUILD}/snc_server", "--cpus", "0,1", "--port", str(pport), "--objects", str(objects),
-         "--data-dir", f"{WORK}/p", "--replica-of", f"127.0.0.1:{rport}", "--space-uuid", UUID,
-         "--replica-timeout-ms", "0", "--leases", f"127.0.0.1:{lport}"] + la,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    Reader(prim)
     wait_port(pport)
     before = net_bench(pport, objects, seconds)
     prim.send_signal(signal.SIGKILL)

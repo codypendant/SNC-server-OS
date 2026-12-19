@@ -26,7 +26,6 @@ import time
 
 BUILD = "build"
 WORK = "/tmp/snc-standby-reads-bench"
-UUID = "5a" * 16
 
 
 def wait_port(port, timeout=60):
@@ -38,6 +37,17 @@ def wait_port(port, timeout=60):
         except OSError:
             time.sleep(0.05)
     sys.exit(f"port {port} never opened")
+
+
+def space_of(path, timeout=60):
+    """The space UUID a started snc_server prints ("space uuid HEX")."""
+    t_end = time.time() + timeout
+    while time.time() < t_end:
+        m = re.search(r"^space uuid (\w+)", open(path).read(), re.M)
+        if m:
+            return m[1]
+        time.sleep(0.05)
+    raise RuntimeError(f"no space uuid line in {path}")
 
 
 def bench_args(port, reads, seconds, ids):
@@ -64,17 +74,20 @@ def run(case, port, seconds):
     la = ["--lease-authority", subprocess.run([f"{BUILD}/snc_ctl", "--control", f"127.0.0.1:{lport}", "lease-authority"],
                                               capture_output=True, text=True, check=True).stdout.strip()]
     ids = f"{WORK}/ids"
+    # The primary founds the space; the standby joins with its UUID (N1).
+    with open(f"{WORK}/p.out", "w") as out:
+        prim = subprocess.Popen(
+            [f"{BUILD}/snc_server", "--cpus", "0,1", "--port", str(p_cli), "--data-dir", f"{WORK}/p",
+             "--replica-of", f"127.0.0.1:{repl}", "--leases", f"127.0.0.1:{lport}"] + la,
+            stdout=out, stderr=subprocess.DEVNULL)
+    wait_port(p_cli)
+    uuid = space_of(f"{WORK}/p.out")
     sb = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "2,2", "--port", str(s_cli), "--standby", str(repl),
-         "--data-dir", f"{WORK}/s", "--space-uuid", UUID, "--standby-reads", "200",
+         "--data-dir", f"{WORK}/s", "--space-uuid", uuid, "--standby-reads", "200",
          "--leases", f"127.0.0.1:{lport}"] + la,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_port(s_cli)
-    prim = subprocess.Popen(
-        [f"{BUILD}/snc_server", "--cpus", "0,1", "--port", str(p_cli), "--data-dir", f"{WORK}/p",
-         "--space-uuid", UUID, "--replica-of", f"127.0.0.1:{repl}", "--leases", f"127.0.0.1:{lport}"] + la,
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    wait_port(p_cli)
     # Create the accounts (and the ID list) through the primary.
     subprocess.run(bench_args(p_cli, 100, 0.1, ids), capture_output=True, check=True, timeout=300)
     writer = subprocess.Popen(bench_args(p_cli, 0, seconds, ids), stdout=subprocess.PIPE, text=True)

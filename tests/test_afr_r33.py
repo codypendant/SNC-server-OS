@@ -120,10 +120,23 @@ def deposit(port, oid):
     return fc.request(port, 1, fc.OP_DEPOSIT, oid, struct.pack("<qQ", 1, 1))[0]
 
 
+def space(d):
+    """The space UUID in d's newest superblock copy: a standby joins its primary's (N1)."""
+    best = None
+    for name in ("superblock.a", "superblock.b"):
+        try:
+            b = open(f"{d}/{name}", "rb").read(40)
+        except FileNotFoundError:
+            continue
+        if b[:8] == b"SNCSUPR1" and (best is None or b[16:24] > best[16:24]):
+            best = b
+    return best[24:40].hex()
+
+
 def main():
     work = tempfile.mkdtemp(prefix="snc-r33py-")
     p_cli, p_adm, s_cli, s_adm, r_s, r_p, seed = af.free_ports(7)
-    common = ["--space-uuid", "c3" * 16, "--objects", "4096", "--shards", "1"]
+    common = ["--objects", "4096", "--shards", "1"]
     pdir, sdir = f"{work}/p", f"{work}/s"
     procs = []
     lport = af.free_ports(1)[0]
@@ -146,8 +159,9 @@ def main():
               "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300",
               "--seed-port", str(seed)]
     try:
-        S = start(s_args, s_adm)
         P = start(p_args, p_adm)
+        s_args += ["--space-uuid", space(pdir)]
+        S = start(s_args, s_adm)
         args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
         a, b, c = (fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2] for _ in range(3))
         fc.wait(lambda: kv(p_adm, "RESOURCES").get("wal_unacked") == "0", "S caught up")
@@ -243,7 +257,7 @@ def main():
 def t2(variant):
     work = tempfile.mkdtemp(prefix="snc-r33py2-")
     p_cli, p_adm, s_cli, s_adm, r_s, r_p = af.free_ports(6)
-    common = ["--space-uuid", "c3" * 16, "--objects", "4096", "--shards", "1"]
+    common = ["--objects", "4096", "--shards", "1"]
     pdir, sdir = f"{work}/p", f"{work}/s"
     procs = []
     lport = af.free_ports(1)[0]
@@ -265,8 +279,9 @@ def t2(variant):
     p_args = ["--port", str(p_cli), "--admin-port", str(p_adm), "--data-dir", pdir,
               "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300"]
     try:
-        S = start(s_args, s_adm)
         P = start(p_args, p_adm)
+        s_args += ["--space-uuid", space(pdir)]
+        S = start(s_args, s_adm)
         args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
         a, b, c = (fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2] for _ in range(3))
         fc.wait(lambda: kv(p_adm, "RESOURCES").get("wal_unacked") == "0", "S caught up")
@@ -306,7 +321,7 @@ def history_id(d):
 def t11():
     work = tempfile.mkdtemp(prefix="snc-r33py11-")
     p_cli, p_adm, s_cli, s_adm, r_s, s2_cli, s2_adm, r_s2, seed = af.free_ports(9)
-    common = ["--space-uuid", "c3" * 16, "--objects", "4096", "--shards", "1"]
+    common = ["--objects", "4096", "--shards", "1"]
     pdir, sdir, s2dir = f"{work}/p", f"{work}/s", f"{work}/s2"
     procs = []
     lport = af.free_ports(1)[0]
@@ -322,9 +337,10 @@ def t11():
     s_args = ["--port", str(s_cli), "--admin-port", str(s_adm), "--data-dir", sdir, "--standby", str(r_s),
               "--replica-of", f"127.0.0.1:{r_s2}", "--replica-timeout-ms", "300", "--seed-port", str(seed)]
     try:
-        S = start(s_args, s_adm)
         P = start(["--port", str(p_cli), "--admin-port", str(p_adm), "--data-dir", pdir,
                    "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300"], p_adm)
+        s_args += ["--space-uuid", space(pdir)]
+        S = start(s_args, s_adm)
         args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
         a, b, c = (fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2] for _ in range(3))
         st = pipelined(p_cli, [(1, fc.OP_DEPOSIT, c, struct.pack("<qQ", 1, 1)),
@@ -356,7 +372,7 @@ def t11():
 def t12(old):
     work = tempfile.mkdtemp(prefix="snc-r33py12-")
     p_cli, p_adm, s_cli, s_adm, r_s, r_p, seed = af.free_ports(7)
-    common = ["--space-uuid", "c3" * 16, "--objects", "4096", "--shards", "1"]
+    common = ["--objects", "4096", "--shards", "1"]
     pdir, sdir = f"{work}/p", f"{work}/s"
     procs = []
     lport = af.free_ports(1)[0]
@@ -365,7 +381,7 @@ def t12(old):
 
     def start(build, args, adm, wait=True):
         # An old build names no lease authority (it has no such flags).
-        pr = af.Proc([f"{build}/snc_server"] + args + (common if build == BUILD else common[:6]))
+        pr = af.Proc([f"{build}/snc_server"] + args + (common if build == BUILD else common[:4]))
         procs.append(pr)
         if wait:
             assert af.wait_port(adm), pr.text()
@@ -383,7 +399,7 @@ def t12(old):
     try:
         for pb, sb in ((BUILD, old), (old, BUILD)):
             P = start(pb, p_args, p_adm)
-            S = start(sb, s_args, s_adm)
+            S = start(sb, s_args + ["--space-uuid", space(pdir)], s_adm)
             a = fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2]
             assert deposit(p_cli, a) == 0
             time.sleep(1.0)
@@ -404,8 +420,9 @@ def t12(old):
                 shutil.rmtree(d, ignore_errors=True)
         print("T12: old and new nodes refuse to replicate or seed to each other, both ways")
 
-        S = start(old, s_args, s_adm)
         P = start(old, p_args, p_adm)
+        s_args += ["--space-uuid", space(pdir)]
+        S = start(old, s_args, s_adm)
         a, b = (fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2] for _ in range(2))
         assert deposit(p_cli, b) == 0
         fc.wait(lambda: kv(p_adm, "RESOURCES").get("wal_unacked") == "0", "T12: old pair in sync")

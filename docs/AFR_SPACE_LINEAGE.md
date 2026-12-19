@@ -1,11 +1,11 @@
 # One lease lineage per space: detecting and refusing a second authority (design)
 
-Status: **PROPOSED, revision 5**, docs only; Codex APPROVED it FOR DOCUMENTATION MERGE at `7cef58f`
+Status: **PROPOSED, revision 5**, docs only until the build go of 2026-12-18 (`docs/handoff/AD_Owner_Decision.md`); Codex APPROVED it FOR DOCUMENTATION MERGE at `7cef58f`
 (2026-12-14 18:54 UTC, `docs/handoff/PR284_Codex_Final_Review.md`) as research and proposed design. The premise is
 ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC, `docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). **Owner
 decision 2026-12-14 20:05 UTC (`docs/handoff/SPACE_LINEAGE_D1_D8_Owner_Decision.md`): D1-D7 ACCEPTED as design
 directions, D8 REJECTED for now; nothing frozen or authorized to build.** AFR-R-45 must be fixed before N3 (D7) is
-implemented, and the cluster-admission prerequisite (section 7) stays open. N1-N4 and N4b are not implemented; SL-5 is closed as
+implemented, and the cluster-admission prerequisite (section 7) stays open. N1 is implemented (cluster admission slice 3, section 13); N2-N4 and N4b are not; SL-5 is closed as
 a design finding and implementation conformance is unverified. No engine, witness, wire-protocol or persistent-format implementation is authorized. **RL-B stays
 UNRESOLVED** and **AFR-G-01 stays PARTIAL**. The witness rollback limits and the F9 requirements
 (`docs/PAXOS_BALLOTS.md` 6, 9) are unchanged.
@@ -41,7 +41,7 @@ minted from lease blocks move** (section 4, N4, rule N4b; section 12.4).
 
 Labels follow `docs/ENGINEERING_PRINCIPLES.md`: FACT-SRC (read in this repository; `src/` and `tools/` as on main
 `fc2a6f4`), FACT-RUN (run here), FACT-EXT (read in another project's primary source), INF (inferred), HYP (not checked).
-Nothing in this document is implemented; every statement about N1-N4 describes a proposal.
+Sections 1-12 describe the proposal as written; section 13 records what is built (N1 only).
 
 ## 0. Summary
 
@@ -608,7 +608,7 @@ variant is closed for supported configurations by N1-N4, the different-space var
 (section 9), and the residuals are those in section 7. **RL-B stays UNRESOLVED until then.** Implementation of N1-N4
 would be one bounded C++ slice and needs its own authorization.
 
-## 11. Test requirements (for the implementation; none built)
+## 11. Test requirements (for the implementation; N1's built, section 13)
 
 The RL-B reproduction is preserved as recorded evidence (`experiments/afr_role_loss/offline_promotion_l1f.cpp`,
 `output.txt`, `output_impl.txt`, `output_fc2a6f4.txt`). Under N1 its primaries can no longer take the shared `kUuid`,
@@ -790,3 +790,65 @@ export and stage, counters crossing 2^32 (obligation confirmed), seeds, or the `
 Revision-1 counterexamples and their tests after revision 3: A1/B1 (E3b) N-7 and D7; A2 (E15) N-8 and D5; C1 operator
 misstatement, no test (section 7); C2 N-3; C3 N-4 second start; C5 P2; C6 N-11; C7 N-2 and P3. None was run against
 N1-N4, which are not built; A1/B1 and A2 were run by reviewer A on the unchanged engine.
+
+## 13. Implementation
+
+Built under cody's build go of 2026-12-18 (`docs/handoff/AD_Owner_Decision.md`), one slice per PR.
+
+| Slice | What | Where | Tests |
+|---|---|---|---|
+| 3 (N1) | A start with `init` on a directory with no superblock, not as a standby, refuses a nonzero `init_uuid` unless `init_uuid_from_map` says it came from the placement map; checked first in `recover()`, before the directory or any file is created and before any authority call, and again where the superblock is created (the read before the lock and the one after can disagree). `init_uuid_from_map` is set only by `control::apply`. `snc_server`: an explicit all-zero `--space-uuid` (the engine's "none given") is refused at parsing; `--space-uuid` with `--control` is refused before the map is fetched or stored; `--rejoin` compares against the UUID in its own directory when it has one (another `--space-uuid` is refused), and on an empty directory needs `--space-uuid` and starts only as the standby of a primary serving it (otherwise the engine's N1 refusal) | `src/core/engine.cpp`, `include/snc/snc.h`, `tools/control.h`, `tools/snc_server.cpp` | `test_lease_authority n1`: N-1 (B's new primary with A's space on an authority that gives A's blocks: refused, files and authority calls unchanged), N-3 (a supplied UUID with `placement_sync` and without), P5 (the map's UUID creates the space), P8 (a directory created with a supplied UUID restarts with the same command line), a standby takes a supplied UUID, a superblock present at the first read and gone at the creating one (held on a locked WAL file) is refused. `test_space_n1`: S1-S3 (`--space-uuid` on a new primary, a new static `--cluster` member, with `--control`; an all-zero one, with `--control` and without), S4 (N-2: `--rejoin` on an empty directory without `--space-uuid`, and with it against an unreachable peer, a standby, a primary of another space), S5 (`--rejoin` on an existing directory with another `--space-uuid`), S6 (an empty directory rejoins a primary of its `--space-uuid` as its standby: the line printed after the engine started names that space and the standby role); each refusal leaves the directory absent or unchanged |
+
+Mutations: the engine check removed, N-1 starts and **8 of 8** new IDs equal A's acknowledged ones (the RL-B
+reissue); the check where the superblock is created removed, the disagreeing-reads case starts with the supplied UUID; the all-zero refusal removed, S3 starts a primary; the `--control`, `--rejoin` empty-directory and `--rejoin` own-UUID checks each removed, `test_space_n1`
+fails (the `--control` one only on its exit code and message: with the check gone, no control plane answers in the
+test, so the start fails later, after creating the directory). P2, P3 and P7 are the existing pair, rejoin and
+failover tests, now started primary first (P3's unchanged command line: `test_health`'s node 0 restarts with
+`--rejoin` and no `--space-uuid`); P9 is the existing standalone restarts.
+
+RL-B states that N1 now refuses at creation (`test_lease_authority` L1-F and role_loss T1, T11, T12: a directory of
+one space on each of two authorities) are built as directories created before N1 would be (P8), through
+`init_uuid_from_map`, so their handshakes are still refused for the authority, as on main, and not earlier for the
+space.
+
+Migration (section 8): every test, harness and bench script that started a new primary with a supplied UUID now starts
+the primary first and gives its generated UUID to the standby: the C++ tests `test_replication`, `test_io_fence`,
+`test_create_ids`, `test_afr_r33`, `test_lease_authority`, `test_cluster`, `test_xnode`; the Python pair helper in
+`test_health.py` (and the four tests that import it), `test_async_failover`, `test_lease_witness`, `test_afr_r33.py`,
+`test_baseline_ha`, `test_index_wire`, `test_port_auth_admin` (and `test_port_auth_client`, which uses its pair),
+`test_startup_errors` (E5) and `test_cluster_shards` (K7, flag dropped); `bench/run_replication.sh` with
+`snc_bench` (which now prints `space HEX` and loads only once its standby is linked), `run_promotion.py`,
+`run_standby_reads.py`, `run_failover.py` (which now waits for READY before its first kill), `conventional/run_replication.py`;
+`experiments/afr_r33_torn_group/standby_divergence.py`. Docs: `docs/REPLICATION.md`, `docs/CLUSTER.md`, the
+`snc_server` usage comment.
+
+Limits, stated:
+
+- **`--space-uuid` with `--control` is refused whatever its value**, as section 4 says; section 11's N-3 names only a
+  value that differs from the map.
+- **With `--control`, `--rejoin` takes the map's space** and compares nothing in its own directory: on an empty
+  directory with the peer unreachable it starts as a primary of the map's space, which N1 allows (the map is a
+  source); the empty-directory rule below applies without `--control`.
+- **`--rejoin` refuses a `--space-uuid` that differs from its own directory's space** (exit 2). Section 8 says only
+  that rejoin compares against its own directory's UUID; a contradicting flag is refused rather than ignored.
+- **A rejoin interrupted after it moved the directory aside** (the seed fails, or the process dies mid-seed) leaves
+  an empty directory; a restart whose command line has no `--space-uuid` is then refused until one is added
+  (FACT-RUN, QA). Nothing is written; the node is unavailable, not unsafe. `docs/REPLICATION.md` therefore says to
+  keep `--space-uuid` on a supervised command line.
+- **`init_uuid_from_map` is the caller's word.** The engine cannot tell where `init_uuid` came from (section 4); an
+  Engine-API caller that sets the field bypasses N1. `snc_server` sets it only through `control::apply`.
+- **`seed_from` without `standby`** fetches a seed into a new directory, which then carries the seed's space, before
+  the start is refused as a legacy directory (FACT-RUN, QA); no route from it to minting was found (AD-2 refuses the
+  next adoption). Seeding is unchanged by this design (section 3, E5).
+- **The empty-directory `--rejoin` refusal comes from the engine** (exit 1, "not started"), after the peer is asked;
+  nothing is written.
+- **Recorded experiments not changed** start primaries with supplied UUIDs and are refused by this build:
+  `experiments/afr_role_loss/offline_promotion_l1f.cpp` (kept as the before-state; its rebuild with generated UUIDs
+  belongs with N-6), `experiments/afr_lease_reuse/repro.cpp`, `experiments/afr_r41_r45/` `f4_stray_connect.py`,
+  `f6_misdirected_standby.py`, `f6b_standby_window.py` and `r42_delayed_hello.py`,
+  `experiments/index_removal_durability/prototype_qa/` `scan.py` and `sync.py`, and
+  `docs/afr-001-working-notes/exp_reviewer_b/expB_o1.py`. Their outputs record earlier builds.
+- **`bench/run_failover.py` cases `kill`, `degraded` and `partition`** start their standby without a lease source
+  and are refused ("a replicated node mints only from lease blocks"), before this slice as well (FACT-RUN:
+  main's script, refused at the standby's own start, a check that precedes N1); unchanged here. `rearm` runs.
+- N1's coverage assumes N3 (D7), slice 5.

@@ -12,9 +12,10 @@
 //                  [--pages 4k|thp|hugetlb] [--no-restart]
 //                  [--replica-of HOST:PORT [--async-replica] --leases HOST:PORT,... --lease-authority ID]
 //
-// With --replica-of the space ships its WAL to a standby (docs/REPLICATION.md)
+// With --replica-of the space ships its WAL to a standby (docs/REPLICATION.md).
+// It prints "space HEX" once started and loads only when the standby is linked,
 // started as: snc_server --shards N --standby PORT --data-dir DIR
-//             --space-uuid 5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a --leases HOST:PORT,... --lease-authority ID
+//             --space-uuid HEX --leases HOST:PORT,... --lease-authority ID
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -377,13 +378,28 @@ int main(int argc, char** argv) {
       cfg.lease_blocks = [ms = args.leases](u64 want, u64& lo, u64& hi, u64& authority) {
         return control::take_leases(ms, want, lo, hi, authority);
       };
-    cfg.init_uuid.fill(0x5a);    // the standby is created with the same UUID
   }
   const bool durable = !args.data_dir.empty();
   u64 rss0 = rss_bytes();
   auto eng_ptr = std::make_unique<Engine>(cfg);
   Engine& eng = *eng_ptr;
   eng.start();
+  if (!args.replica_host.empty()) {
+    std::printf("space ");
+    for (u8 b : eng.space_uuid()) std::printf("%02x", b);
+    std::printf("\n");
+    std::fflush(stdout);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    for (u16 s = 0; s < args.shards; ++s) {
+      while (!eng.stats(s).repl_live) {
+        if (std::chrono::steady_clock::now() > deadline) {
+          std::fprintf(stderr, "snc_bench: no standby linked within 60 s\n");
+          std::exit(1);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+    }
+  }
 
   // Load: each shard creates its share of accounts; IDs land on owners by hash.
   auto t0 = std::chrono::steady_clock::now();

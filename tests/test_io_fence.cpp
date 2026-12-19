@@ -47,7 +47,6 @@ using namespace snc::test;
 
 namespace {
 
-const Uuid kUuid = {9, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 
 std::string fresh_dir(const char* tag) {
   std::string t = std::string("/tmp/snc-iof-") + tag + "-XXXXXX";
@@ -63,7 +62,6 @@ Engine::Config config(const std::string& dir, bool init, u32 wait_ms = 120'000) 
   c.expected_objects = 4096;
   c.data_dir = dir;
   c.init = init;
-  c.init_uuid = kUuid;
   c.wal_segment_bytes = 1u << 20;
   c.lease_blocks = snc::test::lease_blocks;
   c.lease_authority = snc::test::kLeaseAuthority;

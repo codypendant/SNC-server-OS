@@ -10,7 +10,6 @@ reps=${1:-3}
 work=${WORK:-/tmp/snc-repl-bench}
 port=29100
 lport=29200
-uuid=5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
 echo "mode,workload,rep,ops_s,p50_ns,p99_ns"
 for rep in $(seq 1 "$reps"); do
   for wl in "mix:--reads 50" "writes:--reads 0"; do
@@ -24,15 +23,22 @@ for rep in $(seq 1 "$reps"); do
         lw=$!
         sleep 0.5
         la=$(build/snc_ctl --control 127.0.0.1:$lport lease-authority)
-        build/snc_server --shards 2 --cpus 2,3 --port 29000 --standby $port \
-          --data-dir "$work/s" --space-uuid $uuid --leases 127.0.0.1:$lport --lease-authority $la > "$work/s.log" 2>&1 &
-        sb=$!
-        sleep 0.5
         extra=(--replica-of 127.0.0.1:$port --leases 127.0.0.1:$lport --lease-authority $la)
         [ "$mode" = async ] && extra+=(--async-replica)
       fi
-      out=$(build/snc_bench --shards 2 --seconds 5 --remote 0 $flags --depth 256 \
-              --data-dir "$work/p" --no-restart "${extra[@]}")
+      # The primary founds the space and waits for its standby, which joins with its UUID (N1).
+      build/snc_bench --shards 2 --seconds 5 --remote 0 $flags --depth 256 \
+        --data-dir "$work/p" --no-restart "${extra[@]}" > "$work/bench.out" &
+      bench=$!
+      if [ "$mode" != none ]; then
+        until grep -q '^space ' "$work/bench.out"; do kill -0 $bench; sleep 0.1; done
+        uuid=$(awk '/^space / {print $2; exit}' "$work/bench.out")
+        build/snc_server --shards 2 --cpus 2,3 --port 29000 --standby $port \
+          --data-dir "$work/s" --space-uuid $uuid --leases 127.0.0.1:$lport --lease-authority $la > "$work/s.log" 2>&1 &
+        sb=$!
+      fi
+      wait $bench
+      out=$(cat "$work/bench.out")
       if [ "$mode" != none ]; then kill -TERM $sb $lw; wait $sb $lw || true; fi
       ops=$(echo "$out" | awk '/ops\/s/ {print $2; exit}')
       p50=$(echo "$out" | awk '/latency ns/ {print $4; exit}')
