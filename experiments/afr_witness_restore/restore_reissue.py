@@ -342,14 +342,15 @@ def n4_other_space(work, w, ident, first_running):
         return f"N4 second space: start refused: {b.proc.text()[-200:]}", None, False
     new = acked(b.cli)
     n = len(set(ids) & set(new))
-    more = ""
+    more, later = "", None
     if first_running:
         later_a = acked(a.cli)
         later_b = acked(b.cli)
-        more = f"; both still minting: {len(set(later_a) & set(later_b))} of {len(later_b)} further IDs identical"
+        later = len(set(later_a) & set(later_b))
+        more = f"; both still minting: {later} of {len(later_b)} further IDs identical"
     state = "running, not restarted" if first_running else "stopped"
     return f"N4 second space on the same authority (first primary {state}): started, blocks {a.leases() or '-'} " \
-           f"and {b.leases()}, {n} of {len(new)} new IDs are the first space's acked IDs{more}", n, True
+           f"and {b.leases()}, {n} of {len(new)} new IDs are the first space's acked IDs{more}", n, later if first_running else True
 
 
 def n5_cluster_groups(work, w, ident):
@@ -402,10 +403,10 @@ def main():
             print("  " + line, flush=True)
             results.setdefault(key, []).append((n, flag))
     # (count, flag): A* (blocks reissued, (blocks taken, identity unchanged)); N1/N3 flag = refused for the
-    # named reason; N2/N4 flag = promoted/started; N5 flag = same lease as group 0.
+    # named reason; N2/N4a flag = promoted/started; N4b flag = identical IDs in the second batch; N5 flag = same lease.
     expected = {"A1": (4, (4, True)), "A2": (0, (4, True)), "A3": (4, (4, True)), "A4": (0, (4, True)),
                 "A5": (4, (4, True)), "A6": (4, (4, False)), "N1": (0, True), "N2": (ACKED, True), "N3": (0, True),
-                "N4a": (ACKED, True), "N4b": (ACKED, True), "N5": (0, True)}
+                "N4a": (ACKED, True), "N4b": (ACKED, ACKED), "N5": (0, True)}
     bad = [k for k, v in results.items() if any(x != expected[k] for x in v)]
     print("as recorded" if not bad else f"DIFFERS from the record: {bad}")
     return 1 if bad else 0

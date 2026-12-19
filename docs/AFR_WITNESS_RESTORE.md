@@ -11,8 +11,9 @@ recovery or failover history.
 ## 1. Result
 
 **The gap is reproducible.** A lease authority whose witness state is restored from an older copy keeps its identity
-and hands out lease blocks it already issued. Whether an acknowledged ObjectID is then minted again depends only on
-whether the node that gets the block holds evidence above it. Counts below are per run; three runs, identical
+and hands out lease blocks it already issued. Whether a node accepts the repeated block depends on whether it holds
+evidence above the block's start (section 3); whether it then mints an acknowledged ObjectID again also needs it to
+serve the slots those IDs hash to (N5). Counts below are per run; three runs, identical
 (`experiments/afr_witness_restore/output.txt`).
 
 | Case | History | Outcome | Count |
@@ -28,7 +29,7 @@ whether the node that gets the block holds evidence above it. Counts below are p
 | N3 | sync pair (no degrade): standby holds every create; A1; standby promoted | **refused** ("a replicated ID is in the fresh lease block") | 0 of 8 |
 | N4a | a second space on the same authority starts after A1 (first primary stopped) | **reissued** | **8 of 8** |
 | N4b | as N4a, first primary still running on its block (not restarted) | **reissued**, both keep minting the same IDs | 8 of 8, then 8 of 8 more |
-| N5 | second group of one static cluster (in memory, `--shards 1`) starts after A1 | same lease as group 0, but no identical ID: the groups' slots are disjoint | 0 of 64 |
+| N5 | second group of one static cluster (in memory, `--shards 1`) starts after A1 | **block reissued and accepted** (same lease as group 0), but no identical ID minted: the groups' slots are disjoint | 0 of 64 IDs |
 
 A6 is the wiped case: the node checks already refuse it (`test_lease_witness`), because the identity changes. A2 and
 A4 are the restores Paxos heals by itself: a proposal reads a majority and takes the newest chosen value
@@ -62,11 +63,16 @@ Every prediction held. A running durable node never asks for a block mid-run: th
 The authority's counter has exactly one durable home, the witnesses' acceptor state, and nothing outside it records
 the high-water mark of what was issued except the directories that used the blocks. A restore of a majority of that
 state (or a minority, in the F9 window) is indistinguishable, inside the authority, from an authority that simply has
-not issued those blocks. Nodes compare a new block only with their own history. So the reissue is caught exactly when
-the requester holds evidence at or above the returned `lo`, which is the restored copy's `next`, the lowest block
-issued after the copy was taken. Any record, seed or checkpoint of any block issued after the copy refuses the take
-(N1, N3). It is missed when the requester holds none: a standby that received no record of any later block (N2), any
-other space on the same lineage (N4), a new directory, or an in-memory node (no superblock, `engine.cpp:760-763`).
+not issued those blocks. Nodes compare a new block only with their own history: a start refuses a block whose `lo` is below the directory's
+exclusive high-water `max(lease_hi, next_lease)` (`engine.cpp:2256`; `lo` equal to it is accepted, correctly), and a
+promotion also refuses one whose `lo` is at or below a lease it received (`max_lease_seen >= lo`, `:1669`). In the
+simple A1 history the first take after the restore starts at the restored copy's `next`, the lowest block issued after
+the copy, so any evidence of any later block refuses it (N1, N3); later takes start higher, and only evidence above
+their own `lo` refuses them. The take is accepted when the requester holds no such evidence: a standby that received no
+record of any later block (N2), any other space on the same lineage (N4), a new directory, or an in-memory node (no
+superblock, `engine.cpp:760-763`). Accepting a repeated block is not the same as minting an acknowledged ID again:
+that needs the same lease and the same sequences in slots the requester serves (N4: all slots; N5: disjoint slots,
+so no common ID).
 
 The identity check (L1-D) does not help: it names the lineage, not its position in it.
 
@@ -99,8 +105,7 @@ The identity check (L1-D) does not help: it names the lineage, not its position 
 - **Active Directory, RID master.** A domain controller compares the VM-Generation ID the hypervisor exposes with the
   value stored in its database; when they differ (a snapshot was applied or the VM copied), it discards its local RID
   pool and takes a new invocation ID, so it cannot hand out RIDs again from the restored pool [EXT: Microsoft Learn,
-  "Virtualized domain controller architecture"]. Without that signal, replication partners quarantine a DC whose update
-  Without that ID, the restored DC is quarantined when it tries to replicate with update numbers that are not above what
+  "Virtualized domain controller architecture"]. Without that ID, the restored DC is quarantined when it tries to replicate with update numbers that are not above what
   a partner last saw (USN rollback protection, same page). For a whole forest recovery, the procedure has the operator
   raise `rIDAvailablePool` on the RID Manager object by 100,000 after restoring the RID master, so that no DC allocates
   a RID issued after the backup [EXT: Microsoft Learn, "AD Forest Recovery - Raise the value of available RID pools"].
@@ -136,23 +141,25 @@ anything issued, by a margin chosen by judgement.
   an operator raises `next`. "Highest lease of every reachable node" misses stopped directories (N2, N4a) and a lone
   `--leases` authority cannot list the spaces it serves, so safety rests on the margin or on reading every superblock
   offline. Format change, tooling.
-- **F-4 Clock floor on `next`** (QA review C). Each take issues from
-  `max(next, 2^32 + (now_s - E) * 2^24)`, `E` a fixed epoch near the first release: the floor passes 2^56 after
-  about 2^32 s (136 years) and outruns issuance unless more than 2^24 leases (256 blocks of 2^16) are taken per
-  second. A restored copy then issues above every block taken more than `skew + count / 2^24` seconds before the take
-  (about 4 ms plus the witnesses' clock skew), with no declaration and no evidence on the requester: N2, N4 and A1, A3,
-  A5 all close, provided issuance had not run ahead of the floor (a burst of takes above the floor's rate; the
-  run-ahead is measurable as `next - floor` and could be logged). Witness code only: the value's text stays `next N id X by TAG`, no wire or format change, old nodes
-  unaffected. Residual: a witness whose clock is behind the time of an earlier take by more than that window, for
-  example a whole VM snapshot restored before its clock is resynced. Paxos safety is unaffected (the floor only raises
-  the proposed value); the residual is reissue, not divergence.
+- **F-4 Clock floor on `next`** (QA review C), a **mitigation, not a closure** (Codex HOLD at `6a72dc0b`, item 1).
+  Each take issues from `max(next, 2^32 + (now_s - E) * 2^24)`, `E` a fixed epoch. A restored copy then issues above
+  blocks taken long enough before the restore, with no declaration and no evidence on the requester, which would cover
+  N2 and N4 in the histories run here. It does not close reissue: with whole-second clock reads, two takes in one
+  second around a restore return the same block (Codex: takes at E+10.010 s and E+10.990 s, restored `next` = 2^32,
+  count 2^16, both get [4462739456, 4462804992)); a continuous floor overlaps on a fast enough restore; one take may ask
+  for up to 2^32 leases (`snc_witness.cpp:268`), 256 s of floor advance; issuance that runs ahead of the floor is lost
+  with the rollback, so logging it recovers nothing; and a witness clock behind an earlier take's reopens it. Witness
+  code only (no wire or format change). Proof obligations before it is relied on for anything: a same-tick restore
+  case, a large-count case, a clock-step-back case, an enforced run-ahead bound (refuse a block whose end passes
+  `floor(now) + B`) and a post-start issue delay longer than `B`'s floor time plus skew, and an argument for a proposer
+  that was never restarted; until then, overlap is UNRESOLVED.
 
-**Recommendation: F-4**, with the clock residual stated as an operating rule (a witness serves `LEASES TAKE` only on
-a synchronized clock) and witness-state restore kept OUT OF CONTRACT for the HA and placement machines (R-19, F-1
-remains their fix). It is the smallest change that closes every reissue run here without a declaration, a wire
-change or a format change; F-2 and F-3 each need both and still miss N2 and N4. Its proof obligations before build:
-monotonicity across witnesses with skewed clocks (the floor uses the proposer's clock), a clock-step-back test, and a
-rerun of this experiment expecting 0 reissued in every case.
+**No option yet closes the gap.** F-0 is today's position: restore stays out of contract, so cody's rule holds
+only because restore is not a supported history, and N2 and N4 are what breaking that rule costs, silently. F-1 needs
+a declaration and covers one witness; F-2 needs a requester with evidence to ask first; F-3 needs every directory's
+high-water, stopped ones included, or a margin nobody can derive; F-4 overlaps within its floor tick, with large
+counts and with clocks that step back. Each option's proof obligations are listed with it; none is recommended for
+build until one of them is shown to rule out overlap.
 
 ## 7. Not run, unresolved
 
@@ -178,7 +185,11 @@ Three reviewers (Opus subagents) were told to break the reproducer, the code rea
   qualified; this confirms R-34's open item; N4 left for decision; line references.
 - Options and prior art: four sources reread; wording corrected (AD quarantine and margin, PD method, KIP-853
   inference). F-2's off-by-one and unnamed wire/format/version costs, F-3's stopped-directory gap, F-1 needing a
-  declaration; proposed F-4, now the recommendation.
+  declaration; proposed F-4.
+- Codex HOLD at `6a72dc0b`: F-4 overlaps within one floor tick and with large counts, so it is a mitigation, not a
+  closure, and section 6 now says no option closes the gap; N4b's verdict did not check its second batch (fixed, with a mutation
+  that changes only that batch and reports DIFFERS); sections 1-3 scoped to the exclusive bound, the first restored
+  take, and repeated blocks versus repeated IDs.
 
 ## 9. Reproduction
 
