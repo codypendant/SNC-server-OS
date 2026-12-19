@@ -5,7 +5,7 @@ Status: **PROPOSED, revision 5**, docs only until the build go of 2026-12-18 (`d
 ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC, `docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). **Owner
 decision 2026-12-14 20:05 UTC (`docs/handoff/SPACE_LINEAGE_D1_D8_Owner_Decision.md`): D1-D7 ACCEPTED as design
 directions, D8 REJECTED for now; nothing frozen or authorized to build.** AFR-R-45 must be fixed before N3 (D7) is
-implemented, and the cluster-admission prerequisite (section 7) stays open. N1 is implemented (cluster admission slice 3, section 13); N2-N4 and N4b are not; SL-5 is closed as
+implemented, and the cluster-admission prerequisite (section 7) stays open. N1 and N2 are implemented (cluster admission slices 3 and 4, section 13); N3, N4 and N4b are not; SL-5 is closed as
 a design finding and implementation conformance is unverified. No engine, witness, wire-protocol or persistent-format implementation is authorized. **RL-B stays
 UNRESOLVED** and **AFR-G-01 stays PARTIAL**. The witness rollback limits and the F9 requirements
 (`docs/PAXOS_BALLOTS.md` 6, 9) are unchanged.
@@ -145,12 +145,25 @@ verified one in this run. Such a directory takes its first authority from its ow
 - its role reads `primary` and is tracked (it was created as a primary; under N3 a standby reaches that role only
   through a verified promotion, which leaves the verified file, so it does not reach this rule; **without N3 an E3b
   directory reaches role `primary` through the barrier, `engine.cpp:1506`, and passes this rule as a founder, so N2's
-  safety assumes N3**, D7), and
+  safety assumes N3**, D7), or it is a legacy directory adopted with `--adopt-role primary` (E9: a legacy directory
+  keeps its own path, accepted on the operator's word), and
 - it never held a block itself (`lease_hi == 0`, its own `next_lease < 2^32`), and its WAL and checkpoint hold no ID at or
   above 2^32.
 
-The second condition is evaluated **before** the first block is taken or anything is written: either a scan of the
-WAL and checkpoint before the block, or the adoption recorded only after replay. Today the block is recorded before
+**Amended at implementation (slice 4, owner's yes by the merge tap):** the role condition is enforced by the
+former-standby gate (L1-F), which refuses a role `standby`, malformed, or missing-and-tracked directory with no verified
+authority before N2 runs; the legacy exception above is added so the text agrees with E9 and N3. A legacy directory
+with block evidence is refused by the second condition. One more state passes the role gate: role `primary` with the
+tracking bit clear, left by a legacy adoption that stopped between its barrier's role write and the tracking commit
+(`engine.cpp`, after `finish_barrier`). That adoption already committed its first block and its authority record
+(step 7, before the barrier), so it has an authority on record and N2 does not apply; with record 0 it would need a
+lost superblock write as well, and then its block evidence (`next_lease`, IDs) refuses it. A counter-mode legacy
+adoption in that state raised `next_lease`, so AD-1 refuses its later adoption.
+
+The second condition is evaluated **before** the first block is taken or anything is written: a scan of the
+checkpoint and of every WAL record still present, from the oldest segment's first LSN, so a prefix reclaimed by a
+checkpoint is skipped and records the checkpoint covers but a kept segment still holds (a deleted ID) count (built
+this way); or the adoption recorded only after replay. Today the block is recorded before
 replay (`engine.cpp:1200`, then the superblock commit; the post-replay ID check is at `:1381-1384`), so a refused first
 start would leave the new authority recorded and the next start would pass (review C).
 
@@ -798,6 +811,7 @@ Built under cody's build go of 2026-12-18 (`docs/handoff/AD_Owner_Decision.md`),
 | Slice | What | Where | Tests |
 |---|---|---|---|
 | 3 (N1) | A start with `init` on a directory with no superblock, not as a standby, refuses a nonzero `init_uuid` unless `init_uuid_from_map` says it came from the placement map; checked first in `recover()`, before the directory or any file is created and before any authority call, and again where the superblock is created (the read before the lock and the one after can disagree). `init_uuid_from_map` is set only by `control::apply`. `snc_server`: an explicit all-zero `--space-uuid` (the engine's "none given") is refused at parsing; `--space-uuid` with `--control` is refused before the map is fetched or stored; `--rejoin` compares against the UUID in its own directory when it has one (another `--space-uuid` is refused), and on an empty directory needs `--space-uuid` and starts only as the standby of a primary serving it (otherwise the engine's N1 refusal) | `src/core/engine.cpp`, `include/snc/snc.h`, `tools/control.h`, `tools/snc_server.cpp` | `test_lease_authority n1`: N-1 (B's new primary with A's space on an authority that gives A's blocks: refused, files and authority calls unchanged), N-3 (a supplied UUID with `placement_sync` and without), P5 (the map's UUID creates the space), P8 (a directory created with a supplied UUID restarts with the same command line), a standby takes a supplied UUID, a superblock present at the first read and gone at the creating one (held on a locked WAL file) is refused. `test_space_n1`: S1-S3 (`--space-uuid` on a new primary, a new static `--cluster` member, with `--control`; an all-zero one, with `--control` and without), S4 (N-2: `--rejoin` on an empty directory without `--space-uuid`, and with it against an unreachable peer, a standby, a primary of another space), S5 (`--rejoin` on an existing directory with another `--space-uuid`), S6 (an empty directory rejoins a primary of its `--space-uuid` as its standby: the line printed after the engine started names that space and the standby role); each refusal leaves the directory absent or unchanged |
+| 4 (N2) | A lease-block start as a primary of a directory that is not new and has no authority on record (superblock record 0 after the verified file is read) is refused if it held a block: `lease_hi != 0`, `next_lease >= 2^32`, or any checkpoint image or WAL record whose ID lease is at or above 2^32. Checked after the former-standby (L1-F) gate and before the role write, the authority call and any superblock write | `src/core/engine.cpp` | `test_lease_authority n2`: N-4 (record 0 with `lease_hi` set, with `next_lease` above 2^32), N-11 (block IDs in the WAL, in the checkpoint, in the checkpoint with the WAL's prefix reclaimed and a later record surviving, a deleted ID only in a segment the checkpoint covers, one ID at lease 2^32 exactly), each refused untouched with zero authority calls, twice; the same directory starts as a standby, and without lease blocks is refused as before; P1 (a new primary adopts) and a founder whose first start recorded nothing adopts. `identity` and `pair`: a directory that took blocks before identities, adopted as a legacy primary or not, is now refused (section 8) |
 
 Mutations: the engine check removed, N-1 starts and **8 of 8** new IDs equal A's acknowledged ones (the RL-B
 reissue); the check where the superblock is created removed, the disagreeing-reads case starts with the supplied UUID; the all-zero refusal removed, S3 starts a primary; the `--control`, `--rejoin` empty-directory and `--rejoin` own-UUID checks each removed, `test_space_n1`
@@ -852,3 +866,12 @@ Limits, stated:
   and are refused ("a replicated node mints only from lease blocks"), before this slice as well (FACT-RUN:
   main's script, refused at the standby's own start, a check that precedes N1); unchanged here. `rearm` runs.
 - N1's coverage assumes N3 (D7), slice 5.
+
+
+N2 mutations: the call removed, the `lease_hi` term, the `next_lease` term, the WAL scan, the checkpoint scan (manifest not read), `>=` changed to `>` on the ID lease, the `lease_blocks` condition, and an always-refusing check: each fails `test_lease_authority n2`. The `!standby` and `!fresh` conditions are structural (the check sits inside the primary-only branch, and a new directory holds nothing). N2 limits, stated:
+
+- **The role condition** ("role reads `primary` and is tracked") is not a separate check. A role `standby`, malformed or missing-and-tracked directory is refused before it by the L1-F gate when it has no verified authority. A legacy directory (untracked, no role file) adopted with `--adopt-role primary` keeps its own path (E9, section 3; "a legacy directory keeps its own path", N3): it adopts if it holds no block evidence, and is refused by N2 if it does. Reading the N2 text literally would refuse every legacy adoption under lease blocks.
+- **The N3 dependency is narrower than section 4 says** [INF]: an E3b directory's standalone start commits `next_lease = 1 + n`, which AD-1 refuses at its later adoption. Without N3 what remains is that start combined with a lost superblock write, and the legacy path above.
+- **A refused start can still write the `io_fence` marker** when the directory has none and `--io-fence-adopt` is given (that step precedes every admission check, AD-1 included); otherwise nothing is written.
+- **The scan reads the checkpoint and every WAL segment still present** (from the oldest segment's first LSN), only on a start with no authority on record and no block on record (a founder's first adoption, N-11, or an unverified former standby, which L1-F refuses first). Damage there aborts as recovery would, earlier.
+- **P6 as written is gone with AD-1**: a standalone primary's counter start is refused at adoption.

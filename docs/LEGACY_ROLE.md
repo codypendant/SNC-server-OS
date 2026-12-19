@@ -39,7 +39,7 @@ tracked directories behave exactly as in PR #40.
 | --- | --- |
 | no flag (as a primary) | **refused**, before anything is written ("legacy data directory ... start it once with --standby [--adopt-role standby] ... or --adopt-role primary"); control plane up or down |
 | `--standby` (alone, or with `--adopt-role standby`) | role `standby` written (atomic, fsynced) and the superblock written with `kSbRoleTracked`, both before any shard starts or replication record arrives; then an ordinary standby. A later promotion (in place or offline) runs the start barrier as for any former standby |
-| `--adopt-role primary` | **checked**, then started **through the start barrier**; `kSbRoleTracked` and role `primary` only once the barrier's re-seal is durable (below) |
+| `--adopt-role primary` | **checked**, then started **through the start barrier**; `kSbRoleTracked` and role `primary` only once the barrier's re-seal is durable (below). With lease blocks and no authority on record, refused if it ever held a block (N2, `docs/AFR_SPACE_LINEAGE.md` section 4): reseed it from a verified peer |
 | `--adopt-role standby` without `--standby` | refused (adoption names what the directory is and how it runs; a standby's directory is promoted later through the barrier, not by adoption) |
 | `--adopt-role primary` with `--standby` | refused |
 

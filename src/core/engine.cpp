@@ -289,6 +289,32 @@ void refuse_one_copy(const std::string& dir, bool both) {
   }
 }
 
+// N2 (docs/AFR_SPACE_LINEAGE.md section 4): a directory with no lease
+// authority on record takes its first one only if it never held a block.
+void refuse_held_block(const std::string& dir, const Superblock& sb) {
+  bool held = sb.lease_hi != 0 || sb.next_lease >= kFirstBlockLease;
+  if (!held) {
+    Uuid u;
+    std::memcpy(u.data(), sb.space_uuid, 16);
+    const auto seen = [&](const WalRecord& r, const u8*) { held |= r.id.lease() >= kFirstBlockLease; };
+    if (sb.active_ckpt != 0) {
+      if (const std::optional<Manifest> m = read_manifest(dir, sb.active_ckpt)) {
+        for (const auto& p : m->parts) scan_part(dir, m->seq, p.stream, u, seen);
+      }
+    }
+    // Every segment still present, including a prefix the checkpoint covers;
+    // a reclaimed one is gone, so the scan starts where the oldest begins.
+    for (u16 s : list_streams(dir)) {
+      const std::vector<u64> segs = list_segments(dir, s);
+      if (!segs.empty()) scan_stream(dir, s, std::max<u64>(segs.front(), 1), u, seen);
+    }
+  }
+  if (held) {
+    throw std::runtime_error("this data directory has no lease authority on record but held a lease block (N2): "
+                             "it never adopts one; reseed it from a verified peer");
+  }
+}
+
 }  // namespace
 
 struct EngineState {
@@ -1161,6 +1187,7 @@ void Engine::recover() {
       throw std::runtime_error("this data directory may hold a standby's records and never verified its lease "
                                "authority with a primary: it does not start as a primary");
     }
+    if (cfg_.lease_blocks && !recovery_.fresh && sb_.lease_authority == 0) refuse_held_block(dir, sb_);
     if (after_barrier) {
       std::fprintf(stderr, "snc: data directory role %s: start barrier before serving\n", role_name(role));
       if (cfg_.placement_sync && !cfg_.cluster.empty()) {
