@@ -36,3 +36,26 @@ Baseline: main 9aabc4a2. Reviewed 2026-12-19 02:2x UTC. Build: RelWithDebInfo, 4
   recorded experiments the PR lists as now refused.
 
 **Verdict at d4e8eac5: APPROVE.**
+
+## Re-review at 45a3e359 (answers Codex's HOLD at d4e8eac5; 2026-12-19 03:0x UTC)
+Codex's HOLD was right on all three points, and two of them are things I missed:
+- An explicit all-zero --space-uuid equalled "not given", so it slipped past the --control refusal. I did not
+  try a nil value.
+- My N-1 called the pre-lock superblock read harmless. I reasoned only about the error message. Codex's case is
+  the other direction: the first read sees a superblock, the later one sees none, and the fresh branch then used
+  the supplied UUID. N-1 is withdrawn; Codex's point 3 replaces it.
+- S6 passed on a line printed before the engine started (Codex point 2).
+
+Fixes at bf5ece26 and 45a3e359 (CONFIRMED by reading the diff): nil UUID refused at parsing, before --control;
+the N1 refusal also runs in the fresh-superblock branch before make_dirs/new_superblock; S6 waits for the
+post-start "space uuid ... standby" line; test_async_failover names the standby once and waits for sync
+(the TLS failure at d4e8eac5).
+
+Runs at 45a3e359:
+- test_lease_authority (whole): OK. test_space_n1 S1-S6: ok. ctest test_startup_errors, test_control,
+  test_async_failover: pass. test_async_failover under tests/tls_suite.sh: 3 of 3 pass. CONFIRMED.
+- Mutants: nil check removed -> space_n1 fails; second engine check removed -> lease_authority:2009 fails.
+  CONFIRMED. (The five d4e8eac5 mutants were not rerun; the code they target is unchanged.)
+- Not checked: the S6 failed-seed probe Fable describes; the full suite.
+
+**Verdict at 45a3e359: APPROVE.** My approval at d4e8eac5 does not carry (source changed).
