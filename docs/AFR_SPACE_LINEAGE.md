@@ -145,12 +145,19 @@ verified one in this run. Such a directory takes its first authority from its ow
 - its role reads `primary` and is tracked (it was created as a primary; under N3 a standby reaches that role only
   through a verified promotion, which leaves the verified file, so it does not reach this rule; **without N3 an E3b
   directory reaches role `primary` through the barrier, `engine.cpp:1506`, and passes this rule as a founder, so N2's
-  safety assumes N3**, D7), and
+  safety assumes N3**, D7), or it is a legacy directory adopted with `--adopt-role primary` (E9: a legacy directory
+  keeps its own path, accepted on the operator's word), and
 - it never held a block itself (`lease_hi == 0`, its own `next_lease < 2^32`), and its WAL and checkpoint hold no ID at or
   above 2^32.
 
-The second condition is evaluated **before** the first block is taken or anything is written: either a scan of the
-WAL and checkpoint before the block, or the adoption recorded only after replay. Today the block is recorded before
+**Amended at implementation (slice 4, owner's yes by the merge tap):** the role condition is enforced by the
+former-standby gate (L1-F), which refuses a role `standby`, malformed, or missing-and-tracked directory with no verified
+authority before N2 runs; the legacy exception above is added so the text agrees with E9 and N3. A legacy directory
+with block evidence is refused by the second condition.
+
+The second condition is evaluated **before** the first block is taken or anything is written: a scan of every WAL
+segment present (from LSN 1) and the checkpoint before the block (built this way), or the adoption recorded only
+after replay. Today the block is recorded before
 replay (`engine.cpp:1200`, then the superblock commit; the post-replay ID check is at `:1381-1384`), so a refused first
 start would leave the new authority recorded and the next start would pass (review C).
 
