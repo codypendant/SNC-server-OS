@@ -302,7 +302,12 @@ void refuse_held_block(const std::string& dir, const Superblock& sb) {
         for (const auto& p : m->parts) scan_part(dir, m->seq, p.stream, u, seen);
       }
     }
-    for (u16 s : list_streams(dir)) scan_stream(dir, s, 1, u, seen);
+    // Every segment still present, including a prefix the checkpoint covers;
+    // a reclaimed one is gone, so the scan starts where the oldest begins.
+    for (u16 s : list_streams(dir)) {
+      const std::vector<u64> segs = list_segments(dir, s);
+      if (!segs.empty()) scan_stream(dir, s, std::max<u64>(segs.front(), 1), u, seen);
+    }
   }
   if (held) {
     throw std::runtime_error("this data directory has no lease authority on record but held a lease block (N2): "

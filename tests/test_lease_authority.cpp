@@ -2058,16 +2058,37 @@ void n2() {
   d = block_dir(true);
   forget_authority(d, 0, 1);
   refused_twice(d, "N-11 block IDs in the checkpoint");
-  // Only in the checkpoint: restarted (a new segment) and checkpointed, the WAL that held them is gone.
+  // Restarted (a new segment) and checkpointed, the WAL that held them reclaimed: the IDs are in the
+  // checkpoint, and a create after it starts the surviving WAL above LSN 1.
   d = block_dir(false);
   {
     Engine e(config(d, false));
     e.start();
     CHECK(e.checkpoint().segments_deleted > 0);
+    (void)good(e, 0);
     e.stop();
   }
+  CHECK(list_segments(d, 0).front() > 1);
   forget_authority(d, 0, 1);
-  refused_twice(d, "N-11 block IDs only in the checkpoint");
+  refused_twice(d, "N-11 block IDs in the checkpoint, the WAL's prefix reclaimed");
+  // The only evidence a deleted ID in a segment the checkpoint covers: reclaimed prefix, no image left.
+  d = tmp();
+  {
+    Engine e(config(d, true));
+    e.start();
+    const ObjectID id = good(e, 0, 0);
+    e.stop();
+    Engine f(config(d, false));
+    f.start();
+    del(f, id, 0);
+    CHECK(f.checkpoint().segments_deleted > 0);
+    f.stop();
+  }
+  bool reclaimed = false;  // the deleted ID's stream lost its first segment
+  for (u16 k = 0; k < kShards; ++k) reclaimed |= list_segments(d, k).front() > 1;
+  CHECK(reclaimed);
+  forget_authority(d, 0, 1);
+  refused_twice(d, "N-11 a deleted ID, only in a covered segment");
   // One ID, at the block's first lease (2^32 exactly).
   const u64 saved = g_next;
   g_next = kFirstBlockLease;
