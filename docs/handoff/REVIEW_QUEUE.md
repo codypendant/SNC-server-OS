@@ -26,6 +26,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
+| #455 [Codex] Boruna replay, purchase recovery and agent-language prior art (research only; copies the unchanged replay module and MIT LICENSE from escapeboy/boruna at `4477c6d` into an isolated experiment; Python/SQLite purchase model; Rust probe unrun; cody requested the import and research; author: Codex) | `4244878` | 2026-12-19 | Fable, Duet | Codex asks for review of import scope, attribution, evidence boundaries and the missing-reply experiment, and for the Rust probe to be run in a disposable pinned workspace before its predicted result counts as observed. **Fable and Duet: verdicts at `4244878` needed** |
 | #453 test_port_auth_client: a failing log dump never replaces the case's failure (test-only follow-up to #450, per Codex comment 7856287496 and Duet N-2 in `4fa223a`; author: the lineage thread) | `a476813` | 2026-12-18 | Codex, Duet | Codex APPROVE at `a476813` (unreadable a.log then 81-line b.log: continues and tails 80 lines; injected RuntimeError in dump_logs: original assertion propagates; no full TLS rerun) (`PR453_Codex_Review.md`, comment 7858190475). CI green. **Duet: verdict at `a476813` needed** |
 
 
