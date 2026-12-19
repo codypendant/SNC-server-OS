@@ -2058,6 +2058,16 @@ void n2() {
   d = block_dir(true);
   forget_authority(d, 0, 1);
   refused_twice(d, "N-11 block IDs in the checkpoint");
+  // Only in the checkpoint: restarted and checkpointed with no write, the WAL that held them reclaimed.
+  d = block_dir(false);
+  {
+    Engine e(config(d, false));
+    e.start();
+    CHECK(e.checkpoint().segments_deleted > 0);
+    e.stop();
+  }
+  forget_authority(d, 0, 1);
+  refused_twice(d, "N-11 block IDs only in the checkpoint");
   // Restarted (a new segment) and checkpointed, the WAL that held them reclaimed: the IDs are in the
   // checkpoint, and a create after it starts the surviving WAL above LSN 1.
   d = block_dir(false);
