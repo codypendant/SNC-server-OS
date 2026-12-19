@@ -62,3 +62,12 @@ Rulings now: 1 (role condition with the legacy exception and the documented trac
 Note N-1 above (no evidence left after a lost write, full deletes and reclaim) stands.
 
 **Verdict at c9c18156: APPROVE.** My 1f50427b approval does not carry (source changed).
+
+## Re-review at 4aa4f7da (2026-12-19 06:3x UTC)
+- One test-only commit on c9c18156: test_lease_authority n2 regains the case where the block IDs are only in the
+  checkpoint (restarted and checkpointed with no write, the WAL that held them reclaimed), so the manifest scan has
+  a case of its own. No source change. CONFIRMED (diff: 10 added lines in tests/test_lease_authority.cpp).
+- test_lease_authority (whole binary): OK. Mutant "checkpoint scan removed": fails (refused_twice, :1573). CONFIRMED.
+- The newest-segment-only test gap noted at c9c18156 is unchanged; not blocking.
+
+**Verdict at 4aa4f7da: APPROVE**, rulings as at c9c18156.
