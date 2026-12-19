@@ -149,15 +149,17 @@ def run(async_replica):
     common = ["--objects", "100000", "--shards", "2"]
     # The witness first: both nodes name it as their lease authority, and the
     # primary takes its mint lease block from it as it starts.
+    # The standby is named: started last (N1), under the TLS suite it would take the name the
+    # witness expects at its admin port, not the one the primary dials at its replica port.
     w = Proc([f"{BUILD}/snc_witness", "--port", str(wit), "--primary", f"127.0.0.1:{p_adm}",
-              "--standby", f"127.0.0.1:{s_adm}", "--state", f"{work}/witness.state",
+              "--standby", f"sb@127.0.0.1:{s_adm}", "--state", f"{work}/witness.state",
               "--failover-ms", "500", "--poll-ms", "50", "--new-state", "1"])
     procs = [w]
     try:
         common += ["--lease-authority", authority_id(BUILD, wit)]
         # The primary first: it founds the space; the standby joins with its UUID (N1).
         prim = Proc([f"{BUILD}/snc_server", "--port", str(p_cli), "--data-dir", f"{work}/p",
-                     "--admin-port", str(p_adm), "--replica-of", f"127.0.0.1:{repl}",
+                     "--admin-port", str(p_adm), "--replica-of", f"sb@127.0.0.1:{repl}",
                      "--replica-timeout-ms", "500", "--witness", f"127.0.0.1:{wit}"] +
                     (["--async-replica"] if async_replica else []) + common)
         procs.append(prim)
@@ -169,6 +171,8 @@ def run(async_replica):
         procs.append(sb)
         assert wait_port(s_adm), "standby never opened its admin port\n" + sb.text()
         assert w.wait_for(r"primary up", 10), "witness never saw the primary\n" + w.text()
+        # Started first (N1), the primary may run alone under a startup grant until its standby links.
+        assert prim.wait_for(r"standby back in sync", 30), "standby never in sync\n" + prim.text()
 
         # 1. Set A, with the standby live; give it time to catch up.
         ids_a, ids_b = f"{work}/ids.a", f"{work}/ids.b"
