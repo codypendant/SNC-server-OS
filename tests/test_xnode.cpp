@@ -2003,11 +2003,11 @@ void move_slot(Net& net, u16 slot, u16 from, u16 to, u64 move_id) {
   CHECK_EQ(net.slots[slot], fg);
   const u64 ep = net.epoch + 1;
   SlotReport rep;
-  CHECK_EQ(F.seal_slot(slot, move_id, tg, ep, rep), Status::OK);
+  CHECK_EQ(F.seal_slot(slot, move_id, tg, ep, T.lineage(), rep), Status::OK);
   std::vector<SlotObject> objs;
   u64 count = 0, digest = 0;
   CHECK_EQ(F.export_slot(slot, move_id, true, {}, objs, count, digest), Status::OK);
-  CHECK_EQ(T.stage_slot(slot, move_id, fg, ep, true, objs, count, digest, rep), Status::OK);
+  CHECK_EQ(T.stage_slot(slot, move_id, fg, ep, F.lineage(), true, objs, count, digest, rep), Status::OK);
   net.slots[slot] = static_cast<u8>(tg);
   net.epoch = ep;
   net.arrived[slot] = {move_id, ep};

@@ -66,6 +66,7 @@ const char* status_name(Status s) {
     case Status::E_MOVED: return "E_MOVED";
     case Status::E_FENCED: return "E_FENCED";
     case Status::E_MIGRATING: return "E_MIGRATING";
+    case Status::E_LINEAGE: return "E_LINEAGE";
   }
   return "E_UNKNOWN_STATUS";
 }

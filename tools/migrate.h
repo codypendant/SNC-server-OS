@@ -9,13 +9,13 @@
 // to the commit).
 //
 // Node requests (one line each way):
-//   MOVE ROLE                    -> ROLE p|s|f|m EPOCH   (m: promoting, the start barrier)
+//   MOVE ROLE                    -> ROLE p|s|f|m EPOCH AUTHORITY   (m: promoting, the start barrier)
 //   MOVE INFO SLOT               -> INFO <report>
-//   MOVE SEAL SLOT MOVE TO EPOCH -> OK <report> | NO <status> <report>
+//   MOVE SEAL SLOT MOVE TO EPOCH AUTHORITY -> OK <report> | NO <status> <report>
 //   MOVE UNSEAL SLOT             -> OK <report> | NO <why>   (checks the control plane)
 //   MOVE HAVE SLOT               -> HAVE N OBJ...
 //   MOVE EXPORT SLOT MOVE FINAL N OBJ...  -> OBJS COUNT DIGEST N OBJ... | NO <status>
-//   MOVE STAGE SLOT MOVE FROM EPOCH FINAL COUNT DIGEST N OBJ... -> OK <report> | NO <status> <report>
+//   MOVE STAGE SLOT MOVE FROM EPOCH AUTHORITY FINAL COUNT DIGEST N OBJ... -> OK <report> | NO <status> <report>
 //   MOVE ACTIVATE SLOT           -> OK <report> | NO <report>  (refreshes the map first)
 //   MOVE REFRESH                 -> OK EPOCH
 //   MOVE STATES                  -> STATES N SLOT:PHASE:FLAGS:MOVE:EPOCH:DURABLE ...
@@ -23,7 +23,9 @@
 // <report> is the slot's state: phase group move epoch count digest durable
 // serving map_group map_epoch live_count live_digest, then (fail-closed
 // serving, docs/MIGRATION_FAIL_CLOSED.md 13) flags=F proof=WHY
-// arrived=MOVE:EPOCH, which older parsers ignore.
+// arrived=MOVE:EPOCH, and authority=HEX, which older parsers ignore.
+// AUTHORITY (hex) is a node's lineage (docs/AFR_SPACE_LINEAGE.md 4, N4): SEAL
+// carries the destination's, STAGE the source's, as ROLE reported them.
 #pragma once
 
 #include <sys/socket.h>
@@ -122,7 +124,7 @@ inline std::string report_text(const SlotReport& r) {
     << r.count << ' ' << r.digest << ' ' << r.durable << ' ' << r.serving << ' ' << r.map_group << ' '
     << r.map_epoch << ' ' << r.live_count << ' ' << r.live_digest << " flags=" << r.flags
     << " proof=" << slot_proof_name(r.proof) << " arrived=" << std::hex << r.arrived.move << std::dec << ':'
-    << r.arrived.epoch;
+    << r.arrived.epoch << " authority=" << std::hex << r.authority;
   return s.str();
 }
 
@@ -145,6 +147,8 @@ inline bool parse_report(std::istream& in, SlotReport& r) {
       for (u8 p = 0; p <= static_cast<u8>(SlotProof::STALE_MAP); ++p) {
         if (v == slot_proof_name(static_cast<SlotProof>(p))) r.proof = static_cast<SlotProof>(p);
       }
+    } else if (kv.rfind("authority=", 0) == 0) {
+      r.authority = std::strtoull(kv.c_str() + 10, nullptr, 16);
     } else if (kv.rfind("arrived=", 0) == 0) {
       const auto c = kv.find(':');
       if (c != std::string::npos) {
@@ -194,7 +198,11 @@ class NodeHandler {
     in >> verb >> what;
     if (verb != "MOVE") return "NO unknown request";
     unsigned slot = 0;
-    if (what == "ROLE") return std::string("ROLE ") + role_() + " " + std::to_string(eng_.cluster().epoch);
+    if (what == "ROLE") {
+      char a[17];
+      std::snprintf(a, sizeof(a), "%llx", (unsigned long long)eng_.lineage());
+      return std::string("ROLE ") + role_() + " " + std::to_string(eng_.cluster().epoch) + " " + a;
+    }
     if (what == "REFRESH") {
       refresh();
       return "OK " + std::to_string(eng_.cluster().epoch);
@@ -220,13 +228,13 @@ class NodeHandler {
       return "HAVE " + encode_list(v);
     }
     if (what == "SEAL") {
-      u64 move = 0, epoch = 0;
+      u64 move = 0, epoch = 0, peer = 0;
       unsigned to = 0;
-      if (!(in >> std::hex >> move >> std::dec >> to >> epoch)) return "NO bad request";
+      if (!(in >> std::hex >> move >> std::dec >> to >> epoch >> std::hex >> peer)) return "NO bad request";
       std::string why;
       if (!current(s, move, PlacementMove::State::PREPARED, why)) return "NO " + why;
       SlotReport r;
-      const Status st = eng_.seal_slot(s, move, static_cast<u16>(to), epoch, r);
+      const Status st = eng_.seal_slot(s, move, static_cast<u16>(to), epoch, peer, r);
       return (st == Status::OK ? "OK " : std::string("NO ") + status_name(st) + " ") + report_text(r);
     }
     if (what == "UNSEAL") return unseal(s);
@@ -241,12 +249,13 @@ class NodeHandler {
       return "OBJS " + std::to_string(count) + " " + std::to_string(digest) + " " + encode_list(out);
     }
     if (what == "STAGE") {
-      u64 move = 0, epoch = 0, count = 0, digest = 0;
+      u64 move = 0, epoch = 0, peer = 0, count = 0, digest = 0;
       unsigned from = 0;
       int final = 0;
       std::vector<SlotObject> objs;
       const u64 t0 = trace::enabled() ? trace::now_ns() : 0;
-      if (!(in >> std::hex >> move >> std::dec >> from >> epoch >> final >> count >> digest) ||
+      if (!(in >> std::hex >> move >> std::dec >> from >> epoch >> std::hex >> peer >> std::dec >> final >> count >>
+            digest) ||
           !decode_list(in, objs)) {
         return "NO bad request";
       }
@@ -258,7 +267,8 @@ class NodeHandler {
                 cur ? 1 : 0);
       if (!cur) return "NO " + why;
       SlotReport r;
-      const Status st = eng_.stage_slot(s, move, static_cast<u16>(from), epoch, final != 0, objs, count, digest, r);
+      const Status st =
+          eng_.stage_slot(s, move, static_cast<u16>(from), epoch, peer, final != 0, objs, count, digest, r);
       return (st == Status::OK ? "OK " : std::string("NO ") + status_name(st) + " ") + report_text(r);
     }
     if (what == "ACTIVATE") {
@@ -468,7 +478,8 @@ class Driver {
 
   // Moves `slot` to group `to`, or carries on the move of it in progress.
   // DONE, ABORTED (someone else aborted it), STOPPED <step>, BUSY <move>
-  // (another slot's move is in progress), STUCK <why>.
+  // (another slot's move is in progress), REFUSED lineage <why> (the two
+  // groups are not on one lease lineage, N4), STUCK <why>.
   std::string move(u16 slot, u16 to) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(deadline_ms);
     gate_serving_ = version_conflicts_ = 0;
@@ -493,6 +504,16 @@ class Driver {
           return P.slots[slot] == to ? "DONE" : aborted_.empty() ? "ABORTED" : "ABORTED " + aborted_;
         }
         if (to >= P.groups.size()) return "STUCK no group " + std::to_string(to);
+        // N4: both groups on one lease lineage, before anything is recorded.
+        Node src, dst;
+        if (!primary(P, P.slots[slot], src, why) || !primary(P, to, dst, why)) {
+          pause();
+          continue;
+        }
+        if (src.authority == 0 || src.authority != dst.authority) {
+          return "REFUSED lineage: group " + std::to_string(P.slots[slot]) + " on authority " + hexid(src.authority) +
+                 ", group " + std::to_string(to) + " on " + hexid(dst.authority);
+        }
         Placement N = P;
         N.move.id = sn.version + 1;  // the version this proposal is chosen at, if it is
         N.move.slot = slot;
@@ -674,7 +695,9 @@ class Driver {
   struct Node {
     std::string host;
     unsigned port = 0;
+    u64 authority = 0;  // its lineage, as its ROLE answer reported it
   };
+  static bool lineage_refused(const std::string& r) { return r.find("NO E_LINEAGE") != std::string::npos; }
 
   static std::string hexid(u64 id) {
     char b[17];
@@ -711,6 +734,10 @@ class Driver {
       Node n{nd->host, nd->admin_port};
       const std::string r = ask_node(n, "MOVE ROLE");
       if (r.rfind("ROLE p", 0) == 0) {
+        std::istringstream in(r);
+        std::string tag, role;
+        u64 epoch = 0;
+        in >> tag >> role >> epoch >> std::hex >> n.authority;
         out = n;
         return true;
       }
@@ -810,10 +837,11 @@ class Driver {
     return true;
   }
 
-  std::string stage_at(const Node& dst, u16 slot, const PlacementMove& m, bool final, u64 count, u64 digest,
-                        const std::vector<SlotObject>& objs) {
+  std::string stage_at(const Node& dst, u16 slot, const PlacementMove& m, u64 peer, bool final, u64 count,
+                       u64 digest, const std::vector<SlotObject>& objs) {
     return ask_node(dst, "MOVE STAGE " + std::to_string(slot) + " " + hexid(m.id) + " " + std::to_string(m.from) +
-                             " " + std::to_string(m.epoch) + " " + (final ? "1 " : "0 ") + std::to_string(count) +
+                             " " + std::to_string(m.epoch) + " " + hexid(peer) + " " + (final ? "1 " : "0 ") +
+                             std::to_string(count) +
                              " " + std::to_string(digest) + " " + encode_list(objs));
   }
 
@@ -827,11 +855,11 @@ class Driver {
   // resends only MOVE ROLE is asked (no shard work); once the node does
   // not answer as a primary (it died, or its standby took over), the
   // ordinary retry takes over (fresh primaries, HAVE, EXPORT).
-  std::string stage_resend(const Node& dst, const PlacementMove& m, bool final, u64 count, u64 digest,
+  std::string stage_resend(const Node& dst, const PlacementMove& m, u64 peer, bool final, u64 count, u64 digest,
                            const std::vector<SlotObject>& objs, const char* what) {
     std::string r;
     for (int attempt = 0, wait_s = 1;; ++attempt, wait_s = std::min(wait_s * 2, 8)) {
-      r = stage_at(dst, m.slot, m, final, count, digest, objs);
+      r = stage_at(dst, m.slot, m, peer, final, count, digest, objs);
       const bool busy = r.empty() || r.rfind("NO E_OVERLOADED", 0) == 0;
       if (!busy || attempt >= stage_resends) break;
       note(std::string(what) + ": " + (r.empty() ? "no answer" : "E_OVERLOADED") + ", again in " +
@@ -858,7 +886,7 @@ class Driver {
     std::vector<SlotObject> h, objs;
     u64 count = 0, digest = 0;
     if (!have(dst, m.slot, h, why) || !export_from(src, m.slot, m.id, false, h, objs, count, digest, why)) {
-      return "retry";
+      return lineage_refused(why) ? abort_move(sn, why) : "retry";
     }
     std::vector<SlotObject> send;
     for (SlotObject& o : objs) {
@@ -868,10 +896,10 @@ class Driver {
     for (std::size_t at = 0; at < send.size(); at += step) {
       std::vector<SlotObject> part(send.begin() + static_cast<std::ptrdiff_t>(at),
                                    send.begin() + static_cast<std::ptrdiff_t>(std::min(send.size(), at + step)));
-      const std::string r = stage_resend(dst, m, false, 0, 0, part, "copy ahead");
+      const std::string r = stage_resend(dst, m, src.authority, false, 0, 0, part, "copy ahead");
       if (r.rfind("OK", 0) != 0) {
         why = "destination STAGE: " + (r.empty() ? std::string("no answer") : r);
-        return "retry";
+        return lineage_refused(r) ? abort_move(sn, why) : "retry";
       }
       if (at < send.size() / 2 && at + step >= send.size() / 2 && stop("copying")) return "STOPPED copying";
     }
@@ -879,11 +907,12 @@ class Driver {
     note("copied " + std::to_string(send.size()) + " objects ahead of the seal");
     if (stop("copied")) return "STOPPED copied";
     const std::string r = ask_node(src, "MOVE SEAL " + std::to_string(m.slot) + " " + hexid(m.id) + " " +
-                                            std::to_string(m.to) + " " + std::to_string(m.epoch));
+                                            std::to_string(m.to) + " " + std::to_string(m.epoch) + " " +
+                                            hexid(dst.authority));
     note("seal: " + r);
     if (r.rfind("OK", 0) != 0) {
       why = "source SEAL: " + (r.empty() ? std::string("no answer") : r);
-      return "retry";
+      return lineage_refused(r) ? abort_move(sn, why) : "retry";
     }
     if (advance(sn, PlacementMove::State::SEALED) == "OK" && stop("sealed")) return "STOPPED sealed";
     return "next";
@@ -915,9 +944,9 @@ class Driver {
     std::vector<SlotObject> h, objs;
     u64 count = 0, digest = 0;
     if (!have(dst, m.slot, h, why) || !export_from(src, m.slot, m.id, true, h, objs, count, digest, why)) {
-      return "retry";
+      return lineage_refused(why) ? abort_move(sn, why) : "retry";
     }
-    const std::string r = stage_resend(dst, m, true, count, digest, objs, "final copy");
+    const std::string r = stage_resend(dst, m, src.authority, true, count, digest, objs, "final copy");
     note("final copy (" + std::to_string(count) + " objects): " + r.substr(0, r.find(' ', 3)));
     if (r.rfind("NO E_VERSION_CONFLICT", 0) == 0) {
       // Either a race (another driver's copy, a retried request: a fresh
@@ -933,7 +962,7 @@ class Driver {
     }
     if (r.rfind("OK", 0) != 0) {
       why = "destination STAGE final: " + (r.empty() ? std::string("no answer") : r);
-      return "retry";
+      return lineage_refused(r) ? abort_move(sn, why) : "retry";
     }
     if (advance(sn, PlacementMove::State::STAGED) == "OK" && stop("staged")) return "STOPPED staged";
     return "next";

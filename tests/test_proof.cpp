@@ -145,7 +145,7 @@ int main() {
 
     // X leaves: sealed for M 0x10, the export, then the commit to group 1.
     SlotReport rep;
-    CHECK_EQ(eng.seal_slot(X, 0x10, 1, 2, rep), Status::OK);
+    CHECK_EQ(eng.seal_slot(X, 0x10, 1, 2, eng.lineage(), rep), Status::OK);
     std::vector<SlotObject> objs;
     u64 count = 0, digest = 0;
     CHECK_EQ(eng.export_slot(X, 0x10, true, {}, objs, count, digest), Status::OK);
@@ -156,7 +156,7 @@ int main() {
     CHECK_EQ(eng.slot_report(X).proof, SlotProof::FOREIGN);
 
     // It comes back: staged here for M 0x20 (from group 1, epoch 3).
-    CHECK_EQ(eng.stage_slot(X, 0x20, 1, 3, true, objs, count, digest, rep), Status::OK);
+    CHECK_EQ(eng.stage_slot(X, 0x20, 1, 3, eng.lineage(), true, objs, count, digest, rep), Status::OK);
     CHECK_EQ(rep.phase, u8{3});
 
     // ---- D: the placement says a different move (0x30) gave X to group 0
@@ -254,7 +254,7 @@ int main() {
              }).r.status,
              Status::OK);
     SlotReport rep;
-    CHECK_EQ(eng.seal_slot(X, 0x40, 1, 6, rep), Status::OK);
+    CHECK_EQ(eng.seal_slot(X, 0x40, 1, 6, eng.lineage(), rep), Status::OK);
     arr[X] = {0x50, 7};
     CHECK(eng.update_placement(s, 7, &arr));
     auto emits = [&] {

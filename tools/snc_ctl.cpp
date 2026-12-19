@@ -21,7 +21,10 @@
 //   snc_ctl --control HOST:PORT,... move SLOT GROUP
 //       moves SLOT to replication group GROUP (docs/MIGRATION.md), or
 //       carries on the move of SLOT in progress; prints DONE, ABORTED,
-//       BUSY ..., or STUCK <why> (then run it again: every step resumes).
+//       BUSY ..., or STUCK <why> (then run it again: every step resumes);
+//       REFUSED lineage ... (the two groups are not on one lease authority,
+//       nothing recorded) and ABORTED ... E_LINEAGE (a node refused the
+//       move's lineage) exit 1.
 //   snc_ctl --control HOST:PORT,... [--placement-v2] placement backfill
 //       sets the arrival (placement v2) of slots that moved before v2, from
 //       unambiguous evidence only (docs/MIGRATION_FAIL_CLOSED.md 15); prints
@@ -184,7 +187,8 @@ int main(int argc, char** argv) {
     }
     std::fputs(d.log.c_str(), stderr);
     std::printf("%s\n", r.c_str());
-    return r == "DONE" || r.rfind("ABORTED", 0) == 0 || r == "NONE" || r.rfind("STOPPED", 0) == 0 ? 0 : 1;
+    const bool refused = r.find("E_LINEAGE") != std::string::npos;
+    return !refused && (r == "DONE" || r.rfind("ABORTED", 0) == 0 || r == "NONE" || r.rfind("STOPPED", 0) == 0) ? 0 : 1;
   }
 
   // init

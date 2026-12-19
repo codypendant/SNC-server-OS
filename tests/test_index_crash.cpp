@@ -195,7 +195,7 @@ void child(const std::string& scenario, const std::string& dir, int out) {
   make(eng, "quiet@x", m, a == ObjectID{} ? -1 : slot_of(a));
   const u16 slot = slot_of(a);
   SlotReport rep;
-  if (scenario == "unseal") CHECK_EQ(eng.seal_slot(slot, 0x10, 1, 2, rep), Status::OK);
+  if (scenario == "unseal") CHECK_EQ(eng.seal_slot(slot, 0x10, 1, 2, eng.lineage(), rep), Status::OK);
   for (u16 s = 0; s < kShards; ++s) Engine::debug_hold_wal(s, true);
   const u16 owner = eng.slot_owner(slot);
   auto set_email = [&](const char* e) {
@@ -232,7 +232,7 @@ void child(const std::string& scenario, const std::string& dir, int out) {
     delete_a();
     create_alice();
   } else if (scenario == "seal") {
-    eng.seal_slot(slot, 0x10, 1, 2, rep, 0.3);
+    eng.seal_slot(slot, 0x10, 1, 2, eng.lineage(), rep, 0.3);
   } else if (scenario == "unseal") {
     eng.unseal_slot(slot, 0x10, rep, 0.3);
   }

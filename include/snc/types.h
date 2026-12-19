@@ -46,6 +46,7 @@ enum class Status : u16 {
   E_MIGRATING,      // clustered: the target's slot is between groups (sealed here, or staged and
                     // not yet active); retry shortly. The result is a MovedResult (owner by this
                     // node's map, or the seal's destination)
+  E_LINEAGE,        // slot moves: another lease lineage, none, or a counter-minted ID (N4, N4b)
 };
 
 const char* status_name(Status s);

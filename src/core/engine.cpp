@@ -543,7 +543,7 @@ void Engine::DataPlane::run_on_all(const std::function<void(u16)>& fn) const {
 // ---- Superblock view (S3.3) -----------------------------------------------------------
 void Engine::publish_sb_() {
   std::lock_guard<std::mutex> g(sb_view_mu_);
-  sb_view_ = SbView{sb_.term, sb_.lease_lo, sb_.lease_hi};
+  sb_view_ = SbView{sb_.term, sb_.lease_lo, sb_.lease_hi, sb_.lease_authority};
 }
 
 void Engine::commit_superblock_() {
@@ -554,6 +554,11 @@ void Engine::commit_superblock_() {
 u64 Engine::term() const {
   std::lock_guard<std::mutex> g(sb_view_mu_);
   return sb_view_.term;
+}
+
+u64 Engine::lineage() const {
+  std::lock_guard<std::mutex> g(sb_view_mu_);
+  return sb_view_.authority;
 }
 
 std::pair<u64, u64> Engine::lease_block() const {
@@ -785,7 +790,8 @@ void Engine::start_() {
     // (D.2, 2.1).
     if (cfg_.lease_blocks) {
       u64 hi = 0;
-      take_lease_block(cfg_.runtime.n_shards, state_->hooks.lease_base, hi);
+      sb_.lease_authority = take_lease_block(cfg_.runtime.n_shards, state_->hooks.lease_base, hi);
+      publish_sb_();
     }
     if (!cfg_.cluster.empty()) open_links_generation_(/*fresh=*/true);
     rt_->start();
@@ -2003,7 +2009,9 @@ Status Engine::wait_lsn(u16 shard, u64 lsn, double timeout_s) {
 SlotReport Engine::slot_report(u16 slot) {
   Op op(*this);
   if (!op || !running_) return SlotReport{};
-  return on_shard(slots_.owner[slot], [&] { return current_shard()->slot_report(slot); });
+  SlotReport r = on_shard(slots_.owner[slot], [&] { return current_shard()->slot_report(slot); });
+  r.authority = lineage();
+  return r;
 }
 
 std::vector<SlotReport> Engine::slot_states() {
@@ -2021,9 +2029,24 @@ std::vector<SlotReport> Engine::slot_states() {
   return out;
 }
 
-Status Engine::seal_slot(u16 slot, u64 move, u16 to, u64 epoch, SlotReport& out, double timeout_s) {
+// N4: both sides of a move on one lease lineage, each checking before it writes.
+static bool same_lineage(u64 own, u64 peer) { return own != 0 && own == peer; }
+
+// N4b: only IDs minted from lease blocks move.
+static bool block_minted(const std::vector<SlotObject>& objs) {
+  for (const SlotObject& o : objs) {
+    if (o.id.lease() < kFirstBlockLease) return false;
+  }
+  return true;
+}
+
+Status Engine::seal_slot(u16 slot, u64 move, u16 to, u64 epoch, u64 peer, SlotReport& out, double timeout_s) {
   Op op(*this);
   if (!op) return Status::E_SHUTTING_DOWN;
+  if (!same_lineage(lineage(), peer)) {
+    out = slot_report(slot);
+    return Status::E_LINEAGE;
+  }
   const u16 sh = slots_.owner[slot];
   u64 lsn = 0;
   const u64 t0 = trace::enabled() ? trace::now_ns() : 0;
@@ -2051,6 +2074,7 @@ Status Engine::export_slot(u16 slot, u64 move, bool final, const std::vector<Slo
                            std::vector<SlotObject>& out, u64& count, u64& digest) {
   Op op(*this);
   if (!op) return Status::E_SHUTTING_DOWN;
+  if (lineage() == 0) return Status::E_LINEAGE;
   const u16 sh = slots_.owner[slot];
   if (final) {
     // The seal is durable before its state is shown to anyone.
@@ -2085,10 +2109,15 @@ Status Engine::slot_objects(u16 slot, std::vector<SlotObject>& out) {
 // shard runs whatever else is queued. Every exit releases the chain's
 // registration. The chain is volatile: what it wrote is ordinary staged
 // records, inert in a foreign slot, found again by a retry's HAVE.
-Status Engine::stage_slot(u16 slot, u64 move, u16 from, u64 epoch, bool final, const std::vector<SlotObject>& objs,
-                          u64 count, u64 digest, SlotReport& out, double timeout_s) {
+Status Engine::stage_slot(u16 slot, u64 move, u16 from, u64 epoch, u64 peer, bool final,
+                          const std::vector<SlotObject>& objs, u64 count, u64 digest, SlotReport& out,
+                          double timeout_s) {
   Op op(*this);
   if (!op) return Status::E_SHUTTING_DOWN;
+  if (!same_lineage(lineage(), peer) || !block_minted(objs)) {
+    out = slot_report(slot);
+    return Status::E_LINEAGE;
+  }
   const u16 sh = slots_.owner[slot];
   StageChain c;
   c.slot = slot;
@@ -2207,6 +2236,7 @@ Status Engine::stage_slot(u16 slot, u64 move, u16 from, u64 epoch, bool final, c
   } else {
     out = slot_report(slot);
   }
+  out.authority = lineage();
   const u64 t2 = trace::now_ns();
   if (final && c.units != 0) {
     std::vector<u32> u = c.unit_us;
