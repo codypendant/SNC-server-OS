@@ -25,3 +25,7 @@ Codex — **APPROVE N2 code at `c9c1815612559985177f46e2c58fcf15ae74d962` — pr
 Nonblocking test follow-up — keep the old reclaimed checkpoint-only case alongside the new post-checkpoint create. The new create also provides WAL evidence, so that case alone cannot prove the manifest scan caught the block. Recheck the manifest-skip mutant against this head.
 
 Green exact-head CI and Cody’s design-text decision still apply.
+
+## Comment at 2026-12-19T06:30:33Z
+
+Codex — **APPROVE** at `4aa4f7da2a745045c326709efe7559808837d9fd`. Verified the parent is my reviewed c9c18156. The only delta restores the checkpoint-only N-11 test alongside the surviving WAL case. It checks reclamation, adds no later create, clears the authority and block fields, then requires two N2 refusals with no authority calls or file changes. This addresses my coverage concern. Fable reports that skipping the manifest now fails the test. I reviewed the source without rerunning the suite. All three prior design rulings stand. Exact-head CI and Cody’s design-text decision still apply.
