@@ -4,18 +4,22 @@ mint takes its space UUID from the generator or the --control map, never from
 --space-uuid. Each refusal leaves the data directory as it was (absent).
   S1 a new primary with --space-uuid; S2 a new static --cluster member with it;
   S3 --control with --space-uuid (refused before the map is fetched or stored);
+     an explicit nil --space-uuid, refused at parsing;
   S4 --rejoin on an empty directory: without --space-uuid; the peer
      unreachable, a standby, or a primary of another space; S5 --rejoin on an
      existing directory with another --space-uuid; S6 a new standby takes
      --space-uuid, and --rejoin on an empty directory joins a primary of that
-     space as its standby.
+     space as its standby (seeded and started, holding that space).
 Usage: test_space_n1.py BUILD_DIR"""
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 from ports import free_ports  # noqa: E402
 import test_startup_errors as se  # noqa: E402
@@ -46,6 +50,10 @@ def main():
         se.refused(base + ["--data-dir", d, "--space-uuid", U, "--control", "127.0.0.1:1", "--node-id", "1"],
                    "never --space-uuid (N1)")
         absent(d, "S3")
+        # The nil UUID is "none given": named explicitly, it is refused at parsing, with or without --control.
+        for extra in ([], ["--control", "127.0.0.1:1", "--node-id", "1"]):
+            se.refused(base + ["--data-dir", d, "--space-uuid", "0" * 32] + extra, "not all zero")
+            absent(d, "S3 nil")
         print("S1-S3 --space-uuid on a new primary, a new static cluster member and with --control: refused, "
               "nothing written")
 
@@ -102,10 +110,9 @@ def main():
                              "--rejoin", f"{j_repl},127.0.0.1:{p_adm},127.0.0.1:{s_repl}"] + la,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(j)
-        for line in j.stdout:
-            if "rejoin:" in line:
-                break
-        assert "starting as its standby" in line, line
+        # Printed only once the engine has started (seeded), with the space it holds.
+        line = wait_line(j, r"^space uuid ")
+        assert line.startswith(f"space uuid {mine}  standby,"), line
         print("S6 --rejoin on an empty directory with the primary's --space-uuid: joins it as its standby")
         print("test_space_n1: ok")
     finally:
@@ -114,6 +121,23 @@ def main():
                 p.kill()
             p.wait()
         shutil.rmtree(work, ignore_errors=True)
+
+
+def wait_line(proc, pattern, timeout=60):
+    q = queue.Queue()
+    threading.Thread(target=lambda: [q.put(x) for x in proc.stdout] + [q.put(None)], daemon=True).start()
+    t_end = time.time() + timeout
+    seen = []
+    while True:
+        try:
+            x = q.get(timeout=max(0.0, t_end - time.time()))
+        except queue.Empty:
+            raise AssertionError(f"no line matching {pattern!r} in {timeout} s: {''.join(seen)}")
+        if x is None:
+            raise AssertionError(f"exited ({proc.wait()}) before {pattern!r}: {''.join(seen)}")
+        seen.append(x)
+        if re.search(pattern, x):
+            return x
 
 
 def wait_port(port, timeout=30):

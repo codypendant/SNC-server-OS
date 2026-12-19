@@ -979,11 +979,14 @@ void Engine::recover() {
   const std::string& dir = cfg_.data_dir;
   const u16 n = cfg_.runtime.n_shards;
   recovery_ = RecoveryReport{};
-  if (cfg_.init && !standby_() && cfg_.init_uuid != Uuid{} && !cfg_.init_uuid_from_map && !read_superblock(dir)) {
+  // N1: checked before anything is written, and again where the superblock is created.
+  const bool supplied = cfg_.init && !standby_() && cfg_.init_uuid != Uuid{} && !cfg_.init_uuid_from_map;
+  const auto refuse_supplied = [] {
     throw std::runtime_error("a new primary's space UUID is generated, or comes from the --control placement map, "
                              "never supplied (N1): start it without one, then start its standby with the UUID it "
                              "reports");
-  }
+  };
+  if (supplied && !read_superblock(dir)) refuse_supplied();
 
   // 0. The role (docs/MIGRATION_FAIL_CLOSED.md 4.3). A standby says so on
   // disk before any replica record or seed can land here: from then on
@@ -1071,6 +1074,7 @@ void Engine::recover() {
                                (has_data ? " (data present: refusing to initialize, spec C13)"
                                          : " (start with init to create it)"));
     }
+    if (supplied) refuse_supplied();
     make_dirs(dir);
     const bool given = cfg_.init_uuid != Uuid{};
     sb = new_superblock(given ? cfg_.init_uuid : random_uuid());

@@ -1,6 +1,8 @@
 // Mint leases come only from the lease authority (docs/AFR_LEASE_REUSE.md 7.4, I-1..I-4).
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <signal.h>
 #include <sys/prctl.h>
@@ -1977,6 +1979,37 @@ void n1() {
   m.init_uuid_from_map = false;
   { Engine e(m); e.start(); (void)good(e); e.stop(); }
   CHECK(space_of(pm) == u);
+  // The superblock read before the lock and the one that creates the space disagree: present
+  // at the first, gone at the second. The start is held on a locked WAL file (AFR-R-49 walk)
+  // until the directory is emptied.
+  {
+    const std::string r = tmp();
+    { Engine e(config(r, true)); e.start(); e.stop(); }
+    rm(r + "/wal");
+    rm(r + "/ckpt");
+    rm(r + "/io_fence");
+    std::filesystem::create_directories(r + "/wal/s000");
+    put(r + "/wal/s000/0000000000000000.wal", "");
+    const int held = ::open((r + "/wal/s000/0000000000000000.wal").c_str(), O_RDONLY | O_CLOEXEC);
+    CHECK(held >= 0 && ::flock(held, LOCK_EX) == 0);
+    Engine::Config c = config(r, true);
+    c.init_uuid = u;
+    c.io_fence_adopt = true;
+    std::string err = "started";
+    std::thread t([&] {
+      try { Engine e(c); e.start(); e.stop(); } catch (const std::exception& ex) { err = ex.what(); }
+    });
+    while (::access((r + "/io_fence").c_str(), F_OK) != 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    rm(r + "/superblock.a");
+    rm(r + "/superblock.b");
+    rm(r + "/wal");
+    ::close(held);
+    t.join();
+    std::printf("  superblock gone after the first read: %s\n", err.c_str());
+    CHECK(err.find(kN1) != std::string::npos);
+    CHECK(!read_superblock(r));
+    rm(r);
+  }
   // A standby takes a supplied UUID (E3).
   const std::string sd = tmp();
   { Engine e(standby(sd, true, free_ports(20000, 30000, kShards), false)); e.start(); e.stop(); }

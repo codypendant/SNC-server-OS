@@ -696,8 +696,8 @@ int main(int argc, char** argv) {
     else if (k == "--catchup-mib-s") cfg.replica_catchup_bytes_per_s = static_cast<u64>(std::atof(val()) * (1 << 20));
     else if (k == "--replica-retain-mib") cfg.replica_retain_bytes = std::strtoull(val(), nullptr, 10) << 20;
     else if (k == "--space-uuid") {
-      if (!parse_uuid(val(), cfg.init_uuid)) {
-        std::fprintf(stderr, "--space-uuid takes 32 hex digits\n");
+      if (!parse_uuid(val(), cfg.init_uuid) || cfg.init_uuid == Uuid{}) {
+        std::fprintf(stderr, "--space-uuid takes 32 hex digits, not all zero\n");
         return 2;
       }
     }
