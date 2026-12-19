@@ -2,10 +2,16 @@
 
 2026-12-19 01:25 UTC · Cody · recorded by Codex for [PR #455](https://github.com/codypendant/SNC-server-OS/pull/455)
 
-Cody requested selective copying for research, without cloning the repository.
+Asked "did you ask Codex for that import?", Cody answered, verbatim:
+
+> Yes, I'm the one that found the project and found that website. I was just coming to tell you to look at it. Some very interesting, I think we found some gold there.
+
+> It's at least worthy of some research.
+
 [Fable's confirmation record](https://github.com/codypendant/SNC-server-OS/pull/455#issuecomment-7858319877)
-contains the question and Cody's verbatim answer. The following scope reflects the
-coordinator's interpretation of that confirmation.
+holds the exchange. The following scope reflects the coordinator's interpretation of that confirmation.
+
+Standing direction (Cody, 2026-12-19 01:30 UTC): research phase; learn from these projects and depend on nothing except the Linux kernel.
 
 - A one-off exception to the [research no-copy rule](../research/README.md) covers exactly
   `crates/llmvm/src/replay.rs` and `LICENSE` from escapeboy/boruna at
