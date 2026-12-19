@@ -142,7 +142,7 @@ Properties (INF from FACT-SRC, to be shown by section 7):
 
 **Why the record is not part of M.** Rev 0 also required `lease_authority == 0`. A fresh standby whose handshake wrote
 the verified file, restarted with no `--standby` and no lease source, starts as a counter primary (the former-standby
-gate runs only with lease blocks, `engine.cpp:1120`), and every start copies the verified file's authority into the
+gate ran only with lease blocks before N3, slice 5 of the build), and every start copies the verified file's authority into the
 superblock (`:1061-1066`). It then had the authority on record and counter history, and rev 0 let it adopt.
 
 What it does not do: detect two authorities that share an ID (F9), copies of a block directory (E0), or a directory
