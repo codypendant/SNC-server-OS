@@ -148,9 +148,12 @@ anything issued, by a margin chosen by judgement.
   second around a restore return the same block (Codex: takes at E+10.010 s and E+10.990 s, restored `next` = 2^32,
   count 2^16, both get [4462739456, 4462804992)); a continuous floor overlaps on a fast enough restore; one take may ask
   for up to 2^32 leases (`snc_witness.cpp:268`), 256 s of floor advance; issuance that runs ahead of the floor is lost
-  with the rollback, so logging it recovers nothing; and a witness clock behind an earlier take's reopens it. Witness
+  with the rollback, so logging it recovers nothing; a witness clock behind an earlier take's reopens it; and a clock
+  ahead burns lease space for good (`next` never goes down, 2^24 leases per second of forward error, the 2^56 cap at
+  `snc_witness.cpp:263` reached at once by a clock about 136 years ahead; Duet review at `6a72dc0b`). Witness
   code only (no wire or format change). Proof obligations before it is relied on for anything: a same-tick restore
-  case, a large-count case, a clock-step-back case, an enforced run-ahead bound (refuse a block whose end passes
+  case, a large-count case, clock-step-back and clock-step-forward cases, a bound on how far one take may raise
+  `next` above the previous chosen value (refuse and log beyond it), an enforced run-ahead bound (refuse a block whose end passes
   `floor(now) + B`) and a post-start issue delay longer than `B`'s floor time plus skew, and an argument for a proposer
   that was never restarted; until then, overlap is UNRESOLVED.
 
@@ -158,7 +161,7 @@ anything issued, by a margin chosen by judgement.
 only because restore is not a supported history, and N2 and N4 are what breaking that rule costs, silently. F-1 needs
 a declaration and covers one witness; F-2 needs a requester with evidence to ask first; F-3 needs every directory's
 high-water, stopped ones included, or a margin nobody can derive; F-4 overlaps within its floor tick, with large
-counts and with clocks that step back. Each option's proof obligations are listed with it; none is recommended for
+counts and with clocks that step back, and burns lease space with clocks that step forward. Each option's proof obligations are listed with it; none is recommended for
 build until one of them is shown to rule out overlap.
 
 ## 7. Not run, unresolved
@@ -190,6 +193,8 @@ Three reviewers (Opus subagents) were told to break the reproducer, the code rea
   closure, and section 6 now says no option closes the gap; N4b's verdict did not check its second batch (fixed, with a mutation
   that changes only that batch and reports DIFFERS); sections 1-3 scoped to the exclusive bound, the first restored
   take, and repeated blocks versus repeated IDs.
+- Duet APPROVE as evidence at `6a72dc0b` (reran 1 of 1 as recorded; restore no-op control DIFFERS on nine cases):
+  F-4's forward-clock gap added to section 6 with its two obligations.
 
 ## 9. Reproduction
 
