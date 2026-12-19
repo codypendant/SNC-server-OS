@@ -83,11 +83,79 @@ None was re-checked by Duet except the Durable Objects post (lead 10).
   out of scope (worker's reading of its README).
 - Nothing for the **AFR-R-49 rollback-after-io_fence residual**.
 
-## Not reached or only partly read
+## Second pass, 2026-12-19: public code hosts, and re-checks
+
+cody's ask included "scour GitHub too. GitLab, everything." The first pass did not search code
+hosts separately. Three more workers did, by public means only: host-scoped web search, public
+repository pages, and raw files. The GitHub API (refused for this session) was not used or worked
+round, and nothing was signed in to. Full notes: `areas/H` (GitHub, core problems), `areas/I`
+(GitLab, Codeberg, sourcehut, kernel and PostgreSQL hosts), `areas/J` (agent projects, at source
+level). Raw GitHub files were read at unpinned branch heads on 2026-12-19; no commit SHAs.
+
+### Re-checks of first-pass leads (Duet, digest level unless stated)
+
+| Lead | Result of re-check |
+|---|---|
+| 9 Active Directory | **DUET-CHECKED.** Microsoft's page: on a changed VM-GenerationID the DC "discards the RID pool" and "resets the Invocation ID". The forest-recovery page raises `rIDAvailablePool` by 100,000 so "no DC allocates a RID for a security principal that was created after the backup". The "peers detect a lower counter" part was not re-checked. |
+| 11 Trace validation | **DUET-CHECKED.** arXiv 2406.17455 (CCF): "an additional 15 log statements", six consensus bugs, "approximately two engineer-months, spread over four months". Read: first 100,000 of 119,092 chars. The MongoDB failure and etcd-raft parts were not re-checked. |
+| 12 Porcupine | **DUET-CHECKED.** Checks linearizability from operations with client id, input, output, call and return times plus a Go model; MIT. Elle not re-checked. |
+| 13 OpenSSH | **DUET-CHECKED** (`sshd_config` man page): `PerSourcePenalties` refuses sources that disconnect without authenticating or exceed the grace time, groups by network block, tracks 65,536 ranges by default with `deny-all` or `permissive` overflow, and has an exempt list. Kafka, OpenVPN, WireGuard and FoundationDB items not re-checked. |
+| 14 Runner CPUs, OpenSSL | **DUET-CHECKED.** CodSpeed: one Xeon 8370C and nine EPYC 7763 in ten identical `ubuntu-24.04` jobs. HAProxy: "locking abuse is the main cause" of OpenSSL 3.0's loss; libraries "grouped until around 12-16 threads". Read: first 100,000 of 105,363 chars. |
+| 15 Dredd | **DUET-CHECKED** (stored copy of 2026-09-27): one "meta-mutant" binary, mutants switched by `DREDD_ENABLED_MUTATION`, Apache-2.0. It needs LLVM/Clang 17 tooling and a compile database and recommends building with its Clang, so fit with SNC's GCC build stays UNRESOLVED. cargo-mutants not re-checked. |
+
+### New leads from code hosts
+
+| # | SNC problem | Source and what it says | How it could apply | Label |
+|---|---|---|---|---|
+| 16 | AFR-D-02, R-01, R-48 | **Dragonfly `docs/aof.md`** (per-shard io_uring log; design in progress; source-available licence, ideas only). The doc itself says replay "does not tell torn tails from corruption of synced data" and that a whole chain restored from an older backup passes its checks. https://raw.githubusercontent.com/dragonflydb/dragonfly/main/docs/aof.md **DUET-CHECKED (raw text, those two statements only)**. Worker also reports a per-file random id seeding every block CRC and a double-crash replay argument. | The closest same-shape engine found states the same open problem SNC has; its per-file id idea bears on stray or recycled segments (R-48). | CONFIRMED that the gap is shared; HYPOTHESIS for the id idea |
+| 17 | AFR-R-01 | **etcd `decoder.go`** (Apache-2.0): `isTornEntry` treats the last entry as torn only if some sector-sized chunk of it is all zero. Read from the worker's raw download. **DUET-CHECKED (raw)**. Worker also cites open etcd issues 22709 and 23144 on recovery (digests, unverified). | A cheap torn-versus-damaged test for the final record; depends on preallocated zeroed files. | CONFIRMED for etcd; HYPOTHESIS for SNC |
+| 18 | AFR-D-02 option (b) | **hashicorp/raft-wal README** (MPL-2.0): a commit frame per sync batch; admits a lost tail file is undetectable. areas/H. Not re-checked. | D-02's "self-describing flush frames" exists in a shipped library, with its limit stated. | CONFIRMED for raft-wal; HYPOTHESIS |
+| 19 | AFR-R-23 | **redb `design.md`**: a flag records whether falling back to the older slot is legitimate. areas/H. Not re-checked. **Microsoft Agent Framework `_checkpoint.py`** (MIT): an undecodable newest checkpoint is skipped and the older one returned as latest; a fix PR was closed unmerged (worker's digest). areas/J. Not re-checked. | redb's flag is a two-copy answer to "is this fallback expected"; the Agent Framework bug is a public instance of the R-23 failure. | HYPOTHESIS |
+| 20 | AFR-R-49 | **Axboe's "Cancel requests at ring close time" series** (read on LWN; cites TigerBeetle's flock report). Worker could NOT confirm a merge or kernel version: lore.kernel.org and git.kernel.org refused the fetch tool. Open question: the postings say "ring close", SNC's cited commit says "process exit". areas/I. Not re-checked. | SNC's own reading of the kernel fix stands alone until someone reads the tree. | UNRESOLVED |
+| 21 | AFR-R-19, R-23, R-34 tests | **Jepsen's TigerBeetle test** (snapshot-and-restore of file chunks as a fault) and **PD `pd-recover`** (allocator jumped by a fixed margin after a stale restore). areas/H. Not re-checked. | A rollback fault to add to SNC's damage tests; a second precedent, with Active Directory, for "jump the allocator after restore". | HYPOTHESIS |
+| 22 | Slot moves: stale copy work | **ScyllaDB `topology-over-raft.md`**: a session id per migration attempt rejects work from an earlier attempt; cancel only before the switch. areas/H. Not re-checked. | Compare with SNC's MOVE verbs and placement epoch. | HYPOTHESIS |
+| 23 | End-of-WAL readers; superblock reads | **PostgreSQL**: recovery once trusted a record length read from recycled garbage; `pg_control` can be read torn during a concurrent write, not only after power loss. **SQLite**: a long-lived WAL-reset bug; any `close()` drops POSIX locks process-wide (a caution on pairing `fcntl` with `flock`). areas/I. Not re-checked. | Test matrix ideas for SNC's WAL readers; a caution if R-23 becomes "refuse on a bad newest copy". | HYPOTHESIS |
+| 24 | Power-loss test without the kernel module | **ublk**: kernel docs confirm unprivileged devices behind a flag; what privileges remain is not established, and the in-tree fault target only delays. areas/I. Not re-checked. Rootless crash testing in FoundationDB, RocksDB, TigerBeetle and lsmkv is done inside the engine's own I/O layer; none intercepts io_uring (areas/H). | With lead 7, two possible routes; both untested. The stronger pattern is a fault seam inside the engine. | HYPOTHESIS |
+
+### Agent projects at source level (outside the core)
+
+- **State-native in SNC's sense: none found** among 26 projects surveyed (8 in depth). Each sits on
+  SQLite, Postgres, an object store, a workflow engine or VM snapshots. Nearest: Rivet (its own
+  replicated log, actor code in a separate process; its README says the core has "nothing specific
+  to agents"), Golem (oplog over SQLite or Postgres). Absence of a finding, not proof.
+- Techniques bearing on core problems (worker's reading of source; not re-checked): Golem's epoch
+  fence that latches and treats an absent record as fencing, and a typed "indeterminate" storage
+  error; Rivet holding rejections behind the same disk-write barrier as successes (compare SNC's
+  U-7 refusal durability); a small repo, entelia, with a TLA+ spec and 70 planted spec mutations.
+- Failure modes in the wild: Mastra announced an approval before its snapshot was durable; Letta
+  persisted messages only after the step, so a crash after a tool ran leaves no record.
+- **Corrections to areas/G:** Golem is now BSL 1.1, not Apache-2.0; Daytona's repository is no
+  longer public; Letta's source moved to an archive branch.
+
+### Licence and conduct notes
+
+- Dragonfly and Golem are source-available (BSL-type), SpacetimeDB BSL 1.1, ScyllaDB
+  source-available, plinth AGPL, QEMU GPL: ideas only, as everywhere in this report.
+- A worker flagged that Dragonfly's and the EPL's licence texts have "use is acceptance" wording.
+  We only read public pages; flagged for cody, no action taken.
+- Two pages carried text addressed to automated agents (a tikv/pd pull request, E2B's docs). Both
+  were ignored.
+
+### Second-pass gaps
+
+lore.kernel.org, git.kernel.org, git.postgresql.org and Codeberg's file views refused the fetch
+tool and were not worked round, so kernel and PostgreSQL items rest on LWN and mailing-list
+mirrors the workers could read. GitHub page fetches were rate-limited partway: CCF's trace docs,
+a ScyllaDB pull request and about twelve postmortem issues are titles only. GitHub tree pages were
+refused, so file paths came from manifests and READMEs. Sourcehut, Bitbucket and the smaller
+GitLab instances yielded little; Codeberg yielded two Rust engines read at README level. Still
+nothing for the AFR-R-49 rollback residual, a numeric lease-drift bound, or c4 / q5 / X16.
+
+## First pass: not reached or only partly read
 
 Each `areas/` file ends with its own list. The main gaps: the GitHub API was refused for outside
 repositories (no commit SHAs, no last-commit dates, few source trees); GitLab, Codeberg and
-sourcehut were not searched separately by any worker that reported it; FoundationDB's disk queue
+sourcehut were not searched separately in the first pass (see the second pass above); FoundationDB's disk queue
 and idempotency design; the Raft dissertation; Protocol-Aware Recovery's counterexample to
 "mark non-voting" (so whether it hits PAXOS_BALLOTS section 7 is UNRESOLVED); ScyllaDB's tablet
 migration design; Flexible/Cheap Paxos, Spanner, Gray and Cheriton; Seastar and io_uring-plus-TLS
