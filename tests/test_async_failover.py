@@ -42,7 +42,6 @@ from witness_state import authority_id  # noqa: E402
 from ports import free_ports  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
-UUID = "a5" * 16
 
 
 def wait_port(port, timeout=60):
@@ -147,7 +146,7 @@ def count_missing(port, ids_path):
 def run(async_replica):
     work = tempfile.mkdtemp(prefix="snc-async-")
     p_cli, s_cli, repl, p_adm, s_adm, wit = free_ports(6)
-    common = ["--space-uuid", UUID, "--objects", "100000", "--shards", "2"]
+    common = ["--objects", "100000", "--shards", "2"]
     # The witness first: both nodes name it as their lease authority, and the
     # primary takes its mint lease block from it as it starts.
     w = Proc([f"{BUILD}/snc_witness", "--port", str(wit), "--primary", f"127.0.0.1:{p_adm}",
@@ -156,16 +155,19 @@ def run(async_replica):
     procs = [w]
     try:
         common += ["--lease-authority", authority_id(BUILD, wit)]
-        sb = Proc([f"{BUILD}/snc_server", "--port", str(s_cli), "--data-dir", f"{work}/s",
-                   "--admin-port", str(s_adm), "--standby", str(repl), "--leases", f"127.0.0.1:{wit}"] + common)
-        procs.append(sb)
-        assert wait_port(s_adm), "standby never opened its admin port\n" + sb.text()
+        # The primary first: it founds the space; the standby joins with its UUID (N1).
         prim = Proc([f"{BUILD}/snc_server", "--port", str(p_cli), "--data-dir", f"{work}/p",
                      "--admin-port", str(p_adm), "--replica-of", f"127.0.0.1:{repl}",
                      "--replica-timeout-ms", "500", "--witness", f"127.0.0.1:{wit}"] +
                     (["--async-replica"] if async_replica else []) + common)
         procs.append(prim)
         assert wait_port(p_adm), "primary never opened its admin port\n" + prim.text()
+        uuid = re.search(r"uuid=(\w+)", ask(p_adm, "HEALTH") or "").group(1)
+        sb = Proc([f"{BUILD}/snc_server", "--port", str(s_cli), "--data-dir", f"{work}/s",
+                   "--admin-port", str(s_adm), "--standby", str(repl), "--leases", f"127.0.0.1:{wit}",
+                   "--space-uuid", uuid] + common)
+        procs.append(sb)
+        assert wait_port(s_adm), "standby never opened its admin port\n" + sb.text()
         assert w.wait_for(r"primary up", 10), "witness never saw the primary\n" + w.text()
 
         # 1. Set A, with the standby live; give it time to catch up.

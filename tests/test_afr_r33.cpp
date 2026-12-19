@@ -112,7 +112,21 @@ Built build_segment(u64 first_lsn, const std::vector<std::vector<Rec>>& flushes,
   return b;
 }
 
-void put_segment(const std::string& dir, u64 first_lsn, const std::vector<u8>& bytes, u16 stream = 0) {
+Uuid space_of(const std::string& dir) {
+  const std::optional<Superblock> sb = read_superblock(dir);
+  if (!sb) return kUuid;
+  Uuid u;
+  std::memcpy(u.data(), sb->space_uuid, 16);
+  return u;
+}
+
+void put_segment(const std::string& dir, u64 first_lsn, std::vector<u8> bytes, u16 stream = 0) {
+  FileHeader h;
+  std::memcpy(&h, bytes.data(), sizeof(h));
+  std::memcpy(h.space_uuid, space_of(dir).data(), 16);
+  h.crc32c = 0;
+  h.crc32c = crc32c(&h, sizeof(h));
+  std::memcpy(bytes.data(), &h, sizeof(h));
   make_dirs(stream_dir(dir, stream));
   FILE* f = std::fopen(segment_path(dir, stream, first_lsn).c_str(), "wb");
   CHECK(f != nullptr);
@@ -127,7 +141,7 @@ struct Read {
 
 Read read_range(const std::string& dir, u64 from, u64 to) {
   Read r;
-  r.ok = read_stream_range(dir, 0, from, to, kUuid, [&](const u8* rec, u32) {
+  r.ok = read_stream_range(dir, 0, from, to, space_of(dir), [&](const u8* rec, u32) {
     WalRecord w;
     std::memcpy(&w, rec, sizeof(w));
     r.lsns.push_back(w.lsn);
@@ -138,7 +152,7 @@ Read read_range(const std::string& dir, u64 from, u64 to) {
 
 std::vector<u64> scan_lsns(const std::string& dir, u64 from, StreamScan* out = nullptr) {
   std::vector<u64> l;
-  StreamScan s = scan_stream(dir, 0, from, kUuid, [&](const WalRecord& r, const u8*) { l.push_back(r.lsn); });
+  StreamScan s = scan_stream(dir, 0, from, space_of(dir), [&](const WalRecord& r, const u8*) { l.push_back(r.lsn); });
   if (out) *out = s;
   return l;
 }
@@ -261,7 +275,7 @@ void t7_property() {
       StreamScan s;
       State from_scan, from_read;
       std::vector<u64> got;
-      s = scan_stream(dir, 0, 1, kUuid, [&](const WalRecord& r, const u8* p) {
+      s = scan_stream(dir, 0, 1, space_of(dir), [&](const WalRecord& r, const u8* p) {
         got.push_back(r.lsn);
         apply(from_scan, r, p);
       });
@@ -273,7 +287,7 @@ void t7_property() {
       // closing record (PO-8).
       const u64 stop = want_holes.empty() ? max_lsn + 1 : want_holes.front();
       WalRecord last{};
-      CHECK(read_stream_range(dir, 0, 1, stop, kUuid, [&](const u8* p, u32) {
+      CHECK(read_stream_range(dir, 0, 1, stop, space_of(dir), [&](const u8* p, u32) {
         std::memcpy(&last, p, sizeof(last));
         apply(from_read, last, p + sizeof(WalRecord));
         return true;
@@ -283,7 +297,7 @@ void t7_property() {
         const Read r = read_range(dir, max_lsn, max_lsn + 1);
         CHECK(r.ok);
         std::vector<u8> one;
-        read_stream_range(dir, 0, max_lsn, max_lsn + 1, kUuid, [&](const u8* p, u32) {
+        read_stream_range(dir, 0, max_lsn, max_lsn + 1, space_of(dir), [&](const u8* p, u32) {
           WalRecord w;
           std::memcpy(&w, p, sizeof(w));
           apply(from_read, w, p + sizeof(WalRecord));
@@ -309,7 +323,6 @@ Engine::Config config(const std::string& dir, bool init) {
   c.expected_objects = 4096;
   c.data_dir = dir;
   c.init = init;
-  c.init_uuid = kUuid;
   c.wal_segment_bytes = 1u << 20;
   c.lease_blocks = snc::test::lease_blocks;
   c.lease_authority = snc::test::kLeaseAuthority;
@@ -586,6 +599,7 @@ void t10_migration() {
   auto standby = [&](const std::string& d) {
     Engine::Config c = config(d, true);
     c.standby = true;
+    c.init_uuid = space_of(d);
     c.replica_port = 0;
     return c;
   };
@@ -977,7 +991,7 @@ void t21_cancel_in_read() {
   CHECK(read_range(dir, 1, 4097).lsns.size() == 4096);
   int stops = 0;
   u64 delivered = 0;
-  const bool ok = read_stream_range(dir, 0, 1, 4097, kUuid, [&](const u8*, u32) {
+  const bool ok = read_stream_range(dir, 0, 1, 4097, space_of(dir), [&](const u8*, u32) {
     ++delivered;
     return true;
   }, [&] { return ++stops >= 2; });

@@ -74,7 +74,6 @@ import test_health as th  # noqa: E402
 # for every application byte it touches).
 RSS_PER_RETAINED = 6 if th.sanitizer(BUILD) == "thread" else 3
 
-UUID = "b7" * 16
 MEM_LIMIT_KB = 4 * 1024 * 1024  # the stated limit for "time to exhaustion": 4 GiB per process
 
 
@@ -109,13 +108,13 @@ class Group:
         self.authority = None
 
     def common(self, shards):
-        return ["--space-uuid", UUID, "--objects", str(self.objects), "--shards", str(shards),
+        return ["--objects", str(self.objects), "--shards", str(shards),
                 "--lease-authority", self.authority]
 
     def start_standby(self):
         self.sb = af.Proc([f"{BUILD}/snc_server", "--port", str(self.s_cli), "--data-dir", f"{self.work}/s",
                            "--admin-port", str(self.s_adm), "--standby", str(self.repl),
-                           "--leases", f"127.0.0.1:{self.wit}"] + self.common(self.shards))
+                           "--leases", f"127.0.0.1:{self.wit}", "--space-uuid", self.uuid] + self.common(self.shards))
         assert af.wait_port(self.s_adm), "standby never opened its admin port\n" + self.sb.text()
 
     def start_primary(self, shards=None, wait=True):
@@ -144,9 +143,11 @@ class Group:
     def start(self):
         # The witness first: both nodes name it as their lease authority, and
         # the primary takes its mint lease block from it.
+        # The primary founds the space; the standby joins with its UUID (N1).
         self.start_witness(wait=False)
-        self.start_standby()
         self.start_primary()
+        self.uuid = re.search(r"uuid=(\w+)", af.ask(self.p_adm, "HEALTH") or "").group(1)
+        self.start_standby()
         self.wait_witness()
 
     def stop(self):

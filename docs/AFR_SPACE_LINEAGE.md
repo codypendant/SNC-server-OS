@@ -5,7 +5,7 @@ Status: **PROPOSED, revision 5**, docs only; Codex APPROVED it FOR DOCUMENTATION
 ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC, `docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). **Owner
 decision 2026-12-14 20:05 UTC (`docs/handoff/SPACE_LINEAGE_D1_D8_Owner_Decision.md`): D1-D7 ACCEPTED as design
 directions, D8 REJECTED for now; nothing frozen or authorized to build.** AFR-R-45 must be fixed before N3 (D7) is
-implemented, and the cluster-admission prerequisite (section 7) stays open. N1-N4 and N4b are not implemented; SL-5 is closed as
+implemented, and the cluster-admission prerequisite (section 7) stays open. N1 is implemented (cluster admission slice 3, section 13); N2-N4 and N4b are not; SL-5 is closed as
 a design finding and implementation conformance is unverified. No engine, witness, wire-protocol or persistent-format implementation is authorized. **RL-B stays
 UNRESOLVED** and **AFR-G-01 stays PARTIAL**. The witness rollback limits and the F9 requirements
 (`docs/PAXOS_BALLOTS.md` 6, 9) are unchanged.
@@ -41,7 +41,7 @@ minted from lease blocks move** (section 4, N4, rule N4b; section 12.4).
 
 Labels follow `docs/ENGINEERING_PRINCIPLES.md`: FACT-SRC (read in this repository; `src/` and `tools/` as on main
 `fc2a6f4`), FACT-RUN (run here), FACT-EXT (read in another project's primary source), INF (inferred), HYP (not checked).
-Nothing in this document is implemented; every statement about N1-N4 describes a proposal.
+Sections 1-12 describe the proposal as written; section 13 records what is built (N1 only).
 
 ## 0. Summary
 
@@ -790,3 +790,41 @@ export and stage, counters crossing 2^32 (obligation confirmed), seeds, or the `
 Revision-1 counterexamples and their tests after revision 3: A1/B1 (E3b) N-7 and D7; A2 (E15) N-8 and D5; C1 operator
 misstatement, no test (section 7); C2 N-3; C3 N-4 second start; C5 P2; C6 N-11; C7 N-2 and P3. None was run against
 N1-N4, which are not built; A1/B1 and A2 were run by reviewer A on the unchanged engine.
+
+## 13. Implementation
+
+Built under cody's build go of 2026-12-18 (`docs/handoff/AD_Owner_Decision.md`), one slice per PR.
+
+| Slice | What | Where | Tests |
+|---|---|---|---|
+| 3 (N1) | A start with `init` on a directory with no superblock, not as a standby, refuses a nonzero `init_uuid` unless `init_uuid_from_map` says it came from the placement map; checked first in `recover()`, before the directory or any file is created and before any authority call. `init_uuid_from_map` is set only by `control::apply`. `snc_server`: `--space-uuid` with `--control` is refused before the map is fetched or stored; `--rejoin` compares against the UUID in its own directory when it has one (another `--space-uuid` is refused), and on an empty directory needs `--space-uuid` and starts only as the standby of a primary serving it (otherwise the engine's N1 refusal) | `src/core/engine.cpp`, `include/snc/snc.h`, `tools/control.h`, `tools/snc_server.cpp` | `test_lease_authority n1`: N-1 (B's new primary with A's space on an authority that gives A's blocks: refused, files and authority calls unchanged), N-3 (a supplied UUID with `placement_sync` and without), P5 (the map's UUID creates the space), P8 (a directory created with a supplied UUID restarts with the same command line), a standby takes a supplied UUID. `test_space_n1`: S1-S3 (`--space-uuid` on a new primary, a new static `--cluster` member, with `--control`), S4 (N-2: `--rejoin` on an empty directory without `--space-uuid`, and with it against an unreachable peer, a standby, a primary of another space), S5 (`--rejoin` on an existing directory with another `--space-uuid`), S6 (an empty directory rejoins a primary of its `--space-uuid` as its standby); each refusal leaves the directory absent or unchanged |
+
+Mutations: the engine check removed, N-1 starts and **8 of 8** new IDs equal A's acknowledged ones (the RL-B
+reissue); the `--control`, `--rejoin` empty-directory and `--rejoin` own-UUID checks each removed, `test_space_n1`
+fails. P2, P3, P7 and P9 are the existing pair, rejoin, failover and restart tests, now started primary first.
+
+Migration (section 8): every test, harness and bench script that started a new primary with a supplied UUID now starts
+the primary first and gives its generated UUID to the standby: the C++ tests `test_replication`, `test_io_fence`,
+`test_create_ids`, `test_afr_r33`, `test_lease_authority`, `test_cluster`, `test_xnode`; the Python pair helper in
+`test_health.py` (and the four tests that import it), `test_async_failover`, `test_lease_witness`, `test_afr_r33.py`,
+`test_baseline_ha`, `test_index_wire`, `test_port_auth_admin` (and `test_port_auth_client`, which uses its pair),
+`test_startup_errors` (E5) and `test_cluster_shards` (K7, flag dropped); `bench/run_replication.sh` with
+`snc_bench` (which now prints `space HEX` and loads only once its standby is linked), `run_promotion.py`,
+`run_standby_reads.py`, `run_failover.py` (which now waits for READY before its first kill), `conventional/run_replication.py`;
+`experiments/afr_r33_torn_group/standby_divergence.py`. Docs: `docs/REPLICATION.md`, `docs/CLUSTER.md`, the
+`snc_server` usage comment.
+
+Limits, stated:
+
+- **`--space-uuid` with `--control` is refused whatever its value**, as section 4 says; section 11's N-3 names only a
+  value that differs from the map.
+- **The empty-directory `--rejoin` refusal comes from the engine** (exit 1, "not started"), after the peer is asked;
+  nothing is written.
+- **Recorded experiments not changed** start primaries with supplied UUIDs and are refused by this build:
+  `experiments/afr_role_loss/offline_promotion_l1f.cpp` (kept as the before-state; its rebuild with generated UUIDs
+  belongs with N-6), `experiments/afr_lease_reuse/repro.cpp`, `experiments/afr_r41_r45/*.py`,
+  `experiments/index_removal_durability/prototype_qa/*.py`. Their outputs record earlier builds.
+- **`bench/run_failover.py` cases `kill`, `degraded` and `partition`** start their standby without a lease source
+  and are refused ("a replicated node mints only from lease blocks"), before this slice as well (FACT-RUN:
+  main's script, refused at the standby's own start, a check that precedes N1); unchanged here. `rearm` runs.
+- N1's coverage assumes N3 (D7), slice 5.

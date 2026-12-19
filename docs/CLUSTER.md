@@ -18,7 +18,7 @@ slot `s` belongs to shard `s % n_shards`. Every node is started with the
 same group list:
 
 ```
-snc_server --shards 4 --port 7000 --data-dir /d0 --replica-of 10.0.0.2:7300 --space-uuid U0 \
+snc_server --shards 4 --port 7000 --data-dir /d0 --replica-of 10.0.0.2:7300 \
   --cluster 10.0.0.1:7100:4:7000|10.0.0.2:7100:4:7000,10.0.0.3:7100:4:7000|10.0.0.4:7100:4:7000 \
   --group 0 --member 0
 ```
@@ -26,8 +26,10 @@ snc_server --shards 4 --port 7000 --data-dir /d0 --replica-of 10.0.0.2:7300 --sp
 Groups are separated by `,`, a group's members by `|`, each member
 `host:link_port:shards:client_port`; the client port may be left out, but
 then clients cannot be routed to that member. The node above is member 0
-(primary) of group 0; member 1 is started with `--standby 7300 --member 1`
-and the same list.
+(primary) of group 0; member 1 is started after it, with `--standby 7300 --member 1
+--space-uuid U0`, U0 being the space UUID member 0 generated and printed,
+and the same list (N1, `docs/AFR_SPACE_LINEAGE.md`: a new primary never
+takes a supplied UUID).
 
 (`Engine::Config::cluster`, `group_id` and `member` in the library.) The
 map is fixed while running: **placement epoch 1**. Its crc covers the

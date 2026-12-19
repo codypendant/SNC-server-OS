@@ -979,6 +979,11 @@ void Engine::recover() {
   const std::string& dir = cfg_.data_dir;
   const u16 n = cfg_.runtime.n_shards;
   recovery_ = RecoveryReport{};
+  if (cfg_.init && !standby_() && cfg_.init_uuid != Uuid{} && !cfg_.init_uuid_from_map && !read_superblock(dir)) {
+    throw std::runtime_error("a new primary's space UUID is generated, or comes from the --control placement map, "
+                             "never supplied (N1): start it without one, then start its standby with the UUID it "
+                             "reports");
+  }
 
   // 0. The role (docs/MIGRATION_FAIL_CLOSED.md 4.3). A standby says so on
   // disk before any replica record or seed can land here: from then on

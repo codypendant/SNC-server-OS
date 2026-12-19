@@ -107,11 +107,15 @@
 // authority: required on a replicated node and in a cluster of two or more
 // groups; blocks from any other are refused (7.7, 7.8). --standby-reads lets
 // a standby serve reads under leases from its sync primary (E_STALE without one).
-// --rejoin (with --space-uuid): a node started as primary first asks the
-// other node of its pair; if that one is now the primary, the node moves
+// --rejoin: a node started as primary first asks the other node of its pair;
+// if that one is now the primary of this directory's space, the node moves
 // its data directory aside (DIR.stale-TIME) and starts as that primary's
 // standby, listening on STANDBY_PORT and seeded from PEER_HOST:SEED. So a
-// supervisor can restart a failed primary with its usual command line.
+// supervisor can restart a failed primary with its usual command line. On an
+// empty directory it needs --space-uuid and starts only as that standby.
+// --space-uuid is for standbys: a new primary's space UUID is generated, or
+// the --control map's (N1, docs/AFR_SPACE_LINEAGE.md); start the primary
+// first, then its standby with the UUID it prints.
 // Cluster (docs/CLUSTER.md): --cluster lists every replication group, the
 // same list on each node; a GROUP is its members separated by '|', each
 // HOST:LINK_PORT:SHARDS[:CLIENT_PORT]. --group and --member say which this
@@ -771,6 +775,10 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "--control needs --node-id and --data-dir, and replaces --cluster\n");
       return 2;
     }
+    if (cfg.init_uuid != Uuid{}) {
+      std::fprintf(stderr, "--control takes the group's space from the placement map, never --space-uuid (N1)\n");
+      return 2;
+    }
     control::NodeSetup setup;
     std::string why;
     const ha::Caller resolve_tag("resolve");
@@ -1017,6 +1025,26 @@ int main(int argc, char** argv) {
   // (Not with --adopt-role primary: the adoption check below asks the same
   // peer and refuses if it is primary, before the directory is touched.)
   if (rejoin_port != 0 && !cfg.standby && cfg.adopt_role != Engine::Config::AdoptRole::PRIMARY) {
+    // N1: the space to compare is this directory's own, or --space-uuid.
+    std::optional<Superblock> own;
+    try {
+      own = read_superblock(cfg.data_dir);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "snc_server: not started: %s\n", e.what());
+      return 1;
+    }
+    if (own) {
+      Uuid mine;
+      std::memcpy(mine.data(), own->space_uuid, 16);
+      if (cfg.init_uuid != Uuid{} && cfg.init_uuid != mine) {
+        std::fprintf(stderr, "--rejoin: --space-uuid is not this data directory's space\n");
+        return 2;
+      }
+      cfg.init_uuid = mine;
+    } else if (cfg.init_uuid == Uuid{}) {
+      std::fprintf(stderr, "--rejoin on a data directory with no space needs --space-uuid (the space to rejoin)\n");
+      return 2;
+    }
     std::string reply;
     bool asked = false;
     // HEALTH (docs/HEALTH_DECOUPLING.md 3.4): answered without waiting on

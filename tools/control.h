@@ -294,6 +294,7 @@ inline void apply(const NodeSetup& s, const Members& ms, Engine::Config& c) {
   c.group_id = s.group;
   c.member = s.member;
   c.init_uuid = s.placement.groups[s.group].space;
+  c.init_uuid_from_map = true;
   c.lease_blocks = [ms](u64 want, u64& lo, u64& hi, u64& authority) {
     const ha::Caller tag("lease_blocks");
     return take_leases(ms, want, lo, hi, authority);

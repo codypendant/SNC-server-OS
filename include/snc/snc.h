@@ -382,8 +382,11 @@ class Engine {
     bool wal_direct = true;
     // With init and no superblock yet: create the space with this UUID
     // instead of a random one (all zero = random). A standby is created
-    // with its primary's UUID.
+    // with its primary's UUID. A directory that can mint takes it only
+    // from the --control placement map (N1, docs/AFR_SPACE_LINEAGE.md 4),
+    // which says so here.
     Uuid init_uuid{};
+    bool init_uuid_from_map = false;
 
     // Replication (docs/REPLICATION.md). Needs a data_dir; both sides need
     // the same shard count.

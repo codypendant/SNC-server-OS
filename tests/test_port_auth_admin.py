@@ -81,17 +81,20 @@ def pair(pr, work, ca, client=False):
                                         "--standby", f"node-b@127.0.0.1:{adm_b}"])
     op = ca.issue("operator", "op")
     auth = pa.authority(peers, op)
-    common = ["--shards", 1, "--objects", 1000, "--space-uuid", UUID, "--witness", peers,
+    common = ["--shards", 1, "--objects", 1000, "--witness", peers,
               "--lease-authority", auth, "--replica-timeout-ms", 500]
     a = [SERVER, "--data-dir", f"{work}/a", "--admin-port", adm_a, "--replica-of", f"node-b@127.0.0.1:{repl_b}",
          "--seed-port", seed_a, "--rejoin", f"{repl_a},node-b@127.0.0.1:{adm_b},node-b@127.0.0.1:{seed_b}",
          *common, *(["--port", ports[0]] if ports else [])] + pa.tls_args(ca.issue("member", "node-a"))
-    pr.start("b", [SERVER, "--data-dir", f"{work}/b", "--admin-port", adm_b, "--standby", repl_b,
+    # node-a founds the space (its first start, without --rejoin); node-b joins with its UUID (N1).
+    i = a.index("--rejoin")
+    pr.start("a", a[:i] + a[i + 2:])
+    lx.wait(lambda: fields(admin(adm_a, "HEALTH", op)).get("role") == "p", "node-a primary over TLS admin")
+    uuid = fields(admin(adm_a, "HEALTH", op))["uuid"]
+    pr.start("b", [SERVER, "--data-dir", f"{work}/b", "--admin-port", adm_b, "--standby", repl_b, "--space-uuid", uuid,
                    "--replica-of", f"node-a@127.0.0.1:{repl_a}", "--seed-port", seed_b, *common,
                    *(["--port", ports[1]] if ports else [])] + pa.tls_args(ca.issue("member", "node-b")))
     lx.wait(lambda: adm_b in lx.listening(), "node-b admin port")
-    pr.start("a", a)
-    lx.wait(lambda: fields(admin(adm_a, "HEALTH", op)).get("role") == "p", "node-a primary over TLS admin")
     lx.wait(lambda: (pa.tls_ask(wp[0], "READ ha/0", op) or "").split()[4:5] == ["0"], "group READY", 30)
     return wp, adm_a, adm_b, repl_b, seed_a, seed_b, op, a, ports
 
@@ -118,8 +121,8 @@ def b1_failover(work):
         assert pa.plain_ask(adm_b, "PROMOTE") == b"", "plain TCP got bytes"
         assert fields(admin(adm_b, "HEALTH", op)).get("role") == "s", "the standby moved"
         # Failover by TLS PROMOTE, and the old primary back as standby.
-        nodes[1].send_signal(signal.SIGKILL)
-        nodes[1].wait()
+        nodes[0].send_signal(signal.SIGKILL)
+        nodes[0].wait()
         h = lx.wait(lambda: (lambda f: f if f.get("role") in ("p", "n") else None)(fields(admin(adm_b, "HEALTH", op))),
                     "node-b promoted", 30)
         assert h["term"] == "1", h

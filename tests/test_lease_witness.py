@@ -64,7 +64,7 @@ def main():
     work = tempfile.mkdtemp(prefix="snc-lease-wit-")
     p_cli, s_cli, repl, p_adm, s_adm, *wit = af.free_ports(8)
     peers = ",".join(f"127.0.0.1:{p}" for p in wit)
-    common = ["--space-uuid", "b7" * 16, "--objects", "10000", "--shards", "2", "--leases", peers]
+    common = ["--objects", "10000", "--shards", "2", "--leases", peers]
     w = [None] * 3
     procs = []
 
@@ -97,15 +97,17 @@ def main():
             start_witness(i)
         ident = authority_id(BUILD, wit[0])
         common += ["--lease-authority", ident]
-        sb = start("s", ["--port", s_cli, "--admin-port", s_adm, "--standby", repl])
-        assert af.wait_port(s_adm), sb.text()
-        assert leases(s_adm) == (0, 0), "a standby took a block"
         used = []
         for run in range(3):
             if run == 1:
                 stop_witness(2)  # a minority down
             pr = primary()
             assert af.wait_port(p_adm) and af.wait_port(p_cli), pr.text()
+            if run == 0:  # the standby joins the space the primary founded (N1)
+                uuid = re.search(r"uuid=(\w+)", af.ask(p_adm, "HEALTH") or "").group(1)
+                sb = start("s", ["--port", s_cli, "--admin-port", s_adm, "--standby", repl, "--space-uuid", uuid])
+                assert af.wait_port(s_adm), sb.text()
+                assert leases(s_adm) == (0, 0), "a standby took a block"
             lo, hi = leases(p_adm)
             assert lo >= FIRST_BLOCK and all(lo >= h for _, h in used), (lo, hi, used)
             for _ in range(4):
@@ -207,7 +209,7 @@ def two_lone_authorities(work, procs):
     # L1-E: one async pair. The primary on A acknowledges creates its standby
     # never receives; the standby must name A and have met a primary naming it.
     p_cli, p_adm, s_cli, s_adm, repl = af.free_ports(5)
-    common = ["--space-uuid", "c3" * 16, "--objects", "10000", "--shards", "2"]
+    common = ["--objects", "10000", "--shards", "2"]
 
     def member(name, args):
         p = af.Proc([str(a) for a in [f"{BUILD}/snc_server", "--data-dir", f"{work}/pair-{name}"] + args + common])
@@ -217,8 +219,10 @@ def two_lone_authorities(work, procs):
                       "--async-replica", "--leases", f"127.0.0.1:{wa}", "--lease-authority", ida])
     assert af.wait_port(p_cli), pr.text()
     acked = {create_id(p_cli) for _ in range(8)}
+    uuid = re.search(r"uuid=(\w+)", af.ask(p_adm, "HEALTH") or "").group(1)  # standbys join its space (N1)
     pr.stop()
-    standby = ["--port", s_cli, "--admin-port", s_adm, "--standby", repl, "--leases", f"127.0.0.1:{wb}"]
+    standby = ["--port", s_cli, "--admin-port", s_adm, "--standby", repl, "--leases", f"127.0.0.1:{wb}",
+               "--space-uuid", uuid]
     refused(member("s0", standby), "of its named lease authority")
     sdir = f"{work}/pair-s"
 
@@ -239,7 +243,7 @@ def two_lone_authorities(work, procs):
     # Never met a primary, naming B or A: not promoted; its directory does not start as a primary.
     for named, leases in ((idb, wb), (ida, wa)):
         shutil.rmtree(sdir, ignore_errors=True)
-        s = ["--port", s_cli, "--admin-port", s_adm, "--standby", repl,
+        s = ["--port", s_cli, "--admin-port", s_adm, "--standby", repl, "--space-uuid", uuid,
              "--leases", f"127.0.0.1:{leases}", "--lease-authority", named]
         promote_refused(member("s", s), unverified)
         refused(member("s", ["--port", s_cli, "--admin-port", s_adm,
@@ -247,7 +251,7 @@ def two_lone_authorities(work, procs):
                 "never verified its lease authority with a primary")
     # Met the primary on A naming B: the handshake is refused, nothing verified.
     shutil.rmtree(sdir, ignore_errors=True)
-    sb = member("s", ["--port", s_cli, "--admin-port", s_adm, "--standby", repl,
+    sb = member("s", ["--port", s_cli, "--admin-port", s_adm, "--standby", repl, "--space-uuid", uuid,
                       "--leases", f"127.0.0.1:{wb}", "--lease-authority", idb])
     assert af.wait_port(s_adm), sb.text()
     pr = primary()
@@ -261,7 +265,7 @@ def two_lone_authorities(work, procs):
     # Naming A: verified by the handshake; down while the primary acknowledges
     # more; promoted on A, it issues none of them.
     shutil.rmtree(sdir, ignore_errors=True)
-    s = ["--port", s_cli, "--admin-port", s_adm, "--standby", repl,
+    s = ["--port", s_cli, "--admin-port", s_adm, "--standby", repl, "--space-uuid", uuid,
          "--leases", f"127.0.0.1:{wa}", "--lease-authority", ida]
     sb = member("s", s)
     assert af.wait_port(s_adm), sb.text()

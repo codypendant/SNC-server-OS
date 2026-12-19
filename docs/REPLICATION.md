@@ -245,7 +245,16 @@ the current term. After a failover:
 
 No witness is restarted and no configuration changes. A supervisor that
 restarts a failed process (systemd's `Restart=always`, for example) is all
-that is needed for the pair to heal after a failover.
+that is needed for the pair to heal after a failover. The pair's first
+start is a separate step: the node that will run with `--rejoin` starts
+first without it and generates the space; the other node then starts as its
+standby with `--space-uuid` set to the UUID it printed. From then on
+`--rejoin` compares against the UUID in its own data directory, so the
+command line needs no `--space-uuid`. On an empty directory `--rejoin`
+needs `--space-uuid` and starts only as the standby of a primary of that
+space; with the peer unreachable, a standby, or another space's primary it
+is refused (N1): a primary's replaced disk is recreated from its peer only
+while the peer serves.
 
 Limits of this version:
 
@@ -354,8 +363,10 @@ lease** from a sync primary, and answers `E_STALE` without one.
   the checkpoint like any engine and connects at the checkpoint's LSNs;
   the primary sends the rest from its WAL files and memory. While a seed
   is sent, its checkpoint is not deleted, and the WAL from its LSNs is kept
-  until the standby is past them (or for an hour). A space can also start
-  new on both sides (`--space-uuid`), or from a copy of a stopped primary's
+  until the standby is past them (or for an hour). A new standby can also
+  start empty with the primary's space UUID (`--space-uuid`, after the
+  primary has generated it; a new primary never takes one, N1 in
+  `docs/AFR_SPACE_LINEAGE.md`), or from a copy of a stopped primary's
   directory. The handshake refuses another space, shard count or slot
   map.
 - **Divergence.** A primary that crashes after shipping records it had not

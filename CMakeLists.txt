@@ -171,6 +171,8 @@ if(PYTHON3)
   # Startup refusals exit with their reason, never abort (docs/STARTUP_ERRORS_D4.md).
   add_test(NAME test_startup_errors COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_startup_errors.py
            ${CMAKE_BINARY_DIR})
+  # N1: a new primary's space UUID is generated or the --control map's (docs/AFR_SPACE_LINEAGE.md).
+  add_test(NAME test_space_n1 COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_space_n1.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_fail_closed COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_fail_closed.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_s1 COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_s1.py ${CMAKE_BINARY_DIR})
   # Pre-baseline readiness (docs/EXPERIMENTAL_BASELINE.md section 5): the

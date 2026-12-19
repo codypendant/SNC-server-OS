@@ -48,9 +48,9 @@ import time
 
 BUILD = "build"
 WORK = "/tmp/snc-failover-bench"
-UUID = "5a" * 16
 WITNESSES = 1  # --witnesses
 AUTHORITY = None  # the witnesses' lease authority ID, named by both nodes
+SPACE = None  # node 0's generated space UUID, which node 1 joins (N1)
 DOWN = 0       # --down
 
 
@@ -150,8 +150,10 @@ def node_args(port, node, rearm):
     cli, adm, repl, seed = ((port, port + 40, port + 60, port + 70) if node == 0 else
                             (port + 10, port + 50, port + 20, port + 80))
     o_repl = port + 20 if node == 0 else port + 60
-    a = ["--port", str(cli), "--data-dir", f"{WORK}/{'ps'[node]}", "--space-uuid", UUID,
+    a = ["--port", str(cli), "--data-dir", f"{WORK}/{'ps'[node]}",
          "--admin-port", str(adm), "--objects", "200000", "--lease-authority", AUTHORITY]
+    if node == 1:
+        a += ["--space-uuid", SPACE]
     if node == 0 or rearm:
         a += ["--replica-of", f"127.0.0.1:{o_repl}", "--replica-timeout-ms", "500",
               "--witness", witness_list(port)]
@@ -165,7 +167,7 @@ def node_args(port, node, rearm):
 
 
 def start(port, rearm=False):
-    global AUTHORITY
+    global AUTHORITY, SPACE
     shutil.rmtree(WORK, ignore_errors=True)
     os.makedirs(WORK)
     p_cli, s_cli, wit, p_adm, s_adm = (port + i for i in (0, 10, 30, 40, 50))
@@ -183,12 +185,22 @@ def start(port, rearm=False):
             break
         time.sleep(0.1)
     AUTHORITY = r.stdout.strip()
+    # Node 0 founds the space (its first start, without --rejoin); node 1 joins with its UUID.
+    a, _, _ = node_args(port, 0, rearm)
+    if "--rejoin" in a:
+        i = a.index("--rejoin")
+        a = a[:i] + a[i + 2:]
+    prim = Proc([f"{BUILD}/snc_server", "--cpus", "0,1"] + a)
+    wait_port(p_adm, proc=prim)
+    t, line = prim.wait_for(r"^space uuid ", 30)
+    if line is None:
+        sys.exit("node 0 printed no space\n" + prim.text())
+    SPACE = line.split()[2]
     a, repl, _ = node_args(port, 1, rearm)
     sb = Proc([f"{BUILD}/snc_server", "--cpus", "2,2", "--standby", str(repl)] + a)
     wait_port(s_adm, proc=sb)
-    a, _, _ = node_args(port, 0, rearm)
-    prim = Proc([f"{BUILD}/snc_server", "--cpus", "0,1"] + a)
-    wait_port(p_adm, proc=prim)
+    if prim.wait_for(r"witness: standby back in sync", 30)[0] is None:  # promotable, as before N1
+        sys.exit("the pair never became READY\n" + prim.text())
     if w.wait_for(r"primary up", 10)[0] is None:
         sys.exit("witness never saw the primary\n" + w.text())
     for i in range(DOWN):

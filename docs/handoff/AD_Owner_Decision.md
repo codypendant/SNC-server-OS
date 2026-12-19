@@ -53,3 +53,14 @@ separate go. No runtime default, format or protocol change is approved. RL-B sta
   merged on Codex and Duet verdicts at the exact head and cody's merge tap. Any format, wire or contract change found
   to be needed goes back to the coordinator first.
 
+## Amendment (2026-12-18): AD-2 on an entering standby only when `lease_hi == 0`
+
+- **23:02:15 UTC, cody, by tapping "Merge, approve the change"** on this thread's merge card for PR #445 (slice 2,
+  head `e7146231`). The card said in plain words that the tap also approved changing the accepted AD-2 text.
+- **What changed:** rev 4 section 4 listed "a `--standby` start entering the role" among the starts AD-2 covers
+  without the `lease_hi == 0` condition. As built and now written (`docs/AFR_CLUSTER_ADMISSION.md` sections 4 and
+  10), AD-2 applies to an entering standby only when `lease_hi == 0`, as to a primary start: a surviving copy with
+  `lease_hi != 0` holds a block and cannot hide counter history. Without it a deposed block primary with a torn older
+  copy was refused when it rejoined as a standby (found by slice 2's QA, now a test).
+- **Reviewed:** Codex and Duet APPROVE at `e7146231`, including the departure. #445 merged as `164300d7`.
+

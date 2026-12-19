@@ -41,7 +41,7 @@ namespace {
 
 constexpr u16 kShards = 4;
 constexpr i64 kStart = 1000;
-const Uuid kUuid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+Uuid g_uuid{};  // the space of the last primary directory made (N1: generated)
 u16 g_port = 0;
 
 void rm_rf(const std::string& dirs) { CHECK_EQ(std::system(("rm -rf " + dirs).c_str()), 0); }
@@ -62,9 +62,18 @@ Engine::Config config(const std::string& dir, bool init) {
   c.expected_objects = 4096;
   c.data_dir = dir;
   c.init = init;
-  c.init_uuid = kUuid;
   c.wal_segment_bytes = 1u << 20;
   return c;
+}
+
+// A new primary's directory, its space generated (N1); its standbys take it.
+std::string primary_dir() {
+  const std::string d = temp_dir("p");
+  Engine e(config(d, true));
+  e.start();
+  g_uuid = e.space_uuid();
+  e.stop();
+  return d;
 }
 
 Engine::Config primary_config(const std::string& dir, bool init, bool sync, u32 timeout_ms) {
@@ -99,6 +108,7 @@ pid_t start_standby(const std::string& dir, bool init, const std::string& seed_f
     sigset_t set = block_term();
     Engine::Config c = config(dir, init);
     c.standby = true;
+    c.init_uuid = g_uuid;
     c.standby_host = "127.0.0.1";
     c.replica_port = port ? port : g_port;
     c.seed_from = seed_from;
@@ -229,7 +239,7 @@ void wait_replicated(Engine& eng) {
 std::vector<std::vector<std::pair<u64, u32>>> log_of(const std::string& dir) {
   std::vector<std::vector<std::pair<u64, u32>>> v(kShards);
   for (u16 s = 0; s < kShards; ++s) {
-    scan_stream(dir, s, 0, kUuid,
+    scan_stream(dir, s, 0, g_uuid,
                 [&](const WalRecord& h, const u8*) { v[s].push_back({h.lsn, h.crc32c}); });
   }
   return v;
@@ -286,7 +296,7 @@ u64 total_records(const std::vector<std::vector<std::pair<u64, u32>>>& v) {
 
 // 1. A clean run: the standby's log equals the primary's.
 void test_identical() {
-  std::string pd = temp_dir("p"), sd = temp_dir("s");
+  std::string pd = primary_dir(), sd = temp_dir("s");
   pid_t sb = start_standby(sd, true);
   pid_t pid = ::fork();
   CHECK(pid >= 0);
@@ -321,7 +331,7 @@ struct Ack {
 // and the promoted primary mints IDs that collide with nothing replicated.
 void test_failover() {
   for (u32 round = 0; round < 3; ++round) {
-    std::string pd = temp_dir("p"), sd = temp_dir("s");
+    std::string pd = primary_dir(), sd = temp_dir("s");
     pid_t sb = start_standby(sd, true);
     int fds[2];
     CHECK_EQ(::pipe(fds), 0);
@@ -417,7 +427,7 @@ void test_failover() {
 enum class Late { LATE, DISK, LOST, SEED, SLOW };  // SLOW: DISK, rate-limited
 
 void test_late(Late mode) {
-  std::string pd = temp_dir("p"), sd = temp_dir("s");
+  std::string pd = primary_dir(), sd = temp_dir("s");
   const u16 seed_port = static_cast<u16>(g_port + 100);
   int go[2], ready[2];
   CHECK_EQ(::pipe(go), 0);
@@ -554,7 +564,7 @@ void test_reader_placement() {
   }
   // The process's CPUs: all but the first this test may use.
   const std::vector<int> given(all.begin() + 1, all.end());
-  std::string pd = temp_dir("p"), sd = temp_dir("s");
+  std::string pd = primary_dir(), sd = temp_dir("s");
   int go[2], ready[2];
   CHECK_EQ(::pipe(go), 0);
   CHECK_EQ(::pipe(ready), 0);
@@ -632,7 +642,7 @@ void test_reader_placement() {
 // reading (docs/BASELINE_READINESS.md B3), and catch-up completes once the
 // read returns.
 void test_stalled_reader() {
-  std::string pd = temp_dir("p"), sd = temp_dir("s");
+  std::string pd = primary_dir(), sd = temp_dir("s");
   int go[2], ready[2];
   CHECK_EQ(::pipe(go), 0);
   CHECK_EQ(::pipe(ready), 0);
@@ -697,7 +707,7 @@ void test_stalled_reader() {
 // 4. A standby down while its primary writes and checkpoints past what
 // memory holds catches up from the primary's WAL files when it returns.
 void test_outage() {
-  std::string pd = temp_dir("p"), sd = temp_dir("s");
+  std::string pd = primary_dir(), sd = temp_dir("s");
   pid_t sb = start_standby(sd, true);
   int go[2], ready[2];
   CHECK_EQ(::pipe(go), 0);
@@ -802,7 +812,7 @@ void run_primary(const std::string& pd, bool init, u64 per_shard, u32 seed, bool
 // log went further, whether the standby is ahead of it or the two wrote
 // different records at the same LSNs.
 void test_diverged() {
-  std::string pd = temp_dir("p"), sd = temp_dir("s"), old = temp_dir("old");
+  std::string pd = primary_dir(), sd = temp_dir("s"), old = temp_dir("old");
   pid_t sb = start_standby(sd, true);
   run_primary(pd, true, 1000, 1, false);
   rm_rf(old);
@@ -917,7 +927,7 @@ void check_fenced(const std::string& pd, u16 port, const ObjectID& target) {
 }
 
 void test_promote() {
-  std::string pd = temp_dir("p"), sd = temp_dir("s"), s2d = temp_dir("s2");
+  std::string pd = primary_dir(), sd = temp_dir("s"), s2d = temp_dir("s2");
   const u16 seed_port = static_cast<u16>(g_port + 100), s2_port = static_cast<u16>(g_port + 200);
   // The standby: promoted on SIGUSR1, then reports and serves until SIGTERM.
   int ready[2], rows[2];
@@ -935,6 +945,7 @@ void test_promote() {
     pthread_sigmask(SIG_BLOCK, &set, nullptr);
     Engine::Config c = config(sd, true);
     c.standby = true;
+    c.init_uuid = g_uuid;
     c.standby_host = "127.0.0.1";
     c.replica_port = g_port;
     c.seed_port = seed_port;
@@ -1058,7 +1069,7 @@ void test_promote() {
 // 6. Sync with no standby: durable acks wait for the timeout, then the
 // primary continues and reports itself degraded.
 void test_degrade(u32 idle_ms) {
-  std::string pd = temp_dir("p");
+  std::string pd = primary_dir();
   pid_t pid = ::fork();
   CHECK(pid >= 0);
   if (pid == 0) {
@@ -1094,7 +1105,7 @@ void test_degrade(u32 idle_ms) {
 // 8. A gated sync primary (a witness decides) waits past the timeout until
 // allow_degrade(true).
 void test_gated() {
-  std::string pd = temp_dir("p");
+  std::string pd = primary_dir();
   pid_t pid = ::fork();
   CHECK(pid >= 0);
   if (pid == 0) {
@@ -1134,7 +1145,7 @@ void test_gated() {
 // 9. A hung standby (SIGSTOP) keeps its socket open; the primary treats it
 // as down once it acks nothing for the timeout, and degrades.
 void test_hung() {
-  std::string pd = temp_dir("p"), sd = temp_dir("s");
+  std::string pd = primary_dir(), sd = temp_dir("s");
   pid_t sb = start_standby(sd, true);
   pid_t pid = ::fork();
   CHECK(pid >= 0);
@@ -1165,7 +1176,7 @@ void test_hung() {
 // the standby sees every deposit the primary acknowledged before it; with
 // the primary stopped the lease runs out and reads answer E_STALE.
 void test_standby_reads() {
-  std::string pd = temp_dir("p"), sd = temp_dir("s");
+  std::string pd = primary_dir(), sd = temp_dir("s");
   int ready[2], chk[2];
   CHECK_EQ(::pipe(ready), 0);
   CHECK_EQ(::pipe(chk), 0);
@@ -1176,6 +1187,7 @@ void test_standby_reads() {
     ::close(chk[1]);
     Engine::Config c = config(sd, true);
     c.standby = true;
+    c.init_uuid = g_uuid;
     c.standby_host = "127.0.0.1";
     c.replica_port = g_port;
     c.standby_read_lease_ms = 200;
@@ -1267,7 +1279,7 @@ void test_standby_reads() {
 // 11. A sync primary does not continue without a standby that holds a read
 // lease until the lease runs out, even past its own timeout.
 void test_lease_hold() {
-  std::string pd = temp_dir("p"), sd = temp_dir("s");
+  std::string pd = primary_dir(), sd = temp_dir("s");
   pid_t sb = start_standby(sd, true, "", 0, /*lease_ms=*/1500);
   pid_t pid = ::fork();
   CHECK(pid >= 0);
@@ -1436,7 +1448,7 @@ std::vector<std::vector<ObjectID>> retry_picks(const std::vector<ObjectID>& accs
 }
 
 void test_retries_failover() {
-  std::string pd = temp_dir("p"), sd = temp_dir("s");
+  std::string pd = primary_dir(), sd = temp_dir("s");
   const u64 kPer = 20000;
   int ready[2], plan[2];
   CHECK_EQ(::pipe(ready), 0);
@@ -1452,6 +1464,7 @@ void test_retries_failover() {
     pthread_sigmask(SIG_BLOCK, &set, nullptr);
     Engine::Config c = config(sd, true);
     c.standby = true;
+    c.init_uuid = g_uuid;
     c.standby_host = "127.0.0.1";
     c.replica_port = g_port;
     Engine eng(c);

@@ -35,7 +35,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from run import Postgres, Redis, sh  # noqa: E402
 
-UUID = "5a" * 16
 
 
 def wait_port(port, timeout=120):
@@ -66,19 +65,25 @@ def snc_run(a, mode, port):
         authority = subprocess.run([os.path.join(a.build, "snc_ctl"), "--control", f"127.0.0.1:{port + 300}",
                                     "lease-authority"], capture_output=True, text=True, check=True).stdout.strip()
         leases = ["--leases", f"127.0.0.1:{port + 300}", "--lease-authority", authority]
-        sb = subprocess.Popen([os.path.join(a.build, "snc_server"),
-                               "--cpus", ",".join([a.replica_cpus] * 2),
-                               "--port", str(port + 100), "--standby", str(port + 200),
-                               "--data-dir", os.path.join(work, "s"), "--space-uuid", UUID] + leases,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        procs.append(sb)
-        wait_port(port + 100)
-        sargv += ["--space-uuid", UUID, "--replica-of", f"127.0.0.1:{port + 200}",
-                  "--replica-timeout-ms", "0"] + leases
+        sargv += ["--replica-of", f"127.0.0.1:{port + 200}", "--replica-timeout-ms", "0"] + leases
         if mode == "async":
             sargv.append("--async-replica")
     srv = subprocess.Popen(sargv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     procs.insert(0, srv)
+    if mode != "none":
+        # The primary founds the space; the standby joins with its UUID (N1).
+        for line in srv.stdout:
+            if line.startswith("space uuid "):
+                break
+        else:
+            sys.exit("the primary printed no space")
+        sb = subprocess.Popen([os.path.join(a.build, "snc_server"),
+                               "--cpus", ",".join([a.replica_cpus] * 2),
+                               "--port", str(port + 100), "--standby", str(port + 200),
+                               "--data-dir", os.path.join(work, "s"), "--space-uuid", line.split()[2]] + leases,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        procs.append(sb)
+        wait_port(port + 100)
     try:
         wait_port(port)
         out = subprocess.run([os.path.join(a.build, "net_bench"), "--port", str(port),
