@@ -1,0 +1,40 @@
+run 1
+  A1 all three witnesses restored: 4 blocks taken after, 4 reissue an issued block, identity unchanged
+  A2 one witness restored, all up: 4 blocks taken after, 0 reissue an issued block, identity unchanged
+  A3 one witness restored, one stale, the newest down (F9 window): 4 blocks taken after, 4 reissue an issued block, identity unchanged
+  A4 two witnesses restored, all up: 4 blocks taken after, 0 reissue an issued block, identity unchanged
+  A5 two witnesses restored, the newest down: 4 blocks taken after, 4 reissue an issued block, identity unchanged
+  A6 all three wiped, started with --new-state 1: 4 blocks taken after, 4 reissue an issued block, identity changed
+  N1 same directory restarted after the restore: refused (below-used check), 0 of 8 acked IDs reissued
+  N2 async failover, standby missed the block's creates: promoted, block 4294967296-4295032832, 8 of 8 new IDs are IDs the old primary acknowledged
+  N3 sync failover, standby holds the creates: promotion refused (promote refused: promote: a replicated ID is in the fresh lease block), 0 of 8 reissued
+  N4 second space on the same authority (first primary stopped): started, blocks - and 4294967296-4295032832, 8 of 8 new IDs are the first space's acked IDs
+  N4 second space on the same authority (first primary running, not restarted): started, blocks 4294967296-4295032832 and 4294967296-4295032832, 8 of 8 new IDs are the first space's acked IDs; both still minting: 8 of 8 further IDs identical
+  N5 second group of one static cluster after the restore: minted under the same lease as group 0 ([4294967296]), 0 of 64 new IDs are group 0's acked IDs (slots disjoint)
+run 2
+  A1 all three witnesses restored: 4 blocks taken after, 4 reissue an issued block, identity unchanged
+  A2 one witness restored, all up: 4 blocks taken after, 0 reissue an issued block, identity unchanged
+  A3 one witness restored, one stale, the newest down (F9 window): 4 blocks taken after, 4 reissue an issued block, identity unchanged
+  A4 two witnesses restored, all up: 4 blocks taken after, 0 reissue an issued block, identity unchanged
+  A5 two witnesses restored, the newest down: 4 blocks taken after, 4 reissue an issued block, identity unchanged
+  A6 all three wiped, started with --new-state 1: 4 blocks taken after, 4 reissue an issued block, identity changed
+  N1 same directory restarted after the restore: refused (below-used check), 0 of 8 acked IDs reissued
+  N2 async failover, standby missed the block's creates: promoted, block 4294967296-4295032832, 8 of 8 new IDs are IDs the old primary acknowledged
+  N3 sync failover, standby holds the creates: promotion refused (promote refused: promote: a replicated ID is in the fresh lease block), 0 of 8 reissued
+  N4 second space on the same authority (first primary stopped): started, blocks - and 4294967296-4295032832, 8 of 8 new IDs are the first space's acked IDs
+  N4 second space on the same authority (first primary running, not restarted): started, blocks 4294967296-4295032832 and 4294967296-4295032832, 8 of 8 new IDs are the first space's acked IDs; both still minting: 8 of 8 further IDs identical
+  N5 second group of one static cluster after the restore: minted under the same lease as group 0 ([4294967296]), 0 of 64 new IDs are group 0's acked IDs (slots disjoint)
+run 3
+  A1 all three witnesses restored: 4 blocks taken after, 4 reissue an issued block, identity unchanged
+  A2 one witness restored, all up: 4 blocks taken after, 0 reissue an issued block, identity unchanged
+  A3 one witness restored, one stale, the newest down (F9 window): 4 blocks taken after, 4 reissue an issued block, identity unchanged
+  A4 two witnesses restored, all up: 4 blocks taken after, 0 reissue an issued block, identity unchanged
+  A5 two witnesses restored, the newest down: 4 blocks taken after, 4 reissue an issued block, identity unchanged
+  A6 all three wiped, started with --new-state 1: 4 blocks taken after, 4 reissue an issued block, identity changed
+  N1 same directory restarted after the restore: refused (below-used check), 0 of 8 acked IDs reissued
+  N2 async failover, standby missed the block's creates: promoted, block 4294967296-4295032832, 8 of 8 new IDs are IDs the old primary acknowledged
+  N3 sync failover, standby holds the creates: promotion refused (promote refused: promote: a replicated ID is in the fresh lease block), 0 of 8 reissued
+  N4 second space on the same authority (first primary stopped): started, blocks - and 4294967296-4295032832, 8 of 8 new IDs are the first space's acked IDs
+  N4 second space on the same authority (first primary running, not restarted): started, blocks 4294967296-4295032832 and 4294967296-4295032832, 8 of 8 new IDs are the first space's acked IDs; both still minting: 8 of 8 further IDs identical
+  N5 second group of one static cluster after the restore: minted under the same lease as group 0 ([4294967296]), 0 of 64 new IDs are group 0's acked IDs (slots disjoint)
+as recorded
