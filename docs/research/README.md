@@ -17,6 +17,7 @@ DBOS/PostgreSQL on C. DBOS is the null hypothesis.
 
 ## Research questions
 
+- [What should an agent runtime remember?](AGENT_LANGUAGES_PRIOR_ART.md) screens orchestration projects and links the [Boruna source review](BORUNA_REFERENCE_REVIEW.md) and purchase recovery experiment.
 - [What should a developer have to write?](CORE_APPLICATION_MODEL.md) follows a disputed purchase through recovery, investigation and an isolated policy simulation.
 - [How little Linux does SNC need?](MINIMAL_LINUX.md) proposes measuring userspace, kernel configuration and possible kernel changes separately.
 - [Where should SNC store large evidence objects?](SEAWEEDFS_PRIOR_ART.md) compares SeaweedFS, Haystack, Ceph, the archived MinIO server and AIStor.
