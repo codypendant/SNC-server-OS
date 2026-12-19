@@ -35,3 +35,30 @@ Baseline: main e5b3ce34. Reviewed 2026-12-19 05:2x UTC (unattended repo-watch re
   the damage is reuse of deleted IDs only if the adopted authority is another space's.
 
 **Verdict at 1f50427b: APPROVE**, with the three deviations accepted as above.
+
+## Re-review at c9c18156 (answers Codex's HOLD at 1f50427b; 2026-12-19 06:3x UTC)
+Codex's HOLD point 2 was right, and my ruling 2 above was wrong. I wrote that scanning from LSN 1 "reads more,
+never less". scan_stream treats its start LSN as required: when a checkpoint has reclaimed the first segments,
+starting at 1 hits "WAL missing records before ..." and aborts. That is a false fatal on a healthy directory.
+My mutant run confirms it (below). Ruling 2 is withdrawn and replaced by the one here.
+
+At c9c18156 (CONFIRMED by reading): each stream is scanned from its oldest surviving segment
+(`list_segments(dir, s).front()`), skipping a reclaimed prefix and still reading kept segments below the
+checkpoint start. Two new n2 cases: a reclaimed prefix with a surviving create (first segment above LSN 1), and a
+deleted ID whose only evidence is a delete record in a kept segment. Section 4 documents the role-primary,
+tracking-bit-clear state (Codex point 1).
+
+Runs at c9c18156:
+- test_lease_authority (whole binary): OK. CONFIRMED.
+- Mutants, each alone: scan from LSN 1 -> aborts with "WAL missing records before .../0000000000000004.wal"
+  (rc 134), caught; WAL scan removed -> caught at :1573. CONFIRMED.
+- Mutant "scan only the newest segment of each stream": SURVIVES (test passes). The code scans every surviving
+  segment, so this is a test gap, not a bug: no case puts the only evidence in an older surviving segment.
+  Suggest one such case. Not blocking.
+- Not rechecked: the five 1f50427b mutants (Fable reports they still fail), the full suite, CI.
+
+Rulings now: 1 (role condition with the legacy exception and the documented tracking-bit-clear state) AGREE;
+2 (scan every surviving segment from its first LSN) AGREE; 3 (pre-identity directories refused) AGREE, cody's call.
+Note N-1 above (no evidence left after a lost write, full deletes and reclaim) stands.
+
+**Verdict at c9c18156: APPROVE.** My 1f50427b approval does not carry (source changed).
