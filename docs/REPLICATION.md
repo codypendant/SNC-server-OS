@@ -249,12 +249,14 @@ that is needed for the pair to heal after a failover. The pair's first
 start is a separate step: the node that will run with `--rejoin` starts
 first without it and generates the space; the other node then starts as its
 standby with `--space-uuid` set to the UUID it printed. From then on
-`--rejoin` compares against the UUID in its own data directory, so the
-command line needs no `--space-uuid`. On an empty directory `--rejoin`
-needs `--space-uuid` and starts only as the standby of a primary of that
-space; with the peer unreachable, a standby, or another space's primary it
-is refused (N1): a primary's replaced disk is recreated from its peer only
-while the peer serves.
+`--rejoin` compares against the UUID in its own data directory. Keep
+`--space-uuid` with that UUID on the supervised command line all the same:
+on an empty directory (a replaced disk, or a rejoin that died after moving
+the directory aside) `--rejoin` needs it, and starts only as the standby
+of a primary of that space; with the peer unreachable, a standby, or
+another space's primary it is refused (N1), so a primary's disk is
+recreated from its peer only while the peer serves. (With `--control` the
+space is the map's instead.)
 
 Limits of this version:
 

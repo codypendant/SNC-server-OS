@@ -295,6 +295,7 @@ BLOCK_S = 40
 def q1_blocked(pr):
     b = Bench(pr, BLOCK_S + 25)
     started(b)
+    n = len(pr.nodes[0].lines)  # a grant from before the stall is not this one
     for w in pr.w:
         w.signal(signal.SIGSTOP)
     pr.nodes[1].signal(signal.SIGSTOP)
@@ -302,7 +303,7 @@ def q1_blocked(pr):
     time.sleep(BLOCK_S)
     for w in pr.w:
         w.signal(signal.SIGCONT)
-    granted = pr.nodes[0].wait_for(r"witness: granted", 15)
+    granted = pr.nodes[0].wait_for(r"witness: granted", 15, since=n)
     res = {"blocked_s": round(time.time() - t, 2), "granted": granted is not None}
     pr.nodes[1].signal(signal.SIGCONT)
     res["bench"] = r = b.wait(180)

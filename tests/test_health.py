@@ -108,10 +108,10 @@ class Proc:
         for line in self.p.stdout:
             self.lines.append(line.rstrip())
 
-    def wait_for(self, pattern, timeout):
+    def wait_for(self, pattern, timeout, since=0):
         t_end = time.time() + timeout
         while time.time() < t_end:
-            for l in list(self.lines):
+            for l in list(self.lines)[since:]:
                 if re.search(pattern, l):
                     return l
             time.sleep(0.01)

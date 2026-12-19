@@ -720,7 +720,9 @@ struct Primary {
 // A primary in a child process on authority `id`: async to `port`, serving
 // seeds on `seed` (0: none), `creates` acknowledged creates, then it runs
 // until killed (keep) or stops.
-Primary start_primary(const std::string& pd, bool init, u64 id, u16 port, u16 seed, int creates, bool keep) {
+// space: a directory of that space created as before N1 (P8), for RL-B states N1 now refuses at creation.
+Primary start_primary(const std::string& pd, bool init, u64 id, u16 port, u16 seed, int creates, bool keep,
+                      const Uuid& space = {}) {
   std::fflush(stdout);
   int fds[2];
   CHECK(::pipe(fds) == 0);
@@ -731,6 +733,8 @@ Primary start_primary(const std::string& pd, bool init, u64 id, u16 port, u16 se
     ::close(fds[0]);
     g_id = id;
     Engine::Config c = config(pd, init);
+    c.init_uuid = space;
+    c.init_uuid_from_map = space != Uuid{};
     c.lease_authority = id;
     c.replica_host = "127.0.0.1";
     c.replica_port = port;
@@ -1141,7 +1145,14 @@ void pair() {
   for (const bool gone : {false, true}) {
     const std::string sd = tmp();
     g_id = kOtherId;
-    { Engine e(config(sd, true)); e.start(); e.stop(); }
+    {
+      Engine::Config c = config(sd, true);
+      c.init_uuid = space_of(pd);  // pd's space, created on B as before N1 (P8): RL-B
+      c.init_uuid_from_map = true;
+      Engine e(c);
+      e.start();
+      e.stop();
+    }
     CHECK_EQ(read_superblock(sd)->lease_authority, kOtherId);
     g_id = kId;
     const u64 a_next = g_next;
@@ -1222,8 +1233,9 @@ std::set<ObjectID> primary_met_standby(const std::string& p, const std::string& 
   s.stop();
   return acked;
 }
-std::set<ObjectID> primary_on_a(const std::string& pa) {
-  Primary q = start_primary(pa, true, kId, free_ports(34000, 38000, kShards), 0, 8, false);
+// pa: a primary on A of p's space (RL-B, as created before N1).
+std::set<ObjectID> primary_on_a(const std::string& pa, const std::string& p) {
+  Primary q = start_primary(pa, true, kId, free_ports(34000, 38000, kShards), 0, 8, false, space_of(p));
   const std::set<ObjectID> acked = acked_by(q);
   end(q, false);
   CHECK_EQ(acked.size(), u64{8});
@@ -1295,7 +1307,7 @@ void role_loss() {
     const std::string p = tmp(), sb = tmp(), pa = tmp();
     primary_met_standby(p, sb);
     const u64 a_next = g_next;
-    const std::set<ObjectID> acked = primary_on_a(pa);
+    const std::set<ObjectID> acked = primary_on_a(pa, p);
     standby_toward_a(p, pa);
     lose_role(p, l);
     std::printf("  T1 RL-A, role %s:\n", loss_name(l));
@@ -1451,7 +1463,7 @@ void role_loss() {
   {
     const std::string p = tmp(), sb = tmp(), pa = tmp();
     primary_met_standby(p, sb, 8);
-    (void)primary_on_a(pa);
+    (void)primary_on_a(pa, p);
     const auto untouched = [](const std::string& d, const Sbs& before, bool record) {
       CHECK(slurp(d + "/role") == "primary\n");
       CHECK_EQ(verified(d), record);
@@ -1493,7 +1505,7 @@ void role_loss() {
   {
     const std::string p = tmp(), sb = tmp(), pa = tmp();
     primary_met_standby(p, sb, 8);
-    (void)primary_on_a(pa);
+    (void)primary_on_a(pa, p);
     const u16 port = free_ports(20000, 30000, kShards);
     const int blocker = repl::listen_on("127.0.0.1", port);
     CHECK(blocker >= 0);

@@ -1,6 +1,6 @@
 # One lease lineage per space: detecting and refusing a second authority (design)
 
-Status: **PROPOSED, revision 5**, docs only; Codex APPROVED it FOR DOCUMENTATION MERGE at `7cef58f`
+Status: **PROPOSED, revision 5**, docs only until the build go of 2026-12-18 (`docs/handoff/AD_Owner_Decision.md`); Codex APPROVED it FOR DOCUMENTATION MERGE at `7cef58f`
 (2026-12-14 18:54 UTC, `docs/handoff/PR284_Codex_Final_Review.md`) as research and proposed design. The premise is
 ACCEPTED as contract direction (cody, 2026-12-14 05:29 UTC, `docs/handoff/SPACE_LINEAGE_Owner_Decision.md`). **Owner
 decision 2026-12-14 20:05 UTC (`docs/handoff/SPACE_LINEAGE_D1_D8_Owner_Decision.md`): D1-D7 ACCEPTED as design
@@ -608,7 +608,7 @@ variant is closed for supported configurations by N1-N4, the different-space var
 (section 9), and the residuals are those in section 7. **RL-B stays UNRESOLVED until then.** Implementation of N1-N4
 would be one bounded C++ slice and needs its own authorization.
 
-## 11. Test requirements (for the implementation; none built)
+## 11. Test requirements (for the implementation; N1's built, section 13)
 
 The RL-B reproduction is preserved as recorded evidence (`experiments/afr_role_loss/offline_promotion_l1f.cpp`,
 `output.txt`, `output_impl.txt`, `output_fc2a6f4.txt`). Under N1 its primaries can no longer take the shared `kUuid`,
@@ -801,7 +801,15 @@ Built under cody's build go of 2026-12-18 (`docs/handoff/AD_Owner_Decision.md`),
 
 Mutations: the engine check removed, N-1 starts and **8 of 8** new IDs equal A's acknowledged ones (the RL-B
 reissue); the `--control`, `--rejoin` empty-directory and `--rejoin` own-UUID checks each removed, `test_space_n1`
-fails. P2, P3, P7 and P9 are the existing pair, rejoin, failover and restart tests, now started primary first.
+fails (the `--control` one only on its exit code and message: with the check gone, no control plane answers in the
+test, so the start fails later, after creating the directory). P2, P3 and P7 are the existing pair, rejoin and
+failover tests, now started primary first (P3's unchanged command line: `test_health`'s node 0 restarts with
+`--rejoin` and no `--space-uuid`); P9 is the existing standalone restarts.
+
+RL-B states that N1 now refuses at creation (`test_lease_authority` L1-F and role_loss T1, T11, T12: a directory of
+one space on each of two authorities) are built as directories created before N1 would be (P8), through
+`init_uuid_from_map`, so their handshakes are still refused for the authority, as on main, and not earlier for the
+space.
 
 Migration (section 8): every test, harness and bench script that started a new primary with a supplied UUID now starts
 the primary first and gives its generated UUID to the standby: the C++ tests `test_replication`, `test_io_fence`,
@@ -818,12 +826,28 @@ Limits, stated:
 
 - **`--space-uuid` with `--control` is refused whatever its value**, as section 4 says; section 11's N-3 names only a
   value that differs from the map.
+- **With `--control`, `--rejoin` takes the map's space** and compares nothing in its own directory: on an empty
+  directory with the peer unreachable it starts as a primary of the map's space, which N1 allows (the map is a
+  source); the empty-directory rule below applies without `--control`.
+- **`--rejoin` refuses a `--space-uuid` that differs from its own directory's space** (exit 2). Section 8 says only
+  that rejoin compares against its own directory's UUID; a contradicting flag is refused rather than ignored.
+- **A rejoin interrupted after it moved the directory aside** (the seed fails, or the process dies mid-seed) leaves
+  an empty directory; a restart whose command line has no `--space-uuid` is then refused until one is added
+  (FACT-RUN, QA). Nothing is written; the node is unavailable, not unsafe. `docs/REPLICATION.md` therefore says to
+  keep `--space-uuid` on a supervised command line.
+- **`init_uuid_from_map` is the caller's word.** The engine cannot tell where `init_uuid` came from (section 4); an
+  Engine-API caller that sets the field bypasses N1. `snc_server` sets it only through `control::apply`.
+- **`seed_from` without `standby`** fetches a seed into a new directory, which then carries the seed's space, before
+  the start is refused as a legacy directory (FACT-RUN, QA); no route from it to minting was found (AD-2 refuses the
+  next adoption). Seeding is unchanged by this design (section 3, E5).
 - **The empty-directory `--rejoin` refusal comes from the engine** (exit 1, "not started"), after the peer is asked;
   nothing is written.
 - **Recorded experiments not changed** start primaries with supplied UUIDs and are refused by this build:
   `experiments/afr_role_loss/offline_promotion_l1f.cpp` (kept as the before-state; its rebuild with generated UUIDs
-  belongs with N-6), `experiments/afr_lease_reuse/repro.cpp`, `experiments/afr_r41_r45/*.py`,
-  `experiments/index_removal_durability/prototype_qa/*.py`. Their outputs record earlier builds.
+  belongs with N-6), `experiments/afr_lease_reuse/repro.cpp`, `experiments/afr_r41_r45/` `f4_stray_connect.py`,
+  `f6_misdirected_standby.py`, `f6b_standby_window.py` and `r42_delayed_hello.py`,
+  `experiments/index_removal_durability/prototype_qa/` `scan.py` and `sync.py`, and
+  `docs/afr-001-working-notes/exp_reviewer_b/expB_o1.py`. Their outputs record earlier builds.
 - **`bench/run_failover.py` cases `kill`, `degraded` and `partition`** start their standby without a lease source
   and are refused ("a replicated node mints only from lease blocks"), before this slice as well (FACT-RUN:
   main's script, refused at the standby's own start, a check that precedes N1); unchanged here. `rearm` runs.

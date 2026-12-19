@@ -112,10 +112,12 @@
 // its data directory aside (DIR.stale-TIME) and starts as that primary's
 // standby, listening on STANDBY_PORT and seeded from PEER_HOST:SEED. So a
 // supervisor can restart a failed primary with its usual command line. On an
-// empty directory it needs --space-uuid and starts only as that standby.
-// --space-uuid is for standbys: a new primary's space UUID is generated, or
-// the --control map's (N1, docs/AFR_SPACE_LINEAGE.md); start the primary
-// first, then its standby with the UUID it prints.
+// empty directory it needs --space-uuid and starts only as that standby
+// (with --control the space is the map's).
+// --space-uuid names the space a standby or a --rejoin joins: a new
+// primary's space UUID is generated, or the --control map's (N1,
+// docs/AFR_SPACE_LINEAGE.md); start the primary first, then its standby with
+// the UUID it prints.
 // Cluster (docs/CLUSTER.md): --cluster lists every replication group, the
 // same list on each node; a GROUP is its members separated by '|', each
 // HOST:LINK_PORT:SHARDS[:CLIENT_PORT]. --group and --member say which this
@@ -1025,25 +1027,27 @@ int main(int argc, char** argv) {
   // (Not with --adopt-role primary: the adoption check below asks the same
   // peer and refuses if it is primary, before the directory is touched.)
   if (rejoin_port != 0 && !cfg.standby && cfg.adopt_role != Engine::Config::AdoptRole::PRIMARY) {
-    // N1: the space to compare is this directory's own, or --space-uuid.
-    std::optional<Superblock> own;
-    try {
-      own = read_superblock(cfg.data_dir);
-    } catch (const std::exception& e) {
-      std::fprintf(stderr, "snc_server: not started: %s\n", e.what());
-      return 1;
-    }
-    if (own) {
-      Uuid mine;
-      std::memcpy(mine.data(), own->space_uuid, 16);
-      if (cfg.init_uuid != Uuid{} && cfg.init_uuid != mine) {
-        std::fprintf(stderr, "--rejoin: --space-uuid is not this data directory's space\n");
+    // N1: the space to compare is this directory's own, or --space-uuid (with --control, the map's).
+    if (!cfg.init_uuid_from_map) {
+      std::optional<Superblock> own;
+      try {
+        own = read_superblock(cfg.data_dir);
+      } catch (const std::exception& e) {
+        std::fprintf(stderr, "snc_server: not started: %s\n", e.what());
+        return 1;
+      }
+      if (own) {
+        Uuid mine;
+        std::memcpy(mine.data(), own->space_uuid, 16);
+        if (cfg.init_uuid != Uuid{} && cfg.init_uuid != mine) {
+          std::fprintf(stderr, "--rejoin: --space-uuid is not this data directory's space\n");
+          return 2;
+        }
+        cfg.init_uuid = mine;
+      } else if (cfg.init_uuid == Uuid{}) {
+        std::fprintf(stderr, "--rejoin on a data directory with no space needs --space-uuid (the space to rejoin)\n");
         return 2;
       }
-      cfg.init_uuid = mine;
-    } else if (cfg.init_uuid == Uuid{}) {
-      std::fprintf(stderr, "--rejoin on a data directory with no space needs --space-uuid (the space to rejoin)\n");
-      return 2;
     }
     std::string reply;
     bool asked = false;

@@ -389,8 +389,15 @@ int main(int argc, char** argv) {
     for (u8 b : eng.space_uuid()) std::printf("%02x", b);
     std::printf("\n");
     std::fflush(stdout);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
     for (u16 s = 0; s < args.shards; ++s) {
-      while (!eng.stats(s).repl_live) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      while (!eng.stats(s).repl_live) {
+        if (std::chrono::steady_clock::now() > deadline) {
+          std::fprintf(stderr, "snc_bench: no standby linked within 60 s\n");
+          std::exit(1);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
     }
   }
 

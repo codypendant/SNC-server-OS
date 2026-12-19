@@ -65,10 +65,10 @@ class Proc:
         for line in self.p.stdout:
             self.lines.append(line.rstrip())
 
-    def wait_for(self, pattern, timeout):
+    def wait_for(self, pattern, timeout, since=0):
         t_end = time.time() + timeout
         while time.time() < t_end:
-            for l in list(self.lines):
+            for l in list(self.lines)[since:]:
                 if re.search(pattern, l):
                     return l
             time.sleep(0.01)
@@ -177,6 +177,7 @@ def run(async_replica):
         time.sleep(1.0)
 
         # 2. Set B, with the standby stopped.
+        n = len(prim.lines)
         sb.signal(signal.SIGSTOP)
         time.sleep(0.2)
         if async_replica:
@@ -189,7 +190,7 @@ def run(async_replica):
             err, out = bench_ids(p_cli, ids_b, 500)
             acked_b = err == 0 and os.path.exists(ids_b)
             assert acked_b, "the sync primary never continued under a grant\n" + out + prim.text()
-            assert prim.wait_for(r"witness: granted", 5), "no grant\n" + prim.text()
+            assert prim.wait_for(r"witness: granted", 5, since=n), "no grant\n" + prim.text()
         status_before = ask(s_adm, "STATUS", 0.3)  # stopped: no answer
 
         # 3. Kill the primary, resume the standby.
