@@ -12,6 +12,10 @@ only between groups on one lease lineage. The harness of tests/test_fail_closed.
            E_LINEAGE: the driver aborts the move instead of retrying, and
            the source is left serving.
   zero     both groups' primaries report no authority: refused.
+  export_other
+           group 0's primary replaced by a node whose ROLE reports the
+           cluster's authority and whose export reports another: aborted
+           before the seal, nothing staged.
   resume_seal, resume_stage, resume_final
            a move held at PREPARED (an empty slot; a slot with objects) or
            SEALED, then group 1's primary replaced by a node on another
@@ -74,6 +78,7 @@ class FakeNode:
 
     def __init__(self, port, authority, stage="NO E_LINEAGE"):
         self.authority, self.stage, self.asked, self.lines = authority, stage, [], []
+        self.export = None
         self.s = socket.socket()
         self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.s.bind(("127.0.0.1", port))
@@ -90,6 +95,10 @@ class FakeNode:
             return "HAVE 0"
         if line.startswith("MOVE STAGE"):
             return self.stage
+        if line.startswith("MOVE EXPORT") and self.export:
+            return self.export
+        if line.startswith("MOVE UNSEAL"):
+            return "OK"
         return "NO unknown request"
 
     def serve(self):
@@ -122,16 +131,28 @@ def scenario_verbs(c, ev):
     assert state == "prepared", state
     seal = f"MOVE SEAL {S} {mid} 1 {epoch}"
     stage = f"MOVE STAGE {S} {mid} 0 {epoch}"
+    have = c.ask(1, f"MOVE HAVE {S}")
+    objs = have.split(" ", 1)[1]
+    assert int(objs.split()[0]) >= 1, have
     r = {
-        "seal_other": c.ask(1, f"{seal} {other}"),
+        "seal_other": c.ask(1, f"{seal} authority={other}"),
         "seal_omitted": c.ask(1, seal),
-        "stage_other": c.ask(3, f"{stage} {other} 0 0 0 0"),
+        "seal_untagged": c.ask(1, f"{seal} {auth}"),
+        "stage_other": c.ask(3, f"{stage} authority={other} 0 0 0 0"),
         "stage_omitted": c.ask(3, f"{stage} 0 0 0 0"),
+        # An old driver's copy ahead (FINAL COUNT DIGEST where AUTHORITY now goes), with objects.
+        "stage_old": c.ask(3, f"{stage} 0 0 0 {objs}"),
+        "stage_untagged": c.ask(3, f"{stage} {auth} 0 0 0 {objs}"),
+        # A count no line can hold, or not a whole number: refused before anything is allocated for it.
+        "stage_count": c.ask(3, f"{stage} authority={auth} 0 0 0 100000100000000 {objs.split()[1]}"),
+        "stage_count_token": c.ask(3, f"{stage} authority={auth} 0 0 0 1x {objs.split()[1]}"),
     }
     ev.update(slot=S, **{k: v[:24] for k, v in r.items()})
     assert r["seal_other"].startswith("NO E_LINEAGE"), r
     assert r["stage_other"].startswith("NO E_LINEAGE"), r
-    assert r["seal_omitted"] == "NO bad request" and r["stage_omitted"] == "NO bad request", r
+    for k in ("seal_omitted", "seal_untagged", "stage_omitted", "stage_old", "stage_untagged", "stage_count",
+              "stage_count_token"):
+        assert r[k] == "NO bad request", (k, r[k])
     assert c.info(1, S)["phase"] != 2 and c.info(1, S)["serving"] == 1
     assert c.ask(3, f"MOVE HAVE {S}") == "HAVE 0"
     assert int(c.ask(1, "MOVE ROLE").split()[3], 16) == int(auth, 16)
@@ -150,7 +171,9 @@ def stand_in(c, authority, stage="NO E_LINEAGE", group=1):
 
 def stage_peer(line):
     """The authority a MOVE STAGE line carries (after slot, move, from, epoch)."""
-    return int(line.split()[6], 16)
+    f = line.split()[6]
+    assert f.startswith("authority="), line
+    return int(f.split("=", 1)[1], 16)
 
 
 def scenario_refused(c, ev):
@@ -239,8 +262,25 @@ def scenario_resume_final(c, ev):
     assert stage_peer(stages[0]) == int(c.lease_authority, 16), stages
 
 
+def scenario_export_other(c, ev):
+    """The source's admin port answered by a node whose export reports another authority than its
+    ROLE did: nothing is forwarded under the authority ROLE gave."""
+    S = slot_with_objects(c)
+    fake = stand_in(c, c.lease_authority, group=0)
+    fake.export = f"OBJS 0 0 authority={other_authority(c)} 0"
+    try:
+        out, rc = ctl(c, "move", S, 1)
+    finally:
+        fake.close()
+    ev.update(slot=S, driver=out[:80])
+    assert out.startswith("ABORTED source EXPORT: NO E_LINEAGE") and rc == 1, (out, rc)
+    assert not any(a[1] == "SEAL" for a in fake.asked), fake.asked
+    assert c.ask(3, f"MOVE HAVE {S}") == "HAVE 0"
+    assert move_of(c) is None, c.placement()
+
+
 def main():
-    names = sys.argv[2:] or ["verbs", "refused", "abort", "zero", "resume_seal", "resume_stage", "resume_final"]
+    names = sys.argv[2:] or ["verbs", "refused", "abort", "zero", "resume_seal", "resume_stage", "resume_final", "export_other"]
     for name in names:
         work = tempfile.mkdtemp(prefix=f"snc-lineage-{name}-")
         c = None

@@ -11,11 +11,11 @@
 // Node requests (one line each way):
 //   MOVE ROLE                    -> ROLE p|s|f|m EPOCH AUTHORITY   (m: promoting, the start barrier)
 //   MOVE INFO SLOT               -> INFO <report>
-//   MOVE SEAL SLOT MOVE TO EPOCH AUTHORITY -> OK <report> | NO <status> <report>
+//   MOVE SEAL SLOT MOVE TO EPOCH authority=HEX -> OK <report> | NO <status> <report>
 //   MOVE UNSEAL SLOT             -> OK <report> | NO <why>   (checks the control plane)
 //   MOVE HAVE SLOT               -> HAVE N OBJ...
-//   MOVE EXPORT SLOT MOVE FINAL N OBJ...  -> OBJS COUNT DIGEST N OBJ... | NO <status>
-//   MOVE STAGE SLOT MOVE FROM EPOCH AUTHORITY FINAL COUNT DIGEST N OBJ... -> OK <report> | NO <status> <report>
+//   MOVE EXPORT SLOT MOVE FINAL N OBJ...  -> OBJS COUNT DIGEST authority=HEX N OBJ... | NO <status>
+//   MOVE STAGE SLOT MOVE FROM EPOCH authority=HEX FINAL COUNT DIGEST N OBJ... -> OK <report> | NO <status> <report>
 //   MOVE ACTIVATE SLOT           -> OK <report> | NO <report>  (refreshes the map first)
 //   MOVE REFRESH                 -> OK EPOCH
 //   MOVE STATES                  -> STATES N SLOT:PHASE:FLAGS:MOVE:EPOCH:DURABLE ...
@@ -25,7 +25,8 @@
 // serving, docs/MIGRATION_FAIL_CLOSED.md 13) flags=F proof=WHY
 // arrived=MOVE:EPOCH, and authority=HEX, which older parsers ignore.
 // AUTHORITY (hex) is a node's lineage (docs/AFR_SPACE_LINEAGE.md 4, N4): SEAL
-// carries the destination's, STAGE the source's, as ROLE reported them.
+// carries the destination's, STAGE the source's, as ROLE reported them; OBJS
+// the exporting node's, which the driver checks against the source's ROLE.
 #pragma once
 
 #include <sys/socket.h>
@@ -107,15 +108,36 @@ inline std::string encode_list(const std::vector<SlotObject>& v) {
   return s;
 }
 
+// The count is a whole decimal token, and entries are read one by one, so a
+// malformed line (an old driver's layout) allocates nothing for it.
 inline bool decode_list(std::istream& in, std::vector<SlotObject>& v) {
-  std::size_t n = 0;
-  if (!(in >> n)) return false;
-  v.resize(n);
-  for (std::size_t i = 0; i < n; ++i) {
-    std::string t;
-    if (!(in >> t) || !decode(t, v[i])) return false;
+  std::string t;
+  if (!(in >> t) || t.size() > 19 || t.find_first_not_of("0123456789") != std::string::npos) return false;
+  const u64 n = std::stoull(t);
+  v.clear();
+  for (u64 i = 0; i < n; ++i) {
+    SlotObject o;
+    if (!(in >> t) || !decode(t, o)) return false;
+    v.push_back(std::move(o));
   }
   return true;
+}
+
+// `authority=HEX` (N4): tagged, so a request in the layout before it is malformed.
+inline bool authority_field(std::istream& in, u64& a) {
+  std::string t;
+  if (!(in >> t) || t.rfind("authority=", 0) != 0 || t.size() == 10 || t.size() > 26 ||
+      t.find_first_not_of("0123456789abcdef", 10) != std::string::npos) {
+    return false;
+  }
+  a = std::stoull(t.substr(10), nullptr, 16);
+  return true;
+}
+
+inline std::string authority_text(u64 a) {
+  char b[32];
+  std::snprintf(b, sizeof(b), "authority=%llx", (unsigned long long)a);
+  return b;
 }
 
 inline std::string report_text(const SlotReport& r) {
@@ -230,7 +252,7 @@ class NodeHandler {
     if (what == "SEAL") {
       u64 move = 0, epoch = 0, peer = 0;
       unsigned to = 0;
-      if (!(in >> std::hex >> move >> std::dec >> to >> epoch >> std::hex >> peer)) return "NO bad request";
+      if (!(in >> std::hex >> move >> std::dec >> to >> epoch) || !authority_field(in, peer)) return "NO bad request";
       std::string why;
       if (!current(s, move, PlacementMove::State::PREPARED, why)) return "NO " + why;
       SlotReport r;
@@ -246,7 +268,8 @@ class NodeHandler {
       u64 count = 0, digest = 0;
       const Status st = eng_.export_slot(s, move, final != 0, have, out, count, digest);
       if (st != Status::OK) return std::string("NO ") + status_name(st);
-      return "OBJS " + std::to_string(count) + " " + std::to_string(digest) + " " + encode_list(out);
+      return "OBJS " + std::to_string(count) + " " + std::to_string(digest) + " " + authority_text(eng_.lineage()) +
+             " " + encode_list(out);
     }
     if (what == "STAGE") {
       u64 move = 0, epoch = 0, peer = 0, count = 0, digest = 0;
@@ -254,9 +277,8 @@ class NodeHandler {
       int final = 0;
       std::vector<SlotObject> objs;
       const u64 t0 = trace::enabled() ? trace::now_ns() : 0;
-      if (!(in >> std::hex >> move >> std::dec >> from >> epoch >> std::hex >> peer >> std::dec >> final >> count >>
-            digest) ||
-          !decode_list(in, objs)) {
+      if (!(in >> std::hex >> move >> std::dec >> from >> epoch) || !authority_field(in, peer) ||
+          !(in >> final >> count >> digest) || !decode_list(in, objs)) {
         return "NO bad request";
       }
       const u64 t1 = trace::enabled() ? trace::now_ns() : 0;
@@ -830,8 +852,14 @@ class Driver {
                                             (final ? "1 " : "0 ") + encode_list(bare));
     std::istringstream in(r);
     std::string tag;
-    if (!(in >> tag) || tag != "OBJS" || !(in >> count >> digest) || !decode_list(in, out)) {
+    u64 a = 0;
+    if (!(in >> tag) || tag != "OBJS" || !(in >> count >> digest) || !authority_field(in, a) || !decode_list(in, out)) {
       why = "source EXPORT: " + (r.empty() ? std::string("no answer") : r);
+      return false;
+    }
+    if (a != src.authority) {  // another node answered than the one ROLE was asked of
+      why = "source EXPORT: NO E_LINEAGE (answered on authority " + hexid(a) + ", ROLE reported " +
+            hexid(src.authority) + ")";
       return false;
     }
     return true;
@@ -840,7 +868,7 @@ class Driver {
   std::string stage_at(const Node& dst, u16 slot, const PlacementMove& m, u64 peer, bool final, u64 count,
                        u64 digest, const std::vector<SlotObject>& objs) {
     return ask_node(dst, "MOVE STAGE " + std::to_string(slot) + " " + hexid(m.id) + " " + std::to_string(m.from) +
-                             " " + std::to_string(m.epoch) + " " + hexid(peer) + " " + (final ? "1 " : "0 ") +
+                             " " + std::to_string(m.epoch) + " " + authority_text(peer) + " " + (final ? "1 " : "0 ") +
                              std::to_string(count) +
                              " " + std::to_string(digest) + " " + encode_list(objs));
   }
@@ -908,7 +936,7 @@ class Driver {
     if (stop("copied")) return "STOPPED copied";
     const std::string r = ask_node(src, "MOVE SEAL " + std::to_string(m.slot) + " " + hexid(m.id) + " " +
                                             std::to_string(m.to) + " " + std::to_string(m.epoch) + " " +
-                                            hexid(dst.authority));
+                                            authority_text(dst.authority));
     note("seal: " + r);
     if (r.rfind("OK", 0) != 0) {
       why = "source SEAL: " + (r.empty() ? std::string("no answer") : r);

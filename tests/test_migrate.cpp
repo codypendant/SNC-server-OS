@@ -1011,9 +1011,13 @@ std::string run_scenario(const Scenario& sc, u16 port_lo, u16 port_hi) {
   const std::string sid = std::to_string(S), mid = idhex;
   {
     const u32 src = exists(e.dir + "/promoted.1") ? 1 : 0, dst = exists(e.dir + "/promoted.3") ? 3 : 2;
-    late(src, "MOVE SEAL " + sid + " " + mid + " 1 2");
-    late(dst, "MOVE STAGE " + sid + " " + mid + " 0 2 0 0 0 0");
-    late(dst, "MOVE STAGE " + sid + " " + mid + " 0 2 1 0 0 0");
+    // Well formed, each naming the other side's lineage, as its driver would have.
+    std::string role;
+    REQUIRE(ha::ask("127.0.0.1", e.admin(src), "MOVE ROLE", role, 15000));
+    const std::string auth = " authority=" + role.substr(role.rfind(' ') + 1);
+    late(src, "MOVE SEAL " + sid + " " + mid + " 1 2" + auth);
+    late(dst, "MOVE STAGE " + sid + " " + mid + " 0 2" + auth + " 0 0 0 0");
+    late(dst, "MOVE STAGE " + sid + " " + mid + " 0 2" + auth + " 1 0 0 0");
   }
   u64 epoch_final = moved ? 2 : 1;
   u16 owner = moved ? 1 : 0;
