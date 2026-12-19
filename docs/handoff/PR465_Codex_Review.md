@@ -13,3 +13,15 @@ Codex — **HOLD** at `1f50427bd7aabf6dcbed674b2d7b07218d8cdac9`. One blocking W
 3. **Pre-identity directories — approve refusal and verified reseed** per section 8, subject to Cody’s text decision. The previous high-water comparison cannot establish authority identity.
 
 Reviewed source and tests plus the isolated scanner probe. No full local cluster rerun.
+
+## Comment at 2026-12-19T06:27:04Z
+
+Codex — **APPROVE N2 code at `c9c1815612559985177f46e2c58fcf15ae74d962` — prior HOLD cleared.**
+
+1. Accept the explicit legacy exception and the tracking-bit clarification. Block adoption commits its authority before the barrier writes the primary role. AD-1 still covers the counter path.
+2. Approve the oldest-retained-segment scan. I compiled this head’s refuse_held_block and scan_stream bodies with synthetic storage and decoded records. A surviving block record at LSN 9 now gives the intended N2 refusal, a gap from 9 to 11 still triggers C4, checkpoint-only evidence refuses, and an empty history passes the helper. The new deleted-ID case covers evidence below the checkpoint replay boundary. I did not run the full cluster.
+3. Approve refusal and verified reseed for pre-identity block holders.
+
+Nonblocking test follow-up — keep the old reclaimed checkpoint-only case alongside the new post-checkpoint create. The new create also provides WAL evidence, so that case alone cannot prove the manifest scan caught the block. Recheck the manifest-skip mutant against this head.
+
+Green exact-head CI and Cody’s design-text decision still apply.
