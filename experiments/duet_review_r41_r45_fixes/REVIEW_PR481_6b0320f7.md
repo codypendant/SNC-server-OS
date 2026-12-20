@@ -39,3 +39,26 @@ Design only; nothing built or run. Every finding below is INFERRED from reading 
 - RF-1 yes, once D-1 is fixed. RF-2 yes, with the missed-directory cost above stated. RF-3 no for now. RF-4 after rev 2.
 
 **Verdict at 6b0320f7: FINDINGS** (D-1 to fix in the design before RF-4; D-2, D-3 minor).
+
+## Re-review at 59e95bfd (revision 2; 2026-12-20 03:2x UTC, unattended refresh, committed locally)
+Codex's HOLD at 6b0320f7 found more than I did: the same reset flaw by a sharper schedule (a lost COMMIT), a TAKE
+starting at F-1 that the floor check alone let through, and grants in flight during the inventory.
+
+Revision 2 (CONFIRMED by reading): no running-witness change at all. The refound is one offline rewrite of one
+restored state file (`snc_ctl refound-state`): leases chosen value becomes `next max(N,F) id NEW` at version V above
+every copy read, open instance V+1, promise 0, no accepted value; the same file, checked by hash, goes on every
+witness; each member is asked for LEASES ID on its own. Every node is stopped before the inventory (in-memory blocks
+read first); the scan reads stopped directories only and runs only in snc_ctl and on a rebind start; F >= 2^32 and
+room for one take are enforced; the rebind writes file then superblock, idempotent, and the mixed state is accepted
+only with the flag. Cost now states a full outage of every space on the authority from step 1 to step 7.
+
+- D-1: closed. Nothing resets at any start; every member starts from the same file with no promise or accepted
+  value, so every learnable leases value is built on the NEW base (INF; P-1 for the build).
+- D-2: closed by construction (one file, one hash). D-3: closed (scan only in snc_ctl and on a rebind start).
+- E-1 (new, minor; fold in before a build). `snc_ctl witness-state` prints the leases machine's CHOSEN next, and F
+  takes `next` from state files. A surviving copy may hold an ACCEPTED value with a higher next whose COMMIT it never
+  learned (Codex's lost-COMMIT schedule), and that value may have been chosen by the others and served as a block.
+  The directory that took the block covers it only while that directory exists (R1). Suggest witness-state also print
+  the accepted value's next, and F take the max of chosen and accepted next. Cheap, and narrows R1.
+
+**Verdict at 59e95bfd: APPROVE** (design only), with E-1 to fold in before RF-4.
