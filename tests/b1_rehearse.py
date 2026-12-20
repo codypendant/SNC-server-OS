@@ -17,6 +17,7 @@ import tempfile
 
 sys.path.insert(0, "bench")
 import b2  # noqa: E402
+import witness_state  # noqa: E402
 
 system, point, config = sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None
 names = "snc_server|net_bench" if system == "snc" else "postgres|resp_bench"
@@ -25,6 +26,9 @@ d = tempfile.mkdtemp(prefix=f"snc-b1-rehearse-{system}-")
 open(f"{d}/sess.host.txt", "w").write("rehearsal\n")
 env = {k: v for k, v in os.environ.items() if not k.startswith(("PG_", "RESTATE_"))}
 env.update(B1_TEST="1", B1_OBJECTS="3000", B1_SERVER_CPUS="0,1", B1_CLIENT_CPUS="2,3", B1_MAX_RUNS="1")
+auth = witness_state.Authority("build", d) if system == "snc" else None
+if auth:
+    env["SNC_SERVER_ARGS"] = " ".join(auth.args)
 cmd = [sys.executable, "bench/b1.py", system, point, f"{d}/s", "--session", f"{d}/sess", *(["--config", config] if config else [])]
 refused = []
 if system == "snc":
@@ -57,6 +61,8 @@ bad = refused + [w for w, b in (("not one run", len(runs) != 1), ("session exit"
                       ("run exit", r.get("rc") != 0), ("missing " + ",".join(k for k in need if r.get(k) is None),
                                                          any(r.get(k) is None for k in need)),
                       ("conservation", r.get("verify") != "ok"), (f"left running {left}", bool(left))) if b]
+if auth:
+    auth.stop()
 shutil.rmtree(d, ignore_errors=True)
 print(f"verdict {r.get('verdict')} ({r.get('why')})")
 print("FAIL " + "; ".join(bad) if bad else "PASS")

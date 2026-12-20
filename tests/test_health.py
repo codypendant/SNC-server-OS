@@ -65,6 +65,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import witness_state  # noqa: E402
 from witness_state import authority_id  # noqa: E402
 from ports import free_ports  # noqa: E402
 
@@ -701,8 +702,9 @@ def t10():
 def t11():
     work = tempfile.mkdtemp(prefix="snc-health-")
     cli, adm, adm2 = free_block(2), free_block(1), free_block(1)
+    auth = witness_state.Authority(BUILD, work)
     srv = Proc([f"{BUILD}/snc_server", "--shards", "2", "--port", str(cli), "--data-dir", f"{work}/d",
-                "--admin-port", str(adm), "--objects", "400000", "--debug-admin"])
+                "--admin-port", str(adm), "--objects", "400000", "--debug-admin"] + auth.args)
     srv2 = None
     try:
         assert wait_port(adm, proc=srv), srv.text()
@@ -754,7 +756,8 @@ def t11():
         for s in idle:
             s.close()
         # Without --debug-admin, DEBUG STALL is an unknown verb.
-        srv2 = Proc([f"{BUILD}/snc_server", "--shards", "1", "--port", str(free_block(1)), "--admin-port", str(adm2)])
+        srv2 = Proc([f"{BUILD}/snc_server", "--shards", "1", "--port", str(free_block(1)), "--admin-port", str(adm2)]
+                    + auth.args)
         assert wait_port(adm2, proc=srv2), srv2.text()
         r, _ = ask(adm2, "DEBUG STALL 0 1000")
         assert r == "NO unknown request", r
@@ -763,6 +766,7 @@ def t11():
         srv.stop()
         if srv2:
             srv2.stop()
+        auth.stop()
         shutil.rmtree(work, ignore_errors=True)
 
 

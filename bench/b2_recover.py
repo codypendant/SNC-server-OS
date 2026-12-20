@@ -77,7 +77,8 @@ def restart(system, d):
         log = open(f"{d}/server.log", "a")
         proc = subprocess.Popen(pilot.server_args(plan, "A", f"{ROOT}/build", 8, port, objects, None,
                                                   os.path.join(os.environ["DLW_MNT"], "data"))
-                                + ["--admin-port", str(admin)], stdout=log, stderr=log)
+                                + ["--admin-port", str(admin)] + os.environ.get("SNC_SERVER_ARGS", "").split(),
+                                stdout=log, stderr=log)
         import s6
 
         def serving():

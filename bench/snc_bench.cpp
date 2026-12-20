@@ -30,6 +30,7 @@
 #include <thread>
 #include <vector>
 
+#include "../tests/harness.h"
 #include "../tools/control.h"
 #include "bench_common.h"
 #include "zipf.h"
@@ -373,11 +374,15 @@ int main(int argc, char** argv) {
     cfg.replica_port = args.replica_port;
     cfg.replica_sync = args.replica_sync;
     cfg.replica_timeout_ms = 0;  // a lost standby should show, not be skipped
+  }
+  // Without --leases, the stand-in authority: every run starts a new directory.
+  cfg.lease_blocks = snc::test::lease_blocks;
+  cfg.lease_authority = snc::test::kLeaseAuthority;
+  if (!args.leases.empty()) {
     cfg.lease_authority = args.lease_authority;
-    if (!args.leases.empty())
-      cfg.lease_blocks = [ms = args.leases](u64 want, u64& lo, u64& hi, u64& authority) {
-        return control::take_leases(ms, want, lo, hi, authority);
-      };
+    cfg.lease_blocks = [ms = args.leases](u64 want, u64& lo, u64& hi, u64& authority) {
+      return control::take_leases(ms, want, lo, hi, authority);
+    };
   }
   const bool durable = !args.data_dir.empty();
   u64 rss0 = rss_bytes();
@@ -587,6 +592,8 @@ int main(int argc, char** argv) {
     rc.expected_objects = args.objects;
     rc.data_dir = args.data_dir;
     rc.wal_direct = args.direct;
+    rc.lease_blocks = cfg.lease_blocks;
+    rc.lease_authority = cfg.lease_authority;
     Engine again(rc);
     again.start();
     const RecoveryReport& rr = again.recovery();

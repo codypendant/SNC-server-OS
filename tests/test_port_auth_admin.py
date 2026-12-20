@@ -306,11 +306,14 @@ def b5_admission(work):
     pr = lx.Procs(work)
     held = []
     try:
-        (a,) = lx.free_ports(1)
+        a, w = lx.free_ports(2)
+        pr.start("w1", lx.witness_state.lease_authority(lx.BUILD, w, f"{work}/w1.state"))
+        lease = ["--leases", f"127.0.0.1:{w}", "--lease-authority", lx.witness_state.authority_id(lx.BUILD, w)]
         limit = lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (450, 450))  # noqa: E731
         log = open(f"{work}/n.log", "w")
         p = subprocess.Popen([SERVER, "--shards", "1", "--objects", "1000", "--data-dir", f"{work}/n", "--admin-port",
-                              str(a), "--debug-admin"], stdout=log, stderr=subprocess.STDOUT, preexec_fn=limit)
+                              str(a), "--debug-admin", *lease], stdout=log, stderr=subprocess.STDOUT,
+                             preexec_fn=limit)
         pr.ps.append(p)
         lx.wait(lambda: a in lx.listening(), "admin port")
         before = sockets(p.pid)

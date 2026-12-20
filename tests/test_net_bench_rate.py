@@ -33,6 +33,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_async_failover as af  # noqa: E402
+import witness_state  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 ONLY = sys.argv[2:]
@@ -48,8 +49,9 @@ class Server:
             self.port = af.free_ports(1)[0]
             if self.port + 1 < 32000:
                 break
+        self.auth = witness_state.Authority(BUILD, self.work)
         self.proc = af.Proc([f"{BUILD}/snc_server", "--shards", "2", "--port", str(self.port),
-                             "--objects", str(OBJECTS * 2)])
+                             "--objects", str(OBJECTS * 2)] + self.auth.args)
         assert af.wait_port(self.port) and af.wait_port(self.port + 1), self.proc.text()
         out = self.bench(["--seconds", "0", "--mix", MIX])  # creates the accounts and the ids file
         assert "load: %d objects" % OBJECTS in out, out
@@ -78,6 +80,7 @@ class Server:
 
     def close(self):
         self.proc.stop()
+        self.auth.stop()
         shutil.rmtree(self.work, ignore_errors=True)
 
 

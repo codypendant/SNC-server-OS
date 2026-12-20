@@ -21,15 +21,19 @@ Usage: test_default_shards.py BUILD_DIR
 import os
 import re
 import selectors
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ports import free_ports  # noqa: E402
+import witness_state  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SERVER = os.path.join(BUILD, "snc_server")
+LEASE = []  # the lease source every start names (a one-witness authority)
 LINE = re.compile(r"^snc_server shards=(\d+) ports", re.M)
 
 
@@ -42,7 +46,7 @@ def shards_under(cpus, *flags):
         if cpus is not None:
             os.sched_setaffinity(0, cpus)
 
-    p = subprocess.Popen([SERVER, "--port", str(port), *flags], stdout=subprocess.PIPE,
+    p = subprocess.Popen([SERVER, "--port", str(port), *LEASE, *flags], stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True, preexec_fn=pin)
     out, got = [], None
     t_end = time.time() + 30
@@ -120,4 +124,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    work = tempfile.mkdtemp(prefix="snc-default-shards-")
+    auth = witness_state.Authority(BUILD, work)
+    LEASE += auth.args
+    try:
+        main()
+    finally:
+        auth.stop()
+        shutil.rmtree(work, ignore_errors=True)

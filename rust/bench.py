@@ -21,6 +21,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests"))
+import witness_state  # noqa: E402
+
 CXX, DIR = sys.argv[1], sys.argv[2]
 REPS = int(sys.argv[3]) if len(sys.argv) > 3 else 3
 RS = os.path.abspath("target/release")
@@ -78,8 +81,9 @@ def wait_port(port):
 
 def server(engine, depth, reads):
     d, port = fresh("srv"), 24000
+    auth = witness_state.Authority(CXX, DIR) if engine != "rust" else None
     cmd = ([f"{RS}/snc_rs_server", "--data-dir", d, "--port", str(port)] if engine == "rust" else
-           [f"{CXX}/snc_server", "--shards", "1", "--data-dir", d, "--port", str(port)])
+           [f"{CXX}/snc_server", "--shards", "1", "--data-dir", d, "--port", str(port)] + auth.args)
     p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_port(port)
@@ -89,6 +93,8 @@ def server(engine, depth, reads):
     finally:
         p.terminate()
         p.wait()
+        if auth:
+            auth.stop()
         shutil.rmtree(d)
     return num(r"ops/s (\d+)", out), num(r"p50 (\d+)", out), num(r"p99 (\d+)", out)
 

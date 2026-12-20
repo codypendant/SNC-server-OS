@@ -72,8 +72,11 @@ def bench(args, d, timeout=60):
 
 
 def node(pr, work, ca, name, port, extra=()):
+    (w,) = lx.free_ports(1)
+    peers = pa.witnesses(pr, work, ca, ["w1"], [w])
+    lease = ["--leases", peers, "--lease-authority", pa.authority(peers, ca.issue("operator", "lease-op"))]
     pr.start(name, [SERVER, "--shards", 2, "--objects", 10000, "--data-dir", f"{work}/{name}", "--port", port,
-                    *extra] + pa.tls_args(ca.issue("member", name)))
+                    *extra] + lease + pa.tls_args(ca.issue("member", name)))
     lx.wait(lambda: port in lx.listening() and port + 1 in lx.listening(), f"{name} client ports")
 
 

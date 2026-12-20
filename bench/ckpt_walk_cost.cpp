@@ -10,6 +10,7 @@
 //
 // Prints, per checkpoint: objects, walk phase time, loop iterations that
 // walked, the longest step (ns and objects), and ns per object.
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -30,6 +31,11 @@ int main(int argc, char** argv) {
   register_type();
   const std::string dir = argv[1];
   const u64 n = std::strtoull(argv[2], nullptr, 10);
+  // The create run and the recover run are two processes: start the stand-in
+  // authority's blocks from the clock so the second never goes below the first.
+  lease_counter()->store(static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                              std::chrono::system_clock::now().time_since_epoch())
+                                              .count()));
   Engine::Config c;
   c.lease_blocks = snc::test::lease_blocks;
   c.lease_authority = snc::test::kLeaseAuthority;

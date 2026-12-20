@@ -23,6 +23,8 @@ cannot be started or read.
 
 Usage: snc.py load BUILD ACKS SHARDS OBJECTS NET_BENCH_ARG...
        snc.py check BUILD ACKS SHARDS OBJECTS START_BALANCE
+
+$SNC_SERVER_ARGS: more snc_server arguments, split on spaces (its lease source).
 """
 import json
 import os
@@ -130,7 +132,9 @@ def server(build, shards, objects, *extra):
     port = random.randrange(20000, 32000, 16)
     log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
     proc = subprocess.Popen([f"{build}/snc_server", "--shards", shards, "--port", str(port), "--objects", objects,
-                             "--data-dir", os.path.join(os.environ["DLW_MNT"], "data"), *extra], stdout=log,
+                             "--admin-port", str(port + 15), "--data-dir", os.path.join(os.environ["DLW_MNT"], "data"),
+                             *extra,
+                             *os.environ.get("SNC_SERVER_ARGS", "").split()], stdout=log,
                             stderr=log)
     if not all(wait_port(port + i, proc) for i in range(int(shards))):
         proc.kill()
@@ -218,15 +222,32 @@ def judge_marks(acc, total, removed, start, start_ns, end_ns, image_end_ns, read
     return 1 if bad else 0
 
 
+def lease_block(admin):
+    with socket.create_connection(("127.0.0.1", admin), 10) as s:
+        s.settimeout(10)
+        s.sendall(b"HEALTH\n")
+        kv = dict(x.split("=", 1) for x in s.makefile().readline().split() if "=" in x)
+    return tuple(map(int, kv["leases"].split("-")))
+
+
 def check(build, acks, shards, objects, start):
+    """Also: the recovered node's lease block lies above every lease an acknowledged create used
+    (docs/AFR_LEASE_BLOCKS_FIRST_START.md LB-T7)."""
+    block = []
+
     def serve():
         proc, port = server(build, shards, objects)
+        wait_port(port + 15, proc)
+        block.append(lease_block(port + 15))
 
         def stop():
             proc.terminate()
             proc.wait()
         return stop, lambda ids: read_all(port, ids)
-    return check_with(acks, start, serve)
+    rc = check_with(acks, start, serve)
+    used = max((int(x.split()[1][:16], 16) & ((1 << 56) - 1) for x in open(acks) if x.startswith("c ")), default=0)
+    print(json.dumps({"lease_block": block[0], "highest_used_lease": used}))
+    return 1 if rc == 0 and block[0][0] <= used else rc
 
 
 if __name__ == "__main__":

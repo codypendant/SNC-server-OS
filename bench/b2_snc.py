@@ -75,6 +75,7 @@ def main():
     objects = int(bench[bench.index("--objects") + 1]) + 1024
     port = random.randrange(20000, 32000, 16)
     srv = pilot.server_args(plan, "A", BUILD, SHARDS, port, objects, None, os.path.join(os.environ["DLW_MNT"], "data"))
+    srv += os.environ.get("SNC_SERVER_ARGS", "").split()
     with open(os.path.join(d, "server.log"), "a") as log:
         proc = subprocess.Popen(srv, stdout=log, stderr=log)
         try:

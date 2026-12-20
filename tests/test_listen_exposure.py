@@ -183,9 +183,10 @@ def l1_defaults(work):
     other = other_address()
     try:
         data, admin, seed, sdata, repl, w = free_ports(6)
-        pr.start("primary", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/p", "--port", data,
-                             "--admin-port", admin, "--seed-port", seed])
         pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1])
+        pr.start("primary", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/p", "--port", data,
+                             "--admin-port", admin, "--seed-port", seed, "--leases", f"127.0.0.1:{w}",
+                             "--lease-authority", witness_state.authority_id(BUILD, w)])
         pr.start("standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/s", "--port", sdata,
                              "--standby", repl, "--leases", f"127.0.0.1:{w}",
                              "--lease-authority", witness_state.authority_id(BUILD, w)])
@@ -263,10 +264,12 @@ def l3_audit(work):
         os.link(hard_target, os.path.join(adir, "hard"))
         os.mkfifo(os.path.join(adir, "fifo"))
         os.mkdir(os.path.join(adir, "sub"))
-        data, admin, data2, admin2 = free_ports(4)
+        data, admin, data2, admin2, w = free_ports(5)
+        pr.start("witness", [WITNESS, "--port", w, "--state", f"{work}/w.state", "--new-state", 1])
+        lease = ["--leases", f"127.0.0.1:{w}", "--lease-authority", witness_state.authority_id(BUILD, w)]
         # Without --audit-dir.
         pr.start("plain", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/p", "--port", data,
-                           "--admin-port", admin])
+                           "--admin-port", admin] + lease)
         wait(lambda: admin in listening(), "admin port")
         r = ask(admin, f"AUDIT {victim}")
         assert r.startswith("NO "), r
@@ -276,7 +279,7 @@ def l3_audit(work):
         assert r.startswith("AUDIT "), r
         # With --audit-dir.
         pr.start("audited", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/q", "--port", data2,
-                             "--admin-port", admin2, "--audit-dir", adir])
+                             "--admin-port", admin2, "--audit-dir", adir] + lease)
         wait(lambda: admin2 in listening(), "admin port (audited)")
         for bad in (victim, "../victim", "a/b", ".hidden", "..", "x" * 129, "link", "fifo", "sub"):
             r = ask(admin2, f"AUDIT {bad}")
