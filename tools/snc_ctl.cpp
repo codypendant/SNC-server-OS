@@ -68,6 +68,8 @@
 // NAME@HOST:PORT, and move and backfill expect each map node's admin port
 // to answer as node-<NodeID>. Without --tls-dir, loopback only.
 #include <openssl/evp.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -203,9 +205,24 @@ int witness_state(int argc, char** argv) {
 int high_water(int argc, char** argv) {
   if (argc != 3) return usage();
   const std::string dir = argv[2];
+  const int lfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (lfd < 0) {
+    std::fprintf(stderr, "snc_ctl: cannot open %s\n", dir.c_str());
+    return 1;
+  }
+  if (::flock(lfd, LOCK_EX | LOCK_NB) != 0) {
+    std::fprintf(stderr, "snc_ctl: %s is in use by a running engine (its lock is held): stop it first\n", dir.c_str());
+    return 1;
+  }
   const std::optional<Superblock> sb = read_superblock(dir);
   if (!sb) {
     std::fprintf(stderr, "snc_ctl: no valid superblock in %s\n", dir.c_str());
+    return 1;
+  }
+  u64 file = 0;
+  const AuthorityRead r = read_lease_authority(dir, file);
+  if (r == AuthorityRead::DAMAGED) {
+    std::fprintf(stderr, "snc_ctl: the lease_authority file in %s is damaged\n", dir.c_str());
     return 1;
   }
   u64 hw = 0;
@@ -215,14 +232,11 @@ int high_water(int argc, char** argv) {
     std::fprintf(stderr, "snc_ctl: %s\n", e.what());
     return 1;
   }
-  u64 file = 0;
-  const AuthorityRead r = read_lease_authority(dir, file);
-  const std::string f = r == AuthorityRead::OK ? hex16(file) : r == AuthorityRead::MISSING ? "missing" : "damaged";
   std::printf("authority superblock=%s file=%s lease_lo=%llu lease_hi=%llu next_lease=%llu high_water=%llu\n",
-              hex16(sb->lease_authority).c_str(), f.c_str(), (unsigned long long)sb->lease_lo,
-              (unsigned long long)sb->lease_hi, (unsigned long long)sb->next_lease,
-              (unsigned long long)hw);
-  return r == AuthorityRead::DAMAGED ? 1 : 0;
+              hex16(sb->lease_authority).c_str(), r == AuthorityRead::OK ? hex16(file).c_str() : "missing",
+              (unsigned long long)sb->lease_lo, (unsigned long long)sb->lease_hi,
+              (unsigned long long)sb->next_lease, (unsigned long long)hw);
+  return 0;
 }
 
 int refound_state(int argc, char** argv) {

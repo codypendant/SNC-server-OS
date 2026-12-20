@@ -544,6 +544,8 @@ def highwater():
                                       "--shards", 2, "--objects", 1000, "--leases", w.peers,
                                       "--lease-authority", ident]])
         assert af.wait_port(adm), p.text()
+        rc, out, err = ctl("high-water", d)
+        assert rc == 1 and out == "" and "in use by a running engine" in err, (out, err)
         p.stop()
         rc, out, err = ctl("high-water", d)
         f = dict(kv.split("=", 1) for kv in out.split()[1:])
@@ -552,8 +554,11 @@ def highwater():
         with open(f"{d}/lease_authority", "wb") as fh:
             fh.write(b"junk")
         rc, out, err = ctl("high-water", d)
-        assert rc == 1 and "file=damaged" in out, (out, err)
+        assert rc == 1 and out == "" and "lease_authority file" in err and "damaged" in err, (out, err)
         rc, out, err = ctl("high-water", f"{work}/nothing")
+        assert rc == 1 and "cannot open" in err, (out, err)
+        os.makedirs(f"{work}/empty")
+        rc, out, err = ctl("high-water", f"{work}/empty")
         assert rc == 1 and "no valid superblock" in err, (out, err)
         print("highwater: OK")
     finally:
