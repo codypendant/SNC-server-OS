@@ -1127,4 +1127,30 @@ void WalStream::flush_done(void* ctx, int result) {
   if (w->on_durable) w->on_durable(w->on_durable_ctx);
 }
 
+u64 lease_high_water(const std::string& dir, const Superblock& sb) {
+  u64 hw = std::max(sb.lease_hi, sb.next_lease);
+  Uuid u;
+  std::memcpy(u.data(), sb.space_uuid, 16);
+  const auto seen = [&](const WalRecord& r, const u8*) {
+    if (r.id.lease() >= kFirstBlockLease) hw = std::max(hw, r.id.lease() + 1);
+  };
+  if (sb.active_ckpt != 0) {
+    const std::optional<Manifest> m = read_manifest(dir, sb.active_ckpt);
+    if (!m || m->seq != sb.active_ckpt || m->space_uuid != u) {
+      throw std::runtime_error("superblock names a checkpoint with no valid manifest in " + dir);
+    }
+    for (const auto& p : m->parts) {
+      if (scan_part(dir, m->seq, p.stream, u, seen) != p.objects) {
+        throw std::runtime_error("checkpoint part object count mismatch in " + dir);
+      }
+    }
+  }
+  // A reclaimed segment is gone, so the scan starts where the oldest begins.
+  for (u16 s : list_streams(dir)) {
+    const std::vector<u64> segs = list_segments(dir, s);
+    if (!segs.empty()) scan_stream(dir, s, std::max<u64>(segs.front(), 1), u, seen);
+  }
+  return hw;
+}
+
 }  // namespace snc

@@ -24,6 +24,12 @@ stopped state files; no nodes (those are the rebind's tests).
   lostcommit after the refound, a value chosen without its COMMIT, its
             proposer gone, a majority restarted: the next block follows it,
             never a second value at its version (T6, T7)
+  highwater snc_ctl high-water on a stopped durable node: both records and
+            the high-water as the superblock has them (the record scan's
+            exact value is checked in test_lease_authority n2); a damaged
+            lease_authority file or no superblock: exit 1
+  inmemory  real in-memory nodes report their granted block in HEALTH and
+            STATUS, exactly (T13; step 2 reads them before the stop)
 
 Usage: test_refound_state.py BUILD [scenario...]
 """
@@ -219,7 +225,8 @@ def refuse():
         bad_bodies = ["garbage", f"next {FIRST + 4}", f"next 4294967x00 id {L} by 7", f"next {FIRST} id zz by 7",
                       f"next {FIRST} id {L[2:]} by 7", f"next {FIRST} id {L}", f"next {FIRST} id {L} by 7 extra",
                       f"next {FIRST} by", f"next {LIMIT + 1} id {L} by 7", f"next -1 id {L} by 7",
-                      f"next 99999999999999999999 id {L} by 7"]
+                      f"next 99999999999999999999 id {L} by 7",
+                      f"next {FIRST} id {L} foo 7", f"next {FIRST} foo 7", f"next {FIRST} x by 7"]
         for b in bad_bodies:
             write(f"{work}/body", leases_lines(5, b))
             rc, so, se, out = run(src=f"{work}/body")
@@ -490,8 +497,78 @@ def lostcommit():
         shutil.rmtree(work, ignore_errors=True)
 
 
+def inmemory():
+    import re
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work)
+    nodes = []
+    try:
+        for i in range(3):
+            w.start(i)
+        ident = w.ident_of(0)
+        blocks = []
+        for shards in (2, 3):
+            cli, adm = af.free_ports(2)
+            p = af.Proc([str(a) for a in [f"{BUILD}/snc_server", "--port", cli, "--admin-port", adm,
+                                          "--shards", shards, "--objects", 1000, "--leases", w.peers,
+                                          "--lease-authority", ident]])
+            nodes.append(p)
+            assert af.wait_port(adm), p.text()
+            got = []
+            for verb in ("HEALTH", "STATUS"):
+                m = re.search(r"leases=(\d+)-(\d+)", af.ask(adm, verb) or "")
+                assert m, (verb, p.text())
+                got.append((int(m.group(1)), int(m.group(2))))
+            assert got[0] == got[1] and got[0][1] > got[0][0] >= FIRST, got
+            blocks.append(got[0])
+        after = w.take()
+        assert blocks[1][0] == blocks[0][1] and after[0] == blocks[1][1], (blocks, after)
+        print("inmemory: OK")
+    finally:
+        for p in nodes:
+            p.stop()
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def highwater():
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work)
+    try:
+        for i in range(3):
+            w.start(i)
+        ident = w.ident_of(0)
+        cli, adm = af.free_ports(2)
+        d = f"{work}/node"
+        p = af.Proc([str(a) for a in [f"{BUILD}/snc_server", "--data-dir", d, "--port", cli, "--admin-port", adm,
+                                      "--shards", 2, "--objects", 1000, "--leases", w.peers,
+                                      "--lease-authority", ident]])
+        assert af.wait_port(adm), p.text()
+        rc, out, err = ctl("high-water", d)
+        assert rc == 1 and out == "" and "in use by a running engine" in err, (out, err)
+        p.stop()
+        rc, out, err = ctl("high-water", d)
+        f = dict(kv.split("=", 1) for kv in out.split()[1:])
+        assert rc == 0 and f["superblock"] == ident and f["file"] == "missing", (out, err)
+        assert int(f["lease_lo"]) >= FIRST and int(f["high_water"]) == int(f["lease_hi"]) > int(f["lease_lo"]), out
+        with open(f"{d}/lease_authority", "wb") as fh:
+            fh.write(b"junk")
+        rc, out, err = ctl("high-water", d)
+        assert rc == 1 and out == "" and "lease_authority file" in err and "damaged" in err, (out, err)
+        rc, out, err = ctl("high-water", f"{work}/nothing")
+        assert rc == 1 and "cannot open" in err, (out, err)
+        os.makedirs(f"{work}/empty")
+        rc, out, err = ctl("high-water", f"{work}/empty")
+        assert rc == 1 and "no valid superblock" in err, (out, err)
+        print("highwater: OK")
+    finally:
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
 SCENARIOS = {"refuse": refuse, "rewrite": rewrite, "a1": a1, "a5": a5, "limit": limit,
-             "nearlimit": nearlimit, "unreplaced": unreplaced, "accepted": accepted, "lostcommit": lostcommit}
+             "nearlimit": nearlimit, "unreplaced": unreplaced, "accepted": accepted, "lostcommit": lostcommit,
+             "inmemory": inmemory, "highwater": highwater}
 
 if __name__ == "__main__":
     for name in ONLY or SCENARIOS:

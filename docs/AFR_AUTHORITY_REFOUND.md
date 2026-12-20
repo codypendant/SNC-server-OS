@@ -253,7 +253,7 @@ All rows assume the precondition of 4.4 and a witness set that serves leases onl
 - **R1, evidence missing from `F`.** Leases issued by `OLD` are not in `F` when their only evidence is missing,
   omitted or stale: a directory lost for good, or not read; a directory itself restored from an older backup, which
   understates what it used; moved-in objects deleted, checkpointed out and reclaimed (a primary's checkpoint does not
-  raise `next_lease` to what it saw, `engine.cpp:1847`, standbys only); in-memory blocks from earlier runs. Those IDs
+  raise `next_lease` to what it saw, `engine.cpp:1847`, standbys only); in-memory blocks from earlier runs; WAL segments deleted from a directory with no checkpoint (nothing on disk records how far its WAL went, so neither `snc_ctl high-water` nor recovery can tell). Those IDs
   may be issued again under `NEW`. R1 is empty when the newest witness state from before the loss survives and is
   read in step 3 (its `next` is above every block `OLD` issued); it bites when every newer copy is gone, which is the
   usual reason to restore. AD and etcd cover this kind of gap with a margin, Ceph does not. The tool can add a margin

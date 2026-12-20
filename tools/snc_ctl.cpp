@@ -45,6 +45,10 @@
 //       prints the leases machine: chosen version, next and ID, the accepted
 //       value's version and next (- if none), the open instance, and the
 //       file's SHA-256.
+//   snc_ctl high-water DIR
+//       on a stopped data directory: its two lease authority records (the
+//       superblock's, 0 = none; the lease_authority file's, or missing) and
+//       its lease high-water (docs/AFR_AUTHORITY_REFOUND.md 4.2).
 //   snc_ctl refound-state IN OUT --from B --lineage L --new NEW|random
 //                                --floor F --version V
 //       writes OUT (which must not exist): IN with the leases machine
@@ -64,6 +68,8 @@
 // NAME@HOST:PORT, and move and backfill expect each map node's admin port
 // to answer as node-<NodeID>. Without --tls-dir, loopback only.
 #include <openssl/evp.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -79,6 +85,7 @@
 #include "control.h"
 #include "migrate.h"
 #include "paxos.h"
+#include "snc/storage.h"
 #include "snc/wal_format.h"
 
 using namespace snc;
@@ -101,7 +108,7 @@ int usage() {
                "       snc_ctl --control HOST:PORT,... --placement-v2 placement backfill\n"
                "STEP (for crash tests): prepared copying copied sealed staged committed activated\n"
                "N: objects per request when copying ahead of the seal (default 8)\n"
-               "       snc_ctl witness-state FILE\n"
+               "       snc_ctl witness-state FILE | high-water DIR\n"
                "       snc_ctl refound-state IN OUT --from B --lineage L --new NEW|random --floor F --version V\n");
   return 2;
 }
@@ -195,6 +202,43 @@ int witness_state(int argc, char** argv) {
   return sha.empty() ? 1 : 0;
 }
 
+int high_water(int argc, char** argv) {
+  if (argc != 3) return usage();
+  const std::string dir = argv[2];
+  const int lfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (lfd < 0) {
+    std::fprintf(stderr, "snc_ctl: cannot open %s\n", dir.c_str());
+    return 1;
+  }
+  if (::flock(lfd, LOCK_EX | LOCK_NB) != 0) {
+    std::fprintf(stderr, "snc_ctl: %s is in use by a running engine (its lock is held): stop it first\n", dir.c_str());
+    return 1;
+  }
+  const std::optional<Superblock> sb = read_superblock(dir);
+  if (!sb) {
+    std::fprintf(stderr, "snc_ctl: no valid superblock in %s\n", dir.c_str());
+    return 1;
+  }
+  u64 file = 0;
+  const AuthorityRead r = read_lease_authority(dir, file);
+  if (r == AuthorityRead::DAMAGED) {
+    std::fprintf(stderr, "snc_ctl: the lease_authority file in %s is damaged\n", dir.c_str());
+    return 1;
+  }
+  u64 hw = 0;
+  try {
+    hw = lease_high_water(dir, *sb);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "snc_ctl: %s\n", e.what());
+    return 1;
+  }
+  std::printf("authority superblock=%s file=%s lease_lo=%llu lease_hi=%llu next_lease=%llu high_water=%llu\n",
+              hex16(sb->lease_authority).c_str(), r == AuthorityRead::OK ? hex16(file).c_str() : "missing",
+              (unsigned long long)sb->lease_lo, (unsigned long long)sb->lease_hi,
+              (unsigned long long)sb->next_lease, (unsigned long long)hw);
+  return 0;
+}
+
 int refound_state(int argc, char** argv) {
   if (argc != 14) return usage();
   const std::string in_path = argv[2], out_path = argv[3];
@@ -261,6 +305,7 @@ int refound_state(int argc, char** argv) {
 int main(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "witness-state") return witness_state(argc, argv);
   if (argc > 1 && std::string(argv[1]) == "refound-state") return refound_state(argc, argv);
+  if (argc > 1 && std::string(argv[1]) == "high-water") return high_water(argc, argv);
   control::Members ms;
   std::vector<std::string> names;
   std::string cmd, nodes_arg, groups_arg, tls_dir, cluster_name;

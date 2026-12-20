@@ -2034,6 +2034,14 @@ void n2() {
     g_id = kId;
     rm(d);
   };
+  // The refound high-water (docs/AFR_AUTHORITY_REFOUND.md 4.2) sees the same evidence, exactly: the
+  // highest record lease + 1.
+  const auto hw_is = [](const std::string& d, u64 want) {
+    const u64 got = lease_high_water(d, *read_superblock(d));
+    if (got != want) std::printf("  high-water %llu, want %llu\n", (unsigned long long)got, (unsigned long long)want);
+    CHECK_EQ(got, want);
+  };
+  const auto hi_of = [](const std::string& d) { return read_superblock(d)->lease_lo + kShards; };  // 8 creates use both shards
   const auto block_dir = [](bool checkpoint, int creates = 8) {
     const std::string d = tmp();
     Engine e(config(d, true));
@@ -2050,16 +2058,22 @@ void n2() {
   // N-4: no block on record, the counter above 2^32 (a standby's checkpoint, outside N2's founders).
   d = block_dir(false, 0);
   forget_authority(d, 0, read_superblock(d)->next_lease);
+  hw_is(d, read_superblock(d)->next_lease);
   refused_twice(d, "N-4 record 0, next_lease above 2^32");
   // N-11: the adoption write lost: nothing on record, the block's IDs in the WAL, or in the checkpoint.
   d = block_dir(false);
+  u64 hi = hi_of(d);
   forget_authority(d, 0, 1);
+  hw_is(d, hi);
   refused_twice(d, "N-11 block IDs in the WAL");
   d = block_dir(true);
+  hi = hi_of(d);
   forget_authority(d, 0, 1);
+  hw_is(d, hi);
   refused_twice(d, "N-11 block IDs in the checkpoint");
   // Only in the checkpoint: restarted and checkpointed with no write, the WAL that held them reclaimed.
   d = block_dir(false);
+  hi = hi_of(d);
   {
     Engine e(config(d, false));
     e.start();
@@ -2067,6 +2081,7 @@ void n2() {
     e.stop();
   }
   forget_authority(d, 0, 1);
+  hw_is(d, hi);
   refused_twice(d, "N-11 block IDs only in the checkpoint");
   // Restarted (a new segment) and checkpointed, the WAL that held them reclaimed: the IDs are in the
   // checkpoint, and a create after it starts the surviving WAL above LSN 1.
@@ -2079,7 +2094,9 @@ void n2() {
     e.stop();
   }
   CHECK(list_segments(d, 0).front() > 1);
+  hi = read_superblock(d)->lease_lo + 1;  // the create after the restart: the restart's block, shard 0
   forget_authority(d, 0, 1);
+  hw_is(d, hi);
   refused_twice(d, "N-11 block IDs in the checkpoint, the WAL's prefix reclaimed");
   // The only evidence a deleted ID in a segment the checkpoint covers: reclaimed prefix, no image left.
   d = tmp();
@@ -2087,6 +2104,7 @@ void n2() {
     Engine e(config(d, true));
     e.start();
     const ObjectID id = good(e, 0, 0);
+    hi = id.lease() + 1;
     e.stop();
     Engine f(config(d, false));
     f.start();
@@ -2098,7 +2116,9 @@ void n2() {
   for (u16 k = 0; k < kShards; ++k) reclaimed |= list_segments(d, k).front() > 1;
   CHECK(reclaimed);
   forget_authority(d, 0, 1);
+  hw_is(d, hi);
   refused_twice(d, "N-11 a deleted ID, only in a covered segment");
+  u64 block_id_lease = 0;
   // The only evidence in the oldest surviving segment, with newer ones after it, and none in the
   // checkpoint: a counter-minted object X, a checkpoint that covers it (X's segment reclaimed), one
   // block ID, then deposits to X until its stream rolls to a newer segment holding X's records alone.
@@ -2124,6 +2144,7 @@ void n2() {
         one(f, k, [&](Completion c, void* ctx) { create_near(x, kTypeId, ByteView(&ca, sizeof ca), {}, c, ctx); }).r;
     CHECK_EQ(b.status, Status::OK);
     CHECK(b.id.lease() >= kFirstBlockLease && slot_of(b.id) == slot_of(x));
+    block_id_lease = b.id.lease();
     const std::vector<u64> held_in = list_segments(d, k);
     AmountArgs a{1, 0};
     for (int n = 0; list_segments(d, k).size() == held_in.size(); ++n) {
@@ -2138,6 +2159,7 @@ void n2() {
     CHECK(held_in.size() == 1 && held_in.front() > 1 && list_segments(d, k).front() == held_in.front());
   }
   forget_authority(d, 0, 1);
+  hw_is(d, block_id_lease + 1);
   refused_twice(d, "N-11 block ID only in an older segment");
   // One ID, at the block's first lease (2^32 exactly).
   const u64 saved = g_next;
@@ -2145,6 +2167,7 @@ void n2() {
   d = block_dir(false, 1);
   g_next = saved;
   forget_authority(d, 0, 1);
+  hw_is(d, kFirstBlockLease + 1);
   refused_twice(d, "N-11 one ID at lease 2^32");
   // Outside N2: the same directory as a standby (its primary's handshake decides, P2), and
   // without lease blocks (never verified: refused by N3).
@@ -2453,6 +2476,113 @@ void n4() {
   std::printf("N4, N4b: moves only within one lineage, of block-minted IDs only\n");
 }
 
+// Codex, PR 490: the high-water never certifies a checkpoint it cannot read whole. The IDs
+// are only in the checkpoint (WAL reclaimed); each damage makes the scan and snc_ctl
+// high-water refuse and change nothing, and the intact copy reports them.
+void hw_damaged() {
+  const std::string d = tmp();
+  u64 want = 0;
+  {
+    Engine e(config(d, true));
+    e.start();
+    for (int k = 0; k < 8; ++k) (void)good(e, static_cast<u16>(k % kShards));
+    e.stop();
+    want = read_superblock(d)->lease_lo + kShards;
+    Engine f(config(d, false));
+    f.start();
+    CHECK(f.checkpoint().segments_deleted > 0);
+    f.stop();
+  }
+  forget_authority(d, 0, 1);
+  const Superblock sb = *read_superblock(d);
+  const std::string ck = d + "/ckpt/" + [&] {
+    char b[17];
+    std::snprintf(b, sizeof(b), "%016llx", (unsigned long long)sb.active_ckpt);
+    return std::string(b);
+  }();
+  const auto snapshot = [&] {
+    std::map<std::string, std::string> files;
+    for (const auto& e : std::filesystem::recursive_directory_iterator(d)) {
+      if (!e.is_regular_file()) continue;
+      std::ifstream in(e.path(), std::ios::binary);
+      files[e.path().string()] = std::string(std::istreambuf_iterator<char>(in), {});
+    }
+    return files;
+  };
+  const auto cli = [&](std::string& out) {
+    FILE* f = ::popen((std::string(SNC_CTL) + " high-water " + d + " 2>/dev/null").c_str(), "r");
+    char b[256];
+    out.clear();
+    while (std::fgets(b, sizeof(b), f) != nullptr) out += b;
+    const int st = ::pclose(f);
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+  };
+  std::string out;
+  CHECK_EQ(lease_high_water(d, sb), want);
+  CHECK_EQ(cli(out), 0);
+  CHECK(out.find("high_water=" + std::to_string(want)) != std::string::npos);
+  const std::string saved = tmp();
+  CHECK_EQ(std::system(("cp -a " + d + "/. " + saved).c_str()), 0);
+  const auto refused = [&](const char* what) {
+    const auto before = snapshot();
+    bool threw = false;
+    try {
+      (void)lease_high_water(d, sb);
+    } catch (const std::exception& ex) {
+      threw = true;
+      std::printf("  %s: %s\n", what, ex.what());
+    }
+    CHECK(threw);
+    CHECK_EQ(cli(out), 1);
+    CHECK(out.empty());
+    CHECK(snapshot() == before);
+    rm(d);
+    CHECK_EQ(std::system(("cp -a " + saved + " " + d).c_str()), 0);
+  };
+  CHECK_EQ(::unlink((ck + "/manifest").c_str()), 0);
+  refused("manifest missing");
+  {
+    std::fstream f(ck + "/manifest", std::ios::in | std::ios::out | std::ios::binary);
+    f.seekg(20);
+    const char c = static_cast<char>(f.get());
+    f.seekp(20);
+    f.put(static_cast<char>(c ^ 1));
+    CHECK(f.flush().good());
+  }
+  refused("manifest corrupt");
+  Manifest m = *read_manifest(d, sb.active_ckpt);
+  m.space_uuid[0] ^= 1;
+  write_manifest(d, m);
+  refused("manifest of another space");
+  m = *read_manifest(d, sb.active_ckpt);
+  m.seq = sb.active_ckpt + 1;
+  const std::string other = d + "/ckpt/" + [&] {
+    char b[17];
+    std::snprintf(b, sizeof(b), "%016llx", (unsigned long long)m.seq);
+    return std::string(b);
+  }();
+  std::filesystem::create_directories(other);
+  write_manifest(d, m);
+  CHECK_EQ(::rename((other + "/manifest").c_str(), (ck + "/manifest").c_str()), 0);
+  rm(other);
+  refused("manifest of another checkpoint");
+  m = *read_manifest(d, sb.active_ckpt);
+  for (const auto& p : m.parts) {
+    if (p.objects == 0) continue;
+    char b[24];
+    std::snprintf(b, sizeof(b), "/part-%03u.ckpt", p.stream);
+    CHECK_EQ(::truncate((ck + b).c_str(), kBlock), 0);
+    break;
+  }
+  refused("part cut to its header");
+  CHECK_EQ(lease_high_water(d, sb), want);
+  CHECK_EQ(cli(out), 0);
+  rm(d);
+  rm(saved);
+  std::printf("high-water: damaged checkpoint refused, files unchanged; intact copy %llu\n",
+              (unsigned long long)want);
+}
+
 int main(int argc, char** argv) {
   register_type();
   const std::string only = argc > 1 ? argv[1] : "";
@@ -2471,6 +2601,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "admission2") admission2();
   if (only.empty() || only == "n1") n1();
   if (only.empty() || only == "n2") n2();
+  if (only.empty() || only == "hw_damaged") hw_damaged();
   if (only.empty() || only == "n3") n3();
   if (only.empty() || only == "n4") n4();
   std::printf("test_lease_authority: OK\n");
