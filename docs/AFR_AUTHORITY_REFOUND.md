@@ -3,7 +3,7 @@
 Status: **PROPOSED, docs only.** No engine, witness, wire or format code is authorized; any build needs cody's
 explicit yes. Follows `docs/AFR_WITNESS_RESTORE.md` (PR 463, merged `a047df32`), whose section 6 found that no option
 F-0..F-4 closes the gap. AFR-G-01 stays PARTIAL; AFR-R-19 stays UNRESOLVED until a design is accepted and built.
-Revision 3 (revision 0 broken by two reviewers; revision 1 HOLD by Codex, FINDINGS by Duet; revision 2 HOLD by Codex; section 11). Base: `main` at `c4fa99c`. Labels: FACT-SRC (read in code here), EXT (outside source, cited), INF (inference), HYP
+Revision 3a (revision 0 broken by two reviewers; revision 1 HOLD by Codex, FINDINGS by Duet; revision 2 HOLD by Codex; section 11). Base: `main` at `c4fa99c`. Labels: FACT-SRC (read in code here), EXT (outside source, cited), INF (inference), HYP
 (untested idea).
 
 Owner rule checked against (cody): an issued ObjectID never identifies a different object under any supported recovery
@@ -170,8 +170,8 @@ would refuse blocks until the authority passes `E`, then accept, but by then `[F
 
 - `snc_ctl high-water DIR`: read-only, on a stopped directory; prints the recorded authority (superblock and file) and
   the high-water of 4.2.
-- `snc_ctl witness-state FILE`: read-only; prints the leases machine's version, chosen `next` and ID, and a hash of
-  the file.
+- `snc_ctl witness-state FILE`: read-only; prints the leases machine's chosen version, `next` and ID, its accepted
+  value's version and `next` if any, its open instance, and a hash of the file.
 - `snc_ctl refound-state` (4.1).
 - Per-member check after start: `LEASES ID` asked of each witness on its own, not `control::lease_authority_id`, which
   returns the first success (`tools/control.h:172-181`; Codex item 1).
@@ -200,8 +200,11 @@ afterwards. A refound does not make that history supported (R2).
    - `snc_ctl witness-state` of every witness state file that still exists, restored or not, including any newer copy
      kept aside;
    - the in-memory blocks of step 2.
-   `F` = the maximum of all of these (`lease_hi` for in-memory blocks, `next` for state files) and 2^32. `V` = the
-   highest leases version of any state file read, plus one.
+   `F` = the maximum of all of these and 2^32: `lease_hi` for in-memory blocks, and for state files the `next` of the
+   chosen **and** of the accepted leases value. An accepted value whose COMMIT this copy never learned may have been
+   chosen by the others and served as a block (Duet E-1). `V` = one more than the highest leases chosen version,
+   accepted version and open instance in any state file read: a member left unreplaced with an accepted `OLD` value
+   at `V` or above would otherwise be adopted in phase 1 of a later instance (found while folding in E-1).
 4. Choose one restored copy. Run `snc_ctl refound-state` on it with a fresh random `NEW` (the tool can generate one)
    and the `F`, `V` of step 3. Record `OLD`, `NEW`, `F`, `V` and the output's hash.
 5. Install that one output on every witness, replacing whatever each holds. Check that every installed file has the
@@ -323,6 +326,8 @@ All rows assume the precondition of 4.4 and a witness set that serves leases onl
   starts (no floor refusal). A directory with any `OLD` record and high-water above `F`: still refused.
 - T13 A real in-memory node's admin `STATUS` reports exactly its granted block, with no newer witness copy; and the
   refound refuses when an expected holder reports 0-0.
+- T15 A copy holding an accepted, uncommitted leases value with a higher `next` than its chosen one: `F` and `V` cover
+  it; an unreplaced member holding it does not get it adopted.
 - T14 Backup with an empty leases body (`--from 0`) and directories recording `L`: rebind uses `L`; a directory
   recording another ID is refused.
 
@@ -373,7 +378,12 @@ All rows assume the precondition of 4.4 and a witness set that serves leases onl
 - T9 clarification: the backup's ID (0 for an empty backup) and the former lineage the directories record are
   separate inputs; the rebind uses the lineage (4.1, 4.2, T14).
 
-Codex and Duet review revision 3 next.
+Duet **APPROVE** at `59e95bf` (design only, Duet `3a03f21`) with E-1: `F` must also take the `next` of a copy's
+accepted leases value, which may have been chosen elsewhere with its COMMIT lost. CONFIRMED and folded in (revision
+3a, step 3). Folding it in found a sibling: `V` must also exceed every accepted version and open instance, or an
+unreplaced member's accepted `OLD` value could be adopted in a later phase 1.
+
+Codex and Duet review revision 3a next.
 
 ## Sources
 
