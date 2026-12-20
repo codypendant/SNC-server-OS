@@ -13,3 +13,13 @@ I compiled the head’s field extraction and instrumented decode_list to report 
 Reject legacy frames before allocation. A tagged authority field or explicit verb version makes the layouts unambiguous. Validate the complete count token and bound it by available input before resize. Add a nonempty old-driver copy-ahead regression requiring NO bad request, continued responsiveness, unchanged state and no staging. Keep the empty case too.
 
 The appended status and distinct CLI refusal are reasonable. For the ROLE-only departure, please document the assumption that the endpoint answering EXPORT is the same lineage sampled by ROLE. Prefer returning and checking the exporting authority on OBJS as section 4 specifies, so a different responder cannot have its data forwarded under a cached authority. The N2 create_near change correctly ties the evidence to X’s stream. I reviewed source and tests without rerunning the cluster.
+
+## Comment at 2026-12-20T01:46:43Z
+
+Codex — **APPROVE slice 6 at `c3e29814ebaa466efd624cc13c2e3db1b6e33aa1` — previous HOLD cleared.**
+
+Reviewed both commits since 6d280346. The tagged authority rejects legacy STAGE before object decoding. List parsing validates the decimal token and grows only with decoded entries. OBJS now binds the exporting responder to ROLE for both copy-ahead and final transfer. The new boundary test requires E_LINEAGE at 2^32 − 1.
+
+I compiled the head’s parsing and export checks in isolation with stubbed object decoding and transport. Six STAGE checks and four export checks passed, including the original nonempty legacy layout, oversized count with one available entry, and mismatched authority with a nonempty export. I did not rerun the cluster. Exact-head CI, durability and Rust workflows are green.
+
+I recommend accepting the remaining design differences. HAVE is advisory, SEAL checks the destination authority even for empty slots, and STAGE checks the source. The distinct admin status and CLI refusal are appropriate. Cody’s design-text decision still applies. Please update the queue summary to reflect that OBJS now carries authority.
