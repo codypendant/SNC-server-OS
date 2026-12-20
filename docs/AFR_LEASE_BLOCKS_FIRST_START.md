@@ -1,6 +1,6 @@
 # Lease blocks from first start: retiring the local-counter ID mode (design)
 
-Status: **PROPOSED**, docs only, rev 1 (2026-12-20; one adversarial review round applied, section 12). Nothing here is authorized to build: that needs cody's explicit yes
+Status: **PROPOSED**, docs only, rev 2 (2026-12-20; Codex HOLD and Duet FINDINGS at `6bccc16` applied, section 12). Nothing here is authorized to build: that needs cody's explicit yes
 after Codex and Duet clear the design. It follows the planning direction recorded with decision AD
 (`docs/handoff/AD_Owner_Decision.md`: "Lease blocks from first start as production default: next design, planning
 direction only") and the reviewers' condition on AD (Fable, Duet, F-2). It serves cody's rule: **an issued ObjectID never
@@ -20,6 +20,7 @@ primary source), INF (inferred), HYP (not checked).
 | Why | Counter mode is the only way IDs are minted outside a lineage. AD-1 had to make such directories dead ends (never a pair, never a cluster); in-memory counter nodes repeat IDs on every restart (section 2.3). With blocks from birth, a single node can later gain a standby in place, and AD-0, the counter start, the post-replay counter bump and the counter warning go away |
 | Existing counter directories | Refused at every start, as AD-1 already refuses them with lease blocks. Their objects move by re-creation through the client API (new IDs). No grandfather flag (decision LB-2) |
 | Format, wire, witness | No change. Block start at 2^32 kept, so AD-1's test for counter history stays meaningful |
+| Pin once | The ID is read once at founding and kept in the node's own configuration, never re-read from the witness at a start (LB-5); a launcher that re-reads it lets a re-created witness reissue to in-memory nodes and fresh directories (residual B-17) |
 | Scope of the rule | ObjectIDs carry no space or authority field (`include/snc/object_id.h:1-3`), so two systems on two authorities mint the same IDs. The rule holds per authority lineage, as AFR-G-01's premise already states (one space, one lineage); two such systems never share a namespace (L1-D, L1-E, N4) |
 | Availability cost | Every primary start (not only the first) needs a majority of its authority: this is already so for every block-mode node (`docs/AFR_LEASE_REUSE.md` 7.4). For a single node it is one co-located process. No hot-path cost: a block is taken only at start and promotion |
 | Owner decisions | LB-1 adopt the rule (rec yes), LB-2 no grandfathering of counter directories (rec yes), LB-3 in-memory `snc_server` included (rec yes), LB-4 build (cody's go, after both reviewers) |
@@ -122,14 +123,29 @@ snc_server  --data-dir /srv/snc-data --leases 127.0.0.1:7400 --lease-authority I
 The witness state should not live on the data directory's device (section 6, B-6). No new code; docs and the harness
 helpers change.
 
-Growing to a pair later (the upgrade AD-1 forbids for a counter directory), on today's code (INF from source; the
-rev 1 review found the first draft's one line incomplete): the primary restarts with `--replica-of`; the standby starts
-with `--standby`, the same `--lease-authority` and the primary's space UUID; the witness restarts with `--primary` and
-`--standby` so it can fail over; off one host, every process needs `--tls-dir` (without it every channel is loopback
-only, `tools/snc_witness.cpp:718-721`). Trap: a witness started without `--peers` dials itself at `127.0.0.1:port`
-(`:738-742`), and only the `--peers` branch checks that `--host` serves its own entry, so a TLS witness with
-`--host <one address>` would start and then never reach its own quorum (INF, not run). Use a one-entry `--peers`
-or `--host 0.0.0.0` until the build adds that check (section 7).
+Growing to a pair later (the upgrade AD-1 forbids for a counter directory), on today's code (INF from source, not
+run; rev 2 after Codex's HOLD at `6bccc16`): `--leases` supplies blocks only, while `--witness` supplies blocks **and**
+the witness list the readiness loop needs (`tools/snc_server.cpp:665-671`, `:858-862`; the loop at `:1927` runs only
+with witnesses). A pair that keeps `--leases` never reports READY, so the witness never promotes. So: both members
+restart with `--witness NAME@HOST:PORT` in place of `--leases` (same address, same `--lease-authority`), each with its
+admin port; the primary adds `--replica-of`; the standby starts with `--standby` and the primary's space UUID; the
+witness restarts with `--primary NAME@HOST:ADMIN --standby NAME@HOST:ADMIN` naming those admin ports. Off one host,
+every process needs `--tls-dir` (without it every channel is loopback only, `tools/snc_witness.cpp:718-721`), and the
+witness takes a one-entry `--peers NAME@ADDRESS:PORT` naming itself: without `--peers` it dials itself at
+`127.0.0.1:port` (`:738-742`), and only the `--peers` branch checks that `--host` serves its own entry, so a TLS witness
+with `--host <one address>` and no `--peers` would start and never reach its own quorum (INF, not run; tested
+separately, LB-T4c). Whether a single node should start with `--witness` from day one (so growth changes no flag) is
+left to the build: with no replica the readiness loop's behaviour for a lone primary is unchecked (HYP).
+
+**LB-5 (pin once).** The authority's ID is read **once**, when the node is founded (`snc_ctl ... lease-authority`
+against the new witness), and stored in the node's own configuration (its unit file, environment file or launcher
+config), never in the witness's state and never re-read at a start. Why (Duet D-1, Codex item 2): the pin is only as
+good as where the ID comes from. A launcher that runs `snc_ctl lease-authority` before every start passes a re-created
+witness's new ID, and the node accepts it (Duet ran it at `3bfe5e2`). A data directory still has its superblock record
+as a second pin (except a fresh one, B-16); an in-memory node has none, so it is back to today's repeat. The binary
+cannot tell where its flag came from, so this is an operator rule, written into the procedure and every launcher and
+harness helper the build ships, with the remainder stated as residual B-17. `take_lease_block` checks the configured ID
+only after the grant (`engine.cpp:2329-2341`), so a refused start still consumes one block (a gap, as B-15; Duet D-2).
 
 **LB-4 (tests).** Engine-API tests take `test::lease_blocks` and `test::kLeaseAuthority` from `tests/harness.h`
 (present today). Tests that need an M directory (AD-1, AD-2 and N2 cases) make one by editing the superblock, as
@@ -150,12 +166,13 @@ start one witness through a shared helper.
 
 | # | Attack | Result |
 |---|---|---|
-| B-1 | single witness's state lost, a new one started with `--new-state 1` | new random identity, blocks from 2^32 again. A node with a directory refuses it by its superblock record (`:2339`); an in-memory node or a fresh directory refuses it only because LB-2 names the authority (`:2336`). Fail-closed. Recovery is the refound procedure (`docs/AFR_AUTHORITY_REFOUND.md`), which works for one member (INF), but its inventory does not cover earlier in-memory runs (its R1/R4): an in-memory node's acknowledged IDs from before the loss stay a residual if the operator refounds |
+| B-1 | single witness's state lost, a new one started with `--new-state 1` | new random identity, blocks from 2^32 again. A node with a directory refuses it by its superblock record (`:2339`); an in-memory node or a fresh directory refuses it only because LB-2 names the authority (`:2336`), and only while the name is the one pinned at founding (LB-5). Fail-closed; the refused start consumes one block of the new witness (a gap, Duet D-2). Recovery is the refound procedure (`docs/AFR_AUTHORITY_REFOUND.md`), which works for one member (INF), but its inventory does not cover earlier in-memory runs (its R1/R4): an in-memory node's acknowledged IDs from before the loss stay a residual if the operator refounds |
 | B-2 | witness state restored from an older copy, same identity | AFR-R-19, unchanged: a directory refuses a block below what it used (`:2343`); a node that never ran past the restore point, a second space on the same authority, and every in-memory node (it has no floor) can be reissued. Out of contract today (F-0); refound applies. Not made worse for directories; in-memory nodes gain this residual in place of today's certain repeat |
 | B-3 | node crashes after the witness granted a block, before its superblock commit | the witness is ahead; the next start takes a higher block; the gap is unused leases (as PD's wasted window). Safe |
 | B-4 | in-memory node restarts | a fresh block each start from its named authority, so an old ID answers "not found", never another object, as long as the authority's state is neither lost-and-refounded nor restored (B-1, B-2) |
 | B-5 | authority down, or slow, at a restart of a single node | the node does not start (fail-closed). This is the availability cost (section 8) |
 | B-15 | `take_leases` times out and retries while the first request is still granted (`tools/control.h:151-167`, 4 s per ask) | two blocks granted for one start; only the returned one is used. Blocks are disjoint, so the cost is a gap, not a repeat (rev 1 review, confirmed) |
+| B-17 | a launcher re-reads the ID from the witness at every start (against LB-5), and the witness was re-created | accepted: an in-memory node or a fresh directory takes blocks the old witness already granted, so IDs repeat (Duet ran it). An existing directory still refuses by its superblock record. Residual, as B-2; LB-T2b states it |
 | B-16 | a data directory wiped and re-created after B-1 with the old `--lease-authority` | refused, as B-1. With the new ID (an operator copying it from the new witness): a new space on a new lineage; IDs of the wiped directory are gone with it (deleting a directory is outside every check, `AFR_CLUSTER_ADMISSION.md` property 2) |
 | B-6 | witness state and data directory on one device, both rolled back together (VM snapshot, backup restore, dm-log-writes replay of one device) | a whole-node rollback: IDs acknowledged after the snapshot can be minted again for new objects. Same class as directory rollback, already out of contract (`AFR_CLUSTER_ADMISSION.md` section 6). Stated, not closed. With the witness state on another device, a data-only rollback loses the objects acknowledged after the snapshot (data loss, out of contract), but their IDs are not reissued: the witness is ahead, so every new block lies above every lease it ever granted (INF from the witness's synced `next`) |
 | B-7 | two single nodes, each with its own witness, later merged into one cluster or slot moves between them | two authorities: refused by L1-D/L1-E and N4 as today. Founding two systems separately and merging them stays unsupported (as CockroachDB's refusal of a store from another cluster) |
@@ -177,6 +194,7 @@ start one witness through a shared helper.
 | Rust research engine | counter only; must take the same rule before any production Rust path (ADR-RUST-001). Not touched here |
 | Whole-node rollback (B-6), F9, AFR-R-19 | unchanged |
 | Start latency | one Paxos round at start; HYP small, to be measured in the build |
+| A pin for in-memory nodes outside the operator's configuration | UNRESOLVED. An in-memory node has no disk, so LB-5 rests on the launcher; B-17 is the residual. A durable pin would need a file the node owns, which an in-memory node by definition does not keep (Duet D-1 (c)) |
 | One-witness self-dial without `--peers` (section 4, LB-3) | INF from source, not run: a TLS witness with `--host <one address>` and no `--peers` never reaches its own quorum. The build should check it at start, as the `--peers` branch does, or the procedure uses a one-entry `--peers`; whether that works under TLS is UNRESOLVED |
 
 ## 8. Availability cost
@@ -200,11 +218,13 @@ sequence for the whole run (`docs/AFR_LEASE_REUSE.md` 7.4 premise A4).
 |---|---|---|
 | LB-T1 | Engine primary start, data directory and in-memory, without `lease_blocks`, and with blocks but `lease_authority == 0` | refused before the lock and any write; directory byte-identical |
 | LB-T2 | `snc_server --data-dir` and `snc_server` (in-memory) with no lease flag, and with one but no `--lease-authority` | exit 2, no file written; existing refusal messages unchanged |
-| LB-T2b | in-memory node and fresh directory, witness re-created with `--new-state 1` (new identity) | refused, zero IDs minted |
+| LB-T2b | in-memory node and fresh directory, witness re-created with `--new-state 1` (new identity): (i) the pin kept (LB-5) and (ii) the ID re-read from the new witness | (i) refused, zero IDs minted, one witness block consumed; (ii) accepted, and a repeat of an earlier run's IDs is possible: the stated residual B-17 |
 | LB-T3 | in-memory `snc_server` with one witness: create, restart, read the old ID | not found; a new create's ID differs from every earlier one |
-| LB-T4 | single node with one witness: creates, restart, creates; then the section 4 growth procedure (primary restarted with `--replica-of`, standby, witness restarted with `--primary/--standby`), failover, create; once on loopback and once with `--tls-dir` on two addresses | all IDs distinct; the pair fails over; the TLS case shows whether the self-dial trap is real |
+| LB-T4 | single node with one witness: creates, restart, creates; then the section 4 growth procedure with `--witness` on both members: standby catch-up, READY observed at the witness, the primary killed, the standby promoted by the witness, a pre-growth acknowledged object read back from the promoted node, then new creates; once on loopback and once with `--tls-dir` on two addresses and a one-entry named `--peers` | catch-up completes, READY is chosen, promotion happens, the pre-growth object survives, all IDs distinct |
+| LB-T4b | negative control: the same growth with `--leases` kept on the pair | never READY; the witness never promotes (fail-closed, not a silent failover) |
+| LB-T4c | TLS witness with no `--peers` and `--host <one address>` | records whether it never reaches its own quorum (the self-dial trap); the build either refuses this at start or documents it |
 | LB-T5 | existing M directory (made by superblock edit), every start path | refused by AD-1, untouched, zero authority calls |
-| LB-T6 | single witness state deleted and re-created; node restart | refused (authority mismatch), untouched |
+| LB-T6 | existing data directory with acknowledged objects; its single witness's state deleted and re-created; node restarted with the pinned ID | refused (authority mismatch); superblock, role and authority files byte-identical; the new witness's `next` advanced by one block (consumed, not used) |
 | LB-T7 | durability job: crash and replay with the witness state off the replayed device | recovery passes, new block above every used lease |
 | LB-T8 | mutations: allow a start without `lease_blocks` (LB-T1 fails); drop AD-1 (LB-T5 fails); the parse check removed (LB-T2 fails) | as stated |
 
@@ -225,7 +245,7 @@ identity guards already fail on any engine change, so a rerun is a new, separate
 | # | Decision | Recommendation |
 |---|---|---|
 | LB-1 | Adopt one ID mode: every minting start takes a lease block from an authority it names by ID (`--lease-authority`); counter mode is removed; a single node runs with one `snc_witness` | **Yes.** It makes every ID part of one lineage from birth, lets a single node gain a standby in place, and deletes code instead of adding it |
-| LB-2 | Existing counter directories are refused at every start, with no grandfather flag; their data moves by re-creation | **Yes.** As far as we know they are all test or lab directories; a flag would keep the counter code alive |
+| LB-2 | Existing counter directories are refused at every start, with no grandfather flag; their data moves by re-creation | **Yes, once cody confirms** that no counter directory holds data he needs (the design assumes all are test or lab data; Codex and Duet both asked that this be checked with him) |
 | LB-3 | In-memory `snc_server` also needs an authority | **Yes.** Without it, a restart hands out the same IDs again (section 2.3) |
 | LB-4 | Build the three slices | cody's go, only after Codex and Duet clear this design |
 
@@ -239,3 +259,7 @@ identity guards already fail on any engine change, so a rerun is a new, separate
 | 1 | same | availability understated (300 ms broadcasts, 3 s proposal, 5 s take, start order) | section 8 |
 | 1 | same | IDs carry no space field: rule holds per lineage | section 1 row |
 | 1 | same | confirmed: one-member witness works (majority 1), B-14, B-15, N2 reach, post-replay refusal suffices, harness stub across fork; FACT-SRC lines true with small offsets | offsets corrected |
+| 1 (`6bccc16`) | Codex (HOLD, comment 7891888595) | growth recipe with `--leases` can never reach READY (`--witness` supplies both blocks and the witness list; readiness loop needs witnesses); TLS self peer; LB-T4 must prove catch-up, READY, promotion and survival, with a leases-only negative control | section 4 growth procedure rewritten with `--witness` on both members and a named one-entry `--peers`; LB-T4, LB-T4b, LB-T4c |
+| 1 (`6bccc16`) | Codex, Duet D-1 (FINDINGS, Duet `7c7fcbd`, run) | pin once: a launcher re-reading the ID from a re-created witness defeats LB-2 for in-memory and fresh directories | LB-5; residual B-17; LB-T2b split (kept pin vs re-read); LB-T6 on an existing directory with records unchanged and the consumed block |
+| 1 (`6bccc16`) | Duet D-2 | a refused start still consumes a block | B-1 and LB-5 say so |
+| 1 (`6bccc16`) | Codex, Duet | confirm the counter-directory inventory with cody before re-creation | LB-2 recommendation made conditional on cody's confirmation |
