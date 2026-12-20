@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""Refound of a restored lease authority, witness side (docs/AFR_AUTHORITY_REFOUND.md
+4.1, 4.3, 4.4 steps 1-6; tests T1, T2, T6-T10, T15 of section 10). Real
+snc_witness processes and snc_ctl witness-state / refound-state on their
+stopped state files; no nodes (those are the rebind's tests).
+
+  refuse    the tool refuses every case of 4.1 (T8, T9) and writes nothing
+  rewrite   the output: leases replaced exactly, other machines copied, a
+            legacy file read as ha/0, empty and pre-identity bodies (T9),
+            the printed hash is the file's SHA-256
+  a1        every copy restored (A1) with a newer copy kept aside: the
+            procedure gives F, V; every member answers NEW; every block
+            >= F, none overlapping an issued one (T1)
+  a5        two restored, the newest down (A5): same (T1)
+  limit     no newer copy survives: the refound reissues what the lost copy
+            issued (R1, a stated limit; asserted so a change shows up)
+  unreplaced  one member keeps its restored file: it learns NEW; no value
+            with the old ID is chosen afterwards (T2)
+  accepted  a copy holds an accepted, uncommitted old value with a higher
+            next: F and V cover it, the rewrite clears it, the member left
+            holding it does not get it adopted (T10, T15)
+  lostcommit after the refound, a value chosen without its COMMIT, its
+            proposer gone, a majority restarted: the next block follows it,
+            never a second value at its version (T6, T7)
+
+Usage: test_refound_state.py BUILD [scenario...]
+"""
+import hashlib
+import os
+import shutil
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_async_failover as af  # noqa: E402
+from witness_state import first_start  # noqa: E402
+
+BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
+ONLY = sys.argv[2:]
+BLOCK = 1 << 16
+FIRST = 1 << 32
+LIMIT = (1 << 56) - 1
+
+
+def ctl(*args):
+    import subprocess
+    r = subprocess.run([f"{BUILD}/snc_ctl", *[str(a) for a in args]], capture_output=True, text=True)
+    return r.returncode, r.stdout.strip(), r.stderr.strip()
+
+
+def state_of(path):
+    rc, out, err = ctl("witness-state", path)
+    assert rc == 0, (path, out, err)
+    f = dict(kv.split("=", 1) for kv in out.split()[1:])
+    assert f["sha256"] == hashlib.sha256(open(path, "rb").read()).hexdigest(), out
+    return f
+
+
+class Witnesses:
+    def __init__(self, work, debug=False):
+        self.work = work
+        self.ports = af.free_ports(3)
+        self.peers = ",".join(f"127.0.0.1:{p}" for p in self.ports)
+        self.procs = [None] * 3
+        self.all = []
+        self.debug = debug
+
+    def state(self, i):
+        return f"{self.work}/w{i}"
+
+    def start(self, i):
+        args = first_start([f"{BUILD}/snc_witness", "--port", self.ports[i], "--state", self.state(i), "--id", i,
+                            "--peers", self.peers] + (["--debug", "1"] if self.debug else []))
+        self.procs[i] = af.Proc(args)
+        self.all.append(self.procs[i])
+        assert af.wait_port(self.ports[i]), self.procs[i].text()
+
+    def stop(self, i):
+        if self.procs[i]:
+            self.procs[i].stop()
+            self.procs[i] = None
+
+    def copy(self, i, tag):
+        shutil.copy(self.state(i), f"{self.state(i)}.{tag}")
+
+    def install(self, src, which):
+        for i in which:
+            shutil.copy(src, self.state(i))
+
+    def take(self, via=None, tries=50):
+        for _ in range(tries):
+            for i in ([via] if via is not None else range(3)):
+                if self.procs[i] is None:
+                    continue
+                r = af.ask(self.ports[i], f"LEASES TAKE {BLOCK}", timeout=5)
+                if r and r.startswith("BLOCK "):
+                    _, lo, hi, ident = r.split()
+                    return int(lo), int(hi), ident
+            time.sleep(0.1)
+        raise AssertionError("no block")
+
+    def ident_of(self, i):
+        for _ in range(50):
+            r = af.ask(self.ports[i], "LEASES ID", timeout=5)
+            if r and r.startswith("ID "):
+                return r.split()[1]
+            time.sleep(0.1)
+        raise AssertionError(f"witness {i} gave no ID")
+
+    def close(self):
+        for p in self.all:
+            p.stop()
+
+
+def overlap(a, b):
+    return sum(1 for lo, hi, _ in b for x, y, _ in a if lo < y and x < hi)
+
+
+def procedure(w, files, lineage, backup_id=None, src=None, out=None, new=None):
+    """Steps 3-5: F and V from every state file read, one rewrite, installed
+    on every witness (hash checked). Returns (NEW, F, V)."""
+    states = [state_of(f) for f in files]
+    floor = max([FIRST] + [int(s["next"]) for s in states] +
+                [int(s["accepted_next"]) for s in states if s["accepted_next"] != "-"])
+    version = 1 + max(max(int(s["chosen_version"]), int(s["open"]),
+                          int(s["accepted_version"]) if s["accepted_version"] != "-" else 0) for s in states)
+    src = src or files[0]
+    out = out or f"{w.work}/refound"
+    rc, line, err = ctl("refound-state", src, out, "--from", backup_id or lineage, "--lineage", lineage,
+                        "--new", new or "random", "--floor", floor, "--version", version)
+    assert rc == 0, (line, err)
+    rec = dict(kv.split("=", 1) for kv in line.split()[1:])
+    return rec["new"], floor, version, rec["sha256"], out
+
+
+def check_members(w, new, which=range(3)):
+    for i in which:
+        got = w.ident_of(i)
+        assert got == new, (i, got, new)
+
+
+# ---------------------------------------------------------------- tool only
+
+def write(path, lines):
+    with open(path, "w") as f:
+        f.write("".join(l + "\n" for l in lines))
+
+
+def leases_lines(version, body, open_v=None, promised=0, acc=None):
+    return [f"chosen leases {version} {body}", f"open leases {open_v or version + 1}", f"promised leases {promised}",
+            f"accepted leases {acc[0]} {acc[1]}" if acc else "accepted leases 0 0 -"]
+
+
+L = "00000000000000ab"
+NEW = "00000000000000cd"
+
+
+def refuse():
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    try:
+        good = f"{work}/in"
+        write(good, leases_lines(5, f"next {FIRST + 10 * BLOCK} id {L} by 7"))
+        base = dict(frm=L, lin=L, new=NEW, floor=FIRST + 10 * BLOCK, version=7)
+
+        def run(src=good, out=None, **kw):
+            a = dict(base, **kw)
+            out = out or f"{work}/out"
+            rc, so, se = ctl("refound-state", src, out, "--from", a["frm"], "--lineage", a["lin"], "--new", a["new"],
+                             "--floor", a["floor"], "--version", a["version"])
+            return rc, so, se, out
+
+        cases = [
+            ("chosen ID is not --from", dict(frm="00000000000000ef", lin="00000000000000ef"), "not --from"),
+            ("--from neither --lineage nor 0", dict(lin="00000000000000ef"), "--from must be"),
+            ("--lineage 0", dict(frm="0", lin="0"), "--lineage is 0"),
+            ("--new equal to --lineage", dict(new=L), "--new must"),
+            ("--new 0", dict(new="0"), "--new must"),
+            ("--floor below 2^32", dict(floor=FIRST - 1), "below 2^32"),
+            ("--version equal to the chosen version", dict(version=5), "--version must be above"),
+            ("--version equal to the open instance", dict(version=6), "--version must be above"),
+            ("no room for one take", dict(floor=LIMIT - (1 << 32) + 1), "exhausted"),
+        ]
+        for name, kw, why in cases:
+            rc, so, se, out = run(**kw)
+            assert rc == 1 and why in se and not os.path.exists(out), (name, rc, so, se)
+        rc, so, se, out = run(floor=LIMIT - (1 << 32))
+        assert rc == 0, ("room for exactly one take", so, se)
+        os.unlink(out)
+        # open instance ahead of chosen (unlearned instances): V must pass it
+        ahead = f"{work}/ahead"
+        write(ahead, leases_lines(5, f"next {FIRST} id {L} by 7", open_v=9))
+        rc, so, se, out = run(src=ahead, version=9)
+        assert rc == 1 and "above 9" in se and not os.path.exists(out), (so, se)
+        # an accepted value: V above its version, F at or above its next
+        acc = f"{work}/acc"
+        write(acc, leases_lines(5, f"next {FIRST} id {L} by 7", acc=(123, f"6 next {FIRST + 3 * BLOCK} id {L} by 8")))
+        rc, so, se, out = run(src=acc, floor=FIRST + 3 * BLOCK - 1)
+        assert rc == 1 and "accepted value's next" in se, (so, se)
+        rc, so, se, out = run(src=acc, floor=FIRST + 3 * BLOCK)
+        assert rc == 0, (so, se)
+        os.unlink(out)
+        # output exists, input missing, input unreadable, bad arguments
+        write(f"{work}/there", ["x"])
+        rc, so, se, out = run(out=f"{work}/there")
+        assert rc == 1 and "exists" in se and open(f"{work}/there").read() == "x\n", se
+        rc, so, se, out = run(src=f"{work}/missing")
+        assert rc == 1 and not os.path.exists(out), se
+        write(f"{work}/bad", ["chosen leases 5 next 1", "nonsense"])
+        rc, so, se, out = run(src=f"{work}/bad")
+        assert rc == 2 and not os.path.exists(out), se
+        rc, so, se, out = run(new="xyz")
+        assert rc == 2 and not os.path.exists(out), se
+        rc, so, se, out = run(version="-1")
+        assert rc == 2 and not os.path.exists(out), se
+        # an unreadable leases body
+        write(f"{work}/body", leases_lines(5, "garbage"))
+        rc, so, se, out = run(src=f"{work}/body")
+        assert rc == 1 and "cannot read" in se and not os.path.exists(out), se
+        print("refuse: OK")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def rewrite():
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    try:
+        other = ["chosen ha/0 4 1 2 3 x", "open ha/0 5", "promised ha/0 99", "accepted ha/0 98 5 1 2 3 y",
+                 "chosen placement 1 some map", "open placement 2", "promised placement 0", "accepted placement 0 0 -"]
+        src = f"{work}/in"
+        write(src, other + leases_lines(7, f"next {FIRST + 5 * BLOCK} id {L} by 9", promised=77,
+                                        acc=(76, f"8 next {FIRST + 6 * BLOCK} id {L} by 3")))
+        rc, so, se = ctl("refound-state", src, f"{work}/out", "--from", L, "--lineage", L, "--new", NEW,
+                         "--floor", FIRST + 100 * BLOCK, "--version", 20)
+        assert rc == 0, se
+        got = open(f"{work}/out").read().splitlines()
+        want = other + [f"chosen leases 20 next {FIRST + 100 * BLOCK} id {NEW} by refound", "open leases 21",
+                        "promised leases 0", "accepted leases 0 0 -"]
+        assert sorted(got) == sorted(want), got
+        s = state_of(f"{work}/out")
+        assert s["id"] == NEW and int(s["next"]) == FIRST + 100 * BLOCK and s["accepted_next"] == "-", s
+        assert so.split()[-1] == "sha256=" + s["sha256"], so
+        # floor below the chosen next: the chosen next wins (max(N, F))
+        rc, so, se = ctl("refound-state", src, f"{work}/out2", "--from", L, "--lineage", L, "--new", NEW,
+                         "--floor", FIRST + 6 * BLOCK, "--version", 20)
+        assert rc == 0 and int(state_of(f"{work}/out2")["next"]) == FIRST + 6 * BLOCK, se
+        # a legacy file (one unnamed machine, read as ha/0)
+        write(f"{work}/legacy", ["chosen 3 1 2 3 x", "open 4", "promised 5", "accepted 0 0 -"])
+        rc, so, se = ctl("refound-state", f"{work}/legacy", f"{work}/out3", "--from", "0", "--lineage", L,
+                         "--new", NEW, "--floor", FIRST, "--version", 2)
+        assert rc == 0, se
+        got = sorted(open(f"{work}/out3").read().splitlines())
+        assert got == sorted(["chosen ha/0 3 1 2 3 x", "open ha/0 4", "promised ha/0 5", "accepted ha/0 0 0 -",
+                              f"chosen leases 2 next {FIRST} id {NEW} by refound", "open leases 3",
+                              "promised leases 0", "accepted leases 0 0 -"]), got
+        # T9: empty body and pre-identity body need --from 0 with --lineage
+        write(f"{work}/empty", [])
+        rc, so, se = ctl("refound-state", f"{work}/empty", f"{work}/o4", "--from", L, "--lineage", L, "--new", NEW,
+                         "--floor", FIRST, "--version", 1)
+        assert rc == 1 and "not --from" in se, se
+        rc, so, se = ctl("refound-state", f"{work}/empty", f"{work}/o4", "--from", "0", "--lineage", L, "--new",
+                         NEW, "--floor", FIRST + BLOCK, "--version", 2)
+        assert rc == 0 and int(state_of(f"{work}/o4")["next"]) == FIRST + BLOCK, se
+        write(f"{work}/pre", leases_lines(2, f"next {FIRST + 9 * BLOCK}"))
+        rc, so, se = ctl("refound-state", f"{work}/pre", f"{work}/o5", "--from", "0", "--lineage", L, "--new", NEW,
+                         "--floor", FIRST + BLOCK, "--version", 4)
+        assert rc == 0 and int(state_of(f"{work}/o5")["next"]) == FIRST + 9 * BLOCK, se
+        rc, so, se = ctl("refound-state", f"{work}/pre", f"{work}/o6", "--from", "0", "--lineage", "0", "--new", NEW,
+                         "--floor", FIRST + BLOCK, "--version", 4)
+        assert rc == 1 and "--lineage is 0" in se, se
+        # --new random: odd, never the lineage
+        rc, so, se = ctl("refound-state", src, f"{work}/o7", "--from", L, "--lineage", L, "--new", "random",
+                         "--floor", FIRST + 6 * BLOCK, "--version", 20)
+        assert rc == 0, se
+        n = dict(kv.split("=", 1) for kv in so.split()[1:])["new"]
+        assert int(n, 16) & 1 and n != L, so
+        print("rewrite: OK")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+# ---------------------------------------------------------- real witnesses
+
+def restored_case(name, restored, newest_down, keep_newer):
+    """Takes, an older copy restored on `restored`, then the procedure."""
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work)
+    try:
+        for i in range(3):
+            w.start(i)
+        lineage = w.ident_of(0)
+        w.take()
+        for i in range(3):
+            w.stop(i)
+            w.copy(i, "old")
+            w.start(i)
+        issued = [w.take() for _ in range(4)]
+        for i in range(3):  # step 1
+            w.stop(i)
+        for i in range(3):
+            w.copy(i, "newer")
+        for i in restored:
+            shutil.copy(f"{w.state(i)}.old", w.state(i))
+        files = [w.state(i) for i in range(3) if keep_newer or i in restored or not newest_down]
+        if keep_newer:
+            files += [f"{w.state(i)}.newer" for i in range(3)]
+        new, floor, version, sha, out = procedure(w, files, lineage, src=w.state(restored[0]))
+        w.install(out, range(3))  # step 5
+        for i in range(3):
+            assert state_of(w.state(i))["sha256"] == sha
+        up = [i for i in range(3) if not (newest_down and i not in restored)]
+        for i in up:  # step 6
+            w.start(i)
+        check_members(w, new, up)
+        again = [w.take() for _ in range(4)]
+        n = overlap(issued, again)
+        low = min(b[0] for b in again)
+        assert all(b[2] == new for b in again), again
+        return n, low, floor
+    finally:
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def a1():
+    n, low, floor = restored_case("a1", [0, 1, 2], False, True)
+    assert n == 0 and low >= floor, (n, low, floor)
+    print("a1: OK")
+
+
+def a5():
+    n, low, floor = restored_case("a5", [1, 2], True, True)
+    assert n == 0 and low >= floor, (n, low, floor)
+    print("a5: OK")
+
+
+def limit():
+    n, low, floor = restored_case("limit", [0, 1, 2], False, False)
+    assert n > 0, "R1: with every newer copy lost, the issued blocks are not in F (stated limit)"
+    print(f"limit: OK (R1 reproduced: {n} of 4 blocks reissued)")
+
+
+def unreplaced():
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work)
+    try:
+        for i in range(3):
+            w.start(i)
+        lineage = w.ident_of(0)
+        issued = [w.take() for _ in range(3)]
+        for i in range(3):
+            w.stop(i)
+        new, floor, version, sha, out = procedure(w, [w.state(i) for i in range(3)], lineage)
+        w.install(out, [0, 1])
+        for i in range(3):
+            w.start(i)
+        assert w.ident_of(2) == new  # it learns NEW from the others
+        check_members(w, new)
+        again = [w.take(via=2)] + [w.take() for _ in range(3)]
+        w.stop(0)
+        again += [w.take() for _ in range(3)]
+        assert all(b[2] == new and b[0] >= floor for b in again) and overlap(issued, again) == 0, again
+        for i in (1, 2):
+            w.stop(i)
+        for i in range(3):
+            assert state_of(w.state(i))["id"] == new, i
+        print("unreplaced: OK")
+    finally:
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def accepted():
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work, debug=True)
+    try:
+        for i in range(3):
+            w.start(i)
+        lineage = w.ident_of(0)
+        w.take()
+        assert af.ask(w.ports[0], "DEBUG SKIP-COMMIT 1") == "OK"
+        hidden = w.take(via=0)  # chosen; w1, w2 accept it without learning it
+        for i in range(3):
+            w.stop(i)
+        s1 = state_of(w.state(1))
+        assert s1["accepted_version"] != "-" and int(s1["accepted_next"]) == hidden[1], s1
+        # the restored copies: w0 (which learned it) is lost; w1, w2 remain
+        os.unlink(w.state(0))
+        new, floor, version, sha, out = procedure(w, [w.state(1), w.state(2)], lineage, src=w.state(1))
+        assert floor >= hidden[1] and version > int(s1["accepted_version"]), (floor, version, s1)
+        assert state_of(out)["accepted_version"] == "-"
+        w.install(out, [0, 2])  # w1 keeps its accepted old value
+        for i in range(3):
+            w.start(i)
+        check_members(w, new)
+        again = [w.take(via=1)] + [w.take() for _ in range(3)]
+        assert all(b[2] == new and b[0] >= floor for b in again) and overlap([hidden], again) == 0, again
+        for i in range(3):
+            w.stop(i)
+            assert state_of(w.state(i))["id"] == new, i
+        print("accepted: OK")
+    finally:
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def lostcommit():
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work, debug=True)
+    try:
+        for i in range(3):
+            w.start(i)
+        lineage = w.ident_of(0)
+        w.take()
+        for i in range(3):
+            w.stop(i)
+        new, floor, version, sha, out = procedure(w, [w.state(i) for i in range(3)], lineage)
+        w.install(out, range(3))
+        for i in range(3):
+            w.start(i)
+        first = w.take()
+        assert af.ask(w.ports[0], "DEBUG SKIP-COMMIT 1") == "OK"
+        x = w.take(via=0)
+        w.stop(0)
+        w.stop(1)  # a majority restarted (with w0 gone, w1 back on its own file)
+        w.start(1)
+        y = w.take()
+        assert y[2] == new and y[0] >= x[1] and y[0] >= first[1] >= floor, (first, x, y)
+        w.stop(2)
+        w.start(2)
+        w.start(0)
+        z = w.take()
+        assert z[2] == new and z[0] >= y[1], (y, z)
+        print("lostcommit: OK")
+    finally:
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+SCENARIOS = {"refuse": refuse, "rewrite": rewrite, "a1": a1, "a5": a5, "limit": limit,
+             "unreplaced": unreplaced, "accepted": accepted, "lostcommit": lostcommit}
+
+if __name__ == "__main__":
+    for name in ONLY or SCENARIOS:
+        SCENARIOS[name]()

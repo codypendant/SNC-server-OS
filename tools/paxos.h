@@ -428,7 +428,6 @@ class Node {
     return "NO no quorum";
   }
 
- private:
   // One machine's acceptor state for one instance, open_v (normally
   // chosen.version + 1; later when this process has not yet learned the
   // instances before it).
@@ -439,6 +438,27 @@ class Node {
     u64 acc_ballot = 0;  // ballot of the value accepted in it (0: none)
     Value acc_value;
   };
+
+  // Offline only (snc_ctl, on a stopped witness's file; init with no peers).
+  Acceptor acceptor(const std::string& m) {
+    std::lock_guard<std::mutex> g(mu_);
+    auto it = acc_.find(m);
+    return it == acc_.end() ? Acceptor{} : it->second;
+  }
+  // Offline only (docs/AFR_AUTHORITY_REFOUND.md 4.1): machine m becomes
+  // chosen value c with no promise and no accepted value, and the whole
+  // state is written to `path`, which must not exist yet.
+  void write_reset(const std::string& m, const Value& c, const std::string& path) {
+    std::lock_guard<std::mutex> g(mu_);
+    Acceptor& a = acc_[m];
+    a = Acceptor{};
+    a.chosen = c;
+    a.open_v = c.version + 1;
+    path_ = path;
+    save(/*exclusive=*/true);
+  }
+
+ private:
   struct Reply {
     bool ok = false;
     std::string line;
