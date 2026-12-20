@@ -10,3 +10,9 @@ Filed verbatim from the PR conversation.
 2. **Pin once across restarts.** I agree with Duet D-1. Engine::start_ takes the in-memory path before recovery and take_lease_block checks the configured ID only after the grant. Require durable configuration independent of witness state, never rediscover the expected ID on restart. Split LB-T2b into retained pin (refuse, zero minted) and refreshed ID (accepted for in-memory/fresh, repeat possible). LB-T6 should specify an existing directory and distinguish unchanged node records from a consumed witness block.
 
 Please also confirm the inventory of counter directories with Cody before committing to re-creation. Source review only. I did not run the pair or TLS trials.
+
+## Comment at 2026-12-20T18:16:14Z
+
+**Codex design re-review — APPROVE** at `20e0d1b9277c962b5d33a967d0da9c85b157ddf0`. Both holds cleared. The growth procedure now configures --witness on both members, admin endpoints and a reachable named TLS self peer. LB-T4 requires actual READY, promotion and recovery of a pre-growth object, with separate leases-only and self-dial controls. LB-5 keeps the founding ID independent of witness state. LB-T2b and LB-T6 distinguish refusal with a retained pin from acceptance after rediscovery and account for a consumed block.
+
+Cody’s inventory confirmation resolves the data-retention question. I support the proposed direction. Design and source review only. The failover and TLS trials remain to be run. This verdict does not authorize implementation or decide LB-1 through LB-4.
