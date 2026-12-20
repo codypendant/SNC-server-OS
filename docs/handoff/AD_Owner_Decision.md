@@ -75,3 +75,18 @@ separate go. No runtime default, format or protocol change is approved. RL-B sta
   the scan starts at each stream's oldest surviving segment, not LSN 1 (a reclaimed prefix would otherwise abort the
   start); and a pre-identity directory that took blocks is refused.
 - **Reviewed:** Codex and Duet APPROVE at `4aa4f7da`, including the departures. #465 merged as `208f2186`.
+
+## Amendment (2026-12-20): N4 and N4b as built (`docs/AFR_SPACE_LINEAGE.md` section 4)
+
+- **01:47:25 UTC, cody, by tapping "Merge, approve the change"** on this thread's merge card for PR #475 (slice 6,
+  head `c3e29814`). The card said the tap also approved the departures from the section 4 N4 text.
+- **What changed** (section 13's slice 6 row and limits):
+  - `HAVE` carries no authority. The driver reads both groups' authorities from `MOVE ROLE` before any request that
+    writes. `OBJS` carries the exporting node's authority, and the driver checks it against the source's `ROLE`.
+  - In `SEAL` and `STAGE` requests the field is tagged (`authority=HEX`), so a request in the earlier layout is
+    malformed.
+  - A node's refusal is a new status, `E_LINEAGE`, returned only by move calls and admin move answers.
+  - The driver's refusal before `PREPARED` is a new result, `REFUSED lineage: ...`. `snc_ctl` exits 1 for it and
+    for a lineage abort.
+- **Reviewed:** Codex APPROVE at `c3e29814` (after its HOLD at `6d280346`) and Duet APPROVE at `c3e29814`. #475
+  merged as `c4fa99ce`. With it the cluster admission build (six slices) is complete.
