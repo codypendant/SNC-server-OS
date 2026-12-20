@@ -2509,11 +2509,18 @@ void hw_damaged() {
     }
     return files;
   };
-  const auto cli = [&] {
-    return std::system((std::string(SNC_CTL) + " high-water " + d + " >/dev/null 2>&1").c_str());
+  const auto cli = [&](std::string& out) {
+    FILE* f = ::popen((std::string(SNC_CTL) + " high-water " + d + " 2>/dev/null").c_str(), "r");
+    char b[256];
+    out.clear();
+    while (std::fgets(b, sizeof(b), f) != nullptr) out += b;
+    const int st = ::pclose(f);
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
   };
+  std::string out;
   CHECK_EQ(lease_high_water(d, sb), want);
-  CHECK_EQ(cli(), 0);
+  CHECK_EQ(cli(out), 0);
+  CHECK(out.find("high_water=" + std::to_string(want)) != std::string::npos);
   const std::string saved = tmp();
   CHECK_EQ(std::system(("cp -a " + d + "/. " + saved).c_str()), 0);
   const auto refused = [&](const char* what) {
@@ -2526,7 +2533,8 @@ void hw_damaged() {
       std::printf("  %s: %s\n", what, ex.what());
     }
     CHECK(threw);
-    CHECK(cli() != 0);
+    CHECK_EQ(cli(out), 1);
+    CHECK(out.empty());
     CHECK(snapshot() == before);
     rm(d);
     CHECK_EQ(std::system(("cp -a " + saved + " " + d).c_str()), 0);
@@ -2535,8 +2543,11 @@ void hw_damaged() {
   refused("manifest missing");
   {
     std::fstream f(ck + "/manifest", std::ios::in | std::ios::out | std::ios::binary);
+    f.seekg(20);
+    const char c = static_cast<char>(f.get());
     f.seekp(20);
-    f.put('\x5a');
+    f.put(static_cast<char>(c ^ 1));
+    CHECK(f.flush().good());
   }
   refused("manifest corrupt");
   Manifest m = *read_manifest(d, sb.active_ckpt);
@@ -2565,7 +2576,7 @@ void hw_damaged() {
   }
   refused("part cut to its header");
   CHECK_EQ(lease_high_water(d, sb), want);
-  CHECK_EQ(cli(), 0);
+  CHECK_EQ(cli(out), 0);
   rm(d);
   rm(saved);
   std::printf("high-water: damaged checkpoint refused, files unchanged; intact copy %llu\n",
