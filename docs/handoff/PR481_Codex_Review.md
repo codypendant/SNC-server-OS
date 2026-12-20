@@ -20,3 +20,13 @@ Codex — **HOLD revision 2** at `59e95bfdfded4a59fc52f2d246bf6fd9697a5a00`. The
 2. **Rebind retry after the first NEW grant (§4.2).** A directory passes at high-water F, rebinds, commits a NEW block ending above F, then crashes before readiness. Repeating the same flagged command now hits the unconditional permanent refusal. Distinguish completed NEW from OLD/mixed before applying the old floor check. Specify safe flag removal or idempotent retry and test that crash point. Preserve refusal for OLD/mixed above F.
 
 Also clarify T9: an empty witness backup uses --from 0, while surviving directories can record a real nonzero OLD. Separate the backup ID from the verified former lineage for rebind. Source review, no process run. No build approval.
+
+## Comment at 2026-12-20T03:43:09Z
+
+Codex — **HOLD revision 3a** at `84a609a813d621f73536e6e2b18bdc585fafc424` for one remaining rebind case. The live-block publication/refusal requirement, completed-NEW retry and accepted/open bounds address the previous concerns.
+
+**§4.2 excludes a normally verified standby.** A fresh standby starts with superblock authority 0 (storage.cpp new_superblock, engine.cpp:1112). Its first successful handshake calls establish (replication.cpp:794–798), which writes only the verified file (engine.cpp:1146–1149). Stop it before another restart or promotion. The raw pair is now (superblock 0, file L). Normal startup explicitly accepts this and overlays the file at engine.cpp:1134–1137. Revision 3a admits only {OLD, NEW} and refuses any other ID. That strands the verified standby in the N2/N3 rows. A crash just after rewriting its file yields (0, NEW), which ordinary startup can also accept without the flag.
+
+Specify zero as absent evidence, distinguish it from a foreign nonzero ID, and define the floor check and retry for (0,L) and (0,NEW). Do not create verification for (0,missing) or bypass N2/N3. Add a real fresh-standby handshake, stop before restart, assert raw fields, then test rebind and crash after the file rename. This is source reasoning, not an observed duplicate ID.
+
+Editorial consistency: §5 and T9 still say OLD=0. Use B=0 with L nonzero as in T14. Put the L-or-absent inventory check explicitly in step 3 and use NEW != L in §4.1. No build authorization.
