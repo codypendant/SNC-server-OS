@@ -245,7 +245,7 @@ identity guards already fail on any engine change, so a rerun is a new, separate
 | # | Decision | Recommendation |
 |---|---|---|
 | LB-1 | Adopt one ID mode: every minting start takes a lease block from an authority it names by ID (`--lease-authority`); counter mode is removed; a single node runs with one `snc_witness` | **Yes.** It makes every ID part of one lineage from birth, lets a single node gain a standby in place, and deletes code instead of adding it |
-| LB-2 | Existing counter directories are refused at every start, with no grandfather flag; their data moves by re-creation | **Yes, once cody confirms** that no counter directory holds data he needs (the design assumes all are test or lab data; Codex and Duet both asked that this be checked with him) |
+| LB-2 | Existing counter directories are refused at every start, with no grandfather flag; their data moves by re-creation | **Yes.** Inventory confirmed by cody on 2026-12-20 18:14 UTC (decision card in the design thread, option "No, all test or lab data"): no counter-mode data directory holds data he needs to keep. This confirms the inventory only; LB-2 itself is still his decision after both reviews |
 | LB-3 | In-memory `snc_server` also needs an authority | **Yes.** Without it, a restart hands out the same IDs again (section 2.3) |
 | LB-4 | Build the three slices | cody's go, only after Codex and Duet clear this design |
 
