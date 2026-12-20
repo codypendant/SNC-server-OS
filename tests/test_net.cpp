@@ -57,6 +57,8 @@ CreateArgs account_args(u64 i) {
 void run(const std::string& data_dir, u16 port) {
   const u16 n = 3;
   Engine::Config cfg;
+  cfg.lease_blocks = snc::test::lease_blocks;
+  cfg.lease_authority = snc::test::kLeaseAuthority;
   cfg.runtime.n_shards = n;
   cfg.runtime.pin = false;
   cfg.expected_objects = 10000;

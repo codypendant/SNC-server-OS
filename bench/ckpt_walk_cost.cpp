@@ -31,6 +31,8 @@ int main(int argc, char** argv) {
   const std::string dir = argv[1];
   const u64 n = std::strtoull(argv[2], nullptr, 10);
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = 1;
   c.runtime.pin = false;
   c.expected_objects = n ? n : 2'000'000;

@@ -268,6 +268,8 @@ u64 big_r() {
 
 Engine::Config config(u16 shards, const std::string& dir) {
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = shards;
   c.expected_objects = 1 << 16;
   c.data_dir = dir;
@@ -730,8 +732,6 @@ void test_node_links() {
     Engine::Config c = config(kSh, dir + "/n" + std::to_string(g));
     ::mkdir(c.data_dir.c_str(), 0755);
     c.cluster = groups;
-    c.lease_blocks = snc::test::lease_blocks;
-    c.lease_authority = snc::test::kLeaseAuthority;
     c.group_id = g;
     if (g == 1) c.wal_buffer_budget_bytes = 32u << 10;  // the receiver: a small H
     c.followup_wal_cap_bytes = c.wal_buffer_budget_bytes + big_r();

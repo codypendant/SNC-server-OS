@@ -88,13 +88,13 @@ Engine::Config config(const std::string& dir, bool init, bool cluster) {
   c.data_dir = dir;
   c.init = init;
   c.wal_segment_bytes = 4u << 20;
+  c.lease_blocks = lease_blocks;
+  c.lease_authority = kLeaseAuthority;
   if (cluster) {
     ClusterGroup g;
     g.n_shards = kShards;
     g.members.push_back(ClusterMember{"127.0.0.1", 1, 0});
     c.cluster = {g, g};
-    c.lease_blocks = lease_blocks;
-    c.lease_authority = kLeaseAuthority;
     c.group_id = 0;
   }
   return c;

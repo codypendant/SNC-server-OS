@@ -47,6 +47,8 @@ std::string temp_dir(const char* base = "/tmp") {
 
 Engine::Config config(u16 shards, const std::string& dir, bool init) {
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = shards;
   c.expected_objects = 1 << 16;
   c.data_dir = dir;

@@ -31,6 +31,8 @@ std::map<std::string, ObjectID> g_email;
 
 Engine::Config config(u16 shards, bool init) {
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = shards;
   c.runtime.ring_slots = 64;
   c.expected_objects = 20000;

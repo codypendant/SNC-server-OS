@@ -38,7 +38,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server
+          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl
       - name: Differential test against the C++ engine (3 seeds)
         run: |
           for seed in 1 2 3; do

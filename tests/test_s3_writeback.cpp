@@ -108,6 +108,8 @@ u32 thread_count() {
 
 Engine::Config config(const std::string& dir, u32 window, bool dsync = true) {
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = 1;
   c.runtime.pin = false;
   c.expected_objects = 1 << 18;

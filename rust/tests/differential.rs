@@ -33,11 +33,56 @@ struct Cxx {
     next_req: u64,
 }
 
+/// A one-witness lease authority beside the C++ server (docs/AFR_LEASE_BLOCKS_FIRST_START.md LB-3),
+/// its identity asked once and pinned for every start.
+struct Authority {
+    child: Child,
+    port: u16,
+    id: String,
+}
+
+impl Authority {
+    fn start(bin: &Path, state: &Path) -> Authority {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let child = Command::new(bin.with_file_name("snc_witness"))
+            .args(["--port", &port.to_string(), "--new-state", "1", "--state"])
+            .arg(state)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        let id = loop {
+            let out = Command::new(bin.with_file_name("snc_ctl"))
+                .args(["--control", &format!("127.0.0.1:{port}"), "lease-authority"])
+                .output()
+                .unwrap();
+            if out.status.success() {
+                break String::from_utf8(out.stdout).unwrap().trim().to_string();
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "no lease authority identity from snc_witness on {port}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        Authority { child, port, id }
+    }
+}
+
+impl Drop for Authority {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 impl Cxx {
-    fn start(bin: &Path, dir: &Path) -> Cxx {
+    fn start(bin: &Path, dir: &Path, auth: &Authority) -> Cxx {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let child = Command::new(bin)
-            .args(["--shards", "1", "--port", &port.to_string(), "--data-dir"])
+            .args(["--shards", "1", "--port", &port.to_string(), "--leases", &format!("127.0.0.1:{}", auth.port)])
+            .args(["--lease-authority", &auth.id, "--data-dir"])
             .arg(dir)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -244,7 +289,10 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     let (cd, rd) = (TestDir::new("diff-cxx"), TestDir::new("diff-rs"));
     std::fs::create_dir_all(cd.path()).unwrap();
     init(rd.path()).unwrap();
-    let mut cxx = Cxx::start(&bin, cd.path());
+    let wd = TestDir::new("diff-witness");
+    std::fs::create_dir_all(wd.path()).unwrap();
+    let auth = Authority::start(&bin, &wd.path().join("state"));
+    let mut cxx = Cxx::start(&bin, cd.path(), &auth);
     let mut rs = Shard::open(rd.path()).unwrap();
     let mut rng = Rng(seed());
     let mut handles: Vec<(ObjectId, ObjectId)> = Vec::new();
@@ -309,7 +357,7 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     drop(rs);
     let copy = TestDir::new("diff-cxx-copy");
     assert!(Command::new("cp").arg("-a").arg(cd.path()).arg(copy.path()).status().unwrap().success());
-    let mut cxx = Cxx::start(&bin, cd.path());
+    let mut cxx = Cxx::start(&bin, cd.path(), &auth);
     let mut rs = Shard::open(rd.path()).unwrap();
     let after = get_all(&mut cxx, &mut rs, &handles);
     for (i, ((a0, b0), (a1, b1))) in before.into_iter().zip(after).enumerate() {
