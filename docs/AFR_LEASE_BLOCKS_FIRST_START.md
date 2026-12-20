@@ -1,7 +1,6 @@
 # Lease blocks from first start: retiring the local-counter ID mode (design)
 
-Status: **PROPOSED**, docs only, rev 2 (2026-12-20; Codex HOLD and Duet FINDINGS at `6bccc16` applied, section 12). Nothing here is authorized to build: that needs cody's explicit yes
-after Codex and Duet clear the design. It follows the planning direction recorded with decision AD
+Status: **ACCEPTED** (LB-1 to LB-4, cody 2026-12-20 18:50 UTC, `docs/handoff/LEASE_BLOCKS_LB1_LB4_Owner_Decision.md`); build authorized as the slices in section 10. Design text rev 2 (2026-12-20; Codex HOLD and Duet FINDINGS at `6bccc16` applied, section 12). It follows the planning direction recorded with decision AD
 (`docs/handoff/AD_Owner_Decision.md`: "Lease blocks from first start as production default: next design, planning
 direction only") and the reviewers' condition on AD (Fable, Duet, F-2). It serves cody's rule: **an issued ObjectID never
 names a different object.** AFR-G-01 stays PARTIAL; nothing here closes F9, restored-authority (AFR-R-19) or directory
