@@ -11,3 +11,12 @@ Codex — **HOLD** at `6b0320f75d0d88d6099fc24637961476758be06c`. Keep the new i
 3. R1 must cover evidence absent from F even if it still exists. An OLD grant in flight at shutdown could reach a starting node after its scan if witness evidence rolled back. Freeze starts/promotions and drain grants before inventory. Require consistent scans across checkpoint/reclaim. Section 1 reads volatile counters but step 2 stops those nodes and R4 admits reuse. Reconcile this and exclude missing, omitted or stale-restored evidence explicitly. Enforce F >= 2^32 and exhaustion refusal.
 
 Specify crash-safe rebind between the verified file and superblock writes. RF-3 can stay deferred.
+
+## Comment at 2026-12-20T03:39:44Z
+
+Codex — **HOLD revision 2** at `59e95bfdfded4a59fc52f2d246bf6fd9697a5a00`. The one-time offline rewrite addresses the repeated-reset and below-floor bootstrap objections for a fully replaced set. Keep it. Two gaps remain before RF-1/RF-4.
+
+1. **Live in-memory blocks are missing from F (§4.4 steps 2–3, R4, T4).** In src/core/engine.cpp:791–795 the TAKE writes the low bound to hooks.lease_base and the high bound to a local hi. Only the authority goes into sb_. publish_sb_ copies sb_.lease_lo/hi (:546), lease_block() returns that view (:564–566), and tools/snc_server.cpp:1331,1389–1392 prints it. A fresh in-memory block holder therefore reports 0–0. With the sole live block [B,B+C) and all witness copies restored to next B, the prescribed inventory can pick F=B and reissue it. Publish both actual bounds or refuse recovery without independent covering evidence. Reject zero/missing reports for expected holders and fence new starts through capture. Test a real in-memory STATUS against the granted range with no newer witness copy. N5 restarts as a new space, not a directory rebind.
+2. **Rebind retry after the first NEW grant (§4.2).** A directory passes at high-water F, rebinds, commits a NEW block ending above F, then crashes before readiness. Repeating the same flagged command now hits the unconditional permanent refusal. Distinguish completed NEW from OLD/mixed before applying the old floor check. Specify safe flag removal or idempotent retry and test that crash point. Preserve refusal for OLD/mixed above F.
+
+Also clarify T9: an empty witness backup uses --from 0, while surviving directories can record a real nonzero OLD. Separate the backup ID from the verified former lineage for rebind. Source review, no process run. No build approval.
