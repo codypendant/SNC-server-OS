@@ -3,7 +3,7 @@
 Status: **PROPOSED, docs only.** No engine, witness, wire or format code is authorized; any build needs cody's
 explicit yes. Follows `docs/AFR_WITNESS_RESTORE.md` (PR 463, merged `a047df32`), whose section 6 found that no option
 F-0..F-4 closes the gap. AFR-G-01 stays PARTIAL; AFR-R-19 stays UNRESOLVED until a design is accepted and built.
-Revision 2 (revision 0 broken by two reviewers; revision 1 HOLD by Codex, FINDINGS by Duet; section 11). Base: `main` at `c4fa99c`. Labels: FACT-SRC (read in code here), EXT (outside source, cited), INF (inference), HYP
+Revision 3 (revision 0 broken by two reviewers; revision 1 HOLD by Codex, FINDINGS by Duet; revision 2 HOLD by Codex; section 11). Base: `main` at `c4fa99c`. Labels: FACT-SRC (read in code here), EXT (outside source, cited), INF (inference), HYP
 (untested idea).
 
 Owner rule checked against (cody): an issued ObjectID never identifies a different object under any supported recovery
@@ -92,12 +92,13 @@ flagged start). Codex and Duet broke that reset (a second flagged start forgets 
 and Codex showed the floor check alone misses a TAKE starting just below `F`. Revision 2 removes all of it: the
 running witness is unchanged, and the refound is one offline rewrite, applied once.
 
-`snc_ctl refound-state IN OUT --from OLD --new NEW --floor F --version V` (new, offline, never touches a running
+`snc_ctl refound-state IN OUT --from B --lineage L --new NEW --floor F --version V` (new, offline, never touches a running
 witness):
 
 - Reads `IN` with the witness's own loader rules (`paxos.h:557` onward: any unreadable line refuses).
-- Refuses unless the leases machine's chosen value has ID `OLD`, or is empty or pre-identity and `OLD` is given as 0
-  explicitly (the pre-identity case is then declared, not guessed; review finding 1 of revision 0).
+- Takes `--from B --lineage L`: `B` the ID in the backup, `L` the former lineage the directories record (4.2,
+  "Which `OLD`"). Refuses unless the backup's chosen leases value has ID `B`, `L` is nonzero, and `B` is `L`, or `B`
+  is 0 for an empty or pre-identity body (declared, not guessed; review finding 1 of revision 0).
 - Refuses unless `F >= 2^32` (`kFirstBlockLease`, `wal_format.h:39`), `V` is greater than the leases version in `IN`,
   `NEW` is nonzero and differs from `OLD`, and `max(N, F) + 2^32 <= 2^56 - 1` (room for at least one take of the
   largest count a witness accepts, `snc_witness.cpp:268`; otherwise "lease space exhausted").
@@ -123,9 +124,17 @@ its own record: `take_lease_block` (`engine.cpp:2315-2320`) and the L1-E record 
 rebind site; they stay refused by the N4 compare (`engine.cpp:2033`, `:2046`, `:2117`) until both sides have
 restarted rebound.
 
-With the flag, a start computes the directory's high-water (below) once, refuses if it is above `F` ("this directory
-used leases above the refound floor"; for good: such a directory can only be reseeded), and otherwise makes the
-rebind **idempotent and crash-safe**:
+With the flag, a start first looks at its records (the superblock's `lease_authority` and, if present, the standby's
+`lease_authority` file):
+
+- **Every record names `NEW`: already rebound; the flag does nothing** and the floor check is skipped. This directory
+  may already hold a `NEW` block ending above `F` (rebound, took a block, crashed before readiness), so the old floor
+  no longer applies to it; its own "block below one this directory used" check governs as for any `NEW` directory
+  (Codex revision 2 item 2).
+- **Any record names `OLD`** (all `OLD`, or a mix of `OLD` and `NEW`): no `NEW` block can have been taken yet, because
+  the superblock is switched to `NEW` before any take (step 2 below). Compute the high-water once; above `F`, refuse
+  ("this directory used leases above the refound floor"; for good, reseed only); otherwise rebind, idempotent and
+  crash-safe:
 
 1. If the standby's `lease_authority` file names `OLD`, write it with `NEW` (temp file, fsync, rename, directory
    fsync, as the file is written today).
@@ -134,8 +143,14 @@ rebind **idempotent and crash-safe**:
 
 A crash between 1 and 2 leaves the file at `NEW` and the superblock at `OLD`. Today that mix is refused
 (`engine.cpp:1134-1135`); with the flag, a start accepts exactly the combinations {`OLD`, `NEW`} in either place,
-reruns the floor check and finishes the writes. Without the flag the mix stays refused (fail closed). The configured
-`--lease-authority` must be `NEW`.
+reruns the floor check and finishes the writes. Without the flag the mix stays refused (fail closed). Any other ID in
+a record is refused. The configured `--lease-authority` must be `NEW`. The flag may stay in a unit file after the
+rebind (it is then a no-op); removing it is safe at any point after the superblock names `NEW`.
+
+**Which `OLD`.** `OLD` in the rebind is the **former lineage** `L`, the nonzero ID the directories record, not the ID
+in the restored backup. They differ when the backup predates the authority's first round: its leases body is empty or
+pre-identity (ID 0), while the directories record the real `L` (Codex revision 2, T9). The tool takes both (4.1),
+step 3 requires every directory read to record `L` or no authority, and a backup ID other than `L` or 0 is refused.
 
 **High-water** (exclusive, as `lease_hi` and `next_lease` are, `engine.cpp:1293-1297`) = the maximum of the
 superblock's `lease_hi` and `next_lease` and, for every record with lease `>= 2^32` in the active checkpoint and in
@@ -169,9 +184,15 @@ noticed only through a node refusal, R2), blocks may already overlap: a director
 afterwards. A refound does not make that history supported (R2).
 
 1. Stop every witness of the authority.
-2. Read the live block of every in-memory node that holds one (admin `STATUS` reports it,
-   `snc_server.cpp:1331`, `:1391`), then stop **every** node of every space the authority serves, durable and
-   in-memory. A node in the middle of a start or promotion either wrote its block to its superblock before minting
+2. Read the live block of every in-memory node that holds one, then stop **every** node of every space the authority
+   serves, durable and in-memory. **Today an in-memory node cannot report its block:** the take writes the low bound
+   to `hooks.lease_base` and the high bound to a local, and only the authority reaches the superblock view
+   (`engine.cpp:791-795`, `:546`, `:564-566`), so admin `STATUS` (`snc_server.cpp:1331`, `:1389-1392`) prints 0-0
+   (FACT-SRC, Codex revision 2 item 1; revision 2 wrongly said it reports the block). The build publishes both bounds
+   of an in-memory block (part of RF-4). Until then, and whenever an expected holder reports nothing or 0-0, the
+   refound is **refused** unless independent covering evidence exists (a surviving witness state whose `next` is at or
+   above every block it could hold). Witnesses are already stopped (step 1), so no node can take a new block between
+   this capture and step 6. A node in the middle of a start or promotion either wrote its block to its superblock before minting
    (read in step 3) or minted nothing from it; once stopped it can write nothing more (Codex item 3, grants in flight).
 3. Read, from stopped state only:
    - `snc_ctl high-water` of every directory of every space this authority serves (primaries, standbys, directories
@@ -201,7 +222,8 @@ All rows assume the precondition of 4.4 and a witness set that serves leases onl
 | N2 async standby missed creates, promoted | **reissues 8/8** | refused (identity) until rebind; the old primary's directory was read in step 3, so `F` is above its blocks: no reissue. **R1** if it is gone and no newer witness state survives |
 | N3 sync standby promoted | refused | refused until rebind; passes |
 | N4a, N4b second space, same authority | **reissues 8/8** | its existing directory refuses (identity); a new space is a new lineage under `NEW`, issued `>= F`, disjoint from every lease counted in `F` |
-| N5 in-memory static cluster group | block reissued | its live block is read and counted in `F`, then it is stopped; a durable static cluster names its authority (`engine.cpp:784`) and is refused until rebind |
+| N5 in-memory static cluster group | block reissued | its live block is read (once the build publishes it; refused otherwise) and counted in `F`, then it is stopped and restarts as a new space, not a rebind; a durable static cluster names its authority (`engine.cpp:784`) and is refused until rebind |
+| Rebound directory took a `NEW` block above `F`, crashed before readiness, restarted with the same flag | (n/a) | every record names `NEW`: the flag is a no-op, no floor check, it starts normally |
 | `--control` cluster | (not run) | leases part as above; placement and HA roll back with the witnesses, **not covered** (R3) |
 | Directory not read in step 3, comes back later | (n/a) | refused by identity; rebind refused for good if its high-water `> F` (reseed only); if `<= F` its leases are all `< F` and `NEW` issues only `>= F` |
 | Restored copy older than the authority's first round | (n/a) | the tool refuses unless `OLD = 0` is declared; the rewritten value starts at `max(N, F) >= 2^32` |
@@ -225,7 +247,8 @@ All rows assume the precondition of 4.4 and a witness set that serves leases onl
   (`snc_server.cpp:827`), and those also hold `ha/<group>` (`snc_witness.cpp:148-152`); a `--control` set also holds
   placement. The restored file rolls those back: HA terms, degrade grants, slot ownership and committed moves. The
   refound tool leaves them as restored. They stay out of contract until AFR-D-13 (`PAXOS_BALLOTS.md` section 7).
-- **R4, in-memory nodes.** Their live blocks are counted; blocks from earlier runs are not (R1), and their objects
+- **R4, in-memory nodes.** Their live blocks are counted once the build publishes them (the refound is refused before
+  that, or when one is missing, without covering evidence); blocks from earlier runs are not (R1), and their objects
   are gone when they stop. They come back as new spaces.
 - **R5, rebind names the wrong `OLD`.** A directory of another lineage rebound into `NEW` merges two lineages when its
   leases are below `F`. Operator error, not detected.
@@ -259,7 +282,8 @@ All rows assume the precondition of 4.4 and a witness set that serves leases onl
   fields only.
 - Data wire, replication wire, Paxos wire: **none**. Witness code: **none**.
 - Command-line: one `snc_server` flag; three `snc_ctl` commands (two read-only, one offline rewrite).
-- Code: the offline rewrite, the high-water max-scan, the idempotent rebind at two node check sites.
+- Code: the offline rewrite, the high-water max-scan, the idempotent rebind at two node check sites, and publishing
+  an in-memory node's block bounds in its superblock view (`STATUS` then reports them).
 
 ## 9. Owner decisions (cody), each separate
 
@@ -295,6 +319,12 @@ All rows assume the precondition of 4.4 and a witness set that serves leases onl
 - T10 Copy holding an accepted but unchosen `OLD` value at the next instance: cleared by the rewrite; the first take
   issues `>= F`.
 - T11 Crash between the rebind's file write and superblock write: refused without the flag, completed with it.
+- T12 Rebound directory takes a `NEW` block ending above `F`, crashes before readiness, restarts with the same flag:
+  starts (no floor refusal). A directory with any `OLD` record and high-water above `F`: still refused.
+- T13 A real in-memory node's admin `STATUS` reports exactly its granted block, with no newer witness copy; and the
+  refound refuses when an expected holder reports 0-0.
+- T14 Backup with an empty leases body (`--from 0`) and directories recording `L`: rebind uses `L`; a directory
+  recording another ID is refused.
 
 ## 11. Review
 
@@ -333,7 +363,17 @@ All rows assume the precondition of 4.4 and a witness set that serves leases onl
 - New since revision 1 (not asked by either reviewer): the newest pre-loss witness state, if it survives, puts every
   `OLD` block below `F`; R1 is empty then.
 
-Codex and Duet review revision 2 next.
+**Revision 2** (`59e95bf`): Codex **HOLD** (PR comment 7879876217): keep the offline rewrite; two gaps. Both checked:
+- In-memory live blocks are not reported (STATUS prints 0-0): CONFIRMED at `engine.cpp:791-795`, `:546`, `:564-566`.
+  Fixed: the build publishes both bounds; the refound is refused for any expected holder that reports nothing, unless
+  covering witness evidence exists; N5 restarts as a new space (4.4 step 2, T13).
+- A retried rebind after the first `NEW` block hits the permanent floor refusal: CONFIRMED (revision 2 ran the floor
+  check on every flagged start). Fixed: all-`NEW` records make the flag a no-op; the floor check runs only while a
+  record names `OLD`, which is before any `NEW` take (4.2, T12).
+- T9 clarification: the backup's ID (0 for an empty backup) and the former lineage the directories record are
+  separate inputs; the rebind uses the lineage (4.1, 4.2, T14).
+
+Codex and Duet review revision 3 next.
 
 ## Sources
 
