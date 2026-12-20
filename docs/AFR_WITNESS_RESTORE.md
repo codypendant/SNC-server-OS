@@ -164,6 +164,9 @@ high-water, stopped ones included, or a margin nobody can derive; F-4 overlaps w
 counts and with clocks that step back, and burns lease space with clocks that step forward. Each option's proof obligations are listed with it; none is recommended for
 build until one of them is shown to rule out overlap.
 
+Follow-up design (PROPOSED, not authorized): `docs/AFR_AUTHORITY_REFOUND.md`, a declared restore that brings the
+authority back under a new identity above a floor gathered from every directory.
+
 ## 7. Not run, unresolved
 
 - Slot moves after the restore (N5's inference); `--control` clusters (placement rolls back with the same state file,
