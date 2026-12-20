@@ -4,7 +4,8 @@
 snc_witness processes and snc_ctl witness-state / refound-state on their
 stopped state files; no nodes (those are the rebind's tests).
 
-  refuse    the tool refuses every case of 4.1 (T8, T9) and writes nothing
+  refuse    the tool refuses every case of 4.1 (T8, T9), damaged leases values
+            and versions without room, and writes nothing
   rewrite   the output: leases replaced exactly, other machines copied, a
             legacy file read as ha/0, empty and pre-identity bodies (T9),
             the printed hash is the file's SHA-256
@@ -12,6 +13,7 @@ stopped state files; no nodes (those are the rebind's tests).
             procedure gives F, V; every member answers NEW; every block
             >= F, none overlapping an issued one (T1)
   a5        two restored, the newest down (A5): same (T1)
+  nearlimit V just below 2^63: two takes advance without wrapping
   limit     no newer copy survives: the refound reissues what the lost copy
             issued (R1, a stated limit; asserted so a change shows up)
   unreplaced  one member keeps its restored file: it learns NEW; no value
@@ -213,10 +215,31 @@ def refuse():
         assert rc == 2 and not os.path.exists(out), se
         rc, so, se, out = run(version="-1")
         assert rc == 2 and not os.path.exists(out), se
-        # an unreadable leases body
-        write(f"{work}/body", leases_lines(5, "garbage"))
-        rc, so, se, out = run(src=f"{work}/body")
-        assert rc == 1 and "cannot read" in se and not os.path.exists(out), se
+        # damaged leases values are refused whole, never read in part (Codex, PR 488)
+        bad_bodies = ["garbage", f"next {FIRST + 4}", f"next 4294967x00 id {L} by 7", f"next {FIRST} id zz by 7",
+                      f"next {FIRST} id {L[2:]} by 7", f"next {FIRST} id {L}", f"next {FIRST} id {L} by 7 extra",
+                      f"next {FIRST} by", f"next {LIMIT + 1} id {L} by 7", f"next -1 id {L} by 7",
+                      f"next 99999999999999999999 id {L} by 7"]
+        for b in bad_bodies:
+            write(f"{work}/body", leases_lines(5, b))
+            rc, so, se, out = run(src=f"{work}/body")
+            assert rc == 1 and "cannot read the chosen" in se and not os.path.exists(out), (b, se)
+            write(f"{work}/body", leases_lines(5, f"next {FIRST + 4} id {L} by 7", acc=(42, "6 " + b)))
+            rc, so, se, out = run(src=f"{work}/body")
+            assert rc == 1 and "cannot read the accepted" in se and not os.path.exists(out), (b, se)
+            rc, so, se = ctl("witness-state", f"{work}/body")
+            assert rc == 1 and "cannot read the accepted" in se, (b, so, se)
+        # Codex's case: a malformed accepted counter above the floor
+        write(f"{work}/body", leases_lines(5, f"next 4294967300 id {L} by 7", open_v=6,
+                                           acc=(42, f"6 next 4294967x00 id {L} by 8")))
+        rc, so, se, out = run(src=f"{work}/body", floor=4294967300)
+        assert rc == 1 and not os.path.exists(out), (so, se)
+        # versions: no room past 2^63; just below it the rewrite and two takes advance without wrapping
+        for v in (2 ** 64 - 1, 2 ** 64 - 2, 2 ** 63):
+            rc, so, se, out = run(version=v)
+            assert rc == 1 and "below 2^63" in se and not os.path.exists(out), (v, se)
+        rc, so, se, out = run(version=2 ** 64)
+        assert rc == 2 and not os.path.exists(out), se
         print("refuse: OK")
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -261,7 +284,7 @@ def rewrite():
         rc, so, se = ctl("refound-state", f"{work}/empty", f"{work}/o4", "--from", "0", "--lineage", L, "--new",
                          NEW, "--floor", FIRST + BLOCK, "--version", 2)
         assert rc == 0 and int(state_of(f"{work}/o4")["next"]) == FIRST + BLOCK, se
-        write(f"{work}/pre", leases_lines(2, f"next {FIRST + 9 * BLOCK}"))
+        write(f"{work}/pre", leases_lines(2, f"next {FIRST + 9 * BLOCK} by 5"))
         rc, so, se = ctl("refound-state", f"{work}/pre", f"{work}/o5", "--from", "0", "--lineage", L, "--new", NEW,
                          "--floor", FIRST + BLOCK, "--version", 4)
         assert rc == 0 and int(state_of(f"{work}/o5")["next"]) == FIRST + 9 * BLOCK, se
@@ -338,6 +361,36 @@ def limit():
     n, low, floor = restored_case("limit", [0, 1, 2], False, False)
     assert n > 0, "R1: with every newer copy lost, the issued blocks are not in F (stated limit)"
     print(f"limit: OK (R1 reproduced: {n} of 4 blocks reissued)")
+
+
+def nearlimit():
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work)
+    try:
+        for i in range(3):
+            w.start(i)
+        lineage = w.ident_of(0)
+        for i in range(3):
+            w.stop(i)
+        v = 2 ** 63 - 1
+        rc, line, err = ctl("refound-state", w.state(0), f"{work}/refound", "--from", lineage, "--lineage", lineage,
+                            "--new", "random", "--floor", FIRST, "--version", v)
+        assert rc == 0, err
+        s = state_of(f"{work}/refound")
+        assert int(s["chosen_version"]) == v and int(s["open"]) == v + 1, s
+        w.install(f"{work}/refound", range(3))
+        for i in range(3):
+            w.start(i)
+        a, b = w.take(), w.take()
+        assert b[0] == a[1], (a, b)
+        for i in range(3):
+            w.stop(i)
+        s = state_of(w.state(0))
+        assert int(s["chosen_version"]) == v + 2 and int(s["open"]) == v + 3, s
+        print("nearlimit: OK")
+    finally:
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def unreplaced():
@@ -438,7 +491,7 @@ def lostcommit():
 
 
 SCENARIOS = {"refuse": refuse, "rewrite": rewrite, "a1": a1, "a5": a5, "limit": limit,
-             "unreplaced": unreplaced, "accepted": accepted, "lostcommit": lostcommit}
+             "nearlimit": nearlimit, "unreplaced": unreplaced, "accepted": accepted, "lostcommit": lostcommit}
 
 if __name__ == "__main__":
     for name in ONLY or SCENARIOS:

@@ -53,7 +53,8 @@
 //       a backup from before the authority had one), L the ID the
 //       directories record; IDs in hex. Refused unless B is L or 0, NEW is
 //       neither 0 nor L, F >= 2^32 and covers IN's accepted value, V is
-//       above every leases version and instance in IN, and one more take
+//       above every leases version and instance in IN and below 2^63, IN's
+//       leases values read whole (damaged evidence refused), and one more take
 //       of 2^32 fits below 2^56. Prints the record and OUT's SHA-256.
 //
 // --control lists the control members (the witnesses). Nodes are then
@@ -128,17 +129,19 @@ std::string hex16(u64 v) {
   return b;
 }
 
-// A leases body as the witness reads it: "next N id X by TAG", "next N"
-// (before identities, ID 0) or empty (no round yet: the first block is 2^32).
+// A leases body as the witness writes it: "next N id X by TAG", or "next N
+// by TAG" from before identities (ID 0), or empty (no round yet: the first
+// block is 2^32). Anything else is damaged evidence, never read in part.
 bool leases_body(const std::string& b, u64& next, u64& id) {
   next = kFirstBlockLease;
   id = 0;
   if (b.empty()) return true;
-  unsigned long long n = 0, x = 0;
-  if (std::sscanf(b.c_str(), "next %llu id %llx", &n, &x) < 1) return false;
-  next = n;
-  id = x;
-  return true;
+  std::vector<std::string> t;
+  std::istringstream in(b);
+  for (std::string x; in >> x;) t.push_back(x);
+  const bool with_id = t.size() == 6 && t[2] == "id" && t[3].size() == 16 && hex_u64(t[3], id);
+  return (with_id || (t.size() == 4 && t[2] != "id")) && t[0] == "next" && dec_u64(t[1], next) &&
+         next <= kLeaseLimit && t[t.size() - 2] == "by";
 }
 
 std::string file_sha256(const std::string& path) {
@@ -230,6 +233,7 @@ int refound_state(int argc, char** argv) {
   if (f < kFirstBlockLease) return refuse("--floor is below 2^32");
   const u64 top = std::max({a.chosen.version, a.open_v, a.acc_value.version});
   if (v <= top) return refuse("--version must be above " + std::to_string(top) + " (leases chosen, open, accepted)");
+  if (v >= u64{1} << 63) return refuse("--version must be below 2^63 (room for the instances after it)");
   if (a.acc_ballot != 0) {
     u64 acc_next = 0, acc_id = 0;
     if (!leases_body(a.acc_value.body, acc_next, acc_id))

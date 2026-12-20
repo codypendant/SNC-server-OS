@@ -99,7 +99,9 @@ running witness is unchanged, and the refound is one offline rewrite, applied on
 `snc_ctl refound-state IN OUT --from B --lineage L --new NEW --floor F --version V` (new, offline, never touches a running
 witness):
 
-- Reads `IN` with the witness's own loader rules (`paxos.h:557` onward: any unreadable line refuses).
+- Reads `IN` with the witness's own loader rules (`paxos.h:557` onward: any unreadable line refuses), and each leases
+  value whole: `next N id X by TAG`, `next N by TAG` (before identities) or empty; any other body is damaged evidence
+  and refused, never read in part. `V` must be below 2^63.
 - Takes `--from B --lineage L`: `B` the ID in the backup, `L` the former lineage the directories record (4.2,
   "Which `OLD`"). Refuses unless the backup's chosen leases value has ID `B`, `L` is nonzero, and `B` is `L`, or `B`
   is 0 for an empty or pre-identity body (declared, not guessed; review finding 1 of revision 0).
