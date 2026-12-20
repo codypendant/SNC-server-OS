@@ -2428,6 +2428,12 @@ void n4() {
         CHECK(nothing_staged(b, slot_of(x1)));
       }
     }
+    // The last counter lease (2^32 - 1) is refused too.
+    {
+      SlotObject last = image_of(a, c0, false);
+      last.id = ObjectID::make(kFirstBlockLease - 1, 1);
+      CHECK_EQ(b.stage_slot(X, 0x10, 0, 2, a.lineage(), false, {last}, 0, 0, rep), Status::E_LINEAGE);
+    }
     // Sealed (same lineage), the final export is refused too.
     CHECK_EQ(a.seal_slot(X, 0x10, 1, 2, b.lineage(), rep), Status::OK);
     CHECK_EQ(a.export_slot(X, 0x10, true, {}, objs, count, digest), Status::E_LINEAGE);
