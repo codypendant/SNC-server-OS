@@ -1135,8 +1135,14 @@ u64 lease_high_water(const std::string& dir, const Superblock& sb) {
     if (r.id.lease() >= kFirstBlockLease) hw = std::max(hw, r.id.lease() + 1);
   };
   if (sb.active_ckpt != 0) {
-    if (const std::optional<Manifest> m = read_manifest(dir, sb.active_ckpt)) {
-      for (const auto& p : m->parts) scan_part(dir, m->seq, p.stream, u, seen);
+    const std::optional<Manifest> m = read_manifest(dir, sb.active_ckpt);
+    if (!m || m->seq != sb.active_ckpt || m->space_uuid != u) {
+      throw std::runtime_error("superblock names a checkpoint with no valid manifest in " + dir);
+    }
+    for (const auto& p : m->parts) {
+      if (scan_part(dir, m->seq, p.stream, u, seen) != p.objects) {
+        throw std::runtime_error("checkpoint part object count mismatch in " + dir);
+      }
     }
   }
   // A reclaimed segment is gone, so the scan starts where the oldest begins.

@@ -2058,6 +2058,7 @@ void n2() {
   // N-4: no block on record, the counter above 2^32 (a standby's checkpoint, outside N2's founders).
   d = block_dir(false, 0);
   forget_authority(d, 0, read_superblock(d)->next_lease);
+  hw_is(d, read_superblock(d)->next_lease);
   refused_twice(d, "N-4 record 0, next_lease above 2^32");
   // N-11: the adoption write lost: nothing on record, the block's IDs in the WAL, or in the checkpoint.
   d = block_dir(false);
@@ -2475,6 +2476,102 @@ void n4() {
   std::printf("N4, N4b: moves only within one lineage, of block-minted IDs only\n");
 }
 
+// Codex, PR 490: the high-water never certifies a checkpoint it cannot read whole. The IDs
+// are only in the checkpoint (WAL reclaimed); each damage makes the scan and snc_ctl
+// high-water refuse and change nothing, and the intact copy reports them.
+void hw_damaged() {
+  const std::string d = tmp();
+  u64 want = 0;
+  {
+    Engine e(config(d, true));
+    e.start();
+    for (int k = 0; k < 8; ++k) (void)good(e, static_cast<u16>(k % kShards));
+    e.stop();
+    want = read_superblock(d)->lease_lo + kShards;
+    Engine f(config(d, false));
+    f.start();
+    CHECK(f.checkpoint().segments_deleted > 0);
+    f.stop();
+  }
+  forget_authority(d, 0, 1);
+  const Superblock sb = *read_superblock(d);
+  const std::string ck = d + "/ckpt/" + [&] {
+    char b[17];
+    std::snprintf(b, sizeof(b), "%016llx", (unsigned long long)sb.active_ckpt);
+    return std::string(b);
+  }();
+  const auto snapshot = [&] {
+    std::map<std::string, std::string> files;
+    for (const auto& e : std::filesystem::recursive_directory_iterator(d)) {
+      if (!e.is_regular_file()) continue;
+      std::ifstream in(e.path(), std::ios::binary);
+      files[e.path().string()] = std::string(std::istreambuf_iterator<char>(in), {});
+    }
+    return files;
+  };
+  const auto cli = [&] {
+    return std::system((std::string(SNC_CTL) + " high-water " + d + " >/dev/null 2>&1").c_str());
+  };
+  CHECK_EQ(lease_high_water(d, sb), want);
+  CHECK_EQ(cli(), 0);
+  const std::string saved = tmp();
+  CHECK_EQ(std::system(("cp -a " + d + "/. " + saved).c_str()), 0);
+  const auto refused = [&](const char* what) {
+    const auto before = snapshot();
+    bool threw = false;
+    try {
+      (void)lease_high_water(d, sb);
+    } catch (const std::exception& ex) {
+      threw = true;
+      std::printf("  %s: %s\n", what, ex.what());
+    }
+    CHECK(threw);
+    CHECK(cli() != 0);
+    CHECK(snapshot() == before);
+    rm(d);
+    CHECK_EQ(std::system(("cp -a " + saved + " " + d).c_str()), 0);
+  };
+  CHECK_EQ(::unlink((ck + "/manifest").c_str()), 0);
+  refused("manifest missing");
+  {
+    std::fstream f(ck + "/manifest", std::ios::in | std::ios::out | std::ios::binary);
+    f.seekp(20);
+    f.put('\x5a');
+  }
+  refused("manifest corrupt");
+  Manifest m = *read_manifest(d, sb.active_ckpt);
+  m.space_uuid[0] ^= 1;
+  write_manifest(d, m);
+  refused("manifest of another space");
+  m = *read_manifest(d, sb.active_ckpt);
+  m.seq = sb.active_ckpt + 1;
+  const std::string other = d + "/ckpt/" + [&] {
+    char b[17];
+    std::snprintf(b, sizeof(b), "%016llx", (unsigned long long)m.seq);
+    return std::string(b);
+  }();
+  std::filesystem::create_directories(other);
+  write_manifest(d, m);
+  CHECK_EQ(::rename((other + "/manifest").c_str(), (ck + "/manifest").c_str()), 0);
+  rm(other);
+  refused("manifest of another checkpoint");
+  m = *read_manifest(d, sb.active_ckpt);
+  for (const auto& p : m.parts) {
+    if (p.objects == 0) continue;
+    char b[24];
+    std::snprintf(b, sizeof(b), "/part-%03u.ckpt", p.stream);
+    CHECK_EQ(::truncate((ck + b).c_str(), kBlock), 0);
+    break;
+  }
+  refused("part cut to its header");
+  CHECK_EQ(lease_high_water(d, sb), want);
+  CHECK_EQ(cli(), 0);
+  rm(d);
+  rm(saved);
+  std::printf("high-water: damaged checkpoint refused, files unchanged; intact copy %llu\n",
+              (unsigned long long)want);
+}
+
 int main(int argc, char** argv) {
   register_type();
   const std::string only = argc > 1 ? argv[1] : "";
@@ -2493,6 +2590,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "admission2") admission2();
   if (only.empty() || only == "n1") n1();
   if (only.empty() || only == "n2") n2();
+  if (only.empty() || only == "hw_damaged") hw_damaged();
   if (only.empty() || only == "n3") n3();
   if (only.empty() || only == "n4") n4();
   std::printf("test_lease_authority: OK\n");

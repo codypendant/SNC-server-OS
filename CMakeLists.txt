@@ -75,6 +75,8 @@ foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runti
   target_link_libraries(${t} PRIVATE snc_core)
   add_test(NAME ${t} COMMAND ${t})
 endforeach()
+target_compile_definitions(test_lease_authority PRIVATE SNC_CTL="$<TARGET_FILE:snc_ctl>")
+add_dependencies(test_lease_authority snc_ctl)
 add_executable(test_io_fence tests/test_io_fence.cpp)
 target_link_libraries(test_io_fence PRIVATE snc_core)
 target_compile_definitions(test_io_fence PRIVATE SNC_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

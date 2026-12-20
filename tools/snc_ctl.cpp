@@ -208,13 +208,20 @@ int high_water(int argc, char** argv) {
     std::fprintf(stderr, "snc_ctl: no valid superblock in %s\n", dir.c_str());
     return 1;
   }
+  u64 hw = 0;
+  try {
+    hw = lease_high_water(dir, *sb);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "snc_ctl: %s\n", e.what());
+    return 1;
+  }
   u64 file = 0;
   const AuthorityRead r = read_lease_authority(dir, file);
   const std::string f = r == AuthorityRead::OK ? hex16(file) : r == AuthorityRead::MISSING ? "missing" : "damaged";
   std::printf("authority superblock=%s file=%s lease_lo=%llu lease_hi=%llu next_lease=%llu high_water=%llu\n",
               hex16(sb->lease_authority).c_str(), f.c_str(), (unsigned long long)sb->lease_lo,
               (unsigned long long)sb->lease_hi, (unsigned long long)sb->next_lease,
-              (unsigned long long)lease_high_water(dir, *sb));
+              (unsigned long long)hw);
   return r == AuthorityRead::DAMAGED ? 1 : 0;
 }
 
