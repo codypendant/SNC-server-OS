@@ -23,6 +23,7 @@
 //                   [--rejoin STANDBY_PORT,[NAME@]PEER_HOST:ADMIN,[NAME@]PEER_HOST:SEED]
 //                   [--cluster GROUP,GROUP,... --group G [--member M]]
 //                   [--control HOST:PORT,... --node-id N] [--leases HOST:PORT,...] [--lease-authority ID]
+//                   [--rebind-authority OLD:NEW@F]
 //                   [--tls-dir DIR --cluster-name NAME] [--versions]
 //
 // --move-units (docs/MIGRATION_STAGING.md 18): a stage request for a slot
@@ -105,7 +106,11 @@
 // docs/AFR_LEASE_REUSE.md 7.4, 7.6). --lease-authority (hex, from
 // `snc_ctl --control ... lease-authority`) names the cluster's one lease
 // authority: required on a replicated node and in a cluster of two or more
-// groups; blocks from any other are refused (7.7, 7.8). --standby-reads lets
+// groups; blocks from any other are refused (7.7, 7.8). --rebind-authority
+// OLD:NEW@F (with --lease-authority NEW), once after a refound of a restored
+// authority (docs/AFR_AUTHORITY_REFOUND.md 4.2): this directory's records
+// naming OLD become NEW if it used no lease at or above F; a no-op once they
+// name NEW. --standby-reads lets
 // a standby serve reads under leases from its sync primary (E_STALE without one).
 // --rejoin: a node started as primary first asks the other node of its pair;
 // if that one is now the primary of this directory's space, the node moves
@@ -673,6 +678,28 @@ int main(int argc, char** argv) {
         return 2;
       }
     }
+    else if (k == "--rebind-authority") {
+      const std::string v = val();
+      const auto colon = v.find(':'), at = v.find('@');
+      const auto hex = [](const std::string& x) {
+        return !x.empty() && x.size() <= 16 && x.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos;
+      };
+      const std::string so = v.substr(0, colon), sn = v.substr(colon + 1, at - colon - 1), sf = v.substr(at + 1);
+      const bool ok = colon != std::string::npos && at != std::string::npos && colon < at && hex(so) && hex(sn) &&
+                      !sf.empty() && sf.size() <= 20 && sf.find_first_not_of("0123456789") == std::string::npos;
+      u64 a = ok ? std::stoull(so, nullptr, 16) : 0, b = ok ? std::stoull(sn, nullptr, 16) : 0, f = 0;
+      try {
+        f = ok ? std::stoull(sf) : 0;
+      } catch (const std::exception&) {
+      }
+      if (!ok || a == 0 || b == 0 || a == b || f < kFirstBlockLease) {
+        std::fprintf(stderr, "--rebind-authority takes OLD:NEW@F (IDs in hex, F >= 2^32)\n");
+        return 2;
+      }
+      cfg.rebind_old = a;
+      cfg.rebind_new = b;
+      cfg.rebind_floor = f;
+    }
     else if (k == "--rejoin") {
       std::istringstream in(val());
       std::string port, admin;
@@ -759,6 +786,10 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "snc_server: %s\n", why.c_str());
       return 2;
     }
+  }
+  if (cfg.rebind_old != 0 && (cfg.data_dir.empty() || cfg.lease_authority != cfg.rebind_new)) {
+    std::fprintf(stderr, "--rebind-authority needs --data-dir and --lease-authority NEW\n");
+    return 2;
   }
   account::register_type();
 

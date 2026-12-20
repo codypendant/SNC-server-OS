@@ -474,6 +474,10 @@ class Engine {
     // The one lease authority, required on a replicated node and in a
     // multi-group cluster: a block from any other is refused.
     u64 lease_authority = 0;
+    // --rebind-authority OLD:NEW@F (docs/AFR_AUTHORITY_REFOUND.md 4.2): at
+    // start, records naming OLD become NEW if this directory used no lease
+    // at or above F; records already NEW are left as they are.
+    u64 rebind_old = 0, rebind_new = 0, rebind_floor = 0;
 
     // Per slot, the arrival on record at start (placement v2; kSlots
     // entries, or empty: none).
@@ -982,6 +986,7 @@ class Engine {
   Uuid uuid_{};
   SlotMap slots_;
   u64 take_lease_block(u16 n, u64& lo, u64& hi);
+  void rebind_authority_(const std::string& dir);
   ClusterMap cluster_;
   // Every map adopted so far (shards may still hold an older one's
   // address while they switch); the current one.

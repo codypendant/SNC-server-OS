@@ -267,6 +267,8 @@ void remove_tree(const std::string& path) {
   ::rmdir(path.c_str());
 }
 
+const char* const kNoRebindRecord = "--rebind-authority: this directory records no lease authority to rebind";
+
 // AD-0 (docs/AFR_CLUSTER_ADMISSION.md 4): a counter stays below the first block.
 const char* const kCounterSpent =
     "this directory's own lease counter would reach the lease-block range (2^32): it does not start";
@@ -1100,6 +1102,10 @@ void Engine::recover() {
     recovery_.fresh = true;
   }
   sb_ = *sb;
+  if (cfg_.rebind_old != 0) {
+    if (recovery_.fresh) throw std::runtime_error(kNoRebindRecord);  // a leftover file is not this space's
+    rebind_authority_(dir);
+  }
   list_streams(dir);  // a damaged wal/ is refused before anything is written (AFR-R-38)
   if (cfg_.lease_blocks) {
     refuse_counter_history(sb_);
@@ -2291,6 +2297,33 @@ void Engine::debug_stage_point(int phase, u32 unit) {
   std::fprintf(stderr, "debug: stage chain held (up to %u ms) before %s unit %u\n", d.hold_ms, name, unit);
   std::unique_lock<std::mutex> g(stage_mu_);
   debug_stage_cv_.wait_for(g, std::chrono::milliseconds(d.hold_ms), [this] { return debug_stage_released_; });
+}
+
+// Idempotent: the file is switched first, then the superblock, so a crash
+// between them leaves OLD and NEW, refused without the flag, finished with it.
+void Engine::rebind_authority_(const std::string& dir) {
+  const u64 old_id = cfg_.rebind_old, new_id = cfg_.rebind_new;
+  u64 file = 0;
+  const AuthorityRead fr = read_lease_authority(dir, file);
+  if (fr == AuthorityRead::DAMAGED) throw std::runtime_error("damaged lease_authority file in " + dir + ": reseed this directory");
+  const bool has_file = fr == AuthorityRead::OK;
+  for (u64 v : {sb_.lease_authority, has_file ? file : 0}) {
+    if (v != 0 && v != old_id && v != new_id) {
+      throw std::runtime_error("--rebind-authority: this directory records another lease authority");
+    }
+  }
+  if (sb_.lease_authority == 0 && !has_file) throw std::runtime_error(kNoRebindRecord);
+  if (sb_.lease_authority != old_id && !(has_file && file == old_id)) return;  // already rebound
+  if (lease_high_water(dir, sb_) > cfg_.rebind_floor) {
+    throw std::runtime_error("--rebind-authority: this directory used leases above the refound floor: reseed it");
+  }
+  if (has_file && file == old_id) write_lease_authority(dir, new_id);
+  if (sb_.lease_authority == old_id) {
+    sb_.lease_authority = new_id;
+    ++sb_.generation;
+    write_superblock(dir, sb_);
+  }
+  std::fprintf(stderr, "snc: lease authority rebound to %016llx\n", (unsigned long long)new_id);
 }
 
 u64 Engine::take_lease_block(u16 n, u64& lo, u64& hi) {
