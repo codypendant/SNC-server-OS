@@ -1,7 +1,8 @@
 # Restored lease authority: come back as a new authority (design, AFR-R-34, AFR-R-19)
 
-Status: **PROPOSED, docs only.** No engine, witness, wire or format code is authorized; any build needs cody's
-explicit yes. Follows `docs/AFR_WITNESS_RESTORE.md` (PR 463, merged `a047df32`), whose section 6 found that no option
+Status: **ACCEPTED by owner decision 2026-12-20** (RF-1 yes, RF-2 yes, RF-3 no for now, RF-4 build authorized;
+`docs/handoff/REFOUND_RF1_RF4_Owner_Decision.md`). Not built yet; restore stays out of contract until the build
+merges with its tests. Follows `docs/AFR_WITNESS_RESTORE.md` (PR 463, merged `a047df32`), whose section 6 found that no option
 F-0..F-4 closes the gap. AFR-G-01 stays PARTIAL; AFR-R-19 stays UNRESOLVED until a design is accepted and built.
 Revision 3b (revision 0 broken by two reviewers; revision 1 HOLD by Codex, FINDINGS by Duet; revision 2 HOLD by Codex; section 11). Base: `main` at `c4fa99c`. Labels: FACT-SRC (read in code here), EXT (outside source, cited), INF (inference), HYP
 (untested idea).
@@ -250,7 +251,8 @@ All rows assume the precondition of 4.4 and a witness set that serves leases onl
   may be issued again under `NEW`. R1 is empty when the newest witness state from before the loss survives and is
   read in step 3 (its `next` is above every block `OLD` issued); it bites when every newer copy is gone, which is the
   usual reason to restore. AD and etcd cover this kind of gap with a margin, Ceph does not. The tool can add a margin
-  to `F`, but none is derived, so it stays a limit. UNRESOLVED.
+  to `F`, but none is derived, so it stays a limit. UNRESOLVED. Accepted as a stated limit by RF-2 (2026-12-20), kept
+  visible in the AFR-R-19 row and in `SNC_GUARANTEES.md` section 13.2.
 - **R2, undeclared or late-declared restore.** Out of contract, as F-0 (section 3), and so is a refound after the
   restored witnesses served a leases request. The node refusals that exist today ("block below one this directory
   used", N1/N3) are the only production signal; the runbook treats one as an incident, not as a cue to refound and
