@@ -654,6 +654,11 @@ def rebindflag():
                       ["--rebind-authority", "a1:b2@4294967296", "--data-dir", f"{work}/d", "--lease-authority", "c3"]):
             r = subprocess.run([str(a) for a in base + extra], capture_output=True, text=True, timeout=20)
             assert r.returncode == 2 and "--rebind-authority" in r.stderr, (extra, r.returncode, r.stderr)
+        # The value checks themselves, with --data-dir and --lease-authority NEW given (Duet, PR 495).
+        for spec in ("a1:b2@4294967295", "a1:a1@4294967296", "0:b2@4294967296", "a1:0@4294967296"):
+            extra = ["--rebind-authority", spec, "--data-dir", f"{work}/d", "--lease-authority", "b2"]
+            r = subprocess.run([str(a) for a in base + extra], capture_output=True, text=True, timeout=20)
+            assert r.returncode == 2 and "takes OLD:NEW@F" in r.stderr, (extra, r.returncode, r.stderr)
         assert not os.path.exists(f"{work}/d")
         print("rebindflag: OK")
     finally:
