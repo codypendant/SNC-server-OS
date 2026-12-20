@@ -180,6 +180,8 @@ if(PYTHON3)
   # LB-T2, T2b, T3, T6: every node mints from blocks of the lease authority it names
   # (docs/AFR_LEASE_BLOCKS_FIRST_START.md).
   add_test(NAME test_lease_blocks COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lease_blocks.py ${CMAKE_BINARY_DIR})
+  # LB-T4, T4b, T4c: one node on one witness grows to a pair.
+  add_test(NAME test_lease_growth COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lease_growth.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_fail_closed COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_fail_closed.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_lineage_move COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lineage_move.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_s1 COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_s1.py ${CMAKE_BINARY_DIR})
@@ -236,7 +238,7 @@ if(PYTHON3)
   # a shell, which the launcher does not reach.
   set_property(TEST test_witness test_async_failover test_lease_witness test_afr_r33_proc test_control test_health
                test_health_baseline test_gauges_admin test_ckpt_cli test_default_shards test_cluster_shards
-               test_listen_exposure test_startup_errors test_lease_blocks test_fail_closed test_s1 test_baseline_retry test_sync_readiness
+               test_listen_exposure test_startup_errors test_lease_blocks test_lease_growth test_fail_closed test_s1 test_baseline_retry test_sync_readiness
                test_baseline_move test_xnode_proc test_baseline_ha test_ready_order test_ckpt_failover test_paxos_ballots
                test_witness_hardening test_index_wire test_system_objects test_net_bench_rate
                test_net_bench_verify APPEND PROPERTY LABELS tls_suite)

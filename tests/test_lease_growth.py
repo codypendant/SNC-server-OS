@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""A single node on one snc_witness grows to a pair (docs/AFR_LEASE_BLOCKS_FIRST_START.md section 4, LB-3):
+
+  t4   creates, a restart, creates; then both members restart with --witness (the same witness and
+       --lease-authority), the witness with --primary and --standby. The standby catches up, the
+       witness chooses READY, the primary is killed and the witness promotes the standby, which serves
+       every object acknowledged before the growth and mints new IDs, all distinct (LB-T4)
+  t4h  t4 with the witness on its own address, 127.0.0.2, and a one-entry --peers naming itself
+  t4b  the same growth with --leases kept on both members: never READY, and the witness never
+       promotes when the primary is killed (LB-T4b)
+  t4c  a lone witness with --host on one address other than 127.0.0.1 and no --peers would dial
+       itself at 127.0.0.1 and never reach its own quorum: refused at start; with --peers naming itself
+       at that address it answers (LB-T4c)
+
+Usage: test_lease_growth.py BUILD_DIR [case ...]
+"""
+import os
+import re
+import shutil
+import signal
+import socket
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_async_failover as af  # noqa: E402
+import test_fail_closed as fc  # noqa: E402
+from witness_state import authority_id, first_start  # noqa: E402
+from ports import free_ports  # noqa: E402
+
+BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
+ONLY = sys.argv[2:]
+
+
+def ready(whost, wit):
+    try:
+        with socket.create_connection((whost, wit), 2) as c:
+            c.settimeout(2)
+            c.sendall(b"READ ha/0\n")
+            return c.makefile().readline().split()[4:5] == ["0"]
+    except (OSError, IndexError):
+        return False
+
+
+def grow(work, source, whost="127.0.0.1"):
+    """source: "--witness" or "--leases", on both members after the growth; whost: the witness's
+    address, on its own --host with a one-entry --peers when not 127.0.0.1. Returns the evidence."""
+    p_cli, s_cli, p_adm, s_adm, repl, wit = free_ports(6)
+    state = f"{work}/witness.state"
+    witness = [f"{BUILD}/snc_witness", "--port", str(wit), "--state", state]
+    if whost != "127.0.0.1":
+        witness += ["--host", whost, "--id", "0", "--peers", f"{whost}:{wit}"]
+    at = f"{whost}:{wit}"
+    procs = []
+
+    def start(args):
+        p = af.Proc([str(a) for a in args])
+        procs.append(p)
+        return p
+    try:
+        w = start(first_start(witness))
+        ident = authority_id(BUILD, at)
+        node = [f"{BUILD}/snc_server", "--shards", "2", "--objects", "10000", "--lease-authority", ident]
+        prim = node + ["--port", p_cli, "--admin-port", p_adm, "--data-dir", f"{work}/p"]
+        a = start(prim + ["--leases", at])
+        assert af.wait_port(p_cli), a.text()
+        ids = [fc.create_here(p_cli) for _ in range(4)]
+        uuid = re.search(r"uuid=(\w+)", af.ask(p_adm, "HEALTH") or "").group(1)
+        a.stop()
+        a = start(prim + ["--leases", at])
+        assert af.wait_port(p_cli), a.text()
+        ids += [fc.create_here(p_cli) for _ in range(4)]
+        a.stop()
+        w.stop()
+
+        # The growth: the standby is named (started last, N1; see test_async_failover).
+        w = start(witness + ["--primary", f"127.0.0.1:{p_adm}", "--standby", f"sb@127.0.0.1:{s_adm}",
+                             "--failover-ms", "500", "--poll-ms", "50"])
+        assert authority_id(BUILD, at) == ident
+        a = start(prim + [source, at, "--replica-of", f"sb@127.0.0.1:{repl}",
+                          "--replica-timeout-ms", "500"])
+        assert af.wait_port(p_adm), a.text()
+        b = start(node + ["--port", s_cli, "--admin-port", s_adm, "--data-dir", f"{work}/s", "--standby", repl,
+                          "--space-uuid", uuid, source, at])
+        assert af.wait_port(s_adm), b.text()
+        synced = a.wait_for(r"standby back in sync", 30) is not None
+        t_end = time.time() + (30 if source == "--witness" else 10)
+        while not ready(whost, wit) and time.time() < t_end:
+            time.sleep(0.05)
+        ev = {"synced": synced, "ready": ready(whost, wit)}
+        a.signal(signal.SIGKILL)
+        a.p.wait(timeout=30)
+        ev["promoted"] = w.wait_for(r"failover:", 10 if source == "--witness" else 5) is not None
+        if ev["promoted"]:
+            fc.wait(lambda: re.search(r"role=[pn]", af.ask(s_adm, "HEALTH") or ""), "standby promoted")
+        ev["role"] = re.search(r"role=(\w)", af.ask(s_adm, "HEALTH") or "role=?")[1]
+        if ev["promoted"]:
+            ev["survived"] = all(fc.balance(s_cli, i) == (fc.OK, 1000000) for i in ids)
+            new = [fc.create_here(s_cli) for _ in range(4)]
+            ev["distinct"] = len(set(ids + new)) == len(ids) + len(new)
+        return ev
+    finally:
+        for p in procs:
+            p.stop()
+
+
+def t4(work):
+    ev = grow(work, "--witness")
+    assert ev["role"] in "pn" and {k: v for k, v in ev.items() if k != "role"} == {
+        "synced": True, "ready": True, "promoted": True, "survived": True, "distinct": True}, ev
+    print("t4: one node on one witness grew to a pair with --witness: caught up, READY, promoted by the "
+          "witness, 8 pre-growth objects served, new IDs distinct")
+
+
+def t4h(work):
+    ev = grow(work, "--witness", "127.0.0.2")
+    assert ev["role"] in "pn" and ev["ready"] and ev["promoted"] and ev["survived"] and ev["distinct"], ev
+    print("t4h: the same growth with the witness on its own address (127.0.0.2, a one-entry --peers): promoted, "
+          "pre-growth objects served, new IDs distinct")
+
+
+def t4b(work):
+    ev = grow(work, "--leases")
+    assert not ev["ready"] and not ev["promoted"] and ev["role"] == "s", ev
+    print(f"t4b: the same growth with --leases kept: never READY, not promoted (standby synced={ev['synced']})")
+
+
+def t4c(work):
+    (port,) = free_ports(1)
+    lone = [f"{BUILD}/snc_witness", "--port", str(port), "--state", f"{work}/w.state", "--new-state", "1",
+            "--host", "127.0.0.2"]
+    p = af.Proc(lone)
+    p.p.wait(timeout=30)
+    assert p.p.returncode == 2 and p.wait_for("never reach its own quorum", 5), (p.p.returncode, p.text())
+    assert not os.path.exists(f"{work}/w.state")
+    p = af.Proc(lone + ["--id", "0", "--peers", f"127.0.0.2:{port}"])
+    try:
+        assert authority_id(BUILD, f"127.0.0.2:{port}"), p.text()
+    finally:
+        p.stop()
+    print("t4c: a lone witness on 127.0.0.2 without --peers: refused, no state written; with --peers naming "
+          "itself there: answers")
+
+
+CASES = {"t4": t4, "t4h": t4h, "t4b": t4b, "t4c": t4c}
+
+
+def main():
+    for name in ONLY or list(CASES):
+        work = tempfile.mkdtemp(prefix=f"snc-growth-{name}-")
+        try:
+            CASES[name](work)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    print("test_lease_growth: ok")
+
+
+if __name__ == "__main__":
+    main()
