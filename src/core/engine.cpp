@@ -1102,7 +1102,10 @@ void Engine::recover() {
     recovery_.fresh = true;
   }
   sb_ = *sb;
-  if (cfg_.rebind_old != 0) rebind_authority_(dir);
+  if (cfg_.rebind_old != 0) {
+    if (recovery_.fresh) throw std::runtime_error(kNoRebindRecord);  // a leftover file is not this space's
+    rebind_authority_(dir);
+  }
   list_streams(dir);  // a damaged wal/ is refused before anything is written (AFR-R-38)
   if (cfg_.lease_blocks) {
     refuse_counter_history(sb_);

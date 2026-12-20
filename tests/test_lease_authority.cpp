@@ -2688,6 +2688,17 @@ void rebind() {
   CHECK(start_refused(rebound(config(d, true), kId, kFirstBlockLease), "fresh directory", kRebindNone));
   CHECK(!read_superblock(d) && g_calls == 0);
   rm(d);
+  // A fresh directory with a leftover file naming NEW or OLD: refused, file kept (Codex, PR 495).
+  for (u64 left : {kNewId, kId}) {
+    d = tmp();
+    write_lease_authority(d, left);
+    g_calls = 0;
+    CHECK(start_refused(rebound(config(d, true), kId, kFirstBlockLease), "fresh directory, leftover file", kRebindNone));
+    u64 kept = 0;
+    CHECK(read_lease_authority(d, kept) == AuthorityRead::OK && kept == left);
+    CHECK(!read_superblock(d) && g_calls == 0);
+    rm(d);
+  }
 
   // T16: a real verified standby holds (superblock 0, file L), L = kOtherId, its records replicated.
   g_id = kOtherId;
