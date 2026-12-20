@@ -2034,6 +2034,14 @@ void n2() {
     g_id = kId;
     rm(d);
   };
+  // The refound high-water (docs/AFR_AUTHORITY_REFOUND.md 4.2) sees the same evidence, exactly: the
+  // highest record lease + 1.
+  const auto hw_is = [](const std::string& d, u64 want) {
+    const u64 got = lease_high_water(d, *read_superblock(d));
+    if (got != want) std::printf("  high-water %llu, want %llu\n", (unsigned long long)got, (unsigned long long)want);
+    CHECK_EQ(got, want);
+  };
+  const auto hi_of = [](const std::string& d) { return read_superblock(d)->lease_lo + kShards; };  // 8 creates use both shards
   const auto block_dir = [](bool checkpoint, int creates = 8) {
     const std::string d = tmp();
     Engine e(config(d, true));
@@ -2053,13 +2061,18 @@ void n2() {
   refused_twice(d, "N-4 record 0, next_lease above 2^32");
   // N-11: the adoption write lost: nothing on record, the block's IDs in the WAL, or in the checkpoint.
   d = block_dir(false);
+  u64 hi = hi_of(d);
   forget_authority(d, 0, 1);
+  hw_is(d, hi);
   refused_twice(d, "N-11 block IDs in the WAL");
   d = block_dir(true);
+  hi = hi_of(d);
   forget_authority(d, 0, 1);
+  hw_is(d, hi);
   refused_twice(d, "N-11 block IDs in the checkpoint");
   // Only in the checkpoint: restarted and checkpointed with no write, the WAL that held them reclaimed.
   d = block_dir(false);
+  hi = hi_of(d);
   {
     Engine e(config(d, false));
     e.start();
@@ -2067,6 +2080,7 @@ void n2() {
     e.stop();
   }
   forget_authority(d, 0, 1);
+  hw_is(d, hi);
   refused_twice(d, "N-11 block IDs only in the checkpoint");
   // Restarted (a new segment) and checkpointed, the WAL that held them reclaimed: the IDs are in the
   // checkpoint, and a create after it starts the surviving WAL above LSN 1.
@@ -2079,7 +2093,9 @@ void n2() {
     e.stop();
   }
   CHECK(list_segments(d, 0).front() > 1);
+  hi = read_superblock(d)->lease_lo + 1;  // the create after the restart: the restart's block, shard 0
   forget_authority(d, 0, 1);
+  hw_is(d, hi);
   refused_twice(d, "N-11 block IDs in the checkpoint, the WAL's prefix reclaimed");
   // The only evidence a deleted ID in a segment the checkpoint covers: reclaimed prefix, no image left.
   d = tmp();
@@ -2087,6 +2103,7 @@ void n2() {
     Engine e(config(d, true));
     e.start();
     const ObjectID id = good(e, 0, 0);
+    hi = id.lease() + 1;
     e.stop();
     Engine f(config(d, false));
     f.start();
@@ -2098,7 +2115,9 @@ void n2() {
   for (u16 k = 0; k < kShards; ++k) reclaimed |= list_segments(d, k).front() > 1;
   CHECK(reclaimed);
   forget_authority(d, 0, 1);
+  hw_is(d, hi);
   refused_twice(d, "N-11 a deleted ID, only in a covered segment");
+  u64 block_id_lease = 0;
   // The only evidence in the oldest surviving segment, with newer ones after it, and none in the
   // checkpoint: a counter-minted object X, a checkpoint that covers it (X's segment reclaimed), one
   // block ID, then deposits to X until its stream rolls to a newer segment holding X's records alone.
@@ -2124,6 +2143,7 @@ void n2() {
         one(f, k, [&](Completion c, void* ctx) { create_near(x, kTypeId, ByteView(&ca, sizeof ca), {}, c, ctx); }).r;
     CHECK_EQ(b.status, Status::OK);
     CHECK(b.id.lease() >= kFirstBlockLease && slot_of(b.id) == slot_of(x));
+    block_id_lease = b.id.lease();
     const std::vector<u64> held_in = list_segments(d, k);
     AmountArgs a{1, 0};
     for (int n = 0; list_segments(d, k).size() == held_in.size(); ++n) {
@@ -2138,6 +2158,7 @@ void n2() {
     CHECK(held_in.size() == 1 && held_in.front() > 1 && list_segments(d, k).front() == held_in.front());
   }
   forget_authority(d, 0, 1);
+  hw_is(d, block_id_lease + 1);
   refused_twice(d, "N-11 block ID only in an older segment");
   // One ID, at the block's first lease (2^32 exactly).
   const u64 saved = g_next;
@@ -2145,6 +2166,7 @@ void n2() {
   d = block_dir(false, 1);
   g_next = saved;
   forget_authority(d, 0, 1);
+  hw_is(d, kFirstBlockLease + 1);
   refused_twice(d, "N-11 one ID at lease 2^32");
   // Outside N2: the same directory as a standby (its primary's handshake decides, P2), and
   // without lease blocks (never verified: refused by N3).

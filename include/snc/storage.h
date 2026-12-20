@@ -154,6 +154,12 @@ bool read_stream_range(const std::string& data_dir, u16 stream, u64 from_lsn, u6
 u64 scan_part(const std::string& data_dir, u64 seq, u16 stream, const Uuid& uuid,
               const RecordFn& fn);
 
+// The first lease a stopped directory never used (exclusive): the most of
+// the superblock's lease_hi and next_lease and, for each record of a lease
+// >= 2^32 in the active checkpoint and in every WAL segment still present,
+// lease + 1 (docs/AFR_AUTHORITY_REFOUND.md 4.2).
+u64 lease_high_water(const std::string& data_dir, const Superblock& sb);
+
 // ---- WAL writer -----------------------------------------------------------------
 
 class SegmentPreparer;
