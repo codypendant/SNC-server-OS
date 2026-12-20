@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""snc_bench's lease source (docs/AFR_LEASE_BLOCKS_FIRST_START.md, slice 1): the stand-in authority only for a lone
+run that names none. --leases and --lease-authority go together, and --replica-of needs both: otherwise exit 2
+before the data directory is touched or any lease is asked for. A lone run restarts on the stand-in; a pair mints
+from a real, named authority.
+
+Usage: test_snc_bench_cli.py BUILD_DIR
+"""
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import witness_state  # noqa: E402
+from ports import free_ports  # noqa: E402
+
+BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
+BENCH = os.path.join(BUILD, "snc_bench")
+RUN = ["--shards", "2", "--objects", "1000", "--seconds", "1", "--no-pin"]
+
+
+def main():
+    work = tempfile.mkdtemp(prefix="snc-bench-cli-")
+    try:
+        repl, fake, standby_admin = free_ports(3)
+        asked = []
+        lst = socket.create_server(("127.0.0.1", fake))
+        lst.settimeout(0.2)
+        stop = threading.Event()
+
+        def accept():
+            while not stop.is_set():
+                try:
+                    asked.append(lst.accept()[0])
+                except OSError:
+                    pass
+        threading.Thread(target=accept, daemon=True).start()
+        d = f"{work}/refused"
+        pair = ["--replica-of", f"127.0.0.1:{repl}"]
+        for what, extra in [("pair naming none", pair),
+                            ("pair with an ID only", pair + ["--lease-authority", "1"]),
+                            ("pair with a source only", pair + ["--leases", f"127.0.0.1:{fake}"]),
+                            ("a source only", ["--leases", f"127.0.0.1:{fake}"]),
+                            ("an ID only", ["--lease-authority", "1"])]:
+            r = subprocess.run([BENCH, *RUN, "--data-dir", d, *extra], capture_output=True, text=True, timeout=60)
+            assert r.returncode == 2 and "go together" in r.stderr, (what, r.returncode, r.stdout, r.stderr)
+            assert not os.path.exists(d), what
+        stop.set()
+        lst.close()
+        assert not asked, f"{len(asked)} lease requests"
+        print("refusals: 5 incomplete lease sources exit 2, no directory, no lease request")
+
+        for _ in range(2):
+            r = subprocess.run([BENCH, *RUN, "--data-dir", f"{work}/lone"], capture_output=True, text=True,
+                               timeout=300)
+            assert r.returncode == 0, r.stdout + r.stderr
+            shutil.rmtree(f"{work}/lone")
+        print("lone: two runs on the stand-in authority, each with its restart")
+
+        auth = witness_state.Authority(BUILD, work)
+        procs = []
+        try:
+            b = subprocess.Popen([BENCH, *RUN, "--data-dir", f"{work}/p", *pair, *auth.args], stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True)
+            procs.append(b)
+            line = b.stdout.readline()
+            uuid = re.match(r"space (\w+)", line)
+            assert uuid, line + b.stdout.read()
+            sb = subprocess.Popen([f"{BUILD}/snc_server", "--shards", "2", "--objects", "1000", "--data-dir",
+                                   f"{work}/s", "--standby", str(repl), "--admin-port", str(standby_admin),
+                                   "--space-uuid", uuid[1], *auth.args], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL)
+            procs.append(sb)
+            out = b.communicate(timeout=300)[0]
+            assert b.returncode == 0, out
+        finally:
+            for p in procs:
+                if p.poll() is None:
+                    p.kill()
+                    p.wait()
+            auth.stop()
+        print("pair: minted from the named authority, the standby linked")
+        print("test_snc_bench_cli: ok")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

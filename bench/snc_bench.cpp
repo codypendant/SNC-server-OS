@@ -326,6 +326,12 @@ Args parse(int argc, char** argv) {
       std::exit(2);
     }
   }
+  // The stand-in authority only for a lone run that names none; a pair mints from a real one.
+  if ((!a.leases.empty() || a.lease_authority != 0 || !a.replica_host.empty()) &&
+      (a.leases.empty() || a.lease_authority == 0)) {
+    std::fprintf(stderr, "--leases and --lease-authority go together, and --replica-of needs both\n");
+    std::exit(2);
+  }
   if (a.shards == 0) a.shards = static_cast<u16>(std::max(1u, std::thread::hardware_concurrency()));
   return a;
 }
@@ -375,7 +381,7 @@ int main(int argc, char** argv) {
     cfg.replica_sync = args.replica_sync;
     cfg.replica_timeout_ms = 0;  // a lost standby should show, not be skipped
   }
-  // Without --leases, the stand-in authority: every run starts a new directory.
+  // Without --leases, the stand-in authority (parse refuses a pair without both): every run starts a new directory.
   cfg.lease_blocks = snc::test::lease_blocks;
   cfg.lease_authority = snc::test::kLeaseAuthority;
   if (!args.leases.empty()) {

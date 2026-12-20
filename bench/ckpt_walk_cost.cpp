@@ -17,6 +17,7 @@
 
 #include "../tests/harness.h"
 #include "snc/gauges.h"
+#include "snc/storage.h"
 #include "snc/types/account.h"
 
 using namespace snc;
@@ -31,11 +32,17 @@ int main(int argc, char** argv) {
   register_type();
   const std::string dir = argv[1];
   const u64 n = std::strtoull(argv[2], nullptr, 10);
-  // The create run and the recover run are two processes: start the stand-in
-  // authority's blocks from the clock so the second never goes below the first.
-  lease_counter()->store(static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
-                                              std::chrono::system_clock::now().time_since_epoch())
-                                              .count()));
+  // The create run and the recover run are two processes: the recover run's
+  // stand-in blocks start above the block the create run recorded.
+  u64 next = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                  std::chrono::system_clock::now().time_since_epoch())
+                                  .count());
+  if (n == 0) {
+    if (const auto sb = read_superblock(dir); sb && sb->lease_hi > kFirstBlockLease) {
+      next = std::max(next, sb->lease_hi - kFirstBlockLease);
+    }
+  }
+  lease_counter()->store(next);
   Engine::Config c;
   c.lease_blocks = snc::test::lease_blocks;
   c.lease_authority = snc::test::kLeaseAuthority;
