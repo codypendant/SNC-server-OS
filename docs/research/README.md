@@ -17,6 +17,7 @@ DBOS/PostgreSQL on C. DBOS is the null hypothesis.
 
 ## Research questions
 
+- [Who authorized this agent action?](AGENT_AUTHORITY_PRIOR_ART.md) examines device approval, delegated permissions and recovery after a disputed payment.
 - [What should an agent runtime remember?](AGENT_LANGUAGES_PRIOR_ART.md) screens orchestration projects and links the [Boruna source review](BORUNA_REFERENCE_REVIEW.md) and purchase recovery experiment.
 - [What should a developer have to write?](CORE_APPLICATION_MODEL.md) follows a disputed purchase through recovery, investigation and an isolated policy simulation.
 - [How little Linux does SNC need?](MINIMAL_LINUX.md) proposes measuring userspace, kernel configuration and possible kernel changes separately.
