@@ -62,3 +62,25 @@ only with the flag. Cost now states a full outage of every space on the authorit
   the accepted value's next, and F take the max of chosen and accepted next. Cheap, and narrows R1.
 
 **Verdict at 59e95bfd: APPROVE** (design only), with E-1 to fold in before RF-4.
+
+## Re-review at 84a609a8 (revision 3a; 2026-12-20 03:4x UTC)
+Codex's HOLD at 59e95bfd found two gaps I approved past:
+- An in-memory node cannot report its block: at c4fa99c engine.cpp:791-795 the take writes the low bound to
+  hooks.lease_base and the high bound to a local, and publish_sb_ (:546) copies only sb_.lease_lo/hi, so STATUS
+  prints 0-0. CONFIRMED by reading. Revision 2's step 2 relied on that report.
+- A rebind retried after the first NEW block (taken above F, crash before readiness) hit the permanent floor refusal.
+My APPROVE at 59e95bfd does not carry.
+
+At 84a609a8 (CONFIRMED by reading the diff):
+- The build publishes both bounds of an in-memory block; until then, or when an expected holder reports nothing or
+  0-0, the refound is refused unless a surviving witness state covers it (T13). N5 restarts as a new space.
+- With the flag, all-NEW records make it a no-op (no floor check); any OLD record means no NEW take can have happened
+  yet (the superblock switches before any take), so the floor check runs and the writes finish (T12). The write order
+  (file, then superblock) means superblock NEW always comes with file NEW or no file, so the mixed case is only
+  file NEW + superblock OLD. INFERRED from 4.2's order.
+- The backup's ID and the former lineage are separate inputs; the rebind uses the lineage (T14).
+- E-1 folded in: F takes the next of each copy's chosen and accepted leases values; V exceeds every chosen version,
+  accepted version and open instance read, so an unreplaced member's accepted OLD value cannot be adopted later (T15).
+  That second half is a gap I did not see; it is right.
+
+**Verdict at 84a609a8: APPROVE** (design only). RF-1 yes; RF-2 yes; RF-3 no for now; RF-4 is cody's.
