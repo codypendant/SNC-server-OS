@@ -84,3 +84,20 @@ At 84a609a8 (CONFIRMED by reading the diff):
   That second half is a gap I did not see; it is right.
 
 **Verdict at 84a609a8: APPROVE** (design only). RF-1 yes; RF-2 yes; RF-3 no for now; RF-4 is cody's.
+
+## Re-review at c6d903c8 (revision 3b; 2026-12-20 03:5x UTC)
+I reviewed 84a609a8 while 3b was already on its way; cody pointed out the newer head. Codex's HOLD at 84a609a8 was
+right: a normally verified standby holds (superblock 0, file L), and revision 3a's {OLD, NEW}-only rule refused it.
+At c4fa99c a fresh standby's superblock authority starts at 0 and startup overlays the file's ID onto a 0 superblock
+(engine.cpp:1134-1137). CONFIRMED by reading.
+
+At c6d903c8 (CONFIRMED by reading the diff): 0 and a missing file are absent evidence; any foreign nonzero ID is
+refused; (0, missing) is refused by the flag and otherwise behaves as today (no verification created, N2/N3 intact);
+every present value NEW -> no-op; any present L -> floor check, then file then superblock rewritten (a 0 superblock
+stays 0). The file-before-superblock order means a nonzero superblock is NEW only after the file is NEW or absent, so
+(NEW, L) should not arise; handling it anyway is harmless (INFERRED). Editorial fixes (B = 0 with L nonzero, the
+L-or-absent check in step 3, NEW != L) are in. Agree with Codex's nonblocking test note: T16 should also cover power
+loss before the directory fsync (old or new file present).
+
+**Verdict at c6d903c8: APPROVE** (design only). My 84a609a8 approval is superseded. RF-1 yes, RF-2 yes, RF-3 no for
+now; RF-4 is cody's.
