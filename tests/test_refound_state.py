@@ -225,7 +225,8 @@ def refuse():
         bad_bodies = ["garbage", f"next {FIRST + 4}", f"next 4294967x00 id {L} by 7", f"next {FIRST} id zz by 7",
                       f"next {FIRST} id {L[2:]} by 7", f"next {FIRST} id {L}", f"next {FIRST} id {L} by 7 extra",
                       f"next {FIRST} by", f"next {LIMIT + 1} id {L} by 7", f"next -1 id {L} by 7",
-                      f"next 99999999999999999999 id {L} by 7"]
+                      f"next 99999999999999999999 id {L} by 7",
+                      f"next {FIRST} id {L} foo 7", f"next {FIRST} foo 7", f"next {FIRST} x by 7"]
         for b in bad_bodies:
             write(f"{work}/body", leases_lines(5, b))
             rc, so, se, out = run(src=f"{work}/body")
