@@ -2639,6 +2639,10 @@ void rebind() {
   const Sbs before = save(d);
   set_records(d, kId, kOtherId);
   CHECK(refused_untouched(rebound(config(d, false), kId, hw), "file names another", kRebindOther));
+  {
+    std::ofstream(d + "/lease_authority", std::ios::binary | std::ios::trunc) << "junk";
+  }
+  CHECK(refused_untouched(rebound(config(d, false), kId, hw), "file damaged", "damaged lease_authority file"));
   // T11: a crash between the file write and the superblock write leaves (L, NEW): refused without the
   // flag, finished with it.
   set_records(d, kId, kNewId);
