@@ -2,7 +2,10 @@
 
 Status: **ACCEPTED by owner decision 2026-12-20** (RF-1 yes, RF-2 yes, RF-3 no for now, RF-4 build authorized;
 `docs/handoff/REFOUND_RF1_RF4_Owner_Decision.md`). Not built yet; restore stays out of contract until the build
-merges with its tests. Follows `docs/AFR_WITNESS_RESTORE.md` (PR 463, merged `a047df32`), whose section 6 found that no option
+merges with its tests.
+Build (RF-4), one slice per PR: (1) `snc_ctl witness-state` and `refound-state` (4.1, 4.3), tests T1 (witness side),
+T2, T6-T10, T15 in `tests/test_refound_state.py`; (2) in-memory block bounds in `STATUS` and `snc_ctl high-water`;
+(3) `--rebind-authority`. Follows `docs/AFR_WITNESS_RESTORE.md` (PR 463, merged `a047df32`), whose section 6 found that no option
 F-0..F-4 closes the gap. AFR-G-01 stays PARTIAL; AFR-R-19 stays UNRESOLVED until a design is accepted and built.
 Revision 3b (revision 0 broken by two reviewers; revision 1 HOLD by Codex, FINDINGS by Duet; revision 2 HOLD by Codex; section 11). Base: `main` at `c4fa99c`. Labels: FACT-SRC (read in code here), EXT (outside source, cited), INF (inference), HYP
 (untested idea).
@@ -96,11 +99,14 @@ running witness is unchanged, and the refound is one offline rewrite, applied on
 `snc_ctl refound-state IN OUT --from B --lineage L --new NEW --floor F --version V` (new, offline, never touches a running
 witness):
 
-- Reads `IN` with the witness's own loader rules (`paxos.h:557` onward: any unreadable line refuses).
+- Reads `IN` with the witness's own loader rules (`paxos.h:557` onward: any unreadable line refuses), and each leases
+  value whole: `next N id X by TAG`, `next N by TAG` (before identities) or empty; any other body is damaged evidence
+  and refused, never read in part. `V` must be below 2^63.
 - Takes `--from B --lineage L`: `B` the ID in the backup, `L` the former lineage the directories record (4.2,
   "Which `OLD`"). Refuses unless the backup's chosen leases value has ID `B`, `L` is nonzero, and `B` is `L`, or `B`
   is 0 for an empty or pre-identity body (declared, not guessed; review finding 1 of revision 0).
-- Refuses unless `F >= 2^32` (`kFirstBlockLease`, `wal_format.h:39`), `V` is greater than the leases version in `IN`,
+- Refuses unless `F >= 2^32` (`kFirstBlockLease`, `wal_format.h:39`) and is at least the `next` of an accepted leases
+  value in `IN`, `V` is greater than the leases chosen version, open instance and accepted version in `IN` (step 3's rule, checked on `IN`),
   `NEW` is nonzero and differs from `L`, and `max(N, F) + 2^32 <= 2^56 - 1` (room for at least one take of the
   largest count a witness accepts, `snc_witness.cpp:268`; otherwise "lease space exhausted").
 - Writes `OUT`: every machine copied unchanged except leases, whose chosen value becomes `next max(N, F) id NEW by
