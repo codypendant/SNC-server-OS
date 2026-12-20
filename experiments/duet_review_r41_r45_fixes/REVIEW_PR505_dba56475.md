@@ -20,3 +20,12 @@ Nit, not blocking: the record (and design section 8) should say "about 5 s if th
 it hangs", since this is the cost cody agreed to.
 
 **Verdict at dba56475: APPROVE** (one wording nit on the accepted cost).
+
+## Addendum: Codex APPROVE at dba56475 (21:48:43 UTC) and our own carry-over note
+Codex points out that our "only the primary needs --witness" (REVIEW_PR502_20e0d1b9.md, carried into this record)
+covers the first promotion only. Read at 0d348cc, tools/snc_server.cpp ~1910-1927: a promoted standby records NOT READY
+for its new term, and readiness is reported only when the witness list is nonempty. A standby started with --leases
+alone therefore never reports READY after promotion, so the witness could not fail over a second time. Codex is right
+(INFERRED from source; I did not run a second failover). **We withdraw that note.** The record's carry-over line should
+drop it or say "keep --witness on both members, as section 4 and LB-T4 specify". Verdict unchanged: APPROVE at
+dba56475, with that line and the accepted-cost wording to correct (either now or in slice 1).
