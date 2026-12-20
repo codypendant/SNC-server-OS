@@ -187,7 +187,8 @@ def b2_dialers(work):
                      + pa.tls_args(f"{ca.dir}/w" if os.path.exists(f"{ca.dir}/w") else ca.issue("member", "w")))
             shutil.rmtree(f"{work}/a", ignore_errors=True)
             pr.start("a", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/a", "--space-uuid", UUID,
-                           "--rejoin", f"{x},node-b@127.0.0.1:{adm_b},node-b@127.0.0.1:{x + 1}"]
+                           "--rejoin", f"{x},node-b@127.0.0.1:{adm_b},node-b@127.0.0.1:{x + 1}",
+                           "--leases", "nl@127.0.0.1:1", "--lease-authority", 1]  # never reached: only the rejoin is watched
                      + pa.tls_args(node_a))
             lx.wait(lambda: "rejoin: " in pr.log("a"), "rejoin decision")
             time.sleep(1)

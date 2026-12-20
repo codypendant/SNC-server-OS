@@ -169,7 +169,7 @@ def main():
                            capture_output=True, text=True, timeout=30)
         assert r.returncode == 0, r.stdout + r.stderr
         ct = ["--objects", "1000", "--data-dir", f"{work}/n1", "--control", control, "--node-id", "1",
-              "--admin-port", str(admin)]
+              "--admin-port", str(admin), "--lease-authority", witness_state.authority_id(BUILD, control)]
         refused(ct + ["--shards", "3"], 2, "group 0 has 2 shards in the placement map", "--shards gives 3")
         print("K6 --control with a disagreeing --shards: refused, exit 2")
         n, text = run(ct, cpus=one)

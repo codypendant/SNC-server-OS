@@ -463,6 +463,11 @@ def a5_starts(work):
          "configured as both"),
     ]
     for what, args, word in cases:
+        if args[0] == SERVER:
+            # A named lease authority, never dialed: each start is refused first.
+            if not {"--leases", "--witness"} & set(args):
+                args = args + ["--leases", "nl@127.0.0.1:1" if "--tls-dir" in args else "127.0.0.1:1"]
+            args = args + ["--lease-authority", 1]
         rc, out = lx.run_exit(args)
         assert rc == 2, f"{what}: exit {rc}\n{out}"
         assert word in out, f"{what}: no '{word}' in\n{out}"

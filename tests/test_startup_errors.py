@@ -162,7 +162,7 @@ def main():
         assert n == 2 and "shard count changed" not in text, f"E5: restart\n{text}"
         print("E5 a refused start on an existing directory: exit 2, every file unchanged; the next start recovers")
         # E6
-        p6 = ["--objects", "1000", "--port", str(port)]
+        p6 = ["--objects", "1000", "--port", str(port)] + auth.args
         refused(p6 + ["--shards", "300"], "--shards takes 1 to 256")
         refused(p6 + ["--shards", "65536"], "--shards takes 1 to 256")
         refused(p6 + ["--cpus", ",".join(["0"] * 257)], "257 CPUs would give 257 shards; at most 256")

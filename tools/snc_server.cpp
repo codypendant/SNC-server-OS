@@ -101,12 +101,12 @@
 // witness when its standby is back in sync. --witness takes a comma-separated
 // list of replicated witnesses; each request goes to the first that
 // answers; mint leases then come in blocks from them, or from the snc_witness
-// processes --leases names (without --control, a replicated node or a
-// member of a multi-group --cluster needs one of the two;
-// docs/AFR_LEASE_REUSE.md 7.4, 7.6). --lease-authority (hex, from
-// `snc_ctl --control ... lease-authority`) names the cluster's one lease
-// authority: required on a replicated node and in a cluster of two or more
-// groups; blocks from any other are refused (7.7, 7.8). --rebind-authority
+// processes --leases names (without --control, every node needs one of the
+// two, a single node too: one snc_witness beside it;
+// docs/AFR_LEASE_BLOCKS_FIRST_START.md LB-3). --lease-authority (hex, from
+// `snc_ctl --control ... lease-authority`, read once when the node is
+// founded) names the one lease authority, required on every node; blocks
+// from any other are refused (docs/AFR_LEASE_REUSE.md 7.7, 7.8). --rebind-authority
 // OLD:NEW@F (with --lease-authority NEW), once after a refound of a restored
 // authority (docs/AFR_AUTHORITY_REFOUND.md 4.2): this directory's records
 // naming OLD become NEW if it used no lease at or above F; a no-op once they
@@ -789,6 +789,13 @@ int main(int argc, char** argv) {
   }
   if (cfg.rebind_old != 0 && (cfg.data_dir.empty() || cfg.lease_authority != cfg.rebind_new)) {
     std::fprintf(stderr, "--rebind-authority needs --data-dir and --lease-authority NEW\n");
+    return 2;
+  }
+  // LB-2 (docs/AFR_LEASE_BLOCKS_FIRST_START.md): every node mints only from
+  // blocks of the lease authority it names, in memory too.
+  if ((lease_members.empty() && witnesses.empty() && control_members.empty()) || cfg.lease_authority == 0) {
+    std::fprintf(stderr, "snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and "
+                         "--lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)\n");
     return 2;
   }
   account::register_type();
