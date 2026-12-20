@@ -2520,7 +2520,7 @@ void hw_damaged() {
   std::string out;
   CHECK_EQ(lease_high_water(d, sb), want);
   CHECK_EQ(cli(out), 0);
-  CHECK(out.find("high_water=" + std::to_string(want)) != std::string::npos);
+  CHECK(out.size() > 1 && out.substr(out.rfind(' ') + 1) == "high_water=" + std::to_string(want) + "\n");
   const std::string saved = tmp();
   CHECK_EQ(std::system(("cp -a " + d + "/. " + saved).c_str()), 0);
   const auto refused = [&](const char* what) {
@@ -2583,6 +2583,146 @@ void hw_damaged() {
               (unsigned long long)want);
 }
 
+// Refound rebind (docs/AFR_AUTHORITY_REFOUND.md 4.2; tests T5, T11, T12, T16): records naming the old
+// lineage become NEW only below the floor; NEW records make the flag a no-op; anything else is refused.
+constexpr u64 kNewId = 0xc3;
+const char* kRebindFloor = "above the refound floor";
+const char* kRebindNone = "records no lease authority to rebind";
+const char* kRebindOther = "records another lease authority";
+Engine::Config rebound(Engine::Config c, u64 old_id, u64 floor) {
+  c.rebind_old = old_id;
+  c.rebind_new = kNewId;
+  c.rebind_floor = floor;
+  c.lease_authority = kNewId;
+  return c;
+}
+Engine::Config named(Engine::Config c, u64 id) {
+  c.lease_authority = id;
+  return c;
+}
+// (superblock record, file record or 0 when missing)
+std::pair<u64, u64> records(const std::string& d) {
+  u64 f = 0;
+  if (read_lease_authority(d, f) != AuthorityRead::OK) f = 0;
+  return {read_superblock(d)->lease_authority, f};
+}
+void set_records(const std::string& d, u64 sbv, u64 filev) {
+  Superblock sb = *read_superblock(d);
+  sb.lease_authority = sbv;
+  ++sb.generation;
+  write_superblock(d, sb);
+  if (filev != 0) write_lease_authority(d, filev);
+  else remove_lease_authority(d);
+}
+void rebind() {
+  using R = std::pair<u64, u64>;
+  // A primary's directory on L = kId: (L, missing). Its high-water is its block's end.
+  g_id = kId;
+  std::string d = tmp();
+  {
+    Engine e(config(d, true));
+    e.start();
+    for (int k = 0; k < 4; ++k) (void)good(e, static_cast<u16>(k % kShards));
+    e.stop();
+  }
+  const u64 hw = lease_high_water(d, *read_superblock(d));
+  CHECK_EQ(hw, read_superblock(d)->lease_hi);
+  CHECK(records(d) == R(kId, 0));
+  g_id = kNewId;
+  g_next = std::max(g_next, hw);
+  // T5: high-water above F refused untouched, every time; no flag on NEW: refused as today.
+  CHECK(refused_untouched(rebound(config(d, false), kId, hw - 1), "T5 high-water above F", kRebindFloor));
+  CHECK(refused_untouched(rebound(config(d, false), kId, hw - 1), "T5 again", kRebindFloor));
+  CHECK(start_refused(named(config(d, false), kNewId), "no flag, records L", kNotDirs));
+  // Foreign records: refused.
+  CHECK(refused_untouched(rebound(config(d, false), kOtherId, hw), "superblock names another", kRebindOther));
+  const Sbs before = save(d);
+  set_records(d, kId, kOtherId);
+  CHECK(refused_untouched(rebound(config(d, false), kId, hw), "file names another", kRebindOther));
+  // T11: a crash between the file write and the superblock write leaves (L, NEW): refused without the
+  // flag, finished with it.
+  set_records(d, kId, kNewId);
+  CHECK(start_refused(named(config(d, false), kNewId), "T11 (L, NEW) no flag", kNotDirs));
+  {
+    Engine e(rebound(config(d, false), kId, hw));
+    e.start();
+    CHECK(e.lease_block().first >= hw);
+    (void)good(e, 0);
+    e.stop();
+  }
+  CHECK(records(d) == R(kNewId, kNewId));
+  // T12: rebound, then a NEW block above F used: the flag is a no-op (no floor check); so is no flag.
+  CHECK(lease_high_water(d, *read_superblock(d)) > hw);
+  { Engine e(rebound(config(d, false), kId, hw)); e.start(); e.stop(); }
+  { Engine e(named(config(d, false), kNewId)); e.start(); e.stop(); }
+  CHECK(records(d) == R(kNewId, kNewId));
+  // An L record back (older superblock copies) with the NEW block's records above F: refused.
+  restore(d, before);
+  remove_lease_authority(d);
+  CHECK(records(d) == R(kId, 0));
+  CHECK(refused_untouched(rebound(config(d, false), kId, hw), "T12 L record, high-water above F", kRebindFloor));
+  rm(d);
+  // (L, missing) straight through: the superblock rewritten, the first block at or above F.
+  g_id = kId;
+  d = tmp();
+  {
+    Engine e(config(d, true));
+    e.start();
+    (void)good(e, 0);
+    e.stop();
+  }
+  const u64 hw2 = lease_high_water(d, *read_superblock(d));
+  g_id = kNewId;
+  g_next = std::max(g_next, hw2);
+  {
+    Engine e(rebound(config(d, false), kId, hw2));
+    e.start();
+    CHECK(e.lease_block().first >= hw2);
+    e.stop();
+  }
+  CHECK(records(d) == R(kNewId, 0));
+  rm(d);
+  // No record at all: refused by the flag (a fresh directory too, before anything is written).
+  d = tmp();
+  g_calls = 0;
+  CHECK(start_refused(rebound(config(d, true), kId, kFirstBlockLease), "fresh directory", kRebindNone));
+  CHECK(!read_superblock(d) && g_calls == 0);
+  rm(d);
+
+  // T16: a real verified standby holds (superblock 0, file L), L = kOtherId, its records replicated.
+  g_id = kOtherId;
+  const std::string p = tmp(), sd = tmp();
+  (void)primary_met_standby(p, sd, 8);
+  CHECK(records(sd) == R(0, kOtherId));
+  const Superblock ssb = *read_superblock(sd);
+  CHECK(ssb.lease_hi == 0);
+  const u64 shw = lease_high_water(sd, ssb);
+  CHECK(shw > kFirstBlockLease && shw <= read_superblock(p)->lease_hi);
+  g_id = kNewId;
+  g_next = std::max(g_next, read_superblock(p)->lease_hi);
+  const u16 port = free_ports(34000, 38000, kShards);
+  // The high-water counts a record's lease + 1: F one below it is refused.
+  CHECK(refused_untouched(rebound(standby_of(sd, false, port, kNewId), kOtherId, shw - 1), "T16 F below", kRebindFloor));
+  // Power loss before the directory fsync: the rename is lost, (0, L) remains: refused without the flag
+  // on NEW, and the flag redoes it.
+  CHECK(start_refused(standby_of(sd, false, port, kNewId), "T16 (0, L) no flag", kNotDirs));
+  { Engine e(rebound(standby_of(sd, false, port, kNewId), kOtherId, shw)); e.start(); e.stop(); }
+  CHECK(records(sd).second == kNewId && (records(sd).first == 0 || records(sd).first == kNewId));
+  // A process crash after the rename leaves (0, NEW): starts with the flag and without it.
+  set_records(sd, 0, kNewId);
+  { Engine e(rebound(standby_of(sd, false, port, kNewId), kOtherId, shw)); e.start(); e.stop(); }
+  set_records(sd, 0, kNewId);
+  { Engine e(standby_of(sd, false, port, kNewId)); e.start(); e.stop(); }
+  CHECK(records(sd).second == kNewId);
+  // (0, missing): refused by the flag.
+  set_records(sd, 0, 0);
+  CHECK(refused_untouched(rebound(standby_of(sd, false, port, kNewId), kOtherId, shw), "(0, missing)", kRebindNone));
+  g_id = kId;
+  for (const auto& x : {p, sd}) rm(x);
+  std::printf("rebind: high-water above F refused; foreign records refused; (L,NEW) finished only with the flag; "
+              "NEW records make it a no-op; a verified standby (0,L) rebinds; (0,NEW) starts; no record refused\n");
+}
+
 int main(int argc, char** argv) {
   register_type();
   const std::string only = argc > 1 ? argv[1] : "";
@@ -2604,6 +2744,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "hw_damaged") hw_damaged();
   if (only.empty() || only == "n3") n3();
   if (only.empty() || only == "n4") n4();
+  if (only.empty() || only == "rebind") rebind();
   std::printf("test_lease_authority: OK\n");
   return 0;
 }

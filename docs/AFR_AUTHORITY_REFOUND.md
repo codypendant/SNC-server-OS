@@ -5,7 +5,11 @@ Status: **ACCEPTED by owner decision 2026-12-20** (RF-1 yes, RF-2 yes, RF-3 no f
 merges with its tests.
 Build (RF-4), one slice per PR: (1) `snc_ctl witness-state` and `refound-state` (4.1, 4.3), tests T1 (witness side),
 T2, T6-T10, T15 in `tests/test_refound_state.py`; (2) in-memory block bounds in `STATUS` and `snc_ctl high-water`;
-(3) `--rebind-authority`. Follows `docs/AFR_WITNESS_RESTORE.md` (PR 463, merged `a047df32`), whose section 6 found that no option
+(3) `--rebind-authority` (tests T5, T11, T12, T16 in `test_lease_authority rebind`; steps 1-7 with a real
+node in `test_refound_state procedure`). As built: the rebind leaves a zero superblock record at 0, but the
+standby's own start then persists the verified ID in its superblock as on any restart (FACT-RUN), so a verified
+standby ends at (`NEW`, `NEW`); a power loss before the file's directory fsync leaves (0, `L`), refused without the
+flag and redone with it. Follows `docs/AFR_WITNESS_RESTORE.md` (PR 463, merged `a047df32`), whose section 6 found that no option
 F-0..F-4 closes the gap. AFR-G-01 stays PARTIAL; AFR-R-19 stays UNRESOLVED until a design is accepted and built.
 Revision 3b (revision 0 broken by two reviewers; revision 1 HOLD by Codex, FINDINGS by Duet; revision 2 HOLD by Codex; section 11). Base: `main` at `c4fa99c`. Labels: FACT-SRC (read in code here), EXT (outside source, cited), INF (inference), HYP
 (untested idea).

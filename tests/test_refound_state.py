@@ -28,6 +28,12 @@ stopped state files; no nodes (those are the rebind's tests).
             the high-water as the superblock has them (the record scan's
             exact value is checked in test_lease_authority n2); a damaged
             lease_authority file or no superblock: exit 1
+  procedure the whole refound with a real durable node: every witness
+            restored after the node took blocks, steps 1-7; the node refuses
+            NEW until it restarts with --rebind-authority, then takes a block
+            >= F; an older restore of the node's own directory is not needed
+  rebindflag  snc_server refuses a malformed --rebind-authority, one
+            without --data-dir, and one whose NEW is not --lease-authority
   inmemory  real in-memory nodes report their granted block in HEALTH and
             STATUS, exactly (T13; step 2 reads them before the stop)
 
@@ -566,9 +572,98 @@ def highwater():
         shutil.rmtree(work, ignore_errors=True)
 
 
+def node_args(w, d, ident, extra=()):
+    cli, adm = af.free_ports(2)
+    return adm, [str(a) for a in [f"{BUILD}/snc_server", "--data-dir", d, "--port", cli, "--admin-port", adm,
+                                  "--shards", 2, "--objects", 1000, "--leases", w.peers,
+                                  "--lease-authority", ident, *extra]]
+
+
+def procedure_case():
+    import re
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work)
+    nodes = []
+    try:
+        for i in range(3):
+            w.start(i)
+        lineage = w.ident_of(0)
+        for i in range(3):
+            w.stop(i)
+            w.copy(i, "old")
+            w.start(i)
+        d = f"{work}/node"
+        adm, args = node_args(w, d, lineage)
+        for _ in range(3):  # three starts, three blocks
+            p = af.Proc(args)
+            nodes.append(p)
+            assert af.wait_port(adm), p.text()
+            p.stop()
+        for i in range(3):  # step 1, and the restore
+            w.stop(i)
+            shutil.copy(f"{w.state(i)}.old", w.state(i))
+        # Step 3: the directory and every state file (only the restored copies survive) read stopped.
+        rc, out, err = ctl("high-water", d)
+        hwf = dict(kv.split("=", 1) for kv in out.split()[1:])
+        assert rc == 0 and hwf["superblock"] == lineage and hwf["file"] == "missing", (out, err)
+        files = [w.state(i) for i in range(3)]
+        states = [state_of(f) for f in files]
+        floor = max([FIRST, int(hwf["high_water"])] + [int(s["next"]) for s in states])
+        version = 1 + max(max(int(s["chosen_version"]), int(s["open"])) for s in states)
+        out_file = f"{work}/refound"
+        rc, line, err = ctl("refound-state", files[0], out_file, "--from", lineage, "--lineage", lineage,
+                            "--new", "random", "--floor", floor, "--version", version)
+        assert rc == 0, err
+        new = dict(kv.split("=", 1) for kv in line.split()[1:])["new"]
+        w.install(out_file, range(3))
+        for i in range(3):
+            w.start(i)
+        check_members(w, new)
+        # Without the rebind the node refuses NEW; with it, it starts and takes a block >= F.
+        adm, args = node_args(w, d, new)
+        p = af.Proc(args)
+        nodes.append(p)
+        assert p.p.wait(timeout=60) != 0 and "not the one this directory took blocks from" in p.text(), p.text()
+        adm, args = node_args(w, d, new, ["--rebind-authority", f"{lineage}:{new}@{floor}"])
+        p = af.Proc(args)
+        nodes.append(p)
+        assert af.wait_port(adm), p.text()
+        m = re.search(r"leases=(\d+)-(\d+)", af.ask(adm, "STATUS") or "")
+        assert m and int(m.group(1)) >= floor, (m and m.group(0), floor)
+        p.stop()
+        rc, out, err = ctl("high-water", d)
+        assert f"superblock={new}" in out, out
+        print("procedure: OK")
+    finally:
+        for p in nodes:
+            p.stop()
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def rebindflag():
+    import subprocess
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    try:
+        base = [f"{BUILD}/snc_server", "--port", af.free_ports(1)[0]]
+        for extra in (["--rebind-authority", "a1:b2@4294967295"], ["--rebind-authority", "a1:a1@4294967296"],
+                      ["--rebind-authority", "0:b2@4294967296"], ["--rebind-authority", "a1b2@4294967296"],
+                      ["--rebind-authority", "-1:b2@4294967296"], ["--rebind-authority", "a1:b2@"],
+                      ["--rebind-authority", "a1:b2@4294967296", "--lease-authority", "b2"],
+                      ["--rebind-authority", "a1:b2@4294967296", "--data-dir", f"{work}/d"],
+                      ["--rebind-authority", "a1:b2@4294967296", "--data-dir", f"{work}/d", "--lease-authority", "c3"]):
+            r = subprocess.run([str(a) for a in base + extra], capture_output=True, text=True, timeout=20)
+            assert r.returncode == 2 and "--rebind-authority" in r.stderr, (extra, r.returncode, r.stderr)
+        assert not os.path.exists(f"{work}/d")
+        print("rebindflag: OK")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 SCENARIOS = {"refuse": refuse, "rewrite": rewrite, "a1": a1, "a5": a5, "limit": limit,
              "nearlimit": nearlimit, "unreplaced": unreplaced, "accepted": accepted, "lostcommit": lostcommit,
-             "inmemory": inmemory, "highwater": highwater}
+             "inmemory": inmemory, "highwater": highwater, "procedure": procedure_case,
+             "rebindflag": rebindflag}
 
 if __name__ == "__main__":
     for name in ONLY or SCENARIOS:
