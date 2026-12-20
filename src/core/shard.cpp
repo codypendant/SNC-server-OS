@@ -4202,8 +4202,11 @@ Status Shard::export_slot(u16 slot, u64 move, bool final, const std::vector<Slot
   }
   std::unordered_map<ObjectID, std::pair<u64, u32>, ObjectIdHash> known;
   for (const SlotObject& h : have) known[h.id] = {h.version, h.crc};
+  const std::size_t first = out.size();
+  bool counter_minted = false;  // N4b: every live object, durable or not
   map_.for_each([&](const ObjectHeader* x) {
     if (x->deleted() || !moves_with_slot(x->type_id) || slot_of(x->id) != slot) return;
+    counter_minted |= x->id.lease() < kFirstBlockLease;
     // A copy ahead of the seal takes durable state only: a version lost in
     // a crash before it was durable must never be staged anywhere.
     if (!final && !durable(x->last_lsn)) return;
@@ -4220,6 +4223,11 @@ Status Shard::export_slot(u16 slot, u64 move, bool final, const std::vector<Slot
     digest += slot_object_digest(so.id, so.version, so.crc);
     out.push_back(std::move(so));
   });
+  if (counter_minted) {
+    out.resize(first);
+    count = digest = 0;
+    return Status::E_LINEAGE;
+  }
   return Status::OK;
 }
 

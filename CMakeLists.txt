@@ -174,6 +174,7 @@ if(PYTHON3)
   # N1: a new primary's space UUID is generated or the --control map's (docs/AFR_SPACE_LINEAGE.md).
   add_test(NAME test_space_n1 COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_space_n1.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_fail_closed COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_fail_closed.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_lineage_move COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lineage_move.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_s1 COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_s1.py ${CMAKE_BINARY_DIR})
   # Pre-baseline readiness (docs/EXPERIMENTAL_BASELINE.md section 5): the
   # scenarios of the fixed code (B1: q3_runtime; B2: q5_catchup_race and

@@ -180,7 +180,7 @@ int main() {
 
     // Sealed for a move to group 1: E_MIGRATING.
     SlotReport rep;
-    CHECK_EQ(eng.seal_slot(f.slot, 1, 1, eng.cluster().epoch + 1, rep), Status::OK);
+    CHECK_EQ(eng.seal_slot(f.slot, 1, 1, eng.cluster().epoch + 1, eng.lineage(), rep), Status::OK);
     check_stage(eng, f, Status::E_MIGRATING, "sealed (E_MIGRATING):", next_seq);
 
     // The placement gives the slot to group 1: E_MOVED.

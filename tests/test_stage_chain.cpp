@@ -94,10 +94,13 @@ u32 crc_of(const SlotObject& o) {
 }
 
 // The n-th ID (from `seq`) whose slot is `slot`.
-std::vector<ObjectID> ids_in(u16 slot, std::size_t n, u64 tag = 0x5151) {
+// IDs of a block of the test's lineage (N4b: only block-minted IDs move), each call its own.
+std::vector<ObjectID> ids_in(u16 slot, std::size_t n) {
+  u64 lease = 0, hi = 0, authority = 0;
+  snc::test::lease_blocks(1, lease, hi, authority);
   std::vector<ObjectID> v;
   for (u64 seq = 1; v.size() < n; ++seq) {
-    const ObjectID id = ObjectID::make(tag, seq);
+    const ObjectID id = ObjectID::make(lease, seq);
     if (slot_of(id) == slot) v.push_back(id);
   }
   return v;
@@ -173,7 +176,7 @@ Status stage(Engine& eng, u16 slot, u64 move, bool final, const std::vector<Slot
   u64 count = 0, digest = 0;
   sums(objs, count, digest);
   SlotReport r;
-  const Status st = eng.stage_slot(slot, move, 1, eng.cluster().epoch + 1, final, objs, count, digest, r, 30);
+  const Status st = eng.stage_slot(slot, move, 1, eng.cluster().epoch + 1, eng.lineage(), final, objs, count, digest, r, 30);
   if (out) *out = r;
   return st;
 }
@@ -193,7 +196,7 @@ void equivalence() {
       slot = foreign_slot(probe, static_cast<u16>(round));
       probe.stop();
     }
-    const std::vector<ObjectID> ids = ids_in(slot, n + 40, 0x1000 + round);
+    const std::vector<ObjectID> ids = ids_in(slot, n + 40);
     std::vector<u64> version(ids.size(), 0);
     // Copy ahead: two requests of random subsets, the second with newer
     // versions of some; the last 40 IDs only ever ahead (leftovers: gone
@@ -404,7 +407,7 @@ void rehash_during_scan() {
   const u16 other = sibling_slot(eng, slot);
   std::vector<SlotObject> v, more;
   for (const ObjectID& id : ids_in(slot, 400)) v.push_back(account(id, 1, "m"));
-  for (const ObjectID& id : ids_in(other, 6000, 0x9999)) more.push_back(account(id, 1, "o"));
+  for (const ObjectID& id : ids_in(other, 6000)) more.push_back(account(id, 1, "o"));
   Held h;
   h.start(eng, slot, 0x60, v, 3 /* scan */, 3);
   CHECK_EQ(stage(eng, other, 0x61, false, more), Status::OK);  // the same shard's map grows

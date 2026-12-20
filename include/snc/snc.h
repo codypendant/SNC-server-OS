@@ -319,6 +319,7 @@ struct SlotReport {
   u16 map_group = 0;     // owner by this node's map
   u64 map_epoch = 0;
   u64 live_count = 0, live_digest = 0;  // the slot's objects now
+  u64 authority = 0;  // the node's lineage (N4)
 };
 
 struct RecoveryReport {
@@ -682,6 +683,8 @@ class Engine {
   // The current term and mint lease block, [lo, hi) (0, 0 without blocks):
   // the values last written to the superblock. Safe from any thread.
   u64 term() const;
+  // The lease authority this node's blocks came from (its lineage, N4); 0: none.
+  u64 lineage() const;
   std::pair<u64, u64> lease_block() const;
   // With replica_degrade_gated: let sync shards continue without their
   // standby (true), or stop letting them (false; a shard already degraded
@@ -787,7 +790,8 @@ class Engine {
   // Source: seal `slot` for move `move` (to `to`, committing at `epoch`).
   // OK once the seal is durable; from then on no op on the slot runs here.
   // Idempotent for the same move.
-  Status seal_slot(u16 slot, u64 move, u16 to, u64 epoch, SlotReport& out, double timeout_s = 10);
+  // `peer`: the destination's lineage, as it reported it (N4).
+  Status seal_slot(u16 slot, u64 move, u16 to, u64 epoch, u64 peer, SlotReport& out, double timeout_s = 10);
   // Source: undo a seal whose move was aborted (the caller has checked
   // with the control plane). OK once durable.
   Status unseal_slot(u16 slot, u64 move, SlotReport& out, double timeout_s = 10);
@@ -802,7 +806,8 @@ class Engine {
   // final: add or replace them. Final: `objs` lists every object of the
   // sealed source; the staged copy is made equal to it (others deleted),
   // checked against count and digest, and recorded STAGED, durably.
-  Status stage_slot(u16 slot, u64 move, u16 from, u64 epoch, bool final, const std::vector<SlotObject>& objs,
+  // `peer`: the source's lineage, as it reported it (N4).
+  Status stage_slot(u16 slot, u64 move, u16 from, u64 epoch, u64 peer, bool final, const std::vector<SlotObject>& objs,
                     u64 count, u64 digest, SlotReport& out, double timeout_s = 10);
   // Tests only (snc_server DEBUG MOVE-STOP): the next final stage chain
   // stops before its `unit`-th unit (from 0) that starts in `phase`
@@ -953,7 +958,7 @@ class Engine {
   // What term() and lease_block() read: copied from sb_ after each
   // superblock write (commit_superblock_).
   struct SbView {
-    u64 term = 0, lease_lo = 0, lease_hi = 0;
+    u64 term = 0, lease_lo = 0, lease_hi = 0, authority = 0;
   };
   mutable std::mutex sb_view_mu_;
   SbView sb_view_;

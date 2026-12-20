@@ -123,10 +123,13 @@ u16 slot_of_group(Engine& eng, u8 group) {
   return 0;
 }
 
+// IDs of a block of the test's lineage (N4b: only block-minted IDs move), each call its own.
 std::vector<ObjectID> ids_in(u16 slot, std::size_t n) {
+  u64 lease = 0, hi = 0, authority = 0;
+  snc::test::lease_blocks(1, lease, hi, authority);
   std::vector<ObjectID> v;
   for (u64 seq = 1; v.size() < n; ++seq) {
-    const ObjectID id = ObjectID::make(0x7171, seq);
+    const ObjectID id = ObjectID::make(lease, seq);
     if (slot_of(id) == slot) v.push_back(id);
   }
   return v;
@@ -162,7 +165,7 @@ Status stage(Engine& eng, u16 slot, const std::vector<SlotObject>& objs) {
     digest += slot_object_digest(o.id, o.version, o.crc);
   }
   SlotReport r;
-  return eng.stage_slot(slot, 0x51, 1, eng.cluster().epoch + 1, true, objs, count, digest, r, 30);
+  return eng.stage_slot(slot, 0x51, 1, eng.cluster().epoch + 1, eng.lineage(), true, objs, count, digest, r, 30);
 }
 
 // Every refusal a stopping or stopped engine gives: at once, with its
@@ -180,7 +183,7 @@ void check_refused(Engine& eng, u16 home, u16 foreign) {
   CHECK_EQ(eng.slot_objects(home, none), Status::E_SHUTTING_DOWN);
   CHECK_EQ(stage(eng, foreign, none), Status::E_SHUTTING_DOWN);
   SlotReport r;
-  CHECK_EQ(eng.seal_slot(home, 1, 1, 1, r, 5), Status::E_SHUTTING_DOWN);
+  CHECK_EQ(eng.seal_slot(home, 1, 1, 1, eng.lineage(), r, 5), Status::E_SHUTTING_DOWN);
   CHECK_EQ(eng.unseal_slot(home, 1, r, 5), Status::E_SHUTTING_DOWN);
   u64 c = 0, d = 0;
   CHECK_EQ(eng.export_slot(home, 1, false, none, none, c, d), Status::E_SHUTTING_DOWN);

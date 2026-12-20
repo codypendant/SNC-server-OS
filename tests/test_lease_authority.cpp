@@ -576,7 +576,7 @@ void two_authorities() {
     in_x.push_back(r.id);
   }
   SlotReport rep;
-  CHECK_EQ(a.seal_slot(X, 0x10, 1, 2, rep), Status::OK);
+  CHECK_EQ(a.seal_slot(X, 0x10, 1, 2, b.lineage(), rep), Status::OK);
   std::vector<SlotObject> objs;
   u64 count = 0, digest = 0;
   CHECK_EQ(a.export_slot(X, 0x10, true, {}, objs, count, digest), Status::OK);
@@ -586,7 +586,7 @@ void two_authorities() {
   std::array<SlotArrival, kSlots> arr{};
   arr[X] = {0x10, 2};
   CHECK(a.update_placement(slots, 2, &arr));
-  CHECK_EQ(b.stage_slot(X, 0x10, 0, 2, true, objs, count, digest, rep), Status::OK);
+  CHECK_EQ(b.stage_slot(X, 0x10, 0, 2, a.lineage(), true, objs, count, digest, rep), Status::OK);
   CHECK(b.update_placement(slots, 2, &arr));
   for (int i = 0; i < 4; ++i) {
     const ExecResult r = near(b);
@@ -2112,19 +2112,30 @@ void n2() {
     Engine f(config(d, false));
     f.start();
     CHECK(f.checkpoint().segments_deleted > 0);
-    (void)good(f, 0);
-    const std::vector<u64> held_in = list_segments(d, 0);
+    // In X's slot, so on X's shard's stream (the stream a create lands on follows the ID's slot).
+    const u16 k = SlotMap::make_default(kShards).owner_of(x);
+    CreateArgs ca{};
+    ca.balance_cents = 1;
+    ca.email_len = 1;
+    ca.email[0] = 'e';
+    ca.name_len = 1;
+    ca.name[0] = 'n';
+    const ExecResult b =
+        one(f, k, [&](Completion c, void* ctx) { create_near(x, kTypeId, ByteView(&ca, sizeof ca), {}, c, ctx); }).r;
+    CHECK_EQ(b.status, Status::OK);
+    CHECK(b.id.lease() >= kFirstBlockLease && slot_of(b.id) == slot_of(x));
+    const std::vector<u64> held_in = list_segments(d, k);
     AmountArgs a{1, 0};
-    for (int n = 0; list_segments(d, 0).size() == held_in.size(); ++n) {
+    for (int n = 0; list_segments(d, k).size() == held_in.size(); ++n) {
       CHECK(n < 1000000);
-      CHECK_EQ(one(f, 0, [&](Completion c, void* ctx) { execute(x, kOpDeposit, ByteView(&a, sizeof a), {}, c, ctx); })
+      CHECK_EQ(one(f, k, [&](Completion c, void* ctx) { execute(x, kOpDeposit, ByteView(&a, sizeof a), {}, c, ctx); })
                    .r.status,
                Status::OK);
     }
     f.stop();
     std::printf("  segments with the block ID %zu (first %llu), after the deposits %zu\n", held_in.size(),
-                static_cast<unsigned long long>(held_in.front()), list_segments(d, 0).size());
-    CHECK(held_in.size() == 1 && held_in.front() > 1 && list_segments(d, 0).front() == held_in.front());
+                static_cast<unsigned long long>(held_in.front()), list_segments(d, k).size());
+    CHECK(held_in.size() == 1 && held_in.front() > 1 && list_segments(d, k).front() == held_in.front());
   }
   forget_authority(d, 0, 1);
   refused_twice(d, "N-11 block ID only in an older segment");
@@ -2226,6 +2237,222 @@ void n3() {
               "blocks; a standalone primary with its role file lost or damaged is refused (D7)\n");
 }
 
+// N4, N4b (docs/AFR_SPACE_LINEAGE.md 4): a slot moves only between nodes of one lease lineage, and only
+// IDs minted from lease blocks move. Each refusal is E_LINEAGE before anything is written.
+struct Lineage {
+  u64 id, next = kFirstBlockLease;
+};
+Engine::Config group_member(const std::string& d, u16 group, Lineage* auth) {
+  Engine::Config c = config(d, true, false);
+  for (u16 g = 0; g < 2; ++g) {
+    ClusterGroup grp;
+    grp.n_shards = kShards;
+    grp.members.push_back({"127.0.0.1", 1, 0});
+    c.cluster.push_back(grp);
+  }
+  c.group_id = group;
+  c.lease_authority = auth->id;
+  c.lease_blocks = [auth](u64 want, u64& lo, u64& hi, u64& id) {
+    id = auth->id;
+    lo = auth->next;
+    hi = auth->next += std::max<u64>(want, 65536);
+    return true;
+  };
+  return c;
+}
+// An entry for `id` as a move request carries it: metadata as `e` holds it; the payload (when sent) is
+// placeholder bytes, since the refusal comes before any content check.
+SlotObject image_of(Engine& e, const ObjectID& id, bool payload) {
+  std::vector<SlotObject> v;
+  CHECK_EQ(e.slot_objects(slot_of(id), v), Status::OK);
+  for (SlotObject& o : v) {
+    if (o.id != id) continue;
+    o.has_payload = payload;
+    if (payload) o.payload.assign(sizeof(AccountV1), 0);
+    return o;
+  }
+  CHECK(false);
+  return {};
+}
+bool nothing_staged(Engine& b, u16 slot) {
+  std::vector<SlotObject> v;
+  CHECK_EQ(b.slot_objects(slot, v), Status::OK);
+  return v.empty() && b.slot_report(slot).phase == 0;
+}
+// An object of `group`'s by `genesis`, created at `e` (block-minted), in a slot holding none of `avoid`.
+ObjectID owned_by(Engine& e, const ClusterMap& genesis, u16 group, const std::vector<ObjectID>& avoid = {}) {
+  for (;;) {
+    const ObjectID id = good(e, 0);
+    if (genesis.group_of[slot_of(id)] != group) continue;
+    bool clean = true;
+    for (const ObjectID& a : avoid) clean &= slot_of(a) != slot_of(id);
+    if (clean) return id;
+  }
+}
+void n4() {
+  Lineage shared{kId}, other{kOtherId};
+  // N-8: two groups of one cluster, each on its own authority (counters overlapping from 2^32).
+  {
+    const std::string da = tmp(), db = tmp();
+    Engine a(group_member(da, 0, &shared)), b(group_member(db, 1, &other));
+    a.start();
+    b.start();
+    CHECK_EQ(a.lineage(), kId);
+    CHECK_EQ(b.lineage(), kOtherId);
+    CHECK_EQ(a.slot_report(0).authority, kId);
+    const ClusterMap genesis = ClusterMap::make(a.cluster().groups);
+    const ObjectID x0 = owned_by(a, genesis, 0);
+    const u16 X = slot_of(x0);
+    std::vector<SlotObject> objs;
+    u64 count = 0, digest = 0;
+    CHECK_EQ(a.export_slot(X, 0x10, false, {}, objs, count, digest), Status::OK);
+    SlotReport rep;
+    CHECK_EQ(b.stage_slot(X, 0x10, 0, 2, a.lineage(), false, objs, 0, 0, rep), Status::E_LINEAGE);
+    CHECK(nothing_staged(b, X));
+    CHECK_EQ(rep.authority, kOtherId);  // the refusal reports the refusing node
+    CHECK_EQ(a.seal_slot(X, 0x10, 1, 2, b.lineage(), rep), Status::E_LINEAGE);
+    CHECK_EQ(rep.authority, kId);
+    CHECK_EQ(rep.live_count, a.slot_report(X).live_count);
+    CHECK(a.slot_report(X).serving && a.slot_report(X).phase != 2);  // 2: sealed
+    u16 Y = 0;  // an empty slot of A's: the seal is the first write
+    while (genesis.group_of[Y] != 0 || a.slot_report(Y).live_count != 0) ++Y;
+    CHECK_EQ(a.seal_slot(Y, 0x11, 1, 2, b.lineage(), rep), Status::E_LINEAGE);
+    CHECK(a.slot_report(Y).phase != 2);
+    CHECK(good(a, 0) != ObjectID{});  // still serving
+    a.stop();
+    b.stop();
+    rm(da);
+    rm(db);
+  }
+  // A node with no authority on record takes part in no move.
+  {
+    const std::string d = counter_dir(2);
+    Engine e(config(d, false, false));
+    e.start();
+    CHECK_EQ(e.lineage(), 0u);
+    SlotReport rep;
+    std::vector<SlotObject> objs;
+    u64 count = 0, digest = 0;
+    CHECK_EQ(e.seal_slot(0, 0x10, 1, 2, 0, rep), Status::E_LINEAGE);
+    CHECK_EQ(e.export_slot(0, 0x10, false, {}, objs, count, digest), Status::E_LINEAGE);
+    CHECK_EQ(e.stage_slot(0, 0x10, 1, 2, 0, false, objs, 0, 0, rep), Status::E_LINEAGE);
+    e.stop();
+    rm(d);
+  }
+  // In-memory Engines on one authority: their lineage is the block's, and a slot moves, also one holding
+  // an ID at the first block lease (2^32 exactly).
+  {
+    Lineage fresh{kId};
+    Engine a(group_member("", 0, &fresh)), b(group_member("", 1, &fresh));
+    a.start();
+    b.start();
+    CHECK_EQ(a.lineage(), kId);
+    CHECK_EQ(b.lineage(), kId);
+    const ClusterMap genesis = ClusterMap::make(a.cluster().groups);
+    ObjectID x0;
+    for (int k = 0; x0 == ObjectID{}; ++k) {
+      CHECK(k < 10000);
+      const ObjectID id = good(a, static_cast<u16>(k % kShards));
+      if (id.lease() == kFirstBlockLease && genesis.group_of[slot_of(id)] == 0) x0 = id;
+    }
+    const u16 X = slot_of(x0);
+    SlotReport rep;
+    CHECK_EQ(a.seal_slot(X, 0x10, 1, 2, b.lineage(), rep), Status::OK);
+    std::vector<SlotObject> objs;
+    u64 count = 0, digest = 0;
+    CHECK_EQ(a.export_slot(X, 0x10, true, {}, objs, count, digest), Status::OK);
+    CHECK_EQ(b.stage_slot(X, 0x10, 0, 2, a.lineage(), true, objs, count, digest, rep), Status::OK);
+    CHECK_EQ(rep.authority, kId);
+    CHECK_EQ(rep.count, count);
+    a.stop();
+    b.stop();
+  }
+  // N-12 (N4b): a directory that minted from its own counter and then adopted the authority (before AD-1;
+  // built here by rewriting its superblock to a founder's), and a group on the same authority.
+  {
+    const std::string da = tmp(), db = tmp();
+    std::vector<ObjectID> counter_ids;
+    {
+      Engine e(config(da, true, false));
+      e.start();
+      for (int k = 0; k < 16; ++k) counter_ids.push_back(good(e, static_cast<u16>(k % kShards), 0));
+      e.stop();
+    }
+    forget_authority(da, 0, 1);
+    Engine::Config ca = group_member(da, 0, &shared);
+    ca.links_generation_min = 1;  // its first start in a cluster
+    Engine a(ca), b(group_member(db, 1, &shared));
+    a.start();
+    b.start();
+    CHECK_EQ(a.lineage(), kId);
+    const ClusterMap genesis = ClusterMap::make(a.cluster().groups);
+    ObjectID c0;
+    for (const ObjectID& id : counter_ids) {
+      if (c0 == ObjectID{} && genesis.group_of[slot_of(id)] == 0) c0 = id;
+    }
+    CHECK(c0 != ObjectID{});
+    const u16 X = slot_of(c0);
+    const ObjectID x1 = owned_by(a, genesis, 0);  // a block ID, in another slot
+    std::vector<SlotObject> objs;
+    u64 count = 0, digest = 0;
+    SlotReport rep;
+    // The source: no export of the slot, copy ahead or final.
+    CHECK_EQ(a.export_slot(X, 0x10, false, {}, objs, count, digest), Status::E_LINEAGE);
+    CHECK(objs.empty() && count == 0);
+    // Also while the counter IDs' latest versions are not durable (a copy ahead skips those objects).
+    for (u16 k = 0; k < kShards; ++k) Engine::debug_hold_wal(k, true);
+    AmountArgs dep{1, 0};
+    for (const ObjectID& id : counter_ids) {
+      if (slot_of(id) != X) continue;
+      CHECK_EQ(one(a, 0, [&](Completion c, void* ctx) {
+                 ExecOptions o;
+                 o.durability = Durability::APPLIED;
+                 execute(id, kOpDeposit, ByteView(&dep, sizeof dep), o, c, ctx);
+               }).r.status,
+               Status::OK);
+    }
+    CHECK_EQ(a.export_slot(X, 0x10, false, {}, objs, count, digest), Status::E_LINEAGE);
+    CHECK(objs.empty() && count == 0);
+    for (u16 k = 0; k < kShards; ++k) Engine::debug_hold_wal(k, false);
+    // The destination: no stage of a request naming the counter ID, with payload or without, alone, first,
+    // in the middle or last; nothing staged.
+    const SlotObject block = image_of(a, x1, true);
+    for (const bool payload : {true, false}) {
+      for (const int at : {0, 1, 2, 3}) {  // alone, last, first, middle
+        std::vector<SlotObject> req;
+        if (at == 1 || at == 3) req.push_back(block);
+        req.push_back(image_of(a, c0, payload));
+        if (at == 2 || at == 3) req.push_back(block);
+        CHECK_EQ(b.stage_slot(X, 0x10, 0, 2, a.lineage(), false, req, 0, 0, rep), Status::E_LINEAGE);
+        CHECK(nothing_staged(b, X));
+        CHECK(nothing_staged(b, slot_of(x1)));
+      }
+    }
+    // The last counter lease (2^32 - 1) is refused too.
+    {
+      SlotObject last = image_of(a, c0, false);
+      last.id = ObjectID::make(kFirstBlockLease - 1, 1);
+      CHECK_EQ(b.stage_slot(X, 0x10, 0, 2, a.lineage(), false, {last}, 0, 0, rep), Status::E_LINEAGE);
+    }
+    // Sealed (same lineage), the final export is refused too.
+    CHECK_EQ(a.seal_slot(X, 0x10, 1, 2, b.lineage(), rep), Status::OK);
+    CHECK_EQ(a.export_slot(X, 0x10, true, {}, objs, count, digest), Status::E_LINEAGE);
+    CHECK(objs.empty());
+    CHECK_EQ(a.unseal_slot(X, 0x10, rep), Status::OK);
+    // A slot of block IDs only moves.
+    const u16 Z = slot_of(x1);
+    CHECK_EQ(a.seal_slot(Z, 0x20, 1, 2, b.lineage(), rep), Status::OK);
+    objs.clear();
+    CHECK_EQ(a.export_slot(Z, 0x20, true, {}, objs, count, digest), Status::OK);
+    CHECK_EQ(b.stage_slot(Z, 0x20, 0, 2, a.lineage(), true, objs, count, digest, rep), Status::OK);
+    a.stop();
+    b.stop();
+    rm(da);
+    rm(db);
+  }
+  std::printf("N4, N4b: moves only within one lineage, of block-minted IDs only\n");
+}
+
 int main(int argc, char** argv) {
   register_type();
   const std::string only = argc > 1 ? argv[1] : "";
@@ -2245,6 +2472,7 @@ int main(int argc, char** argv) {
   if (only.empty() || only == "n1") n1();
   if (only.empty() || only == "n2") n2();
   if (only.empty() || only == "n3") n3();
+  if (only.empty() || only == "n4") n4();
   std::printf("test_lease_authority: OK\n");
   return 0;
 }

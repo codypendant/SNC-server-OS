@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
   const TypeDescriptor* t = registry().type(kTypeId);
   std::vector<SlotObject> v1, v2;
   for (u64 seq = 1; v1.size() < n; ++seq) {
-    const ObjectID id = ObjectID::make(0x7777, seq);
+    const ObjectID id = ObjectID::make(kFirstBlockLease + 0x7777, seq);  // block-minted (N4b)
     if (slot_of(id) != slot) continue;
     AccountV1 a{};
     a.balance_cents = 1000;
@@ -189,7 +189,7 @@ int main(int argc, char** argv) {
   }
   SlotReport rep;
   auto t0 = clk::now();
-  Status st = eng.stage_slot(slot, 1, 1, eng.cluster().epoch + 1, false, v1, 0, 0, rep, 60);
+  Status st = eng.stage_slot(slot, 1, 1, eng.cluster().epoch + 1, eng.lineage(), false, v1, 0, 0, rep, 60);
   std::printf("copy ahead: %llu accounts in one stage (not final): %.0f ms, %s\n", (unsigned long long)n,
               ms_since(t0), status_name(st));
   std::atomic<bool> done{false};
@@ -223,7 +223,7 @@ int main(int argc, char** argv) {
   });
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   t0 = clk::now();
-  st = eng.stage_slot(slot, 1, 1, eng.cluster().epoch + 1, true, v2, count, digest, rep, 60);
+  st = eng.stage_slot(slot, 1, 1, eng.cluster().epoch + 1, eng.lineage(), true, v2, count, digest, rep, 60);
   const double stage_ms = ms_since(t0);
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
   done = true;
