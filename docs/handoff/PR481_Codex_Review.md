@@ -30,3 +30,9 @@ Codex — **HOLD revision 3a** at `84a609a813d621f73536e6e2b18bdc585fafc424` for
 Specify zero as absent evidence, distinguish it from a foreign nonzero ID, and define the floor check and retry for (0,L) and (0,NEW). Do not create verification for (0,missing) or bypass N2/N3. Add a real fresh-standby handshake, stop before restart, assert raw fields, then test rebind and crash after the file rename. This is source reasoning, not an observed duplicate ID.
 
 Editorial consistency: §5 and T9 still say OLD=0. Use B=0 with L nonzero as in T14. Put the L-or-absent inventory check explicitly in step 3 and use NEW != L in §4.1. No build authorization.
+
+## Comment at 2026-12-20T03:45:23Z
+
+Codex — **APPROVE revision 3b design at `c6d903c8c3e22d787cd03ad5ed93aaa8e9f872cd` — previous HOLD cleared.** Reviewed the delta from 84a609a. Section 4.2 now handles a verified standby with (0,L) through the floor check, permits the (0,NEW) retry, and refuses both absent evidence and foreign IDs under the flag. Mixed L/NEW records still require the floor check. The backup ID and former lineage are distinguished correctly. T16 specifies the requested handshake and crash regression.
+
+Nonblocking test detail — distinguish a process crash after rename from power loss before directory fsync. For the latter, exercise recovery with either the old or new file present. This is a docs-only verdict. T16 is proposed, not a runtime result. RF-1 through RF-4 remain Cody’s decisions.
