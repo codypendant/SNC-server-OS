@@ -6,8 +6,9 @@
        witness chooses READY, the primary is killed and the witness promotes the standby, which serves
        every object acknowledged before the growth and mints new IDs, all distinct (LB-T4)
   t4h  t4 with the witness on its own address, 127.0.0.2, and a one-entry --peers naming itself
-  t4b  the same growth with --leases kept on both members: never READY, and the witness never
-       promotes when the primary is killed (LB-T4b)
+  t4b  the same growth with --leases kept on both members: replication linked (STATUS), READY never
+       seen, NOT READY learned before the kill and held by a live witness after it, no promotion (LB-T4b);
+       t4b_dead: that check fails when the witness is stopped before the kill
   t4c  a lone witness with --host on one address other than 127.0.0.1 and no --peers would dial
        itself at 127.0.0.1 and never reach its own quorum: refused at start; with --peers naming itself
        at that address it answers (LB-T4c)
@@ -33,17 +34,24 @@ BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 ONLY = sys.argv[2:]
 
 
-def ready(whost, wit):
-    try:
-        with socket.create_connection((whost, wit), 2) as c:
-            c.settimeout(2)
-            c.sendall(b"READ ha/0\n")
-            return c.makefile().readline().split()[4:5] == ["0"]
-    except (OSError, IndexError):
-        return False
+def ha(whost, wit):
+    """The witness's learned ha/0 decision, (uuid, term, degraded, primary). A refused or silent witness, or a
+    malformed reply, fails the test: it is no evidence."""
+    with socket.create_connection((whost, wit), 2) as c:
+        c.settimeout(2)
+        c.sendall(b"READ ha/0\n")
+        f = c.makefile().readline().split()
+    assert len(f) == 6 and f[0] == "STATE" and f[4] in "01" and f[5] in "01", f
+    return f[2], int(f[3]), int(f[4]), int(f[5])
 
 
-def grow(work, source, whost="127.0.0.1"):
+def linked(adm):
+    """Replication seen from the primary (STATUS live=shards), not from the witness's READY path."""
+    m = re.search(r"shards=(\d+) live=(\d+)", af.ask(adm, "STATUS") or "")
+    return bool(m) and m[1] == m[2]
+
+
+def grow(work, source, whost="127.0.0.1", stop_witness=False):
     """source: "--witness" or "--leases", on both members after the growth; whost: the witness's
     address, on its own --host with a one-entry --peers when not 127.0.0.1. Returns the evidence."""
     p_cli, s_cli, p_adm, s_adm, repl, wit = free_ports(6)
@@ -84,16 +92,25 @@ def grow(work, source, whost="127.0.0.1"):
         b = start(node + ["--port", s_cli, "--admin-port", s_adm, "--data-dir", f"{work}/s", "--standby", repl,
                           "--space-uuid", uuid, source, at])
         assert af.wait_port(s_adm), b.text()
-        synced = a.wait_for(r"standby back in sync", 30) is not None
+        synced = a.wait_for(r"standby back in sync", 30) is not None if source == "--witness" else None
+        fc.wait(lambda: linked(p_adm), "standby linked")
+        ev = {"uuid": uuid, "synced": synced, "linked": True, "ready_seen": False}
         t_end = time.time() + (30 if source == "--witness" else 10)
-        while not ready(whost, wit) and time.time() < t_end:
+        while time.time() < t_end:
+            ev["ready_seen"] |= ha(whost, wit)[2] == 0
+            if source == "--witness" and ev["ready_seen"]:
+                break
             time.sleep(0.05)
-        ev = {"synced": synced, "ready": ready(whost, wit)}
+        if stop_witness:
+            w.stop()
+        ev["before"] = ha(whost, wit)
         a.signal(signal.SIGKILL)
         a.p.wait(timeout=30)
         ev["promoted"] = w.wait_for(r"failover:", 10 if source == "--witness" else 5) is not None
         if ev["promoted"]:
             fc.wait(lambda: re.search(r"role=[pn]", af.ask(s_adm, "HEALTH") or ""), "standby promoted")
+        ev["witness_alive"] = w.p.poll() is None
+        ev["after"] = ha(whost, wit)
         ev["role"] = re.search(r"role=(\w)", af.ask(s_adm, "HEALTH") or "role=?")[1]
         if ev["promoted"]:
             ev["survived"] = all(fc.balance(s_cli, i) == (fc.OK, 1000000) for i in ids)
@@ -107,23 +124,42 @@ def grow(work, source, whost="127.0.0.1"):
 
 def t4(work):
     ev = grow(work, "--witness")
-    assert ev["role"] in "pn" and {k: v for k, v in ev.items() if k != "role"} == {
-        "synced": True, "ready": True, "promoted": True, "survived": True, "distinct": True}, ev
+    assert ev["synced"] and ev["ready_seen"] and ev["promoted"] and ev["role"] in "pn" and ev["survived"] \
+        and ev["distinct"] and ev["after"][:2] == (ev["uuid"], 1), ev
     print("t4: one node on one witness grew to a pair with --witness: caught up, READY, promoted by the "
           "witness, 8 pre-growth objects served, new IDs distinct")
 
 
 def t4h(work):
     ev = grow(work, "--witness", "127.0.0.2")
-    assert ev["role"] in "pn" and ev["ready"] and ev["promoted"] and ev["survived"] and ev["distinct"], ev
+    assert ev["ready_seen"] and ev["promoted"] and ev["role"] in "pn" and ev["survived"] and ev["distinct"], ev
     print("t4h: the same growth with the witness on its own address (127.0.0.2, a one-entry --peers): promoted, "
           "pre-growth objects served, new IDs distinct")
 
 
+def not_ready_held(ev):
+    """LB-T4b: replication linked, READY never seen, NOT READY learned for this space's term-0 primary
+    before the kill, the same decision from a live witness after it, no promotion, the standby still one."""
+    held = (ev["uuid"], 0, 1, 0)
+    assert ev["linked"] and not ev["ready_seen"] and ev["before"] == held, ev
+    assert ev["witness_alive"] and ev["after"] == held and not ev["promoted"] and ev["role"] == "s", ev
+
+
 def t4b(work):
     ev = grow(work, "--leases")
-    assert not ev["ready"] and not ev["promoted"] and ev["role"] == "s", ev
-    print(f"t4b: the same growth with --leases kept: never READY, not promoted (standby synced={ev['synced']})")
+    not_ready_held(ev)
+    print("t4b: the same growth with --leases kept: linked, never READY, NOT READY held by a live witness "
+          "across the kill, not promoted")
+
+
+def t4b_dead(work):
+    """The check of t4b cannot pass on a witness stopped after setup."""
+    try:
+        not_ready_held(grow(work, "--leases", stop_witness=True))
+    except (AssertionError, OSError) as e:
+        print(f"t4b_dead: a witness stopped before the kill fails the negative control ({type(e).__name__})")
+        return
+    raise AssertionError("t4b's check passed with the witness stopped")
 
 
 def t4c(work):
@@ -143,7 +179,7 @@ def t4c(work):
           "itself there: answers")
 
 
-CASES = {"t4": t4, "t4h": t4h, "t4b": t4b, "t4c": t4c}
+CASES = {"t4": t4, "t4h": t4h, "t4b": t4b, "t4b_dead": t4b_dead, "t4c": t4c}
 
 
 def main():
