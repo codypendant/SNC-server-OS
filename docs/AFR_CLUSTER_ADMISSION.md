@@ -1,6 +1,6 @@
 # Cluster admission of independently founded directories (design)
 
-Status: **ACCEPTED by the owner as design** on 2026-12-17 (cody, "Yes.", `docs/handoff/AD_Owner_Decision.md`); rev 4, after Codex HOLDs at `4982b9c` and `94afe13` and Fable's F-1 at `7cbed36`. **Build go 2026-12-18 17:04:54 UTC** (cody: "Go."); slices 1 and 2 built: AD-0, AD-1, the counter-mode warning, AD-2 and AD-2a (section 10). This answers the implementation prerequisite in Codex's final review of #284
+Status: **ACCEPTED by the owner as design** on 2026-12-17 (cody, "Yes.", `docs/handoff/AD_Owner_Decision.md`); rev 4, after Codex HOLDs at `4982b9c` and `94afe13` and Fable's F-1 at `7cbed36`. **Build go 2026-12-18 17:04:54 UTC** (cody: "Go."); slices 1 and 2 built: AD-0, AD-1, the counter-mode warning, AD-2 and AD-2a (section 10). Since lease blocks from first start (`docs/AFR_LEASE_BLOCKS_FIRST_START.md`, slice 2) no node mints from a counter: AD-0 and the warning are removed with counter mode, and AD-1 and AD-2 refuse old counter directories at every start. This answers the implementation prerequisite in Codex's final review of #284
 (`docs/handoff/PR284_Codex_Final_Review.md`): "a fail-closed cluster-admission rule for independently founded
 directories with potentially overlapping historical IDs, or ... a separate owner decision explicitly limiting the
 supported configuration", deleted and checkpoint-reclaimed IDs included. **RL-B stays UNRESOLVED** and **AFR-G-01 stays PARTIAL**. F9 and the witness rollback limits are unchanged.

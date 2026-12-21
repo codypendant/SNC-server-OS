@@ -380,9 +380,10 @@ lease** from a sync primary, and answers `E_STALE` without one.
   `repl_lost` with the LSN where they part. It must be reseeded.
 - **Stop** waits for a connected standby to ack everything, so a clean
   stop leaves the two logs equal.
-- **Mint leases.** A promoted standby holds IDs minted under its primary's
-  leases, which its own superblock never handed out. Recovery tracks the
-  highest lease it installs and mints above it; checkpoints persist it.
+- **Mint leases.** Every node mints only from lease blocks of the one lease
+  authority it names (`--leases` or `--witness` or `--control`, and
+  `--lease-authority`; docs/AFR_LEASE_BLOCKS_FIRST_START.md); a standby
+  takes no block, and a promotion takes a fresh one first.
 - **Promotion in place** (`Engine::promote()`): each shard stops taking
   records and waits until every installed record is durable; the engine
   then takes leases above every ID the old primary minted, bumps the term

@@ -462,17 +462,15 @@ class Engine {
     // Cluster-wide mint leases (docs/CONTROL_PLANE.md section 11): returns
     // a block [lo, hi) of at least `want` leases that no other node holds
     // or will be given (the `leases` machine of the witnesses or control
-    // members). Set, every start as a primary and every promotion takes a
-    // fresh block, recorded in the superblock before anything is minted,
-    // or fails. Unset: leases from the space's own counter, unique only
-    // within the space; refused for a replicated node and for a directory
-    // that minted from blocks (docs/AFR_LEASE_REUSE.md 7.4).
+    // members). Required (docs/AFR_LEASE_BLOCKS_FIRST_START.md LB-1): every
+    // start as a primary and every promotion takes a fresh block, recorded
+    // in the superblock before anything is minted, or fails.
     // At promotion it runs under the durable-control lock (S3.3): it must
     // not call checkpoint() or promote() on this Engine. `authority` is the
     // authority's permanent identity (docs/AFR_LEASE_REUSE.md 7.7).
     std::function<bool(u64 want, u64& lo, u64& hi, u64& authority)> lease_blocks;
-    // The one lease authority, required on a replicated node and in a
-    // multi-group cluster: a block from any other is refused.
+    // The one lease authority, required (LB-2): a block from any other is
+    // refused.
     u64 lease_authority = 0;
     // --rebind-authority OLD:NEW@F (docs/AFR_AUTHORITY_REFOUND.md 4.2): at
     // start, records naming OLD become NEW if this directory used no lease
@@ -926,6 +924,12 @@ class Engine {
   void for_each_served_object(u16 shard, const std::function<void(const ObjectHeader&)>& fn);
 
  private:
+  // Tests only (tests/test_lease_authority.cpp): every shard mints next from
+  // `lease` + its index, as a directory written by a build with counter mode
+  // did (IDs below 2^32).
+  friend struct EngineTestAccess;
+  void debug_mint_from(u64 lease);
+
   Config cfg_;
   void open_links_generation_(bool fresh);
   std::unique_ptr<NativeRuntime> rt_;
@@ -986,7 +990,7 @@ class Engine {
   Uuid uuid_{};
   SlotMap slots_;
   u64 take_lease_block(u16 n, u64& lo, u64& hi);
-  void rebind_authority_(const std::string& dir);
+  bool rebind_authority_(const std::string& dir);
   ClusterMap cluster_;
   // Every map adopted so far (shards may still hold an older one's
   // address while they switch); the current one.

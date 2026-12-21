@@ -128,8 +128,12 @@ cmake -S . -B build-tsan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=
 ./build/snc_bench --shards 4 --objects 1000000 --seconds 5 --remote 50
 ./build/snc_bench --objects 1000000 --seconds 5 --depth 256 --data-dir /tmp/snc-data
 
-# Server with one port per shard, and an owner-routing client.
-./build/snc_server --cpus 0,1 --port 7400 &
+# Server with one port per shard, and an owner-routing client. Every node mints
+# IDs only from lease blocks of the lease authority it names: for a single node,
+# one snc_witness beside it (docs/AFR_LEASE_BLOCKS_FIRST_START.md).
+./build/snc_witness --port 7500 --state /tmp/snc-authority.state --new-state 1 &
+AUTH=$(./build/snc_ctl --control 127.0.0.1:7500 lease-authority)
+./build/snc_server --cpus 0,1 --port 7400 --leases 127.0.0.1:7500 --lease-authority $AUTH &
 ./build/net_bench --cpus 2,3 --threads 2 --port 7400 --route owner
 ```
 

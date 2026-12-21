@@ -43,6 +43,21 @@ def authority_id(build, port, timeout=20):
         time.sleep(0.1)
 
 
+def outside_server_ports():
+    """A free port below 20000, for an authority beside harnesses that pick server ports at random in 20000-32000
+    without checking (bench/b2_snc.py, bench/b2_recover.py)."""
+    import random
+    import socket
+    for p in random.sample(range(10000, 20000), 200):
+        try:
+            with socket.socket() as s:
+                s.bind(("0.0.0.0", p))
+            return p
+        except OSError:
+            pass
+    raise RuntimeError("no free port in 10000-20000")
+
+
 class Authority:
     """A lone node's lease authority (docs/AFR_LEASE_BLOCKS_FIRST_START.md LB-3): one snc_witness in work,
     its identity asked once. `args` go on every snc_server start that mints; stop() before work is removed."""

@@ -88,8 +88,10 @@ on after the snapshot is unsupported and unsafe (PAXOS_BALLOTS.md 9.4).
   over.
 - Mint leases come in cluster-wide blocks from the same quorum
   (docs/CONTROL_PLANE.md section 11), so an ObjectID minted by one group
-  can never be minted by another, which slot moves will rely on. Admin
-  `STATUS` reports the block held (`leases=LO-HI`) and the epoch.
+  can never be minted by another, which slot moves will rely on. Every
+  node names that quorum's identity (`--lease-authority`) and mints from
+  nothing else, from its first start (docs/AFR_LEASE_BLOCKS_FIRST_START.md).
+  Admin `STATUS` reports the block held (`leases=LO-HI`) and the epoch.
 
 ## Ops
 

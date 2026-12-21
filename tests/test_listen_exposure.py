@@ -216,7 +216,8 @@ def l2_explicit(work):
     plaintext --host 0.0.0.0 is refused; with --tls-dir it binds every
     interface, and --standby-host still overrides the replication port."""
     data, sdata, repl, w = free_ports(4)
-    for args in ([SERVER, "--shards", 1, "--objects", 1000, "--port", data, "--host", "0.0.0.0"],
+    for args in ([SERVER, "--shards", 1, "--objects", 1000, "--port", data, "--host", "0.0.0.0", "--leases",
+                  f"127.0.0.1:{w}", "--lease-authority", 1],
                  [WITNESS, "--port", w, "--state", f"{work}/x.state", "--new-state", 1, "--host", "0.0.0.0"]):
         rc, out = run_exit(args)
         assert rc == 2 and ("--tls-dir" in out or "loopback" in out), (args[0], rc, out)
@@ -336,13 +337,14 @@ def l4_refusals(work):
     # Peers on another machine that dial back (QA 2), each refused on loopback.
     (adm,) = free_ports(1)
     rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--admin-port", adm, "--witness",
-                        "192.0.2.77:1"])
+                        "192.0.2.77:1", "--lease-authority", 1])
     assert rc == 2 and "loopback only" in out, (rc, out)  # plaintext dials loopback only (5.7)
     for extra, word in (
                         (["--data-dir", f"{work}/sb", "--standby", adm, "--seed-from", "192.0.2.77:1"], "--seed-from"),
                         (["--data-dir", f"{work}/pr", "--replica-of", "192.0.2.77:1", "--seed-port", adm],
                          "--replica-of")):
-        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0] + extra)
+        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--leases", f"127.0.0.1:{w}",
+                            "--lease-authority", 1] + extra)
         assert rc == 2 and word in out and "another machine" in out, (extra, rc, out)
     rc, out = run_exit([WITNESS, "--port", adm, "--state", f"{work}/wg.state", "--new-state", 1, "--group",
                         "0=192.0.2.77:1,192.0.2.78:2"])
@@ -350,23 +352,24 @@ def l4_refusals(work):
     rc, out = run_exit([WITNESS, "--port", adm, "--state", f"{work}/wp.state", "--new-state", 1, "--id", 0,
                         "--peers", f"127.0.0.1:{adm},192.0.2.77:2,192.0.2.78:3"])
     assert rc == 2 and "another machine" in out and not os.path.exists(f"{work}/wp.state"), (rc, out)
-    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--host", "localhost"])
+    never = ["--leases", "127.0.0.1:1", "--lease-authority", 1]  # never dialed: each start is refused first
+    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000] + never + ["--host", "localhost"])
     assert rc == 2 and "not an IPv4 address" in out, (rc, out)
     os.mkdir(os.path.join(work, "d"))
     for adir in (f"{work}/d", f"{work}/d/sub"):
         os.makedirs(adir, exist_ok=True)
-        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/d", "--audit-dir", adir])
+        rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000] + never + ["--data-dir", f"{work}/d", "--audit-dir", adir])
         assert rc == 2 and "data directory" in out, (adir, rc, out)
-    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--audit-dir", f"{work}/missing"])
+    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000] + never + ["--audit-dir", f"{work}/missing"])
     assert rc == 2 and "No such file or directory" in out, (rc, out)
     # --audit-dir holding the links generation file (QA 1).
     os.mkdir(f"{work}/lg")
-    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--links-generation-file", f"{work}/lg/gen",
+    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000] + never + ["--links-generation-file", f"{work}/lg/gen",
                         "--audit-dir", f"{work}/lg"])
     assert rc == 2 and "--links-generation-file" in out, (rc, out)
     # --audit-dir reached through a symbolic link to the data directory.
     os.symlink(f"{work}/d", f"{work}/dlink")
-    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/d", "--audit-dir",
+    rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000] + never + ["--data-dir", f"{work}/d", "--audit-dir",
                         f"{work}/dlink/sub"])
     assert rc == 2 and "data directory" in out, (rc, out)
     # A map that names this node by a name resolving to loopback is not
@@ -395,7 +398,7 @@ def l4_refusals(work):
         assert rc == 2 and f"--host {other}" in out, (rc, out)
         # Plaintext never dials off loopback, this machine's own LAN address included (5.7).
         rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--admin-port", adm,
-                            "--witness", f"{other}:1"], timeout=3)
+                            "--witness", f"{other}:1", "--lease-authority", 1], timeout=3)
         assert rc == 2 and "loopback only" in out, (rc, out)
         print(f"  L4: witness refusal checked at {other}")
     else:

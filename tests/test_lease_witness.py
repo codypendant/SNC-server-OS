@@ -201,7 +201,7 @@ def two_lone_authorities(work, procs):
     a = node(0, c0, wa, ida)
     assert af.wait_port(c0), a.text()
     refused(node(1, c1, wb, ida), "not the one this cluster names")
-    refused(node(1, c1, wb, None), "one named lease authority")
+    refused(node(1, c1, wb, None), "needs a lease authority")
     b = node(1, c1, wa, ida)
     assert af.wait_port(c1), b.text()
     print("  two lone authorities: group 1 on the other one, or naming none, refused; on the named one it starts")
@@ -223,7 +223,7 @@ def two_lone_authorities(work, procs):
     pr.stop()
     standby = ["--port", s_cli, "--admin-port", s_adm, "--standby", repl, "--leases", f"127.0.0.1:{wb}",
                "--space-uuid", uuid]
-    refused(member("s0", standby), "of its named lease authority")
+    refused(member("s0", standby), "needs a lease authority")
     sdir = f"{work}/pair-s"
 
     def promote_refused(proc, why):
