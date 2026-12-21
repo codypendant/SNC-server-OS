@@ -738,6 +738,13 @@ int main(int argc, char** argv) {
   std::vector<paxos::Peer> peers;
   std::vector<std::string> names;
   if (peer_list.empty()) {
+    // Alone it dials itself at 127.0.0.1 (LB-T4c, docs/AFR_LEASE_BLOCKS_FIRST_START.md section 4).
+    if (listen_host != "127.0.0.1" && listen_host != "0.0.0.0") {
+      std::fprintf(stderr, "snc_witness: --host %s without --peers: alone it would dial itself at 127.0.0.1:%u and "
+                           "never reach its own quorum. Pass --peers naming this witness at %s:%u\n",
+                   listen_host.c_str(), port, listen_host.c_str(), port);
+      return 2;
+    }
     peers.push_back({"127.0.0.1", port});
     names.push_back(tls::own_name());
     self_id = 0;
