@@ -26,7 +26,7 @@ d = tempfile.mkdtemp(prefix=f"snc-b1-rehearse-{system}-")
 open(f"{d}/sess.host.txt", "w").write("rehearsal\n")
 env = {k: v for k, v in os.environ.items() if not k.startswith(("PG_", "RESTATE_"))}
 env.update(B1_TEST="1", B1_OBJECTS="3000", B1_SERVER_CPUS="0,1", B1_CLIENT_CPUS="2,3", B1_MAX_RUNS="1")
-auth = witness_state.Authority("build", d) if system == "snc" else None
+auth = witness_state.Authority("build", d, witness_state.outside_server_ports()) if system == "snc" else None
 if auth:
     env["SNC_SERVER_ARGS"] = " ".join(auth.args)
 cmd = [sys.executable, "bench/b1.py", system, point, f"{d}/s", "--session", f"{d}/sess", *(["--config", config] if config else [])]

@@ -45,7 +45,7 @@ def attempt(system, bound, aim):
     env = dict(b2.env_for(system), B2_TEST="1", B2_OBJECTS="3000", B2_CLIENT_CPUS="0,1", DLW_MNT=f"{d}/mnt")
     if bound is not None:
         env.update(B2_SETTLE_S=str(bound), B2_SETTLE_NEVER="1")
-    auth = witness_state.Authority("build", d) if system == "snc" else None
+    auth = witness_state.Authority("build", d, witness_state.outside_server_ports()) if system == "snc" else None
     if auth:
         env["SNC_SERVER_ARGS"] = " ".join(auth.args)
     try:
