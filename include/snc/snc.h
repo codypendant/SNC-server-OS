@@ -819,9 +819,6 @@ class Engine {
   // would. Once.
   void debug_stage_stop(int phase, u32 unit, bool crash, u32 hold_ms);
   void debug_stage_release();
-  // Tests only: every shard mints next from `lease` + its index, as a
-  // directory written by a build with counter mode did (IDs below 2^32).
-  void debug_mint_from(u64 lease);
   // The last final stage chain's measurements, one line (empty: none).
   std::string last_stage_report() const;
 
@@ -927,6 +924,12 @@ class Engine {
   void for_each_served_object(u16 shard, const std::function<void(const ObjectHeader&)>& fn);
 
  private:
+  // Tests only (tests/test_lease_authority.cpp): every shard mints next from
+  // `lease` + its index, as a directory written by a build with counter mode
+  // did (IDs below 2^32).
+  friend struct EngineTestAccess;
+  void debug_mint_from(u64 lease);
+
   Config cfg_;
   void open_links_generation_(bool fresh);
   std::unique_ptr<NativeRuntime> rt_;

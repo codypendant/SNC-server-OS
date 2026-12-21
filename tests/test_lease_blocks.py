@@ -123,31 +123,33 @@ def recreated(work, w, leases):
     return w2
 
 
-def t2b(work):
+def t2b(work, fresh_dirs=False):
     leases, port, admin = free_ports(3)
     w = Witness(work, leases, f"{work}/w.state")
     pinned = w.id
+    dirs = iter(f"{work}/d{k}" for k in range(4)) if fresh_dirs else iter(lambda: None, 0)
     try:
-        n = Node(port, admin, leases, pinned).up()
+        n = Node(port, admin, leases, pinned, next(dirs)).up()
         first = n.block()
         a = fc.create_here(port)
         n.stop()
         w = recreated(work, w, leases)
         # (ii) the ID read again from the new witness: accepted, the same block, the same ID again.
-        n = Node(port, admin, leases, w.id).up()
+        n = Node(port, admin, leases, w.id, next(dirs)).up()
         assert n.block() == first, (n.block(), first)
         again = fc.create_here(port)
         assert again == a, (again, a)
         n.stop()
         w = recreated(work, w, leases)
         # (i) the ID pinned at the first start: refused, and the refused start took a block.
-        out = Node(port, admin, leases, pinned).refused("not the one this cluster names")
-        n = Node(port, admin, leases, w.id).up()
+        out = Node(port, admin, leases, pinned, next(dirs)).refused("not the one this cluster names")
+        n = Node(port, admin, leases, w.id, next(dirs)).up()
         assert n.block() == (first[1], 2 * first[1] - first[0]), (n.block(), first)
         n.stop()
     finally:
         w.stop()
-    print(f"t2b: re-read ID: block {first} again and ID {a} minted twice (residual B-17); pinned ID refused "
+    print(f"t2b{'_dir' if fresh_dirs else ''}: {'a fresh directory each start' if fresh_dirs else 'in memory'}: "
+          f"re-read ID: block {first} again and ID {a} minted twice (residual B-17); pinned ID refused "
           f"({out.strip().splitlines()[-1][:80]}), one block consumed")
 
 
@@ -174,7 +176,7 @@ def t6(work):
           f"ID ({out.strip().splitlines()[-1][:80]}), every file unchanged, the new witness's first block consumed")
 
 
-CASES = {"t2": t2, "t3": t3, "t2b": t2b, "t6": t6}
+CASES = {"t2": t2, "t3": t3, "t2b": t2b, "t2b_dir": lambda work: t2b(work, True), "t6": t6}
 
 
 def main():

@@ -1090,15 +1090,15 @@ void Engine::recover() {
     recovery_.fresh = true;
   }
   sb_ = *sb;
-  if (cfg_.rebind_old != 0) {
-    if (recovery_.fresh) throw std::runtime_error(kNoRebindRecord);  // a leftover file is not this space's
-    rebind_authority_(dir);
-  }
   list_streams(dir);  // a damaged wal/ is refused before anything is written (AFR-R-38)
   refuse_counter_history(sb_);
   // AD-2: a first block only on both superblock copies, so a lost newest
   // copy cannot hide counter history behind an older one.
   if (!recovery_.fresh && !seeded && sb_.lease_hi == 0 && (entering || !standby_())) refuse_one_copy(dir, both);
+  if (cfg_.rebind_old != 0) {
+    if (recovery_.fresh) throw std::runtime_error(kNoRebindRecord);  // a leftover file is not this space's
+    rebind_authority_(dir);
+  }
   // L1-E: the authority a primary's handshake or seed verified here, the
   // only evidence that lets a standby's directory become a primary's.
   u64 verified = 0;

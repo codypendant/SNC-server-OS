@@ -32,6 +32,12 @@
 #include "snc/types/account.h"
 #include "snc/wal_format.h"
 
+namespace snc {
+struct EngineTestAccess {
+  static void mint_from(Engine& e, u64 lease) { e.debug_mint_from(lease); }
+};
+}  // namespace snc
+
 using namespace snc;
 using namespace snc::account;
 using namespace snc::test;
@@ -163,6 +169,17 @@ bool refused_untouched(const Engine::Config& c, const char* what, const char* wh
   return r;
 }
 const char* kNoNamed = "no named lease authority";
+constexpr u64 kNewId = 0xc3;
+const char* kRebindFloor = "above the refound floor";
+const char* kRebindNone = "records no lease authority to rebind";
+const char* kRebindOther = "records another lease authority";
+Engine::Config rebound(Engine::Config c, u64 old_id, u64 floor) {
+  c.rebind_old = old_id;
+  c.rebind_new = kNewId;
+  c.rebind_floor = floor;
+  c.lease_authority = kNewId;
+  return c;
+}
 const char* kNoBlock = "no mint lease block";
 const char* kBelow = "below one this directory used";
 const char* kInBlock = "is in the fresh lease block";
@@ -1580,7 +1597,7 @@ std::string counter_dir(int creates) {
   const std::string d = tmp();
   Engine e(config(d, true));
   e.start();
-  e.debug_mint_from(1);
+  snc::EngineTestAccess::mint_from(e, 1);
   std::vector<ObjectID> ids;
   for (int k = 0; k < creates; ++k) ids.push_back(good(e, static_cast<u16>(k % kShards), 0));
   for (std::size_t k = 0; k < ids.size(); k += 2) del(e, ids[k], static_cast<u16>(k % kShards));
@@ -1647,6 +1664,8 @@ void admission() {
   CHECK(verified(sd));
   set_counter(sd, 1 + kShards);
   CHECK(refused_untouched(config(sd, false), "AD-T5b verified ex-standby after counter creates", kCounter));
+  CHECK(refused_untouched(rebound(config(sd, false), kId, kFirstBlockLease), "AD-T5b with a matching rebind",
+                          kCounter));
   rm(sd);
   // AD-T4, AD-T5 and the bounds of M: lease_hi 0 with next_lease 1 or above
   // 2^32 (a standby's checkpoint) starts; 2^32 is counter history.
@@ -1767,6 +1786,8 @@ void admission2() {
       ::unlink(other.c_str());
     }
     CHECK(refused_untouched(config(sd, false), "AD-T2e offline promotion, one copy", kOneCopy));
+    CHECK(refused_untouched(rebound(config(sd, false), kId, kFirstBlockLease), "AD-T2e with a matching rebind",
+                            kOneCopy));
     { Engine e(standby(sd, false, port)); e.start(); e.stop(); }
     CHECK(both_valid(sd));
     { Engine e(config(sd, false)); e.start(); e.stop(); }
@@ -2039,7 +2060,7 @@ void n2() {
   {
     Engine e(config(d, true));
     e.start();
-    e.debug_mint_from(1);
+    snc::EngineTestAccess::mint_from(e, 1);
     const ObjectID x = good(e, 0, 0);
     e.stop();
     forget_authority(d, 0, 1);
@@ -2295,7 +2316,7 @@ void n4() {
     {
       Engine e(config(da, true));
       e.start();
-      e.debug_mint_from(1);
+      snc::EngineTestAccess::mint_from(e, 1);
       for (int k = 0; k < 16; ++k) counter_ids.push_back(good(e, static_cast<u16>(k % kShards), 0));
       e.stop();
     }
@@ -2483,17 +2504,6 @@ void hw_damaged() {
 
 // Refound rebind (docs/AFR_AUTHORITY_REFOUND.md 4.2; tests T5, T11, T12, T16): records naming the old
 // lineage become NEW only below the floor; NEW records make the flag a no-op; anything else is refused.
-constexpr u64 kNewId = 0xc3;
-const char* kRebindFloor = "above the refound floor";
-const char* kRebindNone = "records no lease authority to rebind";
-const char* kRebindOther = "records another lease authority";
-Engine::Config rebound(Engine::Config c, u64 old_id, u64 floor) {
-  c.rebind_old = old_id;
-  c.rebind_new = kNewId;
-  c.rebind_floor = floor;
-  c.lease_authority = kNewId;
-  return c;
-}
 Engine::Config named(Engine::Config c, u64 id) {
   c.lease_authority = id;
   return c;
