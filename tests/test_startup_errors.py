@@ -28,6 +28,9 @@ it was (--control and --rejoin write before the engine is built, as before).
      witness state written (it was accepted and failed later, or wrapped).
   E8 a member list ending in a comma (--leases, --witness, --control, snc_witness --peers, snc_ctl --control,
      snc_bench --leases): exit 2 at parse
+  E9 snc_ctl init --nodes/--groups and move: an ID, shard count, port or slot that is not plain digits in
+     range (std::stoul aborted, exit 134, or wrapped), a trailing ',' or '+'; snc_witness --peers '' (started
+     as a lone witness): exit 2 at parse.
 
 No case aborts.
 
@@ -199,8 +202,28 @@ def main():
             for tool in (["snc_ctl", "--control", lst, "get"], ["snc_bench", "--leases", lst]):
                 r = subprocess.run([os.path.join(BUILD, tool[0])] + tool[1:], capture_output=True, text=True,
                                    timeout=10)
-                assert r.returncode == 2, (tool, r.returncode, r.stderr)
+                assert r.returncode == 2 and (tool[0] != "snc_bench" or "--leases takes" in r.stderr), (
+                    tool, r.returncode, r.stderr)
         print("E8 a member list ending in a comma: exit 2 at parse (snc_server, snc_witness, snc_ctl, snc_bench)")
+        # E9
+        ctl = [os.path.join(BUILD, "snc_ctl"), "--control", f"127.0.0.1:{link}"]
+        node, group = f"1@127.0.0.1:{link2}", "1:1/7002/7003"
+        bad = [["init", "--nodes", n, "--groups", g] for n, g in
+               [(node + ",", group), ("x@127.0.0.1:7001", group), ("4294967296@127.0.0.1:7001", group),
+                (node, group + ","), ("x:1/7002/7003", group), (node, "70000:1/7002/7003"), (node, group + "+"),
+                (node, "1:1/x/7003"), (node, "1:1/7002/70000"), (node, "1:-1/7002/7003")]]
+        bad += [["move", "x", "0"], ["move", "4096", "0"], ["move", "1", "65536"], ["move", "--abort", "x"]]
+        for a in bad:
+            r = subprocess.run(ctl + a, capture_output=True, text=True, timeout=10)
+            assert r.returncode == 2 and "terminate called" not in r.stderr, (a, r.returncode, r.stderr)
+        r = subprocess.run(ctl + ["init", "--nodes", node, "--groups", group], capture_output=True, text=True,
+                           timeout=30)
+        assert r.returncode == 1, ("a good list reaches the control call", r.returncode, r.stderr)
+        w = subprocess.run([os.path.join(BUILD, "snc_witness"), "--port", str(link), "--state", f"{work}/w9",
+                            "--new-state", "1", "--peers", ""], capture_output=True, text=True, timeout=10)
+        assert w.returncode == 2 and "empty" in w.stderr and not os.path.exists(f"{work}/w9"), (w.returncode, w.stderr)
+        print("E9 snc_ctl init/move numbers that are not plain digits in range, a trailing comma or '+', and "
+              "snc_witness --peers '': exit 2 at parse, no abort")
         print("test_startup_errors: ok")
     finally:
         auth.stop()

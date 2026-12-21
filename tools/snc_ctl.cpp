@@ -130,6 +130,7 @@ bool dec_u64(const std::string& s, u64& out) {
   }
   return true;
 }
+bool dec_max(const std::string& s, u64 max, u64& out) { return dec_u64(s, out) && out <= max; }
 std::string hex16(u64 v) {
   char b[17];
   std::snprintf(b, sizeof(b), "%016llx", (unsigned long long)v);
@@ -403,12 +404,13 @@ int main(int argc, char** argv) {
       move_args.erase(move_args.begin(), move_args.begin() + 2);
     }
     std::string r;
+    u64 slot = 0, group = 0;
     if (move_args.size() == 2 && move_args[0] == "--abort") {
-      r = d.abort(static_cast<u16>(std::stoul(move_args[1])));
+      if (!dec_max(move_args[1], kSlots - 1, slot)) return usage();
+      r = d.abort(static_cast<u16>(slot));
     } else if (move_args.size() == 2) {
-      const unsigned long slot = std::stoul(move_args[0]);
-      if (slot >= kSlots) return usage();
-      r = d.move(static_cast<u16>(slot), static_cast<u16>(std::stoul(move_args[1])));
+      if (!dec_max(move_args[0], kSlots - 1, slot) || !dec_max(move_args[1], 0xffff, group)) return usage();
+      r = d.move(static_cast<u16>(slot), static_cast<u16>(group));
     } else {
       return usage();
     }
@@ -419,16 +421,22 @@ int main(int argc, char** argv) {
   }
 
   // init
+  if (nodes_arg.empty() || nodes_arg.back() == ',' || groups_arg.empty() || groups_arg.back() == ',') {
+    std::fprintf(stderr, "snc_ctl: --nodes and --groups take a list with no trailing comma\n");
+    return 2;
+  }
   std::vector<PlacementNode> nodes;
   for (const std::string& e : split(nodes_arg, ',')) {
     const auto at = e.find('@');
     PlacementNode n;
     unsigned port = 0;
-    if (at == std::string::npos || !ha::parse_hostport(e.substr(at + 1), n.host, port)) {
+    u64 id = 0;
+    if (at == std::string::npos || !dec_max(e.substr(0, at), 0xffffffff, id) ||
+        !ha::parse_hostport(e.substr(at + 1), n.host, port)) {
       std::fprintf(stderr, "snc_ctl: bad node '%s' (ID@HOST:ADMIN)\n", e.c_str());
       return 2;
     }
-    n.id = static_cast<u32>(std::stoul(e.substr(0, at)));
+    n.id = static_cast<u32>(id);
     n.admin_port = static_cast<u16>(port);
     nodes.push_back(n);
   }
@@ -436,20 +444,22 @@ int main(int argc, char** argv) {
   for (const std::string& e : split(groups_arg, ',')) {
     const auto colon = e.find(':');
     PlacementGroup g;
-    if (colon == std::string::npos) {
+    u64 shards = 0;
+    if (colon == std::string::npos || !dec_max(e.substr(0, colon), 0xffff, shards) || e.back() == '+') {
       std::fprintf(stderr, "snc_ctl: bad group '%s' (SHARDS:NODE/LINK/CLIENT+...)\n", e.c_str());
       return 2;
     }
-    g.n_shards = static_cast<u16>(std::stoul(e.substr(0, colon)));
+    g.n_shards = static_cast<u16>(shards);
     g.space = random_uuid();
     for (const std::string& m : split(e.substr(colon + 1), '+')) {
       const auto f = split(m, '/');
-      if (f.size() != 3) {
+      u64 node = 0, link = 0, client = 0;
+      if (f.size() != 3 || !dec_max(f[0], 0xffffffff, node) || !dec_max(f[1], 0xffff, link) ||
+          !dec_max(f[2], 0xffff, client)) {
         std::fprintf(stderr, "snc_ctl: bad member '%s' (NODE/LINK/CLIENT)\n", m.c_str());
         return 2;
       }
-      g.members.push_back({static_cast<u32>(std::stoul(f[0])), static_cast<u16>(std::stoul(f[1])),
-                           static_cast<u16>(std::stoul(f[2]))});
+      g.members.push_back({static_cast<u32>(node), static_cast<u16>(link), static_cast<u16>(client)});
     }
     groups.push_back(std::move(g));
   }

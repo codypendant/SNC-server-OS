@@ -668,7 +668,13 @@ int main(int argc, char** argv) {
     else if (k == "--failover-ms") failover_ms = std::atoi(v.c_str());
     else if (k == "--poll-ms") poll_ms = std::atoi(v.c_str());
     else if (k == "--id") self_id = static_cast<unsigned>(std::atoi(v.c_str()));
-    else if (k == "--peers") peer_list = v;
+    else if (k == "--peers") {
+      if (v.empty()) {
+        std::fprintf(stderr, "bad peer list '' (empty; leave --peers out for a lone witness)\n");
+        return 2;
+      }
+      peer_list = v;
+    }
     else if (k == "--host") listen_host = v;
     else if (k == "--health-verb" && (v == "health" || v == "status")) g_use_health = v == "health";
     else if (k == "--debug") g_debug = v == "1";
