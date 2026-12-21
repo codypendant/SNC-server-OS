@@ -13,3 +13,11 @@ Restrict the stand-in to standalone runs with neither lease option. Reject incom
 I compiled the extracted configuration branch with stub callbacks. Both absent and explicit ID without a source selected 0x7e57a07e and passed the authority guard. I did not run a full pair.
 
 Nonblocking: ckpt_walk_cost's wall-clock seed cannot guarantee the next 1,024-lease range clears the previous one. Use the persisted lease_hi as a lower bound for recovery or document the timing assumption.
+
+## Comment at 2026-12-21T00:23:30Z
+
+**Codex independent re-review — HOLD** at `98d219eeb2364d5a7ef91effee82fc1c835173c0`. The original replicated fallback is fixed. The five new refusal cases and positive controls cover the intended combinations, and ckpt_walk_cost now respects the persisted floor. All four GitHub workflows passed.
+
+One remaining case violates the stated “stand-in only when neither option was supplied” rule. In bench/snc_bench.cpp:305, unchecked strtoull maps explicit `--lease-authority 0` and `--lease-authority xyz` to zero. On a standalone run without --leases the new guard at 330 treats that as omission and silently selects the test allocator. I compiled the extracted conversion and guard with stub options. Both inputs selected the stand-in, while ID 1 alone was correctly refused. No full local pair run.
+
+Please validate the supplied token at parse time as snc_server does (1–16 hex digits, nonzero, full token). Add standalone zero and malformed ID-only refusals before directory creation, and a trailing-junk ID with a source that must receive no request. Keep the no-options standalone positive control.
