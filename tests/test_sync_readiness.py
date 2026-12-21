@@ -38,6 +38,12 @@ node 1 and catches up.
   s10b_one_witness_lost  the same with one witness killed: a majority could
                     promote, NOT READY stops it.
 
+  c0_setup_invalid  no processes: when node 1 is not promoted, SETUP-INVALID (node 0 ran without its
+                    standby before the kill, cause not claimed) needs a degraded term-0 record newer than the READY
+                    read on a majority and node 0's witness lines after its READY only the degrade grant;
+                    stale, equal, minority, missing, promoted or conflicting reads, a grant with no READY line,
+                    a recorded NOT READY and a standby no longer running stay FAIL.
+
 Test 8 (two failovers with a reseed, exact) is test_baseline_retry.py
 q5_kill_kill / q5_kill_stop / q5_catchup_race(_late); test 9 (migration,
 rejoin, failover: D1/D7) is test_fail_closed.py f19.
@@ -75,6 +81,39 @@ WINDOW = 2 * 64 * 2  # the client's requests in flight, as records per shard pai
 # to livelock against the ack timeout: docs/BASELINE_READINESS.md F5, fixed.)
 THROTTLED = ("--replica-retain-mib", "1", "--catchup-mib-s", "8")
 NO_PROMOTION_S = 8  # well past --failover-ms (1000) and the polls
+
+
+class SetupInvalid(Exception):
+    """The scenario's starting point did not hold at the kill; says nothing on why (not a pass)."""
+
+
+def witness_states(pr):
+    """Each witness's (version, term, primary, degraded), None where it does not answer."""
+    out = []
+    for p in pr.wit:
+        r, _ = th.ask(p, "READ ha/0", 1.0)
+        v = r.split() if r and r.startswith("STATE ") else None
+        out.append((int(v[1]), int(v[3]), int(v[5]), v[4] == "1") if v else None)
+    return out
+
+
+GRANTED = "witness: granted, continuing without the standby"
+
+
+def degraded_before_kill(ready, states, node0, standby_alive=True):
+    """A term-0 record newer than READY with node 0 primary and degraded, held by a majority, no witness
+    reporting a different record of the same or a later version (after READY only node 0's own DEGRADE or NOT READY
+    writes one, so it sent it before it was killed); node 0's witness lines from its first READY on only the degrade
+    grant (a NOT READY it recorded is a product claim); the standby still running. The grant means the standby
+    stopped acknowledging: a stalled runner and a replication defect look the same here, so no cause is claimed.
+    Else None."""
+    newer = [st for st in states if st and st[0] > ready[0] and st[1:] == (0, 0, True)]
+    st = next((st for st in newer if states.count(st) * 2 > len(states)), None)
+    if not st or not standby_alive or any(o and o != st and o[0] >= st[0] for o in states):
+        return None
+    synced = next((i for i, l in enumerate(node0) if "standby back in sync" in l), None)
+    lines = [l for l in node0[synced + 1:] if l.startswith("witness: ")] if synced is not None else []
+    return st if lines and all(l == GRANTED for l in lines) else None
 
 
 class Bench:
@@ -165,12 +204,21 @@ def first_failover(pr, res, rejoin_delay=0.0, before_rejoin=None):
     """READY at term 0; node 0 killed; node 1 promoted to term 1 NOT READY;
     before_rejoin(), if given; after rejoin_delay node 0 restarts with
     --rejoin (not waited for)."""
-    st = pr.wait_ready(30, term=0)
-    assert st, f"never READY at term 0: {pr.state()}"
+    ready = pr.wait_ready(30, term=0)
+    assert ready, f"never READY at term 0: {pr.state()}"
     pr.nodes[0].signal(signal.SIGKILL)
     pr.nodes[0].p.wait(timeout=30)
     st = wait_state(pr, 1, 20)
-    assert st, f"node 1 not promoted: {pr.state()}"
+    if not st:
+        states, node0 = witness_states(pr), list(pr.nodes[0].lines)
+        said = [l for l in node0 if l.startswith("witness: ")][-4:]
+        # A standby stall can degrade the primary between the READY read and the kill; it is then right not to promote.
+        if degraded_before_kill(ready, states, node0, pr.nodes[1].p.poll() is None):
+            raise SetupInvalid(f"not a READY pair at the kill: node 0 was granted running without its standby after "
+                               f"READY {ready} (cause not shown: stalled runner or replication defect); now {states}, "
+                               f"node 0 {said}, node 1 {pr.nodes[1].lines[-4:]}")
+        raise AssertionError(f"node 1 not promoted: READY {ready}, now {states}, node 0 {said}, "
+                             f"node 1 {pr.nodes[1].lines[-4:]}")
     res["promoted_state"] = st
     # A promotion records NOT READY for the new term.
     res["promotion_not_ready"] = st[1] == 1 and st[3] is True
@@ -461,7 +509,32 @@ def s6_writes_catchup(pr):
     return res
 
 
+def c0_setup_invalid():
+    """SETUP-INVALID only on a degraded term-0 record newer than READY held by a majority, with node 0's witness
+    lines after its READY only the degrade grant."""
+    ready, d, r = (3, 0, 0, False), (4, 0, 0, True), (3, 0, 0, False)
+    up = "witness: standby back in sync (READY after v=2)"
+    stall = [up, GRANTED]
+    cases = {"stale": ([(2, 0, 0, True)] * 3, stall), "equal": ([(3, 0, 0, True)] * 3, stall),
+             "one answer": ([d, None, None], stall), "minority": ([d, r, r], stall),
+             "promoted": ([(4, 1, 1, True)] * 3, stall), "unavailable": ([None] * 3, stall),
+             "not ready": ([d] * 3, [up, "witness: recorded NOT READY (the standby lost acknowledged records) at v=3"]),
+             "grant then not ready": ([d] * 3, stall + ["witness: recorded NOT READY (a seed is asked for) at v=3"]),
+             "no line": ([d] * 3, [up]), "grant without sync": ([d] * 3, [GRANTED]),
+             "newer promotion seen": ([d, d, (5, 1, 1, True)], stall),
+             "same version differs": ([d, d, (4, 0, 1, True)], stall),
+             "regressed between READYs": ([(6, 0, 0, True)] * 3, [up, "witness: recorded NOT READY (the standby lost "
+                                          "acknowledged records) at v=4", "witness: standby back in sync (READY after "
+                                          "v=4)", GRANTED])}
+    res = {k: degraded_before_kill(ready, *v) for k, v in cases.items()}
+    res["standby dead"] = degraded_before_kill(ready, [d] * 3, stall, False)
+    res["stall"] = degraded_before_kill(ready, [d, d, None], stall)
+    res["pass"] = res.pop("stall") == d and not any(res.values())
+    return res
+
+
 SCEN = {
+    "c0_setup_invalid": c0_setup_invalid,
     # Checkpoints every second, so the seed is a large checkpoint (not the
     # empty first one) and still in flight when node 1 dies.
     # Under TSan, node 1's two shards share one CPU with a checkpoint that
@@ -485,23 +558,27 @@ SCEN = {
 
 def main():
     names = SCENARIOS or list(SCEN)
-    failed = []
+    failed, invalid = [], []
     for name in names:
         t = time.time()
         try:
             r = SCEN[name]()
+        except SetupInvalid as e:
+            r = {"pass": False, "setup_invalid": str(e)}
         except Exception as e:  # noqa: BLE001
             r = {"pass": False, "error": f"{type(e).__name__}: {e}"}
         r["scenario"], r["seconds"] = name, round(time.time() - t, 1)
-        print(("PASS " if r.get("pass") else "FAIL ") + name + " " + json.dumps(r, default=str)[:3000], flush=True)
+        verdict = "PASS " if r.get("pass") else "SETUP-INVALID " if "setup_invalid" in r else "FAIL "
+        print(verdict + name + " " + json.dumps(r, default=str)[:3000], flush=True)
         if JSON_DIR:
             os.makedirs(JSON_DIR, exist_ok=True)
             with open(f"{JSON_DIR}/{name}.json", "w") as f:
                 json.dump(r, f, indent=1, default=str)
         if not r.get("pass"):
-            failed.append(name)
-    print("test_sync_readiness:", "FAILED " + str(failed) if failed else "OK")
-    sys.exit(1 if failed else 0)
+            (invalid if "setup_invalid" in r else failed).append(name)
+    print("test_sync_readiness:", " ".join(f"{k} {v}" for k, v in (("FAILED", failed), ("SETUP-INVALID", invalid)) if v)
+          or "OK")
+    sys.exit(1 if failed or invalid else 0)
 
 
 if __name__ == "__main__":
