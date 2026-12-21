@@ -23,3 +23,8 @@ before writing. Codex: APPROVE at 393f7e4e (12:22:37 UTC).
 - snc_ctl.cpp:177 keeps a now-redundant `port > 65535`.
 
 **Verdict at 393f7e4e: APPROVE.**
+
+## Merge check (2026-12-21 17:20 UTC)
+#521 merged 16:21 UTC as da07092a from 393f7e4e, the head both reviewers approved. da07092a differs from 393f7e4e
+only in docs/handoff (Codex review file, review queue). No new head, comments or reviews since our verdict.
+No open SNC PR is newer than #521.
