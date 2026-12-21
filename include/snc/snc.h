@@ -990,7 +990,7 @@ class Engine {
   Uuid uuid_{};
   SlotMap slots_;
   u64 take_lease_block(u16 n, u64& lo, u64& hi);
-  void rebind_authority_(const std::string& dir);
+  bool rebind_authority_(const std::string& dir);
   ClusterMap cluster_;
   // Every map adopted so far (shards may still hold an older one's
   // address while they switch); the current one.

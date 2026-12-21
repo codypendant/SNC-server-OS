@@ -2626,6 +2626,12 @@ void rebind() {
   const u16 port = free_ports(34000, 38000, kShards);
   // The high-water counts a record's lease + 1: F one below it is refused.
   CHECK(refused_untouched(rebound(standby_of(sd, false, port, kNewId), kOtherId, shw - 1), "T16 F below", kRebindFloor));
+  // A later refusal (Duet, PR 512): the rebind writes nothing before it.
+  const std::string hist = slurp(sd + "/history");
+  CHECK_EQ(::unlink((sd + "/history").c_str()), 0);
+  CHECK(refused_untouched(rebound(standby_of(sd, false, port, kNewId), kOtherId, shw), "T16 no history file",
+                          "no history file"));
+  put(sd + "/history", hist);
   // Power loss before the directory fsync: the rename is lost, (0, L) remains: refused without the flag
   // on NEW, and the flag redoes it.
   CHECK(start_refused(standby_of(sd, false, port, kNewId), "T16 (0, L) no flag", kNotDirs));
