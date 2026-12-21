@@ -339,6 +339,10 @@ Args parse(int argc, char** argv) {
       std::exit(2);
     }
   }
+  if (!a.replica_sync && a.replica_host.empty()) {
+    std::fprintf(stderr, "--async-replica needs --replica-of\n");
+    std::exit(2);
+  }
   // The stand-in authority only for a lone run that names none; a pair mints from a real one.
   if ((!a.leases.empty() || a.lease_authority != 0 || !a.replica_host.empty()) &&
       (a.leases.empty() || a.lease_authority == 0)) {

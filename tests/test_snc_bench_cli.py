@@ -52,6 +52,11 @@ def main():
                 ("pair with no port", ["--replica-of", "127.0.0.1"], "HOST:PORT"),
                 ("pair with port 0", ["--replica-of", "127.0.0.1:0"], "HOST:PORT"),
                 ("pair with port 65536", ["--replica-of", "127.0.0.1:65536"], "HOST:PORT"),
+                ("async with no pair", ["--async-replica"], "needs --replica-of"),
+                ("empty source", ["--leases", "", "--lease-authority", "1"], "--leases takes"),
+                ("source of a comma", ["--leases", ",", "--lease-authority", "1"], "--leases takes"),
+                ("source with no port", ["--leases", "127.0.0.1", "--lease-authority", "1"], "--leases takes"),
+                ("ID with no value", ["--lease-authority"], "missing value"),
                 ("pair with an empty host, named authority",
                  ["--replica-of", f":{repl}", "--leases", f"127.0.0.1:{fake}", "--lease-authority", "1"],
                  "HOST:PORT")] + [
@@ -66,7 +71,7 @@ def main():
         stop.set()
         lst.close()
         assert not asked, f"{len(asked)} lease requests"
-        print("refusals: 4 bad IDs, 5 bad replica addresses and 5 incomplete lease sources exit 2, no directory, no lease request")
+        print("refusals: 19 malformed or partial lease and replica options exit 2, no directory, no lease request")
 
         for _ in range(2):
             r = subprocess.run([BENCH, *RUN, "--data-dir", f"{work}/lone"], capture_output=True, text=True,
@@ -97,7 +102,9 @@ def main():
                     p.kill()
                     p.wait()
             auth.stop()
-        print("pair: minted from the named authority, the standby linked")
+        r = subprocess.run([BENCH, *RUN, "--data-dir", f"{work}/p"], capture_output=True, text=True, timeout=60)
+        assert r.returncode != 0 and "load:" not in r.stdout, r.stdout + r.stderr
+        print("pair: minted from the named authority, the standby linked; a lone run on its directory refused:", r.stderr.strip().splitlines()[-1])
         print("test_snc_bench_cli: ok")
     finally:
         shutil.rmtree(work, ignore_errors=True)
