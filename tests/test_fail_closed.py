@@ -43,6 +43,8 @@ what makes the lossy promotion possible).
   compat    (--old) old binaries, v1 placement, upgrade (L9: no directory
             starts as a primary without adoption), backfill; an old snc_ctl
             cannot read v2, so cannot strip arrivals.
+  admin_pool  the test's asks still answered with the pending-handshake
+            pool full of the members' handshakes (TLS mode).
   size      placement v2 worst case through real witnesses.
 (F12 and the proof-cache cases: tests/test_proof.cpp; v2 text rules:
 tests/test_placement.cpp; F14: the probes in F1, F3, F6, F7, F13, F17.)
@@ -83,9 +85,15 @@ if "--old" in sys.argv:
     del sys.argv[i:i + 2]
 
 
+# Not 127.0.0.1, the members' and witnesses' address: in TLS mode a node
+# keeps 4 pending handshakes from configured addresses and evicts the
+# oldest, so the witnesses' polls could close this test's asks.
+ASK_FROM = ("127.0.0.2", 0)
+
+
 def ask(port, line, timeout=3):
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout) as s:
+        with socket.create_connection(("127.0.0.1", port), timeout, ASK_FROM) as s:
             s.settimeout(timeout)
             s.sendall((line + "\n").encode())
             return s.makefile().readline().strip()
@@ -1578,6 +1586,30 @@ def scenario_f7_prepared(c, ev):
     assert ev["final"] == {"OK": len(ids)}
 
 
+def scenario_admin_pool(c, ev):
+    """The test's own asks against a full pending-handshake pool (TLS
+    mode): four handshakes from the members' address queue behind an ask
+    while node 2 is stopped; the ask is still answered."""
+    import threading
+    for _ in range(5):
+        c.server[2].send_signal(signal.SIGSTOP)
+        out, held = [], []
+        t = threading.Thread(target=lambda: out.append(c.role(2)))
+        t.start()
+        time.sleep(0.05)
+        for _ in range(4):
+            s = socket.socket()
+            s.connect(("127.0.0.1", c.admin[2]))
+            s.send(b"\x16\x03\x01\x02\x00\x01")  # the start of a ClientHello
+            held.append(s)
+        c.server[2].send_signal(signal.SIGCONT)
+        t.join()
+        for s in held:
+            s.close()
+        assert out == ["s"], out
+    ev["answered"] = 5
+
+
 def size_measure():
     """Placement v2 at its worst (every slot an arrival) through real
     witnesses: CAS and SYNC latency, and the witnesses' state on disk."""
@@ -1615,7 +1647,7 @@ def size_measure():
 # these); compat and f7b need --old.
 ALL = ["f1", "f2", "f3", "f4", "f5", "f5b", "f6", "f7", "f8_f9", "f10", "copying_small", "f11", "f13:f3", "f13:f6", "f15",
        "f17:f1", "f17:f5", "f17:f6", "f18", "role", "backfill", "stuck", "prepared", "f10_reseal", "f7_prepared",
-       "legacy_primary", "legacy_standby", "legacy_stale", "f19", "f19r", "size"]
+       "legacy_primary", "legacy_standby", "legacy_stale", "f19", "f19r", "admin_pool", "size"]
 
 
 def main():
@@ -1648,10 +1680,10 @@ def main():
             results[name] = ev
             print(f"{name}: ok {ev}")
         except Exception:
-            print(f"{name}: FAILED; logs in {work}")
+            print(f"{name}: FAILED; logs in {work}", flush=True)
             if c:
                 for k in sorted(c.server):
-                    print(f"--- node {k}")
+                    print(f"--- node {k}", flush=True)
                     os.system(f"tail -20 {work}/n{k}.log")
             raise
         finally:
