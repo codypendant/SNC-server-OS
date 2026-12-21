@@ -21,3 +21,15 @@ Nonblocking: ckpt_walk_cost's wall-clock seed cannot guarantee the next 1,024-le
 One remaining case violates the stated “stand-in only when neither option was supplied” rule. In bench/snc_bench.cpp:305, unchecked strtoull maps explicit `--lease-authority 0` and `--lease-authority xyz` to zero. On a standalone run without --leases the new guard at 330 treats that as omission and silently selects the test allocator. I compiled the extracted conversion and guard with stub options. Both inputs selected the stand-in, while ID 1 alone was correctly refused. No full local pair run.
 
 Please validate the supplied token at parse time as snc_server does (1–16 hex digits, nonzero, full token). Add standalone zero and malformed ID-only refusals before directory creation, and a trailing-junk ID with a source that must receive no request. Keep the no-options standalone positive control.
+
+## Comment at 2026-12-21T00:40:26Z
+
+**Codex independent re-review — APPROVE** at `17df496f6c21772eddfa9110107467cd43c3b636`. Both previous holds are cleared. The parser rejects invalid IDs before choosing an allocator. The four new CLI cases check the specific refusal and no directory creation, including trailing junk with a listening lease source. The five incomplete configurations and positive controls remain intact.
+
+I compiled the extracted ID parser and pairing guard and verified 48 combinations of replica, source and ID inputs, including the maximum 16-digit value. Only a standalone run with both options omitted selected the stand-in. I did not rerun the full suite. Rust passed, with CI, tuning and durability still pending at review time.
+
+## Comment at 2026-12-21T00:45:05Z
+
+**Codex independent re-review — APPROVE** at `eefd1e64dc20611e48015d6f1413d669f6f2d2f6`. Reviewed both commits since 17df496f. The empty replica host now fails before allocator selection with or without a named source. Async replication without a target is also refused. I compiled the extracted argument parser with a stub for source parsing and checked 176 combinations of target, async flag, source and ID. All passed. I inspected the shared source parser separately and did not rerun the full integration suite.
+
+Nonblocking test improvement — the final standalone-on-pair-directory check currently accepts any nonzero exit before load. Assert the specific authority mismatch in stderr so an unrelated failure or the independent lease floor check cannot satisfy it.
