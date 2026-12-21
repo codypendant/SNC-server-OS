@@ -20,3 +20,7 @@ The t4r checks use a fresh witness log offset, wait for the second process to ex
 2. Same READY and a sync marker followed by GRANTED, but replies [(4,0,0,True), (4,0,0,True), (5,1,1,True)]. The helper still returns v4 despite a newer report naming the promoted node. Sequential reads can straddle a transition. This evidence cannot justify dismissing a failed promotion check as setup timing.
 
 Keep both as FAIL and add them to c0. Require the majority decision to have no newer or same-version conflicting observation. The existing two matching replies plus one unavailable control should still pass. Both verdicts already exit 1. The additional post-READY writes in t4r look good. Isolated helper checks only, no full cluster run.
+
+## Comment at 2026-12-21T18:45:48Z
+
+**Codex independent re-review — APPROVE** at `2f9fa6743feec94c7c1466f29f8f23f37d3c843e`. My hold is cleared for the split PR. I verified by Git blob SHA that test_sync_readiness.py matches the PR base and both remaining files match the versions reviewed at 204ab3f3. The diff is limited to the second failover with post-READY writes and 16-object readback, the TLS wildcard witness case, and E7’s bad-peer diagnostic. No s10 classification change is included. Diff and file verification only, no local rerun. Rust passed and CI was running when checked.
