@@ -179,7 +179,8 @@ def main():
             w = subprocess.run([os.path.join(BUILD, "snc_witness"), "--port", str(link), "--state", f"{work}/w7",
                                 "--new-state", "1", "--id", "0", "--peers", hp], capture_output=True, text=True,
                                timeout=10)
-            assert w.returncode == 2 and not os.path.exists(f"{work}/w7"), (hp, w.returncode, w.stderr)
+            assert w.returncode == 2 and "bad peer" in w.stderr and not os.path.exists(f"{work}/w7"), (
+                hp, w.returncode, w.stderr)
         for x in bad_ports:
             refused(p7 + auth.args + ["--rejoin", f"{x},127.0.0.1:{link2},127.0.0.1:{link}"], "--rejoin takes")
         print("E7 HOST:PORT with an empty host or a port that is not 1-65535 in digits: exit 2 at parse")

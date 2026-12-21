@@ -77,6 +77,10 @@ THROTTLED = ("--replica-retain-mib", "1", "--catchup-mib-s", "8")
 NO_PROMOTION_S = 8  # well past --failover-ms (1000) and the polls
 
 
+class SetupInvalid(Exception):
+    """The scenario's starting point did not hold (not a verdict on what it tests)."""
+
+
 class Bench:
     """net_bench with a session through both nodes, deposits only."""
 
@@ -170,7 +174,12 @@ def first_failover(pr, res, rejoin_delay=0.0, before_rejoin=None):
     pr.nodes[0].signal(signal.SIGKILL)
     pr.nodes[0].p.wait(timeout=30)
     st = wait_state(pr, 1, 20)
-    assert st, f"node 1 not promoted: {pr.state()}"
+    if not st:
+        st = pr.state()
+        # A standby stall can degrade the primary between the READY read and the kill; it is then right not to promote.
+        if st and st[1] == 0 and st[2] == 0 and st[3]:
+            raise SetupInvalid(f"the primary recorded degraded at term 0 before the kill: {st}")
+        raise AssertionError(f"node 1 not promoted: {st}")
     res["promoted_state"] = st
     # A promotion records NOT READY for the new term.
     res["promotion_not_ready"] = st[1] == 1 and st[3] is True
@@ -485,23 +494,27 @@ SCEN = {
 
 def main():
     names = SCENARIOS or list(SCEN)
-    failed = []
+    failed, invalid = [], []
     for name in names:
         t = time.time()
         try:
             r = SCEN[name]()
+        except SetupInvalid as e:
+            r = {"pass": False, "setup_invalid": str(e)}
         except Exception as e:  # noqa: BLE001
             r = {"pass": False, "error": f"{type(e).__name__}: {e}"}
         r["scenario"], r["seconds"] = name, round(time.time() - t, 1)
-        print(("PASS " if r.get("pass") else "FAIL ") + name + " " + json.dumps(r, default=str)[:3000], flush=True)
+        verdict = "PASS " if r.get("pass") else "SETUP-INVALID " if "setup_invalid" in r else "FAIL "
+        print(verdict + name + " " + json.dumps(r, default=str)[:3000], flush=True)
         if JSON_DIR:
             os.makedirs(JSON_DIR, exist_ok=True)
             with open(f"{JSON_DIR}/{name}.json", "w") as f:
                 json.dump(r, f, indent=1, default=str)
         if not r.get("pass"):
-            failed.append(name)
-    print("test_sync_readiness:", "FAILED " + str(failed) if failed else "OK")
-    sys.exit(1 if failed else 0)
+            (invalid if "setup_invalid" in r else failed).append(name)
+    print("test_sync_readiness:", " ".join(f"{k} {v}" for k, v in (("FAILED", failed), ("SETUP-INVALID", invalid)) if v)
+          or "OK")
+    sys.exit(1 if failed or invalid else 0)
 
 
 if __name__ == "__main__":
