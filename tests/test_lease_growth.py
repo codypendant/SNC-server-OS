@@ -9,6 +9,12 @@
   t4b  the same growth with --leases kept on both members: replication linked (STATUS), READY never
        seen, NOT READY learned before the kill and held by a live witness after it, no promotion (LB-T4b);
        t4b_dead: that check fails when the witness is stopped before the kill
+  t4r  t4, then the old primary rejoins as the promoted node's standby, the witness chooses READY at
+       term 1, the promoted node is killed and the witness promotes the old primary to term 2, which
+       serves every object acknowledged on either side (4 written after READY at term 1, so through the
+       live stream to the rejoined node) and mints new IDs, all distinct
+  t4z  t4 with the witness on --host 0.0.0.0 and no --peers (it dials itself at 127.0.0.1); TLS mode only,
+       plaintext refuses a host that is not loopback
   t4c  a lone witness with --host on one address other than 127.0.0.1 and no --peers would dial
        itself at 127.0.0.1 and never reach its own quorum: refused at start; with --peers naming itself
        at that address it answers (LB-T4c)
@@ -51,14 +57,18 @@ def linked(adm):
     return bool(m) and m[1] == m[2]
 
 
-def grow(work, source, whost="127.0.0.1", stop_witness=False):
+def grow(work, source, whost="127.0.0.1", stop_witness=False, rejoin=False, bind=None):
     """source: "--witness" or "--leases", on both members after the growth; whost: the witness's
-    address, on its own --host with a one-entry --peers when not 127.0.0.1. Returns the evidence."""
-    p_cli, s_cli, p_adm, s_adm, repl, wit = free_ports(6)
+    address, on its own --host with a one-entry --peers when not 127.0.0.1; bind: the witness's --host
+    without --peers; rejoin: after the promotion the old primary rejoins and a second failover follows.
+    Returns the evidence."""
+    p_cli, s_cli, p_adm, s_adm, repl, wit, a_sb, a_seed, s_seed = free_ports(9)
     state = f"{work}/witness.state"
     witness = [f"{BUILD}/snc_witness", "--port", str(wit), "--state", state]
     if whost != "127.0.0.1":
         witness += ["--host", whost, "--id", "0", "--peers", f"{whost}:{wit}"]
+    if bind:
+        witness += ["--host", bind]
     at = f"{whost}:{wit}"
     procs = []
 
@@ -83,14 +93,15 @@ def grow(work, source, whost="127.0.0.1", stop_witness=False):
         w.stop()
 
         # The growth: the standby is named (started last, N1; see test_async_failover).
-        w = start(witness + ["--primary", f"127.0.0.1:{p_adm}", "--standby", f"sb@127.0.0.1:{s_adm}",
+        w = start(witness + ["--primary", f"pa@127.0.0.1:{p_adm}", "--standby", f"sb@127.0.0.1:{s_adm}",
                              "--failover-ms", "500", "--poll-ms", "50"])
         assert authority_id(BUILD, at) == ident
         a = start(prim + [source, at, "--replica-of", f"sb@127.0.0.1:{repl}",
                           "--replica-timeout-ms", "500"])
         assert af.wait_port(p_adm), a.text()
+        back = ["--replica-of", f"pa@127.0.0.1:{a_sb}", "--seed-port", s_seed] if rejoin else []
         b = start(node + ["--port", s_cli, "--admin-port", s_adm, "--data-dir", f"{work}/s", "--standby", repl,
-                          "--space-uuid", uuid, source, at])
+                          "--space-uuid", uuid, source, at] + back)
         assert af.wait_port(s_adm), b.text()
         synced = a.wait_for(r"standby back in sync", 30) is not None if source == "--witness" else None
         fc.wait(lambda: linked(p_adm), "standby linked")
@@ -123,7 +134,25 @@ def grow(work, source, whost="127.0.0.1", stop_witness=False):
         if ev["promoted"]:
             ev["survived"] = all(fc.balance(s_cli, i) == (fc.OK, 1000000) for i in ids)
             new = [fc.create_here(s_cli) for _ in range(4)]
-            ev["distinct"] = len(set(ids + new)) == len(ids) + len(new)
+            ids += new
+            ev["distinct"] = len(set(ids)) == len(ids)
+        if rejoin and ev["promoted"]:
+            a = start(prim + [source, at, "--replica-of", f"sb@127.0.0.1:{repl}", "--replica-timeout-ms", "500",
+                              "--seed-port", a_seed,
+                              "--rejoin", f"{a_sb},sb@127.0.0.1:{s_adm},sb@127.0.0.1:{s_seed}"])
+            ev["rejoined"] = (a.wait_for(r"rejoin: starting as its standby", 30) is not None and
+                              a.wait_for(r"standby, listening", 60) is not None)
+            fc.wait(lambda: ha(whost, wit)[1:] == (1, 0, 1), "READY at term 1")
+            ids += [fc.create_here(s_cli) for _ in range(4)]
+            since = len(w.lines)
+            b.signal(signal.SIGKILL)
+            b.p.wait(timeout=30)
+            ev["promoted2"] = w.wait_for(r"failover:", 10, since) is not None
+            fc.wait(lambda: re.search(r"role=[pn]", af.ask(p_adm, "HEALTH") or ""), "old primary promoted")
+            ev["after2"] = ha(whost, wit)
+            ev["survived2"] = all(fc.balance(p_cli, i) == (fc.OK, 1000000) for i in ids)
+            new = [fc.create_here(p_cli) for _ in range(4)]
+            ev["distinct2"] = len(set(ids + new)) == len(ids) + len(new)
         return ev
     finally:
         for p in procs:
@@ -143,6 +172,24 @@ def t4h(work):
     assert ev["ready_seen"] and ev["promoted"] and ev["role"] in "pn" and ev["survived"] and ev["distinct"], ev
     print("t4h: the same growth with the witness on its own address (127.0.0.2, a one-entry --peers): promoted, "
           "pre-growth objects served, new IDs distinct")
+
+
+def t4r(work):
+    ev = grow(work, "--witness", rejoin=True)
+    assert ev["promoted"] and ev["survived"] and ev["distinct"] and ev["rejoined"] and ev["promoted2"], ev
+    assert ev["after2"][:2] == (ev["uuid"], 2) and ev["after2"][3] == 0 and ev["survived2"] and ev["distinct2"], ev
+    print("t4r: after t4 the old primary rejoined, READY at term 1, second failover promoted it to term 2: "
+          "16 objects from both terms served, new IDs distinct")
+
+
+def t4z(work):
+    if not os.environ.get("SNC_TEST_TLS"):
+        print("t4z: TLS mode only")
+        return
+    ev = grow(work, "--witness", bind="0.0.0.0")
+    assert ev["ready_seen"] and ev["promoted"] and ev["role"] in "pn" and ev["survived"] and ev["distinct"], ev
+    print("t4z: the same growth with a lone witness on 0.0.0.0, no --peers: promoted, pre-growth objects "
+          "served, new IDs distinct")
 
 
 def not_ready_held(ev):
@@ -189,7 +236,7 @@ def t4c(work):
           "itself there: answers")
 
 
-CASES = {"t4": t4, "t4h": t4h, "t4b": t4b, "t4b_dead": t4b_dead, "t4c": t4c}
+CASES = {"t4": t4, "t4h": t4h, "t4r": t4r, "t4z": t4z, "t4b": t4b, "t4b_dead": t4b_dead, "t4c": t4c}
 
 
 def main():
