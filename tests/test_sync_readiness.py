@@ -38,6 +38,10 @@ node 1 and catches up.
   s10b_one_witness_lost  the same with one witness killed: a majority could
                     promote, NOT READY stops it.
 
+  c0_setup_invalid  no processes: when node 1 is not promoted, SETUP-INVALID (node 0 degraded before
+                    the kill) needs a degraded term-0 record newer than the READY read on a majority;
+                    stale, equal, minority, missing or promoted reads stay FAIL.
+
 Test 8 (two failovers with a reseed, exact) is test_baseline_retry.py
 q5_kill_kill / q5_kill_stop / q5_catchup_race(_late); test 9 (migration,
 rejoin, failover: D1/D7) is test_fail_closed.py f19.
@@ -79,6 +83,23 @@ NO_PROMOTION_S = 8  # well past --failover-ms (1000) and the polls
 
 class SetupInvalid(Exception):
     """The scenario's starting point did not hold (not a verdict on what it tests)."""
+
+
+def witness_states(pr):
+    """Each witness's (version, term, primary, degraded), None where it does not answer."""
+    out = []
+    for p in pr.wit:
+        r, _ = th.ask(p, "READ ha/0", 1.0)
+        v = r.split() if r and r.startswith("STATE ") else None
+        out.append((int(v[1]), int(v[3]), int(v[5]), v[4] == "1") if v else None)
+    return out
+
+
+def degraded_before_kill(ready, states):
+    """A term-0 record newer than READY with node 0 primary and degraded, held by a majority: after READY only
+    node 0's own DEGRADE or NOT READY writes one, so it sent it before it was killed. Else None."""
+    newer = [st for st in states if st and st[0] > ready[0] and st[1:] == (0, 0, True)]
+    return next((st for st in newer if states.count(st) * 2 > len(states)), None)
 
 
 class Bench:
@@ -169,17 +190,17 @@ def first_failover(pr, res, rejoin_delay=0.0, before_rejoin=None):
     """READY at term 0; node 0 killed; node 1 promoted to term 1 NOT READY;
     before_rejoin(), if given; after rejoin_delay node 0 restarts with
     --rejoin (not waited for)."""
-    st = pr.wait_ready(30, term=0)
-    assert st, f"never READY at term 0: {pr.state()}"
+    ready = pr.wait_ready(30, term=0)
+    assert ready, f"never READY at term 0: {pr.state()}"
     pr.nodes[0].signal(signal.SIGKILL)
     pr.nodes[0].p.wait(timeout=30)
     st = wait_state(pr, 1, 20)
     if not st:
-        st = pr.state()
+        states = witness_states(pr)
         # A standby stall can degrade the primary between the READY read and the kill; it is then right not to promote.
-        if st and st[1] == 0 and st[2] == 0 and st[3]:
-            raise SetupInvalid(f"the primary recorded degraded at term 0 before the kill: {st}")
-        raise AssertionError(f"node 1 not promoted: {st}")
+        if degraded_before_kill(ready, states):
+            raise SetupInvalid(f"the primary recorded degraded at term 0 before the kill: READY {ready}, now {states}")
+        raise AssertionError(f"node 1 not promoted: READY {ready}, now {states}")
     res["promoted_state"] = st
     # A promotion records NOT READY for the new term.
     res["promotion_not_ready"] = st[1] == 1 and st[3] is True
@@ -470,7 +491,19 @@ def s6_writes_catchup(pr):
     return res
 
 
+def c0_setup_invalid():
+    """SETUP-INVALID only on a degraded term-0 record newer than READY held by a majority."""
+    ready, d, r = (3, 0, 0, False), (4, 0, 0, True), (3, 0, 0, False)
+    cases = {"stale": [(2, 0, 0, True)] * 3, "equal": [(3, 0, 0, True)] * 3, "one answer": [d, None, None],
+             "minority": [d, r, r], "promoted": [(4, 1, 1, True)] * 3, "unavailable": [None] * 3}
+    res = {k: degraded_before_kill(ready, v) for k, v in cases.items()}
+    res["majority"] = degraded_before_kill(ready, [d, d, None])
+    res["pass"] = res.pop("majority") == d and not any(res.values())
+    return res
+
+
 SCEN = {
+    "c0_setup_invalid": c0_setup_invalid,
     # Checkpoints every second, so the seed is a large checkpoint (not the
     # empty first one) and still in flight when node 1 dies.
     # Under TSan, node 1's two shards share one CPU with a checkpoint that
