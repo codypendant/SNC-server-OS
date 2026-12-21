@@ -39,8 +39,9 @@ node 1 and catches up.
                     promote, NOT READY stops it.
 
   c0_setup_invalid  no processes: when node 1 is not promoted, SETUP-INVALID (node 0 degraded before
-                    the kill) needs a degraded term-0 record newer than the READY read on a majority;
-                    stale, equal, minority, missing or promoted reads stay FAIL.
+                    the kill by a stalled standby) needs a degraded term-0 record newer than the READY
+                    read on a majority and node 0's witness lines after its READY only the degrade grant;
+                    stale, equal, minority, missing or promoted reads and a recorded NOT READY stay FAIL.
 
 Test 8 (two failovers with a reseed, exact) is test_baseline_retry.py
 q5_kill_kill / q5_kill_stop / q5_catchup_race(_late); test 9 (migration,
@@ -95,11 +96,19 @@ def witness_states(pr):
     return out
 
 
-def degraded_before_kill(ready, states):
-    """A term-0 record newer than READY with node 0 primary and degraded, held by a majority: after READY only
-    node 0's own DEGRADE or NOT READY writes one, so it sent it before it was killed. Else None."""
+GRANTED = "witness: granted, continuing without the standby"
+
+
+def degraded_before_kill(ready, states, node0):
+    """A term-0 record newer than READY with node 0 primary and degraded, held by a majority (after READY only
+    node 0's own DEGRADE or NOT READY writes one, so it sent it before it was killed), where node 0's witness lines
+    after its READY are only the degrade grant of a stalled standby: a NOT READY it recorded is a product claim
+    (its standby lost acknowledged records), not setup. Else None."""
     newer = [st for st in states if st and st[0] > ready[0] and st[1:] == (0, 0, True)]
-    return next((st for st in newer if states.count(st) * 2 > len(states)), None)
+    st = next((st for st in newer if states.count(st) * 2 > len(states)), None)
+    synced = max((i for i, l in enumerate(node0) if "standby back in sync" in l), default=-1)
+    lines = [l for l in node0[synced + 1:] if l.startswith("witness: ")]
+    return st if lines and all(l == GRANTED for l in lines) else None
 
 
 class Bench:
@@ -196,11 +205,13 @@ def first_failover(pr, res, rejoin_delay=0.0, before_rejoin=None):
     pr.nodes[0].p.wait(timeout=30)
     st = wait_state(pr, 1, 20)
     if not st:
-        states = witness_states(pr)
+        states, node0 = witness_states(pr), list(pr.nodes[0].lines)
+        said = [l for l in node0 if l.startswith("witness: ")][-4:]
         # A standby stall can degrade the primary between the READY read and the kill; it is then right not to promote.
-        if degraded_before_kill(ready, states):
-            raise SetupInvalid(f"the primary recorded degraded at term 0 before the kill: READY {ready}, now {states}")
-        raise AssertionError(f"node 1 not promoted: READY {ready}, now {states}")
+        if degraded_before_kill(ready, states, node0):
+            raise SetupInvalid(f"node 0 degraded (standby stall) at term 0 before the kill: READY {ready}, "
+                               f"now {states}, node 0 {said}")
+        raise AssertionError(f"node 1 not promoted: READY {ready}, now {states}, node 0 {said}")
     res["promoted_state"] = st
     # A promotion records NOT READY for the new term.
     res["promotion_not_ready"] = st[1] == 1 and st[3] is True
@@ -492,13 +503,20 @@ def s6_writes_catchup(pr):
 
 
 def c0_setup_invalid():
-    """SETUP-INVALID only on a degraded term-0 record newer than READY held by a majority."""
+    """SETUP-INVALID only on a degraded term-0 record newer than READY held by a majority, with node 0's witness
+    lines after its READY only the degrade grant."""
     ready, d, r = (3, 0, 0, False), (4, 0, 0, True), (3, 0, 0, False)
-    cases = {"stale": [(2, 0, 0, True)] * 3, "equal": [(3, 0, 0, True)] * 3, "one answer": [d, None, None],
-             "minority": [d, r, r], "promoted": [(4, 1, 1, True)] * 3, "unavailable": [None] * 3}
-    res = {k: degraded_before_kill(ready, v) for k, v in cases.items()}
-    res["majority"] = degraded_before_kill(ready, [d, d, None])
-    res["pass"] = res.pop("majority") == d and not any(res.values())
+    up = "witness: standby back in sync (READY after v=2)"
+    stall = [up, GRANTED]
+    cases = {"stale": ([(2, 0, 0, True)] * 3, stall), "equal": ([(3, 0, 0, True)] * 3, stall),
+             "one answer": ([d, None, None], stall), "minority": ([d, r, r], stall),
+             "promoted": ([(4, 1, 1, True)] * 3, stall), "unavailable": ([None] * 3, stall),
+             "not ready": ([d] * 3, [up, "witness: recorded NOT READY (the standby lost acknowledged records) at v=3"]),
+             "grant then not ready": ([d] * 3, stall + ["witness: recorded NOT READY (a seed is asked for) at v=3"]),
+             "no line": ([d] * 3, [up])}
+    res = {k: degraded_before_kill(ready, *v) for k, v in cases.items()}
+    res["stall"] = degraded_before_kill(ready, [d, d, None], stall)
+    res["pass"] = res.pop("stall") == d and not any(res.values())
     return res
 
 

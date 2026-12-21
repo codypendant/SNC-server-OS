@@ -11,7 +11,8 @@
        t4b_dead: that check fails when the witness is stopped before the kill
   t4r  t4, then the old primary rejoins as the promoted node's standby, the witness chooses READY at
        term 1, the promoted node is killed and the witness promotes the old primary to term 2, which
-       serves every object acknowledged on either side and mints new IDs, all distinct
+       serves every object acknowledged on either side (4 written after READY at term 1, so through the
+       live stream to the rejoined node) and mints new IDs, all distinct
   t4z  t4 with the witness on --host 0.0.0.0 and no --peers (it dials itself at 127.0.0.1); TLS mode only,
        plaintext refuses a host that is not loopback
   t4c  a lone witness with --host on one address other than 127.0.0.1 and no --peers would dial
@@ -142,6 +143,7 @@ def grow(work, source, whost="127.0.0.1", stop_witness=False, rejoin=False, bind
             ev["rejoined"] = (a.wait_for(r"rejoin: starting as its standby", 30) is not None and
                               a.wait_for(r"standby, listening", 60) is not None)
             fc.wait(lambda: ha(whost, wit)[1:] == (1, 0, 1), "READY at term 1")
+            ids += [fc.create_here(s_cli) for _ in range(4)]
             since = len(w.lines)
             b.signal(signal.SIGKILL)
             b.p.wait(timeout=30)
@@ -177,7 +179,7 @@ def t4r(work):
     assert ev["promoted"] and ev["survived"] and ev["distinct"] and ev["rejoined"] and ev["promoted2"], ev
     assert ev["after2"][:2] == (ev["uuid"], 2) and ev["after2"][3] == 0 and ev["survived2"] and ev["distinct2"], ev
     print("t4r: after t4 the old primary rejoined, READY at term 1, second failover promoted it to term 2: "
-          "12 objects from both terms served, new IDs distinct")
+          "16 objects from both terms served, new IDs distinct")
 
 
 def t4z(work):
