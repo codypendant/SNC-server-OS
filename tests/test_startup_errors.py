@@ -26,6 +26,8 @@ it was (--control and --rejoin write before the engine is built, as before).
   E7 HOST:PORT (--leases, --rejoin's seed and standby port, snc_witness --peers) with an empty
      host, or a port that is not 1-65535 in plain digits: exit 2 at parse, no
      witness state written (it was accepted and failed later, or wrapped).
+  E8 a member list ending in a comma (--leases, --witness, --control, snc_witness --peers, snc_ctl --control,
+     snc_bench --leases): exit 2 at parse
 
 No case aborts.
 
@@ -184,6 +186,21 @@ def main():
         for x in bad_ports:
             refused(p7 + auth.args + ["--rejoin", f"{x},127.0.0.1:{link2},127.0.0.1:{link}"], "--rejoin takes")
         print("E7 HOST:PORT with an empty host or a port that is not 1-65535 in digits: exit 2 at parse")
+        # E8
+        for lst in [f"127.0.0.1:{link},", f"127.0.0.1:{link},127.0.0.1:{link2},"]:
+            refused(p7 + ["--leases", lst, "--lease-authority", "1"], "--leases takes")
+            refused(p7 + auth.args + ["--witness", lst], "--witness takes")
+            refused(p7 + auth.args + ["--control", lst], "--control takes")
+            w = subprocess.run([os.path.join(BUILD, "snc_witness"), "--port", str(link), "--state", f"{work}/w8",
+                                "--new-state", "1", "--id", "0", "--peers", lst], capture_output=True, text=True,
+                               timeout=10)
+            assert w.returncode == 2 and "trailing comma" in w.stderr and not os.path.exists(f"{work}/w8"), (
+                lst, w.returncode, w.stderr)
+            for tool in (["snc_ctl", "--control", lst, "get"], ["snc_bench", "--leases", lst]):
+                r = subprocess.run([os.path.join(BUILD, tool[0])] + tool[1:], capture_output=True, text=True,
+                                   timeout=10)
+                assert r.returncode == 2, (tool, r.returncode, r.stderr)
+        print("E8 a member list ending in a comma: exit 2 at parse (snc_server, snc_witness, snc_ctl, snc_bench)")
         print("test_startup_errors: ok")
     finally:
         auth.stop()

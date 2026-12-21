@@ -36,6 +36,7 @@ inline bool parse_members(const std::string& text, Members& out, std::vector<std
   unsigned p = 0;
   out.clear();
   if (names) names->clear();
+  if (!text.empty() && text.back() == ',') return false;
   while (std::getline(in, hp, ',')) {
     const std::string name = tls::split_name(hp);
     if (!ha::parse_hostport(hp, h, p) || (!name.empty() && !tls::valid_name(name))) return false;
