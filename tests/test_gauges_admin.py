@@ -30,6 +30,7 @@ import threading
 import time
 
 import witness_state
+from ports import ASK_FROM
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SANITIZED = bool(os.environ.get("SNC_SANITIZED"))
@@ -105,7 +106,7 @@ def free_block(n):
 
 
 def ask(port, line, timeout=5):
-    with socket.create_connection(("127.0.0.1", port), timeout) as s:
+    with socket.create_connection(("127.0.0.1", port), timeout, source_address=ASK_FROM) as s:
         s.settimeout(timeout)
         s.sendall((line + "\n").encode())
         buf = b""

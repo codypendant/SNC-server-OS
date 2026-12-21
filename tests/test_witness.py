@@ -28,7 +28,7 @@ import threading
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from witness_state import first_start  # noqa: E402
-from ports import free_ports  # noqa: E402
+from ports import ASK_FROM, free_ports  # noqa: E402
 
 UUID = "ab" * 16
 
@@ -87,7 +87,7 @@ class FakeNode:
 
 def ask(port, line, timeout=3):
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout) as s:
+        with socket.create_connection(("127.0.0.1", port), timeout, source_address=ASK_FROM) as s:
             s.settimeout(timeout)
             s.sendall((line + "\n").encode())
             return s.makefile().readline().strip()

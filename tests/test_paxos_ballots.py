@@ -36,7 +36,7 @@ import sys
 import tempfile
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ports import free_ports  # noqa: E402
+from ports import ASK_FROM, free_ports  # noqa: E402
 
 ARGS = list(sys.argv[1:])
 JSON_DIR = None
@@ -50,7 +50,7 @@ ONLY = ARGS[1:]
 
 def ask(port, line, timeout=5):
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout, source_address=ASK_FROM) as s:
             s.sendall((line + "\n").encode())
             s.settimeout(timeout)
             d = b""

@@ -9,6 +9,10 @@ import socket
 import time
 
 LO, HI, BLOCK = 20000, 32000, 16
+# Where a test's own admin asks come from: no member or witness is
+# configured at it, so in TLS mode they never share the 4 pending-handshake
+# slots of configured addresses (tls::Acceptor::kMaxPending).
+ASK_FROM = ("127.0.0.100", 0)
 _N = (HI - LO) // BLOCK
 _next = random.Random(os.getpid() * 7919 + time.time_ns()).randrange(_N)
 
