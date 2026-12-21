@@ -42,18 +42,24 @@ def main():
         threading.Thread(target=accept, daemon=True).start()
         d = f"{work}/refused"
         pair = ["--replica-of", f"127.0.0.1:{repl}"]
-        for what, extra in [("pair naming none", pair),
+        for what, extra, says in [
+                ("ID 0", ["--lease-authority", "0"], "authority's ID"),
+                ("ID not hex", ["--lease-authority", "xyz"], "authority's ID"),
+                ("ID with trailing junk and a source",
+                 ["--leases", f"127.0.0.1:{fake}", "--lease-authority", "1z"], "authority's ID"),
+                ("ID too long", ["--lease-authority", "1" * 17], "authority's ID")] + [
+                (w, e, "go together") for w, e in [("pair naming none", pair),
                             ("pair with an ID only", pair + ["--lease-authority", "1"]),
                             ("pair with a source only", pair + ["--leases", f"127.0.0.1:{fake}"]),
                             ("a source only", ["--leases", f"127.0.0.1:{fake}"]),
-                            ("an ID only", ["--lease-authority", "1"])]:
+                            ("an ID only", ["--lease-authority", "1"])]]:
             r = subprocess.run([BENCH, *RUN, "--data-dir", d, *extra], capture_output=True, text=True, timeout=60)
-            assert r.returncode == 2 and "go together" in r.stderr, (what, r.returncode, r.stdout, r.stderr)
+            assert r.returncode == 2 and says in r.stderr, (what, r.returncode, r.stdout, r.stderr)
             assert not os.path.exists(d), what
         stop.set()
         lst.close()
         assert not asked, f"{len(asked)} lease requests"
-        print("refusals: 5 incomplete lease sources exit 2, no directory, no lease request")
+        print("refusals: 4 bad IDs and 5 incomplete lease sources exit 2, no directory, no lease request")
 
         for _ in range(2):
             r = subprocess.run([BENCH, *RUN, "--data-dir", f"{work}/lone"], capture_output=True, text=True,

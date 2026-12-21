@@ -302,7 +302,14 @@ Args parse(int argc, char** argv) {
         std::exit(2);
       }
     }
-    else if (k == "--lease-authority") a.lease_authority = std::strtoull(val(), nullptr, 16);
+    else if (k == "--lease-authority") {
+      const std::string v = val();
+      if (v.empty() || v.size() > 16 || v.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos ||
+          (a.lease_authority = std::stoull(v, nullptr, 16)) == 0) {
+        std::fprintf(stderr, "--lease-authority takes the authority's ID (hex)\n");
+        std::exit(2);
+      }
+    }
     else if (k == "--pages") {
       std::string v = val();
       if (v == "4k") a.pages = PageMode::SMALL;
