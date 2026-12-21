@@ -23,6 +23,9 @@ it was (--control and --rejoin write before the engine is built, as before).
   E6 a shard count above 256 (--shards 300; --shards 65536, which wrapped
      through u16 to 0, "not given"; a --cpus list of 257 CPUs): NativeRuntime
      aborted, or the value was silently replaced; now exit 2.
+  E7 HOST:PORT (--leases, --rejoin's seed, snc_witness --peers) with an empty
+     host, or a port that is not 1-65535 in plain digits: exit 2 at parse, no
+     witness state written (it was accepted and failed later, or wrapped).
 
 No case aborts.
 
@@ -167,6 +170,18 @@ def main():
         refused(p6 + ["--shards", "65536"], "--shards takes 1 to 256")
         refused(p6 + ["--cpus", ",".join(["0"] * 257)], "257 CPUs would give 257 shards; at most 256")
         print("E6 more than 256 shards, by --shards or --cpus: exit 2")
+        # E7
+        bad = [":5000", "127.0.0.1:", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:-1", "127.0.0.1:80x",
+               "127.0.0.1: 80", "127.0.0.1:+80", "127.0.0.1:4294967377"]
+        p7 = ["--shards", "1", "--objects", "1000", "--port", str(port)]
+        for hp in bad:
+            refused(p7 + ["--leases", hp, "--lease-authority", "1"], "--leases takes")
+            refused(p7 + auth.args + ["--rejoin", f"{link},127.0.0.1:{link2},{hp}"], "--rejoin takes")
+            w = subprocess.run([os.path.join(BUILD, "snc_witness"), "--port", str(link), "--state", f"{work}/w7",
+                                "--new-state", "1", "--id", "0", "--peers", hp], capture_output=True, text=True,
+                               timeout=10)
+            assert w.returncode == 2 and not os.path.exists(f"{work}/w7"), (hp, w.returncode, w.stderr)
+        print("E7 HOST:PORT with an empty host or a port that is not 1-65535 in digits: exit 2 at parse")
         print("test_startup_errors: ok")
     finally:
         auth.stop()

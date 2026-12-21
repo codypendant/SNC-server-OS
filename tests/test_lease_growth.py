@@ -101,16 +101,24 @@ def grow(work, source, whost="127.0.0.1", stop_witness=False):
             if source == "--witness" and ev["ready_seen"]:
                 break
             time.sleep(0.05)
+        def probe():
+            if not stop_witness:
+                return ha(whost, wit)
+            try:
+                return ha(whost, wit)
+            except OSError as e:
+                return f"no answer: {type(e).__name__}"
+
         if stop_witness:
             w.stop()
-        ev["before"] = ha(whost, wit)
+        ev["before"] = probe()
         a.signal(signal.SIGKILL)
         a.p.wait(timeout=30)
         ev["promoted"] = w.wait_for(r"failover:", 10 if source == "--witness" else 5) is not None
         if ev["promoted"]:
             fc.wait(lambda: re.search(r"role=[pn]", af.ask(s_adm, "HEALTH") or ""), "standby promoted")
         ev["witness_alive"] = w.p.poll() is None
-        ev["after"] = ha(whost, wit)
+        ev["after"] = probe()
         ev["role"] = re.search(r"role=(\w)", af.ask(s_adm, "HEALTH") or "role=?")[1]
         if ev["promoted"]:
             ev["survived"] = all(fc.balance(s_cli, i) == (fc.OK, 1000000) for i in ids)
@@ -154,10 +162,12 @@ def t4b(work):
 
 def t4b_dead(work):
     """The check of t4b cannot pass on a witness stopped after setup."""
+    ev = grow(work, "--leases", stop_witness=True)
+    assert str(ev["before"]).startswith("no answer"), ev
     try:
-        not_ready_held(grow(work, "--leases", stop_witness=True))
-    except (AssertionError, OSError) as e:
-        print(f"t4b_dead: a witness stopped before the kill fails the negative control ({type(e).__name__})")
+        not_ready_held(ev)
+    except AssertionError:
+        print(f"t4b_dead: a witness stopped before the kill fails the check ({ev['before']})")
         return
     raise AssertionError("t4b's check passed with the witness stopped")
 

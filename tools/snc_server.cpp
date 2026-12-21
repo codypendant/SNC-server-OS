@@ -709,8 +709,7 @@ int main(int argc, char** argv) {
       std::string seed_host, seed_ip;
       unsigned seed_port = 0;
       if (!split || !ha::parse_hostport(admin, peer_admin_host, peer_admin_port) ||
-          !ha::parse_hostport(peer_seed, seed_host, seed_port) || seed_port > 65535 ||
-          peer_seed.find_first_not_of("0123456789", peer_seed.rfind(':') + 1) != std::string::npos ||
+          !ha::parse_hostport(peer_seed, seed_host, seed_port) ||
           !ha::resolve_ipv4_text(seed_host, seed_ip) ||
           (!peer_admin_name.empty() && !tls::valid_name(peer_admin_name)) ||
           (!peer_seed_name.empty() && !tls::valid_name(peer_seed_name))) {
