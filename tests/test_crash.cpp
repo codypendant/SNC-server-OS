@@ -37,6 +37,8 @@ int g_pipe = -1;
 
 Engine::Config config(bool init) {
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = 4;
   c.runtime.ring_slots = 64;
   c.expected_objects = 50000;

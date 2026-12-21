@@ -12,8 +12,12 @@ import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CERTS = os.path.join(ROOT, "tools", "snc_certs.sh")
-_dir = tempfile.mkdtemp(prefix="snc-tlssuite-")
-atexit.register(shutil.rmtree, _dir, True)
+# One CA for a test and the Python processes it starts (bench/durability/snc.py check runs a server that
+# dials the test's witness).
+_dir = os.environ.get("SNC_TLSSUITE_DIR")
+if not _dir:
+    _dir = os.environ["SNC_TLSSUITE_DIR"] = tempfile.mkdtemp(prefix="snc-tlssuite-")
+    atexit.register(shutil.rmtree, _dir, True)
 _issued = {}
 _ports = {}  # port -> certificate name of the server or witness that listens on it
 _popen = subprocess.Popen.__init__
@@ -35,12 +39,12 @@ def cert(role, name):
 
 
 def _cert(role, name):
-    if not _issued:
+    if not _issued and not os.path.exists(f"{_dir}/ca/ca.pem"):
         _sh(CERTS, "ca", f"{_dir}/ca", "lab")
-        _issued["ca"] = True
-    if name not in _issued:
+    _issued["ca"] = True
+    if name not in _issued and not os.path.exists(f"{_dir}/ca/{name}"):
         _sh(CERTS, "issue", f"{_dir}/ca", role, name)
-        _issued[name] = role
+    _issued[name] = role
     return f"{_dir}/ca/{name}"
 
 

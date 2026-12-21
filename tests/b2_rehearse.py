@@ -15,6 +15,7 @@ import tempfile
 
 sys.path.insert(0, "bench")
 import b2  # noqa: E402
+import witness_state  # noqa: E402
 
 NAMES = {"snc": ["snc_server"], "restate": ["restate-server", "snc-restate"], "outbox": ["postgres", "psql"]}
 RATE = {"snc": 1000, "restate": 200, "outbox": 500}
@@ -44,8 +45,15 @@ def attempt(system, bound, aim):
     env = dict(b2.env_for(system), B2_TEST="1", B2_OBJECTS="3000", B2_CLIENT_CPUS="0,1", DLW_MNT=f"{d}/mnt")
     if bound is not None:
         env.update(B2_SETTLE_S=str(bound), B2_SETTLE_NEVER="1")
-    p = subprocess.run([sys.executable, "bench/b2_recover.py", system, d, str(RATE[system]), str(aim)], env=env,
-                       capture_output=True, text=True, timeout=1800)
+    auth = witness_state.Authority("build", d) if system == "snc" else None
+    if auth:
+        env["SNC_SERVER_ARGS"] = " ".join(auth.args)
+    try:
+        p = subprocess.run([sys.executable, "bench/b2_recover.py", system, d, str(RATE[system]), str(aim)], env=env,
+                           capture_output=True, text=True, timeout=1800)
+    finally:
+        if auth:
+            auth.stop()
     lines = [json.loads(x) for x in p.stdout.splitlines() if x.startswith("{")]
     rec = next((x for x in lines if "recovery" in x), {})
     mark = next((x for x in lines if "mark_ns" in x), {})

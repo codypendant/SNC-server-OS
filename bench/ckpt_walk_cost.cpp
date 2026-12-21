@@ -10,12 +10,14 @@
 //
 // Prints, per checkpoint: objects, walk phase time, loop iterations that
 // walked, the longest step (ns and objects), and ns per object.
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 
 #include "../tests/harness.h"
 #include "snc/gauges.h"
+#include "snc/storage.h"
 #include "snc/types/account.h"
 
 using namespace snc;
@@ -30,7 +32,20 @@ int main(int argc, char** argv) {
   register_type();
   const std::string dir = argv[1];
   const u64 n = std::strtoull(argv[2], nullptr, 10);
+  // The create run and the recover run are two processes: the recover run's
+  // stand-in blocks start above the block the create run recorded.
+  u64 next = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                  std::chrono::system_clock::now().time_since_epoch())
+                                  .count());
+  if (n == 0) {
+    if (const auto sb = read_superblock(dir); sb && sb->lease_hi > kFirstBlockLease) {
+      next = std::max(next, sb->lease_hi - kFirstBlockLease);
+    }
+  }
+  lease_counter()->store(next);
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = 1;
   c.runtime.pin = false;
   c.expected_objects = n ? n : 2'000'000;

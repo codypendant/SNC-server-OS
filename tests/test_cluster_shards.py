@@ -40,6 +40,7 @@ import sys
 import tempfile
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import witness_state  # noqa: E402
 from witness_state import first_start  # noqa: E402
 from ports import free_ports  # noqa: E402
 
@@ -131,9 +132,11 @@ def main():
     try:
         # One call, so no two bases overlap (witness ports included).
         port, link, link2, sport, admin, nlink, nclient, admin2, nlink2, nclient2, *wports = free_ports(13)
+        auth = witness_state.Authority(BUILD, work)
+        procs.append(auth.proc)
         def cluster_args(group="0", member="0"):
             return ["--objects", "1000", "--port", str(port), "--cluster", f"127.0.0.1:{link}:2", "--group", group,
-                    "--member", member, "--links-generation-file", f"{work}/gen"]
+                    "--member", member, "--links-generation-file", f"{work}/gen"] + auth.args
 
         cl = cluster_args()
 
@@ -185,18 +188,18 @@ def main():
         # K7
         d = f"{work}/k7"
         n, _ = run(["--shards", "3", "--objects", "1000", "--port", str(port),
-                    "--data-dir", d])
+                    "--data-dir", d] + auth.args)
         assert n == 3
         before = listing(d)
         member = ["--objects", "1000", "--port", str(port), "--data-dir", d, "--cluster",
                   f"127.0.0.1:{link2}:2", "--group", "0", "--member", "0", "--links-generation-min", "1"]
-        refused(member, 1, "holds 3 shards, but its group has 2", "refusing to remap")
+        refused(member + auth.args, 1, "holds 3 shards, but its group has 2", "refusing to remap")
         assert listing(d) == before, f"K7: the refused start changed the directory\n{before}\n{listing(d)}"
         # As a standby too: refused before its role file is written.
         refused(member + ["--standby", str(sport), "--leases", "127.0.0.1:1", "--lease-authority", "1"], 1, "holds 3 shards, but its group has 2", "refusing to remap")
         assert listing(d) == before, f"K7: the refused standby start changed the directory\n{listing(d)}"
         n, text = run(["--shards", "3", "--objects", "1000", "--port", str(port),
-                       "--data-dir", d])
+                       "--data-dir", d] + auth.args)
         assert n == 3 and "shard count changed" not in text, f"K7: directory was changed\n{text}"
         print("K7 a 3-shard directory as a 2-shard group's member (primary or standby): refused, every file's "
               "bytes, mode and mtime unchanged")

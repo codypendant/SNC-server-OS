@@ -38,6 +38,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_async_failover as af  # noqa: E402
+import witness_state  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 ONLY = sys.argv[2:]
@@ -50,8 +51,9 @@ class Server:
         # The probe's 100 ms grace is shorter than the fdatasync stalls of a CI VM's disk.
         self.work = tempfile.mkdtemp(prefix="snc-verify-", dir="/dev/shm")
         self.port = af.free_ports(1)[0]
+        self.auth = witness_state.Authority(BUILD, self.work)
         self.cmd = [f"{BUILD}/snc_server", "--shards", "2", "--port", str(self.port), "--objects", "40000",
-                    "--data-dir", os.path.join(self.work, "data")]
+                    "--data-dir", os.path.join(self.work, "data")] + self.auth.args
         self.proc = af.Proc(self.cmd)
         assert af.wait_port(self.port) and af.wait_port(self.port + 1), self.proc.text()
 
@@ -73,6 +75,7 @@ class Server:
 
     def close(self):
         self.proc.stop()
+        self.auth.stop()
         shutil.rmtree(self.work, ignore_errors=True)
 
 
@@ -145,10 +148,10 @@ def scenario_acks(s):
     s.proc.stop()
     kinds = [line[0] for line in open(acks)]
     assert kinds.count("c") == 2000 and kinds.count("a") > 3000 and set(kinds) <= {"c", "a"}, set(kinds)
-    rc, out = snc_check(s.work, acks, 1 << 62, 1 << 62)
+    rc, out = snc_check(s, s.work, acks, 1 << 62, 1 << 62)
     assert rc == 0 and '"bad": 0' in out, out
     for t0, t1, start in ((1, 1, BIG), (1 << 62, 1 << 62, str(10**12 + 1))):
-        rc, out = snc_check(s.work, acks, t0, t1, start)
+        rc, out = snc_check(s, s.work, acks, t0, t1, start)
         assert rc == 1, out
     print("acks: the ack log reads back exact after the run; early marks and wrong starts fail")
 
@@ -175,7 +178,7 @@ def kill_run(s):
     s.bench(["--objects", "2000", "--rate", "3000", "--seconds", "4", "--transfer", "60", "--reads", "0",
              "--xfer-local", "0", "--start-balance", BIG, "--ack-log", acks, "--drain-s", "1"], ok=False, during=kill)
     s.proc.stop()
-    rc, out = snc_check(s.work, acks, *mark)
+    rc, out = snc_check(s, s.work, acks, *mark)
     assert rc == 0 and '"bad": 0' in out, out
     print(f"kill: every write acknowledged before SIGKILL is there after restart ({out.strip()})")
 
@@ -200,19 +203,20 @@ def scenario_stale(_):
         acks = os.path.join(s.work, "acks")
         with open(acks, "w") as f:
             f.write(open(a1).read() + open(a2).read())
-        rc, out = snc_check(s.work, acks, 1 << 62, 1 << 62)
+        rc, out = snc_check(s, s.work, acks, 1 << 62, 1 << 62)
         assert rc == 0, out
-        rc, out = snc_check(stale, acks, 1 << 62, 1 << 62, image_end=cut)
+        rc, out = snc_check(s, stale, acks, 1 << 62, 1 << 62, image_end=cut)
         assert rc == 1 and '"removed": 0' not in out, out
-        rc, out = snc_check(stale, a1, 1 << 62, 1 << 62, image_end=cut)
+        rc, out = snc_check(s, stale, a1, 1 << 62, 1 << 62, image_end=cut)
         assert rc == 3, out
         print(f"stale: the pre-run copy is rejected ({out.strip()[:60]}...), the live data accepted")
     finally:
         s.close()
 
 
-def snc_check(work, acks, t0, t1, start=BIG, image_end=None):
-    env = dict(os.environ, DLW_MNT=work, DLW_MARK_NS=str(t0), DLW_MARK_END_NS=str(t1))
+def snc_check(s, work, acks, t0, t1, start=BIG, image_end=None):
+    env = dict(os.environ, DLW_MNT=work, DLW_MARK_NS=str(t0), DLW_MARK_END_NS=str(t1),
+               SNC_SERVER_ARGS=" ".join(s.auth.args))
     if image_end:
         env["DLW_IMAGE_END_NS"] = str(image_end)
     p = subprocess.run([sys.executable, os.path.join(ROOT, "bench/durability/snc.py"), "check", BUILD, acks, "2",

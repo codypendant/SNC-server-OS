@@ -451,7 +451,8 @@ def kept_real(build):
         # --no-keep: KEEP 1 is an unknown verb, answered and closed.
         adm, cli = free_ports(2)
         srv = subprocess.Popen([f"{build}/snc_server", "--shards", "1", "--port", str(cli), "--data-dir",
-                                f"{work}/nk", "--admin-port", str(adm), "--no-keep"],
+                                f"{work}/nk", "--admin-port", str(adm), "--no-keep", "--leases", c.control,
+                                "--lease-authority", c.authority],
                                stdout=open(f"{work}/nk.log", "w"), stderr=subprocess.STDOUT)
         wait(lambda: ask(adm, "HEALTH", 1), "the --no-keep server up")
         with socket.create_connection(("127.0.0.1", adm), 3) as k:

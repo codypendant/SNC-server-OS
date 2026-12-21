@@ -66,6 +66,8 @@ std::string temp_dir() {
 
 Engine::Config config(const std::string& dir, u16 shards = 1) {
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = shards;
   c.expected_objects = 1 << 12;
   c.data_dir = dir;
@@ -680,7 +682,9 @@ void test_index_lookups() {
   enum Change { DELETE, REKEY, DEPOSIT, CREATE, FENCE };
   for (Change c : {DELETE, REKEY, DEPOSIT, CREATE, FENCE}) {
     const std::string dir = temp_dir();
-    Engine eng(config(dir, 2));
+    Engine::Config cfg = config(dir, 2);
+    cfg.mint_local = true;  // CREATE's new account must land on shard 0, whose WAL is held
+    Engine eng(cfg);
     eng.start();
     const ObjectID quiet = account_with(eng, "quiet@x", 0);
     const ObjectID a = c == CREATE ? ObjectID{} : account_with(eng, "alice@x", 0);

@@ -39,6 +39,7 @@ import sys
 import tempfile
 import time
 from ports import free_ports  # noqa: E402
+import witness_state  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SERVER = os.path.join(BUILD, "snc_server")
@@ -118,9 +119,10 @@ def listing(d):
 
 def main():
     work = tempfile.mkdtemp(prefix="snc-starterr-")
+    auth = witness_state.Authority(BUILD, work)
     try:
         port, link, link2 = free_ports(3)
-        base = ["--shards", "2", "--objects", "1000", "--port", str(port)]
+        base = ["--shards", "2", "--objects", "1000", "--port", str(port)] + auth.args
 
         # E1
         refused(base + ["--cluster", "garbage"], "snc_server: --cluster refused: ", "got 'garbage'")
@@ -167,6 +169,7 @@ def main():
         print("E6 more than 256 shards, by --shards or --cpus: exit 2")
         print("test_startup_errors: ok")
     finally:
+        auth.stop()
         shutil.rmtree(work, ignore_errors=True)
 
 

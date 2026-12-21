@@ -39,7 +39,10 @@ def main():
     procs = []
     try:
         port, link, lport, p_adm, s_adm, s_repl, s_cli, j_repl = free_ports(8)
-        base = ["--shards", "1", "--objects", "1000", "--port", str(port)]
+        procs.append(subprocess.Popen(witness_state.lease_authority(BUILD, str(lport), f"{work}/lease"),
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT))
+        la = ["--leases", f"127.0.0.1:{lport}", "--lease-authority", witness_state.authority_id(BUILD, lport)]
+        base = ["--shards", "1", "--objects", "1000", "--port", str(port)] + la
         d = f"{work}/d"
 
         se.refused(base + ["--data-dir", d, "--space-uuid", U], N1, code=1)
@@ -57,9 +60,6 @@ def main():
         print("S1-S3 --space-uuid on a new primary, a new static cluster member and with --control: refused, "
               "nothing written")
 
-        procs.append(subprocess.Popen(witness_state.lease_authority(BUILD, str(lport), f"{work}/lease"),
-                                      stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT))
-        la = ["--leases", f"127.0.0.1:{lport}", "--lease-authority", witness_state.authority_id(BUILD, lport)]
         rejoin = ["--rejoin", f"{j_repl},127.0.0.1:{p_adm},127.0.0.1:1"]
         se.refused(base + ["--data-dir", d] + rejoin, "needs --space-uuid")
         absent(d, "S4 no --space-uuid")
@@ -78,7 +78,7 @@ def main():
         sb.wait(timeout=30)
         # A primary of another space (generated) answers there.
         q = subprocess.Popen([se.SERVER, "--shards", "1", "--objects", "1000", "--port", str(s_cli),
-                              "--data-dir", f"{work}/q", "--admin-port", str(p_adm)],
+                              "--data-dir", f"{work}/q", "--admin-port", str(p_adm)] + la,
                              stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
         procs.append(q)
         wait_port(p_adm)
@@ -107,7 +107,7 @@ def main():
         mine = re.search(r"^space uuid (\w+)", wait_line(p, r"^space uuid "))[1]
         wait_port(p_adm)
         j = subprocess.Popen([se.SERVER] + base + ["--data-dir", f"{work}/j", "--space-uuid", mine,
-                             "--rejoin", f"{j_repl},127.0.0.1:{p_adm},127.0.0.1:{s_repl}"] + la,
+                             "--rejoin", f"{j_repl},127.0.0.1:{p_adm},127.0.0.1:{s_repl}"],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(j)
         # Printed only once the engine has started (seeded), with the space it holds.

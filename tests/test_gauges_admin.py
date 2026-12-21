@@ -29,6 +29,8 @@ import tempfile
 import threading
 import time
 
+import witness_state
+
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SANITIZED = bool(os.environ.get("SNC_SANITIZED"))
 
@@ -141,9 +143,10 @@ def main():
     work = tempfile.mkdtemp(prefix="snc-gauges-admin-")
     base = free_block(4)
     cli, adm = base, base + 3  # client ports base, base+1 (2 shards)
+    auth = witness_state.Authority(BUILD, work)
     srv = subprocess.Popen([f"{BUILD}/snc_server", "--shards", "2", "--port", str(cli), "--data-dir", f"{work}/d",
                             "--admin-port", str(adm), "--objects", "100000", "--checkpoint-s", "1",
-                            "--debug-admin"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            "--debug-admin", *auth.args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                            env=dict(os.environ, SNC_FOLLOWUP_WINDOW="16", SNC_EXCHANGE_BUDGET="256"))
     try:
         assert wait_port(adm, srv), "snc_server did not start"
@@ -232,6 +235,7 @@ def main():
     finally:
         srv.kill()
         srv.wait()
+        auth.stop()
         shutil.rmtree(work, ignore_errors=True)
 
 

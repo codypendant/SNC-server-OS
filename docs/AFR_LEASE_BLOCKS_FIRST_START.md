@@ -205,7 +205,7 @@ start (first or later) and an in-memory start need a majority of the authority (
 What a block costs (FACT-SRC, rev 1 review): even with one member it is a full Paxos round over TCP to itself; each
 broadcast waits at most 300 ms (`tools/paxos.h:274`, `:306`), the acceptor syncs its state before it replies, the
 proposal gives up after 3 s (`tools/snc_witness.cpp:289`) and the node's `take_leases` after 5 s
-(`tools/control.h:151-167`). So a witness whose state file sits on a busy device (for example the data device under a
+(`tools/control.h:151-167`), or up to about 9 s when the witness hangs, since one ask waits up to 4 s (Duet, run: 8.2 s). So a witness whose state file sits on a busy device (for example the data device under a
 checkpoint) can fail a start; and a supervisor must start the witness first, within those 5 s. INF: a co-located witness
 fails with the host, so the extra failure modes are the witness process itself (crash, state damaged, slow sync),
 handled by the same supervisor. No running node depends on the authority: each shard mints from one lease with a 64-bit

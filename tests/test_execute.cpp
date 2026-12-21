@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "check.h"
+#include "harness.h"
 #include "snc/snc.h"
 #include "snc/types/account.h"
 
@@ -118,6 +119,8 @@ ExecResult one(Engine& eng, u16 shard, const std::function<void(Completion, void
 int main() {
   register_type();
   Engine::Config cfg;
+  cfg.lease_blocks = snc::test::lease_blocks;
+  cfg.lease_authority = snc::test::kLeaseAuthority;
   cfg.runtime.n_shards = kShards;
   cfg.runtime.ring_slots = 64;
   cfg.expected_objects = 40000;

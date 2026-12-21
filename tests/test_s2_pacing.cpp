@@ -88,6 +88,8 @@ u32 thread_count() {
 // The walk budget pinned at `ns` (min = max = ceiling), or the defaults.
 Engine::Config config(u16 shards, const std::string& dir, u64 ns = 0) {
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = shards;
   c.runtime.pin = false;
   c.expected_objects = 1 << 18;

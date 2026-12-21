@@ -41,3 +41,24 @@ def authority_id(build, port, timeout=20):
             raise RuntimeError(f"no lease authority identity after {timeout} s: snc_ctl exit {r.returncode}, "
                                f"stdout {r.stdout.strip()!r}, stderr {r.stderr.strip()!r}")
         time.sleep(0.1)
+
+
+class Authority:
+    """A lone node's lease authority (docs/AFR_LEASE_BLOCKS_FIRST_START.md LB-3): one snc_witness in work,
+    its identity asked once. `args` go on every snc_server start that mints; stop() before work is removed."""
+
+    def __init__(self, build, work, port=None):
+        import subprocess
+        import ports
+        self.port = port or ports.free_ports(1)[0]
+        state = os.path.join(work, f"authority-{self.port}.state")
+        self.log = open(state + ".log", "a")
+        self.proc = subprocess.Popen(lease_authority(build, str(self.port), state), stdout=self.log,
+                                     stderr=subprocess.STDOUT)
+        self.args = ["--leases", f"127.0.0.1:{self.port}", "--lease-authority", authority_id(build, self.port)]
+
+    def stop(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+        self.proc.wait()
+        self.log.close()

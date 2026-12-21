@@ -58,6 +58,8 @@ u64 pending_refusals(Engine& eng) {
 
 void refusals() {
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = kShards;
   c.expected_objects = 4096;
   Engine eng(c);
@@ -89,6 +91,8 @@ void refusals() {
 // refuses some before they are sent (fail_pending).
 void ring_full() {
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = kShards;
   c.runtime.ring_slots = 2;
   c.runtime.overflow_limit = 0;
@@ -125,6 +129,8 @@ void fenced(bool near) {
   Uuid space{};  // the primary's, generated (N1)
   auto config = [&](const std::string& dir) {
     Engine::Config c;
+    c.lease_blocks = snc::test::lease_blocks;
+    c.lease_authority = snc::test::kLeaseAuthority;
     c.runtime.n_shards = kShards;
     c.expected_objects = 4096;
     c.data_dir = dir;
@@ -132,8 +138,6 @@ void fenced(bool near) {
     c.init_uuid = space;
     c.wal_segment_bytes = 1u << 20;
     c.replica_port = port;
-    c.lease_blocks = snc::test::lease_blocks;
-    c.lease_authority = snc::test::kLeaseAuthority;
     return c;
   };
   {
@@ -249,6 +253,8 @@ void gate_replay(bool fence, bool near) {
   char t[] = "/tmp/snc-create-ids-g-XXXXXX";
   const std::string dir = mkdtemp(t);
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = 2;
   c.expected_objects = 1 << 16;
   c.data_dir = dir;

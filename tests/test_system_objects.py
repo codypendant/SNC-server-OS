@@ -34,6 +34,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_fail_closed as fc  # noqa: E402
+import witness_state  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 ONLY = sys.argv[2:]
@@ -109,8 +110,9 @@ def serving(port, acct):
 def scenario_session():
     work = tempfile.mkdtemp(prefix="snc-sysobj-")
     port, admin = fc.free_ports(2, span=2)
+    auth = witness_state.Authority(BUILD, work)
     args = [f"{BUILD}/snc_server", "--shards", "1", "--objects", "1000", "--data-dir", f"{work}/d",
-            "--port", str(port), "--admin-port", str(admin)]
+            "--port", str(port), "--admin-port", str(admin)] + auth.args
     log = open(f"{work}/log", "a")
     p = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT)
     try:
@@ -142,6 +144,7 @@ def scenario_session():
     finally:
         p.kill()
         p.wait()
+        auth.stop()
         shutil.rmtree(work, ignore_errors=True)
 
 

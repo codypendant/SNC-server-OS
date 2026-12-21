@@ -30,6 +30,8 @@ constexpr i64 kStart = 1000;
 
 Engine::Config config(u16 shards, const std::string& dir, bool init) {
   Engine::Config c;
+  c.lease_blocks = snc::test::lease_blocks;
+  c.lease_authority = snc::test::kLeaseAuthority;
   c.runtime.n_shards = shards;
   c.runtime.ring_slots = 64;  // small rings: exercise the overloaded retry path
   c.expected_objects = 4096;
