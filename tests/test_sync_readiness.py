@@ -41,7 +41,8 @@ node 1 and catches up.
   c0_setup_invalid  no processes: when node 1 is not promoted, SETUP-INVALID (node 0 degraded before
                     the kill by a stalled standby) needs a degraded term-0 record newer than the READY
                     read on a majority and node 0's witness lines after its READY only the degrade grant;
-                    stale, equal, minority, missing or promoted reads and a recorded NOT READY stay FAIL.
+                    stale, equal, minority, missing, promoted or conflicting reads, a grant with no READY line
+                    and a recorded NOT READY stay FAIL.
 
 Test 8 (two failovers with a reseed, exact) is test_baseline_retry.py
 q5_kill_kill / q5_kill_stop / q5_catchup_race(_late); test 9 (migration,
@@ -103,11 +104,14 @@ def degraded_before_kill(ready, states, node0):
     """A term-0 record newer than READY with node 0 primary and degraded, held by a majority (after READY only
     node 0's own DEGRADE or NOT READY writes one, so it sent it before it was killed), where node 0's witness lines
     after its READY are only the degrade grant of a stalled standby: a NOT READY it recorded is a product claim
-    (its standby lost acknowledged records), not setup. Else None."""
+    (its standby lost acknowledged records), not setup. No witness may report a different record of the same or a
+    later version, and node 0 must have logged its READY. Else None."""
     newer = [st for st in states if st and st[0] > ready[0] and st[1:] == (0, 0, True)]
     st = next((st for st in newer if states.count(st) * 2 > len(states)), None)
-    synced = max((i for i, l in enumerate(node0) if "standby back in sync" in l), default=-1)
-    lines = [l for l in node0[synced + 1:] if l.startswith("witness: ")]
+    if not st or any(o and o != st and o[0] >= st[0] for o in states):
+        return None
+    synced = max((i for i, l in enumerate(node0) if "standby back in sync" in l), default=None)
+    lines = [l for l in node0[synced + 1:] if l.startswith("witness: ")] if synced is not None else []
     return st if lines and all(l == GRANTED for l in lines) else None
 
 
@@ -513,7 +517,9 @@ def c0_setup_invalid():
              "promoted": ([(4, 1, 1, True)] * 3, stall), "unavailable": ([None] * 3, stall),
              "not ready": ([d] * 3, [up, "witness: recorded NOT READY (the standby lost acknowledged records) at v=3"]),
              "grant then not ready": ([d] * 3, stall + ["witness: recorded NOT READY (a seed is asked for) at v=3"]),
-             "no line": ([d] * 3, [up])}
+             "no line": ([d] * 3, [up]), "grant without sync": ([d] * 3, [GRANTED]),
+             "newer promotion seen": ([d, d, (5, 1, 1, True)], stall),
+             "same version differs": ([d, d, (4, 0, 1, True)], stall)}
     res = {k: degraded_before_kill(ready, *v) for k, v in cases.items()}
     res["stall"] = degraded_before_kill(ready, [d, d, None], stall)
     res["pass"] = res.pop("stall") == d and not any(res.values())
