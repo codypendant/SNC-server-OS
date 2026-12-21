@@ -103,8 +103,8 @@ def main():
                     p.wait()
             auth.stop()
         r = subprocess.run([BENCH, *RUN, "--data-dir", f"{work}/p"], capture_output=True, text=True, timeout=60)
-        assert r.returncode != 0 and "load:" not in r.stdout, r.stdout + r.stderr
-        print("pair: minted from the named authority, the standby linked; a lone run on its directory refused:", r.stderr.strip().splitlines()[-1])
+        assert r.returncode != 0 and "not the one this directory took blocks from" in r.stderr, r.stdout + r.stderr
+        print("pair: minted from the named authority, the standby linked; a lone run on its directory refused")
         print("test_snc_bench_cli: ok")
     finally:
         shutil.rmtree(work, ignore_errors=True)
