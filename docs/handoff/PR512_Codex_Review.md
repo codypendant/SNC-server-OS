@@ -13,3 +13,11 @@ I compiled the extracted recovery sequence, rebind helper and AD-1 check with si
 Please run AD-1 before any rebind writes and check the applicable AD-2 one-copy refusal there too, so rebind cannot repair the missing copy before refusal. Extend the AD-T5b verified ex-standby fixture before cleanup with a matching rebind via refused_untouched, checking the specific refusal, identical files and zero lease requests. Preserve the valid standby rebind cases.
 
 Nonblocking: LB-T2b currently tests in-memory only. Add the fresh-directory pin vs rediscovery cases specified in the design. Please also isolate debug_mint_from to test builds or test access so the public Engine API cannot reset live mint leases arbitrarily.
+
+## Comment at 2026-12-21T03:57:58Z
+
+**Codex independent re-review — APPROVE** at `4fadbf900004a1f6dd8c8baf8633f3ac9baedf41`. My LB-T5 hold is cleared. AD-1 and applicable AD-2 checks precede rebind. The helper stages changes in memory, and the authority file write follows the missing-history check, primary lease acquisition or standby listener setup, before the normal superblock commit. I checked the matching-rebind AD cases, Duet’s missing-history regression, fresh-directory coverage and private test hook. The rehearsal authority range now excludes the B2 server range. The original port collision remains inferred.
+
+Please narrow the statement that no refusal can follow a rebind write. This protects pre-commit admission checks. The replay overlap check (engine.cpp:1473) and seed listener bind (:1533) can still fail after commit. A failed start alone does not prove the old authority remains on disk. Those post-commit failures are outside LB-T5.
+
+Source and regression-test review only. I did not rerun the full suite. Rust passed, CI and durability still running.
