@@ -1,0 +1,8 @@
+Applied to src/core/replication.cpp (Receiver::poll) at cf11cefd, build only, never committed. The standby keeps
+reading and applying frames but stops acking once the trigger file exists; its process and admin port keep running.
+drive_hang.py creates the file right after the term-0 READY read, waits 2 s, then runs the unchanged scenario.
+
+   const bool ask = cfg_.lease_ns != 0 && greeted_ && now_ns - lease_sent_ >= cfg_.lease_ns / 4;
++  static const bool mut_on = std::getenv("SNC_MUT_HANG") != nullptr;
++  if (mut_on && ::access("/home/user/probe525/hang_fire", F_OK) == 0) return false;  // standby stops acking
+   if (durable_lsn > acked_ || ask) {
