@@ -707,8 +707,8 @@ int main(int argc, char** argv) {
       peer_admin_name = tls::split_name(admin);
       peer_seed_name = tls::split_name(peer_seed);
       std::string seed_host, seed_ip;
-      unsigned seed_port = 0;
-      if (!split || !ha::parse_hostport(admin, peer_admin_host, peer_admin_port) ||
+      unsigned seed_port = 0, standby_port = 0;
+      if (!split || !ha::parse_port(port, standby_port) || !ha::parse_hostport(admin, peer_admin_host, peer_admin_port) ||
           !ha::parse_hostport(peer_seed, seed_host, seed_port) ||
           !ha::resolve_ipv4_text(seed_host, seed_ip) ||
           (!peer_admin_name.empty() && !tls::valid_name(peer_admin_name)) ||
@@ -716,7 +716,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--rejoin takes STANDBY_PORT,[NAME@]PEER_HOST:ADMIN,[NAME@]PEER_HOST:SEED\n");
         return 2;
       }
-      rejoin_port = static_cast<u16>(std::atoi(port.c_str()));
+      rejoin_port = static_cast<u16>(standby_port);
     }
     else if (k == "--checkpoint-s") checkpoint_s = std::atof(val());
     else if (k == "--catchup-mib-s") cfg.replica_catchup_bytes_per_s = static_cast<u64>(std::atof(val()) * (1 << 20));
