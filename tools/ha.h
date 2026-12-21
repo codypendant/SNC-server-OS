@@ -90,12 +90,21 @@ inline std::string verb_of(const std::string& line) {
   return v;
 }
 
+// A port of 1 to 65535 in decimal digits only.
+inline bool parse_port(const std::string& digits, unsigned& port) {
+  if (digits.empty() || digits.size() > 5 || digits.find_first_not_of("0123456789") != std::string::npos) return false;
+  const unsigned long n = std::stoul(digits);
+  if (n == 0 || n > 65535) return false;
+  port = static_cast<unsigned>(n);
+  return true;
+}
+
+// HOST:PORT with a nonempty host.
 inline bool parse_hostport(const std::string& v, std::string& host, unsigned& port) {
-  auto colon = v.rfind(':');
-  if (colon == std::string::npos) return false;
+  const auto colon = v.rfind(':');
+  if (colon == std::string::npos || colon == 0 || !parse_port(v.substr(colon + 1), port)) return false;
   host = v.substr(0, colon);
-  port = static_cast<unsigned>(std::atoi(v.c_str() + colon + 1));
-  return port != 0;
+  return true;
 }
 
 // Listeners bind one IPv4 address that the caller names (docs/LISTENER_EXPOSURE.md):

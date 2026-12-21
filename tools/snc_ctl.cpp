@@ -424,7 +424,7 @@ int main(int argc, char** argv) {
     const auto at = e.find('@');
     PlacementNode n;
     unsigned port = 0;
-    if (at == std::string::npos || !ha::parse_hostport(e.substr(at + 1), n.host, port) || port > 65535) {
+    if (at == std::string::npos || !ha::parse_hostport(e.substr(at + 1), n.host, port)) {
       std::fprintf(stderr, "snc_ctl: bad node '%s' (ID@HOST:ADMIN)\n", e.c_str());
       return 2;
     }
