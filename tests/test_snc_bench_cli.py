@@ -47,7 +47,14 @@ def main():
                 ("ID not hex", ["--lease-authority", "xyz"], "authority's ID"),
                 ("ID with trailing junk and a source",
                  ["--leases", f"127.0.0.1:{fake}", "--lease-authority", "1z"], "authority's ID"),
-                ("ID too long", ["--lease-authority", "1" * 17], "authority's ID")] + [
+                ("ID too long", ["--lease-authority", "1" * 17], "authority's ID"),
+                ("pair with an empty host", ["--replica-of", f":{repl}"], "HOST:PORT"),
+                ("pair with no port", ["--replica-of", "127.0.0.1"], "HOST:PORT"),
+                ("pair with port 0", ["--replica-of", "127.0.0.1:0"], "HOST:PORT"),
+                ("pair with port 65536", ["--replica-of", "127.0.0.1:65536"], "HOST:PORT"),
+                ("pair with an empty host, named authority",
+                 ["--replica-of", f":{repl}", "--leases", f"127.0.0.1:{fake}", "--lease-authority", "1"],
+                 "HOST:PORT")] + [
                 (w, e, "go together") for w, e in [("pair naming none", pair),
                             ("pair with an ID only", pair + ["--lease-authority", "1"]),
                             ("pair with a source only", pair + ["--leases", f"127.0.0.1:{fake}"]),
@@ -59,7 +66,7 @@ def main():
         stop.set()
         lst.close()
         assert not asked, f"{len(asked)} lease requests"
-        print("refusals: 4 bad IDs and 5 incomplete lease sources exit 2, no directory, no lease request")
+        print("refusals: 4 bad IDs, 5 bad replica addresses and 5 incomplete lease sources exit 2, no directory, no lease request")
 
         for _ in range(2):
             r = subprocess.run([BENCH, *RUN, "--data-dir", f"{work}/lone"], capture_output=True, text=True,

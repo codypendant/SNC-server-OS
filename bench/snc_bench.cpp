@@ -290,10 +290,16 @@ Args parse(int argc, char** argv) {
     else if (k == "--no-prefetch") a.prefetch = false;
     else if (k == "--no-batch") a.batch = false;
     else if (k == "--replica-of") {
-      std::string v = val();
-      auto colon = v.rfind(':');
+      const std::string v = val();
+      const auto colon = v.rfind(':');
+      const std::string port = colon == std::string::npos ? "" : v.substr(colon + 1);
+      if (colon == 0 || port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != std::string::npos ||
+          std::stoul(port) == 0 || std::stoul(port) > 65535) {
+        std::fprintf(stderr, "--replica-of takes HOST:PORT\n");
+        std::exit(2);
+      }
       a.replica_host = v.substr(0, colon);
-      a.replica_port = static_cast<u16>(std::atoi(v.c_str() + colon + 1));
+      a.replica_port = static_cast<u16>(std::stoul(port));
     }
     else if (k == "--async-replica") a.replica_sync = false;
     else if (k == "--leases") {
