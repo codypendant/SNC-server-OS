@@ -1,0 +1,14 @@
+Applied to tools/snc_server.cpp at 1287d680 (engine code identical to main da07092a), build only, never committed.
+A primary that wrongly records NOT READY ("the standby lost acknowledged records") once, while its standby runs
+normally, and never READY again at term 0. Fired by drive_mut.py, which creates the trigger file right after the
+term-0 READY read and then waits 2 s before the scenario's kill (no stall).
+
+-        const bool regressed = st.regressed > 0 && !not_ready_on_record.load();
++        static bool mut_fired = false;
++        const bool mut_spurious = !mut_fired && std::getenv("SNC_MUT_SPURIOUS") && eng.term() == 0 &&
++                                  ::access("/home/user/probe525/mut_fire", F_OK) == 0;
++        if (mut_spurious) mut_fired = true;
++        const bool regressed = (st.regressed > 0 || mut_spurious) && !not_ready_on_record.load();
+...
+-        const bool can_ready = owe_synced && !granted && ready_base != 0;
++        const bool can_ready = owe_synced && !granted && ready_base != 0 && !mut_fired;
