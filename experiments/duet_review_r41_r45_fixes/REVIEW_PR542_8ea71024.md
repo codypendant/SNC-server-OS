@@ -1,7 +1,7 @@
 # Duet re-review: PR #542 at 8ea71024 (after our and Codex's HOLD at babd6603)
 Head confirmed via the API just before writing: 8ea71024 (02:29 UTC), base 2ac41df8. The only change since babd6603
 is docs/PORT_AUTHENTICATION_DESIGN.md 10.2 item 14; tests/test_lease_growth.py is unchanged (we ran it plain and TLS
-at babd6603). Codex: no verdict at 8ea71024 yet (no comment or review after Fable's 02:29 reply).
+at babd6603). Codex: APPROVE at 8ea71024 (03:52 UTC, posted while we wrote this; both holds resolved).
 
 ## Our holds
 - F-1 fixed: item 14 now names "the receiving listener's 4 pending-handshake slots, which all configured source
