@@ -1239,6 +1239,11 @@ Engine::Config standby_of(const std::string& d, bool init, u16 port, u64 named) 
 }
 // p: a primary on B whose standby (in sb) connected; both record B. Returns
 // the IDs of `creates` acknowledged creates.
+u64 live_objects(Engine& e) {
+  u64 n = 0;
+  for (u32 x = 0; x < kSlots; ++x) n += e.slot_report(static_cast<u16>(x)).live_count;
+  return n;
+}
 std::set<ObjectID> primary_met_standby(const std::string& p, const std::string& sb, int creates = 0) {
   const u16 port = free_ports(30000, 34000, kShards);
   Primary b = start_primary(p, true, kOtherId, port, 0, creates, true);
@@ -1249,6 +1254,9 @@ std::set<ObjectID> primary_met_standby(const std::string& p, const std::string& 
   s.start();
   CHECK(wait_verified(sb));
   CHECK(wait_verified(p));
+  // Verified is the handshake only: wait for the records too.
+  for (int k = 0; k < 300 && live_objects(s) < static_cast<u64>(creates); ++k) ::usleep(20000);
+  CHECK_EQ(live_objects(s), static_cast<u64>(creates));
   end(b, true);
   s.stop();
   return acked;
