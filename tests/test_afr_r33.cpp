@@ -31,6 +31,7 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <csignal>
 #include <unistd.h>
 
 #include <algorithm>
@@ -1055,6 +1056,155 @@ void t23_stray_below_checkpoint() {
   std::printf("T23: a stray below the checkpoint is skipped with the segments it lies among\n");
 }
 
+// ---- AFR-D-02 slice 1: HeaderFirst and spare recovery (B.4) ----------------------
+
+u64 count_accounts(const std::string& dir, u16 shards = 1) {
+  auto [code, err] = in_child(dir, [&] {
+    Engine::Config c = config(dir, false);
+    c.runtime.n_shards = shards;
+    Engine eng(c);
+    eng.start();
+    unsigned long long k = 0;
+    for (u16 s = 0; s < shards; ++s) eng.for_each_object(s, [&](const ObjectHeader& h) { k += h.type_id == kTypeId; });
+    eng.stop();
+    std::fprintf(stderr, "accounts %llu\n", k);
+  });
+  const std::size_t at = err.rfind("accounts ");
+  if (code != 0 || at == std::string::npos) std::fprintf(stderr, "restart exit %d: %s\n", code, err.c_str());
+  CHECK_EQ(code, 0);
+  return std::strtoull(err.c_str() + at + 9, nullptr, 10);
+}
+
+// Acknowledged creates across several rollovers through spares, then a crash.
+std::string rolled_dir(const char* tag, u32 accounts, u16 shards = 1) {
+  const std::string dir = fresh_dir(tag);
+  auto [code, err] = in_child(dir, [&] {
+    Engine::Config c = config(dir, true);
+    c.runtime.n_shards = shards;
+    Engine eng(c);
+    eng.start();
+    make_accounts(eng, accounts);
+    CHECK(eng.stats(0).wal.spares_used >= 1);
+    std::_Exit(0);
+  });
+  if (code != 0) std::fprintf(stderr, "exit %d: %s\n", code, err.c_str());
+  CHECK_EQ(code, 0);
+  return dir;
+}
+
+std::vector<u8> file_bytes(const std::string& path) {
+  std::vector<u8> b;
+  std::FILE* f = std::fopen(path.c_str(), "rb");
+  CHECK(f != nullptr);
+  u8 buf[65536];
+  std::size_t k;
+  while ((k = std::fread(buf, 1, sizeof(buf), f)) > 0) b.insert(b.end(), buf, buf + k);
+  std::fclose(f);
+  return b;
+}
+
+void put_file(const std::string& path, const std::vector<u8>& b) {
+  std::FILE* f = std::fopen(path.c_str(), "wb");
+  CHECK(f != nullptr);
+  CHECK_EQ(std::fwrite(b.data(), 1, b.size(), f), b.size());
+  std::fclose(f);
+}
+
+// T24: a rename lost after the header and records landed (one fault): the
+// spare is adopted by its header and every acknowledged create comes back.
+void t24_lost_rename_adopted() {
+  const std::string dir = rolled_dir("t24", 6000);
+  const std::vector<u64> segs = list_segments(dir, 0);
+  CHECK(segs.size() >= 2);
+  CHECK_EQ(::rename(segment_path(dir, 0, segs.back()).c_str(), spare_path(dir, 0).c_str()), 0);
+  CHECK_EQ(count_accounts(dir), 6000u);
+  CHECK(list_segments(dir, 0).back() >= segs.back());
+  rm_rf(dir);
+  std::printf("T24: a spare whose rename was lost is adopted by its header; 6000 of 6000 creates back\n");
+}
+
+// T25: refusals of B.4. Each leaves every file as it was.
+void t25_spare_refusals() {
+  const std::string dir = rolled_dir("t25", 6000);
+  const std::vector<u64> segs = list_segments(dir, 0);
+  const std::string newest = segment_path(dir, 0, segs.back());
+  const std::vector<u8> seg = file_bytes(newest);
+  auto refuses = [&](const char* what) {
+    auto [code, err] = in_child(dir, [&] {
+      Engine eng(config(dir, false));
+      eng.start();
+    });
+    if (err.find(what) == std::string::npos) std::fprintf(stderr, "exit %d: %s\n", code, err.c_str());
+    CHECK_EQ(code, 128 + SIGABRT);
+    CHECK(err.find(std::string("snc storage: ") + what) != std::string::npos);
+    CHECK(list_segments(dir, 0) == segs);
+    CHECK(file_bytes(newest) == seg);
+  };
+  // A spare taken for a name that exists: a lost unlink or a misdirected write.
+  put_file(spare_path(dir, 0), seg);
+  refuses("adopt WAL spare failed: ");
+  CHECK(file_bytes(spare_path(dir, 0)) == seg);
+  // Records behind a zero header.
+  std::vector<u8> b = seg;
+  std::fill(b.begin(), b.begin() + kBlock, 0);
+  put_file(spare_path(dir, 0), b);
+  refuses("WAL spare holds records but no valid header: ");
+  // A valid header for another stream.
+  b = seg;
+  FileHeader h{};
+  std::memcpy(&h, b.data(), sizeof(h));
+  h.stream = 1;
+  h.crc32c = 0;
+  h.crc32c = crc32c(&h, sizeof(h));
+  std::memcpy(b.data(), &h, sizeof(h));
+  put_file(spare_path(dir, 0), b);
+  refuses("WAL spare has a header for another stream, space or format: ");
+  CHECK_EQ(::unlink(spare_path(dir, 0).c_str()), 0);
+  CHECK_EQ(count_accounts(dir), 6000u);
+  rm_rf(dir);
+  std::printf("T25: a spare naming an existing segment, records behind no header, another stream's header: refused, files untouched\n");
+}
+
+// T26: every stream's spare is judged before any is adopted, so a refusal
+// in one stream leaves a taken spare in another under its spare name.
+void t26_classify_before_adopt() {
+  const std::string dir = rolled_dir("t26", 6000, 2);
+  const std::vector<u64> segs = list_segments(dir, 0);
+  CHECK(list_streams(dir).size() == 2);
+  CHECK_EQ(::rename(segment_path(dir, 0, segs.back()).c_str(), spare_path(dir, 0).c_str()), 0);
+  std::vector<u8> b = file_bytes(spare_path(dir, 0));
+  std::fill(b.begin(), b.begin() + kBlock, 0);
+  put_file(spare_path(dir, 1), b);
+  auto [code, err] = in_child(dir, [&] {
+    Engine::Config c = config(dir, false);
+    c.runtime.n_shards = 2;
+    Engine eng(c);
+    eng.start();
+  });
+  CHECK_EQ(code, 128 + SIGABRT);
+  CHECK(err.find("snc storage: WAL spare holds records but no valid header: " + spare_path(dir, 1)) != std::string::npos);
+  CHECK(::access(spare_path(dir, 0).c_str(), F_OK) == 0);
+  CHECK(::access(segment_path(dir, 0, segs.back()).c_str(), F_OK) != 0);
+  CHECK_EQ(::unlink(spare_path(dir, 1).c_str()), 0);
+  CHECK_EQ(count_accounts(dir, 2), 6000u);
+  rm_rf(dir);
+  std::printf("T26: a refusal in stream 1 leaves stream 0's taken spare unadopted\n");
+}
+
+// T27: spares that were never taken (all zero, or a header torn by a crash
+// during the take, with no records) start normally.
+void t27_untaken_spares() {
+  const std::string dir = rolled_dir("t27", 3000);
+  std::vector<u8> b(1u << 20, 0);
+  put_file(spare_path(dir, 0), b);
+  CHECK_EQ(count_accounts(dir), 3000u);
+  for (std::size_t i = 0; i < 512; ++i) b[i] = static_cast<u8>(i * 37 + 1);
+  put_file(spare_path(dir, 0), b);
+  CHECK_EQ(count_accounts(dir), 3000u);
+  rm_rf(dir);
+  std::printf("T27: an all-zero spare and one with a torn header and no records start normally\n");
+}
+
 int main() {
   register_type();
   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
@@ -1082,6 +1232,10 @@ int main() {
   t21_cancel_in_read();
   t22_canonical_stray_reclaim();
   t23_stray_below_checkpoint();
+  t24_lost_rename_adopted();
+  t25_spare_refusals();
+  t26_classify_before_adopt();
+  t27_untaken_spares();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }

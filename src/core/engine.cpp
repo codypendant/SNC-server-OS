@@ -1310,7 +1310,11 @@ void Engine::recover() {
   running_ = true;
 
   std::vector<u16> streams = list_streams(dir);
-  for (u16 s : streams) adopt_spare(dir, s, uuid_);
+  std::vector<u64> taken(streams.size());
+  for (std::size_t i = 0; i < streams.size(); ++i) taken[i] = spare_taken_for(dir, streams[i], uuid_);
+  for (std::size_t i = 0; i < streams.size(); ++i) {
+    if (taken[i] != 0) adopt_spare(dir, streams[i], taken[i]);
+  }
   std::vector<u64> next_lsn(n, 1);
   std::vector<u32> tail_crc(n, 0);  // crc of each stream's last record, for replication
   std::vector<u64> top_hole;  // per stream: the highest LSN of a group recovery dropped
