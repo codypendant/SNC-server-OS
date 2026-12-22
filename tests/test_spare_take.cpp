@@ -67,7 +67,8 @@ int main() {
   {
     SegmentPreparer p(dir, 2, 1u << 20, false);
     bool direct = false;
-    while (!g_held.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    for (int i = 0; i < 10000 && !g_held.load(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(g_held.load());
     CHECK(p.take(0, &direct) < 0);
     p.request(0);
     g_release = true;
@@ -80,6 +81,11 @@ int main() {
     const int fd1 = take_ready(p, 1);
     p.request(1);
     wait_for(g_prepared[1], 2);
+    // Once more: a pass that began after fd0 was taken has now visited stream 0.
+    const int fd1b = take_ready(p, 1);
+    p.request(1);
+    wait_for(g_prepared[1], 3);
+    ::close(fd1b);
     CHECK_EQ(g_prepared[0].load(), 1);
     struct stat st{};
     CHECK_EQ(::stat(spare_path(dir, 0).c_str(), &st), 0);
