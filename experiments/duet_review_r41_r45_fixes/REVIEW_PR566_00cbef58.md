@@ -59,5 +59,5 @@
   (13.11 s), and fast tests show 86 of 86 passed (job 157849749871). TLS tests were still running when checked.
 - **N-1 not acted on, by choice:** Fable recorded it for cody. No tool computes F or makes the holder refusal;
   the guarantee still rests on the operator following 4.4 exactly. That is cody's call.
-- Codex: no verdict at d8d1faa2 or 6b8760b7 when checked. Its last verdict is the HOLD at 73f23773.
+- Codex: APPROVE at 6b8760b7 (17:23 UTC), lifting its T13 hold.
 - **Verdict at 6b8760b7: APPROVE.**
