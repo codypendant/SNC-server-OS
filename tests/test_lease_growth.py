@@ -34,7 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_async_failover as af  # noqa: E402
 import test_fail_closed as fc  # noqa: E402
 from witness_state import authority_id, first_start  # noqa: E402
-from ports import free_ports  # noqa: E402
+from ports import ASK_FROM, free_ports  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 ONLY = sys.argv[2:]
@@ -43,7 +43,7 @@ ONLY = sys.argv[2:]
 def ha(whost, wit):
     """The witness's learned ha/0 decision, (uuid, term, degraded, primary). A refused or silent witness, or a
     malformed reply, fails the test: it is no evidence."""
-    with socket.create_connection((whost, wit), 2) as c:
+    with socket.create_connection((whost, wit), 2, ASK_FROM) as c:
         c.settimeout(2)
         c.sendall(b"READ ha/0\n")
         f = c.makefile().readline().split()

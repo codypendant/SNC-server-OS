@@ -522,6 +522,18 @@ the second is larger records per write. Both are measured changes of their own, 
 12. **Traffic analysis**: sizes and timing of records still show load and roughly which operations run.
 13. **Replay of whole requests** by a legitimate client is not an attack TLS addresses; dedup (sessions) handles
     retries. TLS does stop an on-path party from replaying records within or across connections (0-RTT off).
+14. **An operator tool on a member's or witness's host shares the receiving listener's 4 pending-handshake slots**,
+    which all configured source addresses share (5.4; the 4-per-source cap applies only to unknown addresses). If
+    the receiving node's handshake thread falls behind, for example on an overloaded host during a failover, a
+    one-shot TLS admin ask from that host can be closed with no reply. No reply can also mean the request was sent
+    and its outcome is unknown. Retry reads and explicitly retry-safe operations; for any other command (a move,
+    an abort), check the resulting state before deciding whether to retry. Dialing from an unconfigured address
+    avoids the contention but cannot settle an earlier unknown outcome. Measured (2026-12-21, ci-flakes OPEN_ITEMS,
+    PRs 536 and 539): 0 of about 7,800 such asks were lost in real failovers at up to 4 CPU burners on 4 CPUs;
+    losses appeared only at about 10x CPU oversubscription. No separate operator slots (coordinator decision). A
+    client-side redial is not offered: in TLS 1.3 the client often completes its handshake before the server has
+    read its Finished, so a client cannot tell "closed during the handshake" from "closed after the request was
+    sent".
 
 ## 11. Out of scope
 
