@@ -441,7 +441,9 @@ channel and `snc_ctl`'s witness verbs from the start.
   `libssl.a`, `libcrypto.a` and `bin/openssl` against the hashes recorded when they were built and the pinned version
   string; bump the pin when it fails; each binary prints the linked library and its providers (`snc_server --versions`, the startup
   log), and `bench/manifest.sh` records it; a fix counts only after a rebuild and restart. A move to 4.x is its own
-  evaluated change.
+  evaluated change. An advisory can precede its fixed release by weeks (2026-12-22: CVE-2026-120664 and
+  CVE-2026-95690, fixed in 3.5.11, scheduled 2027-01-26): only cody can approve listing such an ID in `WAIVED`, with a
+  reason it does not reach SNC and an expiry, after which it fails again; the bump to the fixed release removes it.
 - **Rust lane (later, when the Rust engine gets networking): `rustls`**, pure Rust, TLS 1.3, client authentication
   supported (EXT: rustls features page). Not added now; the Rust engine has no network auth today and Rust work is
   stopped.
