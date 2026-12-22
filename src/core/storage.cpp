@@ -1038,9 +1038,18 @@ SegmentPreparer::~SegmentPreparer() {
   }
 }
 
+namespace {
+void (*g_spare_prepared_hook)(u16) = nullptr;
+}
+
+void debug_on_spare_prepared(void (*fn)(u16 stream)) { g_spare_prepared_hook = fn; }
+
 int SegmentPreparer::take(u16 stream, bool* direct) {
   Slot& sl = slots_[stream];
-  int fd = sl.fd.exchange(-1, std::memory_order_acquire);
+  // A request made while this spare was being prepared must not outlive the
+  // take, or the preparer would replace spare.tmp before the shard renames it.
+  sl.wanted.store(false);
+  int fd = sl.fd.exchange(-1);
   if (fd >= 0) *direct = sl.direct.load(std::memory_order_relaxed);
   return fd;
 }
@@ -1058,7 +1067,7 @@ void SegmentPreparer::run() {
     bool did = false;
     for (u16 s = 0; s < n_ && !stop_; ++s) {
       Slot& sl = slots_[s];
-      if (sl.wanted.load() && sl.fd.load(std::memory_order_acquire) < 0) {
+      if (sl.fd.load() < 0 && sl.wanted.load()) {
         lk.unlock();
         prepare(s);
         lk.lock();
@@ -1092,7 +1101,8 @@ void SegmentPreparer::prepare(u16 stream) {
   fsync_dir(stream_dir(dir_, stream));
   sl.direct.store(direct, std::memory_order_relaxed);
   sl.wanted.store(false);
-  sl.fd.store(fd, std::memory_order_release);
+  if (g_spare_prepared_hook) g_spare_prepared_hook(stream);
+  sl.fd.store(fd);
 }
 
 bool adopt_spare(const std::string& d, u16 stream, const Uuid& uuid) {
