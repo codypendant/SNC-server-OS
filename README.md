@@ -13,7 +13,7 @@ checked against this prototype by differential testing, not translated from
 it. Performance advantages are treated as hypotheses until measured against
 competent alternatives.
 
-## Status (11 December 2026)
+## Status
 
 **What the prototype does** (details and deviations in [docs/STATUS.md](docs/STATUS.md)):
 

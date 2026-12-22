@@ -3,6 +3,7 @@
 Status: **ACCEPTED by owner decision 2026-12-20** (RF-1 yes, RF-2 yes, RF-3 no for now, RF-4 build authorized;
 `docs/handoff/REFOUND_RF1_RF4_Owner_Decision.md`). Built in three slices, merged 2026-12-20: PRs 488 (`c9475a4`),
 490 (`7a938b9`) and 495 (`b5b2aec`). (Until then this line read "Not built yet".)
+Contract status is unchanged by those merges; see the witness-restore row in `docs/SNC_GUARANTEES.md` (owner decision RF-1).
 Build (RF-4), one slice per PR: (1) `snc_ctl witness-state` and `refound-state` (4.1, 4.3), tests T1 (witness side),
 T2, T6-T10, T15 in `tests/test_refound_state.py`; (2) in-memory block bounds in `STATUS` and `snc_ctl high-water`;
 (3) `--rebind-authority` (tests T5, T11, T12, T16 in `test_lease_authority rebind`; steps 1-7 with a real

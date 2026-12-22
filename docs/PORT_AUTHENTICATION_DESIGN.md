@@ -2,7 +2,7 @@
 
 Status: **ACCEPTED, revision 6.** cody said yes on 2026-12-15 22:30 UTC to PA-1..PA-6 as recommended (section 15),
 with one-year leaf certificates, and to the OpenSSL policy of section 8; slice S1 is authorized (merged, PR #332).
-cody said yes to S2 on 2026-12-16 11:58 UTC; merged as #344 (section 18). cody said yes to S3 on 2026-12-16 20:38 UTC (section 19, in review).
+cody said yes to S2 on 2026-12-16 11:58 UTC; merged as #344 (section 18). cody said yes to S3 on 2026-12-16 20:38 UTC (section 19); merged as #357 (`3b83346`, 2026-12-17).
 
 Answers decision **AFR-D-07** (trust model, `docs/SNC_GUARANTEES.md` section 12) for the C++ reference and the
 Rust lane, and is the mechanism behind guarantees AFR-G-40, G-41, G-63 and G-64. Ruling AFR-R-21 depends on it.
