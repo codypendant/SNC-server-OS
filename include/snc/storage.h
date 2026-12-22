@@ -128,9 +128,12 @@ struct StreamScan {
 // at its first invalid record (torn tail). Records of an atomic group
 // (kRecGroupNext) are delivered only once the group's last record is read;
 // a group cut off by a torn tail is dropped whole. Aborts if a later segment does not
-// continue the LSN sequence (corruption, spec C4).
+// continue the LSN sequence (corruption, spec C4), or if a flush frame past
+// the end shows acknowledged records missing (AFR-D-02). synced = false
+// (wal_sync=none, development only) skips that rule: unsynced flushes reach
+// the device in any order.
 StreamScan scan_stream(const std::string& data_dir, u16 stream, u64 from_lsn, const Uuid& uuid,
-                       const RecordFn& fn);
+                       const RecordFn& fn, bool synced = true);
 
 // Delivers the raw bytes (header + payload) of every record with
 // from_lsn <= lsn < to_lsn, in order, for replication catch-up while the
@@ -337,6 +340,7 @@ class WalStream {
   int fd_ = -1;
   bool direct_ = false;
   u64 seg_off_ = 0;      // next write offset in the current segment
+  u64 nonce_ = 0;        // the current segment's, in its header and every frame
   u64 next_lsn_;
   u64 durable_lsn_;
 

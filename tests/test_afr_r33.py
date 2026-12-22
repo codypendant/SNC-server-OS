@@ -68,21 +68,24 @@ def records(d):
                 continue
             if crc32c(b[off + 4:off + total]) != crc:
                 break
-            out.append((seg, off, lsn, flags))
+            if _t != 6:  # flush frames take no LSN (AFR-D-02)
+                out.append((seg, off, lsn, flags))
             off += total
     return out
 
 
 def tear_closing_record(d):
     """Zeroes from the first sector boundary inside the last group's closing
-    record to the end of its 4 KiB block; returns the group's first LSN."""
+    record (or from inside it, if it lies in one sector) to the end of its
+    4 KiB block; returns the group's first LSN."""
     recs = records(d)
     i = max(k for k, r in enumerate(recs) if r[3] & GROUP_NEXT)
     seg, s2, _, _ = recs[i + 1]
     b = bytearray(open(seg, "rb").read())
     total, = struct.unpack_from("<I", b, s2 + 4)
     cut = s2 if s2 % 512 == 0 else (s2 // 512 + 1) * 512
-    assert cut < s2 + total, "closing record shares a sector with the first"
+    if cut >= s2 + total:
+        cut = s2 + 8  # the flush's opening frame moved the record inside one sector
     end = (s2 // 4096 + 1) * 4096
     b[cut:end] = bytes(end - cut)
     open(seg, "wb").write(bytes(b))
@@ -344,7 +347,7 @@ def t11():
         args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
         a, b, c = (fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2] for _ in range(3))
         # Intended layout: one batch on P's stalled shard, one flush, one frame, so the group follows the deposit
-        # in S's WAL block and its closing record starts on a sector boundary (tear_closing_record checks it).
+        # in S's WAL block (tear_closing_record cuts its closing record).
         assert af.ask(p_adm, "DEBUG STALL 0 1000", 3) == "OK"
         fc.wait(lambda: int(kv(p_adm, "HEALTH").get("stall_ms", "0")) > 0, "T11: P's shard stalled")
         st = pipelined(p_cli, [(1, fc.OP_DEPOSIT, c, struct.pack("<qQ", 1, 1)),

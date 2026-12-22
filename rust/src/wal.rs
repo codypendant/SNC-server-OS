@@ -1,4 +1,4 @@
-//! The persistent format boundary: WAL v1 bytes (spec section 12, C++ include/snc/wal_format.h),
+//! The persistent format boundary: WAL bytes, format 2 (spec section 12, C++ include/snc/wal_format.h),
 //! the segment writer, and the stream scan. The open durability contract (D-02, D-06, R-23,
 //! O-FLOOR) would change what lives here and nothing above it.
 
@@ -12,10 +12,11 @@ use crate::id::{ObjectId, le64};
 use crate::shard::OpenError;
 
 pub const BLOCK: usize = 4096;
-pub const FORMAT: u16 = 1;
+pub const FORMAT: u16 = 2;
 const MAGIC: &[u8; 8] = b"SNCWAL01";
 const FILE_HEADER: usize = 48;
 pub const RECORD_HEADER: usize = 56;
+const FRAME: usize = 72;
 pub const MAX_PAYLOAD: usize = 1 << 20;
 /// Most bytes one flush writes before its sync. Recovery uses it as the torn-tail window (C4).
 pub const MAX_FLUSH: usize = 2 << 20;
@@ -198,6 +199,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
                     expected += 1;
                     off += len;
                 }
+                _ if is_frame(&buf[off..]) => off += FRAME,
                 _ => {
                     let block_end = (off / BLOCK + 1) * BLOCK;
                     let rest = &buf[off..block_end.min(buf.len())];
@@ -220,6 +222,15 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
         }
     }
     Ok(ScanEnd { next_lsn: expected, torn_tails })
+}
+
+/// A flush frame of the C++ writer (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.1): skipped, it takes no LSN.
+fn is_frame(b: &[u8]) -> bool {
+    b.len() >= FRAME
+        && u32_at(b, 4) as usize == FRAME
+        && u16_at(b, 16) == 6
+        && u32_at(b, 52) == 16
+        && crc32c(&b[4..FRAME]) == u32_at(b, 0)
 }
 
 fn valid_record_after(buf: &[u8], from: usize) -> Option<usize> {

@@ -58,4 +58,22 @@ u32 check_record(const u8* p, std::size_t avail) {
   return h.total_len;
 }
 
+void encode_frame(u8* dst, const Frame& f) {
+  const u64 payload[2] = {f.last_lsn, f.nonce};
+  encode_record(dst, RecType::FRAME, f.first_lsn, 0, ObjectID{}, 0, 0, reinterpret_cast<const u8*>(payload),
+                sizeof(payload));
+}
+
+u32 check_frame(const u8* p, std::size_t avail, Frame* out) {
+  if (avail < kFrameSize) return 0;
+  WalRecord h;
+  std::memcpy(&h, p, sizeof(h));
+  if (h.total_len != kFrameSize || h.payload_len != 16 || h.rec_type != static_cast<u16>(RecType::FRAME)) return 0;
+  if (crc32c(p + 4, kFrameSize - 4) != h.crc32c) return 0;
+  out->first_lsn = h.lsn;
+  std::memcpy(&out->last_lsn, p + sizeof(h), 8);
+  std::memcpy(&out->nonce, p + sizeof(h) + 8, 8);
+  return kFrameSize;
+}
+
 }  // namespace snc

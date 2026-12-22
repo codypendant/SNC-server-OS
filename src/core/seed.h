@@ -19,7 +19,7 @@ namespace snc {
 // Wire format, little-endian, one TCP connection per seed:
 //   standby -> primary: SeedRequest
 //   primary -> standby: SeedHeader, then per file SeedFile + name + bytes
-inline constexpr char kSeedMagic[8] = {'S', 'N', 'C', 'S', 'E', 'E', 'D', '3'};
+inline constexpr char kSeedMagic[8] = {'S', 'N', 'C', 'S', 'E', 'E', 'D', '4'};
 struct SeedRequest {
   char magic[8];
   u8 space_uuid[16];  // all zero: any space (a new standby)
@@ -39,7 +39,7 @@ struct SeedHeader {
   u8 history[16];     // and on its history (AFR-R-33)
   u64 lease_authority;  // the authority the primary names; status 4: not the standby's
 };
-static_assert(sizeof(SeedRequest) == 32 && sizeof(SeedHeader) == 80, "SNCSEED3 wire sizes");
+static_assert(sizeof(SeedRequest) == 32 && sizeof(SeedHeader) == 80, "SNCSEED4 wire sizes");
 struct SeedFile {
   u32 name_len;       // relative to the checkpoint's directory
   u32 pad;

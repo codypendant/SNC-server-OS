@@ -26,7 +26,7 @@ namespace snc::repl {
 // Frames, little-endian, on one TCP connection per shard.
 //   primary -> standby: Hello, then Records frames.
 //   standby -> primary: HelloAck, then Ack frames.
-inline constexpr char kMagic[8] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '3'};
+inline constexpr char kMagic[8] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '4'};
 struct Hello {
   char magic[8];
   u8 space_uuid[16];
@@ -44,7 +44,7 @@ struct HelloAck {
   u64 next_lsn;     // first LSN the standby does not have
   u64 lease_authority;  // the authority the standby names: a primary refuses another
 };
-static_assert(sizeof(Hello) == 64 && sizeof(HelloAck) == 32, "SNCREPL3 wire sizes");
+static_assert(sizeof(Hello) == 64 && sizeof(HelloAck) == 32, "SNCREPL4 wire sizes");
 struct RecordsHeader {
   u32 len;          // bytes of records that follow
   u32 kind;         // kFrameRecords, or kFrameLease (len 0, first_lsn = echoed lease_ts)
