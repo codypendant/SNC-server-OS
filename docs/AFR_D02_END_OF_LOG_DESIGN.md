@@ -1,9 +1,15 @@
-# AFR-D-02: end-of-log rule that never loses an acknowledged write silently (design, ACCEPTED)
+# AFR-D-02: end-of-log rule that never loses an acknowledged write silently (design; owner decisions per item below)
 
-Status: **ACCEPTED by the owner, 2026-12-22** (D02-1 to D02-6, all as recommended in section 9), recorded in
-[handoff/AFR_D02_Owner_Decision.md](handoff/AFR_D02_Owner_Decision.md). Build of D02-1, D02-4 and D02-6 is
-authorized there; D02-2 and D02-3 stay direction and process. Merged first as PROPOSED in PR #553 after Codex and Duet
-approved `ba1f4f3a`.
+Status: owner decisions of 2026-12-22, per item (recorded in
+[handoff/AFR_D02_Owner_Decision.md](handoff/AFR_D02_Owner_Decision.md)):
+- **D02-1, D02-4, D02-6: ACCEPTED, build authorized** (frames, end-of-log rule, HeaderFirst, format 2, four-slot
+  superblock, R-32, AFR-R-50 fix).
+- **D02-2: ACCEPTED as a direction only.** Nothing is built until a separate design closes its four open cases (5.3)
+  and cody approves it.
+- **D02-3: ACCEPTED as the three-gate process.** No candidate is chosen; no harness and no R640 run are authorized.
+- **D02-5: ACCEPTED.** K2 stays available; R-CHAIN is deferred.
+
+Merged first as PROPOSED in PR #553 after Codex and Duet approved `ba1f4f3a`.
 
 Authority: when cody asked "What's next?" (2026-12-22 06:27 UTC), the coordinator chose this step under its standing
 autonomy for docs and analysis. Codex answered the same question; cody relayed the reply as a screenshot. Codex agreed

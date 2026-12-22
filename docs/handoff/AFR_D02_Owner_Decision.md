@@ -13,10 +13,10 @@
 
 ## What the yes answered (the coordinator's reading, not cody's words)
 
-It answers the coordinator's project chat post of about 12:09 UTC. That post listed D02-1 to D02-6, each with a yes
-recommendation, and said that a yes to all six is the go to build items 1, 4 and 6 together as the format change in
-both engines. Every slice gets Codex and Duet at the exact head and cody's merge tap. Items 2 and 3 stay design and
-measurement and come back to cody. Any R640 run still needs cody's own go.
+It answers the coordinator's project chat post of about 12:09 UTC, which listed D02-1 to D02-6, each with a yes
+recommendation, and closed (verbatim): "If you say yes to all six, I'll take that as the go to build 1, 4 and 6
+together as the format change in both engines, with Codex and Duet on every slice and your merge tap. Items 2 and 3
+stay design and measurement, and they come back to you." Any R640 run still needs cody's own go.
 
 ## What is recorded
 
