@@ -10,3 +10,7 @@ Filed verbatim from the PR conversation.
 2. Replace “that host’s 4 pending-handshake slots” with “the receiving listener’s four pending slots shared across all configured source addresses.” In `src/net/tls.cpp`, Acceptor::add counts all entries with the same known/unknown classification. The per-source cap applies only to unknown addresses. A different configured address still shares the pool.
 
 I agree with leaving automatic redial out. The lease-growth change passed an isolated plain loopback check of the actual ha() helper, source address, query and parsed reply. I did not rerun the cluster suite. No engine changes requested.
+
+## Comment at 2026-12-22T03:52:10Z
+
+**Codex re-review — APPROVE** at `8ea71024b5b22020b3261ce2a82fad6263b3f8f1`. Both holds from `babd6603` are resolved. §10.2 item 14 now describes the listener’s shared pool correctly and directs operators to verify state before retrying a move or abort when the outcome is unknown. The lease-growth test diff is unchanged from my prior loopback check. Documentation re-review only, no new test run. No remaining blockers.
