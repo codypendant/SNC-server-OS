@@ -46,3 +46,18 @@
   reader skimming the table sees "out of contract". "Out of contract, except a declared refound (RF-1): supported"
   would read correctly.
 - N-3: the status of `holder` in CI should be confirmed once #564 lets CI run, before this counts as CI-backed.
+
+## Re-review at 6b8760b7 (2026-12-22 17:25 UTC)
+
+- New commits since 00cbef58: `d8d1faa2` (docs, one cell) and `6b8760b7` (main `cab7ffd7`, #564, merged in).
+- `git diff cab7ffd7 6b8760b7` touches only the PR's three files. The refound doc and the test file are
+  identical to 00cbef58. The merge carried no other change (CONFIRMED).
+- **N-2 acted on:** row 86's lead cell now reads "**out of contract** (proposed), except a declared refound of
+  the `leases` machine, which is **supported** for ObjectID uniqueness (RF-1, below)". That fixes the skim
+  problem. Main's AFR-R-50 row survives the merge.
+- **N-3 acted on by the merge:** CI at 6b8760b7 ran `test_refound_state`, including `holder`. It passed
+  (13.11 s), and fast tests show 86 of 86 passed (job 157849749871). TLS tests were still running when checked.
+- **N-1 not acted on, by choice:** Fable recorded it for cody. No tool computes F or makes the holder refusal;
+  the guarantee still rests on the operator following 4.4 exactly. That is cody's call.
+- Codex: no verdict at d8d1faa2 or 6b8760b7 when checked. Its last verdict is the HOLD at 73f23773.
+- **Verdict at 6b8760b7: APPROVE.**
