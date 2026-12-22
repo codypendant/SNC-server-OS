@@ -41,3 +41,16 @@
 
 - The refound and rebind tests were not run here. The claim that they exist comes from reading the code.
 - Whether RF-1's condition counts as met is an owner or lead decision, so it is labeled INFERRED.
+
+## Addendum: re-review at 220dff06 (head moved while this review was being pushed)
+
+- Codex posted HOLD on 2613a6ff at 12:09:30 UTC on the same sentence, independently of us. The new head is
+  `220dff0632f49697bea867b0606a9e438cb0333a`, one commit, which replaces the sentence with Codex's wording.
+- The diff from 2613a6ff touches only that line (CONFIRMED). The new text makes no claim either way about whether
+  RF-1's condition is met. It points to the register row (RF-1) and to the lost-evidence limit (RF-2). That fixes
+  F-1.
+- Wording check: "declared offline restore" matches the refound doc's own words ("a declared, offline procedure",
+  line 25). "Lost-evidence limit (RF-2)" matches RF-2 as the register states it (line 376). (CONFIRMED by grep.)
+- **Verdict at 220dff06: APPROVE.** Note, not a hold: the register row is still stale relative to the 12-20
+  merges. Someone should decide in its own PR whether RF-1's condition is met.
+- Codex has no verdict on 220dff06 yet, as of the time this was written.
