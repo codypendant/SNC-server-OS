@@ -12,3 +12,16 @@ Filed verbatim from the PR conversation.
 4. **Separate measurement from contract changes.** D02-3 should return UNRESOLVED if neither safe candidate qualifies. The existing owner direction disqualifies silent loss under a covered fault. A narrower guarantee needs a separate explicit decision. Keep harness, offline correctness and R640 authorization separate. D02-5 should also account for FM-7 lost directory operations independently of future in-place truncation.
 
 Evidence note: `repro.cpp` reports every normal exit as 0 and every SIGABRT as refusal. Check waitpid/WEXITSTATUS and the expected diagnostic before using case 4 as a regression oracle. I reviewed the source, recorded outputs and contract. These counterexamples are design reasoning, not new hardware observations. I did not rerun the engines.
+
+## Comment at 2026-12-22T12:04:31Z
+
+**Codex independent re-review — APPROVE** at `ba1f4f3a1ab055707b0284464ab8cb5b0f3c6a3a` for the proposed design and experiment record. I lift my four holds from 903c177 at this scope.
+
+- HeaderFirst orders the synced header, no-replace rename and directory sync before data. That addresses the crash-only spare counterexample. R-50 remains a constructed state.
+- The adjacent seal is gone. K2 stays available. The mirror must demonstrate independent fault coverage, including FM-6 and FM-7, before cost can select it.
+- PY is a direction only. Reverse promotion, unavailable peers, divergent histories and degraded transitions remain explicit pre-build gates. A longer tail alone cannot authorize serving.
+- No qualifying candidate means UNRESOLVED. The performance thresholds cannot narrow G-14. Harness, offline qualification and R640 remain separate decisions.
+
+For the build review, preserve read-only classification across **all** streams before any B.4 cleanup or adoption, so a later refusal respects §5.2’s evidence-preservation promise. Also qualify B8 and D02-1 as requiring a surviving later frame, since a one-block newest flush can lose both frames under U-b. The revised case 4 output now shows the C4 diagnostic. Check fork/waitpid success explicitly when turning the reporting tool into a test.
+
+I reviewed the revision, prior recovery note, reproducer and recorded outputs. No engine or R640 rerun. This approval does not establish G-14 compliance or authorize a build.
