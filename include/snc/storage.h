@@ -235,6 +235,10 @@ class SegmentPreparer {
   std::thread thread_;
 };
 
+// Tests only: the preparer calls fn on its thread after preparing a spare,
+// just before the shard can take it.
+void debug_on_spare_prepared(void (*fn)(u16 stream));
+
 // Path of a stream's spare segment.
 std::string spare_path(const std::string& data_dir, u16 stream);
 
