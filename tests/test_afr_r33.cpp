@@ -395,6 +395,11 @@ u64 tear_last_group(const std::string& path) {
   u64 first = 0, open = 0;
   while (off + sizeof(WalRecord) <= b.size()) {
     const u32 len = check_record(b.data() + off, b.size() - off);
+    Frame fr;
+    if (len == 0 && check_frame(b.data() + off, b.size() - off, &fr) != 0) {
+      off += kFrameSize;
+      continue;
+    }
     if (len == 0) {
       if (off % kBlock == 0) break;
       off = (off / kBlock + 1) * kBlock;
@@ -1166,6 +1171,12 @@ void t25_spare_refusals() {
   put_file(spare_path(dir, 0), b);
   refuses("WAL spare holds data but no valid header: ");
   CHECK(file_bytes(spare_path(dir, 0)) == b);
+  // One stray byte past the scanner's first MiB (Duet, #572).
+  b.assign(4u << 20, 0);
+  b[(3u << 20) + 123] = 1;
+  put_file(spare_path(dir, 0), b);
+  refuses("WAL spare holds data but no valid header: ");
+  CHECK(file_bytes(spare_path(dir, 0)) == b);
   // A valid header for another stream.
   b = seg;
   FileHeader h{};
@@ -1242,6 +1253,257 @@ void t27_untaken_spares() {
   std::printf("T27: an all-zero spare and one with a torn header and no records start normally\n");
 }
 
+// ---- AFR-D-02 slice 2: flush frames and the end-of-log rule -----------------------
+
+struct Flush {
+  std::size_t at;   // opening frame, block-aligned
+  std::size_t end;  // after the closing frame
+  Frame f;
+};
+
+std::vector<Flush> flushes_of(const std::vector<u8>& b) {
+  std::vector<Flush> out;
+  std::size_t off = kBlock;
+  while (off + kFrameSize <= b.size()) {
+    Frame f;
+    if (check_frame(b.data() + off, b.size() - off, &f) == 0) break;
+    std::size_t at = off + kFrameSize;
+    while (u32 len = check_record(b.data() + at, b.size() - at)) at += len;
+    Frame c;
+    CHECK(check_frame(b.data() + at, b.size() - at, &c) != 0 && c.first_lsn == f.first_lsn && c.last_lsn == f.last_lsn);
+    out.push_back({off, at + kFrameSize, f});
+    off = (at + kFrameSize + kBlock - 1) / kBlock * kBlock;
+  }
+  return out;
+}
+
+std::string one_segment_dir(const char* tag, u32 accounts) {
+  const std::string dir = fresh_dir(tag);
+  auto [code, err] = in_child(dir, [&] {
+    Engine eng(config(dir, true));
+    eng.start();
+    make_accounts(eng, accounts);
+    std::_Exit(0);
+  });
+  CHECK_EQ(code, 0);
+  return dir;
+}
+
+void refuses_missing(const std::string& dir, u64 lsn) {
+  auto [code, err] = in_child(dir, [&] {
+    Engine eng(config(dir, false));
+    eng.start();
+  });
+  const std::string want = "snc storage: acknowledged WAL records missing from LSN " + std::to_string(lsn) + " ";
+  if (err.find(want) == std::string::npos) std::fprintf(stderr, "exit %d: %s\n", code, err.c_str());
+  CHECK_EQ(code, 128 + SIGABRT);
+  CHECK(err.find(want) != std::string::npos);
+}
+
+// T28: damage to a middle flush, by CRC or by zeroing its whole block, and a
+// fault running from inside one flush into the opening of the newest: later
+// frames prove the records were acknowledged, so recovery refuses and
+// changes nothing.
+void t28_middle_damage_refused() {
+  const std::string dir = one_segment_dir("t28", 20);
+  const std::string seg = segment_path(dir, 0, list_segments(dir, 0).back());
+  const std::vector<u8> orig = file_bytes(seg);
+  const std::vector<Flush> fl = flushes_of(orig);
+  CHECK(fl.size() >= 20);
+  const Flush& m = fl[fl.size() / 2];
+  std::vector<u8> b = orig;
+  b[m.at + kFrameSize + sizeof(WalRecord) + 3] ^= 1;
+  put_file(seg, b);
+  refuses_missing(dir, m.f.first_lsn);
+  CHECK(file_bytes(seg) == b);
+  b = orig;
+  std::fill(b.begin() + m.at, b.begin() + m.at + kBlock, 0);
+  put_file(seg, b);
+  refuses_missing(dir, m.f.first_lsn);
+  // Only the newest flush's closing frame is left to see this one.
+  const Flush& p = fl[fl.size() - 2];
+  const Flush& n = fl.back();
+  b = orig;
+  std::fill(b.begin() + p.at + kFrameSize + 8, b.begin() + n.at + kFrameSize + 8, 0);
+  put_file(seg, b);
+  refuses_missing(dir, p.f.first_lsn);
+  // The walk reads the zeroed rest of one flush as padding and steps over the
+  // newest flush's opening frame before stopping at its torn record; that
+  // frame, the only one left past the end, still refuses (Codex, #577).
+  b = orig;
+  std::fill(b.begin() + p.at + kFrameSize, b.begin() + n.at, 0);
+  b[n.at + kFrameSize + 9] ^= 1;
+  std::fill(b.begin() + n.end - kFrameSize, b.begin() + n.end, 0);
+  put_file(seg, b);
+  refuses_missing(dir, p.f.first_lsn);
+  put_file(seg, orig);
+  CHECK_EQ(count_accounts(dir), 20u);
+  rm_rf(dir);
+  std::printf("T28: CRC damage, a zeroed middle flush and a fault across two flushes refuse; nothing changed\n");
+}
+
+// T29: later frames from another segment (another nonce), or frames whose
+// flush starts at or below the end (the flush in flight at a crash), do not
+// refuse: that tail is torn, as before.
+void t29_frames_that_do_not_refuse() {
+  const std::string dir = one_segment_dir("t29", 20);
+  const std::string seg = segment_path(dir, 0, list_segments(dir, 0).back());
+  const std::vector<u8> orig = file_bytes(seg);
+  const std::vector<Flush> fl = flushes_of(orig);
+  const Flush& m = fl[fl.size() / 2];
+  std::vector<u8> b = orig;
+  std::fill(b.begin() + m.at, b.begin() + m.at + kBlock, 0);
+  for (std::size_t i = fl.size() / 2 + 1; i < fl.size(); ++i) {
+    for (std::size_t at : {fl[i].at, fl[i].end - kFrameSize}) {
+      Frame f = fl[i].f;
+      ++f.nonce;
+      encode_frame(b.data() + at, f);
+    }
+  }
+  put_file(seg, b);
+  CHECK_EQ(count_accounts(dir), 20u - (fl.size() - fl.size() / 2));
+  rm_rf(dir);
+  // The newest flush torn after its opening frame: its frames start at e.
+  const std::string dir2 = one_segment_dir("t29b", 20);
+  const std::string seg2 = segment_path(dir2, 0, list_segments(dir2, 0).back());
+  b = file_bytes(seg2);
+  b[flushes_of(b).back().at + kFrameSize + 9] ^= 1;
+  put_file(seg2, b);
+  CHECK_EQ(count_accounts(dir2), 19u);
+  rm_rf(dir2);
+  std::printf("T29: frames of another nonce, and the newest flush torn after its frame, are a torn tail\n");
+}
+
+// T30, the stated residual (5.3, U-a/U-b): damage inside the newest
+// acknowledged flush, or a lost newest flush, leaves no later frame, so one
+// copy cannot tell it from a crash. Recorded here so a change to it is seen.
+void t30_newest_flush_residual() {
+  const std::string dir = one_segment_dir("t30", 20);
+  const std::string seg = segment_path(dir, 0, list_segments(dir, 0).back());
+  std::vector<u8> b = file_bytes(seg);
+  const Flush last = flushes_of(b).back();
+  std::fill(b.begin() + last.at, b.begin() + last.at + kBlock, 0);
+  put_file(seg, b);
+  CHECK_EQ(count_accounts(dir), 19u);
+  rm_rf(dir);
+  std::printf("T30: a lost newest flush is still accepted on one copy (residual U-b, design 5.3)\n");
+}
+
+// T31 (R-32): a format-1 superblock copy or WAL segment, valid in every
+// other respect, refuses the start by name instead of reading as absent.
+void t31_old_format_refused() {
+  const std::string dir = one_segment_dir("t31", 5);
+  const std::string seg = segment_path(dir, 0, list_segments(dir, 0).back());
+  std::vector<u8> b = file_bytes(seg);
+  const std::vector<u8> orig = b;
+  FileHeader h{};
+  std::memcpy(&h, b.data(), sizeof(h));
+  h.format = 1;
+  h.crc32c = 0;
+  h.crc32c = crc32c(&h, sizeof(h));
+  std::memcpy(b.data(), &h, sizeof(h));
+  put_file(seg, b);
+  auto [code, err] = in_child(dir, [&] {
+    Engine eng(config(dir, false));
+    eng.start();
+  });
+  CHECK_EQ(code, 128 + SIGABRT);
+  CHECK(err.find("snc storage: WAL segment has format 1, this build reads only 2: " + seg) != std::string::npos);
+  put_file(seg, orig);
+  for (const char* name : {"/superblock.a", "/superblock.b"}) {
+    const std::string path = dir + name;
+    if (::access(path.c_str(), F_OK) != 0) continue;
+    std::vector<u8> sb = file_bytes(path);
+    const std::vector<u8> keep = sb;
+    const u16 one = 1;
+    std::memcpy(sb.data() + offsetof(Superblock, format), &one, 2);
+    std::memset(sb.data() + offsetof(Superblock, crc32c), 0, 4);
+    const u32 crc = crc32c(sb.data(), kBlock);
+    std::memcpy(sb.data() + offsetof(Superblock, crc32c), &crc, 4);
+    put_file(path, sb);
+    auto [c2, e2] = in_child(dir, [&] {
+      Engine eng(config(dir, false));
+      eng.start();
+    });
+    CHECK(c2 != 0);
+    CHECK(e2.find("superblock copy " + path + " has format 1; this build reads only format 2") != std::string::npos);
+    put_file(path, keep);
+  }
+  CHECK_EQ(count_accounts(dir), 5u);
+  rm_rf(dir);
+  std::printf("T31: a format-1 WAL segment or superblock copy refuses the start by name\n");
+}
+
+// T32: the rule in a segment taken from a spare (its nonce came with the
+// take, not with open_segment).
+void t32_rule_in_spare_segment() {
+  const std::string dir = rolled_dir("t32", 6000);
+  const std::vector<u64> segs = list_segments(dir, 0);
+  CHECK(segs.size() >= 2);
+  const std::string seg = segment_path(dir, 0, segs.back());
+  std::vector<u8> b = file_bytes(seg);
+  const std::vector<Flush> fl = flushes_of(b);
+  CHECK(fl.size() >= 3);
+  const Flush& m = fl[fl.size() / 2];
+  b[m.at + kFrameSize + sizeof(WalRecord) + 3] ^= 1;
+  put_file(seg, b);
+  refuses_missing(dir, m.f.first_lsn);
+  rm_rf(dir);
+  std::printf("T32: damage in a middle flush of a segment taken from a spare refuses\n");
+}
+
+// T33: no refusal where nothing acknowledged is missing: a fresh directory
+// torn in its first flush (its frames start at the segment's first LSN); a
+// frame whose last LSN is below its first; and under wal_sync=none, where
+// flushes reach the device in any order (design 5.2 step 6).
+void t33_no_false_refusal() {
+  const std::string dir = one_segment_dir("t33", 1);
+  const std::string seg = segment_path(dir, 0, list_segments(dir, 0).back());
+  std::vector<u8> b = file_bytes(seg);
+  const std::vector<Flush> fl = flushes_of(b);
+  CHECK_EQ(fl.size(), 1u);
+  b[fl[0].at + kFrameSize + 9] ^= 1;
+  put_file(seg, b);
+  CHECK_EQ(count_accounts(dir), 0u);
+  rm_rf(dir);
+
+  const std::string d2 = one_segment_dir("t33b", 20);
+  const std::string s2 = segment_path(d2, 0, list_segments(d2, 0).back());
+  b = file_bytes(s2);
+  const std::vector<Flush> f2 = flushes_of(b);
+  const Flush& m = f2[f2.size() / 2];
+  std::fill(b.begin() + m.at, b.begin() + m.at + kBlock, 0);
+  for (std::size_t i = f2.size() / 2 + 1; i < f2.size(); ++i) {
+    for (std::size_t at : {f2[i].at, f2[i].end - kFrameSize}) {
+      Frame f = f2[i].f;
+      f.last_lsn = f.first_lsn - 1;
+      encode_frame(b.data() + at, f);
+    }
+  }
+  put_file(s2, b);
+  CHECK_EQ(count_accounts(d2), 20u - (f2.size() - f2.size() / 2));
+  rm_rf(d2);
+
+  const std::string d3 = one_segment_dir("t33c", 20);
+  const std::string s3 = segment_path(d3, 0, list_segments(d3, 0).back());
+  b = file_bytes(s3);
+  const std::vector<Flush> f3 = flushes_of(b);
+  const Flush& m3 = f3[f3.size() / 2];
+  std::fill(b.begin() + m3.at, b.begin() + m3.at + kBlock, 0);
+  put_file(s3, b);
+  auto [code, err] = in_child(d3, [&] {
+    Engine::Config c = config(d3, false);
+    c.wal_sync = false;
+    Engine eng(c);
+    eng.start();
+    eng.stop();
+  });
+  if (code != 0) std::fprintf(stderr, "exit %d: %s\n", code, err.c_str());
+  CHECK_EQ(code, 0);
+  rm_rf(d3);
+  std::printf("T33: a torn first flush, a frame with last below first, and wal_sync=none do not refuse\n");
+}
+
 int main() {
   register_type();
   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
@@ -1273,6 +1535,12 @@ int main() {
   t25_spare_refusals();
   t26_classify_before_adopt();
   t27_untaken_spares();
+  t28_middle_damage_refused();
+  t29_frames_that_do_not_refuse();
+  t30_newest_flush_residual();
+  t31_old_format_refused();
+  t32_rule_in_spare_segment();
+  t33_no_false_refusal();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }

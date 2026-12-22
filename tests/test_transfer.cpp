@@ -274,6 +274,11 @@ void test_local() {
     std::size_t off = kBlock, group_at = 0, last_at = 0;
     while (off + sizeof(WalRecord) <= n) {
       u32 len = check_record(buf.data() + off, n - off);
+      Frame fr;
+      if (len == 0 && check_frame(buf.data() + off, n - off, &fr) != 0) {
+        off += kFrameSize;
+        continue;
+      }
       if (len == 0) {
         std::size_t next = (off / kBlock + 1) * kBlock;
         if (off % kBlock == 0) break;

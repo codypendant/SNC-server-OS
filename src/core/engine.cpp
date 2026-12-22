@@ -1244,7 +1244,7 @@ void Engine::recover() {
                         std::all_of(m->start_lsn.begin(), m->start_lsn.end(), [](u64 l) { return l <= 1; }));
     for (u16 s : list_streams(dir)) {
       const u64 from = m && s < m->start_lsn.size() ? m->start_lsn[s] : 1;
-      if (empty && scan_stream(dir, s, from, uuid_, [](const WalRecord&, const u8*) {}).last_lsn != 0) empty = false;
+      if (empty && scan_stream(dir, s, from, uuid_, [](const WalRecord&, const u8*) {}, cfg_.wal_sync).last_lsn != 0) empty = false;
     }
     if (!empty) {
       throw std::runtime_error("standby data directory " + dir + " holds data but " +
@@ -1357,7 +1357,7 @@ void Engine::recover() {
 
     auto t2 = std::chrono::steady_clock::now();
     std::vector<StreamScan> scans(n);
-    run_on_all_([&](u16 s) { scans[s] = scan_stream(dir, s, from_lsn(s), uuid_, own(s)); });
+    run_on_all_([&](u16 s) { scans[s] = scan_stream(dir, s, from_lsn(s), uuid_, own(s), cfg_.wal_sync); });
     for (u16 s = 0; s < n; ++s) {
       recovery_.wal_records_replayed += scans[s].records;
       recovery_.torn_tails += scans[s].torn_tails;
@@ -1421,7 +1421,7 @@ void Engine::recover() {
 
     auto t2 = std::chrono::steady_clock::now();
     for (u16 s : streams) {
-      StreamScan sc = scan_stream(dir, s, from_lsn(s), uuid_, route);
+      StreamScan sc = scan_stream(dir, s, from_lsn(s), uuid_, route, cfg_.wal_sync);
       recovery_.wal_records_replayed += sc.records;
       recovery_.torn_tails += sc.torn_tails;
       note_holes(s, sc);

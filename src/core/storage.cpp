@@ -108,6 +108,14 @@ FileHeader make_header(const char (&magic)[8], u16 stream, u64 seq, u64 first_ls
   return h;
 }
 
+u64 new_nonce() {
+  u64 n = 0;
+  while (n == 0) {
+    if (::getrandom(&n, sizeof(n), 0) != static_cast<ssize_t>(sizeof(n))) storage_fatal("getrandom failed");
+  }
+  return n;
+}
+
 bool all_zero(const u8* p, std::size_t n) {
   for (std::size_t i = 0; i < n; ++i) {
     if (p[i]) return false;
@@ -456,9 +464,10 @@ std::optional<Superblock> read_slot(const std::string& path) {
   std::memcpy(&sb, buf.data(), sizeof(sb));
   u32 stored = sb.crc32c;
   std::memset(buf.data() + offsetof(Superblock, crc32c), 0, 4);
-  if (std::memcmp(sb.magic, kSuperMagic, 8) != 0 || sb.format != kFormatVersion ||
-      crc32c(buf.data(), kBlock) != stored) {
-    return std::nullopt;
+  if (std::memcmp(sb.magic, kSuperMagic, 8) != 0 || crc32c(buf.data(), kBlock) != stored) return std::nullopt;
+  if (sb.format != kFormatVersion) {
+    throw std::runtime_error("superblock copy " + path + " has format " + std::to_string(sb.format) +
+                             "; this build reads only format " + std::to_string(kFormatVersion));
   }
   return sb;
 }
@@ -635,6 +644,11 @@ class SegmentWalk {
     group.clear();
     while (off_ + sizeof(WalRecord) <= buf_.size()) {
       const u32 len = check_record(buf_.data() + off_, buf_.size() - off_);
+      Frame f;
+      if (len == 0 && check_frame(buf_.data() + off_, buf_.size() - off_, &f) != 0) {
+        off_ += kFrameSize;
+        continue;
+      }
       if (len == 0) {
         // A whole zero block is the unwritten rest of the segment: flushes
         // are block-padded and only one is in flight per stream, so nothing
@@ -673,10 +687,28 @@ class SegmentWalk {
   bool torn_ = false;
 };
 
+// AFR-D-02 (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.2 step 1). Only one flush is
+// in flight per stream, so a frame of this segment whose flush starts above
+// the end of the log `e` proves every LSN below that start was durable: the
+// missing records are damage, not a torn tail. The whole segment is searched,
+// since the walk can step over such a frame before it stops.
+void refuse_lost_flushes(const std::vector<u8>& buf, u64 nonce, u64 e, const std::string& path) {
+  for (std::size_t at = kBlock; at + kFrameSize <= buf.size(); at += 8) {
+    u32 len;
+    std::memcpy(&len, buf.data() + at + 4, 4);
+    Frame f;
+    if (len != kFrameSize || check_frame(buf.data() + at, buf.size() - at, &f) == 0) continue;
+    if (f.nonce == nonce && f.last_lsn >= f.first_lsn && f.first_lsn > e) {
+      storage_fatal("acknowledged WAL records missing from LSN " + std::to_string(e) + " (frame for LSN " +
+                    std::to_string(f.first_lsn) + " at offset " + std::to_string(at) + "): " + path);
+    }
+  }
+}
+
 }  // namespace
 
 StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uuid& uuid,
-                       const RecordFn& fn) {
+                       const RecordFn& fn, bool synced) {
   StreamScan out;
   std::vector<u64> segs = list_segments(d, stream);
   u64 expected = 0;  // next LSN the stream must continue with; 0 = not started
@@ -699,6 +731,12 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
     if (buf.size() < kBlock || !header_ok(h, kWalMagic, stream, uuid)) {
       // A crash while creating the newest segment leaves it empty or zero.
       if (si + 1 == segs.size() && all_zero(buf.data(), buf.size())) break;
+      FileHeader c = h;
+      c.crc32c = 0;
+      if (std::memcmp(h.magic, kWalMagic, 8) == 0 && crc32c(&c, sizeof(c)) == h.crc32c && h.format != kFormatVersion) {
+        storage_fatal("WAL segment has format " + std::to_string(h.format) + ", this build reads only " +
+                      std::to_string(kFormatVersion) + ": " + path);
+      }
       storage_fatal("bad WAL segment header: " + path);
     }
     if (expected != 0 && h.first_lsn != expected) {
@@ -729,6 +767,7 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
     }
     if (w.torn()) ++out.torn_tails;
     expected = w.expected();
+    if (synced) refuse_lost_flushes(buf, h.seq, expected != 0 ? expected : h.first_lsn, path);
   }
   return out;
 }
@@ -807,8 +846,10 @@ WalStream::WalStream(const WalConfig& cfg, u16 stream, u64 next_lsn)
                   std::to_string(kWalActiveInitial) + ", " + std::to_string(kWalActiveHardMax) + "]");
   }
   active_cap_ = flushing_cap_ = static_cast<u32>(kWalActiveInitial);  // fits the largest record (1 MiB payload)
-  active_ = aligned_block(active_cap_);
-  flushing_ = aligned_block(flushing_cap_);
+  // Each buffer has room in front for the flush's opening frame, so the
+  // write starts block-aligned; the closing frame and padding fit behind.
+  active_ = aligned_block(active_cap_ + kBlock) + kFrameSize;
+  flushing_ = aligned_block(flushing_cap_ + kBlock) + kFrameSize;
   make_dirs(stream_dir(cfg_.data_dir, stream_));
   // Recovery found no valid record at or after next_lsn, so a segment that
   // already carries this name holds only a header, zeros or an unacknowledged
@@ -820,8 +861,8 @@ WalStream::WalStream(const WalConfig& cfg, u16 stream, u64 next_lsn)
 
 WalStream::~WalStream() {
   if (fd_ >= 0) ::close(fd_);
-  std::free(active_);
-  std::free(flushing_);
+  std::free(active_ - kFrameSize);
+  std::free(flushing_ - kFrameSize);
 }
 
 void WalStream::open_segment(u64 first_lsn) {
@@ -849,7 +890,8 @@ void WalStream::open_segment(u64 first_lsn) {
   }
   u8* block = aligned_block(kBlock);
   std::memset(block, 0, kBlock);
-  FileHeader h = make_header(kWalMagic, stream_, 0, first_lsn, cfg_.uuid);
+  nonce_ = new_nonce();
+  FileHeader h = make_header(kWalMagic, stream_, nonce_, first_lsn, cfg_.uuid);
   std::memcpy(block, &h, sizeof(h));
   write_all_sync(fd_, block, kBlock, 0, path);
   std::free(block);
@@ -884,9 +926,9 @@ void WalStream::ensure_capacity(u64 extra) {
                   std::to_string(cfg_.max_active_bytes) + " bytes)");
   }
   const u32 cap = static_cast<u32>(cap64);
-  u8* bigger = aligned_block(cap);
+  u8* bigger = aligned_block(std::size_t{cap} + kBlock) + kFrameSize;
   std::memcpy(bigger, active_, active_len_);
-  std::free(active_);
+  std::free(active_ - kFrameSize);
   active_ = bigger;
   active_cap_ = cap;
 }
@@ -948,8 +990,8 @@ bool WalStream::poll(u64 now_ns, bool force) {
 
 void WalStream::start_flush() {
   if (on_flush) on_flush(on_flush_ctx, active_, active_len_, active_first_lsn_, active_last_lsn_);
-  u32 padded = (active_len_ + kBlock - 1) / kBlock * kBlock;
-  std::memset(active_ + active_len_, 0, padded - active_len_);
+  const u32 used = kFrameSize + active_len_ + kFrameSize;
+  const u32 padded = (used + kBlock - 1) / kBlock * kBlock;
   if (seg_off_ > kBlock && seg_off_ + padded > cfg_.segment_bytes) {
     u64 t0 = sri_now_ns();
     if (!take_spare(active_first_lsn_)) {
@@ -958,13 +1000,17 @@ void WalStream::start_flush() {
     }
     stats_.rollover_us_max = std::max(stats_.rollover_us_max, (sri_now_ns() - t0) / 1000);
   }
+  const Frame f{active_first_lsn_, active_last_lsn_, nonce_};
+  encode_frame(active_ - kFrameSize, f);
+  encode_frame(active_ + active_len_, f);
+  std::memset(active_ - kFrameSize + used, 0, padded - used);
   std::swap(active_, flushing_);
   std::swap(active_cap_, flushing_cap_);
   flushing_last_lsn_ = active_last_lsn_;
   active_len_ = 0;
   inflight_ = true;
   u64 off = seg_off_;
-  u8* buf = flushing_;
+  u8* buf = flushing_ - kFrameSize;
   u32 len = padded;
   flushing_len_ = len;
   seg_off_ += padded;
@@ -989,7 +1035,8 @@ bool WalStream::take_spare(u64 first_lsn) {
   std::string path = segment_path(cfg_.data_dir, stream_, first_lsn);
   u8* block = aligned_block(kBlock);
   std::memset(block, 0, kBlock);
-  FileHeader h = make_header(kWalMagic, stream_, 0, first_lsn, cfg_.uuid);
+  const u64 nonce = new_nonce();
+  FileHeader h = make_header(kWalMagic, stream_, nonce, first_lsn, cfg_.uuid);
   std::memcpy(block, &h, sizeof(h));
   write_all_sync(fd, block, kBlock, 0, spare);
   std::free(block);
@@ -1002,6 +1049,7 @@ bool WalStream::take_spare(u64 first_lsn) {
   ::close(fd_);
   fd_ = fd;
   direct_ = direct;
+  nonce_ = nonce;
   seg_off_ = kBlock;
   ++stats_.segments;
   ++stats_.spares_used;

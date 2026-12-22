@@ -1,4 +1,4 @@
-# WAL and superblock format, version 1, in bytes
+# WAL and superblock format, versions 1 and 2, in bytes
 
 Status: **AS-BUILT**, written 2026-12-10 for the Rust core (`rust/`). It describes the bytes the C++ engine writes
 today (`include/snc/wal_format.h`, `src/core/storage.cpp`) and the subset the Rust core reads and writes, so that a
@@ -7,6 +7,19 @@ second implementation does not depend on either language's struct layout (`docs/
 storage-format direction (D-06) and the open durability items (D-02, R-23, O-FLOOR) may replace parts of it.
 Evidence that both implementations agree: `rust/tests/differential.rs` decodes the C++ engine's WAL with the Rust
 reader and compares every object with what the C++ engine recovers.
+
+**Format 2 (AFR-D-02, `docs/AFR_D02_END_OF_LOG_DESIGN.md` 5.1; owner decision D02-1).** Everything below holds, with
+`format = 2` in the superblock, segment, checkpoint-part and manifest headers, and these additions:
+- A WAL segment header's `seq` field (offset 16), 0 in version 1, holds the segment's random nonzero 64-bit nonce.
+- Every C++ flush opens and closes with a **frame**: a 72-byte record, `rec_type = 6`, `lsn` = the flush's first LSN,
+  `flags`, `type_id`, `id`, `version`, `schema_ver` zero, `payload_len = 16`, payload = the flush's last LSN then the
+  segment nonce, CRC as for any record. The opening frame starts the flush's first block; the closing frame follows its
+  last record. A frame takes no LSN; readers skip it, and replication never ships one.
+- Recovery refuses ("acknowledged WAL records missing from LSN e") when, past the end of the log at LSN `e`, the
+  segment holds a valid frame with its nonce whose first LSN is above `e`.
+- A file of another format, valid in every other respect, refuses the start by name. Format-1 directories are not
+  carried forward.
+- The Rust core reads format 2 and skips frames; it writes no frames yet.
 
 All integers are little-endian. CRC is CRC-32C (Castagnoli, reflected polynomial `0x82F63B78`, initial value and
 final XOR `0xFFFFFFFF`; `crc32c("123456789") = 0xE3069283`). `BLOCK` = 4096.

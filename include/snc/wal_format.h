@@ -7,7 +7,7 @@
 namespace snc {
 
 inline constexpr u32 kBlock = 4096;
-inline constexpr u16 kFormatVersion = 1;
+inline constexpr u16 kFormatVersion = 2;
 
 u32 crc32c(const void* data, std::size_t len, u32 seed = 0);
 
@@ -56,7 +56,7 @@ struct FileHeader {
 };
 static_assert(sizeof(FileHeader) == 48);
 
-enum class RecType : u16 { CREATE = 1, UPDATE = 2, DELETE = 3, IMAGE = 5 };
+enum class RecType : u16 { CREATE = 1, UPDATE = 2, DELETE = 3, IMAGE = 5, FRAME = 6 };
 
 // WalRecord::flags. A record with kRecGroupNext belongs to one atomic group
 // with the records after it, up to and including the first record without
@@ -91,5 +91,19 @@ u32 encode_record(u8* dst, RecType type, u64 lsn, u32 type_id, const ObjectID& i
 // Validates the record at `p` with `avail` bytes readable. Returns its total
 // length, or 0 if it is not a valid record (zeros, torn, or corrupt).
 u32 check_record(const u8* p, std::size_t avail);
+
+// A flush frame (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.1): opens and closes
+// every WAL flush. lsn = the flush's first LSN; payload = its last LSN and
+// the segment's nonce. It takes no LSN, and check_record rejects it, so
+// nothing but the WAL readers ever sees one.
+inline constexpr u32 kFrameSize = 72;
+struct Frame {
+  u64 first_lsn;
+  u64 last_lsn;
+  u64 nonce;
+};
+void encode_frame(u8* dst, const Frame& f);
+// kFrameSize if `p` holds a valid frame (CRC included), else 0.
+u32 check_frame(const u8* p, std::size_t avail, Frame* out);
 
 }  // namespace snc
