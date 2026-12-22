@@ -225,9 +225,10 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
                 }
             }
         };
-        // AFR-D-02 5.2 step 1: one flush in flight, so a frame of this segment past the end whose
-        // flush starts above it proves the missing records were acknowledged.
-        let lost = ((end + 7) & !7..buf.len().saturating_sub(FRAME - 1)).step_by(8).find_map(|at| {
+        // AFR-D-02 5.2 step 1: one flush in flight, so a frame of this segment whose flush starts
+        // above the end proves the missing records were acknowledged. The whole segment is
+        // searched: the walk can step over such a frame before it stops.
+        let lost = (BLOCK..buf.len().saturating_sub(FRAME - 1)).step_by(8).find_map(|at| {
             frame(&buf[at..])
                 .filter(|f| f.nonce == nonce && f.last >= f.first && f.first > expected)
                 .map(|f| (at, f.first))

@@ -292,3 +292,39 @@ fn replay_is_idempotent() {
         assert_eq!(stale, once, "record {from} replayed over a newer state");
     }
 }
+
+/// The walk reads the zeroed rest of a one-block flush as padding, steps over the newest flush's
+/// opening frame and stops at its torn record: that frame, the only one left past the end, still
+/// refuses (Codex on PR 577, the C++ twin of this rule).
+#[test]
+fn an_opening_frame_the_walk_stepped_over_still_refuses() {
+    let d = TestDir::new("stepped");
+    let mut rng = Rng(seed());
+    init(d.path()).unwrap();
+    let mut s = Shard::open_with(d.path(), 8 << 20).unwrap();
+    let _ = s.create(TYPE_ID, &create_args(5, rng.next(), b"a@b", b"n"));
+    s.commit();
+    let id = *s.objects().next().unwrap().0;
+    for _ in 0..2 {
+        let _ = s.execute(id, OP_DEPOSIT, &amount_args(1, rng.next()), ExecOptions::default());
+        s.commit();
+    }
+    drop(s);
+    let img = fs::read(last_segment(d.path())).unwrap();
+    let used = img.iter().rposition(|&b| b != 0).unwrap();
+    let closing = frame_before(&img, used);
+    let newest = frame_before(&img, closing - 8);
+    let prev = frame_before(&img, frame_before(&img, newest - 8) - 8);
+    assert_eq!(newest - prev, BLOCK, "each flush fits one block");
+    let mut bad = img.clone();
+    bad[prev + 72..newest].fill(0);
+    bad[newest + 72 + 9] ^= 1;
+    bad[closing..closing + 72].fill(0);
+    fs::write(last_segment(d.path()), &bad).unwrap();
+    assert!(refuses(d.path()));
+    // Control: the newest flush torn alone is a torn tail.
+    let mut torn = img.clone();
+    torn[newest + 72 + 9] ^= 1;
+    fs::write(last_segment(d.path()), &torn).unwrap();
+    assert!(recover(d.path()).is_ok());
+}
