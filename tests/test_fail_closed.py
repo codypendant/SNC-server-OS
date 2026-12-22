@@ -66,7 +66,7 @@ import tempfile
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from witness_state import first_start  # noqa: E402
-from ports import free_ports  # noqa: E402
+from ports import ASK_FROM, free_ports  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 CHAR = os.environ.get("SNC_CHARACTERIZE") == "1"
@@ -83,12 +83,6 @@ if "--old" in sys.argv:
     i = sys.argv.index("--old")
     OLD = sys.argv[i + 1]
     del sys.argv[i:i + 2]
-
-
-# Not 127.0.0.1, the members' and witnesses' address: in TLS mode a node
-# keeps 4 pending handshakes from configured addresses and evicts the
-# oldest, so the witnesses' polls could close this test's asks.
-ASK_FROM = ("127.0.0.2", 0)
 
 
 def ask(port, line, timeout=3):
@@ -1586,6 +1580,14 @@ def scenario_f7_prepared(c, ev):
     assert ev["final"] == {"OK": len(ids)}
 
 
+def queued_from(ip, port):
+    """A connection from ip to port is established (accepted or not)."""
+    rem = "%08X" % int.from_bytes(socket.inet_aton(ip), "little")
+    with open("/proc/net/tcp") as f:
+        return any(r[1].endswith(f":{port:04X}") and r[2].startswith(rem + ":") and r[3] == "01"
+                   for r in (line.split() for line in f))
+
+
 def scenario_admin_pool(c, ev):
     """The test's own asks against a full pending-handshake pool (TLS
     mode): four handshakes from the members' address queue behind an ask
@@ -1596,7 +1598,7 @@ def scenario_admin_pool(c, ev):
         out, held = [], []
         t = threading.Thread(target=lambda: out.append(c.role(2)))
         t.start()
-        time.sleep(0.05)
+        wait(lambda: queued_from(ASK_FROM[0], c.admin[2]), "the ask queued first")
         for _ in range(4):
             s = socket.socket()
             s.connect(("127.0.0.1", c.admin[2]))

@@ -39,7 +39,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from witness_state import authority_id  # noqa: E402
-from ports import free_ports  # noqa: E402
+from ports import ASK_FROM, free_ports  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 
@@ -92,7 +92,7 @@ class Proc:
 
 def ask(port, line, timeout=2):
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout) as s:
+        with socket.create_connection(("127.0.0.1", port), timeout, source_address=ASK_FROM) as s:
             s.settimeout(timeout)
             s.sendall((line + "\n").encode())
             return s.makefile().readline().strip()
