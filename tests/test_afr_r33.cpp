@@ -1171,6 +1171,12 @@ void t25_spare_refusals() {
   put_file(spare_path(dir, 0), b);
   refuses("WAL spare holds data but no valid header: ");
   CHECK(file_bytes(spare_path(dir, 0)) == b);
+  // One stray byte past the scanner's first MiB (Duet, #572).
+  b.assign(4u << 20, 0);
+  b[(3u << 20) + 123] = 1;
+  put_file(spare_path(dir, 0), b);
+  refuses("WAL spare holds data but no valid header: ");
+  CHECK(file_bytes(spare_path(dir, 0)) == b);
   // A valid header for another stream.
   b = seg;
   FileHeader h{};
