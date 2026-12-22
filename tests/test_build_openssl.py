@@ -1,4 +1,5 @@
-"""tools/build_openssl.sh --advisories: refuses empty or unusable metadata and an advisory covering the pin."""
+"""tools/build_openssl.sh --advisories: refuses empty or unusable metadata and an advisory covering the pin
+unless it is waived and unexpired."""
 import json
 import os
 import subprocess
@@ -7,12 +8,12 @@ import tempfile
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools", "build_openssl.sh")
 
 
-def check(files, pin="3.5.10"):
+def check(files, pin="3.5.10", today="2026-12-22"):
     with tempfile.TemporaryDirectory(prefix="snc-ossl-") as d:
         for name, body in files.items():
             with open(f"{d}/{name}", "w") as f:
                 f.write(body if isinstance(body, str) else json.dumps(body))
-        r = subprocess.run(["bash", SCRIPT, "--advisories", d, pin], capture_output=True, text=True)
+        r = subprocess.run(["bash", SCRIPT, "--advisories", d, pin, today], capture_output=True, text=True)
         return r.returncode, r.stderr
 
 
@@ -42,6 +43,13 @@ def main():
         assert rc != 0 and "CVE-2026-9" in err, (hi, err)
     rc, err = check(fill({"CVE-2026-9.json": cve("3.5.0", lessThan="3.5.10")}))
     assert rc == 0, err
+    rc, err = check(fill({"CVE-2026-95690.json": cve("3.5.0", lessThan="3.5.11")}))
+    assert rc == 0, err
+    rc, err = check(fill({"CVE-2026-95690.json": cve("3.5.0", lessThan="3.5.11")}), today="2027-02-10")
+    assert rc != 0 and "CVE-2026-95690" in err, err
+    rc, err = check(fill({"CVE-2026-95690.json": cve("3.5.0", lessThan="3.5.11"),
+                          "CVE-2026-9.json": cve("3.5.0", lessThan="3.5.11")}))
+    assert rc != 0 and "CVE-2026-9" in err and "95690" not in err, err
     print("test_build_openssl: ok")
 
 
