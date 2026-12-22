@@ -10,7 +10,8 @@ cody's "Go." (2026-12-10, `docs/handoff/RUST_Slice1_Owner_Decision.md`) lifted t
 clause for one slice: `rust/` holds a ground-up Rust shard (ObjectID ownership, execute, WAL with acknowledgement after
 durability, crash recovery), tested against the C++ engine by a differential test and by crash, torn-write and
 corruption tests (`rust/README.md`). The WAL bytes both engines use are written down in `docs/WAL_FORMAT_V1.md`. No
-contract changes; the C++ engine stays the reference and B1 runs on it.
+contract changes; the C++ engine stays the reference. B1 ran on it and closed on 2026-12-13
+([closure record](handoff/TRACK_B_B1_Closure_Record.md)).
 
 Slice 2 (cody 2026-12-10 04:13 UTC, "continue with the Rust"): `snc_rs_server` serves the shard on wire protocol v0.
 On a GitHub-hosted VM, dm-log-writes kept every acknowledged write at 20 of 20 marks and the negative control rejected
@@ -440,7 +441,7 @@ Decided by cody on 2026-11-04.
      **Slice S2 (merged #344, `ddc8632`, 2026-12-16):** the admin port and every dial to it (witness
      watcher, `--rejoin`, `--adopt-role` checks, slot-move driver, `snc_ctl move`), named `NAME@HOST:ADMIN` or
      `node-<NodeID>` from the map; TLS failover and rejoin work, also under a handshake flood from unknown addresses, which still locks out operators at such addresses (design section 18).
-     **Slice S3 (in review):** the client port and the C++ clients; TLS cost on loopback 0.92-0.95x throughput,
+     **Slice S3 (merged #357, `3b83346`, 2026-12-17):** the client port and the C++ clients; TLS cost on loopback 0.92-0.95x throughput,
      1.00-1.15x p99 over three runs; under a ClientHello flood established clients lose 0.68x / 4.1x p99 against
      plain under the same flood on the dev VM (open limit, cause unproven); the first R640 run is INCOMPLETE (flood
      generator not matched between modes); the second, with a fixed-rate flood, passed both limits (0.987x / 1.016x

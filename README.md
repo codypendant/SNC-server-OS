@@ -40,8 +40,10 @@ systems; they support no general performance claim.
 - media corruption in the middle of a WAL segment is treated as a torn tail,
   so acknowledged writes after it can be lost;
 - a fenced primary can still serve reads that skip the durability wait;
-- replication covers two nodes only; there is no authentication on any port
-  (listeners bind to loopback by default);
+- replication covers two nodes only; ports use mutual TLS 1.3 only when
+  started with `--tls-dir` (AFR-D-07 slices S1-S3, PRs 332, 344 and 357;
+  [design](docs/PORT_AUTHENTICATION_DESIGN.md)), and without it every listener
+  and dial is loopback only; the Rust server has no authentication;
 - behavior on power loss with volatile device caches is not verified;
 - no timers, cancellation, external-effect executor, backup/restore or
   multi-object snapshots.
@@ -70,8 +72,14 @@ none is decided.
   ([review](docs/handoff/TRACK_B_B2_Codex_PR244_Review.md)).
 - **Track B, B1** (durable object execution against PostgreSQL) was resumed
   by the owner on 2026-12-10
-  ([record](docs/handoff/TRACK_B_B1_Resume_Owner_Decision.md)); no B1 result
-  is reported yet.
+  ([record](docs/handoff/TRACK_B_B1_Resume_Owner_Decision.md)) and closed on
+  2026-12-13 as **QUALIFIED NARROW**: on the frozen C++ build `25316b6`, SNC
+  Profile A reached 214,323 ops/s against PostgreSQL 18's 20,885 at 0%
+  transfers (10.26x) and 106,576 against 11,325 at 20% (9.41x). The frozen
+  PostgreSQL rule caps the outcome at NARROW, and at 20% the confirmation
+  windows differed (120 s for SNC, 133 s for PostgreSQL). The result covers
+  this one comparison only
+  ([closure record](docs/handoff/TRACK_B_B1_Closure_Record.md)).
 
 The [direction assessment](docs/DIRECTION_COMPARISON_REPORT.md) (PROPOSED)
 reads this as no basis yet for an implementation commitment. The owner
@@ -89,8 +97,10 @@ unchanged.
 review ([record](docs/handoff/RUST_Slice1_Owner_Decision.md)). [rust/](rust)
 holds one shard with execute, WAL, recovery and a wire-protocol server,
 checked against the C++ engine by a differential test; its open items are in
-[rust/README.md](rust/README.md). Further Rust slices wait for the Rust/C++
-comparison plan and the owner's authorization. The C++ prototype stays the
+[rust/README.md](rust/README.md). The Rust/C++
+[comparison plan](docs/RUST_CXX_COMPARISON_PLAN.md) is merged as PROPOSED, and
+its R-0 storage fault tests merged as PR 331; each further increment waits for
+the owner's authorization. The C++ prototype stays the
 behavioral reference.
 
 **Durability contract.** The AFR-001 work (`docs/AFR_001_*.md`, TLA+ models in
