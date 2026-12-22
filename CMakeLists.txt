@@ -75,6 +75,7 @@ foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runti
   target_link_libraries(${t} PRIVATE snc_core)
   add_test(NAME ${t} COMMAND ${t})
 endforeach()
+target_link_options(test_wal_write_cap PRIVATE -Wl,--wrap=_ZN3snc9sri_writeEimPKvjbPFvPviES2_)
 target_compile_definitions(test_lease_authority PRIVATE SNC_CTL="$<TARGET_FILE:snc_ctl>")
 add_dependencies(test_lease_authority snc_ctl)
 add_executable(test_io_fence tests/test_io_fence.cpp)
