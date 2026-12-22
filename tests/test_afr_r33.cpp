@@ -856,8 +856,7 @@ void t17_oversized_metadata() {
     make_accounts(eng, 1);
     eng.stop();
   }
-  const u64 gen = read_superblock(dir)->generation;
-  const std::string sb_new = dir + (gen % 2 ? "/superblock.b" : "/superblock.a");
+  const std::string sb_new = dir + "/superblock.a";
   write_lease_authority(dir, 7);
   for (const std::string& f : {dir + "/history", dir + "/lease_authority", sb_new}) {
     CHECK_EQ(::truncate(f.c_str(), 32ll << 30), 0);
@@ -874,7 +873,12 @@ void t17_oversized_metadata() {
     CHECK(read_history(dir, h) == HistoryRead::DAMAGED);
     u64 a = 0;
     CHECK(read_lease_authority(dir, a) == AuthorityRead::DAMAGED);
-    CHECK(read_superblock(dir)->generation == gen - 1);
+    try {
+      (void)read_superblock(dir);
+      CHECK(false);
+    } catch (const std::runtime_error& e) {
+      CHECK(std::string(e.what()).find("superblock.a is missing or has the wrong size") != std::string::npos);
+    }
   });
   if (code != 0) std::fprintf(stderr, "exit %d: %s\n", code, err.c_str());
   CHECK_EQ(code, 0);
@@ -1413,8 +1417,8 @@ void t31_old_format_refused() {
   for (const char* name : {"/superblock.a", "/superblock.b"}) {
     const std::string path = dir + name;
     if (::access(path.c_str(), F_OK) != 0) continue;
-    std::vector<u8> sb = file_bytes(path);
-    const std::vector<u8> keep = sb;
+    const std::vector<u8> keep = file_bytes(path);
+    std::vector<u8> sb(keep.begin(), keep.begin() + kBlock);  // a format-1 file: one 4 KiB copy
     const u16 one = 1;
     std::memcpy(sb.data() + offsetof(Superblock, format), &one, 2);
     std::memset(sb.data() + offsetof(Superblock, crc32c), 0, 4);
@@ -1504,6 +1508,132 @@ void t33_no_false_refusal() {
   std::printf("T33: a torn first flush, a frame with last below first, and wal_sync=none do not refuse\n");
 }
 
+// ---- AFR-D-02 slice 3: the four-slot superblock (D02-4) ---------------------------
+
+u64 slot_generation(const std::vector<u8>& f, int k) {
+  Superblock sb;
+  std::memcpy(&sb, f.data() + k * kSbSpacing, sizeof(sb));
+  return sb.generation;
+}
+
+void sb_refused(const std::string& dir, const char* want) {
+  auto [code, err] = in_child(dir, [&] {
+    Engine eng(config(dir, false));
+    eng.start();
+  });
+  if (code == 0 || err.find(want) == std::string::npos) std::fprintf(stderr, "exit %d: %s\n", code, err.c_str());
+  CHECK(code != 0);
+  CHECK(err.find(want) != std::string::npos);
+}
+
+// T34: layout, and one write of the largest size misdirected anywhere into a
+// superblock file destroys at most one slot: the start keeps every create.
+void t34_misdirected_largest_write() {
+  const std::string dir = fresh_dir("t34");
+  {
+    Engine eng(config(dir, true));
+    eng.start();
+    make_accounts(eng, 5);
+    eng.stop();
+  }
+  const u64 g = read_superblock(dir)->generation;
+  bool all = false;
+  CHECK(read_superblock(dir, &all).has_value() && all);
+  for (const char* name : {"/superblock.a", "/superblock.b"}) {
+    const std::vector<u8> f = file_bytes(dir + name);
+    CHECK_EQ(f.size(), kSbFileBytes);
+    CHECK_EQ(slot_generation(f, static_cast<int>(g % 2)), g);
+    CHECK_EQ(slot_generation(f, static_cast<int>((g + 1) % 2)), g - 1);
+  }
+  const std::vector<u8> keep = file_bytes(dir + "/superblock.a");
+  constexpr u64 kFault = 4ull << 20;  // the Linux default ceiling on one device command
+  // From the start of each slot, and from the last block of each slot: the
+  // write runs on toward the next slot.
+  for (const u64 at : {u64{0}, u64{kSbSlot - kBlock}, kSbSpacing, kSbSpacing + kSbSlot - kBlock,
+                       kSbSpacing - kFault + kBlock}) {
+    std::vector<u8> f = keep;
+    std::memset(f.data() + at, 0x6b, std::min<u64>(kFault, kSbFileBytes - at));
+    put_file(dir + "/superblock.a", f);
+    const SuperblockRead r = read_superblock_slots(dir);
+    CHECK(!r.slot[0][0].empty() || !r.slot[0][1].empty());
+    CHECK_EQ(r.sb->generation, g);
+  }
+  put_file(dir + "/superblock.a", keep);
+  CHECK_EQ(count_accounts(dir), 5u);
+  rm_rf(dir);
+  std::printf("T34: four slots in two files; a misdirected 4 MiB write touches at most one\n");
+}
+
+// T35: a crash between the two files of a write (generation g+1 in one file
+// only): recovery copies g+1 into the other file before its own write, so
+// g+1 keeps two copies (design rule 4).
+void t35_one_copy_restored_first() {
+  const std::string dir = fresh_dir("t35");
+  {
+    Engine eng(config(dir, true));
+    eng.start();
+    make_accounts(eng, 3);
+    eng.stop();
+  }
+  Superblock next = *read_superblock(dir);
+  const u64 g1 = ++next.generation;
+  const int k = static_cast<int>(g1 % 2);
+  const std::vector<u8> b_before = file_bytes(dir + "/superblock.b");
+  write_superblock(dir, next);
+  put_file(dir + "/superblock.b", b_before);  // the write to b never landed
+  bool all = false;
+  CHECK_EQ(read_superblock(dir, &all)->generation, g1);
+  CHECK(all);
+  CHECK_EQ(count_accounts(dir), 3u);
+  for (const char* name : {"/superblock.a", "/superblock.b"}) {
+    CHECK_EQ(slot_generation(file_bytes(dir + name), k), g1);
+  }
+  rm_rf(dir);
+  std::printf("T35: a generation in one file only is copied to the other before the next write\n");
+}
+
+// T36: refusals. Two copies of one generation that differ; a missing file
+// once a copy exists. A crash in init before any copy (files of any size, no
+// valid slot) is not damage: init runs again.
+void t36_refusals_and_init() {
+  const std::string dir = fresh_dir("t36");
+  {
+    Engine eng(config(dir, true));
+    eng.start();
+    eng.stop();
+  }
+  const u64 g = read_superblock(dir)->generation;
+  const std::vector<u8> keep = file_bytes(dir + "/superblock.b");
+  std::vector<u8> f = keep;
+  const u64 at = (g % 2) * kSbSpacing;
+  f[at + 300] ^= 1;
+  const u32 zero = 0;
+  std::memcpy(f.data() + at + offsetof(Superblock, crc32c), &zero, 4);
+  const u32 crc = crc32c(f.data() + at, kSbSlot);
+  std::memcpy(f.data() + at + offsetof(Superblock, crc32c), &crc, 4);
+  put_file(dir + "/superblock.b", f);
+  sb_refused(dir, "with different contents");
+  put_file(dir + "/superblock.b", keep);
+  CHECK_EQ(::unlink((dir + "/superblock.b").c_str()), 0);
+  sb_refused(dir, "superblock.b is missing or has the wrong size");
+  rm_rf(dir);
+
+  const std::string fresh = fresh_dir("t36i");
+  put_file(fresh + "/superblock.a", {});
+  put_file(fresh + "/superblock.b", std::vector<u8>(kSbFileBytes, 0));
+  {
+    Engine eng(config(fresh, true));
+    eng.start();
+    make_accounts(eng, 2);
+    eng.stop();
+  }
+  bool all = false;
+  CHECK(read_superblock(fresh, &all).has_value() && all);
+  CHECK_EQ(count_accounts(fresh), 2u);
+  rm_rf(fresh);
+  std::printf("T36: differing copies of one generation and a missing file refuse; a cut-short init reruns\n");
+}
+
 int main() {
   register_type();
   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
@@ -1541,6 +1671,9 @@ int main() {
   t31_old_format_refused();
   t32_rule_in_spare_segment();
   t33_no_false_refusal();
+  t34_misdirected_largest_write();
+  t35_one_copy_restored_first();
+  t36_refusals_and_init();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }

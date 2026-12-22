@@ -54,13 +54,38 @@ bool segment_header_ok(const std::string& data_dir, u16 stream, u64 first_lsn, c
 
 // ---- Superblock ----------------------------------------------------------------
 
-// both: set to whether both copies are valid, from the same reads.
+// Four slots (docs/AFR_001_D02_CRASH_DESIGN.md section 2): superblock.a and
+// superblock.b each hold two kSbSlot slots, at offsets 0 and kSbSpacing.
+// Generation g goes to slot g mod 2 of both files. The spacing exceeds any
+// single write the node issues, and the Linux default ceiling on one device
+// command (4 MiB, block/blk.h BLK_DEF_MAX_SECTORS_CAP), so one misdirected
+// write touches at most one slot. Stated limits: a device whose
+// max_sectors_kb is above 4096, and file offsets that are not contiguous on
+// the device, are outside what the spacing covers.
+inline constexpr u32 kSbSlot = 8192;
+inline constexpr u64 kLargestDeviceWrite = 4ull << 20;
+inline constexpr u64 kSbSpacing = kSbSlot + kLargestDeviceWrite;
+inline constexpr u64 kSbFileBytes = 2 * kSbSpacing;
+
+struct SuperblockRead {
+  std::optional<Superblock> sb;    // the newest valid copy; none if no slot is valid
+  bool all_valid = false;          // all four slots hold a valid copy
+  std::vector<u8> slot[2][2];      // [file][slot]: the valid copies' bytes, empty if not valid
+};
+// Reads all four slots. Refuses (throws) a read error other than a missing
+// file, a copy of another format, two copies of one generation that differ,
+// and, once any slot is valid, a missing file or one of the wrong size.
+SuperblockRead read_superblock_slots(const std::string& data_dir);
+// both: set to whether all four slots are valid, from the same reads.
 std::optional<Superblock> read_superblock(const std::string& data_dir, bool* both = nullptr);
 // Tests only: the next read of `path` fails with `err`.
 void debug_fail_superblock_read_once(const std::string& path, int err);
-// Writes the copy not holding `sb.generation - 1`, i.e. never the active copy
-// (spec C6), and syncs it.
+// Writes `sb` to slot generation mod 2 of both files, each synced: never the
+// slots holding generation - 1 (spec C6). Creates both files on first use.
 void write_superblock(const std::string& data_dir, const Superblock& sb);
+// Recovery, before the first write (design rule 4): the newest generation
+// gets its copy in slot g mod 2 of each file again, so it has two.
+void restore_superblock_copies(const std::string& data_dir);
 Superblock new_superblock(const Uuid& uuid);
 Uuid random_uuid();
 

@@ -639,24 +639,33 @@ def crc32c(data):
     return c ^ 0xFFFFFFFF
 
 
+SB_SLOT = 8192
+SB_SPACING = SB_SLOT + (4 << 20)  # storage.h kSbSpacing
+
+
 def superblocks(c, k):
-    """(path, generation, flags) of each valid superblock copy of node k."""
+    """(path, offset, generation, flags) of each valid superblock slot of node k."""
     out = []
     for name in ("superblock.a", "superblock.b"):
         path = f"{c.work}/n{k}/{name}"
         if not os.path.exists(path):
             continue
-        blk = bytearray(open(path, "rb").read(4096))
-        stored = struct.unpack_from("<I", blk, 12)[0]
-        blk[12:16] = b"\0\0\0\0"
-        if blk[:8] == b"SNCSUPR1" and crc32c(bytes(blk)) == stored:
-            out.append((path, struct.unpack_from("<Q", blk, 16)[0], struct.unpack_from("<H", blk, 10)[0]))
+        with open(path, "rb") as f:
+            for off in (0, SB_SPACING):
+                f.seek(off)
+                blk = bytearray(f.read(SB_SLOT))
+                if len(blk) < SB_SLOT:
+                    continue
+                stored = struct.unpack_from("<I", blk, 12)[0]
+                blk[12:16] = b"\0\0\0\0"
+                if blk[:8] == b"SNCSUPR1" and crc32c(bytes(blk)) == stored:
+                    out.append((path, off, struct.unpack_from("<Q", blk, 16)[0], struct.unpack_from("<H", blk, 10)[0]))
     return out
 
 
 def tracked(c, k):
     """The newest valid superblock carries kSbRoleTracked."""
-    return bool(max(superblocks(c, k), key=lambda x: x[1])[2] & 1)
+    return bool(max(superblocks(c, k), key=lambda x: x[2])[3] & 1)
 
 
 def make_legacy(c, k):
@@ -664,12 +673,14 @@ def make_legacy(c, k):
     left it: no DIR/role, superblock flags 0 (CRC-32C recomputed). The same
     bytes an older binary writes (tests compat and the --old runs check
     that path with a real older build)."""
-    for path, _, _ in superblocks(c, k):
-        blk = bytearray(open(path, "rb").read())
-        struct.pack_into("<H", blk, 10, 0)
-        blk[12:16] = b"\0\0\0\0"
-        struct.pack_into("<I", blk, 12, crc32c(bytes(blk[:4096])))
+    for path, off, _, _ in superblocks(c, k):
         with open(path, "r+b") as f:
+            f.seek(off)
+            blk = bytearray(f.read(SB_SLOT))
+            struct.pack_into("<H", blk, 10, 0)
+            blk[12:16] = b"\0\0\0\0"
+            struct.pack_into("<I", blk, 12, crc32c(bytes(blk)))
+            f.seek(off)
             f.write(blk)
             os.fsync(f.fileno())
     if os.path.exists(f"{c.work}/n{k}/role"):

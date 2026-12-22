@@ -85,6 +85,16 @@ adjacent slots always contain a whole pair. With the gap, one such write touches
 files are placed on the device [INF]. The fault model's "one misdirected write" is then any write that the node
 itself issues.
 
+**As built (AFR-D-02 slice 3).** `M = 4 MiB + 8 KiB` (`kSbSpacing`, `include/snc/storage.h`), so each file is
+8 MiB + 16 KiB. The node's own largest writes are below it: WAL writes are capped at 2 MiB (`kMaxWalWrite`), and a
+checkpoint chunk is at most 2 MiB + 4 KiB; static asserts tie both to `M`. Buffered writes (checkpoint parts, seed,
+manifest, history) reach the device as commands the kernel sizes, up to the block layer's `max_sectors`, which Linux
+v6.18 defaults to min(hardware, 4 MiB) (`block/blk.h` `BLK_DEF_MAX_SECTORS_CAP`, `block/blk-settings.c:397-404`; v6.6
+used 1280 KiB) [FACT-EXT]. Stated limits, like the mirror's: the spacing covers one device command of up to 4 MiB, so a
+device whose `max_sectors_kb` is above 4096 (set by an admin, or raised by a large RAID `io_opt`) is outside it; and
+file offsets do not promise device placement. The two files' copies are written one after the other, each synced,
+not submitted together; a crash between them leaves one copy, which rule 4 restores.
+
 1. **Write generation `g`.**
    - It goes to slot `g mod 2` in both files.
    - Both writes use `O_DIRECT` and are submitted together (io_uring or AIO). Then both files are `fdatasync`ed.

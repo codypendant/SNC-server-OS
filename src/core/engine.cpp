@@ -1296,6 +1296,8 @@ void Engine::recover() {
     Superblock first = sb_;  // AD-2a: both copies from the first start
     --first.generation;
     write_superblock(dir, first);
+  } else {
+    restore_superblock_copies(dir);
   }
   commit_superblock_();
   recovery_.superblock_s = since(t0);
