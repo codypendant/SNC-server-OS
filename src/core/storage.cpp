@@ -1040,9 +1040,11 @@ SegmentPreparer::~SegmentPreparer() {
 
 namespace {
 void (*g_spare_prepared_hook)(u16) = nullptr;
+void (*g_spare_check_hook)(u16) = nullptr;
 }
 
 void debug_on_spare_prepared(void (*fn)(u16 stream)) { g_spare_prepared_hook = fn; }
+void debug_on_spare_check(void (*fn)(u16 stream)) { g_spare_check_hook = fn; }
 
 int SegmentPreparer::take(u16 stream, bool* direct) {
   Slot& sl = slots_[stream];
@@ -1067,7 +1069,9 @@ void SegmentPreparer::run() {
     bool did = false;
     for (u16 s = 0; s < n_ && !stop_; ++s) {
       Slot& sl = slots_[s];
-      if (sl.fd.load() < 0 && sl.wanted.load()) {
+      const bool empty = sl.fd.load() < 0;
+      if (g_spare_check_hook) g_spare_check_hook(s);
+      if (empty && sl.wanted.load()) {
         lk.unlock();
         prepare(s);
         lk.lock();
