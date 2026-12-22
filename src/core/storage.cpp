@@ -807,10 +807,8 @@ WalStream::WalStream(const WalConfig& cfg, u16 stream, u64 next_lsn)
                   std::to_string(kWalActiveInitial) + ", " + std::to_string(kWalActiveHardMax) + "]");
   }
   active_cap_ = flushing_cap_ = static_cast<u32>(kWalActiveInitial);  // fits the largest record (1 MiB payload)
-  // One block of headroom in front of each buffer: a segment's header goes
-  // out in the same write as its first records.
-  active_ = aligned_block(active_cap_ + kBlock) + kBlock;
-  flushing_ = aligned_block(flushing_cap_ + kBlock) + kBlock;
+  active_ = aligned_block(active_cap_);
+  flushing_ = aligned_block(flushing_cap_);
   make_dirs(stream_dir(cfg_.data_dir, stream_));
   // Recovery found no valid record at or after next_lsn, so a segment that
   // already carries this name holds only a header, zeros or an unacknowledged
@@ -822,8 +820,8 @@ WalStream::WalStream(const WalConfig& cfg, u16 stream, u64 next_lsn)
 
 WalStream::~WalStream() {
   if (fd_ >= 0) ::close(fd_);
-  std::free(active_ - kBlock);
-  std::free(flushing_ - kBlock);
+  std::free(active_);
+  std::free(flushing_);
 }
 
 void WalStream::open_segment(u64 first_lsn) {
@@ -886,9 +884,9 @@ void WalStream::ensure_capacity(u64 extra) {
                   std::to_string(cfg_.max_active_bytes) + " bytes)");
   }
   const u32 cap = static_cast<u32>(cap64);
-  u8* bigger = aligned_block(std::size_t{cap} + kBlock) + kBlock;
+  u8* bigger = aligned_block(cap);
   std::memcpy(bigger, active_, active_len_);
-  std::free(active_ - kBlock);
+  std::free(active_);
   active_ = bigger;
   active_cap_ = cap;
 }
@@ -968,17 +966,6 @@ void WalStream::start_flush() {
   u64 off = seg_off_;
   u8* buf = flushing_;
   u32 len = padded;
-  if (header_pending_) {
-    // First write into a spare: the header block rides in the headroom, so
-    // the header and the first records are durable together.
-    buf = flushing_ - kBlock;
-    std::memset(buf, 0, kBlock);
-    FileHeader h = make_header(kWalMagic, stream_, 0, active_first_lsn_seg_, cfg_.uuid);
-    std::memcpy(buf, &h, sizeof(h));
-    off = 0;
-    len += kBlock;
-    header_pending_ = false;
-  }
   flushing_len_ = len;
   seg_off_ += padded;
   stats_.written_bytes += len;
@@ -995,20 +982,27 @@ bool WalStream::take_spare(u64 first_lsn) {
     cfg_.spares->request(stream_);  // not ready yet: create this one here
     return false;
   }
+  // HeaderFirst (docs/AFR_001_D02_RESTART_RESEED_NOTE.md B.2): the header is
+  // durable before the name, and the name before any record, so a crash can
+  // never leave records in a file that recovery would not adopt.
+  const std::string spare = spare_path(cfg_.data_dir, stream_);
   std::string path = segment_path(cfg_.data_dir, stream_, first_lsn);
-  if (::rename(spare_path(cfg_.data_dir, stream_).c_str(), path.c_str()) != 0) {
+  u8* block = aligned_block(kBlock);
+  std::memset(block, 0, kBlock);
+  FileHeader h = make_header(kWalMagic, stream_, 0, first_lsn, cfg_.uuid);
+  std::memcpy(block, &h, sizeof(h));
+  write_all_sync(fd, block, kBlock, 0, spare);
+  std::free(block);
+  if (::renameat2(AT_FDCWD, spare.c_str(), AT_FDCWD, path.c_str(), RENAME_NOREPLACE) != 0) {
     storage_fatal("rename WAL spare failed: " + path);
   }
+  fsync_dir(stream_dir(cfg_.data_dir, stream_));
   // Only now may the preparer reuse the spare name.
   cfg_.spares->request(stream_);
-  // No directory sync: if the rename is lost, recovery adopts the spare by
-  // its header, which is written with the first records.
   ::close(fd_);
   fd_ = fd;
   direct_ = direct;
   seg_off_ = kBlock;
-  header_pending_ = true;
-  active_first_lsn_seg_ = first_lsn;
   ++stats_.segments;
   ++stats_.spares_used;
   return true;
@@ -1109,21 +1103,65 @@ void SegmentPreparer::prepare(u16 stream) {
   sl.fd.store(fd);
 }
 
-bool adopt_spare(const std::string& d, u16 stream, const Uuid& uuid) {
-  std::string path = spare_path(d, stream);
+u64 spare_taken_for(const std::string& d, u16 stream, const Uuid& uuid) {
+  const std::string path = spare_path(d, stream);
   int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  if (fd < 0) return false;
-  FileHeader h{};
-  ssize_t got = ::pread(fd, &h, sizeof(h), 0);
-  ::close(fd);
-  if (got == static_cast<ssize_t>(sizeof(h)) && header_ok(h, kWalMagic, stream, uuid)) {
-    std::string to = segment_path(d, stream, h.first_lsn);
-    if (::rename(path.c_str(), to.c_str()) != 0) storage_fatal("adopt WAL spare failed: " + to);
-    fsync_dir(stream_dir(d, stream));
-    return true;
+  if (fd < 0) {
+    if (errno == ENOENT) return 0;
+    storage_fatal("cannot open WAL spare " + path);
   }
-  ::unlink(path.c_str());
-  return false;
+  auto read_at = [&](u8* to, std::size_t len, u64 off) {
+    std::size_t have = 0;
+    while (have < len) {
+      const ssize_t n = ::pread(fd, to + have, len - have, static_cast<off_t>(off + have));
+      if (n < 0 && errno == EINTR) continue;
+      if (n < 0) storage_fatal("cannot read WAL spare " + path);
+      if (n == 0) break;
+      have += static_cast<std::size_t>(n);
+    }
+    return have;
+  };
+  FileHeader h{};
+  read_at(reinterpret_cast<u8*>(&h), sizeof(h), 0);
+  if (header_ok(h, kWalMagic, stream, uuid) && h.first_lsn != 0) {
+    ::close(fd);
+    const std::string to = segment_path(d, stream, h.first_lsn);
+    struct stat st{};
+    if (::lstat(to.c_str(), &st) == 0) storage_fatal("WAL spare names an existing segment: " + to);
+    if (errno != ENOENT) storage_fatal("cannot check WAL segment " + to);
+    return h.first_lsn;
+  }
+  FileHeader c = h;
+  c.crc32c = 0;
+  if (std::memcmp(h.magic, kWalMagic, 8) == 0 && crc32c(&c, sizeof(c)) == h.crc32c) {
+    storage_fatal("WAL spare has a header for another stream, space or format: " + path);
+  }
+  // Records reach a spare only after its header and name are durable, and a
+  // crash during the take can tear only the header block, so any data after
+  // it takes a fault. SEEK_DATA skips unwritten extents where supported.
+  std::vector<u8> buf(1u << 20);
+  u64 off = kBlock;
+  for (;;) {
+    const off_t at = ::lseek(fd, static_cast<off_t>(off), SEEK_DATA);
+    if (at < 0 && errno == ENXIO) break;
+    if (at >= 0) off = static_cast<u64>(at);
+    const std::size_t n = read_at(buf.data(), buf.size(), off);
+    if (n == 0) break;
+    for (std::size_t k = 0; k < n; ++k) {
+      if (buf[k] != 0) storage_fatal("WAL spare holds data but no valid header: " + path);
+    }
+    off += n;
+  }
+  ::close(fd);
+  return 0;
+}
+
+void adopt_spare(const std::string& d, u16 stream, u64 first_lsn) {
+  const std::string to = segment_path(d, stream, first_lsn);
+  if (::renameat2(AT_FDCWD, spare_path(d, stream).c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) != 0) {
+    storage_fatal("adopt WAL spare failed: " + to);
+  }
+  fsync_dir(stream_dir(d, stream));
 }
 
 void WalStream::flush_done(void* ctx, int result) {

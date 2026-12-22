@@ -198,10 +198,10 @@ struct WalConfig {
 // thread (spec section 12: segments are created and zeroed off the shard
 // thread). A spare is `spare.tmp` in the stream directory: allocated,
 // synced, directory synced, header still zero. At rollover the shard takes
-// the open file, renames it to its first-LSN name and writes the header with
-// its first flush, so the shard pays for one rename instead of a create,
-// fallocate and three syncs. If the rename is lost in a crash, recovery finds
-// the spare by its header (adopt_spare).
+// the open file, writes its header, renames it to its first-LSN name and
+// syncs the directory (HeaderFirst), so the shard pays for one header write,
+// one rename and one directory sync instead of a create, fallocate and three
+// syncs. If the rename is lost, recovery finds the spare by its header.
 class SegmentPreparer {
  public:
   SegmentPreparer(const std::string& data_dir, u16 streams, u64 segment_bytes, bool direct);
@@ -244,10 +244,13 @@ void debug_on_spare_check(void (*fn)(u16 stream));
 // Path of a stream's spare segment.
 std::string spare_path(const std::string& data_dir, u16 stream);
 
-// Recovery, before scanning a stream: a spare whose header is valid was
-// renamed into use but the rename was lost in a crash, so it gets its proper
-// name back. Any other spare is deleted. Returns true if one was adopted.
-bool adopt_spare(const std::string& data_dir, u16 stream, const Uuid& uuid);
+// Recovery, B.4 of docs/AFR_001_D02_RESTART_RESEED_NOTE.md. Read only:
+// the first LSN a spare was taken for (its header is valid), or 0 for no
+// spare or one never taken. Refuses a spare with records but no header, or a
+// header for another stream, space or format. Called for every stream before
+// any adopt_spare, which renames it to that LSN (refusing if the name exists).
+u64 spare_taken_for(const std::string& data_dir, u16 stream, const Uuid& uuid);
+void adopt_spare(const std::string& data_dir, u16 stream, u64 first_lsn);
 
 // One shard's WAL stream. Append-only, group commit, at most one flush in
 // flight (spec C2: durability is a prefix). Lives on its shard's thread.
@@ -334,8 +337,6 @@ class WalStream {
   int fd_ = -1;
   bool direct_ = false;
   u64 seg_off_ = 0;      // next write offset in the current segment
-  bool header_pending_ = false;  // spare in use: header goes out with the first flush
-  u64 active_first_lsn_seg_ = 0;  // first LSN of the segment awaiting its header
   u64 next_lsn_;
   u64 durable_lsn_;
 

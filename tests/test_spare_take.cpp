@@ -24,6 +24,7 @@ using namespace snc;
 namespace {
 
 std::atomic<int> g_prepared[2];
+std::atomic<bool> g_hold_armed{false};
 std::atomic<bool> g_held{false};
 std::atomic<bool> g_release{false};
 std::atomic<bool> g_check_armed{false};
@@ -31,12 +32,22 @@ std::atomic<bool> g_check_held{false};
 std::atomic<bool> g_check_release{false};
 std::atomic<int> g_idle_checks{0};
 
+// A held preparer may own the request mutex, so a hold that is never
+// released fails here instead of hanging the test.
+void hold_until(const std::atomic<bool>& release) {
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!release.load()) {
+    CHECK(std::chrono::steady_clock::now() < end);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
+
 void on_prepared(u16 stream) {
   // Hold the first spare of stream 0 just before it is published, so the
   // shard's take finds the slot empty and requests one (the race's opening).
-  if (stream == 0 && g_prepared[0].load() == 0) {
+  if (stream == 0 && g_hold_armed.exchange(false)) {
     g_held = true;
-    while (!g_release.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    hold_until(g_release);
   }
   ++g_prepared[stream];
 }
@@ -45,7 +56,7 @@ void on_check(u16 stream) {
   // Hold the preparer between its two reads of stream 0's slot, once.
   if (stream == 0 && g_check_armed.exchange(false)) {
     g_check_held = true;
-    while (!g_check_release.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    hold_until(g_check_release);
   }
   // A pass after both spares are ready; the preparer then waits for a request.
   if (stream == 1 && g_prepared[1].load() > 0) ++g_idle_checks;
@@ -88,6 +99,7 @@ void check_spare_is(const std::string& dir, int fd) {
 
 void request_left_by_a_late_rollover() {
   const std::string dir = make_dir();
+  g_hold_armed = true;
   {
     SegmentPreparer p(dir, 2, 1u << 20, false);
     bool direct = false;
