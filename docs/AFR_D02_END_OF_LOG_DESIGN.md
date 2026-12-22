@@ -7,7 +7,7 @@ Authority: when cody asked "What's next?" (2026-12-22 06:27 UTC), the coordinato
 autonomy for docs and analysis. Codex answered the same question; cody relayed the reply as a screenshot. Codex agreed
 that AFR-D-02 is the next priority and set five requirements. Section 10 maps the design to them.
 
-Revision 2 answers Codex's HOLD at `903c177` (PR #553): HeaderFirst replaces draft 1's spare rule (5.2 step 5), the
+Revision 2 answers Codex's and Duet's HOLDs at `903c177` (PR #553): HeaderFirst replaces draft 1's spare rule (5.2 step 5), the
 in-log seal is dropped and K2 stays available (5.3, D02-5), PY's reverse case is listed as open, and section 9
 separates measurement from any contract change.
 
@@ -32,7 +32,7 @@ Labels:
   document proposes a smaller design. It keeps K2 as one single-copy candidate, adopts HeaderFirst and defers
   R-CHAIN:
   1. **Flush frames.** A 72-byte frame record opens every flush and a second one closes it. Each frame is bound to
-     its segment by a random nonce. Neither adds a write or a sync. Only one flush is in flight per stream. So a valid
+     its segment by a random nonce. Neither adds a write or a sync, though a flush can need one more 4 KiB block for its frames. Only one flush is in flight per stream. So a valid
      frame found after the end of the log proves that everything before its flush's first LSN was durable, and the
      missing records are damage, not a torn tail.
   2. **What stays open locally:** damage that starts inside the newest acknowledged flush, or that runs from earlier
@@ -219,7 +219,12 @@ Let `e` be the first LSN the walk does not find, which is today's end of the log
    in flight at the crash.
 3. **Treat a valid data record after the end, with no frame proving the gap, as a torn tail.** It can belong to the
    in-flight flush. The Rust `MAX_FLUSH` window stays as an extra check, and its accounting must include frame
-   bytes.
+   bytes. The rule itself needs no window. C++ has no per-flush cap: a flush is the whole active buffer
+   (`storage.cpp:963-967`), bounded only by `max_active_bytes` (1 GiB, default and hard maximum, `storage.h:177-179`).
+   Under S1 admission the unflushed bytes are held near `wal_buffer_budget_bytes` (30 MiB default, `snc.h:548`) plus
+   the follow-up headroom (`shard.cpp:265-268`). `admission_legacy` has no such budget. So C++ does not borrow
+   Rust's 2 MiB window: any window rule added to C++ must state its own bound first, and the bound is 1 GiB unless
+   admission is made part of the format's contract [FACT-SNC; INF for the conclusion].
 4. **Damage in an older segment** already refuses (section 2). Unchanged.
 5. **Spare adoption (AFR-R-50), by B.4 of the HeaderFirst note** (`docs/AFR_001_D02_RESTART_RESEED_NOTE.md`
    :223-262), unchanged:
@@ -300,6 +305,9 @@ cannot be detected on one device without a second copy of the flush or a durable
   - **(ii) K2, the November watermark** (`docs/AFR_001_D02_CRASH_DESIGN.md`), kept unchanged and available. A
     separate file, a serial writer, and the acknowledgement waits for the watermark to cover the LSN. It was designed
     and modelled for FM-6 and FM-7 (`SegChain.tla`, `MetaWatermark.tla`); its cost is E-2, never measured.
+
+  How the chosen candidate turns on when a pair enters degraded mode, and off when it leaves, is not specified yet
+  (Duet N-2) [UNRESOLVED]. One candidate is to run it always, which makes the switch moot [HYP].
 
   If neither qualifies on correctness first and then on both 10% limits, the single-copy case is **UNRESOLVED**. A
   narrower guarantee for single copies, such as "LOCAL_DURABLE does not survive damage that starts inside, or reaches
@@ -384,6 +392,8 @@ format scope. The reviewer could not find a crash-only false refusal under the d
   - Arms: v1 baseline; frames with HeaderFirst; and, for single copies, frames with each candidate that has
     passed the offline correctness gate below (the spaced mirror, K2). A candidate that has not passed is not
     measured.
+  - Bytes written are reported per arm: frames can add a 4 KiB block to a flush that ends near a block boundary
+    (Duet N-1).
   - Thresholds, fixed before any results: the frozen 10% throughput and 10% p99 limits, under X-2's
     confidence-interval and control rules. An inconclusive result is UNRESOLVED.
   - HYP: frames cost near zero; HeaderFirst adds one synchronous header write, rename and directory `fsync` per
@@ -394,7 +404,8 @@ format scope. The reviewer could not find a crash-only false refusal under the d
   cases 1-6, B1-B19, FM-6 and FM-7 injections, passing for a candidate before it is measured; (3) the R640 run, on
   cody's go after Codex and Duet approve the card.
 - **Correctness tests in the build:**
-  - cases 1-6 as regression tests in both engines;
+  - cases 1-6 as regression tests in both engines, each checking the exit status and the expected diagnostic, not
+    just that the process aborted (Duet N-3);
   - mutations of the rule: drop step 1; use `>=` instead of `>`; ignore the nonce; drop the closing frame;
   - B1-B3 and B8 as crash tests;
   - dm-log-writes replay on the hosted durability job.
@@ -407,7 +418,7 @@ format scope. The reviewer could not find a crash-only false refusal under the d
 |---|---|---|
 | D02-1 | Adopt flush frames, the end-of-log rule (5.1, 5.2) and HeaderFirst (OD-8, B.2/B.4) in both engines, with format 2 for the WAL, checkpoint parts and superblock. v1 directories are not carried forward. A downgrade and a mixed-version pair are refused. Cost: frames add no write or sync; HeaderFirst adds one synchronous header write, a rename and a directory `fsync` per segment, measured in section 8 | **Yes.** It closes cases 1, 2, 4 and 6, faults that span two flushes and AFR-R-50, with no crash-only refusal found (B1-B3, B13a, B13b) |
 | D02-2 | Cover U-a and U-b in a non-degraded replicated group with rule PY (5.3), as a direction only. Its design slice must first resolve the reverse case, the unavailable peer, divergent histories and degraded-to-sync transitions (5.3). No code before that slice is approved | **Yes**, as a direction |
-| D02-3 | For a single copy, including degraded windows: carry the spaced mirror and K2 as candidates through the separate gates of section 8 (harness go; offline correctness including FM-6 and FM-7; the R640 run on cody's go). Adopt one only if it passes correctness and both 10% limits, with no flag. If neither does, the single-copy case is recorded as UNRESOLVED | **Yes.** A narrower single-copy guarantee is not part of this decision; it would need its own explicit decision |
+| D02-3 | For a single copy, including degraded windows: carry the spaced mirror and K2 as candidates through the separate gates of section 8 (harness go; offline correctness including FM-6 and FM-7; the R640 run on cody's go). **Selection is by fault coverage first, cost second:** a candidate qualifies only if it covers U-a, U-b, FM-6 and FM-7 on the newest segment; only qualifying candidates are measured, and cost picks between them only if both qualify. Adopt one only if it also meets both 10% limits, with no flag. If neither does, the single-copy case is recorded as UNRESOLVED | **Yes.** A narrower single-copy guarantee is not part of this decision; it would need its own explicit decision |
 | D02-4 | Build the four-slot superblock record (5.4) and refuse unknown formats (R-32) in the same format bump | **Yes** |
 | D02-5 | Keep K2 available, not retired; defer R-CHAIN until an in-place truncation (R6.3) is built. FM-7 is judged on its own, below, apart from truncation | **Yes** |
 | D02-6 | Record AFR-R-50 (spare adoption) in the register as a constructed state, and fix it with D02-1's HeaderFirst | **Yes** |
