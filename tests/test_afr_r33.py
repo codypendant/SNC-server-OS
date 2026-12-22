@@ -338,11 +338,15 @@ def t11():
               "--replica-of", f"127.0.0.1:{r_s2}", "--replica-timeout-ms", "300", "--seed-port", str(seed)]
     try:
         P = start(["--port", str(p_cli), "--admin-port", str(p_adm), "--data-dir", pdir,
-                   "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300"], p_adm)
+                   "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300", "--debug-admin"], p_adm)
         s_args += ["--space-uuid", space(pdir)]
         S = start(s_args, s_adm)
         args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
         a, b, c = (fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2] for _ in range(3))
+        # One batch on P's stalled shard, so one flush and one frame: the group follows the deposit in S's WAL
+        # block and its closing record starts on a sector boundary.
+        assert af.ask(p_adm, "DEBUG STALL 0 1000", 3) == "OK"
+        fc.wait(lambda: int(kv(p_adm, "HEALTH").get("stall_ms", "0")) > 0, "T11: P's shard stalled")
         st = pipelined(p_cli, [(1, fc.OP_DEPOSIT, c, struct.pack("<qQ", 1, 1)),
                                (1, fc.OP_TRANSFER, a, b + struct.pack("<qQ", 5, 1))])
         assert st == [0, 0], st
