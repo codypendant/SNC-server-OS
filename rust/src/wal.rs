@@ -18,7 +18,8 @@ const FILE_HEADER: usize = 48;
 pub const RECORD_HEADER: usize = 56;
 const FRAME: usize = 72;
 pub const MAX_PAYLOAD: usize = 1 << 20;
-/// Most bytes one flush writes before its sync. Recovery uses it as the torn-tail window (C4).
+/// Most bytes one flush writes before its sync, its two frames included. Recovery uses it as the
+/// torn-tail window (C4).
 pub const MAX_FLUSH: usize = 2 << 20;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -105,11 +106,12 @@ pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
     Some((r, total))
 }
 
-fn file_header(first_lsn: u64, uuid: &[u8; 16]) -> [u8; FILE_HEADER] {
+fn file_header(first_lsn: u64, uuid: &[u8; 16], nonce: u64) -> [u8; FILE_HEADER] {
     let mut h = [0u8; FILE_HEADER];
     h[..8].copy_from_slice(MAGIC);
     h[8..10].copy_from_slice(&FORMAT.to_le_bytes());
-    // stream 0 at [10..12]; seq 0 at [16..24]
+    // stream 0 at [10..12]
+    h[16..24].copy_from_slice(&nonce.to_le_bytes());
     h[24..32].copy_from_slice(&first_lsn.to_le_bytes());
     h[32..48].copy_from_slice(uuid);
     let crc = crc32c(&h);
@@ -117,13 +119,22 @@ fn file_header(first_lsn: u64, uuid: &[u8; 16]) -> [u8; FILE_HEADER] {
     h
 }
 
-fn header_ok(b: &[u8], uuid: &[u8; 16]) -> Option<u64> {
+/// (first LSN, nonce) of a valid header.
+fn header_ok(b: &[u8], uuid: &[u8; 16]) -> Option<(u64, u64)> {
     let mut h: [u8; FILE_HEADER] = b.get(..FILE_HEADER)?.try_into().ok()?;
     let crc = u32_at(&h, 12);
     h[12..16].fill(0);
     let ok =
         &h[..8] == MAGIC && u16_at(&h, 8) == FORMAT && u16_at(&h, 10) == 0 && &h[32..48] == uuid && crc32c(&h) == crc;
-    ok.then(|| le64(&h[24..]))
+    ok.then(|| (le64(&h[24..]), le64(&h[16..])))
+}
+
+/// A header of another format, valid otherwise (R-32): its format.
+fn other_format(b: &[u8]) -> Option<u16> {
+    let mut h: [u8; FILE_HEADER] = b.get(..FILE_HEADER)?.try_into().ok()?;
+    let crc = u32_at(&h, 12);
+    h[12..16].fill(0);
+    (&h[..8] == MAGIC && crc32c(&h) == crc && u16_at(&h, 8) != FORMAT).then(|| u16_at(&h, 8))
 }
 
 pub fn stream_dir(dir: &Path) -> PathBuf {
@@ -182,9 +193,12 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
     for (i, &first) in segs.iter().enumerate() {
         let path = segment_path(dir, first);
         let buf = fs::read(&path).map_err(context(&format!("reading {}", path.display())))?;
-        let Some(first_lsn) = header_ok(&buf, uuid).filter(|&l| l == first && buf.len() >= BLOCK) else {
+        let Some((first_lsn, nonce)) = header_ok(&buf, uuid).filter(|&(l, _)| l == first && buf.len() >= BLOCK) else {
             if i + 1 == segs.len() && first == expected && buf.iter().all(|&b| b == 0) {
                 break; // the newest segment's creation was cut short
+            }
+            if let Some(v) = other_format(&buf) {
+                return corrupt(format!("{}: format {v}, this build reads only {FORMAT}", path.display()));
             }
             return corrupt(format!("{}: bad segment header", path.display()));
         };
@@ -199,7 +213,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
                     expected += 1;
                     off += len;
                 }
-                _ if is_frame(&buf[off..]) => off += FRAME,
+                _ if frame(&buf[off..]).is_some() => off += FRAME,
                 _ => {
                     let block_end = (off / BLOCK + 1) * BLOCK;
                     let rest = &buf[off..block_end.min(buf.len())];
@@ -211,6 +225,19 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
                 }
             }
         };
+        // AFR-D-02 5.2 step 1: one flush in flight, so a frame of this segment past the end whose
+        // flush starts above it proves the missing records were acknowledged.
+        let lost = ((end + 7) & !7..buf.len().saturating_sub(FRAME - 1)).step_by(8).find_map(|at| {
+            frame(&buf[at..])
+                .filter(|f| f.nonce == nonce && f.last >= f.first && f.first > expected)
+                .map(|f| (at, f.first))
+        });
+        if let Some((at, f)) = lost {
+            return corrupt(format!(
+                "{}: acknowledged WAL records missing from LSN {expected} (frame for LSN {f} at offset {at})",
+                path.display()
+            ));
+        }
         if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH) {
             return corrupt(format!(
                 "{}: valid record at offset {at} after the log ended at {end} (LSN {expected})",
@@ -224,13 +251,34 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
     Ok(ScanEnd { next_lsn: expected, torn_tails })
 }
 
-/// A flush frame of the C++ writer (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.1): skipped, it takes no LSN.
-fn is_frame(b: &[u8]) -> bool {
-    b.len() >= FRAME
+/// A flush frame (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.1): opens and closes every flush; takes no
+/// LSN, and readers skip it.
+struct Frame {
+    first: u64,
+    last: u64,
+    nonce: u64,
+}
+
+fn frame(b: &[u8]) -> Option<Frame> {
+    let ok = b.len() >= FRAME
         && u32_at(b, 4) as usize == FRAME
         && u16_at(b, 16) == 6
         && u32_at(b, 52) == 16
-        && crc32c(&b[4..FRAME]) == u32_at(b, 0)
+        && crc32c(&b[4..FRAME]) == u32_at(b, 0);
+    ok.then(|| Frame { first: le64(&b[8..]), last: le64(&b[56..]), nonce: le64(&b[64..]) })
+}
+
+fn encode_frame(f: &Frame, out: &mut [u8]) {
+    let out = &mut out[..FRAME];
+    out.fill(0);
+    out[4..8].copy_from_slice(&(FRAME as u32).to_le_bytes());
+    out[8..16].copy_from_slice(&f.first.to_le_bytes());
+    out[16..18].copy_from_slice(&6u16.to_le_bytes());
+    out[52..56].copy_from_slice(&16u32.to_le_bytes());
+    out[56..64].copy_from_slice(&f.last.to_le_bytes());
+    out[64..72].copy_from_slice(&f.nonce.to_le_bytes());
+    let crc = crc32c(&out[4..]);
+    out[..4].copy_from_slice(&crc.to_le_bytes());
 }
 
 fn valid_record_after(buf: &[u8], from: usize) -> Option<usize> {
@@ -257,6 +305,7 @@ pub struct Writer {
     file: File,
     direct: bool,
     seg_off: u64,
+    nonce: u64,
     raw: Vec<u8>,
     start: usize,
     len: usize,
@@ -272,7 +321,7 @@ impl Writer {
         let raw = vec![0u8; MAX_FLUSH + 2 * BLOCK];
         let start = raw.as_ptr().align_offset(BLOCK);
         assert!(start < BLOCK);
-        let (file, direct) = new_segment(dir, &uuid, next_lsn, segment_bytes)?;
+        let (file, direct, nonce) = new_segment(dir, &uuid, next_lsn, segment_bytes)?;
         Ok(Writer {
             dir: dir.to_owned(),
             uuid,
@@ -280,6 +329,7 @@ impl Writer {
             file,
             direct,
             seg_off: BLOCK as u64,
+            nonce,
             raw,
             start,
             len: 0,
@@ -308,8 +358,8 @@ impl Writer {
         payload: &[u8],
     ) -> u64 {
         let size = record_size(payload.len());
-        assert!(size <= MAX_FLUSH);
-        if self.len + size > MAX_FLUSH {
+        assert!(size <= MAX_FLUSH - 2 * FRAME);
+        if self.len + size > MAX_FLUSH - 2 * FRAME {
             self.flush();
         }
         if self.len == 0 {
@@ -317,7 +367,7 @@ impl Writer {
         }
         let lsn = self.next_lsn;
         let r = Record { lsn, rec_type, type_id, id, version, schema_ver, payload };
-        let at = self.start + self.len;
+        let at = self.start + FRAME + self.len;
         self.len += encode(&r, &mut self.raw[at..]);
         self.next_lsn += 1;
         lsn
@@ -329,15 +379,21 @@ impl Writer {
         if self.len == 0 {
             return;
         }
-        let padded = self.len.div_ceil(BLOCK) * BLOCK;
+        let used = FRAME + self.len + FRAME;
+        let padded = used.div_ceil(BLOCK) * BLOCK;
         if self.seg_off + padded as u64 > self.segment_bytes {
             match new_segment(&self.dir, &self.uuid, self.first_lsn, self.segment_bytes) {
-                Ok((file, direct)) => (self.file, self.direct, self.seg_off) = (file, direct, BLOCK as u64),
+                Ok((file, direct, nonce)) => {
+                    (self.file, self.direct, self.seg_off, self.nonce) = (file, direct, BLOCK as u64, nonce)
+                }
                 Err(e) => fatal("WAL segment rollover", e),
             }
         }
+        let f = Frame { first: self.first_lsn, last: self.next_lsn - 1, nonce: self.nonce };
         let buf = &mut self.raw[self.start..self.start + padded];
-        buf[self.len..].fill(0);
+        encode_frame(&f, buf);
+        encode_frame(&f, &mut buf[FRAME + self.len..]);
+        buf[used..].fill(0);
         if let Err(e) = self.file.write_all_at(buf, self.seg_off) {
             fatal("WAL write", e);
         }
@@ -353,7 +409,7 @@ impl Writer {
 /// Creates a segment: sized, header written and synced, directory synced (C8), before any
 /// record goes in. A leftover segment of the same name holds no valid record (the scan ended
 /// at its start), so it is replaced.
-fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::Result<(File, bool)> {
+fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::Result<(File, bool, u64)> {
     let path = segment_path(dir, first_lsn);
     let sdir = stream_dir(dir);
     if path.exists() {
@@ -369,13 +425,23 @@ fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::R
     fault("set-len").and_then(|_| file.set_len(bytes)).map_err(context("segment sizing"))?;
     let mut block = vec![0u8; 2 * BLOCK];
     let at = block.as_ptr().align_offset(BLOCK);
-    block[at..at + FILE_HEADER].copy_from_slice(&file_header(first_lsn, uuid));
+    let nonce = new_nonce()?;
+    block[at..at + FILE_HEADER].copy_from_slice(&file_header(first_lsn, uuid, nonce));
     fault("header-write")
         .and_then(|_| file.write_all_at(&block[at..at + BLOCK], 0))
         .map_err(context("segment header write"))?;
     fault("header-sync").and_then(|_| file.sync_all()).map_err(context("segment header sync"))?;
     fault("dir-sync").and_then(|_| sync_dir(&sdir)).map_err(context("segment directory sync"))?;
-    Ok((file, direct))
+    Ok((file, direct, nonce))
+}
+
+fn new_nonce() -> io::Result<u64> {
+    loop {
+        let n = le64(&crate::space::random_uuid()?);
+        if n != 0 {
+            return Ok(n);
+        }
+    }
 }
 
 fn context(what: &str) -> impl FnOnce(io::Error) -> io::Error + '_ {

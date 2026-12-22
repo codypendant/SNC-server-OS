@@ -53,11 +53,26 @@ fn copy_name(generation: u64) -> &'static str {
     if generation % 2 == 1 { "superblock.b" } else { "superblock.a" }
 }
 
-pub fn read(dir: &Path) -> Option<Superblock> {
-    ["superblock.a", "superblock.b"]
-        .iter()
-        .filter_map(|n| fs::read(dir.join(n)).ok().and_then(Superblock::decode))
-        .max_by_key(|s| s.generation)
+/// The newest valid copy. A copy of another format, valid otherwise, is an error (R-32), not an
+/// absent copy.
+pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
+    let mut best: Option<Superblock> = None;
+    for n in ["superblock.a", "superblock.b"] {
+        let Ok(b) = fs::read(dir.join(n)) else { continue };
+        if b.len() == BLOCK && &b[..8] == MAGIC && b[8..10] != FORMAT.to_le_bytes() {
+            let mut c = b.clone();
+            c[12..16].fill(0);
+            if crc32c(&c) == u32::from_le_bytes(b[12..16].try_into().unwrap()) {
+                let v = u16::from_le_bytes(b[8..10].try_into().unwrap());
+                return Err(format!("superblock copy {n} has format {v}; this build reads only {FORMAT}"));
+            }
+        }
+        if let Some(sb) = Superblock::decode(b).filter(|sb| best.as_ref().is_none_or(|x| sb.generation > x.generation))
+        {
+            best = Some(sb);
+        }
+    }
+    Ok(best)
 }
 
 /// Writes `sb` with the next generation into the copy that is not the active one, synced.
@@ -92,12 +107,28 @@ mod tests {
         write(dir.path(), &mut sb).unwrap();
         sb.next_lease = 2;
         write(dir.path(), &mut sb).unwrap();
-        assert_eq!(read(dir.path()), Some(sb));
+        assert_eq!(read(dir.path()), Ok(Some(sb)));
         let newest = dir.path().join(copy_name(sb.generation));
         let mut b = fs::read(&newest).unwrap();
         b[41] ^= 1;
         fs::write(&newest, b).unwrap();
-        let older = read(dir.path()).unwrap();
+        let older = read(dir.path()).unwrap().unwrap();
         assert_eq!((older.generation, older.next_lease), (1, 1));
+    }
+
+    #[test]
+    fn a_copy_of_another_format_is_refused_by_name() {
+        let dir = crate::testdir::TestDir::new("sbfmt");
+        fs::create_dir_all(dir.path()).unwrap();
+        let mut sb = Superblock { generation: 0, uuid: [7; 16], next_lease: 1, active_ckpt: 0 };
+        write(dir.path(), &mut sb).unwrap();
+        let p = dir.path().join(copy_name(sb.generation));
+        let mut b = fs::read(&p).unwrap();
+        b[8..10].copy_from_slice(&1u16.to_le_bytes());
+        b[12..16].fill(0);
+        let crc = crc32c(&b);
+        b[12..16].copy_from_slice(&crc.to_le_bytes());
+        fs::write(&p, b).unwrap();
+        assert!(read(dir.path()).unwrap_err().contains("has format 1"));
     }
 }

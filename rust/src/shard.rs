@@ -101,7 +101,7 @@ pub fn init(dir: &Path) -> Result<(), OpenError> {
 
 /// Recovery, read only: the objects the space's WAL holds, by the version rule (section 12).
 pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, Superblock), OpenError> {
-    let mut sb = match space::read(dir) {
+    let mut sb = match space::read(dir).map_err(OpenError::Corrupt)? {
         Some(sb) => sb,
         None if dir.join("wal").exists() => return Err(OpenError::Corrupt("no valid superblock copy".into())),
         None => return Err(OpenError::NotInitialized),
