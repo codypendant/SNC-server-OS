@@ -50,3 +50,26 @@
   where it used to do one rename. `rollover_us_max` is tracked but not exposed. A number from the R640 would show
   whether that matters at 64 MiB segments.
 - The AFR-R-51 row is accurate and closes our #565 N-2.
+
+## Re-review at 18fd031c (2026-12-22 19:35 UTC)
+
+- Head moved to `18fd031c`: one commit on top of 89e2f83e, answering Codex's two blockers and its wording note.
+  Codex has no verdict on 18fd031c yet.
+- **H-1 fixed (CONFIRMED by our probes on 18fd031c):** with the header block, or 2 or 3 blocks, zeroed, the start
+  now refuses with "WAL spare holds data but no valid header". It used to exit 0 with 135 of 6000 creates gone.
+  A single stray byte 48 MiB into an otherwise zero 64 MiB spare is refused too. The upgrade claim now holds:
+  a format-1 lost first write refuses.
+- **H-2 fixed (CONFIRMED by probe):** stream 1's spare naming an existing segment now refuses in the read-only
+  pass ("WAL spare names an existing segment"), and stream 0's spare stays unadopted.
+- Wording: the AFR-R-50 row now says `pwrite` then `fdatasync`.
+- Full `test_afr_r33` passes (exit 0).
+- Mutants: going back to the block-1-only record check fails T25. Removing the destination check from the
+  read-only pass fails T25.
+- **Ours, a gap:** the scan cut off after its first MiB still passes the PR's tests, because every test spare is
+  at most 1 MiB. Our 48 MiB probe shows the real code scans the whole file, but no test pins that. A T25 case with
+  a byte past 1 MiB would.
+- Cost (CONFIRMED on this container): ext4 answers `SEEK_DATA` on a fallocated 64 MiB spare with ENXIO, so an
+  untaken spare costs no reads. On a filesystem without `SEEK_DATA`, every start reads each stream's whole spare.
+  INFERRED: 64 MiB per stream.
+- **Verdict at 18fd031c: APPROVE**, with the notes above and the earlier ones (the rollover sync cost on the shard
+  thread is still unmeasured).
