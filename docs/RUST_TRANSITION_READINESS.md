@@ -145,5 +145,5 @@ A performance gain cannot compensate for a failed security requirement.
 | Item | State |
 | --- | --- |
 | Independent assessment | Codex recommendation at the baseline above |
-| Integration and adversarial review | [Fable](https://github.com/codypendant/SNC-server-OS/pull/329#issuecomment-7752031331) and [Duet](https://github.com/codypendant/SNC-server-OS/blob/c90c43c2a9164d0a0d04535be9c34fdd5a7f28df/experiments/duet_review_r41_r45_fixes/REVIEW_RUST_R0.md) reviewed 7068d5f. Revised criteria await re-review. |
+| Integration and adversarial review | [Fable](https://github.com/codypendant/SNC-server-OS/pull/329#issuecomment-7752031331) and [Duet](https://github.com/codypendant/SNC-server-OS/blob/c90c43c2a9164d0a0d04535be9c34fdd5a7f28df/experiments/duet_review_r41_r45_fixes/REVIEW_RUST_R0.md) reviewed 7068d5f; both approved the revision at b940dad, merged as ded04ab. R-0 then merged as [PR 331](https://github.com/codypendant/SNC-server-OS/pull/331) (`6220474`, 2026-12-16) after Codex and Duet approved its head. |
 | Owner disposition | R-0 scope is separate from the authentication decisions. Record the exact scope and commit separately for any authorized work. |
