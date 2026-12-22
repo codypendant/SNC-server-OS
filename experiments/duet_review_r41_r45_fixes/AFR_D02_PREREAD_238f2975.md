@@ -25,10 +25,14 @@ CONFIRMED: G-14(a) and (b) are both still violated as the register says (AFR-R-0
 
 ## What this means for the design (INFERRED, to attack it with)
 1. Two different gaps:
-   - Damage followed by valid records that continue the LSN sequence (our flip and zero_block rows) is detectable
-     today without any format change: a torn tail can only be the last flush, so a later valid record proves
-     damage. AFR-S-1 ("fail closed on detected damage", the register's FIX-IN-C++ for R-01 to R-03) was never
-     built; it would stop both mid-file rows.
+   - CORRECTED 2026-12-22 06:50 UTC (our first wording here was too strong): a later valid record proves damage
+     only if it belongs to a later flush, and the v1 format does not mark flush boundaries. Without a format
+     change the only bound is the one the Rust core uses (C4: cap a flush at 2 MiB, refuse a valid record more than
+     2 MiB past the damage). That would catch damage older than the last flush window, which C++ does not check
+     today: RAN, 700 acknowledged 1-cent deposits, one bit flipped about 2.7 MiB before the end, C++ restarted
+     silently with 696 missing (probes/afr_d02/walloss.py, N=700 HIT=5). It would NOT catch our 20-deposit rows
+     (all within the last ~80 KiB); the Rust core pins the same residual as U-1
+     (rust/tests/recovery.rs damage_inside_the_last_flush_window_reads_as_a_torn_tail, ran: passes).
    - Damage to the last flush, or loss of whole newest flushes (our flip_last row, zeroed tail, rolled-back
      superblock) leaves nothing to detect. That is the part only a durable acknowledged boundary (AFR-D-02 option a,
      or c) can close, as the register says; framing alone (b) cannot.
