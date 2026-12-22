@@ -36,11 +36,26 @@ stopped state files; no nodes (those are the rebind's tests).
             without --data-dir, and one whose NEW is not --lease-authority
   inmemory  real in-memory nodes report their granted block in HEALTH and
             STATUS, exactly (T13; step 2 reads them before the stop)
+  a3        one copy restored, one stale, the newest down (A3): same as a1 (T1)
+  n2 / n2lost  async pair, the standby missed every create, every witness
+            restored, the refound, the standby rebound and promoted: with the
+            old primary's directory read, none of its acked IDs reissued;
+            left out with no newer witness state, all of them are (R1) (T3)
+  n4a / n4b  a second space after the restore, the first primary stopped or
+            still minting until step 2: the old directory refuses NEW until
+            its rebind, then both mint at or above F, no ID twice (T4)
+  n5        static cluster: in-memory group 0 counted by its STATUS block,
+            durable group 1 refused until its rebind; both mint at or above
+            F, no ID twice (T4)
+  emptybackup  every copy restored from before the first leases round
+            (--from 0): the directory recording L rebinds L:NEW and mints at
+            or above F; one recording another authority is refused (T14)
 
 Usage: test_refound_state.py BUILD [scenario...]
 """
 import hashlib
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -48,6 +63,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_async_failover as af  # noqa: E402
+import test_fail_closed as fc  # noqa: E402
 from witness_state import first_start  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
@@ -131,11 +147,11 @@ def overlap(a, b):
     return sum(1 for lo, hi, _ in b for x, y, _ in a if lo < y and x < hi)
 
 
-def procedure(w, files, lineage, backup_id=None, src=None, out=None, new=None):
-    """Steps 3-5: F and V from every state file read, one rewrite, installed
-    on every witness (hash checked). Returns (NEW, F, V)."""
+def procedure(w, files, lineage, backup_id=None, src=None, out=None, new=None, dirs=(), blocks=()):
+    """Steps 3-5: F and V from every directory, in-memory block end and state
+    file read, one rewrite, installed on every witness (hash checked)."""
     states = [state_of(f) for f in files]
-    floor = max([FIRST] + [int(s["next"]) for s in states] +
+    floor = max([FIRST] + [high_water(d, lineage) for d in dirs] + list(blocks) + [int(s["next"]) for s in states] +
                 [int(s["accepted_next"]) for s in states if s["accepted_next"] != "-"])
     version = 1 + max(max(int(s["chosen_version"]), int(s["open"]),
                           int(s["accepted_version"]) if s["accepted_version"] != "-" else 0) for s in states)
@@ -146,6 +162,28 @@ def procedure(w, files, lineage, backup_id=None, src=None, out=None, new=None):
     assert rc == 0, (line, err)
     rec = dict(kv.split("=", 1) for kv in line.split()[1:])
     return rec["new"], floor, version, rec["sha256"], out
+
+
+NOT_DIRS = "not the one this directory took blocks from"
+
+
+def high_water(d, lineage):
+    rc, out, err = ctl("high-water", d)
+    f = dict(kv.split("=", 1) for kv in out.split()[1:])
+    assert rc == 0 and {f["superblock"], f["file"]} <= {lineage, "0" * 16, "missing"}, (d, out, err)
+    return int(f["high_water"])
+
+
+def refound(w, lineage, dirs=(), blocks=(), files=None, backup_id=None):
+    """Steps 3-6 on stopped witnesses: returns (NEW, F) with every member up and answering NEW."""
+    new, floor, _, sha, out = procedure(w, files or [w.state(i) for i in range(3)], lineage, backup_id=backup_id,
+                                        dirs=dirs, blocks=blocks)
+    w.install(out, range(3))
+    for i in range(3):
+        assert state_of(w.state(i))["sha256"] == sha
+        w.start(i)
+    check_members(w, new)
+    return new, floor
 
 
 def check_members(w, new, which=range(3)):
@@ -623,7 +661,7 @@ def procedure_case():
         adm, args = node_args(w, d, new)
         p = af.Proc(args)
         nodes.append(p)
-        assert p.p.wait(timeout=60) != 0 and "not the one this directory took blocks from" in p.text(), p.text()
+        assert p.p.wait(timeout=60) != 0 and p.wait_for(NOT_DIRS, 10), p.text()  # the reader may lag the exit
         adm, args = node_args(w, d, new, ["--rebind-authority", f"{lineage}:{new}@{floor}"])
         p = af.Proc(args)
         nodes.append(p)
@@ -654,9 +692,11 @@ def rebindflag():
                       ["--rebind-authority", "a1:b2@4294967296", "--data-dir", f"{work}/d", "--lease-authority", "c3"]):
             r = subprocess.run([str(a) for a in base + extra], capture_output=True, text=True, timeout=20)
             assert r.returncode == 2 and "--rebind-authority" in r.stderr, (extra, r.returncode, r.stderr)
-        # The value checks themselves, with --data-dir and --lease-authority NEW given (Duet, PR 495).
-        for spec in ("a1:b2@4294967295", "a1:a1@4294967296", "0:b2@4294967296", "a1:0@4294967296"):
-            extra = ["--rebind-authority", spec, "--data-dir", f"{work}/d", "--lease-authority", "b2"]
+        # The value checks themselves, with --data-dir and --lease-authority NEW given (Duet, PR 495); a zero NEW
+        # has no valid --lease-authority, so that case names b2.
+        for spec, auth in (("a1:b2@4294967295", "b2"), ("a1:a1@4294967296", "a1"), ("0:b2@4294967296", "b2"),
+                           ("a1:0@4294967296", "b2")):
+            extra = ["--rebind-authority", spec, "--data-dir", f"{work}/d", "--lease-authority", auth]
             r = subprocess.run([str(a) for a in base + extra], capture_output=True, text=True, timeout=20)
             assert r.returncode == 2 and "takes OLD:NEW@F" in r.stderr, (extra, r.returncode, r.stderr)
         assert not os.path.exists(f"{work}/d")
@@ -665,10 +705,255 @@ def rebindflag():
         shutil.rmtree(work, ignore_errors=True)
 
 
+def a3():
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work)
+    try:
+        for i in range(3):
+            w.start(i)
+        lineage = w.ident_of(0)
+        w.take()
+        for i in range(3):
+            w.stop(i)
+            w.copy(i, "old")
+            w.start(i)
+        w.stop(2)
+        issued = [w.take() for _ in range(4)]
+        for i in (0, 1):  # step 1; w2 missed the takes, w1 is restored, w0 (newest) stays down
+            w.stop(i)
+        shutil.copy(f"{w.state(1)}.old", w.state(1))
+        new, floor, _, sha, out = procedure(w, [w.state(i) for i in range(3)], lineage, src=w.state(1))
+        w.install(out, range(3))
+        for i in (1, 2):
+            w.start(i)
+        check_members(w, new, (1, 2))
+        again = [w.take() for _ in range(4)]
+        assert overlap(issued, again) == 0 and all(b[2] == new and b[0] >= floor for b in again), (issued, again, floor)
+        print("a3: OK")
+    finally:
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def acked(cli, n=8):
+    import struct
+    out = []
+    for _ in range(n):
+        args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
+        st, _, oid, _ = fc.request(cli, 2, fc.ACCOUNT, b"\0" * 16, args)
+        assert st == fc.OK, st
+        out.append(bytes(oid))
+    return out
+
+
+def lease_of(oid):
+    return int.from_bytes(oid[:8], "little") & LIMIT
+
+
+class Node:
+    def __init__(self, w, ident, extra, d=None, uuid=None, rebind=None, port=None):
+        self.cli, self.adm = af.free_ports(2)
+        self.cli = port or self.cli
+        args = [f"{BUILD}/snc_server", "--port", self.cli, "--admin-port", self.adm, "--objects", 10000,
+                "--leases", w.peers, "--lease-authority", ident, *extra]
+        if d:
+            args += ["--data-dir", d] + (["--space-uuid", uuid] if uuid else [])
+        if "--cluster" not in extra:
+            args += ["--shards", 2]
+        if rebind:
+            args += ["--rebind-authority", "%s:%s@%d" % rebind]
+        self.proc = af.Proc([str(a) for a in args])
+        w.all.append(self.proc)
+
+    def up(self):
+        assert af.wait_port(self.adm, 30) and af.wait_port(self.cli, 30), self.proc.text()
+        return self
+
+    def uuid(self):
+        return re.search(r"uuid=(\w+)", af.ask(self.adm, "HEALTH") or "").group(1)
+
+    def refused(self, why):
+        assert self.proc.p.wait(timeout=60) != 0 and self.proc.wait_for(re.escape(why), 10), self.proc.text()
+
+
+def check_new(before, after, floor):
+    assert not set(before) & set(after) and len(set(after)) == len(after), "an acked ID minted again"
+    assert min(lease_of(x) for x in after) >= floor, ([hex(lease_of(x)) for x in after], floor)
+
+
+def n2_case(read_primary):
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work)
+    try:
+        for i in range(3):
+            w.start(i)
+        lineage = w.ident_of(0)
+        for i in range(3):
+            w.stop(i)
+            w.copy(i, "old")
+            w.start(i)
+        repl = af.free_ports(1)[0]
+        p = Node(w, lineage, ["--replica-of", f"127.0.0.1:{repl}", "--async-replica"], f"{work}/p").up()
+        uuid = p.uuid()
+        s = Node(w, lineage, ["--standby", repl], f"{work}/s", uuid).up()
+        t_end = time.time() + 30
+        while not os.path.exists(f"{work}/s/lease_authority") and time.time() < t_end:
+            time.sleep(0.05)
+        assert os.path.exists(f"{work}/s/lease_authority"), s.proc.text() + "\n---\n" + p.proc.text()
+        s.proc.stop()
+        ids = acked(p.cli)
+        p.proc.stop()
+        for i in range(3):
+            w.stop(i)
+            shutil.copy(f"{w.state(i)}.old", w.state(i))
+        dirs = [f"{work}/s"] + ([f"{work}/p"] if read_primary else [])
+        new, floor = refound(w, lineage, dirs)
+        Node(w, new, ["--standby", repl], f"{work}/s", uuid).refused(NOT_DIRS)
+        s = Node(w, new, ["--standby", repl], f"{work}/s", uuid, (lineage, new, floor)).up()
+        r = af.ask(s.adm, "PROMOTE")
+        assert r == "OK", (r, s.proc.text())
+        assert s.proc.wait_for("promoted to primary", 30), s.proc.text()
+        again = acked(s.cli)
+        if read_primary:
+            check_new(ids, again, floor)
+        else:
+            assert set(again) == set(ids), "R1: the left-out primary's acked IDs are not in F (stated limit)"
+    finally:
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def n2():
+    n2_case(True)
+    print("n2: OK")
+
+
+def n2lost():
+    n2_case(False)
+    print("n2lost: OK (R1 reproduced: 8 of 8 acked IDs reissued)")
+
+
+def n4_case(running):
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work)
+    try:
+        for i in range(3):
+            w.start(i)
+        lineage = w.ident_of(0)
+        for i in range(3):
+            w.stop(i)
+            w.copy(i, "old")
+            w.start(i)
+        r1, r2 = af.free_ports(2)
+        a_args = ["--replica-of", f"127.0.0.1:{r1}", "--async-replica"]
+        a = Node(w, lineage, a_args, f"{work}/a").up()
+        ids = acked(a.cli)
+        if not running:
+            a.proc.stop()
+        for i in range(3):
+            w.stop(i)
+            shutil.copy(f"{w.state(i)}.old", w.state(i))
+        if running:  # mints on through the restore, stopped at step 2
+            ids += acked(a.cli)
+            a.proc.stop()
+        new, floor = refound(w, lineage, [f"{work}/a"])
+        b = Node(w, new, ["--replica-of", f"127.0.0.1:{r2}", "--async-replica"], f"{work}/b").up()
+        Node(w, new, a_args, f"{work}/a").refused(NOT_DIRS)
+        a = Node(w, new, a_args, f"{work}/a", rebind=(lineage, new, floor)).up()
+        again = acked(b.cli) + acked(a.cli) + acked(b.cli)
+        check_new(ids, again, floor)
+    finally:
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def n4a():
+    n4_case(False)
+    print("n4a: OK")
+
+
+def n4b():
+    n4_case(True)
+    print("n4b: OK")
+
+
+def n5():
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w = Witnesses(work)
+    try:
+        for i in range(3):
+            w.start(i)
+        lineage = w.ident_of(0)
+        for i in range(3):
+            w.stop(i)
+            w.copy(i, "old")
+            w.start(i)
+        l0, l1, c0, c1 = af.free_ports(4)
+        cluster = f"127.0.0.1:{l0}:1:{c0},127.0.0.1:{l1}:1:{c1}"
+
+        def group(g, ident, d=None, rebind=None):
+            return Node(w, ident, ["--cluster", cluster, "--group", g, "--member", 0, "--shards", 1,
+                                "--links-generation-file", f"{work}/gen{g}"], d, rebind=rebind, port=(c0, c1)[g])
+        g0 = group(0, lineage).up()
+        g1 = group(1, lineage, f"{work}/g1").up()
+        ids = acked(g0.cli, 64) + acked(g1.cli, 64)
+        m = re.search(r"leases=(\d+)-(\d+)", af.ask(g0.adm, "STATUS") or "")
+        assert m and int(m.group(1)) >= FIRST, g0.proc.text()
+        for i in range(3):  # step 1, the restore; step 2: the in-memory block read, every node stopped
+            w.stop(i)
+            shutil.copy(f"{w.state(i)}.old", w.state(i))
+        g0.proc.stop()
+        g1.proc.stop()
+        new, floor = refound(w, lineage, [f"{work}/g1"], [int(m.group(2))])
+        group(1, new, f"{work}/g1").refused(NOT_DIRS)
+        g0 = group(0, new).up()
+        g1 = group(1, new, f"{work}/g1", (lineage, new, floor)).up()
+        check_new(ids, acked(g0.cli, 64) + acked(g1.cli, 64), floor)
+        print("n5: OK")
+    finally:
+        w.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def emptybackup():
+    work = tempfile.mkdtemp(prefix="snc-refound-")
+    w, other = Witnesses(work), Witnesses(f"{work}/o")
+    os.makedirs(f"{work}/o")
+    try:
+        for i in range(3):
+            w.start(i)
+            other.start(i)
+        for i in range(3):
+            w.stop(i)
+            w.copy(i, "empty")
+            w.start(i)
+        e = state_of(f"{w.state(0)}.empty")
+        assert e["chosen_version"] == "0" and e["id"] == "0" * 16, e
+        lineage = w.ident_of(0)
+        d, f = f"{work}/node", f"{work}/foreign"
+        node = Node(w, lineage, [], d).up()
+        ids = acked(node.cli)
+        node.proc.stop()
+        Node(other, other.ident_of(0), [], f).up().proc.stop()
+        for i in range(3):
+            w.stop(i)
+            shutil.copy(f"{w.state(i)}.empty", w.state(i))
+        new, floor = refound(w, lineage, [d], backup_id="0")
+        Node(w, new, [], f, rebind=(lineage, new, floor)).refused("records another lease authority")
+        n = Node(w, new, [], d, rebind=(lineage, new, floor)).up()
+        check_new(ids, acked(n.cli), floor)
+        print("emptybackup: OK")
+    finally:
+        w.close()
+        other.close()
+        shutil.rmtree(work, ignore_errors=True)
+
+
 SCENARIOS = {"refuse": refuse, "rewrite": rewrite, "a1": a1, "a5": a5, "limit": limit,
              "nearlimit": nearlimit, "unreplaced": unreplaced, "accepted": accepted, "lostcommit": lostcommit,
              "inmemory": inmemory, "highwater": highwater, "procedure": procedure_case,
-             "rebindflag": rebindflag}
+             "rebindflag": rebindflag, "a3": a3, "n2": n2, "n2lost": n2lost, "n4a": n4a, "n4b": n4b, "n5": n5,
+             "emptybackup": emptybackup}
 
 if __name__ == "__main__":
     for name in ONLY or SCENARIOS:
