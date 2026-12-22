@@ -749,6 +749,10 @@ int main(int argc, char** argv) {
     names.push_back(tls::own_name());
     self_id = 0;
   } else {
+    if (peer_list.back() == ',') {
+      std::fprintf(stderr, "bad peer list %s (trailing comma)\n", peer_list.c_str());
+      return 2;
+    }
     std::istringstream in(peer_list);
     std::string hp;
     while (std::getline(in, hp, ',')) {
