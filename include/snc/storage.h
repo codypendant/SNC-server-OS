@@ -178,6 +178,9 @@ class SegmentPreparer;
 // where before it hung or corrupted at 2 GiB; a standby budget is
 // separate work.
 inline constexpr u64 kWalActiveInitial = 2ull << 20;
+// The largest single write the WAL issues; a larger flush goes out as several
+// writes, all in flight together. The superblock's slot spacing depends on it.
+inline constexpr u32 kMaxWalWrite = 2u << 20;
 inline constexpr u64 kWalActiveMaxDefault = 1ull << 30;
 inline constexpr u64 kWalActiveHardMax = 1ull << 30;
 
@@ -304,6 +307,7 @@ class WalStream {
     u64 record_bytes = 0;   // logical bytes in records
     u64 written_bytes = 0;  // bytes written including block padding
     u64 flushes = 0;
+    u64 write_bytes_max = 0;  // largest single write issued
     u64 segments = 0;
     u64 spares_used = 0;    // segments that came ready-made from the preparer
     u64 segment_opens = 0;  // segments created on the shard thread (no spare ready)
@@ -352,6 +356,8 @@ class WalStream {
   u32 flushing_cap_ = 0;
   u64 flushing_last_lsn_ = 0;
   u32 flushing_len_ = 0;
+  u32 flushing_done_ = 0;    // bytes its completed writes reported
+  u32 writes_inflight_ = 0;
   bool inflight_ = false;
   bool group_open_ = false;  // the last record appended continues into the next
   u64 flush_start_ns_ = 0;
