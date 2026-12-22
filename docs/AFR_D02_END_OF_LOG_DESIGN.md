@@ -1,7 +1,9 @@
-# AFR-D-02: end-of-log rule that never loses an acknowledged write silently (design, PROPOSED)
+# AFR-D-02: end-of-log rule that never loses an acknowledged write silently (design, ACCEPTED)
 
-Status: **PROPOSED, docs only.** It goes to Codex and Duet for review, then to cody for the decisions in section 9.
-It accepts, freezes and builds nothing. It authorizes no engine code, no wire or format change and no R640 run.
+Status: **ACCEPTED by the owner, 2026-12-22** (D02-1 to D02-6, all as recommended in section 9), recorded in
+[handoff/AFR_D02_Owner_Decision.md](handoff/AFR_D02_Owner_Decision.md). Build of D02-1, D02-4 and D02-6 is
+authorized there; D02-2 and D02-3 stay direction and process. Merged first as PROPOSED in PR #553 after Codex and Duet
+approved `ba1f4f3a`.
 
 Authority: when cody asked "What's next?" (2026-12-22 06:27 UTC), the coordinator chose this step under its standing
 autonomy for docs and analysis. Codex answered the same question; cody relayed the reply as a screenshot. Codex agreed
