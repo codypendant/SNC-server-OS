@@ -1142,13 +1142,30 @@ void t25_spare_refusals() {
   };
   // A spare taken for a name that exists: a lost unlink or a misdirected write.
   put_file(spare_path(dir, 0), seg);
-  refuses("adopt WAL spare failed: ");
+  refuses("WAL spare names an existing segment: ");
   CHECK(file_bytes(spare_path(dir, 0)) == seg);
   // Records behind a zero header.
   std::vector<u8> b = seg;
   std::fill(b.begin(), b.begin() + kBlock, 0);
   put_file(spare_path(dir, 0), b);
-  refuses("WAL spare holds records but no valid header: ");
+  refuses("WAL spare holds data but no valid header: ");
+  CHECK(file_bytes(spare_path(dir, 0)) == b);
+  // One record longer than a block, and a valid record behind a zero first
+  // data block (Codex, #572): each is data behind no header.
+  std::vector<u8> payload(4096, 7);
+  const ObjectID id{1, 7};
+  b.assign(1u << 20, 0);
+  encode_record(b.data() + kBlock, RecType::CREATE, 1, 1, id, 1, 1, payload.data(), 4096, 0);
+  CHECK(check_record(b.data() + kBlock, b.size() - kBlock) > kBlock);
+  put_file(spare_path(dir, 0), b);
+  refuses("WAL spare holds data but no valid header: ");
+  CHECK(file_bytes(spare_path(dir, 0)) == b);
+  b.assign(1u << 20, 0);
+  encode_record(b.data() + 2 * kBlock, RecType::CREATE, 1, 1, id, 1, 1, payload.data(), 8, 0);
+  CHECK(check_record(b.data() + 2 * kBlock, b.size() - 2 * kBlock) != 0);
+  put_file(spare_path(dir, 0), b);
+  refuses("WAL spare holds data but no valid header: ");
+  CHECK(file_bytes(spare_path(dir, 0)) == b);
   // A valid header for another stream.
   b = seg;
   FileHeader h{};
@@ -1182,13 +1199,33 @@ void t26_classify_before_adopt() {
     eng.start();
   });
   CHECK_EQ(code, 128 + SIGABRT);
-  CHECK(err.find("snc storage: WAL spare holds records but no valid header: " + spare_path(dir, 1)) != std::string::npos);
+  CHECK(err.find("snc storage: WAL spare holds data but no valid header: " + spare_path(dir, 1)) != std::string::npos);
   CHECK(::access(spare_path(dir, 0).c_str(), F_OK) == 0);
   CHECK(::access(segment_path(dir, 0, segs.back()).c_str(), F_OK) != 0);
+  // Both spares valid, stream 1's naming a segment that exists (Codex,
+  // #572): refused before stream 0's is renamed.
+  const std::vector<u64> segs1 = list_segments(dir, 1);
+  const std::vector<u8> spare0 = file_bytes(spare_path(dir, 0));
+  const std::vector<u8> seg1 = file_bytes(segment_path(dir, 1, segs1.back()));
+  put_file(spare_path(dir, 1), seg1);
+  auto [code2, err2] = in_child(dir, [&] {
+    Engine::Config c = config(dir, false);
+    c.runtime.n_shards = 2;
+    Engine eng(c);
+    eng.start();
+  });
+  CHECK_EQ(code2, 128 + SIGABRT);
+  CHECK(err2.find("snc storage: WAL spare names an existing segment: " + segment_path(dir, 1, segs1.back())) !=
+        std::string::npos);
+  CHECK(list_segments(dir, 0) == std::vector<u64>(segs.begin(), segs.end() - 1));
+  CHECK(list_segments(dir, 1) == segs1);
+  CHECK(file_bytes(spare_path(dir, 0)) == spare0);
+  CHECK(file_bytes(spare_path(dir, 1)) == seg1);
+  CHECK(file_bytes(segment_path(dir, 1, segs1.back())) == seg1);
   CHECK_EQ(::unlink(spare_path(dir, 1).c_str()), 0);
   CHECK_EQ(count_accounts(dir, 2), 6000u);
   rm_rf(dir);
-  std::printf("T26: a refusal in stream 1 leaves stream 0's taken spare unadopted\n");
+  std::printf("T26: a refusal in stream 1 (data behind no header, or a name that exists) leaves stream 0's taken spare unadopted\n");
 }
 
 // T27: spares that were never taken (all zero, or a header torn by a crash

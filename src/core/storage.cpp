@@ -1110,30 +1110,49 @@ u64 spare_taken_for(const std::string& d, u16 stream, const Uuid& uuid) {
     if (errno == ENOENT) return 0;
     storage_fatal("cannot open WAL spare " + path);
   }
-  std::vector<u8> buf(2 * kBlock, 0);
-  std::size_t have = 0;
-  while (have < buf.size()) {
-    const ssize_t n = ::pread(fd, buf.data() + have, buf.size() - have, static_cast<off_t>(have));
-    if (n < 0 && errno == EINTR) continue;
-    if (n < 0) storage_fatal("cannot read WAL spare " + path);
-    if (n == 0) break;
-    have += static_cast<std::size_t>(n);
-  }
-  ::close(fd);
+  auto read_at = [&](u8* to, std::size_t len, u64 off) {
+    std::size_t have = 0;
+    while (have < len) {
+      const ssize_t n = ::pread(fd, to + have, len - have, static_cast<off_t>(off + have));
+      if (n < 0 && errno == EINTR) continue;
+      if (n < 0) storage_fatal("cannot read WAL spare " + path);
+      if (n == 0) break;
+      have += static_cast<std::size_t>(n);
+    }
+    return have;
+  };
   FileHeader h{};
-  std::memcpy(&h, buf.data(), sizeof(h));
-  if (header_ok(h, kWalMagic, stream, uuid) && h.first_lsn != 0) return h.first_lsn;
+  read_at(reinterpret_cast<u8*>(&h), sizeof(h), 0);
+  if (header_ok(h, kWalMagic, stream, uuid) && h.first_lsn != 0) {
+    ::close(fd);
+    const std::string to = segment_path(d, stream, h.first_lsn);
+    struct stat st{};
+    if (::lstat(to.c_str(), &st) == 0) storage_fatal("WAL spare names an existing segment: " + to);
+    if (errno != ENOENT) storage_fatal("cannot check WAL segment " + to);
+    return h.first_lsn;
+  }
   FileHeader c = h;
   c.crc32c = 0;
   if (std::memcmp(h.magic, kWalMagic, 8) == 0 && crc32c(&c, sizeof(c)) == h.crc32c) {
     storage_fatal("WAL spare has a header for another stream, space or format: " + path);
   }
-  // Records reach a spare only after its header and name are durable, so
-  // records behind no header take a fault, not a crash. The first flush
-  // starts at block 1; anything beyond it would take a second fault.
-  if (check_record(buf.data() + kBlock, kBlock) != 0) {
-    storage_fatal("WAL spare holds records but no valid header: " + path);
+  // Records reach a spare only after its header and name are durable, and a
+  // crash during the take can tear only the header block, so any data after
+  // it takes a fault. SEEK_DATA skips unwritten extents where supported.
+  std::vector<u8> buf(1u << 20);
+  u64 off = kBlock;
+  for (;;) {
+    const off_t at = ::lseek(fd, static_cast<off_t>(off), SEEK_DATA);
+    if (at < 0 && errno == ENXIO) break;
+    if (at >= 0) off = static_cast<u64>(at);
+    const std::size_t n = read_at(buf.data(), buf.size(), off);
+    if (n == 0) break;
+    for (std::size_t k = 0; k < n; ++k) {
+      if (buf[k] != 0) storage_fatal("WAL spare holds data but no valid header: " + path);
+    }
+    off += n;
   }
+  ::close(fd);
   return 0;
 }
 
