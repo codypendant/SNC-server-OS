@@ -6,17 +6,17 @@
 set -euo pipefail
 VERSION=3.5.10
 SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
-WAIVED='CVE-2026-120664 2027-02-09 RFC 3779 cost needs a verify callback that accepts errors; tls.cpp verify() accepts none
-CVE-2026-95690 2027-02-09 DTLS only; SNC speaks TLS 1.3 only'
+WAIVED='CVE-2026-120664 2027-02-09 8f8b6a7e33f90fdac5c9b9e7f8cfd4657fbc5b529c88bfe014205802111463a4 RFC 3779 cost needs a verify callback that accepts errors; tls.cpp verify() accepts none
+CVE-2026-95690 2027-02-09 58b801de7094b1e92bb0d0dfb9efa1e27194b44282f89e359261c1dd48536514 DTLS only; SNC speaks TLS 1.3 only'
 
-# Fails unless the CVE JSON in $1 is usable and none of it covers version $2, except a WAIVED ID before its expiry
-# (date $3, default today).
+# Fails unless the CVE JSON in $1 is usable and none of it covers version $2, except a WAIVED ID on or before its
+# expiry (date $3, default today) whose file still has the recorded sha256.
 advisories() {
 python3 - "$1" "$2" "${3:-$(date -u +%F)}" "$WAIVED" <<'EOF'
-import glob, json, re, sys
+import glob, hashlib, json, re, sys
 v = lambda s: tuple(int(re.match(r"\d*", x).group() or 0) for x in s.split("."))
 pin, hits, ranges, line = v(sys.argv[2]), [], 0, 0
-waived = {w.split()[0]: w.split()[1] for w in sys.argv[4].splitlines()}
+waived = {w.split()[0]: w.split()[1:3] for w in sys.argv[4].splitlines()}
 files = glob.glob(sys.argv[1] + "/CVE-*.json")
 for f in files:
     for a in json.load(open(f)).get("containers", {}).get("cna", {}).get("affected", []):
@@ -31,9 +31,12 @@ for f in files:
 if len(files) < 100 or ranges < len(files) or not line:
     sys.exit("build_openssl: advisory metadata unusable: %d files, %d version ranges, %d for this release line"
              % (len(files), ranges, line))
-for h in [h for h in hits if sys.argv[3] <= waived.get(h, "")]:
+for h in [h for h in hits if h in waived and sys.argv[3] <= waived[h][0]]:
+    if hashlib.sha256(open("%s/%s.json" % (sys.argv[1], h), "rb").read()).hexdigest() != waived[h][1]:
+        print("build_openssl: %s changed since it was waived" % h, file=sys.stderr)
+        continue
     hits.remove(h)
-    print("build_openssl: %s waived until %s" % (h, waived[h]))
+    print("build_openssl: %s waived until %s" % (h, waived[h][0]))
 if hits:
     sys.exit("build_openssl: advisories affect %s: %s" % (sys.argv[2], " ".join(sorted(hits))))
 EOF
