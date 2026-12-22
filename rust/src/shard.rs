@@ -96,6 +96,7 @@ pub fn init(dir: &Path) -> Result<(), OpenError> {
     }
     let mut sb = Superblock { generation: 0, uuid: space::random_uuid()?, next_lease: 1, active_ckpt: 0 };
     space::write(dir, &mut sb)?;
+    space::write(dir, &mut sb)?; // all four slots hold a copy from init on
     Ok(())
 }
 
@@ -174,6 +175,7 @@ impl Shard {
             return Err(OpenError::Unsupported("mint leases exhausted".into()));
         }
         sb.next_lease += 1;
+        space::restore(dir)?;
         space::write(dir, &mut sb)?;
         let wal = Writer::open(dir, sb.uuid, end.next_lsn, segment_bytes)?;
         Ok(Shard {

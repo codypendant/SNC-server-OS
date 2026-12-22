@@ -253,14 +253,16 @@ fn a_damaged_newest_superblock_never_mints_a_used_lease_again() {
     let (d, mut s) = fresh("sbnewest");
     let a = new_account(&mut s, 0);
     drop(s);
-    let newest = ["superblock.a", "superblock.b"]
-        .map(|n| d.path().join(n))
-        .into_iter()
-        .max_by_key(|p| fs::read(p).map(|b| u64::from_le_bytes(b[16..24].try_into().unwrap())).unwrap_or(0))
-        .unwrap();
-    let mut b = fs::read(&newest).unwrap();
-    b[41] ^= 1;
-    fs::write(&newest, b).unwrap();
+    // Both copies of the newest generation: slot g mod 2 of each file, 4 MiB + 8 KiB apart.
+    let spacing = 8192 + (4 << 20);
+    let slot_gen = |b: &[u8], k: usize| u64::from_le_bytes(b[k * spacing + 16..k * spacing + 24].try_into().unwrap());
+    let a0 = fs::read(d.path().join("superblock.a")).unwrap();
+    let k = if slot_gen(&a0, 0) > slot_gen(&a0, 1) { 0 } else { 1 };
+    for n in ["superblock.a", "superblock.b"] {
+        let mut b = fs::read(d.path().join(n)).unwrap();
+        b[k * spacing + 41] ^= 1;
+        fs::write(d.path().join(n), b).unwrap();
+    }
     let mut s = open(&d);
     let b = new_account(&mut s, 0);
     assert_ne!(a.hi, b.hi);
