@@ -15,6 +15,10 @@ on its own 4 KiB block), stop cleanly, damage the newest segment, restart.
 | 5 | newest superblock copy damaged (AFR-R-23) | starts on the older copy: generation 3 -> 2, lease block falls back to the previous one | not run |
 | 6 | newest segment renamed to `spare.tmp` (a lost unsynced rename) with its header block and first flush zeroed (a lost first write); disk state built by hand | starts, balance 1000: `adopt_spare` unlinked the file, all eight deposits lost | not run |
 
+Each C++ recovery runs in a forked child with its stderr captured. The harness prints the child's exit status. It
+calls a run a refusal only when the child dies by `SIGABRT` after a `snc storage:` diagnostic, and prints that
+diagnostic; any other signal is reported as "not a refusal". `/tmp` paths in `output_cxx.txt` are masked.
+
 Build and run (C++; build `snc_core` first as in the README):
 
     g++ -std=c++20 -O1 -Iinclude -Itests experiments/afr_d02_silent_loss/repro.cpp build/libsnc_core.a \

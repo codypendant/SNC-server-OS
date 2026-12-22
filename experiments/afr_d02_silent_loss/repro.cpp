@@ -136,8 +136,13 @@ std::string setup(ObjectID& id, std::string& seg, std::vector<Rec>& recs, bool o
 // Restarts in a child (storage_fatal aborts), reads the balance, then writes one deposit of 1000 and reports its LSN.
 void recover(const std::string& dir, ObjectID id, const char* label, const std::string& seg, const std::vector<Rec>& before) {
   std::fflush(stdout);
+  int err[2];
+  if (pipe(err) != 0) std::abort();
   pid_t pid = fork();
   if (pid == 0) {
+    dup2(err[1], 2);
+    close(err[0]);
+    close(err[1]);
     Engine eng(config(dir, false));
     eng.start();
     const i64 b = balance(eng, id);
@@ -158,10 +163,22 @@ void recover(const std::string& dir, ObjectID id, const char* label, const std::
     std::fflush(stdout);
     _exit(0);
   }
+  close(err[1]);
+  std::string msg;
+  char b[512];
+  for (ssize_t n; (n = read(err[0], b, sizeof(b))) > 0;) msg.append(b, static_cast<std::size_t>(n));
+  close(err[0]);
   int st = 0;
   waitpid(pid, &st, 0);
-  std::printf("  %s: child %s\n", label,
-              WIFSIGNALED(st) ? (WTERMSIG(st) == SIGABRT ? "ABORTED (refused)" : "killed") : "exit 0");
+  const std::size_t at = msg.find("snc storage: ");
+  const std::string fatal = at == std::string::npos ? "" : msg.substr(at, msg.find('\n', at) - at);
+  if (WIFEXITED(st)) {
+    std::printf("  %s: child exited %d%s\n", label, WEXITSTATUS(st), WEXITSTATUS(st) == 0 ? " after recovery, a read and a write" : "");
+  } else if (WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT && !fatal.empty()) {
+    std::printf("  %s: REFUSED by storage_fatal (SIGABRT): %s\n", label, fatal.c_str());
+  } else {
+    std::printf("  %s: child died, signal %d, no storage_fatal message (not a refusal)\n", label, WIFSIGNALED(st) ? WTERMSIG(st) : -1);
+  }
 }
 
 int main() {

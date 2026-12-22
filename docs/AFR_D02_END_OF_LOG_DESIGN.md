@@ -7,6 +7,10 @@ Authority: when cody asked "What's next?" (2026-12-22 06:27 UTC), the coordinato
 autonomy for docs and analysis. Codex answered the same question; cody relayed the reply as a screenshot. Codex agreed
 that AFR-D-02 is the next priority and set five requirements. Section 10 maps the design to them.
 
+Revision 2 answers Codex's HOLD at `903c177` (PR #553): HeaderFirst replaces draft 1's spare rule (5.2 step 5), the
+in-log seal is dropped and K2 stays available (5.3, D02-5), PY's reverse case is listed as open, and section 9
+separates measurement from any contract change.
+
 Labels:
 - **FACT-SNC**: read in this repository at `238f2975`, cited by file and line.
 - **FACT-RUN**: observed in a run recorded under `experiments/afr_d02_silent_loss/`.
@@ -19,12 +23,14 @@ Labels:
 - **D-02 is open in both engines.** On today's main, damage inside the newest WAL segment starts recovery with no
   error. So does a zeroed flush there. Every acknowledged write from the damage onward is dropped. The C++ engine then
   writes new records under the lost LSNs. FACT-RUN, 3 runs of 3, C++ and Rust (section 3).
-- **One more silent-loss path, not recorded before.** Proposed as **AFR-R-50**, FACT-RUN on a hand-built disk state,
-  section 3, case 6: if a crash loses a spare segment's unsynced rename and its first write is lost,
-  `adopt_spare` unlinks the file. That deletes every later acknowledged flush in it before the scan starts.
+- **One more silent-loss path, not recorded before.** Proposed as **AFR-R-50**, a constructed state (section 3, case
+  6; FACT-RUN on a disk state built by hand, reachability not run): if a crash loses a spare segment's unsynced
+  rename and its first write is lost, `adopt_spare` unlinks the file. That deletes every later acknowledged flush in
+  it before the scan starts.
 - **The November design is still on HOLD.** That design is candidate (c): K1 frames, a separate K2 watermark file, the
   four-slot record and R-CHAIN. It waits on an unmeasured cost (E-2) and on the owner's ambition question, Y7. This
-  document proposes a smaller design, which replaces K2 and defers R-CHAIN:
+  document proposes a smaller design. It keeps K2 as one single-copy candidate, adopts HeaderFirst and defers
+  R-CHAIN:
   1. **Flush frames.** A 72-byte frame record opens every flush and a second one closes it. Each frame is bound to
      its segment by a random nonce. Neither adds a write or a sync. Only one flush is in flight per stream. So a valid
      frame found after the end of the log proves that everything before its flush's first LSN was durable, and the
@@ -32,10 +38,12 @@ Labels:
   2. **What stays open locally:** damage that starts inside the newest acknowledged flush, or that runs from earlier
      records to the end of the log. On one copy, nothing written before the acknowledgement can tell that damage from
      a crash during the flush (section 6). Two remedies:
-     - a replicated group covers it, with a rule that a restarting primary never discards a standby that holds more;
-     - a single copy needs a mirror write or a seal, or it states the residual.
+     - a replicated group needs a promotion and restart rule (PY) whose cases are listed in 5.3 and are still open;
+     - a single copy needs a second copy with an independent failure boundary: a spaced mirror, or the November K2
+       watermark.
 
-     Which of the three it gets is decided on an R640 measurement against the frozen 10% limits.
+     The single-copy candidates are measured on the R640 against the frozen 10% limits. If neither qualifies, the
+     result is UNRESOLVED; any narrower guarantee is a separate decision for cody.
   3. **Metadata rollback (AFR-R-23):** build the four-slot node record in the same format bump.
      `docs/AFR_001_D02_CRASH_DESIGN.md` section 2 already designed it and `MetaWatermark.tla` checked it.
 - Section 9 gives one recommendation for each decision.
@@ -100,6 +108,10 @@ Each engine ran three times, with identical output every time.
 Case 6's disk state was built by hand. Reaching it needs a rollover onto a spare and then a crash before a later
 directory sync, which is INF and was not run.
 
+The harness reports a refusal only when the child dies by `SIGABRT` after printing a `snc storage:` diagnostic, and
+prints that diagnostic; any other end is reported with its exit status or signal (revised after Codex's review of
+`903c177`).
+
 **Not run, inferred from code (INF).** A primary can restart with a shortened log and find its standby longer. It then
 calls the standby "lost", logs "a primary crash lost them after shipping" and asks for a reseed
 (`src/core/replication.cpp:443-449`, `:459-461`). If a media fault shortened the log, the standby holds acknowledged
@@ -161,6 +173,20 @@ Nothing is adopted or copied.
 
   A flag bit on the first record would not work. The standby appends the primary's records byte for byte, CRC
   included, and its flushes start at other records.
+- **HeaderFirst for every new segment** (OD-8, the Y6b design direction of 2026-11-19,
+  `docs/AFR_001_D02_RESTART_RESEED_NOTE.md` B.2 and B.4), so that no frame is ever written into a file whose name
+  and header are not durable:
+  1. write the take-time header (first LSN, nonce) into `spare.tmp` with `RWF_DSYNC`;
+  2. `renameat2(spare.tmp, X.wal, RENAME_NOREPLACE)`;
+  3. `fsync` the directory;
+  4. only then the first flush.
+
+  Today's code renames without a directory sync and writes the header with the first records
+  (`storage.cpp:999-1005`, `:966-978`). Under that order, a crash alone can leave a persisted data block with no
+  header (Codex, review of `903c177`, item 1), and today it already refuses when the rename survived and the header
+  block did not (`storage.cpp:700-702`, INF, not run). HeaderFirst costs one synchronous header write, one rename and
+  one directory `fsync` per segment, on the shard thread unless the preparer does steps 1-3 ahead (INF); that cost is
+  part of D02-1 and of the measurement in section 8.
 - **Buffer layout.** Today the space in front of the active buffer carries the segment header (`storage.cpp:972-978`),
   and `O_DIRECT` needs aligned writes. The frames need their own reserved space. This is an implementation detail for
   the build, with tests.
@@ -195,13 +221,27 @@ Let `e` be the first LSN the walk does not find, which is today's end of the log
    in-flight flush. The Rust `MAX_FLUSH` window stays as an extra check, and its accounting must include frame
    bytes.
 4. **Damage in an older segment** already refuses (section 2). Unchanged.
-5. **Spare adoption (AFR-R-50).** A `spare.tmp` with an invalid header but non-zero content after block 0 refuses
-   instead of being unlinked. Syncing the directory after the rename would also close the window; it costs one
-   directory sync per segment and is measured with the rest.
+5. **Spare adoption (AFR-R-50), by B.4 of the HeaderFirst note** (`docs/AFR_001_D02_RESTART_RESEED_NOTE.md`
+   :223-262), unchanged:
+   - no valid take-time header and no valid record: unlink, it was never named;
+   - a valid record but no valid take-time header: **refuse**. Under HeaderFirst a frame needs a durable rename
+     first, so this needs a lost rename plus a bad header, which is outside a crash alone [INF];
+   - a valid take-time header for `X`: `renameat2(spare.tmp, X.wal, RENAME_NOREPLACE)` and a directory `fsync`, so
+     an interrupted take completes, and a spare holding frames after a lost rename (FM-7) is scanned like any newest
+     segment; `EEXIST` refuses;
+   - another `space_uuid` or stream: refuse.
+
+   Draft 1 refused on "invalid header and non-zero content". Under today's order (rename not synced, header written
+   with the first records) a crash alone can leave exactly that, so draft 1 could refuse after a crash (Codex, item
+   1). With HeaderFirst it cannot: the header is durable before the name, and the name before any frame.
+   Partial first writes are torn tails under steps 2-3, because the first flush's frames carry first LSN `X <= e`.
+   Case 6 as built needs a lost rename and a lost first write. Under HeaderFirst those are two faults, outside the
+   budget; the one-fault variant (rename lost, first write kept) is adopted and scanned.
 6. **With `wal_sync = none`** (development only, `storage.h:187`), flushes are not ordered on the device, so the rule
    could refuse after a crash alone. That mode stays outside every guarantee and skips step 1.
 
-After a refusal, nothing starts and no LSN is reused. The LSNs reused after an accepted torn tail were never
+After a refusal, nothing starts, no LSN is reused and no file is unlinked, rewritten or truncated, so the damaged
+bytes stay for diagnosis. The LSNs reused after an accepted torn tail were never
 acknowledged, which G-15 allows. The cases section 5.3 leaves open on one copy are the exception: there the reused
 LSNs were acknowledged.
 
@@ -224,22 +264,47 @@ cannot be detected on one device without a second copy of the flush or a durable
     primary stops serving that group as primary and asks the witnesses to promote the standby. It then rejoins as a
     standby by reseed (`--rejoin`, already built).
   - Unacknowledged records the standby holds are kept, which is safe.
+  - **The reverse case is open** (Codex, item 3). Both nodes persisted flush `N`; the primary goes offline; the
+    standby restarts with `N` lost (U-a or U-b on its side) and is promoted. Its own recovered end is not evidence:
+    it looks exactly like a standby that never received `N`. A longer tail on either side does not establish
+    authority either. Before any build, PY's slice must state what proves a candidate's acknowledged boundary, or
+    what stops it serving, in each of these cases [UNRESOLVED]:
+    - a restarted standby promoted while the primary is unavailable;
+    - divergent histories, each with records the other lacks;
+    - transitions between degraded (local acknowledgements) and sync;
+    - the primary unavailable for good.
+
+    A durable per-group record of the highest acknowledged LSN, held where a promotion must read it (the witnesses,
+    or the peer), is one candidate [HYP]. Today the primary has no durable memory of whether its standby was in sync
+    (B16).
 
   This is INF. It changes the HA path and touches the conditionally frozen R2′, so it needs its own design slice and
   cody's yes before any code. **In degraded mode the group is a single copy:** past the standby timeout, the primary
   acknowledges on local durability alone (`shard.cpp:2423-2437`, reported under G-12). In those windows U-a and U-b
   are the single-copy case below.
-- **Single copy** (a standalone node, a group with `m = 1`, or a degraded window). One of three:
-  - **(i) Mirror.** Every flush is written to two places at once, in two preallocated files, and the acknowledgement
-    waits for both. Recovery takes the longer valid prefix of the two. Keeping unacknowledged records is safe, as
-    under PY. Cost: about twice the WAL write bandwidth and IOPS; latency is about the slower of two parallel writes
-    [HYP].
-  - **(ii) Seal.** An acknowledgement waits until a later frame vouching for it is durable. When no later flush is
-    pending, the writer issues a frame-only flush at once. Cost: about one extra sync of latency [HYP].
-  - **(iii) Residual.** State that "LOCAL_DURABLE on a single copy does not survive damage that starts inside, or
-    reaches through, the newest acknowledged flush."
+- **Single copy** (a standalone node, a group with `m = 1`, or a degraded window). A second copy of the evidence is
+  needed, and one fault must not be able to reach both. Draft 1's in-log **seal is dropped**: a later frame-only
+  flush sits next to the flush it vouches for, so one misdirected write (FM-6) or one lost write can take both
+  (Codex, item 2). Two candidates remain:
+  - **(i) Spaced mirror.** Every flush is written to two preallocated files at once; the acknowledgement waits for
+    both. Recovery accepts a copy's valid prefix only if the other copy agrees with it, record by record, up to the
+    shorter end; two valid prefixes that conflict at one LSN refuse. Keeping the longer prefix's unacknowledged
+    records is safe, as under PY. Cost: about twice the WAL write bandwidth and IOPS [HYP].
+    Open before it can qualify [UNRESOLVED]:
+    - a file system does not promise where two files sit on the device, so "one write cannot reach both" is not
+      established by placement. The November slot spacing works inside one file of fixed layout; a mirror would need
+      the same, one file with both copies more than the largest write apart, including across rollover;
+    - lost directory operations (FM-7) on one copy's segment, and a rollover where one copy rolls and the other has
+      not yet;
+    - a single fault that hits both copies, or leaves two valid conflicting prefixes, must refuse, not pick one.
+  - **(ii) K2, the November watermark** (`docs/AFR_001_D02_CRASH_DESIGN.md`), kept unchanged and available. A
+    separate file, a serial writer, and the acknowledgement waits for the watermark to cover the LSN. It was designed
+    and modelled for FM-6 and FM-7 (`SegChain.tla`, `MetaWatermark.tla`); its cost is E-2, never measured.
 
-  The R640 measurement in section 8 decides. If the mirror or the seal is adopted, it is adopted with no flag.
+  If neither qualifies on correctness first and then on both 10% limits, the single-copy case is **UNRESOLVED**. A
+  narrower guarantee for single copies, such as "LOCAL_DURABLE does not survive damage that starts inside, or reaches
+  through, the newest acknowledged flush", is not a fallback of this design; it would be its own explicit decision
+  for cody, never a result of a measurement.
 
 ### 5.4 Metadata rollback (AFR-R-23, AFR-R-32)
 
@@ -260,7 +325,8 @@ cannot be detected on one device without a second copy of the flush or a durable
 | November item | Here |
 |---|---|
 | K1 frames (magic, nonce, term, LSN range, CRC per flush) | **kept, in smaller form:** first and last LSN plus the segment nonce, at both ends of each flush. The term is dropped, because today's code has no in-place truncation (see 7, B11) |
-| K2 per-stream watermark file, serial watermark writer, the step 2.7 lowering | **dropped.** The frames carry the durable point inside the log; U-a and U-b go to 5.3 |
+| K2 per-stream watermark file, serial watermark writer, the step 2.7 lowering | **kept available** as single-copy candidate (ii) in 5.3, and as the only designed cover for FM-7 on the newest segment (D02-5). Not retired until a replacement passes the cases in 5.3 and D02-5 |
+| HeaderFirst (OD-8, Y6b) | **adopted** for every new segment (5.1, 5.2 step 5) |
 | Four-slot node record (U3) | **kept**, built for the superblock |
 | R-CHAIN, OD-2 binding `(L + 1, nonce)` | **deferred** until an in-place reconciliation truncation (R6.3) is built |
 | V8-L locks | **built** (#431) |
@@ -274,7 +340,8 @@ cannot be detected on one device without a second copy of the flush or a durable
 
 So one of three things has to witness it:
 - a copy of `N` written alongside it, on this device or on another: the mirror, or sync replication;
-- a durable write after `N` completes, which the acknowledgement waits for: the seal, or K2;
+- a durable write after `N` completes, which the acknowledgement waits for, in a place one fault cannot reach
+  together with `N`: K2. Draft 1's in-log seal fails that condition (5.3);
 - nothing, which leaves the residual.
 
 Pebble and etcd stop at the third (section 4).
@@ -299,22 +366,33 @@ format scope. The reviewer could not find a crash-only false refusal under the d
 | B10 | a misdirected write copying a frame from another segment or stream into the tail | the nonce differs, so it is ignored |
 | B11 | a future in-place truncation to `L` (R6.3) leaves frames above `L` | they would refuse after a legitimate truncation, so any such truncation must first void them (the November binding). Not reachable today: a diverged standby is reseeded into a fresh directory (FACT-SNC `docs/REPLICATION.md` 228-245) |
 | B12 | a v1 binary on a v2 directory | refuses (5.1) |
-| B13 | a newest segment created from a spare, rename lost, first write lost (case 6) | refuses under 5.2 step 5 |
+| B13 | case 6: a newest segment created from a spare, rename lost, first write lost | today one fault after a crash; under HeaderFirst two faults (rename and write), outside the budget. One fault, rename lost: B.4 adopts and the scan reads it |
+| B13a | crash during a take: after the header write, before or after the rename, before the directory `fsync` | B.4 unlinks a spare with no take-time header and no record, or completes the rename of one with a header. No frame exists yet, so no refusal |
+| B13b | crash during the first flush into a new segment | its frames carry first LSN `X <= e`: torn tail |
 | B14 | `wal_sync = none` | outside every guarantee; step 1 skipped |
 | B15 | the device lies about FLUSH/FUA (FM-9) | out of scope, as before. Power-loss protection on the R640's SSD is still unverified |
 | B16 | rule PY when the standby is ahead only by records the primary never acknowledged | a failover that today's code avoids. This is an availability cost, not a safety one; its size is UNRESOLVED. Today the primary also has no durable memory of whether its standby was in sync |
 | B17 | seeding | it sends the checkpoint only, not WAL segments (`seed.cpp:185-187`), so no frames move |
+| B18 | misdirected write of the newest flush onto an adjacent location, or over a frame-only seal | the seal is dropped for this reason (5.3); with frames alone this is U-a/U-b |
+| B19 | the reverse PY case: the promoted standby lost its newest flush | UNRESOLVED (5.3) |
 
 ## 8. Measurements and experiments (planned, none authorized)
 
 - **R640 cost card.** It is written after Codex and Duet approve this design, and runs only on cody's go.
   - Configurations: one shard and sixteen; sync pair and single copy.
   - Workload: as in `docs/X2_PREREG.md`.
-  - Four arms: v1 baseline, frames, frames with the mirror, frames with the seal.
+  - Arms: v1 baseline; frames with HeaderFirst; and, for single copies, frames with each candidate that has
+    passed the offline correctness gate below (the spaced mirror, K2). A candidate that has not passed is not
+    measured.
   - Thresholds, fixed before any results: the frozen 10% throughput and 10% p99 limits, under X-2's
     confidence-interval and control rules. An inconclusive result is UNRESOLVED.
-  - HYP: frames cost near zero; the mirror costs bandwidth, not latency; the seal costs about one sync of p99.
+  - HYP: frames cost near zero; HeaderFirst adds one synchronous header write, rename and directory `fsync` per
+    segment, visible at rollover in p99 unless the preparer does it ahead; the mirror costs bandwidth; K2 costs about
+    one serial write of p99.
   - The card needs harness code, so it follows a build go.
+- **Three gates, kept separate, each needing its own approval:** (1) a harness build go; (2) offline correctness:
+  cases 1-6, B1-B19, FM-6 and FM-7 injections, passing for a candidate before it is measured; (3) the R640 run, on
+  cody's go after Codex and Duet approve the card.
 - **Correctness tests in the build:**
   - cases 1-6 as regression tests in both engines;
   - mutations of the rule: drop step 1; use `>=` instead of `>`; ignore the nonce; drop the closing frame;
@@ -327,12 +405,24 @@ format scope. The reviewer could not find a crash-only false refusal under the d
 
 | # | Decision | Recommendation |
 |---|---|---|
-| D02-1 | Adopt flush frames and the end-of-log rule (5.1, 5.2) in both engines, with format 2 for the WAL, checkpoint parts and superblock. v1 directories are not carried forward. A downgrade and a mixed-version pair are refused | **Yes.** It closes cases 1, 2, 4 and 6 and the faults that span two flushes, with no extra I/O |
-| D02-2 | Cover U-a and U-b in a non-degraded replicated group with rule PY (5.3), as a direction, with its own design slice before code | **Yes** |
-| D02-3 | For a single copy, including degraded windows: measure the mirror and the seal on the R640. Adopt the cheaper one that meets both 10% limits, with no flag. If neither does, record the single-copy residual as an explicit, owner-accepted scope of G-14(b) | **Yes.** This keeps the frozen rule that performance alone cannot weaken G-14(b): the residual is a scope decision for cody, not a performance waiver |
+| D02-1 | Adopt flush frames, the end-of-log rule (5.1, 5.2) and HeaderFirst (OD-8, B.2/B.4) in both engines, with format 2 for the WAL, checkpoint parts and superblock. v1 directories are not carried forward. A downgrade and a mixed-version pair are refused. Cost: frames add no write or sync; HeaderFirst adds one synchronous header write, a rename and a directory `fsync` per segment, measured in section 8 | **Yes.** It closes cases 1, 2, 4 and 6, faults that span two flushes and AFR-R-50, with no crash-only refusal found (B1-B3, B13a, B13b) |
+| D02-2 | Cover U-a and U-b in a non-degraded replicated group with rule PY (5.3), as a direction only. Its design slice must first resolve the reverse case, the unavailable peer, divergent histories and degraded-to-sync transitions (5.3). No code before that slice is approved | **Yes**, as a direction |
+| D02-3 | For a single copy, including degraded windows: carry the spaced mirror and K2 as candidates through the separate gates of section 8 (harness go; offline correctness including FM-6 and FM-7; the R640 run on cody's go). Adopt one only if it passes correctness and both 10% limits, with no flag. If neither does, the single-copy case is recorded as UNRESOLVED | **Yes.** A narrower single-copy guarantee is not part of this decision; it would need its own explicit decision |
 | D02-4 | Build the four-slot superblock record (5.4) and refuse unknown formats (R-32) in the same format bump | **Yes** |
-| D02-5 | Retire K2 and defer R-CHAIN, as in 5.5 | **Yes** |
-| D02-6 | Record AFR-R-50 (spare adoption) in the register and fix it with D02-1 | **Yes** |
+| D02-5 | Keep K2 available, not retired; defer R-CHAIN until an in-place truncation (R6.3) is built. FM-7 is judged on its own, below, apart from truncation | **Yes** |
+| D02-6 | Record AFR-R-50 (spare adoption) in the register as a constructed state, and fix it with D02-1's HeaderFirst | **Yes** |
+
+FM-7 (one lost directory operation on WAL files) under D02-1 without K2, for D02-5 [INF, none run]:
+
+| Lost operation | Result |
+|---|---|
+| the take's rename `spare.tmp` to `X.wal` | B.4 adopts the spare by its take-time header; nothing lost |
+| the preparer's create of `spare.tmp` | the take finds no spare and fails (`storage_fatal`); it never held acknowledged data |
+| a reclaim unlink below the floor | the revived segment lies below the floor and is deleted again at recovery; O-FLOOR's revived front segment stays UNRESOLVED, as in the contract |
+| the rename of `seg.tmp` over `X.wal` at recovery's replacement (V8-1, B.3), after appends began on the new file | the old file returns with only records below `e`; every append after it is gone and no frame survives to show it. **Silent without K2**; K2 refuses (`W > E`); a spaced mirror would see conflicting copies if only one copy's rename was lost [INF] |
+| the rename naming a new segment created without a spare (B.3), newest segment | same as above: silent without K2 or a second copy; refuses if a later segment exists (the C4 gap check) |
+
+So K2, or a second copy that passes the same cases, is needed for FM-7 on the newest segment as well as for U-a/U-b.
 
 O-FLOOR is not touched. Frames add no ordering between checkpoint, floor and reclaim (INF), so it stays open.
 
@@ -341,21 +431,25 @@ O-FLOOR is not touched. Frames add no ordering between checkpoint, floor and rec
 | Requirement | Where |
 |---|---|
 | acknowledged writes survive recovery, or recovery explicitly refuses | 5.2 for every case except U-a and U-b; 5.3 for those two |
-| completely missing or zeroed WAL flushes are detectable | middle flushes: 5.2 (B4, B8). The newest flush: 5.3, by peer, mirror or seal, or else the stated residual (D02-3) |
+| completely missing or zeroed WAL flushes are detectable | middle flushes: 5.2 (B4, B8). The newest flush: 5.3, by PY (open cases listed) or a single-copy candidate (spaced mirror or K2); else UNRESOLVED (D02-3) |
 | metadata rollback is addressed | 5.4 |
 | overhead is measured on the R640 | section 8: the card follows design approval and cody's go |
 | the design informs both C++ and Rust | one byte format and one rule for both; Rust's `MAX_FLUSH` check stays |
 
 ## 11. Unresolved
 
-- Whether the mirror or the seal meets both 10% limits: needs the measurement.
+- Whether the spaced mirror can get an independent failure boundary on one file system (5.3), and whether it or K2
+  meets both 10% limits.
+- HeaderFirst's rollover cost on the shard thread, and whether the preparer can take it off the hot path.
 - Rule PY's details:
   - how the restarting primary learns the standby is ahead before its first append;
   - how it interacts with the witness;
   - the failover cost of B16;
   - a durable record of whether the standby was in sync.
 - B11: any future in-place truncation needs the step that voids frames.
-- U-a and U-b on a single copy, if neither the mirror nor the seal is adopted.
+- U-a and U-b on a single copy, if neither candidate qualifies.
+- PY's reverse case, the unavailable peer, divergent histories and degraded-to-sync transitions (5.3).
+- FM-7 on the newest segment without K2 (section 9 table).
 - Whether case 6's disk state is reachable in practice: the rollover-then-crash sequence was not run.
 - FM-9 (a lying device), and power-loss protection on the R640's SSD.
 - O-FLOOR (model M-1), and the November items not listed in 5.5: Y4, Y6c-2, Y9-T, E30, E31.
