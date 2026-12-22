@@ -47,6 +47,9 @@ stopped state files; no nodes (those are the rebind's tests).
   n5        static cluster: in-memory group 0 counted by its STATUS block,
             durable group 1 refused until its rebind; both mint at or above
             F, no ID twice (T4)
+  holder    an in-memory holder that reports no block refuses the refound
+            when only stale copies remain; its STATUS block or a covering
+            newer copy lets it go on (T13, second half)
   emptybackup  every copy restored from before the first leases round
             (--from 0): the directory recording L rebinds L:NEW and mints at
             or above F; one recording another authority is refused (T14)
@@ -147,11 +150,20 @@ def overlap(a, b):
     return sum(1 for lo, hi, _ in b for x, y, _ in a if lo < y and x < hi)
 
 
-def procedure(w, files, lineage, backup_id=None, src=None, out=None, new=None, dirs=(), blocks=()):
-    """Steps 3-5: F and V from every directory, in-memory block end and state
-    file read, one rewrite, installed on every witness (hash checked)."""
+class Refused(Exception):
+    pass
+
+
+def procedure(w, files, lineage, backup_id=None, src=None, out=None, new=None, dirs=(), holders=(), covered=False):
+    """Steps 2-5: F and V from every directory, in-memory holder's STATUS block
+    and state file read, one rewrite, installed on every witness (hash
+    checked). A holder that reported nothing or 0-0 refuses the refound
+    unless a surviving witness state is declared to cover it (step 2)."""
+    if any(h is None or h[1] == 0 for h in holders) and not covered:
+        raise Refused("an expected in-memory holder reported no block and no witness state covers it")
     states = [state_of(f) for f in files]
-    floor = max([FIRST] + [high_water(d, lineage) for d in dirs] + list(blocks) + [int(s["next"]) for s in states] +
+    floor = max([FIRST] + [high_water(d, lineage) for d in dirs] + [h[1] for h in holders if h] +
+                [int(s["next"]) for s in states] +
                 [int(s["accepted_next"]) for s in states if s["accepted_next"] != "-"])
     version = 1 + max(max(int(s["chosen_version"]), int(s["open"]),
                           int(s["accepted_version"]) if s["accepted_version"] != "-" else 0) for s in states)
@@ -174,10 +186,15 @@ def high_water(d, lineage):
     return int(f["high_water"])
 
 
-def refound(w, lineage, dirs=(), blocks=(), files=None, backup_id=None):
+def status_block(adm):
+    m = re.search(r"leases=(\d+)-(\d+)", af.ask(adm, "STATUS") or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def refound(w, lineage, dirs=(), holders=(), files=None, backup_id=None, covered=False):
     """Steps 3-6 on stopped witnesses: returns (NEW, F) with every member up and answering NEW."""
     new, floor, _, sha, out = procedure(w, files or [w.state(i) for i in range(3)], lineage, backup_id=backup_id,
-                                        dirs=dirs, blocks=blocks)
+                                        dirs=dirs, holders=holders, covered=covered)
     w.install(out, range(3))
     for i in range(3):
         st = state_of(w.state(i))
@@ -908,16 +925,16 @@ def n5():
         g1 = group(1, lineage, f"{work}/g1").up()
         g0 = group(0, lineage).up()  # the in-memory grant is the newest: only its STATUS block puts F above it
         ids = acked(g0.cli, 64) + acked(g1.cli, 64)
-        m = re.search(r"leases=(\d+)-(\d+)", af.ask(g0.adm, "STATUS") or "")
-        assert m and int(m.group(1)) >= FIRST, g0.proc.text()
-        end = int(m.group(2))
+        held = status_block(g0.adm)
+        assert held and held[0] >= FIRST, g0.proc.text()
+        end = held[1]
         for i in range(3):  # step 1, the restore; step 2: the in-memory block read, every node stopped
             w.stop(i)
             shutil.copy(f"{w.state(i)}.old", w.state(i))
         g0.proc.stop()
         g1.proc.stop()
         assert end > high_water(f"{work}/g1", lineage) and all(end > int(state_of(w.state(i))["next"]) for i in range(3))
-        new, floor = refound(w, lineage, [f"{work}/g1"], [end])
+        new, floor = refound(w, lineage, [f"{work}/g1"], [held])
         assert floor == end, (floor, end)
         g0 = group(0, new).up()
         group(1, new, f"{work}/g1").refused(NOT_DIRS)
@@ -963,11 +980,52 @@ def emptybackup():
         shutil.rmtree(work, ignore_errors=True)
 
 
+def holder():
+    """T13's second half: an expected in-memory holder that reports nothing
+    refuses the refound when only stale witness copies remain; with its
+    STATUS block, or a newer witness copy declared to cover it, it goes on."""
+    for case in ("lost", "read", "covered"):
+        work = tempfile.mkdtemp(prefix="snc-refound-")
+        w = Witnesses(work)
+        try:
+            for i in range(3):
+                w.start(i)
+            lineage = w.ident_of(0)
+            for i in range(3):
+                w.stop(i)
+                w.copy(i, "old")
+                w.start(i)
+            g = Node(w, lineage, []).up()
+            ids = acked(g.cli)
+            held = status_block(g.adm) if case == "read" else None
+            g.proc.stop()
+            for i in range(3):
+                w.stop(i)
+                w.copy(i, "newer")
+                shutil.copy(f"{w.state(i)}.old", w.state(i))
+            files = [w.state(i) for i in range(3)] + ([f"{w.state(i)}.newer" for i in range(3)] if case == "covered" else [])
+            if case == "lost":
+                before = [state_of(w.state(i))["sha256"] for i in range(3)]
+                try:
+                    refound(w, lineage, holders=[held])
+                    raise AssertionError("refound went on without the holder's block")
+                except Refused:
+                    pass
+                assert not os.path.exists(f"{work}/refound") and [state_of(w.state(i))["sha256"] for i in range(3)] == before
+                continue
+            new, floor = refound(w, lineage, holders=[held], files=files, covered=case == "covered")
+            check_new(ids, acked(Node(w, new, []).up().cli), floor)
+        finally:
+            w.close()
+            shutil.rmtree(work, ignore_errors=True)
+    print("holder: OK")
+
+
 SCENARIOS = {"refuse": refuse, "rewrite": rewrite, "a1": a1, "a5": a5, "limit": limit,
              "nearlimit": nearlimit, "unreplaced": unreplaced, "accepted": accepted, "lostcommit": lostcommit,
              "inmemory": inmemory, "highwater": highwater, "procedure": procedure_case,
              "rebindflag": rebindflag, "a3": a3, "n2": n2, "n2lost": n2lost, "n4a": n4a, "n4b": n4b, "n5": n5,
-             "emptybackup": emptybackup}
+             "emptybackup": emptybackup, "holder": holder}
 
 if __name__ == "__main__":
     for name in ONLY or SCENARIOS:

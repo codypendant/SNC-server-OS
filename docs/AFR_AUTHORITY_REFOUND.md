@@ -12,7 +12,11 @@ node in `test_refound_state procedure`). As built: the rebind leaves a zero supe
 standby's own start then persists the verified ID in its superblock as on any restart (FACT-RUN), so a verified
 standby ends at (`NEW`, `NEW`); a power loss before the file's directory fsync leaves (0, `L`), refused without the
 flag and redone with it. Follows `docs/AFR_WITNESS_RESTORE.md` (PR 463, merged `a047df32`), whose section 6 found that no option
-F-0..F-4 closes the gap. AFR-G-01 stays PARTIAL; AFR-R-19 stays UNRESOLVED until a design is accepted and built.
+F-0..F-4 closes the gap. Section 10's remaining tests (T1 A3, T3, T4, T14 end to end) merged in PR 561 and T13's
+second half (`holder`) in PR 566, as `test_refound_state` scenarios, not as a mode of `restore_reissue.py`; with them
+every section 10 test passes, so RF-1's condition is met (2026-12-22). Step 2's refusal for a holder that reports no
+block is an operator step of the procedure, encoded in that test's procedure; no tool enforces it. AFR-G-01 stays PARTIAL; AFR-R-19 stays UNRESOLVED for undeclared restore (R2)
+and the HA and placement machines (R3).
 Revision 3b (revision 0 broken by two reviewers; revision 1 HOLD by Codex, FINDINGS by Duet; revision 2 HOLD by Codex; section 11). Base: `main` at `c4fa99c`. Labels: FACT-SRC (read in code here), EXT (outside source, cited), INF (inference), HYP
 (untested idea).
 
