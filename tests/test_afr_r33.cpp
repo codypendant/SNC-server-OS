@@ -1327,6 +1327,15 @@ void t28_middle_damage_refused() {
   std::fill(b.begin() + p.at + kFrameSize + 8, b.begin() + n.at + kFrameSize + 8, 0);
   put_file(seg, b);
   refuses_missing(dir, p.f.first_lsn);
+  // The walk reads the zeroed rest of one flush as padding and steps over the
+  // newest flush's opening frame before stopping at its torn record; that
+  // frame, the only one left past the end, still refuses (Codex, #577).
+  b = orig;
+  std::fill(b.begin() + p.at + kFrameSize, b.begin() + n.at, 0);
+  b[n.at + kFrameSize + 9] ^= 1;
+  std::fill(b.begin() + n.end - kFrameSize, b.begin() + n.end, 0);
+  put_file(seg, b);
+  refuses_missing(dir, p.f.first_lsn);
   put_file(seg, orig);
   CHECK_EQ(count_accounts(dir), 20u);
   rm_rf(dir);

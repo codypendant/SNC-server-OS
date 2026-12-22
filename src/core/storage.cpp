@@ -674,29 +674,26 @@ class SegmentWalk {
       // One op's records are flushed together, so a group never spans segments.
       if (!(r.flags & kRecGroupNext)) return true;
     }
-    end_ = off_;
     off_ = buf_.size();
     return false;
   }
   bool torn() const { return torn_; }
-  std::size_t end() const { return end_; }  // where the walk stopped
   u64 expected() const { return expected_; }
 
  private:
   const std::vector<u8>& buf_;
   std::size_t off_ = kBlock;
-  std::size_t end_ = 0;
   u64 expected_;
   bool torn_ = false;
 };
 
 // AFR-D-02 (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.2 step 1). Only one flush is
-// in flight per stream, so a frame of this segment past the end of the log
-// whose flush starts above `e` proves every LSN below that start was durable:
-// the missing records are damage, not a torn tail.
-void refuse_lost_flushes(const std::vector<u8>& buf, std::size_t from, u64 nonce, u64 e,
-                         const std::string& path) {
-  for (std::size_t at = (from + 7) & ~std::size_t{7}; at + kFrameSize <= buf.size(); at += 8) {
+// in flight per stream, so a frame of this segment whose flush starts above
+// the end of the log `e` proves every LSN below that start was durable: the
+// missing records are damage, not a torn tail. The whole segment is searched,
+// since the walk can step over such a frame before it stops.
+void refuse_lost_flushes(const std::vector<u8>& buf, u64 nonce, u64 e, const std::string& path) {
+  for (std::size_t at = kBlock; at + kFrameSize <= buf.size(); at += 8) {
     u32 len;
     std::memcpy(&len, buf.data() + at + 4, 4);
     Frame f;
@@ -770,7 +767,7 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
     }
     if (w.torn()) ++out.torn_tails;
     expected = w.expected();
-    if (synced) refuse_lost_flushes(buf, w.end(), h.seq, expected != 0 ? expected : h.first_lsn, path);
+    if (synced) refuse_lost_flushes(buf, h.seq, expected != 0 ? expected : h.first_lsn, path);
   }
   return out;
 }
