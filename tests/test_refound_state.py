@@ -180,7 +180,9 @@ def refound(w, lineage, dirs=(), blocks=(), files=None, backup_id=None):
                                         dirs=dirs, blocks=blocks)
     w.install(out, range(3))
     for i in range(3):
-        assert state_of(w.state(i))["sha256"] == sha
+        st = state_of(w.state(i))
+        assert st["sha256"] == sha and int(st["next"]) == floor, (st, floor)
+    for i in range(3):
         w.start(i)
     check_members(w, new)
     return new, floor
@@ -387,6 +389,10 @@ def restored_case(name, restored, newest_down, keep_newer):
             w.start(i)
         check_members(w, new, up)
         again = [w.take() for _ in range(4)]
+        for i in set(range(3)) - set(up):  # the newest comes back: it answers NEW and grants at or above F
+            w.start(i)
+            again.append(w.take(via=i))
+        check_members(w, new)
         n = overlap(issued, again)
         low = min(b[0] for b in again)
         assert all(b[2] == new for b in again), again
@@ -724,10 +730,15 @@ def a3():
         shutil.copy(f"{w.state(1)}.old", w.state(1))
         new, floor, _, sha, out = procedure(w, [w.state(i) for i in range(3)], lineage, src=w.state(1))
         w.install(out, range(3))
+        for i in range(3):
+            assert state_of(w.state(i))["sha256"] == sha
         for i in (1, 2):
             w.start(i)
         check_members(w, new, (1, 2))
         again = [w.take() for _ in range(4)]
+        w.start(0)
+        check_members(w, new)
+        again.append(w.take(via=0))
         assert overlap(issued, again) == 0 and all(b[2] == new and b[0] >= floor for b in again), (issued, again, floor)
         print("a3: OK")
     finally:
@@ -894,19 +905,22 @@ def n5():
         def group(g, ident, d=None, rebind=None):
             return Node(w, ident, ["--cluster", cluster, "--group", g, "--member", 0, "--shards", 1,
                                 "--links-generation-file", f"{work}/gen{g}"], d, rebind=rebind, port=(c0, c1)[g])
-        g0 = group(0, lineage).up()
         g1 = group(1, lineage, f"{work}/g1").up()
+        g0 = group(0, lineage).up()  # the in-memory grant is the newest: only its STATUS block puts F above it
         ids = acked(g0.cli, 64) + acked(g1.cli, 64)
         m = re.search(r"leases=(\d+)-(\d+)", af.ask(g0.adm, "STATUS") or "")
         assert m and int(m.group(1)) >= FIRST, g0.proc.text()
+        end = int(m.group(2))
         for i in range(3):  # step 1, the restore; step 2: the in-memory block read, every node stopped
             w.stop(i)
             shutil.copy(f"{w.state(i)}.old", w.state(i))
         g0.proc.stop()
         g1.proc.stop()
-        new, floor = refound(w, lineage, [f"{work}/g1"], [int(m.group(2))])
-        group(1, new, f"{work}/g1").refused(NOT_DIRS)
+        assert end > high_water(f"{work}/g1", lineage) and all(end > int(state_of(w.state(i))["next"]) for i in range(3))
+        new, floor = refound(w, lineage, [f"{work}/g1"], [end])
+        assert floor == end, (floor, end)
         g0 = group(0, new).up()
+        group(1, new, f"{work}/g1").refused(NOT_DIRS)
         g1 = group(1, new, f"{work}/g1", (lineage, new, floor)).up()
         check_new(ids, acked(g0.cli, 64) + acked(g1.cli, 64), floor)
         print("n5: OK")
