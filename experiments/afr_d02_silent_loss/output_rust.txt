@@ -1,0 +1,6 @@
+Case 1: CRC damage in deposit 3 of 8, later flushes intact
+  case 1: opened, no refusal; balance 1002 (acknowledged 1008), torn_tails 1
+Case 2: deposit 3's whole flush block zeroed, later flushes intact
+  case 2: opened, no refusal; balance 1002 (acknowledged 1008), torn_tails 1
+Case 3: the final acknowledged flush zeroed (lost write)
+  case 3: opened, no refusal; balance 1007 (acknowledged 1008), torn_tails 0

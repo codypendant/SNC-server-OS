@@ -1,0 +1,28 @@
+Case 1: CRC damage in deposit 3 of 8, newest segment, later flushes intact
+  deposits at LSN 2..9, each its own flush
+  recovery started (no refusal); balance after recovery 1002 (acknowledged: 1008)
+  new writes go to a new segment 0000000000000004.wal
+  LSN 4 reused: acknowledged record crc 09a07e50, now crc 64d6158d
+  case 1: child exit 0
+Case 2: deposit 3's whole flush block zeroed, newest segment, later flushes intact
+  recovery started (no refusal); balance after recovery 1002 (acknowledged: 1008)
+  new writes go to a new segment 0000000000000004.wal
+  LSN 4 reused: acknowledged record crc 4e8d05fc, now crc 23fb6e21
+  case 2: child exit 0
+Case 3: the final acknowledged flush (deposit 8) zeroed (lost write)
+  recovery started (no refusal); balance after recovery 1007 (acknowledged: 1008)
+  new writes go to a new segment 0000000000000009.wal
+  LSN 9 reused: acknowledged record crc 597653a5, now crc e041ee0d
+  case 3: child exit 0
+Case 4: CRC damage in deposit 3, segment no longer the newest
+snc storage: WAL gap before segment (spec C4): /tmp/snc-d02-XXXXXX/wal/s000/000000000000000a.wal (errno 0)
+  case 4: child ABORTED (refused)
+Case 5 (AFR-R-23): newest superblock copy damaged
+  generation 3 -> 2, next_lease 4294981633 -> 4294980609, lease_hi 4294982656 -> 4294981632, term 0 -> 0
+  recovery started (no refusal); balance after recovery 1008 (acknowledged: 1008)
+  new writes go to a new segment 000000000000000a.wal
+  case 5: child exit 0
+Case 6 (disk state built by hand): a spare's rename lost by a crash, its first write lost
+  newest segment now spare.tmp: header and deposit 1 zeroed, deposits 2-8 intact
+  recovery started (no refusal); balance after recovery 1000 (acknowledged: 1008)
+  case 6: child exit 0
