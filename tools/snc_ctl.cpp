@@ -454,7 +454,7 @@ int main(int argc, char** argv) {
     for (const std::string& m : split(e.substr(colon + 1), '+')) {
       const auto f = split(m, '/');
       u64 node = 0, link = 0, client = 0;
-      if (f.size() != 3 || !dec_max(f[0], 0xffffffff, node) || !dec_max(f[1], 0xffff, link) ||
+      if (f.size() != 3 || m.back() == '/' || !dec_max(f[0], 0xffffffff, node) || !dec_max(f[1], 0xffff, link) ||
           !dec_max(f[2], 0xffff, client)) {
         std::fprintf(stderr, "snc_ctl: bad member '%s' (NODE/LINK/CLIENT)\n", m.c_str());
         return 2;

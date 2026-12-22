@@ -210,7 +210,7 @@ def main():
         node, group = f"1@127.0.0.1:{link2}", "1:1/7002/7003"
         bad = [["init", "--nodes", n, "--groups", g] for n, g in
                [(node + ",", group), ("x@127.0.0.1:7001", group), ("4294967296@127.0.0.1:7001", group),
-                (node, group + ","), ("x:1/7002/7003", group), (node, "70000:1/7002/7003"), (node, group + "+"),
+                (node, group + ","), (node, "x:1/7002/7003"), (node, group + "/"), (node, "70000:1/7002/7003"), (node, group + "+"),
                 (node, "1:1/x/7003"), (node, "1:1/7002/70000"), (node, "1:-1/7002/7003")]]
         bad += [["move", "x", "0"], ["move", "4096", "0"], ["move", "1", "65536"], ["move", "--abort", "x"]]
         for a in bad:
