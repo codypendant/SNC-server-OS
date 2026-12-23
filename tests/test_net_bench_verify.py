@@ -23,6 +23,9 @@ checked by the device-mapper replay tests (bench/durability).
              stopped server's data: a mark after the run holds; a mark at
              the start fails (the run's writes cannot be there yet), and so
              does a wrong start balance.
+  ports      snc.py's server start against ports another process holds
+             (base, the admin port, base and base + 1): "did not start",
+             never a server that is not its own.
 
 Usage: test_net_bench_verify.py BUILD_DIR [scenario ...]
 """
@@ -30,6 +33,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -156,6 +160,30 @@ def scenario_acks(s):
     print("acks: the ack log reads back exact after the run; early marks and wrong starts fail")
 
 
+def scenario_ports(s):
+    sys.path.insert(0, os.path.join(ROOT, "bench/durability"))
+    import snc
+    base = af.free_ports(1, span=16)[0]
+    os.environ.update(DLW_MNT=os.path.join(s.work, "ports", "mnt"), SNC_SERVER_ARGS=" ".join(s.auth.args))
+    os.makedirs(os.environ["DLW_MNT"])
+    snc.free_ports = lambda n, span=1: [base]
+    for held in ([base], [base + 15], [base, base + 1]):
+        socks = [socket.create_server(("127.0.0.1", p)) for p in held]
+        try:
+            snc.server(BUILD, "2", "2000")
+            raise AssertionError(f"started with {held} held by another process")
+        except SystemExit as e:
+            assert e.code == 2, e.code
+        finally:
+            for x in socks:
+                x.close()
+    proc, port = snc.server(BUILD, "2", "2000")
+    assert {port, port + 1, port + 15} <= snc.listening(proc.pid)
+    proc.terminate()
+    proc.wait()
+    print("ports: a held base, admin port or both shard ports: did not start; free ones: started")
+
+
 def scenario_kill(_):
     """SIGKILL mid-run, the mark around it: cross-shard credits still owed at
     the kill are re-delivered after restart, and the check waits for them."""
@@ -227,7 +255,7 @@ def snc_check(s, work, acks, t0, t1, start=BIG, image_end=None):
 def main():
     scenarios = [("flags", scenario_flags), ("conserve", scenario_conserve), ("rejected", scenario_rejected),
                  ("mismatch", scenario_mismatch), ("late", scenario_late), ("kill", scenario_kill), ("stale", scenario_stale),
-                 ("acks", scenario_acks)]
+                 ("acks", scenario_acks), ("ports", scenario_ports)]
 
     s = Server()
     try:
