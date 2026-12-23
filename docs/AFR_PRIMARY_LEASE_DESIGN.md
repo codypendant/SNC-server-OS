@@ -1,6 +1,6 @@
 # AFR-R-09: a primary lease so a cut-off primary stops answering (design, PROPOSED)
 
-Status: **PROPOSED**, revision 2, docs only. Nothing here is accepted or authorized. No engine, witness, wire or format code
+Status: **PROPOSED**, revision 3, docs only. Nothing here is accepted or authorized. No engine, witness, wire or format code
 changes until Codex and Duet clear this design and cody answers section 9.
 
 Authority: cody asked "what's next?" (2026-12-23 16:30 UTC). The coordinator chose this step under its standing
@@ -25,6 +25,9 @@ pings go ahead of data, and the start wait covers offline promotion.
 Revision 2 answers Codex's HOLD at `14483cbf` (section 12): SNCREPL5 now names only the complete protocol, so the
 lease, the gate and both waits land in one slice; an upgrade is a coordinated cutover (5.6); B2's test checks
 admission order instead of reply arrival; the reproducer fails on any unexpected balance.
+
+Revision 3 answers Codex's re-review at `121f30f3`: a refused handshake does not make the group NOT READY, so the
+cutover quiesces both old nodes and treats a promotion decided meanwhile as a normal failover (5.6).
 
 ## 1. Result
 
@@ -252,16 +255,24 @@ SNCREPL5 without all four is ever merged (slice S1, section 10, lands them toget
 revision 1 shows why: a primary that gates paired with a standby that grants but does not wait gives the primary up
 to 0.9 s of authority while the promoted standby already serves; the reverse pairing leaves an ungated primary.
 
-SNCREPL4 and SNCREPL5 refuse each other, so a pair with one of each does not replicate. The upgrade of a pair is
-therefore a cutover, not a rolling restart:
-1. Stop the old primary, or make sure it is fenced (withdrawn, `role f`), before any new build serves the group.
-2. Start both nodes on the new build (standby first, as today).
-3. Old and new binaries never serve the same group at the same time.
+SNCREPL4 and SNCREPL5 refuse each other, so a pair with one of each does not replicate. A refused handshake does
+**not** put the witnesses into NOT READY (Codex, re-review of revision 2): a pair that was READY stays promotable,
+because the witness checks READY, STATUS, UUID and term, not the replication version
+(`tools/snc_witness.cpp:1085-1104`). An old, ungated primary next to a new standby could then be cut off and keep
+answering while the witnesses promote the new standby: the gap this design closes. So a mixed pair must never run,
+and the upgrade of a pair is a cutover, not a rolling restart:
+1. **Quiesce both old nodes**: stop the standby, then the primary (or make sure the primary is fenced, `role f`).
+   No old-build node of the group serves again.
+2. Start both nodes on the new build in the usual order.
+3. If the witnesses decided a promotion in between (the new standby came up first while the old primary was gone
+   past `failover_ms`), that is a normal failover between new-build nodes: the promoted node passes the start wait
+   (5.3), and the other directory comes back as its standby under the existing role rules (`--rejoin`, N3). The
+   cutover then resumes from the witnesses' term and roles, not from the operator's plan.
 
-A new standby beside an old primary is refused at the handshake. The old primary then needs a witness grant to run
-alone, and the new standby cannot be promoted because the group is NOT READY (5.4): unavailable for a moment, never
-two serving primaries. A new primary beside an old standby is likewise refused, runs alone under a grant, and the old
-standby is never promoted. Both mixed directions are tested (S1).
+Tests (S1): a previously READY pair upgraded with a delayed restart of the primary past `failover_ms`: no two nodes
+serve at once, and roles recover to match the witnesses' term. A mixed pair is started only to check that its
+handshake is refused in both directions; any assertion that no promotion happens is limited to an interval in which
+NOT READY is confirmed on record.
 
 ### 5.7 What does not change
 
@@ -310,7 +321,7 @@ Each case was worked against the rules in section 5. Open ones are marked UNRESO
 | B9 | A node restarted with another L while its old grant runs | L is a constant of the wire version (5.2); two versions refuse each other (B10). Closed (review finding 1) |
 | B9b | A follow-up reaches the old primary for an object it lacks | Held while it has no authority (5.7). Closed (INF; S1 tests it) |
 | B9c | Offline promotion without replication flags | The start wait applies on `after_barrier` too (5.3). Closed (review finding 7) |
-| B10 | Mixed binaries during an upgrade | SNCREPL4 and SNCREPL5 refuse each other, and SNCREPL5 exists only with the whole protocol (5.6), so no build grants without waiting or gates without granting. The upgrade is a cutover with the old primary stopped or fenced first. Closed (Codex HOLD on revision 1) |
+| B10 | Mixed binaries during an upgrade | SNCREPL4 and SNCREPL5 refuse each other, and SNCREPL5 exists only with the whole protocol (5.6), so no build grants without waiting or gates without granting. A refused handshake does not stop a promotion of a READY pair, so a mixed pair never runs: both old nodes are quiesced first, and a promotion decided during the cutover is a normal failover between new-build nodes. Closed by procedure (Codex, revisions 1 and 2); the procedure is an operator rule, not enforced by the nodes |
 | B11 | A clock runs faster or slower than 5% | Outside AFR-G-46; two authorities can overlap undetected. UNRESOLVED by design (stated assumption) |
 | B12 | VM pause that hides time from the guest, or live migration | Outside AFR-G-46 (as D-01 states). UNRESOLVED by design |
 | B13 | Operator or forged `PROMOTE` while the primary is healthy (R-13) | Reads stay safe (the standby waits its grant). Writes: the old primary's sender is refused at the new term and withdraws, but it may first ask the witnesses for a NOT READY, and they grant it because they never promoted. Two writers for that window. UNRESOLVED here; the fix is R-13's term guard |
@@ -331,7 +342,7 @@ Each case was worked against the rules in section 5. Open ones are marked UNRESO
 | # | Decision | Recommendation |
 |---|---|---|
 | PL-1 | Adopt the primary lease of section 5 for sync pairs with witnesses: a primary shard answers a client and runs follow-ups only under a lease from its standby or with NOT READY on record at its term; a promoted or started node waits out its grants first | **Yes.** It is cody's D-01 lease in its smallest form for the current pair, and it closes the only open wrong-answer gap of the reference configuration |
-| PL-2 | Replication wire SNCREPL5: a ping frame and an 8-byte ack field; mixed versions refused; SNCREPL5 exists only with the whole protocol, and an upgrade is a cutover with the old primary stopped or fenced first (5.6) | **Yes.** No smaller change gives the primary a send time the standby has seen (5.2) |
+| PL-2 | Replication wire SNCREPL5: a ping frame and an 8-byte ack field; mixed versions refused; SNCREPL5 exists only with the whole protocol, and an upgrade is a cutover that quiesces both old nodes first (5.6) | **Yes.** No smaller change gives the primary a send time the standby has seen (5.2) |
 | PL-3 | Lease length L = 1 s, a constant of the wire version, ping every L/4; no flag | **Yes.** A flag lets a restart wait less than an old grant (review finding 1). At the witnesses' default `--failover-ms 1000` a full partition adds no lease wait |
 | PL-4 | A primary without authority answers `E_STALE`, and `net::Client` fails over on it like `E_STANDBY` | **Yes.** An existing status with the right meaning; no client wire change |
 | PL-5 | Lease clock `CLOCK_BOOTTIME` for both leases and every comparison; rate bound ρ = 5% stated in the configuration contract (AFR-G-46); grants never persisted, a replicated start waits L | **Yes.** It is what AFR-G-46 already requires, 5% matches the 0.9 factor already in use, and one second at start replaces a write on every grant |
@@ -351,8 +362,9 @@ obvious.
      promotion wait and the start wait (5.3); `net::Client` on `E_STALE`.
    - Tests in `test_replication`: the lease renews on an idle link and during disk catch-up, expires within 0.9L of a
      cut, the grant outlasts it; an idle cut standby is noticed by the ack timeout; an SNCREPL4 peer is refused in
-     both directions (old primary with new standby, new primary with old standby), and neither direction lets the
-     standby be promoted or two nodes serve.
+     both directions (old primary with new standby, new primary with old standby). The cutover test of 5.6: a
+     previously READY pair, primary restarted past `failover_ms`, no overlapping service, roles recovered; a
+     no-promotion assertion only while NOT READY is confirmed on record.
    - `experiments/afr_stale_reads/stale_reads.py 3 none` passes. A ctest regression covers B1, B2 and B3. B2 checks
      admission order, not reply arrival (a request admitted under a valid lease may legally answer late, 5.1): after
      the promoted node acknowledges a write, a **new** read sent to the old primary must not answer OK with the old
@@ -377,6 +389,8 @@ M-1 and M-2 run inside S1.
 - Restored witness state (B16, AFR-R-19).
 - Status: the old primary still reports `role=p` (AFR-R-14, AFR-G-34). A smaller follow-up could add an
   `authority=0|1` field to `HEALTH` without changing `role`.
+- The upgrade cutover (5.6) is an operator rule. Nothing stops an operator from running an old-build node beside a
+  new one; the handshake refusal only keeps them from replicating.
 - Admin verbs that read object state (`AUDIT`) are not gated. They are operator tools, not client reads.
 - Whether a client request forwarded from another group reaches the owner's `run_exec` with `client=true` (shard-local
   forwarding does, `src/core/shard.cpp:234`, `:489`). S1 must check it; if not, the gate must cover that path too.
@@ -408,6 +422,14 @@ assumptions (static design and source review; it did not rerun the experiment).
 | Revision 1's S1 sends grants under SNCREPL5 but its S2 adds the waits; mixed builds handshake, and a ping right before `PROMOTE` gives the gating primary up to 0.9 s of authority while the S1 standby serves at once; the reverse leaves an ungated primary | SNCREPL5 names only the complete protocol; lease, gate and both waits land as one slice (section 10); coordinated cutover with the old primary stopped or fenced first (5.6); both mixed directions and a promotion just after a grant are tested |
 | B2 should check admission order: a request admitted before expiry may finish late, so comparing reply arrival times can reject a legal reply | B2 sends a new read after the promoted node acknowledged a write (section 10) |
 | `stale_reads.py` passes `none` with a third, unexpected balance | Any OK answer with neither the old nor the new balance fails the run; `none` also needs zero such answers |
+
+Codex re-reviewed revision 2 at `121f30f3` (comment 8001687302): **HOLD**. The split-build blocker is closed, and
+it checked all eight combinations of the script's verdict logic. One correction: a refused handshake does not put
+the witnesses into NOT READY, so a READY pair whose old primary is stopped can be promoted before a replacement asks
+NOT READY, and revision 2's blanket "never promoted" test would reject a legal failover. Revision 3: the cutover
+quiesces both old nodes and resumes from the witnesses' term and roles; the test uses a previously READY pair with a
+delayed restart, checks no overlapping service and role recovery, and asserts no promotion only while NOT READY is
+confirmed (5.6, section 10, B10).
 
 The first reviewer's unresolved items are in section 11 (forwarded requests from another group) and 5.1 (`INDEX` status). It found no
 issue with several groups on one witness set.
