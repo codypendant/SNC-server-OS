@@ -135,7 +135,12 @@ void put_segment(const std::string& dir, u64 first_lsn, std::vector<u8> bytes, u
   CHECK(f != nullptr);
   CHECK_EQ(std::fwrite(bytes.data(), 1, bytes.size(), f), bytes.size());
   std::fclose(f);
+  if (::access(watermark_path(dir, stream).c_str(), F_OK) != 0) create_watermark(dir, stream, space_of(dir), 0);
 }
+
+// For damage that stands for a flush which never completed: the K2 watermark
+// stops before it, as it would have.
+void set_watermark(const std::string& dir, u64 lsn) { create_watermark(dir, 0, space_of(dir), lsn); }
 
 struct Read {
   bool ok;
@@ -426,6 +431,7 @@ u64 tear_last_group(const std::string& path) {
   std::fseek(f, static_cast<long>(close_at), SEEK_SET);
   CHECK_EQ(std::fwrite(&bad, 4, 1, f), 1u);
   std::fclose(f);
+  set_watermark(path.substr(0, path.find("/wal/")), first - 1);
   return first;
 }
 
@@ -1367,32 +1373,42 @@ void t29_frames_that_do_not_refuse() {
     }
   }
   put_file(seg, b);
+  set_watermark(dir, m.f.first_lsn - 1);
   CHECK_EQ(count_accounts(dir), 20u - (fl.size() - fl.size() / 2));
   rm_rf(dir);
   // The newest flush torn after its opening frame: its frames start at e.
   const std::string dir2 = one_segment_dir("t29b", 20);
   const std::string seg2 = segment_path(dir2, 0, list_segments(dir2, 0).back());
   b = file_bytes(seg2);
-  b[flushes_of(b).back().at + kFrameSize + 9] ^= 1;
+  const Flush newest = flushes_of(b).back();
+  b[newest.at + kFrameSize + 9] ^= 1;
   put_file(seg2, b);
+  set_watermark(dir2, newest.f.first_lsn - 1);
   CHECK_EQ(count_accounts(dir2), 19u);
   rm_rf(dir2);
   std::printf("T29: frames of another nonce, and the newest flush torn after its frame, are a torn tail\n");
 }
 
-// T30, the stated residual (5.3, U-a/U-b): damage inside the newest
-// acknowledged flush, or a lost newest flush, leaves no later frame, so one
-// copy cannot tell it from a crash. Recorded here so a change to it is seen.
-void t30_newest_flush_residual() {
+// T30 (K2): a lost newest acknowledged flush leaves no later frame, but the
+// watermark names it, so the start refuses (U-b). Unacknowledged, it is a
+// crash tail.
+void t30_newest_flush() {
   const std::string dir = one_segment_dir("t30", 20);
   const std::string seg = segment_path(dir, 0, list_segments(dir, 0).back());
   std::vector<u8> b = file_bytes(seg);
   const Flush last = flushes_of(b).back();
   std::fill(b.begin() + last.at, b.begin() + last.at + kBlock, 0);
   put_file(seg, b);
+  auto [code, err] = in_child(dir, [&] {
+    Engine eng(config(dir, false));
+    eng.start();
+  });
+  CHECK(code != 0);
+  CHECK(err.find("acknowledged WAL records missing from LSN " + std::to_string(last.f.first_lsn)) != std::string::npos);
+  set_watermark(dir, last.f.first_lsn - 1);
   CHECK_EQ(count_accounts(dir), 19u);
   rm_rf(dir);
-  std::printf("T30: a lost newest flush is still accepted on one copy (residual U-b, design 5.3)\n");
+  std::printf("T30: a lost newest acknowledged flush refuses by its watermark; unacknowledged, it is a crash tail\n");
 }
 
 // T31 (R-32): a format-1 superblock copy or WAL segment, valid in every
@@ -1470,6 +1486,7 @@ void t33_no_false_refusal() {
   CHECK_EQ(fl.size(), 1u);
   b[fl[0].at + kFrameSize + 9] ^= 1;
   put_file(seg, b);
+  set_watermark(dir, fl[0].f.first_lsn - 1);
   CHECK_EQ(count_accounts(dir), 0u);
   rm_rf(dir);
 
@@ -1487,6 +1504,7 @@ void t33_no_false_refusal() {
     }
   }
   put_file(s2, b);
+  set_watermark(d2, m.f.first_lsn - 1);
   CHECK_EQ(count_accounts(d2), 20u - (f2.size() - f2.size() / 2));
   rm_rf(d2);
 
@@ -1876,7 +1894,7 @@ int main() {
   t27_untaken_spares();
   t28_middle_damage_refused();
   t29_frames_that_do_not_refuse();
-  t30_newest_flush_residual();
+  t30_newest_flush();
   t31_old_format_refused();
   t32_rule_in_spare_segment();
   t33_no_false_refusal();

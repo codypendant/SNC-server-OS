@@ -3,7 +3,8 @@
 // superblock's slot spacing relies on this bound (AFR-D-02, D02-4). Linked
 // with --wrap=sri_write: the test holds each write's completion and delivers
 // them last-first for one flush and in issue order for the next; durable_lsn
-// must not move until the last one.
+// must not move until the last one, and then only once the watermark write
+// (K2), issued after the last, completes.
 #include <unistd.h>
 
 #include <algorithm>
@@ -30,6 +31,8 @@ std::atomic<u64> g_durable{0};
 u32 g_issued = 0;
 std::atomic<u32> g_round{0};
 u32 g_durable_calls = 0;
+u32 g_held_open = 0;
+u32 g_watermarks = 0;
 
 struct Held {
   IoDone done;
@@ -55,9 +58,11 @@ bool poll(void*) {
       CHECK_EQ(g_wal->durable_lsn(), lsn);
       CHECK_EQ(g_durable_calls, calls);
       const u32 i = g_round == 0 ? n - 1 - j : j;
+      --g_held_open;
       g_held[i].done(g_held[i].ctx, g_held[i].result);
     }
-    CHECK_EQ(g_durable_calls, calls + 1);
+    CHECK_EQ(g_durable_calls, calls);
+    CHECK_EQ(g_watermarks, calls + 1);
     g_issued = 0;
     ++g_round;
   }
@@ -69,7 +74,15 @@ bool poll(void*) {
 extern "C" bool __real__ZN3snc9sri_writeEimPKvjbPFvPviES2_(int, u64, const void*, u32, bool, IoDone, void*);
 extern "C" bool __wrap__ZN3snc9sri_writeEimPKvjbPFvPviES2_(int fd, u64 off, const void* buf, u32 len, bool dsync,
                                                             IoDone done, void* ctx) {
+  char link[512];
+  const ssize_t k = ::readlink(("/proc/self/fd/" + std::to_string(fd)).c_str(), link, sizeof(link) - 1);
+  if (k > 0 && std::string(link, k).ends_with("/watermark")) {
+    CHECK_EQ(g_held_open, 0u);
+    ++g_watermarks;
+    return __real__ZN3snc9sri_writeEimPKvjbPFvPviES2_(fd, off, buf, len, dsync, done, ctx);
+  }
   CHECK(g_issued < 8);
+  ++g_held_open;
   Held* h = &g_held[g_issued++];
   *h = Held{done, ctx, 0, false};
   return __real__ZN3snc9sri_writeEimPKvjbPFvPviES2_(fd, off, buf, len, dsync, hold, h);
@@ -131,7 +144,7 @@ int main() {
   CHECK_EQ(seen, 2 * kRecords);
   CHECK_EQ(s.torn_tails, 0u);
   CHECK_EQ(std::system(("rm -rf '" + dir + "'").c_str()), 0);
-  std::printf("test_wal_write_cap: %llu bytes in two flushes went out in writes of at most %u bytes, durable only after the last, and read back whole\n",
+  std::printf("test_wal_write_cap: %llu bytes in two flushes went out in writes of at most %u bytes, durable only after the last and its watermark, and read back whole\n",
               static_cast<unsigned long long>(stats.written_bytes), kMaxWalWrite);
   return 0;
 }

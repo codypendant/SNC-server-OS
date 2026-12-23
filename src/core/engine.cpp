@@ -1840,6 +1840,7 @@ CheckpointReport Engine::checkpoint() {
     if (s >= n) {
       for (u64 first : list_segments(dir, s)) ::unlink(segment_path(dir, s, first).c_str());
       ::unlink(spare_path(dir, s).c_str());
+      ::unlink(watermark_path(dir, s).c_str());
       ::rmdir(stream_dir(dir, s).c_str());
       ++rep.segments_deleted;
       continue;

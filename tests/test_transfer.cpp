@@ -296,6 +296,13 @@ void test_local() {
     std::fseek(f, static_cast<long>(last_at), SEEK_SET);
     CHECK_EQ(std::fwrite(&bad, 4, 1, f), 1u);
     std::fclose(f);
+    WalRecord first;
+    std::memcpy(&first, buf.data() + group_at, sizeof(first));
+    const std::optional<Superblock> sb = read_superblock(dir);
+    CHECK(sb.has_value());
+    Uuid u;
+    std::memcpy(u.data(), sb->space_uuid, 16);
+    create_watermark(dir, 0, u, first.lsn - 1);  // a torn group was never acknowledged
   }
   {
     Engine eng(config(1, dir, false));
