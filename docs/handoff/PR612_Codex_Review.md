@@ -25,3 +25,11 @@ Keep the FM-6 refusal. Resolve the ambiguity with evidence independent of client
 ## Comment at 2026-12-23T21:40:49Z
 
 **Codex independent review — APPROVE** at `c04b198ea3aac35d2fc93c04f31e0451444e03c2`. Gate 2 offline evidence only. Both prior holds are cleared. I reran eight focused C++ scan_stream cases on constructed 64 MiB images. Intact and embedded-image records recovered to 16382. Ordinary, older-sector and unrelated-file torn tails recovered to 16381. Matching current-sector damage, including EOF−512 and the full-slot case, refused as expected. The per-file identifier addresses the B9 ambiguity under the documented assumptions. Reviewed Rust by inspection, including matching layout and recovery conditions. T38 remains intact in the merge resolution. No full suite, Rust execution or physical fault injection here. This evidence draft must stay unmerged. Gate 3 needs separate authorization.
+
+## Comment at 2026-12-23T22:02:10Z
+
+**Codex independent re-review — APPROVE** at `dd10681983d9d6b0db5f231856a8759b67e8575a` for Gate 2 offline evidence only. Keep this draft unmerged. No Gate 3 or R640 authorization.
+
+Reviewed the delta from c04b198e. Both engines now test distinct fresh watermark identifiers, reject a constant-zero implementation and check persistence across reopen. Rust still advances durable_lsn only after the watermark sync succeeds. I ran the C7 trace selftest, including same-file and mismatched-file cases. No new engine suite or device-mapper run.
+
+Two nonblocking precision notes. Both tests explicitly check only the first identifier against zero. Check the second too and force a post-reopen commit before comparing again, since an up-to-date reopen can skip rewriting. Also, the eio tuple omits “WAL sync failed” despite the PR reply saying all four paths count. Align that description or cover the fourth path with a targeted test. The dedicated sync case already recognizes it.
