@@ -35,7 +35,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../tests"))
-from ports import free_ports  # noqa: E402
+from ports import free_ports, listening, serving  # noqa: E402
 
 GET_BALANCE, EXEC, OK, NOT_FOUND, OVERLOADED = 1006, 1, 0, 1, 9
 
@@ -130,31 +130,12 @@ def wait_port(port, proc, timeout=60):
     return False
 
 
-def listening(pid):
-    """The TCP ports pid itself listens on (/proc/net/tcp)."""
-    socks = set()
-    for fd in os.listdir(f"/proc/{pid}/fd"):
-        try:
-            socks.add(os.readlink(f"/proc/{pid}/fd/{fd}"))
-        except OSError:
-            pass
-    with open("/proc/net/tcp") as f:
-        return {int(r[1].split(":")[1], 16) for r in (line.split() for line in f)
-                if r[3] == "0A" and f"socket:[{r[9]}]" in socks}
-
-
 def spawn(args, ports, name):
     """args with the ports its own process must listen on; exit 2 if it does not."""
     log_path = os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log")
     proc = subprocess.Popen(args, stdout=open(log_path, "a"), stderr=subprocess.STDOUT)
-    end = time.time() + 60
-    while time.time() < end and proc.poll() is None:
-        try:
-            if set(ports) <= listening(proc.pid):
-                return proc
-        except OSError:
-            pass
-        time.sleep(0.05)
+    if serving(proc, ports):
+        return proc
     proc.kill()
     proc.wait()
     print(f"{name} did not start on {sorted(ports)}:\n" + "".join(open(log_path).readlines()[-20:]), file=sys.stderr)
