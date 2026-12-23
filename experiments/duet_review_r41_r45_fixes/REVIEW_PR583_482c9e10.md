@@ -52,3 +52,22 @@
 - `write_superblock` re-creates a file of the wrong size at runtime too. A file truncated by a fault while
   running is then silently resized rather than refused.
 - Agree with Codex's `test_wal_write_cap` race note (the `g_round` check should come after the barrier).
+
+## Re-review at 482c9e10 (2026-12-23 02:40 UTC)
+
+- Head moved to `482c9e10`, one commit answering Codex's HOLD. Codex has no verdict on 482c9e10 yet. CI was
+  queued when checked.
+- **H-1 fixed (CONFIRMED by our probe):** both files cut to `kSbSpacing + kSbSlot`, to half a slot past that, to
+  one slot (8 KiB), and to one block longer than full: every case now refuses with "missing or has the wrong
+  size". Before, the first case returned nothing.
+- **H-2 fixed (CONFIRMED by mutant):** init and seed call `init_superblock_files` (size and sync both files,
+  then the directory) before the first copy, even at full size. With that call removed from the fresh path,
+  T36 fails at line 1704 (`files < copy`). The seed path calls the same function but has no ordering test.
+- Runs: `test_afr_r33` OK (T36 now includes the cut-short-with-valid-slots case), `test_lease_authority` OK,
+  `test_wal_write_cap` 3 of 3.
+- Device limit: the as-built note now says the spacing guarantee is qualified only on a verified storage
+  configuration, with the R640's PERC unqualified until checked. It also names `ftruncate` (no preallocation) and
+  the buffered reads and restore. No start-time check and no diagnostic: we accept that.
+- Still open as notes: `write_superblock` silently re-creates a wrong-size file at runtime, and the seed path has
+  no ordering test.
+- **Verdict at 482c9e10: APPROVE.**
