@@ -42,7 +42,7 @@ import time
 ABRT = -signal.SIGABRT
 CASES = {
     # K2: each flush also writes and syncs the watermark, so either file's write or sync may fail first.
-    "eio": ("run", ABRT, ("WAL write failed", "WAL watermark write failed", "WAL watermark sync failed")),
+    "eio": ("run", ABRT, ("WAL write failed", "WAL sync failed", "WAL watermark write failed", "WAL watermark sync failed")),
     "enospc": ("run", ABRT, "WAL write failed"),
     "rollover": ("run", ABRT, "WAL segment rollover failed"),
     "sync": ("run", ABRT, ("WAL sync failed", "WAL watermark sync failed")),

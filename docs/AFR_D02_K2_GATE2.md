@@ -53,7 +53,9 @@ acknowledgement before the watermark write, caught by `test_wal_write_cap` and T
 After Codex's HOLD at 666ee10a, each engine also catches: the search starting at the segment start instead of the
 walk's stop; `>` for `>=` against the end; a whole 4 KiB slot required instead of one sector; the key not compared;
 the space not compared (Duet F-1 at 2c446f03); an all-zero key (Duet H-2 at c04b198e: two fresh files must get
-different non-zero keys, kept across a restart) (C++ 6 of 6, Rust 6 of 6).
+different non-zero keys); a new key at each start (Duet H-3 at dd106819: after a restart and one more commit the key
+is unchanged, and that first watermark write, misdirected onto its own flush while the file keeps the pre-restart
+slots, refuses; this case alone catches the mutant) (C++ 7 of 7, Rust 7 of 7).
 
 C++ overlap (`test_watermark_overlap`, `--wrap=sri_write` holding every watermark completion): flushes 2 and 3
 complete while watermark(1) is held, no second watermark write is issued, `durable_lsn` stays 0; releasing it moves

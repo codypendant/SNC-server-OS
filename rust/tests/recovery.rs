@@ -467,11 +467,29 @@ fn each_watermark_file_has_its_own_random_key() {
         let _ = s.create(TYPE_ID, &create_args(5, 1, b"a@b", b"n"));
         s.commit();
     }
-    let k = key(a.path());
-    assert_ne!(k, [0u8; 16]);
-    assert_ne!(k, key(b.path()));
-    drop(Shard::open(a.path()).unwrap());
+    let (k, kb) = (key(a.path()), key(b.path()));
+    assert!(k != [0u8; 16] && kb != [0u8; 16]);
+    assert_ne!(k, kb);
+    // A reopen that then commits rewrites the watermark: the key stays. If that first write after
+    // the reopen is misdirected onto its own flush, the file still holds the key from before the
+    // reopen, and refuses.
+    let before = fs::read(watermark(a.path())).unwrap();
+    let mut s = Shard::open(a.path()).unwrap();
+    let _ = s.create(TYPE_ID, &create_args(6, 2, b"c@d", b"m"));
+    s.commit();
+    drop(s);
     assert_eq!(key(a.path()), k);
+    let seg = last_segment(a.path());
+    let mut img = fs::read(&seg).unwrap();
+    let closing = frame_before(&img, img.iter().rposition(|&b| b != 0).unwrap());
+    let now = fs::read(watermark(a.path())).unwrap();
+    let generation = |s: &[u8]| u64::from_le_bytes(s[16..24].try_into().unwrap());
+    let newest = if generation(&now[..BLOCK]) > generation(&now[BLOCK..]) { 0 } else { BLOCK };
+    let at = (closing - 1) / 512 * 512;
+    img[at..at + 512].copy_from_slice(&now[newest..newest + 512]);
+    fs::write(&seg, &img).unwrap();
+    fs::write(watermark(a.path()), &before).unwrap();
+    refuses_with(a.path(), "WAL watermark sector");
 }
 
 /// A crash inside the watermark's creation, before the stream's first segment, is a crash alone:

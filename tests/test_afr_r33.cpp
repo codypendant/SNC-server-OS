@@ -1867,11 +1867,40 @@ void t39_watermark_faults() {
       CHECK(read_watermark(d, 0, space_of(d), &w, &g, &k) == WatermarkRead::OK);
       return k;
     };
-    const Uuid k1 = key_of(d1);
-    CHECK(k1 != Uuid{});
-    CHECK(k1 != key_of(d2));
-    CHECK_EQ(count_accounts(d1), 1u);
+    const Uuid k1 = key_of(d1), k2 = key_of(d2);
+    CHECK(k1 != Uuid{} && k2 != Uuid{});
+    CHECK(k1 != k2);
+    // A restart that then commits rewrites the watermark: the key stays. If
+    // that first write after the restart is misdirected onto its own flush,
+    // the file still holds the key from before the restart, and refuses.
+    const std::vector<u8> before = file_bytes(watermark_path(d1, 0));
+    auto [code, err] = in_child(d1, [&] {
+      Engine eng(config(d1, true));
+      eng.start();
+      make_accounts(eng, 1);
+      std::_Exit(0);
+    });
+    CHECK_EQ(code, 0);
+    CHECK_EQ(count_accounts(d1), 2u);
     CHECK(key_of(d1) == k1);
+    // The header-only segment the start made after that flush goes, so the
+    // damaged flush is the newest and only the watermark can tell.
+    std::vector<u64> segs = list_segments(d1, 0);
+    while (flushes_of(file_bytes(segment_path(d1, 0, segs.back()))).empty()) {
+      CHECK_EQ(::unlink(segment_path(d1, 0, segs.back()).c_str()), 0);
+      segs.pop_back();
+    }
+    const std::string seg = segment_path(d1, 0, segs.back());
+    std::vector<u8> b = file_bytes(seg);
+    const Flush last = flushes_of(b).back();
+    u64 w = 0, g = 0;
+    CHECK(read_watermark(d1, 0, space_of(d1), &w, &g) == WatermarkRead::OK);
+    const std::vector<u8> now = file_bytes(watermark_path(d1, 0));
+    const std::size_t at = (last.end - kFrameSize - 1) / kWatermarkSector * kWatermarkSector;
+    std::copy(now.begin() + (g % 2) * kBlock, now.begin() + (g % 2) * kBlock + kWatermarkSector, b.begin() + at);
+    put_file(seg, b);
+    put_file(watermark_path(d1, 0), before);
+    refuses_with(d1, "WAL watermark sector");
     rm_rf(d1);
     rm_rf(d2);
   }
