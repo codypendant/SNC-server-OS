@@ -1711,7 +1711,7 @@ void t36_refusals_and_init() {
   std::printf("T36: differing copies of one generation, a missing file, files cut short with valid slots and the interim one-copy layout refuse; a cut-short init reruns and syncs both files and the directory first\n");
 }
 
-// T37: once the node runs, a superblock file that is missing or has the wrong
+// T37: once the node runs, either superblock file missing or of the wrong
 // size is damage, as at start (design rule 3). The write stops the node and
 // leaves both files as found instead of re-creating the file.
 void t37_runtime_write_refuses_damaged_file() {
@@ -1723,32 +1723,34 @@ void t37_runtime_write_refuses_damaged_file() {
   }
   Superblock next = *read_superblock(dir);
   ++next.generation;
-  const std::string a = dir + "/superblock.a";
-  const std::string b = dir + "/superblock.b";
-  const std::vector<u8> a_keep = file_bytes(a);
-  const std::vector<u8> b_keep = file_bytes(b);
-  std::vector<u8> grown = b_keep;
-  grown.resize(kSbFileBytes + kBlock, 0);
-  for (const auto& damaged : {std::vector<u8>(b_keep.begin(), b_keep.begin() + kSbSpacing + kSbSlot), grown,
-                              std::vector<u8>()}) {
-    const bool missing = damaged.empty();
-    if (missing) {
-      CHECK_EQ(::unlink(b.c_str()), 0);
-    } else {
-      put_file(b, damaged);
+  for (const char* name : {"superblock.a", "superblock.b"}) {
+    const std::string p = dir + "/" + name;
+    const std::string other = dir + (name[11] == 'a' ? "/superblock.b" : "/superblock.a");
+    const std::vector<u8> keep = file_bytes(p);
+    const std::vector<u8> other_keep = file_bytes(other);
+    std::vector<u8> grown = keep;
+    grown.resize(kSbFileBytes + kBlock, 0);
+    for (const auto& damaged : {std::vector<u8>(keep.begin(), keep.begin() + kSbSpacing + kSbSlot), grown,
+                                std::vector<u8>()}) {
+      const bool missing = damaged.empty();
+      if (missing) {
+        CHECK_EQ(::unlink(p.c_str()), 0);
+      } else {
+        put_file(p, damaged);
+      }
+      auto [code, err] = in_child(dir, [&] { write_superblock(dir, next); });
+      if (code == 0) std::fprintf(stderr, "T37: write with a damaged %s exited 0\n", name);
+      CHECK_EQ(code, 128 + SIGABRT);
+      CHECK(err.find(std::string(name) + " is missing or has the wrong size") != std::string::npos);
+      CHECK(file_bytes(other) == other_keep);
+      if (missing) {
+        CHECK(::access(p.c_str(), F_OK) != 0);
+      } else {
+        CHECK(file_bytes(p) == damaged);
+      }
     }
-    auto [code, err] = in_child(dir, [&] { write_superblock(dir, next); });
-    if (code == 0) std::fprintf(stderr, "T37: write with a damaged superblock.b exited 0\n");
-    CHECK_EQ(code, 128 + SIGABRT);
-    CHECK(err.find("superblock.b is missing or has the wrong size") != std::string::npos);
-    CHECK(file_bytes(a) == a_keep);
-    if (missing) {
-      CHECK(::access(b.c_str(), F_OK) != 0);
-    } else {
-      CHECK(file_bytes(b) == damaged);
-    }
+    put_file(p, keep);
   }
-  put_file(b, b_keep);
   write_superblock(dir, next);
   CHECK_EQ(read_superblock(dir)->generation, next.generation);
   rm_rf(dir);
