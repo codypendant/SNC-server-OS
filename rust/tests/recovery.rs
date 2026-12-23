@@ -324,3 +324,64 @@ fn an_opening_frame_the_walk_stepped_over_still_refuses() {
     set_watermark(d.path(), u64::from_le_bytes(img[newest + 8..newest + 16].try_into().unwrap()) - 1);
     assert!(recover(d.path()).is_ok());
 }
+
+fn refuses_with(dir: &Path, want: &str) {
+    match recover(dir) {
+        Err(OpenError::Corrupt(m)) => assert!(m.contains(want), "{m}"),
+        r => panic!("not refused ({want}): {:?}", r.map(|_| ())),
+    }
+}
+
+fn watermark(dir: &Path) -> PathBuf {
+    wal::stream_dir(dir).join("watermark")
+}
+
+/// K2 gate 2, one copy: the watermark names the acknowledged end. U-b: a lost newest flush
+/// refuses. FM-6: a watermark slot written into a segment refuses; a flush's data written over
+/// the older watermark slot instead of its segment leaves the newer slot naming it. FM-7: a lost
+/// newest segment, or a lost or damaged watermark file, refuses.
+#[test]
+fn the_watermark_refuses_a_lost_newest_flush_misdirected_writes_and_lost_files() {
+    let d = TestDir::new("k2");
+    let mut rng = Rng(seed());
+    let img = run(d.path(), &mut rng, 20, 8 << 20).pop().unwrap();
+    let seg = last_segment(d.path());
+    let used = img.iter().rposition(|&b| b != 0).unwrap();
+    let closing = frame_before(&img, used);
+    let opening = frame_before(&img, closing - 8);
+    let first = u64::from_le_bytes(img[opening + 8..opening + 16].try_into().unwrap());
+    let mut lost = img.clone();
+    lost[opening..closing + 72].fill(0);
+    fs::write(&seg, &lost).unwrap();
+    refuses_with(d.path(), &format!("acknowledged WAL records missing from LSN {first}"));
+
+    let wm = fs::read(watermark(d.path())).unwrap();
+    let generation = |s: &[u8]| u64::from_le_bytes(s[16..24].try_into().unwrap());
+    let older = if generation(&wm[..BLOCK]) < generation(&wm[BLOCK..]) { 0 } else { BLOCK };
+    let mut hit = wm.clone();
+    hit[older..older + BLOCK].copy_from_slice(&img[opening / BLOCK * BLOCK..][..BLOCK]);
+    fs::write(watermark(d.path()), &hit).unwrap();
+    refuses_with(d.path(), &format!("acknowledged WAL records missing from LSN {first}"));
+    fs::write(watermark(d.path()), &wm).unwrap();
+
+    let mut slot = img.clone();
+    let at = (used + BLOCK) / BLOCK * BLOCK;
+    slot[at..at + BLOCK].copy_from_slice(&wm[..BLOCK]);
+    fs::write(&seg, &slot).unwrap();
+    refuses_with(d.path(), "WAL watermark slot");
+    fs::write(&seg, &img).unwrap();
+    assert!(recover(d.path()).is_ok());
+
+    fs::remove_file(watermark(d.path())).unwrap();
+    refuses_with(d.path(), "WAL watermark missing");
+    fs::write(watermark(d.path()), vec![0u8; wm.len()]).unwrap();
+    refuses_with(d.path(), "damaged WAL watermark");
+    fs::write(watermark(d.path()), &wm).unwrap();
+
+    let d2 = TestDir::new("k2seg");
+    run(d2.path(), &mut rng, 300, (MAX_FLUSH + BLOCK) as u64);
+    let segs = wal::segments(d2.path()).unwrap();
+    assert!(segs.len() >= 3, "{} segments", segs.len());
+    fs::remove_file(last_segment(d2.path())).unwrap();
+    refuses_with(d2.path(), &format!("acknowledged WAL records missing from LSN {}", segs[segs.len() - 1]));
+}
