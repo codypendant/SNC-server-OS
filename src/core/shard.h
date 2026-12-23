@@ -277,6 +277,11 @@ class Shard {
     // If set, the timeout lets a shard continue without its standby only
     // while this is true (a witness granted it; docs/REPLICATION.md).
     const std::atomic<bool>* degrade_gate = nullptr;
+    // Set with degrade_gate: the term at which the witnesses hold NOT READY
+    // for this node (0: none). With it, a sync primary answers clients and
+    // runs follow-ups only under its primary lease or while this is its term
+    // (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.1).
+    const std::atomic<u64>* alone = nullptr;
     // Standby: receive, install and log the primary's records.
     bool standby = false;
     repl::Receiver::Config receiver;
@@ -294,6 +299,9 @@ class Shard {
   // stays up, refusing primaries of older terms.
   void stop_standby(u64 new_term);
   bool standby_settled() const;
+  // The latest primary lease this shard granted as a standby (lease_now clock).
+  u64 grant_until() const { return grant_until_; }
+  void set_grant_until(u64 t) { grant_until_ = std::max(grant_until_, t); }
   void promote(const ReplicaConfig& rc, const std::string& data_dir);
   // Fenced: close the node links, run no follow-ups, refuse clients with
   // E_STANDBY. Happens by itself when a member of the group refuses this
@@ -465,6 +473,7 @@ class Shard {
   bool stale(const Emit& e) const;
   // Intake (D.1).
   bool followup_gate_open() const;
+  bool authorized() const;
   bool window_open(u16 dst);
   void end_exchange(u16 origin);
   // Any disposition of an item other than its counted push or reply: its
@@ -678,6 +687,7 @@ class Shard {
   std::atomic<bool>* withdraw_flag_ = nullptr;
   std::atomic<bool>* replicating_flag_ = nullptr;
   bool withdrawn_ = false;
+  u64 grant_until_ = 0;
   bool repl_hold_ = false;      // sync replication in force: durable() waits for acks
   bool repl_degraded_ = false;  // sync, but continuing without the standby
   bool repl_blocked_ = false;  // overdue, but the degrade gate is closed

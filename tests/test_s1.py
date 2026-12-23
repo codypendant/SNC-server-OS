@@ -254,7 +254,10 @@ def crash_at(c, ev, phase, unit):
     if phase == "reply":
         assert d["phase"] == 3 and d["durable"] == 1, d  # STAGED was durable before the crash
     else:
-        assert d["phase"] != 3, d
+        # Not STAGED by the crashed run; the driver's retry may already have
+        # staged it again (the restart waits 1 s, docs/AFR_PRIMARY_LEASE_DESIGN.md 5.3).
+        if d["phase"] == 3:
+            wait(lambda: chains(c, s.b, s.S)[before:], f"a retry chain behind STAGED {d}", timeout=10)
     r, err = ctl_result(p, out)
     assert r == "STOPPED staged", r + err
     s.check_staged(c, s.b)

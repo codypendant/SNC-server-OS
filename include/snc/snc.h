@@ -252,6 +252,8 @@ struct ShardStats {
   u64 replayed = 0;            // sequenced requests answered from a client session
   u64 sessions_expired = 0;         // standby: reads refused for want of a lease (E_STALE)
   bool repl_lost = false;      // primary: the standby must be reseeded
+  u64 lease_ms_left = 0;       // primary: its primary lease (docs/AFR_PRIMARY_LEASE_DESIGN.md)
+  u64 grant_ms_left = 0;       // the latest primary lease this shard granted as a standby
   u64 repl_acked_lsn = 0;      // primary: the standby is durable up to here
   u64 repl_waits = 0;          // primary, sync: answers held, locally durable, for the standby's ack
   u64 repl_bytes = 0;          // primary: bytes shipped
@@ -692,6 +694,10 @@ class Engine {
   // standby (true), or stop letting them (false; a shard already degraded
   // stays so until its standby catches up).
   void allow_degrade(bool on) { degrade_ok_.store(on); }
+  // With replica_degrade_gated: the witnesses hold NOT READY for this node
+  // at `term`; clear_alone before asking READY.
+  void set_alone(u64 term) { alone_term_.store(term + 1, std::memory_order_release); }
+  void clear_alone() { alone_term_.store(0, std::memory_order_release); }
   // A primary that learns a newer primary of its group exists withdraws
   // from the data plane for good (docs/CLUSTER.md): node links closed,
   // follow-ups stopped, clients answered E_STANDBY. It happens by itself
@@ -963,6 +969,7 @@ class Engine {
   std::atomic<Role> role_{Role::PRIMARY};
   bool standby_() const { return role_.load() == Role::STANDBY; }
   bool authority_established_();
+  static void wait_for_lease(u64 until);
   // What term() and lease_block() read: copied from sb_ after each
   // superblock write (commit_superblock_).
   struct SbView {
@@ -984,6 +991,8 @@ class Engine {
   std::unique_ptr<Seeding> seed_;
   void start_();
   std::atomic<bool> degrade_ok_{false};
+  std::atomic<u64> alone_term_{0};  // term + 1 (0: none)
+  u64 start_ns_ = 0;          // lease clock, when start began
   void seed_fetch();
   void serve_seed();
   Superblock sb_{};

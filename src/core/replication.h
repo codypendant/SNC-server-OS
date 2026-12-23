@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 
+#include <time.h>
+
 #include "snc/storage.h"
 #include "snc/tls.h"
 
@@ -26,7 +28,17 @@ namespace snc::repl {
 // Frames, little-endian, on one TCP connection per shard.
 //   primary -> standby: Hello, then Records frames.
 //   standby -> primary: HelloAck, then Ack frames.
-inline constexpr char kMagic[8] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '4'};
+inline constexpr char kMagic[8] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '5'};
+
+// Primary lease (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.2): a constant of the
+// wire version, since a restart must know the longest grant it gave.
+inline constexpr u64 kLeaseNs = 1'000'000'000;
+// Every lease value and comparison: counts through suspend (5.5).
+inline u64 lease_now() {
+  timespec ts;
+  ::clock_gettime(CLOCK_BOOTTIME, &ts);
+  return static_cast<u64>(ts.tv_sec) * 1'000'000'000ull + static_cast<u64>(ts.tv_nsec);
+}
 struct Hello {
   char magic[8];
   u8 space_uuid[16];
@@ -44,15 +56,18 @@ struct HelloAck {
   u64 next_lsn;     // first LSN the standby does not have
   u64 lease_authority;  // the authority the standby names: a primary refuses another
 };
-static_assert(sizeof(Hello) == 64 && sizeof(HelloAck) == 32, "SNCREPL4 wire sizes");
+static_assert(sizeof(Hello) == 64 && sizeof(HelloAck) == 32, "SNCREPL5 wire sizes");
 struct RecordsHeader {
   u32 len;          // bytes of records that follow
-  u32 kind;         // kFrameRecords, or kFrameLease (len 0, first_lsn = echoed lease_ts)
+  u32 kind;         // kFrameRecords; kFrameLease or kFramePing: len 0, first_lsn = a timestamp
   u64 first_lsn;
   u64 last_lsn;
 };
 inline constexpr u32 kFrameRecords = 0;
 inline constexpr u32 kFrameLease = 1;
+// Primary lease: first_lsn = the primary's lease_now() when sent. The
+// standby grants kLeaseNs from receipt and answers with Ack.ping_ts.
+inline constexpr u32 kFramePing = 2;
 // Standby to primary. With lease_ns set, the standby asks for a read lease
 // (docs/REPLICATION.md, "Reads on the standby"): a sync primary that
 // receives it echoes lease_ts and does not continue without this standby
@@ -62,7 +77,9 @@ struct Ack {
   u64 durable_lsn;  // the standby's WAL is durable up to here
   u64 lease_ts;     // the standby's clock when sent (0: no lease asked)
   u64 lease_ns;
+  u64 ping_ts;      // the ping answered (0: none)
 };
+static_assert(sizeof(Ack) == 32, "SNCREPL5 wire sizes");
 inline constexpr u32 kRefusedSpace = 1;   // other space, shard count or slot map
 inline constexpr u32 kRefusedTerm = 3;    // a primary from an older term (fenced)
 inline constexpr u32 kRefusedHistory = 4; // another history: this standby must be reseeded
@@ -171,6 +188,8 @@ class Sender {
   void set_in_sync(bool on) { in_sync_ = on; }
   // A sync primary must not continue without the standby before this.
   u64 lease_until_ns() const { return lease_until_; }
+  // The primary lease: the standby will not serve as primary before this.
+  u64 auth_until_ns() const { return auth_until_; }
   int fd() const { return fd_; }
 
   struct Stats {
@@ -230,7 +249,11 @@ class Sender {
   bool in_sync_ = false;
   u64 lease_until_ = 0;
   u64 echo_ts_ = 0;
-  std::vector<u8> echo_;
+  // Primary lease: pings due every kLeaseNs / 4; one answered ends owing.
+  u64 auth_until_ = 0;
+  u64 ping_at_ = 0;
+  u64 ping_sent_ = 0, ping_acked_ = 0;
+  std::vector<u8> echo_;  // the control frame being sent: a lease echo or a ping
   std::size_t echo_off_ = 0;
   bool lost_ = false;
   bool fenced_ = false;
@@ -278,6 +301,7 @@ class Receiver {
     NodeAuthority* authority = nullptr;  // primaries naming another authority are refused
     int epoll_fd = -1;       // if set, sockets are added here for idle wake-ups
     u64 lease_ns = 0;        // ask for read leases this long (0: none)
+    u64* grant_until = nullptr;  // primary lease grants (the shard's: outlives this)
     int listen_fd = -1;      // already listening (listen_on), owned from here on
   };
   // `apply` runs for each record of a whole frame, in order; it returns
@@ -352,6 +376,7 @@ class Receiver {
   u64 acked_ = 0;
   u64 lease_until_ = 0;
   u64 lease_sent_ = 0;     // when the last lease request went out
+  u64 ping_ts_ = 0;        // a ping to answer
   Stats stats_;
 };
 

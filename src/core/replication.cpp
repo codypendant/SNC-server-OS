@@ -400,6 +400,7 @@ void Sender::close_link(u64 now_ns) {
   echo_.clear();
   echo_off_ = 0;
   echo_ts_ = 0;
+  ping_sent_ = ping_acked_ = 0;
 }
 
 void Sender::start_connect(u64 now_ns) {
@@ -525,7 +526,8 @@ bool Sender::read_acks(u64 now_ns) {
       if (std::memcmp(a.magic, kMagic, 8) != 0 || a.status != 0 || a.lease_authority == 0 ||
           a.lease_authority != cfg_.lease_authority) {
         std::fprintf(stderr, "snc: standby refused shard %u (%s)\n", cfg_.shard,
-                     a.status == kRefusedTerm        ? "this primary's term is older: it was replaced"
+                     std::memcmp(a.magic, kMagic, 8) != 0 ? "another replication version: a mixed pair does not run"
+                     : a.status == kRefusedTerm        ? "this primary's term is older: it was replaced"
                      : a.status == kRefusedHistory   ? "it holds another history than this primary: reseed it"
                      : a.status == kRefusedAuthority || (a.status == 0 && std::memcmp(a.magic, kMagic, 8) == 0)
                          ? "it names another lease authority than this primary"
@@ -562,6 +564,7 @@ bool Sender::read_acks(u64 now_ns) {
       state_ = State::LIVE;
       down_since_ = 0;
       progress_ns_ = now_ns;
+      ping_at_ = now_ns;
     }
     while (in_len_ >= sizeof(Ack)) {
       Ack k;
@@ -576,6 +579,10 @@ bool Sender::read_acks(u64 now_ns) {
       if (k.lease_ts != 0 && in_sync_) {
         lease_until_ = std::max(lease_until_, now_ns + k.lease_ns);
         echo_ts_ = std::max(echo_ts_, k.lease_ts);
+      }
+      if (k.ping_ts != 0 && state_ == State::LIVE) {
+        auth_until_ = std::max(auth_until_, k.ping_ts + kLeaseNs / 10 * 9);
+        ping_acked_ = std::max(ping_acked_, k.ping_ts);
       }
     }
   }
@@ -634,7 +641,8 @@ bool Sender::poll(u64 now_ns) {
   // silence: both used to livelock against this timeout (BASELINE_READINESS F5, and TSan).
   // Bytes accepted by the socket are not progress: a stopped standby's
   // socket buffer would hide it for as long as it takes to fill.
-  if (advanced || acked_ >= owed_ || acked_ + 1 >= next_expected_) {
+  // A ping is owed too, so an idle link to a silent standby times out.
+  if (advanced || ((acked_ >= owed_ || acked_ + 1 >= next_expected_) && ping_acked_ >= ping_sent_)) {
     progress_ns_ = now_ns;
   } else if (cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
     std::fprintf(stderr, "snc: standby shard %u stopped acking: treating it as down\n", cfg_.shard);
@@ -643,16 +651,20 @@ bool Sender::poll(u64 now_ns) {
     down_since_ = since;
     return advanced;
   }
-  // Catch-up from disk first, then the resumed partial frame, then whole
-  // chunks in order.
-  if (disk_ && !send_disk(now_ns, advanced)) return advanced;
-  // A lease echo goes between frames.
-  if (echo_off_ < echo_.size() || (echo_ts_ != 0 && partial_off_ >= partial_.size() && send_off_ == 0)) {
+  // Control frames go between frames, a ping ahead of catch-up and data.
+  const bool between = partial_off_ >= partial_.size() && send_off_ == 0 && disk_off_ >= disk_frame_.size();
+  const bool ping = now_ns >= ping_at_;
+  if (echo_off_ < echo_.size() || (between && (ping || echo_ts_ != 0))) {
     if (echo_off_ >= echo_.size()) {
-      RecordsHeader h{0, kFrameLease, echo_ts_, 0};
+      RecordsHeader h{0, ping ? kFramePing : kFrameLease, ping ? now_ns : echo_ts_, 0};
       echo_.assign(reinterpret_cast<const u8*>(&h), reinterpret_cast<const u8*>(&h) + sizeof(h));
       echo_off_ = 0;
-      echo_ts_ = 0;
+      if (ping) {
+        ping_sent_ = now_ns;
+        ping_at_ = now_ns + kLeaseNs / 4;
+      } else {
+        echo_ts_ = 0;
+      }
     }
     long w = write_some(fd_, echo_.data() + echo_off_, echo_.size() - echo_off_);
     if (w < 0) {
@@ -662,6 +674,9 @@ bool Sender::poll(u64 now_ns) {
     echo_off_ += static_cast<std::size_t>(w);
     if (echo_off_ < echo_.size()) return advanced;  // socket full
   }
+  // Catch-up from disk first, then the resumed partial frame, then whole
+  // chunks in order.
+  if (disk_ && !send_disk(now_ns, advanced)) return advanced;
   while (partial_off_ < partial_.size()) {
     long w = write_some(fd_, partial_.data() + partial_off_, partial_.size() - partial_off_);
     if (w < 0) {
@@ -742,6 +757,7 @@ void Receiver::drop() {
   out_.clear();
   lease_until_ = 0;
   lease_sent_ = 0;
+  ping_ts_ = 0;
 }
 
 void Receiver::fence(u64 new_term) {
@@ -843,6 +859,8 @@ bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
         status = admit(h);
       } else {
         ++stats_.refused;
+        std::fprintf(stderr, "snc: standby shard %u: refused another replication version: a mixed pair does not run\n",
+                     cfg_.shard);
       }
       if (status == 0) {
         drop();
@@ -927,6 +945,12 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
     RecordsHeader h;
     std::memcpy(&h, in_.data() + off, sizeof(h));
     if (in_len_ - off < sizeof(h) + h.len) break;
+    if (h.kind == kFramePing) {
+      if (cfg_.grant_until) *cfg_.grant_until = std::max(*cfg_.grant_until, now_ns + kLeaseNs);
+      ping_ts_ = std::max(ping_ts_, h.first_lsn);
+      off += sizeof(h) + h.len;
+      continue;
+    }
     if (h.kind == kFrameLease) {
       // Our request sent at first_lsn was granted; keep a 10% margin for
       // the two clocks' rates.
@@ -956,8 +980,9 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
   }
   // Ack what is durable here; ask for a lease at least 4 times per lease.
   const bool ask = cfg_.lease_ns != 0 && greeted_ && now_ns - lease_sent_ >= cfg_.lease_ns / 4;
-  if (durable_lsn > acked_ || ask) {
-    Ack k{std::max(durable_lsn, acked_), 0, 0};
+  if (durable_lsn > acked_ || ask || ping_ts_ != 0) {
+    Ack k{std::max(durable_lsn, acked_), 0, 0, ping_ts_};
+    ping_ts_ = 0;
     if (cfg_.lease_ns != 0 && greeted_) {
       k.lease_ts = now_ns;
       k.lease_ns = cfg_.lease_ns;
