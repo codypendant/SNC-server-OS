@@ -18,6 +18,8 @@ tests/test_rate_schedule.cpp.
   mix            --mix shares are of total ops and are exact; the old
                  nested flags print their effective shares; bad mixes and
                  bad flag combinations are refused.
+  own            the server's ports held by another process: the start
+                 fails and its witness is stopped.
 
 Usage: test_net_bench_rate.py BUILD_DIR [scenario ...]
 """
@@ -25,6 +27,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -34,6 +37,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_async_failover as af  # noqa: E402
 import witness_state  # noqa: E402
+from ports import serving  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 ONLY = sys.argv[2:]
@@ -45,16 +49,18 @@ class Server:
     def __init__(self):
         self.work = tempfile.mkdtemp(prefix="snc-rate-")
         self.ids = os.path.join(self.work, "ids")
-        while True:
-            self.port = af.free_ports(1)[0]
-            if self.port + 1 < 32000:
-                break
-        self.auth = witness_state.Authority(BUILD, self.work)
-        self.proc = af.Proc([f"{BUILD}/snc_server", "--shards", "2", "--port", str(self.port),
-                             "--objects", str(OBJECTS * 2)] + self.auth.args)
-        assert af.wait_port(self.port) and af.wait_port(self.port + 1), self.proc.text()
-        out = self.bench(["--seconds", "0", "--mix", MIX])  # creates the accounts and the ids file
-        assert "load: %d objects" % OBJECTS in out, out
+        self.proc = self.auth = None
+        try:
+            self.port = af.free_ports(1, span=2)[0]
+            self.auth = witness_state.Authority(BUILD, self.work)
+            self.proc = af.Proc([f"{BUILD}/snc_server", "--shards", "2", "--port", str(self.port),
+                                 "--objects", str(OBJECTS * 2)] + self.auth.args)
+            assert serving(self.proc.p, [self.port, self.port + 1]), self.proc.text()
+            out = self.bench(["--seconds", "0", "--mix", MIX])  # creates the accounts and the ids file
+            assert "load: %d objects" % OBJECTS in out, out
+        except BaseException:
+            self.close()
+            raise
 
     def bench(self, extra, during=None, timeout=120):
         cmd = [f"{BUILD}/net_bench", "--port", str(self.port), "--threads", "2", "--objects", str(OBJECTS),
@@ -79,8 +85,10 @@ class Server:
         return go
 
     def close(self):
-        self.proc.stop()
-        self.auth.stop()
+        if self.proc:
+            self.proc.stop()
+        if self.auth:
+            self.auth.stop()
         shutil.rmtree(self.work, ignore_errors=True)
 
 
@@ -174,6 +182,24 @@ def scenario_idle_thread(s):
     print(f"idle_thread: 1 op/s on 2 threads used {cpu:.2f} s CPU in a 2 s run (no spin)")
 
 
+def scenario_own(_):
+    real, authority, made = af.free_ports, witness_state.Authority, []
+    held = [socket.create_server(("127.0.0.1", p)) for b in real(1, span=16) for p in (b, b + 1)]
+    af.free_ports = lambda n, span=1: [held[0].getsockname()[1]]
+    witness_state.Authority = lambda *a: made.append(authority(*a)) or made[-1]
+    try:
+        Server()
+        raise AssertionError("started with both shard ports held by another process")
+    except AssertionError as e:
+        assert "Address already in use" in str(e), e
+    finally:
+        af.free_ports, witness_state.Authority = real, authority
+        for x in held:
+            x.close()
+    assert made[0].proc.poll() is not None, "its witness still runs"
+    print("own: held ports fail the start and stop its witness")
+
+
 def scenario_mix(s):
     out = s.bench(["--seconds", "1", "--mix", MIX])
     assert "mix of total ops (--mix): read 70.00%  deposit 15.00%  transfer 10.00%  index 5.00%" in out, out
@@ -199,7 +225,7 @@ def scenario_mix(s):
 
 def main():
     scenarios = [("mix", scenario_mix), ("idle_thread", scenario_idle_thread), ("stall_open", scenario_stall_open), ("stall_closed", scenario_stall_closed),
-                 ("owed", scenario_owed), ("undrained", scenario_undrained)]
+                 ("owed", scenario_owed), ("undrained", scenario_undrained), ("own", scenario_own)]
     s = Server()
     try:
         for name, fn in scenarios:
