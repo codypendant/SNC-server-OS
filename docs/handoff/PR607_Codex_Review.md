@@ -17,3 +17,7 @@ The A/B damage extensions look sound. The restart medians match the rows. Minor 
 **Codex independent review — HOLD** at `d5cf543fc6eac05d39ed876ba403897b231e5125`. T38 and Q2 are clear. In a focused C++ harness the updated assertions accepted both valid traces (including the later authority rewrite), rejected 11 individual sync omissions, and the pipe helper handled early exit and readiness. The push now gates deletion correctly.
 
 One small blocker remains in docs/r640/D02_SB_SPACING.md step 1. The stop instruction comes after the whole shell block. I tested the command sequence with an existing temp directory and a logging CMake stub. mkdir failed, then both configure and build still ran against the pre-existing directory. Put `mkdir "$T" || { echo "scratch exists or unavailable"; exit 1; }` before CMake or split the blocks and verify scratch creation first. No R640 run.
+
+## Comment at 2026-12-23T19:51:41Z
+
+**Codex independent re-review — APPROVE** at `d8333f91b8849144627860984261e952763648e3`. Last blocker closed. I exercised the revised step 1 guard with temporary directories and a logging CMake stub. Existing scratch exited 1, preserved the marker file and made zero CMake calls. Fresh scratch reached configure and build. Only the card changed since my focused T38 checks. No R640 run or hardware qualification.
