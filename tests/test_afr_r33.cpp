@@ -140,7 +140,12 @@ void put_segment(const std::string& dir, u64 first_lsn, std::vector<u8> bytes, u
 
 // For damage that stands for a flush which never completed: the K2 watermark
 // stops before it, as it would have.
-void set_watermark(const std::string& dir, u64 lsn) { create_watermark(dir, 0, space_of(dir), lsn); }
+void set_watermark(const std::string& dir, u64 lsn) {
+  u64 w = 0, g = 0;
+  Uuid key = random_uuid();
+  read_watermark(dir, 0, space_of(dir), &w, &g, &key);
+  create_watermark(dir, 0, space_of(dir), lsn, &key);
+}
 
 struct Read {
   bool ok;
@@ -1864,42 +1869,61 @@ void t39_watermark_faults() {
     rm_rf(dir);
   }
   {
-    // FM-6 searches from where the walk stops: an image inside a valid record
-    // is payload; in a torn flush it refuses only if it names the end or later.
+    // FM-6 searches from where the walk stops, under the watermark file's key:
+    // an image inside a valid record is payload; in a torn flush a sector
+    // under the file's key naming the end or later refuses, and one under any
+    // other key (bytes a client could have chosen) or of another space does not.
     const std::string dir = fresh_dir("t39f");
     const u32 payload = 8136;
     CHECK_EQ(record_size(payload), 2 * kBlock);
     const Built seg = build_segment(1, {{{1, false, 64}}, {{2, false, payload}}});
     const std::size_t rec = seg.offs.back();
-    // A whole slot inside the record's payload, or one sector over the last
-    // 512 bytes of the file (Codex's case: the rest fell past the segment).
-    auto scan_with = [&](u64 image_lsn, bool torn) {
+    const Uuid key = random_uuid();
+    Uuid other = key;
+    other[0] ^= 1;
+    Uuid other_space = kUuid;
+    other_space[0] ^= 1;
+    enum Place { IN_VALID_RECORD, AT_FILE_END, FIRST_BLOCK_ONLY };
+    // IN_VALID_RECORD: a whole slot inside the payload. AT_FILE_END: one
+    // sector over the last 512 bytes (Codex's case: the rest fell past the
+    // segment). FIRST_BLOCK_ONLY: one sector in the record's first block, and
+    // only that block reached the disk.
+    enum Image { OURS, OTHER_KEY, OTHER_SPACE };
+    auto scan_with = [&](u64 image_lsn, Place place, Image image) {
       std::vector<u8> b = seg.bytes;
       make_dirs(stream_dir(dir, 0));
-      create_watermark(dir, 0, kUuid, image_lsn);
+      create_watermark(dir, 0, image == OTHER_SPACE ? other_space : kUuid, image_lsn, image == OTHER_KEY ? &other : &key);
       const std::vector<u8> wm = file_bytes(watermark_path(dir, 0));
-      if (torn) {
-        std::copy(wm.begin(), wm.begin() + kWatermarkSector, b.end() - kWatermarkSector);
-      } else {
-        std::copy(wm.begin(), wm.begin() + kBlock, b.begin() + rec + kWatermarkSector);
+      if (place == IN_VALID_RECORD) std::copy(wm.begin(), wm.begin() + kBlock, b.begin() + rec + kWatermarkSector);
+      if (place == AT_FILE_END) std::copy(wm.begin(), wm.begin() + kWatermarkSector, b.end() - kWatermarkSector);
+      if (place == FIRST_BLOCK_ONLY) {
+        std::copy(wm.begin(), wm.begin() + kWatermarkSector, b.begin() + rec + kWatermarkSector);
       }
       WalRecord h;
       std::memcpy(&h, b.data() + rec, sizeof(h));
-      h.crc32c = crc32c(b.data() + rec + 4, h.total_len - 4) ^ (torn ? 1 : 0);
+      h.crc32c = crc32c(b.data() + rec + 4, h.total_len - 4) ^ (place == AT_FILE_END ? 1 : 0);
       std::memcpy(b.data() + rec, &h, 4);
+      if (place == FIRST_BLOCK_ONLY) std::fill(b.begin() + rec + kBlock, b.end(), 0);
       CHECK_EQ(b.size(), rec + 2 * kBlock);
       put_segment(dir, 1, b);
-      set_watermark(dir, 1);
+      create_watermark(dir, 0, kUuid, 1, &key);
       return in_child(dir, [&] {
         const StreamScan s = scan_stream(dir, 0, 0, kUuid, [](const WalRecord&, const u8*) {}, true);
         std::_Exit(static_cast<int>(s.last_lsn));
       });
     };
-    CHECK_EQ(scan_with(1u << 30, false).first, 2);
-    CHECK_EQ(scan_with(1, true).first, 1);
-    auto [code, err] = scan_with(2, true);
-    CHECK_EQ(code, 128 + SIGABRT);
-    CHECK(err.find("WAL watermark sector") != std::string::npos);
+    auto refuses = [](const std::pair<int, std::string>& r) {
+      return r.first == 128 + SIGABRT && r.second.find("WAL watermark sector") != std::string::npos;
+    };
+    CHECK_EQ(scan_with(1u << 30, IN_VALID_RECORD, OURS).first, 2);
+    CHECK_EQ(scan_with(1, AT_FILE_END, OURS).first, 1);
+    CHECK(refuses(scan_with(2, AT_FILE_END, OURS)));
+    CHECK_EQ(scan_with(2, AT_FILE_END, OTHER_KEY).first, 1);
+    CHECK_EQ(scan_with(2, AT_FILE_END, OTHER_SPACE).first, 1);
+    CHECK(refuses(scan_with(2, FIRST_BLOCK_ONLY, OURS)));
+    CHECK_EQ(scan_with(2, FIRST_BLOCK_ONLY, OTHER_KEY).first, 1);
+    CHECK_EQ(scan_with(2, FIRST_BLOCK_ONLY, OTHER_SPACE).first, 1);
+    CHECK_EQ(scan_with(1, FIRST_BLOCK_ONLY, OURS).first, 1);
     rm_rf(dir);
   }
   std::printf("T39: U-a, one watermark sector on the newest flush, images in payloads and torn tails, data over the older slot, a lost newest segment and a lost or zeroed watermark refuse; one cut short before the first segment is made again\n");

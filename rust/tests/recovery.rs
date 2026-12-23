@@ -395,18 +395,24 @@ fn the_watermark_refuses_a_lost_newest_flush_misdirected_writes_and_lost_files()
     refuses_with(d2.path(), &format!("acknowledged WAL records missing from LSN {}", segs[segs.len() - 1]));
 }
 
-fn watermark_image(wm: &[u8], lsn: u64) -> Vec<u8> {
+/// One watermark sector naming `lsn`, as the file's, or with one byte of the space (24) or of
+/// the key (48) changed.
+fn watermark_sector(wm: &[u8], lsn: u64, changed: Option<usize>) -> Vec<u8> {
     let mut s = wm[..512].to_vec();
     s[40..48].copy_from_slice(&lsn.to_le_bytes());
+    if let Some(at) = changed {
+        s[at] ^= 1;
+    }
     s[12..16].fill(0);
     let crc = crc32c(&s);
     s[12..16].copy_from_slice(&crc.to_le_bytes());
-    s.repeat(8)
+    s
 }
 
-/// FM-6 searches from where the walk stops: a watermark image inside a valid record is payload,
-/// and one in a torn, never acknowledged flush refuses only if it names the recovered end or
-/// later.
+/// FM-6 searches from where the walk stops, under the watermark file's key: a sector inside a
+/// valid record is payload; in a torn, never acknowledged flush whose first block alone reached
+/// the disk, a sector under the file's key naming the end or later refuses, and one a client
+/// could have written (any other key) or one of another space does not.
 #[test]
 fn watermark_images_in_payloads_and_torn_tails() {
     let d = TestDir::new("k2img");
@@ -417,9 +423,9 @@ fn watermark_images_in_payloads_and_torn_tails() {
     let uuid: [u8; 16] = wm[24..40].try_into().unwrap();
     let next = wal::scan(d.path(), &uuid, |_| {}).unwrap().next_lsn;
     let at = (img.iter().rposition(|&b| b != 0).unwrap() + BLOCK) / BLOCK * BLOCK;
-    let with = |image: &[u8], torn: bool| {
+    let with = |sector: &[u8], torn: bool| {
         let mut payload = vec![7u8; 5000];
-        payload[512 - wal::RECORD_HEADER..][..BLOCK].copy_from_slice(image);
+        payload[512 - wal::RECORD_HEADER..][..512].copy_from_slice(sector);
         let r = Record {
             lsn: next,
             rec_type: wal::RecType::Update,
@@ -432,14 +438,16 @@ fn watermark_images_in_payloads_and_torn_tails() {
         let mut b = img.clone();
         let n = wal::encode(&r, &mut b[at..]);
         if torn {
-            b[at + n - 1] ^= 1;
+            b[at + BLOCK..at + n].fill(0);
         }
         fs::write(&seg, &b).unwrap();
         wal::scan(d.path(), &uuid, |_| {}).map(|e| e.next_lsn)
     };
-    assert_eq!(with(&watermark_image(&wm, u64::MAX / 2), false).ok(), Some(next + 1));
-    assert_eq!(with(&watermark_image(&wm, next - 1), true).ok(), Some(next));
-    match with(&watermark_image(&wm, next), true) {
+    assert_eq!(with(&watermark_sector(&wm, u64::MAX / 2, None), false).ok(), Some(next + 1));
+    assert_eq!(with(&watermark_sector(&wm, next - 1, None), true).ok(), Some(next));
+    assert_eq!(with(&watermark_sector(&wm, next, Some(48)), true).ok(), Some(next));
+    assert_eq!(with(&watermark_sector(&wm, next, Some(24)), true).ok(), Some(next));
+    match with(&watermark_sector(&wm, next, None), true) {
         Err(OpenError::Corrupt(m)) => assert!(m.contains("WAL watermark sector"), "{m}"),
         r => panic!("not refused: {:?}", r.map(|_| ())),
     }
@@ -482,7 +490,7 @@ fn each_acknowledged_end_is_on_the_watermark_before_the_ack() {
         s.commit();
         assert!(s.ready(last.unwrap()).is_ok());
         match wal::read_watermark(d.path(), &uuid).unwrap() {
-            wal::Watermark::At(w, _) => assert_eq!(w, s.durable_lsn()),
+            wal::Watermark::At(w, ..) => assert_eq!(w, s.durable_lsn()),
             _ => panic!("no watermark"),
         }
         ids = s.objects().map(|(id, _)| *id).collect();

@@ -51,14 +51,16 @@ std::vector<u16> list_streams(const std::string& data_dir);
 std::vector<u64> list_segments(const std::string& data_dir, u16 stream, bool* failed = nullptr);
 
 // K2 watermark file of a stream (wal_format.h WatermarkSlot). OK sets the
-// newest valid slot's LSN and generation; a slot of another stream or space
-// counts as damaged.
+// newest valid slot's LSN, generation and key; a slot of another stream or
+// space counts as damaged.
 enum class WatermarkRead { OK, MISSING, DAMAGED };
 std::string watermark_path(const std::string& data_dir, u16 stream);
-WatermarkRead read_watermark(const std::string& data_dir, u16 stream, const Uuid& uuid, u64* lsn, u64* generation);
+WatermarkRead read_watermark(const std::string& data_dir, u16 stream, const Uuid& uuid, u64* lsn, u64* generation,
+                             Uuid* key = nullptr);
 // Creates the file with both slots naming `lsn` (generations 1 and 2), synced
-// with its directory.
-void create_watermark(const std::string& data_dir, u16 stream, const Uuid& uuid, u64 lsn);
+// with its directory, under `key`, or a new random key if none is given.
+void create_watermark(const std::string& data_dir, u16 stream, const Uuid& uuid, u64 lsn,
+                      const Uuid* key = nullptr);
 // The segment's file starts with a valid header for this stream, space and first LSN.
 bool segment_header_ok(const std::string& data_dir, u16 stream, u64 first_lsn, const Uuid& uuid);
 
@@ -410,6 +412,7 @@ class WalStream {
   int wm_fd_ = -1;
   u8* wm_buf_ = nullptr;
   u64 wm_gen_ = 0;
+  Uuid wm_key_{};
   u64 wm_lsn_ = 0;        // named by the write in flight
   u64 wm_pending_ = 0;    // flushed, not yet submitted
   bool wm_inflight_ = false;

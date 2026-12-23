@@ -164,7 +164,8 @@ pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
 /// The K2 watermark (docs/AFR_001_D02_CRASH_DESIGN.md section 4): two 4 KiB slots alternating by
 /// generation, each naming the stream's acknowledged end. Same layout as C++ WatermarkSlot: a slot
 /// is eight copies of one 512-byte sector, so any one sector of a misdirected write identifies
-/// itself (FM-6).
+/// itself (FM-6). The key is random per file and never leaves it, so payload bytes a client chose
+/// cannot pass for a watermark sector.
 const WM_MAGIC: &[u8; 8] = b"SNCWMRK1";
 const WM_SECTOR: usize = 512;
 
@@ -172,7 +173,7 @@ fn watermark_path(dir: &Path) -> PathBuf {
     stream_dir(dir).join("watermark")
 }
 
-fn encode_watermark(slot: &mut [u8], uuid: &[u8; 16], generation: u64, lsn: u64) {
+fn encode_watermark(slot: &mut [u8], uuid: &[u8; 16], key: &[u8; 16], generation: u64, lsn: u64) {
     let slot = &mut slot[..BLOCK];
     slot.fill(0);
     let s = &mut slot[..WM_SECTOR];
@@ -181,25 +182,39 @@ fn encode_watermark(slot: &mut [u8], uuid: &[u8; 16], generation: u64, lsn: u64)
     s[16..24].copy_from_slice(&generation.to_le_bytes());
     s[24..40].copy_from_slice(uuid);
     s[40..48].copy_from_slice(&lsn.to_le_bytes());
+    s[48..64].copy_from_slice(key);
     let crc = crc32c(s);
     s[12..16].copy_from_slice(&crc.to_le_bytes());
     let (first, rest) = slot.split_at_mut(WM_SECTOR);
     rest.chunks_mut(WM_SECTOR).for_each(|c| c.copy_from_slice(first));
 }
 
-/// (generation, LSN, space, stream) of a valid sector of any stream or space.
-fn watermark_sector(b: &[u8]) -> Option<(u64, u64, [u8; 16], u16)> {
+/// A valid sector of any stream or space.
+struct WmSector {
+    generation: u64,
+    lsn: u64,
+    space: [u8; 16],
+    stream: u16,
+    key: [u8; 16],
+}
+
+fn watermark_sector(b: &[u8]) -> Option<WmSector> {
     let b = b.get(..WM_SECTOR)?;
     if &b[..8] != WM_MAGIC || u16_at(b, 8) != FORMAT {
         return None;
     }
     let mut c = b.to_vec();
     c[12..16].fill(0);
-    (crc32c(&c) == u32_at(b, 12))
-        .then(|| (le64(&b[16..]), le64(&b[40..]), b[24..40].try_into().unwrap(), u16_at(b, 10)))
+    (crc32c(&c) == u32_at(b, 12)).then(|| WmSector {
+        generation: le64(&b[16..]),
+        lsn: le64(&b[40..]),
+        space: b[24..40].try_into().unwrap(),
+        stream: u16_at(b, 10),
+        key: b[48..64].try_into().unwrap(),
+    })
 }
 
-fn watermark_slot(b: &[u8]) -> Option<(u64, u64, [u8; 16], u16)> {
+fn watermark_slot(b: &[u8]) -> Option<WmSector> {
     let b = b.get(..BLOCK)?;
     b.chunks(WM_SECTOR).all(|c| c == &b[..WM_SECTOR]).then(|| watermark_sector(b)).flatten()
 }
@@ -207,8 +222,8 @@ fn watermark_slot(b: &[u8]) -> Option<(u64, u64, [u8; 16], u16)> {
 pub enum Watermark {
     Missing,
     Damaged,
-    /// (LSN, generation) of the newest valid slot.
-    At(u64, u64),
+    /// (LSN, generation, key) of the newest valid slot.
+    At(u64, u64, [u8; 16]),
 }
 
 pub fn read_watermark(dir: &Path, uuid: &[u8; 16]) -> io::Result<Watermark> {
@@ -223,9 +238,9 @@ pub fn read_watermark(dir: &Path, uuid: &[u8; 16]) -> io::Result<Watermark> {
     let best = b
         .chunks(BLOCK)
         .filter_map(watermark_slot)
-        .filter(|&(_, _, u, stream)| &u == uuid && stream == 0)
-        .max_by_key(|&(g, ..)| g);
-    Ok(best.map_or(Watermark::Damaged, |(g, l, ..)| Watermark::At(l, g)))
+        .filter(|w| &w.space == uuid && w.stream == 0)
+        .max_by_key(|w| w.generation);
+    Ok(best.map_or(Watermark::Damaged, |w| Watermark::At(w.lsn, w.generation, w.key)))
 }
 
 /// What recovery read may still be only in the page cache after a process crash: it becomes
@@ -257,6 +272,8 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
     let segs = segments(dir).map_err(context("listing WAL segments"))?;
     let mut expected = 1;
     let mut torn_tails = 0;
+    let wpath = watermark_path(dir);
+    let wm = read_watermark(dir, uuid).map_err(context(&format!("reading {}", wpath.display())))?;
     for (i, &first) in segs.iter().enumerate() {
         let path = segment_path(dir, first);
         let buf = fs::read(&path).map_err(context(&format!("reading {}", path.display())))?;
@@ -307,11 +324,15 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
             ));
         }
         // FM-6: a watermark write for LSN W >= the end that landed here instead of its file leaves
-        // the file behind the acknowledged end; any one sector of it past the walk is the trace.
-        // Sectors inside valid records are payload.
-        let misdirected = (end / WM_SECTOR * WM_SECTOR..buf.len())
-            .step_by(WM_SECTOR)
-            .find(|&at| watermark_sector(&buf[at..]).is_some_and(|(_, l, u, s)| &u == uuid && s == 0 && l >= expected));
+        // the file behind the acknowledged end; any one sector of it past the walk, under the
+        // file's key, is the trace. Sectors inside valid records are payload.
+        let misdirected = match &wm {
+            Watermark::At(_, _, key) => (end / WM_SECTOR * WM_SECTOR..buf.len()).step_by(WM_SECTOR).find(|&at| {
+                watermark_sector(&buf[at..])
+                    .is_some_and(|w| &w.space == uuid && w.stream == 0 && &w.key == key && w.lsn >= expected)
+            }),
+            _ => None,
+        };
         if let Some(at) = misdirected {
             return corrupt(format!("{}: a WAL watermark sector inside a WAL segment at offset {at}", path.display()));
         }
@@ -325,15 +346,14 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
             torn_tails += 1;
         }
     }
-    let wpath = watermark_path(dir);
-    match read_watermark(dir, uuid).map_err(context(&format!("reading {}", wpath.display())))? {
+    match wm {
         Watermark::Missing if !segs.is_empty() => {
             return corrupt(format!("{}: WAL watermark missing", wpath.display()));
         }
         Watermark::Damaged if !segs.is_empty() => {
             return corrupt(format!("{}: damaged WAL watermark", wpath.display()));
         }
-        Watermark::At(w, _) if w >= expected => {
+        Watermark::At(w, ..) if w >= expected => {
             return corrupt(format!(
                 "{}: acknowledged WAL records missing from LSN {expected} (watermark {w})",
                 stream_dir(dir).display()
@@ -407,6 +427,7 @@ pub struct Writer {
     durable_lsn: u64,
     wm: File,
     wm_gen: u64,
+    wm_key: [u8; 16],
 }
 
 impl Writer {
@@ -417,21 +438,22 @@ impl Writer {
         let start = raw.as_ptr().align_offset(BLOCK);
         assert!(start < BLOCK);
         let end = next_lsn - 1;
-        let (wm_gen, w) = match read_watermark(dir, &uuid)? {
-            Watermark::At(w, _) if w > end => return Err(io::Error::other(format!("WAL watermark {w} above {end}"))),
-            Watermark::At(w, g) => (g, w),
+        let (wm_gen, w, wm_key) = match read_watermark(dir, &uuid)? {
+            Watermark::At(w, ..) if w > end => return Err(io::Error::other(format!("WAL watermark {w} above {end}"))),
+            Watermark::At(w, g, k) => (g, w, k),
             // Without a segment nothing is acknowledged, and a crash inside the file's creation
             // leaves it damaged: it is made again.
             _ if !segments(dir)?.is_empty() => return Err(io::Error::other("WAL watermark missing or damaged")),
             _ => {
+                let key = crate::space::random_uuid()?;
                 let mut b = vec![0u8; 2 * BLOCK];
-                encode_watermark(&mut b, &uuid, 2, end);
-                encode_watermark(&mut b[BLOCK..], &uuid, 1, end);
+                encode_watermark(&mut b, &uuid, &key, 2, end);
+                encode_watermark(&mut b[BLOCK..], &uuid, &key, 1, end);
                 let f = OpenOptions::new().write(true).create(true).truncate(true).open(watermark_path(dir))?;
                 f.write_all_at(&b, 0)?;
                 f.sync_all()?;
                 sync_dir(&stream_dir(dir))?;
-                (2, end)
+                (2, end, key)
             }
         };
         let (file, direct, nonce) = new_segment(dir, &uuid, next_lsn, segment_bytes)?;
@@ -451,6 +473,7 @@ impl Writer {
             durable_lsn: end,
             wm: OpenOptions::new().write(true).open(watermark_path(dir))?,
             wm_gen,
+            wm_key,
         };
         if w != end {
             writer.write_watermark(end)?;
@@ -460,7 +483,7 @@ impl Writer {
 
     fn write_watermark(&mut self, lsn: u64) -> io::Result<()> {
         let mut slot = vec![0u8; BLOCK];
-        encode_watermark(&mut slot, &self.uuid, self.wm_gen + 1, lsn);
+        encode_watermark(&mut slot, &self.uuid, &self.wm_key, self.wm_gen + 1, lsn);
         self.wm.write_all_at(&slot, ((self.wm_gen + 1) % 2) * BLOCK as u64)?;
         self.wm.sync_data()?;
         self.wm_gen += 1;

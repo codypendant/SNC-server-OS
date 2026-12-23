@@ -336,7 +336,7 @@ std::string watermark_path(const std::string& d, u16 stream) { return stream_dir
 namespace {
 constexpr char kWatermarkMagic[8] = {'S', 'N', 'C', 'W', 'M', 'R', 'K', '1'};
 
-void encode_watermark(u8* slot, u16 stream, const Uuid& uuid, u64 generation, u64 lsn) {
+void encode_watermark(u8* slot, u16 stream, const Uuid& uuid, const Uuid& key, u64 generation, u64 lsn) {
   std::memset(slot, 0, kWatermarkSector);
   WatermarkSlot w{};
   std::memcpy(w.magic, kWatermarkMagic, 8);
@@ -345,6 +345,7 @@ void encode_watermark(u8* slot, u16 stream, const Uuid& uuid, u64 generation, u6
   w.generation = generation;
   std::memcpy(w.space_uuid, uuid.data(), 16);
   w.lsn = lsn;
+  std::memcpy(w.key, key.data(), 16);
   std::memcpy(slot, &w, sizeof(w));
   w.crc32c = crc32c(slot, kWatermarkSector);
   std::memcpy(slot, &w, sizeof(w));
@@ -373,20 +374,22 @@ bool watermark_slot_ok(const u8* p, WatermarkSlot* out) {
 }
 }  // namespace
 
-void create_watermark(const std::string& d, u16 stream, const Uuid& uuid, u64 lsn) {
+void create_watermark(const std::string& d, u16 stream, const Uuid& uuid, u64 lsn, const Uuid* key) {
+  const Uuid k = key ? *key : random_uuid();
   const std::string path = watermark_path(d, stream);
   const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
   if (fd < 0) storage_fatal("create WAL watermark failed: " + path);
   std::vector<u8> b(kWatermarkFileBytes);
-  encode_watermark(b.data() + kBlock, stream, uuid, 1, lsn);
-  encode_watermark(b.data(), stream, uuid, 2, lsn);
+  encode_watermark(b.data() + kBlock, stream, uuid, k, 1, lsn);
+  encode_watermark(b.data(), stream, uuid, k, 2, lsn);
   write_all_sync(fd, b.data(), b.size(), 0, path);
   if (::fsync(fd) != 0) storage_fatal("fsync WAL watermark failed: " + path);
   ::close(fd);
   fsync_dir(stream_dir(d, stream));
 }
 
-WatermarkRead read_watermark(const std::string& d, u16 stream, const Uuid& uuid, u64* lsn, u64* generation) {
+WatermarkRead read_watermark(const std::string& d, u16 stream, const Uuid& uuid, u64* lsn, u64* generation,
+                             Uuid* key) {
   std::vector<u8> b;
   if (!read_file(watermark_path(d, stream), b, kWatermarkFileBytes)) {
     return errno == ENOENT ? WatermarkRead::MISSING : WatermarkRead::DAMAGED;
@@ -402,6 +405,7 @@ WatermarkRead read_watermark(const std::string& d, u16 stream, const Uuid& uuid,
     if (!any || w.generation > *generation) {
       *lsn = w.lsn;
       *generation = w.generation;
+      if (key) std::memcpy(key->data(), w.key, 16);
     }
     any = true;
   }
@@ -916,15 +920,15 @@ void refuse_lost_flushes(const std::vector<u8>& buf, u64 nonce, u64 e, const std
 
 // FM-6: a watermark write for LSN W >= e that landed on the log instead of
 // its file leaves the file behind the acknowledged end; any one sector of it,
-// past where the walk stopped, is the trace. Sectors inside valid records are
-// payload.
-void refuse_misdirected_watermark(const std::vector<u8>& buf, std::size_t stop, u16 stream, const Uuid& uuid, u64 e,
-                                  const std::string& path) {
+// past where the walk stopped and under the file's key, is the trace. Sectors
+// inside valid records are payload.
+void refuse_misdirected_watermark(const std::vector<u8>& buf, std::size_t stop, u16 stream, const Uuid& uuid,
+                                  const Uuid& key, u64 e, const std::string& path) {
   for (std::size_t at = stop / kWatermarkSector * kWatermarkSector; at + kWatermarkSector <= buf.size();
        at += kWatermarkSector) {
     WatermarkSlot w;
     if (watermark_sector_ok(buf.data() + at, &w) && w.stream == stream && w.lsn >= e &&
-        std::memcmp(w.space_uuid, uuid.data(), 16) == 0) {
+        std::memcmp(w.space_uuid, uuid.data(), 16) == 0 && std::memcmp(w.key, key.data(), 16) == 0) {
       storage_fatal("a WAL watermark sector (LSN " + std::to_string(w.lsn) + ") inside a WAL segment at offset " +
                     std::to_string(at) + ": " + path);
     }
@@ -937,6 +941,9 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
                        const RecordFn& fn, bool synced) {
   StreamScan out;
   std::vector<u64> segs = list_segments(d, stream);
+  u64 wm = 0, wm_gen = 0;
+  Uuid wm_key{};
+  const WatermarkRead wm_read = synced ? read_watermark(d, stream, uuid, &wm, &wm_gen, &wm_key) : WatermarkRead::OK;
   u64 expected = 0;  // next LSN the stream must continue with; 0 = not started
   std::vector<u8> buf;
   std::vector<std::size_t> group;
@@ -998,13 +1005,12 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
     if (synced) {
       const u64 e = expected != 0 ? expected : h.first_lsn;
       refuse_lost_flushes(buf, h.seq, e, path);
-      refuse_misdirected_watermark(buf, w.stop(), stream, uuid, e, path);
+      if (wm_read == WatermarkRead::OK) refuse_misdirected_watermark(buf, w.stop(), stream, uuid, wm_key, e, path);
     }
   }
   if (synced) {
     const u64 next = expected != 0 ? expected : seg_first != 0 ? seg_first : std::max<u64>(from_lsn, 1);
-    u64 w = 0, gen = 0;
-    switch (read_watermark(d, stream, uuid, &w, &gen)) {
+    switch (wm_read) {
       case WatermarkRead::MISSING:
         if (!segs.empty()) storage_fatal("WAL watermark missing: " + watermark_path(d, stream));
         break;
@@ -1012,9 +1018,9 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
         if (!segs.empty()) storage_fatal("damaged WAL watermark: " + watermark_path(d, stream));
         break;
       case WatermarkRead::OK:
-        if (w >= next) {
+        if (wm >= next) {
           storage_fatal("acknowledged WAL records missing from LSN " + std::to_string(next) + " (watermark " +
-                        std::to_string(w) + "): " + stream_dir(d, stream));
+                        std::to_string(wm) + "): " + stream_dir(d, stream));
         }
         break;
     }
@@ -1125,7 +1131,7 @@ void WalStream::open_watermark() {
   const std::string path = watermark_path(cfg_.data_dir, stream_);
   const u64 end = next_lsn_ - 1;
   u64 w = 0;
-  const WatermarkRead got = read_watermark(cfg_.data_dir, stream_, cfg_.uuid, &w, &wm_gen_);
+  const WatermarkRead got = read_watermark(cfg_.data_dir, stream_, cfg_.uuid, &w, &wm_gen_, &wm_key_);
   // Without a segment nothing is acknowledged, and a crash inside the
   // file's creation leaves it damaged: it is made again.
   if (got != WatermarkRead::OK && !list_segments(cfg_.data_dir, stream_).empty()) {
@@ -1136,7 +1142,8 @@ void WalStream::open_watermark() {
   }
   const bool fresh = got != WatermarkRead::OK;
   if (fresh) {
-    create_watermark(cfg_.data_dir, stream_, cfg_.uuid, end);
+    wm_key_ = random_uuid();
+    create_watermark(cfg_.data_dir, stream_, cfg_.uuid, end, &wm_key_);
     wm_gen_ = 2;
   }
   if (cfg_.direct) wm_fd_ = ::open(path.c_str(), O_RDWR | O_CLOEXEC | O_DIRECT);
@@ -1145,7 +1152,7 @@ void WalStream::open_watermark() {
   wm_buf_ = aligned_block(kBlock);
   if (!fresh && w != end) {
     ++wm_gen_;
-    encode_watermark(wm_buf_, stream_, cfg_.uuid, wm_gen_, end);
+    encode_watermark(wm_buf_, stream_, cfg_.uuid, wm_key_, wm_gen_, end);
     write_all_sync(wm_fd_, wm_buf_, kBlock, static_cast<off_t>((wm_gen_ % 2) * kBlock), path);
   }
 }
@@ -1155,7 +1162,7 @@ void WalStream::submit_watermark() {
   wm_pending_ = 0;
   wm_inflight_ = true;
   ++wm_gen_;
-  encode_watermark(wm_buf_, stream_, cfg_.uuid, wm_gen_, wm_lsn_);
+  encode_watermark(wm_buf_, stream_, cfg_.uuid, wm_key_, wm_gen_, wm_lsn_);
   sri_write(wm_fd_, (wm_gen_ % 2) * kBlock, wm_buf_, kBlock, cfg_.sync, &WalStream::watermark_done, this);
 }
 

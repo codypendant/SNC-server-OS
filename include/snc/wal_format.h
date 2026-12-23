@@ -60,7 +60,8 @@ static_assert(sizeof(FileHeader) == 48);
 // holds two 4 KiB slots, generation g in slot g mod 2. Every acknowledged LSN
 // of the stream is at or below `lsn` of the newest valid slot. A slot is eight
 // copies of one 512-byte sector, so any one sector of a misdirected write
-// identifies itself (FM-6).
+// identifies itself (FM-6). `key` is random per file and never leaves it, so
+// payload bytes a client chose cannot pass for a watermark sector.
 struct WatermarkSlot {
   char magic[8];      // "SNCWMRK1"
   u16 format;
@@ -69,8 +70,9 @@ struct WatermarkSlot {
   u64 generation;
   u8 space_uuid[16];
   u64 lsn;
+  u8 key[16];
 };
-static_assert(sizeof(WatermarkSlot) == 48);
+static_assert(sizeof(WatermarkSlot) == 64);
 inline constexpr u64 kWatermarkFileBytes = 2 * kBlock;
 inline constexpr u32 kWatermarkSector = 512;
 

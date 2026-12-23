@@ -62,6 +62,7 @@ pub fn set_watermark(dir: &std::path::Path, lsn: u64) {
         s[16..24].copy_from_slice(&generation.to_le_bytes());
         s[24..40].copy_from_slice(&old[24..40]);
         s[40..48].copy_from_slice(&lsn.to_le_bytes());
+        s[48..64].copy_from_slice(&old[48..64]);
         let crc = crc32c(&s);
         s[12..16].copy_from_slice(&crc.to_le_bytes());
         slot.chunks_mut(512).for_each(|c| c.copy_from_slice(&s));
