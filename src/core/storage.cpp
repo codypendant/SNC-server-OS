@@ -20,6 +20,7 @@
 
 namespace snc {
 static_assert(kMaxWalWrite % kBlock == 0, "each WAL write stays block aligned for O_DIRECT");
+static_assert(kSbSpacing >= kSbSlot + kMaxWalWrite, "one WAL write touches at most one superblock slot");
 
 namespace {
 
@@ -445,32 +446,48 @@ Superblock new_superblock(const Uuid& uuid) {
 namespace {
 std::string g_fail_slot;
 int g_fail_errno = 0;
-// A missing copy is absent; any other failure to read one refuses the start.
-std::optional<Superblock> read_slot(const std::string& path) {
-  std::vector<u8> buf;
-  bool ok;
-  if (path == g_fail_slot) {
-    g_fail_slot.clear();
-    errno = g_fail_errno;
-    ok = false;
-  } else {
-    ok = read_file(path, buf, kBlock);
-  }
-  if (!ok) {
-    if (errno == ENOENT || errno == EFBIG) return std::nullopt;
-    throw std::runtime_error("cannot read superblock copy " + path + ": " + std::strerror(errno));
-  }
-  if (buf.size() != kBlock) return std::nullopt;
+
+const char* const kSbFiles[2] = {"/superblock.a", "/superblock.b"};
+
+// A valid copy, or nothing. A valid copy of another format refuses the start (R-32).
+std::optional<Superblock> decode_slot(std::vector<u8> b, const std::string& path) {
+  if (b.size() < sizeof(Superblock)) return std::nullopt;
   Superblock sb;
-  std::memcpy(&sb, buf.data(), sizeof(sb));
-  u32 stored = sb.crc32c;
-  std::memset(buf.data() + offsetof(Superblock, crc32c), 0, 4);
-  if (std::memcmp(sb.magic, kSuperMagic, 8) != 0 || crc32c(buf.data(), kBlock) != stored) return std::nullopt;
+  std::memcpy(&sb, b.data(), sizeof(sb));
+  std::memset(b.data() + offsetof(Superblock, crc32c), 0, 4);
+  if (std::memcmp(sb.magic, kSuperMagic, 8) != 0 || crc32c(b.data(), b.size()) != sb.crc32c) return std::nullopt;
   if (sb.format != kFormatVersion) {
     throw std::runtime_error("superblock copy " + path + " has format " + std::to_string(sb.format) +
                              "; this build reads only format " + std::to_string(kFormatVersion));
   }
   return sb;
+}
+
+// Reads `len` bytes at `off`; false if the file is missing.
+bool read_at(const std::string& path, std::vector<u8>& out, u64 off, u32 len, u64* size) {
+  int fd = -1;
+  if (path == g_fail_slot) {
+    g_fail_slot.clear();
+    errno = g_fail_errno;
+  } else {
+    fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  }
+  struct stat st;
+  if (fd < 0 || ::fstat(fd, &st) != 0) {
+    const int e = errno;
+    if (fd >= 0) ::close(fd);
+    if (e == ENOENT) return false;
+    throw std::runtime_error("cannot read superblock copy " + path + ": " + std::strerror(e));
+  }
+  *size = static_cast<u64>(st.st_size);
+  out.assign(len, 0);
+  const ssize_t n = off + len <= *size ? ::pread(fd, out.data(), len, static_cast<off_t>(off)) : 0;
+  const int e = n < 0 ? errno : EIO;
+  ::close(fd);
+  if (off + len <= *size && n != static_cast<ssize_t>(len)) {
+    throw std::runtime_error("cannot read superblock copy " + path + ": " + std::strerror(e));
+  }
+  return true;
 }
 }  // namespace
 
@@ -479,34 +496,145 @@ void debug_fail_superblock_read_once(const std::string& path, int err) {
   g_fail_errno = err;
 }
 
-std::optional<Superblock> read_superblock(const std::string& d, bool* both) {
-  std::optional<Superblock> best;
-  int valid = 0;
-  for (const char* name : {"/superblock.a", "/superblock.b"}) {
-    const std::optional<Superblock> sb = read_slot(d + name);
-    if (!sb) continue;
-    ++valid;
-    if (!best || sb->generation > best->generation) best = sb;
+SuperblockRead read_superblock_slots(const std::string& d) {
+  SuperblockRead r;
+  const char* bad_file = nullptr;  // missing or of the wrong size
+  for (int f = 0; f < 2; ++f) {
+    const std::string path = d + kSbFiles[f];
+    u64 size = 0;
+    std::vector<u8> b;
+    if (!read_at(path, b, 0, kSbSlot, &size)) {
+      bad_file = kSbFiles[f];
+      continue;
+    }
+    if (size == kBlock && read_at(path, b, 0, kBlock, &size) && decode_slot(b, path)) {
+      throw std::runtime_error("superblock copy " + path +
+                               " has the one-copy layout of a format-2 build before the four-slot superblock; "
+                               "this build reads only the four-slot layout");
+    }
+    if (size != kSbFileBytes) bad_file = kSbFiles[f];
+    for (int k = 0; k < 2; ++k) {
+      const u64 at = k * kSbSpacing;
+      if (at + kSbSlot > size) break;
+      read_at(path, b, at, kSbSlot, &size);
+      if (decode_slot(b, path)) r.slot[f][k] = b;
+    }
   }
-  if (both) *both = valid == 2;
-  return best;
+  std::vector<const std::vector<u8>*> copies;
+  for (const auto& file : r.slot) {
+    for (const auto& b : file) {
+      if (!b.empty()) copies.push_back(&b);
+    }
+  }
+  const auto gen = [](const std::vector<u8>* b) {
+    Superblock sb;
+    std::memcpy(&sb, b->data(), sizeof(sb));
+    return sb.generation;
+  };
+  const std::vector<u8>* best = nullptr;
+  for (const std::vector<u8>* c : copies) {
+    for (const std::vector<u8>* o : copies) {
+      if (gen(c) == gen(o) && *c != *o) {
+        throw std::runtime_error("two superblock copies in " + d + " hold generation " + std::to_string(gen(c)) +
+                                 " with different contents");
+      }
+    }
+    if (!best || gen(c) > gen(best)) best = c;
+  }
+  const int valid = static_cast<int>(copies.size());
+  if (valid == 0) return r;  // init never wrote a copy
+  if (bad_file) throw std::runtime_error("superblock file " + d + bad_file + " is missing or has the wrong size");
+  Superblock sb;
+  std::memcpy(&sb, best->data(), sizeof(sb));
+  r.sb = sb;
+  r.all_valid = valid == 4;
+  return r;
 }
 
-void write_superblock(const std::string& d, const Superblock& sb_in) {
+std::optional<Superblock> read_superblock(const std::string& d, bool* both) {
+  const SuperblockRead r = read_superblock_slots(d);
+  if (both) *both = r.all_valid;
+  return r.sb;
+}
+
+namespace {
+// Writes copy `bytes` into slot k of both files, one after the other, each synced.
+void write_slots(const std::string& d, int k, const u8* bytes) {
+  for (const char* name : kSbFiles) {
+    const std::string path = d + name;
+    int fd = ::open(path.c_str(), O_WRONLY | O_CLOEXEC | O_DIRECT);
+    if (fd < 0 && errno == EINVAL) fd = ::open(path.c_str(), O_WRONLY | O_CLOEXEC);
+    if (fd < 0) storage_fatal("open superblock failed: " + path);
+    write_all_sync(fd, bytes, kSbSlot, static_cast<off_t>(k * kSbSpacing), path);
+    ::close(fd);
+  }
+}
+
+}  // namespace
+
+void init_superblock_files(const std::string& d) {
+  for (const char* name : kSbFiles) {
+    const std::string path = d + name;
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0 || ::ftruncate(fd, static_cast<off_t>(kSbFileBytes)) != 0 || ::fsync(fd) != 0) {
+      storage_fatal("cannot create superblock file " + path);
+    }
+    ::close(fd);
+  }
+  fsync_dir(d);
+}
+
+namespace {
+u8* encode_superblock(const Superblock& sb_in) {
   Superblock sb = sb_in;
-  u8* block = aligned_block(kBlock);
-  std::memset(block, 0, kBlock);
+  u8* block = aligned_block(kSbSlot);
+  std::memset(block, 0, kSbSlot);
   sb.crc32c = 0;
   std::memcpy(block, &sb, sizeof(sb));
-  sb.crc32c = crc32c(block, kBlock);
+  sb.crc32c = crc32c(block, kSbSlot);
   std::memcpy(block, &sb, sizeof(sb));
-  std::string path = d + ((sb.generation % 2) ? "/superblock.b" : "/superblock.a");
-  int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
-  if (fd < 0) storage_fatal("open superblock failed");
-  write_all_sync(fd, block, kBlock, 0, path);
-  ::close(fd);
+  return block;
+}
+}  // namespace
+
+void write_superblock(const std::string& d, const Superblock& sb) {
+  struct stat st;
+  for (const char* name : kSbFiles) {
+    if (::stat((d + name).c_str(), &st) != 0 || static_cast<u64>(st.st_size) != kSbFileBytes) {
+      init_superblock_files(d);
+      break;
+    }
+  }
+  u8* block = encode_superblock(sb);
+  write_slots(d, static_cast<int>(sb.generation % 2), block);
   std::free(block);
-  fsync_dir(d);
+}
+
+void restore_superblock_copies(const std::string& d) {
+  const SuperblockRead r = read_superblock_slots(d);
+  if (!r.sb) return;
+  const auto holds_newest = [&](const std::vector<u8>& b) {
+    Superblock sb;
+    return !b.empty() && (std::memcpy(&sb, b.data(), sizeof(sb)), sb.generation == r.sb->generation);
+  };
+  const std::vector<u8>* copy = nullptr;
+  for (const auto& file : r.slot) {
+    for (const auto& b : file) {
+      if (holds_newest(b)) copy = &b;
+    }
+  }
+  const int k = static_cast<int>(r.sb->generation % 2);
+  u8* block = aligned_block(kSbSlot);
+  std::memcpy(block, copy->data(), kSbSlot);
+  for (int f = 0; f < 2; ++f) {
+    if (holds_newest(r.slot[f][k])) continue;  // equal bytes, by the read's tie rule
+    const std::string path = d + kSbFiles[f];
+    const int fd = ::open(path.c_str(), O_WRONLY | O_CLOEXEC);
+    if (fd < 0) storage_fatal("open superblock failed: " + path);
+    write_all_sync(fd, block, kSbSlot, static_cast<off_t>(k * kSbSpacing), path);
+    ::close(fd);
+  }
+  std::free(block);
 }
 
 // ---- Manifest ----------------------------------------------------------------------

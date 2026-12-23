@@ -934,6 +934,7 @@ void debug_ckpt_walk_limit(u64 limit);           // tests only (Engine::debug_ck
 inline constexpr u32 kCheckpointChunk = 1u << 20;
 inline constexpr u32 kCheckpointChunkReserve = kCheckpointChunk + (64u << 10);
 inline constexpr u64 kCheckpointChunkMax = kCheckpointChunk + kMaxPayload + 4096;
+static_assert(kSbSpacing >= kSbSlot + kCheckpointChunkMax, "one checkpoint write touches at most one superblock slot");
 // Tests only (S3; the Engine::debug_ckpt_* functions of the same names).
 void debug_ckpt_hold_writes(bool on);
 void debug_ckpt_defer_writes(bool on);

@@ -111,6 +111,18 @@ void put(const std::string& p, const std::string& b) {
 struct Sbs {
   std::string a, b;
 };
+// Flips a byte in slot k (0, 1) of superblock file f (0 = a, 1 = b).
+void damage_slot(const std::string& d, int f, int k) {
+  const std::string p = d + (f ? "/superblock.b" : "/superblock.a");
+  std::string b = slurp(p);
+  b[k * kSbSpacing + 200] ^= 1;
+  put(p, b);
+}
+// Every copy of generation g: two faults, the only way to lose a generation.
+void damage_generation(const std::string& d, u64 g) {
+  damage_slot(d, 0, static_cast<int>(g % 2));
+  damage_slot(d, 1, static_cast<int>(g % 2));
+}
 Sbs save(const std::string& d) { return {slurp(d + "/superblock.a"), slurp(d + "/superblock.b")}; }
 void restore(const std::string& d, const Sbs& s) {
   put(d + "/superblock.a", s.a);
@@ -235,15 +247,7 @@ void i1() {
   { Engine e(config(d, false)); e.start(); x = good(e, 0, 0); del(e, x); e.stop(); }
   const auto a = read_superblock(d);
   CHECK(a.has_value());
-  for (const char* f : {"/superblock.a", "/superblock.b"}) {
-    std::string b = slurp(d + f);
-    Superblock sb{};
-    std::memcpy(&sb, b.data(), sizeof(sb));
-    if (sb.generation == a->generation) {
-      b[200] ^= 1;
-      put(d + f, b);
-    }
-  }
+  damage_generation(d, a->generation);
   CHECK(read_superblock(d)->generation < a->generation);
   { Engine e(config(d, false)); e.start(); for (int k = 0; k < 64; ++k) CHECK(!(good(e) == x)); e.stop(); }
   std::printf("C5 damaged newest superblock copy: no answered ID minted again\n");
@@ -1690,11 +1694,6 @@ void admission() {
 
 // AD-2, AD-2a: a first block only on both superblock copies; new directories
 // write both.
-void damage(const std::string& p) {
-  std::string b = slurp(p);
-  b[40] ^= 0x5a;
-  put(p, b);
-}
 const char* kOneCopy = "needs both (AD-2)";
 bool both_valid(const std::string& d) {
   bool both = false;
@@ -1709,15 +1708,14 @@ std::string ad_t2(u16 port) {
   { Engine e(standby(d, true, port)); e.start(); e.stop(); }
   CHECK(both_valid(d));
   put(d + "/role", "primary\n");
-  set_counter(d, 1 + kShards);  // one copy: the newer
+  set_counter(d, 1 + kShards);  // the newest generation
   const Superblock sb = *read_superblock(d);
   CHECK_EQ(sb.lease_hi, 0u);
   CHECK_EQ(sb.next_lease, 1u + kShards);
   return d;
 }
-std::string newest_slot(const std::string& d) {
-  return d + (read_superblock(d)->generation % 2 ? "/superblock.b" : "/superblock.a");
-}
+u64 newest(const std::string& d) { return read_superblock(d)->generation; }
+const char* kSbMissing = "is missing or has the wrong size";
 void admission2() {
   const u16 port = free_ports(20000, 30000, kShards);
   // AD-T2d, AD-2a: both copies valid once a first start is up, as a primary,
@@ -1757,42 +1755,37 @@ void admission2() {
     }
     for (const auto& x : {d, c, sd, so, seeded}) rm(x);
   }
-  // AD-T2, AD-T2c, AD-T2f: the newest copy damaged or removed, the role file
-  // as left, removed, damaged; every lease-block start refused, untouched.
+  // AD-T2, AD-T2c, AD-T2f: both copies of the newest generation damaged, or a
+  // superblock file removed, the role file as left, removed, damaged; every
+  // lease-block start refused, untouched.
   for (const bool removed : {false, true}) {
     for (const char* role : {"left", "removed", "damaged"}) {
       const std::string d = ad_t2(port);
-      const std::string n = newest_slot(d);
+      const char* want = removed ? kSbMissing : kOneCopy;
       if (removed) {
-        ::unlink(n.c_str());
+        ::unlink((d + "/superblock.a").c_str());
       } else {
-        damage(n);
+        damage_generation(d, newest(d));
+        CHECK_EQ(read_superblock(d)->next_lease, 1u);  // the counter is hidden
       }
-      CHECK_EQ(read_superblock(d)->next_lease, 1u);  // the counter is hidden
       if (std::string(role) == "removed") ::unlink((d + "/role").c_str());
       if (std::string(role) == "damaged") put(d + "/role", "prim");
-      CHECK(refused_untouched(config(d, false), "AD-T2 primary with blocks", kOneCopy));
-      CHECK(refused_untouched(standby(d, false, port), "AD-T2 --standby", kOneCopy));
+      CHECK(refused_untouched(config(d, false), "AD-T2 primary with blocks", want));
+      CHECK(refused_untouched(standby(d, false, port), "AD-T2 --standby", want));
       if (std::string(role) == "removed") {
         Engine::Config a = standby(d, false, port);
         a.adopt_role = Engine::Config::AdoptRole::STANDBY;
-        CHECK(refused_untouched(a, "AD-T2f --adopt-role standby", "never overridden"));
+        CHECK(refused_untouched(a, "AD-T2f --adopt-role standby", removed ? kSbMissing : "never overridden"));
       }
       rm(d);
     }
   }
-  // AD-T2e, AD-T2b: one copy (an older binary's directory, or a torn one):
-  // refused at a first block; a restart in its own role rewrites it.
-  for (const bool torn : {false, true}) {
+  // AD-T2e, AD-T2b: one slot torn, of the newest generation or the older
+  // one: refused at a first block; a restart in its own role rewrites it.
+  for (const bool older : {false, true}) {
     const std::string sd = tmp();
     { Engine e(standby(sd, true, port)); e.start(); e.stop(); }
-    const std::string n = newest_slot(sd);
-    const std::string other = n.back() == 'a' ? sd + "/superblock.b" : sd + "/superblock.a";
-    if (torn) {
-      damage(other);
-    } else {
-      ::unlink(other.c_str());
-    }
+    damage_slot(sd, 1, static_cast<int>((newest(sd) + older) % 2));
     CHECK(refused_untouched(config(sd, false), "AD-T2e offline promotion, one copy", kOneCopy));
     CHECK(refused_untouched(rebound(config(sd, false), kId, kFirstBlockLease), "AD-T2e with a matching rebind",
                             kOneCopy));
@@ -1806,8 +1799,7 @@ void admission2() {
   {
     const std::string d = tmp();
     { Engine e(config(d, true)); e.start(); e.stop(); }
-    const std::string n = newest_slot(d);
-    damage(n.back() == 'a' ? d + "/superblock.b" : d + "/superblock.a");
+    damage_slot(d, 0, static_cast<int>((newest(d) + 1) % 2));
     { Engine e(standby(d, false, port)); e.start(); e.stop(); }
     rm(d);
   }
@@ -1818,9 +1810,9 @@ void admission2() {
     const std::string d = ad_t2(port);
     for (const bool as_standby : {true, false}) {
       Engine::Config c = as_standby ? standby(d, false, port) : config(d, false);
-      debug_fail_superblock_read_once(newest_slot(d), err);
+      debug_fail_superblock_read_once(d + "/superblock.a", err);
       CHECK(refused_untouched(c, err == EIO ? "AD-2 newest copy unreadable once" : "AD-2 newest copy absent once",
-                              err == EIO ? "cannot read superblock copy" : kOneCopy));
+                              err == EIO ? "cannot read superblock copy" : kSbMissing));
     }
     rm(d);
   }
@@ -1829,8 +1821,7 @@ void admission2() {
   {
     const std::string sd = tmp();
     { Engine e(standby(sd, true, port)); e.start(); e.stop(); }
-    const std::string n = newest_slot(sd);
-    damage(n.back() == 'a' ? sd + "/superblock.b" : sd + "/superblock.a");
+    damage_slot(sd, 0, static_cast<int>((newest(sd) + 1) % 2));
     ::unlink((sd + "/role").c_str());
     CHECK(refused_untouched(standby(sd, false, port), "AD-2 entering standby, lease_hi 0, torn older copy", kOneCopy));
     rm(sd);
@@ -1849,7 +1840,7 @@ void admission2() {
     int st = 0;
     CHECK_EQ(::waitpid(child, &st, 0), child);
     CHECK(read_superblock(sd)->lease_hi != 0);
-    ::unlink(newest_slot(sd).c_str());
+    damage_generation(sd, newest(sd));
     CHECK_EQ(read_superblock(sd)->lease_hi, 0u);
     CHECK(refused_untouched(config(sd, false), "AD-2 first block lost, older copy lease_hi 0", kOneCopy));
     rm(sd);
