@@ -99,10 +99,10 @@ def set_watermark(d, lsn):
     head = open(path, "rb").read(48)
     out = b""
     for gen in (2, 1):
-        slot = bytearray(4096)
-        struct.pack_into("<8sHHIQ16sQ", slot, 0, b"SNCWMRK1", 2, 0, 0, gen, head[24:40], lsn)
-        struct.pack_into("<I", slot, 12, crc32c(slot))
-        out += bytes(slot)
+        sector = bytearray(512)
+        struct.pack_into("<8sHHIQ16sQ", sector, 0, b"SNCWMRK1", 2, 0, 0, gen, head[24:40], lsn)
+        struct.pack_into("<I", sector, 12, crc32c(sector))
+        out += bytes(sector) * 8
     open(path, "wb").write(out)
 
 

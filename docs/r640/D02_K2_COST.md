@@ -29,8 +29,9 @@ p99 of the engine without it, with no flag (docs/AFR_D02_END_OF_LOG_DESIGN.md se
 
 **Root.** Step 2 runs `bench/root_prep.sh` with `sudo -n` (cody's decision of 2026-12-06, `docs/r640/README.md`).
 
-**Writes.** `/srv/snc-data/d02-k2-cost*` (must not exist before step 1), worktrees `build-k2main/` and
-`build-k2/` beside the checkout, and the results directory, pushed to branch `r640-d02-k2-cost`.
+**Writes.** `/srv/snc-data/d02-k2-cost*` only (none may exist before step 1; the builds and MAIN's worktree go
+in `/srv/snc-data/d02-k2-cost.build`, made fresh in step 3), and the results directory, pushed to branch
+`r640-d02-k2-cost`. Nothing that existed before the run is removed.
 
 ## 1. Commits, nothing running, room (Claude Code)
 ```bash
@@ -38,11 +39,12 @@ MAIN=<full SHA from cody's paste line>; K2=<full SHA from cody's paste line>
 cd "$(git rev-parse --show-toplevel)" && git status --short && git fetch -q origin && git checkout -q "$K2" \
   && test "$(git rev-parse HEAD)" = "$K2" && git merge-base --is-ancestor "$MAIN" "$K2" && echo "commits ok"
 findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data; uname -r
-for p in /srv/snc-data/d02-k2-cost /srv/snc-data/d02-k2-cost.out /srv/snc-data/d02-k2-cost.run.log; do test -e "$p" && echo "EARLIER RUN EXISTS: $p"; done
+ls -d /srv/snc-data/d02-k2-cost* 2>/dev/null | sed 's/^/EARLIER RUN EXISTS: /'; git worktree list
 { pgrep -a -x 'snc_server|net_bench|snc_witness|fio'; pgrep -af '^python3 bench/'; } || echo "nothing running"
 lscpu | grep -E '^NUMA node[01] CPU'
 ```
-Stop if `git status` lists anything, `commits ok` is missing, `/srv/snc-data` is not ext4 on the Samsung SSD,
+Stop if `git status` lists anything, `commits ok` is missing, `git worktree list` names a path under
+`/srv/snc-data/d02-k2-cost`, `/srv/snc-data` is not ext4 on the Samsung SSD,
 less than 20 GB is free, `EARLIER RUN EXISTS` is printed, anything is running, or NUMA node 0 is not the even CPUs.
 
 ## 2. Root: host settings (Claude Code, `sudo -n`)
@@ -55,18 +57,21 @@ It must end with `ROOT STEP OK`, with `72 performance` and `numa_balancing 0` ab
 ## 3. Build both arms (Claude Code)
 ```bash
 MAIN=<full SHA>; K2=<full SHA>; cd "$(git rev-parse --show-toplevel)"; O=$HOME/openssl-3.5.10
-rm -rf build-k2main build-k2 /tmp/k2main-src; git worktree add -f /tmp/k2main-src "$MAIN" > /dev/null
-for arm in k2main:/tmp/k2main-src k2:.; do b=build-${arm%%:*}; s=${arm#*:}
+W=/srv/snc-data/d02-k2-cost.build; mkdir "$W" || { echo "STOP: $W exists or unavailable"; exit 1; }
+git worktree add --detach "$W/main-src" "$MAIN" > /dev/null || { echo "STOP: worktree"; exit 1; }
+for arm in main:$W/main-src k2:.; do b=$W/${arm%%:*}; s=${arm#*:}
   cmake -S "$s" -B "$b" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOPENSSL_ROOT_DIR="$O" > /dev/null \
     && cmake --build "$b" -j 16 --target snc_server net_bench snc_witness snc_ctl > /dev/null && echo "BUILD OK $b"; done
-git -C /tmp/k2main-src rev-parse HEAD; git rev-parse HEAD; git status --short
+git -C "$W/main-src" rev-parse HEAD; git rev-parse HEAD; git status --short
 ```
-Stop if either `BUILD OK` is missing, the two SHAs printed are not `MAIN` and `K2`, or `git status` lists anything.
+Stop if a `STOP:` line is printed, either `BUILD OK` is missing, the two SHAs printed are not `MAIN` and `K2`,
+or `git status` lists anything. Do not remove or reuse anything on a stop; report it.
 
 ## 4. Run (Claude Code)
 ```bash
 cd "$(git rev-parse --show-toplevel)"; mkdir /srv/snc-data/d02-k2-cost
-taskset -c 8 python3 bench/k2_cost.py build-k2main build-k2 /srv/snc-data/d02-k2-cost.out --reps 7 --seconds 10 \
+W=/srv/snc-data/d02-k2-cost.build
+taskset -c 8 python3 bench/k2_cost.py "$W/main" "$W/k2" /srv/snc-data/d02-k2-cost.out --reps 7 --seconds 10 \
   --server-cpus 2,4 --server-mask 2,4,10,12 --bench-cpu 6 --data-root /srv/snc-data/d02-k2-cost \
   > /srv/snc-data/d02-k2-cost.run.log 2>&1; echo "runner exit $?"
 grep -c '"rep"' /srv/snc-data/d02-k2-cost.run.log; grep VERDICT /srv/snc-data/d02-k2-cost.run.log
@@ -83,5 +88,5 @@ git checkout -b r640-d02-k2-cost && git add "$R" && git commit -q -m "R640 D02-K
 grep VERDICT "$R/d02-k2-cost.run.log"
 ```
 Report `PUSHED` and the `VERDICT` line (and the `INCOMPLETE:` lines if any). If `PUSHED` is missing, leave
-everything in place and report the error. Then `git checkout main`. Leave `/srv/snc-data/d02-k2-cost*` and the
-build directories in place.
+everything in place and report the error. Then `git checkout main`. Leave `/srv/snc-data/d02-k2-cost*`, including the
+builds and MAIN's worktree, in place.

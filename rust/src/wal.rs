@@ -162,8 +162,11 @@ pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
 }
 
 /// The K2 watermark (docs/AFR_001_D02_CRASH_DESIGN.md section 4): two 4 KiB slots alternating by
-/// generation, each naming the stream's acknowledged end. Same layout as C++ WatermarkSlot.
+/// generation, each naming the stream's acknowledged end. Same layout as C++ WatermarkSlot: a slot
+/// is eight copies of one 512-byte sector, so any one sector of a misdirected write identifies
+/// itself (FM-6).
 const WM_MAGIC: &[u8; 8] = b"SNCWMRK1";
+const WM_SECTOR: usize = 512;
 
 fn watermark_path(dir: &Path) -> PathBuf {
     stream_dir(dir).join("watermark")
@@ -172,18 +175,21 @@ fn watermark_path(dir: &Path) -> PathBuf {
 fn encode_watermark(slot: &mut [u8], uuid: &[u8; 16], generation: u64, lsn: u64) {
     let slot = &mut slot[..BLOCK];
     slot.fill(0);
-    slot[..8].copy_from_slice(WM_MAGIC);
-    slot[8..10].copy_from_slice(&FORMAT.to_le_bytes());
-    slot[16..24].copy_from_slice(&generation.to_le_bytes());
-    slot[24..40].copy_from_slice(uuid);
-    slot[40..48].copy_from_slice(&lsn.to_le_bytes());
-    let crc = crc32c(slot);
-    slot[12..16].copy_from_slice(&crc.to_le_bytes());
+    let s = &mut slot[..WM_SECTOR];
+    s[..8].copy_from_slice(WM_MAGIC);
+    s[8..10].copy_from_slice(&FORMAT.to_le_bytes());
+    s[16..24].copy_from_slice(&generation.to_le_bytes());
+    s[24..40].copy_from_slice(uuid);
+    s[40..48].copy_from_slice(&lsn.to_le_bytes());
+    let crc = crc32c(s);
+    s[12..16].copy_from_slice(&crc.to_le_bytes());
+    let (first, rest) = slot.split_at_mut(WM_SECTOR);
+    rest.chunks_mut(WM_SECTOR).for_each(|c| c.copy_from_slice(first));
 }
 
-/// (generation, LSN, space, stream) of a valid slot of any stream or space.
-fn watermark_slot(b: &[u8]) -> Option<(u64, u64, [u8; 16], u16)> {
-    let b = b.get(..BLOCK)?;
+/// (generation, LSN, space, stream) of a valid sector of any stream or space.
+fn watermark_sector(b: &[u8]) -> Option<(u64, u64, [u8; 16], u16)> {
+    let b = b.get(..WM_SECTOR)?;
     if &b[..8] != WM_MAGIC || u16_at(b, 8) != FORMAT {
         return None;
     }
@@ -191,6 +197,11 @@ fn watermark_slot(b: &[u8]) -> Option<(u64, u64, [u8; 16], u16)> {
     c[12..16].fill(0);
     (crc32c(&c) == u32_at(b, 12))
         .then(|| (le64(&b[16..]), le64(&b[40..]), b[24..40].try_into().unwrap(), u16_at(b, 10)))
+}
+
+fn watermark_slot(b: &[u8]) -> Option<(u64, u64, [u8; 16], u16)> {
+    let b = b.get(..BLOCK)?;
+    b.chunks(WM_SECTOR).all(|c| c == &b[..WM_SECTOR]).then(|| watermark_sector(b)).flatten()
 }
 
 pub enum Watermark {
@@ -295,8 +306,14 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
                 path.display()
             ));
         }
-        if let Some(at) = (BLOCK..buf.len()).step_by(512).find(|&at| watermark_slot(&buf[at..]).is_some()) {
-            return corrupt(format!("{}: a WAL watermark slot at offset {at}", path.display()));
+        // FM-6: a watermark write for LSN W >= the end that landed here instead of its file leaves
+        // the file behind the acknowledged end; any one sector of it past the walk is the trace.
+        // Sectors inside valid records are payload.
+        let misdirected = (end / WM_SECTOR * WM_SECTOR..buf.len())
+            .step_by(WM_SECTOR)
+            .find(|&at| watermark_sector(&buf[at..]).is_some_and(|(_, l, u, s)| &u == uuid && s == 0 && l >= expected));
+        if let Some(at) = misdirected {
+            return corrupt(format!("{}: a WAL watermark sector inside a WAL segment at offset {at}", path.display()));
         }
         if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH) {
             return corrupt(format!(

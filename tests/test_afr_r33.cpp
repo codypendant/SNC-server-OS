@@ -1805,15 +1805,18 @@ void t39_watermark_faults() {
     rm_rf(dir);
   }
   {
+    // The newest flush's watermark write lands on that flush's last record,
+    // one sector of it, and the file stays at the flush before.
     const std::string dir = one_segment_dir("t39b", 20);
     const std::string seg = segment_path(dir, 0, list_segments(dir, 0).back());
     std::vector<u8> b = file_bytes(seg);
     const std::vector<u8> wm = file_bytes(watermark_path(dir, 0));
-    const std::size_t at = (flushes_of(b).back().end + kBlock - 1) / kBlock * kBlock;
-    CHECK(b.size() >= at + kBlock);
-    std::copy(wm.begin(), wm.begin() + kBlock, b.begin() + at);
+    const Flush last = flushes_of(b).back();
+    const std::size_t at = (last.end - kFrameSize - 1) / kWatermarkSector * kWatermarkSector;
+    std::copy(wm.begin(), wm.begin() + kWatermarkSector, b.begin() + at);
     put_file(seg, b);
-    refuses_with(dir, "WAL watermark slot");
+    set_watermark(dir, last.f.first_lsn - 1);
+    refuses_with(dir, "WAL watermark sector");
     rm_rf(dir);
   }
   {
@@ -1860,7 +1863,46 @@ void t39_watermark_faults() {
     CHECK_EQ(count_accounts(dir), 0u);
     rm_rf(dir);
   }
-  std::printf("T39: U-a, a watermark slot in a segment, data over the older slot, a lost newest segment and a lost or zeroed watermark refuse; one cut short before the first segment is made again\n");
+  {
+    // FM-6 searches from where the walk stops: an image inside a valid record
+    // is payload; in a torn flush it refuses only if it names the end or later.
+    const std::string dir = fresh_dir("t39f");
+    const u32 payload = 8136;
+    CHECK_EQ(record_size(payload), 2 * kBlock);
+    const Built seg = build_segment(1, {{{1, false, 64}}, {{2, false, payload}}});
+    const std::size_t rec = seg.offs.back();
+    // A whole slot inside the record's payload, or one sector over the last
+    // 512 bytes of the file (Codex's case: the rest fell past the segment).
+    auto scan_with = [&](u64 image_lsn, bool torn) {
+      std::vector<u8> b = seg.bytes;
+      make_dirs(stream_dir(dir, 0));
+      create_watermark(dir, 0, kUuid, image_lsn);
+      const std::vector<u8> wm = file_bytes(watermark_path(dir, 0));
+      if (torn) {
+        std::copy(wm.begin(), wm.begin() + kWatermarkSector, b.end() - kWatermarkSector);
+      } else {
+        std::copy(wm.begin(), wm.begin() + kBlock, b.begin() + rec + kWatermarkSector);
+      }
+      WalRecord h;
+      std::memcpy(&h, b.data() + rec, sizeof(h));
+      h.crc32c = crc32c(b.data() + rec + 4, h.total_len - 4) ^ (torn ? 1 : 0);
+      std::memcpy(b.data() + rec, &h, 4);
+      CHECK_EQ(b.size(), rec + 2 * kBlock);
+      put_segment(dir, 1, b);
+      set_watermark(dir, 1);
+      return in_child(dir, [&] {
+        const StreamScan s = scan_stream(dir, 0, 0, kUuid, [](const WalRecord&, const u8*) {}, true);
+        std::_Exit(static_cast<int>(s.last_lsn));
+      });
+    };
+    CHECK_EQ(scan_with(1u << 30, false).first, 2);
+    CHECK_EQ(scan_with(1, true).first, 1);
+    auto [code, err] = scan_with(2, true);
+    CHECK_EQ(code, 128 + SIGABRT);
+    CHECK(err.find("WAL watermark sector") != std::string::npos);
+    rm_rf(dir);
+  }
+  std::printf("T39: U-a, one watermark sector on the newest flush, images in payloads and torn tails, data over the older slot, a lost newest segment and a lost or zeroed watermark refuse; one cut short before the first segment is made again\n");
 }
 
 void t38_seed_order() {

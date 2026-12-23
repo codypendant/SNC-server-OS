@@ -56,13 +56,15 @@ pub fn set_watermark(dir: &std::path::Path, lsn: u64) {
     let old = std::fs::read(&path).unwrap();
     let mut out = vec![0u8; 8192];
     for (slot, generation) in out.chunks_mut(4096).zip([2u64, 1]) {
-        slot[..8].copy_from_slice(b"SNCWMRK1");
-        slot[8..10].copy_from_slice(&2u16.to_le_bytes());
-        slot[16..24].copy_from_slice(&generation.to_le_bytes());
-        slot[24..40].copy_from_slice(&old[24..40]);
-        slot[40..48].copy_from_slice(&lsn.to_le_bytes());
-        let crc = crc32c(slot);
-        slot[12..16].copy_from_slice(&crc.to_le_bytes());
+        let mut s = [0u8; 512];
+        s[..8].copy_from_slice(b"SNCWMRK1");
+        s[8..10].copy_from_slice(&2u16.to_le_bytes());
+        s[16..24].copy_from_slice(&generation.to_le_bytes());
+        s[24..40].copy_from_slice(&old[24..40]);
+        s[40..48].copy_from_slice(&lsn.to_le_bytes());
+        let crc = crc32c(&s);
+        s[12..16].copy_from_slice(&crc.to_le_bytes());
+        slot.chunks_mut(512).for_each(|c| c.copy_from_slice(&s));
     }
     std::fs::write(&path, out).unwrap();
 }

@@ -337,9 +337,9 @@ fn watermark(dir: &Path) -> PathBuf {
 }
 
 /// K2 gate 2, one copy: the watermark names the acknowledged end. U-b: a lost newest flush
-/// refuses. FM-6: a watermark slot written into a segment refuses; a flush's data written over
-/// the older watermark slot instead of its segment leaves the newer slot naming it. FM-7: a lost
-/// newest segment, or a lost or damaged watermark file, refuses.
+/// refuses. FM-6: one sector of the newest watermark write landing on that flush refuses; a
+/// flush's data written over the older watermark slot instead of its segment leaves the newer
+/// slot naming it. FM-7: a lost newest segment, or a lost or damaged watermark file, refuses.
 #[test]
 fn the_watermark_refuses_a_lost_newest_flush_misdirected_writes_and_lost_files() {
     let d = TestDir::new("k2");
@@ -364,13 +364,22 @@ fn the_watermark_refuses_a_lost_newest_flush_misdirected_writes_and_lost_files()
     refuses_with(d.path(), &format!("acknowledged WAL records missing from LSN {first}"));
     fs::write(watermark(d.path()), &wm).unwrap();
 
+    // The newest flush's watermark write lands on that flush's last record, one sector of it,
+    // and the file stays at the flush before.
+    let mut slot = img.clone();
+    let at = (closing - 1) / 512 * 512;
+    slot[at..at + 512].copy_from_slice(&wm[..512]);
+    fs::write(&seg, &slot).unwrap();
+    set_watermark(d.path(), first - 1);
+    refuses_with(d.path(), "WAL watermark sector");
+    fs::write(watermark(d.path()), &wm).unwrap();
+    // Past the end it overwrote nothing acknowledged.
     let mut slot = img.clone();
     let at = (used + BLOCK) / BLOCK * BLOCK;
     slot[at..at + BLOCK].copy_from_slice(&wm[..BLOCK]);
     fs::write(&seg, &slot).unwrap();
-    refuses_with(d.path(), "WAL watermark slot");
-    fs::write(&seg, &img).unwrap();
     assert!(recover(d.path()).is_ok());
+    fs::write(&seg, &img).unwrap();
 
     fs::remove_file(watermark(d.path())).unwrap();
     refuses_with(d.path(), "WAL watermark missing");
@@ -384,6 +393,56 @@ fn the_watermark_refuses_a_lost_newest_flush_misdirected_writes_and_lost_files()
     assert!(segs.len() >= 3, "{} segments", segs.len());
     fs::remove_file(last_segment(d2.path())).unwrap();
     refuses_with(d2.path(), &format!("acknowledged WAL records missing from LSN {}", segs[segs.len() - 1]));
+}
+
+fn watermark_image(wm: &[u8], lsn: u64) -> Vec<u8> {
+    let mut s = wm[..512].to_vec();
+    s[40..48].copy_from_slice(&lsn.to_le_bytes());
+    s[12..16].fill(0);
+    let crc = crc32c(&s);
+    s[12..16].copy_from_slice(&crc.to_le_bytes());
+    s.repeat(8)
+}
+
+/// FM-6 searches from where the walk stops: a watermark image inside a valid record is payload,
+/// and one in a torn, never acknowledged flush refuses only if it names the recovered end or
+/// later.
+#[test]
+fn watermark_images_in_payloads_and_torn_tails() {
+    let d = TestDir::new("k2img");
+    let mut rng = Rng(seed());
+    let img = run(d.path(), &mut rng, 20, 8 << 20).pop().unwrap();
+    let seg = last_segment(d.path());
+    let wm = fs::read(watermark(d.path())).unwrap();
+    let uuid: [u8; 16] = wm[24..40].try_into().unwrap();
+    let next = wal::scan(d.path(), &uuid, |_| {}).unwrap().next_lsn;
+    let at = (img.iter().rposition(|&b| b != 0).unwrap() + BLOCK) / BLOCK * BLOCK;
+    let with = |image: &[u8], torn: bool| {
+        let mut payload = vec![7u8; 5000];
+        payload[512 - wal::RECORD_HEADER..][..BLOCK].copy_from_slice(image);
+        let r = Record {
+            lsn: next,
+            rec_type: wal::RecType::Update,
+            type_id: TYPE_ID,
+            id: ObjectId::new(1, 1),
+            version: 1,
+            schema_ver: 1,
+            payload: &payload,
+        };
+        let mut b = img.clone();
+        let n = wal::encode(&r, &mut b[at..]);
+        if torn {
+            b[at + n - 1] ^= 1;
+        }
+        fs::write(&seg, &b).unwrap();
+        wal::scan(d.path(), &uuid, |_| {}).map(|e| e.next_lsn)
+    };
+    assert_eq!(with(&watermark_image(&wm, u64::MAX / 2), false).ok(), Some(next + 1));
+    assert_eq!(with(&watermark_image(&wm, next - 1), true).ok(), Some(next));
+    match with(&watermark_image(&wm, next), true) {
+        Err(OpenError::Corrupt(m)) => assert!(m.contains("WAL watermark sector"), "{m}"),
+        r => panic!("not refused: {:?}", r.map(|_| ())),
+    }
 }
 
 /// A crash inside the watermark's creation, before the stream's first segment, is a crash alone:
