@@ -264,10 +264,15 @@ because the witness checks READY, STATUS, UUID and term, not the replication ver
 (`tools/snc_witness.cpp:1085-1104`). An old, ungated primary next to a new standby could then be cut off and keep
 answering while the witnesses promote the new standby: the gap this design closes. So a mixed pair must never run,
 and the upgrade of a pair is a cutover, not a rolling restart:
-1. **Quiesce both old nodes**: stop the standby, then the primary (or make sure the primary is fenced, `role f`).
-   No old-build node of the group serves again.
+1. **Quiesce both old nodes**: disable the supervisor (or anything that restarts a node) for both, stop the
+   standby, then the primary; only then replace the binaries. Replacing a binary under a live supervisor can restart
+   the stopped standby on the new build while the old primary still runs: a mixed pair (Duet F-3). A fenced old primary is not enough: its
+   fence is in memory, and a restart brings back an ungated primary at the old term (AFR-R-12; Duet H-1). The
+   standby goes first so the running primary asks DEGRADE and the group is NOT READY: no old-build node can then be
+   promoted. Stopping the primary first lets the witnesses promote the old-build standby.
 2. Start both nodes on the new build in the usual order.
-3. If the witnesses decided a promotion in between (the new standby came up first while the old primary was gone
+3. Stopping both quickly can leave READY on record (the primary stopped before DEGRADE was chosen; Codex). So
+   if the witnesses decided a promotion in between (the new standby came up first while the old primary was gone
    past `failover_ms`), that is a normal failover between new-build nodes: the promoted node passes the start wait
    (5.3), and the other directory comes back as its standby under the existing role rules (`--rejoin`, N3). The
    cutover then resumes from the witnesses' term and roles, not from the operator's plan.
@@ -276,6 +281,8 @@ Tests (S1): a previously READY pair upgraded with a delayed restart of the prima
 serve at once, and roles recover to match the witnesses' term. A mixed pair is started only to check that its
 handshake is refused in both directions; any assertion that no promotion happens is limited to an interval in which
 NOT READY is confirmed on record.
+
+A downgrade (SNCREPL5 back to SNCREPL4) is the same cutover, and the old build brings R-09 back.
 
 ### 5.7 What does not change
 
@@ -305,6 +312,7 @@ NOT READY is confirmed on record.
 | Restart | Every start of a replicated node waits L (1 s) before serving as primary, then one witness round | FACT (design) |
 | Lease lapses on a healthy link | A ping waits at most one frame; a slow link with large frames could still let a lease lapse and answer `E_STALE` briefly | HYP; measure (M-2) |
 | Standby lost while the primary is reachable by the witnesses | Reads stop from lease expiry until the grant (ack timeout + `replica_timeout_ms` + one witness round). Writes already stop for that window | INF; measure (M-2) |
+| Idle pair, standby down | The ping makes the ack timeout run on an idle link, so an idle primary degrades and the group goes NOT READY, where today it stays promotable. Safe; an availability change operators will see | INF |
 
 ## 7. Trying to break it
 
