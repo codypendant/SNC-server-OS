@@ -19,6 +19,7 @@
 #include "snc/sri.h"
 
 namespace snc {
+static_assert(kMaxWalWrite % kBlock == 0, "each WAL write stays block aligned for O_DIRECT");
 
 namespace {
 
@@ -1013,11 +1014,17 @@ void WalStream::start_flush() {
   u8* buf = flushing_ - kFrameSize;
   u32 len = padded;
   flushing_len_ = len;
+  flushing_done_ = 0;
+  writes_inflight_ = (len + kMaxWalWrite - 1) / kMaxWalWrite;
   seg_off_ += padded;
   stats_.written_bytes += len;
   ++stats_.flushes;
   flush_start_ns_ = sri_now_ns();
-  sri_write(fd_, off, buf, len, cfg_.sync, &WalStream::flush_done, this);
+  for (u32 at = 0; at < len; at += kMaxWalWrite) {
+    const u32 n = std::min(len - at, kMaxWalWrite);
+    stats_.write_bytes_max = std::max<u64>(stats_.write_bytes_max, n);
+    sri_write(fd_, off + at, buf + at, n, cfg_.sync, &WalStream::flush_done, this);
+  }
 }
 
 bool WalStream::take_spare(u64 first_lsn) {
@@ -1214,10 +1221,12 @@ void adopt_spare(const std::string& d, u16 stream, u64 first_lsn) {
 
 void WalStream::flush_done(void* ctx, int result) {
   auto* w = static_cast<WalStream*>(ctx);
-  if (result != static_cast<int>(w->flushing_len_)) {
+  if (result >= 0) w->flushing_done_ += static_cast<u32>(result);
+  if (result < 0 || (--w->writes_inflight_ == 0 && w->flushing_done_ != w->flushing_len_)) {
     errno = result < 0 ? -result : EIO;
     storage_fatal("WAL write failed (spec C7: fail-stop)");
   }
+  if (w->writes_inflight_ > 0) return;
   w->inflight_ = false;
   u64 us = (sri_now_ns() - w->flush_start_ns_) / 1000;
   ++w->stats_.flush_us_log2[std::min(23, us == 0 ? 0 : 63 - __builtin_clzll(us))];
