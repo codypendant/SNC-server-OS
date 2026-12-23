@@ -289,6 +289,7 @@ bool Sender::send_disk(u64 now_ns, bool& advanced) {
         return false;  // socket full or out of tokens
       }
       ++stats_.frames_sent;
+      if (now_ns >= ping_at_) return false;  // a ping goes next, between frames
     }
     bool done, ok, div;
     {

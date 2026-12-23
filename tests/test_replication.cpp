@@ -459,6 +459,13 @@ void test_late(Late mode) {
     if (::write(ready[1], &b, 1) != 1) _exit(3);
     if (::read(go[0], &b, 1) != 1) _exit(3);  // the standby is up
     const auto t0 = std::chrono::steady_clock::now();
+    if (mode == Late::SLOW) {
+      // Pings go ahead of catch-up: the primary lease outlives its first 0.9 s.
+      std::this_thread::sleep_for(std::chrono::milliseconds(1400));
+      for (u16 s = 0; s < kShards; ++s) {
+        if (eng.stats(s).lease_ms_left == 0) _exit(15);
+      }
+    }
     if (mode == Late::LOST) {
       for (int i = 0; i < 5000; ++i) {
         bool all = true;

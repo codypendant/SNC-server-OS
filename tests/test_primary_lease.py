@@ -4,8 +4,15 @@ b1  node 0 cut off from everything: once node 1 is promoted and has
     acknowledged a deposit, node 0 answers no read with the old balance (B1);
 b3  only the replication link cut: node 0 answers E_STALE once its lease
     ends, then serves again once the witnesses grant DEGRADE (A2), and is
-    not replaced (B3)."""
+    not replaced (B3);
+b5  the upgrade cutover (5.6): standby then primary stopped, the standby
+    restarted first and the primary only past failover_ms: no two nodes
+    answer at once, and the roles end as the witnesses chose them. b5
+    stops the primary at once (READY stays on record: node 1 is promoted),
+    b5d once its DEGRADE is chosen (NOT READY: node 1 stays standby)."""
+import signal
 import sys
+import threading
 import time
 
 import test_fail_closed as fc
@@ -71,7 +78,64 @@ def b3():
         pr.stop()
 
 
-CASES = {"b1": b1, "b3": b3}
+def b5(degrade=False):
+    pr = th.Pair()
+    try:
+        ids = [fc.create_here(pr.cli[0]) for _ in range(8)]
+        assert all(fc.deposit(pr.cli[0], i, 7) == fc.OK for i in ids)
+        want = {i: fc.balance(pr.cli[0], i)[1] for i in ids}
+        pr.nodes[1].signal(signal.SIGTERM)
+        pr.nodes[1].p.wait(timeout=30)
+        if degrade:
+            assert pr.nodes[0].wait_for(r"witness: granted", 30), pr.nodes[0].text()
+        pr.nodes[0].signal(signal.SIGTERM)
+        pr.nodes[0].p.wait(timeout=30)
+        rounds, both, stop = [0], [], threading.Event()
+
+        def ok(k):
+            try:
+                return read(pr.cli[k], ids[0])[0] == fc.OK
+            except OSError:
+                return False
+
+        def sample():
+            while not stop.is_set():
+                up = [ok(k) for k in (0, 1)]
+                rounds[0] += 1
+                if all(up):
+                    both.append(time.time())
+
+        t = threading.Thread(target=sample)
+        t.start()
+        try:
+            pr.nodes[1] = th.Proc([f"{th.BUILD}/snc_server", "--standby", str(pr.b + 20)] + pr.args[1])
+            assert th.wait_port(pr.adm[1], proc=pr.nodes[1]), pr.nodes[1].text()
+            time.sleep(th.FAILOVER_MS / 1000 * 3)
+            if degrade:
+                st = pr.state()
+                assert st and st[2] == 0 and st[3], st  # NOT READY on record: nothing promotable
+            pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0])
+            assert th.wait_port(pr.adm[0], proc=pr.nodes[0]), pr.nodes[0].text()
+            st = pr.wait_ready(60)
+            assert st, (pr.state(), pr.nodes[0].text()[-2000:], pr.nodes[1].text()[-2000:])
+            time.sleep(1)
+        finally:
+            stop.set()
+            t.join()
+        p = st[2]
+        assert p == (0 if degrade else 1), st
+        roles = [th.fields(th.ask(pr.adm[k], "HEALTH")[0]).get("role") for k in (0, 1)]
+        assert roles[p] == "p" and roles[1 - p] == "s", (st, roles)
+        assert not both and rounds[0] > 0, (len(both), rounds[0])
+        got = {i: fc.balance(pr.cli[p], i)[1] for i in ids}
+        assert got == want, (got, want)
+        print(f"b5{'d' if degrade else ''}: cutover with node 0 back past failover_ms: node {p} primary at term {st[1]}, "
+              f"{rounds[0]} sample rounds, never both answering, balances kept")
+    finally:
+        pr.stop()
+
+
+CASES = {"b1": b1, "b3": b3, "b5": b5, "b5d": lambda: b5(True)}
 
 if __name__ == "__main__":
     for name in sys.argv[2:] or CASES:
