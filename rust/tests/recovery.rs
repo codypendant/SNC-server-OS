@@ -399,3 +399,33 @@ fn a_watermark_cut_short_before_the_first_segment_is_made_again() {
     drop(s);
     assert_eq!(recover(d.path()).unwrap().1.next_lsn, 2);
 }
+
+/// Every acknowledgement finds the watermark on disk already naming it (design section 4, order
+/// rule 3); Rust's writer is synchronous, so this is checked at each commit's return.
+#[test]
+fn each_acknowledged_end_is_on_the_watermark_before_the_ack() {
+    let d = TestDir::new("k2ack");
+    let mut rng = Rng(seed());
+    init(d.path()).unwrap();
+    let mut s = Shard::open_with(d.path(), (MAX_FLUSH + BLOCK) as u64).unwrap();
+    let uuid = recover(d.path()).unwrap().2.uuid;
+    let mut ids = Vec::new();
+    for _ in 0..200 {
+        let mut last = None;
+        for _ in 0..1 + rng.below(60) {
+            last = Some(if ids.is_empty() || rng.chance(10) {
+                s.create(TYPE_ID, &create_args(1000, rng.next(), b"a@b", b"n"))
+            } else {
+                let id = ids[rng.below(ids.len() as u64) as usize];
+                s.execute(id, OP_DEPOSIT, &amount_args(1, rng.next()), ExecOptions::default())
+            });
+        }
+        s.commit();
+        assert!(s.ready(last.unwrap()).is_ok());
+        match wal::read_watermark(d.path(), &uuid).unwrap() {
+            wal::Watermark::At(w, _) => assert_eq!(w, s.durable_lsn()),
+            _ => panic!("no watermark"),
+        }
+        ids = s.objects().map(|(id, _)| *id).collect();
+    }
+}

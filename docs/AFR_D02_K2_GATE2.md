@@ -58,8 +58,10 @@ reproduces the residual every time it is hit; K2 refuses every such case and nev
 3. **Cost.** One more synced 4 KiB write per flush. Not measured; gate 3 (R640) is not authorized.
 4. **Recovery read cost.** The FM-6 search adds a 512-byte-stride pass over every segment at start; not measured
    (the frame search alone cost about 8% of restart on 26 full segments, bench/results/d02-restart-search-devvm-20261223).
-5. **Rust ordering under a crash.** Rust's write path is synchronous, so the order is source order; there is no
-   Rust test that the acknowledgement waits for the watermark (C++ has one).
+5. **Rust ordering.** Closed in part: `each_acknowledged_end_is_on_the_watermark_before_the_ack` checks, after
+   each of 200 commits, that the watermark on disk names exactly `durable_lsn` (a watermark lagging one record is
+   caught). Rust's writer is synchronous, so a reorder inside `flush` that still writes the watermark before return
+   is not observable by a test; C++ has the completion-order test (`test_wal_write_cap`).
 6. **Outside the one-fault budget:** a lost watermark write together with lost data; a rollback of a whole stream
    directory; a misdirected watermark write that lands on another file leaves `W` behind (no loss by itself, but the
    newest flush loses cover until the next write).
