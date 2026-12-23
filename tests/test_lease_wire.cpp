@@ -3,15 +3,20 @@
 //   1. A standby refuses an SNCREPL4 Hello; a primary refuses an SNCREPL4
 //      HelloAck and holds no lease.
 //   2. The first frame on a live link is a ping; the standby grants
-//      kLeaseNs from processing it and answers with its timestamp; the
+//      kLeaseNs from processing it, even when its poll sampled the clock
+//      before the ping arrived, and answers with its timestamp; the
 //      primary's lease is that timestamp + 0.9 kLeaseNs.
-//   3. An idle link with an unanswered ping times out.
+//   3. An idle link with an unanswered ping times out; one whose pings are
+//      answered slower than they are sent does not.
+//   4. The read lease a sync primary holds for its standby runs from
+//      processing the request, not from the poll's earlier clock sample.
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include <cstring>
+#include <vector>
 
 #include "../src/core/replication.h"
 #include "check.h"
@@ -103,14 +108,18 @@ void test_standby() {
   s.poll(1);
   CHECK_EQ(read_n(p, &a, sizeof(a)), sizeof(a));
   CHECK_EQ(a.status, 0u);
-  RecordsHeader ping{0, kFramePing, 777, 0};
+  // The poll's clock sample predates the ping (a descheduled shard).
+  const u64 polled = lease_now();
+  ::usleep(250'000);
+  const u64 sent = lease_now();
+  RecordsHeader ping{0, kFramePing, sent, 0};
   send_all(p, &ping, sizeof(ping));
-  const u64 now = 5'000'000'000ull;
-  s.poll(now);
+  ::usleep(10'000);
+  s.poll(polled);
   Ack k{};
   CHECK_EQ(read_n(p, &k, sizeof(k)), sizeof(k));
-  CHECK_EQ(k.ping_ts, 777u);
-  CHECK_EQ(s.grant, now + kLeaseNs);
+  CHECK_EQ(k.ping_ts, sent);
+  CHECK(s.grant >= sent + kLeaseNs);  // outlasts the primary's k.ping_ts + 0.9 kLeaseNs
   ::close(p);
 }
 
@@ -189,12 +198,69 @@ void test_sender() {
   CHECK(!s.live());
 }
 
+// Pings every kLeaseNs / 4, each answered 300 ms later: one is always
+// outstanding, yet the standby answers, so the link stays up.
+void test_lagging() {
+  Fake f;
+  Sender::Config c = sender_cfg();
+  c.ack_timeout_ns = 400'000'000;
+  Sender s(c);
+  u64 now = 1'000'000'000;
+  drive(s, now, 5);
+  f.greet(kMagic);
+  drive(s, now, 5);
+  CHECK(s.live());
+  std::vector<u64> pings;
+  RecordsHeader h;
+  std::size_t have = 0;
+  for (int i = 0; i < 2000; ++i) {
+    drive(s, now, 1);
+    ssize_t r;
+    while ((r = ::recv(f.fd, reinterpret_cast<u8*>(&h) + have, sizeof(h) - have, MSG_DONTWAIT)) > 0) {
+      have += static_cast<std::size_t>(r);
+      if (have == sizeof(h)) {
+        CHECK_EQ(h.kind, kFramePing);
+        pings.push_back(h.first_lsn);
+        have = 0;
+      }
+    }
+    while (!pings.empty() && now >= pings.front() + 300'000'000) {
+      Ack k{0, 0, 0, pings.front()};
+      send_all(f.fd, &k, sizeof(k));
+      pings.erase(pings.begin());
+    }
+  }
+  CHECK(s.live());
+  CHECK(!pings.empty());
+}
+
+void test_read_lease() {
+  Fake f;
+  Sender s(sender_cfg());
+  u64 now = lease_now();
+  drive(s, now, 5);
+  f.greet(kMagic);
+  drive(s, now, 5);
+  CHECK(s.live());
+  s.set_in_sync(true);
+  const u64 polled = lease_now();
+  ::usleep(250'000);
+  const u64 sent = lease_now();
+  Ack k{0, sent, kLeaseNs, 0};
+  send_all(f.fd, &k, sizeof(k));
+  ::usleep(10'000);
+  s.poll(polled);
+  CHECK(s.lease_until_ns() >= sent + kLeaseNs);
+}
+
 }  // namespace
 
 int main() {
   g_port = snc::test::free_ports(20000, 32000, 1);
   test_standby();
   test_sender();
+  test_lagging();
+  test_read_lease();
   std::printf("test_lease_wire: ok\n");
   return 0;
 }

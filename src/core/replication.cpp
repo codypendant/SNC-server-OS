@@ -578,12 +578,16 @@ bool Sender::read_acks(u64 now_ns) {
       }
       link_acked_ = std::max(link_acked_, k.durable_lsn);
       if (k.lease_ts != 0 && in_sync_) {
-        lease_until_ = std::max(lease_until_, now_ns + k.lease_ns);
+        // From processing, not from the poll's earlier clock sample.
+        lease_until_ = std::max(lease_until_, lease_now() + k.lease_ns);
         echo_ts_ = std::max(echo_ts_, k.lease_ts);
       }
       if (k.ping_ts != 0 && state_ == State::LIVE) {
         auth_until_ = std::max(auth_until_, k.ping_ts + kLeaseNs / 10 * 9);
-        ping_acked_ = std::max(ping_acked_, k.ping_ts);
+        if (k.ping_ts > ping_acked_) {
+          ping_acked_ = k.ping_ts;
+          progress_ns_ = now_ns;  // answering, if slower than the pings
+        }
       }
     }
   }
@@ -947,7 +951,8 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
     std::memcpy(&h, in_.data() + off, sizeof(h));
     if (in_len_ - off < sizeof(h) + h.len) break;
     if (h.kind == kFramePing) {
-      if (cfg_.grant_until) *cfg_.grant_until = std::max(*cfg_.grant_until, now_ns + kLeaseNs);
+      // From processing: now_ns may predate the ping's arrival.
+      if (cfg_.grant_until) *cfg_.grant_until = std::max(*cfg_.grant_until, lease_now() + kLeaseNs);
       ping_ts_ = std::max(ping_ts_, h.first_lsn);
       off += sizeof(h) + h.len;
       continue;
