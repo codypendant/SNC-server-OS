@@ -984,7 +984,8 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
         if (!segs.empty()) storage_fatal("WAL watermark missing: " + watermark_path(d, stream));
         break;
       case WatermarkRead::DAMAGED:
-        storage_fatal("damaged WAL watermark: " + watermark_path(d, stream));
+        if (!segs.empty()) storage_fatal("damaged WAL watermark: " + watermark_path(d, stream));
+        break;
       case WatermarkRead::OK:
         if (w >= next) {
           storage_fatal("acknowledged WAL records missing from LSN " + std::to_string(next) + " (watermark " +
@@ -1100,12 +1101,15 @@ void WalStream::open_watermark() {
   const u64 end = next_lsn_ - 1;
   u64 w = 0;
   const WatermarkRead got = read_watermark(cfg_.data_dir, stream_, cfg_.uuid, &w, &wm_gen_);
-  if (got == WatermarkRead::DAMAGED) storage_fatal("damaged WAL watermark: " + path);
+  // Without a segment nothing is acknowledged, and a crash inside the
+  // file's creation leaves it damaged: it is made again.
+  if (got != WatermarkRead::OK && !list_segments(cfg_.data_dir, stream_).empty()) {
+    storage_fatal((got == WatermarkRead::MISSING ? "WAL watermark missing: " : "damaged WAL watermark: ") + path);
+  }
   if (got == WatermarkRead::OK && w > end && cfg_.sync) {
     storage_fatal("WAL watermark " + std::to_string(w) + " above the recovered end " + std::to_string(end) + ": " + path);
   }
-  const bool fresh = got == WatermarkRead::MISSING;
-  if (fresh && !list_segments(cfg_.data_dir, stream_).empty()) storage_fatal("WAL watermark missing: " + path);
+  const bool fresh = got != WatermarkRead::OK;
   if (fresh) {
     create_watermark(cfg_.data_dir, stream_, cfg_.uuid, end);
     wm_gen_ = 2;

@@ -385,3 +385,17 @@ fn the_watermark_refuses_a_lost_newest_flush_misdirected_writes_and_lost_files()
     fs::remove_file(last_segment(d2.path())).unwrap();
     refuses_with(d2.path(), &format!("acknowledged WAL records missing from LSN {}", segs[segs.len() - 1]));
 }
+
+/// A crash inside the watermark's creation, before the stream's first segment, is a crash alone:
+/// the next open makes it again.
+#[test]
+fn a_watermark_cut_short_before_the_first_segment_is_made_again() {
+    let d = TestDir::new("k2cut");
+    init(d.path()).unwrap();
+    fs::write(watermark(d.path()), [0u8; 100]).unwrap();
+    let mut s = Shard::open(d.path()).unwrap();
+    let _ = s.create(TYPE_ID, &create_args(5, 1, b"a@b", b"n"));
+    s.commit();
+    drop(s);
+    assert_eq!(recover(d.path()).unwrap().1.next_lsn, 2);
+}

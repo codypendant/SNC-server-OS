@@ -1850,7 +1850,17 @@ void t39_watermark_faults() {
     refuses_with(dir, "damaged WAL watermark");
     rm_rf(dir);
   }
-  std::printf("T39: U-a, a watermark slot in a segment, data over the older slot, a lost newest segment and a lost or zeroed watermark refuse\n");
+  {
+    // A crash inside the watermark's creation, before the stream's first
+    // segment: a crash alone, so the start makes it again.
+    const std::string dir = one_segment_dir("t39e", 0);
+    for (u64 first : list_segments(dir, 0)) CHECK_EQ(::unlink(segment_path(dir, 0, first).c_str()), 0);
+    ::unlink(spare_path(dir, 0).c_str());
+    put_file(watermark_path(dir, 0), std::vector<u8>(100, 0));
+    CHECK_EQ(count_accounts(dir), 0u);
+    rm_rf(dir);
+  }
+  std::printf("T39: U-a, a watermark slot in a segment, data over the older slot, a lost newest segment and a lost or zeroed watermark refuse; one cut short before the first segment is made again\n");
 }
 
 void t38_seed_order() {

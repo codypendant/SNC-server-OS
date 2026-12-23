@@ -313,7 +313,9 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
         Watermark::Missing if !segs.is_empty() => {
             return corrupt(format!("{}: WAL watermark missing", wpath.display()));
         }
-        Watermark::Damaged => return corrupt(format!("{}: damaged WAL watermark", wpath.display())),
+        Watermark::Damaged if !segs.is_empty() => {
+            return corrupt(format!("{}: damaged WAL watermark", wpath.display()));
+        }
         Watermark::At(w, _) if w >= expected => {
             return corrupt(format!(
                 "{}: acknowledged WAL records missing from LSN {expected} (watermark {w})",
@@ -399,14 +401,16 @@ impl Writer {
         assert!(start < BLOCK);
         let end = next_lsn - 1;
         let (wm_gen, w) = match read_watermark(dir, &uuid)? {
-            Watermark::Damaged => return Err(io::Error::other("damaged WAL watermark")),
             Watermark::At(w, _) if w > end => return Err(io::Error::other(format!("WAL watermark {w} above {end}"))),
             Watermark::At(w, g) => (g, w),
-            Watermark::Missing => {
+            // Without a segment nothing is acknowledged, and a crash inside the file's creation
+            // leaves it damaged: it is made again.
+            _ if !segments(dir)?.is_empty() => return Err(io::Error::other("WAL watermark missing or damaged")),
+            _ => {
                 let mut b = vec![0u8; 2 * BLOCK];
                 encode_watermark(&mut b, &uuid, 2, end);
                 encode_watermark(&mut b[BLOCK..], &uuid, 1, end);
-                let f = OpenOptions::new().write(true).create_new(true).open(watermark_path(dir))?;
+                let f = OpenOptions::new().write(true).create(true).truncate(true).open(watermark_path(dir))?;
                 f.write_all_at(&b, 0)?;
                 f.sync_all()?;
                 sync_dir(&stream_dir(dir))?;
