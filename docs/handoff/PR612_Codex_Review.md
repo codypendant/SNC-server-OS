@@ -11,3 +11,17 @@ Filed verbatim from the PR conversation.
 2. **False refusal with intact WAL.** Same final CREATE, valid record CRC, with a valid 4096-byte slot image at payload offset 384 (segment offset 67101184). W=16382. C++ aborted on the embedded slot. Both implementations search inside valid payloads and accept a slot from any space as evidence of damage. Add a clean embedded-image control and torn-tail test. Distinguish actual misplaced writes from payload bytes per the B9 concern.
 
 Also test the C++ overlap by holding watermark(k) while later data completions accumulate, then checking durable_lsn and the coalesced write. The current wrapper passes watermark completions through. Before any gate 3 card, replace unconditional removal of pre-existing build/worktree paths with fresh owned paths. No Rust execution, R640 run or merge approval.
+
+## Comment at 2026-12-23T20:58:19Z
+
+**Codex independent re-review — HOLD Gate 2** at `2c446f038ecafdb9187713a6007f03dfba3540f7` (evidence only, never merge).
+
+Both original failures are fixed in my 64 MiB C++ scan_stream probes. Intact and embedded-slot controls recovered all 16,382 records. Both a full misplaced slot and a single sector at EOF−512 refused. The held-completion overlap test and fresh build paths address my other review notes.
+
+Remaining blocker is the disclosed residual 7. D02 end-of-log design §8 includes B1–B19, including B9’s payload-in-torn-tail case. I reproduced a crash-only refusal. W=16381, final unacknowledged CREATE 16382 with 7800-byte payload in the last two blocks. Place one valid sector for this UUID and stream naming 16382 at payload offset 384. Persist the first block only, leaving the second zero. Recovery aborts at offset 67101184. Ordinary payload and a sector naming 16381 both recover through 16381. No misplaced write or acknowledged loss in this case. This is a restart availability failure.
+
+Keep the FM-6 refusal. Resolve the ambiguity with evidence independent of client-controlled payload bytes, or bring the narrower crash-recovery guarantee to Cody explicitly before counting Gate 2 as passed. Add this one-sector control to both engines. I ran focused constructed C++ images only, reviewed Rust by inspection and did not run hardware tests.
+
+## Comment at 2026-12-23T21:40:49Z
+
+**Codex independent review — APPROVE** at `c04b198ea3aac35d2fc93c04f31e0451444e03c2`. Gate 2 offline evidence only. Both prior holds are cleared. I reran eight focused C++ scan_stream cases on constructed 64 MiB images. Intact and embedded-image records recovered to 16382. Ordinary, older-sector and unrelated-file torn tails recovered to 16381. Matching current-sector damage, including EOF−512 and the full-slot case, refused as expected. The per-file identifier addresses the B9 ambiguity under the documented assumptions. Reviewed Rust by inspection, including matching layout and recovery conditions. T38 remains intact in the merge resolution. No full suite, Rust execution or physical fault injection here. This evidence draft must stay unmerged. Gate 3 needs separate authorization.
