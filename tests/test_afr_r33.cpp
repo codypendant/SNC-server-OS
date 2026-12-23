@@ -27,7 +27,10 @@
 //   T18: a WAL directory listing or segment read that fails (here EMFILE, a
 //      dangling segment) and a stream entry that is not a directory stop
 //      recovery instead of reading as empty; catch-up reports them as failed.
+#include <dirent.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -40,6 +43,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <random>
 #include <set>
 #include <string>
@@ -1514,6 +1518,7 @@ void t33_no_false_refusal() {
 // sync of that directory or a file in it is recorded by name, in order.
 std::string g_sync_dir;
 std::vector<std::string> g_syncs;
+std::mutex g_syncs_mu;  // shard and preparer threads sync WAL files beside the starting thread
 
 void record_sync(const char* kind, int fd) {
   if (g_sync_dir.empty()) return;
@@ -1521,6 +1526,7 @@ void record_sync(const char* kind, int fd) {
   const ssize_t n = ::readlink(("/proc/self/fd/" + std::to_string(fd)).c_str(), path, sizeof(path) - 1);
   if (n <= 0) return;
   const std::string p(path, static_cast<std::size_t>(n));
+  std::lock_guard<std::mutex> g(g_syncs_mu);
   if (p == g_sync_dir) g_syncs.push_back(std::string(kind) + " dir");
   if (p.rfind(g_sync_dir + "/", 0) == 0) g_syncs.push_back(std::string(kind) + " " + p.substr(g_sync_dir.size() + 1));
 }
@@ -1707,7 +1713,7 @@ void t36_refusals_and_init() {
   std::printf("T36: differing copies of one generation, a missing file, files cut short with valid slots and the interim one-copy layout refuse; a cut-short init reruns and syncs both files and the directory first\n");
 }
 
-// T37: once the node runs, a superblock file that is missing or has the wrong
+// T37: once the node runs, either superblock file missing or of the wrong
 // size is damage, as at start (design rule 3). The write stops the node and
 // leaves both files as found instead of re-creating the file.
 void t37_runtime_write_refuses_damaged_file() {
@@ -1719,36 +1725,169 @@ void t37_runtime_write_refuses_damaged_file() {
   }
   Superblock next = *read_superblock(dir);
   ++next.generation;
-  const std::string a = dir + "/superblock.a";
-  const std::string b = dir + "/superblock.b";
-  const std::vector<u8> a_keep = file_bytes(a);
-  const std::vector<u8> b_keep = file_bytes(b);
-  std::vector<u8> grown = b_keep;
-  grown.resize(kSbFileBytes + kBlock, 0);
-  for (const auto& damaged : {std::vector<u8>(b_keep.begin(), b_keep.begin() + kSbSpacing + kSbSlot), grown,
-                              std::vector<u8>()}) {
-    const bool missing = damaged.empty();
-    if (missing) {
-      CHECK_EQ(::unlink(b.c_str()), 0);
-    } else {
-      put_file(b, damaged);
+  for (const char* name : {"superblock.a", "superblock.b"}) {
+    const std::string p = dir + "/" + name;
+    const std::string other = dir + (name[11] == 'a' ? "/superblock.b" : "/superblock.a");
+    const std::vector<u8> keep = file_bytes(p);
+    const std::vector<u8> other_keep = file_bytes(other);
+    std::vector<u8> grown = keep;
+    grown.resize(kSbFileBytes + kBlock, 0);
+    for (const auto& damaged : {std::vector<u8>(keep.begin(), keep.begin() + kSbSpacing + kSbSlot), grown,
+                                std::vector<u8>()}) {
+      const bool missing = damaged.empty();
+      if (missing) {
+        CHECK_EQ(::unlink(p.c_str()), 0);
+      } else {
+        put_file(p, damaged);
+      }
+      auto [code, err] = in_child(dir, [&] { write_superblock(dir, next); });
+      if (code == 0) std::fprintf(stderr, "T37: write with a damaged %s exited 0\n", name);
+      CHECK_EQ(code, 128 + SIGABRT);
+      CHECK(err.find(std::string(name) + " is missing or has the wrong size") != std::string::npos);
+      CHECK(file_bytes(other) == other_keep);
+      if (missing) {
+        CHECK(::access(p.c_str(), F_OK) != 0);
+      } else {
+        CHECK(file_bytes(p) == damaged);
+      }
     }
-    auto [code, err] = in_child(dir, [&] { write_superblock(dir, next); });
-    if (code == 0) std::fprintf(stderr, "T37: write with a damaged superblock.b exited 0\n");
-    CHECK_EQ(code, 128 + SIGABRT);
-    CHECK(err.find("superblock.b is missing or has the wrong size") != std::string::npos);
-    CHECK(file_bytes(a) == a_keep);
-    if (missing) {
-      CHECK(::access(b.c_str(), F_OK) != 0);
-    } else {
-      CHECK(file_bytes(b) == damaged);
-    }
+    put_file(p, keep);
   }
-  put_file(b, b_keep);
   write_superblock(dir, next);
   CHECK_EQ(read_superblock(dir)->generation, next.generation);
   rm_rf(dir);
   std::printf("T37: a missing, short or long superblock file stops the runtime write, files untouched\n");
+}
+
+// T38: a seed makes the directory a space only after everything it fetched is
+// synced: checkpoint files, history and lease_authority first, then both
+// superblock files and the directory, then the first copy.
+// True once the child wrote its ready byte; false if it exited first or not
+// within 30 s, and then the child is killed and reaped.
+bool wait_ready(int fd, pid_t child) {
+  pollfd p{fd, POLLIN, 0};
+  char r;
+  if (::poll(&p, 1, 30000) == 1 && ::read(fd, &r, 1) == 1) return true;
+  ::kill(child, SIGKILL);
+  ::waitpid(child, nullptr, 0);
+  return false;
+}
+
+void t38_seed_order() {
+  {
+    int early[2];
+    CHECK(::pipe(early) == 0);
+    const pid_t gone = ::fork();
+    CHECK(gone >= 0);
+    if (gone == 0) std::_Exit(1);
+    ::close(early[1]);
+    CHECK(!wait_ready(early[0], gone));
+    ::close(early[0]);
+  }
+  const std::string pd = fresh_dir("t38p");
+  {
+    Engine eng(config(pd, true));
+    eng.start();
+    make_accounts(eng, 3);
+    eng.stop();
+  }
+  const u16 base = free_ports(20000, 30000, 2);
+  int ready[2];
+  CHECK(::pipe(ready) == 0);
+  std::fflush(stdout);
+  const pid_t primary = ::fork();
+  CHECK(primary >= 0);
+  if (primary == 0) {
+    ::close(ready[0]);
+    ::prctl(PR_SET_PDEATHSIG, SIGKILL);
+    Engine::Config c = config(pd, false);
+    c.replica_host = "127.0.0.1";
+    c.replica_port = base;
+    c.replica_sync = false;
+    c.seed_port = static_cast<u16>(base + 1);
+    Engine p(c);
+    p.start();
+    (void)!::write(ready[1], "r", 1);
+    for (;;) ::pause();
+  }
+  ::close(ready[1]);
+  const bool up = wait_ready(ready[0], primary);
+  ::close(ready[0]);
+  if (!up) std::fprintf(stderr, "T38: the primary exited or hung before it was ready\n");
+  CHECK(up);
+  const std::string sd = fresh_dir("t38s");
+  char real[4096];
+  CHECK(::realpath(sd.c_str(), real) != nullptr);
+  Engine::Config c = config(sd, false);
+  c.standby = true;
+  c.standby_host = "127.0.0.1";
+  c.init_uuid = space_of(pd);
+  c.replica_port = base;
+  c.seed_from = "127.0.0.1:" + std::to_string(base + 1);
+  g_sync_dir = real;
+  g_syncs.clear();
+  {
+    Engine s(c);
+    s.start();
+    s.stop();
+  }
+  g_sync_dir.clear();
+  ::kill(primary, SIGKILL);
+  CHECK_EQ(::waitpid(primary, nullptr, 0), primary);
+  const auto first = [&](const std::string& prefix) {
+    return std::find_if(g_syncs.begin(), g_syncs.end(), [&](const std::string& x) { return x.rfind(prefix, 0) == 0; }) -
+           g_syncs.begin();
+  };
+  const long n = static_cast<long>(g_syncs.size());
+  const auto at = [&](const std::string& x) {
+    return static_cast<long>(std::find(g_syncs.begin(), g_syncs.end(), x) - g_syncs.begin());
+  };
+  const long copy = std::min(first("fdatasync superblock."), n);
+  const long sb_first = std::min(first("fsync superblock.a"), first("fsync superblock.b"));
+  const long files = std::max(first("fsync superblock.a"), first("fsync superblock.b"));
+  const std::optional<Superblock> sb = read_superblock(sd);
+  CHECK(sb.has_value());
+  const std::string seq = ckpt_dir(sd, sb->active_ckpt).substr(sd.size() + 1);
+  std::vector<std::string> ckpt_files;
+  if (DIR* d = ::opendir((sd + "/" + seq).c_str())) {
+    while (dirent* e = ::readdir(d)) {
+      if (e->d_type == DT_REG) ckpt_files.push_back("fsync " + seq + "/" + e->d_name);
+    }
+    ::closedir(d);
+  }
+  const long seq_dir = at("fsync " + seq);
+  long parent = -1;
+  for (long i = seq_dir + 1; i < sb_first && i < n; ++i) {
+    if (g_syncs[i] == "fsync ckpt") parent = i;
+  }
+  // The seed's own writes: lease_authority is written again once the standby
+  // has verified it with a peer, after the superblock.
+  const auto before = [&](const std::string& prefix, long end) {
+    long at = -1;
+    for (long i = 0; i < std::min(end, n); ++i) {
+      if (g_syncs[i].rfind(prefix, 0) == 0) at = i;
+    }
+    return at;
+  };
+  const long hist = before("fsync history", sb_first), auth = before("fsync lease_authority", sb_first);
+  long data_dir = -1;
+  for (long i = std::max(hist, auth) + 1; i < sb_first && i < n; ++i) {
+    if (g_syncs[i] == "fsync dir") data_dir = i;
+  }
+  bool ok = copy < n && files < copy && !ckpt_files.empty() && seq_dir < n && parent >= 0 &&
+            hist >= 0 && auth >= 0 && data_dir >= 0 &&
+            std::find(g_syncs.begin() + files, g_syncs.begin() + copy, "fsync dir") != g_syncs.begin() + copy;
+  for (const std::string& f : ckpt_files) ok = ok && at(f) < seq_dir;
+  if (!ok) {
+    for (const std::string& f : ckpt_files) std::fprintf(stderr, "  expected: %s\n", f.c_str());
+    for (const std::string& x : g_syncs) std::fprintf(stderr, "  %s\n", x.c_str());
+  }
+  CHECK(ok);
+  bool all = false;
+  CHECK(read_superblock(sd, &all).has_value() && all);
+  rm_rf(sd);
+  rm_rf(pd);
+  std::printf("T38: a seed syncs each checkpoint file, then its directory and ckpt/, history and lease_authority, the data directory, both superblock files and the directory, before the first copy\n");
 }
 
 int main() {
@@ -1792,6 +1931,7 @@ int main() {
   t35_one_copy_restored_first();
   t36_refusals_and_init();
   t37_runtime_write_refuses_damaged_file();
+  t38_seed_order();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }

@@ -262,29 +262,33 @@ mod tests {
     #[test]
     fn a_write_refuses_a_file_missing_or_of_the_wrong_size() {
         let (dir, mut sb) = space();
-        let a = dir.path().join(FILES[0]);
-        let p = dir.path().join(FILES[1]);
-        let a_keep = fs::read(&a).unwrap();
-        let keep = fs::read(&p).unwrap();
-        let mut grown = keep.clone();
-        grown.resize(FILE_BYTES as usize + BLOCK, 0);
-        for damaged in [keep[..SPACING as usize + SLOT].to_vec(), grown, Vec::new()] {
-            if damaged.is_empty() {
-                fs::remove_file(&p).unwrap();
-            } else {
-                fs::write(&p, &damaged).unwrap();
+        for (name, other) in [(FILES[0], FILES[1]), (FILES[1], FILES[0])] {
+            let p = dir.path().join(name);
+            let o = dir.path().join(other);
+            let keep = fs::read(&p).unwrap();
+            let other_keep = fs::read(&o).unwrap();
+            let mut grown = keep.clone();
+            grown.resize(FILE_BYTES as usize + BLOCK, 0);
+            for damaged in [keep[..SPACING as usize + SLOT].to_vec(), grown, Vec::new()] {
+                if damaged.is_empty() {
+                    fs::remove_file(&p).unwrap();
+                } else {
+                    fs::write(&p, &damaged).unwrap();
+                }
+                let g = sb.generation;
+                let err = write(dir.path(), &mut sb).expect_err("a damaged file was re-created");
+                assert!(err.to_string().contains(&format!("{name} is missing or has the wrong size")), "{err}");
+                assert_eq!(sb.generation, g);
+                assert_eq!(fs::read(&o).unwrap(), other_keep);
+                if damaged.is_empty() {
+                    assert!(!p.exists());
+                } else {
+                    assert_eq!(fs::read(&p).unwrap(), damaged);
+                }
             }
-            let g = sb.generation;
-            let err = write(dir.path(), &mut sb).expect_err("a damaged file was re-created");
-            assert!(err.to_string().contains("superblock.b is missing or has the wrong size"), "{err}");
-            assert_eq!(sb.generation, g);
-            assert_eq!(fs::read(&a).unwrap(), a_keep);
-            if damaged.is_empty() {
-                assert!(!p.exists());
-            } else {
-                assert_eq!(fs::read(&p).unwrap(), damaged);
-            }
+            fs::write(&p, &keep).unwrap();
         }
+        write(dir.path(), &mut sb).unwrap();
     }
 
     #[test]
