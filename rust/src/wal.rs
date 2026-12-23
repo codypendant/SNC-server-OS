@@ -161,6 +161,62 @@ pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
     Ok(v)
 }
 
+/// The K2 watermark (docs/AFR_001_D02_CRASH_DESIGN.md section 4): two 4 KiB slots alternating by
+/// generation, each naming the stream's acknowledged end. Same layout as C++ WatermarkSlot.
+const WM_MAGIC: &[u8; 8] = b"SNCWMRK1";
+
+fn watermark_path(dir: &Path) -> PathBuf {
+    stream_dir(dir).join("watermark")
+}
+
+fn encode_watermark(slot: &mut [u8], uuid: &[u8; 16], generation: u64, lsn: u64) {
+    let slot = &mut slot[..BLOCK];
+    slot.fill(0);
+    slot[..8].copy_from_slice(WM_MAGIC);
+    slot[8..10].copy_from_slice(&FORMAT.to_le_bytes());
+    slot[16..24].copy_from_slice(&generation.to_le_bytes());
+    slot[24..40].copy_from_slice(uuid);
+    slot[40..48].copy_from_slice(&lsn.to_le_bytes());
+    let crc = crc32c(slot);
+    slot[12..16].copy_from_slice(&crc.to_le_bytes());
+}
+
+/// (generation, LSN, space, stream) of a valid slot of any stream or space.
+fn watermark_slot(b: &[u8]) -> Option<(u64, u64, [u8; 16], u16)> {
+    let b = b.get(..BLOCK)?;
+    if &b[..8] != WM_MAGIC || u16_at(b, 8) != FORMAT {
+        return None;
+    }
+    let mut c = b.to_vec();
+    c[12..16].fill(0);
+    (crc32c(&c) == u32_at(b, 12))
+        .then(|| (le64(&b[16..]), le64(&b[40..]), b[24..40].try_into().unwrap(), u16_at(b, 10)))
+}
+
+pub enum Watermark {
+    Missing,
+    Damaged,
+    /// (LSN, generation) of the newest valid slot.
+    At(u64, u64),
+}
+
+pub fn read_watermark(dir: &Path, uuid: &[u8; 16]) -> io::Result<Watermark> {
+    let b = match fs::read(watermark_path(dir)) {
+        Ok(b) => b,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Watermark::Missing),
+        Err(e) => return Err(e),
+    };
+    if b.len() != 2 * BLOCK {
+        return Ok(Watermark::Damaged);
+    }
+    let best = b
+        .chunks(BLOCK)
+        .filter_map(watermark_slot)
+        .filter(|&(_, _, u, stream)| &u == uuid && stream == 0)
+        .max_by_key(|&(g, ..)| g);
+    Ok(best.map_or(Watermark::Damaged, |(g, l, ..)| Watermark::At(l, g)))
+}
+
 /// What recovery read may still be only in the page cache after a process crash: it becomes
 /// durable here before it counts as acknowledged state. A failure stops the process (C7).
 pub fn sync_segments(dir: &Path) {
@@ -239,6 +295,9 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
                 path.display()
             ));
         }
+        if let Some(at) = (BLOCK..buf.len()).step_by(512).find(|&at| watermark_slot(&buf[at..]).is_some()) {
+            return corrupt(format!("{}: a WAL watermark slot at offset {at}", path.display()));
+        }
         if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH) {
             return corrupt(format!(
                 "{}: valid record at offset {at} after the log ended at {end} (LSN {expected})",
@@ -248,6 +307,20 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
         if buf[end..].iter().any(|&b| b != 0) {
             torn_tails += 1;
         }
+    }
+    let wpath = watermark_path(dir);
+    match read_watermark(dir, uuid).map_err(context(&format!("reading {}", wpath.display())))? {
+        Watermark::Missing if !segs.is_empty() => {
+            return corrupt(format!("{}: WAL watermark missing", wpath.display()));
+        }
+        Watermark::Damaged => return corrupt(format!("{}: damaged WAL watermark", wpath.display())),
+        Watermark::At(w, _) if w >= expected => {
+            return corrupt(format!(
+                "{}: acknowledged WAL records missing from LSN {expected} (watermark {w})",
+                stream_dir(dir).display()
+            ));
+        }
+        _ => {}
     }
     Ok(ScanEnd { next_lsn: expected, torn_tails })
 }
@@ -313,6 +386,8 @@ pub struct Writer {
     first_lsn: u64,
     next_lsn: u64,
     durable_lsn: u64,
+    wm: File,
+    wm_gen: u64,
 }
 
 impl Writer {
@@ -322,8 +397,24 @@ impl Writer {
         let raw = vec![0u8; MAX_FLUSH + 2 * BLOCK];
         let start = raw.as_ptr().align_offset(BLOCK);
         assert!(start < BLOCK);
+        let end = next_lsn - 1;
+        let (wm_gen, w) = match read_watermark(dir, &uuid)? {
+            Watermark::Damaged => return Err(io::Error::other("damaged WAL watermark")),
+            Watermark::At(w, _) if w > end => return Err(io::Error::other(format!("WAL watermark {w} above {end}"))),
+            Watermark::At(w, g) => (g, w),
+            Watermark::Missing => {
+                let mut b = vec![0u8; 2 * BLOCK];
+                encode_watermark(&mut b, &uuid, 2, end);
+                encode_watermark(&mut b[BLOCK..], &uuid, 1, end);
+                let f = OpenOptions::new().write(true).create_new(true).open(watermark_path(dir))?;
+                f.write_all_at(&b, 0)?;
+                f.sync_all()?;
+                sync_dir(&stream_dir(dir))?;
+                (2, end)
+            }
+        };
         let (file, direct, nonce) = new_segment(dir, &uuid, next_lsn, segment_bytes)?;
-        Ok(Writer {
+        let mut writer = Writer {
             dir: dir.to_owned(),
             uuid,
             segment_bytes,
@@ -336,8 +427,23 @@ impl Writer {
             len: 0,
             first_lsn: next_lsn,
             next_lsn,
-            durable_lsn: next_lsn - 1,
-        })
+            durable_lsn: end,
+            wm: OpenOptions::new().write(true).open(watermark_path(dir))?,
+            wm_gen,
+        };
+        if w != end {
+            writer.write_watermark(end)?;
+        }
+        Ok(writer)
+    }
+
+    fn write_watermark(&mut self, lsn: u64) -> io::Result<()> {
+        let mut slot = vec![0u8; BLOCK];
+        encode_watermark(&mut slot, &self.uuid, self.wm_gen + 1, lsn);
+        self.wm.write_all_at(&slot, ((self.wm_gen + 1) % 2) * BLOCK as u64)?;
+        self.wm.sync_data()?;
+        self.wm_gen += 1;
+        Ok(())
     }
 
     pub fn durable_lsn(&self) -> u64 {
@@ -403,6 +509,9 @@ impl Writer {
         }
         self.seg_off += padded as u64;
         self.len = 0;
+        if let Err(e) = self.write_watermark(self.next_lsn - 1) {
+            fatal("WAL watermark write", e);
+        }
         self.durable_lsn = self.next_lsn - 1;
     }
 }

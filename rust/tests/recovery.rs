@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{Rng, seed};
+use common::{Rng, crc32c, seed, set_watermark};
 use snc_core::account::*;
 use snc_core::testdir::TestDir;
 use snc_core::wal::{self, BLOCK, MAX_FLUSH, Record};
@@ -75,6 +75,7 @@ fn a_torn_last_flush_recovers_a_prefix_and_never_refuses() {
     let mut counts = vec![0usize];
     for snap in &snaps {
         fs::write(&seg, snap).unwrap();
+        set_watermark(d.path(), 0);
         counts.push(records(d.path()).len());
     }
     let mut trials = 0;
@@ -96,6 +97,7 @@ fn a_torn_last_flush_recovers_a_prefix_and_never_refuses() {
                 img[b * BLOCK..][..cut].copy_from_slice(&new[b * BLOCK..][..cut]);
             }
             fs::write(&seg, &img).unwrap();
+            set_watermark(d.path(), counts[k] as u64);
             let (got, end, _) = recover(d.path()).unwrap_or_else(|e| panic!("commit {k}: refused a torn tail: {e:?}"));
             let n = (end.next_lsn - 1) as usize;
             assert!(counts[k] <= n && n <= counts[k + 1], "commit {k}: recovered {n} records, acked {}", counts[k]);
@@ -148,9 +150,9 @@ fn frame_before(b: &[u8], before: usize) -> usize {
 }
 
 /// Damage inside an earlier flush of the window is refused: a later flush's frames show its
-/// records were acknowledged (AFR-D-02). UNRESOLVED, the stated residual (design 5.3, U-a):
-/// damage inside the newest flush leaves no later frame, so one copy reads it as a torn tail and
-/// an acknowledged write there is lost silently. This pins that behaviour.
+/// records were acknowledged (AFR-D-02). Damage inside the newest flush leaves no later frame
+/// (U-a), but the K2 watermark names it, so it refuses too; with the watermark below that flush
+/// (it never completed) the same bytes are a torn tail.
 #[test]
 fn damage_inside_the_last_flush_window_reads_as_a_torn_tail() {
     let d = TestDir::new("window");
@@ -167,19 +169,10 @@ fn damage_inside_the_last_flush_window_reads_as_a_torn_tail() {
     let mut bad = img.clone();
     bad[opening + 72 + 9] ^= 1;
     fs::write(last_segment(d.path()), &bad).unwrap();
+    assert!(refuses(d.path()), "damage in the newest acknowledged flush (U-a)");
+    set_watermark(d.path(), u64::from_le_bytes(img[opening + 8..opening + 16].try_into().unwrap()) - 1);
     let (_, end, _) = recover(d.path()).unwrap();
     assert!(end.next_lsn < full);
-}
-
-fn crc32c(b: &[u8]) -> u32 {
-    let mut c = !0u32;
-    for &x in b {
-        c ^= x as u32;
-        for _ in 0..8 {
-            c = if c & 1 != 0 { (c >> 1) ^ 0x82f6_3b78 } else { c >> 1 };
-        }
-    }
-    !c
 }
 
 /// Sets bytes of the segment header and reseals its CRC.
@@ -204,6 +197,7 @@ fn frames_of_another_nonce_are_ignored() {
     let other = u64::from_le_bytes(bad[16..24].try_into().unwrap()) ^ 1;
     reseal_header(&mut bad, 16, &other.to_le_bytes());
     fs::write(last_segment(d.path()), &bad).unwrap();
+    set_watermark(d.path(), 0);
     assert!(recover(d.path()).is_ok());
 }
 
@@ -326,5 +320,7 @@ fn an_opening_frame_the_walk_stepped_over_still_refuses() {
     let mut torn = img.clone();
     torn[newest + 72 + 9] ^= 1;
     fs::write(last_segment(d.path()), &torn).unwrap();
+    assert!(refuses(d.path()), "acknowledged, by the watermark");
+    set_watermark(d.path(), u64::from_le_bytes(img[newest + 8..newest + 16].try_into().unwrap()) - 1);
     assert!(recover(d.path()).is_ok());
 }
