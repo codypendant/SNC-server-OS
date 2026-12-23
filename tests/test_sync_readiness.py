@@ -38,11 +38,14 @@ node 1 and catches up.
   s10b_one_witness_lost  the same with one witness killed: a majority could
                     promote, NOT READY stops it.
 
-  c0_setup_invalid  no processes: when node 1 is not promoted, SETUP-INVALID (node 0 ran without its
-                    standby before the kill, cause not claimed) needs a degraded term-0 record newer than the READY
-                    read on a majority and node 0's witness lines after its READY only the degrade grant;
-                    stale, equal, minority, missing, promoted or conflicting reads, a grant with no READY line,
-                    a recorded NOT READY and a standby no longer running stay FAIL.
+  g1_grant_at_kill  node 1 stalled right after READY until node 0's grant
+                    is chosen: the kill waits for READY again, then node 1
+                    is promoted, exact.
+
+The kill is a SIGSTOP first: a standby stall can make node 0 ask for a
+grant just before it, chosen only after the READY read. Then no promotion
+is right; node 0 is resumed, must show only the grant, and is killed once
+READY again (at most SETUP_TRIES times, then SETUP-INVALID).
 
 Test 8 (two failovers with a reseed, exact) is test_baseline_retry.py
 q5_kill_kill / q5_kill_stop / q5_catchup_race(_late); test 9 (migration,
@@ -98,22 +101,7 @@ def witness_states(pr):
 
 
 GRANTED = "witness: granted, continuing without the standby"
-
-
-def degraded_before_kill(ready, states, node0, standby_alive=True):
-    """A term-0 record newer than READY with node 0 primary and degraded, held by a majority, no witness
-    reporting a different record of the same or a later version (after READY only node 0's own DEGRADE or NOT READY
-    writes one, so it sent it before it was killed); node 0's witness lines from its first READY on only the degrade
-    grant (a NOT READY it recorded is a product claim); the standby still running. The grant means the standby
-    stopped acknowledging: a stalled runner and a replication defect look the same here, so no cause is claimed.
-    Else None."""
-    newer = [st for st in states if st and st[0] > ready[0] and st[1:] == (0, 0, True)]
-    st = next((st for st in newer if states.count(st) * 2 > len(states)), None)
-    if not st or not standby_alive or any(o and o != st and o[0] >= st[0] for o in states):
-        return None
-    synced = next((i for i, l in enumerate(node0) if "standby back in sync" in l), None)
-    lines = [l for l in node0[synced + 1:] if l.startswith("witness: ")] if synced is not None else []
-    return st if lines and all(l == GRANTED for l in lines) else None
+SETUP_TRIES = 3
 
 
 class Bench:
@@ -173,12 +161,15 @@ def role(pr, k):
     return th.fields(r).get("role")
 
 
-def wait_state(pr, primary, timeout, degraded=None):
+def wait_state(pr, primary, timeout, degraded=None, newer_alone=None):
     """The chosen state once node `primary` is primary there (and answers as
-    one), with `degraded` if given; None on timeout."""
+    one), with `degraded` if given; or, given a READY state, once a NOT READY
+    at its term and primary is chosen after it; None on timeout."""
     t_end = time.time() + timeout
     while time.time() < t_end:
         st = pr.state()
+        if newer_alone and st and st[0] > newer_alone[0] and st[1:] == newer_alone[1:3] + (True,):
+            return st
         if st and st[2] == primary and (degraded is None or st[3] == degraded):
             if role(pr, primary) in ("p", "n"):
                 return st
@@ -200,25 +191,53 @@ def no_promotion(pr, k, seconds):
     return True, seen
 
 
-def first_failover(pr, res, rejoin_delay=0.0, before_rejoin=None):
+def since_ready(node, v, timeout=30):
+    """Node 0's witness lines between its READY before NOT READY v and its
+    first READY after it; None if no such READY in time."""
+    t_end = time.time() + timeout
+    while time.time() < t_end:
+        said = [l for l in list(node.lines) if l.startswith("witness: ")]
+        syncs = [(i, int(m[1])) for i, l in enumerate(said) if (m := re.search(r"back in sync \(READY after v=(\d+)", l))]
+        later = [i for i, after in syncs if after >= v]
+        if later:
+            prev = max((i for i, _ in syncs if i < later[0]), default=-1)
+            return said[prev + 1:later[0]]
+        time.sleep(0.05)
+    return None
+
+
+def first_failover(pr, res, rejoin_delay=0.0, before_rejoin=None, at_ready=None):
     """READY at term 0; node 0 killed; node 1 promoted to term 1 NOT READY;
     before_rejoin(), if given; after rejoin_delay node 0 restarts with
-    --rejoin (not waited for)."""
-    ready = pr.wait_ready(30, term=0)
-    assert ready, f"never READY at term 0: {pr.state()}"
+    --rejoin (not waited for). at_ready(), if given, runs once between the
+    READY read and the kill."""
+    for _ in range(SETUP_TRIES):
+        ready = pr.wait_ready(30, term=0)
+        assert ready, f"never READY at term 0: {pr.state()}"
+        if at_ready:
+            at_ready()
+            at_ready = None
+        # Stopped, not killed: a NOT READY node 0 asked for before this can
+        # still be chosen after the READY read, and only a live node 0 can
+        # then say why (a standby stall past --replica-timeout-ms: a grant).
+        pr.nodes[0].signal(signal.SIGSTOP)
+        st = wait_state(pr, 1, 20, newer_alone=ready)
+        if st and st[2] == 1:
+            break
+        if not st:
+            pr.nodes[0].signal(signal.SIGCONT)
+            raise AssertionError(f"node 1 not promoted: READY {ready}, now {witness_states(pr)}, "
+                                 f"node 0 {pr.nodes[0].lines[-4:]}, node 1 {pr.nodes[1].lines[-4:]}")
+        pr.nodes[0].signal(signal.SIGCONT)
+        said = since_ready(pr.nodes[0], st[0])
+        if not said or any(l != GRANTED for l in said):
+            raise AssertionError(f"NOT READY at term 0 after READY {ready} ({st}), node 0 between its READYs: {said}")
+        res.setdefault("grants_at_kill", []).append(st)
+    else:
+        raise SetupInvalid(f"node 0 granted running without its standby at each of {SETUP_TRIES} kills: "
+                           f"{res['grants_at_kill']}")
     pr.nodes[0].signal(signal.SIGKILL)
     pr.nodes[0].p.wait(timeout=30)
-    st = wait_state(pr, 1, 20)
-    if not st:
-        states, node0 = witness_states(pr), list(pr.nodes[0].lines)
-        said = [l for l in node0 if l.startswith("witness: ")][-4:]
-        # A standby stall can degrade the primary between the READY read and the kill; it is then right not to promote.
-        if degraded_before_kill(ready, states, node0, pr.nodes[1].p.poll() is None):
-            raise SetupInvalid(f"not a READY pair at the kill: node 0 was granted running without its standby after "
-                               f"READY {ready} (cause not shown: stalled runner or replication defect); now {states}, "
-                               f"node 0 {said}, node 1 {pr.nodes[1].lines[-4:]}")
-        raise AssertionError(f"node 1 not promoted: READY {ready}, now {states}, node 0 {said}, "
-                             f"node 1 {pr.nodes[1].lines[-4:]}")
     res["promoted_state"] = st
     # A promotion records NOT READY for the new term.
     res["promotion_not_ready"] = st[1] == 1 and st[3] is True
@@ -509,32 +528,30 @@ def s6_writes_catchup(pr):
     return res
 
 
-def c0_setup_invalid():
-    """SETUP-INVALID only on a degraded term-0 record newer than READY held by a majority, with node 0's witness
-    lines after its READY only the degrade grant."""
-    ready, d, r = (3, 0, 0, False), (4, 0, 0, True), (3, 0, 0, False)
-    up = "witness: standby back in sync (READY after v=2)"
-    stall = [up, GRANTED]
-    cases = {"stale": ([(2, 0, 0, True)] * 3, stall), "equal": ([(3, 0, 0, True)] * 3, stall),
-             "one answer": ([d, None, None], stall), "minority": ([d, r, r], stall),
-             "promoted": ([(4, 1, 1, True)] * 3, stall), "unavailable": ([None] * 3, stall),
-             "not ready": ([d] * 3, [up, "witness: recorded NOT READY (the standby lost acknowledged records) at v=3"]),
-             "grant then not ready": ([d] * 3, stall + ["witness: recorded NOT READY (a seed is asked for) at v=3"]),
-             "no line": ([d] * 3, [up]), "grant without sync": ([d] * 3, [GRANTED]),
-             "newer promotion seen": ([d, d, (5, 1, 1, True)], stall),
-             "same version differs": ([d, d, (4, 0, 1, True)], stall),
-             "regressed between READYs": ([(6, 0, 0, True)] * 3, [up, "witness: recorded NOT READY (the standby lost "
-                                          "acknowledged records) at v=4", "witness: standby back in sync (READY after "
-                                          "v=4)", GRANTED])}
-    res = {k: degraded_before_kill(ready, *v) for k, v in cases.items()}
-    res["standby dead"] = degraded_before_kill(ready, [d] * 3, stall, False)
-    res["stall"] = degraded_before_kill(ready, [d, d, None], stall)
-    res["pass"] = res.pop("stall") == d and not any(res.values())
+def g1_grant_at_kill(pr):
+    """Node 1 stalled right after READY until node 0's grant to run without it
+    is chosen; node 0 stopped before it can be READY again: no promotion, so
+    first_failover resumes node 0, sees the grant, and kills it once READY."""
+    res = {}
+    b = Bench(pr, 20)
+    time.sleep(2)
+
+    def stall():
+        ready = pr.state()
+        pr.nodes[1].signal(signal.SIGSTOP)
+        res["stalled_to"] = wait_state(pr, 1, 20, newer_alone=ready)
+        pr.nodes[0].signal(signal.SIGSTOP)
+        pr.nodes[1].signal(signal.SIGCONT)
+
+    first_failover(pr, res, at_ready=stall)
+    res["bench"] = b.wait(60)
+    res["pass"] = (bool(res["stalled_to"]) and bool(res.get("grants_at_kill")) and
+                   res["promotion_not_ready"] and exact(res["bench"]))
     return res
 
 
 SCEN = {
-    "c0_setup_invalid": c0_setup_invalid,
+    "g1_grant_at_kill": lambda: run("g1_grant_at_kill", g1_grant_at_kill),
     # Checkpoints every second, so the seed is a large checkpoint (not the
     # empty first one) and still in flight when node 1 dies.
     # Under TSan, node 1's two shards share one CPU with a checkpoint that
