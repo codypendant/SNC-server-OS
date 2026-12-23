@@ -28,12 +28,14 @@ $SNC_SERVER_ARGS: more snc_server arguments, split on spaces (its lease source).
 """
 import json
 import os
-import random
 import socket
 import struct
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../tests"))
+from ports import free_ports  # noqa: E402
 
 GET_BALANCE, EXEC, OK, NOT_FOUND, OVERLOADED = 1006, 1, 0, 1, 9
 
@@ -128,18 +130,43 @@ def wait_port(port, proc, timeout=60):
     return False
 
 
+def listening(pid):
+    """The TCP ports pid itself listens on (/proc/net/tcp)."""
+    socks = set()
+    for fd in os.listdir(f"/proc/{pid}/fd"):
+        try:
+            socks.add(os.readlink(f"/proc/{pid}/fd/{fd}"))
+        except OSError:
+            pass
+    with open("/proc/net/tcp") as f:
+        return {int(r[1].split(":")[1], 16) for r in (line.split() for line in f)
+                if r[3] == "0A" and f"socket:[{r[9]}]" in socks}
+
+
+def spawn(args, ports, name):
+    """args with the ports its own process must listen on; exit 2 if it does not."""
+    log_path = os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log")
+    proc = subprocess.Popen(args, stdout=open(log_path, "a"), stderr=subprocess.STDOUT)
+    end = time.time() + 60
+    while time.time() < end and proc.poll() is None:
+        try:
+            if set(ports) <= listening(proc.pid):
+                return proc
+        except OSError:
+            pass
+        time.sleep(0.05)
+    proc.kill()
+    proc.wait()
+    print(f"{name} did not start on {sorted(ports)}:\n" + "".join(open(log_path).readlines()[-20:]), file=sys.stderr)
+    sys.exit(2)
+
+
 def server(build, shards, objects, *extra):
-    port = random.randrange(20000, 32000, 16)
-    log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
-    proc = subprocess.Popen([f"{build}/snc_server", "--shards", shards, "--port", str(port), "--objects", objects,
-                             "--admin-port", str(port + 15), "--data-dir", os.path.join(os.environ["DLW_MNT"], "data"),
-                             *extra,
-                             *os.environ.get("SNC_SERVER_ARGS", "").split()], stdout=log,
-                            stderr=log)
-    if not all(wait_port(port + i, proc) for i in range(int(shards))):
-        proc.kill()
-        print("snc_server did not start", file=sys.stderr)
-        sys.exit(2)
+    port = free_ports(1, span=16)[0]
+    ports = [*range(port, port + int(shards)), port + 15]
+    proc = spawn([f"{build}/snc_server", "--shards", shards, "--port", str(port), "--objects", objects,
+                  "--admin-port", str(port + 15), "--data-dir", os.path.join(os.environ["DLW_MNT"], "data"), *extra,
+                  *os.environ.get("SNC_SERVER_ARGS", "").split()], ports, "snc_server")
     return proc, port
 
 
@@ -237,7 +264,6 @@ def check(build, acks, shards, objects, start):
 
     def serve():
         proc, port = server(build, shards, objects)
-        wait_port(port + 15, proc)
         block.append(lease_block(port + 15))
 
         def stop():

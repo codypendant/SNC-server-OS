@@ -6,24 +6,17 @@ Usage: rs.py load SERVER NET_BENCH ACKS NET_BENCH_ARG...
        rs.py check SERVER ACKS START_BALANCE
 """
 import os
-import random
 import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../bench/durability"))
-from snc import check_with, read_all, wait_port  # noqa: E402
+from snc import check_with, free_ports, read_all, spawn  # noqa: E402
 
 
 def server(binary):
-    port = random.randrange(20000, 32000, 16)
-    log = open(os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log"), "a")
-    proc = subprocess.Popen([binary, "--port", str(port), "--data-dir", os.path.join(os.environ["DLW_MNT"], "data")],
-                            stdout=log, stderr=log)
-    if not wait_port(port, proc):
-        proc.kill()
-        print("snc_rs_server did not start", file=sys.stderr)
-        sys.exit(2)
-    return proc, port
+    port = free_ports(1)[0]
+    return spawn([binary, "--port", str(port), "--data-dir", os.path.join(os.environ["DLW_MNT"], "data")], [port],
+                 "snc_rs_server"), port
 
 
 def stop(proc):
