@@ -1838,13 +1838,6 @@ void t38_seed_order() {
     return std::find_if(g_syncs.begin(), g_syncs.end(), [&](const std::string& x) { return x.rfind(prefix, 0) == 0; }) -
            g_syncs.begin();
   };
-  const auto last = [&](const std::string& prefix) {
-    long at = -1;
-    for (long i = 0; i < static_cast<long>(g_syncs.size()); ++i) {
-      if (g_syncs[i].rfind(prefix, 0) == 0) at = i;
-    }
-    return at;
-  };
   const long n = static_cast<long>(g_syncs.size());
   const auto at = [&](const std::string& x) {
     return static_cast<long>(std::find(g_syncs.begin(), g_syncs.end(), x) - g_syncs.begin());
@@ -1867,7 +1860,16 @@ void t38_seed_order() {
   for (long i = seq_dir + 1; i < sb_first && i < n; ++i) {
     if (g_syncs[i] == "fsync ckpt") parent = i;
   }
-  const long hist = last("fsync history"), auth = last("fsync lease_authority");
+  // The seed's own writes: lease_authority is written again once the standby
+  // has verified it with a peer, after the superblock.
+  const auto before = [&](const std::string& prefix, long end) {
+    long at = -1;
+    for (long i = 0; i < std::min(end, n); ++i) {
+      if (g_syncs[i].rfind(prefix, 0) == 0) at = i;
+    }
+    return at;
+  };
+  const long hist = before("fsync history", sb_first), auth = before("fsync lease_authority", sb_first);
   long data_dir = -1;
   for (long i = std::max(hist, auth) + 1; i < sb_first && i < n; ++i) {
     if (g_syncs[i] == "fsync dir") data_dir = i;
