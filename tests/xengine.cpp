@@ -44,11 +44,11 @@ int read_dir(const std::string& dir) {
   for (u8 b : uuid) std::printf("%02x", b);
   std::printf("\n");
   scan_stream(dir, 0, 1, uuid, [](const WalRecord& r, const u8* payload) {
-    i64 balance = 0;
-    std::memcpy(&balance, payload, sizeof(balance));
-    std::printf("rec %llu %u %u %llu %llu %llu %lld\n", (unsigned long long)r.lsn, unsigned(r.rec_type), r.type_id,
+    std::printf("rec %llu %u %u %llu %llu %llu %u ", (unsigned long long)r.lsn, unsigned(r.rec_type), r.type_id,
                 (unsigned long long)r.id.hi, (unsigned long long)r.id.lo, (unsigned long long)r.version,
-                (long long)balance);
+                unsigned(r.schema_ver));
+    for (u32 i = 0; i < r.payload_len; ++i) std::printf("%02x", payload[i]);
+    std::printf("\n");
   });
   return 0;
 }
