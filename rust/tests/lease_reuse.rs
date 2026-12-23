@@ -3,7 +3,7 @@
 //! saw is ever minted again.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use snc_core::account::*;
 use snc_core::testdir::TestDir;
@@ -29,12 +29,18 @@ fn good_create(s: &mut Shard) -> ObjectId {
     r.id
 }
 
-fn generation(p: &Path) -> u64 {
-    fs::read(p).map(|b| u64::from_le_bytes(b[16..24].try_into().unwrap())).unwrap_or(0)
-}
+const SPACING: usize = 8192 + (4 << 20);
 
-fn newest_copy(dir: &Path) -> PathBuf {
-    ["superblock.a", "superblock.b"].map(|n| dir.join(n)).into_iter().max_by_key(|p| generation(p)).unwrap()
+/// Damages both copies of the newest generation (slot g mod 2 of each file): the generation is lost.
+fn damage_newest(dir: &Path) {
+    let slot_gen = |b: &[u8], k: usize| u64::from_le_bytes(b[k * SPACING + 16..k * SPACING + 24].try_into().unwrap());
+    let a = fs::read(dir.join("superblock.a")).unwrap();
+    let k = if slot_gen(&a, 0) > slot_gen(&a, 1) { 0 } else { 1 };
+    for n in ["superblock.a", "superblock.b"] {
+        let mut b = fs::read(dir.join(n)).unwrap();
+        b[k * SPACING + 41] ^= 1;
+        fs::write(dir.join(n), b).unwrap();
+    }
 }
 
 #[test]
@@ -65,10 +71,7 @@ fn no_answered_id_is_minted_again_after_the_newest_superblock_is_damaged() {
     refused_create(&mut s);
     let x = good_create(&mut s);
     drop(s);
-    let newest = newest_copy(d.path());
-    let mut b = fs::read(&newest).unwrap();
-    b[41] ^= 1;
-    fs::write(&newest, b).unwrap();
+    damage_newest(d.path());
     let mut s = open(&d);
     let y = good_create(&mut s);
     assert_ne!(y, x, "ObjectID {x} was minted again for a new object");
@@ -84,10 +87,11 @@ fn no_answered_id_is_minted_again_after_a_lost_superblock_write() {
     refused_create(&mut s);
     let x = good_create(&mut s);
     drop(s);
-    // The device acknowledged the reservation's write and lost it: that copy holds its old bytes again.
-    let newest = newest_copy(d.path());
-    let (_, old) = before.iter().find(|(p, _)| *p == newest).unwrap();
-    fs::write(&newest, old).unwrap();
+    // The device acknowledged the reservation's write to both files and lost both: they hold their
+    // old bytes again.
+    for (p, old) in &before {
+        fs::write(p, old).unwrap();
+    }
     let mut s = open(&d);
     let y = good_create(&mut s);
     assert_ne!(y, x, "ObjectID {x} was minted again for a new object");

@@ -1,5 +1,7 @@
-//! The superblock (spec section 12; C++ `Superblock`): two 4 KiB copies written alternately; the
-//! valid copy with the highest generation wins, and the active copy is never overwritten (C6).
+//! The superblock (spec section 12; docs/AFR_001_D02_CRASH_DESIGN.md section 2): superblock.a and
+//! superblock.b each hold two 8 KiB slots, at offsets 0 and SPACING. Generation g goes to slot
+//! g mod 2 of both files, so the slots holding g - 1 are never overwritten (C6); the spacing
+//! exceeds any single write, so one misdirected write touches at most one slot.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
@@ -8,9 +10,15 @@ use std::path::Path;
 
 use crate::crc32c::crc32c;
 use crate::id::le64;
-use crate::wal::{BLOCK, FORMAT, sync_dir};
+use crate::wal::{BLOCK, FORMAT, MAX_FLUSH, sync_dir};
 
 const MAGIC: &[u8; 8] = b"SNCSUPR1";
+const SLOT: usize = 8192;
+/// One slot plus the Linux default ceiling on one device command (4 MiB), as in C++.
+const SPACING: u64 = SLOT as u64 + (4 << 20);
+const FILE_BYTES: u64 = 2 * SPACING;
+const FILES: [&str; 2] = ["superblock.a", "superblock.b"];
+const _: () = assert!(SPACING >= (SLOT + MAX_FLUSH) as u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Superblock {
@@ -22,7 +30,7 @@ pub struct Superblock {
 
 impl Superblock {
     fn encode(&self) -> Vec<u8> {
-        let mut b = vec![0u8; BLOCK];
+        let mut b = vec![0u8; SLOT];
         b[..8].copy_from_slice(MAGIC);
         b[8..10].copy_from_slice(&FORMAT.to_le_bytes());
         b[16..24].copy_from_slice(&self.generation.to_le_bytes());
@@ -34,44 +42,112 @@ impl Superblock {
         b
     }
 
-    fn decode(mut b: Vec<u8>) -> Option<Superblock> {
-        if b.len() != BLOCK || &b[..8] != MAGIC || b[8..10] != FORMAT.to_le_bytes() {
-            return None;
+    /// A valid copy, or nothing; a valid copy of another format is an error (R-32).
+    fn decode(b: &[u8], name: &str) -> Result<Option<Superblock>, String> {
+        if b.len() < 56 || &b[..8] != MAGIC {
+            return Ok(None);
         }
-        let crc = u32::from_le_bytes(b[12..16].try_into().unwrap());
-        b[12..16].fill(0);
-        (crc32c(&b) == crc).then(|| Superblock {
+        let mut c = b.to_vec();
+        c[12..16].fill(0);
+        if crc32c(&c) != u32::from_le_bytes(b[12..16].try_into().unwrap()) {
+            return Ok(None);
+        }
+        let v = u16::from_le_bytes(b[8..10].try_into().unwrap());
+        if v != FORMAT {
+            return Err(format!("superblock copy {name} has format {v}; this build reads only {FORMAT}"));
+        }
+        Ok(Some(Superblock {
             generation: le64(&b[16..]),
             uuid: b[24..40].try_into().unwrap(),
             next_lease: le64(&b[40..]),
             active_ckpt: le64(&b[48..]),
-        })
+        }))
     }
 }
 
-fn copy_name(generation: u64) -> &'static str {
-    if generation % 2 == 1 { "superblock.b" } else { "superblock.a" }
+/// Every valid copy, [file][slot], with its bytes.
+type Slots = [[Option<(Superblock, Vec<u8>)>; 2]; 2];
+
+fn read_slots(dir: &Path) -> Result<(Slots, Option<&'static str>), String> {
+    let mut slots: Slots = Default::default();
+    let mut bad = None;
+    for (f, name) in FILES.iter().enumerate() {
+        let b = match fs::read(dir.join(name)) {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                bad = Some(*name);
+                continue;
+            }
+            Err(e) => return Err(format!("cannot read superblock copy {name}: {e}")),
+        };
+        if b.len() == BLOCK && Superblock::decode(&b, name)?.is_some() {
+            return Err(format!(
+                "superblock copy {name} has the one-copy layout of a format-2 build before the four-slot \
+                 superblock; this build reads only the four-slot layout"
+            ));
+        }
+        if b.len() as u64 != FILE_BYTES {
+            bad = Some(*name);
+        }
+        for (k, at) in [0, SPACING as usize].into_iter().enumerate() {
+            let Some(s) = b.get(at..at + SLOT) else { break };
+            slots[f][k] = Superblock::decode(s, name)?.map(|sb| (sb, s.to_vec()));
+        }
+    }
+    Ok((slots, bad))
 }
 
-pub fn read(dir: &Path) -> Option<Superblock> {
-    ["superblock.a", "superblock.b"]
-        .iter()
-        .filter_map(|n| fs::read(dir.join(n)).ok().and_then(Superblock::decode))
-        .max_by_key(|s| s.generation)
+/// The newest valid copy. Refuses two copies of one generation that differ, a copy of another
+/// format (R-32), and, once any copy is valid, a missing file or one of the wrong size.
+pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
+    let (slots, bad) = read_slots(dir)?;
+    let copies: Vec<_> = slots.iter().flatten().flatten().collect();
+    for a in &copies {
+        if copies.iter().any(|b| a.0.generation == b.0.generation && a.1 != b.1) {
+            return Err(format!("two superblock copies hold generation {} with different contents", a.0.generation));
+        }
+    }
+    let best = copies.iter().map(|c| c.0).max_by_key(|s| s.generation);
+    match (best, bad) {
+        (Some(_), Some(name)) => Err(format!("superblock file {name} is missing or has the wrong size")),
+        _ => Ok(best),
+    }
 }
 
-/// Writes `sb` with the next generation into the copy that is not the active one, synced.
+/// Writes `sb` with the next generation into slot generation mod 2 of both files, each synced.
+/// Creates both files at full size first if either is missing or short (init).
 pub fn write(dir: &Path, sb: &mut Superblock) -> io::Result<()> {
-    sb.generation += 1;
-    let path = dir.join(copy_name(sb.generation));
-    let created = !path.exists();
-    let f = OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
-    f.write_all_at(&sb.encode(), 0)?;
-    f.sync_all()?;
-    if created {
+    if FILES.iter().any(|n| fs::metadata(dir.join(n)).map(|m| m.len() != FILE_BYTES).unwrap_or(true)) {
+        for n in FILES {
+            let f = OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(n))?;
+            f.set_len(FILE_BYTES)?;
+            f.sync_all()?;
+        }
         sync_dir(dir)?;
     }
+    sb.generation += 1;
+    write_slot(dir, &sb.encode(), sb.generation, [true, true])
+}
+
+fn write_slot(dir: &Path, bytes: &[u8], generation: u64, files: [bool; 2]) -> io::Result<()> {
+    for (n, _) in FILES.iter().zip(files).filter(|(_, w)| *w) {
+        let f = OpenOptions::new().write(true).open(dir.join(n))?;
+        f.write_all_at(bytes, (generation % 2) * SPACING)?;
+        f.sync_data()?;
+    }
     Ok(())
+}
+
+/// Recovery, before the first write (design rule 4): the newest generation gets its copy in slot
+/// g mod 2 of each file that lacks it, so it has two.
+pub fn restore(dir: &Path) -> io::Result<()> {
+    let (slots, _) = read_slots(dir).map_err(io::Error::other)?;
+    let Some((sb, bytes)) = slots.iter().flatten().flatten().max_by_key(|c| c.0.generation).cloned() else {
+        return Ok(());
+    };
+    let k = (sb.generation % 2) as usize;
+    let lacks = [0, 1].map(|f| !matches!(&slots[f][k], Some((s, _)) if s.generation == sb.generation));
+    write_slot(dir, &bytes, sb.generation, lacks)
 }
 
 pub fn random_uuid() -> io::Result<[u8; 16]> {
@@ -84,20 +160,119 @@ pub fn random_uuid() -> io::Result<[u8; 16]> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn newest_valid_copy_wins_and_a_damaged_one_is_skipped() {
+    fn space() -> (crate::testdir::TestDir, Superblock) {
         let dir = crate::testdir::TestDir::new("sb");
         fs::create_dir_all(dir.path()).unwrap();
         let mut sb = Superblock { generation: 0, uuid: [7; 16], next_lease: 1, active_ckpt: 0 };
         write(dir.path(), &mut sb).unwrap();
         sb.next_lease = 2;
         write(dir.path(), &mut sb).unwrap();
-        assert_eq!(read(dir.path()), Some(sb));
-        let newest = dir.path().join(copy_name(sb.generation));
-        let mut b = fs::read(&newest).unwrap();
-        b[41] ^= 1;
-        fs::write(&newest, b).unwrap();
-        let older = read(dir.path()).unwrap();
+        (dir, sb)
+    }
+
+    fn flip(dir: &Path, file: usize, slot: u64) {
+        let p = dir.join(FILES[file]);
+        let mut b = fs::read(&p).unwrap();
+        b[(slot * SPACING) as usize + 41] ^= 1;
+        fs::write(&p, b).unwrap();
+    }
+
+    #[test]
+    fn a_generation_is_lost_only_with_both_copies() {
+        let (dir, sb) = space();
+        assert_eq!(read(dir.path()), Ok(Some(sb)));
+        flip(dir.path(), 0, sb.generation % 2);
+        assert_eq!(read(dir.path()), Ok(Some(sb)));
+        flip(dir.path(), 1, sb.generation % 2);
+        let older = read(dir.path()).unwrap().unwrap();
         assert_eq!((older.generation, older.next_lease), (1, 1));
+    }
+
+    #[test]
+    fn a_misdirected_4_mib_write_touches_at_most_one_slot() {
+        let (dir, sb) = space();
+        let p = dir.path().join(FILES[0]);
+        let keep = fs::read(&p).unwrap();
+        let fault = 4usize << 20;
+        for at in [0, SLOT - BLOCK, SPACING as usize - fault + BLOCK, SPACING as usize] {
+            let mut b = keep.clone();
+            let end = (at + fault).min(b.len());
+            b[at..end].fill(0x6b);
+            fs::write(&p, b).unwrap();
+            let (slots, _) = read_slots(dir.path()).unwrap();
+            assert!(slots[0].iter().any(Option::is_some), "a write from {at} took both slots");
+            assert_eq!(read(dir.path()), Ok(Some(sb)));
+        }
+    }
+
+    #[test]
+    fn differing_copies_and_a_missing_file_are_refused() {
+        let (dir, sb) = space();
+        let p = dir.path().join(FILES[1]);
+        let keep = fs::read(&p).unwrap();
+        let mut other = sb;
+        other.next_lease = 9;
+        let at = ((sb.generation % 2) * SPACING) as usize;
+        let mut b = keep.clone();
+        b[at..at + SLOT].copy_from_slice(&other.encode());
+        fs::write(&p, b).unwrap();
+        assert!(read(dir.path()).unwrap_err().contains("different contents"));
+        fs::remove_file(&p).unwrap();
+        assert!(read(dir.path()).unwrap_err().contains("superblock.b is missing"));
+    }
+
+    #[test]
+    fn restore_copies_a_one_file_generation_to_the_other() {
+        let (dir, mut sb) = space();
+        let p = dir.path().join(FILES[1]);
+        let b_before = fs::read(&p).unwrap();
+        write(dir.path(), &mut sb).unwrap();
+        fs::write(&p, &b_before).unwrap(); // the write to b never landed
+        assert_eq!(read(dir.path()), Ok(Some(sb)));
+        restore(dir.path()).unwrap();
+        let (slots, _) = read_slots(dir.path()).unwrap();
+        let k = (sb.generation % 2) as usize;
+        assert!(slots.iter().all(|f| matches!(&f[k], Some((s, _)) if *s == sb)));
+    }
+
+    #[test]
+    fn a_copy_of_another_format_is_refused_by_name() {
+        let (dir, _) = space();
+        let p = dir.path().join(FILES[0]);
+        let mut b = fs::read(&p).unwrap()[..BLOCK].to_vec(); // a format-1 file: one 4 KiB copy
+        b[8..10].copy_from_slice(&1u16.to_le_bytes());
+        b[12..16].fill(0);
+        let crc = crc32c(&b);
+        b[12..16].copy_from_slice(&crc.to_le_bytes());
+        fs::write(&p, b).unwrap();
+        assert!(read(dir.path()).unwrap_err().contains("has format 1"));
+    }
+
+    #[test]
+    fn files_cut_short_with_valid_slots_are_refused_not_reinitialized() {
+        let (dir, _) = space();
+        for name in FILES {
+            let p = dir.path().join(name);
+            let f = OpenOptions::new().write(true).open(&p).unwrap();
+            f.set_len(SPACING + SLOT as u64).unwrap();
+        }
+        let before: Vec<_> = FILES.iter().map(|n| fs::read(dir.path().join(n)).unwrap()).collect();
+        assert!(read(dir.path()).unwrap_err().contains("is missing or has the wrong size"));
+        assert_eq!(before, FILES.iter().map(|n| fs::read(dir.path().join(n)).unwrap()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_interim_one_copy_layout_is_refused_by_name() {
+        let (dir, sb) = space();
+        let k = (sb.generation % 2) as usize * SPACING as usize;
+        for name in FILES {
+            let p = dir.path().join(name);
+            let mut b = fs::read(&p).unwrap()[k..k + BLOCK].to_vec();
+            b[12..16].fill(0);
+            let crc = crc32c(&b);
+            b[12..16].copy_from_slice(&crc.to_le_bytes());
+            fs::write(&p, b).unwrap();
+        }
+        assert!(read(dir.path()).unwrap_err().contains("one-copy layout of a format-2 build"));
     }
 }

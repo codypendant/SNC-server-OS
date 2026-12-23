@@ -248,19 +248,43 @@ fn a_space_with_both_superblocks_damaged_is_corrupt_not_new() {
     assert!(matches!(Shard::open_with(d.path(), SEG), Err(OpenError::Corrupt(_))));
 }
 
+/// Opening restores a newest generation that one file lost (design rule 4) before its own write,
+/// so that generation keeps two copies.
+#[test]
+fn open_restores_the_lost_copy_of_the_newest_superblock() {
+    let (d, mut s) = fresh("sbrestore");
+    let a = new_account(&mut s, 0);
+    drop(s);
+    let spacing = 8192 + (4 << 20);
+    let slot_gen = |b: &[u8], k: usize| u64::from_le_bytes(b[k * spacing + 16..k * spacing + 24].try_into().unwrap());
+    let fa = fs::read(d.path().join("superblock.a")).unwrap();
+    let k = if slot_gen(&fa, 0) > slot_gen(&fa, 1) { 0 } else { 1 };
+    let slot = k * spacing..k * spacing + 8192;
+    let mut fb = fs::read(d.path().join("superblock.b")).unwrap();
+    fb[k * spacing + 41] ^= 1;
+    fs::write(d.path().join("superblock.b"), &fb).unwrap();
+    let s = open(&d);
+    assert!(s.objects().any(|(id, _)| *id == a));
+    drop(s);
+    let fb = fs::read(d.path().join("superblock.b")).unwrap();
+    assert_eq!(fb[slot.clone()], fa[slot], "the newest generation was not restored to superblock.b");
+}
+
 #[test]
 fn a_damaged_newest_superblock_never_mints_a_used_lease_again() {
     let (d, mut s) = fresh("sbnewest");
     let a = new_account(&mut s, 0);
     drop(s);
-    let newest = ["superblock.a", "superblock.b"]
-        .map(|n| d.path().join(n))
-        .into_iter()
-        .max_by_key(|p| fs::read(p).map(|b| u64::from_le_bytes(b[16..24].try_into().unwrap())).unwrap_or(0))
-        .unwrap();
-    let mut b = fs::read(&newest).unwrap();
-    b[41] ^= 1;
-    fs::write(&newest, b).unwrap();
+    // Both copies of the newest generation: slot g mod 2 of each file, 4 MiB + 8 KiB apart.
+    let spacing = 8192 + (4 << 20);
+    let slot_gen = |b: &[u8], k: usize| u64::from_le_bytes(b[k * spacing + 16..k * spacing + 24].try_into().unwrap());
+    let a0 = fs::read(d.path().join("superblock.a")).unwrap();
+    let k = if slot_gen(&a0, 0) > slot_gen(&a0, 1) { 0 } else { 1 };
+    for n in ["superblock.a", "superblock.b"] {
+        let mut b = fs::read(d.path().join(n)).unwrap();
+        b[k * spacing + 41] ^= 1;
+        fs::write(d.path().join(n), b).unwrap();
+    }
     let mut s = open(&d);
     let b = new_account(&mut s, 0);
     assert_ne!(a.hi, b.hi);

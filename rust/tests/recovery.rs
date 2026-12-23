@@ -138,20 +138,109 @@ fn damage_before_the_last_flush_window_is_refused() {
     assert!(recover(d.path()).is_ok());
 }
 
-/// UNRESOLVED (recorded in the PR): without a durable watermark (D-02, open) damage inside the
-/// last flush window is indistinguishable from a torn tail, so it is recovered as one, and an
-/// acknowledged write there is lost silently. This pins today's behaviour.
+/// Offset of the last flush frame (type 6, 72 bytes) at or before `before`.
+fn frame_before(b: &[u8], before: usize) -> usize {
+    (0..=before & !7)
+        .rev()
+        .step_by(8)
+        .find(|&at| b[at + 4..at + 8] == 72u32.to_le_bytes() && b[at + 16..at + 18] == 6u16.to_le_bytes())
+        .unwrap()
+}
+
+/// Damage inside an earlier flush of the window is refused: a later flush's frames show its
+/// records were acknowledged (AFR-D-02). UNRESOLVED, the stated residual (design 5.3, U-a):
+/// damage inside the newest flush leaves no later frame, so one copy reads it as a torn tail and
+/// an acknowledged write there is lost silently. This pins that behaviour.
 #[test]
 fn damage_inside_the_last_flush_window_reads_as_a_torn_tail() {
     let d = TestDir::new("window");
     let mut rng = Rng(seed());
     let snaps = run(d.path(), &mut rng, 20, 8 << 20);
-    let mut img = snaps.last().unwrap().clone();
+    let img = snaps.last().unwrap().clone();
     let full = recover(d.path()).unwrap().1.next_lsn;
-    img[BLOCK + 100] ^= 1;
-    fs::write(last_segment(d.path()), &img).unwrap();
+    let mut bad = img.clone();
+    bad[BLOCK + 100] ^= 1;
+    fs::write(last_segment(d.path()), &bad).unwrap();
+    assert!(refuses(d.path()), "damage in the first of several flushes");
+    let used = img.iter().rposition(|&b| b != 0).unwrap();
+    let opening = frame_before(&img, frame_before(&img, used) - 8);
+    let mut bad = img.clone();
+    bad[opening + 72 + 9] ^= 1;
+    fs::write(last_segment(d.path()), &bad).unwrap();
     let (_, end, _) = recover(d.path()).unwrap();
     assert!(end.next_lsn < full);
+}
+
+fn crc32c(b: &[u8]) -> u32 {
+    let mut c = !0u32;
+    for &x in b {
+        c ^= x as u32;
+        for _ in 0..8 {
+            c = if c & 1 != 0 { (c >> 1) ^ 0x82f6_3b78 } else { c >> 1 };
+        }
+    }
+    !c
+}
+
+/// Sets bytes of the segment header and reseals its CRC.
+fn reseal_header(img: &mut [u8], at: usize, v: &[u8]) {
+    img[at..at + v.len()].copy_from_slice(v);
+    img[12..16].fill(0);
+    let crc = crc32c(&img[..48]);
+    img[12..16].copy_from_slice(&crc.to_le_bytes());
+}
+
+/// The rule counts only frames of this segment: under another nonce they prove nothing, and
+/// the same damage reads as a torn tail.
+#[test]
+fn frames_of_another_nonce_are_ignored() {
+    let d = TestDir::new("nonce");
+    let mut rng = Rng(seed());
+    let snaps = run(d.path(), &mut rng, 20, 8 << 20);
+    let mut bad = snaps.last().unwrap().clone();
+    bad[BLOCK + 100] ^= 1;
+    fs::write(last_segment(d.path()), &bad).unwrap();
+    assert!(refuses(d.path()));
+    let other = u64::from_le_bytes(bad[16..24].try_into().unwrap()) ^ 1;
+    reseal_header(&mut bad, 16, &other.to_le_bytes());
+    fs::write(last_segment(d.path()), &bad).unwrap();
+    assert!(recover(d.path()).is_ok());
+}
+
+/// A frame with last < first (no flush writes one) proves nothing.
+#[test]
+fn a_frame_with_last_below_first_is_ignored() {
+    let d = TestDir::new("lastfirst");
+    let mut rng = Rng(seed());
+    let mut img = run(d.path(), &mut rng, 20, 8 << 20).pop().unwrap();
+    let used = img.iter().rposition(|&b| b != 0).unwrap();
+    let at = (used + BLOCK) / BLOCK * BLOCK + BLOCK;
+    let first = recover(d.path()).unwrap().1.next_lsn + 5;
+    let f = &mut img[at..at + 72];
+    f[4..8].copy_from_slice(&72u32.to_le_bytes());
+    f[8..16].copy_from_slice(&first.to_le_bytes());
+    f[16..18].copy_from_slice(&6u16.to_le_bytes());
+    f[52..56].copy_from_slice(&16u32.to_le_bytes());
+    f[56..64].copy_from_slice(&(first - 1).to_le_bytes());
+    let nonce: [u8; 8] = img[16..24].try_into().unwrap();
+    img[at + 64..at + 72].copy_from_slice(&nonce);
+    let crc = crc32c(&img[at + 4..at + 72]);
+    img[at..at + 4].copy_from_slice(&crc.to_le_bytes());
+    fs::write(last_segment(d.path()), &img).unwrap();
+    assert!(recover(d.path()).is_ok());
+}
+
+#[test]
+fn a_segment_of_another_format_is_refused_by_name() {
+    let d = TestDir::new("fmt");
+    let mut rng = Rng(seed());
+    let mut img = run(d.path(), &mut rng, 3, 8 << 20).pop().unwrap();
+    reseal_header(&mut img, 8, &1u16.to_le_bytes());
+    fs::write(last_segment(d.path()), &img).unwrap();
+    match recover(d.path()) {
+        Err(OpenError::Corrupt(m)) => assert!(m.contains("format 1, this build reads only 2"), "{m}"),
+        r => panic!("{:?}", r.map(|_| ())),
+    }
 }
 
 #[test]
@@ -166,7 +255,7 @@ fn damage_in_an_older_segment_is_refused_even_in_its_tail() {
     let used = good.iter().rposition(|&b| b != 0).unwrap();
 
     let mut bad = good.clone();
-    bad[used - 8] ^= 1; // the last record of a finished segment
+    bad[frame_before(&good, used) - 8] ^= 1; // the last record of a finished segment
     fs::write(path(0), &bad).unwrap();
     assert!(refuses(d.path()), "a lost record at a segment's end leaves a gap before the next");
 
@@ -202,4 +291,40 @@ fn replay_is_idempotent() {
         replay(&mut stale, &Record { payload: p, ..*r }).unwrap();
         assert_eq!(stale, once, "record {from} replayed over a newer state");
     }
+}
+
+/// The walk reads the zeroed rest of a one-block flush as padding, steps over the newest flush's
+/// opening frame and stops at its torn record: that frame, the only one left past the end, still
+/// refuses (Codex on PR 577, the C++ twin of this rule).
+#[test]
+fn an_opening_frame_the_walk_stepped_over_still_refuses() {
+    let d = TestDir::new("stepped");
+    let mut rng = Rng(seed());
+    init(d.path()).unwrap();
+    let mut s = Shard::open_with(d.path(), 8 << 20).unwrap();
+    let _ = s.create(TYPE_ID, &create_args(5, rng.next(), b"a@b", b"n"));
+    s.commit();
+    let id = *s.objects().next().unwrap().0;
+    for _ in 0..2 {
+        let _ = s.execute(id, OP_DEPOSIT, &amount_args(1, rng.next()), ExecOptions::default());
+        s.commit();
+    }
+    drop(s);
+    let img = fs::read(last_segment(d.path())).unwrap();
+    let used = img.iter().rposition(|&b| b != 0).unwrap();
+    let closing = frame_before(&img, used);
+    let newest = frame_before(&img, closing - 8);
+    let prev = frame_before(&img, frame_before(&img, newest - 8) - 8);
+    assert_eq!(newest - prev, BLOCK, "each flush fits one block");
+    let mut bad = img.clone();
+    bad[prev + 72..newest].fill(0);
+    bad[newest + 72 + 9] ^= 1;
+    bad[closing..closing + 72].fill(0);
+    fs::write(last_segment(d.path()), &bad).unwrap();
+    assert!(refuses(d.path()));
+    // Control: the newest flush torn alone is a torn tail.
+    let mut torn = img.clone();
+    torn[newest + 72 + 9] ^= 1;
+    fs::write(last_segment(d.path()), &torn).unwrap();
+    assert!(recover(d.path()).is_ok());
 }

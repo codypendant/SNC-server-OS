@@ -96,12 +96,13 @@ pub fn init(dir: &Path) -> Result<(), OpenError> {
     }
     let mut sb = Superblock { generation: 0, uuid: space::random_uuid()?, next_lease: 1, active_ckpt: 0 };
     space::write(dir, &mut sb)?;
+    space::write(dir, &mut sb)?; // all four slots hold a copy from init on
     Ok(())
 }
 
 /// Recovery, read only: the objects the space's WAL holds, by the version rule (section 12).
 pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, Superblock), OpenError> {
-    let mut sb = match space::read(dir) {
+    let mut sb = match space::read(dir).map_err(OpenError::Corrupt)? {
         Some(sb) => sb,
         None if dir.join("wal").exists() => return Err(OpenError::Corrupt("no valid superblock copy".into())),
         None => return Err(OpenError::NotInitialized),
@@ -174,6 +175,7 @@ impl Shard {
             return Err(OpenError::Unsupported("mint leases exhausted".into()));
         }
         sb.next_lease += 1;
+        space::restore(dir)?;
         space::write(dir, &mut sb)?;
         let wal = Writer::open(dir, sb.uuid, end.next_lsn, segment_bytes)?;
         Ok(Shard {
