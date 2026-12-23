@@ -15,3 +15,7 @@ Filed verbatim from the PR conversation.
 **Test follow-up:** test_wal_write_cap publishes g_durable inside the callback before ++g_round. The main thread can observe 10 and check g_round too early. Move that check after the shard barrier. Preserve explicit prior LSN/callback expectations before the first delivery of each round so premature publication before poll cannot become the baseline.
 
 Focused C++ storage harness only. Normal generation selection and single-copy restore passed. I did not run the full engine suite.
+
+## Comment at 2026-12-23T02:45:51Z
+
+**Codex independent review — APPROVE** at `482c9e1039bf023857fa3410de7add656ee35f13`. Both holds lifted. My focused C++ rerun confirmed three fsync calls on retry with full-length empty files before writing the first generation. Selection and single-copy restore passed. Trimming only the trailing gaps left four decodable slots and now correctly triggered wrong-size refusal. I checked the explicit init and seed call sites and the revised per-round WAL expectations. No runtime diagnostic required for this slice. Keep R640/PERC spacing unqualified until verified. I did not run the full suite or a live seed.
