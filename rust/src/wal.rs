@@ -482,12 +482,16 @@ impl Writer {
     }
 
     fn write_watermark(&mut self, lsn: u64) -> io::Result<()> {
-        let mut slot = vec![0u8; BLOCK];
-        encode_watermark(&mut slot, &self.uuid, &self.wm_key, self.wm_gen + 1, lsn);
-        self.wm.write_all_at(&slot, ((self.wm_gen + 1) % 2) * BLOCK as u64)?;
+        self.put_watermark(lsn)?;
         self.wm.sync_data()?;
         self.wm_gen += 1;
         Ok(())
+    }
+
+    fn put_watermark(&self, lsn: u64) -> io::Result<()> {
+        let mut slot = vec![0u8; BLOCK];
+        encode_watermark(&mut slot, &self.uuid, &self.wm_key, self.wm_gen + 1, lsn);
+        self.wm.write_all_at(&slot, ((self.wm_gen + 1) % 2) * BLOCK as u64)
     }
 
     pub fn durable_lsn(&self) -> u64 {
@@ -553,9 +557,13 @@ impl Writer {
         }
         self.seg_off += padded as u64;
         self.len = 0;
-        if let Err(e) = self.write_watermark(self.next_lsn - 1) {
+        if let Err(e) = self.put_watermark(self.next_lsn - 1) {
             fatal("WAL watermark write", e);
         }
+        if let Err(e) = self.wm.sync_data() {
+            fatal("WAL watermark sync", e);
+        }
+        self.wm_gen += 1;
         self.durable_lsn = self.next_lsn - 1;
     }
 }

@@ -453,6 +453,27 @@ fn watermark_images_in_payloads_and_torn_tails() {
     }
 }
 
+/// The key is what client bytes cannot match: random per file, kept across reopens.
+#[test]
+fn each_watermark_file_has_its_own_random_key() {
+    let key = |d: &Path| match recover(d).map(|r| r.2.uuid).ok().and_then(|u| wal::read_watermark(d, &u).ok()) {
+        Some(wal::Watermark::At(_, _, k)) => k,
+        _ => panic!("no watermark"),
+    };
+    let (a, b) = (TestDir::new("k2key-a"), TestDir::new("k2key-b"));
+    for d in [&a, &b] {
+        init(d.path()).unwrap();
+        let mut s = Shard::open(d.path()).unwrap();
+        let _ = s.create(TYPE_ID, &create_args(5, 1, b"a@b", b"n"));
+        s.commit();
+    }
+    let k = key(a.path());
+    assert_ne!(k, [0u8; 16]);
+    assert_ne!(k, key(b.path()));
+    drop(Shard::open(a.path()).unwrap());
+    assert_eq!(key(a.path()), k);
+}
+
 /// A crash inside the watermark's creation, before the stream's first segment, is a crash alone:
 /// the next open makes it again.
 #[test]

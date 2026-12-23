@@ -1858,6 +1858,24 @@ void t39_watermark_faults() {
     rm_rf(dir);
   }
   {
+    // The key is what client bytes cannot match: random per file, kept across
+    // restarts.
+    const std::string d1 = one_segment_dir("t39k1", 1), d2 = one_segment_dir("t39k2", 1);
+    auto key_of = [](const std::string& d) {
+      u64 w = 0, g = 0;
+      Uuid k{};
+      CHECK(read_watermark(d, 0, space_of(d), &w, &g, &k) == WatermarkRead::OK);
+      return k;
+    };
+    const Uuid k1 = key_of(d1);
+    CHECK(k1 != Uuid{});
+    CHECK(k1 != key_of(d2));
+    CHECK_EQ(count_accounts(d1), 1u);
+    CHECK(key_of(d1) == k1);
+    rm_rf(d1);
+    rm_rf(d2);
+  }
+  {
     // A crash inside the watermark's creation, before the stream's first
     // segment: a crash alone, so the start makes it again.
     const std::string dir = one_segment_dir("t39e", 0);

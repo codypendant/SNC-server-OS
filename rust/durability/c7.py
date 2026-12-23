@@ -41,11 +41,11 @@ import time
 
 ABRT = -signal.SIGABRT
 CASES = {
-    # With K2 the error target can fail the watermark write before the next data write.
-    "eio": ("run", ABRT, "write failed: Input/output error"),
+    # K2: each flush also writes and syncs the watermark, so either file's write or sync may fail first.
+    "eio": ("run", ABRT, ("WAL write failed", "WAL watermark write failed", "WAL watermark sync failed")),
     "enospc": ("run", ABRT, "WAL write failed"),
     "rollover": ("run", ABRT, "WAL segment rollover failed"),
-    "sync": ("run", ABRT, "WAL sync failed"),
+    "sync": ("run", ABRT, ("WAL sync failed", "WAL watermark sync failed")),
     "header-write-run": ("run", ABRT, "WAL segment rollover failed: segment header write"),
     "header-sync-run": ("run", ABRT, "WAL segment rollover failed: segment header sync"),
     "dir-sync-run": ("run", ABRT, "WAL segment rollover failed: segment directory sync"),
@@ -187,12 +187,12 @@ def digest(data):
 
 def first_failure(lines, name):
     """The first failed traced syscall, if it is the one the case is about; else None (the fault was not reached).
-    For `sync` it must follow a full pwrite64 by the same thread on the same segment."""
+    For `sync` it must follow a full pwrite64 by the same thread on the same segment or watermark file."""
     i = next((i for i, x in enumerate(lines) if " = -1 E" in x), None)
     if i is None:
         return None
     bad = lines[i]
-    m = re.match(r"(\d+)\s+(\w+)\((\d+<[^>]*\.wal>).* = -1 (E\w+)", bad)
+    m = re.match(r"(\d+)\s+(\w+)\((\d+<[^>]*(?:\.wal|/watermark)>).* = -1 (E\w+)", bad)
     want = {"sync": ("fdatasync", {"EIO", "EROFS"}), "recovered-sync": ("fsync", {"EIO", "EROFS"}),
             "read": ("read", {"EIO"})}[name]
     if not m or m.group(2) != want[0] or m.group(4) not in want[1]:
@@ -217,6 +217,9 @@ def selftest():
     assert first_failure([ok[0].replace("7 ", "8 ", 1), ok[1]], "sync") is None  # another thread
     assert first_failure([ok[0], ok[1].replace("EIO", "ENOSPC")], "sync") is None
     assert first_failure([ok[0].replace("= 4096", "= -1 EIO (Input/output error)"), ok[1]], "sync") is None
+    wm = "6</m/data/wal/s000/watermark>"
+    assert first_failure([ok[0].replace(seg1, wm), ok[1].replace(seg1, wm)], "sync")
+    assert first_failure([ok[0].replace(seg1, wm), ok[1]], "sync") is None  # write on the watermark, sync on a segment
     assert first_failure([f"7 read({seg1}, 0x1, 99) = -1 EIO (x)"], "read")
     assert first_failure([f"7 read(3</m/data/superblock.a>, 0x1, 99) = -1 EIO (x)"], "read") is None
 
@@ -375,7 +378,7 @@ def case(server, work, name, armed):
                 rec["observed"] = first_failure(open(trace).read().splitlines(), name)
             elif name.endswith(("-run", "-open")):
                 rec["observed"] = [x for x in text.splitlines() if "fault injected" in x]
-            stopped = rec["exit"] == code and msg in text and (code != 1 or "open: Io(" in text)
+            stopped = rec["exit"] == code and any(m in text for m in (msg if isinstance(msg, tuple) else (msg,))) and (code != 1 or "open: Io(" in text)
             reached = rec.get("observed", True) not in (None, [])
             ok = stopped and reached and not rec.get("served") and (site == "run" or name.endswith("-open")
                                                                      or rec["files_unchanged"])
