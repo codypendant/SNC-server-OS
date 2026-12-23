@@ -1,0 +1,13 @@
+diff --git a/src/core/storage.cpp b/src/core/storage.cpp
+index 7f06210..9529399 100644
+--- a/src/core/storage.cpp
++++ b/src/core/storage.cpp
+@@ -895,7 +895,7 @@ StreamScan scan_stream(const std::string& d, u16 stream, u64 from_lsn, const Uui
+     }
+     if (w.torn()) ++out.torn_tails;
+     expected = w.expected();
+-    if (synced) refuse_lost_flushes(buf, h.seq, expected != 0 ? expected : h.first_lsn, path);
++    (void)synced;
+   }
+   return out;
+ }

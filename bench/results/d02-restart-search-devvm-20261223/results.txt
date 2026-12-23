@@ -1,0 +1,12 @@
+1 main total 2.734 sb 0.001 ckpt 0.000 replay 2.600 index 0.030 final_ckpt 0.000 records 4389690 objects 100000
+1 nosearch total 2.603 sb 0.001 ckpt 0.000 replay 2.447 index 0.033 final_ckpt 0.000 records 4389690 objects 100000
+2 main total 2.760 sb 0.001 ckpt 0.000 replay 2.640 index 0.032 final_ckpt 0.000 records 4389690 objects 100000
+2 nosearch total 2.519 sb 0.003 ckpt 0.000 replay 2.345 index 0.033 final_ckpt 0.000 records 4389690 objects 100000
+3 main total 2.846 sb 0.002 ckpt 0.000 replay 2.714 index 0.033 final_ckpt 0.000 records 4389690 objects 100000
+3 nosearch total 2.594 sb 0.001 ckpt 0.000 replay 2.449 index 0.031 final_ckpt 0.000 records 4389690 objects 100000
+4 main total 2.797 sb 0.001 ckpt 0.000 replay 2.661 index 0.035 final_ckpt 0.000 records 4389690 objects 100000
+4 nosearch total 2.580 sb 0.001 ckpt 0.000 replay 2.432 index 0.039 final_ckpt 0.000 records 4389690 objects 100000
+5 main total 2.694 sb 0.001 ckpt 0.000 replay 2.586 index 0.029 final_ckpt 0.000 records 4389690 objects 100000
+5 nosearch total 2.345 sb 0.001 ckpt 0.000 replay 2.183 index 0.031 final_ckpt 0.000 records 4389690 objects 100000
+6 main total 2.767 sb 0.002 ckpt 0.000 replay 2.664 index 0.033 final_ckpt 0.000 records 4389690 objects 100000
+6 nosearch total 2.512 sb 0.001 ckpt 0.000 replay 2.368 index 0.033 final_ckpt 0.000 records 4389690 objects 100000
