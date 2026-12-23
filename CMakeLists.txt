@@ -278,3 +278,6 @@ target_link_libraries(ckpt_walk_cost PRIVATE snc_core)
 # S3-D writeback micro-characterization (docs/S3D_WRITEBACK.md).
 add_executable(ckpt_writeback_char bench/ckpt_writeback_char.cpp)
 target_link_libraries(ckpt_writeback_char PRIVATE Threads::Threads)
+# The C++ side of the cross-engine file check (rust/tests/cross_engine.rs).
+add_executable(xengine tests/xengine.cpp)
+target_link_libraries(xengine PRIVATE snc_core)

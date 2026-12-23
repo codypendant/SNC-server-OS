@@ -38,7 +38,9 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl
+          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl xengine
+      - name: Cross-engine file check (each engine reads the other's format-2 files)
+        run: SNC_CXX_XENGINE="$GITHUB_WORKSPACE/build/xengine" cargo test --release --test cross_engine -- --ignored
       - name: Differential test against the C++ engine (3 seeds)
         run: |
           for seed in 1 2 3; do
