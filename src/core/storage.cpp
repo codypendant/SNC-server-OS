@@ -601,8 +601,7 @@ void write_superblock(const std::string& d, const Superblock& sb) {
   struct stat st;
   for (const char* name : kSbFiles) {
     if (::stat((d + name).c_str(), &st) != 0 || static_cast<u64>(st.st_size) != kSbFileBytes) {
-      init_superblock_files(d);
-      break;
+      storage_fatal("superblock file " + d + name + " is missing or has the wrong size");
     }
   }
   u8* block = encode_superblock(sb);

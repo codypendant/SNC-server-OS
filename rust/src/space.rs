@@ -122,16 +122,21 @@ pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
     }
 }
 
+/// Init: creates both files at full size, each synced, then the directory.
+pub fn create_files(dir: &Path) -> io::Result<()> {
+    for n in FILES {
+        let f = OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(n))?;
+        f.set_len(FILE_BYTES)?;
+        f.sync_all()?;
+    }
+    sync_dir(dir)
+}
+
 /// Writes `sb` with the next generation into slot generation mod 2 of both files, each synced.
-/// Creates both files at full size first if either is missing or short (init).
+/// A missing file or one of the wrong size is damage, as on read.
 pub fn write(dir: &Path, sb: &mut Superblock) -> io::Result<()> {
-    if FILES.iter().any(|n| fs::metadata(dir.join(n)).map(|m| m.len() != FILE_BYTES).unwrap_or(true)) {
-        for n in FILES {
-            let f = OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(n))?;
-            f.set_len(FILE_BYTES)?;
-            f.sync_all()?;
-        }
-        sync_dir(dir)?;
+    if let Some(n) = FILES.iter().find(|n| fs::metadata(dir.join(n)).map(|m| m.len() != FILE_BYTES).unwrap_or(true)) {
+        return Err(io::Error::other(format!("superblock file {n} is missing or has the wrong size")));
     }
     sb.generation += 1;
     write_slot(dir, &sb.encode(), sb.generation, [true, true])
@@ -172,6 +177,7 @@ mod tests {
         let dir = crate::testdir::TestDir::new("sb");
         fs::create_dir_all(dir.path()).unwrap();
         let mut sb = Superblock { generation: 0, uuid: [7; 16], next_lease: 1, active_ckpt: 0 };
+        create_files(dir.path()).unwrap();
         write(dir.path(), &mut sb).unwrap();
         sb.next_lease = 2;
         write(dir.path(), &mut sb).unwrap();
@@ -251,6 +257,34 @@ mod tests {
         let (slots, _) = read_slots(dir.path()).unwrap();
         let k = (sb.generation % 2) as usize;
         assert!(slots.iter().all(|f| matches!(&f[k], Some((s, _)) if *s == sb)));
+    }
+
+    #[test]
+    fn a_write_refuses_a_file_missing_or_of_the_wrong_size() {
+        let (dir, mut sb) = space();
+        let a = dir.path().join(FILES[0]);
+        let p = dir.path().join(FILES[1]);
+        let a_keep = fs::read(&a).unwrap();
+        let keep = fs::read(&p).unwrap();
+        let mut grown = keep.clone();
+        grown.resize(FILE_BYTES as usize + BLOCK, 0);
+        for damaged in [keep[..SPACING as usize + SLOT].to_vec(), grown, Vec::new()] {
+            if damaged.is_empty() {
+                fs::remove_file(&p).unwrap();
+            } else {
+                fs::write(&p, &damaged).unwrap();
+            }
+            let g = sb.generation;
+            let err = write(dir.path(), &mut sb).expect_err("a damaged file was re-created");
+            assert!(err.to_string().contains("superblock.b is missing or has the wrong size"), "{err}");
+            assert_eq!(sb.generation, g);
+            assert_eq!(fs::read(&a).unwrap(), a_keep);
+            if damaged.is_empty() {
+                assert!(!p.exists());
+            } else {
+                assert_eq!(fs::read(&p).unwrap(), damaged);
+            }
+        }
     }
 
     #[test]

@@ -95,6 +95,7 @@ pub fn init(dir: &Path) -> Result<(), OpenError> {
         wal::sync_dir(parent)?;
     }
     let mut sb = Superblock { generation: 0, uuid: space::random_uuid()?, next_lease: 1, active_ckpt: 0 };
+    space::create_files(dir)?;
     space::write(dir, &mut sb)?;
     space::write(dir, &mut sb)?; // all four slots hold a copy from init on
     Ok(())
