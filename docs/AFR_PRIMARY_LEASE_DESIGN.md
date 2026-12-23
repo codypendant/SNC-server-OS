@@ -271,7 +271,8 @@ and the upgrade of a pair is a cutover, not a rolling restart:
    standby goes first so the running primary asks DEGRADE and the group is NOT READY: no old-build node can then be
    promoted. Stopping the primary first lets the witnesses promote the old-build standby.
 2. Start both nodes on the new build in the usual order.
-3. If the witnesses decided a promotion in between (the new standby came up first while the old primary was gone
+3. Stopping both quickly can leave READY on record (the primary stopped before DEGRADE was chosen; Codex). So
+   if the witnesses decided a promotion in between (the new standby came up first while the old primary was gone
    past `failover_ms`), that is a normal failover between new-build nodes: the promoted node passes the start wait
    (5.3), and the other directory comes back as its standby under the existing role rules (`--rejoin`, N3). The
    cutover then resumes from the witnesses' term and roles, not from the operator's plan.
