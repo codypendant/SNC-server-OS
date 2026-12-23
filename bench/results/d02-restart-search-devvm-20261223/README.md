@@ -15,7 +15,10 @@ cost on a restart that replays full retained segments?
 - Arms, same commit, same flags (`-O3`): `main` as built; `nosearch` = the one-line patch `nosearch.patch`,
   which skips the search and nothing else.
 - Each run: `cp -a` of the pristine directory, `sync`, then `restart.cpp` (open the engine, print
-  `Engine::recovery()`, stop). Arms alternate within each pair.
+  `Engine::recovery()`, stop). Arms alternate within each pair. Built from the repository root after
+  `snc_core` (as in the README): `g++ -std=c++20 -O3 -Iinclude -Itests bench/results/d02-restart-search-devvm-20261223/restart.cpp
+  build/libsnc_core.a build/libsnc_tls.a /opt/openssl-3.5.10/lib/libssl.a /opt/openssl-3.5.10/lib/libcrypto.a
+  -lmimalloc -lxxhash -luring -lpthread -ldl -o /tmp/restart`.
 
 **Result** (`results.txt`, seconds):
 
