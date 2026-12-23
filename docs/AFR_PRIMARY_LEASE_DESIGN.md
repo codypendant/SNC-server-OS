@@ -217,6 +217,9 @@ so one ρ = 5% covers both.
 - **set** when `not_ready()` returns OK (`tools/snc_server.cpp:1853`): the DEGRADE grant (`:1940-1946`) and the NOT
   READY recorded after a start, a promotion, a regression or a seed request (`:1975-1985`);
 - **cleared** right before READY is asked, where `not_ready_on_record` is cleared today (`:2009`), and on `withdraw`.
+- **term-tagged** (Duet N-1): it holds the term it was granted at and counts only at the node's current term, so a
+  missed clear is harmless. It is atomic, written by the witness loop and read by shards; the clear before READY is
+  a release store (Duet N-2).
 
 FACT-SNC, the facts the argument needs:
 - The witnesses never promote while the group is NOT READY: the watcher skips (`tools/snc_witness.cpp:1085`), and
@@ -365,7 +368,8 @@ obvious.
      both directions (old primary with new standby, new primary with old standby). The cutover test of 5.6: a
      previously READY pair, primary restarted past `failover_ms`, no overlapping service, roles recovered; a
      no-promotion assertion only while NOT READY is confirmed on record.
-   - `experiments/afr_stale_reads/stale_reads.py 3 none` passes. A ctest regression covers B1, B2 and B3. B2 checks
+   - `experiments/afr_stale_reads/stale_reads.py 3 none` passes; it cannot test B2 or the promotion wait (the lease
+     has run out before the promotion), so the ctest below is required (Duet N-3). A ctest regression covers B1, B2 and B3. B2 checks
      admission order, not reply arrival (a request admitted under a valid lease may legally answer late, 5.1): after
      the promoted node acknowledges a write, a **new** read sent to the old primary must not answer OK with the old
      value. B2 also runs a promotion just after a grant (a ping answered right before `PROMOTE`).
@@ -430,6 +434,8 @@ NOT READY, and revision 2's blanket "never promoted" test would reject a legal f
 quiesces both old nodes and resumes from the witnesses' term and roles; the test uses a previously READY pair with a
 delayed restart, checks no overlapping service and role recovery, and asserts no promotion only while NOT READY is
 confirmed (5.6, section 10, B10).
+
+Duet APPROVE at `121f30f3` with nonblocking notes N-1 to N-3; rev 3 folds them into 5.4 and S1.
 
 The first reviewer's unresolved items are in section 11 (forwarded requests from another group) and 5.1 (`INDEX` status). It found no
 issue with several groups on one witness set.
