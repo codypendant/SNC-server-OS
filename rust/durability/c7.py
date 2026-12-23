@@ -41,7 +41,8 @@ import time
 
 ABRT = -signal.SIGABRT
 CASES = {
-    "eio": ("run", ABRT, "WAL write failed"),
+    # With K2 the error target can fail the watermark write before the next data write.
+    "eio": ("run", ABRT, "write failed: Input/output error"),
     "enospc": ("run", ABRT, "WAL write failed"),
     "rollover": ("run", ABRT, "WAL segment rollover failed"),
     "sync": ("run", ABRT, "WAL sync failed"),
