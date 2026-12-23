@@ -80,18 +80,17 @@ fn read_slots(dir: &Path) -> Result<(Slots, Option<&'static str>), String> {
             }
             Err(e) => return Err(format!("cannot read superblock copy {name}: {e}")),
         };
+        if b.len() == BLOCK && Superblock::decode(&b, name)?.is_some() {
+            return Err(format!(
+                "superblock copy {name} has the one-copy layout of a format-2 build before the four-slot \
+                 superblock; this build reads only the four-slot layout"
+            ));
+        }
         if b.len() as u64 != FILE_BYTES {
-            if b.len() == BLOCK && Superblock::decode(&b, name)?.is_some() {
-                return Err(format!(
-                    "superblock copy {name} has the one-copy layout of a format-2 build before the four-slot \
-                     superblock; this build reads only the four-slot layout"
-                ));
-            }
             bad = Some(*name);
-            continue;
         }
         for (k, at) in [0, SPACING as usize].into_iter().enumerate() {
-            let s = &b[at..at + SLOT];
+            let Some(s) = b.get(at..at + SLOT) else { break };
             slots[f][k] = Superblock::decode(s, name)?.map(|sb| (sb, s.to_vec()));
         }
     }
@@ -247,6 +246,19 @@ mod tests {
         b[12..16].copy_from_slice(&crc.to_le_bytes());
         fs::write(&p, b).unwrap();
         assert!(read(dir.path()).unwrap_err().contains("has format 1"));
+    }
+
+    #[test]
+    fn files_cut_short_with_valid_slots_are_refused_not_reinitialized() {
+        let (dir, _) = space();
+        for name in FILES {
+            let p = dir.path().join(name);
+            let f = OpenOptions::new().write(true).open(&p).unwrap();
+            f.set_len(SPACING + SLOT as u64).unwrap();
+        }
+        let before: Vec<_> = FILES.iter().map(|n| fs::read(dir.path().join(n)).unwrap()).collect();
+        assert!(read(dir.path()).unwrap_err().contains("is missing or has the wrong size"));
+        assert_eq!(before, FILES.iter().map(|n| fs::read(dir.path().join(n)).unwrap()).collect::<Vec<_>>());
     }
 
     #[test]
