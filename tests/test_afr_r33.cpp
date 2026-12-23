@@ -1510,6 +1510,32 @@ void t33_no_false_refusal() {
 
 // ---- AFR-D-02 slice 3: the four-slot superblock (D02-4) ---------------------------
 
+// Linked with --wrap=fsync and --wrap=fdatasync: while g_sync_dir is set, each
+// sync of that directory or a file in it is recorded by name, in order.
+std::string g_sync_dir;
+std::vector<std::string> g_syncs;
+
+void record_sync(const char* kind, int fd) {
+  if (g_sync_dir.empty()) return;
+  char path[4096];
+  const ssize_t n = ::readlink(("/proc/self/fd/" + std::to_string(fd)).c_str(), path, sizeof(path) - 1);
+  if (n <= 0) return;
+  const std::string p(path, static_cast<std::size_t>(n));
+  if (p == g_sync_dir) g_syncs.push_back(std::string(kind) + " dir");
+  if (p.rfind(g_sync_dir + "/", 0) == 0) g_syncs.push_back(std::string(kind) + " " + p.substr(g_sync_dir.size() + 1));
+}
+
+extern "C" int __real_fsync(int);
+extern "C" int __real_fdatasync(int);
+extern "C" int __wrap_fsync(int fd) {
+  record_sync("fsync", fd);
+  return __real_fsync(fd);
+}
+extern "C" int __wrap_fdatasync(int fd) {
+  record_sync("fdatasync", fd);
+  return __real_fdatasync(fd);
+}
+
 u64 slot_generation(const std::vector<u8>& f, int k) {
   Superblock sb;
   std::memcpy(&sb, f.data() + k * kSbSpacing, sizeof(sb));
@@ -1616,6 +1642,16 @@ void t36_refusals_and_init() {
   put_file(dir + "/superblock.b", keep);
   CHECK_EQ(::unlink((dir + "/superblock.b").c_str()), 0);
   sb_refused(dir, "superblock.b is missing or has the wrong size");
+  put_file(dir + "/superblock.b", keep);
+  // Both files cut to end at slot 1: every slot is still valid, so this is
+  // damage, not an unfinished init, and nothing is rewritten.
+  const std::vector<u8> a_keep = file_bytes(dir + "/superblock.a");
+  for (const char* name : {"/superblock.a", "/superblock.b"}) {
+    CHECK_EQ(::truncate((dir + name).c_str(), static_cast<off_t>(kSbSpacing + kSbSlot)), 0);
+  }
+  sb_refused(dir, "is missing or has the wrong size");
+  CHECK(file_bytes(dir + "/superblock.a") == std::vector<u8>(a_keep.begin(), a_keep.begin() + kSbSpacing + kSbSlot));
+  CHECK(file_bytes(dir + "/superblock.b") == std::vector<u8>(keep.begin(), keep.begin() + kSbSpacing + kSbSlot));
   // A format-2 build before this slice wrote one 4 KiB copy per file. Not an
   // init cut short: it refuses by name.
   for (const char* name : {"/superblock.a", "/superblock.b"}) {
@@ -1641,7 +1677,34 @@ void t36_refusals_and_init() {
   CHECK(read_superblock(fresh, &all).has_value() && all);
   CHECK_EQ(count_accounts(fresh), 2u);
   rm_rf(fresh);
-  std::printf("T36: differing copies of one generation, a missing file and the interim one-copy layout refuse; a cut-short init reruns\n");
+
+  // Init died after sizing both files but before syncing them: both already
+  // have full size. The retry still syncs both files and then the directory
+  // before it writes the first copy.
+  const std::string sized = fresh_dir("t36s");
+  for (const char* name : {"/superblock.a", "/superblock.b"}) {
+    put_file(sized + name, std::vector<u8>(kSbFileBytes, 0));
+  }
+  char real[4096];
+  CHECK(::realpath(sized.c_str(), real) != nullptr);
+  g_sync_dir = real;
+  g_syncs.clear();
+  {
+    Engine eng(config(sized, true));
+    eng.start();
+    eng.stop();
+  }
+  g_sync_dir.clear();
+  const auto first = [&](const std::string& what) {
+    return std::find(g_syncs.begin(), g_syncs.end(), what) - g_syncs.begin();
+  };
+  const auto copy = std::min(first("fdatasync superblock.a"), first("fdatasync superblock.b"));
+  CHECK(copy < static_cast<long>(g_syncs.size()));
+  const auto files = std::max(first("fsync superblock.a"), first("fsync superblock.b"));
+  CHECK(files < copy);
+  CHECK(std::find(g_syncs.begin() + files, g_syncs.begin() + copy, "fsync dir") != g_syncs.begin() + copy);
+  rm_rf(sized);
+  std::printf("T36: differing copies of one generation, a missing file, files cut short with valid slots and the interim one-copy layout refuse; a cut-short init reruns and syncs both files and the directory first\n");
 }
 
 int main() {

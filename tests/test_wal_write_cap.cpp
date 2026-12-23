@@ -25,6 +25,7 @@ using namespace snc;
 
 namespace {
 std::unique_ptr<WalStream> g_wal;
+constexpr u64 kRecords = 5;
 std::atomic<u64> g_durable{0};
 u32 g_issued = 0;
 std::atomic<u32> g_round{0};
@@ -48,8 +49,8 @@ bool poll(void*) {
   if (!g_wal) return false;
   const u32 n = g_issued;
   if (n > 1 && std::all_of(g_held, g_held + n, [](const Held& h) { return h.ready; })) {
-    const u64 lsn = g_wal->durable_lsn();
-    const u32 calls = g_durable_calls;
+    const u64 lsn = g_round * kRecords;
+    const u32 calls = g_round;
     for (u32 j = 0; j < n; ++j) {
       CHECK_EQ(g_wal->durable_lsn(), lsn);
       CHECK_EQ(g_durable_calls, calls);
@@ -79,7 +80,6 @@ int main() {
   CHECK(::mkdtemp(t) != nullptr);
   const std::string dir = t;
   const Uuid uuid{7};
-  constexpr u64 kRecords = 5;
 
   ShardHooks hooks;
   hooks.poll = poll;
@@ -113,8 +113,8 @@ int main() {
     }
     CHECK_EQ(g_durable.load(), round * kRecords);
   }
-  CHECK_EQ(g_round, 2u);
   rt.run_on_all([&](u16) {
+    CHECK_EQ(g_round.load(), 2u);
     stats = g_wal->stats();
     g_wal.reset();
   });

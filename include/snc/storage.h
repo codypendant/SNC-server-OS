@@ -80,8 +80,11 @@ SuperblockRead read_superblock_slots(const std::string& data_dir);
 std::optional<Superblock> read_superblock(const std::string& data_dir, bool* both = nullptr);
 // Tests only: the next read of `path` fails with `err`.
 void debug_fail_superblock_read_once(const std::string& path, int err);
+// Init and seed, before the first copy, even when both files already have
+// full size (a retry): both files sized and synced, then the directory.
+void init_superblock_files(const std::string& data_dir);
 // Writes `sb` to slot generation mod 2 of both files, each synced: never the
-// slots holding generation - 1 (spec C6). Creates both files on first use.
+// slots holding generation - 1 (spec C6). A missing or short file is created first.
 void write_superblock(const std::string& data_dir, const Superblock& sb);
 // Recovery, before the first write (design rule 4): the newest generation
 // gets its copy in slot g mod 2 of each file again, so it has two.

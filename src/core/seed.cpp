@@ -318,6 +318,7 @@ void Engine::seed_fetch() {
   sb.term = h.term;
   sb.lease_authority = h.lease_authority;
   sb.generation = 1;
+  init_superblock_files(dir);
   write_superblock(dir, sb);
   u8 done = 1;
   send_all(c, &done, 1);

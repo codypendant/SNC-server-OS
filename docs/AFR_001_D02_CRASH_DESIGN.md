@@ -95,6 +95,15 @@ device whose `max_sectors_kb` is above 4096 (set by an admin, or raised by a lar
 file offsets do not promise device placement. The two files' copies are written one after the other, each synced,
 not submitted together; a crash between them leaves one copy, which rule 4 restores.
 
+The spacing guarantee is qualified only on a storage configuration verified against these limits (device
+`max_sectors_kb` and placement); a configuration that is unknown or above the limit, the R640's PERC included until
+checked, is unqualified. The build does not check this at start: a start-time snapshot cannot show physical
+separation or that the setting stays. Other differences from the design text: init sizes the files with `ftruncate`,
+which allocates no blocks (no preallocation); slot writes use `O_DIRECT` where the file system allows it, while reads
+and rule 4's restore go through the page cache, each write followed by `fdatasync`. Init, and every retry of an init
+or a seed, syncs both files and then the directory before the first copy, even when both files already have full
+size.
+
 1. **Write generation `g`.**
    - It goes to slot `g mod 2` in both files.
    - Both writes use `O_DIRECT` and are submitted together (io_uring or AIO). Then both files are `fdatasync`ed.

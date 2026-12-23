@@ -503,17 +503,20 @@ SuperblockRead read_superblock_slots(const std::string& d) {
     const std::string path = d + kSbFiles[f];
     u64 size = 0;
     std::vector<u8> b;
-    if (!read_at(path, b, 0, kSbSlot, &size) || size != kSbFileBytes) {
-      if (size == kBlock && read_at(path, b, 0, kBlock, &size) && decode_slot(b, path)) {
-        throw std::runtime_error("superblock copy " + path +
-                                 " has the one-copy layout of a format-2 build before the four-slot superblock; "
-                                 "this build reads only the four-slot layout");
-      }
+    if (!read_at(path, b, 0, kSbSlot, &size)) {
       bad_file = kSbFiles[f];
       continue;
     }
+    if (size == kBlock && read_at(path, b, 0, kBlock, &size) && decode_slot(b, path)) {
+      throw std::runtime_error("superblock copy " + path +
+                               " has the one-copy layout of a format-2 build before the four-slot superblock; "
+                               "this build reads only the four-slot layout");
+    }
+    if (size != kSbFileBytes) bad_file = kSbFiles[f];
     for (int k = 0; k < 2; ++k) {
-      if (k == 1) read_at(path, b, kSbSpacing, kSbSlot, &size);
+      const u64 at = k * kSbSpacing;
+      if (at + kSbSlot > size) break;
+      read_at(path, b, at, kSbSlot, &size);
       if (decode_slot(b, path)) r.slot[f][k] = b;
     }
   }
@@ -567,8 +570,9 @@ void write_slots(const std::string& d, int k, const u8* bytes) {
   }
 }
 
-// Both files at full size, each synced, then the directory (init, before the first copy).
-void create_superblock_files(const std::string& d) {
+}  // namespace
+
+void init_superblock_files(const std::string& d) {
   for (const char* name : kSbFiles) {
     const std::string path = d + name;
     const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
@@ -580,6 +584,7 @@ void create_superblock_files(const std::string& d) {
   fsync_dir(d);
 }
 
+namespace {
 u8* encode_superblock(const Superblock& sb_in) {
   Superblock sb = sb_in;
   u8* block = aligned_block(kSbSlot);
@@ -596,7 +601,7 @@ void write_superblock(const std::string& d, const Superblock& sb) {
   struct stat st;
   for (const char* name : kSbFiles) {
     if (::stat((d + name).c_str(), &st) != 0 || static_cast<u64>(st.st_size) != kSbFileBytes) {
-      create_superblock_files(d);  // init, or an init cut short before it wrote a copy
+      init_superblock_files(d);
       break;
     }
   }
