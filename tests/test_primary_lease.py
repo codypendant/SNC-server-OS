@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Primary lease with real processes (docs/AFR_PRIMARY_LEASE_DESIGN.md):
 b1  node 0 cut off from everything: once node 1 is promoted and has
-    acknowledged a deposit, node 0 answers no read with the old balance (B1);
+    acknowledged a deposit, node 0 answers no read with the old balance (B1),
+    and refuses a delete, a create and an index lookup;
 b3  only the replication link cut: node 0 answers E_STALE once its lease
     ends, then serves again once the witnesses grant DEGRADE (A2), and is
     not replaced (B3);
@@ -11,6 +12,8 @@ b5  the upgrade cutover (5.6): standby then primary stopped, the standby
     stops the primary at once (READY stays on record: node 1 is promoted),
     b5d once its DEGRADE is chosen (NOT READY: node 1 stays standby)."""
 import signal
+import socket
+import struct
 import sys
 import threading
 import time
@@ -21,9 +24,28 @@ import test_health as th
 READ_S = 2.0
 
 
+CONNS = {}
+
+
 def read(port, oid):
-    st, _, _, body = fc.request_once(port, 1, fc.OP_GET_BALANCE, fc.oid_bytes(oid), b"", 2)
-    return st, (int.from_bytes(body[:8], "little", signed=True) if st == fc.OK else None)
+    """One balance read on a kept connection per port: tens of thousands of
+    short connections would fill the ephemeral ports other tests bind."""
+    try:
+        c = CONNS.get(port) or CONNS.setdefault(port, socket.create_connection(("127.0.0.1", port), 2))
+        c.settimeout(2)
+        c.sendall(struct.pack("<IBBHIIQ16sQ", 48, 1, 0, 0, fc.OP_GET_BALANCE, 0, 1, fc.oid_bytes(oid), 0))
+        buf = b""
+        while len(buf) < 48 or len(buf) < struct.unpack_from("<I", buf, 0)[0]:
+            chunk = c.recv(65536)
+            if not chunk:
+                raise ConnectionError("closed")
+            buf += chunk
+    except OSError:
+        if port in CONNS:
+            CONNS.pop(port).close()
+        raise
+    st = struct.unpack_from("<H", buf, 6)[0]
+    return st, (int.from_bytes(buf[48:56], "little", signed=True) if st == fc.OK else None)
 
 
 def b1():
@@ -44,6 +66,14 @@ def b1():
                 stale += st == fc.OK and bal == old[i]
                 refused += st == fc.E_STALE
         assert stale == 0 and refused > 0, (stale, refused)
+        # Create, delete and index lookup pass the same gate: a delete of an
+        # object node 1 created after the cut would otherwise answer E_NOT_FOUND.
+        new = fc.oid_bytes(fc.create_here(pr.cli[1]))
+        args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
+        others = [fc.request_once(pr.cli[0], 3, 0, new, b"", 2)[0],
+                  fc.request_once(pr.cli[0], 2, fc.ACCOUNT, b"\0" * 16, args, 2)[0],
+                  fc.request_once(pr.cli[0], 6, 1, b"\0" * 16, struct.pack("<II", 16, 0) + b"e", 2)[0]]
+        assert others == [fc.E_STALE] * 3, others
         print(f"b1: node 0 cut off: {refused} reads E_STALE, none stale after node 1 acknowledged")
     finally:
         pr.stop()

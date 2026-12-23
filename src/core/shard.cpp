@@ -1395,10 +1395,6 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
     done(ctx, Status::E_STANDBY, nullptr, 0);
     return;
   }
-  if (!authorized()) {
-    done(ctx, Status::E_STALE, nullptr, 0);
-    return;
-  }
   const IndexDescriptor* idx = registry().index(index_id);
   if (idx == nullptr || idx->type_id < kFirstUserTypeId || key.len > kMaxIndexKey) {
     done(ctx, Status::E_BAD_ARGS, nullptr, 0);
