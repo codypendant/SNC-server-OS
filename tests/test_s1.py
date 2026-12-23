@@ -318,10 +318,11 @@ def scenario_driver_death(c, ev):
     held(c, s.b)
     p.kill()
     p.wait()
-    wait(lambda: c.info(s.b, s.S)["phase"] == 3, "the chain finished without its driver", timeout=30)
-    s.check_staged(c, s.b)
-    wait(lambda: chains(c, s.b, s.S), "the chain's report")
+    # The report comes after STAGED is durable; phase 3 alone can show first.
+    wait(lambda: chains(c, s.b, s.S), "the chain finished without its driver", timeout=30)
     ev["chains"] = [{k: x[k] for k in ("status", "units", "put")} for x in chains(c, s.b, s.S)]
+    assert [x["status"] for x in ev["chains"]] == ["OK"], ev["chains"]
+    s.check_staged(c, s.b)
     s.finish(c, s.b, ev)
     staged = log_of(c, s.b).count(f"slot {s.S} staged for move")
     assert staged == 1, staged
