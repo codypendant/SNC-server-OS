@@ -14,8 +14,9 @@ stands for a client on node 0's side of the cut.
   5. Read every balance on node 0 directly, for READ_S seconds.
 
 A read answered OK with the old balance after step 4 acknowledged the new
-one is a stale read (violates AFR-G-28). Exits 1 when the outcome differs
-from EXPECT (stale, or none), so the same script checks a fix.
+one is a stale read (violates AFR-G-28); an OK with any other balance is
+always a failure. Exits 1 when the outcome differs from EXPECT (stale, or
+none), so the same script checks a fix.
 
 Usage: SNC_BUILD=build stale_reads.py [runs] [EXPECT]
 """
@@ -68,7 +69,7 @@ def one_run():
         assert all(deposit(pr.cli[1], i, 1000) == 0 for i in ids), "new primary did not acknowledge"
         new = {i: read(pr.cli[1], i)[1] for i in ids}
         assert all(new[i] == old[i] + 1000 for i in ids), (old, new)
-        stale = fresh = refused = 0
+        stale = fresh = refused = other = 0
         statuses = {}
         t_end = time.time() + READ_S
         while time.time() < t_end:
@@ -85,8 +86,10 @@ def one_run():
                     fresh += 1
                 elif st != 0:
                     refused += 1
+                else:
+                    other += 1
         role = th.fields(th.ask(pr.adm[0], "HEALTH", 1)[0]).get("role")
-        return dict(promoted_s=round(t_prom, 2), stale=stale, fresh=fresh, refused=refused,
+        return dict(promoted_s=round(t_prom, 2), stale=stale, fresh=fresh, refused=refused, other=other,
                     statuses=statuses, old_role=role)
     finally:
         pr.stop()
@@ -100,7 +103,10 @@ def main():
         print(f"run {k}: {r}")
     n_stale = sum(1 for r in results if r["stale"] > 0)
     print(f"stale_reads: {n_stale}/{runs} runs answered stale reads after the new primary acknowledged")
-    ok = n_stale == runs if expect == "stale" else n_stale == 0
+    n_other = sum(1 for r in results if r["other"] > 0)
+    if n_other:
+        print(f"stale_reads: {n_other}/{runs} runs answered OK with neither the old nor the new balance")
+    ok = n_other == 0 and (n_stale == runs if expect == "stale" else n_stale == 0)
     sys.exit(0 if ok else 1)
 
 

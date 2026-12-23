@@ -1,6 +1,6 @@
-main 31d144bd, RelWithDebInfo, 2026-12-23T16:36:17Z
-run 1: {'promoted_s': 1.09, 'stale': 42640, 'fresh': 0, 'refused': 0, 'statuses': {0: 42640}, 'old_role': 'p'}
-run 2: {'promoted_s': 1.14, 'stale': 42520, 'fresh': 0, 'refused': 0, 'statuses': {0: 42520}, 'old_role': 'p'}
-run 3: {'promoted_s': 1.11, 'stale': 42600, 'fresh': 0, 'refused': 0, 'statuses': {0: 42600}, 'old_role': 'p'}
+main 31d144bd (script at rev 2), RelWithDebInfo, 2026-12-23T17:01:20Z
+run 1: {'promoted_s': 1.13, 'stale': 42640, 'fresh': 0, 'refused': 0, 'other': 0, 'statuses': {0: 42640}, 'old_role': 'p'}
+run 2: {'promoted_s': 1.08, 'stale': 42700, 'fresh': 0, 'refused': 0, 'other': 0, 'statuses': {0: 42700}, 'old_role': 'p'}
+run 3: {'promoted_s': 1.1, 'stale': 42680, 'fresh': 0, 'refused': 0, 'other': 0, 'statuses': {0: 42680}, 'old_role': 'p'}
 stale_reads: 3/3 runs answered stale reads after the new primary acknowledged
 exit=0
