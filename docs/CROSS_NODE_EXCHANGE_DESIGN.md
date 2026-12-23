@@ -432,6 +432,13 @@ one-way failure (2.8), a peer that never acknowledges, and a dead reverse
 path. Admission at s is unaffected beyond D.1. The binding runs
 `resume_all`, which re-sends what was purged.
 
+A purged reply that s holds no record of, such as a `forget`, cannot be
+re-sent by s. Only p asking again recovers it, and p's resume at s's
+Hello can come before s binds. So p also resumes when it applies a SYNC
+from s (s's Out is identified then) and at the first END it reads on each
+In connection (s's Out is bound then; replies purged after s's SYNC are
+owed as END). AFR-R-52; `test_xnode` X36, X37.
+
 ### 2.5 SYNC: exact reconciliation, current connection only (rev2 review item 1)
 
 **p sends a SYNC to entry e.** `sync_owed_[l][e]` is set:

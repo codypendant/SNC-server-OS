@@ -157,6 +157,7 @@ struct NodeLinks::In {
   // 3.6): handed on before anything more is read.
   bool backlog = false;
   bool muted = false;  // paused with a backlog and a hang-up pending: no events
+  bool ended = false;  // an END read on it
 };
 
 NodeLinks::NodeLinks(const ClusterMap& map, u16 group, u16 shard, const Options& opt)
@@ -791,6 +792,10 @@ void NodeLinks::on_end(u32 i, const Frame& fr) {
   }
   ++ctr_.ends_received;
   ctr_.end_items_received += n;
+  if (!in_[i]->ended) {
+    in_[i]->ended = true;
+    connected_ = true;
+  }
   if (n > e.count) {
     underflow("count (END)", f.link, f.member, e.count, n);
     set_count(e, 0);
@@ -903,6 +908,9 @@ void NodeLinks::on_sync(u32 i, const Frame& fr) {
   set_count(e, after);
   ctr_.sync_correction += before > after ? before - after : after - before;
   ++ctr_.syncs_exact;
+  // Its sender's Out is identified now, or bound at its first END: what it
+  // answered our resume before that was purged there (AFR-R-52).
+  connected_ = true;
   if (debug_sync_probe) {
     debug_sync_probe(SyncProbe{false, o.conn, o.conn_seq, fr.target.hi, r, o.pushed, before, after, 0});
   }
