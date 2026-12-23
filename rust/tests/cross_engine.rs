@@ -42,12 +42,13 @@ fn rust_view(dir: &Path) -> String {
         let (hi, lo) =
             (u64::from_le_bytes(id[..8].try_into().unwrap()), u64::from_le_bytes(id[8..].try_into().unwrap()));
         s += &format!(
-            "rec {} {} {} {hi} {lo} {} {}\n",
+            "rec {} {} {} {hi} {lo} {} {} {}\n",
             r.lsn,
             r.rec_type as u16,
             r.type_id,
             r.version,
-            i64::from_le_bytes(r.payload[..8].try_into().unwrap())
+            r.schema_ver,
+            hex(r.payload)
         );
     })
     .unwrap();
@@ -128,4 +129,42 @@ fn rust_recovers_a_cxx_space_and_refuses_its_lost_middle_flush() {
 
     lose_flush_at(d.path(), 101);
     refused_by_both(d.path());
+}
+
+const SB_BAD: &str = "is missing or has the wrong size";
+
+/// Each engine's space with one superblock file cut short (its first slot still valid), then
+/// missing: both engines refuse, neither reinitializes.
+fn superblock_damage_refused_by_both(dir: &Path) {
+    let b = dir.join("superblock.b");
+    let before = fs::read(&b).unwrap();
+    OpenOptions::new().write(true).open(&b).unwrap().set_len(8192).unwrap();
+    let refused = || {
+        let e = recover(dir).err().expect("Rust recovered a space with a damaged superblock file");
+        assert!(format!("{e:?}").contains(SB_BAD), "{e:?}");
+        let (ok, err) = xengine("read", dir);
+        assert!(!ok && err.contains(SB_BAD), "C++: {err}");
+    };
+    refused();
+    assert_eq!(fs::read(&b).unwrap(), before[..8192]);
+    fs::remove_file(&b).unwrap();
+    refused();
+    assert!(!b.exists());
+}
+
+#[test]
+#[ignore]
+fn both_refuse_a_rust_space_with_a_damaged_superblock_file() {
+    let d = TestDir::new("xe-sb-rust");
+    init(d.path()).unwrap();
+    drop(Shard::open(d.path()).unwrap());
+    superblock_damage_refused_by_both(d.path());
+}
+
+#[test]
+#[ignore]
+fn both_refuse_a_cxx_space_with_a_damaged_superblock_file() {
+    let d = TestDir::new("xe-sb-cxx");
+    assert!(xengine("write", d.path()).0);
+    superblock_damage_refused_by_both(d.path());
 }
