@@ -1707,6 +1707,50 @@ void t36_refusals_and_init() {
   std::printf("T36: differing copies of one generation, a missing file, files cut short with valid slots and the interim one-copy layout refuse; a cut-short init reruns and syncs both files and the directory first\n");
 }
 
+// T37: once the node runs, a superblock file that is missing or has the wrong
+// size is damage, as at start (design rule 3). The write stops the node and
+// leaves both files as found instead of re-creating the file.
+void t37_runtime_write_refuses_damaged_file() {
+  const std::string dir = fresh_dir("t37");
+  {
+    Engine eng(config(dir, true));
+    eng.start();
+    eng.stop();
+  }
+  Superblock next = *read_superblock(dir);
+  ++next.generation;
+  const std::string a = dir + "/superblock.a";
+  const std::string b = dir + "/superblock.b";
+  const std::vector<u8> a_keep = file_bytes(a);
+  const std::vector<u8> b_keep = file_bytes(b);
+  std::vector<u8> grown = b_keep;
+  grown.resize(kSbFileBytes + kBlock, 0);
+  for (const auto& damaged : {std::vector<u8>(b_keep.begin(), b_keep.begin() + kSbSpacing + kSbSlot), grown,
+                              std::vector<u8>()}) {
+    const bool missing = damaged.empty();
+    if (missing) {
+      CHECK_EQ(::unlink(b.c_str()), 0);
+    } else {
+      put_file(b, damaged);
+    }
+    auto [code, err] = in_child(dir, [&] { write_superblock(dir, next); });
+    if (code == 0) std::fprintf(stderr, "T37: write with a damaged superblock.b exited 0\n");
+    CHECK_EQ(code, 128 + SIGABRT);
+    CHECK(err.find("superblock.b is missing or has the wrong size") != std::string::npos);
+    CHECK(file_bytes(a) == a_keep);
+    if (missing) {
+      CHECK(::access(b.c_str(), F_OK) != 0);
+    } else {
+      CHECK(file_bytes(b) == damaged);
+    }
+  }
+  put_file(b, b_keep);
+  write_superblock(dir, next);
+  CHECK_EQ(read_superblock(dir)->generation, next.generation);
+  rm_rf(dir);
+  std::printf("T37: a missing, short or long superblock file stops the runtime write, files untouched\n");
+}
+
 int main() {
   register_type();
   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
@@ -1747,6 +1791,7 @@ int main() {
   t34_misdirected_largest_write();
   t35_one_copy_restored_first();
   t36_refusals_and_init();
+  t37_runtime_write_refuses_damaged_file();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }
