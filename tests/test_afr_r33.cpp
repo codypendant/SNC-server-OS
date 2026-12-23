@@ -27,7 +27,9 @@
 //   T18: a WAL directory listing or segment read that fails (here EMFILE, a
 //      dangling segment) and a stream entry that is not a directory stop
 //      recovery instead of reading as empty; catch-up reports them as failed.
+#include <dirent.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -1780,9 +1782,6 @@ void t37_runtime_write_refuses_damaged_file() {
   std::printf("T37: a missing, short or long superblock file stops the runtime write, files untouched\n");
 }
 
-// T38: a seed makes the directory a space only after everything it fetched is
-// synced: checkpoint files, history and lease_authority first, then both
-// superblock files and the directory, then the first copy.
 // T39 (K2 gate 2): one copy, the watermark names the acknowledged end. U-a:
 // damage inside the newest flush refuses. FM-6: a watermark slot written into
 // a segment refuses; a flush's data written over the older watermark slot
@@ -1929,7 +1928,31 @@ void t39_watermark_faults() {
   std::printf("T39: U-a, one watermark sector on the newest flush, images in payloads and torn tails, data over the older slot, a lost newest segment and a lost or zeroed watermark refuse; one cut short before the first segment is made again\n");
 }
 
+// T38: a seed makes the directory a space only after everything it fetched is
+// synced: checkpoint files, history and lease_authority first, then both
+// superblock files and the directory, then the first copy.
+// True once the child wrote its ready byte; false if it exited first or not
+// within 30 s, and then the child is killed and reaped.
+bool wait_ready(int fd, pid_t child) {
+  pollfd p{fd, POLLIN, 0};
+  char r;
+  if (::poll(&p, 1, 30000) == 1 && ::read(fd, &r, 1) == 1) return true;
+  ::kill(child, SIGKILL);
+  ::waitpid(child, nullptr, 0);
+  return false;
+}
+
 void t38_seed_order() {
+  {
+    int early[2];
+    CHECK(::pipe(early) == 0);
+    const pid_t gone = ::fork();
+    CHECK(gone >= 0);
+    if (gone == 0) std::_Exit(1);
+    ::close(early[1]);
+    CHECK(!wait_ready(early[0], gone));
+    ::close(early[0]);
+  }
   const std::string pd = fresh_dir("t38p");
   {
     Engine eng(config(pd, true));
@@ -1944,6 +1967,7 @@ void t38_seed_order() {
   const pid_t primary = ::fork();
   CHECK(primary >= 0);
   if (primary == 0) {
+    ::close(ready[0]);
     ::prctl(PR_SET_PDEATHSIG, SIGKILL);
     Engine::Config c = config(pd, false);
     c.replica_host = "127.0.0.1";
@@ -1955,8 +1979,11 @@ void t38_seed_order() {
     (void)!::write(ready[1], "r", 1);
     for (;;) ::pause();
   }
-  char r;
-  CHECK_EQ(::read(ready[0], &r, 1), 1);
+  ::close(ready[1]);
+  const bool up = wait_ready(ready[0], primary);
+  ::close(ready[0]);
+  if (!up) std::fprintf(stderr, "T38: the primary exited or hung before it was ready\n");
+  CHECK(up);
   const std::string sd = fresh_dir("t38s");
   char real[4096];
   CHECK(::realpath(sd.c_str(), real) != nullptr);
@@ -1976,40 +2003,60 @@ void t38_seed_order() {
   g_sync_dir.clear();
   ::kill(primary, SIGKILL);
   CHECK_EQ(::waitpid(primary, nullptr, 0), primary);
-  ::close(ready[0]);
-  ::close(ready[1]);
   const auto first = [&](const std::string& prefix) {
     return std::find_if(g_syncs.begin(), g_syncs.end(), [&](const std::string& x) { return x.rfind(prefix, 0) == 0; }) -
            g_syncs.begin();
   };
-  const auto last = [&](const std::string& prefix) {
+  const long n = static_cast<long>(g_syncs.size());
+  const auto at = [&](const std::string& x) {
+    return static_cast<long>(std::find(g_syncs.begin(), g_syncs.end(), x) - g_syncs.begin());
+  };
+  const long copy = std::min(first("fdatasync superblock."), n);
+  const long sb_first = std::min(first("fsync superblock.a"), first("fsync superblock.b"));
+  const long files = std::max(first("fsync superblock.a"), first("fsync superblock.b"));
+  const std::optional<Superblock> sb = read_superblock(sd);
+  CHECK(sb.has_value());
+  const std::string seq = ckpt_dir(sd, sb->active_ckpt).substr(sd.size() + 1);
+  std::vector<std::string> ckpt_files;
+  if (DIR* d = ::opendir((sd + "/" + seq).c_str())) {
+    while (dirent* e = ::readdir(d)) {
+      if (e->d_type == DT_REG) ckpt_files.push_back("fsync " + seq + "/" + e->d_name);
+    }
+    ::closedir(d);
+  }
+  const long seq_dir = at("fsync " + seq);
+  long parent = -1;
+  for (long i = seq_dir + 1; i < sb_first && i < n; ++i) {
+    if (g_syncs[i] == "fsync ckpt") parent = i;
+  }
+  // The seed's own writes: lease_authority is written again once the standby
+  // has verified it with a peer, after the superblock.
+  const auto before = [&](const std::string& prefix, long end) {
     long at = -1;
-    for (long i = 0; i < static_cast<long>(g_syncs.size()); ++i) {
+    for (long i = 0; i < std::min(end, n); ++i) {
       if (g_syncs[i].rfind(prefix, 0) == 0) at = i;
     }
     return at;
   };
-  const long n = static_cast<long>(g_syncs.size());
-  const long copy = std::min(first("fdatasync superblock."), n);
-  const long files = std::max(first("fsync superblock.a"), first("fsync superblock.b"));
-  if (copy == n || files >= copy) {
+  const long hist = before("fsync history", sb_first), auth = before("fsync lease_authority", sb_first);
+  long data_dir = -1;
+  for (long i = std::max(hist, auth) + 1; i < sb_first && i < n; ++i) {
+    if (g_syncs[i] == "fsync dir") data_dir = i;
+  }
+  bool ok = copy < n && files < copy && !ckpt_files.empty() && seq_dir < n && parent >= 0 &&
+            hist >= 0 && auth >= 0 && data_dir >= 0 &&
+            std::find(g_syncs.begin() + files, g_syncs.begin() + copy, "fsync dir") != g_syncs.begin() + copy;
+  for (const std::string& f : ckpt_files) ok = ok && at(f) < seq_dir;
+  if (!ok) {
+    for (const std::string& f : ckpt_files) std::fprintf(stderr, "  expected: %s\n", f.c_str());
     for (const std::string& x : g_syncs) std::fprintf(stderr, "  %s\n", x.c_str());
   }
-  CHECK(copy < n);
-  CHECK(files < copy);
-  CHECK(std::find(g_syncs.begin() + files, g_syncs.begin() + copy, "fsync dir") != g_syncs.begin() + copy);
-  for (const char* fetched : {"fsync ckpt/", "fsync history", "fsync lease_authority"}) {
-    const long at = last(fetched);
-    if (at < 0 || at >= files) std::fprintf(stderr, "T38: %s synced at %ld, superblock files at %ld\n", fetched, at, files);
-    CHECK(at >= 0 && at < files);
-  }
-  CHECK(std::find(g_syncs.begin() + last("fsync lease_authority"), g_syncs.begin() + files, "fsync dir") !=
-        g_syncs.begin() + files);
+  CHECK(ok);
   bool all = false;
   CHECK(read_superblock(sd, &all).has_value() && all);
   rm_rf(sd);
   rm_rf(pd);
-  std::printf("T38: a seed syncs checkpoint files, history and lease_authority, then both superblock files and the directory, before the first copy\n");
+  std::printf("T38: a seed syncs each checkpoint file, then its directory and ckpt/, history and lease_authority, the data directory, both superblock files and the directory, before the first copy\n");
 }
 
 int main() {

@@ -1,6 +1,6 @@
 #include <cstdio>
 #include <cstdlib>
-#include "../snc-server-os/tests/harness.h"
+#include "harness.h"
 #include "snc/snc.h"
 #include "snc/types/account.h"
 using namespace snc;

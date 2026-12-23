@@ -15,22 +15,24 @@ collects both facts. It changes no setting and runs no engine load.
 **Criteria, fixed before results.** QUALIFIED only if all three hold; otherwise UNQUALIFIED, naming each failed item.
 Missing data is UNQUALIFIED, not PASS.
 - **Q1.** Every block device in the stack under `/srv/snc-data` has `max_sectors_kb` at most 4096.
-- **Q2.** The disk the kernel sees is the SSD itself (non-RAID passthrough), or a RAID virtual disk on that one drive
-  only. A virtual disk striped over several drives is UNQUALIFIED: its offsets are not the drive's.
+- **Q2.** The disk the kernel sees is the SSD itself: its `model` in step 2 is the Samsung SSD (non-RAID
+  passthrough). A PERC virtual disk is UNQUALIFIED on this card, even on one drive: this card has no read-only
+  evidence that maps the virtual disk to its drives. That case needs its own card.
 - **Q3.** In each of 5 fresh spaces, every slot (8 KiB at file offsets `0` and `M` of `superblock.a` and
   `superblock.b`) lies inside one physical extent, and every two of the four slots start at least `M` =
   4,202,496 bytes apart on the device.
 
-**Writes.** Only `/srv/snc-data/d02-sb-spacing/` (deleted in step 5). Results go to branch `r640-d02-sb-spacing`.
+**Writes.** Only `/srv/snc-data/d02-sb-spacing/`, which step 1 creates and which must not exist before; it is
+deleted in step 5 only after the push succeeds. Results go to branch `r640-d02-sb-spacing`.
 
 ## 1. Identity and build (Claude Code)
 ```bash
 cd "$(git rev-parse --show-toplevel)"; git checkout main && git pull --ff-only; git rev-parse HEAD; git status --short | head
-T=/srv/snc-data/d02-sb-spacing; mkdir -p "$T"; uname -r; findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
+T=/srv/snc-data/d02-sb-spacing; mkdir "$T" || { echo "STOP: scratch exists or unavailable"; ls -la "$T"; exit 1; }; echo "SCRATCH OK"; uname -r; findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
 cmake -S . -B "$T/build" -DCMAKE_BUILD_TYPE=RelWithDebInfo > /dev/null && cmake --build "$T/build" -j 16 --target xengine > /dev/null && echo "BUILD OK"
 grep -n "kLargestDeviceWrite = \|kSbSpacing = " include/snc/storage.h
 ```
-Stop if `git status` lists anything, `/srv/snc-data` is not ext4, `BUILD OK` is missing, or the two constants are not
+Stop if `SCRATCH OK` is missing (the block stops before building; do not touch the directory, report its listing), `git status` lists anything, `/srv/snc-data` is not ext4, `BUILD OK` is missing, or the two constants are not
 `4ull << 20` and `kSbSlot + kLargestDeviceWrite`.
 
 ## 2. The block stack (Claude Code)
@@ -45,12 +47,7 @@ done | tee "$T/queue.txt"
 lspci -nn | grep -i -E "raid|sas|perc" | tee "$T/controller.txt"
 ```
 Report the table and, for each device, `max_sectors_kb` and `model`. If `model` names a PERC virtual disk instead of
-the Samsung SSD, also run this block, which only reads:
-```bash
-T=/srv/snc-data/d02-sb-spacing; for c in perccli64 perccli storcli64 storcli; do command -v "$c"; done | tee "$T/raidcli.txt"
-ls /opt/MegaRAID 2>/dev/null | tee -a "$T/raidcli.txt"
-```
-Do not install anything. If no tool is found, Q2 is unknown and the result is UNQUALIFIED (Q2 unknown).
+the Samsung SSD, Q2 is UNQUALIFIED (no mapping evidence); report it and go on. Do not install or run any RAID tool.
 
 ## 3. Slot placement in 5 fresh spaces (Claude Code)
 ```bash
@@ -90,10 +87,10 @@ change `max_sectors_kb` or any controller setting to make a check pass.
 ## 5. Push the results and clean up (Claude Code)
 ```bash
 cd "$(git rev-parse --show-toplevel)"; T=/srv/snc-data/d02-sb-spacing; R=bench/results/r640-d02-sb-spacing; mkdir -p "$R"
-cp "$T"/lsblk.txt "$T"/queue.txt "$T"/controller.txt "$T"/placement.txt "$R"/; cp "$T"/raidcli.txt "$R"/ 2>/dev/null
+cp "$T"/lsblk.txt "$T"/queue.txt "$T"/controller.txt "$T"/placement.txt "$R"/
 uname -r > "$R/kernel.txt"; git rev-parse HEAD > "$R/commit.txt"
 git checkout -b r640-d02-sb-spacing && git add "$R" && git commit -q -m "R640 D02-SB-SPACING: block stack and superblock slot placement" \
-  && git push -u origin r640-d02-sb-spacing && echo "PUSHED"
-rm -rf "$T"; [ -e "$T" ] && echo "CLEANUP FAILED"; git checkout main
+  && git push -u origin r640-d02-sb-spacing && echo "PUSHED" && rm -rf "$T" && echo "CLEANED" && git checkout main
 ```
-Report `PUSHED` and the verdict.
+Report `PUSHED`, `CLEANED` and the verdict. If `PUSHED` is missing, `$T` and the local branch stay as they are:
+report the error and stop.
