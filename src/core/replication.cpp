@@ -4,6 +4,7 @@
 #include "snc/sri.h"
 
 #include <atomic>
+#include <utility>
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -402,6 +403,7 @@ void Sender::close_link(u64 now_ns) {
   echo_off_ = 0;
   echo_ts_ = 0;
   ping_sent_ = ping_acked_ = 0;
+  pinged_ = false;
 }
 
 void Sender::start_connect(u64 now_ns) {
@@ -586,7 +588,7 @@ bool Sender::read_acks(u64 now_ns) {
         auth_until_ = std::max(auth_until_, k.ping_ts + kLeaseNs / 10 * 9);
         if (k.ping_ts > ping_acked_) {
           ping_acked_ = k.ping_ts;
-          progress_ns_ = now_ns;  // answering, if slower than the pings
+          pinged_ = true;
         }
       }
     }
@@ -646,8 +648,10 @@ bool Sender::poll(u64 now_ns) {
   // silence: both used to livelock against this timeout (BASELINE_READINESS F5, and TSan).
   // Bytes accepted by the socket are not progress: a stopped standby's
   // socket buffer would hide it for as long as it takes to fill.
-  // A ping is owed too, so an idle link to a silent standby times out.
-  if (advanced || ((acked_ >= owed_ || acked_ + 1 >= next_expected_) && ping_acked_ >= ping_sent_)) {
+  // A ping is owed too, so an idle link to a silent standby times out; a
+  // ping answered counts only while no durable ack is owed.
+  const bool pinged = std::exchange(pinged_, false);
+  if (advanced || ((acked_ >= owed_ || acked_ + 1 >= next_expected_) && (pinged || ping_acked_ >= ping_sent_))) {
     progress_ns_ = now_ns;
   } else if (cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
     std::fprintf(stderr, "snc: standby shard %u stopped acking: treating it as down\n", cfg_.shard);

@@ -7,7 +7,8 @@
 //      before the ping arrived, and answers with its timestamp; the
 //      primary's lease is that timestamp + 0.9 kLeaseNs.
 //   3. An idle link with an unanswered ping times out; one whose pings are
-//      answered slower than they are sent does not.
+//      answered slower than they are sent does not, unless a durable ack
+//      is owed.
 //   4. The read lease a sync primary holds for its standby runs from
 //      processing the request, not from the poll's earlier clock sample.
 #include <arpa/inet.h>
@@ -199,8 +200,10 @@ void test_sender() {
 }
 
 // Pings every kLeaseNs / 4, each answered 300 ms later: one is always
-// outstanding, yet the standby answers, so the link stays up.
-void test_lagging() {
+// outstanding, yet the standby answers, so the link stays up. With a
+// records frame sent and never acknowledged durable (frozen), answered
+// pings do not hide it: the link times out.
+void test_lagging(bool frozen) {
   Fake f;
   Sender::Config c = sender_cfg();
   c.ack_timeout_ns = 400'000'000;
@@ -210,19 +213,23 @@ void test_lagging() {
   f.greet(kMagic);
   drive(s, now, 5);
   CHECK(s.live());
+  if (frozen) {
+    std::vector<u8> rec(64, 0);
+    s.on_flush(rec.data(), static_cast<u32>(rec.size()), 1, 1);
+  }
   std::vector<u64> pings;
-  RecordsHeader h;
-  std::size_t have = 0;
-  for (int i = 0; i < 2000; ++i) {
+  std::vector<u8> in;
+  u8 buf[4096];
+  for (int i = 0; i < 2000 && s.live(); ++i) {
     drive(s, now, 1);
     ssize_t r;
-    while ((r = ::recv(f.fd, reinterpret_cast<u8*>(&h) + have, sizeof(h) - have, MSG_DONTWAIT)) > 0) {
-      have += static_cast<std::size_t>(r);
-      if (have == sizeof(h)) {
-        CHECK_EQ(h.kind, kFramePing);
-        pings.push_back(h.first_lsn);
-        have = 0;
-      }
+    while ((r = ::recv(f.fd, buf, sizeof(buf), MSG_DONTWAIT)) > 0) in.insert(in.end(), buf, buf + r);
+    RecordsHeader h;
+    while (in.size() >= sizeof(h)) {
+      std::memcpy(&h, in.data(), sizeof(h));
+      if (in.size() < sizeof(h) + h.len) break;
+      if (h.kind == kFramePing) pings.push_back(h.first_lsn);
+      in.erase(in.begin(), in.begin() + static_cast<long>(sizeof(h) + h.len));
     }
     while (!pings.empty() && now >= pings.front() + 300'000'000) {
       Ack k{0, 0, 0, pings.front()};
@@ -230,8 +237,7 @@ void test_lagging() {
       pings.erase(pings.begin());
     }
   }
-  CHECK(s.live());
-  CHECK(!pings.empty());
+  CHECK_EQ(s.live(), !frozen);
 }
 
 void test_read_lease() {
@@ -259,7 +265,8 @@ int main() {
   g_port = snc::test::free_ports(20000, 32000, 1);
   test_standby();
   test_sender();
-  test_lagging();
+  test_lagging(false);
+  test_lagging(true);
   test_read_lease();
   std::printf("test_lease_wire: ok\n");
   return 0;

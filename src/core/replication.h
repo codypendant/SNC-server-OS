@@ -253,6 +253,7 @@ class Sender {
   u64 auth_until_ = 0;
   u64 ping_at_ = 0;
   u64 ping_sent_ = 0, ping_acked_ = 0;
+  bool pinged_ = false;  // a newer ping answered since the last poll
   std::vector<u8> echo_;  // the control frame being sent: a lease echo or a ping
   std::size_t echo_off_ = 0;
   bool lost_ = false;
