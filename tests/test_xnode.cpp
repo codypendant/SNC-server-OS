@@ -2671,6 +2671,86 @@ void x34_blocked_clear_full() {
               full_ms, (unsigned long long)data_after, clear_ms, net.hb_ms, rebind_ms);
 }
 
+// X36/X37 (AFR-R-52): A's forgets are lost with its link; P asks again at
+// A's new Hello, and A's answers are purged before its new Out binds.
+// X36: HelloAck held. X37: also P blocked, so A stays unbound past its SYNC.
+u64 inbox_entries(Net& net, const Ledger& L, u16 node) {
+  u64 n = 0;
+  for (const ObjectID& id : L.acc[node]) n += read_account(*net.nodes[node].eng, id).n_in;
+  return n;
+}
+
+// P holds inbox entries whose forgets are held on A's Out connection.
+u64 hold_forgets(Net& net, const Ledger& L) {
+  u64 owed = 0;
+  {
+    Load ab(net, L, 0, 1);
+    for (int k = 0; k < 50 && owed == 0; ++k) {
+      net.px(0, 1).set(LinkProxy::PASS, LinkProxy::PASS);
+      wait_until([&] { return ab.ok() > 0; }, "transfers A -> P");
+      sleep_ms(50);
+      net.px(0, 1).set(LinkProxy::HOLD, LinkProxy::PASS);
+      sleep_ms(50);
+      owed = inbox_entries(net, L, 1);
+    }
+    ab.stop();
+  }
+  sleep_ms(100);
+  owed = inbox_entries(net, L, 1);
+  CHECK_MSG(owed > 0, "no inbox entry at P whose forget is held");
+  return owed;
+}
+
+void x36_reply_before_identify() {
+  Net net;
+  net.release_ms = net.block_ms = 30000;
+  net.build({{0, 0}, {1, 0}});
+  net.start_all();
+  Ledger L = make_ledger(net, 8);
+  Engine& A = *net.nodes[0].eng;
+  wait_until([&] { return bound_to(A, 1, 0) && bound_to(*net.nodes[1].eng, 0, 0); }, "bound");
+  const u64 purged0 = gauges(A)[G_XNODE_UNBOUND_PURGED];
+  const u64 owed = hold_forgets(net, L);
+  net.px(0, 1).set(LinkProxy::PASS, LinkProxy::HOLD, /*all=*/false);
+  net.px(0, 1).cut();
+  wait_until([&] { return gauges(A)[G_XNODE_UNBOUND_PURGED] - purged0 >= owed; }, "A answered P's queries unbound", 10);
+  CHECK(!entry(A, 1, 0).out.identified);
+  net.px(0, 1).set(LinkProxy::PASS, LinkProxy::PASS);
+  wait_until([&] { return bound_to(A, 1, 0); }, "A bound after the HelloAck", 10);
+  settle(net, L, "X36");
+  std::printf("X36 reply before identify: %llu forgets lost with A's link, A answered P's queries before its new Out "
+              "was identified (purged); settled\n", (unsigned long long)owed);
+}
+
+void x37_reply_while_blocked() {
+  Net net;
+  net.release_ms = net.block_ms = 30000;
+  net.build({{0, 0}, {1, 0}});
+  net.start_all();
+  Ledger L = make_ledger(net, 8);
+  Engine& A = *net.nodes[0].eng;
+  Engine& P = *net.nodes[1].eng;
+  wait_until([&] { return bound_to(A, 1, 0) && bound_to(P, 0, 0); }, "bound");
+  const u64 owed = hold_forgets(net, L);
+  NodeLinks::debug_blocked_incarnation.store(entry(A, 1, 0).e.inc);
+  wait_until([&] { return entry(A, 1, 0).blocked_since != 0; }, "A holds P's blocked bit", 5);
+  const u64 purged0 = gauges(A)[G_XNODE_UNBOUND_PURGED];
+  net.px(0, 1).set(LinkProxy::PASS, LinkProxy::HOLD, /*all=*/false);
+  net.px(0, 1).cut();
+  wait_until([&] { return gauges(A)[G_XNODE_UNBOUND_PURGED] - purged0 >= owed; }, "A answered P's queries unbound", 10);
+  CHECK(!entry(A, 1, 0).out.identified);
+  net.px(0, 1).set(LinkProxy::PASS, LinkProxy::PASS);
+  wait_until([&] { return entry(A, 1, 0).out.identified; }, "A identified", 10);
+  wait_until([&] { return gauges(A)[G_XNODE_UNBOUND_PURGED] - purged0 >= 2 * owed; }, "P asked again at A's SYNC", 10);
+  CHECK(!bound_to(A, 1, 0));
+  NodeLinks::debug_blocked_incarnation.store(0);
+  wait_until([&] { return bound_to(A, 1, 0); }, "A bound after P unblocked", 10);
+  settle(net, L, "X37");
+  std::printf("X37 reply while blocked: %llu forgets lost with A's link; A answered P's queries before it was "
+              "identified, and again after (P blocked, so unbound); settled after P unblocked\n",
+              (unsigned long long)owed);
+}
+
 // X35 END wire conformance (PR #95 review item 3; 2.2 as amended): the v2
 // END layout byte for byte. (a) The one encoder (used by the sender and
 // the fault proxy) against the documented table: kind 1 at byte 41, n
@@ -3002,6 +3082,7 @@ const Test kTests[] = {
     {"X19", x19_blocked},     {"X19b", x19b_undeliverable},
     {"X30", x30_forged},     {"X31", x31_retire_purge}, {"X32", x32_stale_heartbeat},
     {"X33", x33_generation_file_lock}, {"X34", x34_blocked_clear_full}, {"X35", x35_end_wire},
+    {"X36", x36_reply_before_identify}, {"X37", x37_reply_while_blocked},
     {"X17", x17_churn},
 };
 
