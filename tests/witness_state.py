@@ -70,7 +70,11 @@ class Authority:
         self.log = open(state + ".log", "a")
         self.proc = subprocess.Popen(lease_authority(build, str(self.port), state), stdout=self.log,
                                      stderr=subprocess.STDOUT)
-        self.args = ["--leases", f"127.0.0.1:{self.port}", "--lease-authority", authority_id(build, self.port)]
+        try:
+            self.args = ["--leases", f"127.0.0.1:{self.port}", "--lease-authority", authority_id(build, self.port)]
+        except BaseException:
+            self.stop()
+            raise
 
     def stop(self):
         if self.proc.poll() is None:
