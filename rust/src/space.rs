@@ -81,8 +81,11 @@ fn read_slots(dir: &Path) -> Result<(Slots, Option<&'static str>), String> {
             Err(e) => return Err(format!("cannot read superblock copy {name}: {e}")),
         };
         if b.len() as u64 != FILE_BYTES {
-            if b.len() == BLOCK {
-                Superblock::decode(&b, name)?; // format 1: one 4 KiB copy
+            if b.len() == BLOCK && Superblock::decode(&b, name)?.is_some() {
+                return Err(format!(
+                    "superblock copy {name} has the one-copy layout of a format-2 build before the four-slot \
+                     superblock; this build reads only the four-slot layout"
+                ));
             }
             bad = Some(*name);
             continue;
@@ -244,5 +247,20 @@ mod tests {
         b[12..16].copy_from_slice(&crc.to_le_bytes());
         fs::write(&p, b).unwrap();
         assert!(read(dir.path()).unwrap_err().contains("has format 1"));
+    }
+
+    #[test]
+    fn the_interim_one_copy_layout_is_refused_by_name() {
+        let (dir, sb) = space();
+        let k = (sb.generation % 2) as usize * SPACING as usize;
+        for name in FILES {
+            let p = dir.path().join(name);
+            let mut b = fs::read(&p).unwrap()[k..k + BLOCK].to_vec();
+            b[12..16].fill(0);
+            let crc = crc32c(&b);
+            b[12..16].copy_from_slice(&crc.to_le_bytes());
+            fs::write(&p, b).unwrap();
+        }
+        assert!(read(dir.path()).unwrap_err().contains("one-copy layout of a format-2 build"));
     }
 }
