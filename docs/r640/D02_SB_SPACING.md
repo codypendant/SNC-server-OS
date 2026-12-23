@@ -29,10 +29,12 @@ deleted in step 5 only after the push succeeds. Results go to branch `r640-d02-s
 ```bash
 cd "$(git rev-parse --show-toplevel)"; git checkout main && git pull --ff-only; git rev-parse HEAD; git status --short | head
 T=/srv/snc-data/d02-sb-spacing; mkdir "$T" || { echo "STOP: scratch exists or unavailable"; ls -la "$T"; exit 1; }; echo "SCRATCH OK"; uname -r; findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
-cmake -S . -B "$T/build" -DCMAKE_BUILD_TYPE=RelWithDebInfo > /dev/null && cmake --build "$T/build" -j 16 --target xengine > /dev/null && echo "BUILD OK"
+O=$HOME/openssl-3.5.10; test -f "$O/lib/libssl.a" && echo "OPENSSL OK $O"
+cmake -S . -B "$T/build" -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOPENSSL_ROOT_DIR="$O" > /dev/null && cmake --build "$T/build" -j 16 --target xengine > /dev/null && echo "BUILD OK"
 grep -n "kLargestDeviceWrite = \|kSbSpacing = " include/snc/storage.h
 ```
-Stop if `SCRATCH OK` is missing (the block stops before building; do not touch the directory, report its listing), `git status` lists anything, `/srv/snc-data` is not ext4, `BUILD OK` is missing, or the two constants are not
+Stop if `SCRATCH OK` is missing (the block stops before building; do not touch the directory, report its listing), `git status` lists anything, `/srv/snc-data` is not ext4, `OPENSSL OK` or `BUILD OK` is missing (do not build OpenSSL
+here; report it), or the two constants are not
 `4ull << 20` and `kSbSlot + kLargestDeviceWrite`.
 
 ## 2. The block stack (Claude Code)
@@ -89,7 +91,9 @@ change `max_sectors_kb` or any controller setting to make a check pass.
 cd "$(git rev-parse --show-toplevel)"; T=/srv/snc-data/d02-sb-spacing; R=bench/results/r640-d02-sb-spacing; mkdir -p "$R"
 cp "$T"/lsblk.txt "$T"/queue.txt "$T"/controller.txt "$T"/placement.txt "$R"/
 uname -r > "$R/kernel.txt"; git rev-parse HEAD > "$R/commit.txt"
-git checkout -b r640-d02-sb-spacing && git add "$R" && git commit -q -m "R640 D02-SB-SPACING: block stack and superblock slot placement" \
+git checkout -b r640-d02-sb-spacing && git add "$R" \
+  && git -c user.name="R640 lab $(id -un)" -c user.email="$(id -un)@r640.invalid" \
+    commit -q -m "R640 D02-SB-SPACING: block stack and superblock slot placement" \
   && git push -u origin r640-d02-sb-spacing && echo "PUSHED" && rm -rf "$T" && echo "CLEANED" && git checkout main
 ```
 Report `PUSHED`, `CLEANED` and the verdict. If `PUSHED` is missing, `$T` and the local branch stay as they are:
