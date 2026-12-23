@@ -1,0 +1,70 @@
+== space 1 superblock.a
+Filesystem type is: ef53
+File size of /srv/snc-data/d02-sb-spacing/space-1/superblock.a is 8404992 (8404992 blocks of 1 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    8191: 117490843648..117490851839:   8192:            
+   1:  4202496.. 4210687: 117495046144..117495054335:   8192:             last
+/srv/snc-data/d02-sb-spacing/space-1/superblock.a: 1 extent found
+== space 1 superblock.b
+Filesystem type is: ef53
+File size of /srv/snc-data/d02-sb-spacing/space-1/superblock.b is 8404992 (8404992 blocks of 1 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    8191: 117499232256..117499240447:   8192:            
+   1:  4202496.. 4210687: 117503434752..117503442943:   8192:             last
+/srv/snc-data/d02-sb-spacing/space-1/superblock.b: 1 extent found
+== space 2 superblock.a
+Filesystem type is: ef53
+File size of /srv/snc-data/d02-sb-spacing/space-2/superblock.a is 8404992 (8404992 blocks of 1 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    8191: 117339848704..117339856895:   8192:            
+   1:  4202496.. 4210687: 117344051200..117344059391:   8192:             last
+/srv/snc-data/d02-sb-spacing/space-2/superblock.a: 1 extent found
+== space 2 superblock.b
+Filesystem type is: ef53
+File size of /srv/snc-data/d02-sb-spacing/space-2/superblock.b is 8404992 (8404992 blocks of 1 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    8191: 117348237312..117348245503:   8192:            
+   1:  4202496.. 4210687: 117352439808..117352447999:   8192:             last
+/srv/snc-data/d02-sb-spacing/space-2/superblock.b: 1 extent found
+== space 3 superblock.a
+Filesystem type is: ef53
+File size of /srv/snc-data/d02-sb-spacing/space-3/superblock.a is 8404992 (8404992 blocks of 1 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    8191: 117507620864..117507629055:   8192:            
+   1:  4202496.. 4210687: 117511823360..117511831551:   8192:             last
+/srv/snc-data/d02-sb-spacing/space-3/superblock.a: 1 extent found
+== space 3 superblock.b
+Filesystem type is: ef53
+File size of /srv/snc-data/d02-sb-spacing/space-3/superblock.b is 8404992 (8404992 blocks of 1 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    8191: 117516009472..117516017663:   8192:            
+   1:  4202496.. 4210687: 117520211968..117520220159:   8192:             last
+/srv/snc-data/d02-sb-spacing/space-3/superblock.b: 1 extent found
+== space 4 superblock.a
+Filesystem type is: ef53
+File size of /srv/snc-data/d02-sb-spacing/space-4/superblock.a is 8404992 (8404992 blocks of 1 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    8191: 117557952512..117557960703:   8192:            
+   1:  4202496.. 4210687: 117562155008..117562163199:   8192:             last
+/srv/snc-data/d02-sb-spacing/space-4/superblock.a: 1 extent found
+== space 4 superblock.b
+Filesystem type is: ef53
+File size of /srv/snc-data/d02-sb-spacing/space-4/superblock.b is 8404992 (8404992 blocks of 1 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    8191: 117566341120..117566349311:   8192:            
+   1:  4202496.. 4210687: 117570543616..117570551807:   8192:             last
+/srv/snc-data/d02-sb-spacing/space-4/superblock.b: 1 extent found
+== space 5 superblock.a
+Filesystem type is: ef53
+File size of /srv/snc-data/d02-sb-spacing/space-5/superblock.a is 8404992 (8404992 blocks of 1 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    8191: 117356625920..117356634111:   8192:            
+   1:  4202496.. 4210687: 117360828416..117360836607:   8192:             last
+/srv/snc-data/d02-sb-spacing/space-5/superblock.a: 1 extent found
+== space 5 superblock.b
+Filesystem type is: ef53
+File size of /srv/snc-data/d02-sb-spacing/space-5/superblock.b is 8404992 (8404992 blocks of 1 bytes)
+ ext:     logical_offset:        physical_offset: length:   expected: flags:
+   0:        0..    8191: 117365014528..117365022719:   8192:            
+   1:  4202496.. 4210687: 117369217024..117369225215:   8192:             last
+/srv/snc-data/d02-sb-spacing/space-5/superblock.b: 1 extent found
