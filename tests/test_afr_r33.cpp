@@ -1778,6 +1778,81 @@ void t37_runtime_write_refuses_damaged_file() {
 // T38: a seed makes the directory a space only after everything it fetched is
 // synced: checkpoint files, history and lease_authority first, then both
 // superblock files and the directory, then the first copy.
+// T39 (K2 gate 2): one copy, the watermark names the acknowledged end. U-a:
+// damage inside the newest flush refuses. FM-6: a watermark slot written into
+// a segment refuses; a flush's data written over the older watermark slot
+// instead of its segment leaves the newer slot naming it. FM-7: a lost newest
+// segment, or a lost or damaged watermark file, refuses.
+void refuses_with(const std::string& dir, const std::string& want) {
+  auto [code, err] = in_child(dir, [&] {
+    Engine eng(config(dir, false));
+    eng.start();
+  });
+  if (err.find(want) == std::string::npos) std::fprintf(stderr, "exit %d: %s\n", code, err.c_str());
+  CHECK_EQ(code, 128 + SIGABRT);
+  CHECK(err.find(want) != std::string::npos);
+}
+
+void t39_watermark_faults() {
+  {
+    const std::string dir = one_segment_dir("t39a", 20);
+    const std::string seg = segment_path(dir, 0, list_segments(dir, 0).back());
+    std::vector<u8> b = file_bytes(seg);
+    const Flush last = flushes_of(b).back();
+    b[last.at + kFrameSize + 9] ^= 1;
+    put_file(seg, b);
+    refuses_missing(dir, last.f.first_lsn);
+    rm_rf(dir);
+  }
+  {
+    const std::string dir = one_segment_dir("t39b", 20);
+    const std::string seg = segment_path(dir, 0, list_segments(dir, 0).back());
+    std::vector<u8> b = file_bytes(seg);
+    const std::vector<u8> wm = file_bytes(watermark_path(dir, 0));
+    const std::size_t at = (flushes_of(b).back().end + kBlock - 1) / kBlock * kBlock;
+    CHECK(b.size() >= at + kBlock);
+    std::copy(wm.begin(), wm.begin() + kBlock, b.begin() + at);
+    put_file(seg, b);
+    refuses_with(dir, "WAL watermark slot");
+    rm_rf(dir);
+  }
+  {
+    const std::string dir = one_segment_dir("t39c", 20);
+    const std::string seg = segment_path(dir, 0, list_segments(dir, 0).back());
+    std::vector<u8> b = file_bytes(seg);
+    const Flush last = flushes_of(b).back();
+    u64 w = 0, g = 0;
+    CHECK(read_watermark(dir, 0, space_of(dir), &w, &g) == WatermarkRead::OK);
+    CHECK_EQ(w, last.f.last_lsn);
+    std::vector<u8> wm = file_bytes(watermark_path(dir, 0));
+    const std::size_t older = ((g + 1) % 2) * kBlock;
+    std::copy(b.begin() + last.at, b.begin() + last.at + kBlock, wm.begin() + older);
+    std::fill(b.begin() + last.at, b.begin() + last.at + kBlock, 0);
+    put_file(watermark_path(dir, 0), wm);
+    put_file(seg, b);
+    refuses_missing(dir, last.f.first_lsn);
+    rm_rf(dir);
+  }
+  {
+    const std::string dir = rolled_dir("t39d", 6000);
+    std::vector<u64> segs = list_segments(dir, 0);
+    while (flushes_of(file_bytes(segment_path(dir, 0, segs.back()))).empty()) {
+      CHECK_EQ(::unlink(segment_path(dir, 0, segs.back()).c_str()), 0);
+      segs.pop_back();
+    }
+    CHECK(segs.size() >= 2);
+    CHECK_EQ(::unlink(segment_path(dir, 0, segs.back()).c_str()), 0);
+    refuses_missing(dir, segs.back());
+    const std::vector<u8> wm = file_bytes(watermark_path(dir, 0));
+    CHECK_EQ(::unlink(watermark_path(dir, 0).c_str()), 0);
+    refuses_with(dir, "WAL watermark missing");
+    put_file(watermark_path(dir, 0), std::vector<u8>(wm.size(), 0));
+    refuses_with(dir, "damaged WAL watermark");
+    rm_rf(dir);
+  }
+  std::printf("T39: U-a, a watermark slot in a segment, data over the older slot, a lost newest segment and a lost or zeroed watermark refuse\n");
+}
+
 void t38_seed_order() {
   const std::string pd = fresh_dir("t38p");
   {
@@ -1903,6 +1978,7 @@ int main() {
   t36_refusals_and_init();
   t37_runtime_write_refuses_damaged_file();
   t38_seed_order();
+  t39_watermark_faults();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }
