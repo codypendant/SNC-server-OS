@@ -16,6 +16,8 @@ commit-waited AOF):
             credit in time, yet with a 20 ms SLO every probe misses, because
             the commit-waited reply came too late.
   flags     bad probe settings are refused.
+  orphan    a start that never answers (a stand-in that only sleeps, the
+            wait forced to fail): the stand-in is stopped, not left running.
 
 Usage: test_resp_bench.py BUILD_DIR GARNET [scenario ...]
 """
@@ -53,7 +55,11 @@ class Garnet:
                                       os.path.join(self.work, "d"), "--aof", "--aof-commit-freq", "0",
                                       "--aof-commit-wait", "--device-type", "FileStream", "--memory", "1g",
                                       "--index", "64m"], stdout=self.log, stderr=self.log)
-        assert snc.wait_port(self.port, self.proc, 120), open(self.log.name).read()
+        try:
+            assert snc.wait_port(self.port, self.proc, 120), open(self.log.name).read()
+        except BaseException:
+            self.close()
+            raise
 
     def bench(self, extra, ok=True, during=None):
         cmd = [f"{BUILD}/resp_bench", "--port", str(self.port)] + COMMON + extra
@@ -198,11 +204,31 @@ def flags(_):
     print("flags: bad probe settings refused")
 
 
+def orphan(_):
+    global GARNET
+    real, wait, procs, d = GARNET, snc.wait_port, [], tempfile.mkdtemp(prefix="snc-resp-stub-")
+    GARNET = os.path.join(d, "garnet")
+    with open(GARNET, "w") as f:
+        f.write("#!/bin/sh\nexec sleep 600\n")
+    os.chmod(GARNET, 0o755)
+    snc.wait_port = lambda port, proc, timeout: procs.append(proc) and False
+    try:
+        Garnet()
+        raise AssertionError("started")
+    except AssertionError as e:
+        assert str(e) != "started", e
+    finally:
+        GARNET, snc.wait_port = real, wait
+        shutil.rmtree(d)
+    assert procs[0].poll() is not None, "the server still runs"
+    print("orphan: a failed start stops its server")
+
+
 def main():
-    for name in ("flags", "unacked", "conserve", "late", "unseen"):
+    for name in ("flags", "unacked", "orphan", "conserve", "late", "unseen"):
         if ONLY and name not in ONLY:
             continue
-        g = None if name in ("flags", "unacked") else Garnet()
+        g = None if name in ("flags", "unacked", "orphan") else Garnet()
         try:
             globals()[name](g)
         finally:
