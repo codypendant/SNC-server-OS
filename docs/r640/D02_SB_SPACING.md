@@ -28,11 +28,11 @@ deleted in step 5 only after the push succeeds. Results go to branch `r640-d02-s
 ## 1. Identity and build (Claude Code)
 ```bash
 cd "$(git rev-parse --show-toplevel)"; git checkout main && git pull --ff-only; git rev-parse HEAD; git status --short | head
-T=/srv/snc-data/d02-sb-spacing; mkdir "$T" && echo "SCRATCH OK"; uname -r; findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
+T=/srv/snc-data/d02-sb-spacing; mkdir "$T" || { echo "STOP: scratch exists or unavailable"; ls -la "$T"; exit 1; }; echo "SCRATCH OK"; uname -r; findmnt /srv/snc-data; df -BG --output=avail /srv/snc-data
 cmake -S . -B "$T/build" -DCMAKE_BUILD_TYPE=RelWithDebInfo > /dev/null && cmake --build "$T/build" -j 16 --target xengine > /dev/null && echo "BUILD OK"
 grep -n "kLargestDeviceWrite = \|kSbSpacing = " include/snc/storage.h
 ```
-Stop if `SCRATCH OK` is missing (the directory already exists: do not touch it, report its listing), `git status` lists anything, `/srv/snc-data` is not ext4, `BUILD OK` is missing, or the two constants are not
+Stop if `SCRATCH OK` is missing (the block stops before building; do not touch the directory, report its listing), `git status` lists anything, `/srv/snc-data` is not ext4, `BUILD OK` is missing, or the two constants are not
 `4ull << 20` and `kSbSlot + kLargestDeviceWrite`.
 
 ## 2. The block stack (Claude Code)
