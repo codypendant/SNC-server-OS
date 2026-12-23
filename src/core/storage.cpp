@@ -504,7 +504,11 @@ SuperblockRead read_superblock_slots(const std::string& d) {
     u64 size = 0;
     std::vector<u8> b;
     if (!read_at(path, b, 0, kSbSlot, &size) || size != kSbFileBytes) {
-      if (size == kBlock && read_at(path, b, 0, kBlock, &size)) (void)decode_slot(b, path);  // format 1
+      if (size == kBlock && read_at(path, b, 0, kBlock, &size) && decode_slot(b, path)) {
+        throw std::runtime_error("superblock copy " + path +
+                                 " has the one-copy layout of a format-2 build before the four-slot superblock; "
+                                 "this build reads only the four-slot layout");
+      }
       bad_file = kSbFiles[f];
       continue;
     }

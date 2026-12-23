@@ -1616,6 +1616,16 @@ void t36_refusals_and_init() {
   put_file(dir + "/superblock.b", keep);
   CHECK_EQ(::unlink((dir + "/superblock.b").c_str()), 0);
   sb_refused(dir, "superblock.b is missing or has the wrong size");
+  // A format-2 build before this slice wrote one 4 KiB copy per file. Not an
+  // init cut short: it refuses by name.
+  for (const char* name : {"/superblock.a", "/superblock.b"}) {
+    std::vector<u8> one(keep.begin() + at, keep.begin() + at + kBlock);
+    std::memset(one.data() + offsetof(Superblock, crc32c), 0, 4);
+    const u32 c1 = crc32c(one.data(), kBlock);
+    std::memcpy(one.data() + offsetof(Superblock, crc32c), &c1, 4);
+    put_file(dir + name, one);
+  }
+  sb_refused(dir, "has the one-copy layout of a format-2 build before the four-slot superblock");
   rm_rf(dir);
 
   const std::string fresh = fresh_dir("t36i");
@@ -1631,7 +1641,7 @@ void t36_refusals_and_init() {
   CHECK(read_superblock(fresh, &all).has_value() && all);
   CHECK_EQ(count_accounts(fresh), 2u);
   rm_rf(fresh);
-  std::printf("T36: differing copies of one generation and a missing file refuse; a cut-short init reruns\n");
+  std::printf("T36: differing copies of one generation, a missing file and the interim one-copy layout refuse; a cut-short init reruns\n");
 }
 
 int main() {
