@@ -46,6 +46,8 @@ what makes the lossy promotion possible).
   admin_pool  the test's asks still answered with the pending-handshake
             pool full of the members' handshakes (TLS mode).
   size      placement v2 worst case through real witnesses.
+  init_fail a Cluster whose start fails (node 2's standby port held by
+            another process) stops every process it started.
 (F12 and the proof-cache cases: tests/test_proof.cpp; v2 text rules:
 tests/test_placement.cpp; F14: the probes in F1, F3, F6, F7, F13, F17.)
 
@@ -55,6 +57,7 @@ and prints the evidence. Without it, the fixed behavior is asserted.
 
 Usage: test_fail_closed.py BUILD_DIR [--old OLD_BUILD_DIR] [SCENARIO ...]
 """
+import glob
 import os
 import shutil
 import signal
@@ -197,9 +200,17 @@ def create_near(port, oid):
 class Cluster:
     """Group g: node 2g+1 starts primary, node 2g+2 its async standby."""
 
-    def __init__(self, work, groups=2, ha=False, async_replica=True, v2=None, how="admin", bin_dir=None,
-                 debug_witness=False):
-        self.work, self.groups, self.procs = work, groups, []
+    def __init__(self, work, **opts):
+        self.work, self.procs, self.server = work, [], {}
+        try:
+            self._start_all(**opts)
+        except BaseException:
+            self.stop()
+            raise
+
+    def _start_all(self, groups=2, ha=False, async_replica=True, v2=None, how="admin", bin_dir=None,
+                   debug_witness=False):
+        work, self.groups = self.work, groups
         # How a standby takes over in failover(): admin PROMOTE, the
         # witnesses (ha), or offline: its directory restarted without
         # --standby (docs/MIGRATION_FAIL_CLOSED.md 8, F17).
@@ -219,7 +230,6 @@ class Cluster:
         self.client = {i + 1: nodes[i][2] for i in range(n)}
         self.repl = {i + 1: nodes[i][3] for i in range(n)}  # a node's listener while standby
         self.async_replica = async_replica
-        self.server = {}
         groups_arg = ",".join(
             "2:" + "+".join(f"{k}/{self.link[k]}/{self.client[k]}" for k in (2 * g + 1, 2 * g + 2))
             for g in range(groups))
@@ -1612,6 +1622,31 @@ def scenario_admin_pool(c, ev):
     ev["answered"] = 5
 
 
+def init_fail():
+    taken = []
+
+    def rigged(n, span=1):
+        p = real(n, span)
+        taken.extend([p, socket.create_server(("127.0.0.1", p[10]))])
+        return p
+    real, work = free_ports, tempfile.mkdtemp(prefix="snc-fc-init-")
+    globals()["free_ports"] = rigged
+    try:
+        Cluster(work)
+        raise AssertionError("started with node 2's standby port held")
+    except AssertionError as e:
+        assert str(e) == "timed out: standby 2 up", e
+        assert "Address already in use" in open(f"{work}/n2.log").read()
+    finally:
+        globals()["free_ports"] = real
+        taken[1].close()
+        shutil.rmtree(work, ignore_errors=True)
+    for w in taken[0][:3]:
+        with socket.socket() as x:
+            assert x.connect_ex(("127.0.0.1", w)) != 0, f"witness on {w} still runs"
+    print("init_fail: start failed at standby 2; every witness stopped")
+
+
 def size_measure():
     """Placement v2 at its worst (every slot an arrival) through real
     witnesses: CAS and SYNC latency, and the witnesses' state on disk."""
@@ -1649,7 +1684,7 @@ def size_measure():
 # these); compat and f7b need --old.
 ALL = ["f1", "f2", "f3", "f4", "f5", "f5b", "f6", "f7", "f8_f9", "f10", "copying_small", "f11", "f13:f3", "f13:f6", "f15",
        "f17:f1", "f17:f5", "f17:f6", "f18", "role", "backfill", "stuck", "prepared", "f10_reseal", "f7_prepared",
-       "legacy_primary", "legacy_standby", "legacy_stale", "f19", "f19r", "admin_pool", "size"]
+       "legacy_primary", "legacy_standby", "legacy_stale", "f19", "f19r", "admin_pool", "size", "init_fail"]
 
 
 def main():
@@ -1660,6 +1695,9 @@ def main():
     names = sys.argv[2:] or (["f1", "f2", "f4", "f5", "f5b"] if CHAR else ALL)
     results = {}
     for name in names:
+        if name == "init_fail":
+            init_fail()
+            continue
         if name == "size":
             if os.environ.get("SNC_TEST_TLS"):
                 print("size: skipped in TLS mode (test_placement dials the witnesses in plaintext)")
@@ -1683,10 +1721,9 @@ def main():
             print(f"{name}: ok {ev}")
         except Exception:
             print(f"{name}: FAILED; logs in {work}", flush=True)
-            if c:
-                for k in sorted(c.server):
-                    print(f"--- node {k}", flush=True)
-                    os.system(f"tail -20 {work}/n{k}.log")
+            for log in sorted(glob.glob(f"{work}/n*.log")):
+                print(f"--- {os.path.basename(log)}", flush=True)
+                os.system(f"tail -20 {log}")
             raise
         finally:
             if c:
