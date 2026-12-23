@@ -6,12 +6,14 @@ second implementation does not depend on either language's struct layout (`docs/
 "Upgrade": durable formats specified in bytes before a second implementation exists). It decides nothing: the
 storage-format direction (D-06) and the open durability items (D-02, R-23, O-FLOOR) may replace parts of it.
 Evidence that both implementations agree: `rust/tests/differential.rs` decodes the C++ engine's WAL with the Rust
-reader and compares every object with what the C++ engine recovers.
+reader and compares every object with what the C++ engine recovers; `rust/tests/cross_engine.rs` (with
+`tests/xengine.cpp`) has each engine read the other's format-2 superblock and WAL to the same records and refuse the
+other's log with a lost middle flush.
 
 **Format 2 (AFR-D-02, `docs/AFR_D02_END_OF_LOG_DESIGN.md` 5.1; owner decision D02-1).** Everything below holds, with
 `format = 2` in the superblock, segment, checkpoint-part and manifest headers, and these additions:
 - A WAL segment header's `seq` field (offset 16), 0 in version 1, holds the segment's random nonzero 64-bit nonce.
-- Every C++ flush opens and closes with a **frame**: a 72-byte record, `rec_type = 6`, `lsn` = the flush's first LSN,
+- Every flush (C++ and Rust) opens and closes with a **frame**: a 72-byte record, `rec_type = 6`, `lsn` = the flush's first LSN,
   `flags`, `type_id`, `id`, `version`, `schema_ver` zero, `payload_len = 16`, payload = the flush's last LSN then the
   segment nonce, CRC as for any record. The opening frame starts the flush's first block; the closing frame follows its
   last record. A frame takes no LSN; readers skip it, and replication never ships one.
@@ -19,7 +21,12 @@ reader and compares every object with what the C++ engine recovers.
   segment holds a valid frame with its nonce whose first LSN is above `e`.
 - A file of another format, valid in every other respect, refuses the start by name. Format-1 directories are not
   carried forward.
-- The Rust core reads format 2 and skips frames; it writes no frames yet.
+- **Four-slot superblock (D02-4).** `superblock.a` and `superblock.b` are each `2 × M` bytes, `M` = 8 KiB + 4 MiB,
+  with an 8 KiB slot at offsets 0 and `M`. Generation `g` is written to slot `g mod 2` of both files. The newest valid
+  generation wins; two valid copies of one generation that differ refuse; once any slot is valid, a missing file or
+  one of the wrong size refuses. A 4 KiB one-copy file with a valid format-2 block (an interim build) refuses by name.
+  A slot holds the block below, zero-padded to 8 KiB, its CRC over the whole 8 KiB. The version-1 superblock section
+  below describes the field layout only.
 
 All integers are little-endian. CRC is CRC-32C (Castagnoli, reflected polynomial `0x82F63B78`, initial value and
 final XOR `0xFFFFFFFF`; `crc32c("123456789") = 0xE3069283`). `BLOCK` = 4096.

@@ -39,7 +39,8 @@ fn rust_view(dir: &Path) -> String {
     let mut s = format!("sb {} {} {} {}\n", sb.generation, sb.next_lease, sb.active_ckpt, hex(&sb.uuid));
     wal::scan(dir, &sb.uuid, |r| {
         let id = r.id.to_bytes();
-        let (hi, lo) = (u64::from_le_bytes(id[..8].try_into().unwrap()), u64::from_le_bytes(id[8..].try_into().unwrap()));
+        let (hi, lo) =
+            (u64::from_le_bytes(id[..8].try_into().unwrap()), u64::from_le_bytes(id[8..].try_into().unwrap()));
         s += &format!(
             "rec {} {} {} {hi} {lo} {} {}\n",
             r.lsn,

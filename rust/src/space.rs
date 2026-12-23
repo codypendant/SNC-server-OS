@@ -3,7 +3,7 @@
 //! g mod 2 of both files, so the slots holding g - 1 are never overwritten (C6); the spacing
 //! exceeds any single write, so one misdirected write touches at most one slot.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -72,26 +72,34 @@ fn read_slots(dir: &Path) -> Result<(Slots, Option<&'static str>), String> {
     let mut slots: Slots = Default::default();
     let mut bad = None;
     for (f, name) in FILES.iter().enumerate() {
-        let b = match fs::read(dir.join(name)) {
-            Ok(b) => b,
+        let file = match File::open(dir.join(name)) {
+            Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 bad = Some(*name);
                 continue;
             }
             Err(e) => return Err(format!("cannot read superblock copy {name}: {e}")),
         };
-        if b.len() == BLOCK && Superblock::decode(&b, name)?.is_some() {
+        let len = file.metadata().map_err(|e| format!("cannot read superblock copy {name}: {e}"))?.len();
+        let read = |at: u64, n: usize| {
+            let mut b = vec![0u8; n];
+            file.read_exact_at(&mut b, at).map(|_| b).map_err(|e| format!("cannot read superblock copy {name}: {e}"))
+        };
+        if len == BLOCK as u64 && Superblock::decode(&read(0, BLOCK)?, name)?.is_some() {
             return Err(format!(
                 "superblock copy {name} has the one-copy layout of a format-2 build before the four-slot \
                  superblock; this build reads only the four-slot layout"
             ));
         }
-        if b.len() as u64 != FILE_BYTES {
+        if len != FILE_BYTES {
             bad = Some(*name);
         }
-        for (k, at) in [0, SPACING as usize].into_iter().enumerate() {
-            let Some(s) = b.get(at..at + SLOT) else { break };
-            slots[f][k] = Superblock::decode(s, name)?.map(|sb| (sb, s.to_vec()));
+        for (k, at) in [0, SPACING].into_iter().enumerate() {
+            if at + SLOT as u64 > len {
+                break;
+            }
+            let b = read(at, SLOT)?;
+            slots[f][k] = Superblock::decode(&b, name)?.map(|sb| (sb, b));
         }
     }
     Ok((slots, bad))
@@ -175,6 +183,16 @@ mod tests {
         let mut b = fs::read(&p).unwrap();
         b[(slot * SPACING) as usize + 41] ^= 1;
         fs::write(&p, b).unwrap();
+    }
+
+    #[test]
+    fn init_fills_all_four_slots() {
+        let dir = crate::testdir::TestDir::new("sb-init");
+        crate::init(dir.path()).unwrap();
+        let (slots, bad) = read_slots(dir.path()).unwrap();
+        assert_eq!(bad, None);
+        let gens: Vec<_> = slots.iter().flatten().map(|s| s.as_ref().map(|c| c.0.generation)).collect();
+        assert_eq!(gens, [Some(2), Some(1), Some(2), Some(1)]);
     }
 
     #[test]
