@@ -89,27 +89,34 @@ the two copies of each generation are 2M apart in the file.
 1. **Allocate at init.** `init_superblock_files` calls `fallocate(fd, 0, 0, 2M)` on each file instead of
    `ftruncate`. If the file system refuses `fallocate` (`EOPNOTSUPP`), it falls back to `ftruncate`, as today. The
    file length and contents are unchanged: 8 MiB + 16 KiB of zeros until generation 1 and 2 are written.
-2. **Check P after the first two generations are written.** Init writes generation 1 to slot 1 and generation 2 to
-   slot 0 in both files (crash design rule 2). Right after that, before the first start acts on anything, read
-   both files' extent maps with `FIEMAP_FLAG_SYNC` and check:
+2. **Check P at init before any slot is written.** After `fallocate` and the file and directory syncs, and before
+   generation 1 is written, read both files' extent maps with `FIEMAP_FLAG_SYNC` and check:
    - each slot's 8 KiB maps to one contiguous device range;
-   - no extent covering a slot is flagged `UNKNOWN`, `ENCODED`, `DATA_INLINE`, `NOT_ALIGNED`, `DELALLOC` or
-     `SHARED`;
+   - no extent covering a slot is flagged `UNKNOWN`, `DELALLOC`, `ENCODED`, `DATA_INLINE`, `NOT_ALIGNED` or
+     `SHARED`. `UNWRITTEN` is accepted: it is what `fallocate` returns, and the blocks already have a device
+     location;
    - P holds for k = 0 and k = 1.
-3. **On failure at init: refuse.** The error names both files, the four device offsets and the shortfall. Nothing
-   has been acted on yet: no client has an answer and no WAL record exists. Retrying the init in another directory
-   is the operator's choice.
-4. **At every later start: check P again, and report, do not refuse.** The start prints one line with the four
-   device offsets and PASS, FAIL or UNCHECKED. It does not refuse. A space whose placement fails after init has
-   lost nothing: each generation still has two copies. Moving a superblock file is a new write path that this
-   proposal does not add. Whether a later failure should refuse is decision D-P4.
-5. **If `FIEMAP` is unsupported, report UNCHECKED.** That covers tmpfs, which the test suites use, and some
-   network file systems. The node does not refuse. Whether a production profile should refuse UNCHECKED is
+   An init that fails this writes no slot, so the directory stays "init incomplete" (crash design rule 3) and holds
+   no valid copy. A crash before or during the check leaves the same state. The next start runs init again; on
+   ext4 and XFS `fallocate` over already-allocated blocks changes nothing, so the check sees the same placement and
+   refuses again until the operator acts. Seeds create the files through the same helper and get the same check.
+3. **Check P again at every start, before recovery writes anything or serves.** This is the first step after the
+   superblock read, ahead of rule 4's restore and the boot write. FAIL refuses the start, for every space, old or
+   new. So no path admits a space whose placement fails: not an interrupted init, not a seed, not a space created
+   by an older build. Unwritten slot extents are handled as in step 2. A slot that is still `UNWRITTEN` after init
+   has never held a copy, so the read rules already treat it as empty; its location still counts for P.
+4. **UNCHECKED.** When the extent map cannot be read (`FIEMAP` unsupported) or the file system is not ext4 or XFS
+   (statfs `f_type`), the result is UNCHECKED. tmpfs has no block device under it, so the misdirected-write fault
+   does not apply. It counts as PASS and says so in the log. Any other UNCHECKED refuses unless the operator passes
+   `--sb-placement unchecked`, which the start log records. Tests on other file systems pass that flag. The design
+   does not ask for this flag in a qualified profile (`bench/profile_check.py`). The flag and its spelling are
    decision D-P3.
+5. **The start line** prints the four device offsets and PASS, FAIL or UNCHECKED, so a card can read placement from
+   the log instead of from `filefrag`.
 
 Why `fallocate` helps [INF]: if each file is one contiguous device run of `2M` bytes, the two runs cannot overlap,
 so `a`@k and `b`@k are at least `2M` apart, more than P needs. `fallocate` makes that the usual case. The check
-makes it a verified one, and the refusal at init covers the case where it fails.
+makes it a verified one, and the refusals in steps 2 and 3 cover the case where it fails.
 
 Rejected: retrying the allocation (delete and re-create `superblock.b` until P holds). It adds a loop over a
 condition SNC does not control, and a fragmented file system may never satisfy it.
@@ -129,8 +136,11 @@ know is the same `FIEMAP` check, so option A needs the same refusal at init as o
 
 - **No format change.** File names, sizes, slot offsets, slot contents, CRCs and the read rules are unchanged.
   Old builds read new spaces and new builds read old spaces.
-- **Existing spaces** were created with `ftruncate`, so their placement is whatever ext4 chose. They keep working.
-  From the first start on a new build they report PASS, FAIL or UNCHECKED (step 4). Nothing is rewritten.
+- **Existing spaces** were created with `ftruncate`, so their placement is whatever ext4 chose. Their first start
+  on a new build checks P (step 3). PASS starts as before. FAIL refuses, and the error names the offsets. The
+  remedy is the one used for any refused directory: re-seed a standby (OD-13), or re-init and restore. Nothing is
+  rewritten in place. The R640 spaces measured on 2026-12-23 would pass at 8 MiB [FACT-RUN]. How many other
+  existing spaces fail is unknown: the lab's spaces are the only ones known to exist.
 - **Disk use** grows from about 32 KiB to 16 MiB + 32 KiB per space, because `fallocate` reserves the gaps. This
   is HYP for file systems that do not implement unwritten extents.
 - **Both engines.** The C++ path (`init_superblock_files`) and the Rust path (`rust/src/space.rs`) change the same
@@ -143,33 +153,39 @@ know is the same `FIEMAP` check, so option A needs the same refusal at init as o
 | # | Attack | Outcome |
 |---|---|---|
 | B1 | One write covers `a`@1 and `b`@0 (the R640 shape), then crashes in any order | Each generation loses at most one copy. Crash during `G+1`: `G` keeps a copy and rule 4 restores the pair. A crash during rule 4 repeats rule 4. Safe [INF] |
-| B2 | ext4 moves a slot's blocks after init (`e4defrag`, offline `resize2fs` shrink) | The next start's check shows the new offsets and reports FAIL if P broke. Not refused (D-P4). Residual |
-| B3 | Copy-on-write file system (btrfs, or XFS after a reflink copy of the data directory) | Every overwrite may move the slot, so an init-time check proves nothing. A reflinked extent is flagged `SHARED` and fails the check. Plain btrfs passes at init and drifts later. Proposal: a non-ext4, non-XFS file system reports UNCHECKED (statfs `f_type`). D-P3 decides whether to refuse |
+| B2 | ext4 moves a slot's blocks after init (`e4defrag`, offline `resize2fs` shrink) | The next start's check sees the new offsets and refuses if P broke (D-P4). The window between the move and that start is a residual |
+| B3 | Copy-on-write file system (btrfs, or XFS after a reflink copy of the data directory) | Every overwrite may move the slot, so an init-time check proves nothing. A reflinked extent is flagged `SHARED` and fails the check. Plain btrfs would pass at init and drift later, so a file system other than ext4 or XFS is UNCHECKED (statfs `f_type`) and refuses without `--sb-placement unchecked` (D-P3). An XFS slot that a reflink made `SHARED` fails at the next start |
 | B4 | Layers below the file system: LVM linear with several segments, md RAID, dm-thin, a VM disk image | `fe_physical` is relative to the file system's device, not the drive. Striping, thin provisioning or an image file can change distances below it. The check cannot see this. It stays a card item: Q1/Q2 qualify the stack, and the card should also require a partition or a single-segment linear map. Residual |
 | B5 | SSD flash translation layer | LBA distance is not NAND distance. The fault model is a write that lands at the wrong LBA. NAND-level faults are outside it. Stated, not covered |
 | B6 | A slot straddles two extents that are physically adjacent | The check is on the device byte range, not on the extent count, so it passes, correctly. The card's "inside one extent" wording would have failed it |
 | B7 | `max_sectors_kb` above 4096 | P is computed with `M`, which assumes commands of at most 4 MiB. A larger command breaks the arithmetic, not the check. Stays a card item (Q1). The start line could add `max_sectors_kb` as a report. Not proposed, because it is a snapshot that can change later |
-| B8 | Crash between `fallocate` and the first slot write, or during the check | No valid slot exists, so init restarts (crash design rule 3). The check runs again on the retried init |
+| B8 | Crash between `fallocate` and the first slot write, during the check, or after a refused check | No slot has been written, so no valid slot exists and init restarts (crash design rule 3). The retried init's check sees the same allocation and refuses again. A crash after generation 1 or 2 is synced, before the next start: that start's step 3 check runs before recovery writes or serves |
 | B9 | `fallocate` refused | Falls back to `ftruncate`. The check still runs and decides |
-| B10 | The check reads stale extent maps | `FIEMAP_FLAG_SYNC` syncs first. The slots are written with `O_DIRECT` and synced before the check |
+| B10 | The check reads stale extent maps | `FIEMAP_FLAG_SYNC` syncs first. At init the files are fallocated and synced before the check. At start nothing has written to them since the last sync |
+| B11 | Writing an `UNWRITTEN` extent moves it | ext4 and XFS convert unwritten extents in place: the write marks the existing blocks written [INF from the extent format; to verify in the build slice by `FIEMAP` before and after the init writes]. If a conversion did move a slot, the next start's check would see it |
 
 ## 7. Tests (for the build slice, if approved)
 
 - A unit test of the P check over synthetic extent maps: pass, short distance, split slot, each refused flag, and a
   slot across two adjacent extents (B6). Shared vectors for C++ and Rust.
 - Init on ext4 and XFS loop images in the hosted durability job: P passes and the files are allocated.
-- An init with a forced short placement (a test hook feeding the check a short map) refuses, and leaves no valid
-  slot.
-- Start on a space created by the old init (sparse): reports, does not refuse.
-- tmpfs: UNCHECKED, not refused.
+- An init with a forced short placement (a test hook feeding the check a short map) refuses and leaves no valid
+  slot. A second start with the bad placement kept refuses again, and still writes no slot.
+- A crash after generation 1 and 2 are synced, before any start check (crash point hook), then a start with a
+  forced short placement: refused before recovery writes or serves. Superblock bytes unchanged.
+- A space created by the old init (sparse) with a passing placement starts. With a forced failing one it refuses.
+- `FIEMAP` before and after the init writes on ext4 and XFS: slot offsets unchanged (B11).
+- tmpfs: PASS with the tmpfs note. A forced UNCHECKED refuses without `--sb-placement unchecked` and starts with it.
 - Mutants: the distance compared with `>` M instead of `>=` M; a cross-generation pair checked instead of a
-  same-generation one; the flag check removed; the init refusal removed.
+  same-generation one; the flag check removed; the init refusal removed; the start check moved after rule 4's restore.
 
 ## 8. Decisions for cody (after Codex and Duet review)
 
 - **D-P1.** Requirement P (same-generation pairs at least `M` apart) replaces "every two slots".
 - **D-P2.** Amend the R640 card's Q3 to P, versioned. Re-judge the 2026-12-23 evidence under it with no new run.
-- **D-P3.** Whether UNCHECKED (no `FIEMAP`, or a file system other than ext4 or XFS) refuses in production. The
-  proposal reports only, because the test suites run on tmpfs.
-- **D-P4.** Whether a FAIL at a later start refuses. The proposal reports only (section 4, step 4).
+- **D-P3.** UNCHECKED refuses unless `--sb-placement unchecked` is given; tmpfs counts as PASS (section 4, step 4).
+  Recommended.
+- **D-P4.** FAIL refuses every start, existing spaces included (section 4, step 3; section 5). Recommended. The
+  alternative, letting old spaces run on FAIL, would need durable evidence that a space is old rather than an
+  interrupted new init (Codex, review at 3e199b46). The proposal does not add any.
 - **Build go.** Option B in both engines, with the tests above.
