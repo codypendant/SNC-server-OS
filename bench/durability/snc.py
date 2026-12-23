@@ -132,13 +132,15 @@ def wait_port(port, proc, timeout=60):
 
 def listening(pid):
     """The TCP ports pid itself listens on (/proc/net/tcp)."""
-    try:
-        socks = {os.readlink(f"/proc/{pid}/fd/{fd}") for fd in os.listdir(f"/proc/{pid}/fd")}
-        with open("/proc/net/tcp") as f:
-            return {int(r[1].split(":")[1], 16) for r in (line.split() for line in f)
-                    if r[3] == "0A" and f"socket:[{r[9]}]" in socks}
-    except OSError:
-        return set()
+    socks = set()
+    for fd in os.listdir(f"/proc/{pid}/fd"):
+        try:
+            socks.add(os.readlink(f"/proc/{pid}/fd/{fd}"))
+        except OSError:
+            pass
+    with open("/proc/net/tcp") as f:
+        return {int(r[1].split(":")[1], 16) for r in (line.split() for line in f)
+                if r[3] == "0A" and f"socket:[{r[9]}]" in socks}
 
 
 def spawn(args, ports, name):
@@ -146,15 +148,17 @@ def spawn(args, ports, name):
     log_path = os.path.join(os.path.dirname(os.environ["DLW_MNT"]), "server.log")
     proc = subprocess.Popen(args, stdout=open(log_path, "a"), stderr=subprocess.STDOUT)
     end = time.time() + 60
-    while time.time() < end and proc.poll() is None and not set(ports) <= listening(proc.pid):
+    while time.time() < end and proc.poll() is None:
+        try:
+            if set(ports) <= listening(proc.pid):
+                return proc
+        except OSError:
+            pass
         time.sleep(0.05)
-    if proc.poll() is not None or not set(ports) <= listening(proc.pid):
-        proc.kill()
-        proc.wait()
-        print(f"{name} did not start on {sorted(ports)}:\n" + "".join(open(log_path).readlines()[-20:]),
-              file=sys.stderr)
-        sys.exit(2)
-    return proc
+    proc.kill()
+    proc.wait()
+    print(f"{name} did not start on {sorted(ports)}:\n" + "".join(open(log_path).readlines()[-20:]), file=sys.stderr)
+    sys.exit(2)
 
 
 def server(build, shards, objects, *extra):
