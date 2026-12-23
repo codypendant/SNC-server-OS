@@ -42,3 +42,29 @@ def free_ports(n, span=1):
             continue
         bases.append(b)
     return bases
+
+
+def listening(pid):
+    """The TCP ports pid itself listens on (/proc/net/tcp)."""
+    socks = set()
+    for fd in os.listdir(f"/proc/{pid}/fd"):
+        try:
+            socks.add(os.readlink(f"/proc/{pid}/fd/{fd}"))
+        except OSError:
+            pass
+    with open("/proc/net/tcp") as f:
+        return {int(r[1].split(":")[1], 16) for r in (line.split() for line in f)
+                if r[3] == "0A" and f"socket:[{r[9]}]" in socks}
+
+
+def serving(proc, ports, timeout=60):
+    """proc (a Popen) itself listens on every port: not just anyone answering there."""
+    end = time.time() + timeout
+    while time.time() < end and proc.poll() is None:
+        try:
+            if set(ports) <= listening(proc.pid):
+                return True
+        except OSError:
+            pass
+        time.sleep(0.05)
+    return False
