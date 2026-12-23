@@ -2739,9 +2739,17 @@ void x37_reply_while_blocked() {
   net.px(0, 1).cut();
   wait_until([&] { return gauges(A)[G_XNODE_UNBOUND_PURGED] - purged0 >= owed; }, "A answered P's queries unbound", 10);
   CHECK(!entry(A, 1, 0).out.identified);
+  const u64 resumes0 = P.stats(0).node_resumes;
   net.px(0, 1).set(LinkProxy::PASS, LinkProxy::PASS);
-  wait_until([&] { return entry(A, 1, 0).out.identified; }, "A identified", 10);
-  wait_until([&] { return gauges(A)[G_XNODE_UNBOUND_PURGED] - purged0 >= 2 * owed; }, "P asked again at A's SYNC", 10);
+  // P asked again at A's SYNC, and every one of its items reached A and
+  // ended there unbound: P's count of them equals A's END debt since.
+  wait_until([&] {
+    const EntryView a = entry(A, 1, 0), p = entry(P, 0, 0);
+    const ShardStats ps = P.stats(0);
+    return a.out.identified && !a.e.sync_owed && ps.node_resumes > resumes0 && !ps.resume_active &&
+           !ps.resume_owed && ps.emits_in_flight == 0 && a.e.held_for == 0 && a.e.end_owed >= owed &&
+           p.e.count == a.e.end_owed;
+  }, "P asked again at A's SYNC, all of it ended at A unbound", 10);
   CHECK(!bound_to(A, 1, 0));
   NodeLinks::debug_blocked_incarnation.store(0);
   wait_until([&] { return bound_to(A, 1, 0); }, "A bound after P unblocked", 10);
