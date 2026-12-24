@@ -1,4 +1,4 @@
-//! The persistent format boundary: WAL bytes, format 2 (spec section 12, C++ include/snc/wal_format.h),
+//! The persistent format boundary: WAL bytes, format 3 (spec section 12, C++ include/snc/wal_format.h),
 //! the segment writer, and the stream scan. The open durability contract (D-02, D-06, R-23,
 //! O-FLOOR) would change what lives here and nothing above it.
 
@@ -12,7 +12,7 @@ use crate::id::{ObjectId, le64};
 use crate::shard::OpenError;
 
 pub const BLOCK: usize = 4096;
-pub const FORMAT: u16 = 2;
+pub const FORMAT: u16 = 3;
 const MAGIC: &[u8; 8] = b"SNCWAL01";
 const FILE_HEADER: usize = 48;
 pub const RECORD_HEADER: usize = 56;

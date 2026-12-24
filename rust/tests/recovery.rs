@@ -238,7 +238,7 @@ fn a_segment_of_another_format_is_refused_by_name() {
     reseal_header(&mut img, 8, &1u16.to_le_bytes());
     fs::write(last_segment(d.path()), &img).unwrap();
     match recover(d.path()) {
-        Err(OpenError::Corrupt(m)) => assert!(m.contains("format 1, this build reads only 2"), "{m}"),
+        Err(OpenError::Corrupt(m)) => assert!(m.contains("format 1, this build reads only 3"), "{m}"),
         r => panic!("{:?}", r.map(|_| ())),
     }
 }

@@ -12,6 +12,9 @@
 #include <unordered_map>
 #include <vector>
 
+#define XXH_STATIC_LINKING_ONLY
+#include <xxhash.h>
+
 #include "ckpt_pacer.h"
 #include "followup_board.h"
 #include "node_link.h"
@@ -322,7 +325,7 @@ class Shard {
   u64 repl_retain_from() const { return sender_ ? sender_->retain_from() : 0; }
 
   struct CheckpointResult {
-    u64 start_lsn = 0, objects = 0, bytes = 0;
+    u64 start_lsn = 0, objects = 0, bytes = 0, digest = 0;
   };
   using CheckpointDone = std::function<void(const CheckpointResult&)>;
   void begin_checkpoint(const std::string& data_dir, const Uuid& uuid, u64 seq,
@@ -545,6 +548,7 @@ class Shard {
     std::vector<ObjectID> ids;  // snapshot at begin; objects found later are skipped
     std::size_t cursor = 0;
     u64 start_lsn = 0, max_lsn = 0, objects = 0, bytes = 0;
+    XXH3_state_t digest;  // over the body, record by record
     int fd = -1;
     u64 file_off = 0;
     std::vector<u8> chunk;  // being built: not yet submitted

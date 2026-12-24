@@ -1808,7 +1808,7 @@ CheckpointReport Engine::checkpoint() {
   m.start_lsn.resize(n);
   for (u16 s = 0; s < n; ++s) {
     m.start_lsn[s] = results[s].start_lsn;
-    m.parts.push_back(Manifest::Part{s, results[s].objects, results[s].bytes});
+    m.parts.push_back(Manifest::Part{s, results[s].objects, results[s].bytes, results[s].digest});
     rep.objects += results[s].objects;
     rep.bytes += results[s].bytes;
   }

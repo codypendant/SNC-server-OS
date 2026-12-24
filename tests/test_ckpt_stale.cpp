@@ -11,6 +11,7 @@
 #include "harness.h"
 #include "snc/storage.h"
 #include "snc/types/account.h"
+#include "snc/wal_format.h"
 using namespace snc;
 using namespace snc::account;
 using namespace snc::test;
@@ -40,6 +41,26 @@ void put(const std::string& path, const std::string& b) {
   CHECK(f.flush().good());
 }
 
+ObjectID create_account(Engine& eng, char tag) {
+  OneResult r = one(eng, 0, [&](Completion c, void* ctx) {
+    CreateArgs a{};
+    a.balance_cents = 1000;
+    a.email_len = 1;
+    a.email[0] = tag;
+    create(kTypeId, ByteView(&a, sizeof(a)), {}, c, ctx);
+  });
+  CHECK_EQ(r.r.status, Status::OK);
+  return r.r.id;
+}
+
+void exec(Engine& eng, ObjectID id, u32 op, i64 cents) {
+  OneResult r = one(eng, 0, [&](Completion c, void* ctx) {
+    AmountArgs a{cents, 0};
+    execute(id, op, ByteView(&a, sizeof(a)), {}, c, ctx);
+  });
+  CHECK_EQ(r.r.status, Status::OK);
+}
+
 i64 balance(Engine& eng, ObjectID id) {
   OneResult r = one(eng, 0, [&](Completion c, void* ctx) { execute(id, kOpGetBalance, {}, {}, c, ctx); });
   CHECK_EQ(r.r.status, Status::OK);
@@ -57,32 +78,29 @@ struct Dir {
   ObjectID x;
 };
 
-// Checkpoint A, an acknowledged deposit, checkpoint B, clean stop. A's files
-// are saved before B removes them.
-Dir setup() {
+// Checkpoint A, acknowledged changes, checkpoint B, clean stop. A's files are
+// saved before B removes them. Changes: a deposit to X, or with `swap` Z
+// emptied and deleted and W created (same object count and part size).
+Dir setup(bool swap = false) {
   char t[] = "/tmp/snc-ckstale-XXXXXX";
   Dir d;
   d.path = ::mkdtemp(t);
   {
     Engine eng(config(d.path, true));
     eng.start();
-    OneResult r = one(eng, 0, [&](Completion c, void* ctx) {
-      CreateArgs a{};
-      a.balance_cents = 1000;
-      a.email_len = 1;
-      a.email[0] = 'x';
-      create(kTypeId, ByteView(&a, sizeof(a)), {}, c, ctx);
-    });
-    CHECK_EQ(r.r.status, Status::OK);
-    d.x = r.r.id;
+    d.x = create_account(eng, 'x');
+    const ObjectID z = swap ? create_account(eng, 'z') : ObjectID{};
     d.seq_a = eng.checkpoint().seq;
     d.part_a = slurp(part_path(d.path, d.seq_a, 0));
     d.manifest_a = slurp(ckpt_dir(d.path, d.seq_a) + "/manifest");
-    OneResult dep = one(eng, 0, [&](Completion c, void* ctx) {
-      AmountArgs a{5, 0};
-      execute(d.x, kOpDeposit, ByteView(&a, sizeof(a)), {}, c, ctx);
-    });
-    CHECK_EQ(dep.r.status, Status::OK);
+    if (swap) {
+      exec(eng, z, kOpWithdraw, 1000);
+      OneResult r = one(eng, 0, [&](Completion c, void* ctx) { remove(z, {}, c, ctx); });
+      CHECK_EQ(r.r.status, Status::OK);
+      create_account(eng, 'w');
+    } else {
+      exec(eng, d.x, kOpDeposit, 5);
+    }
     d.seq_b = eng.checkpoint().seq;
     eng.stop();
   }
@@ -146,6 +164,42 @@ int main() {
     m.parts.at(0).bytes += kBlock;
     write_manifest(d.path, m);
     refused(d, "part size differs from the manifest", "checkpoint part differs from its manifest");
+    rm(d.path);
+  }
+  // Cases 1 and 5: B's header over A's whole body, same size and count.
+  for (const bool swap : {false, true}) {
+    Dir d = setup(swap);
+    const std::string pb = part_path(d.path, d.seq_b, 0);
+    const std::string b = slurp(pb);
+    CHECK_EQ(b.size(), d.part_a.size());
+    put(pb, b.substr(0, kBlock) + d.part_a.substr(kBlock));
+    refused(d, swap ? "stale body, deleted and created objects" : "stale body", "checkpoint part differs from its manifest");
+    rm(d.path);
+  }
+  // Case 2: only X's record in B's part is A's.
+  {
+    Dir d = setup();
+    const std::string pb = part_path(d.path, d.seq_b, 0);
+    std::string b = slurp(pb);
+    const auto at = [&](const std::string& part) {
+      for (std::size_t off = kBlock; off < part.size();) {
+        const u8* r = reinterpret_cast<const u8*>(part.data()) + off;
+        const u32 len = check_record(r, part.size() - off);
+        CHECK(len != 0);
+        WalRecord h;
+        std::memcpy(&h, r, sizeof(h));
+        if (h.id == d.x) return std::make_pair(off, len);
+        off += len;
+      }
+      CHECK(false);
+      return std::make_pair(std::size_t{0}, u32{0});
+    };
+    const auto [ob, lb] = at(b);
+    const auto [oa, la] = at(d.part_a);
+    CHECK_EQ(lb, la);
+    b.replace(ob, lb, d.part_a, oa, la);
+    put(pb, b);
+    refused(d, "one stale record", "checkpoint part differs from its manifest");
     rm(d.path);
   }
   std::printf("test_ckpt_stale: OK\n");

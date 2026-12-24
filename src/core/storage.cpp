@@ -9,6 +9,7 @@
 #include <sys/ioctl.h>
 #include <sys/random.h>
 #include <sys/statfs.h>
+#include <xxhash.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -845,6 +846,7 @@ void write_manifest(const std::string& d, const Manifest& m) {
     o.put(p.stream);
     o.put(p.objects);
     o.put(p.bytes);
+    o.put(p.digest);
   }
   o.put(crc32c(o.b.data(), o.b.size()));
 
@@ -892,6 +894,7 @@ std::optional<Manifest> read_manifest(const std::string& d, u64 seq) {
     p.stream = in.get<u16>();
     p.objects = in.get<u64>();
     p.bytes = in.get<u64>();
+    p.digest = in.get<u64>();
   }
   if (!in.ok || in.off != b.size() - 4) return std::nullopt;
   return m;
@@ -1096,7 +1099,7 @@ bool scan_part(const std::string& d, u64 seq, const Manifest::Part& p, const Uui
   if (!header_ok(h, kCkptMagic, stream, uuid) || h.seq != seq) {
     storage_fatal("bad checkpoint part header: " + path);
   }
-  if (buf.size() - kBlock != p.bytes) return false;
+  if (buf.size() - kBlock != p.bytes || XXH3_64bits(buf.data() + kBlock, p.bytes) != p.digest) return false;
   u64 n = 0;
   std::size_t off = kBlock;
   while (off < buf.size()) {

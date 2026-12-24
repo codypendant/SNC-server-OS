@@ -2505,6 +2505,7 @@ void Shard::begin_checkpoint(const std::string& data_dir, const Uuid& uuid, u64 
   pacer_ = ckpt::reset(pacing_.cfg, t0);
   ckpt_enter(CkptPhase::SNAPSHOT, t0);
   c.start_lsn = wal_ ? wal_->next_lsn() : 0;
+  XXH3_64bits_reset(&c.digest);
   c.ids.reserve(map_.size());
   map_.for_each([&](ObjectHeader* o) {
     if (!o->deleted()) c.ids.push_back(o->id);
@@ -2746,7 +2747,7 @@ void Shard::checkpoint_sync_complete(int result) {
   }
   ::close(c.fd);
   c.fd = -1;
-  CheckpointResult res{c.start_lsn, c.objects, c.bytes};
+  CheckpointResult res{c.start_lsn, c.objects, c.bytes, XXH3_64bits_digest(&c.digest)};
   s->ckpt_obs_.last_objects = c.objects;
   s->ckpt_obs_.last_bytes_issued = c.file_off;
   CheckpointDone done = std::move(c.done);
@@ -2841,6 +2842,7 @@ void Shard::checkpoint_step() {
           encode_record(c.chunk.data() + at, RecType::IMAGE, o->last_lsn, o->type_id, o->id,
                         o->version, o->schema_ver, o->payload(), o->length);
           c.max_lsn = std::max(c.max_lsn, o->last_lsn);
+          XXH3_64bits_update(&c.digest, c.chunk.data() + at, size);
           ++c.objects;
           c.bytes += size;
           if (c.chunk.size() >= kCheckpointChunk && !checkpoint_submit_chunk()) c.blocked = true;
