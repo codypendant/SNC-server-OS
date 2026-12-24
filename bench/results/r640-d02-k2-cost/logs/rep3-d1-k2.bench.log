@@ -1,0 +1,12 @@
+window: steady ns 564835286628 574835695731
+net_bench shards=2 threads=1 depth=1/thread route=owner misroute=0%
+load: 100000 objects in 28.60s (3496 creates/s)
+run: reads=0% seconds=10.00
+  ops/s 3540  errors 0  overloaded 0  stale 0
+  rejected 0 (0.0000% of ops)
+  latency ns  p50 278528  p95 286720  p99 319488  p99.9 458752
+  sent to non-owner 0.0%  forwarded by server 0.0%
+  mix of total ops (nested flags): read 0.00%  deposit 100.00%  transfer 0.00%  index 0.00%
+  total ops/s 3540  (exec 35404 + index 0 in 10.00s)  served_all 35404
+  total latency ns  n 35404  p50 278528  p95 286720  p99 319488  p99.9 458752  max 1925104
+  deposit latency ns  n 35404  p50 278528  p95 286720  p99 319488  p99.9 458752  max 1925104

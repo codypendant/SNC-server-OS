@@ -1,0 +1,277 @@
+{
+ "args": {
+  "main_build": "/srv/snc-data/d02-k2-cost.build/main",
+  "k2_build": "/srv/snc-data/d02-k2-cost.build/k2",
+  "out": "/srv/snc-data/d02-k2-cost.out",
+  "data_root": "/srv/snc-data/d02-k2-cost",
+  "reps": 7,
+  "seconds": 10.0,
+  "server_cpus": "2,4",
+  "server_mask": "2,4,10,12",
+  "bench_cpu": "6"
+ },
+ "runs": [
+  {
+   "ops_s": 4118.0,
+   "p99_ns": 286720.0,
+   "watermark": false,
+   "rep": 0,
+   "depth": 1,
+   "arm": "main"
+  },
+  {
+   "ops_s": 3545.0,
+   "p99_ns": 319488.0,
+   "watermark": true,
+   "rep": 0,
+   "depth": 1,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 33950.0,
+   "p99_ns": 557056.0,
+   "watermark": false,
+   "rep": 0,
+   "depth": 12,
+   "arm": "main"
+  },
+  {
+   "ops_s": 31094.0,
+   "p99_ns": 589824.0,
+   "watermark": true,
+   "rep": 0,
+   "depth": 12,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 3545.0,
+   "p99_ns": 319488.0,
+   "watermark": true,
+   "rep": 1,
+   "depth": 1,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 4132.0,
+   "p99_ns": 286720.0,
+   "watermark": false,
+   "rep": 1,
+   "depth": 1,
+   "arm": "main"
+  },
+  {
+   "ops_s": 30373.0,
+   "p99_ns": 589824.0,
+   "watermark": true,
+   "rep": 1,
+   "depth": 12,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 37368.0,
+   "p99_ns": 516096.0,
+   "watermark": false,
+   "rep": 1,
+   "depth": 12,
+   "arm": "main"
+  },
+  {
+   "ops_s": 4142.0,
+   "p99_ns": 286720.0,
+   "watermark": false,
+   "rep": 2,
+   "depth": 1,
+   "arm": "main"
+  },
+  {
+   "ops_s": 3496.0,
+   "p99_ns": 319488.0,
+   "watermark": true,
+   "rep": 2,
+   "depth": 1,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 37482.0,
+   "p99_ns": 507904.0,
+   "watermark": false,
+   "rep": 2,
+   "depth": 12,
+   "arm": "main"
+  },
+  {
+   "ops_s": 31075.0,
+   "p99_ns": 589824.0,
+   "watermark": true,
+   "rep": 2,
+   "depth": 12,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 3540.0,
+   "p99_ns": 319488.0,
+   "watermark": true,
+   "rep": 3,
+   "depth": 1,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 4132.0,
+   "p99_ns": 286720.0,
+   "watermark": false,
+   "rep": 3,
+   "depth": 1,
+   "arm": "main"
+  },
+  {
+   "ops_s": 30830.0,
+   "p99_ns": 573440.0,
+   "watermark": true,
+   "rep": 3,
+   "depth": 12,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 37435.0,
+   "p99_ns": 507904.0,
+   "watermark": false,
+   "rep": 3,
+   "depth": 12,
+   "arm": "main"
+  },
+  {
+   "ops_s": 4134.0,
+   "p99_ns": 286720.0,
+   "watermark": false,
+   "rep": 4,
+   "depth": 1,
+   "arm": "main"
+  },
+  {
+   "ops_s": 3540.0,
+   "p99_ns": 319488.0,
+   "watermark": true,
+   "rep": 4,
+   "depth": 1,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 36057.0,
+   "p99_ns": 737280.0,
+   "watermark": false,
+   "rep": 4,
+   "depth": 12,
+   "arm": "main"
+  },
+  {
+   "ops_s": 30960.0,
+   "p99_ns": 573440.0,
+   "watermark": true,
+   "rep": 4,
+   "depth": 12,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 3542.0,
+   "p99_ns": 319488.0,
+   "watermark": true,
+   "rep": 5,
+   "depth": 1,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 4134.0,
+   "p99_ns": 286720.0,
+   "watermark": false,
+   "rep": 5,
+   "depth": 1,
+   "arm": "main"
+  },
+  {
+   "ops_s": 30808.0,
+   "p99_ns": 589824.0,
+   "watermark": true,
+   "rep": 5,
+   "depth": 12,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 37374.0,
+   "p99_ns": 507904.0,
+   "watermark": false,
+   "rep": 5,
+   "depth": 12,
+   "arm": "main"
+  },
+  {
+   "ops_s": 4134.0,
+   "p99_ns": 286720.0,
+   "watermark": false,
+   "rep": 6,
+   "depth": 1,
+   "arm": "main"
+  },
+  {
+   "ops_s": 3547.0,
+   "p99_ns": 319488.0,
+   "watermark": true,
+   "rep": 6,
+   "depth": 1,
+   "arm": "k2"
+  },
+  {
+   "ops_s": 37394.0,
+   "p99_ns": 507904.0,
+   "watermark": false,
+   "rep": 6,
+   "depth": 12,
+   "arm": "main"
+  },
+  {
+   "ops_s": 30939.0,
+   "p99_ns": 573440.0,
+   "watermark": true,
+   "rep": 6,
+   "depth": 12,
+   "arm": "k2"
+  }
+ ],
+ "summary": {
+  "depth1": {
+   "main": {
+    "ops_s": 4134.0,
+    "p99_ns": 286720.0,
+    "ops_min": 4118.0,
+    "ops_max": 4142.0
+   },
+   "k2": {
+    "ops_s": 3542.0,
+    "p99_ns": 319488.0,
+    "ops_min": 3496.0,
+    "ops_max": 3547.0
+   },
+   "throughput_ratio": 0.8567972907595549,
+   "p99_ratio": 1.1142857142857143,
+   "pass": false
+  },
+  "depth12": {
+   "main": {
+    "ops_s": 37374.0,
+    "p99_ns": 507904.0,
+    "ops_min": 33950.0,
+    "ops_max": 37482.0
+   },
+   "k2": {
+    "ops_s": 30939.0,
+    "p99_ns": 589824.0,
+    "ops_min": 30373.0,
+    "ops_max": 31094.0
+   },
+   "throughput_ratio": 0.8278214801733825,
+   "p99_ratio": 1.1612903225806452,
+   "pass": false
+  }
+ },
+ "verdict": "FAIL",
+ "incomplete": []
+}
