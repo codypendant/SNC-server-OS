@@ -83,7 +83,8 @@ Expect `runner exit 0`, 28 rep lines and a `VERDICT` line. `runner exit 3` is IN
 cd "$(git rev-parse --show-toplevel)"; R=bench/results/r640-d02-k2-cost; mkdir -p "$R"
 for f in run.log sudo.txt host.txt idle.txt; do cp "/srv/snc-data/d02-k2-cost.$f" "$R"/ || echo "missing d02-k2-cost.$f"; done
 cp -r /srv/snc-data/d02-k2-cost.out/. "$R"/ 2>/dev/null; uname -r > "$R/kernel.txt"; lscpu > "$R/lscpu.txt"
-git checkout -b r640-d02-k2-cost && git add "$R" && git commit -q -m "R640 D02-K2-COST: K2 watermark cost (gate 3)" \
+git checkout -b r640-d02-k2-cost && git add "$R" && git -c user.name="R640 lab $(id -un)" -c user.email="$(id -un)@r640.invalid" \
+  commit -q -m "R640 D02-K2-COST: K2 watermark cost (gate 3)" \
   && git push -u origin r640-d02-k2-cost && echo "PUSHED"
 grep VERDICT "$R/d02-k2-cost.run.log"
 ```
