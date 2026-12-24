@@ -42,3 +42,14 @@ Review notes carried into the build:
   evidence. A sparse `ftruncate` fallback whose slots are unmapped fails P. B11 is verified before and after extent
   conversion on ext4 and XFS. Real `FIEMAP` I/O errors are fatal.
 - **Duet:** say plainly that FAIL means an existing node will not start after the upgrade.
+
+## Rust: the Linux calls the check needs
+
+The Rust engine needs `statfs`, `fallocate` and the `FIEMAP` ioctl, which std does not offer. cody answered "Yes."
+(02:57:01 UTC) to the coordinator's question about putting them in one small module (`rust/src/sys.rs`), and then set
+out the principle that applies, verbatim (02:58:12 UTC): "We never had a rule of no unsafe code and no outside
+libraries. We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can
+get by with none, yes, we're going to. But that was not a hard rule."
+
+So `sys.rs` is the minimal unsafe code this check requires, not an exception to any rule. The placement PR states each
+unsafe call's safety argument and rewords the docs that had called "std only, no `unsafe`" a rule.
