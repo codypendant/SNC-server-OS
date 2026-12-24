@@ -320,7 +320,7 @@ The restart-safety argument holds only under these. Anything else is unsupported
 | io_uring use | no registered files, no SQPOLL, no `fork` | SNC today: none [FACT-SNC `src/native/runtime.cpp:514`] |
 | `wal_sync` | on | default on; `wal_sync=none` is outside every guarantee |
 
-**Plain copies (cp, rsync) of a data directory** [FACT-DOC, INF]: the row above covers file-system, volume and VM snapshots only, as FS-3 decided. The contract says nothing else about a plain copy, of a stopped or a running directory, except as evidence taken before a repair (section 3). Putting either back in place is a file-level rollback (FM-8 at file level, 1.1), and SNC detects neither. Whether every copy should be out of contract, and what the supported backup path is, are open owner questions.
+**Plain copies (cp, rsync) of a data directory** [FACT-DOC, INF]: the row above covers file-system, volume and VM snapshots only, as FS-3 decided. The contract says nothing else about a plain copy, of a stopped or a running directory, except as evidence taken before a repair (section 3). Putting either back in place is a file-level rollback (FM-8 at file level, 1.1), and SNC detects neither. Whether every copy should be out of contract, and what the supported backup path is, are open owner questions. Proposal (PROPOSED, decides nothing): `docs/AFR_BACKUP_RESTORE.md` (BR-1..BR-5); a put-back without the fork can also leave an in-sync standby silently diverged (AFR-R-55).
 
 ## 3. Refusal-to-repair matrix
 
