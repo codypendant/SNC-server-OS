@@ -127,18 +127,24 @@ pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
 /// `init_with` checks their placement before any copy is written.
 /// The files are created new; on an error, the ones this call created are removed.
 pub fn create_files(dir: &Path) -> io::Result<()> {
+    let undo = |made: usize, e: io::Error| {
+        FILES[..made].iter().for_each(|n| drop(fs::remove_file(dir.join(n))));
+        Err(e)
+    };
     for (i, n) in FILES.iter().enumerate() {
-        let f = OpenOptions::new().write(true).create_new(true).open(dir.join(n))?;
+        let f = match OpenOptions::new().write(true).create_new(true).open(dir.join(n)) {
+            Ok(f) => f,
+            Err(e) => return undo(i, e),
+        };
         let sized = f.set_len(FILE_BYTES).and_then(|_| match sys::allocate(&f, FILE_BYTES) {
             Err(e) if e.raw_os_error() != Some(EOPNOTSUPP) => Err(e),
             _ => f.sync_all(),
         });
         if let Err(e) = sized {
-            FILES[..=i].iter().for_each(|n| drop(fs::remove_file(dir.join(n))));
-            return Err(e);
+            return undo(i + 1, e);
         }
     }
-    sync_dir(dir).inspect_err(|_| remove_files(dir))
+    sync_dir(dir).or_else(|e| undo(FILES.len(), e))
 }
 
 /// Removes both superblock files, for an init that made them and wrote no copy.
@@ -407,6 +413,16 @@ mod tests {
                 eprintln!("placement here: {other:?} (no ext4 or XFS)");
             }
         }
+    }
+
+    #[test]
+    fn create_files_removes_only_what_it_made() {
+        let dir = crate::testdir::TestDir::new("sb-own");
+        fs::create_dir_all(dir.path()).unwrap();
+        fs::write(dir.path().join(FILES[1]), b"theirs").unwrap();
+        assert_eq!(create_files(dir.path()).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert!(!dir.path().join(FILES[0]).exists());
+        assert_eq!(fs::read(dir.path().join(FILES[1])).unwrap(), b"theirs");
     }
 
     #[test]

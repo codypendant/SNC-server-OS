@@ -141,8 +141,9 @@ know is the same `FIEMAP` check, so option A needs the same refusal at init as o
   remedy is the one used for any refused directory: re-seed a standby (OD-13), or re-init and restore. Nothing is
   rewritten in place. The R640 spaces measured on 2026-12-23 would pass at 8 MiB [FACT-RUN]. How many other
   existing spaces fail is unknown: the lab's spaces are the only ones known to exist.
-- **Existing XFS spaces fail (as built, PR 640).** Every space that the earlier init made on XFS fails the check,
-  so after this change such a node does not start until it is re-seeded or re-initialized. Duet found this, and
+- **Existing XFS spaces fail (as built, PR 640).** All six XFS spaces made by the earlier init that were tested
+  fail the check, so a node with such a space does not start after this change until it is re-seeded or
+  re-initialized. The check decides for each space by its actual placement; other layouts were not tested. Duet found this, and
   the thread reproduced it on a 1 GiB XFS loop image with the earlier builds (main 550faf22) [FACT-RUN]:
   - Rust (`snc_rs_server`) spaces: 3 of 3 fail. The two slot-0 copies (`a`@0 and `b`@0) are 8,192 bytes apart, and in
     the space examined with `filefrag` the slot-`M` pair is 45,056 bytes apart.
