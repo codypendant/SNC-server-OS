@@ -11,7 +11,7 @@ use std::process::Command;
 use snc_core::account::*;
 use snc_core::testdir::TestDir;
 use snc_core::wal::{self, BLOCK};
-use snc_core::{ExecOptions, Shard, init, recover};
+use snc_core::{ExecOptions, Shard, init, init_with, recover};
 
 fn xengine(mode: &str, dir: &Path) -> (bool, String) {
     let bin = std::env::var("SNC_CXX_XENGINE").expect("set SNC_CXX_XENGINE to the built xengine");
@@ -196,8 +196,15 @@ fn judged_alike(dir: &Path) -> String {
 #[ignore]
 fn placement_judged_alike() {
     let d = TestDir::new("xe-place-rs");
-    init(d.path()).unwrap();
+    init_with(d.path(), true).unwrap();
     let v = judged_alike(d.path());
+    // SNC_PLACEMENT_EXPECT says what this file system must give: pass (ext4, XFS) or unchecked (any other,
+    // even one with an extent map such as btrfs).
+    match std::env::var("SNC_PLACEMENT_EXPECT").as_deref() {
+        Ok("pass") => assert!(v.starts_with("PASS"), "{v}"),
+        Ok("unchecked") => assert!(v.starts_with("UNCHECKED: file system type"), "{v}"),
+        _ => {}
+    }
     let c = TestDir::new("xe-place-cxx");
     let (ok, err) = xengine("write", c.path());
     assert!(ok, "{err}");
@@ -230,7 +237,7 @@ fn placement_judged_alike() {
 
     let copy = d.path().join("copy.a");
     let cp = Command::new("cp").arg("--reflink=always").arg(d.path().join("superblock.a")).arg(&copy).status();
-    if cp.is_ok_and(|s| s.success()) {
+    if v.starts_with("PASS") && cp.is_ok_and(|s| s.success()) {
         let shared = judged_alike(d.path());
         assert!(shared.starts_with("FAIL: superblock.a slot 0 shares its blocks"), "{shared}");
     }

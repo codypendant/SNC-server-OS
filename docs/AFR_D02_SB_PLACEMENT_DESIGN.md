@@ -141,6 +141,20 @@ know is the same `FIEMAP` check, so option A needs the same refusal at init as o
   remedy is the one used for any refused directory: re-seed a standby (OD-13), or re-init and restore. Nothing is
   rewritten in place. The R640 spaces measured on 2026-12-23 would pass at 8 MiB [FACT-RUN]. How many other
   existing spaces fail is unknown: the lab's spaces are the only ones known to exist.
+- **Existing XFS spaces fail (as built, PR 640).** Every space that the earlier init made on XFS fails the check,
+  so after this change such a node does not start until it is re-seeded or re-initialized. Duet found this, and
+  the thread reproduced it on a 1 GiB XFS loop image with the earlier builds (main 550faf22) [FACT-RUN]:
+  - Rust (`snc_rs_server`) spaces: 3 of 3 fail. The two slot-0 copies (`a`@0 and `b`@0) are 8,192 bytes apart, and in
+    the space examined with `filefrag` the slot-`M` pair is 45,056 bytes apart.
+  - C++ (`xengine write`) spaces: 3 of 3 fail, with slot-0 copies 8,192 or 40,960 bytes apart.
+  - ext4 spaces made the same way: 6 of 6 pass.
+
+  The cause: the earlier init made sparse files and then wrote the four slots. XFS allocated the written blocks
+  close together (in the space examined, all four within 61 KiB), while ext4 spaced the two files about 8 MiB apart. The
+  new init allocates both files in full before writing, so new XFS spaces pass. The remedy is a re-seed (OD-13)
+  or a re-init and restore; nothing is rewritten in place. Owner decision, cody, 2026-12-24 05:31:04 UTC,
+  answering the coordinator's question whether D-P4 stays now that this cost is visible: "Yeah, I'm going with
+  your recommendation on the XFS situation." D-P4 stands.
 - **Disk use** grows from about 32 KiB to 16 MiB + 32 KiB per space, because `fallocate` reserves the gaps. This
   is HYP for file systems that do not implement unwritten extents.
 - **Both engines.** The C++ path (`init_superblock_files`) and the Rust path (`rust/src/space.rs`) change the same

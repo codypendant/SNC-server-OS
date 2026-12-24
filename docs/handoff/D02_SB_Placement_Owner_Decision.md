@@ -64,3 +64,17 @@ code, that was determined that we were going to have minimal unsafe code. If we 
 
 So `sys.rs` is the minimal unsafe code this check requires, not an exception to any rule. The placement PR states each
 unsafe call's safety argument and rewords the docs that had called "std only, no `unsafe`" a rule.
+
+## Amendment 1: existing XFS spaces (2026-12-24 05:31:04 UTC)
+
+Duet's review of PR 640 found, and the thread reproduced, that every space the earlier init made on XFS fails the
+check (the two slot-0 copies 8 KiB apart), while ext4 spaces pass. So under D-P4 such a node refuses to start
+after the upgrade until it is re-seeded or re-initialized. The 02:50:49 decision post did not say this.
+
+The coordinator asked (05:30:04 UTC, its words, not cody's): "I still recommend keeping that decision. Those XFS
+spaces never had the protection, we have no data on XFS that matters, and refusing is the honest behaviour. But
+it's your call now that the cost is visible. Keep it as decided?"
+
+cody, 05:31:04 UTC, verbatim: "Yeah, I'm going with your recommendation on the XFS situation."
+
+D-P4 stands as decided. The evidence is in `docs/AFR_D02_SB_PLACEMENT_DESIGN.md` section 5.
