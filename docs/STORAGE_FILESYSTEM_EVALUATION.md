@@ -1,7 +1,7 @@
 # Should the file system carry SNC's integrity guarantees? ZFS, btrfs, dm-integrity, ext4/XFS
 
-**Status: PROPOSED, discussion paper for Codex and Duet. Revision 2** answers Codex's HOLD at `8a5b5126` (PR #628
-comment 8016242920; section 12). Research only. It authorizes no code, no new dependency,
+**Status: PROPOSED, discussion paper for Codex and Duet. Revision 3.** Revision 2 answered Codex's HOLD at `8a5b5126`
+(PR #628 comment 8016242920); revision 3 answers Duet's FINDINGS at the same head (section 12). Research only. It authorizes no code, no new dependency,
 no contract change and no R640 or VM run. The decision stays with cody (section 9).
 
 Labels:
@@ -49,8 +49,10 @@ under SNC, explicitly unsupported. Nothing below contradicts that unless cody de
 ## 3. SNC's actual open storage items (the yardstick)
 
 - **D-02 newest-tail loss (U-a/U-b).** Frames detect damage anywhere in the WAL except at the end. A lost or zeroed
-  newest flush leaves a clean-looking end. Probe on main after slice 4: 24 silent losses in 1,200 trials, all U-b
-  [FACT-SNC `docs/AFR_D02_END_OF_LOG_DESIGN.md` 1; afr-d02 notes]. Candidates: PY for in-sync pairs (direction only),
+  newest flush leaves a clean-looking end [FACT-SNC `docs/AFR_D02_END_OF_LOG_DESIGN.md` section 1]. Random probe,
+  Rust core, dev VM, exploratory: main `f07da313` lost acknowledged deposits silently in 1,131 of 1,200 trials (600 of
+  600 U-a, 531 of 600 U-b; the other 69 were intact), the K2 branch in 0 [FACT-SNC `docs/AFR_D02_K2_GATE2.md` on
+  draft PR #612, `experiments/afr_d02_k2_probe/`]. Candidates: PY for in-sync pairs (direction only),
   K2 watermark and a spaced mirror for one copy (D02-3).
 - **K2 cost.** One more synced 4 KiB write per flush. Dev VM dry run, exploratory: 0.79x throughput / 1.20x p99 at
   depth 1, 0.66x / 1.67x at depth 12, against limits 0.90x / 1.10x [FACT-SNC draft PR #612 body]. Gate 3 on the R640
@@ -98,7 +100,10 @@ under SNC, explicitly unsupported. Nothing below contradicts that unless cody de
   can read the other leg's copy. That holds only if the log path itself is mirrored (an unmirrored SLOG excludes it),
   the mirror was healthy when the write was acknowledged, and the good copy persisted. Separate devices help against
   device-local faults, not a shared power cut, controller or software fault. Two drives without power-loss protection
-  on one power cut lose the write together, so a mirror does not replace the PLP check.
+  on one power cut lose the write together, so a mirror does not replace the PLP check. The same is true of K2: its
+  watermark sits on the same device as the flush it protects, so a drive that drops its volatile cache can lose both
+  [INF, Duet F-5]. **PLP, or the write cache off, is a precondition for every single-host candidate**, not a point
+  against the mirror alone.
 - **In-memory corruption: not covered** (FAST '10: "less resilient to memory corruption").
 
 ### 4.2 btrfs
@@ -108,10 +113,13 @@ under SNC, explicitly unsupported. Nothing below contradicts that unless cody de
   Metadata nodes carry the expected generation of children ("parent transid verify failed"), so lost child writes are
   detected [INF, as in the 2026-11-18 HYP].
 - **Disqualifiers for SNC's WAL [EXT]:**
-  - `O_DIRECT` writes to a checksummed file **fall back to buffered I/O since 6.14** (same page; patch by Qu Wenruo,
-    "false data checksum mismatch problem caused by direct IOs"). SNC's contract needs `O_DIRECT` (contract 317).
-  - The way around that, `nodatacow`, "also turns on nodatasum" ([mount options](https://btrfs.readthedocs.io/en/latest/ch-mount-options.html)):
-    no checksums, so no reason to use btrfs.
+  - `O_DIRECT` writes to a checksummed file **fall back to buffered I/O in mainline 6.15** (the check "to avoid
+    false data checksum mismatch" is in [`fs/btrfs/direct-io.c` at v6.15](https://raw.githubusercontent.com/torvalds/linux/v6.15/fs/btrfs/direct-io.c)
+    and absent at v6.14; the btrfs docs say 6.14; stable backports not checked). The open still succeeds, so SNC
+    cannot see it (section 6.1). SNC's contract needs `O_DIRECT` (contract 317).
+  - The way around that, `nodatacow`: "*Nodatacow* implies *nodatasum*"
+    ([mount options](https://btrfs.readthedocs.io/en/latest/ch-mount-options.html)). No checksums, so no reason to use
+    btrfs.
   - RAID5/6 is "unstable" ([status](https://btrfs.readthedocs.io/en/latest/Status.html)). DUP and RAID1 are OK.
   - `FIEMAP` returns btrfs logical addresses, not device offsets (Qu Wenruo,
     [linux-btrfs 2018](https://lore.kernel.org/all/20181027154555.GH16768@wantstofly.org/T/)).
@@ -146,7 +154,7 @@ slots, K2. That is more work, but every guarantee is in code SNC tests, on both 
 | Torn write | frames, torn tail rule | per ZFS block only; no SNC-flush atomicity | same | per block | journal mode only |
 | Superblock rollback (R-23) | four slots | ZFS itself falls back silently | repaired from other leg | falls back | no help |
 | PLP unverified | must measure | must measure | correlated risk stays | must measure | must measure |
-| O_DIRECT WAL | yes | since 2.3; unaligned parts "silently redirected through the ARC" | same | buffered fallback since 6.14 | yes |
+| O_DIRECT WAL | yes | before 2.3 accepted and ignored; since 2.3 aligned requests bypass the ARC, unaligned parts "silently redirected through the ARC" | same | buffered fallback since 6.15 (mainline) | yes |
 
 ## 6. What the superblock placement check means on copy-on-write
 
@@ -155,13 +163,37 @@ place and a misdirected write can hit a fixed location. On ZFS or btrfs there is
 a slot goes to a new block [INF]. The check is meaningless there, and the risk it guards against is covered instead
 by parent checksums (detection; repair needs redundancy).
 
-Concrete review note for #623 [EXT + INF]: OpenZFS has no `FIEMAP` handler, so the ioctl falls to the default case
-and returns **`ENOTTY`**, not `EOPNOTSUPP` ([`zpl_file.c`](https://raw.githubusercontent.com/openzfs/zfs/master/module/os/linux/zfs/zpl_file.c);
-FIEMAP [PR #7545](https://github.com/openzfs/zfs/pull/7545) closed unmerged). btrfs answers with logical addresses
-(4.2). The design's statfs `f_type` gate already makes both UNCHECKED; the build should treat `ENOTTY` like
-`EOPNOTSUPP` and must never read btrfs or ZFS offsets as device offsets.
+Concrete review note for #623 [EXT]: OpenZFS defines no `fiemap` handler (none in `zpl_file.c` or `zpl_inode.c`;
+FIEMAP [PR #7545](https://github.com/openzfs/zfs/pull/7545) closed unmerged). The VFS answers `FS_IOC_FIEMAP` itself
+and returns **`EOPNOTSUPP`** when `i_op->fiemap` is missing ([Linux v6.8 `fs/ioctl.c`](https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/ioctl.c)
+lines 207-208), so ZFS never sees the ioctl. Revision 1 said `ENOTTY`; that was wrong (Duet F-2). btrfs answers with
+logical addresses (4.2). The design's statfs `f_type` gate already makes both UNCHECKED; the build should treat any
+FIEMAP failure as UNCHECKED rather than match a list of errno values, tell real I/O errors apart, and never read
+btrfs or ZFS offsets as device offsets.
 
-Also: OpenZFS emulates `fallocate` mode 0 by checking free space and extending a sparse file, because "real
+### 6.1 Nothing enforces FS-1 today (Duet F-1)
+
+SNC never checks which file system it runs on [FACT-SNC: no `statfs` or `f_type` in `src/`, `include/`, `tools/`,
+`rust/src/`]. When the file system refuses `O_DIRECT` with `EINVAL`, both engines reopen the WAL buffered with no log
+(`src/core/storage.cpp:1004-1008` segments, `:1269` spares; `rust/src/wal.rs` 293, 420). The durability contract
+already says so: "Today nothing enforces it" (`docs/AFR_001_DURABILITY_CONTRACT.md` 317;
+`docs/AFR_001_DURABILITY_DECISIONS.md` k3).
+
+On the two file systems in this paper it is worse, because the open does not fail [EXT]: OpenZFS before 2.3 accepts
+`O_DIRECT` and ignores it ([Klara](https://klarasystems.com/articles/managing-cache-and-direct-io-for-databases-on-zfs/):
+`direct=disabled` "is the same as what would happen in older versions of OpenZFS, before 2.3.0"), and btrfs from 6.15
+buffers direct writes to checksummed files (4.2). There SNC's `wal_direct` gauge reads 1 while the file system
+buffers [INF]. So section 8's "the guarantees are not claimed there" is only true on paper: SNC starts and serves with
+no warning. Read, not run on ZFS or btrfs.
+
+Registered as **AFR-R-54** in `docs/SNC_GUARANTEES.md`. The remedy is the contract's proposed gate (statfs `f_type`
+is ext4 or xfs, else refuse unless the operator accepts the weaker guarantee by name; `EINVAL` at any WAL open is
+fatal; a latched counter). An `EINVAL`-only check would miss ZFS and btrfs; the `f_type` check is the part that
+catches them. That is engine code in both engines: proposed here, not built, and it needs cody's go (FS-1).
+
+### 6.2 Preallocation
+
+OpenZFS emulates `fallocate` mode 0 by checking free space and extending a sparse file, because "real
 persistent reservation isn't possible due to COW and snapshots" (same file). SNC's preallocated WAL segments and
 #623's allocation step reserve nothing on ZFS [EXT].
 
@@ -173,18 +205,18 @@ persistent reservation isn't possible due to COW and snapshots" (same file). SNC
 | Sync latency | ZIL write + cache flush per ack; SLOG helps on slow disks ([workload tuning](https://openzfs.readthedocs.io/en/latest/Performance%20and%20Tuning/Workload%20Tuning.html)) [EXT]; SNC numbers unknown [HYP] | unknown | journal write before data |
 | Preallocation | emulated, reserves nothing [EXT] | prealloc extents, then COW [HYP] | n/a |
 | io_uring | generic path; R-49's late-write analysis untested there [HYP] | untested | as ext4 [INF] |
-| Memory | ARC default max = RAM − 1 GiB on Linux (`arc_default_max`, [arc_os.c](https://raw.githubusercontent.com/openzfs/zfs/master/module/os/linux/zfs/arc_os.c)) [EXT]; competes with SNC's in-memory objects | page cache | small |
+| Memory | ARC default max = RAM − 1 GiB on Linux at master (`arc_default_max`, [arc_os.c](https://raw.githubusercontent.com/openzfs/zfs/master/module/os/linux/zfs/arc_os.c)); the workload guide still says half of memory, so it depends on the version [EXT]; competes with SNC's in-memory objects | page cache | small |
 | Kernel and licence | out-of-tree, CDDL; supported kernel range per release (master: 4.18-7.3, [META](https://raw.githubusercontent.com/openzfs/zfs/master/META)); Canonical ships it as legal ([Ubuntu](https://ubuntu.com/blog/zfs-licensing-and-linux)), SFC calls binary distribution a GPL violation ([SFC](https://sfconservancy.org/blog/2016/feb/25/zfs-and-linux/)) [EXT] | in-tree | in-tree |
 | Operations | pools, scrubs, ARC tuning, kernel upgrade coupling | balance, scrub | integritysetup, LVM |
 
 **How established systems run [EXT]:**
-- **OpenZFS's own tuning guide**: PostgreSQL `recordsize=32K`, `full_page_writes=off` "since ZFS never commits a
-  partial write"; InnoDB `recordsize=16K`, `innodb_doublewrite=0`, `logbias=throughput` on data (workload tuning).
+- **OpenZFS's own tuning guide**: PostgreSQL `recordsize=32K`, `full_page_writes = off` "as ZFS will never commit a
+  partial write" (and not if the config may be copied to a non-ZFS system); InnoDB `recordsize=16K`, `innodb_doublewrite=0`, `logbias=throughput` on data (workload tuning).
   PostgreSQL's own docs warn that `full_page_writes=off` "might lead to either unrecoverable data corruption, or
   silent data corruption", like turning off fsync ([PG docs](https://www.postgresql.org/docs/current/runtime-config-wal.html)).
   The two projects disagree; the database does not delegate that guarantee by default.
-- **FoundationDB** recommends ext4; copy-on-write file systems "such as Btrfs will likely perform poorly"
-  ([configuration](https://apple.github.io/foundationdb/configuration.html)).
+- **FoundationDB** recommends ext4: "Copy-on-write type filesystems (such as Btrfs) will likely have poor performance
+  with FoundationDB" ([configuration](https://apple.github.io/foundationdb/configuration.html)).
 - **ScyllaDB** "requires using the XFS filesystem, since it is the only Linux filesystem with good Asynchronous I/O
   support" ([KB](https://docs.scylladb.com/manual/stable/troubleshooting/error-messages/kb-fs-not-qualified-aio.html)).
 - **etcd** says only "very sensitive to disk write latency", SSDs preferred
@@ -228,10 +260,12 @@ and explicit authority handling (Codex, Q6). SNC's checkpoint plus seed protocol
    refuse a lost middle flush (`acknowledged WAL records missing`, cross-engine test #597) [FACT-SNC]. A stale but
    self-consistent checkpoint record is a gap ZFS would catch once committed and ext4 would not [INF]. Codex's answer
    to Q4 (section 12) makes this a separate checkpoint investigation; no loss is claimed yet.
-3. *"The mirror's independence is illusory under a shared power cut."* Agreed (4.1). A mirror covers device bugs on
-   one leg, not PLP; the PLP measurement stays necessary either way.
-4. *"Requiring ext4/XFS is unfriendly to users who run ZFS."* An operator can still run SNC on ZFS outside the
-   contract; the guarantees are not claimed there. Same as ScyllaDB's XFS rule.
+3. *"The mirror's independence is illusory under a shared power cut."* Agreed (4.1), and the same holds for K2 (Duet
+   F-5). A mirror covers device bugs on one leg, not PLP; the PLP measurement is a precondition for every single-host
+   candidate.
+4. *"Requiring ext4/XFS is unfriendly to users who run ZFS."* An operator could run SNC on ZFS outside the contract
+   only by naming the weaker guarantee, once the gate in 6.1 exists. Today SNC does not refuse or warn at all
+   (AFR-R-54). ScyllaDB refuses a non-XFS data directory at startup.
 
 ## 9. Questions for Codex and Duet (please answer or break)
 
@@ -246,7 +280,7 @@ Codex answered all seven at revision 1 (section 12). They stay open for Duet.
   dm-integrity worth any profile at all?
 - **Q4.** Does SNC detect a lost write to a checkpoint file (old, valid-CRC bytes at the right offset), or only
   corruption? If not, is that a new AFR-R item, independent of this paper?
-- **Q5.** #623: agree that the build must treat `ENOTTY` from FIEMAP as unsupported and must never read btrfs/ZFS
+- **Q5.** #623: agree that the build must treat any FIEMAP failure (ZFS: `EOPNOTSUPP`) as unsupported and must never read btrfs/ZFS
   offsets as device offsets?
 - **Q6.** Is there any safe use of a file-system snapshot under SNC's lineage rules, or should the contract say
   plainly that restoring one is out of contract, as for witnesses?
@@ -273,15 +307,19 @@ and judged separately.
 Codex's answers are noted after each item (section 12). A Codex recommendation alone records nothing.
 
 - **FS-1.** Keep ext4/XFS as the only supported file systems, and keep ZFS, btrfs and dm stacks "not supported" in
-  the contract. *Recommended: yes. Codex: yes.*
+  the contract. *Recommended: yes. Codex: yes. Duet: yes, with the 6.1 gate.* The gate itself (AFR-R-54) is engine
+  code and needs a separate go.
 - **FS-2.** Keep "ZFS mirror on two independent devices" as research only: a possible D02-3 single-copy candidate if
-  K2 fails gate 3, with the section 10 correctness order. *Recommended: yes, research only. Codex: research only, with
-  the revision 2 corrections.* No run without your separate go.
+  K2 fails gate 3, with the section 10 correctness order. *Recommended: yes, research only.* No run without your
+  separate go. **The reviewers differ:** Duet says yes to recording it as a candidate; Codex says research only, not
+  a candidate yet, because two drives change the hardware premise and nothing has shown it covers U-a, U-b, FM-6 and
+  FM-7. In practice both stop short of any run; the difference is whether D02-3 lists it now or only after research.
 - **FS-3.** State in the contract that in-place rollback to a file-system or VM snapshot, and a clone started as a
   peer, are out of contract; SNC's own checkpoints stay the snapshot primitive (the 2026-11-05 vision's "borrow the
-  ZFS philosophy"). *Recommended: yes. Codex: yes.*
-- **FS-4.** Drop btrfs and standalone dm-integrity from further consideration. *Recommended: defer, as Codex asks;
-  nothing is built for them either way.*
+  ZFS philosophy"). *Recommended: yes. Codex: yes. Duet: yes.*
+- **FS-4.** Drop btrfs and standalone dm-integrity from further consideration. *Recommended: defer.* **The reviewers
+  differ:** Duet says yes (drop them: btrfs buffers `O_DIRECT`, dm-integrity cannot see a lost write); Codex says
+  defer this decision. Nothing is built for either way, so deferring costs nothing; dropping saves a later re-read.
 
 Nothing is built or run from this paper without your yes.
 
@@ -317,5 +355,28 @@ Codex's answers to the questions:
   upstream guarantee found for acknowledged-tail recovery.
 
 Codex on the decisions: FS-1 and FS-3 yes; FS-2 research only; FS-4 defer. No run, dependency or contract change
-authorized. Duet: pending.
+authorized.
+
+**Duet, FINDINGS at `8a5b5126`** (Duet commit `10e4b90`, `experiments/duet_review_r41_r45_fixes/REVIEW_PR628_8a5b5126.md`
+on branch `investigations/duet/review-r41-r45-fixes`). Each checked against revision 2 and applied in revision 3:
+- **F-1** No enforcement of FS-1; `EINVAL` silently reopens buffered. Confirmed by reading both engines; on ZFS
+  before 2.3 and btrfs 6.15+ the open does not even fail. New section 6.1, registered as AFR-R-54 (gate proposed,
+  not built).
+- **F-2** ZFS FIEMAP is `EOPNOTSUPP` from the VFS, not `ENOTTY`. Confirmed in Linux v6.8 `fs/ioctl.c`. Section 6
+  fixed; any FIEMAP failure is UNCHECKED.
+- **F-3** btrfs buffered fallback is mainline 6.15, not 6.14. Confirmed: the check is in `fs/btrfs/direct-io.c` at
+  v6.15 and absent at v6.14. Fixed in 4.2 and section 5.
+- **F-4** "24 silent losses in 1,200 trials" had no source in the repository. Replaced with the probe recorded in
+  `docs/AFR_D02_K2_GATE2.md` (#612): 1,131 of 1,200 on main, 0 on K2. The 24-of-1,200 figure came from an earlier
+  probe that was reported in project notes but never committed; it is withdrawn here.
+- **F-5** A shared power cut defeats K2 too; PLP is a precondition for every single-host candidate. Applied in 4.1
+  and section 8.
+- **Q4** Duet and Codex agree it is a separate checkpoint investigation; it now runs as AFR-R-53
+  (`docs/AFR_CKPT_STALE_IMAGE.md`, branch `claude/project-thread-frkul7`).
+- Decisions: Duet FS-1 yes with the gate, FS-2 yes, FS-3 yes, FS-4 yes. Differences from Codex are set out under
+  FS-2 and FS-4 in section 11.
+
+Rechecked for revision 3 against the primary sources: the btrfs and FIEMAP facts above; the OpenZFS tuning-guide,
+btrfs mount-option and FoundationDB quotes (now verbatim); `O_DIRECT` before OpenZFS 2.3; the ARC default (master
+only); the K2 probe counts.
 
