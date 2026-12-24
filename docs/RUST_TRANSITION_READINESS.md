@@ -33,7 +33,7 @@ This is a source and evidence review. Codex did not rerun the suites for this as
 
 | Area | Evidence | Consequence |
 | --- | --- | --- |
-| State and identity | [Rust core](../rust/README.md) implements a single owner, ObjectIDs, create, execute, delete, WAL and recovery. [The crate](../rust/src/lib.rs) forbids unsafe code. | Enough common operation semantics for an independent comparison. No evidence here for concurrent ownership transfer. |
+| State and identity | [Rust core](../rust/README.md) implements a single owner, ObjectIDs, create, execute, delete, WAL and recovery. [The crate](../rust/src/lib.rs) denies unsafe code outside one module of Linux calls (`rust/src/sys.rs`). | Enough common operation semantics for an independent comparison. No evidence here for concurrent ownership transfer. |
 | Differential coverage | [The test](../rust/tests/differential.rs) drives a C++ server and an in-process Rust shard, normalizes replies and checks restart state. [Rust CI](../.github/workflows/rust.yml) invokes it explicitly. | Preserve the seeds and normalization rules. This does not compare two network servers. |
 | Durability | [Recorded results](../rust/README.md) include 20/20 replay marks and a negative control on a VM loop device. [C7](../rust/durability/c7.py) covers write failures and rollover. | Unverified sync and recovery paths remain. VM replay cannot establish physical power-loss protection. |
 | Corruption | [Recovery tests](../rust/tests/recovery.rs) distinguish older corruption from damage inside the final flush window. U-1 records possible loss of acknowledged records there. | Keep AFR-D-02 separately open. Passing C7 cannot establish arbitrary corruption safety. |

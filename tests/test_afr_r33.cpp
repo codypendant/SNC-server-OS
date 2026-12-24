@@ -1950,9 +1950,12 @@ void t40_superblock_placement() {
 
   // A real init where the file system has a device: both files fully
   // allocated, the check passes, and writing the copies (unwritten to
-  // written) moves no slot (B11).
+  // written) moves no slot (B11). SNC_PLACEMENT_DIR names a directory on
+  // ext4 or XFS where the check must pass.
   {
-    const std::string dir = fresh_dir("t40-real");
+    const char* on = std::getenv("SNC_PLACEMENT_DIR");
+    const std::string dir = on ? std::string(on) + "/t40-real" : fresh_dir("t40-real");
+    if (on) CHECK(::mkdir(dir.c_str(), 0700) == 0);
     const SbPlacementReport fresh = [&] {
       init_superblock_files(dir, true);
       return check_sb_placement(dir);
@@ -1967,6 +1970,7 @@ void t40_superblock_placement() {
       CHECK(std::memcmp(fresh.at, written.at, sizeof(fresh.at)) == 0);
       std::printf("T40: init on this file system: PASS, slots unmoved by the first writes\n");
     } else {
+      CHECK(!on);
       std::printf("T40: init on this file system: %s (no ext4 or XFS here)\n", fresh.detail.c_str());
     }
     rm_rf(dir);

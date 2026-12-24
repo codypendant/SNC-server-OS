@@ -10,6 +10,7 @@ use std::path::Path;
 
 use crate::crc32c::crc32c;
 use crate::id::le64;
+use crate::sys::{self, Extent};
 use crate::wal::{BLOCK, FORMAT, MAX_FLUSH, sync_dir};
 
 const MAGIC: &[u8; 8] = b"SNCSUPR1";
@@ -122,14 +123,141 @@ pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
     }
 }
 
-/// Init: creates both files at full size, each synced, then the directory.
+/// Init: creates both files at full size and allocated, each synced, then the directory.
+/// `init_with` checks their placement before any copy is written.
 pub fn create_files(dir: &Path) -> io::Result<()> {
     for n in FILES {
         let f = OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(n))?;
         f.set_len(FILE_BYTES)?;
+        if let Err(e) = sys::allocate(&f, FILE_BYTES)
+            && e.raw_os_error() != Some(EOPNOTSUPP)
+        {
+            return Err(e);
+        }
         f.sync_all()?;
     }
     sync_dir(dir)
+}
+
+const EOPNOTSUPP: i32 = 95;
+const ENOTTY: i32 = 25;
+const TMPFS: u64 = 0x0102_1994;
+const EXT4: u64 = 0xEF53;
+const XFS: u64 = 0x5846_5342;
+/// FIEMAP extent flags a slot may not lie in: unknown, delalloc, encoded, not aligned, inline, shared.
+const REFUSED: u32 = 0x2 | 0x4 | 0x8 | 0x100 | 0x200 | 0x2000;
+
+/// Device placement of the four slots (docs/AFR_D02_SB_PLACEMENT_DESIGN.md).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Placement {
+    /// Device byte offsets, [file][slot].
+    Pass([[u64; 2]; 2]),
+    NoDevice,
+    Unchecked(String),
+    Fail(String),
+}
+
+/// Each slot one contiguous device range, and the two copies of each generation (files a and b
+/// at the same offset) at least SPACING apart.
+pub fn judge(files: &[Vec<Extent>; 2]) -> Placement {
+    let mut at = [[0u64; 2]; 2];
+    for (f, ext) in files.iter().enumerate() {
+        for (k, dev_at) in at[f].iter_mut().enumerate() {
+            let (lo, hi) = (k as u64 * SPACING, k as u64 * SPACING + SLOT as u64);
+            let slot = format!("{} slot {k}", FILES[f]);
+            let (mut pos, mut next) = (lo, 0);
+            while pos < hi {
+                let Some(e) = ext.iter().rev().find(|e| e.logical <= pos && pos < e.logical + e.length) else {
+                    return Placement::Fail(format!("{slot} has no device blocks at offset {pos}"));
+                };
+                if e.flags & REFUSED != 0 {
+                    return Placement::Fail(format!("{slot} lies in an extent flagged {:#x}", e.flags));
+                }
+                let dev = e.physical + (pos - e.logical);
+                if pos == lo {
+                    *dev_at = dev;
+                } else if dev != next {
+                    return Placement::Fail(format!("{slot} is split on the device"));
+                }
+                let end = hi.min(e.logical + e.length);
+                next = dev + (end - pos);
+                pos = end;
+            }
+        }
+    }
+    for (k, (a, b)) in at[0].iter().zip(at[1]).enumerate() {
+        let gap = a.abs_diff(b);
+        if gap < SPACING {
+            return Placement::Fail(format!(
+                "the two copies in slot {k} are {gap} bytes apart on the device, below {SPACING}"
+            ));
+        }
+    }
+    Placement::Pass(at)
+}
+
+pub fn check_placement(dir: &Path) -> io::Result<Placement> {
+    #[cfg(feature = "faults")]
+    if let Some(p) = forced_placement() {
+        return Ok(p);
+    }
+    match sys::fs_type(dir)? {
+        TMPFS => return Ok(Placement::NoDevice),
+        EXT4 | XFS => {}
+        t => return Ok(Placement::Unchecked(format!("file system type {t:#x} is neither ext4 nor XFS"))),
+    }
+    let mut files: [Vec<Extent>; 2] = Default::default();
+    for (f, n) in FILES.iter().enumerate() {
+        match sys::extents(&File::open(dir.join(n))?, FILE_BYTES) {
+            Ok(e) => files[f] = e,
+            Err(e) if matches!(e.raw_os_error(), Some(EOPNOTSUPP | ENOTTY)) => {
+                return Ok(Placement::Unchecked("the file system has no extent map".into()));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(judge(&files))
+}
+
+/// Test builds only (`--features faults`): SNC_SB_PLACEMENT=fail|unchecked forces the result.
+#[cfg(feature = "faults")]
+fn forced_placement() -> Option<Placement> {
+    match std::env::var("SNC_SB_PLACEMENT").ok()?.as_str() {
+        "fail" => Some(Placement::Fail("forced by SNC_SB_PLACEMENT".into())),
+        "unchecked" => Some(Placement::Unchecked("forced by SNC_SB_PLACEMENT".into())),
+        _ => None,
+    }
+}
+
+/// Prints the result; refuses FAIL, and UNCHECKED unless allowed. An I/O error reading the
+/// extent map is a refusal too.
+pub fn require_placement(dir: &Path, allow_unchecked: bool) -> Result<(), String> {
+    let d = dir.display();
+    match check_placement(dir).map_err(|e| format!("cannot read the superblock placement in {d}: {e}"))? {
+        Placement::Pass(at) => {
+            eprintln!(
+                "snc: superblock placement PASS: slot 0 at {} and {}, slot 1 at {} and {}",
+                at[0][0], at[1][0], at[0][1], at[1][1]
+            );
+            Ok(())
+        }
+        Placement::NoDevice => {
+            eprintln!("snc: superblock placement: {d} is on tmpfs; no device-placement evidence");
+            Ok(())
+        }
+        Placement::Unchecked(why) if allow_unchecked => {
+            eprintln!("snc: superblock placement UNCHECKED ({why}), accepted by --sb-placement unchecked");
+            Ok(())
+        }
+        Placement::Unchecked(why) => Err(format!(
+            "superblock placement in {d} cannot be checked ({why}); --sb-placement unchecked accepts that, \
+             never in a qualified run"
+        )),
+        Placement::Fail(why) => Err(format!(
+            "superblock placement check failed in {d}: {why}. This node does not start until the space is \
+             re-seeded or re-initialized (docs/AFR_D02_SB_PLACEMENT_DESIGN.md)"
+        )),
+    }
 }
 
 /// Writes `sb` with the next generation into slot generation mod 2 of both files, each synced.
@@ -189,6 +317,73 @@ mod tests {
         let mut b = fs::read(&p).unwrap();
         b[(slot * SPACING) as usize + 41] ^= 1;
         fs::write(&p, b).unwrap();
+    }
+
+    fn whole(dev: u64, flags: u32) -> Vec<Extent> {
+        vec![Extent { logical: 0, physical: dev, length: FILE_BYTES, flags: flags | 1 }]
+    }
+
+    fn ext(logical: u64, physical: u64, length: u64) -> Extent {
+        Extent { logical, physical, length, flags: 0 }
+    }
+
+    fn passes(a: Vec<Extent>, b: Vec<Extent>) -> bool {
+        matches!(judge(&[a, b]), Placement::Pass(_))
+    }
+
+    #[test]
+    fn placement_is_judged_per_generation_pair() {
+        let (m, base, s) = (SPACING, 1u64 << 30, SLOT as u64);
+        assert!(passes(whole(base, 0), whole(base + 2 * m, 0)));
+        assert!(passes(whole(base, 0), whole(base + m, 0)));
+        assert!(!passes(whole(base, 0), whole(base + m - 1, 0)));
+        assert!(!passes(whole(base + m - 1, 0), whole(base, 0)));
+        // The R640 shape: a slot 1 and b slot 0 close, each generation's pair 8 MiB apart.
+        let b8 = base + (8 << 20);
+        assert!(passes(vec![ext(0, base, s), ext(m, base + m, s)], vec![ext(0, b8, s), ext(m, b8 + m, s)]));
+        assert!(!passes(
+            vec![ext(0, base, s), ext(m, base + m, s)],
+            vec![ext(0, base + 4 * m, s), ext(m, base + m + s, s)]
+        ));
+        // A slot over two extents: fine when they meet on the device, refused when split.
+        let h = s / 2;
+        assert!(passes(vec![ext(0, base, h), ext(h, base + h, FILE_BYTES - h)], whole(base + 4 * m, 0)));
+        assert!(!passes(
+            vec![ext(0, base, h), ext(h, base + s + BLOCK as u64, FILE_BYTES - h)],
+            whole(base + 4 * m, 0)
+        ));
+        // Unmapped slots (a sparse file) never pass.
+        assert!(!passes(vec![ext(0, base, s)], whole(base + 4 * m, 0)));
+        assert!(!passes(vec![ext(0, base, s - 1), ext(m, base + m, s)], whole(base + 4 * m, 0)));
+        // Unwritten (fallocated) extents count; the refused flags do not.
+        assert!(passes(whole(base, 0x800), whole(base + 2 * m, 0x800)));
+        for flag in [0x2, 0x4, 0x8, 0x100, 0x200, 0x2000] {
+            assert!(!passes(whole(base, 0), whole(base + 2 * m, flag)), "{flag:#x}");
+        }
+    }
+
+    #[test]
+    fn init_allocates_and_the_first_writes_move_no_slot() {
+        // SNC_PLACEMENT_DIR names a directory on ext4 or XFS where the check must pass.
+        let on = std::env::var_os("SNC_PLACEMENT_DIR");
+        let dir = match &on {
+            Some(d) => crate::testdir::TestDir::at(Path::new(d).join("sb-place")),
+            None => crate::testdir::TestDir::new("sb-place"),
+        };
+        fs::create_dir_all(dir.path()).unwrap();
+        create_files(dir.path()).unwrap();
+        match check_placement(dir.path()).unwrap() {
+            Placement::Pass(before) => {
+                let mut sb = Superblock { generation: 0, uuid: [7; 16], next_lease: 1, active_ckpt: 0 };
+                write(dir.path(), &mut sb).unwrap();
+                write(dir.path(), &mut sb).unwrap();
+                assert_eq!(check_placement(dir.path()).unwrap(), Placement::Pass(before));
+            }
+            other => {
+                assert!(on.is_none(), "{other:?}");
+                eprintln!("placement here: {other:?} (no ext4 or XFS)");
+            }
+        }
     }
 
     #[test]

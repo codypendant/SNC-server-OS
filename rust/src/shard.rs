@@ -62,6 +62,8 @@ pub enum OpenError {
     InUse,
     Unsupported(String),
     Corrupt(String),
+    /// The superblock slots' device placement fails, or cannot be read and was not accepted.
+    Placement(String),
 }
 
 impl From<io::Error> for OpenError {
@@ -84,6 +86,11 @@ pub struct Shard {
 
 /// Creates an empty object space in `dir`, which must be missing or empty (C13).
 pub fn init(dir: &Path) -> Result<(), OpenError> {
+    init_with(dir, false)
+}
+
+/// `init`; `allow_unchecked` accepts superblock placement that cannot be read (--sb-placement unchecked).
+pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
     fs::create_dir_all(dir)?;
     if fs::read_dir(dir)?.next().is_some() {
         return Err(OpenError::AlreadyInitialized);
@@ -96,6 +103,14 @@ pub fn init(dir: &Path) -> Result<(), OpenError> {
     }
     let mut sb = Superblock { generation: 0, uuid: space::random_uuid()?, next_lease: 1, active_ckpt: 0 };
     space::create_files(dir)?;
+    if let Err(e) = space::require_placement(dir, allow_unchecked) {
+        // The directory was empty: leave it so, and a retry meets the same check.
+        for entry in fs::read_dir(dir)? {
+            let p = entry?.path();
+            if p.is_dir() { fs::remove_dir_all(p)? } else { fs::remove_file(p)? }
+        }
+        return Err(OpenError::Placement(e));
+    }
     space::write(dir, &mut sb)?;
     space::write(dir, &mut sb)?; // all four slots hold a copy from init on
     Ok(())
@@ -167,9 +182,15 @@ impl Shard {
     }
 
     pub fn open_with(dir: &Path, segment_bytes: u64) -> Result<Shard, OpenError> {
+        Self::open_checked(dir, segment_bytes, false)
+    }
+
+    /// `open_with`; `allow_unchecked` as for `init_with`.
+    pub fn open_checked(dir: &Path, segment_bytes: u64, allow_unchecked: bool) -> Result<Shard, OpenError> {
         let lock = fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join("lock"))?;
         lock.try_lock().map_err(|_| OpenError::InUse)?;
         let (objects, end, mut sb) = recover(dir)?;
+        space::require_placement(dir, allow_unchecked).map_err(OpenError::Placement)?;
         wal::sync_segments(dir);
         let lease = sb.next_lease;
         if lease >= 1 << 56 {

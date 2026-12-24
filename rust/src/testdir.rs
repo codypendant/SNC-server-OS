@@ -13,6 +13,11 @@ impl TestDir {
         TestDir(p)
     }
 
+    pub fn at(p: PathBuf) -> TestDir {
+        let _ = std::fs::remove_dir_all(&p);
+        TestDir(p)
+    }
+
     pub fn path(&self) -> &Path {
         &self.0
     }
