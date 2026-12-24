@@ -1,6 +1,7 @@
 # Backing up and restoring an SNC node (design)
 
-Status: **PROPOSED**. Docs and one test-only reproducer; no engine, witness, wire or format change. Decisions BR-1..BR-5
+Status: **PROPOSED**, revision 2 (Duet FINDINGS at `6e57701a`: F-1 scope narrowed to what ran, N-1 and N-2 answered,
+witness-HA restore run; section 9). Docs and two test-only reproducers; no engine, witness, wire or format change. Decisions BR-1..BR-5
 (section 7) are cody's; building anything needs his yes afterwards. Base: `main` at `ba544a2`. Labels follow
 `docs/ENGINEERING_PRINCIPLES.md`: FACT-SRC (read in code here), FACT-RUN (run here), EXT (outside source, cited), INF
 (inference), HYP (untested idea).
@@ -17,8 +18,11 @@ other member. Deleting `history` makes today's engine fork a new history ID at s
 the restore's "new timeline": every standby that followed the old history is refused instead of silently mixing two
 histories (section 2, R2b). Every primary start already takes a fresh lease block (FACT-SRC), so a restored node never
 mints an ID again. Nothing needs building; the procedure, the contract rows and one acceptance test are the work.
-Copies of a running directory, restores without the fork, and restoring one group of a multi-group cluster stay out
-of contract. Detecting an undeclared put-back stays open (BR-4).
+Scope is a standalone node or a static pair. A witness-HA pair restores the same way only if no failover happened
+since the copy; after one, the restored node is fenced by the witnesses and serves nothing (fails closed, section 2,
+H2), so witness-HA restore stays out of contract for now. Copies of a running directory, restores without the fork,
+and restoring one group of a multi-group cluster stay out of contract. Detecting an undeclared put-back stays open
+(BR-4).
 
 ## 2. What today's code does (verified)
 
@@ -28,6 +32,7 @@ of contract. Detecting an undeclared put-back stays open (BR-4).
 | T2 | `DIR/history` (AFR-R-33) changes only when recovery drops an incomplete atomic group, or when a **primary** starts with the file missing or damaged: it writes a fresh random ID and logs "new history; its standbys must be reseeded" (`open_history`, `engine.cpp:216-256`). A standby with data and no history file refuses to start (`engine.cpp:1248-1260`). | FACT-SRC, FACT-RUN (R2c, R3) |
 | T3 | A standby is admitted only on the same space, term, authority and history (`Receiver::admit`, `replication.cpp:805-823`). Then the primary positions it: a standby ahead of the primary is refused as diverged (`:463`, message `:449`); otherwise only the CRC of its **last** record is compared (`:466-476`). | FACT-SRC |
 | T4 | Nothing at start compares the directory with anything outside it (the witness keeps one global `next`, no per-node or per-space record: `snc_witness.cpp:254-283`). A put-back copy starts with no warning. | FACT-SRC, FACT-RUN (R1) |
+| T6 | The lease authority's state is not in the data directory. `DIR/lease_authority` is 20 bytes: a magic, the authority's 64-bit **ID** and a CRC (`storage.cpp:395-404`); it names which authority to trust, nothing more. The directory's own lease state is the held block `[lease_lo, lease_hi)` and `next_lease` in the superblock (`wal_format.h` `Superblock`). The authority's allocation state, the next unissued lease, lives in the witnesses' `leases` machine as `next N id X` (`snc_witness.cpp:262-297`). A put-back directory therefore carries an old block but never an old `next`; T1's fresh block comes from the witnesses' current `next`. T1 holds only while the authority itself is not rolled back, which is refound's case (T5). | FACT-SRC (answers Duet N-2) |
 | T5 | Witness state has its own rule: never restored in place (`PAXOS_BALLOTS.md` 9.4); a declared restore of the lease authority goes through the built **refound** procedure (`AFR_AUTHORITY_REFOUND.md`, `snc_ctl refound-state`, `--rebind-authority`). | FACT-SRC (docs) |
 
 Runs (`experiments/afr_backup_restore/restore_today.py`, real `snc_server` processes, one shard, one lone witness as
@@ -51,6 +56,18 @@ lease authority; 3 runs, identical, `output_ba544a2f.txt`):
 - **R3, the standby's cold copy (taken while the primary kept serving), restored on its own node with `history`
   deleted and started without `--standby` (offline promotion):** forks, takes a fresh block, serves the balances
   acknowledged at the copy.
+
+Witness-HA runs (`experiments/afr_backup_restore/ha_restore.py`, the `tests/test_health.py` pair: two nodes, two
+shards, three witnesses that are also the lease authority; 3 runs, identical, `output_ha_6e57701a.txt`):
+
+- **H1, no failover since the copy:** both nodes stopped, n0's copy put back with `history` deleted, n1 cleared. n0
+  starts with its first-start command as primary at term 0, forks, serves the copy's balance; the witnesses record it
+  NOT READY until n1 is reseeded with `--seed-from`, then READY. n0 killed: the witnesses promote n1, which serves
+  the deposit made after the restore. The procedure works unchanged.
+- **H2, a failover since the copy** (n0 killed, n1 promoted to term 1 and written to, then stopped): n0's copy (term
+  0) put back the same way starts, is answered "term 0 was replaced by 1", withdraws (role `f`, clients get
+  `E_STANDBY`), and the witnesses' record is unchanged. **Fails closed.** No operator path back was found without
+  changing witness state, which the procedure must not do (T5).
 
 ## 3. How others solved it (prior art)
 
@@ -87,7 +104,7 @@ Ideas taken (no system adopted or embedded):
    lagging standby holds an older or another history. A standalone node is stopped for the copy.
 2. Stop it cleanly (`SIGTERM`), wait for exit.
 3. Copy the **whole** data directory (every file: `superblock.a`, `superblock.b`, `wal/`, checkpoints, `history`,
-   `role`, `lease_authority`, `placement`, `node`). `cp -a` or `rsync -a`. The two-pass `rsync` of [1] (once while
+   `role`, `lease_authority`, `placement`, `node`). `cp -a --reflink=never` or `rsync -a`. The two-pass `rsync` of [1] (once while
    running, once stopped with `--checksum`) is allowed: only the second, stopped pass counts.
 4. Start it again; a standby catches up as after any restart.
 5. Record with the copy: the time, the space UUID and the history ID (`od -An -tx1 -j8 -N16 DIR/history`), so a restore
@@ -99,8 +116,9 @@ already decided).
 
 Restoring onto XFS: `cp` may reflink (shared extents), and a fresh copy may lay the superblock files out differently;
 the superblock placement check (D-P1..D-P4, #640) then refuses the start. That fails closed. Copy with
-`cp --reflink=never` or `rsync`, and if the check still refuses, restore onto ext4 or reseed [INF from #640's
-findings; not run for restores].
+`cp --reflink=never` or `rsync`, and if the check still refuses, restore onto ext4 or reseed [FACT-RUN by Duet on
+`6e57701a`: `cp -a --reflink=never` 3/3 PASS on XFS and ext4, plain `cp -a` on XFS refused for shared extents;
+`rsync` not run].
 
 ### 4.2 Restore (BR-2)
 
@@ -111,7 +129,9 @@ does, reseed from it instead (no rollback at all).
 2. On one node, replace the data directory with the copy (whole directory, never merged into an existing one).
 3. **Delete `DIR/history`.** This is the declaration: the next start forks a new history ID (T2).
 4. Start that node as the group's primary. From a standby's copy, start without `--standby` (offline promotion, R3;
-   under `--control` it runs the barrier of `MIGRATION_FAIL_CLOSED.md` 5a and needs the control plane).
+   under `--control` it runs the barrier of `MIGRATION_FAIL_CLOSED.md` 5a and needs the control plane). Under witness
+   HA this works only if no failover happened since the copy (H1); otherwise the node is fenced and serves nothing
+   (H2), which is why witness HA is outside BR-3 for now.
 5. Every other member: clear its directory and start it with `--seed-from` (they would be refused anyway: R2c).
 6. If the witnesses were lost or are restored too, run **refound** first (T5), never a put-back witness file.
 
@@ -127,12 +147,13 @@ Why it is safe [INF, with the runs above]:
 | a pre-restore standby mixing two histories (AFR-R-55) | the fork: admission compares history IDs before any LSN (T3), R2c |
 | two restores of the same backup on two nodes | each fork draws its own random ID; neither admits the other |
 | a stale node from before the restore rejoining later | its history differs; refused until reseeded (AFR-R-33 rules unchanged) |
-| a stale primary of a higher HA term | the restored node starts with the old term; under witness HA see O-1 |
+| a newer primary at a higher HA term (witness HA) | the witnesses fence the restored node (H2); witness HA is outside BR-3 |
 
 ### 4.3 Scope (BR-3)
 
-In contract: a standalone node, or one replication group (static pair or witness HA). Out of contract: restoring one
-group of a multi-group `--control` cluster. Cross-group transfers, settles and forgets, and slot moves after the copy,
+In contract: a standalone node, or a static pair (`--replica-of`, no witness HA). Out of contract for now: a
+witness-HA group (H1 works, H2 fails closed with no way back; widening needs a witness-side procedure and cody's
+yes), and restoring one group of a multi-group `--control` cluster. Cross-group transfers, settles and forgets, and slot moves after the copy,
 would be rolled back on one side only (`CLUSTER.md` "Follow-ups between nodes", `MIGRATION.md`) [INF, not run]. A
 consistent multi-group restore needs one cut across groups (idea 4), which SNC does not have. The `links_generation`
 file of a restored directory would also be behind its peers' view (`CROSS_NODE_EXCHANGE_DESIGN.md`, rev 4 note on
@@ -148,10 +169,10 @@ file of a restored directory would also be behind its peers' view (`CROSS_NODE_E
 
 ## 6. Open items
 
-- **O-1 witness HA groups [UNRESOLVED, not run].** Runs used static pairs. With `--witness` HA, the witnesses' `ha/G`
-  record holds a newer term and primary than the copy. The owner rule (2026-11-16) is that a restarted primary comes
-  back by witness re-promotion to a new term; whether today's server does that for a restored directory, and what the
-  operator types, must be run before the procedure claims it. Acceptance test (BR-5) covers it.
+- **O-1 witness HA groups [run, H1 and H2].** H1 (no failover since the copy) works; H2 (a failover since) fails
+  closed: the witnesses' `ha/G` record names the other node at a newer term and the restored node withdraws. Making
+  H2 restorable needs a declared witness-side step (re-promote the restored node to a new term), in the spirit of
+  refound; not designed here. Until then witness-HA groups stay outside BR-3.
 - **O-2 undeclared put-back (BR-4).** R1 and R2b are silent. A detector needs a record outside the directory: for
   example the authority keeping, per node, the last block it granted, compared at start with the directory's
   `lease_hi` (a wire and witness-state change; one start per block keeps it cheap) [HYP]. Prior art does not detect
@@ -161,24 +182,34 @@ file of a restored directory would also be behind its peers' view (`CROSS_NODE_E
 - **O-4 online backup without a standby.** A standalone node must stop for its copy. A later "seed to a directory"
   (the `--seed-from` path writing a stopped standby directory) would be the `pg_basebackup` / `etcdctl snapshot save`
   analogue [HYP]; not needed for a pair.
-- **O-5 the rule rests on one file.** A `history` file damaged by accident also forks (T2): safe direction. A copy
-  restored **without** deleting it behaves as today (R2b). An explicit `snc_ctl` command instead of `rm` buys a log
-  line and a check that the node is stopped; KISS says not yet.
+- **O-5 the rule rests on one manual step (Duet N-1).** A `history` file damaged by accident also forks (T2): safe
+  direction. A copy restored **without** deleting it behaves exactly as today: R2b, silently. That is the residual
+  AFR-R-55 records, and BR-2 makes such a put-back out of contract rather than safe. An `snc_ctl` command instead of
+  `rm` would add a log line and a stopped-node check but is just as easy to forget; only detection (BR-4) removes the
+  risk. KISS says no command yet.
 
 ## 7. Decisions for cody
 
 | ID | Question | Recommendation |
 |---|---|---|
 | **BR-1** | Is the supported backup a copy of a **stopped** node's whole data directory (standby in a pair), with every copy of a running directory out of contract? | **Yes.** Matches PostgreSQL's file-system rule; no code. |
-| **BR-2** | Is the supported restore the declared procedure of 4.2 (one node, delete `history`, start as primary, reseed the rest), with any put-back without step 3 out of contract? | **Yes.** It uses the fork that already exists (R2c) and closes AFR-R-55 for declared restores. |
-| **BR-3** | Is scope one group (standalone or pair), with a multi-group cluster restore out of contract until a cross-group cut exists? | **Yes.** |
+| **BR-2** | Is the supported restore the declared procedure of 4.2 (one node, delete `history`, start as primary, reseed the rest), with any put-back without step 3 out of contract? | **Yes.** It uses the fork that already exists (R2c) and closes AFR-R-55 for declared restores. A forgotten step 3 is undetected (O-5). |
+| **BR-3** | Is scope a standalone node or a static pair, with witness-HA groups (H2 fails closed) and multi-group clusters out of contract until each has its own procedure? | **Yes.** |
 | **BR-4** | Build an undeclared put-back detector now (O-2)? | **No, defer.** Wire and witness-state change for a case prior art also leaves to the operator; AFR-R-55 stays open for it. |
-| **BR-5** | After Codex and Duet: write the procedure into the operator docs and contract (section 5), and add `restore_today.py` R2c/R3 plus an HA case (O-1) as a CI test? | **Yes.** Docs and a test; no engine change unless O-1 finds one, which would come back to cody. |
+| **BR-5** | After Codex and Duet: write the procedure into the operator docs and contract (section 5), and add `restore_today.py` R2c/R3 and `ha_restore.py` H1/H2 as CI tests? | **Yes.** Docs and tests; no engine change. |
 
 ## 8. Reproducer
 
 `python3 experiments/afr_backup_restore/restore_today.py BUILD_DIR` (about 30 s; exits 1 if any outcome in section 2
-changes). Needs `snc_server`, `snc_witness`, `snc_ctl` built; removes its `/tmp/snc-restore-*` directory.
+changes). `python3 experiments/afr_backup_restore/ha_restore.py BUILD_DIR` (about 60 s; H1, H2). Need `snc_server`,
+`snc_witness`, `snc_ctl` built; both remove their temporary directories.
+
+## 9. Revisions
+
+- **Revision 2** (Duet FINDINGS at `6e57701a`, Duet `cb668b6`): F-1 BR-3 narrowed to standalone and static pair;
+  witness-HA restore run (H1 works, H2 fails closed), O-1 updated. N-1 the manual-step risk stated in O-5 and BR-2.
+  N-2 verified in code (T6): the restored directory holds the authority's ID, not its state. Duet's XFS runs
+  (`cp -a --reflink=never` 3/3 PASS on XFS and ext4; plain `cp -a` on XFS FAIL, shared extents) confirm 4.1's note.
 
 ## References
 
