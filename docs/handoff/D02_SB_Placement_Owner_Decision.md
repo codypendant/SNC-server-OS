@@ -32,10 +32,17 @@ The coordinator's earlier post, from 00:51:41 UTC, listed the four decisions. It
 |---|---|
 | D-P1: requirement P (each generation's two copies at least `M` apart; each slot one contiguous device range) replaces "every two slots" | **accepted** |
 | D-P2: card Q3 amended to P as a versioned amendment; the 2026-12-23 evidence re-judged with no new run; the original UNQUALIFIED kept | **accepted**; see `docs/r640/D02_SB_SPACING.md` Amendment 1 and `docs/r640/D02_SB_SPACING_RESULT.md` Amendment 1. The criterion changed after the result was known; its reason is design reasoning, not a test |
-| D-P3: UNCHECKED refuses unless `--sb-placement unchecked` is given; the override is never allowed in a qualified run; tmpfs starts and is labelled as having no device-placement evidence | **accepted** |
+| D-P3: UNCHECKED refuses unless `--sb-placement unchecked` is given; the override is never allowed in a qualified run | **accepted** |
+| D-P3, tmpfs: on tmpfs the check passes with the label "no device-placement evidence", and tmpfs is refused for any qualified run. The 02:50:49 yes did not cover this (Duet, PR 634 note N-1), so the coordinator asked separately; see below | **accepted** 04:15:36 UTC |
 | D-P4: FAIL refuses every start, existing spaces included. This means an existing node whose placement fails will not start after the upgrade; the remedy is a re-seed or a fresh init | **accepted** |
 | Build of the check (design section 4, option B) in both engines | **authorized**. Each PR needs Codex and Duet at the exact head and cody's merge tap |
 | R640 run | **not authorized** by this decision |
+
+**tmpfs.** The coordinator asked at 04:15:06 UTC (its post, not cody's words): "So the question is only what the new
+spacing check should do when a test lands on tmpfs, where there's no disk to check. I recommend it passes there with a
+plain "no device evidence" label and is refused for any qualified run. Good with that?" cody, 04:15:36 UTC,
+verbatim: "Yeah, I'm good with that." The engine has no notion of a qualified run. So the refusal sits with the run
+cards: a qualified run's data directory must not be on tmpfs, and its log must show `superblock placement PASS`.
 
 Review notes carried into the build:
 - **Codex:** the UNCHECKED override never runs in qualified runs. tmpfs is labelled as having no device-placement
