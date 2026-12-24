@@ -20,6 +20,9 @@ pub use shard::{
     DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, init, init_with, recover,
     replay,
 };
+#[cfg(feature = "faults")]
+#[doc(hidden)]
+pub use space::PLACEMENT_HOOK;
 #[doc(hidden)]
 pub use space::{Placement, check_placement};
 pub use types::Status;

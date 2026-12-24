@@ -6,7 +6,18 @@ use std::fs;
 use std::path::Path;
 
 use snc_core::testdir::TestDir;
-use snc_core::{DEFAULT_SEGMENT_BYTES, OpenError, Shard, init, init_with, recover};
+use std::sync::{Barrier, OnceLock};
+use std::thread;
+
+use snc_core::{DEFAULT_SEGMENT_BYTES, OpenError, PLACEMENT_HOOK, Shard, init, init_with, recover};
+
+static SENTINEL_DIR: OnceLock<String> = OnceLock::new();
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut v: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    v.sort();
+    v
+}
 
 const SPACING: usize = 8192 + (4 << 20);
 
@@ -31,7 +42,46 @@ fn init_and_every_open_refuse_before_writing() {
             Err(OpenError::Placement(m)) => assert!(m.contains("re-seeded or re-initialized"), "{m}"),
             other => panic!("{other:?}"),
         }
-        assert!(fs::read_dir(d.path()).unwrap().next().is_none(), "the directory is left empty");
+        assert_eq!(names(d.path()), ["lock"], "only the lock stays");
+    }
+
+    // A refused init removes only what it made: entries that appear while it runs stay, and the
+    // retry then refuses the directory as not empty.
+    let t = TestDir::new("place-foreign");
+    fs::create_dir_all(t.path()).unwrap();
+    *PLACEMENT_HOOK.lock().unwrap() = Some(|| {
+        let d = Path::new(SENTINEL_DIR.get().unwrap());
+        fs::write(d.join("foreign"), b"x").unwrap();
+        fs::write(d.join("wal").join("s000").join("foreign"), b"x").unwrap();
+    });
+    SENTINEL_DIR.set(t.path().to_str().unwrap().to_string()).unwrap();
+    assert!(matches!(forced("fail", || init(t.path())), Err(OpenError::Placement(_))));
+    *PLACEMENT_HOOK.lock().unwrap() = None;
+    assert_eq!(names(t.path()), ["foreign", "lock", "wal"]);
+    assert!(t.path().join("wal/s000/foreign").exists());
+    assert!(matches!(init(t.path()), Err(OpenError::AlreadyInitialized)));
+
+    // Two initializers at once: whichever loses never removes the winner's space.
+    for _ in 0..50 {
+        let c = TestDir::new("place-race");
+        let go = Barrier::new(2);
+        let (won, lost) = forced("unchecked", || {
+            thread::scope(|s| {
+                let a = s.spawn(|| {
+                    go.wait();
+                    init_with(c.path(), true)
+                });
+                go.wait();
+                let b = init_with(c.path(), false);
+                (a.join().unwrap(), b)
+            })
+        });
+        assert!(!matches!(lost, Ok(())), "{lost:?}");
+        if won.is_ok() {
+            recover(c.path()).unwrap();
+        } else {
+            assert!(matches!(won, Err(OpenError::InUse)), "{won:?}");
+        }
     }
 
     // An existing space whose placement fails is refused before recovery writes: one copy of the

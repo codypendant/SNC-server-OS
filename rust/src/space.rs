@@ -125,18 +125,27 @@ pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
 
 /// Init: creates both files at full size and allocated, each synced, then the directory.
 /// `init_with` checks their placement before any copy is written.
+/// The files are created new; on an error, the ones this call created are removed.
 pub fn create_files(dir: &Path) -> io::Result<()> {
-    for n in FILES {
-        let f = OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(n))?;
-        f.set_len(FILE_BYTES)?;
-        if let Err(e) = sys::allocate(&f, FILE_BYTES)
-            && e.raw_os_error() != Some(EOPNOTSUPP)
-        {
+    for (i, n) in FILES.iter().enumerate() {
+        let f = OpenOptions::new().write(true).create_new(true).open(dir.join(n))?;
+        let sized = f.set_len(FILE_BYTES).and_then(|_| match sys::allocate(&f, FILE_BYTES) {
+            Err(e) if e.raw_os_error() != Some(EOPNOTSUPP) => Err(e),
+            _ => f.sync_all(),
+        });
+        if let Err(e) = sized {
+            FILES[..=i].iter().for_each(|n| drop(fs::remove_file(dir.join(n))));
             return Err(e);
         }
-        f.sync_all()?;
     }
-    sync_dir(dir)
+    sync_dir(dir).inspect_err(|_| remove_files(dir))
+}
+
+/// Removes both superblock files, for an init that made them and wrote no copy.
+pub fn remove_files(dir: &Path) {
+    for n in FILES {
+        let _ = fs::remove_file(dir.join(n));
+    }
 }
 
 const EOPNOTSUPP: i32 = 95;
@@ -226,9 +235,16 @@ pub fn check_placement(dir: &Path) -> io::Result<Placement> {
     Ok(judge(&files))
 }
 
+/// Test builds only: runs inside every placement check, before the result is forced.
+#[cfg(feature = "faults")]
+pub static PLACEMENT_HOOK: std::sync::Mutex<Option<fn()>> = std::sync::Mutex::new(None);
+
 /// Test builds only (`--features faults`): SNC_SB_PLACEMENT=fail|unchecked forces the result.
 #[cfg(feature = "faults")]
 fn forced_placement() -> Option<Placement> {
+    if let Some(hook) = *PLACEMENT_HOOK.lock().unwrap() {
+        hook();
+    }
     match std::env::var("SNC_SB_PLACEMENT").ok()?.as_str() {
         "fail" => Some(Placement::Fail("forced by SNC_SB_PLACEMENT".into())),
         "unchecked" => Some(Placement::Unchecked("forced by SNC_SB_PLACEMENT".into())),

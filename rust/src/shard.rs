@@ -92,23 +92,27 @@ pub fn init(dir: &Path) -> Result<(), OpenError> {
 /// `init`; `allow_unchecked` accepts superblock placement that cannot be read (--sb-placement unchecked).
 pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
     fs::create_dir_all(dir)?;
-    if fs::read_dir(dir)?.next().is_some() {
+    let lock = fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join("lock"))?;
+    lock.try_lock().map_err(|_| OpenError::InUse)?;
+    if fs::read_dir(dir)?.any(|e| e.map_or(true, |e| e.file_name() != "lock")) {
         return Err(OpenError::AlreadyInitialized);
     }
-    fs::create_dir_all(wal::stream_dir(dir))?;
+    fs::create_dir(dir.join("wal"))?;
+    fs::create_dir(wal::stream_dir(dir))?;
     wal::sync_dir(&dir.join("wal"))?;
     wal::sync_dir(dir)?;
     if let Some(parent) = dir.parent() {
         wal::sync_dir(parent)?;
     }
     let mut sb = Superblock { generation: 0, uuid: space::random_uuid()?, next_lease: 1, active_ckpt: 0 };
-    let created = space::create_files(dir).map_err(OpenError::Io);
-    if let Err(e) = created.and_then(|_| space::require_placement(dir, allow_unchecked).map_err(OpenError::Placement)) {
-        // The directory was empty: leave it so (no copy was written), and a retry starts over.
-        for entry in fs::read_dir(dir)? {
-            let p = entry?.path();
-            if p.is_dir() { fs::remove_dir_all(p)? } else { fs::remove_file(p)? }
+    let made = space::create_files(dir).map_err(OpenError::Io);
+    if let Err(e) = made.and_then(|_| space::require_placement(dir, allow_unchecked).map_err(OpenError::Placement)) {
+        // Undo only what this attempt made, so a retry starts over; anything else stays, and a retry then refuses.
+        if !matches!(e, OpenError::Io(_)) {
+            space::remove_files(dir);
         }
+        let _ = fs::remove_dir(wal::stream_dir(dir));
+        let _ = fs::remove_dir(dir.join("wal"));
         return Err(e);
     }
     space::write(dir, &mut sb)?;

@@ -9,7 +9,7 @@ use std::process::exit;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread;
 
-use snc_core::{DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, ObjectId, Shard, Status, init_with};
+use snc_core::{DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, ObjectId, OpenError, Shard, Status, init_with};
 
 const HEADER: usize = 48;
 const MAX_FRAME: usize = HEADER + (64 << 10);
@@ -56,8 +56,9 @@ fn main() {
         eprintln!("snc_rs_server: --host {host} is not loopback, and this server does not authenticate peers");
         exit(2);
     }
-    if std::fs::read_dir(&dir).map_or(true, |mut d| d.next().is_none()) {
-        init_with(&dir, unchecked).unwrap_or_else(|e| die("init", e));
+    match init_with(&dir, unchecked) {
+        Ok(()) | Err(OpenError::AlreadyInitialized) => {}
+        Err(e) => die("init", e),
     }
     let shard = Shard::open_checked(&dir, DEFAULT_SEGMENT_BYTES, unchecked).unwrap_or_else(|e| die("open", e));
     let listener = TcpListener::bind((host.as_str(), port)).unwrap_or_else(|e| die("bind", e));
