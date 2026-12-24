@@ -68,3 +68,22 @@ These points are inference, not measured. They go to the design proposal
   the first write to each slot. Nothing in SNC chooses the 8 MiB offset between the files. Another file system
   state could place the two copies of one generation closer together than `M`. Five fresh spaces on one empty
   file system say nothing about that case.
+
+## Amendment 1: re-judged under the amended Q3 (2026-12-24, owner decision D-P2)
+
+The verdict above, UNQUALIFIED under the card as run, stays on record. This amendment re-judges the same evidence
+(`32099df7`, same hashes) under the card's Amendment 1. No new run was made.
+
+**Amended Q3: PASS [FACT-RUN].** In all 5 spaces, each slot lies inside one extent, so its 8 KiB is one contiguous
+device range. In every space, `a`@0 to `b`@0 and `a`@M to `b`@M are each 8,388,608 bytes apart, which is at least
+`M`.
+
+**Verdict under the amended card: QUALIFIED.** Q1, Q2 and the amended Q3 all pass. This covers the stack measured
+and five fresh spaces on 2026-12-23. It does not say where ext4 will place a future space. That is what the
+start-time placement check (`docs/AFR_D02_SB_PLACEMENT_DESIGN.md` section 4) is for.
+
+**How this verdict came about.** The criterion changed after the result was known. Q3 was amended after this
+evidence was judged UNQUALIFIED, and QUALIFIED comes only from the amended Q3. The reason for the amendment is a
+reasoning argument, not a test. Recovery needs one intact copy of a generation, so only that generation's two copies
+must not both be in reach of one damaging write. The distance between copies of different generations then does not
+matter (design section 2). No run has shown that argument to hold or to fail.
