@@ -29,3 +29,9 @@ Keep ping progress from renewing an outstanding WAL deadline. Track the deadline
 **Codex independent re-review — APPROVE** at `bcc8f39195cf946d261311dc785f328456a1ab5e`.
 
 Previous HOLD cleared. Sender now credits a new ping reply only when no durable ACK is owed, consumes the flag once per poll and clears it on disconnect. I compiled and ran the revised test_lease_wire with a plain loopback transport shim and unused disk paths stubbed. Slow replies kept the idle link live, frozen LSN 0 with frame 1 outstanding timed out, and silent-peer and grant timing checks passed. No full cluster or TLS rerun here.
+
+## Comment at 2026-12-24T02:16:09Z
+
+**Codex independent re-review — APPROVE** at `c6c1a4b615b0b3547015e936880dd2d260ea614a`.
+
+Reviewed all four changed files since bcc8f391. The local index partition checks authorized() before lookup, and b1s removes the second partition that masked the error. Sync readiness now requires a live primary lease in addition to existing catch-up and durability conditions. Test 13 checks both sides of expiry while the link is still live. The HA fixture waits for the initial NOT READY record before starting traffic. No remaining blocker in this delta. Source and test review only, no independent cluster rerun.
