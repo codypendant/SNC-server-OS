@@ -31,7 +31,7 @@ The coordinator's earlier post, from 00:51:41 UTC, listed the four decisions. It
 | Item | Status |
 |---|---|
 | D-P1: requirement P (each generation's two copies at least `M` apart; each slot one contiguous device range) replaces "every two slots" | **accepted** |
-| D-P2: card Q3 amended to P as a versioned amendment; the 2026-12-23 evidence re-judged with no new run; the original UNQUALIFIED kept | **accepted**; see `docs/r640/D02_SB_SPACING.md` Amendment 1 and `docs/r640/D02_SB_SPACING_RESULT.md` Amendment 1 |
+| D-P2: card Q3 amended to P as a versioned amendment; the 2026-12-23 evidence re-judged with no new run; the original UNQUALIFIED kept | **accepted**; see `docs/r640/D02_SB_SPACING.md` Amendment 1 and `docs/r640/D02_SB_SPACING_RESULT.md` Amendment 1. The criterion changed after the result was known; its reason is design reasoning, not a test |
 | D-P3: UNCHECKED refuses unless `--sb-placement unchecked` is given; the override is never allowed in a qualified run; tmpfs starts and is labelled as having no device-placement evidence | **accepted** |
 | D-P4: FAIL refuses every start, existing spaces included. This means an existing node whose placement fails will not start after the upgrade; the remedy is a re-seed or a fresh init | **accepted** |
 | Build of the check (design section 4, option B) in both engines | **authorized**. Each PR needs Codex and Duet at the exact head and cody's merge tap |
@@ -46,10 +46,14 @@ Review notes carried into the build:
 ## Rust: the Linux calls the check needs
 
 The Rust engine needs `statfs`, `fallocate` and the `FIEMAP` ioctl, which std does not offer. cody answered "Yes."
-(02:57:01 UTC) to the coordinator's question about putting them in one small module (`rust/src/sys.rs`), and then set
-out the principle that applies, verbatim (02:58:12 UTC): "We never had a rule of no unsafe code and no outside
-libraries. We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can
-get by with none, yes, we're going to. But that was not a hard rule."
+(02:57:01 UTC) to the coordinator's question about putting them in one small module (`rust/src/sys.rs`). Then he
+set out the principle that applies. From his 02:58:12 UTC message (an excerpt): "We never had a rule of no unsafe
+code and no outside libraries. We just said we were going to have minimal unsafe code and external libraries.
+Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule." His 02:59:48 UTC
+message, in full: "We're in R&D right now, so we can't, it's not really, I don't think we're at the stage where we
+can really just make hard rules like that. You know what I'm saying? We're still researching. Like, we're still
+trying to find the best solution with the least amount of code. You know what I mean? But yeah, as far as unsafe
+code, that was determined that we were going to have minimal unsafe code. If we got to have it, we got to have it."
 
 So `sys.rs` is the minimal unsafe code this check requires, not an exception to any rule. The placement PR states each
 unsafe call's safety argument and rewords the docs that had called "std only, no `unsafe`" a rule.
