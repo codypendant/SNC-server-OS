@@ -32,13 +32,33 @@ jobs:
           cargo fmt --check && cargo clippy --all-targets --release -- -D warnings
           cargo clippy --all-targets --release --features faults -- -D warnings
       - name: Tests
-        run: SNC_REQUIRE_DIRECT=1 cargo test --release
+        run: |
+          SNC_REQUIRE_DIRECT=1 cargo test --release
+          cargo test --release --features faults --test placement
       - name: Build the C++ reference server
         working-directory: .
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl xengine
+          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl xengine test_afr_r33
+      - name: Superblock placement on ext4, XFS and btrfs (both engines pass on ext4 and XFS before and after the first writes, judge the same files alike, and say UNCHECKED on btrfs)
+        run: |
+          sudo apt-get install -y -q xfsprogs btrfs-progs
+          for fs in ext4 xfs btrfs; do
+            m="/mnt/place-$fs"; truncate -s 1G "/tmp/place-$fs.img"; "mkfs.$fs" -q "/tmp/place-$fs.img"
+            sudo mkdir -p "$m" && sudo mount -o loop "/tmp/place-$fs.img" "$m" && sudo chown "$(id -u)" "$m"
+            if [ "$fs" = btrfs ]; then
+              # btrfs has an extent map, but of logical addresses: the type gate must say UNCHECKED.
+              TMPDIR="$m" SNC_PLACEMENT_EXPECT=unchecked SNC_CXX_XENGINE="$GITHUB_WORKSPACE/build/xengine" \
+                cargo test --release --test cross_engine placement -- --ignored
+            else
+              SNC_PLACEMENT_DIR="$m" cargo test --release --lib init_allocates_and_the_first_writes_move_no_slot
+              SNC_PLACEMENT_DIR="$m" "$GITHUB_WORKSPACE/build/test_afr_r33" | grep "T40: init on this file system: PASS"
+              TMPDIR="$m" SNC_PLACEMENT_EXPECT=pass SNC_CXX_XENGINE="$GITHUB_WORKSPACE/build/xengine" \
+                cargo test --release --test cross_engine placement -- --ignored
+            fi
+            sudo umount "$m"
+          done
       - name: Cross-engine file check (each engine reads the other's format-2 files)
         run: SNC_CXX_XENGINE="$GITHUB_WORKSPACE/build/xengine" cargo test --release --test cross_engine -- --ignored
       - name: Differential test against the C++ engine (3 seeds)

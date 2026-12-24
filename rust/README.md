@@ -6,7 +6,8 @@ Slice 1 of the production engine under `docs/adr/SNC-ADR-RUST-001.md`, authorize
 
 What it is: one shard that owns objects by 128-bit ObjectID; `create`, `execute(id, op)`, `delete` with the spec's
 two-phase handlers; a WAL whose acknowledgements follow durability; crash recovery; the Account type without
-transfers. Standard library only, no dependencies, `#![forbid(unsafe_code)]`.
+transfers. No outside libraries; `unsafe` only in `src/sys.rs` (statfs, fallocate, FIEMAP for the superblock
+placement check), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
 
 ## Design
 

@@ -141,6 +141,21 @@ know is the same `FIEMAP` check, so option A needs the same refusal at init as o
   remedy is the one used for any refused directory: re-seed a standby (OD-13), or re-init and restore. Nothing is
   rewritten in place. The R640 spaces measured on 2026-12-23 would pass at 8 MiB [FACT-RUN]. How many other
   existing spaces fail is unknown: the lab's spaces are the only ones known to exist.
+- **Existing XFS spaces fail (as built, PR 640).** All six XFS spaces made by the earlier init that were tested
+  fail the check, so a node with such a space does not start after this change until it is re-seeded or
+  re-initialized. The check decides for each space by its actual placement; other layouts were not tested. Duet found this, and
+  the thread reproduced it on a 1 GiB XFS loop image with the earlier builds (main 550faf22) [FACT-RUN]:
+  - Rust (`snc_rs_server`) spaces: 3 of 3 fail. The two slot-0 copies (`a`@0 and `b`@0) are 8,192 bytes apart, and in
+    the space examined with `filefrag` the slot-`M` pair is 45,056 bytes apart.
+  - C++ (`xengine write`) spaces: 3 of 3 fail, with slot-0 copies 8,192 or 40,960 bytes apart.
+  - ext4 spaces made the same way: 6 of 6 pass.
+
+  The cause: the earlier init made sparse files and then wrote the four slots. XFS allocated the written blocks
+  close together (in the space examined, all four within 61 KiB), while ext4 spaced the two files about 8 MiB apart. The
+  new init allocates both files in full before writing, so new XFS spaces pass. The remedy is a re-seed (OD-13)
+  or a re-init and restore; nothing is rewritten in place. Owner decision, cody, 2026-12-24 05:31:04 UTC,
+  answering the coordinator's question whether D-P4 stays now that this cost is visible: "Yeah, I'm going with
+  your recommendation on the XFS situation." D-P4 stands.
 - **Disk use** grows from about 32 KiB to 16 MiB + 32 KiB per space, because `fallocate` reserves the gaps. This
   is HYP for file systems that do not implement unwritten extents.
 - **Both engines.** The C++ path (`init_superblock_files`) and the Rust path (`rust/src/space.rs`) change the same
@@ -153,8 +168,8 @@ know is the same `FIEMAP` check, so option A needs the same refusal at init as o
 | # | Attack | Outcome |
 |---|---|---|
 | B1 | One write covers `a`@1 and `b`@0 (the R640 shape), then crashes in any order | Each generation loses at most one copy. Crash during `G+1`: `G` keeps a copy and rule 4 restores the pair. A crash during rule 4 repeats rule 4. Safe [INF] |
-| B2 | ext4 moves a slot's blocks after init (`e4defrag`, offline `resize2fs` shrink) | The next start's check sees the new offsets and refuses if P broke (D-P4). The window between the move and that start is a residual |
-| B3 | Copy-on-write file system (btrfs, or XFS after a reflink copy of the data directory) | Every overwrite may move the slot, so an init-time check proves nothing. A reflinked extent is flagged `SHARED` and fails the check. Plain btrfs would pass at init and drift later, so a file system other than ext4 or XFS is UNCHECKED (statfs `f_type`) and refuses without `--sb-placement unchecked` (D-P3). An XFS slot that a reflink made `SHARED` fails at the next start |
+| B2 | ext4 or XFS moves a slot's blocks after init (`e4defrag` or `xfs_fsr`, even while the node serves; offline `resize2fs` shrink) | The check observes placement only at init and at start. A move while the node serves voids that observation until the next start, whose check sees the new offsets and refuses if P broke (D-P4). The window until that start is a residual (as built: PR 640) |
+| B3 | Copy-on-write file system (btrfs, or XFS after a reflink copy of the data directory) | Every overwrite may move the slot, so an init-time check proves nothing. A reflinked extent is flagged `SHARED` and fails the check. Plain btrfs would pass at init and drift later, so a file system other than ext4 or XFS is UNCHECKED (statfs `f_type`) and refuses without `--sb-placement unchecked` (D-P3). An XFS slot that a reflink made `SHARED` fails at the next start. A reflink made while the node serves voids the start-time observation until then, because the next superblock write may copy the slot elsewhere. Plain `cp` on XFS reflinks by default (coreutils 9). Shared extents stay a refusal, with no automatic unshare (Codex, PR 640) |
 | B4 | Layers below the file system: LVM linear with several segments, md RAID, dm-thin, a VM disk image | `fe_physical` is relative to the file system's device, not the drive. Striping, thin provisioning or an image file can change distances below it. The check cannot see this. It stays a card item: Q1/Q2 qualify the stack, and the card should also require a partition or a single-segment linear map. Residual |
 | B5 | SSD flash translation layer | LBA distance is not NAND distance. The fault model is a write that lands at the wrong LBA. NAND-level faults are outside it. Stated, not covered |
 | B6 | A slot straddles two extents that are physically adjacent | The check is on the device byte range, not on the extent count, so it passes, correctly. The card's "inside one extent" wording would have failed it |

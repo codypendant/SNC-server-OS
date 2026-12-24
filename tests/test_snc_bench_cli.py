@@ -87,6 +87,8 @@ def main():
                                  stderr=subprocess.STDOUT, text=True)
             procs.append(b)
             line = b.stdout.readline()
+            while line.startswith("snc: superblock placement"):
+                line = b.stdout.readline()
             uuid = re.match(r"space (\w+)", line)
             assert uuid, line + b.stdout.read()
             sb = subprocess.Popen([f"{BUILD}/snc_server", "--shards", "2", "--objects", "1000", "--data-dir",

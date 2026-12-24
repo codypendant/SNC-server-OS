@@ -9,7 +9,7 @@ use std::process::exit;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread;
 
-use snc_core::{Durability, ExecOptions, ObjectId, Shard, Status, init};
+use snc_core::{DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, ObjectId, OpenError, Shard, Status, init_with};
 
 const HEADER: usize = 48;
 const MAX_FRAME: usize = HEADER + (64 << 10);
@@ -38,6 +38,7 @@ fn main() {
     let mut port = 7000u16;
     let mut host = "127.0.0.1".to_string();
     let mut dir = None;
+    let mut unchecked = false;
     let mut args = std::env::args().skip(1);
     while let Some(k) = args.next() {
         let v = args.next().unwrap_or_else(|| usage());
@@ -45,6 +46,7 @@ fn main() {
             "--port" => port = v.parse().unwrap_or_else(|_| usage()),
             "--host" => host = v,
             "--data-dir" => dir = Some(PathBuf::from(v)),
+            "--sb-placement" if v == "unchecked" => unchecked = true,
             _ => usage(),
         }
     }
@@ -54,10 +56,11 @@ fn main() {
         eprintln!("snc_rs_server: --host {host} is not loopback, and this server does not authenticate peers");
         exit(2);
     }
-    if std::fs::read_dir(&dir).map_or(true, |mut d| d.next().is_none()) {
-        init(&dir).unwrap_or_else(|e| die("init", e));
+    match init_with(&dir, unchecked) {
+        Ok(()) | Err(OpenError::AlreadyInitialized) => {}
+        Err(e) => die("init", e),
     }
-    let shard = Shard::open(&dir).unwrap_or_else(|e| die("open", e));
+    let shard = Shard::open_checked(&dir, DEFAULT_SEGMENT_BYTES, unchecked).unwrap_or_else(|e| die("open", e));
     let listener = TcpListener::bind((host.as_str(), port)).unwrap_or_else(|e| die("bind", e));
     eprintln!(
         "snc_rs_server: port {port} objects {} durable_lsn {} torn_tails {} direct_io {}",
@@ -72,7 +75,7 @@ fn main() {
 }
 
 fn usage() -> ! {
-    eprintln!("usage: snc_rs_server --data-dir DIR [--port P] [--host H]");
+    eprintln!("usage: snc_rs_server --data-dir DIR [--port P] [--host H] [--sb-placement unchecked]");
     exit(2)
 }
 

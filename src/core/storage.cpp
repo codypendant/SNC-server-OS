@@ -3,7 +3,12 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <linux/fiemap.h>
+#include <linux/fs.h>
+#include <linux/magic.h>
+#include <sys/ioctl.h>
 #include <sys/random.h>
+#include <sys/statfs.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -572,16 +577,155 @@ void write_slots(const std::string& d, int k, const u8* bytes) {
 
 }  // namespace
 
-void init_superblock_files(const std::string& d) {
+namespace {
+std::function<bool(int, std::vector<SbExtent>&)> g_sb_extents;
+
+constexpr u32 kExtUnknown = 0x2, kExtDelalloc = 0x4, kExtEncoded = 0x8, kExtNotAligned = 0x100,
+              kExtInline = 0x200, kExtShared = 0x2000, kExtLast = 0x1;
+constexpr u32 kExtRefused = kExtUnknown | kExtDelalloc | kExtEncoded | kExtNotAligned | kExtInline | kExtShared;
+
+// FIEMAP over the whole file; false if the file system has no extent map.
+bool file_extents(const std::string& path, std::vector<SbExtent>& out) {
+  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) storage_fatal("cannot open superblock file " + path + " to map its extents");
+  constexpr u32 kBatch = 64;
+  std::vector<u8> buf(sizeof(struct fiemap) + kBatch * sizeof(struct fiemap_extent));
+  u64 start = 0;
+  for (;;) {
+    std::fill(buf.begin(), buf.end(), 0);
+    auto* fm = reinterpret_cast<struct fiemap*>(buf.data());
+    fm->fm_start = start;
+    fm->fm_length = kSbFileBytes - start;
+    fm->fm_flags = FIEMAP_FLAG_SYNC;
+    fm->fm_extent_count = kBatch;
+    if (::ioctl(fd, FS_IOC_FIEMAP, fm) != 0) {
+      const int e = errno;
+      ::close(fd);
+      if (e == EOPNOTSUPP || e == ENOTTY) return false;
+      storage_fatal("cannot map the extents of " + path + ": " + std::strerror(e));
+    }
+    if (fm->fm_mapped_extents == 0) break;
+    bool last = false;
+    for (u32 i = 0; i < fm->fm_mapped_extents; ++i) {
+      const struct fiemap_extent& x = fm->fm_extents[i];
+      out.push_back({x.fe_logical, x.fe_physical, x.fe_length, x.fe_flags});
+      start = x.fe_logical + x.fe_length;
+      last = last || (x.fe_flags & kExtLast);
+    }
+    if (last || start >= kSbFileBytes) break;
+  }
+  ::close(fd);
+  return true;
+}
+}  // namespace
+
+void debug_sb_extents(std::function<bool(int, std::vector<SbExtent>&)> f) { g_sb_extents = std::move(f); }
+
+SbPlacementReport judge_sb_placement(const std::vector<SbExtent> (&files)[2]) {
+  SbPlacementReport r;
+  for (int f = 0; f < 2; ++f) {
+    for (int k = 0; k < 2; ++k) {
+      const u64 lo = k * kSbSpacing, hi = lo + kSbSlot;
+      const std::string slot = std::string(f ? "superblock.b" : "superblock.a") + " slot " + std::to_string(k);
+      u64 pos = lo, next_dev = 0;
+      while (pos < hi) {
+        const SbExtent* e = nullptr;
+        for (const SbExtent& x : files[f]) {
+          if (x.logical <= pos && pos < x.logical + x.length) e = &x;
+        }
+        if (!e) return r.result = SbPlacement::FAIL, r.detail = slot + " has no device blocks at offset " + std::to_string(pos), r;
+        if (e->flags & kExtShared)
+          return r.result = SbPlacement::FAIL,
+                 r.detail = slot + " shares its blocks with another file (a reflink copy; plain cp makes one on XFS since "
+                                   "coreutils 9); remove that copy, or copy with cp --reflink=never",
+                 r;
+        if (e->flags & kExtRefused) {
+          char b[16];
+          std::snprintf(b, sizeof(b), "%#x", e->flags);
+          return r.result = SbPlacement::FAIL, r.detail = slot + " lies in an extent flagged " + b, r;
+        }
+        const u64 dev = e->physical + (pos - e->logical);
+        if (pos == lo) r.at[f][k] = dev;
+        else if (dev != next_dev) return r.result = SbPlacement::FAIL, r.detail = slot + " is split on the device", r;
+        const u64 end = std::min(hi, e->logical + e->length);
+        next_dev = dev + (end - pos);
+        pos = end;
+      }
+    }
+  }
+  for (int k = 0; k < 2; ++k) {
+    const u64 a = r.at[0][k], b = r.at[1][k], gap = a > b ? a - b : b - a;
+    if (gap < kSbSpacing) {
+      r.result = SbPlacement::FAIL;
+      r.detail = "the two copies in slot " + std::to_string(k) + " are " + std::to_string(gap) +
+                 " bytes apart on the device, below " + std::to_string(kSbSpacing);
+      return r;
+    }
+  }
+  r.result = SbPlacement::PASS;
+  return r;
+}
+
+SbPlacementReport check_sb_placement(const std::string& d) {
+  std::vector<SbExtent> files[2];
+  if (g_sb_extents) {
+    for (int f = 0; f < 2; ++f) {
+      if (!g_sb_extents(f, files[f])) return {SbPlacement::UNCHECKED, {}, "the test hook gave no extent map"};
+    }
+    return judge_sb_placement(files);
+  }
+  struct statfs st;
+  if (::statfs(d.c_str(), &st) != 0) storage_fatal("statfs failed: " + d);
+  if (static_cast<u64>(st.f_type) == TMPFS_MAGIC) return {SbPlacement::NO_DEVICE, {}, "tmpfs has no device under it"};
+  if (static_cast<u64>(st.f_type) != EXT4_SUPER_MAGIC && static_cast<u64>(st.f_type) != XFS_SUPER_MAGIC) {
+    char b[24];
+    std::snprintf(b, sizeof(b), "%#llx", static_cast<unsigned long long>(st.f_type));
+    return {SbPlacement::UNCHECKED, {}, std::string("file system type ") + b + " is neither ext4 nor XFS"};
+  }
+  for (int f = 0; f < 2; ++f) {
+    if (!file_extents(d + kSbFiles[f], files[f])) return {SbPlacement::UNCHECKED, {}, "the file system has no extent map"};
+  }
+  return judge_sb_placement(files);
+}
+
+void require_sb_placement(const std::string& d, bool allow_unchecked) {
+  const SbPlacementReport r = check_sb_placement(d);
+  switch (r.result) {
+    case SbPlacement::PASS:
+      std::fprintf(stderr, "snc: superblock placement PASS: slot 0 at %llu and %llu, slot 1 at %llu and %llu\n",
+                   (unsigned long long)r.at[0][0], (unsigned long long)r.at[1][0], (unsigned long long)r.at[0][1],
+                   (unsigned long long)r.at[1][1]);
+      return;
+    case SbPlacement::NO_DEVICE:
+      std::fprintf(stderr, "snc: superblock placement: %s is on tmpfs; no device-placement evidence\n", d.c_str());
+      return;
+    case SbPlacement::UNCHECKED:
+      if (!allow_unchecked) {
+        throw std::runtime_error("superblock placement in " + d + " cannot be checked (" + r.detail +
+                                 "); --sb-placement unchecked accepts that, never in a qualified run");
+      }
+      std::fprintf(stderr, "snc: superblock placement UNCHECKED (%s), accepted by --sb-placement unchecked\n",
+                   r.detail.c_str());
+      return;
+    case SbPlacement::FAIL:
+      throw std::runtime_error("superblock placement check failed in " + d + ": " + r.detail +
+                               ". This node does not start until the space is re-seeded or re-initialized "
+                               "(docs/AFR_D02_SB_PLACEMENT_DESIGN.md)");
+  }
+}
+
+void init_superblock_files(const std::string& d, bool allow_unchecked) {
   for (const char* name : kSbFiles) {
     const std::string path = d + name;
     const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
-    if (fd < 0 || ::ftruncate(fd, static_cast<off_t>(kSbFileBytes)) != 0 || ::fsync(fd) != 0) {
+    if (fd < 0 || ::ftruncate(fd, static_cast<off_t>(kSbFileBytes)) != 0 ||
+        (::fallocate(fd, 0, 0, static_cast<off_t>(kSbFileBytes)) != 0 && errno != EOPNOTSUPP) || ::fsync(fd) != 0) {
       storage_fatal("cannot create superblock file " + path);
     }
     ::close(fd);
   }
   fsync_dir(d);
+  require_sb_placement(d, allow_unchecked);
 }
 
 namespace {

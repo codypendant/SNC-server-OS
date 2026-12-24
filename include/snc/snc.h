@@ -495,6 +495,9 @@ class Engine {
     AdoptRole adopt_role = AdoptRole::NONE;
     // AFR-R-49 Rule Q, confirmed by the operator (docs/AFR_R49_FIX_DESIGN.md).
     bool io_fence_adopt = false;
+    // --sb-placement unchecked: start where the superblock slots' device
+    // placement cannot be read (docs/AFR_D02_SB_PLACEMENT_DESIGN.md D-P3).
+    bool sb_placement_unchecked = false;
     u32 io_fence_wait_ms = 120'000;
     // Called (space UUID, superblock term) before a legacy directory is
     // adopted as a primary's; throws std::runtime_error to refuse.

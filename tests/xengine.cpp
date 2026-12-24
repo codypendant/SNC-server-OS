@@ -3,6 +3,7 @@
 //                       a refusal exits nonzero with the reason on stderr.
 //   xengine write DIR   writes a space the C++ way: both superblock files, two generations,
 //                       and a WAL of Account creates and deposits in several flushes.
+//   xengine placement DIR  prints the superblock placement verdict, as rust/tests/cross_engine.rs does.
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -57,7 +58,7 @@ int write_dir(const std::string& dir) {
   const Uuid uuid = random_uuid();
   make_dirs(dir);
   Superblock sb = new_superblock(uuid);
-  init_superblock_files(dir);
+  init_superblock_files(dir, true);
   write_superblock(dir, sb);
   ++sb.generation;
   write_superblock(dir, sb);
@@ -102,11 +103,23 @@ int write_dir(const std::string& dir) {
 
 int main(int argc, char** argv) {
   if (argc != 3) {
-    std::fprintf(stderr, "usage: xengine read|write DIR\n");
+    std::fprintf(stderr, "usage: xengine read|write|placement DIR\n");
     return 2;
   }
   const std::string mode = argv[1];
   if (mode == "read") return read_dir(argv[2]);
   if (mode == "write") return write_dir(argv[2]);
+  if (mode == "placement") {
+    const SbPlacementReport r = check_sb_placement(argv[2]);
+    static const char* const names[] = {"PASS", "NO_DEVICE", "UNCHECKED", "FAIL"};
+    if (r.result == SbPlacement::PASS)
+      std::printf("PASS %llu %llu %llu %llu\n", (unsigned long long)r.at[0][0], (unsigned long long)r.at[1][0],
+                  (unsigned long long)r.at[0][1], (unsigned long long)r.at[1][1]);
+    else if (r.result == SbPlacement::NO_DEVICE)
+      std::printf("NO_DEVICE\n");
+    else
+      std::printf("%s: %s\n", names[static_cast<int>(r.result)], r.detail.c_str());
+    return 0;
+  }
   return 2;
 }
