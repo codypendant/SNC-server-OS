@@ -2,7 +2,9 @@
 
 **Status: PROPOSED, discussion paper for Codex and Duet. Revision 3.** Revision 2 answered Codex's HOLD at `8a5b5126`
 (PR #628 comment 8016242920); revision 3 answers Duet's FINDINGS at the same head (section 12). Research only. It authorizes no code, no new dependency,
-no contract change and no R640 or VM run. The decision stays with cody (section 9).
+no contract change and no R640 or VM run. **Owner decision 2026-12-24 02:50:08 UTC** (cody, "I'll go with your
+recommendations on the 4 questions"): FS-1 yes, FS-2 research only, FS-3 yes, FS-4 defer
+(`docs/handoff/STORAGE_FS_Owner_Decision.md`). No build or run follows from it.
 
 Labels:
 - **FACT-SNC**: read in this repository at `8e15cc0`, or on the named branch.
@@ -37,7 +39,7 @@ have it; cody should ask. What the repo does record:
 | 2026-11-05, cody + Codex | `docs/handoff/SNC_Future_Architecture_Vision_v2.txt` 117-121 | "Borrow the ZFS philosophy: snapshot creation should be a cheap logical-root operation rather than copying the entire dataset synchronously." Also COW clones, pinning, PITR. **Borrow the idea, inside SNC**, not run on ZFS. |
 | 2026-11-05 | `docs/FUTURE_ARCHITECTURE.md` 8, 54 | Vision authorizes nothing, "not snapshots, COW or branches". A checkpoint "is a full copy, not a cheap root". |
 | 2026-11-07 | `docs/PILOT_PLAN.md` 332 | Benchmark scratch on btrfs, overlay, loop, network or FUSE refuses (device mapping unresolvable). |
-| 2026-11-18 | `docs/AFR_001_STORAGE_COMPARISON.md` 26-27, 91-94, 255 | "File systems (ZFS, btrfs, ext4/jbd2) ... and dm-integrity were not researched." HYP: ZFS/btrfs detect a lost *child* write but fall back silently when the newest *root* is lost. Item U9 left ZFS/btrfs prior art open. **This paper closes U9.** |
+| 2026-11-18 | `docs/AFR_001_STORAGE_COMPARISON.md` 26-27, 91-94, 255 | "File systems (ZFS, btrfs, ext4/jbd2) ... and dm-integrity were not researched." HYP: ZFS/btrfs detect a lost *child* write but fall back silently when the newest *root* is lost. Item U9 left ZFS/btrfs prior art open. **This paper closes U9 for file-system prior art only**; U9's unread issue pages stay open. |
 | 2026-11-18 | `docs/AFR_001_D02_CRASH_DESIGN.md` 32, 168-175 | Premise: "no copy-on-write file system: btrfs and reflinked extents are not assumed." The four-slot superblock borrows OpenZFS's vdev-label write order. |
 | 2026-11-18 | `docs/AFR_001_DURABILITY_CONTRACT.md` 314-315 | Supported: ext4 `data=ordered` or xfs. **Not supported, "by statement; not tested": btrfs and other copy-on-write file systems ... md, dm and multipath stacks.** |
 | 2026-12-17 | `docs/AFR_R49_FIX_DESIGN.md` 78, 273 | R-49 fix shown on ext4 only; btrfs unsupported by the contract. |
@@ -167,8 +169,9 @@ Concrete review note for #623 [EXT]: OpenZFS defines no `fiemap` handler (none i
 FIEMAP [PR #7545](https://github.com/openzfs/zfs/pull/7545) closed unmerged). The VFS answers `FS_IOC_FIEMAP` itself
 and returns **`EOPNOTSUPP`** when `i_op->fiemap` is missing ([Linux v6.8 `fs/ioctl.c`](https://raw.githubusercontent.com/torvalds/linux/v6.8/fs/ioctl.c)
 lines 207-208), so ZFS never sees the ioctl. Revision 1 said `ENOTTY`; that was wrong (Duet F-2). btrfs answers with
-logical addresses (4.2). The design's statfs `f_type` gate already makes both UNCHECKED; the build should treat any
-FIEMAP failure as UNCHECKED rather than match a list of errno values, tell real I/O errors apart, and never read
+logical addresses (4.2). The design's statfs `f_type` gate already makes both UNCHECKED; the build should treat an
+unsupported FIEMAP (`EOPNOTSUPP` or `ENOTTY`) as UNCHECKED rather than match a longer errno list, keep a real I/O
+error fatal and never overridable as unsupported, and never read
 btrfs or ZFS offsets as device offsets.
 
 ### 6.1 Nothing enforces FS-1 today (Duet F-1)
