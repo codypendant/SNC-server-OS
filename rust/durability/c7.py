@@ -263,7 +263,8 @@ def case(server, work, name, armed):
         filler = os.path.join(mnt, "filler")
         if name == "enospc":
             st = os.statvfs(mnt)
-            sh("fallocate", "-l", str(st.f_bfree * st.f_frsize - (6 << 20)), filler)
+            # 6 MiB left for the WAL once init has allocated both superblock files in full.
+            sh("fallocate", "-l", str(st.f_bfree * st.f_frsize - (6 << 20) - 2 * 8404992), filler)
         cmd = [server, "--data-dir", data]
         traced = ["strace", "-f", "-qq", "-yy", "-s", "0", "--seccomp-bpf", "-o", trace,
                   "-e", f"trace={STRACE.get(name, '')}"] + cmd
