@@ -149,6 +149,9 @@ class Group:
         self.uuid = re.search(r"uuid=(\w+)", af.ask(self.p_adm, "HEALTH") or "").group(1)
         self.start_standby()
         self.wait_witness()
+        # Until NOT READY is on record a primary that has no lease answers E_STALE,
+        # which net_bench takes for a failover.
+        assert self.prim.wait_for(r"witness: recorded NOT READY", 15), self.prim.text()
 
     def stop(self):
         for p in (self.prim, self.sb, self.w):

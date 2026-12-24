@@ -48,8 +48,8 @@ def read(port, oid):
     return st, (int.from_bytes(buf[48:56], "little", signed=True) if st == fc.OK else None)
 
 
-def b1():
-    pr = th.Pair(proxied=True)
+def b1(extra=()):
+    pr = th.Pair(proxied=True, extra=extra)
     try:
         ids = [fc.create_here(pr.to0_cli) for _ in range(8)]
         old = {i: fc.balance(pr.to0_cli, i)[1] for i in ids}
@@ -74,7 +74,7 @@ def b1():
                   fc.request_once(pr.cli[0], 2, fc.ACCOUNT, b"\0" * 16, args, 2)[0],
                   fc.request_once(pr.cli[0], 6, 1, b"\0" * 16, struct.pack("<II", 16, 0) + b"e", 2)[0]]
         assert others == [fc.E_STALE] * 3, others
-        print(f"b1: node 0 cut off: {refused} reads E_STALE, none stale after node 1 acknowledged")
+        print(f"b1{extra}: node 0 cut off: {refused} reads E_STALE, none stale after node 1 acknowledged")
     finally:
         pr.stop()
 
@@ -165,7 +165,7 @@ def b5(degrade=False):
         pr.stop()
 
 
-CASES = {"b1": b1, "b3": b3, "b5": b5, "b5d": lambda: b5(True)}
+CASES = {"b1": b1, "b1s": lambda: b1(("--shards", "1")), "b3": b3, "b5": b5, "b5d": lambda: b5(True)}
 
 if __name__ == "__main__":
     for name in sys.argv[2:] or CASES:

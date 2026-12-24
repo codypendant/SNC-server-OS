@@ -1358,7 +1358,8 @@ void test_primary_lease() {
   pid_t pid = ::fork();
   CHECK(pid >= 0);
   if (pid == 0) {
-    Engine::Config c = primary_config(pd, true, true, 100);
+    // The ack timeout longer than the lease: the link stays live after it lapses.
+    Engine::Config c = primary_config(pd, true, true, 2000);
     c.replica_degrade_gated = true;
     c.hold_emits = true;
     Engine eng(c);
@@ -1374,6 +1375,7 @@ void test_primary_lease() {
     for (u16 s = 0; s < kShards; ++s) {
       if (eng.stats(s).lease_ms_left == 0) _exit(51);
     }
+    if (eng.replication_status().ready != kShards) _exit(59);
     ObjectID from = ids[0], to = ids[1];
     for (const ObjectID& id : ids) {
       if (test_owner(id) != test_owner(from)) to = id;
@@ -1395,6 +1397,10 @@ void test_primary_lease() {
       while (eng.stats(s).lease_ms_left != 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(2));  // whole milliseconds left: the last one
+    // Live and holding every record, but without the lease: not ready, so READY
+    // (which ends alone_ok) is not asked.
+    const Engine::ReplStatus rs = eng.replication_status();
+    if (rs.live != kShards || rs.ready != 0) _exit(60);
     eng.release_emits();
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     if (balance_of(eng, to) != kStart) _exit(54);  // the credit is held

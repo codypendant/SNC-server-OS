@@ -1395,6 +1395,10 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
     done(ctx, Status::E_STANDBY, nullptr, 0);
     return;
   }
+  if (!authorized()) {  // the own partition is answered here, not by serve_index
+    done(ctx, Status::E_STALE, nullptr, 0);
+    return;
+  }
   const IndexDescriptor* idx = registry().index(index_id);
   if (idx == nullptr || idx->type_id < kFirstUserTypeId || key.len > kMaxIndexKey) {
     done(ctx, Status::E_BAD_ARGS, nullptr, 0);
@@ -2946,7 +2950,8 @@ Shard::ReplSummary Shard::repl_summary() const {
     // up), and async promotion policy (R08) is unchanged here.
     const bool ready =
         repl_cfg_.sync ? repl_hold_ && !repl_degraded_ && !repl_blocked_ && sender_->live() && !sender_->catching_up() &&
-                             wal_ != nullptr && sender_->link_acked_lsn() >= wal_->durable_lsn() && !sender_->regressed()
+                             wal_ != nullptr && sender_->link_acked_lsn() >= wal_->durable_lsn() && !sender_->regressed() &&
+                             repl::lease_now() < sender_->auth_until_ns()  // READY ends alone_ok: the lease must stand
                        : sender_->live() && !repl_degraded_ && !repl_blocked_;
     // A regression only matters to sync readiness; an async primary's is
     // not reported (R08 unchanged).
