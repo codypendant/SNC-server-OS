@@ -1,6 +1,7 @@
 # Should the file system carry SNC's integrity guarantees? ZFS, btrfs, dm-integrity, ext4/XFS
 
-**Status: PROPOSED, discussion paper for Codex and Duet.** Research only. It authorizes no code, no new dependency,
+**Status: PROPOSED, discussion paper for Codex and Duet. Revision 2** answers Codex's HOLD at `8a5b5126` (PR #628
+comment 8016242920; section 12). Research only. It authorizes no code, no new dependency,
 no contract change and no R640 or VM run. The decision stays with cody (section 9).
 
 Labels:
@@ -12,13 +13,16 @@ Labels:
 ## 1. Short answer
 
 No file system closes SNC's main open durability hole on a single device, because the hole is structural: when the
-newest acknowledged write is lost, nothing written after it survives to prove it existed. ZFS has the same hole in
-its own intent log (section 4.1). What ZFS does better than SNC can on ext4 is **detect a lost or misdirected write
-anywhere except the newest tail**, and, **on a mirror of two independent devices, repair the newest tail too**.
+newest acknowledged write is lost, nothing written after it survives to prove it existed. ZFS has a wider form of the
+same hole in its own intent log: a break at *any* unclaimed log block hides every later block, not just the newest
+(section 4.1). What ZFS does better than SNC can on ext4 is **detect a lost or misdirected write in blocks reachable
+from the selected committed tree** (after a txg sync). **A mirror of two independent devices is a candidate under a
+single-leg fault** for the log too, not a closed case (section 4.1, section 10).
 
 Recommendation (section 8): keep ext4/XFS as the only qualified profile and keep D-02's own path (K2 gate 3, PY);
-do not make SNC depend on any file system. Record a ZFS mirror as a named fallback candidate for the single-device
-residual, to be measured only if K2 fails gate 3. Do not use file-system snapshots as SNC checkpoints, backups or
+do not make SNC depend on any file system. Record a ZFS mirror as research only, a possible fallback for the
+single-device residual if K2 fails gate 3; it would change the hardware premise (two drives) and must pass U-a, U-b,
+FM-6 and FM-7 before any cost test. Do not use file-system snapshots as SNC checkpoints, backups or
 standby seeds; borrow the idea instead.
 
 ## 2. What the repository already says
@@ -71,21 +75,30 @@ under SNC, explicitly unsupported. Nothing below contradicts that unless cody de
   against what its parent expected, not against itself ([OpenZFS checksums](https://openzfs.github.io/openzfs-docs/Basic%20Concepts/Data%20Storage/Checksums.html);
   [Zhang et al., FAST '10](https://research.cs.wisc.edu/wind/Publications/zfs-corruption-fast10.html): ZFS "is robust
   to a wide range of disk faults"). Repair needs redundancy: a mirror, RAID-Z or `copies` > 1.
-- **Lost, misdirected, torn writes below the root: detected [INF from the mechanism].** Copy-on-write never
+- **Scope of detection.** The parent-checksum argument covers only blocks reachable from the selected committed
+  tree, that is, data a txg sync has already written. A write acknowledged only through the intent log is not in
+  that tree yet (next point).
+- **Lost, misdirected writes in the committed tree: detected [INF from the mechanism].** Copy-on-write never
   overwrites a live block, so a lost write leaves old bytes where the parent expects new ones, and a misdirected
   write damages a block whose parent checksum no longer matches. Without redundancy the read returns an error,
   which SNC turns into a refusal: loud, not silent.
-- **Newest tail: NOT detected on one device [EXT + INF].** Synchronous writes are acknowledged once the ZFS Intent
-  Log (ZIL) block is on disk. ZIL blocks form a chain; each block's expected checksum is derived from the previous
-  block's, and on replay "we stop when an invalid block is found"; `zil_check_log_chain` treats `ECKSUM` as success
-  ([`module/zfs/zil.c`](https://raw.githubusercontent.com/openzfs/zfs/master/module/zfs/zil.c), `zil_parse`,
-  `zil_read_log_block`). A lost newest ZIL block therefore ends the chain silently: exactly SNC's U-b, one layer down.
-  The uberblock ring falls back to the highest valid txg the same way (Duet lead 7).
-- **Newest tail on a two-way mirror: detected and repaired [INF].** If one side lost the newest ZIL block, its
-  checksum fails and the mirror reads the other side. This is the only configuration in this paper that closes
-  U-a/U-b locally. **It fails when both devices lose the write together**, for example two drives without power-loss
-  protection on the same power cut. Same-model mirrors make that correlated, so a mirror does not replace the PLP
-  check.
+- **Torn writes: block-level only [INF].** Copy-on-write makes each ZFS block all-or-nothing. It gives no atomicity
+  for one SNC flush that spans several blocks or records.
+- **Writes acknowledged through the ZIL: a broken chain hides a whole suffix on one device [EXT + INF].**
+  Synchronous writes are acknowledged once the ZFS Intent Log (ZIL) block is on disk. ZIL blocks form a chain; each
+  block's expected checksum is derived from the previous block's, and the parse loop says "We stop when an invalid
+  block is found" ([`module/zfs/zil.c`](https://github.com/openzfs/zfs/blob/master/module/zfs/zil.c) about lines
+  492-525, `zil_parse`). At the first claim after a crash, `zil_claim` records the sequence numbers the parse reached
+  as the claimed bounds (about 1269-1278), and `zil_check_log_chain` returns success on `ECKSUM` or `ENOENT` (about
+  1353-1357). After a claim, a read error is logged with a warning but the parse still stops. So with two acknowledged
+  log blocks A then B, not yet in a txg, an invalid A ends the chain before B even if B survived. That is wider than
+  SNC's U-b, which concerns the end of the log. This is a source inference, not a reproduced SNC loss (Codex, HOLD
+  item 1). The uberblock ring falls back to the highest valid txg in the same silent way (Duet lead 7).
+- **On a two-way mirror: a candidate under a single-leg fault [INF].** If one leg's log block fails its checksum, ZFS
+  can read the other leg's copy. That holds only if the log path itself is mirrored (an unmirrored SLOG excludes it),
+  the mirror was healthy when the write was acknowledged, and the good copy persisted. Separate devices help against
+  device-local faults, not a shared power cut, controller or software fault. Two drives without power-loss protection
+  on one power cut lose the write together, so a mirror does not replace the PLP check.
 - **In-memory corruption: not covered** (FAST '10: "less resilient to memory corruption").
 
 ### 4.2 btrfs
@@ -127,10 +140,10 @@ slots, K2. That is more work, but every guarantee is in code SNC tests, on both 
 
 | SNC item | ext4/XFS + SNC's checks | ZFS, one device | ZFS mirror | btrfs | dm-integrity |
 |---|---|---|---|---|---|
-| D-02 newest tail (U-a/U-b) | open; K2 or PY needed | **open** (ZIL tail) | **closed** unless both legs lose it [INF] | open [HYP] | open |
-| Lost write, not newest | frames refuse | detected (EIO) | detected + repaired | detected [INF] | **not detected** |
+| D-02 newest tail (U-a/U-b) | open; K2 or PY needed | **open**, and a broken middle ZIL block hides the whole suffix | candidate under a single-leg fault, unproven [INF] | open [HYP] | open |
+| Lost write, not newest | frames refuse | detected (EIO) in the committed tree; not in the unclaimed ZIL | same, repaired from the other leg | detected [INF] | **not detected** |
 | Misdirected write | frames, slot spacing (#623) | detected | detected + repaired | detected [INF] | detected if the tag survives [HYP] |
-| Torn write | frames, torn tail rule | COW: never partial | same | COW | journal mode only |
+| Torn write | frames, torn tail rule | per ZFS block only; no SNC-flush atomicity | same | per block | journal mode only |
 | Superblock rollback (R-23) | four slots | ZFS itself falls back silently | repaired from other leg | falls back | no help |
 | PLP unverified | must measure | must measure | correlated risk stays | must measure | must measure |
 | O_DIRECT WAL | yes | since 2.3; unaligned parts "silently redirected through the ARC" | same | buffered fallback since 6.14 | yes |
@@ -187,36 +200,42 @@ matches TigerBeetle's.
 ## 8. Recommendation, and trying to break it
 
 **One recommendation.** Keep ext4/XFS as SNC's only qualified profile and keep D-02 on its own path: K2 gate 3, then
-PY. Do not add ZFS, btrfs or dm-integrity to the contract now. Record a **ZFS two-way mirror on independent devices**
-as a third single-copy candidate in D02-3, entering only if K2 fails gate 3. Do not use file-system snapshots for
+PY. Do not add ZFS, btrfs or dm-integrity to the contract now. Keep a **ZFS two-way mirror on independent devices**
+as research only, a possible single-copy candidate if K2 fails gate 3. It changes the hardware premise (two drives),
+and like any D02-3 candidate it must cover U-a, U-b, FM-6 and FM-7 before cost matters
+(`docs/AFR_D02_END_OF_LOG_DESIGN.md` section 9). Do not use file-system snapshots for
 checkpoints, backups or seeds (below). Borrow the idea of a parent-held checksum if SNC ever needs detection beyond
 frames.
 
 **Why not ZFS now.** It does not close D-02 on one device (4.1). It would add an out-of-tree kernel module, a second
 cache competing with SNC's memory, sync-write amplification and an untested io_uring path, to buy detection SNC
-already has from frames. The one thing it adds, mirror repair of the newest tail, needs two devices the R640 lacks:
+already has from frames. The one thing it might add, mirror repair of the log under a single-leg fault, needs two
+devices the R640 lacks:
 it has one data SSD and an HDD that must not be touched.
 
-**Snapshots and send/receive.** A ZFS or btrfs snapshot of a data directory is a crash-consistent image, which SNC
-can recover from [INF]. Restoring it in place, or seeding a standby with `zfs receive`, copies or rolls back the node's
-superblock, lease and term state, which is whole-store rollback and identity copy: out of contract today (AFR-G-02,
-AFR-R-19, AFR-R-34, `docs/AFR_SPACE_LINEAGE.md`, `STORAGE_COMPARISON` U8). SNC's checkpoint plus seed protocol must stay
-the unit, because it runs on any file system and carries the lineage checks. A file-system snapshot is acceptable
-only as an operator's cold backup whose restore goes through SNC's declared procedures, which do not exist yet.
+**Snapshots and send/receive.** A ZFS or btrfs snapshot of a data directory is meant to be a crash-consistent image
+[INF]; this paper does not promise that SNC recovers from any snapshot. Restoring one in place, or seeding a standby
+with `zfs receive`, copies or rolls back the node's superblock, lease and term state, which is whole-store rollback
+and identity copy: out of contract today (AFR-G-02, AFR-R-19, AFR-R-34, `docs/AFR_SPACE_LINEAGE.md`,
+`STORAGE_COMPARISON` U8). In-place rollback and a clone started as a peer stay unsupported. An isolated, read-only
+copy for forensics is useful. A future backup transport would need a complete recovery set, a lineage-aware restore
+and explicit authority handling (Codex, Q6). SNC's checkpoint plus seed protocol stays the unit.
 
 **Attempts to disprove it:**
-1. *"If K2 fails gate 3, D-02 single copy stays open while ZFS mirror would close it."* True; that is why the mirror
-   is recorded as the fallback, not dropped. But the dev VM numbers for K2 are exploratory; gate 3 decides.
-2. *"ZFS detects lost non-tail writes on a single device, which frames cannot."* Frames refuse a lost middle flush
-   (`acknowledged WAL records missing`, cross-engine test #597) [FACT-SNC]. Checkpoint files and superblock slots
-   rely on CRCs and four slots; a stale but self-consistent checkpoint file is a gap ZFS would catch and ext4 would
-   not [INF]. **Unresolved:** whether SNC's checkpoint read path detects a lost checkpoint write. Question Q4.
+1. *"If K2 fails gate 3, D-02 single copy stays open while a ZFS mirror might cover it."* Possibly, under a
+   single-leg fault only; that is why the mirror stays recorded as research, not dropped. But the dev VM numbers for K2 are exploratory; gate 3 decides.
+2. *"ZFS detects lost non-tail writes on a single device, which frames cannot."* Only in the committed tree. Frames
+   refuse a lost middle flush (`acknowledged WAL records missing`, cross-engine test #597) [FACT-SNC]. A stale but
+   self-consistent checkpoint record is a gap ZFS would catch once committed and ext4 would not [INF]. Codex's answer
+   to Q4 (section 12) makes this a separate checkpoint investigation; no loss is claimed yet.
 3. *"The mirror's independence is illusory under a shared power cut."* Agreed (4.1). A mirror covers device bugs on
    one leg, not PLP; the PLP measurement stays necessary either way.
 4. *"Requiring ext4/XFS is unfriendly to users who run ZFS."* An operator can still run SNC on ZFS outside the
    contract; the guarantees are not claimed there. Same as ScyllaDB's XFS rule.
 
 ## 9. Questions for Codex and Duet (please answer or break)
+
+Codex answered all seven at revision 1 (section 12). They stay open for Duet.
 
 - **Q1.** Is the ZIL-tail argument in 4.1 right: a lost newest ZIL block on a single vdev ends replay silently, and
   on a two-way mirror the other leg is read? Find a ZFS mechanism (txg sync, claim, `zil_check_log_chain`) that
@@ -235,25 +254,68 @@ only as an operator's cold backup whose restore goes through SNC's declared proc
 
 ## 10. A bounded measurement, if ever warranted (NOT to be run)
 
-Only if K2 fails R640 gate 3 and cody approves:
-- **Hardware:** two identical SSDs on one host (the R640 has one data SSD, so this needs a second drive or a cloud VM
-  with two local NVMe disks; a VM result is exploratory).
-- **Arms:** ext4 on one device (baseline), ZFS mirror (`ashift=12`, `recordsize` 16K and 128K, `logbias=latency`,
-  OpenZFS ≥ 2.3 for `O_DIRECT`), each with the frozen `bench/k2_cost.py` shape: net_bench durable deposits, depth 1
-  and 12, 7 reps, the same 0.90x / 1.10x limits.
-- **Correctness:** dm-flakey `drop_writes` (or dm-log-writes) on one mirror leg around the newest flush; expect no
-  silent loss in N trials. Then the same on both legs, to record the correlated limit.
-- **Budget:** about one machine-day; no code in SNC beyond a profile check.
+Only if K2 fails R640 gate 3 and cody approves. Correctness first, as D02-3 requires; performance only after it passes,
+and judged separately.
+- **Hardware:** two identical SSDs on one host, the log on the mirrored pool (no unmirrored SLOG). The R640 has one
+  data SSD, so this needs a second drive or a cloud VM with two local NVMe disks; a VM result is exploratory.
+- **Correctness (gate 2 shape):** a client that records the exact acknowledgement history; a crash before the txg
+  sync; a cold `zpool import`; SNC recovery compared against that history. Faults on one leg: U-a and U-b (newest
+  flushes lost), FM-6 (misdirected write), FM-7 (lost directory operation), and the broken middle chain (an earlier
+  acknowledged log block invalid, a later one intact). One-leg `drop_writes` alone does not qualify the profile. Then
+  the same faults on both legs, to record the correlated limit.
+- **Cost (gate 3 shape), only if correctness passes:** ext4 on one device against the ZFS mirror (`ashift=12`,
+  `recordsize` 16K and 128K, `logbias=latency`, OpenZFS ≥ 2.3 for `O_DIRECT`), with the frozen `bench/k2_cost.py`
+  shape: durable deposits, depth 1 and 12, 7 reps, the same 0.90x / 1.10x limits.
+- **Budget:** about one to two machine-days; no code in SNC beyond a profile check.
 
 ## 11. Decisions for cody, in plain words
 
+Codex's answers are noted after each item (section 12). A Codex recommendation alone records nothing.
+
 - **FS-1.** Keep ext4/XFS as the only supported file systems, and keep ZFS, btrfs and dm stacks "not supported" in
-  the contract. *Recommended: yes.*
-- **FS-2.** Add "ZFS mirror on two independent devices" to D02-3 as a fallback single-copy candidate, considered only
-  if K2 fails gate 3. *Recommended: yes.* No run without your separate go.
-- **FS-3.** State in the contract that restoring a file-system or VM snapshot of an SNC directory is out of contract,
-  and that SNC's own checkpoints stay the snapshot primitive (the 2026-11-05 vision's "borrow the ZFS philosophy").
-  *Recommended: yes, after Codex and Duet answer Q6.*
-- **FS-4.** Drop btrfs and standalone dm-integrity from further consideration. *Recommended: yes.*
+  the contract. *Recommended: yes. Codex: yes.*
+- **FS-2.** Keep "ZFS mirror on two independent devices" as research only: a possible D02-3 single-copy candidate if
+  K2 fails gate 3, with the section 10 correctness order. *Recommended: yes, research only. Codex: research only, with
+  the revision 2 corrections.* No run without your separate go.
+- **FS-3.** State in the contract that in-place rollback to a file-system or VM snapshot, and a clone started as a
+  peer, are out of contract; SNC's own checkpoints stay the snapshot primitive (the 2026-11-05 vision's "borrow the
+  ZFS philosophy"). *Recommended: yes. Codex: yes.*
+- **FS-4.** Drop btrfs and standalone dm-integrity from further consideration. *Recommended: defer, as Codex asks;
+  nothing is built for them either way.*
 
 Nothing is built or run from this paper without your yes.
+
+## 12. Review record
+
+**Codex, HOLD at `8a5b5126`** (PR #628 comment 8016242920, relayed by cody). Supports keeping ext4/XFS and continuing
+K2. Two corrections, both applied in revision 2:
+1. Limit parent-checksum claims to the selected committed tree; for writes acknowledged only through the unclaimed
+   ZIL, an invalid earlier block hides a later one that survived; distinguish the first claim from errors after it;
+   copy-on-write gives no whole-SNC-flush atomicity. Applied in sections 1, 4.1, 5 and 8, checked against `zil.c`
+   at master (parse loop, claim bounds, `ECKSUM` accepted).
+2. "Closed" becomes "candidate under a single-leg fault", with the conditions (mirrored log path, healthy mirror,
+   persisted good copy); two drives change the hardware premise; D02-3 needs U-a, U-b, FM-6 and FM-7 before cost; the
+   measurement adds the broken middle chain, a known acknowledgement history, a crash before txg sync and a cold
+   import; performance separate. Applied in sections 1, 4.1, 5, 8 and 10.
+
+Codex's answers to the questions:
+- **Q1** answered by item 1 above.
+- **Q2** answered by item 2 above.
+- **Q3** No standalone freshness witness for an old matching data/tag pair found in dm-integrity. Defer for D-02.
+- **Q4** Open a separate checkpoint investigation. C++ checks the part header's identity and sequence and each IMAGE
+  record, and compares counts, but an older valid same-length IMAGE of the same object under the current header is
+  not distinguishable by those checks alone; a whole stale part with an old header is refused. Proposed test: two
+  generations with a changed same-size value and no later WAL update, header and count preserved; recovered value or
+  explicit refusal in both engines. Physical reachability is a separate question. No confirmed loss.
+- **Q5** Yes: unsupported FIEMAP, including `ENOTTY`, is UNCHECKED; keep the file-system gate; tell real I/O errors
+  apart.
+- **Q6** In-place rollback and clone-as-peer stay unsupported; a read-only forensic copy is useful; a future backup
+  transport needs a complete recovery set, lineage-aware restore and explicit authority handling. Applied in
+  section 8.
+- **Q7** A PostgreSQL list discussion proposes relying on ZFS for torn-page protection
+  ([pgsql thread](https://www.postgresql.org/message-id/367d01a7-90bb-9b70-4cda-248e81cc475c%40cosium.com)); no
+  upstream guarantee found for acknowledged-tail recovery.
+
+Codex on the decisions: FS-1 and FS-3 yes; FS-2 research only; FS-4 defer. No run, dependency or contract change
+authorized. Duet: pending.
+
