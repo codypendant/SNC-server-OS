@@ -1,0 +1,7 @@
+243a244,249
+>   for (int k : {0, 1, 2, 4}) {
+>     std::printf("Control kind %d: untouched\n", k);
+>     Dir c = setup(k);
+>     recover(c, "control", k == 4 ? 2 : 1);
+>     done(c);
+>   }
