@@ -1,6 +1,6 @@
 # Duet re-review: PR 634 at `b357c0c1` (owner decision D-P1..D-P4; spacing card Amendment 1)
 
-- Head `b357c0c19015cbaa85d8410d569e3c4a84b6def8`, rechecked. Codex: HOLD at `637abb90`; no verdict at this head when written.
+- Head `b357c0c19015cbaa85d8410d569e3c4a84b6def8`, rechecked. Codex: HOLD at `637abb90`; APPROVE at this head (04:18 UTC).
 - Verdict: **APPROVE** at `b357c0c1`. Our H-1 (and Codex's HOLD) is fixed; N-1 to N-3 are answered. Two small notes.
 
 ## Ran

@@ -1,6 +1,6 @@
 # Duet review: PR 638 at `7d60701d` (durability contract: snapshot restore and clone-as-peer out of contract; FS-3)
 
-- Head `7d60701dbbc7394a5bcf857617a3fd556c0aa0b2`, rechecked. Codex: no verdict when written.
+- Head `7d60701dbbc7394a5bcf857617a3fd556c0aa0b2`, rechecked. Codex: APPROVE at this head (04:18 UTC). We differ: see F-1.
 - Verdict: **FINDINGS** at `7d60701d` (read only; one-line docs change).
 
 ## F-1. The contract still offers a "restore from outside SNC" as a repair
