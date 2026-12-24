@@ -604,6 +604,12 @@ Decided by cody on 2026-11-04.
   AFR-R-49: a SIGKILLed process's in-flight io_uring WAL write could land after the reap; writers now flock
   every ring-written file and a start waits for those locks before reading, with an `io_fence` marker for
   upgrades (test_io_fence, #431 merged; R640 evidence in docs/r640/AFR_R49_T3.md).
+- **AFR-R-09, stale reads from a cut-off primary:** fixed for a sync pair with witnesses by the primary
+  lease (#620, `b0ff1f3f`, 2026-12-24; design [AFR_PRIMARY_LEASE_DESIGN.md](AFR_PRIMARY_LEASE_DESIGN.md), PL-1..PL-6
+  accepted by cody 2026-12-23). Without a lease or NOT READY on record a primary answers `E_STALE` (0.78-0.82 s
+  after a cut); promotion waits out grants; a replicated start takes at least 1 s. Wire SNCREPL5: upgrading a pair
+  is a cutover ([REPLICATION.md](REPLICATION.md), "Primary lease"). Async and witness-less pairs keep the gap
+  (AFR-R-10, R-11; their start-up refusals, PL-6, are not started).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
