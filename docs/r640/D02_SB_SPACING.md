@@ -110,3 +110,17 @@ stay as written. For future runs, and for the re-judgement of the 2026-12-23 evi
   between slots of different generations is not judged (`docs/AFR_D02_SB_PLACEMENT_DESIGN.md` section 2).
 
 Q1 and Q2 are unchanged.
+
+**Steps 3 and 4 for future runs.** The checker in step 3 judges the original Q3 (all four starts, one extent per
+slot), so on the 2026-12-23 evidence it still prints `Q3 FAIL`. Its `Q3` line is historical and is not a verdict in
+a future run. In a future run, step 3 still collects `placement.txt` and prints its lines, and then this judges
+amended Q3:
+```bash
+python3 bench/d02_sb_q3.py /srv/snc-data/d02-sb-spacing/placement.txt
+```
+It pairs `superblock.a` and `superblock.b` by file offset (0 and `M`). It requires each slot's 8 KiB to be fully
+mapped, by extents that meet on the device, with no `unknown_loc`, `delalloc`, `encoded`, `not_aligned`, `inline` or
+`shared` flag. It prints one line per space and `Q3 (amended) PASS` or `FAIL`. Step 4 applies Q1, Q2 and this amended
+Q3, and reports its `Q3 (amended)` line. `tests/test_d02_sb_q3.py` checks it against the R640 shape and against
+too-close, split, sparse and flagged slots. On the saved evidence (`r640-d02-sb-spacing` 32099df7) it prints
+distances of 8,388,608 for every pair and `Q3 (amended) PASS`.
