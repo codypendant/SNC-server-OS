@@ -313,11 +313,14 @@ The restart-safety argument holds only under these. Anything else is unsupported
 | Kernel | upstream Linux v6.8 and v6.12, the two trees read (note A.1, F.2) | Ubuntu `6.8.0-149-generic` on the R640: upstream base matches, Ubuntu patches **not read** (E-3) |
 | File system | ext4 with `data=ordered`, a journal and barriers (defaults), or xfs with defaults; on a local disk or a single partition | R640: ext4, defaults [FACT-SNC `docs/R640_TOPOLOGY.md` 40] |
 | Not supported | btrfs and other copy-on-write file systems; NFS and network file systems; tmpfs; overlayfs; ext4 `data=journal`, `data=writeback`, no journal, `nobarrier`; DAX; md, dm and multipath stacks | by statement; not tested |
+| Snapshots of an SNC directory | out of contract: restoring a file-system, volume or VM snapshot of an SNC data directory in place, or starting a clone of one as a peer, whatever file system took it. SNC checkpoints stay the only snapshot primitive (owner decision FS-3, cody 2026-12-24, `docs/handoff/STORAGE_FS_Owner_Decision.md`; evidence `docs/STORAGE_FILESYSTEM_EVALUATION.md`) | by statement; SNC does not check for it |
 | `renameat2(RENAME_NOREPLACE)` | ext4 and xfs (v6.8 `fs/ext4/namei.c:4202`, `fs/xfs/xfs_iops.c:458`, review r2) | ext4: supported |
 | `O_DIRECT` | required for every guarantee: the buffered WAL (`wal_direct = false` or the open-time fallback) is outside every guarantee (budget, round 6). **Today nothing enforces it** [FACT, round 7]: the `EINVAL` fallback reopens buffered with no log or counter (`storage.cpp:543-550`, spares `:779-784`); the only trace is a point-in-time gauge for the current segment; no statfs or file-system check exists anywhere; the server exposes neither `wal_direct` nor `wal_sync` (`tools/snc_server.cpp`), so it always runs the defaults. **Proposed gate for a group member** (SNC_GUARANTEES 1.3: a weaker configuration is refused unless the operator explicitly accepts it): statfs `f_type` is ext4 (`data=ordered`) or xfs, else refuse; `EINVAL` at any WAL open is fatal, not a fallback; a latched counter, not a gauge. The kernel's own `-ENOTBLK` fallback is the residual premise above. tmpfs accepts `O_DIRECT` since 6.6, so earlier tmpfs runs were never durability evidence | ext4: allowed (default `wal_direct = true`, `include/snc/snc.h:374`) |
 | Device | FLUSH and FUA honoured; power-loss protection or the volatile cache off; 512-byte sector writes atomic | R640: `WCE 1`, `fua=1`; power-loss protection **not verified** (E-3) |
 | io_uring use | no registered files, no SQPOLL, no `fork` | SNC today: none [FACT-SNC `src/native/runtime.cpp:514`] |
 | `wal_sync` | on | default on; `wal_sync=none` is outside every guarantee |
+
+**Plain copies (cp, rsync) of a data directory** [FACT-DOC, INF]: the row above covers file-system, volume and VM snapshots only, as FS-3 decided. The contract says nothing else about a plain copy, of a stopped or a running directory, except as evidence taken before a repair (section 3). Putting either back in place is a file-level rollback (FM-8 at file level, 1.1), and SNC detects neither. Whether every copy should be out of contract, and what the supported backup path is, are open owner questions.
 
 ## 3. Refusal-to-repair matrix
 
@@ -342,7 +345,10 @@ phase 1 leave the data directory as the crash left it (2.2); the few found in ph
 - **rejoin:** after the reseed, R7's boot read, R6.2 positioning in the current term, then R1's grow;
 - **sole copy** (degraded `S = {p}`, a standalone node, or any node holding LOCAL_DURABLE writes no peer has): a
   reseed would lose them. The operator chooses between a restore from outside SNC and an unsafe override (G-35,
-  case 5c); SNC never chooses.
+  case 5c); SNC never chooses. Neither keeps the guarantees. A restore in place of a file-system, volume or VM
+  snapshot is out of contract (2.7, FS-3); a plain copy put back in place is an open owner question (2.7). Either way
+  SNC does not detect the rollback (FM-8 at file level, 1.1), so writes acknowledged after the copy was taken can be
+  lost silently and IDs issued after it can be issued again [INF].
 
 | Refusal | Violated invariant | Kind | Exception to the default |
 |---|---|---|---|
