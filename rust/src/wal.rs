@@ -449,22 +449,27 @@ fn context(what: &str) -> impl FnOnce(io::Error) -> io::Error + '_ {
     move |e| io::Error::new(e.kind(), format!("{what}: {e}"))
 }
 
-/// Test builds only (`--features faults`): SNC_FAULT=POINT:N fails the N-th pass through POINT with EIO.
+/// Test builds only (`--features faults`): SNC_FAULT=POINT:N fails the N-th pass through POINT with EIO;
+/// POINT:N:kill aborts the process there instead.
 #[cfg(feature = "faults")]
-fn fault(point: &str) -> io::Result<()> {
+pub(crate) fn fault(point: &str) -> io::Result<()> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static PASSES: AtomicU64 = AtomicU64::new(0);
     let spec = std::env::var("SNC_FAULT").unwrap_or_default();
     let Some((p, n)) = spec.split_once(':').filter(|(p, _)| *p == point) else { return Ok(()) };
+    let (n, kill) = n.split_once(':').map_or((n, false), |(n, k)| (n, k == "kill"));
     if PASSES.fetch_add(1, Ordering::Relaxed) + 1 != n.parse::<u64>().unwrap_or(0) {
         return Ok(());
     }
     eprintln!("snc: fault injected: {p} pass {n}");
+    if kill {
+        std::process::abort();
+    }
     Err(io::Error::from_raw_os_error(5))
 }
 
 #[cfg(not(feature = "faults"))]
-fn fault(_: &str) -> io::Result<()> {
+pub(crate) fn fault(_: &str) -> io::Result<()> {
     Ok(())
 }
 

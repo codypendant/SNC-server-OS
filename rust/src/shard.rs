@@ -95,7 +95,12 @@ pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
     let lock = fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join("lock"))?;
     lock.try_lock().map_err(|_| OpenError::InUse)?;
     if fs::read_dir(dir)?.any(|e| e.map_or(true, |e| e.file_name() != "lock")) {
-        return Err(OpenError::AlreadyInitialized);
+        if !matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)? {
+            return Err(OpenError::AlreadyInitialized);
+        }
+        space::remove_files(dir);
+        let _ = fs::remove_dir(wal::stream_dir(dir));
+        let _ = fs::remove_dir(dir.join("wal"));
     }
     fs::create_dir(dir.join("wal"))?;
     fs::create_dir(wal::stream_dir(dir))?;
@@ -107,7 +112,7 @@ pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
     let mut sb = Superblock { generation: 0, uuid: space::random_uuid()?, next_lease: 1, active_ckpt: 0 };
     let made = space::create_files(dir).map_err(OpenError::Io);
     if let Err(e) = made.and_then(|_| space::require_placement(dir, allow_unchecked).map_err(OpenError::Placement)) {
-        // Undo only what this attempt made, so a retry starts over; anything else stays, and a retry then refuses.
+        // Undo only what this attempt made; anything else stays, and a retry then refuses.
         if !matches!(e, OpenError::Io(_)) {
             space::remove_files(dir);
         }
@@ -120,11 +125,34 @@ pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
     Ok(())
 }
 
+/// With no valid superblock copy: whether `dir` holds only what init makes before its first copy, so init
+/// never finished and runs again (crash design rule 3). Anything else, a WAL segment above all, is damage.
+fn unfinished_init(dir: &Path) -> io::Result<bool> {
+    fn only(dir: &Path, allowed: &[&str]) -> io::Result<bool> {
+        match fs::read_dir(dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
+            Err(e) => Err(e),
+            Ok(entries) => {
+                for e in entries {
+                    let name = e?.file_name();
+                    if !allowed.iter().any(|a| name == *a) {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+        }
+    }
+    Ok(only(dir, &["lock", "wal", "superblock.a", "superblock.b"])?
+        && only(&dir.join("wal"), &["s000"])?
+        && only(&wal::stream_dir(dir), &[])?)
+}
+
 /// Recovery, read only: the objects the space's WAL holds, by the version rule (section 12).
 pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, Superblock), OpenError> {
     let mut sb = match space::read(dir).map_err(OpenError::Corrupt)? {
         Some(sb) => sb,
-        None if dir.join("wal").exists() => return Err(OpenError::Corrupt("no valid superblock copy".into())),
+        None if !unfinished_init(dir)? => return Err(OpenError::Corrupt("no valid superblock copy".into())),
         None => return Err(OpenError::NotInitialized),
     };
     if sb.active_ckpt != 0 {

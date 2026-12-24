@@ -302,6 +302,7 @@ pub fn write(dir: &Path, sb: &mut Superblock) -> io::Result<()> {
 fn write_slot(dir: &Path, bytes: &[u8], generation: u64, files: [bool; 2]) -> io::Result<()> {
     for (n, _) in FILES.iter().zip(files).filter(|(_, w)| *w) {
         let f = OpenOptions::new().write(true).open(dir.join(n))?;
+        crate::wal::fault("sb-write")?;
         f.write_all_at(bytes, (generation % 2) * SPACING)?;
         f.sync_data()?;
     }
