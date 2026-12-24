@@ -783,6 +783,7 @@ void Engine::start_() {
     state_->serving = true;
     return;
   }
+  start_ns_ = repl::lease_now();
   recover();
   // Follow-ups were held while shards recovered: one shard's would otherwise
   // reach another still recovering, run there before its WAL is open, and
@@ -936,7 +937,8 @@ void Engine::open_links_generation_(bool fresh) {
 // Shard s's replication settings, as standby or as primary.
 static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const SlotMap& slots,
                                            const Uuid& uuid_, u64 term, u16 s, bool standby,
-                                           const std::atomic<bool>* gate, const std::vector<int>& cpus,
+                                           const std::atomic<bool>* gate, const std::atomic<u64>* alone,
+                                           const std::vector<int>& cpus,
                                            repl::NodeHistory* history, repl::NodeAuthority* authority) {
   const u16 n = cfg_.runtime.n_shards;
   const u32 crc = repl::slot_map_crc(slots);
@@ -972,7 +974,10 @@ static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const Slo
     rc.sync = cfg_.replica_sync;
     rc.timeout_ns = u64{cfg_.replica_timeout_ms} * 1'000'000;
     rc.sender.ack_timeout_ns = rc.timeout_ns;
-    if (cfg_.replica_degrade_gated) rc.degrade_gate = gate;
+    if (cfg_.replica_degrade_gated) {
+      rc.degrade_gate = gate;
+      rc.alone = alone;
+    }
   }
   return rc;
 }
@@ -1488,9 +1493,16 @@ void Engine::recover() {
     ++sb_.generation;
     commit_superblock_();
   }
+  // Grants are not kept across a restart: one given before it may still
+  // be live (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.3). Waited out before the
+  // standby link starts, so the wait does not count against its timeout.
+  if (!cfg_.replica_host.empty() || standby_() || cfg_.replica_degrade_gated || after_barrier) {
+    run_on_all_([&](u16) { current_shard()->set_grant_until(start_ns_ + repl::kLeaseNs); });
+    if (!standby_()) wait_for_lease(start_ns_ + repl::kLeaseNs);
+  }
   if (!cfg_.replica_host.empty() || standby_()) {
     run_on_all_([&](u16 s) {
-      Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, process_cpus_, &state_->history, &state_->authority);
+      Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
       if (s < repl_fds.v.size()) rc.receiver.listen_fd = std::exchange(repl_fds.v[s], -1);
       current_shard()->set_replication(rc);
     });
@@ -1608,6 +1620,12 @@ void Engine::finish_barrier(bool synced) {
   std::fprintf(stderr, "snc: start barrier done: serving as a primary\n");
 }
 
+void Engine::wait_for_lease(u64 until) {
+  for (u64 now; (now = repl::lease_now()) < until;) {
+    std::this_thread::sleep_for(std::chrono::nanoseconds(until - now));
+  }
+}
+
 bool Engine::authority_established_() {
   std::lock_guard<std::mutex> g(state_->authority.mu);
   return state_->authority.established;
@@ -1667,6 +1685,16 @@ double Engine::promote() {
     if (settled) break;
     std::this_thread::sleep_for(std::chrono::microseconds(200));
   }
+  // No ping is taken any more: serve nothing before every grant given ends.
+  {
+    std::atomic<u64> grant{0};
+    run_on_all_([&](u16) {
+      const u64 g = current_shard()->grant_until();
+      u64 cur = grant.load();
+      while (g > cur && !grant.compare_exchange_weak(cur, g)) {}
+    });
+    wait_for_lease(grant.load());
+  }
   {
     repl::NodeHistory& nh = state_->history;
     std::lock_guard<std::mutex> g(nh.mu);
@@ -1710,7 +1738,7 @@ double Engine::promote() {
     sh->pause_emits(true);
     sh->set_lease(base + s);
     if (barrier) reseal_from(*barrier);
-    sh->promote(replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, process_cpus_, &state_->history, &state_->authority), cfg_.data_dir);
+    sh->promote(replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority), cfg_.data_dir);
   });
   release_emits();
   finish_barrier(false);  // the re-seal durable here, then role "primary"
@@ -2332,6 +2360,7 @@ u64 Engine::take_lease_block(u16 n, u64& lo, u64& hi) {
 }
 
 void Engine::withdraw() {
+  alone_term_.store(0, std::memory_order_release);
   if (state_ && running_) state_->fenced.store(true);
 }
 

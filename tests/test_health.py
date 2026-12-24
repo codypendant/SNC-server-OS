@@ -151,19 +151,33 @@ def fields(reply):
     return dict(kv.split("=", 1) for kv in (reply or "").split() if "=" in kv)
 
 
+E_STALE = 12
+
+
 def count_missing(port, ids_path):
     """Reads every account in ids_path through shard 0's port (it forwards
-    to the owner); returns how many do not answer OK."""
+    to the owner); returns how many do not answer OK. E_STALE (a primary
+    without its lease yet, docs/AFR_PRIMARY_LEASE_DESIGN.md) is read again."""
     with open(ids_path, "rb") as f:
         raw = f.read()
     ids = [raw[i:i + 16] for i in range(0, len(raw), 16)]
+    deadline = time.time() + 10
+    while True:
+        missing, stale = read_ids(port, ids)
+        if not stale or time.time() > deadline:
+            return missing + len(stale)
+        ids = stale
+        time.sleep(0.05)
+
+
+def read_ids(port, ids):
     if not ids:
-        return 0
+        return 0, []
     s = socket.create_connection(("127.0.0.1", port), 5)
     s.settimeout(20)
     for n, oid in enumerate(ids):
         s.sendall(struct.pack("<IBBHIIQ16sQ", 48, 1, 0, 0, 1006, 0, n + 1, oid, 0))
-    buf, missing, got = b"", 0, 0
+    buf, missing, got, stale = b"", 0, 0, []
     while got < len(ids):
         chunk = s.recv(65536)
         if not chunk:
@@ -174,11 +188,15 @@ def count_missing(port, ids_path):
             if len(buf) < length:
                 break
             status, = struct.unpack_from("<H", buf, 6)
-            missing += status != 0
+            req, = struct.unpack_from("<Q", buf, 16)
+            if status == E_STALE:
+                stale.append(ids[req - 1])
+            else:
+                missing += status != 0
             got += 1
             buf = buf[length:]
     s.close()
-    return missing
+    return missing, stale
 
 
 class Load:

@@ -160,7 +160,7 @@ bool Client::open(const std::string& host, u16 base_port) {
       tls::close(fd0);
       return fail("probe");
     }
-    if (static_cast<Status>(r.status) == Status::E_STANDBY) {
+    if (static_cast<Status>(r.status) == Status::E_STANDBY || static_cast<Status>(r.status) == Status::E_STALE) {
       tls::close(fd0);
       errno = EAGAIN;
       return fail("a standby");
@@ -340,7 +340,7 @@ int Client::read_link(Link& l, OnResponse on, void* ctx) {
         continue;
       }
       if (static_cast<Status>(h.status) == Status::E_STANDBY ||
-          static_cast<Status>(h.status) == Status::E_FENCED) {
+          static_cast<Status>(h.status) == Status::E_FENCED || static_cast<Status>(h.status) == Status::E_STALE) {
         error_ = "the node is no longer the primary";
         return -1;  // fail over; the request is resent
       }

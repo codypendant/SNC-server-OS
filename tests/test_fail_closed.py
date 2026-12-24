@@ -74,7 +74,7 @@ from ports import ASK_FROM, free_ports  # noqa: E402
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 CHAR = os.environ.get("SNC_CHARACTERIZE") == "1"
 
-OK, E_NOT_FOUND, E_STANDBY, E_MOVED, E_FENCED, E_MIGRATING = 0, 1, 11, 16, 17, 18
+OK, E_NOT_FOUND, E_STANDBY, E_STALE, E_MOVED, E_FENCED, E_MIGRATING = 0, 1, 11, 12, 16, 17, 18
 STATUS = {0: "OK", 1: "E_NOT_FOUND", 11: "E_STANDBY", 12: "E_STALE", 16: "E_MOVED", 17: "E_FENCED",
           18: "E_MIGRATING", 9: "E_OVERLOADED"}
 ACCOUNT = 256
@@ -117,7 +117,17 @@ def oid_bytes(text):
 
 def request(port, kind, op, target=b"\0" * 16, args=b"", timeout=5):
     """One request to a node's client port (any shard forwards to the
-    owner): (status, version, id bytes, body)."""
+    owner): (status, version, id bytes, body). E_STALE (a primary without
+    its lease, docs/AFR_PRIMARY_LEASE_DESIGN.md) is sent again, as a client would."""
+    deadline = time.time() + timeout
+    while True:
+        r = request_once(port, kind, op, target, args, timeout)
+        if r[0] != E_STALE or time.time() > deadline:
+            return r
+        time.sleep(0.01)
+
+
+def request_once(port, kind, op, target, args, timeout):
     with socket.create_connection(("127.0.0.1", port), timeout) as s:
         s.settimeout(timeout)
         s.sendall(struct.pack("<IBBHIIQ16sQ", 48 + len(args), kind, 0, 0, op, 0, 1, target, 0) + args)

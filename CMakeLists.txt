@@ -70,7 +70,7 @@ if(SNC_SEASTAR)
 endif()
 
 enable_testing()
-foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runtime test_execute test_persistence test_crash test_net test_transfer test_replication test_cluster test_migrate test_resend_refusals test_proof test_placement test_stage_chain test_gauges test_s1_admission test_s2_pacing test_s3_writeback test_lifecycle test_s4_sync_tokens test_admin_loop test_wal_capacity test_intake test_xnode test_io_yield test_create_ids test_lease_authority test_afr_r33 test_spare_take test_wal_write_cap test_u7 test_index_crash test_conn_set test_afr_r42 test_tls)
+foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runtime test_execute test_persistence test_crash test_net test_transfer test_replication test_cluster test_migrate test_resend_refusals test_proof test_placement test_stage_chain test_gauges test_s1_admission test_s2_pacing test_s3_writeback test_lifecycle test_s4_sync_tokens test_admin_loop test_wal_capacity test_intake test_xnode test_io_yield test_create_ids test_lease_authority test_afr_r33 test_spare_take test_wal_write_cap test_u7 test_index_crash test_conn_set test_afr_r42 test_lease_wire test_tls)
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE snc_core)
   add_test(NAME ${t} COMMAND ${t})
@@ -158,6 +158,7 @@ if(PYTHON3)
   add_test(NAME test_afr_r33_proc COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_afr_r33.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_control COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_control.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_health COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_health.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_primary_lease COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_primary_lease.py ${CMAKE_BINARY_DIR})
   # HEALTH and failover baseline before persistent control connections
   # (docs/CONTROL_CONNECTIONS_DESIGN.md 5, A2; section 6).
   add_test(NAME test_health_baseline COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_health_baseline.py
@@ -239,7 +240,7 @@ if(PYTHON3)
   # SNC_TEST_TLS=1 and tests/tls_suite on PYTHONPATH (tests/tls_suite.sh).
   # Not test_lab_witness_guard: bench/lab/lab.py starts its processes through
   # a shell, which the launcher does not reach.
-  set_property(TEST test_witness test_async_failover test_lease_witness test_afr_r33_proc test_control test_health
+  set_property(TEST test_witness test_async_failover test_lease_witness test_afr_r33_proc test_control test_health test_primary_lease
                test_health_baseline test_gauges_admin test_ckpt_cli test_default_shards test_cluster_shards
                test_listen_exposure test_startup_errors test_lease_blocks test_lease_growth test_fail_closed test_s1 test_baseline_retry test_sync_readiness
                test_baseline_move test_xnode_proc test_baseline_ha test_ready_order test_ckpt_failover test_paxos_ballots

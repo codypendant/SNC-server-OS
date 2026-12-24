@@ -1860,6 +1860,7 @@ int main(int argc, char** argv) {
       return false;
     }
     max_not_ready = ready_base = v;
+    eng.set_alone(eng.term());
     return true;
   };
 
@@ -2005,6 +2006,7 @@ int main(int argc, char** argv) {
           // may hold READY, so a seed or a regression must record NOT READY
           // again first.
           not_ready_on_record.store(false);
+          eng.clear_alone();
           if (ask_witness("READY" + tail + " after=" + std::to_string(ready_base), reply) &&
               reply.rfind("OK v=", 0) == 0 && std::strtoull(reply.c_str() + 5, nullptr, 10) > ready_base) {
             owe_synced = false;
