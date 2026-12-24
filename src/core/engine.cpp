@@ -1356,8 +1356,8 @@ void Engine::recover() {
       run_on_all_([&](u16 s) {
         for (const auto& p : m->parts) {
           if (p.stream != s) continue;
-          images[s] = scan_part(dir, m->seq, s, uuid_, own(s));
-          if (images[s] != p.objects) storage_fatal("checkpoint part object count mismatch");
+          if (!scan_part(dir, m->seq, p, uuid_, own(s))) storage_fatal("checkpoint part differs from its manifest");
+          images[s] = p.objects;
         }
       });
     }
@@ -1420,9 +1420,8 @@ void Engine::recover() {
     auto t1 = std::chrono::steady_clock::now();
     if (m) {
       for (const auto& p : m->parts) {
-        u64 got = scan_part(dir, m->seq, p.stream, uuid_, route);
-        if (got != p.objects) storage_fatal("checkpoint part object count mismatch");
-        recovery_.images_loaded += got;
+        if (!scan_part(dir, m->seq, p, uuid_, route)) storage_fatal("checkpoint part differs from its manifest");
+        recovery_.images_loaded += p.objects;
       }
     }
     barrier();

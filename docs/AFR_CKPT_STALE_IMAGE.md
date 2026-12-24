@@ -214,3 +214,12 @@ C++ (build `snc_core` first as in the README; the experiment is not part of the 
 
 Rust: `cp experiments/ckpt_stale_image/rust_check.rs rust/examples/ && (cd rust && cargo run -q --release --example
 rust_check)`, then remove the copy.
+
+## 9. Fix, step 1 (no format change)
+
+Built: F-1 items 3 (size) and 4 (seq), which need no format change. `read_manifest(dir, seq)` returns nothing when
+the manifest's own `seq` is not the one asked for, so all four reads (`engine.cpp` remap and start, `seed.cpp`,
+`lease_high_water`) refuse case 11. `scan_part` refuses a part whose body is not the manifest's `bytes` long or whose
+record count is not its `objects`. `tests/test_ckpt_stale.cpp` covers both; each fails with its check removed. With
+`repro.cpp` on this head, case 11 now refuses; cases 1, 2, 5 and 9 still start (same size, same count). They need the
+digest (items 1 and 2), a manifest format change that waits for cody's decision.

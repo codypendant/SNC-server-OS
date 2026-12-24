@@ -872,6 +872,7 @@ std::optional<Manifest> read_manifest(const std::string& d, u64 seq) {
   }
   Manifest m;
   m.seq = in.get<u64>();
+  if (m.seq != seq) return std::nullopt;
   in.bytes(m.space_uuid.data(), 16);
   m.n_shards = in.get<u16>();
   m.slots.epoch = in.get<u32>();
@@ -1084,7 +1085,8 @@ bool read_stream_range(const std::string& d, u16 stream, u64 from_lsn, u64 to_ls
   return next >= to_lsn;
 }
 
-u64 scan_part(const std::string& d, u64 seq, u16 stream, const Uuid& uuid, const RecordFn& fn) {
+bool scan_part(const std::string& d, u64 seq, const Manifest::Part& p, const Uuid& uuid, const RecordFn& fn) {
+  const u16 stream = p.stream;
   std::string path = part_path(d, seq, stream);
   std::vector<u8> buf;
   if (!read_file(path, buf)) storage_fatal("missing checkpoint part: " + path);
@@ -1094,6 +1096,7 @@ u64 scan_part(const std::string& d, u64 seq, u16 stream, const Uuid& uuid, const
   if (!header_ok(h, kCkptMagic, stream, uuid) || h.seq != seq) {
     storage_fatal("bad checkpoint part header: " + path);
   }
+  if (buf.size() - kBlock != p.bytes) return false;
   u64 n = 0;
   std::size_t off = kBlock;
   while (off < buf.size()) {
@@ -1106,7 +1109,7 @@ u64 scan_part(const std::string& d, u64 seq, u16 stream, const Uuid& uuid, const
     ++n;
     off += len;
   }
-  return n;
+  return n == p.objects;
 }
 
 // ---- WAL writer -------------------------------------------------------------------
@@ -1516,12 +1519,12 @@ u64 lease_high_water(const std::string& dir, const Superblock& sb) {
   };
   if (sb.active_ckpt != 0) {
     const std::optional<Manifest> m = read_manifest(dir, sb.active_ckpt);
-    if (!m || m->seq != sb.active_ckpt || m->space_uuid != u) {
+    if (!m || m->space_uuid != u) {
       throw std::runtime_error("superblock names a checkpoint with no valid manifest in " + dir);
     }
     for (const auto& p : m->parts) {
-      if (scan_part(dir, m->seq, p.stream, u, seen) != p.objects) {
-        throw std::runtime_error("checkpoint part object count mismatch in " + dir);
+      if (!scan_part(dir, m->seq, p, u, seen)) {
+        throw std::runtime_error("checkpoint part differs from its manifest in " + dir);
       }
     }
   }
