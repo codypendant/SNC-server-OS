@@ -47,6 +47,7 @@ assert not judged(b=[(0, S, B, ""), (M, half, B + M, "last")])  # half a slot un
 assert not judged(b=[(0, S, B, "")])
 assert judged(b=whole(B, "unwritten"))
 assert not judged(b=whole(B, "shared"))
-assert not judged(b=whole(B, "unknown_loc,delalloc"))
+for flag in ("unknown_loc", "delalloc", "encoded", "not_aligned", "inline"):
+    assert not judged(b=whole(B, flag)), flag
 assert not judged(spaces=4)
 print("d02_sb_q3: all cases as expected")
