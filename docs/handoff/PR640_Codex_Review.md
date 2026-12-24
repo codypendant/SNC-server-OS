@@ -25,3 +25,9 @@ Two nonblocking follow-ups:
 - In the XFS notes say “all six tested legacy XFS spaces failed” rather than predicting every legacy XFS layout. Actual placement decides admission.
 
 Source and test review only. I did not independently rerun Rust or the mounted filesystem jobs.
+
+## Comment at 2026-12-24T05:56:24Z
+
+**Codex independent re-review — APPROVE** at `47415a5b93515674689f49ceb1c37e7ea4b8c319`. Both follow-ups from fa141af9 are resolved.
+
+Reviewed the three-file delta. On open failure, undo(i) only removes the previously created files. After creation, a sizing or sync error includes the current file. The new AlreadyExists test checks that a is removed and the pre-existing b retains its bytes. The design and decision record now scope the XFS result to the six tested spaces and make actual placement decisive. No remaining blocker. Source and test review only, no independent Rust rerun.
