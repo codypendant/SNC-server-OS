@@ -102,14 +102,14 @@ pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
         wal::sync_dir(parent)?;
     }
     let mut sb = Superblock { generation: 0, uuid: space::random_uuid()?, next_lease: 1, active_ckpt: 0 };
-    space::create_files(dir)?;
-    if let Err(e) = space::require_placement(dir, allow_unchecked) {
-        // The directory was empty: leave it so, and a retry meets the same check.
+    let created = space::create_files(dir).map_err(OpenError::Io);
+    if let Err(e) = created.and_then(|_| space::require_placement(dir, allow_unchecked).map_err(OpenError::Placement)) {
+        // The directory was empty: leave it so (no copy was written), and a retry starts over.
         for entry in fs::read_dir(dir)? {
             let p = entry?.path();
             if p.is_dir() { fs::remove_dir_all(p)? } else { fs::remove_file(p)? }
         }
-        return Err(OpenError::Placement(e));
+        return Err(e);
     }
     space::write(dir, &mut sb)?;
     space::write(dir, &mut sb)?; // all four slots hold a copy from init on
