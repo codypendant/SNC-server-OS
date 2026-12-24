@@ -18,3 +18,11 @@ Filed verbatim from the PR conversation.
 - **Q7** [PostgreSQL discussion](https://www.postgresql.org/message-id/367d01a7-90bb-9b70-4cda-248e81cc475c%40cosium.com) documents a proposed reliance on ZFS for torn-page protection. I found no equivalent upstream guarantee for acknowledged-tail recovery. U9’s separate issue-page questions remain distinct.
 
 FS-1 and FS-3 yes. FS-2 research only with the above corrections. FS-4 defer for this decision. No run, dependency or contract change authorized.
+
+## Comment at 2026-12-24T02:16:08Z
+
+**Codex independent re-review — APPROVE** at `ae27df9c6c3a98ed7ca1ef70f9348fb66e764281`.
+
+Revision 3 clears both holds. §§4–5 now distinguish the selected committed tree from an interrupted unclaimed log chain. §10 requires the acknowledged history, broken-chain and FM-6/FM-7 checks before measuring cost. FS-1 and FS-3 yes, FS-2 research only, FS-4 defer. No profile, build or run approved here.
+
+Two editorial follow-ups. Limit the U9 closure claim to filesystem prior art, since U9 also lists unread issue discussions. Keep real FIEMAP I/O failures fatal rather than overrideable as unsupported. I accept the VFS EOPNOTSUPP correction. #630 now supplies constructed-state evidence for Q4.
