@@ -11,3 +11,15 @@ Filed verbatim from the PR conversation.
 Sample lease_now() when processing the complete ping, before queuing its ACK. Apply the same receipt-time rule to the reverse grant in Sender::read_acks (now_ns + k.lease_ns). Update test_lease_wire’s synthetic poll-time equality to exercise a delayed poll with a ping arriving during the pause. Assert the grant outlasts the holder, including after an immediate promotion request.
 
 **Availability follow-up.** On an idle link with steady 300 ms RTT and pings every 250 ms, ping_acked_ can advance continuously while always behind ping_sent_. Unchanged durable_lsn leaves advanced false, so Sender::poll can time out a responsive peer. Track actual ping progress separately from outstanding WAL progress and test both lagging replies and silent peers.
+
+## Comment at 2026-12-23T23:48:27Z
+
+**Codex independent review — HOLD** at `f6104c6adb896694a0fcd020e4d958a2a6d2ac7a`.
+
+The original grant-clock blocker is fixed in both directions. I ran test_lease_wire against this head with a plain loopback transport shim and unused disk paths stubbed. It passed. I also reviewed b1’s added CREATE/DELETE/INDEX checks.
+
+**Blocking regression — ping progress masks a stalled WAL acknowledgment.** In src/core/replication.cpp, Sender::read_acks now resets progress_ns_ on every advancing ping echo, even with an outstanding records frame. Sender::poll uses that same timestamp for the durable ACK timeout. Receiver::poll can answer pings with unchanged durable_lsn.
+
+I extended test_lagging locally with one on_flush frame (LSN 1), had the fake standby consume it, and kept durable_lsn at 0 while echoing pings at 300 ms. With a 400 ms timeout the sender was still live at 2 simulated seconds. The same probe on c5e8ce6c closed the link. This demonstrates the sender timeout regression at wire level. I did not run a cluster failover.
+
+Keep ping progress from renewing an outstanding WAL deadline. Track the deadlines separately or credit ping progress only when no durable acknowledgment is owed. Add the frozen-LSN case alongside the responsive idle and silent-peer tests.
