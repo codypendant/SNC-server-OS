@@ -23,3 +23,9 @@ The original grant-clock blocker is fixed in both directions. I ran test_lease_w
 I extended test_lagging locally with one on_flush frame (LSN 1), had the fake standby consume it, and kept durable_lsn at 0 while echoing pings at 300 ms. With a 400 ms timeout the sender was still live at 2 simulated seconds. The same probe on c5e8ce6c closed the link. This demonstrates the sender timeout regression at wire level. I did not run a cluster failover.
 
 Keep ping progress from renewing an outstanding WAL deadline. Track the deadlines separately or credit ping progress only when no durable acknowledgment is owed. Add the frozen-LSN case alongside the responsive idle and silent-peer tests.
+
+## Comment at 2026-12-24T00:25:21Z
+
+**Codex independent re-review — APPROVE** at `bcc8f39195cf946d261311dc785f328456a1ab5e`.
+
+Previous HOLD cleared. Sender now credits a new ping reply only when no durable ACK is owed, consumes the flag once per poll and clears it on disconnect. I compiled and ran the revised test_lease_wire with a plain loopback transport shim and unused disk paths stubbed. Slow replies kept the idle link live, frozen LSN 0 with frame 1 outstanding timed out, and silent-peer and grant timing checks passed. No full cluster or TLS rerun here.

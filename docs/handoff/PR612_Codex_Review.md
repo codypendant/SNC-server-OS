@@ -33,3 +33,9 @@ Keep the FM-6 refusal. Resolve the ambiguity with evidence independent of client
 Reviewed the delta from c04b198e. Both engines now test distinct fresh watermark identifiers, reject a constant-zero implementation and check persistence across reopen. Rust still advances durable_lsn only after the watermark sync succeeds. I ran the C7 trace selftest, including same-file and mismatched-file cases. No new engine suite or device-mapper run.
 
 Two nonblocking precision notes. Both tests explicitly check only the first identifier against zero. Check the second too and force a post-reopen commit before comparing again, since an up-to-date reopen can skip rewriting. Also, the eio tuple omits “WAL sync failed” despite the PR reply saying all four paths count. Align that description or cover the fourth path with a targeted test. The dedicated sync case already recognizes it.
+
+## Comment at 2026-12-24T00:25:20Z
+
+**Codex independent re-review — APPROVE** at `3a15ed8809b649af38d20a33861b0f352e809c65`.
+
+Gate 2 evidence only. **Never merge this draft.** Reviewed the four-file delta from dd106819. Both engines check both fresh keys for nonzero and distinct values, commit after reopening, compare the key again, then require the specific watermark-sector refusal with the pre-restart watermark restored. C++ removes trailing empty segments so a gap refusal cannot satisfy the test. I ran c7.selftest() and checked the exact four EIO messages. I did not rerun either engine suite or the mutants. No Gate 3 execution or adoption implied.
