@@ -81,8 +81,29 @@ std::optional<Superblock> read_superblock(const std::string& data_dir, bool* bot
 // Tests only: the next read of `path` fails with `err`.
 void debug_fail_superblock_read_once(const std::string& path, int err);
 // Init and seed, before the first copy, even when both files already have
-// full size (a retry): both files sized and synced, then the directory.
-void init_superblock_files(const std::string& data_dir);
+// full size (a retry): both files allocated and synced, then the directory,
+// then require_sb_placement, so a refused placement leaves no valid slot.
+void init_superblock_files(const std::string& data_dir, bool allow_unchecked);
+
+// Device placement of the four slots (docs/AFR_D02_SB_PLACEMENT_DESIGN.md):
+// each slot one contiguous device range, and the two copies of each
+// generation (file a and b at the same offset) at least kSbSpacing apart.
+enum class SbPlacement : u8 { PASS, NO_DEVICE, UNCHECKED, FAIL };
+struct SbExtent {
+  u64 logical, physical, length;
+  u32 flags;
+};
+struct SbPlacementReport {
+  SbPlacement result = SbPlacement::UNCHECKED;
+  u64 at[2][2] = {};  // [file][slot]: device byte offset, when known
+  std::string detail;
+};
+SbPlacementReport judge_sb_placement(const std::vector<SbExtent> (&files)[2]);
+SbPlacementReport check_sb_placement(const std::string& data_dir);
+// Prints the result; throws on FAIL, and on UNCHECKED unless allowed.
+void require_sb_placement(const std::string& data_dir, bool allow_unchecked);
+// Tests only: extents come from `f` (file 0 = a, 1 = b; false = no map) instead of FIEMAP; nullptr restores.
+void debug_sb_extents(std::function<bool(int, std::vector<SbExtent>&)> f);
 // Writes `sb` to slot generation mod 2 of both files, each synced: never the
 // slots holding generation - 1 (spec C6). A missing or short file is created first.
 void write_superblock(const std::string& data_dir, const Superblock& sb);

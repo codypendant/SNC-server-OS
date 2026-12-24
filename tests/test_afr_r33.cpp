@@ -1890,6 +1890,153 @@ void t38_seed_order() {
   std::printf("T38: a seed syncs each checkpoint file, then its directory and ckpt/, history and lease_authority, the data directory, both superblock files and the directory, before the first copy\n");
 }
 
+// T40: superblock slot placement (docs/AFR_D02_SB_PLACEMENT_DESIGN.md).
+// The two copies of a generation (a and b at one offset) must be at least
+// kSbSpacing apart on the device and each slot one contiguous range; init
+// checks before the first copy, every start before recovery writes.
+std::vector<SbExtent> whole(u64 dev, u32 flags = 0) { return {{0, dev, kSbFileBytes, flags | 1u}}; }
+
+SbPlacement judged(std::vector<SbExtent> a, std::vector<SbExtent> b) {
+  const std::vector<SbExtent> files[2] = {std::move(a), std::move(b)};
+  return judge_sb_placement(files).result;
+}
+
+// Both files map to the given extents until reset.
+void force_map(std::vector<SbExtent> a, std::vector<SbExtent> b) {
+  debug_sb_extents([a, b](int f, std::vector<SbExtent>& out) {
+    out = f ? b : a;
+    return true;
+  });
+}
+
+std::string start_error(const Engine::Config& c) {
+  try {
+    Engine eng(c);
+    eng.start();
+    eng.stop();
+  } catch (const std::runtime_error& e) {
+    return e.what();
+  }
+  return "";
+}
+
+void t40_superblock_placement() {
+  const u64 M = kSbSpacing, base = 1ull << 30;
+  // Judged on extent maps.
+  CHECK(judged(whole(base), whole(base + 2 * M)) == SbPlacement::PASS);
+  CHECK(judged(whole(base), whole(base + M)) == SbPlacement::PASS);
+  CHECK(judged(whole(base), whole(base + M - 1)) == SbPlacement::FAIL);
+  CHECK(judged(whole(base + M - 1), whole(base)) == SbPlacement::FAIL);
+  // The R640 shape: a slot 1 and b slot 0 only M - 16 KiB apart, each generation's pair 8 MiB apart.
+  CHECK(judged({{0, base, kSbSlot, 0}, {M, base + M, kSbSlot, 1}},
+               {{0, base + (8ull << 20), kSbSlot, 0}, {M, base + (8ull << 20) + M, kSbSlot, 1}}) == SbPlacement::PASS);
+  // Slot 1 of b moved next to slot 1 of a: that generation's pair too close, the other pair fine.
+  CHECK(judged({{0, base, kSbSlot, 0}, {M, base + M, kSbSlot, 1}},
+               {{0, base + 4 * M, kSbSlot, 0}, {M, base + M + kSbSlot, kSbSlot, 1}}) == SbPlacement::FAIL);
+  // A slot over two extents: fine when they meet on the device, refused when split.
+  const u64 half = kSbSlot / 2;
+  CHECK(judged({{0, base, half, 0}, {half, base + half, kSbFileBytes - half, 1}}, whole(base + 4 * M)) ==
+        SbPlacement::PASS);
+  CHECK(judged({{0, base, half, 0}, {half, base + 2 * half + kBlock, kSbFileBytes - half, 1}}, whole(base + 4 * M)) ==
+        SbPlacement::FAIL);
+  // Unmapped slots (a sparse file) never pass.
+  CHECK(judged({{0, base, kSbSlot, 1}}, whole(base + 4 * M)) == SbPlacement::FAIL);
+  CHECK(judged({{0, base, kSbSlot - 1, 0}, {M, base + M, kSbSlot, 1}}, whole(base + 4 * M)) == SbPlacement::FAIL);
+  // Unwritten (fallocated) extents count; unknown, delalloc, encoded, unaligned, inline and shared do not.
+  CHECK(judged(whole(base, 0x800), whole(base + 2 * M, 0x800)) == SbPlacement::PASS);
+  for (u32 flag : {0x2u, 0x4u, 0x8u, 0x100u, 0x200u, 0x2000u}) {
+    CHECK(judged(whole(base), whole(base + 2 * M, flag)) == SbPlacement::FAIL);
+  }
+
+  // A real init where the file system has a device: both files fully
+  // allocated, the check passes, and writing the copies (unwritten to
+  // written) moves no slot (B11).
+  {
+    const std::string dir = fresh_dir("t40-real");
+    const SbPlacementReport fresh = [&] {
+      init_superblock_files(dir, true);
+      return check_sb_placement(dir);
+    }();
+    if (fresh.result == SbPlacement::PASS) {
+      Superblock sb = new_superblock(random_uuid());
+      write_superblock(dir, sb);
+      ++sb.generation;
+      write_superblock(dir, sb);
+      const SbPlacementReport written = check_sb_placement(dir);
+      CHECK(written.result == SbPlacement::PASS);
+      CHECK(std::memcmp(fresh.at, written.at, sizeof(fresh.at)) == 0);
+      std::printf("T40: init on this file system: PASS, slots unmoved by the first writes\n");
+    } else {
+      std::printf("T40: init on this file system: %s (no ext4 or XFS here)\n", fresh.detail.c_str());
+    }
+    rm_rf(dir);
+  }
+
+  const std::vector<SbExtent> near_a = whole(base), near_b = whole(base + M - kBlock);
+  // A refused init writes no copy, and its retry refuses again.
+  {
+    const std::string dir = fresh_dir("t40-init");
+    force_map(near_a, near_b);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+      const std::string err = start_error(config(dir, true));
+      CHECK(err.find("superblock placement check failed") != std::string::npos);
+      CHECK(err.find("does not start until the space is re-seeded or re-initialized") != std::string::npos);
+      CHECK(!read_superblock(dir));
+    }
+    debug_sb_extents(nullptr);
+    rm_rf(dir);
+  }
+  // A space whose placement fails later (or an existing space, D-P4) is
+  // refused at start before recovery writes anything: superblock bytes and
+  // the WAL stay as they were.
+  {
+    const std::string dir = fresh_dir("t40-start");
+    {
+      Engine eng(config(dir, true));
+      eng.start();
+      make_accounts(eng, 3);
+      eng.stop();
+    }
+    // One copy of the newest generation lost, so rule 4 would rewrite it.
+    {
+      const u64 g = read_superblock(dir)->generation;
+      std::vector<u8> damaged = file_bytes(dir + "/superblock.b");
+      std::fill(damaged.begin() + (g % 2) * kSbSpacing, damaged.begin() + (g % 2) * kSbSpacing + kSbSlot, 0);
+      put_file(dir + "/superblock.b", damaged);
+    }
+    const std::vector<u8> a = file_bytes(dir + "/superblock.a"), b = file_bytes(dir + "/superblock.b");
+    const std::vector<u64> segs = list_segments(dir, 0);
+    const std::vector<u8> seg = file_bytes(segment_path(dir, 0, segs.back()));
+    force_map(near_a, near_b);
+    const std::string err = start_error(config(dir, false));
+    CHECK(err.find("superblock placement check failed") != std::string::npos);
+    CHECK(file_bytes(dir + "/superblock.a") == a);
+    CHECK(file_bytes(dir + "/superblock.b") == b);
+    CHECK(list_segments(dir, 0) == segs);
+    CHECK(file_bytes(segment_path(dir, 0, segs.back())) == seg);
+    force_map(whole(base), whole(base + 2 * M));
+    CHECK(start_error(config(dir, false)).empty());
+    // Placement that cannot be read: refused unless the operator accepts it.
+    debug_sb_extents([](int, std::vector<SbExtent>&) { return false; });
+    CHECK(start_error(config(dir, false)).find("--sb-placement unchecked") != std::string::npos);
+    Engine::Config c = config(dir, false);
+    c.sb_placement_unchecked = true;
+    CHECK(start_error(c).empty());
+    debug_sb_extents(nullptr);
+    rm_rf(dir);
+  }
+  // tmpfs has no device: the check says so and the start goes on.
+  if (::access("/dev/shm", W_OK) == 0) {
+    std::string d = "/dev/shm/snc-r33-t40-XXXXXX";
+    CHECK(::mkdtemp(d.data()) != nullptr);
+    init_superblock_files(d, false);
+    const SbPlacementReport r = check_sb_placement(d);
+    if (r.result == SbPlacement::NO_DEVICE) std::printf("T40: tmpfs: no device-placement evidence, start allowed\n");
+    rm_rf(d);
+  }
+  std::printf("T40: placement judged per generation pair; init refuses before the first copy, every start before recovery writes; unchecked only with the flag\n");
+}
+
 int main() {
   register_type();
   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
@@ -1932,6 +2079,7 @@ int main() {
   t36_refusals_and_init();
   t37_runtime_write_refuses_damaged_file();
   t38_seed_order();
+  t40_superblock_placement();
   std::printf("test_afr_r33: OK\n");
   return 0;
 }

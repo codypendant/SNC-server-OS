@@ -57,7 +57,7 @@ int write_dir(const std::string& dir) {
   const Uuid uuid = random_uuid();
   make_dirs(dir);
   Superblock sb = new_superblock(uuid);
-  init_superblock_files(dir);
+  init_superblock_files(dir, true);
   write_superblock(dir, sb);
   ++sb.generation;
   write_superblock(dir, sb);

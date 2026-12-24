@@ -1068,6 +1068,7 @@ void Engine::recover() {
   // 1. Superblock. A new standby may first fetch a seed from its primary.
   bool both = false;
   std::optional<Superblock> sb = read_superblock(dir, &both);
+  if (sb) require_sb_placement(dir, cfg_.sb_placement_unchecked);
   bool seeded = false;
   if (!sb && !cfg_.seed_from.empty()) {
     bool has_data = !list_streams(dir).empty() || ::access((dir + "/ckpt").c_str(), F_OK) == 0;
@@ -1300,7 +1301,7 @@ void Engine::recover() {
     enter_standby();  // nothing here to demote
     Superblock first = sb_;  // AD-2a: both copies from the first start
     --first.generation;
-    init_superblock_files(dir);
+    init_superblock_files(dir, cfg_.sb_placement_unchecked);
     write_superblock(dir, first);
   } else {
     restore_superblock_copies(dir);
