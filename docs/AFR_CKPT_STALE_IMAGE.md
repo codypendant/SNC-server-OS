@@ -4,6 +4,11 @@ Status: **evidence and a proposed fix design, docs and an experiment only.** No 
 fix in section 6 is a design note for review; nothing here is authorized to build. Base: `main` at `e6847c65`.
 Labels: FACT-RUN (run here), FACT-CODE (read in code), EXT (outside source, cited), INF (inference).
 
+Revision 2 (Codex HOLD at `890ac039`, comment 8017308679): sections 3 and 4 separate the demonstrated recovery
+defect from conditional reachability (case 9 a two-part stress case, case 2 not a device write boundary, no claim
+that matching layouts are common); section 6 digests the body bytes, states the digest as a part-level check,
+covers the seq check at both manifest reads and a retried checkpoint reusing its seq. No result changed.
+
 Question (Codex, Q4 on PR #628, comment 8016242920): can an older, valid checkpoint IMAGE left in place under the
 current part header (a lost or misdirected write of the newer image) pass recovery, and if so does recovery serve
 older state or lose acknowledged writes? Checked in both engines.
@@ -25,14 +30,14 @@ history. Three runs, identical output (`experiments/ckpt_stale_image/output_cxx.
 | Case | Disk state built | C++ outcome |
 |---|---|---|
 | 1 | B's part = B's header block + A's whole body (X deposited +5 between A and B) | **silent wrong state**: X = 1000, acknowledged 1005 |
-| 2 | only X's IMAGE record in B's part replaced by A's (one record stale, same length) | **silent wrong state**: X = 1000, acknowledged 1005 |
+| 2 | only X's IMAGE record in B's part replaced by A's (one record stale, same length; a recovery check, not a one-fault shape, section 3) | **silent wrong state**: X = 1000, acknowledged 1005 |
 | 3 | A's whole part, its own header (seq A), in place of B's part | refuses: `bad checkpoint part header` |
 | 4 | as 1, but X changed again after B began (+7, in the WAL above B's start LSN) | recovers correctly: X = 1012 (the WAL record's newer version wins) |
 | 5 | Z emptied and deleted, W created between A and B (same count); B's header + A's body | **silent wrong state**: Z back with 1000 (deleted), W absent (acknowledged create lost) |
 | 6 | Z deleted between A and B, no create (A has one object more); B's header + A's body | refuses: `checkpoint part object count mismatch` |
 | 7 | B's body zeroed (a lost write to a new file reading as zeros) | refuses: `corrupt checkpoint part` |
 | 8 | B's part cut after its first record | refuses: `checkpoint part object count mismatch` |
-| 9 | two shards; each of B's parts gets A's body of its own stream | **silent wrong state**: X = 1000 (acked 1005), Y = 1000 (acked 1009) |
+| 9 | two shards; each of B's parts gets A's body of its own stream (two-part stress case, not one fault) | **silent wrong state**: X = 1000 (acked 1005), Y = 1000 (acked 1009) |
 | 10 | two shards; B's part bodies swapped between streams, each under its own header | refuses: `record in the wrong shard's stream` |
 | 11 | A's parts and manifest restored beside B's, A's manifest also under B's name | starts from checkpoint **2 (A)** while the superblock names 3 (B); correct here only because A's WAL was still on disk (section 2, item 5) |
 
@@ -75,35 +80,54 @@ before the superblock (`engine.cpp:1742-1826`). A crash before the superblock sw
 
 What can produce it, each a fault the durability contract keeps in scope (`AFR_001_DURABILITY_CONTRACT.md` 1):
 
-- **FM-3, one lost write**, to a block of B's part, where the device keeps what was on that LBA before. That is an
-  older valid image only if the file system gave B's part blocks freed from an older part (A's own blocks are still
-  live while B is written; A-1's were freed when A committed) and the layout matches at that offset. Layout matches
-  when the object set, order and sizes are unchanged between those checkpoints: fixed-size types (Account is 200
-  bytes) and a stable object set make that the common case, not the exception (INF; the map walk order and the
-  allocator's block choice were not measured).
-- **FM-6, one misdirected write**: B's block lands elsewhere and B's intended LBA keeps its old content; same
+- **FM-3, one lost write**, to B's part, where the device keeps what was on those LBAs before. That is an older
+  valid image only if the file system gave B's part blocks freed from an older part (A's own blocks are still live
+  while B is written; A-1's were freed when A committed, and an unpublished attempt's when a retry truncated it,
+  section 6) and the older records line up exactly at those offsets.
+- **FM-6, one misdirected write**: B's write lands elsewhere and B's intended LBAs keep their old content; same
   condition.
 - **FM-15** (out of scope): a tool or operator copying an older part's body. Listed because case 1 is what it looks
   like.
 
-A single lost 4 KiB block inside a part whose records do not line up with the older layout fails a record CRC and
-refuses (case 7's mechanism). The silent outcome needs the whole affected range to hold matching older records.
-Whether ext4 or XFS ever hand a new file the blocks an older part freed, at the same offsets, was **not measured**;
-a dm-log-writes or dm-flakey run on the hosted durability workflow could (section 7).
+Which constructed cases map to one fault (corrected after Codex's review at `890ac039`):
+
+- **Cases 1 and 5: one aligned stale body block.** The whole body is one 4 KiB block at offset 4096 (512 and 768
+  bytes; Account records are 256 bytes each), under the current header block. That is the clean one-fault shape: one
+  block holding matching older records, the header current. In these small parts the header and the body go out in
+  the same `pwrite` (the first chunk, `shard.cpp:2509-2511`, up to 1 MiB), so keeping the header while losing the body
+  block needs the device to lose part of one request; for a part larger than one chunk, every later 1 MiB chunk is
+  its own write request, and losing one whole chunk write is FM-3 as the contract defines it (INF).
+- **Case 2: a record spliced inside a block.** It shows that recovery accepts a single stale record. It does not show
+  a device write boundary at a record: a lost or misdirected block would replace every record in it, so the one-fault
+  form of case 2 is case 1's shape.
+- **Case 9: two-part stress case.** It replaces the bodies of two separate shard files. No single device request
+  spans both, so it is not a one-fault case; it shows that each part is judged on its own.
+- **Case 11** needs an older checkpoint's files to survive under their names, which is a different fault (lost
+  unlinks plus a stale manifest) and is listed for the seq check only.
+
+How often an older part's freed blocks are reused for a newer part at the same offsets, and how often layouts match,
+was **not measured**: map walk order (`map_.for_each`), object set changes and the allocator's block choice all
+decide
+it. A single stale block whose records do not line up with the current layout fails a record CRC and refuses (case
+7's mechanism). A dm-log-writes or dm-flakey run on the hosted durability workflow could measure reachability
+(section 7).
 
 Seeding copies the checkpoint's files as they are (`seed.cpp:180-186`), so a stale part on a primary would be copied
 to a seeded standby and recovered there too (FACT-CODE for the copy; INF for the effect).
 
 ## 4. Classification
 
-The contract requires FM-3 and FM-6 to be detected and refused, never silent (G-14(a), contract 1). Cases 1, 2, 5
-and 9 are silent wrong state reachable from one in-scope media fault under the conditions of section 3, so this is a
-**DEFECT** against G-14 (proposed). It is not covered by D-02 (WAL end of log) or O-FLOOR (publish, floor and reclaim
+Two separate claims. **Demonstrated (FACT-RUN):** recovery accepts a stale but valid part body under the current
+header and serves wrong state with no error (cases 1, 2, 5, 9). **Conditional (INF):** that one in-scope media fault
+(FM-3 or FM-6) can produce the case 1 / case 5 shape, if an older part's freed blocks are reused at matching offsets
+(section 3); not measured. The contract requires FM-3 and FM-6 to be detected and refused, never silent (G-14(a),
+contract 1), and recovery has no check that would refuse this shape, so this is a **DEFECT** against G-14
+(proposed). It is not covered by D-02 (WAL end of log) or O-FLOOR (publish, floor and reclaim
 ordering): both assume the checkpoint content is what was written. Registered as **AFR-R-53** in
 `docs/SNC_GUARANTEES.md` section 13.
 
-Severity proposed: **silent loss of acknowledged writes, medium**. The trigger is one media fault plus a layout
-coincidence (section 3), as with AFR-R-48 and AFR-R-50, which are also rated medium. The effect includes resurrected
+Severity proposed: **silent loss of acknowledged writes, medium**. The trigger is one media fault plus block reuse at
+matching offsets (section 3, not measured), as with AFR-R-48 and AFR-R-50, which are also rated medium. The effect includes resurrected
 deletes and lost creates (case 5), not only older balances.
 
 ## 5. How other systems bind file contents to the record that names them (EXT, own words)
@@ -125,36 +149,47 @@ manifest, named by the superblock); it lacks the digest.
 
 ## 6. Smallest fix (design note, NOT authorized to build)
 
-**F-1 (recommended): a content digest per part in the manifest, checked on load.**
+**F-1 (recommended): a content digest per part in the manifest, checked on load.** Revised after Codex's review at
+`890ac039`: a streaming digest over the actual ordered body bytes, not a chain of record CRCs.
 
-1. While a shard writes its part, it keeps a running CRC32C over the IMAGE records' own CRC fields in write order
-   (4 bytes per record; each record's CRC already covers that record's bytes, `wal_format.cpp:45-46`). The shard
-   computes these CRCs already, so the added cost is one CRC32C step per record, not a second pass over the data (INF;
-   not measured).
+1. While a shard builds each chunk of its part (`shard.cpp:2804-2830`), it feeds the chunk's body bytes, in file
+   order, to a running digest before the chunk is submitted. The bytes are already in memory there; no second pass
+   over the file.
 2. `CheckpointResult` returns it; `Manifest::Part` gains `digest` beside `objects` and `bytes`.
-3. `scan_part` recomputes it while reading and refuses (`storage_fatal`, as today's count mismatch) if the digest,
-   the object count or **`bytes`** (file size = 4096 + `bytes`) differs.
-4. At start, refuse a manifest whose `seq` is not the superblock's `active_ckpt` (closes case 11's mix-up for free).
+3. `scan_part` already reads the whole part into memory (`storage.cpp:946`); it digests the body in the same loop
+   and refuses (`storage_fatal`, as today's count mismatch) if the digest, the object count or **`bytes`** (file size
+   = 4096 + `bytes`) differs. No second file read.
+4. Refuse a manifest whose `seq` is not the superblock's `active_ckpt` before using it, at both reads: the main one
+   (`engine.cpp:1214`) and the early cluster remap read (`engine.cpp:1044`). This closes case 11's mix-up.
 
-What it closes: cases 1, 2, 5 and 9 refuse. A stale record changes the chain unless it is byte-identical to the new
-one, which is harmless. A different record with a colliding CRC32C is the same 2^-32 per-record bound the record CRC
-already accepts (INF). Seeding needs no change: the standby receives the manifest with the digest and its recovery
-checks the parts it received.
+What it closes: cases 1, 2, 5 and 9 refuse, because each part's body differs from the bytes the manifest digested.
+What the digest is: **one part-level check**, not independent evidence per record. With a 32-bit digest (CRC32C) a
+changed body passes with probability about 2^-32 per part; a 64-bit digest (the build already links xxHash) makes that
+2^-64. The width is part of the format choice, which stays with cody. Seeding needs no change: the standby receives the
+manifest with the digest and its recovery checks the parts it received.
 
-What it changes: the manifest layout (one u32 per part), so a format bump. The manifest carries the shared
+**A seq is not unique across attempts.** A checkpoint interrupted before its superblock switch leaves `ckpt/<N>/`
+unpublished, and the next attempt uses the same `N` again (`seq = active_ckpt + 1`, `engine.cpp:1734`), truncating
+and rewriting the same part paths. A lost write in the retry can therefore leave the earlier attempt's records under
+a header that is valid for `N`, so neither the header nor a per-record seq (F-2) would catch it. The retry's manifest
+digest does: the manifest is written after every part of the retry, from the bytes the retry wrote. If a lost rename
+left the earlier attempt's manifest in place instead, its digests do not match the retry's parts, which also refuses.
+A stale manifest together with stale parts from the same earlier attempt is two faults, out of budget (INF).
+
+What it changes: the manifest layout (one digest per part), so a format bump. The manifest carries the shared
 `kFormatVersion` (`storage.cpp:683`), already 2 on main since D02-1; F-1 would need 3, or a manifest-only version,
-with the same no-carry-forward rule D02-1 used for v1 directories (`AFR_D02_END_OF_LOG_DESIGN.md` 5.2). A format
-change needs cody's explicit yes (project rule).
+with the same no-carry-forward rule D02-1 used for v1 directories (`AFR_D02_END_OF_LOG_DESIGN.md` 5.2). Format and
+digest choice need cody's explicit yes (project rule).
 
 Alternatives considered and not recommended:
 
-- **F-2, checkpoint seq or nonce in every IMAGE record.** Catches cross-checkpoint staleness by itself, but changes
-  the record format shared with the WAL, costs 8 bytes per object, and still needs the count check for dropped
-  records. Larger for the same coverage.
+- **F-1b, a CRC32C chain of the records' own CRCs** (rev 1's proposal). Cheaper by a little, but it trusts each
+  record's CRC as its content digest, so its coverage is weaker than digesting the bytes, and it has no advantage once
+  the digest runs in the existing write and read loops.
+- **F-2, checkpoint seq or nonce in every IMAGE record.** Changes the record format shared with the WAL, costs 8 bytes
+  per object, still needs the count check for dropped records, and with a seq it misses the same-seq retry above.
 - **F-3, a digest trailer in the part file.** The trailer is written last and can itself be lost or stale; binding it
-  needs the manifest anyway. Same as F-1 with one more write.
-- **F-4, a whole-body hash** (instead of the chain of record CRCs). Same coverage, one more pass over every byte
-  written and read.
+  needs the manifest anyway. F-1 with one more write.
 
 Residuals with F-1: a whole older checkpoint restored together with an older superblock (file-level rollback, FM-8
 and R-23, open); two media faults (out of budget); the Rust core, which needs the same rule when it gets checkpoints.
@@ -164,7 +199,7 @@ and R-23, open); two media faults (out of budget); the Rust core, which needs th
 - Physical reachability on a real file system: whether ext4 or XFS place a new part on blocks freed by an older one
   at matching offsets, and a lost-write injection on a part (dm-flakey `drop_writes` or dm-log-writes replay) with a
   known acknowledged history. Possible on the hosted `durability.yml` VM workflow; not authorized here.
-- The checkpoint walk order across checkpoints (`map_.for_each`) and how often layouts match with a mixed-size type.
+- How often layouts match across checkpoints (walk order `map_.for_each`, object set changes, mixed-size types), and how often a new part reuses an older part's freed blocks at the same offsets.
 - A partially stale part across a 1 MiB chunk boundary (a lost whole chunk write): by section 2 it refuses unless the
   older chunk's records line up, untested.
 - No C++ or Rust code was changed; no R640 run.
