@@ -214,7 +214,7 @@ def a1_profile(work):
         nodes = [p for p in pr.ps if p.args[0] == SERVER]
         ports = set().union(*(owned_listeners(p.pid) for p in nodes))
         assert ports == {repl, seed}, f"only replication and seed may listen, got {sorted(ports)}"
-        assert "ports none" in pr.log("primary") and "ports none" in pr.log("standby")
+        lx.wait(lambda: "ports none" in pr.log("primary") and "ports none" in pr.log("standby"), "client ports none")
         for name in ("primary", "standby"):
             assert "as node-" in pr.log(name) and "OpenSSL 3.5" in pr.log(name), pr.log(name)
         for p in nodes:

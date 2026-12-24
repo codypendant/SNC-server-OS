@@ -44,9 +44,17 @@ def create(port):
     return r["id"]
 
 
+E_STALE = 12
+
+
 def deposit(port, oid, amount):
-    r = lib.call(port, lib.frame(lib.EXEC, lib.DEPOSIT, struct.pack("<qQ", amount, 0), target=oid))
-    return r["status"]
+    # A primary without its lease, or before NOT READY is on record, answers E_STALE.
+    t_end = time.time() + 5
+    while True:
+        r = lib.call(port, lib.frame(lib.EXEC, lib.DEPOSIT, struct.pack("<qQ", amount, 0), target=oid))
+        if r["status"] != E_STALE or time.time() > t_end:
+            return r["status"]
+        time.sleep(0.01)
 
 
 def read(port, oid):

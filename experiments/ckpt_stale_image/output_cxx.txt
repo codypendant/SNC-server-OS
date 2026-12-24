@@ -1,0 +1,24 @@
+main e6847c65, C++ Release build, 3 runs, identical output (md5 fe91ffc4); /tmp paths masked
+Case 1: B's part = B's header block + A's whole body (same objects, X's older balance)
+  A body 512 bytes, B body 512 bytes, same length: yes
+  case 1: STARTED from checkpoint 3; X=1000(acked 1005) Y=1000 -> SILENT WRONG STATE
+Case 2: only X's IMAGE record in B's part replaced by X's record from A (partially stale)
+  case 2: STARTED from checkpoint 3; X=1000(acked 1005) Y=1000 -> SILENT WRONG STATE
+Case 3: A's whole part (its own header, seq A) in place of B's part
+  case 3: REFUSED (storage_fatal): bad checkpoint part header: /tmp/snc-ckstale-XXXXXX/ckpt/0000000000000003/part-000.ckpt
+Case 4: as case 1, but X changed again after B began (deposit +7 in the WAL above B's start)
+  case 4: STARTED from checkpoint 3; X=1012 Y=1000 -> recovers correctly
+Case 5: Z deleted and W created between A and B; B's header + A's body (same object count)
+  case 5: STARTED from checkpoint 3; X=1000 Y=1000 Z=1000(acked absent) W=absent(acked 1000) -> SILENT WRONG STATE
+Case 6: Z deleted between A and B (no create); B's header + A's body (one object more)
+  case 6: REFUSED (storage_fatal): checkpoint part object count mismatch
+Case 7: B's body zeroed (a lost write to the new file reads as zeros)
+  case 7: REFUSED (storage_fatal): corrupt checkpoint part: /tmp/snc-ckstale-XXXXXX/ckpt/0000000000000003/part-000.ckpt
+Case 8: B's part cut after its first record (truncated)
+  case 8: REFUSED (storage_fatal): checkpoint part object count mismatch
+Case 9: two shards; each of B's parts gets A's body of the same stream (both stale)
+  case 9: STARTED from checkpoint 3; X=1000(acked 1005) Y=1000(acked 1009) -> SILENT WRONG STATE
+Case 10: two shards; B's part bodies swapped between streams (each under its own header)
+  case 10: REFUSED (storage_fatal): record in the wrong shard's stream
+Case 11: A's manifest and parts restored beside B's, A's manifest under B's name
+  case 11: STARTED from checkpoint 2; X=1005 Y=1000 -> recovers correctly

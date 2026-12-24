@@ -28,6 +28,7 @@
 #include <thread>
 
 #include "harness.h"
+#include "../src/core/replication.h"
 #include "snc/tls.h"
 #include "snc/storage.h"
 #include "snc/types/account.h"
@@ -458,6 +459,13 @@ void test_late(Late mode) {
     if (::write(ready[1], &b, 1) != 1) _exit(3);
     if (::read(go[0], &b, 1) != 1) _exit(3);  // the standby is up
     const auto t0 = std::chrono::steady_clock::now();
+    if (mode == Late::SLOW) {
+      // Pings go ahead of catch-up: the primary lease outlives its first 0.9 s.
+      std::this_thread::sleep_for(std::chrono::milliseconds(1400));
+      for (u16 s = 0; s < kShards; ++s) {
+        if (eng.stats(s).lease_ms_left == 0) _exit(15);
+      }
+    }
     if (mode == Late::LOST) {
       for (int i = 0; i < 5000; ++i) {
         bool all = true;
@@ -1121,6 +1129,7 @@ void test_gated() {
     c.replica_degrade_gated = true;
     Engine eng(c);
     eng.start();
+    eng.set_alone(eng.term());  // no standby, so no lease: NOT READY on record lets it answer
     std::atomic<bool> done{false};
     std::thread t([&] {
       create_accounts(eng, 8);
@@ -1316,6 +1325,214 @@ void test_lease_hold() {
 u16 test_owner(const ObjectID& id) {
   static const SlotMap m = SlotMap::make_default(kShards);
   return m.owner_of(id);
+}
+
+OneResult read_balance(Engine& eng, const ObjectID& id) {
+  return one(eng, test_owner(id), [&](Completion cb, void* ctx) { execute(id, kOpGetBalance, {}, {}, cb, ctx); });
+}
+
+i64 balance_of(Engine& eng, const ObjectID& id) {
+  i64 b = -1;
+  eng.for_each_object(test_owner(id), [&](const ObjectHeader& h) {
+    if (h.id == id) b = reinterpret_cast<const AccountV1*>(h.payload())->balance_cents;
+  });
+  return b;
+}
+
+// A gated primary answers once a ping is acked: its start wait ran before
+// the link came up.
+void wait_lease(Engine& eng) {
+  for (u16 s = 0; s < kShards; ++s) {
+    while (eng.stats(s).lease_ms_left == 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
+
+// 13. Primary lease (docs/AFR_PRIMARY_LEASE_DESIGN.md): a gated sync primary
+// answers under a lease that pings renew on an idle link, answers E_STALE
+// within 0.9 s of losing its standby (B1), answers again only with NOT
+// READY on record at its own term (A2), and holds follow-ups without
+// authority (5.7).
+void test_primary_lease() {
+  std::string pd = primary_dir(), sd = temp_dir("s");
+  pid_t sb = start_standby(sd, true);
+  pid_t pid = ::fork();
+  CHECK(pid >= 0);
+  if (pid == 0) {
+    // The ack timeout longer than the lease: the link stays live after it lapses.
+    Engine::Config c = primary_config(pd, true, true, 2000);
+    c.replica_degrade_gated = true;
+    c.hold_emits = true;
+    Engine eng(c);
+    const auto ts = std::chrono::steady_clock::now();
+    eng.start();
+    // A grant given before a restart may still be live (5.3).
+    if (std::chrono::steady_clock::now() - ts < std::chrono::milliseconds(950)) _exit(49);
+    wait_lease(eng);
+    auto ids = create_accounts(eng, 16);
+    wait_replicated(eng);
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));  // idle: only pings renew
+    if (read_balance(eng, ids[0]).r.status != Status::OK) _exit(50);
+    for (u16 s = 0; s < kShards; ++s) {
+      if (eng.stats(s).lease_ms_left == 0) _exit(51);
+    }
+    if (eng.replication_status().ready != kShards) _exit(59);
+    ObjectID from = ids[0], to = ids[1];
+    for (const ObjectID& id : ids) {
+      if (test_owner(id) != test_owner(from)) to = id;
+    }
+    auto t = one(eng, test_owner(from), [&](Completion cb, void* ctx) {
+      TransferArgs a{to, 5, 7};
+      execute(from, kOpTransfer, ByteView(&a, sizeof(a)), {}, cb, ctx);
+    });
+    if (t.r.status != Status::OK) _exit(52);
+    ::kill(sb, SIGSTOP);
+    const auto t0 = std::chrono::steady_clock::now();
+    while (read_balance(eng, ids[0]).r.status != Status::E_STALE) {
+      if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(2)) _exit(53);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const double stale_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    if (stale_s > 0.95) _exit(53);
+    for (u16 s = 0; s < kShards; ++s) {
+      while (eng.stats(s).lease_ms_left != 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));  // whole milliseconds left: the last one
+    // Live and holding every record, but without the lease: not ready, so READY
+    // (which ends alone_ok) is not asked.
+    const Engine::ReplStatus rs = eng.replication_status();
+    if (rs.live != kShards || rs.ready != 0) _exit(60);
+    eng.release_emits();
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    if (balance_of(eng, to) != kStart) _exit(54);  // the credit is held
+    eng.allow_degrade(true);
+    eng.set_alone(eng.term() + 1);
+    if (read_balance(eng, ids[0]).r.status != Status::E_STALE) _exit(55);  // another term's NOT READY
+    eng.set_alone(eng.term());
+    if (read_balance(eng, ids[0]).r.status != Status::OK) _exit(56);
+    if (!eng.wait_emits()) _exit(8);
+    if (balance_of(eng, to) != kStart + 5) _exit(57);
+    eng.clear_alone();
+    if (read_balance(eng, ids[0]).r.status != Status::E_STALE) _exit(58);
+    std::printf("primary lease: renewed while idle; E_STALE %.2fs after the standby stopped; "
+                "follow-ups held until NOT READY on record at this term\n",
+                stale_s);
+    ::kill(sb, SIGCONT);
+    _exit(0);  // not stop(): it would wait for the standby
+  }
+  wait_ok(pid);
+  ::kill(sb, SIGCONT);
+  stop_child(sb);
+  rm_rf(pd + " " + sd);
+}
+
+// 14. Promotion waits out every grant (B2): promoted right after a ping, the
+// standby returns only once the old primary's lease has ended, and no read
+// the old primary admits after the new one acknowledged a write answers
+// the old balance.
+void test_promotion_wait() {
+  std::string pd = primary_dir(), sd = temp_dir("s");
+  int ready[2], idp[2], out[2];
+  CHECK_EQ(::pipe(ready), 0);
+  CHECK_EQ(::pipe(idp), 0);
+  CHECK_EQ(::pipe(out), 0);
+  struct Prom {
+    u64 t_prom, t_ack;
+    double secs;
+  };
+  pid_t sb = ::fork();
+  CHECK(sb >= 0);
+  if (sb == 0) {
+    ::close(ready[0]);
+    ::close(idp[1]);
+    ::close(out[0]);
+    Engine::Config c = config(sd, true);
+    c.standby = true;
+    c.init_uuid = g_uuid;
+    c.standby_host = "127.0.0.1";
+    c.replica_port = g_port;
+    Engine eng(c);
+    eng.start();
+    char b = 1;
+    if (::write(ready[1], &b, 1) != 1) _exit(3);
+    ObjectID x;
+    if (::read(idp[0], &x, sizeof(x)) != sizeof(x)) _exit(3);
+    const double secs = eng.promote();
+    Prom p{repl::lease_now(), 0, secs};
+    auto r = one(eng, test_owner(x), [&](Completion cb, void* ctx) {
+      AmountArgs d{1000, 0};
+      execute(x, kOpDeposit, ByteView(&d, sizeof(d)), {}, cb, ctx);
+    });
+    if (r.r.status != Status::OK) _exit(60);
+    p.t_ack = repl::lease_now();
+    if (::write(out[1], &p, sizeof(p)) != sizeof(p)) _exit(3);
+    eng.stop();
+    _exit(0);
+  }
+  ::close(ready[1]);
+  ::close(idp[0]);
+  ::close(out[1]);
+  char b;
+  CHECK_EQ(::read(ready[0], &b, 1), 1);
+  struct Row {
+    u64 t_send;
+    u32 status;
+    i64 balance;
+  };
+  int rows[2];
+  CHECK_EQ(::pipe(rows), 0);
+  pid_t pid = ::fork();
+  CHECK(pid >= 0);
+  if (pid == 0) {
+    ::close(rows[0]);
+    Engine::Config c = primary_config(pd, true, true, 100);
+    c.replica_degrade_gated = true;
+    Engine eng(c);
+    eng.start();
+    wait_lease(eng);
+    auto ids = create_accounts(eng, 4);
+    wait_replicated(eng);
+    const ObjectID x = ids[0];
+    if (::write(idp[1], &x, sizeof(x)) != sizeof(x)) _exit(3);
+    u64 lease_end = 0;
+    const u64 t_end = repl::lease_now() + 3'000'000'000ull;
+    while (repl::lease_now() < t_end) {
+      const u64 now = repl::lease_now();
+      const u64 left = eng.stats(test_owner(x)).lease_ms_left;
+      if (left != 0) lease_end = std::max(lease_end, now + (left + 1) * 1'000'000);
+      Row r{repl::lease_now(), 0, 0};
+      auto a = read_balance(eng, x);
+      r.status = static_cast<u32>(a.r.status);
+      if (a.r.status == Status::OK && a.bytes.size() >= sizeof(i64)) std::memcpy(&r.balance, a.bytes.data(), sizeof(i64));
+      if (::write(rows[1], &r, sizeof(r)) != sizeof(r)) _exit(3);
+    }
+    Row last{lease_end, ~0u, 0};
+    if (::write(rows[1], &last, sizeof(last)) != sizeof(last)) _exit(3);
+    _exit(0);  // not stop(): its standby is gone
+  }
+  ::close(rows[1]);
+  Prom p{};
+  CHECK_EQ(::read(out[0], &p, sizeof(p)), static_cast<ssize_t>(sizeof(p)));
+  std::vector<Row> got;
+  Row r;
+  while (::read(rows[0], &r, sizeof(r)) == sizeof(r)) got.push_back(r);
+  wait_ok(pid);
+  wait_ok(sb);
+  CHECK(!got.empty() && got.back().status == ~0u);
+  const u64 lease_end = got.back().t_send;
+  got.pop_back();
+  u64 old_ok_after = 0, ok_before = 0;
+  for (const Row& w : got) {
+    if (w.status != static_cast<u32>(Status::OK)) continue;
+    ++ok_before;
+    if (w.t_send > p.t_ack && w.balance == kStart) ++old_ok_after;
+  }
+  std::printf("promotion wait: promoted in %.3fs; old lease ended %.3fs before; %llu reads OK, %llu stale\n",
+              p.secs, (static_cast<double>(p.t_prom) - static_cast<double>(lease_end)) / 1e9,
+              (unsigned long long)ok_before, (unsigned long long)old_ok_after);
+  CHECK(ok_before > 0);
+  CHECK(lease_end <= p.t_prom);
+  CHECK_EQ(old_ok_after, 0u);
+  rm_rf(pd + " " + sd);
 }
 
 // 12. Safe retries (docs/RETRIES.md), on one engine: a sequenced deposit
@@ -1641,6 +1858,8 @@ int main() {
   test_hung();
   test_standby_reads();
   test_lease_hold();
+  test_primary_lease();
+  test_promotion_wait();
   test_retries_local();
   test_session_ttl();
   test_retries_failover();

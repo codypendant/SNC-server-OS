@@ -485,6 +485,10 @@ void Shard::run(MsgKind kind, ObjectID target, u32 op_or_type, ByteView args,
                 const ExecOptions& opts, RunOut& out) {
   out = RunOut{};
   out.r.id = target;
+  if (kind != MsgKind::EXEC_REQ && !authorized()) {
+    out.r.status = Status::E_STALE;
+    return;
+  }
   switch (kind) {
     case MsgKind::EXEC_REQ: run_exec(target, snc_hash64(target), op_or_type, args, opts, out); break;
     case MsgKind::CREATE_REQ: run_create(target, op_or_type, args, opts, out); break;
@@ -549,6 +553,10 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
     out.r.status = Status::E_STANDBY;  // fenced: no longer this group's primary
     return;
   }
+  if (client && !authorized()) {
+    out.r.status = Status::E_STALE;
+    return;
+  }
   if (client && repl_cfg_.standby) {
     // Reads on the standby (docs/REPLICATION.md): READ ops only, and only
     // under a lease, during which the primary acks no write this standby
@@ -557,7 +565,7 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
       out.r.status = Status::E_STANDBY;
       return;
     }
-    if (!receiver_ || !receiver_->lease_valid(sri_now_ns())) {
+    if (!receiver_ || !receiver_->lease_valid(repl::lease_now())) {
       ++stats_.stale_reads;
       out.r.status = Status::E_STALE;
       return;
@@ -969,7 +977,7 @@ bool Shard::poll() {
     busy |= wal_->poll(sri_now_ns(), /*force=*/false);
   }
   if (sender_ || receiver_) busy |= poll_replication();
-  if (fence_listener_) busy |= fence_listener_->poll(0, 0, 0, sri_now_ns());
+  if (fence_listener_) busy |= fence_listener_->poll(0, 0, 0, repl::lease_now());
   if (ckpt_.active) {
     checkpoint_step();
     busy = true;
@@ -1387,6 +1395,10 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
     done(ctx, Status::E_STANDBY, nullptr, 0);
     return;
   }
+  if (!authorized()) {  // the own partition is answered here, not by serve_index
+    done(ctx, Status::E_STALE, nullptr, 0);
+    return;
+  }
   const IndexDescriptor* idx = registry().index(index_id);
   if (idx == nullptr || idx->type_id < kFirstUserTypeId || key.len > kMaxIndexKey) {
     done(ctx, Status::E_BAD_ARGS, nullptr, 0);
@@ -1530,8 +1542,10 @@ void Shard::finish_gather(u32 slot) {
 void Shard::serve_index(const Msg& m) {
   ++stats_.index_lookups_served;
   std::vector<ObjectID> ids;
-  const u64 wait =
-      withdrawn_ ? 0 : index_find(m.op_id, ByteView(m.data(), m.len), static_cast<u32>(m.expected_version), ids);
+  const bool stale = !withdrawn_ && !authorized();
+  const u64 wait = withdrawn_ || stale
+                       ? 0
+                       : index_find(m.op_id, ByteView(m.data(), m.len), static_cast<u32>(m.expected_version), ids);
   RunOut ro;
   const u32 held = ids.size() * sizeof(ObjectID) > kMsgInlineBytes ? ids.size() * sizeof(ObjectID) : 0;
   const bool hold = wait != 0 && !durable(wait);
@@ -1544,6 +1558,7 @@ void Shard::serve_index(const Msg& m) {
   resp.src_shard = id_;
   resp.req_id = m.req_id;
   if (withdrawn_) resp.status = static_cast<u16>(Status::E_FENCED);
+  if (stale) resp.status = static_cast<u16>(Status::E_STALE);
   u32 bytes = static_cast<u32>(ids.size() * sizeof(ObjectID));
   resp.len = bytes;
   if (bytes <= kMsgInlineBytes) {
@@ -1994,6 +2009,7 @@ void Shard::finish_recovery(const WalConfig& wal_cfg, u64 next_lsn) {
     repl_epfd_ = ::epoll_create1(EPOLL_CLOEXEC);
     sri_watch_fd(repl_epfd_);
     repl_cfg_.receiver.epoll_fd = repl_epfd_;
+    repl_cfg_.receiver.grant_until = &grant_until_;
     receiver_ = std::make_unique<repl::Receiver>(repl_cfg_.receiver, &Shard::apply_replicated, this);
     return;
   }
@@ -2397,7 +2413,7 @@ void Shard::install_indexed(const WalRecord& r, const u8* payload) {
 }
 
 bool Shard::poll_replication() {
-  const u64 now = sri_now_ns();
+  const u64 now = repl::lease_now();
   if (receiver_) {
     // Idle sleeps wake on the sockets (repl_epfd_). Stay awake while records
     // wait to become durable here: the primary is waiting for their ack,
@@ -2934,7 +2950,8 @@ Shard::ReplSummary Shard::repl_summary() const {
     // up), and async promotion policy (R08) is unchanged here.
     const bool ready =
         repl_cfg_.sync ? repl_hold_ && !repl_degraded_ && !repl_blocked_ && sender_->live() && !sender_->catching_up() &&
-                             wal_ != nullptr && sender_->link_acked_lsn() >= wal_->durable_lsn() && !sender_->regressed()
+                             wal_ != nullptr && sender_->link_acked_lsn() >= wal_->durable_lsn() && !sender_->regressed() &&
+                             repl::lease_now() < sender_->auth_until_ns()  // READY ends alone_ok: the lease must stand
                        : sender_->live() && !repl_degraded_ && !repl_blocked_;
     // A regression only matters to sync readiness; an async primary's is
     // not reported (R08 unchanged).
@@ -2974,7 +2991,10 @@ ShardStats Shard::stats() const {
   s.pending_now = pending_live();
   s.overflow_now = sri_overflow_queued();
   s.wal_next_lsn = wal_ ? wal_->next_lsn() : 0;
+  const u64 now = repl::lease_now();
+  s.grant_ms_left = grant_until_ > now ? (grant_until_ - now) / 1'000'000 : 0;
   if (sender_) {
+    s.lease_ms_left = sender_->auth_until_ns() > now ? (sender_->auth_until_ns() - now) / 1'000'000 : 0;
     s.repl_role = 1;
     s.repl_live = sender_->live();
     s.repl_degraded = repl_degraded_;
@@ -3144,7 +3164,17 @@ void Shard::queue_emits(u64 lsn) {
 
 // 3.1: per item, immediately before it runs (no yield before its append).
 // The empty-buffer clause is S1's progress rule: one item always fits.
+// A sync primary with witnesses answers only while no other primary can
+// (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.1): under its lease, or while the
+// witnesses hold NOT READY at its term.
+bool Shard::authorized() const {
+  if (!repl_cfg_.alone || !repl_cfg_.sync || !sender_) return true;
+  if (repl::lease_now() < sender_->auth_until_ns()) return true;
+  return repl_cfg_.alone->load(std::memory_order_acquire) == repl_cfg_.sender.term + 1;
+}
+
 bool Shard::followup_gate_open() const {
+  if (!authorized()) return false;
   if (!intake_.wal_gate || !wal_) return true;
   const u64 a = wal_->active_bytes();
   return a == 0 || a + followup_need_ <= wal_cap_;

@@ -1,0 +1,2 @@
+main e6847c65, rust --release
+superblock generation 4 names checkpoint 2: REFUSED: Unsupported("checkpoint 2 (checkpoints are a later slice)")
