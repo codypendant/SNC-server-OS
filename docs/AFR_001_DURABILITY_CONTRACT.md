@@ -320,6 +320,8 @@ The restart-safety argument holds only under these. Anything else is unsupported
 | io_uring use | no registered files, no SQPOLL, no `fork` | SNC today: none [FACT-SNC `src/native/runtime.cpp:514`] |
 | `wal_sync` | on | default on; `wal_sync=none` is outside every guarantee |
 
+**Plain copies (cp, rsync) of a data directory** [FACT-DOC, INF]: the row above covers file-system, volume and VM snapshots only, as FS-3 decided. The contract says nothing else about a plain copy, of a stopped or a running directory, except as evidence taken before a repair (section 3). Putting either back in place is a file-level rollback (FM-8 at file level, 1.1), and SNC detects neither. Whether every copy should be out of contract, and what the supported backup path is, are open owner questions.
+
 ## 3. Refusal-to-repair matrix
 
 **What a refusal means.** A refusal for damage (kind D) is a G-14(a) detection, and under the budget it never follows
@@ -343,7 +345,10 @@ phase 1 leave the data directory as the crash left it (2.2); the few found in ph
 - **rejoin:** after the reseed, R7's boot read, R6.2 positioning in the current term, then R1's grow;
 - **sole copy** (degraded `S = {p}`, a standalone node, or any node holding LOCAL_DURABLE writes no peer has): a
   reseed would lose them. The operator chooses between a restore from outside SNC and an unsafe override (G-35,
-  case 5c); SNC never chooses.
+  case 5c); SNC never chooses. Neither keeps the guarantees. A restore in place of a file-system, volume or VM
+  snapshot is out of contract (2.7, FS-3); a plain copy put back in place is an open owner question (2.7). Either way
+  SNC does not detect the rollback (FM-8 at file level, 1.1), so writes acknowledged after the copy was taken can be
+  lost silently and IDs issued after it can be issued again [INF].
 
 | Refusal | Violated invariant | Kind | Exception to the default |
 |---|---|---|---|
