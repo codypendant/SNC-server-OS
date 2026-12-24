@@ -41,7 +41,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl xengine test_afr_r33
-      - name: Superblock placement passes on ext4 and XFS, before and after the first writes (both engines)
+      - name: Superblock placement on ext4 and XFS (both engines pass before and after the first writes, judge the same files alike)
         run: |
           sudo apt-get install -y -q xfsprogs
           for fs in ext4 xfs; do
@@ -49,6 +49,7 @@ jobs:
             sudo mkdir -p "$m" && sudo mount -o loop "/tmp/place-$fs.img" "$m" && sudo chown "$(id -u)" "$m"
             SNC_PLACEMENT_DIR="$m" cargo test --release --lib init_allocates_and_the_first_writes_move_no_slot
             SNC_PLACEMENT_DIR="$m" "$GITHUB_WORKSPACE/build/test_afr_r33" | grep "T40: init on this file system: PASS"
+            TMPDIR="$m" SNC_CXX_XENGINE="$GITHUB_WORKSPACE/build/xengine" cargo test --release --test cross_engine placement -- --ignored
             sudo umount "$m"
           done
       - name: Cross-engine file check (each engine reads the other's format-2 files)

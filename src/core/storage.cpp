@@ -634,6 +634,11 @@ SbPlacementReport judge_sb_placement(const std::vector<SbExtent> (&files)[2]) {
           if (x.logical <= pos && pos < x.logical + x.length) e = &x;
         }
         if (!e) return r.result = SbPlacement::FAIL, r.detail = slot + " has no device blocks at offset " + std::to_string(pos), r;
+        if (e->flags & kExtShared)
+          return r.result = SbPlacement::FAIL,
+                 r.detail = slot + " shares its blocks with another file (a reflink copy; plain cp makes one on XFS since "
+                                   "coreutils 9); remove that copy, or copy with cp --reflink=never",
+                 r;
         if (e->flags & kExtRefused) {
           char b[16];
           std::snprintf(b, sizeof(b), "%#x", e->flags);

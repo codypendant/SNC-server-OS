@@ -171,3 +171,67 @@ fn both_refuse_a_cxx_space_with_a_damaged_superblock_file() {
     assert!(xengine("write", d.path()).0);
     superblock_damage_refused_by_both(d.path());
 }
+
+const SB_FILE: u64 = 2 * (8192 + (4 << 20));
+
+fn rust_verdict(dir: &Path) -> String {
+    match snc_core::check_placement(dir).unwrap() {
+        snc_core::Placement::Pass(at) => format!("PASS {} {} {} {}\n", at[0][0], at[1][0], at[0][1], at[1][1]),
+        snc_core::Placement::NoDevice => "NO_DEVICE\n".into(),
+        snc_core::Placement::Unchecked(why) => format!("UNCHECKED: {why}\n"),
+        snc_core::Placement::Fail(why) => format!("FAIL: {why}\n"),
+    }
+}
+
+fn judged_alike(dir: &Path) -> String {
+    let (ok, cxx) = xengine("placement", dir);
+    assert!(ok, "{cxx}");
+    assert_eq!(rust_verdict(dir), cxx);
+    cxx
+}
+
+/// Both engines judge the same files the same way: spaces each engine made, sparse files, a slot
+/// with no blocks, and (where cp can reflink, as on XFS) shared extents.
+#[test]
+#[ignore]
+fn placement_judged_alike() {
+    let d = TestDir::new("xe-place-rs");
+    init(d.path()).unwrap();
+    let v = judged_alike(d.path());
+    let c = TestDir::new("xe-place-cxx");
+    let (ok, err) = xengine("write", c.path());
+    assert!(ok, "{err}");
+    judged_alike(c.path());
+
+    let s = TestDir::new("xe-place-sparse");
+    fs::create_dir_all(s.path()).unwrap();
+    for n in ["superblock.a", "superblock.b"] {
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(s.path().join(n))
+            .unwrap()
+            .set_len(SB_FILE)
+            .unwrap();
+    }
+    let sparse = judged_alike(s.path());
+    let b = OpenOptions::new().write(true).open(s.path().join("superblock.b")).unwrap();
+    let a = OpenOptions::new().write(true).open(s.path().join("superblock.a")).unwrap();
+    a.write_all_at(&vec![1u8; SB_FILE as usize], 0).unwrap();
+    b.write_all_at(&[1u8; 8192], 0).unwrap();
+    a.sync_all().unwrap();
+    b.sync_all().unwrap();
+    let one_slot = judged_alike(s.path());
+    if v.starts_with("PASS") {
+        assert!(sparse.starts_with("FAIL: superblock.a slot 0 has no device blocks"), "{sparse}");
+        assert!(one_slot.starts_with("FAIL: superblock.b slot 1 has no device blocks"), "{one_slot}");
+    }
+
+    let copy = d.path().join("copy.a");
+    let cp = Command::new("cp").arg("--reflink=always").arg(d.path().join("superblock.a")).arg(&copy).status();
+    if cp.is_ok_and(|s| s.success()) {
+        let shared = judged_alike(d.path());
+        assert!(shared.starts_with("FAIL: superblock.a slot 0 shares its blocks"), "{shared}");
+    }
+}

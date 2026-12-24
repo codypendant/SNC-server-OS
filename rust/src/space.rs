@@ -145,7 +145,8 @@ const TMPFS: u64 = 0x0102_1994;
 const EXT4: u64 = 0xEF53;
 const XFS: u64 = 0x5846_5342;
 /// FIEMAP extent flags a slot may not lie in: unknown, delalloc, encoded, not aligned, inline, shared.
-const REFUSED: u32 = 0x2 | 0x4 | 0x8 | 0x100 | 0x200 | 0x2000;
+const REFUSED: u32 = 0x2 | 0x4 | 0x8 | 0x100 | 0x200 | SHARED;
+const SHARED: u32 = 0x2000;
 
 /// Device placement of the four slots (docs/AFR_D02_SB_PLACEMENT_DESIGN.md).
 #[derive(Debug, PartialEq, Eq)]
@@ -170,6 +171,12 @@ pub fn judge(files: &[Vec<Extent>; 2]) -> Placement {
                 let Some(e) = ext.iter().rev().find(|e| e.logical <= pos && pos < e.logical + e.length) else {
                     return Placement::Fail(format!("{slot} has no device blocks at offset {pos}"));
                 };
+                if e.flags & SHARED != 0 {
+                    return Placement::Fail(format!(
+                        "{slot} shares its blocks with another file (a reflink copy; plain cp makes one on XFS since \
+                         coreutils 9); remove that copy, or copy with cp --reflink=never"
+                    ));
+                }
                 if e.flags & REFUSED != 0 {
                     return Placement::Fail(format!("{slot} lies in an extent flagged {:#x}", e.flags));
                 }
