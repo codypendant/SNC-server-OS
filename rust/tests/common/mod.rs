@@ -37,3 +37,35 @@ pub fn seed() -> u64 {
 pub fn state(s: &Shard) -> HashMap<ObjectId, (u64, Vec<u8>)> {
     s.objects().map(|(id, o)| (*id, (o.version, o.payload.clone()))).collect()
 }
+
+pub fn crc32c(b: &[u8]) -> u32 {
+    let mut c = !0u32;
+    for &x in b {
+        c ^= x as u32;
+        for _ in 0..8 {
+            c = if c & 1 != 0 { (c >> 1) ^ 0x82f6_3b78 } else { c >> 1 };
+        }
+    }
+    !c
+}
+
+/// Damage that stands for a flush which never completed: the K2 watermark stops before it,
+/// as it would have.
+pub fn set_watermark(dir: &std::path::Path, lsn: u64) {
+    let path = snc_core::wal::stream_dir(dir).join("watermark");
+    let old = std::fs::read(&path).unwrap();
+    let mut out = vec![0u8; 8192];
+    for (slot, generation) in out.chunks_mut(4096).zip([2u64, 1]) {
+        let mut s = [0u8; 512];
+        s[..8].copy_from_slice(b"SNCWMRK1");
+        s[8..10].copy_from_slice(&2u16.to_le_bytes());
+        s[16..24].copy_from_slice(&generation.to_le_bytes());
+        s[24..40].copy_from_slice(&old[24..40]);
+        s[40..48].copy_from_slice(&lsn.to_le_bytes());
+        s[48..64].copy_from_slice(&old[48..64]);
+        let crc = crc32c(&s);
+        s[12..16].copy_from_slice(&crc.to_le_bytes());
+        slot.chunks_mut(512).for_each(|c| c.copy_from_slice(&s));
+    }
+    std::fs::write(&path, out).unwrap();
+}

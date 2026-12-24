@@ -100,7 +100,12 @@ fn cxx_reads_a_rust_space_and_refuses_its_lost_middle_flush() {
     assert_eq!(rust.lines().count(), 1 + 20 + 200);
     assert_eq!(cxx, rust);
 
+    let good = fs::read(segment(d.path())).unwrap();
     lose_flush_at(d.path(), 100);
+    refused_by_both(d.path());
+    // The newest flush: only the K2 watermark shows it was acknowledged.
+    fs::write(segment(d.path()), &good).unwrap();
+    lose_flush_at(d.path(), 220);
     refused_by_both(d.path());
 }
 
@@ -127,7 +132,11 @@ fn rust_recovers_a_cxx_space_and_refuses_its_lost_middle_flush() {
     assert_eq!(objects.len(), 20);
     assert!(objects.values().all(|o| o.version == 12 && balance(&o.payload).0 >= 1110));
 
+    let good = fs::read(segment(d.path())).unwrap();
     lose_flush_at(d.path(), 101);
+    refused_by_both(d.path());
+    fs::write(segment(d.path()), &good).unwrap();
+    lose_flush_at(d.path(), 240);
     refused_by_both(d.path());
 }
 

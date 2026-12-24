@@ -49,6 +49,18 @@ std::vector<u16> list_streams(const std::string& data_dir);
 // Segment first-LSNs of one stream, sorted; any entry but a canonical segment
 // name or spare.tmp is fatal, or with `failed` given, reported there.
 std::vector<u64> list_segments(const std::string& data_dir, u16 stream, bool* failed = nullptr);
+
+// K2 watermark file of a stream (wal_format.h WatermarkSlot). OK sets the
+// newest valid slot's LSN, generation and key; a slot of another stream or
+// space counts as damaged.
+enum class WatermarkRead { OK, MISSING, DAMAGED };
+std::string watermark_path(const std::string& data_dir, u16 stream);
+WatermarkRead read_watermark(const std::string& data_dir, u16 stream, const Uuid& uuid, u64* lsn, u64* generation,
+                             Uuid* key = nullptr);
+// Creates the file with both slots naming `lsn` (generations 1 and 2), synced
+// with its directory, under `key`, or a new random key if none is given.
+void create_watermark(const std::string& data_dir, u16 stream, const Uuid& uuid, u64 lsn,
+                      const Uuid* key = nullptr);
 // The segment's file starts with a valid header for this stream, space and first LSN.
 bool segment_header_ok(const std::string& data_dir, u16 stream, u64 first_lsn, const Uuid& uuid);
 
@@ -320,9 +332,11 @@ class WalStream {
   // Fail-stop if a flush would start inside an atomic group (AFR-R-33).
   bool poll(u64 now_ns, bool force);
 
+  // Durable and covered by the watermark (K2): only this may be acknowledged
+  // or reported outside the node.
   u64 durable_lsn() const { return durable_lsn_; }
   u64 next_lsn() const { return next_lsn_; }
-  bool idle() const { return !inflight_ && active_len_ == 0; }
+  bool idle() const { return !inflight_ && active_len_ == 0 && !wm_inflight_ && wm_pending_ == 0; }
   bool direct() const { return direct_; }
   // Observability (S0): unflushed bytes, buffer capacity, and when the
   // flush in flight started (0 if none).
@@ -362,6 +376,9 @@ class WalStream {
 
  private:
   static void flush_done(void* ctx, int result);
+  static void watermark_done(void* ctx, int result);
+  void open_watermark();
+  void submit_watermark();
   void start_flush();
   void open_segment(u64 first_lsn);
   bool take_spare(u64 first_lsn);
@@ -389,6 +406,16 @@ class WalStream {
   bool inflight_ = false;
   bool group_open_ = false;  // the last record appended continues into the next
   u64 flush_start_ns_ = 0;
+
+  // K2: one watermark write in flight; a flush that completes meanwhile is
+  // named by the next one.
+  int wm_fd_ = -1;
+  u8* wm_buf_ = nullptr;
+  u64 wm_gen_ = 0;
+  Uuid wm_key_{};
+  u64 wm_lsn_ = 0;        // named by the write in flight
+  u64 wm_pending_ = 0;    // flushed, not yet submitted
+  bool wm_inflight_ = false;
 
   Stats stats_;
 };

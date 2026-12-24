@@ -56,6 +56,26 @@ struct FileHeader {
 };
 static_assert(sizeof(FileHeader) == 48);
 
+// K2 watermark (docs/AFR_001_D02_CRASH_DESIGN.md section 4): wal/sNNN/watermark
+// holds two 4 KiB slots, generation g in slot g mod 2. Every acknowledged LSN
+// of the stream is at or below `lsn` of the newest valid slot. A slot is eight
+// copies of one 512-byte sector, so any one sector of a misdirected write
+// identifies itself (FM-6). `key` is random per file and never leaves it, so
+// payload bytes a client chose cannot pass for a watermark sector.
+struct WatermarkSlot {
+  char magic[8];      // "SNCWMRK1"
+  u16 format;
+  u16 stream;
+  u32 crc32c;         // over the 512-byte sector with this field zeroed
+  u64 generation;
+  u8 space_uuid[16];
+  u64 lsn;
+  u8 key[16];
+};
+static_assert(sizeof(WatermarkSlot) == 64);
+inline constexpr u64 kWatermarkFileBytes = 2 * kBlock;
+inline constexpr u32 kWatermarkSector = 512;
+
 enum class RecType : u16 { CREATE = 1, UPDATE = 2, DELETE = 3, IMAGE = 5, FRAME = 6 };
 
 // WalRecord::flags. A record with kRecGroupNext belongs to one atomic group

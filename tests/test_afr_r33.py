@@ -89,7 +89,21 @@ def tear_closing_record(d):
     end = (s2 // 4096 + 1) * 4096
     b[cut:end] = bytes(end - cut)
     open(seg, "wb").write(bytes(b))
+    set_watermark(d, recs[i][2] - 1)
     return recs[i][2]
+
+
+def set_watermark(d, lsn):
+    """A torn group was never acknowledged: the K2 watermark stops before it."""
+    path = f"{d}/wal/s000/watermark"
+    head = open(path, "rb").read(64)
+    out = b""
+    for gen in (2, 1):
+        sector = bytearray(512)
+        struct.pack_into("<8sHHIQ16sQ16s", sector, 0, b"SNCWMRK1", 2, 0, 0, gen, head[24:40], lsn, head[48:64])
+        struct.pack_into("<I", sector, 12, crc32c(sector))
+        out += bytes(sector) * 8
+    open(path, "wb").write(out)
 
 
 def kv(adm, verb):
