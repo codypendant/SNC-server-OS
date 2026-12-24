@@ -98,3 +98,15 @@ git checkout -b r640-d02-sb-spacing && git add "$R" \
 ```
 Report `PUSHED`, `CLEANED` and the verdict. If `PUSHED` is missing, `$T` and the local branch stay as they are:
 report the error and stop.
+
+## Amendment 1 (2026-12-24, owner decision D-P2)
+
+`docs/handoff/D02_SB_Placement_Owner_Decision.md`. The criteria above are the card as run on 2026-12-23, and they
+stay as written. For future runs, and for the re-judgement of the 2026-12-23 evidence, **Q3** reads:
+
+- **Q3 (amended).** In each of 5 fresh spaces, every slot's 8 KiB maps to one contiguous device range, and the two
+  copies of each generation start at least `M` = 4,202,496 bytes apart on the device. Those copies are `superblock.a`
+  and `superblock.b` at file offset 0, and `superblock.a` and `superblock.b` at file offset `M`. The distance
+  between slots of different generations is not judged (`docs/AFR_D02_SB_PLACEMENT_DESIGN.md` section 2).
+
+Q1 and Q2 are unchanged.

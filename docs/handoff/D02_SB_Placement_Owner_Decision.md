@@ -1,0 +1,44 @@
+# Owner decision: superblock slot placement (AFR-D-02, D-P1 to D-P4 and the build go)
+
+- **Date:** 2026-12-24 02:50:49 UTC
+- **Decided by:** cody, in the project chat
+- **Recorded by:** Claude (Claude Code), 2026-12-24
+- **Subject:** `docs/AFR_D02_SB_PLACEMENT_DESIGN.md` (merged as PROPOSED in #623, 4daac584), section 8
+
+## What cody said (verbatim)
+
+02:50:49 UTC: "Yes."
+
+## What the yes answered (the coordinator's posts, not cody's words)
+
+cody replied to the coordinator's 02:50:25 UTC post, which asked: "does your yes also cover the four placement
+decisions from earlier, which is the go to build the superblock spacing check in both engines? I recommend yes there
+too."
+
+The coordinator's earlier post, from 00:51:41 UTC, listed the four decisions. It recommended yes to all four, and said
+"yes to all four is also the go to build the check in both engines, each PR still needing Codex, Duet and your tap":
+
+1. "The spacing rule becomes 'the two copies of each superblock version sit at least the minimum distance apart',
+   instead of all four copies from each other."
+2. "Re-judge today's R640 evidence under that rule as a separate, versioned amendment, with no new run. It would pass
+   at 8 MiB. The original unqualified verdict stays on record."
+3. "Where placement can't be checked (an unsupported filesystem), the node refuses to start unless an explicit
+   override flag is given. The override is never allowed in qualified runs."
+4. "A failed check refuses every start, existing spaces included. The remedy is a reseed or fresh init."
+
+## What is recorded (coordinator's reading, passed to this thread)
+
+| Item | Status |
+|---|---|
+| D-P1: requirement P (each generation's two copies at least `M` apart; each slot one contiguous device range) replaces "every two slots" | **accepted** |
+| D-P2: card Q3 amended to P as a versioned amendment; the 2026-12-23 evidence re-judged with no new run; the original UNQUALIFIED kept | **accepted**; see `docs/r640/D02_SB_SPACING.md` Amendment 1 and `docs/r640/D02_SB_SPACING_RESULT.md` Amendment 1 |
+| D-P3: UNCHECKED refuses unless `--sb-placement unchecked` is given; the override is never allowed in a qualified run; tmpfs starts and is labelled as having no device-placement evidence | **accepted** |
+| D-P4: FAIL refuses every start, existing spaces included. This means an existing node whose placement fails will not start after the upgrade; the remedy is a re-seed or a fresh init | **accepted** |
+| Build of the check (design section 4, option B) in both engines | **authorized**. Each PR needs Codex and Duet at the exact head and cody's merge tap |
+| R640 run | **not authorized** by this decision |
+
+Review notes carried into the build:
+- **Codex:** the UNCHECKED override never runs in qualified runs. tmpfs is labelled as having no device-placement
+  evidence. A sparse `ftruncate` fallback whose slots are unmapped fails P. B11 is verified before and after extent
+  conversion on ext4 and XFS. Real `FIEMAP` I/O errors are fatal.
+- **Duet:** say plainly that FAIL means an existing node will not start after the upgrade.
