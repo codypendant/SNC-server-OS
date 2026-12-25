@@ -56,6 +56,10 @@ for i in range(n):
     try:
         shutil.rmtree = keep_on_fail
         try:
+            if os.environ.get("FULL"):
+                t.main()
+                for v in ("alone", "sync", "heal"):
+                    t.t2(v)
             t.t11()
         except Exception as e:
             st["failed"] = True

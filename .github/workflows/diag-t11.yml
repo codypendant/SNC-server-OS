@@ -27,7 +27,7 @@ jobs:
             (while :; do dd if=/dev/zero of=/tmp/ddload bs=1M count=256 oflag=direct conv=fsync status=none; done) &
           fi
           if [ "${{ matrix.tls }}" = 1 ]; then export SNC_TEST_TLS=1 PYTHONPATH="$PWD/tests/tls_suite"; fi
-          DIAG_OUT=/tmp/t11diag N=70 python3 .github/diag/t11_loop.py | grep -v "^T11:"
+          DIAG_OUT=/tmp/t11diag FULL=1 N=25 python3 .github/diag/t11_loop.py | grep -E "FAIL|^run|fails"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
