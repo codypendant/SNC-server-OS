@@ -1090,6 +1090,15 @@ void test_degrade(u32 idle_ms) {
     auto ids = create_accounts(eng, 8);
     double first = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     if (first < 0.3) _exit(10);  // the first acks waited for the timeout
+    // Each shard degrades on its own timer, from its own first try: one the
+    // first batch missed (creates land on random shards) may still be waiting.
+    for (u16 s = 0; s < kShards; ++s) {
+      const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (!eng.stats(s).repl_degraded) {
+        if (std::chrono::steady_clock::now() > until) _exit(13);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+    }
     u64 waits = 0;
     for (u16 s = 0; s < kShards; ++s) waits += eng.stats(s).repl_waits;
     t0 = std::chrono::steady_clock::now();
