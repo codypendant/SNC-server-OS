@@ -26,6 +26,7 @@ adversarial reviewer). cody decides architecture; everything else flows through 
 
 | Item | Head | Review asked | For | Status |
 |---|---|---|---|---|
+| #660 test_afr_r33 t11: the tear must change the closing record (catch-up layout) (test-only; root cause of the TLS job failure on PR 659; branch claude/project-thread-wdom4f) | `ce19f6d` | 2026-12-25 | Codex, Duet | Awaiting both. |
 | #654 Rust: a crash during init leaves init to run again (crash design rule 3; engine code, Rust only; root cause of the dm-log-writes m0 failure; branch claude/rust-init-restart) | `4f3a4f6` | 2026-12-24 | Codex, Duet | **Duet APPROVE** at `4f3a4f6` (`3c1103a` (faults suite passes; three init_crash mutants caught)). Awaiting Codex at `4f3a4f6`. |
 | #655 dlw.py: retry the replay-log source download (test-only, for raw.githubusercontent 503s; branch claude/dlw-curl-retry) | `3e379da` | 2026-12-24 | Codex, Duet | **Duet APPROVE** at `3e379da` (`3c1103a` (curl retry checked against a 503, 503, 200 server)). Awaiting Codex at `3e379da`. |
 | #651 test_degrade: wait for every shard to degrade before the second batch (test-only; branch claude/test-degrade-wait) | `145816a` | 2026-12-24 | Codex, Duet | **Duet APPROVE** at `145816a` (`3c1103a` (wait exits 13 if a shard never degrades)). Awaiting Codex at `145816a`. |
