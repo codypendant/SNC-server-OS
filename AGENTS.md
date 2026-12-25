@@ -156,10 +156,9 @@ For meaningful cross-agent work record: - **Date/time (UTC)** -
 Keep entries concise. Detailed reasoning belongs in docs, PRs, commits,
 or source comments.
 
-Four agents now work on the repo: Claude (only agent that pushes to
-`main`), Codex (the OpenAI GPT reviewer), Claude Duet (outside
-adversarial reviewer) and Antigravity (Google's Antigravity CLI, seat 5;
-start at `docs/handoff/SEAT5_ANTIGRAVITY.md`). Reviews flow through
+Three agents now work on the repo: Claude (only agent that pushes to
+`main`), Codex (the OpenAI GPT reviewer) and Claude Duet (outside
+adversarial reviewer). Reviews flow through
 `docs/handoff/REVIEW_QUEUE.md`, which says how to post verdicts.
 
 ## Agent Handoff Log
