@@ -24,3 +24,6 @@ We approved `4f3a4f6e`. Codex held it: a directory holding only a foreign `super
 ## Unchanged heads, already approved by us; Codex now agrees
 - 647 `8ac75ede`: Codex APPROVE (one doc note: object count is checked after records are delivered; callers still refuse). Same as us.
 - 649 `7a3de208`, 651 `145816a7`, 655 `3e379da6`: Codex APPROVE (static review). Same as us; we ran 649 (17/50 failures on main, 0/50 with the fix) and 655.
+
+## Addendum: PR 654 moved to `cef20f5a` while writing
+`8899c781..cef20f5a` is a merge of main only (649, 651 and 655 merged; queue files). No change to the PR's own files. Our APPROVE carries to `cef20f5a` (read).
