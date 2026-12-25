@@ -12,9 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tls: [0]
-        load: [none, dd]
-        shard: [1, 2, 3, 4, 5, 6]
+        tls: [0, 1]
+        load: [none, prior]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/openssl
@@ -23,11 +23,13 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl
       - name: t11 loop
         run: |
-          if [ "${{ matrix.load }}" = dd ]; then
-            (while :; do dd if=/dev/zero of=/tmp/ddload bs=1M count=256 oflag=direct conv=fsync status=none; done) &
-          fi
           if [ "${{ matrix.tls }}" = 1 ]; then export SNC_TEST_TLS=1 PYTHONPATH="$PWD/tests/tls_suite"; fi
-          DIAG_OUT=/tmp/t11diag FULL=1 N=30 python3 .github/diag/t11_loop.py | grep -E "FAIL|^run|fails"
+          if [ "${{ matrix.load }}" = prior ]; then
+            cmake --build build -j "$(nproc)" > /dev/null
+            ctest --test-dir build -R "^(test_witness|test_async_failover|test_lease_witness)$" -j1 --timeout 900 | tail -5 || true
+            ps -eo pid,etime,args | grep -E "snc_(server|witness)" | grep -v grep || true
+          fi
+          DIAG_OUT=/tmp/t11diag N=${{ matrix.tls == 1 && 70 || 250 }} python3 .github/diag/t11_loop.py | grep -E "FAIL|^run|fails"
       - if: always()
         run: python3 .github/diag/show.py || true
       - uses: actions/upload-artifact@v4
