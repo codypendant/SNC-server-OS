@@ -286,7 +286,7 @@ Limits of this version:
 ## Primary lease (AFR-R-09)
 
 A sync primary with witnesses (`--witness`, `replica_degrade_gated`)
-serves only while it holds authority; otherwise every client request
+admits a client request only while it holds authority; otherwise a new request
 (read, write, create, delete, index lookup) answers `E_STALE`, follow-ups
 are held, and `net::Client` fails over as for `E_STANDBY`
 ([AFR_PRIMARY_LEASE_DESIGN.md](AFR_PRIMARY_LEASE_DESIGN.md), #620).

@@ -606,8 +606,8 @@ Decided by cody on 2026-11-04.
   upgrades (test_io_fence, #431 merged; R640 evidence in docs/r640/AFR_R49_T3.md).
 - **AFR-R-09, stale reads from a cut-off primary:** fixed for a sync pair with witnesses by the primary
   lease (#620, `b0ff1f3f`, 2026-12-24; design [AFR_PRIMARY_LEASE_DESIGN.md](AFR_PRIMARY_LEASE_DESIGN.md), PL-1..PL-6
-  accepted by cody 2026-12-23). Without a lease or NOT READY on record a primary answers `E_STALE` (within 0.9 s
-  of a cut); promotion waits out grants; a replicated start takes at least 1 s. Wire SNCREPL5: upgrading a pair
+  accepted by cody 2026-12-23). Without a lease or NOT READY on record a primary answers newly admitted requests `E_STALE` (on the
+  lease path within 0.9 s of a cut by its own clock, at most 0.947 s real at ρ = 5%); promotion waits out grants; a replicated start takes at least 1 s. Wire SNCREPL5: upgrading a pair
   is a cutover ([REPLICATION.md](REPLICATION.md), "Primary lease"). Async and witness-less pairs keep the gap
   (AFR-R-10, R-11; their start-up refusals, PL-6, are not started).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
