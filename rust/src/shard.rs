@@ -143,7 +143,11 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
             }
         }
     }
-    Ok(only(dir, &["lock", "wal", "superblock.a", "superblock.b"])?
+    // Init makes wal/s000 before either superblock file, so a superblock file without it is not init's.
+    let made_by_init = wal::stream_dir(dir).is_dir()
+        || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
+    Ok(made_by_init
+        && only(dir, &["lock", "wal", "superblock.a", "superblock.b"])?
         && only(&dir.join("wal"), &["s000"])?
         && only(&wal::stream_dir(dir), &[])?)
 }

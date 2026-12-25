@@ -5,6 +5,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use snc_core::testdir::TestDir;
 use snc_core::{OpenError, Shard, init, recover};
@@ -19,6 +20,21 @@ fn killed_at_copy(dir: &Path, pass: u32) {
         .unwrap();
     let log = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success() && log.contains(&format!("fault injected: sb-write pass {pass}")), "{log}");
+}
+
+/// snc_rs_server must refuse to start on `dir`.
+fn server_refuses(dir: &Path) {
+    let mut c =
+        Command::new(env!("CARGO_BIN_EXE_snc_rs_server")).args(["--port", "0", "--data-dir"]).arg(dir).spawn().unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while c.try_wait().unwrap().is_none() {
+        if Instant::now() > end {
+            c.kill().unwrap();
+            panic!("snc_rs_server started on {dir:?}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!c.wait().unwrap().success());
 }
 
 fn refused(dir: &Path) {
@@ -49,6 +65,25 @@ fn a_kill_before_the_first_copy_leaves_init_to_run_again() {
     fs::OpenOptions::new().write(true).open(d.path().join("superblock.a")).unwrap().set_len(100).unwrap();
     init(d.path()).unwrap();
     drop(Shard::open(d.path()).unwrap());
+
+    // Init's wal tree without superblock files (a crash before create_files, or inside its undo): init runs.
+    let d = TestDir::new("initkill-walonly");
+    killed_at_copy(d.path(), 1);
+    fs::remove_file(d.path().join("superblock.a")).unwrap();
+    fs::remove_file(d.path().join("superblock.b")).unwrap();
+    fs::remove_dir(d.path().join("wal/s000")).unwrap();
+    init(d.path()).unwrap();
+    drop(Shard::open(d.path()).unwrap());
+
+    // A superblock file init did not make (no wal/s000 beside it) is refused and kept, by init and the server.
+    let d = TestDir::new("initkill-theirs");
+    fs::create_dir_all(d.path()).unwrap();
+    fs::write(d.path().join("superblock.b"), b"theirs").unwrap();
+    assert!(matches!(init(d.path()), Err(OpenError::AlreadyInitialized)));
+    assert!(recover(d.path()).is_err());
+    server_refuses(d.path());
+    assert_eq!(fs::read(d.path().join("superblock.b")).unwrap(), b"theirs");
+    assert!(!d.path().join("superblock.a").exists() && !d.path().join("wal").exists());
 
     // Anything more is refused and kept.
     for extra in ["wal/s000/0000000000000001.wal", "wal/s000/spare.tmp", "wal/s001", "ckpt", "superblock.c"] {
