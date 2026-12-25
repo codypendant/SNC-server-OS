@@ -1,7 +1,7 @@
 # Backing up and restoring an SNC node (design)
 
-Status: **PROPOSED**, revision 2 (Duet FINDINGS at `6e57701a`: F-1 scope narrowed to what ran, N-1 and N-2 answered,
-witness-HA restore run; section 9). Docs and two test-only reproducers; no engine, witness, wire or format change. Decisions BR-1..BR-5
+Status: **PROPOSED**, revision 3 (Codex HOLD at `1410a4de`: the ID promise needs a current authority, two-pass rsync
+needs `--delete`; revision 2 answered Duet's FINDINGS at `6e57701a`; section 9). Docs and two test-only reproducers; no engine, witness, wire or format change. Decisions BR-1..BR-5
 (section 7) are cody's; building anything needs his yes afterwards. Base: `main` at `ba544a2`. Labels follow
 `docs/ENGINEERING_PRINCIPLES.md`: FACT-SRC (read in code here), FACT-RUN (run here), EXT (outside source, cited), INF
 (inference), HYP (untested idea).
@@ -17,7 +17,8 @@ group, put the copy on one node, **delete its `history` file**, start it as the 
 other member. Deleting `history` makes today's engine fork a new history ID at start (FACT-SRC, FACT-RUN), which is
 the restore's "new timeline": every standby that followed the old history is refused instead of silently mixing two
 histories (section 2, R2b). Every primary start already takes a fresh lease block (FACT-SRC), so a restored node never
-mints an ID again. Nothing needs building; the procedure, the contract rows and one acceptance test are the work.
+mints an ID again **provided the lease authority is current** (not lost or rolled back) or, if it was, refound ran with
+evidence covering every grant (section 4.2 step 1); otherwise the RF-2 limit applies and no promise is made. Nothing needs building; the procedure, the contract rows and one acceptance test are the work.
 Scope is a standalone node or a static pair. A witness-HA pair restores the same way only if no failover happened
 since the copy; after one, the restored node is fenced by the witnesses and serves nothing (fails closed, section 2,
 H2), so witness-HA restore stays out of contract for now. Copies of a running directory, restores without the fork,
@@ -104,8 +105,12 @@ Ideas taken (no system adopted or embedded):
    lagging standby holds an older or another history. A standalone node is stopped for the copy.
 2. Stop it cleanly (`SIGTERM`), wait for exit.
 3. Copy the **whole** data directory (every file: `superblock.a`, `superblock.b`, `wal/`, checkpoints, `history`,
-   `role`, `lease_authority`, `placement`, `node`). `cp -a --reflink=never` or `rsync -a`. The two-pass `rsync` of [1] (once while
-   running, once stopped with `--checksum`) is allowed: only the second, stopped pass counts.
+   `role`, `lease_authority`, `placement`, `node`), stopped, into a new or dedicated staging directory:
+   `cp -a --reflink=never DIR STAGE` or `rsync -a DIR/ STAGE/`. The two-pass `rsync` of [1] is allowed only as: pass
+   one `rsync -a DIR/ STAGE/` while running, pass two after the stop `rsync -a --checksum --delete DIR/ STAGE/` into
+   the same dedicated stage. `--delete` is required: checkpoints and reclaimed WAL segments present at pass one are
+   gone at the stop, and without it the stage keeps them (P1); with it the stage equals the stopped tree (P2). Only
+   the second, stopped pass counts.
 4. Start it again; a standby catches up as after any restart.
 5. Record with the copy: the time, the space UUID and the history ID (`od -An -tx1 -j8 -N16 DIR/history`), so a restore
    can say what it rolled back to.
@@ -125,25 +130,31 @@ the superblock placement check (D-P1..D-P4, #640) then refuses the start. That f
 Restore is a declared disaster-recovery step: use it only when no member of the group holds the data you want. If one
 does, reseed from it instead (no rollback at all).
 
-1. Stop every member of the group.
-2. On one node, replace the data directory with the copy (whole directory, never merged into an existing one).
-3. **Delete `DIR/history`.** This is the declaration: the next start forks a new history ID (T2).
-4. Start that node as the group's primary. From a standby's copy, start without `--standby` (offline promotion, R3;
+1. **Check the lease authority first, before any directory is replaced or cleared** (Codex HOLD item 1). If the
+   witnesses that are the authority are running on their original state and answer the ID the nodes pin
+   (`snc_ctl --control ... lease-authority`), go on. If the authority was lost or must itself be restored, run
+   **refound** now (T5), while every existing node directory is still in place: they are its evidence for the floor
+   (`AFR_AUTHORITY_REFOUND.md`). If the newest authority state and every directory holding a grant newer than the
+   copy are gone, no restore keeps the no-reuse promise: IDs whose only evidence is lost are outside the supported
+   history (RF-2), and the restore proceeds only as a stated exception. Never put back a witness state file.
+2. Stop every member of the group.
+3. On one node, replace the data directory with the copy (whole directory, never merged into an existing one).
+4. **Delete `DIR/history`.** This is the declaration: the next start forks a new history ID (T2).
+5. Start that node as the group's primary. From a standby's copy, start without `--standby` (offline promotion, R3;
    under `--control` it runs the barrier of `MIGRATION_FAIL_CLOSED.md` 5a and needs the control plane). Under witness
    HA this works only if no failover happened since the copy (H1); otherwise the node is fenced and serves nothing
    (H2), which is why witness HA is outside BR-3 for now.
-5. Every other member: clear its directory and start it with `--seed-from` (they would be refused anyway: R2c).
-6. If the witnesses were lost or are restored too, run **refound** first (T5), never a put-back witness file.
+6. Every other member: clear its directory and start it with `--seed-from` (they would be refused anyway: R2c).
 
 What the operator accepts: every write acknowledged after the copy is gone; objects created after it are gone and
-their IDs are never minted again (T1); objects deleted after it come back. SNC says so in the log ("new history") and
+their IDs are never minted again (T1, under step 1's condition); objects deleted after it come back. SNC says so in the log ("new history") and
 nowhere else; clients get no signal (section 6, O-3).
 
 Why it is safe [INF, with the runs above]:
 
 | Hazard | Closed by |
 |---|---|
-| an ID minted again | T1: a fresh block above every grant, unless the authority itself was rolled back, which refound handles (T5) |
+| an ID minted again | T1: a fresh block above every grant, from a current authority (step 1); a lost or rolled-back authority is refounded first with the directories as evidence (T5); without covering evidence, RF-2 (no promise) |
 | a pre-restore standby mixing two histories (AFR-R-55) | the fork: admission compares history IDs before any LSN (T3), R2c |
 | two restores of the same backup on two nodes | each fork draws its own random ID; neither admits the other |
 | a stale node from before the restore rejoining later | its history differs; refused until reseeded (AFR-R-33 rules unchanged) |
@@ -165,7 +176,7 @@ file of a restored directory would also be behind its peers' view (`CROSS_NODE_E
   restored by the declared procedure, is in contract with the stated rollback; every other copy or put-back is out of
   contract and undetected (BR-4).
 - Section 3, "sole copy": the restore from outside SNC names this procedure.
-- `SNC_GUARANTEES.md` 13: AFR-R-55 gets its fix column (procedure step 3) and stays open for undeclared put-backs.
+- `SNC_GUARANTEES.md` 13: AFR-R-55 gets its fix column (procedure step 4) and stays open for undeclared put-backs.
 
 ## 6. Open items
 
@@ -192,8 +203,8 @@ file of a restored directory would also be behind its peers' view (`CROSS_NODE_E
 
 | ID | Question | Recommendation |
 |---|---|---|
-| **BR-1** | Is the supported backup a copy of a **stopped** node's whole data directory (standby in a pair), with every copy of a running directory out of contract? | **Yes.** Matches PostgreSQL's file-system rule; no code. |
-| **BR-2** | Is the supported restore the declared procedure of 4.2 (one node, delete `history`, start as primary, reseed the rest), with any put-back without step 3 out of contract? | **Yes.** It uses the fork that already exists (R2c) and closes AFR-R-55 for declared restores. A forgotten step 3 is undetected (O-5). |
+| **BR-1** | Is the supported backup an exact copy of a **stopped** node's whole data directory (standby in a pair) into a dedicated stage (two-pass `rsync` only with `--delete` on the stopped pass), with every copy of a running directory out of contract? | **Yes.** Matches PostgreSQL's file-system rule; no code. |
+| **BR-2** | Is the supported restore the declared procedure of 4.2 (authority checked or refounded first, one node, delete `history`, start as primary, reseed the rest), with any put-back without step 4 out of contract, and no-reuse promised only under step 1's condition? | **Yes.** It uses the fork that already exists (R2c) and closes AFR-R-55 for declared restores. A forgotten step 4 is undetected (O-5). |
 | **BR-3** | Is scope a standalone node or a static pair, with witness-HA groups (H2 fails closed) and multi-group clusters out of contract until each has its own procedure? | **Yes.** |
 | **BR-4** | Build an undeclared put-back detector now (O-2)? | **No, defer.** Wire and witness-state change for a case prior art also leaves to the operator; AFR-R-55 stays open for it. |
 | **BR-5** | After Codex and Duet: write the procedure into the operator docs and contract (section 5), and add `restore_today.py` R2c/R3 and `ha_restore.py` H1/H2 as CI tests? | **Yes.** Docs and tests; no engine change. |
@@ -201,7 +212,8 @@ file of a restored directory would also be behind its peers' view (`CROSS_NODE_E
 ## 8. Reproducer
 
 `python3 experiments/afr_backup_restore/restore_today.py BUILD_DIR` (about 30 s; exits 1 if any outcome in section 2
-changes). `python3 experiments/afr_backup_restore/ha_restore.py BUILD_DIR` (about 60 s; H1, H2). Need `snc_server`,
+changes). `python3 experiments/afr_backup_restore/ha_restore.py BUILD_DIR` (about 60 s; H1, H2).
+`python3 experiments/afr_backup_restore/rsync_two_pass.py BUILD_DIR` (about 20 s; P1, P2; needs `rsync`). Need `snc_server`,
 `snc_witness`, `snc_ctl` built; both remove their temporary directories.
 
 ## 9. Revisions
@@ -210,6 +222,13 @@ changes). `python3 experiments/afr_backup_restore/ha_restore.py BUILD_DIR` (abou
   witness-HA restore run (H1 works, H2 fails closed), O-1 updated. N-1 the manual-step risk stated in O-5 and BR-2.
   N-2 verified in code (T6): the restored directory holds the authority's ID, not its state. Duet's XFS runs
   (`cp -a --reflink=never` 3/3 PASS on XFS and ext4; plain `cp -a` on XFS FAIL, shared extents) confirm 4.1's note.
+- **Revision 3** (Codex HOLD at `1410a4de`, comment 8078635039): (1) the no-reuse promise is conditional on a current
+  authority or refound with covering evidence (RF-2 otherwise), and the authority check / refound is now step 1,
+  before any directory is replaced or cleared, since those directories are refound's evidence. (2) two-pass `rsync`
+  requires `--delete` into a dedicated stage; run P1/P2 (`rsync_two_pass.py`, 3/3 identical,
+  `output_rsync_1410a4de.txt`): without `--delete` a checkpoint directory present at pass one and gone at the stop
+  survives in the stage; with it the stage equals the stopped tree and the restored copy starts and serves the last
+  acknowledged deposit. Whether a stage with such leftovers would start was not run; it is out of contract either way.
 
 ## References
 

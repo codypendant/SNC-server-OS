@@ -1,0 +1,9 @@
+P1: no --delete: the stage keeps 3 entries gone from the stopped tree: ['ckpt/0000000000000001', 'ckpt/0000000000000001/manifest', 'ckpt/0000000000000001/part-000.ckpt']
+P2: --delete: the stage equals the stopped tree (diff -r clean); put back with history deleted, it starts and serves the deposit acknowledged before the stop (1001)
+rc=0
+P1: no --delete: the stage keeps 3 entries gone from the stopped tree: ['ckpt/0000000000000001', 'ckpt/0000000000000001/manifest', 'ckpt/0000000000000001/part-000.ckpt']
+P2: --delete: the stage equals the stopped tree (diff -r clean); put back with history deleted, it starts and serves the deposit acknowledged before the stop (1001)
+rc=0
+P1: no --delete: the stage keeps 3 entries gone from the stopped tree: ['ckpt/0000000000000001', 'ckpt/0000000000000001/manifest', 'ckpt/0000000000000001/part-000.ckpt']
+P2: --delete: the stage equals the stopped tree (diff -r clean); put back with history deleted, it starts and serves the deposit acknowledged before the stop (1001)
+rc=0
