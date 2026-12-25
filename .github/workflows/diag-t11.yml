@@ -1,0 +1,36 @@
+# Temporary: hosted repeats of test_afr_r33 t11 with the standby's WAL kept on failure. Not for main.
+name: diag-t11
+on:
+  push:
+    branches: [claude/project-thread-wdom4f]
+permissions:
+  contents: read
+jobs:
+  loop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        tls: [0, 1]
+        load: [none, dd]
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+      - run: uname -a; lscpu | grep -E "Model name|^CPU\\(s\\)"; df -hT /tmp; cat /sys/block/*/queue/logical_block_size; mount | grep " / "
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl
+      - name: t11 loop
+        run: |
+          if [ "${{ matrix.load }}" = dd ]; then
+            (while :; do dd if=/dev/zero of=/tmp/ddload bs=1M count=256 oflag=direct conv=fsync status=none; done) &
+          fi
+          if [ "${{ matrix.tls }}" = 1 ]; then export SNC_TEST_TLS=1 PYTHONPATH="$PWD/tests/tls_suite"; fi
+          DIAG_OUT=/tmp/t11diag N=70 python3 .github/diag/t11_loop.py | grep -v "^T11:"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t11diag-tls${{ matrix.tls }}-${{ matrix.load }}-${{ matrix.shard }}
+          path: /tmp/t11diag
+          if-no-files-found: ignore
