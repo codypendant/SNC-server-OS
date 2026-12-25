@@ -7,15 +7,26 @@ use std::fs::{self, OpenOptions};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 
 use snc_core::account::*;
 use snc_core::testdir::TestDir;
 use snc_core::wal::{self, BLOCK};
 use snc_core::{ExecOptions, Shard, init, init_with, recover};
 
+/// A child's copies of our descriptors, shard locks included, are released only when it returns from
+/// exec, after spawn has returned to us (deferred fput), so a lock taken again could meet one (InUse).
+/// Children run to exit under FORK, and such locks are taken under it.
+static FORK: Mutex<()> = Mutex::new(());
+
+fn unforked<T>(f: impl FnOnce() -> T) -> T {
+    let _g = FORK.lock().unwrap_or_else(PoisonError::into_inner);
+    f()
+}
+
 fn xengine(mode: &str, dir: &Path) -> (bool, String) {
     let bin = std::env::var("SNC_CXX_XENGINE").expect("set SNC_CXX_XENGINE to the built xengine");
-    let out = Command::new(bin).arg(mode).arg(dir).output().unwrap();
+    let out = unforked(|| Command::new(bin).arg(mode).arg(dir).output()).unwrap();
     let ok = out.status.success();
     (ok, if ok { String::from_utf8(out.stdout).unwrap() } else { String::from_utf8(out.stderr).unwrap() })
 }
@@ -78,7 +89,7 @@ fn lose_flush_at(dir: &Path, lsn: u64) {
 fn cxx_reads_a_rust_space_and_refuses_its_lost_middle_flush() {
     let d = TestDir::new("xe-rust");
     init(d.path()).unwrap();
-    let mut s = Shard::open(d.path()).unwrap();
+    let mut s = unforked(|| Shard::open(d.path())).unwrap();
     let ids: Vec<_> = (0..20)
         .map(|i| {
             let p = s.create(TYPE_ID, &create_args(1000 + i, 1, b"a@b", b"n"));
@@ -160,7 +171,7 @@ fn superblock_damage_refused_by_both(dir: &Path) {
 fn both_refuse_a_rust_space_with_a_damaged_superblock_file() {
     let d = TestDir::new("xe-sb-rust");
     init(d.path()).unwrap();
-    drop(Shard::open(d.path()).unwrap());
+    drop(unforked(|| Shard::open(d.path())).unwrap());
     superblock_damage_refused_by_both(d.path());
 }
 
@@ -236,7 +247,8 @@ fn placement_judged_alike() {
     }
 
     let copy = d.path().join("copy.a");
-    let cp = Command::new("cp").arg("--reflink=always").arg(d.path().join("superblock.a")).arg(&copy).status();
+    let cp =
+        unforked(|| Command::new("cp").arg("--reflink=always").arg(d.path().join("superblock.a")).arg(&copy).status());
     if v.starts_with("PASS") && cp.is_ok_and(|s| s.success()) {
         let shared = judged_alike(d.path());
         assert!(shared.starts_with("FAIL: superblock.a slot 0 shares its blocks"), "{shared}");
