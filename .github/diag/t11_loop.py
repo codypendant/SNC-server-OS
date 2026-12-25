@@ -54,12 +54,15 @@ for i in range(n):
         deferred.append(p)
 
     try:
-        shutil.rmtree = keep_on_fail
         try:
             if os.environ.get("FULL"):
+                t.tear_closing_record = orig
                 t.main()
                 for v in ("alone", "sync", "heal"):
                     t.t2(v)
+                t.tear_closing_record = tear
+                made.clear()
+            shutil.rmtree = keep_on_fail
             t.t11()
         except Exception as e:
             st["failed"] = True
