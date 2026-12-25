@@ -76,19 +76,20 @@ def records(d):
 
 def tear_closing_record(d):
     """Zeroes from the first sector boundary inside the last group's closing
-    record (or from inside it, if it lies in one sector) to the end of its
-    4 KiB block; returns the group's first LSN."""
+    record (or from inside it, if it lies in one sector or only zeros follow
+    the boundary) to the end of its 4 KiB block; returns the group's first LSN."""
     recs = records(d)
     i = max(k for k, r in enumerate(recs) if r[3] & GROUP_NEXT)
     seg, s2, _, _ = recs[i + 1]
     b = bytearray(open(seg, "rb").read())
     total, = struct.unpack_from("<I", b, s2 + 4)
     cut = s2 if s2 % 512 == 0 else (s2 // 512 + 1) * 512
-    if cut >= s2 + total:
-        cut = s2 + 8  # the flush's opening frame moved the record inside one sector
+    if cut >= s2 + total or not any(b[cut:s2 + total]):
+        cut = s2 + 8  # no sector boundary inside it, or only zero bytes past the boundary
     end = (s2 // 4096 + 1) * 4096
     b[cut:end] = bytes(end - cut)
     open(seg, "wb").write(bytes(b))
+    assert len(records(d)) == i + 1, "the tear left the closing record whole"
     return recs[i][2]
 
 
@@ -321,7 +322,7 @@ def history_id(d):
     return open(f"{d}/history", "rb").read()[8:24]
 
 
-def t11():
+def t11(catchup):
     work = tempfile.mkdtemp(prefix="snc-r33py11-")
     p_cli, p_adm, s_cli, s_adm, r_s, s2_cli, s2_adm, r_s2, seed = af.free_ports(9)
     common = ["--objects", "4096", "--shards", "1"]
@@ -344,6 +345,9 @@ def t11():
                    "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300", "--debug-admin"], p_adm)
         s_args += ["--space-uuid", space(pdir)]
         S = start(s_args, s_adm)
+        if catchup:
+            # P goes on without S, so S takes all six records in one disk catch-up flush, in one 4 KiB block.
+            S.signal(signal.SIGSTOP)
         args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
         a, b, c = (fc.request(p_cli, 2, fc.ACCOUNT, b"\0" * 16, args)[2] for _ in range(3))
         # Intended layout: one batch on P's stalled shard, one flush, one frame, so the group follows the deposit
@@ -353,7 +357,10 @@ def t11():
         st = pipelined(p_cli, [(1, fc.OP_DEPOSIT, c, struct.pack("<qQ", 1, 1)),
                                (1, fc.OP_TRANSFER, a, b + struct.pack("<qQ", 5, 1))])
         assert st == [0, 0], st
-        fc.wait(lambda: kv(p_adm, "RESOURCES").get("wal_unacked") == "0", "T11: S caught up")
+        if catchup:
+            S.signal(signal.SIGCONT)
+        fc.wait(lambda: kv(p_adm, "STATUS").get("degraded") == "0"
+                and kv(p_adm, "RESOURCES").get("wal_unacked") == "0", "T11: S caught up")
         for pr in (P, S):
             pr.signal(signal.SIGTERM)
             pr.p.wait(timeout=30)
@@ -369,7 +376,8 @@ def t11():
         fc.wait(lambda: kv(s_adm, "STATUS").get("live") == "1"
                 and kv(s_adm, "RESOURCES").get("wal_unacked") == "0", "T11: S2 seeded and caught up", 30)
         assert history_id(s2dir) == history_id(sdir) != history_id(pdir)
-        print("T11: a standby that dropped a group forked; promoted, it seeded a new standby that caught up")
+        print(f"T11{' catch-up' if catchup else ''}: a standby that dropped a group forked; promoted, it seeded a "
+              "new standby that caught up")
     finally:
         for pr in procs:
             pr.stop()
@@ -488,7 +496,8 @@ if __name__ == "__main__":
     main()
     for v in ("alone", "sync", "heal"):
         t2(v)
-    t11()
+    t11(False)
+    t11(True)
     if os.environ.get("SNC_OLD_BUILD"):
         t12(os.environ["SNC_OLD_BUILD"])
     else:
