@@ -236,7 +236,7 @@ def build_replay_log(dest):
     src = os.path.join(os.path.dirname(dest) or ".", "log-writes-src")
     os.makedirs(src, exist_ok=True)
     for f in ("replay-log.c", "log-writes.c", "log-writes.h"):
-        sh("curl", "-fsSL", "-o", os.path.join(src, f), base + f)
+        sh("curl", "-fsSL", "--retry", "5", "--retry-all-errors", "-o", os.path.join(src, f), base + f)
     sh("gcc", "-O2", "-o", dest, os.path.join(src, "replay-log.c"), os.path.join(src, "log-writes.c"))
 
 
