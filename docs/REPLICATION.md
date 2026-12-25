@@ -160,7 +160,7 @@ witness let the primary run alone and then will not promote the standby.
 A primary that is cut off rather than dead (from the witness, or from
 everything) is fenced twice: its standby, once promoted, refuses its
 term; and the witness refuses to let it continue alone. It acknowledges
-nothing durable.
+nothing durable, and with the primary lease (below) it answers nothing.
 
 **A fenced primary withdraws.** A promoted node keeps its replication
 listeners, which from then on refuse every primary, with "term replaced"
@@ -282,6 +282,52 @@ Limits of this version:
   a session moves itself and resends safely (docs/RETRIES.md).
 - Reads that skip the durability wait can still be served by a fenced
   primary.
+
+## Primary lease (AFR-R-09)
+
+A sync primary with witnesses (`--witness`, `replica_degrade_gated`)
+admits a client request only while it holds authority; otherwise a new request
+(read, write, create, delete, index lookup) answers `E_STALE`, follow-ups
+are held, and `net::Client` fails over as for `E_STANDBY`
+([AFR_PRIMARY_LEASE_DESIGN.md](AFR_PRIMARY_LEASE_DESIGN.md), #620).
+
+- **Authority** is either the lease or NOT READY on record: the
+  witnesses answered OK to this node's NOTREADY/DEGRADE at its current
+  term. `snc_server` clears the second before it asks READY, and a shard
+  counts as ready only while it holds its lease.
+- **The lease.** Each shard's primary sends a ping (stamped with its own
+  `CLOCK_BOOTTIME`) every L/4, ahead of disk catch-up; the standby grants
+  until its own clock + L when it processes the ping and answers at once.
+  The primary's lease ends at `ping_ts + 0.9 L`. L = 1 s, a constant. An
+  unanswered ping counts as owed, so a silent standby times out an idle
+  link.
+- **Promotion** waits until every grant the standby gave has ended, so
+  the old primary's lease is over before the new one serves.
+- **Start.** Grants are not kept across a restart, so every grant a
+  replicated node might have given is taken to last until start + L: a
+  primary waits that out before its standby link starts, and a standby
+  promoted within it waits too.
+- **Clock contract** (AFR-G-46): clocks may run at most 5% fast or slow
+  and must keep counting through suspend. A VM pause that hides time,
+  or drift beyond 5%, is outside it.
+- **Not covered:** async pairs, pairs without witnesses, and an
+  unguarded admin `PROMOTE` (AFR-R-10, R-11, R-13).
+
+**Upgrading a pair is a cutover, not a rolling restart.** The wire is
+SNCREPL5; it and SNCREPL4 refuse each other, and a refused handshake does
+not put the witnesses into NOT READY, so a mixed pair could leave an
+ungated old primary serving while the new standby is promoted. So:
+
+1. Disable whatever restarts the nodes for both, stop the standby, then
+   the primary, and only then replace the binaries. The standby goes
+   first so the primary asks DEGRADE and no old-build node can be
+   promoted. A fenced old primary must be stopped too: its fence is in
+   memory.
+2. Start both on the new build in the usual order.
+3. If the witnesses promoted the standby in between (it came up first
+   while the primary was gone past `failover_ms`), that is a normal
+   failover between new-build nodes: bring the other directory back as
+   its standby (`--rejoin`) and follow the witnesses' term and roles.
 
 ## Reads on the standby
 
