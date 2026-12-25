@@ -1416,7 +1416,7 @@ void t31_old_format_refused() {
     eng.start();
   });
   CHECK_EQ(code, 128 + SIGABRT);
-  CHECK(err.find("snc storage: WAL segment has format 1, this build reads only 2: " + seg) != std::string::npos);
+  CHECK(err.find("snc storage: WAL segment has format 1, this build reads only 3: " + seg) != std::string::npos);
   put_file(seg, orig);
   for (const char* name : {"/superblock.a", "/superblock.b"}) {
     const std::string path = dir + name;
@@ -1434,7 +1434,7 @@ void t31_old_format_refused() {
       eng.start();
     });
     CHECK(c2 != 0);
-    CHECK(e2.find("superblock copy " + path + " has format 1; this build reads only format 2") != std::string::npos);
+    CHECK(e2.find("superblock copy " + path + " has format 1; this build reads only format 3") != std::string::npos);
     put_file(path, keep);
   }
   CHECK_EQ(count_accounts(dir), 5u);

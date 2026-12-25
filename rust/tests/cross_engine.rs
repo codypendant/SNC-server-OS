@@ -1,4 +1,4 @@
-//! Both engines claim the same format 2 (AFR-D-02): each reads the other's superblock and WAL to the
+//! Both engines claim the same format 3: each reads the other's superblock and WAL to the
 //! same records, and each refuses the other's log with a lost middle flush.
 //!
 //! Needs the C++ helper (tests/xengine.cpp): SNC_CXX_XENGINE=/path/to/xengine cargo test -- --ignored

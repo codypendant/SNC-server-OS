@@ -152,6 +152,7 @@ struct Manifest {
     u16 stream;
     u64 objects;
     u64 bytes;
+    u64 digest;  // XXH3-64 of the part's body, the bytes after its header block
   };
   std::vector<Part> parts;
 };
@@ -201,10 +202,11 @@ bool read_stream_range(const std::string& data_dir, u16 stream, u64 from_lsn, u6
                        const Uuid& uuid, const std::function<bool(const u8* rec, u32 len)>& fn,
                        const std::function<bool()>& stop = {});
 
-// Delivers every IMAGE record of a checkpoint part. Aborts on any corruption:
-// a checkpoint named by the superblock must be complete.
-u64 scan_part(const std::string& data_dir, u64 seq, u16 stream, const Uuid& uuid,
-              const RecordFn& fn);
+// Delivers every IMAGE record of a checkpoint part; false if its size,
+// digest or record count is not the manifest's. Aborts on any corruption: a checkpoint
+// named by the superblock must be complete.
+bool scan_part(const std::string& data_dir, u64 seq, const Manifest::Part& part, const Uuid& uuid,
+               const RecordFn& fn);
 
 // The first lease a stopped directory never used (exclusive): the most of
 // the superblock's lease_hi and next_lease and, for each record of a lease

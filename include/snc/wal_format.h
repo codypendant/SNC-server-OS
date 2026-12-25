@@ -7,7 +7,7 @@
 namespace snc {
 
 inline constexpr u32 kBlock = 4096;
-inline constexpr u16 kFormatVersion = 2;
+inline constexpr u16 kFormatVersion = 3;  // 3: manifest part digests (AFR-R-53)
 
 u32 crc32c(const void* data, std::size_t len, u32 seed = 0);
 

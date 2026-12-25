@@ -1,7 +1,7 @@
 # A stale checkpoint image under the current part header: does recovery notice? (AFR-R-53)
 
 Status: **evidence and a proposed fix design, docs and an experiment only.** No engine, wire or format change. The
-fix in section 6 is a design note for review; nothing here is authorized to build. Base: `main` at `e6847c65`.
+fix in section 6 was a design note; it is now built in format 3 (section 9). Base: `main` at `e6847c65`.
 Labels: FACT-RUN (run here), FACT-CODE (read in code), EXT (outside source, cited), INF (inference).
 
 Revision 2 (Codex HOLD at `890ac039`, comment 8017308679): sections 3 and 4 separate the demonstrated recovery
@@ -214,3 +214,31 @@ C++ (build `snc_core` first as in the README; the experiment is not part of the 
 
 Rust: `cp experiments/ckpt_stale_image/rust_check.rs rust/examples/ && (cd rust && cargo run -q --release --example
 rust_check)`, then remove the copy.
+
+## 9. Fix as built (F-1, format 3)
+
+cody chose format 3 with a 64-bit digest (decision card, 2026-12-24 19:11 UTC).
+
+- Each shard feeds every IMAGE record to an XXH3-64 state as it encodes it into a chunk; the result goes into
+  `Manifest::Part::digest`. `kFormatVersion` is 3 in both engines (Rust has no checkpoints, so only the number
+  changes there; the cross-engine tests still read each other's superblock and WAL). Format-2 directories are
+  refused, with no carry-forward, as D02-1 did for format 1.
+- `scan_part` refuses a part whose body is not `bytes` long, whose XXH3-64 is not `digest`, or whose record count is
+  not `objects`, before any record is delivered.
+- `read_manifest(dir, seq)` returns nothing when the manifest's own `seq` is not the one asked for, so all four reads
+  (`engine.cpp` remap check and start, `seed.cpp`, `lease_high_water`) refuse case 11.
+- Seeding is unchanged: the standby receives the manifest with its digests and its own recovery checks every part
+  before serving (Duet N-2, verifying on the primary before sending, is not built: a mismatch there would either stop
+  a serving primary or need a new seed status, and the standby already refuses).
+
+`tests/test_ckpt_stale.cpp`: intact control; cases 1, 2, 5 and 11; a manifest `bytes` that disagrees with an intact
+part. Removing the seq check, the size check or the digest check each makes its cases fail. Case 9 is case 1 on two
+parts and each part is checked on its own. A retried checkpoint reusing its seq (section 6) is covered by the same
+check, since the manifest digests the bytes the retry wrote; it has no dedicated test.
+
+`repro.cpp` on this head: every case 1 to 11 refuses. Case 4, which recovered correctly before because the WAL
+above B's start rewrote X, now refuses too: a part that is not the one the manifest names is damage, whatever the WAL
+would repair. Cases 6, 7, 8 and 10 now name the manifest mismatch instead of the count or the record.
+
+Residuals: a whole older checkpoint restored with its superblock (FM-8, R-23); two faults; a collision of a
+64-bit digest (about 2^-64 per stale part).
