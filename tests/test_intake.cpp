@@ -733,12 +733,15 @@ void test_node_links() {
     ::mkdir(c.data_dir.c_str(), 0755);
     c.cluster = groups;
     c.group_id = g;
-    if (g == 1) c.wal_buffer_budget_bytes = 32u << 10;  // the receiver: a small H
+    // The receiver: a small H. The sender: B holds every send X admits,
+    // however slow its flushes, so X refuses before B can.
+    c.wal_buffer_budget_bytes = g == 1 ? 32u << 10 : 4u << 20;
     c.followup_wal_cap_bytes = c.wal_buffer_budget_bytes + big_r();
     c.link_hold_max = kL;
     return c;
   };
   Engine::Config ca = node_cfg(0), cb = node_cfg(1);
+  CHECK(ca.wal_buffer_budget_bytes >= (ca.exchange_budget + 1000 + 2) * rec(sizeof(ProbeV1)) + big_r());
   Engine a(ca), b(cb);
   a.start();
   b.start();
@@ -830,9 +833,8 @@ void test_node_links() {
   // (With SNC_XNODE_ACCOUNTING=off, the rollback, X10: D.1 as before.)
   const bool accounting = fresh_gauges(a, 0)[G_XNODE_ACCOUNTING] != 0;
   // Every refusal the client saw is one of A's, by reason. X is the one
-  // this check needs. The old check (refused_exchange >= refused) failed
-  // once in 21 Release runs: some refusal was not X's. A's other
-  // admission limits are counted here, not assumed absent.
+  // this check needs; B is admitted first, so A's B must not fill before X
+  // (a stalled flush on A once refused every send from B, X none).
   const u64 d_ex = as.refused_exchange - as0.refused_exchange;
   const u64 d_all = as.overloaded - as0.overloaded;
   if (d_all != refused || d_ex == 0)
