@@ -6,6 +6,7 @@
 //                   [--objects N] [--data-dir DIR] [--group-commit-us N]
 //                   [--no-mint-local] [--spin] [--pages 4k|thp|hugetlb]
 //                   [--replica-of HOST:PORT [--async-replica] [--replica-timeout-ms N]]
+//                   [--accept-acked-write-loss] (--replica-of without --witness, unless sync with timeout 0)
 //                   [--standby PORT [--standby-host H] [--space-uuid HEX]
 //                    [--seed-from HOST:PORT]] [--seed-port P] [--report-ms N]
 //                   [--checkpoint-s N] [--replica-retain-mib N] [--catchup-mib-s N]
@@ -394,6 +395,7 @@ int main(int argc, char** argv) {
   int report_ms = 0;
   unsigned admin_port = 0;
   bool standby_host_given = false;
+  bool accept_loss = false;
   std::string audit_dir_path;  // --audit-dir: where AUDIT NAME writes
   std::vector<std::pair<std::string, unsigned>> witnesses;
   control::Members lease_members;  // --leases, else the witnesses
@@ -459,6 +461,7 @@ int main(int argc, char** argv) {
       cfg.replica_port = static_cast<u16>(std::atoi(v.c_str() + colon + 1));
     }
     else if (k == "--async-replica") cfg.replica_sync = false;
+    else if (k == "--accept-acked-write-loss") accept_loss = true;
     else if (k == "--replica-timeout-ms") cfg.replica_timeout_ms = static_cast<u32>(std::atoi(val()));
     else if (k == "--standby") {
       cfg.standby = true;
@@ -803,6 +806,24 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and "
                          "--lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)\n");
     return 2;
+  }
+  // PL-6 (AFR-R-10, R-11): an async standby can lack what its primary
+  // acknowledged, so witnesses must never promote it; without witnesses a
+  // primary that continues alone (async, or a sync timeout) acknowledges
+  // what promoting its standby loses.
+  if (!cfg.replica_host.empty() && !cfg.replica_sync && !witnesses.empty()) {
+    std::fprintf(stderr, "snc_server: --async-replica with --witness: the witnesses would promote a standby that "
+                         "lacks acknowledged writes (AFR-R-10)\n");
+    return 2;
+  }
+  if (!cfg.replica_host.empty() && witnesses.empty() && (!cfg.replica_sync || cfg.replica_timeout_ms != 0)) {
+    if (!accept_loss) {
+      std::fprintf(stderr, "snc_server: --replica-of without --witness can lose acknowledged writes on failover "
+                           "(AFR-R-10, R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), "
+                           "or --accept-acked-write-loss\n");
+      return 2;
+    }
+    std::printf("replicating without witnesses: a failover can lose acknowledged writes (--accept-acked-write-loss)\n");
   }
   account::register_type();
 

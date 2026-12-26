@@ -2,6 +2,11 @@
 """The backup and restore procedure of docs/BACKUP_RESTORE.md (owner decision
 docs/handoff/BR_Owner_Decision.md), with real processes.
 
+  B    the supported static pair (sync, --replica-timeout-ms 0; owner decision
+       PL-6/B): a write sent while the standby is stopped for its copy waits,
+       and completes once the standby is back.
+  R2c, R3 and S4 run the pair with --accept-acked-write-loss (the opt-in):
+       each needs its primary to serve alone.
   R2c  static pair, the primary's stage put back over a standby that holds
        later writes (the AFR-R-55 setup): new history, the standby refused.
   R3   static pair, the standby's stage started as the primary: step 1's
@@ -21,6 +26,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -71,7 +77,7 @@ def ctl(*a):
 
 
 class Static:
-    def __init__(self):
+    def __init__(self, sync0=False):
         self.work = tempfile.mkdtemp(prefix="snc-br-")
         self.procs = []
         self.lport = af.free_ports(1)[0]
@@ -81,9 +87,11 @@ class Static:
         self.p_cli, self.p_adm, self.s_cli, self.s_adm, r_s, r_p = af.free_ports(6)
         self.pdir, self.sdir = f"{self.work}/p", f"{self.work}/s"
         self.p_args = ["--port", str(self.p_cli), "--admin-port", str(self.p_adm), "--data-dir", self.pdir,
-                       "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300"]
+                       "--replica-of", f"127.0.0.1:{r_s}"]
         self.s_args = ["--port", str(self.s_cli), "--admin-port", str(self.s_adm), "--data-dir", self.sdir,
                        "--standby", str(r_s), "--replica-of", f"127.0.0.1:{r_p}"]
+        self.common += ["--replica-timeout-ms", "0"] if sync0 else ["--replica-timeout-ms", "300",
+                                                                    "--accept-acked-write-loss"]
         self.P = self.start(self.p_args, self.p_adm)
         sb = open(f"{self.pdir}/superblock.a", "rb").read(40)
         self.s_args += ["--space-uuid", sb[24:40].hex()]
@@ -107,6 +115,28 @@ class Static:
         for pr in self.procs:
             pr.stop()
         shutil.rmtree(self.work, ignore_errors=True)
+
+
+def sync_backup():
+    g = Static(sync0=True)
+    try:
+        a = create(g.p_cli)
+        g.synced()
+        g.stop(g.S)
+        got = []
+        t = threading.Thread(target=lambda: got.append(fc.request(g.p_cli, 1, fc.OP_DEPOSIT, a,
+                                                                  struct.pack("<qQ", 1, 1), timeout=60)[0]))
+        t.start()
+        time.sleep(1.5)
+        assert t.is_alive() and not got, got
+        backup(g.sdir, f"{g.work}/stage")
+        g.S = g.start(g.s_args, g.s_adm)
+        t.join(30)
+        assert got == [0] and bal(g.p_cli, a) == 1001, got
+        g.synced()
+        print("B: a write sent while the standby was stopped waited, then completed once it was back")
+    finally:
+        g.close()
 
 
 def r2c():
@@ -232,7 +262,7 @@ def ha(failover):
         shutil.rmtree(p.work, ignore_errors=True)
 
 
-CASES = {"R2c": r2c, "R3": lambda: standby_stage(False), "S4": lambda: standby_stage(True),
+CASES = {"B": sync_backup, "R2c": r2c, "R3": lambda: standby_stage(False), "S4": lambda: standby_stage(True),
          "H1": lambda: ha(False), "H2": lambda: ha(True)}
 
 if __name__ == "__main__":

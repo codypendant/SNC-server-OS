@@ -821,7 +821,7 @@ def n2_case(read_primary):
             w.copy(i, "old")
             w.start(i)
         repl = af.free_ports(1)[0]
-        p = Node(w, lineage, ["--replica-of", f"127.0.0.1:{repl}", "--async-replica"], f"{work}/p").up()
+        p = Node(w, lineage, ["--accept-acked-write-loss", "--replica-of", f"127.0.0.1:{repl}", "--async-replica"], f"{work}/p").up()
         uuid = p.uuid()
         s = Node(w, lineage, ["--standby", repl], f"{work}/s", uuid).up()
         t_end = time.time() + 30
@@ -873,7 +873,7 @@ def n4_case(running):
             w.copy(i, "old")
             w.start(i)
         r1, r2 = af.free_ports(2)
-        a_args = ["--replica-of", f"127.0.0.1:{r1}", "--async-replica"]
+        a_args = ["--accept-acked-write-loss", "--replica-of", f"127.0.0.1:{r1}", "--async-replica"]
         a = Node(w, lineage, a_args, f"{work}/a").up()
         ids = acked(a.cli)
         if not running:
@@ -885,7 +885,7 @@ def n4_case(running):
             ids += acked(a.cli)
             a.proc.stop()
         new, floor = refound(w, lineage, [f"{work}/a"])
-        b = Node(w, new, ["--replica-of", f"127.0.0.1:{r2}", "--async-replica"], f"{work}/b").up()
+        b = Node(w, new, ["--accept-acked-write-loss", "--replica-of", f"127.0.0.1:{r2}", "--async-replica"], f"{work}/b").up()
         Node(w, new, a_args, f"{work}/a").refused(NOT_DIRS)
         a = Node(w, new, a_args, f"{work}/a", rebind=(lineage, new, floor)).up()
         again = acked(b.cli) + acked(a.cli) + acked(b.cli)

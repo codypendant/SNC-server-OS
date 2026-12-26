@@ -205,7 +205,7 @@ mutation is acknowledged at APPLIED.
 
 **Configuration:**
 
-- `--replica-of` with `--async-replica`;
+- `--replica-of` with `--async-replica` and `--accept-acked-write-loss`;
 - **no witnesses for the group**;
 - promotion only by the harness, after it has killed the old primary.
 

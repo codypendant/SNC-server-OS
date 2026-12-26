@@ -18,7 +18,7 @@ slot `s` belongs to shard `s % n_shards`. Every node is started with the
 same group list:
 
 ```
-snc_server --shards 4 --port 7000 --data-dir /d0 --replica-of 10.0.0.2:7300 \
+snc_server --shards 4 --port 7000 --data-dir /d0 --replica-of 10.0.0.2:7300 --accept-acked-write-loss \
   --cluster 10.0.0.1:7100:4:7000|10.0.0.2:7100:4:7000,10.0.0.3:7100:4:7000|10.0.0.4:7100:4:7000 \
   --group 0 --member 0
 ```

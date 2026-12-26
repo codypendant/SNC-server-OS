@@ -607,9 +607,9 @@ Decided by cody on 2026-11-04.
 - **AFR-R-09, stale reads from a cut-off primary:** fixed for a sync pair with witnesses by the primary
   lease (#620, `b0ff1f3f`, 2026-12-24; design [AFR_PRIMARY_LEASE_DESIGN.md](AFR_PRIMARY_LEASE_DESIGN.md), PL-1..PL-6
   accepted by cody 2026-12-23). Without a lease or NOT READY on record a primary answers newly admitted requests `E_STALE` (on the
-  lease path within 0.9 s of a cut by its own clock, at most 0.947 s real at ρ = 5%); promotion waits out grants; a replicated start takes at least 1 s. Wire SNCREPL5: upgrading a pair
+  lease path within 0.9 s of a cut by its own clock, at most 0.948 s real at ρ = 5%); promotion waits out grants; a replicated start takes at least 1 s. Wire SNCREPL5: upgrading a pair
   is a cutover ([REPLICATION.md](REPLICATION.md), "Primary lease"). Async and witness-less pairs keep the gap
-  (AFR-R-10, R-11; their start-up refusals, PL-6, are not started).
+  (AFR-R-10, R-11): since PL-6 `snc_server` refuses them at start unless `--accept-acked-write-loss`.
 - **AFR-R-56, a restarted primary discards its standby's newer copy (PROPOSED design, nothing built):** in a READY
   sync pair with witnesses, a lost newest flush on the primary plus a restart before failover loses an acknowledged
   write, and a standby that lost its newest flush is promoted without it (`experiments/afr_restart_yield`, 3 of 3

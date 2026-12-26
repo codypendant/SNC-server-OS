@@ -486,6 +486,11 @@ silent. Contract choices (not decided):
 Recommendation, for Codex: (a) as the default, with (b) as the opt-in
 way to keep automatic failover, since (b) reuses the sync degrade grant.
 
+Decided (PL-6, AFR-R-10): (a). `snc_server` refuses `--async-replica` with
+`--witness` at start, and async without witnesses needs
+`--accept-acked-write-loss`; `test_async_failover` now checks both
+refusals and that no witness promotes the standby.
+
 ### R11: a resend after its session expired applies again (confirmed)
 
 `test_replication` `test_session_ttl` now asserts the balance.

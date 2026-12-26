@@ -3,8 +3,11 @@
 
 #include <netinet/in.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+#include <csignal>
 
 #include <atomic>
 #include <functional>
@@ -190,6 +193,20 @@ inline bool lease_blocks(u64 want, u64& lo, u64& hi, u64& authority) {
   lo = kFirstBlockLease + lease_counter()->fetch_add(count);
   hi = lo + count;
   return true;
+}
+
+// A child dies with the thread that forked it: one left behind by a failed
+// CHECK would hold ctest's output open until the test's timeout. A parent
+// gone before the prctl took effect is caught by getppid().
+inline pid_t fork_child() {
+  const pid_t parent = ::getpid();
+  const pid_t pid = ::fork();
+  CHECK(pid >= 0);
+  if (pid == 0 && (::prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || ::getppid() != parent)) {
+    std::fprintf(stderr, "fork_child: the child is not tied to its parent\n");
+    std::_Exit(126);
+  }
+  return pid;
 }
 
 }  // namespace snc::test

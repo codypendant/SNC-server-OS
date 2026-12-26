@@ -158,9 +158,9 @@ def main():
         pr.p.wait(timeout=30)
 
     s_args = ["--port", str(s_cli), "--admin-port", str(s_adm), "--data-dir", sdir,
-              "--standby", str(r_s), "--replica-of", f"127.0.0.1:{r_p}"]
+              "--standby", str(r_s), "--accept-acked-write-loss", "--replica-of", f"127.0.0.1:{r_p}"]
     p_args = ["--port", str(p_cli), "--admin-port", str(p_adm), "--data-dir", pdir,
-              "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300",
+              "--accept-acked-write-loss", "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300",
               "--seed-port", str(seed)]
     try:
         P = start(p_args, p_adm)
@@ -279,9 +279,9 @@ def t2(variant):
         pr.p.wait(timeout=30)
 
     s_args = ["--port", str(s_cli), "--admin-port", str(s_adm), "--data-dir", sdir,
-              "--standby", str(r_s), "--replica-of", f"127.0.0.1:{r_p}"]
+              "--standby", str(r_s), "--accept-acked-write-loss", "--replica-of", f"127.0.0.1:{r_p}"]
     p_args = ["--port", str(p_cli), "--admin-port", str(p_adm), "--data-dir", pdir,
-              "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300"]
+              "--accept-acked-write-loss", "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300"]
     try:
         P = start(p_args, p_adm)
         s_args += ["--space-uuid", space(pdir)]
@@ -339,10 +339,10 @@ def t11(catchup):
         return pr
 
     s_args = ["--port", str(s_cli), "--admin-port", str(s_adm), "--data-dir", sdir, "--standby", str(r_s),
-              "--replica-of", f"127.0.0.1:{r_s2}", "--replica-timeout-ms", "300", "--seed-port", str(seed)]
+              "--accept-acked-write-loss", "--replica-of", f"127.0.0.1:{r_s2}", "--replica-timeout-ms", "300", "--seed-port", str(seed)]
     try:
         P = start(["--port", str(p_cli), "--admin-port", str(p_adm), "--data-dir", pdir,
-                   "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300", "--debug-admin"], p_adm)
+                   "--accept-acked-write-loss", "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300", "--debug-admin"], p_adm)
         s_args += ["--space-uuid", space(pdir)]
         S = start(s_args, s_adm)
         if catchup:
@@ -371,7 +371,7 @@ def t11(catchup):
         fc.wait(lambda: kv(s_adm, "STATUS").get("role") == "p", "T11: S promoted")
         assert (bal(s_cli, a), bal(s_cli, b)) == (1000, 1000)
         start(["--port", str(s2_cli), "--admin-port", str(s2_adm), "--data-dir", s2dir, "--standby", str(r_s2),
-               "--replica-of", "127.0.0.1:1", "--seed-from", f"127.0.0.1:{seed}"], s2_adm)
+               "--accept-acked-write-loss", "--replica-of", "127.0.0.1:1", "--seed-from", f"127.0.0.1:{seed}"], s2_adm)
         assert deposit(s_cli, b) == 0
         fc.wait(lambda: kv(s_adm, "STATUS").get("live") == "1"
                 and kv(s_adm, "RESOURCES").get("wal_unacked") == "0", "T11: S2 seeded and caught up", 30)
@@ -407,9 +407,9 @@ def t12(old):
         pr.p.wait(timeout=30)
 
     s_args = ["--port", str(s_cli), "--admin-port", str(s_adm), "--data-dir", sdir,
-              "--standby", str(r_s), "--replica-of", f"127.0.0.1:{r_p}"]
+              "--standby", str(r_s), "--accept-acked-write-loss", "--replica-of", f"127.0.0.1:{r_p}"]
     p_args = ["--port", str(p_cli), "--admin-port", str(p_adm), "--data-dir", pdir,
-              "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300", "--seed-port", str(seed)]
+              "--accept-acked-write-loss", "--replica-of", f"127.0.0.1:{r_s}", "--replica-timeout-ms", "300", "--seed-port", str(seed)]
     args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
     try:
         for pb, sb in ((BUILD, old), (old, BUILD)):
@@ -422,7 +422,7 @@ def t12(old):
             assert records(sdir) == [], f"{sb} standby installed WAL from {pb} primary"
             sd = f"{work}/seeded"
             sp = start(sb, ["--port", str(s_cli + 1), "--admin-port", str(s_adm + 1), "--data-dir", sd,
-                            "--standby", str(r_s + 1), "--replica-of", "127.0.0.1:1",
+                            "--standby", str(r_s + 1), "--accept-acked-write-loss", "--replica-of", "127.0.0.1:1",
                             "--seed-from", f"127.0.0.1:{seed}"], s_adm + 1, wait=False)
             try:
                 sp.p.wait(timeout=90)

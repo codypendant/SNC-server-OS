@@ -78,7 +78,7 @@ def run(case, port, seconds):
     with open(f"{WORK}/p.out", "w") as out:
         prim = subprocess.Popen(
             [f"{BUILD}/snc_server", "--cpus", "0,1", "--port", str(p_cli), "--data-dir", f"{WORK}/p",
-             "--replica-of", f"127.0.0.1:{repl}", "--leases", f"127.0.0.1:{lport}"] + la,
+             "--replica-of", f"127.0.0.1:{repl}", "--accept-acked-write-loss", "--leases", f"127.0.0.1:{lport}"] + la,
             stdout=out, stderr=subprocess.DEVNULL)
     wait_port(p_cli)
     uuid = space_of(f"{WORK}/p.out")
