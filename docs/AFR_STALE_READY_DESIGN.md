@@ -1,6 +1,6 @@
 # Stale READY after a pair leaves its witnesses (design, PROPOSED)
 
-Status: PROPOSED, docs only, rev 3. Nothing here is built or authorized. Source:
+Status: PROPOSED, docs only, rev 4. Nothing here is built or authorized. Source:
 Duet's F-1 on PR 671 (PL-6), residual listed in docs/REPLICATION.md
 "Primary lease", "Not covered".
 
@@ -64,7 +64,7 @@ neither: it is durable and outlives the run that wrote it.
 | | What | Witness protocol | Contracts | Wire | Storage |
 |---|---|---|---|---|---|
 | O0 | Operator step only (today) | none | none | none | none |
-| O1 | An accepted-loss primary gets NOT READY chosen (or proof of no HA state) before it serves | `NOTREADY` acts on unwatched machines, resolves the group by linear reads; one new reply | SYNC_READINESS: an ungated node may write its HA state | one reply text | none |
+| O1 | An accepted-loss primary gets NOT READY chosen (or proof of no HA state) before it serves | new verb `RETIRE` (all machines for the space, watched or not); `NOTREADY` unchanged | SYNC_READINESS: an ungated node may write its HA state | one admin verb and reply | none |
 | O2 | READY bound to the primary's incarnation (pattern a) | new state field, compare on promote | SYNC_READINESS | HEALTH + READY carry an incarnation | witness HA state format |
 | O3 | Primary reports it is ungated in HEALTH; the witness records NOT READY (pattern b) | watch loop proposes NOT READY | SYNC_READINESS | one additive HEALTH field | none |
 | O4 | The witness refuses to promote a pair it was not started with | — | — | — | — |
@@ -72,7 +72,7 @@ neither: it is durable and outlives the run that wrote it.
 **O0.** Documented and run. Costs nothing; protects nothing the operator
 forgets. The failure is silent loss after an unrelated later crash.
 
-**O1 (rev 3, after Codex's HOLDs 8086024687 and 8086110401).** A primary started with
+**O1 (rev 4, after Codex's HOLDs 8086024687, 8086110401 and 8086503968).** A primary started with
 `--replica-of`, no `--witness` and `--accept-acked-write-loss` gets a chosen
 NOT READY for its space recorded, or authoritative proof that no witness
 holds HA state for it, before it serves.
@@ -86,21 +86,26 @@ while its peers hold READY for group 7; and a member restarted without the
 pair answers "not watched" while two peers can still promote. And after O0
 the state file keeps READY, so re-adding the watch later revives it.
 
-Witness side (one change to `NOTREADY`):
+Witness side: a new verb, `RETIRE uuid term [group]` (rev 4, Codex HOLD
+8086503968). `NOTREADY` is left exactly as it is, because a legacy witness
+answers it with the same `OK v=N` for one watched group
+(snc_witness.cpp:484-543), so that text cannot certify a space-wide
+retirement. An old witness answers `RETIRE` with `NO unknown request`.
 - Linearizably read every `ha/*` machine this member holds, and propose
   NOT READY on **every** one whose chosen space is this uuid (a retained
   `ha/0` and a later `ha/7` for the same space are both retired). A group
   the node names is read and retired too, watched or not.
-- `OK v=N` only if every such propose chose NOT READY; any failure is
-  `NO no quorum`. NOT READY is the safe direction, so it may land on a
-  machine nobody watches now: a later re-add of the watch starts NOT READY.
 - Term: a machine at this term or an older one (a retained `ha/0` from an
   earlier run) is retired; one at a newer term answers "term N was
-  replaced by M", since the witnesses promoted past this node. Today's
-  check, which requires the same term, is relaxed only for this verb in
-  this path, and only towards NOT READY.
-- New reply `NO no state for this space`, given only when every read
-  succeeded and none names the space.
+  replaced by M", since the witnesses promoted past this node.
+- Reply `RETIRED k`, with k the number of machines now NOT READY for the
+  space (0: none names it), only when every read and every propose
+  succeeded; otherwise `NO no quorum` or the term refusal. NOT READY is the
+  safe direction, so it may land on a machine nobody watches now: a later
+  re-add of the watch starts NOT READY.
+- The witnessed path (`NOTREADY`, `DEGRADE`, `READY` with `after=N`, the
+  per-machine version it answers, and #683's fence) is unchanged and
+  separate: `RETIRE` returns no version a gated primary could use.
 
 Node side, as a start barrier inside `Engine::start` (rev 3, Codex HOLD
 8086110401): after `recover()`, so with the directory lock and I/O fence
@@ -113,13 +118,12 @@ restore READY and hand it back between the answer and the first
 acknowledgement.
 - Ask every `--leases` member (under `--control`, the control members:
   snc_server refuses both, server:888-893).
-- Start only if **every** member answers, each with `OK v=N` or
-  `NO no state for this space`. A chosen HA value is accepted by a
-  majority, so each machine naming the space is held by some member, and
-  every member retired all it holds.
+- Start only if **every** member answers `RETIRED k`. A chosen HA value is
+  accepted by a majority, so each machine naming the space is held by some
+  member, and every member retired all it holds.
 - Otherwise exit 2: silence, no quorum, "term N was replaced by M" (the
-  witnesses promoted the other node), an old witness's "not watched" or
-  "unknown request", or any other negative.
+  witnesses promoted the other node), an old witness's "unknown request",
+  or any other answer.
 
 Costs and limits:
 - Extra Paxos round: only on accepted-loss starts, not every witnessless
@@ -129,8 +133,8 @@ Costs and limits:
   member refuses it), and a majority for each NOT READY. These nodes already
   depend on the same members for lease blocks, but a restart with ID room
   left takes no block today, so the dependency is new at those starts.
-- Mixed versions: an old witness answers "not watched", so the start is
-  refused. Upgrade the witnesses first.
+- Mixed versions: an old witness answers `RETIRE` with "unknown request",
+  so the start is refused. Upgrade the witnesses first.
 - Control clusters: a request can move only machines whose chosen space is
   this uuid, at this term or older, and only to NOT READY.
 - TLS: the witness accepts `MEMBER|OPERATOR` peers and name-checks only
@@ -140,15 +144,15 @@ Costs and limits:
   with separate `--leases` and `--witness` sets). The node cannot know
   them. O0 stays the documented step for that case, with an ordered
   re-add: (1) stop the ungated pair; (2) record NOT READY for the space on
-  those witnesses (`NOTREADY` to every member, all `OK v=N` or no state; a
-  small `snc_ctl` command in the build); (3) re-add the watch; (4) restart
+  those witnesses (`RETIRE` to every member, all `RETIRED k`; a small
+  `snc_ctl` command in the build); (3) re-add the watch; (4) restart
   the pair with `--witness`. Restarting with `--witness` alone is not
   enough: the watch can promote from READY before the new primary's own
   NOT READY is chosen.
 - Interaction with AFR-R-56 (#683, restart yield): a delayed O1 `NOTREADY`
   may arrive at the same term while that design's restart probe runs. It
-  only ever records NOT READY at a fresh version and answers nothing for
-  the probe; whichever build lands second must test that a delayed O1
+  is a `RETIRE`, not a `NOTREADY`: it only records NOT READY and
+  returns no version, so it answers nothing for the probe; whichever build lands second must test that a delayed O1
   request cannot waive the probe.
 
 **O2.** Closes the class for any ungated incarnation, but the witness only
@@ -185,14 +189,18 @@ that already opted into loss. O3 is the
 fallback if the owner prefers no new start dependency; it trades that for a
 poll-sized window and the witness-restart residual.
 
-Tests for the build (each must fail with the start check removed):
+Tests for the build (the discriminating ones must fail with the start
+check removed; the positive controls pass either way):
 - F-1 history: refused, or no promotion after a solo acknowledgement and
   the primary's death.
 - Lagging first member: the first member asked missed the space; still
   chosen NOT READY, no promotion.
 - Group 7: a standalone pair watched as group 7, node omits the group.
 - Remove and re-add: O0, ungated start, watch re-added: no promotion.
-- Retained `ha/0` and later `ha/7` for the same space: both retired.
+- Retained `ha/0` and later `ha/7` for the same space, only `ha/7`
+  watched: a legacy witness answers `NOTREADY` with `OK v=N` for group 7
+  (fixture) but `RETIRE` with "unknown request" (start refused); upgraded
+  witnesses retire both records.
 - Interleaving: the accepted start is held at the barrier after its OK; a
   witnessed start on the same directory is refused by the lock.
 - Older record (Duet F-1): READY at term 0, node at term 1 after an
@@ -210,13 +218,12 @@ Tests for the build (each must fail with the start check removed):
 2. **SR-2** Mechanism: O1 (every machine naming the space retired, or proof of none, before an accepted-loss primary serves).
    Recommendation: yes. Alternative: O3.
 3. **SR-3** O1 start rule: a barrier inside `Engine::start` under the
-   directory lock; start only if every member answers `OK v=N` (all its
-   machines for the space retired) or `no state for this space`; refuse
-   everything else (silence, no quorum, a newer term, ambiguous
-   negatives). Recommendation: yes.
+   directory lock; a distinct `RETIRE` request; start only if every member
+   answers `RETIRED k`; refuse everything else (silence, no quorum, a newer
+   term, an old witness's unknown request). Recommendation: yes.
 4. **SR-4** Keep O0 in REPLICATION.md for witnesses outside the `--leases`
-   members, with the ordered re-add (NOT READY recorded before the watch
-   returns). Recommendation: yes.
+   members, with the ordered re-add, using the same `RETIRE` before the
+   watch returns. Recommendation: yes.
 5. **SR-5** Build authorization, after both reviewers. Needs cody's yes.
 
 Per cody's standing rule, Codex and Duet are asked for yes/no/defer on
