@@ -703,15 +703,16 @@ Decided by cody on 2026-11-04.
 - **Recovery reads the whole segment that holds the checkpoint's start
   LSN**, CRC-checking records it then skips. There is no seek index.
 - **Segments are allocated ahead, not zeroed ahead.** A preparer thread
-  keeps one `fallocate`d, synced spare per stream; the shard renames it
-  into place at rollover and writes the header with its first flush. The
-  rename is not directory-synced on the shard; recovery adopts a spare
-  whose header is valid instead.
-- **A hole inside a segment ends it.** Anything after the first invalid or
-  out-of-sequence record in a segment is treated as an unacknowledged tail,
-  which is right for crashes (one flush in flight per stream) but cannot
-  tell mid-segment media corruption apart. A gap *between* segments still
-  stops recovery (C4).
+  keeps one `fallocate`d, synced spare per stream. At rollover the shard
+  writes and syncs the header, renames the spare into place and syncs the
+  directory before any record (HeaderFirst, AFR-D-02 slice 1, #572).
+- **A hole inside a segment ends it, unless a later frame proves it was
+  acknowledged.** Each flush opens and closes with a frame (format 2,
+  #577). A frame after the first invalid or out-of-sequence record whose
+  flush starts above it stops recovery; otherwise the rest is an
+  unacknowledged tail. Damage in or loss of the newest flush leaves no
+  later frame and is still read as a tail (AFR-R-01 residual). A gap
+  *between* segments still stops recovery (C4).
 - **Creates always wait for durability**, whatever `ExecOptions` says, so a
   new ID is never handed out before its record is on disk.
 - **New registry types are accepted** at recovery even when the manifest's
