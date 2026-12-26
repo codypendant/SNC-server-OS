@@ -388,6 +388,10 @@ today. If the node also restarted, it is a restarted primary, and Y1 applies.
   records differ, after an earlier newest-flush loss whose LSNs were reused, passes as "behind or equal". Y1 and R1
   stop new reuse in the reference configuration, so such a prefix can only come from history before the build, from
   a degraded group, or from two faults (INF). It stays UNPROVEN, under D02-2.
+- **A running standby that silently loses its newest flush (Duet N-1 on #683, INF).** Under FM-3 a write the device
+  acknowledged can be lost without any restart. The standby then stays `proven`, can be promoted, and the loss shows
+  only at its next restart, when it is the sole copy. R1 keys on process restarts and does not see it. That case stays
+  under D02-3 (single-copy detection).
 - **Two faults at once:** a lost newest flush on both nodes, or on both sides of a promotion.
 - **Mixed shards rest on the standby's own newest flush (Duet N-2).** Y1 yields when some shards are ahead and the
   others behind or equal. That is safe only if the standby did not also lose its own newest flush on a shard where
