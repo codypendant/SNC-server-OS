@@ -1,0 +1,12 @@
+H1 restored n0: up=True exited=None role=p a=1000 witnesses before=(5, 0, 0, False) now=(7, 0, 0, True)
+H1: restored n0 starts as primary at term 0 with a new history, serves the copy (a = 1000), witnesses NOT READY until n1 is reseeded, then READY; n0 killed, n1 promoted serves a = 1001
+H2: copy at term 0, witnesses at term 1 naming n1: restored n0 starts, is told its term was replaced and withdraws (role f, client ops st=11); the witnesses are unchanged; fails closed, no supported way back found
+rc=0
+H1 restored n0: up=True exited=None role=p a=1000 witnesses before=(5, 0, 0, False) now=(7, 0, 0, True)
+H1: restored n0 starts as primary at term 0 with a new history, serves the copy (a = 1000), witnesses NOT READY until n1 is reseeded, then READY; n0 killed, n1 promoted serves a = 1001
+H2: copy at term 0, witnesses at term 1 naming n1: restored n0 starts, is told its term was replaced and withdraws (role f, client ops st=11); the witnesses are unchanged; fails closed, no supported way back found
+rc=0
+H1 restored n0: up=True exited=None role=p a=1000 witnesses before=(5, 0, 0, False) now=(7, 0, 0, True)
+H1: restored n0 starts as primary at term 0 with a new history, serves the copy (a = 1000), witnesses NOT READY until n1 is reseeded, then READY; n0 killed, n1 promoted serves a = 1001
+H2: copy at term 0, witnesses at term 1 naming n1: restored n0 starts, is told its term was replaced and withdraws (role f, client ops st=11); the witnesses are unchanged; fails closed, no supported way back found
+rc=0

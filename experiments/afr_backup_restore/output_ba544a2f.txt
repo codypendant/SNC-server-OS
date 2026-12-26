@@ -1,0 +1,18 @@
+R1: started with no warning; deposit acked after the copy lost (a = 1000); b 01000001000100000000000000000001 not found; next create 01000001000200000000000000000001 > b (fresh block)
+R2a: standby ahead of the put-back primary: not admitted (degraded=1); primary log: ['snc: standby shard 0 has records this primary does not past LSN 3 (a primary crash lost them after shipping): reseed it', 'snc: shard 0: standby unreachable, continuing without it']
+R2b: standby admitted in sync after the put-back; primary served a,b,c = (1000, 1001, 1002); promoted standby serves (1001, 1001, 1002): a's deposit, lost by the restore, is back (records carry the full image, so c and b agree)
+R2c: history file removed before the start: new history; the standby is refused ("another history"), the primary stays degraded until it is reseeded
+R3: the standby's copy started as primary: new history, a = 1001 (as at the copy), next create 01000001000100000000000000000001 from a fresh block
+rc=0
+R1: started with no warning; deposit acked after the copy lost (a = 1000); b 01000001000100000000000000000001 not found; next create 01000001000200000000000000000001 > b (fresh block)
+R2a: standby ahead of the put-back primary: not admitted (degraded=1); primary log: ['snc: standby shard 0 has records this primary does not past LSN 3 (a primary crash lost them after shipping): reseed it', 'snc: shard 0: standby unreachable, continuing without it']
+R2b: standby admitted in sync after the put-back; primary served a,b,c = (1000, 1001, 1002); promoted standby serves (1001, 1001, 1002): a's deposit, lost by the restore, is back (records carry the full image, so c and b agree)
+R2c: history file removed before the start: new history; the standby is refused ("another history"), the primary stays degraded until it is reseeded
+R3: the standby's copy started as primary: new history, a = 1001 (as at the copy), next create 01000001000100000000000000000001 from a fresh block
+rc=0
+R1: started with no warning; deposit acked after the copy lost (a = 1000); b 01000001000100000000000000000001 not found; next create 01000001000200000000000000000001 > b (fresh block)
+R2a: standby ahead of the put-back primary: not admitted (degraded=1); primary log: ['snc: standby shard 0 has records this primary does not past LSN 3 (a primary crash lost them after shipping): reseed it', 'snc: shard 0: standby unreachable, continuing without it']
+R2b: standby admitted in sync after the put-back; primary served a,b,c = (1000, 1001, 1002); promoted standby serves (1001, 1001, 1002): a's deposit, lost by the restore, is back (records carry the full image, so c and b agree)
+R2c: history file removed before the start: new history; the standby is refused ("another history"), the primary stays degraded until it is reseeded
+R3: the standby's copy started as primary: new history, a = 1001 (as at the copy), next create 01000001000100000000000000000001 from a fresh block
+rc=0
