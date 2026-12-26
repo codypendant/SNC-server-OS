@@ -1,6 +1,6 @@
 # Duet review: PR 664 at `6b68968d` (test_replication children die with the test; late slow t0; CI fast limit 45 min)
 
-- Head `6b68968daaea4c8886c3f21df7625b68c85a2fe4`, rechecked. Codex: no verdict when written.
+- Head `6b68968daaea4c8886c3f21df7625b68c85a2fe4`, rechecked. Codex: APPROVE at this head (00:30 UTC).
 - Verdict: **APPROVE** at `6b68968d`. Test and CI only.
 
 ## Ran (`test_replication`, 4 vCPU)
