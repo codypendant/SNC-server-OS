@@ -176,8 +176,8 @@ it does today after recovery: before it records NOT READY, before `finish_recove
    - The record names another node, or a later term: exit and require `--rejoin` (R6.0). Never serve.
    - The record is degraded at this node's term: a stale NOT READY can produce this record after a READY, so the
      record alone proves nothing. The build plan's rule applies (`docs/AFR_RESTART_YIELD_BUILD_PLAN.md` 3.1-3.2,
-     after Codex's HOLDs on #683): the probe always runs; the node continues on an unanswered probe only with durable
-     `ha-alone` evidence that it ran alone at this term; otherwise it waits, as for READY.
+     after Codex's HOLDs on #683): the probe always runs and an unanswered probe waits, as for
+     READY; a standby gone for good needs the operator's `--resume-single-copy`.
    - The record is READY at this node's term naming it primary: go to step 2.
 2. **Probe every shard's standby** with `Hello` and read the `HelloAck` (`next_lsn`, `last_crc`, and the history
    refusal of AFR-R-33), then close. The probe ships nothing.
