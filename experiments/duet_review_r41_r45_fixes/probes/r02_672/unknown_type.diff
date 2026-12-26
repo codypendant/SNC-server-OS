@@ -1,0 +1,40 @@
+diff --git a/tests/test_afr_r33.cpp b/tests/test_afr_r33.cpp
+index 67ad6c4f..196ffa2e 100644
+--- a/tests/test_afr_r33.cpp
++++ b/tests/test_afr_r33.cpp
+@@ -2041,8 +2041,35 @@ void t40_superblock_placement() {
+   std::printf("T40: placement judged per generation pair; init refuses before the first copy, every start before recovery writes; unchecked only with the flag\n");
+ }
+ 
++
++// DUET probe (PR 672, AFR-R-02): an unknown rec_type with a valid CRC.
++void duet_unknown_type(bool newest) {
++  const std::string dir = one_segment_dir(newest ? "duetn" : "duetm", 20);
++  const std::string seg = segment_path(dir, 0, list_segments(dir, 0).back());
++  std::vector<u8> b = file_bytes(seg);
++  const std::vector<Flush> fl = flushes_of(b);
++  const Flush& m = newest ? fl.back() : fl[fl.size() / 2];
++  u8* r = b.data() + m.at + kFrameSize;
++  WalRecord h;
++  std::memcpy(&h, r, sizeof(h));
++  h.rec_type = 9;
++  std::memcpy(r, &h, sizeof(h));
++  u32 crc = crc32c(r + 4, h.total_len - 4);
++  std::memcpy(r, &crc, 4);
++  put_file(seg, b);
++  if (!newest) {
++    refuses_missing(dir, m.f.first_lsn);
++    std::printf("DUET: unknown rec_type, valid CRC, middle flush: refused\n");
++  } else {
++    std::printf("DUET: unknown rec_type, valid CRC, newest flush: start gives %llu of 20 accounts\n",
++                (unsigned long long)count_accounts(dir));
++  }
++  rm_rf(dir);
++}
++
+ int main() {
+   register_type();
++  if (std::getenv("DUET_PROBE")) { duet_unknown_type(false); duet_unknown_type(true); return 0; }
+   // The TLS variant (tests/tls_variant.sh): the same tests over mutual TLS.
+   if (const char* d = std::getenv("SNC_TEST_TLS_DIR")) {
+     const std::string why = snc::tls::init(d, "lab", snc::tls::MEMBER);
