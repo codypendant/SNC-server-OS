@@ -98,12 +98,15 @@ try:
         r = call_retry(pr.cli[1], lib.frame(lib.EXEC, lib.GET_BALANCE, target=last_id))
         print("last acknowledged create on node 1: status", r["status"], "(0 = present)")
         reused = False
+        statuses = {}
         for _ in range(200):
             r = create(pr.cli[1])
+            statuses[r["status"]] = statuses.get(r["status"], 0) + 1
             if r["status"] == 0 and r["id"] == last_id:
                 reused = True
                 break
-        print("ID of the last acknowledged create minted again in 200 creates:", reused)
+        print("create statuses on node 1 (status: count):", dict(sorted(statuses.items())))
+        print("ID of the last acknowledged create minted again:", reused)
     for line in pr.nodes[1].text().splitlines():
         if any(w in line for w in ("promot", "refus", "storage", "missing", "reseed")):
             print("   n1:", line[:220])
