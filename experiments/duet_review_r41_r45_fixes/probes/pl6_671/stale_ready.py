@@ -40,6 +40,14 @@ try:
         w = t.Proc([x for i, x in enumerate(W) if not (x in ("--primary", "--standby") or (i > 0 and W[i-1] in ("--primary", "--standby")))])
         procs.append(w)
         assert t.wait_port(wit), w.text()
+    if os.environ.get("STEP") == "3":
+        # A node whose term moved past the witness record (operator PROMOTE).
+        print("NOTREADY at term 1 reply:", t.ask(wit, f"NOTREADY {uuid} 1"))
+        raise SystemExit(0)
+    if os.environ.get("STEP") == "2":
+        # O1 of PR 681, simulated: the accepted-loss primary's NOTREADY, sent
+        # to its --leases member before the phase-2 start.
+        print("O1 NOTREADY reply:", t.ask(wit, f"NOTREADY {uuid} 0"))
     n_w = len(w.lines)
     # Phase 2: same directories, same witness; async + --leases + the flag.
     extra = ["--leases", f"127.0.0.1:{wit}", "--accept-acked-write-loss"] + (["--async-replica"] if mode == "async" else [])
