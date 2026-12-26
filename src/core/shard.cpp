@@ -2304,7 +2304,6 @@ bool Shard::standby_settled() const {
 
 void Shard::promote(const ReplicaConfig& rc, const std::string& data_dir) {
   repl_cfg_ = rc;
-  proven_ = 0;
   refresh_slots();
   if (wal_ && rc.primary) start_sender(data_dir, wal_->next_lsn());
   // The start barrier's re-seal (docs/MIGRATION_FAIL_CLOSED.md 5a): this

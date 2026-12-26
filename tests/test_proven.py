@@ -6,8 +6,11 @@ p3  node 1 restarted without its newest flush block, the primary's catch-up
     reads held (DEBUG CATCHUP-STALL): the link is live and pings flow, yet
     node 1 stays proven=0 until it has caught up (T1, T3);
 p4  node 0 killed: with its link gone node 1 keeps proven=1; once
-    promoted it is a primary and reports proven=0 (T4);
-p5  a Hello of the previous wire version is refused by name (T5).
+    promoted it is a primary and reports proven=0 (T4); node 0 rejoins as
+    its standby and is proven at the new term;
+p5  on a proven pair, a Hello of the previous wire version is refused by
+    name and the link stays proven (T5, first half). The receiver's term
+    and durable-LSN checks on the proof frame: tests/test_lease_wire.cpp.
 Usage: test_proven.py BUILD_DIR [TEST ...]"""
 import os
 import signal
@@ -115,7 +118,13 @@ def p4():
         assert f.get("role") == "s" and f.get("proven") == "1", f
         assert pr.wait_promoted(30), pr.state()
         assert proven(pr) == "0"
-        print("p4: link lost keeps proven=1; promoted node 1 reports proven=0")
+        # Duet's p6: the old primary rejoins as node 1's standby and is proven at the new term.
+        pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0])
+        t_end = time.time() + 60
+        while th.fields(th.ask(pr.adm[0], "STATUS", 2)[0]).get("proven") != "1":
+            assert time.time() < t_end, pr.nodes[0].text()
+            time.sleep(0.1)
+        print("p4: link lost keeps proven=1; promoted node 1 reports proven=0; rejoined node 0 is proven")
     finally:
         pr.stop()
 
@@ -123,6 +132,7 @@ def p4():
 def p5():
     pr = th.Pair(extra=TIMEOUT0)
     try:
+        assert wait_proven(pr, "1")
         h = struct.pack("<8s16sHHIQ16sQ", b"SNCREPL5", bytes.fromhex(pr.uuid), 0, 2, 0, 0, b"\0" * 16, 0)
         with socket.create_connection(("127.0.0.1", pr.b + 20), 5) as c:
             c.settimeout(5)

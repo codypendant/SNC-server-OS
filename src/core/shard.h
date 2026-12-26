@@ -694,7 +694,7 @@ class Shard {
   std::atomic<bool>* replicating_flag_ = nullptr;
   bool withdrawn_ = false;
   u64 grant_until_ = 0;
-  u64 proven_ = 0;  // term + 1 of the last proof received; in memory only
+  u64 proven_ = 0;  // term + 1 of the last proof received; in memory, read only while a standby
   bool repl_hold_ = false;      // sync replication in force: durable() waits for acks
   bool repl_degraded_ = false;  // sync, but continuing without the standby
   bool repl_blocked_ = false;  // overdue, but the degrade gate is closed
