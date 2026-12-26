@@ -42,28 +42,23 @@ int main() {
   const Probe refused = answered(10, 10, 7, true, 7, 3);
 
   // T28: an empty standby stream, a known matching tail, a behind one: serve.
-  check(classify_restart({empty, equal, behind}, false, true).kind == V::SERVE, "empty, equal, behind serve");
+  check(classify_restart({empty, equal, behind}, false).kind == V::SERVE, "empty, equal, behind serve");
   // T28: a nonempty stream whose crc is unknown is a conflict, never a match.
-  check(classify_restart({unknown}, false, true).kind == V::CONFLICT, "unknown crc is a conflict");
-  check(classify_restart({unknown}, true, true).kind == V::CONFLICT, "unknown crc held under resume");
-  check(classify_restart({differs}, false, true).kind == V::CONFLICT, "differing crc is a conflict");
-  check(classify_restart({missing}, false, true).kind == V::CONFLICT, "local record missing is a conflict");
-  check(classify_restart({refused}, false, true).kind == V::CONFLICT, "standby refusal is a conflict");
-  check(classify_restart({ahead, equal}, false, true).kind == V::AHEAD, "ahead yields");
+  check(classify_restart({unknown}, false).kind == V::CONFLICT, "unknown crc is a conflict");
+  check(classify_restart({unknown}, true).kind == V::CONFLICT, "unknown crc held under resume");
+  check(classify_restart({differs}, false).kind == V::CONFLICT, "differing crc is a conflict");
+  check(classify_restart({missing}, false).kind == V::CONFLICT, "local record missing is a conflict");
+  check(classify_restart({refused}, false).kind == V::CONFLICT, "standby refusal is a conflict");
+  check(classify_restart({ahead, equal}, false).kind == V::AHEAD, "ahead yields");
   // T27c: ahead on one shard, unanswered on another: resume never overrides.
-  check(classify_restart({ahead, gone}, false, true).kind == V::AHEAD, "ahead + unanswered yields");
-  check(classify_restart({gone, ahead}, true, true).kind == V::AHEAD, "ahead + unanswered refuses resume");
+  check(classify_restart({ahead, gone}, false).kind == V::AHEAD, "ahead + unanswered yields");
+  check(classify_restart({gone, ahead}, true).kind == V::AHEAD, "ahead + unanswered refuses resume");
   // A conflict anywhere wins over ahead and unanswered.
-  check(classify_restart({ahead, differs, gone}, true, true).kind == V::CONFLICT, "conflict wins");
+  check(classify_restart({ahead, differs, gone}, true).kind == V::CONFLICT, "conflict wins");
   // Unanswered: never serves without the override; with it, serves.
-  check(classify_restart({equal, gone}, false, true).kind == V::UNANSWERED, "unanswered refuses");
-  const V r = classify_restart({equal, gone}, true, true);
+  check(classify_restart({equal, gone}, false).kind == V::UNANSWERED, "unanswered refuses");
+  const V r = classify_restart({equal, gone}, true);
   check(r.kind == V::SERVE && r.unanswered == 1, "resume serves, one unanswered");
-  // An unlearned record (no group the witnesses served): unanswered serves,
-  // an ahead or conflicting standby still refuses.
-  check(classify_restart({gone, gone}, false, false).kind == V::SERVE, "unlearned, unanswered serves");
-  check(classify_restart({gone, ahead}, false, false).kind == V::AHEAD, "unlearned, ahead yields");
-  check(classify_restart({differs}, false, false).kind == V::CONFLICT, "unlearned, conflict holds");
   if (fails) return 1;
   std::printf("test_restart_classify: ok\n");
   return 0;

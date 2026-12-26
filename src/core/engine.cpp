@@ -1068,6 +1068,10 @@ void Engine::recover() {
   // 1. Superblock. A new standby may first fetch a seed from its primary.
   bool both = false;
   std::optional<Superblock> sb = read_superblock(dir, &both);
+  if (sb && cfg_.expect_fresh) {
+    throw std::runtime_error("a superblock appeared after the restart checks found none; not checked against the "
+                             "standby");
+  }
   if (sb) require_sb_placement(dir, cfg_.sb_placement_unchecked);
   bool seeded = false;
   if (!sb && !cfg_.seed_from.empty()) {
@@ -1471,8 +1475,7 @@ void Engine::recover() {
       const Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_,
                                                      &alone_term_, process_cpus_, &state_->history,
                                                      &state_->authority);
-      r.answered = cfg_.restart_probe_ms > 0 &&
-                   repl::probe_standby(rc.sender, static_cast<int>(cfg_.restart_probe_ms), a);
+      r.answered = repl::probe_standby(rc.sender, static_cast<int>(cfg_.restart_probe_ms), a);
       if (!r.answered) continue;
       r.status = a.status;
       r.standby_next = a.next_lsn;

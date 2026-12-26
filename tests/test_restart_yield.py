@@ -11,8 +11,9 @@ y19  the standby stopped: every restart exits 11 and never serves, also
 y20  no witness majority: exit 5 (T20);
 y21  the joint case, node 1 restarted (unproven) and node 0 lost its newest
      flush: node 0 yields, nobody is promoted, nobody serves (T21);
-yread the first superblock read fails, or finds none while the start then
-     finds a directory: exit 1, no sender, no service (Codex #696 1);
+yread on an idle pair (no records), the first superblock read fails, or
+     finds none while the start then finds one: exit 1, no sender, no
+     service (Codex #696);
 y17  a conflict: node 0 served alone with --resume-single-copy (positive
      control, possible loss logged) on a different deposit 8, then restarts
      with the standby back: the hold's write fails first (exit 1, NOT READY
@@ -28,8 +29,8 @@ y28  both nodes restarted with the record READY: the standby's tail is known
      its links open and is READY again; an empty shard counts as behind
      (T28: known tail and empty shard); y28c the same after checkpoints
      cover both tails (their crc read from the WAL, not replayed);
-y688 the pair re-added under a group its witnesses never used (#688): it
-     starts NOT READY, reaches READY, fails over, and the restarted old
+y688 the pair re-added under a group its witnesses never used (#688): with
+     node 1 still down node 0 does not serve (11); then it starts NOT READY, reaches READY, fails over, and the restarted old
      primary yields to the new one by --rejoin.
 Usage: test_restart_yield.py BUILD_DIR [TEST ...]"""
 import os
@@ -217,12 +218,11 @@ def yn1():
 def yread():
     pr = th.Pair(extra=TIMEOUT0)
     try:
-        tp.writes(pr)
         kill(pr.nodes[1])
         kill(pr.nodes[0])
         i = pr.args[0].index("--rejoin")
         args = pr.args[0][:i] + pr.args[0][i + 2:]
-        for how, says in (("fail", "cannot read the superblock"), ("none", "had no superblock before the start")):
+        for how, says in (("fail", "cannot read the superblock"), ("none", "a superblock appeared after the restart checks")):
             os.environ["SNC_DEBUG_SB_FIRST_READ"] = how
             try:
                 p = th.Proc([f"{th.BUILD}/snc_server"] + args)
@@ -230,7 +230,8 @@ def yread():
                 del os.environ["SNC_DEBUG_SB_FIRST_READ"]
             assert p.p.wait(timeout=60) == 1 and says in p.text(), p.text()
             assert "replicating to" not in p.text() and not th.ask(pr.cli[0], "PING", 0.5)[0], p.text()
-        print("yread: a failed or empty first superblock read refuses the start (no sender, no service)")
+        print("yread: on an idle pair, a failed or empty first superblock read refuses the start (no sender, no "
+              "service); a fresh directory starts (every Pair)")
     finally:
         pr.stop()
 
@@ -282,6 +283,9 @@ def y688():
             pr.w[i] = th.Proc(a + ["--group", g])
         for p in pr.wit:
             assert th.wait_port(p, 30)
+        # Node 1 still down: the fresh group knows nothing of its copy, so
+        # node 0 does not serve (Duet #696 F-1).
+        assert "did not answer" in exits(pr, 11)
         pr.nodes[1] = th.Proc([f"{th.BUILD}/snc_server", "--standby", str(pr.b + 20)] + pr.args[1])
         assert th.wait_port(pr.adm[1], 60, pr.nodes[1]), pr.nodes[1].text()
         pr.nodes[0] = start0(pr)
@@ -311,7 +315,8 @@ def y688():
         assert got == want, (got, want)
         pr.nodes[0] = start0(pr)
         assert pr.nodes[0].wait_for(r"rejoin: .*standby", 60), pr.nodes[0].text()
-        print("y688: re-added under fresh group 7: READY, failover, old primary rejoins as standby")
+        print("y688: re-added under fresh group 7: no service with node 1 down (11); then READY, failover, old "
+              "primary rejoins as standby")
     finally:
         pr.stop()
 

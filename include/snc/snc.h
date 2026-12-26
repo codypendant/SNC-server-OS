@@ -506,7 +506,7 @@ class Engine {
     // primary with a standby probes each shard's standby once recovery
     // knows its ends (after its lease block and superblock commit), before
     // new WAL segments, any link or any service, and passes what it saw; the
-    // callback throws to refuse the start. restart_probe_ms 0: no probe.
+    // callback throws to refuse the start.
     struct RestartShard {
       u64 next_lsn = 1;  // this node's end
       bool answered = false;
@@ -517,6 +517,9 @@ class Engine {
       u32 local_crc = 0;
     };
     std::function<void(const std::vector<RestartShard>&)> restart_check;
+    // Set when the caller found no superblock before the start: one found
+    // now refuses the start before anything is written.
+    bool expect_fresh = false;
     u32 restart_probe_ms = 2000;
     // Placement refresh (docs/MIGRATION.md): returns the control plane's
     // latest placement (and keeps it where the node starts from next

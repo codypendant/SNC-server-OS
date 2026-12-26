@@ -1342,20 +1342,9 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "restart: cannot read the superblock (%s); not starting\n", e.what());
       return 1;
     }
-    if (!own) {
-      // No directory yet: a new primary. If the start then finds one, it
-      // was not checked against its standby: refuse it.
-      cfg.restart_probe_ms = 0;
-      cfg.restart_check = [](const std::vector<Engine::Config::RestartShard>& seen) {
-        for (const auto& r : seen) {
-          if (r.next_lsn > 1) {
-            std::fprintf(stderr, "restart: this directory had no superblock before the start, and has records "
-                                 "now; not starting\n");
-            throw StartExit{1};
-          }
-        }
-      };
-    }
+    // No directory yet: a new primary. One the start then finds was not
+    // checked against its standby.
+    if (!own) cfg.expect_fresh = true;
     if (own) {
       Uuid mine;
       std::memcpy(mine.data(), own->space_uuid, 16);
@@ -1379,8 +1368,14 @@ int main(int argc, char** argv) {
         return 6;
       }
       // An unlearned record (a fresh group) is NOT READY already: probe,
-      // record nothing.
+      // record nothing. The override then names this directory's term.
       y1 = true;
+      if (rec->uuid == "-" && resume_term != ~0ull && resume_term != own->term) {
+        std::fprintf(stderr, "--resume-single-copy %llu: the witnesses have no record of this group, and this "
+                             "directory is at term %llu; refused\n",
+                     (unsigned long long)resume_term, (unsigned long long)own->term);
+        return 2;
+      }
       if (rec->uuid != "-") {
         known_v = rec->version;
         nr_req = "NOTREADY " + rec->uuid + " " + std::to_string(rec->term) +
@@ -1414,7 +1409,7 @@ int main(int argc, char** argv) {
       return 5;
     }
   }
-  if (resume_term != ~0ull && nr_req.empty()) {
+  if (resume_term != ~0ull && !y1) {
     std::fprintf(stderr, "--resume-single-copy: needs a primary's directory with --replica-of and --witness, named "
                          "by the witnesses' record; refused\n");
     return 2;
@@ -1427,7 +1422,7 @@ int main(int argc, char** argv) {
     const bool hold_crash = debug_admin && std::getenv("SNC_DEBUG_HOLD_CRASH") != nullptr;
     cfg.restart_check = [&witnesses, hold_path, nr_req, dir = cfg.data_dir, resume, hold_fails, hold_crash,
                          &y1_v](const std::vector<Engine::Config::RestartShard>& seen) {
-      const RestartVerdict v = classify_restart(seen, resume, !nr_req.empty());
+      const RestartVerdict v = classify_restart(seen, resume);
       const std::string& conflict = v.why;
       const unsigned unanswered = v.unanswered;
       if (v.kind == RestartVerdict::CONFLICT) {

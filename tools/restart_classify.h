@@ -17,10 +17,8 @@ struct RestartVerdict {
 };
 
 // A conflict on any shard wins, then an ahead one; unanswered shards block
-// unless `resume` (--resume-single-copy) or the record is unlearned (a
-// group the witnesses never served: nothing there to promote).
-inline RestartVerdict classify_restart(const std::vector<Engine::Config::RestartShard>& seen, bool resume,
-                                       bool learned) {
+// unless `resume` (--resume-single-copy).
+inline RestartVerdict classify_restart(const std::vector<Engine::Config::RestartShard>& seen, bool resume) {
   RestartVerdict v;
   std::string conflict, ahead;
   for (std::size_t s = 0; s < seen.size(); ++s) {
@@ -45,7 +43,7 @@ inline RestartVerdict classify_restart(const std::vector<Engine::Config::Restart
   } else if (!ahead.empty()) {
     v.kind = RestartVerdict::AHEAD;
     v.why = ahead;
-  } else if (v.unanswered > 0 && !resume && learned) {
+  } else if (v.unanswered > 0 && !resume) {
     v.kind = RestartVerdict::UNANSWERED;
   }
   return v;
