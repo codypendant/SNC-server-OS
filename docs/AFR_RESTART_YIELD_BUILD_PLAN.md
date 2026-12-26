@@ -44,7 +44,7 @@ and S1-S5 do not change. The new text lands in S4 and fills clauses that the fre
     (`snc_witness.cpp:493-495`). For a hold, the base read must see a promotion that was chosen but not yet announced,
     so that the reply can say "a later term exists".
   - The promotion retry sends `PROMOTE <decided term> <uuid>` (S2), and eligibility also requires `proven=1`.
-- **What never changes:** a decided promotion is never undone (`snc_witness.cpp:1067-1068`). An unproven decided node
+- **What never changes:** a decided promotion is never undone (`snc_witness.cpp:1068-1069`). An unproven decided node
   leaves the group unavailable (design section 6). An automatic re-decision toward the other node is not proposed.
 
 ## 4. Rule RJ: `--rejoin` under witnesses (Codex's required item)
