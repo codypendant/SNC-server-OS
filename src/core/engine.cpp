@@ -1435,6 +1435,7 @@ void Engine::recover() {
       note_holes(s, sc);
       if (s < n) {
         next_lsn[s] = std::max(sc.last_lsn + 1, from_lsn(s));
+        if (sc.last_lsn + 1 == next_lsn[s]) tail_crc[s] = sc.last_crc;
       } else if (sc.last_lsn > 0) {
         orphans = true;  // shard count shrank: this stream has no writer any more
       }
@@ -1487,6 +1488,30 @@ void Engine::recover() {
     }
   }
 
+  if (cfg_.restart_check && !standby_() && !cfg_.replica_host.empty()) {
+    std::vector<Config::RestartShard> seen(n);
+    for (u16 s = 0; s < n; ++s) {
+      Config::RestartShard& r = seen[s];
+      r.next_lsn = next_lsn[s];
+      repl::HelloAck a{};
+      const Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_,
+                                                     &alone_term_, process_cpus_, &state_->history,
+                                                     &state_->authority);
+      r.answered = repl::probe_standby(rc.sender, static_cast<int>(cfg_.restart_probe_ms), a);
+      if (!r.answered) continue;
+      r.status = a.status;
+      r.standby_next = a.next_lsn;
+      r.standby_crc = a.last_crc;
+      if (a.status == 0 && a.next_lsn > 1 && a.next_lsn <= next_lsn[s]) {
+        read_stream_range(dir, s, a.next_lsn - 1, a.next_lsn, uuid_, [&](const u8* rec, u32) {
+          std::memcpy(&r.local_crc, rec, 4);  // WalRecord::crc32c
+          r.local_known = true;
+          return false;
+        });
+      }
+    }
+    cfg_.restart_check(seen);
+  }
   enter_standby();
   if (track_after_role) {
     sb_.flags |= kSbRoleTracked;

@@ -99,12 +99,15 @@ def make_ready(port, uuid, term=0, group=None):
     """What a primary does once its standby is proven (docs/SYNC_READINESS.md
     7): NOT READY at a fresh version N, then READY after=N."""
     g = "" if group is None else f" {group}"
-    r = ask(port, f"NOTREADY {uuid} {term}{g}")
+    r = ask(port, f"NOTREADY {uuid} {term}{g} after={AFTER}")
     assert r and r.startswith("OK v="), r
     n = int(r[5:])
     r = ask(port, f"READY {uuid} {term}{g} after={n}")
     assert r == f"OK v={n + 1}", (n, r)
     return n + 1
+
+
+AFTER = 1 << 40  # a NOT READY's base (after=N) no READY here is newer than
 
 
 def state_of(path, machine="ha/0"):
@@ -156,7 +159,7 @@ def multi_group(build, work):
         assert block.startswith("BLOCK "), block
         before = {m: chosen(m) for m in ["ha/0", "ha/1", "ha/2", "placement", "leases"]}
         # Group 2's primary runs alone under a grant (its own machine).
-        assert ask(ports[2], f"DEGRADE {uuids[2]} 0 2") == "OK"
+        assert ask(ports[2], f"DEGRADE {uuids[2]} 0 2 after={AFTER}") == "OK"
         # Group 1's primary goes silent: its standby is promoted.
         pairs[1][0].answering = False
         deadline = time.time() + 10
@@ -179,7 +182,7 @@ def multi_group(build, work):
             assert after[m] == before[m], f"{m} moved: {before[m]} -> {after[m]}"
         assert pairs[0][1].promotes == 0 and pairs[2][1].promotes == 0, "another group's standby promoted"
         # The old term of group 1 is refused; group 0's primary is not.
-        assert ask(ports[0], f"DEGRADE {uuids[1]} 0 1").startswith("NO term 0 was replaced")
+        assert ask(ports[0], f"DEGRADE {uuids[1]} 0 1 after={AFTER}").startswith("NO term 0 was replaced")
         make_ready(ports[0], uuids[0], 0, 0)
         print(f"multi-group: 3 groups on one witness quorum; group 1 failed over to term 1, group 2 "
               f"granted to run alone, group 0, placement (version {after['placement'][0]}) and leases "
@@ -229,7 +232,7 @@ def trial(build, work, n_down=0, seed=0):
         time.sleep(rnd.uniform(0.0, 0.35))
         # Like the primary, it asks one witness (the others may be the
         # ones deciding to promote).
-        oks = [ask(ports[rnd.randrange(n_down, 3)], f"DEGRADE {UUID} 0")]
+        oks = [ask(ports[rnd.randrange(n_down, 3)], f"DEGRADE {UUID} 0 after={AFTER}")]
         time.sleep(0.6)  # time for a promotion, if one was chosen
         granted = any(r == "OK" for r in oks)
         promoted = sb.promotes > 0
@@ -278,7 +281,7 @@ def ready_order(build, work):
         return int(best[1]), best[2:]  # version, [uuid, term, degraded, primary]
 
     def nr(port=None):
-        r = ask(port or ports[0], f"NOTREADY {UUID} 0")
+        r = ask(port or ports[0], f"NOTREADY {UUID} 0 after={AFTER}")
         assert r and r.startswith("OK v="), r
         return int(r[5:])
 
@@ -344,24 +347,33 @@ def ready_order(build, work):
         assert ask(ports[0], "DEBUG SKIP-COMMIT 1") == "OK"
         na = nr(ports[0])
         ws[0].send_signal(signal.SIGSTOP)
-        r = ask(ports[1], f"NOTREADY {UUID} 0", 10)
+        r = ask(ports[1], f"NOTREADY {UUID} 0 after={AFTER}", 10)
         res["adopted_not_ready"] = (na, r)
         ws[0].send_signal(signal.SIGCONT)
         assert r and r.startswith("OK v=") and int(r[5:]) > na, res
         # V10, new witnesses: an old primary's SYNCED is refused and moves
-        # nothing; its DEGRADE still grants (plain OK, a fresh version).
+        # nothing; so are its DEGRADE and NOTREADY, which name no base
+        # (AFR-R-56 S3, 3.1). With a base, DEGRADE grants (plain OK, a fresh version).
         n5 = nr()
         r = ask(ports[1], f"SYNCED {UUID} 0")
         res["old_synced"] = r
         assert r.startswith("NO SYNCED has no causal base"), r
         assert chosen() == (n5, [UUID, "0", "1", "0"]), chosen()
-        assert ask(ports[2], f"DEGRADE {UUID} 0") == "OK"
+        assert ask(ports[2], f"DEGRADE {UUID} 0") == "NO bad request"
+        assert ask(ports[2], f"NOTREADY {UUID} 0") == "NO bad request"
+        assert ask(ports[2], f"DEGRADE {UUID} 0 after={n5}") == "OK"
         assert chosen() == (n5 + 1, [UUID, "0", "1", "0"]), chosen()
         # Malformed: READY without its base.
         assert ask(ports[0], f"READY {UUID} 0") == "NO bad request"
         # V6: READY, then the primary goes silent: the standby is promoted
         # (term 1, NOT READY). The old term's NOT READY and READY are refused.
-        make_ready(ports[0], UUID)
+        vr = make_ready(ports[0], UUID)
+        # The fence (AFR-R-56 S3, 3.1): a NOT READY whose base is older than
+        # that READY is a delayed request: refused, nothing moves.
+        for verb in ("NOTREADY", "DEGRADE"):
+            r = ask(ports[1], f"{verb} {UUID} 0 after={vr - 1}")
+            assert r == f"NO ready since v={vr}", (verb, r)
+        assert chosen() == (vr, [UUID, "0", "0", "0"]), chosen()
         prim.answering = False
         deadline = time.time() + 10
         while time.time() < deadline and sb.role != "p":
@@ -370,14 +382,14 @@ def ready_order(build, work):
         vp, body = chosen()
         assert body == [UUID, "1", "1", "1"], body
         for verb in ("NOTREADY", "SYNCED", "READY"):
-            r = ask(ports[1], f"{verb} {UUID} 0" + (f" after={vp}" if verb == "READY" else ""))
+            r = ask(ports[1], f"{verb} {UUID} 0" + (f" after={vp}" if verb != "SYNCED" else ""))
             assert r.startswith("NO term 0 was replaced by 1"), (verb, r)
         assert chosen() == (vp, body), chosen()
         # The new primary has no base of its own: its first READY needs a
         # NOT READY of term 1 (V7, as the restarted or promoted primary does).
         r = ask(ports[1], f"READY {UUID} 1 after={vp - 1}")
         assert r == f"NO not ready since v={vp}", r
-        n6 = int(ask(ports[1], f"NOTREADY {UUID} 1")[5:])
+        n6 = int(ask(ports[1], f"NOTREADY {UUID} 1 after={vp}")[5:])
         assert ask(ports[2], f"READY {UUID} 1 after={n6}") == f"OK v={n6 + 1}"
         print(f"ready order: fresh NOT READY versions {res['fresh_versions']}; lost COMMIT: READY "
               f"{res['stale_read_ready']}, NOT READY {res['adopted_not_ready']}; delayed READY "

@@ -856,7 +856,7 @@ def fake_witness(work, prim, sb, verb="health"):
     assert w.wait_for(r"primary up", 10), w.text()
     # A learned primary is NOT READY; a real one says SYNCED once its
     # standby is proven (docs/SYNC_READINESS.md). The fakes start READY.
-    r = ask(port, f"NOTREADY {UUID} 0", 3)[0]
+    r = ask(port, f"NOTREADY {UUID} 0 after=0", 3)[0]
     assert r and r.startswith("OK v="), r
     assert ask(port, f"READY {UUID} 0 after={r[5:]}", 3)[0].startswith("OK v="), r
     return w, port
@@ -894,7 +894,7 @@ def t7():
         prim, sb = FakeNode("p"), FakeNode("s")
         w, wport = fake_witness(work, prim, sb)
         procs.append(w)
-        res["degrade"] = ask(wport, f"DEGRADE {UUID} 0", 3)[0]
+        res["degrade"] = ask(wport, f"DEGRADE {UUID} 0 after={1 << 40}", 3)[0]
         prim.health_ok = prim.status_ok = False
         time.sleep(1.5)
         res["degraded_promotes"] = sb.promotes

@@ -440,6 +440,22 @@ std::optional<HaRecord> read_record(const std::vector<std::pair<std::string, uns
   return best;
 }
 
+// A start refused with this exit status (Y1, thrown from Engine::Config::restart_check).
+struct StartExit {
+  int status;
+};
+
+// Writes path durably: the file, then its directory.
+bool write_durable(const std::string& dir, const std::string& path, const std::string& text) {
+  const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  bool ok = fd >= 0 && ::write(fd, text.data(), text.size()) == static_cast<ssize_t>(text.size()) && ::fsync(fd) == 0;
+  if (fd >= 0) ok = ::close(fd) == 0 && ok;
+  const int d = ok ? ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
+  ok = ok && d >= 0 && ::fsync(d) == 0;
+  if (d >= 0) ::close(d);
+  return ok;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -464,6 +480,7 @@ int main(int argc, char** argv) {
   std::string audit_dir_path;  // --audit-dir: where AUDIT NAME writes
   std::vector<std::pair<std::string, unsigned>> witnesses;
   std::string admin_endpoint;  // how the witnesses dial this node's admin port (SLOT)
+  u64 resume_term = ~0ull;     // --resume-single-copy (Y1, S3)
   control::Members lease_members;  // --leases, else the witnesses
   double checkpoint_s = 0;  // checkpoint every this many seconds (0 = never)
   // Rejoin (see the header): the other node's admin and seed ports, and the
@@ -585,6 +602,7 @@ int main(int argc, char** argv) {
     else if (k == "--standby-reads") cfg.standby_read_lease_ms = static_cast<u32>(std::atoi(val()));
     else if (k == "--admin-port") admin_port = static_cast<unsigned>(std::atoi(val()));
     else if (k == "--admin-endpoint") admin_endpoint = val();
+    else if (k == "--resume-single-copy") resume_term = std::strtoull(val(), nullptr, 10);
     else if (k == "--debug-admin") debug_admin = true;
     else if (k == "--no-keep") admin_keep = false;
     else if (k == "--move-units") {
@@ -1158,6 +1176,15 @@ int main(int argc, char** argv) {
 
   if (admin_endpoint.empty()) admin_endpoint = ncfg.host + ":" + std::to_string(admin_port);
 
+  // Y1 step 0 (docs/AFR_RESTART_YIELD_BUILD_PLAN.md S3): a hold stands until
+  // an operator removes it, before any --rejoin decision.
+  const std::string hold_path = cfg.data_dir.empty() ? "" : cfg.data_dir + "/ha-hold";
+  if (!witnesses.empty() && !hold_path.empty() && ::access(hold_path.c_str(), F_OK) == 0) {
+    std::fprintf(stderr, "ha-hold: %s is present (this node held for a conflict with its standby); not starting "
+                         "until an operator removes it\n", hold_path.c_str());
+    return 8;
+  }
+
   // Rejoin: a node starting as primary first asks the other node. If that
   // one serves as primary of the same space, the witnesses promoted it
   // while this node was away: this node's data has fallen behind or
@@ -1275,6 +1302,162 @@ int main(int argc, char** argv) {
       std::printf("rejoin: the other node is %s; starting as primary\n", peer_is.c_str());
     }
     std::fflush(stdout);
+  }
+
+  // The latest ha/<group> version this process was answered: NOTREADY names
+  // it (after=N), so a delayed one is refused once READY is newer (S3, 3.1).
+  u64 known_v = 0;
+  // Y1 (docs/AFR_RESTART_YIELD_BUILD_PLAN.md S3): a primary restarting with
+  // a standby under witnesses reads its record, then probes the standby
+  // before anything is written or served.
+  bool y1 = false;
+  std::string nr_req;  // NOT READY at this node's term, on the record it read
+  u64 y1_v = 0;        // the version of the NOT READY Y1 recorded before any link opened
+  if (!witnesses.empty() && !cfg.standby && !cfg.replica_host.empty() && !cfg.data_dir.empty()) {
+    std::optional<Superblock> own;
+    try {
+      own = read_superblock(cfg.data_dir);
+    } catch (const std::exception&) {
+    }
+    if (own) {
+      Uuid mine;
+      std::memcpy(mine.data(), own->space_uuid, 16);
+      const std::string req = "SLOT " + hex_of(cfg.init_uuid_from_map ? cfg.init_uuid : mine) + " " +
+                              admin_endpoint + (cfg.cluster.empty() ? "" : " " + std::to_string(cfg.group_id));
+      std::string why;
+      std::optional<HaRecord> rec;
+      for (int i = 0; i < 5 && !rec; ++i) {
+        if (i) ::usleep(200000);
+        rec = read_record(witnesses, req, why);
+      }
+      if (!rec) {
+        std::fprintf(stderr, "restart: %s; not starting\n", why.c_str());
+        return 5;
+      }
+      if (rec->uuid != "-" && (rec->primary != rec->slot || rec->term != own->term)) {
+        std::fprintf(stderr, "restart: the witnesses name %s primary at term %llu, this directory is at term %llu; "
+                             "not starting (start it with --rejoin)\n",
+                     rec->primary != rec->slot ? "the other node" : "this node", (unsigned long long)rec->term,
+                     (unsigned long long)own->term);
+        return 6;
+      }
+      // An unlearned record (a fresh group) is NOT READY already: probe,
+      // record nothing.
+      y1 = true;
+      if (rec->uuid != "-") {
+        known_v = rec->version;
+        nr_req = "NOTREADY " + rec->uuid + " " + std::to_string(rec->term) +
+                   (cfg.cluster.empty() ? "" : " " + std::to_string(cfg.group_id)) + " after=" +
+                   std::to_string(rec->version);
+        if (resume_term != ~0ull && resume_term != rec->term) {
+          std::fprintf(stderr, "--resume-single-copy %llu: the witnesses name this node primary at term %llu, this "
+                               "directory's term; refused\n",
+                       (unsigned long long)resume_term, (unsigned long long)rec->term);
+          return 2;
+        }
+      }
+    }
+  }
+  if (!witnesses.empty() && cfg.standby && cfg.init_uuid != Uuid{}) {
+    // An endpoint a majority of the witnesses do not dial would leave every
+    // PROMOTE refused (Duet #692 N-1): refuse it at start.
+    const std::string req = "SLOT " + hex_of(cfg.init_uuid) + " " + admin_endpoint +
+                            (cfg.cluster.empty() ? "" : " " + std::to_string(cfg.group_id));
+    std::size_t ambiguous = 0, known = 0;
+    for (const auto& [h, p] : witnesses) {
+      std::string r;
+      if (!ha::ask(h, p, req, r, 4000)) continue;
+      ambiguous += r == "NO ambiguous identity";
+      known += r.rfind("SLOT ", 0) == 0;
+    }
+    if (ambiguous > 0 && known < witnesses.size() / 2 + 1) {
+      std::fprintf(stderr, "snc_server: ambiguous identity: %zu of %zu witnesses dial neither or both of their nodes at "
+                           "this node's admin endpoint (--admin-endpoint); not starting\n",
+                   ambiguous, witnesses.size());
+      return 5;
+    }
+  }
+  if (resume_term != ~0ull && nr_req.empty()) {
+    std::fprintf(stderr, "--resume-single-copy: needs a primary's directory with --replica-of and --witness, named "
+                         "by the witnesses' record; refused\n");
+    return 2;
+  }
+  if (y1) {
+    const bool resume = resume_term != ~0ull;
+    // Tests only (--debug-admin): the hold's write fails (T22).
+    const bool hold_fails = debug_admin && std::getenv("SNC_DEBUG_HOLD_WRITE_FAIL") != nullptr;
+    cfg.restart_check = [&witnesses, hold_path, nr_req, dir = cfg.data_dir, resume, hold_fails,
+                         &y1_v](const std::vector<Engine::Config::RestartShard>& seen) {
+      std::string conflict, ahead;
+      unsigned unanswered = 0;
+      for (std::size_t s = 0; s < seen.size(); ++s) {
+        const Engine::Config::RestartShard& r = seen[s];
+        const std::string at = "shard " + std::to_string(s) + " ";
+        char lsn[64];
+        std::snprintf(lsn, sizeof(lsn), "%llu", (unsigned long long)(r.standby_next - 1));
+        if (!r.answered) {
+          ++unanswered;
+        } else if (r.status != 0) {
+          conflict = at + "standby refused this primary (status " + std::to_string(r.status) + ")";
+        } else if (r.standby_next > r.next_lsn) {
+          if (ahead.empty()) ahead = at + "at LSN " + std::to_string(r.next_lsn) + " (standby " + lsn + ")";
+        } else if (r.standby_next > 1 && r.standby_crc == 0) {
+          conflict = at + "standby's record " + lsn + " is unverified (unknown crc)";
+        } else if (r.standby_next > 1 && (!r.local_known || r.local_crc != r.standby_crc)) {
+          conflict = at + "record " + lsn + (r.local_known ? " differs from the standby's" : " is not here to compare");
+        }
+      }
+      if (!conflict.empty()) {
+        if (hold_fails || !write_durable(dir, hold_path, "conflict with the standby: " + conflict + "\n")) {
+          std::fprintf(stderr, "restart: conflict (%s) and %s could not be written durably (%s); not starting\n",
+                       conflict.c_str(), hold_path.c_str(), std::strerror(errno));
+          throw StartExit{1};
+        }
+        std::fprintf(stderr, "restart: conflict with the standby (%s): held (%s); recording NOT READY\n",
+                     conflict.c_str(), hold_path.c_str());
+        // Recorded after the hold is durable; whatever the witnesses answer,
+        // every later start refuses at step 0.
+        for (const auto& [h, p] : witnesses) {
+          std::string reply;
+          if (nr_req.empty() || !ha::ask(h, p, nr_req, reply, 1500)) continue;
+          std::fprintf(stderr, "restart: NOT READY: %s\n", reply.c_str());
+          break;
+        }
+        throw StartExit{10};
+      }
+      if (!ahead.empty()) {
+        std::fprintf(stderr, "restart: standby ahead on %s: yielding to it%s\n", ahead.c_str(),
+                     resume ? " (--resume-single-copy refused)" : "");
+        throw StartExit{9};
+      }
+      if (unanswered > 0 && !resume) {
+        std::fprintf(stderr, "restart: the standby did not answer on %u of %zu shards: not serving (never on a "
+                             "timeout); the supervisor retries\n", unanswered, seen.size());
+        throw StartExit{11};
+      }
+      if (unanswered > 0) {
+        std::printf("restart: --resume-single-copy with the standby unanswered on %u of %zu shards and behind or "
+                    "equal on the rest: serving as a single copy; acknowledged writes may be lost (G-35)\n",
+                    unanswered, seen.size());
+      }
+      // NOT READY before any link opens: a READY kept from before this
+      // restart must not let the witnesses promote the standby this
+      // process is about to prove, while they still see it silent.
+      if (nr_req.empty()) return;
+      std::string reply;
+      for (const auto& [h, p] : witnesses) {
+        if (ha::ask(h, p, nr_req, reply, 1500)) break;
+        reply.clear();
+      }
+      if (reply.rfind("OK v=", 0) != 0) {
+        std::fprintf(stderr, "restart: NOT READY not recorded (%s); not starting\n",
+                     reply.empty() ? "no witness answered" : reply.c_str());
+        throw StartExit{reply.rfind("NO term", 0) == 0 ? 6 : 5};
+      }
+      y1_v = std::strtoull(reply.c_str() + 5, nullptr, 10);
+      std::printf("witness: recorded NOT READY (this primary started) at v=%llu\n", (unsigned long long)y1_v);
+      std::fflush(stdout);
+    };
   }
 
   // Legacy directory adopted as a primary's (docs/LEGACY_ROLE.md): refused
@@ -1439,6 +1622,9 @@ int main(int argc, char** argv) {
   Engine& eng = *eng_holder;
   try {
     eng.start();
+  } catch (const StartExit& e) {
+    std::fflush(stdout);
+    return e.status;
   } catch (const std::exception& e) {
     // A refused start (legacy directory, start barrier, ...): exit cleanly.
     std::fflush(stdout);
@@ -2007,11 +2193,16 @@ int main(int argc, char** argv) {
   // this process last had chosen (NOTREADY answered "OK v=N"); 0 when it
   // has none, at start and after a promotion. READY names it (after=N), so
   // the witnesses refuse a READY that a later NOT READY overtook.
-  u64 ready_base = 0;
+  u64 ready_base = y1_v;
   // The highest NOT READY version answered to this process, never reset: a
   // NOTREADY answered with a version at or below it is not a grant (it may
   // be one an earlier READY already names).
-  u64 max_not_ready = 0;
+  u64 max_not_ready = y1_v;
+  if (y1_v != 0) {
+    known_v = std::max(known_v, y1_v);
+    not_ready_on_record.store(true);
+    eng.set_alone(eng.term());
+  }
   const u64 start_term = eng.term();  // promoted later: a higher term
   bool too_old_logged = false;
   u64 refused_term = ~0ull;  // the PROMOTE term whose refusal was last logged
@@ -2045,8 +2236,16 @@ int main(int argc, char** argv) {
   // anyway, so this process owes READY again.
   auto not_ready = [&](const std::string& tail, std::string& reply) {
     owe_synced = true;
-    if (!ask_witness("NOTREADY" + tail, reply) || reply.rfind("OK v=", 0) != 0) return false;
+    if (!ask_witness("NOTREADY" + tail + " after=" + std::to_string(known_v), reply)) return false;
+    if (reply.rfind("NO ready since v=", 0) == 0) {
+      // READY at a version this process was not answered (a lost reply):
+      // this request is current, so ask again on that base.
+      known_v = std::max<u64>(known_v, std::strtoull(reply.c_str() + 17, nullptr, 10));
+      return false;
+    }
+    if (reply.rfind("OK v=", 0) != 0) return false;
     const u64 v = std::strtoull(reply.c_str() + 5, nullptr, 10);
+    known_v = std::max(known_v, v);
     if (v <= max_not_ready) {
       std::printf("witness: NOTREADY answered with v=%llu, not above v=%llu; asking again\n",
                   (unsigned long long)v, (unsigned long long)max_not_ready);
@@ -2237,6 +2436,7 @@ int main(int argc, char** argv) {
           eng.clear_alone();
           if (ask_witness("READY" + tail + " after=" + std::to_string(ready_base), reply) &&
               reply.rfind("OK v=", 0) == 0 && std::strtoull(reply.c_str() + 5, nullptr, 10) > ready_base) {
+            known_v = std::max<u64>(known_v, std::strtoull(reply.c_str() + 5, nullptr, 10));
             owe_synced = false;
             std::printf("witness: standby back in sync (READY after v=%llu)\n", (unsigned long long)ready_base);
             std::fflush(stdout);
