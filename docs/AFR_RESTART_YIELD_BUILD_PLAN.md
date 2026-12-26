@@ -14,6 +14,10 @@
 - **Rev 4** answers Codex's HOLD at `ea9be757` (comment 8086496574): the `ha-alone` marker proves permission to run
   alone, not that a newer flush exists, so it is dropped. A restarted primary never serves on an unanswered probe,
   degraded record or not. A missing standby is recovered by an operator (3.2). BP-4 is restated.
+- **Rev 5** answers Codex's HOLD at `c1592ed1` (comment 8092673522): rev 4 sent the operator to `PROMOTE FORCE` on a
+  standby that is ahead of a degraded primary, which FORCE must refuse. Such a group now stays held for offline
+  recovery or restore. `--resume-single-copy` is narrowed to "only evidence is missing", and an ahead or conflicting
+  answer on any shard wins over an unanswered one (3.2). T29 now refers to #681's deferred conditional RETIRE.
 - **Owner direction already given (2026-12-26):** Y1 only together with R1; never serve on an unanswered probe; proof
   per shard, current process, current term, checked where a promotion executes; no acknowledged-LSN field now.
 
@@ -93,10 +97,23 @@ write on shard B need not advance shard A's WAL (`engine.cpp:1369-1375`). **The 
 and never serves (owner decision 3). No local file, stale or current, and no #681 retirement waives the probe.
 
 **Operator recovery for a missing standby (S3 code, S4 runbook).** If the standby is gone for good, the operator
-starts the primary once with `--resume-single-copy <term>`. It is refused unless the linear read names this node's
-slot as primary at exactly `<term>`, and it is logged as possible loss of acknowledged writes (G-35). The runbook
-says to try to start or inspect the standby first, since a standby that answers makes the override unnecessary. A
-standby that is ahead must be promoted (`PROMOTE FORCE`), not overridden.
+starts the primary once with `--resume-single-copy <term>`. It applies only when the one thing missing is evidence.
+It is refused unless all of these hold:
+- the linear read matches this node's group, UUID and slot (4.1), as primary at exactly `<term>`;
+- `<term>` is this node's local durable term;
+- no `ha-hold` file is present;
+- no shard's probe answered "ahead" or a conflict. Shards that answered "not ahead" count, and the rest are
+  unanswered.
+An ahead or conflicting answer on any shard wins over an unanswered shard, because the hold in Y1 step 3 then stands.
+A start that passes is logged as possible loss of acknowledged writes (G-35). The runbook says to try to start or
+inspect the standby first, since a standby that answers makes the override unnecessary.
+
+**A standby that is ahead of a degraded primary (rev 5).** The primary at `T` is degraded and holds, and its standby
+`B` is ahead. The witnesses do not choose `B` from a degraded record (`tools/snc_witness.cpp:1085`, `:1098`), and
+`PROMOTE FORCE` requires a record that already names `B` at exactly `B`'s local term plus one (4.1). So FORCE on `B`
+is refused, and FORCE is not loosened. Without a decision for `B` the group stays held for offline recovery or
+restore (S4 runbook): the operator inspects both copies and restores. The same holds for an unproven `B` with no
+decision. FORCE stays reserved for a `B` the witnesses already decided, at exactly local `T+1` (T13).
 
 **Tests (S3):**
 - T23: a stale NOT READY with an old base, released **before the primary's first linear read**, is refused, and the
@@ -109,14 +126,19 @@ standby that is ahead must be promoted (`PROMOTE FORCE`), not overridden.
   flush on shard A, and the standby is unreachable. The primary waits. Also with a solo write on shard B only.
 - T27: READY is chosen with the reply lost, then another NOT READY at the same term. On restart with the probe
   unanswered, the primary waits.
-- T27b: `--resume-single-copy` is refused at a term the record does not name for this slot; at the named term it
-  serves and logs possible loss.
-- T29 (with #681, in whichever build lands second): see the #681 paragraph below.
+- T27b: `--resume-single-copy` is refused at a term the record does not name for this slot, with a group, UUID or
+  slot that does not match, at a term other than the local durable term, and with `ha-hold` present.
+- T27c: A is degraded at `T`, B is ahead on one shard, and another shard is unanswered. `--resume-single-copy` on A
+  and `PROMOTE FORCE` on B are both refused, and the group stays held.
+- Positive controls: with the standby missing on every shard and all checks met, `--resume-single-copy` serves and
+  logs possible loss. FORCE on a decided B at exactly local `T+1` promotes (T13).
+- T29 (with #681, only if its O1 is ever built): see the #681 paragraph below.
 
-**Interaction with #681 (stale READY design, O1).** O1 has a primary started with `--accept-acked-write-loss` send
-`NOTREADY` to its `--leases` witnesses before it serves. A delayed O1 `NOTREADY` that lands at the same term only
-records NOT READY at a fresh version. Under 3.2 that never waives the restart probe: since rev 4 no degraded record waives it. Whichever build lands second carries test T29: a delayed O1 `NOTREADY`
-released at the same term, then a Y1 restart with the standby ahead, holds, and with the probe unanswered, waits.
+**Interaction with #681 (stale READY design).** #681 now recommends O0 for now and keeps O1 as a deferred design.
+In O1, a primary started with `--accept-acked-write-loss` would retire its group's records with a conditional
+`RETIRE` before it serves. A retirement, or a delayed one landing at the same term, never waives the restart probe
+under 3.2. If O1 is ever built, whichever of the two builds lands second carries test T29: a delayed retirement
+released at the same term, then a Y1 restart with the standby ahead holds, and with the probe unanswered it waits.
 
 ### 3.3 An unknown tail CRC (rev 3)
 
@@ -253,7 +275,7 @@ leaves the mutated state in place.
 - T20: no witness majority, never serves.
 - T21: the joint case (primary lost its newest flush, standby restarted) gives no promotion and no serving.
 - T22: an `ha-hold` write or directory fsync error exits without sending NOT READY.
-- Mutations: NOT READY accepted without `after=`; skip the probe when degraded; serve on an unanswered probe when the record is degraded; `--resume-single-copy` without the record check; unknown CRC treated as a match; drop the probe; compare `>=` instead of `>`; ignore the CRC; NOT READY before the probe; NOT READY before
+- Mutations: NOT READY accepted without `after=`; skip the probe when degraded; serve on an unanswered probe when the record is degraded; `--resume-single-copy` without the record check; `--resume-single-copy` that lets an unanswered shard override an ahead shard; unknown CRC treated as a match; drop the probe; compare `>=` instead of `>`; ignore the CRC; NOT READY before the probe; NOT READY before
   `ha-hold` is durable; plain `READ` in step 1; treat an unanswered shard as behind; serve after `failover_ms`.
 
 **Every slice:** fast and TLS suites green at the head, and full-suite CI dispatched once.
@@ -266,13 +288,14 @@ leaves the mutated state in place.
 
 ## 8. Questions for cody (after Codex and Duet)
 
-- **BP-1, build go:** build S1-S4 in this order, under section 1's rules. A yes authorizes the four PRs, the SNCREPL6
+- **BP-1, build go (rev 5; Codex deferred BP-1 at `c1592ed1` until the operator path and tests agree, answered in
+  3.2):** build S1-S4 in this order, under section 1's rules. A yes authorizes the four PRs, the SNCREPL6
   bump with a cutover upgrade, the NOT READY fence (a witness request change), the operator flag `--resume-single-copy`, and the R2′ text in section 2. **Recommended: yes.**
 - **BP-2, acknowledged-LSN field:** leave it out of SNCREPL6 (section 5). **Recommended: yes, leave it out.**
 - **BP-4, no single-copy exception (rev 4):** a restarted primary never serves on an unanswered probe, whether its
   record is READY or degraded. A yes accepts that every restart of a primary whose standby is gone is an outage until
   an operator runs `--resume-single-copy` (3.2). Rev 3's marker exception was withdrawn after Codex showed it unsound.
-  **Recommended: yes (Codex: BP-4 no to the exception, which is this).**
+  **Recommended: yes (Codex: yes at `c1592ed1`).**
 - **BP-3, rule RJ:** under witnesses, `--rejoin` decides from the linear witness read, by endpoint-bound slot (4.1),
   and never falls back to starting as primary (section 4). A yes accepts that a supervisor restart with no witness majority, or with an unreachable peer
   that the record names, is an outage. **Recommended: yes.**

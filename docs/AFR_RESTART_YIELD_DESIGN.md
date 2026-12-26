@@ -328,7 +328,9 @@ and node `o` refuses `PROMOTE`. The defined outcome:
 - The group has no serving primary. The old primary, if it returns, finds a later term on record and exits (Y1 step
   1). Nothing serves an unproven copy.
 - The witness keeps asking, and logs "decided promotion refused: standby unproven" once per term.
-- Recovery is the operator's: inspect both copies, then `PROMOTE FORCE` on the named node, accepting possible loss, or restore. No
+- Recovery is the operator's: inspect both copies, then `PROMOTE FORCE` on the named node, accepting possible loss, or restore. FORCE
+  needs this decision; a standby ahead of a degraded primary with no decision for it is held for offline recovery
+  or restore (build plan 3.2). No
   automatic recovery from this state is proposed. A witness that re-decides toward the other node would be new
   witness-state text (HYP, not designed).
 
