@@ -341,7 +341,7 @@ def l4_refusals(work):
     assert rc == 2 and "loopback only" in out, (rc, out)  # plaintext dials loopback only (5.7)
     for extra, word in (
                         (["--data-dir", f"{work}/sb", "--standby", adm, "--seed-from", "192.0.2.77:1"], "--seed-from"),
-                        (["--data-dir", f"{work}/pr", "--replica-of", "192.0.2.77:1", "--seed-port", adm],
+                        (["--data-dir", f"{work}/pr", "--accept-acked-write-loss", "--replica-of", "192.0.2.77:1", "--seed-port", adm],
                          "--replica-of")):
         rc, out = run_exit([SERVER, "--shards", 1, "--objects", 1000, "--port", c0, "--leases", f"127.0.0.1:{w}",
                             "--lease-authority", 1] + extra)

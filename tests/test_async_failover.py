@@ -1,32 +1,29 @@
 #!/usr/bin/env python3
-"""R08 characterization (docs/EVIDENCE.md section 2): can a witness promote
-an async standby that lacks writes its primary acknowledged?
+"""AFR-R-10 and AFR-R-11 start-up refusals (PL-6), with R08's history
+(docs/EVIDENCE.md section 2): can a witness promote a standby that lacks
+writes its primary acknowledged?
 
-Real processes: a primary snc_server with --async-replica and --witness, its
-standby, and one snc_witness (--failover-ms 500, --poll-ms 50).
+Real processes: a primary snc_server, its standby (--leases, as always),
+and one snc_witness (--failover-ms 500, --poll-ms 50) watching both.
 
-  1. Accounts are created on the primary while the standby is live; then
-     the standby catches up (control set A).
-  2. The standby is stopped (SIGSTOP). The async primary keeps
-     acknowledging: accounts are created on it (set B, every create
-     answered OK; creates always wait for local durability).
-  3. The primary is SIGKILLed and the standby resumed (SIGCONT).
-  4. Whether the witness promotes the standby, and which of A and B the
-     promoted node has.
+  - async with --witness, and --replica-of without --witness (a sync
+    timeout other than 0) and without --accept-acked-write-loss: the
+    primary refuses to start (exit 2) and never opens its client port.
+  - The history, for a sync primary with --witness (the reference) and for
+    async and sync primaries without --witness that accept the loss:
+    1. accounts are created with the standby live (set A);
+    2. the standby is stopped (SIGSTOP) and accounts are created on the
+       primary (set B, every create answered OK);
+    3. the primary is SIGKILLed and the standby resumed;
+    4. the witness, watching the standby that would be promoted, must not
+       promote it: nothing ever recorded READY for this pair.
 
-The same history is run with a sync primary (no --async-replica) as the
-control: there the stopped standby blocks the primary until the witness
-grants it leave to run alone, and with the grant on record the witness
-must not promote.
-
-This test asserts the behavior observed on 2026-11-04 (a characterization,
-not the intended contract). When the contract for async pairs is decided,
-change the assertions with it.
+Before PL-6 an async primary with --witness reported READY and the witness
+promoted its standby without set B (observed 2026-11-04).
 
 Usage: test_async_failover.py BUILD_DIR
 """
 import os
-import struct
 import re
 import shutil
 import signal
@@ -112,38 +109,7 @@ def bench_ids(port, ids, objects):
     return (int(e[1]) if e else None), out
 
 
-def count_missing(port, ids_path):
-    """Reads every account listed in ids_path (16-byte ObjectIDs) once, on
-    one connection to shard 0's port (which forwards to the owner), and
-    returns (missing, total): how many answer anything but OK."""
-    with open(ids_path, "rb") as f:
-        raw = f.read()
-    ids = [raw[i:i + 16] for i in range(0, len(raw), 16)]
-    s = socket.create_connection(("127.0.0.1", port), 5)
-    s.settimeout(10)
-    for n, oid in enumerate(ids):
-        # ReqHeader: len, kind EXEC, flags, reserved, op GetBalance, reserved, req_id, target, expected_version
-        s.sendall(struct.pack("<IBBHIIQ16sQ", 48, 1, 0, 0, 1006, 0, n + 1, oid, 0))
-    buf, missing, got = b"", 0, 0
-    while got < len(ids):
-        chunk = s.recv(65536)
-        if not chunk:
-            raise RuntimeError("connection closed")
-        buf += chunk
-        while len(buf) >= 48:
-            length, = struct.unpack_from("<I", buf, 0)
-            if len(buf) < length:
-                break
-            status, = struct.unpack_from("<H", buf, 6)
-            if status != 0:
-                missing += 1
-            got += 1
-            buf = buf[length:]
-    s.close()
-    return missing, len(ids)
-
-
-def run(async_replica):
+def run(async_replica, witness, accept, refused=False):
     work = tempfile.mkdtemp(prefix="snc-async-")
     p_cli, s_cli, repl, p_adm, s_adm, wit = free_ports(6)
     common = ["--objects", "100000", "--shards", "2"]
@@ -160,10 +126,18 @@ def run(async_replica):
         # The primary first: it founds the space; the standby joins with its UUID (N1).
         prim = Proc([f"{BUILD}/snc_server", "--port", str(p_cli), "--data-dir", f"{work}/p",
                      "--admin-port", str(p_adm), "--replica-of", f"sb@127.0.0.1:{repl}",
-                     "--replica-timeout-ms", "500", "--witness", f"127.0.0.1:{wit}"] +
-                    (["--async-replica"] if async_replica else []) + common)
+                     "--replica-timeout-ms", "500"] +
+                    (["--witness", f"127.0.0.1:{wit}"] if witness else ["--leases", f"127.0.0.1:{wit}"]) +
+                    (["--async-replica"] if async_replica else []) +
+                    (["--accept-acked-write-loss"] if accept else []) + common)
         procs.append(prim)
+        if refused:
+            rc = prim.p.wait(timeout=30)
+            assert rc == 2 and not wait_port(p_cli, 1), f"rc {rc}\n" + prim.text()
+            return prim.text()
         assert wait_port(p_adm), "primary never opened its admin port\n" + prim.text()
+        if accept:
+            assert prim.wait_for(r"can lose acknowledged writes \(--accept-acked-write-loss\)", 5), prim.text()
         uuid = re.search(r"uuid=(\w+)", ask(p_adm, "HEALTH") or "").group(1)
         sb = Proc([f"{BUILD}/snc_server", "--port", str(s_cli), "--data-dir", f"{work}/s",
                    "--admin-port", str(s_adm), "--standby", str(repl), "--leases", f"127.0.0.1:{wit}",
@@ -171,8 +145,13 @@ def run(async_replica):
         procs.append(sb)
         assert wait_port(s_adm), "standby never opened its admin port\n" + sb.text()
         assert w.wait_for(r"primary up", 10), "witness never saw the primary\n" + w.text()
-        # Started first (N1), the primary may run alone under a startup grant until its standby links.
-        assert prim.wait_for(r"standby back in sync", 30), "standby never in sync\n" + prim.text()
+        if witness:
+            # Started first (N1), the primary may run alone under a startup grant until its standby links.
+            assert prim.wait_for(r"standby back in sync", 30), "standby never in sync\n" + prim.text()
+        else:
+            t_end = time.time() + 30
+            while "live=2" not in (ask(p_adm, "STATUS") or "") and time.time() < t_end:
+                time.sleep(0.05)
 
         # 1. Set A, with the standby live; give it time to catch up.
         ids_a, ids_b = f"{work}/ids.a", f"{work}/ids.b"
@@ -180,22 +159,16 @@ def run(async_replica):
         assert err == 0, out
         time.sleep(1.0)
 
-        # 2. Set B, with the standby stopped.
+        # 2. Set B, with the standby stopped: async acknowledges at once; sync
+        # waits past --replica-timeout-ms, then runs alone (with --witness,
+        # once the witness grants it).
         n = len(prim.lines)
         sb.signal(signal.SIGSTOP)
         time.sleep(0.2)
-        if async_replica:
-            err, out = bench_ids(p_cli, ids_b, 500)
-            acked_b = err == 0 and os.path.exists(ids_b)
-            assert acked_b, "the async primary did not acknowledge set B\n" + out
-        else:
-            # Sync: creates wait for the standby, then for the witness's
-            # grant to run alone (past --replica-timeout-ms).
-            err, out = bench_ids(p_cli, ids_b, 500)
-            acked_b = err == 0 and os.path.exists(ids_b)
-            assert acked_b, "the sync primary never continued under a grant\n" + out + prim.text()
+        err, out = bench_ids(p_cli, ids_b, 500)
+        assert err == 0 and os.path.exists(ids_b), "set B not acknowledged\n" + out + prim.text()
+        if witness:
             assert prim.wait_for(r"witness: granted", 5, since=n), "no grant\n" + prim.text()
-        status_before = ask(s_adm, "STATUS", 0.3)  # stopped: no answer
 
         # 3. Kill the primary, resume the standby.
         prim.signal(signal.SIGKILL)
@@ -204,16 +177,9 @@ def run(async_replica):
 
         # 4. Promoted?
         promoted = w.wait_for(r"failover:", 8) is not None
-        st = ask(s_adm, "STATUS") or ""
-        role = re.search(r"role=(\w)", st)
-        role = role[1] if role else "?"
-        res = dict(mode="async" if async_replica else "sync", acked_b=acked_b, promoted=promoted,
-                   standby_role_after=role, status_while_stopped=status_before)
-        if promoted:
-            res["missing_a"], res["total_a"] = count_missing(s_cli, ids_a)
-            res["missing_b"], res["total_b"] = count_missing(s_cli, ids_b)
-        res["witness_log"] = [l for l in w.lines if "group" in l or "failover" in l or "DEGRADE" in l]
-        return res
+        role = re.search(r"role=(\w)", ask(s_adm, "STATUS") or "")
+        return dict(promoted=promoted, role=role[1] if role else "?",
+                    witness_log=[l for l in w.lines if "group" in l or "failover" in l or "DEGRADE" in l])
     finally:
         for p in procs:
             p.stop()
@@ -221,25 +187,18 @@ def run(async_replica):
 
 
 def main():
-    a = run(async_replica=True)
-    print(f"async: set B acknowledged with the standby stopped: {a['acked_b']}; "
-          f"witness promoted the standby: {a['promoted']}; "
-          f"on the promoted node, missing from set A: {a.get('missing_a')}, from set B: {a.get('missing_b')} of {a.get('total_b')}")
-    for l in a["witness_log"]:
-        print("  witness:", l)
-    s = run(async_replica=False)
-    print(f"sync (control): set B acknowledged under a grant: {s['acked_b']}; "
-          f"witness promoted the standby: {s['promoted']} (standby role {s['standby_role_after']})")
-    for l in s["witness_log"]:
-        print("  witness:", l)
-
-    # Observed 2026-11-04 (characterization): the async standby is promoted
-    # and lacks acknowledged writes; the sync control is not promoted.
-    assert a["promoted"], a
-    assert a["missing_a"] == 0, a
-    assert a["missing_b"] and a["missing_b"] > 0, a
-    assert not s["promoted"], s
-    print("test_async_failover: ok (async pair loses acknowledged writes on witness failover; sync does not)")
+    out = run(async_replica=True, witness=True, accept=True, refused=True)
+    assert "AFR-R-10" in out and "promote a standby" in out, out
+    out = run(async_replica=False, witness=False, accept=False, refused=True)
+    assert "or --accept-acked-write-loss" in out, out
+    for name, a, wt, acc in (("sync, witness", False, True, False), ("async, no witness, accepted", True, False, True),
+                             ("sync, no witness, accepted", False, False, True)):
+        r = run(async_replica=a, witness=wt, accept=acc)
+        print(f"{name}: promoted {r['promoted']}, standby role {r['role']}")
+        for l in r["witness_log"]:
+            print("  witness:", l)
+        assert not r["promoted"] and r["role"] == "s", r
+    print("test_async_failover: ok (unsafe pairs refused at start; no witness promotes a standby without READY)")
 
 
 if __name__ == "__main__":

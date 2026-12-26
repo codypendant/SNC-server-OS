@@ -659,7 +659,7 @@ def p1_p2(lab, args, replicate):
         if durable or replicate:
             cmd += f" --data-dir {lab.run_dir}/p1-{int(durable)}"
         if replicate:
-            cmd += f" --replica-of {stby.addr}:{rport}" + ("" if durable else " --async-replica")
+            cmd += f" --replica-of {stby.addr}:{rport} --accept-acked-write-loss" + ("" if durable else " --async-replica")
         pids.append((prim, prim.spawn(f"{lab.run_dir}/p1.log", cmd)))
         time.sleep(2)
         mode = ("durable" if durable else "memory") + ("+sync" if replicate and durable else "")
