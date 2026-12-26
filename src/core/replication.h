@@ -28,7 +28,7 @@ namespace snc::repl {
 // Frames, little-endian, on one TCP connection per shard.
 //   primary -> standby: Hello, then Records frames.
 //   standby -> primary: HelloAck, then Ack frames.
-inline constexpr char kMagic[8] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '5'};
+inline constexpr char kMagic[8] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '6'};
 
 // Primary lease (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.2): a constant of the
 // wire version, since a restart must know the longest grant it gave.
@@ -56,7 +56,7 @@ struct HelloAck {
   u64 next_lsn;     // first LSN the standby does not have
   u64 lease_authority;  // the authority the standby names: a primary refuses another
 };
-static_assert(sizeof(Hello) == 64 && sizeof(HelloAck) == 32, "SNCREPL5 wire sizes");
+static_assert(sizeof(Hello) == 64 && sizeof(HelloAck) == 32, "SNCREPL6 wire sizes");
 struct RecordsHeader {
   u32 len;          // bytes of records that follow
   u32 kind;         // kFrameRecords; kFrameLease or kFramePing: len 0, first_lsn = a timestamp
@@ -68,6 +68,9 @@ inline constexpr u32 kFrameLease = 1;
 // Primary lease: first_lsn = the primary's lease_now() when sent. The
 // standby grants kLeaseNs from receipt and answers with Ack.ping_ts.
 inline constexpr u32 kFramePing = 2;
+// The sync readiness predicate holds for this link (docs/AFR_RESTART_YIELD_BUILD_PLAN.md
+// S1): first_lsn = the durable LSN it covered, last_lsn = the primary's term.
+inline constexpr u32 kFrameProven = 3;
 // Standby to primary. With lease_ns set, the standby asks for a read lease
 // (docs/REPLICATION.md, "Reads on the standby"): a sync primary that
 // receives it echoes lease_ts and does not continue without this standby
@@ -79,7 +82,7 @@ struct Ack {
   u64 lease_ns;
   u64 ping_ts;      // the ping answered (0: none)
 };
-static_assert(sizeof(Ack) == 32, "SNCREPL5 wire sizes");
+static_assert(sizeof(Ack) == 32, "SNCREPL6 wire sizes");
 inline constexpr u32 kRefusedSpace = 1;   // other space, shard count or slot map
 inline constexpr u32 kRefusedTerm = 3;    // a primary from an older term (fenced)
 inline constexpr u32 kRefusedHistory = 4; // another history: this standby must be reseeded
@@ -186,6 +189,13 @@ class Sender {
   // Whether this primary currently holds client acks for the standby (sync,
   // not degraded): only then does it grant read leases.
   void set_in_sync(bool on) { in_sync_ = on; }
+  // Whether the shard's sync readiness predicate holds, up to durable LSN
+  // `lsn`. Sent once each time it starts to hold on a link.
+  void set_proven(bool on, u64 lsn) {
+    if (!on) proven_sent_ = false;
+    proven_ = on;
+    proven_lsn_ = lsn;
+  }
   // A sync primary must not continue without the standby before this.
   u64 lease_until_ns() const { return lease_until_; }
   // The primary lease: the standby will not serve as primary before this.
@@ -247,6 +257,8 @@ class Sender {
   u64 owed_ = 0;           // last LSN of any frame begun on this link
   // Read leases: the latest lease_ts to echo, and the echo frame being sent.
   bool in_sync_ = false;
+  bool proven_ = false, proven_sent_ = false;
+  u64 proven_lsn_ = 0;
   u64 lease_until_ = 0;
   u64 echo_ts_ = 0;
   // Primary lease: pings due every kLeaseNs / 4; one answered ends owing.
@@ -303,6 +315,7 @@ class Receiver {
     int epoll_fd = -1;       // if set, sockets are added here for idle wake-ups
     u64 lease_ns = 0;        // ask for read leases this long (0: none)
     u64* grant_until = nullptr;  // primary lease grants (the shard's: outlives this)
+    u64* proven = nullptr;       // term + 1 of the last kFrameProven at `term` (the shard's)
     int listen_fd = -1;      // already listening (listen_on), owned from here on
   };
   // `apply` runs for each record of a whole frame, in order; it returns

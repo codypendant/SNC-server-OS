@@ -402,6 +402,7 @@ void Sender::close_link(u64 now_ns) {
   echo_.clear();
   echo_off_ = 0;
   echo_ts_ = 0;
+  proven_sent_ = false;
   ping_sent_ = ping_acked_ = 0;
   pinged_ = false;
 }
@@ -663,17 +664,22 @@ bool Sender::poll(u64 now_ns) {
   // Control frames go between frames, a ping ahead of catch-up and data.
   const bool between = partial_off_ >= partial_.size() && send_off_ == 0 && disk_off_ >= disk_frame_.size();
   const bool ping = now_ns >= ping_at_;
-  if (echo_off_ < echo_.size() || (between && (ping || echo_ts_ != 0))) {
+  const bool prove = proven_ && !proven_sent_;
+  if (echo_off_ < echo_.size() || (between && (ping || prove || echo_ts_ != 0))) {
     if (echo_off_ >= echo_.size()) {
-      RecordsHeader h{0, ping ? kFramePing : kFrameLease, ping ? now_ns : echo_ts_, 0};
-      echo_.assign(reinterpret_cast<const u8*>(&h), reinterpret_cast<const u8*>(&h) + sizeof(h));
-      echo_off_ = 0;
+      RecordsHeader h{0, kFrameLease, echo_ts_, 0};
       if (ping) {
+        h = {0, kFramePing, now_ns, 0};
         ping_sent_ = now_ns;
         ping_at_ = now_ns + kLeaseNs / 4;
+      } else if (prove) {
+        h = {0, kFrameProven, proven_lsn_, cfg_.term};
+        proven_sent_ = true;
       } else {
         echo_ts_ = 0;
       }
+      echo_.assign(reinterpret_cast<const u8*>(&h), reinterpret_cast<const u8*>(&h) + sizeof(h));
+      echo_off_ = 0;
     }
     long w = write_some(fd_, echo_.data() + echo_off_, echo_.size() - echo_off_);
     if (w < 0) {
@@ -958,6 +964,11 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
       // From processing: now_ns may predate the ping's arrival.
       if (cfg_.grant_until) *cfg_.grant_until = std::max(*cfg_.grant_until, lease_now() + kLeaseNs);
       ping_ts_ = std::max(ping_ts_, h.first_lsn);
+      off += sizeof(h) + h.len;
+      continue;
+    }
+    if (h.kind == kFrameProven) {
+      if (cfg_.proven && h.last_lsn == cfg_.term && h.first_lsn <= durable_lsn) *cfg_.proven = h.last_lsn + 1;
       off += sizeof(h) + h.len;
       continue;
     }

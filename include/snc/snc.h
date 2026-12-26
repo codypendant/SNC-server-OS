@@ -844,6 +844,9 @@ class Engine {
     // had acknowledged (readiness lost: NOT READY must be recorded).
     u16 ready = 0;
     u16 regressed = 0;
+    // Standby: shards that a primary of this node's term proved in sync
+    // since this process started (docs/AFR_RESTART_YIELD_BUILD_PLAN.md S1).
+    u16 proven = 0;
   };
   ReplStatus replication_status() const;
   const RecoveryReport& recovery() const { return recovery_; }
