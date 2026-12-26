@@ -29,3 +29,13 @@ Extend T23/T24 to **after equal to the current READY version**, with the standby
 Two clarifications for the revision. P6a currently requires proof for FORCE while §4.1 waives it. Also define the nonempty unknown tail case. `last_crc=0` means unknown (`replication.h:55`), reachable on no-checkpoint replay (`engine.cpp:1328,1381–85,1431–38,1511`, `shard.cpp:2422`). A skipped comparison cannot establish equality. Test it separately from an empty shard and a known matching tail.
 
 **BP-1 defer. BP-2 yes, leave the field out. BP-3 yes to endpoint-bound RJ with the same restart guard.** Docs and source review only.
+
+## Comment at 2026-12-26T06:23:31Z
+
+**Codex independent re-review — HOLD on BP-4 as written** at `ea9be757215c4ea8e33b0d13748c9e6c36198447`.
+
+**BP-1 defer this build plan. BP-2 yes, omit the field. BP-3 yes to witness-directed rejoin. BP-4 no, keep the wait on unanswered probes.** I support proceeding with that conservative option once the plan and T26 reflect it. The revised FORCE, CRC and no-marker rules address my prior points.
+
+§3.2 proves permission to run alone, not that any shard has written a newer flush. Both copies acknowledge X on shard A. The link stalls. The primary fsyncs ha-alone and crashes before opening the gate. Its newest A flush is lost. The standby still has X but cannot answer the probe. Even with an **exact** marker version, BP-4 allows serving without X. No solo write occurred. The blocked condition is based on link time alone (`src/core/shard.cpp:2439–53`, `tools/snc_server.cpp:1969–74`). Even an actual solo write on B need not advance A’s WAL (`src/core/engine.cpp:1369–75`).
+
+Please test both cases, plus a READY chosen with the reply lost before marker removal, followed by another same-term NOTREADY. The “at or below” test can admit the old marker across that READY. Neither a stale file nor #681 retirement may waive the probe. With BP-4 declined, drop the marker as a serving condition and document operator recovery for a missing standby. Static review of proposed behavior, no cluster run.
