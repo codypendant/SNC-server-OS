@@ -8,7 +8,6 @@
 #include <latch>
 #include <mutex>
 #include <string>
-#include <sys/prctl.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -148,10 +147,8 @@ void fenced(bool near) {
   }
   int ready[2];
   CHECK_EQ(::pipe(ready), 0);
-  const pid_t standby = ::fork();
-  CHECK(standby >= 0);
+  const pid_t standby = fork_child();
   if (standby == 0) {
-    ::prctl(PR_SET_PDEATHSIG, SIGKILL);
     sigset_t set;
     sigemptyset(&set);
     sigaddset(&set, SIGTERM);

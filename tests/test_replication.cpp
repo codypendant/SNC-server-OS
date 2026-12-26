@@ -10,7 +10,6 @@
 #include <sched.h>
 #include <signal.h>
 #include <stdlib.h>
-#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -45,15 +44,6 @@ constexpr u16 kShards = 4;
 constexpr i64 kStart = 1000;
 Uuid g_uuid{};  // the space of the last primary directory made (N1: generated)
 u16 g_port = 0;
-
-// A child dies with this process: one left behind by a failed CHECK would
-// hold ctest's output open until the test's timeout.
-pid_t fork_child() {
-  const pid_t pid = ::fork();
-  CHECK(pid >= 0);
-  if (pid == 0) ::prctl(PR_SET_PDEATHSIG, SIGKILL);
-  return pid;
-}
 
 void rm_rf(const std::string& dirs) { CHECK_EQ(std::system(("rm -rf " + dirs).c_str()), 0); }
 
