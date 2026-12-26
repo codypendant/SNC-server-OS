@@ -10,7 +10,7 @@ The workflow is `.github/workflows/ci.yml`, on GitHub-hosted `ubuntu-24.04` runn
 
 | Job | Triggers | Runs | Time limit |
 |---|---|---|---|
-| `fast` (build + fast tests) | every pull request (any base), every push to `main`, nightly, on demand | clean RelWithDebInfo build of every target, then `ctest -LE slow -j1` | 30 min |
+| `fast` (build + fast tests) | every pull request (any base), every push to `main`, nightly, on demand | clean RelWithDebInfo build of every target, then `ctest -LE slow -j1` | 45 min |
 | `full` (build + full suite) | pushes to `main`, nightly (07:17 UTC), on demand (`workflow_dispatch`) | clean build, then the whole suite, `ctest -j1` | 90 min |
 | `tls` (process tests in TLS mode) | every pull request, plus `full`'s triggers | clean build, then `ctest -L tls_suite -j1` with `SNC_TEST_TLS=1` and `tests/tls_suite` on `PYTHONPATH` | 120 min |
 

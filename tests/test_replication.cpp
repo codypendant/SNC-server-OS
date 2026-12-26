@@ -10,6 +10,7 @@
 #include <sched.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -44,6 +45,15 @@ constexpr u16 kShards = 4;
 constexpr i64 kStart = 1000;
 Uuid g_uuid{};  // the space of the last primary directory made (N1: generated)
 u16 g_port = 0;
+
+// A child dies with this process: one left behind by a failed CHECK would
+// hold ctest's output open until the test's timeout.
+pid_t fork_child() {
+  const pid_t pid = ::fork();
+  CHECK(pid >= 0);
+  if (pid == 0) ::prctl(PR_SET_PDEATHSIG, SIGKILL);
+  return pid;
+}
 
 void rm_rf(const std::string& dirs) { CHECK_EQ(std::system(("rm -rf " + dirs).c_str()), 0); }
 
@@ -102,8 +112,7 @@ pid_t start_standby(const std::string& dir, bool init, const std::string& seed_f
                     u16 port = 0, u32 lease_ms = 0) {
   int fds[2];
   CHECK_EQ(::pipe(fds), 0);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     ::close(fds[0]);
     sigset_t set = block_term();
@@ -263,8 +272,7 @@ std::map<ObjectID, std::pair<u64, i64>> state_of(const std::string& dir) {
   };
   int fds[2];
   CHECK_EQ(::pipe(fds), 0);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     ::close(fds[0]);
     Engine::Config c = config(dir, false);
@@ -299,8 +307,7 @@ u64 total_records(const std::vector<std::vector<std::pair<u64, u32>>>& v) {
 void test_identical() {
   std::string pd = primary_dir(), sd = temp_dir("s");
   pid_t sb = start_standby(sd, true);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     Engine eng(primary_config(pd, true, true, 0));
     eng.start();
@@ -336,8 +343,7 @@ void test_failover() {
     pid_t sb = start_standby(sd, true);
     int fds[2];
     CHECK_EQ(::pipe(fds), 0);
-    pid_t pid = ::fork();
-    CHECK(pid >= 0);
+    pid_t pid = fork_child();
     if (pid == 0) {
       ::close(fds[0]);
       Engine eng(primary_config(pd, true, true, 0));
@@ -374,8 +380,7 @@ void test_failover() {
     stop_child(sb);
 
     // Promote: start the standby's directory as a primary.
-    pid_t vp = ::fork();
-    CHECK(vp >= 0);
+    pid_t vp = fork_child();
     if (vp == 0) {
       Engine eng(config(sd, false));
       eng.start();
@@ -433,8 +438,7 @@ void test_late(Late mode) {
   int go[2], ready[2];
   CHECK_EQ(::pipe(go), 0);
   CHECK_EQ(::pipe(ready), 0);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     ::close(go[1]);
     ::close(ready[0]);
@@ -456,9 +460,9 @@ void test_late(Late mode) {
       if (!eng.wait_emits()) _exit(8);
     }
     char b = 1;
+    const auto t0 = std::chrono::steady_clock::now();  // before the standby can connect
     if (::write(ready[1], &b, 1) != 1) _exit(3);
     if (::read(go[0], &b, 1) != 1) _exit(3);  // the standby is up
-    const auto t0 = std::chrono::steady_clock::now();
     if (mode == Late::SLOW) {
       // Pings go ahead of catch-up: the primary lease outlives its first 0.9 s.
       std::this_thread::sleep_for(std::chrono::milliseconds(1400));
@@ -576,8 +580,7 @@ void test_reader_placement() {
   int go[2], ready[2];
   CHECK_EQ(::pipe(go), 0);
   CHECK_EQ(::pipe(ready), 0);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     ::close(go[1]);
     ::close(ready[0]);
@@ -655,8 +658,7 @@ void test_stalled_reader() {
   CHECK_EQ(::pipe(go), 0);
   CHECK_EQ(::pipe(ready), 0);
   constexpr int kRestarts = 3;
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     ::close(go[1]);
     ::close(ready[0]);
@@ -720,8 +722,7 @@ void test_outage() {
   int go[2], ready[2];
   CHECK_EQ(::pipe(go), 0);
   CHECK_EQ(::pipe(ready), 0);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     ::close(go[1]);
     ::close(ready[0]);
@@ -782,8 +783,7 @@ void split_accounts(Engine& eng, std::vector<ObjectID>& ids, std::vector<ObjectI
 // either waits until its standby is replicated (expect_lost false) or until
 // every shard reports it lost.
 void run_primary(const std::string& pd, bool init, u64 per_shard, u32 seed, bool expect_lost) {
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     Engine eng(primary_config(pd, init, /*sync=*/false, 0));
     eng.start();
@@ -838,8 +838,7 @@ void test_diverged() {
   int go[2], ready[2];
   CHECK_EQ(::pipe(go), 0);
   CHECK_EQ(::pipe(ready), 0);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     // Writes first with no standby, then lets it in.
     ::close(go[1]);
@@ -895,8 +894,7 @@ struct Row {
 // standby refuses its term, so it learns it was replaced and withdraws:
 // the deposit is answered E_FENCED (in doubt) or E_STANDBY, never OK.
 void check_fenced(const std::string& pd, u16 port, const ObjectID& target) {
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     Engine::Config c = primary_config(pd, false, /*sync=*/true, /*timeout_ms=*/0);
     c.replica_port = port;
@@ -941,8 +939,7 @@ void test_promote() {
   int ready[2], rows[2];
   CHECK_EQ(::pipe(ready), 0);
   CHECK_EQ(::pipe(rows), 0);
-  pid_t sb = ::fork();
-  CHECK(sb >= 0);
+  pid_t sb = fork_child();
   if (sb == 0) {
     ::close(ready[0]);
     ::close(rows[0]);
@@ -998,8 +995,7 @@ void test_promote() {
 
   int acks[2];
   CHECK_EQ(::pipe(acks), 0);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     ::close(acks[0]);
     ::close(rows[0]);
@@ -1078,8 +1074,7 @@ void test_promote() {
 // primary continues and reports itself degraded.
 void test_degrade(u32 idle_ms) {
   std::string pd = temp_dir("p");
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     Engine eng(primary_config(pd, true, true, 300));
     auto t0 = std::chrono::steady_clock::now();
@@ -1131,8 +1126,7 @@ void test_degrade(u32 idle_ms) {
 // allow_degrade(true).
 void test_gated() {
   std::string pd = temp_dir("p");
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     Engine::Config c = primary_config(pd, true, true, 100);
     c.replica_degrade_gated = true;
@@ -1173,8 +1167,7 @@ void test_gated() {
 void test_hung() {
   std::string pd = primary_dir(), sd = temp_dir("s");
   pid_t sb = start_standby(sd, true);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     Engine eng(primary_config(pd, true, true, 300));
     eng.start();
@@ -1206,8 +1199,7 @@ void test_standby_reads() {
   int ready[2], chk[2];
   CHECK_EQ(::pipe(ready), 0);
   CHECK_EQ(::pipe(chk), 0);
-  pid_t sb = ::fork();
-  CHECK(sb >= 0);
+  pid_t sb = fork_child();
   if (sb == 0) {
     ::close(ready[0]);
     ::close(chk[1]);
@@ -1264,8 +1256,7 @@ void test_standby_reads() {
   CHECK_EQ(::read(ready[0], &b, 1), 1);
   int acks[2];
   CHECK_EQ(::pipe(acks), 0);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     ::close(acks[0]);
     ::close(chk[1]);
@@ -1307,8 +1298,7 @@ void test_standby_reads() {
 void test_lease_hold() {
   std::string pd = primary_dir(), sd = temp_dir("s");
   pid_t sb = start_standby(sd, true, "", 0, /*lease_ms=*/1500);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     Engine eng(primary_config(pd, true, true, 100));
     eng.start();
@@ -1364,8 +1354,7 @@ void wait_lease(Engine& eng) {
 void test_primary_lease() {
   std::string pd = primary_dir(), sd = temp_dir("s");
   pid_t sb = start_standby(sd, true);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     // The ack timeout longer than the lease: the link stays live after it lapses.
     Engine::Config c = primary_config(pd, true, true, 2000);
@@ -1448,8 +1437,7 @@ void test_promotion_wait() {
     u64 t_prom, t_ack;
     double secs;
   };
-  pid_t sb = ::fork();
-  CHECK(sb >= 0);
+  pid_t sb = fork_child();
   if (sb == 0) {
     ::close(ready[0]);
     ::close(idp[1]);
@@ -1489,8 +1477,7 @@ void test_promotion_wait() {
   };
   int rows[2];
   CHECK_EQ(::pipe(rows), 0);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     ::close(rows[0]);
     Engine::Config c = primary_config(pd, true, true, 100);
@@ -1549,8 +1536,7 @@ void test_promotion_wait() {
 // misrouted one is refused, and sessions survive a checkpoint and restart.
 void test_retries_local() {
   std::string d = temp_dir("r");
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     ObjectID acc, made;
     u16 own = 0;
@@ -1617,8 +1603,7 @@ void test_retries_local() {
 // client's old sequences are then forgotten.
 void test_session_ttl() {
   std::string d = temp_dir("t");
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     Engine::Config c = config(d, true);
     c.session_ttl_s = 1;
@@ -1687,8 +1672,7 @@ void test_retries_failover() {
   int ready[2], plan[2];
   CHECK_EQ(::pipe(ready), 0);
   CHECK_EQ(::pipe(plan), 0);
-  pid_t sb = ::fork();
-  CHECK(sb >= 0);
+  pid_t sb = fork_child();
   if (sb == 0) {
     ::close(ready[0]);
     ::close(plan[1]);
@@ -1779,8 +1763,7 @@ void test_retries_failover() {
   CHECK_EQ(::read(ready[0], &b, 1), 1);
   int out[2];
   CHECK_EQ(::pipe(out), 0);
-  pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  pid_t pid = fork_child();
   if (pid == 0) {
     ::close(out[0]);
     Engine eng(primary_config(pd, true, true, 0));
