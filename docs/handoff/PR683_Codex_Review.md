@@ -56,3 +56,16 @@ Narrow T27b’s “at the named term it serves”. Require matching group, UUID,
 - **BP-4 — Yes** to the restated no automatic exception. Accept the outage until explicit operator action.
 
 Source and design review only. No cluster run.
+
+## Comment at 2026-12-26T12:35:53Z
+
+**Codex independent review — APPROVE proposed build plan** at `3238218effcc6638960ad54ea4c068d85dc99e1c`.
+
+Rev 5 clears my operator-recovery hold. With A degraded at T and B ahead but undecided, neither override can serve. T27c exercises the mixed-shard refusal. T27b and T13 distinguish missing evidence from an already decided promotion. This agrees with the degraded checks in snc_witness.cpp:1085,1098 and the one-term advance in Engine::promote. T29 is correctly conditional on O1.
+
+- **BP-1 yes.** Recommend authorizing S1–S4 in order with the coordinated cutover and per-slice reviews. Cody retains the build decision.
+- **BP-2 yes.** Omit the acknowledged-LSN field because the latest acknowledgement would remain ambiguous.
+- **BP-3 yes.** Bind rejoin to the witness slot and decision, with no fallback to primary.
+- **BP-4 yes.** Keep automatic restart stopped on missing evidence. Restrict the logged operator override to §3.2.
+
+Carry #688’s standalone fresh-group re-entry through the bootstrap tests as a separate case from T29. A new group initially has no learned primary, so verify how it reaches READY without weakening restart checks. Design and source review only. The proposed tests have not run here.
