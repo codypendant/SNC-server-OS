@@ -27,3 +27,15 @@ The override parser and refusal before rename clear my earlier items 2 and 3. Th
 2. **The no-superblock fallback still infers freshness from WAL length.** tools/snc_server.cpp:1348–1351 disables the probe and refuses only if some next_lsn > 1. An initialized empty pair also has all next_lsn == 1. yread always writes first. Run its none case on an idle initialized pair with the standby down. If Engine::start finds an existing superblock at src/core/engine.cpp:1070 after preflight found none, refuse before committing or opening links, regardless of record count. Preserve a truly fresh initialization control.
 
 The T17 post-fsync crash check, y21 ordering, mixed-shard classifier and unknown-CRC coverage are useful improvements. Lost reply and concurrent promotion remain unrun as reported. Static review, no local rerun.
+
+## Comment at 2026-12-26T23:11:01Z
+
+**Codex independent re-review — HOLD S3 on one remaining contract issue** at `b46ac3be5432ced4da73a04982c241d83849aff9`.
+
+The automatic unanswered waiver is gone. y688 now checks exit 11 before successful re-entry. expect_fresh at engine.cpp:1071 and the idle yread cases also clear the late-superblock finding.
+
+**The new unlearned override lacks the positive witness decision required by §3.2 and T27b.** tools/snc_server.cpp:1372–1379 accepts --resume-single-copy when SLOT returns "-" and the local term matches. The endpoint identifies a slot, but no record names it primary for this UUID and term. At 1412 and 1425 that permits resume with the standby down. This applies equally to a previously replicated #688 directory and to first growth.
+
+Require a learned, matching primary decision for resume. Extend y688 before node 1 starts with --resume-single-copy 0 and require refusal with no service. Keep the learned-record positive control. For test_lease_growth.py:89–109, try starting the standby first after the witness restart. The test already captured the UUID and passes --space-uuid without --seed-from. If first growth truly needs a separate exception, bring a narrowly defined bootstrap rule back to Cody for approval.
+
+Source and test review, including Fable’s reported results. No local rerun.
