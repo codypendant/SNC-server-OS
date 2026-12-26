@@ -1,0 +1,39 @@
+=== reverse.py 1
+acknowledged on node 0: balance 1008 last created 00000000010000010400000000000000 state (3, 0, 0, False)
+zeroed newest flush block on node 1: ('/tmp/snc-health-XXXX/n1/wal/s000/0000000000000001.wal', 10)
+promoted: True state (4, 1, 1, True)
+node 1 balance: status 0 balance 1008 (acknowledged 1008 )
+last acknowledged create on node 1: status 1 (0 = present)
+create statuses on node 1 (status: count): {0: 200}
+ID of the last acknowledged create minted again: False
+   n1: promoted to primary: term 1, in 0.568s
+   n1: witness: recorded NOT READY (this primary was promoted) at v=5
+=== reverse.py 1
+acknowledged on node 0: balance 1008 last created 00000000010000010400000000000000 state (3, 0, 0, False)
+zeroed newest flush block on node 1: ('/tmp/snc-health-XXXX/n1/wal/s000/0000000000000001.wal', 10)
+promoted: True state (4, 1, 1, True)
+node 1 balance: status 0 balance 1008 (acknowledged 1008 )
+last acknowledged create on node 1: status 1 (0 = present)
+create statuses on node 1 (status: count): {0: 200}
+ID of the last acknowledged create minted again: False
+   n1: promoted to primary: term 1, in 0.579s
+   n1: witness: recorded NOT READY (this primary was promoted) at v=5
+=== reverse.py 1
+acknowledged on node 0: balance 1008 last created 00000000010000010400000000000000 state (3, 0, 0, False)
+zeroed newest flush block on node 1: ('/tmp/snc-health-XXXX/n1/wal/s000/0000000000000001.wal', 10)
+promoted: True state (4, 1, 1, True)
+node 1 balance: status 0 balance 1008 (acknowledged 1008 )
+last acknowledged create on node 1: status 1 (0 = present)
+create statuses on node 1 (status: count): {0: 200}
+ID of the last acknowledged create minted again: False
+   n1: promoted to primary: term 1, in 0.642s
+   n1: witness: recorded NOT READY (this primary was promoted) at v=5
+=== reverse.py 0
+acknowledged on node 0: balance 1008 last created 00000000010000010400000000000000 state (3, 0, 0, False)
+promoted: True state (4, 1, 1, True)
+node 1 balance: status 0 balance 1008 (acknowledged 1008 )
+last acknowledged create on node 1: status 0 (0 = present)
+create statuses on node 1 (status: count): {0: 200}
+ID of the last acknowledged create minted again: False
+   n1: promoted to primary: term 1, in 0.027s
+   n1: witness: recorded NOT READY (this primary was promoted) at v=5

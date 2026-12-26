@@ -610,6 +610,10 @@ Decided by cody on 2026-11-04.
   lease path within 0.9 s of a cut by its own clock, at most 0.948 s real at ρ = 5%); promotion waits out grants; a replicated start takes at least 1 s. Wire SNCREPL5: upgrading a pair
   is a cutover ([REPLICATION.md](REPLICATION.md), "Primary lease"). Async and witness-less pairs keep the gap
   (AFR-R-10, R-11): since PL-6 `snc_server` refuses them at start unless `--accept-acked-write-loss`.
+- **AFR-R-56, a restarted primary discards its standby's newer copy (PROPOSED design, nothing built):** in a READY
+  sync pair with witnesses, a lost newest flush on the primary plus a restart before failover loses an acknowledged
+  write, and a standby that lost its newest flush is promoted without it (`experiments/afr_restart_yield`, 3 of 3
+  each). Design and owner decisions: [AFR_RESTART_YIELD_DESIGN.md](AFR_RESTART_YIELD_DESIGN.md).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
