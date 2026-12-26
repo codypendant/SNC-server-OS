@@ -180,14 +180,46 @@ distinct PROMOTE verb, breaks rolling upgrades (old standbys answer
 primary runs with `--witness` (allowed today, docs/AFR_LEASE_BLOCKS_FIRST_START.md
 growth notes). Not recommended.
 
-## 4. Recommendation
+## 4. O1 against O0 alone, and the recommendation
 
-O1, with O0 kept as the documented step for the blind spot. It
-writes only in the safe direction, has no window, refuses every ambiguous
-answer, makes a later re-add safe, and its extra round is confined to starts
-that already opted into loss. O3 is the
-fallback if the owner prefers no new start dependency; it trades that for a
-poll-sized window and the witness-restart residual.
+O1 began as one request at start and, after four review rounds, is now a
+witness verb, an engine start barrier and a rule that every member must
+answer. Weighed against keeping only the documented operator step (O0):
+
+**What O0 leaves.** Loss needs all of these at once: a pair that ran with
+`--witness` until READY was recorded; restarted without `--witness`, with
+`--accept-acked-write-loss` typed by the operator; the witnesses still
+running with the pair in their configuration; the primary continuing alone
+(async, or a sync timeout) and acknowledging; then the primary dying. The
+witnesses promote, and what it acknowledged alone is lost (FACT-RUN on
+#671). The flag already accepts that loss on a failover the operator runs;
+O0's gap is a failover the operator did not run.
+
+**How likely.** INF: low. It takes a deliberate move out of the reference
+configuration, an explicit loss flag, and skipping one documented step
+(restart the witnesses without the pair). No supported procedure goes
+through it: the backup procedure keeps sync pairs on
+`--replica-timeout-ms 0` (PL-6/B), which never continues alone.
+
+**What O1 costs.**
+- Code (INF, estimate): about 40 lines in snc_witness (`RETIRE`, reads and
+  proposes over all `ha/*`), 20 in the engine (start barrier), 20 in
+  snc_server, 15 in snc_ctl, and about eight process tests.
+- Protocol surface: one new admin verb and reply, a relaxed term check on
+  that path, and an interaction with #683's restart probe to keep tested.
+- Availability: every accepted-loss start needs every `--leases` member to
+  answer; one member down refuses it, where today the start needs no HA
+  round at all.
+- It still leaves a blind spot (witnesses outside `--leases`), covered
+  only by O0.
+
+**Recommendation: O0 for now (SR-1 no for now).** The gap sits behind an
+explicit loss flag and a skipped documented step, and closing it costs a
+new verb, a start dependency on every member, and code in four places. If
+cody wants accepted-loss pairs safe by construction, O1 as written here is
+the design to build; nothing simpler survived review. Both reviewers
+recommended SR-1 yes on earlier revisions; this section is new and asks
+them to weigh it.
 
 Tests for the build (the discriminating ones must fail with the start
 check removed; the positive controls pass either way):
@@ -214,16 +246,22 @@ check removed; the positive controls pass either way):
 ## 5. Owner decisions
 
 1. **SR-1** Close the stale-READY gap in code rather than by operator step
-   alone. Recommendation: yes.
+   alone. Recommendation: no for now (section 4); SR-2 and SR-3 apply only
+   if cody says yes.
 2. **SR-2** Mechanism: O1 (every machine naming the space retired, or proof of none, before an accepted-loss primary serves).
-   Recommendation: yes. Alternative: O3.
+   Recommendation: yes if SR-1 is yes. Alternative: O3.
 3. **SR-3** O1 start rule: a barrier inside `Engine::start` under the
    directory lock; a distinct `RETIRE` request; start only if every member
    answers `RETIRED k`; refuse everything else (silence, no quorum, a newer
-   term, an old witness's unknown request). Recommendation: yes.
-4. **SR-4** Keep O0 in REPLICATION.md for witnesses outside the `--leases`
-   members, with the ordered re-add, using the same `RETIRE` before the
-   watch returns. Recommendation: yes.
+   term, an old witness's unknown request). Recommendation: yes if SR-1 is
+   yes.
+4. **SR-4** Keep O0 in REPLICATION.md, with a safe re-add. With O1:
+   `RETIRE` before the watch returns. Without O1: re-add the pair under a
+   group number those witnesses never used (`--group G=...`); a fresh
+   `ha/G` machine starts NOT READY, so the retained READY on the old
+   machine is never watched again (INF from snc_witness.cpp:1028-1046 and
+   the group lookup at 484-490; to be run before the docs change).
+   Recommendation: yes.
 5. **SR-5** Build authorization, after both reviewers. Needs cody's yes.
 
 Per cody's standing rule, Codex and Duet are asked for yes/no/defer on
