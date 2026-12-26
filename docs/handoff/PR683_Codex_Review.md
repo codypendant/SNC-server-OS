@@ -39,3 +39,20 @@ Two clarifications for the revision. P6a currently requires proof for FORCE whil
 §3.2 proves permission to run alone, not that any shard has written a newer flush. Both copies acknowledge X on shard A. The link stalls. The primary fsyncs ha-alone and crashes before opening the gate. Its newest A flush is lost. The standby still has X but cannot answer the probe. Even with an **exact** marker version, BP-4 allows serving without X. No solo write occurred. The blocked condition is based on link time alone (`src/core/shard.cpp:2439–53`, `tools/snc_server.cpp:1969–74`). Even an actual solo write on B need not advance A’s WAL (`src/core/engine.cpp:1369–75`).
 
 Please test both cases, plus a READY chosen with the reply lost before marker removal, followed by another same-term NOTREADY. The “at or below” test can admit the old marker across that READY. Neither a stale file nor #681 retirement may waive the probe. With BP-4 declined, drop the marker as a serving condition and document operator recovery for a missing standby. Static review of proposed behavior, no cluster run.
+
+## Comment at 2026-12-26T12:13:49Z
+
+**Codex independent re-review — HOLD on operator recovery only** at `c1592ed16593350e801e648465f367e3b938241f`.
+
+Rev 4 clears my ha-alone hold. T25–T27 cover the delayed grant, crash before any solo write, different-shard write and lost READY reply. Keep the unconditional wait.
+
+**§3.2 prescribes an impossible recovery.** At T the degraded record names A. On restart A sees B ahead and holds. The witnesses cannot choose B from degraded (snc_witness.cpp:1085,1098). Line 99 directs the operator to PROMOTE FORCE on B, but §4.1 requires B already named at T+1. FORCE must refuse. The same distinction matters for an unproven B with no decision. Do not loosen FORCE. State that without a decision for B the group stays held for offline recovery or restore. Reserve FORCE for an already decided B at exactly local T+1.
+
+Narrow T27b’s “at the named term it serves”. Require matching group, UUID, slot and local durable term, no ha-hold, and only missing evidence. An ahead or conflicting answer on any shard must win over an unanswered shard. Test A/T degraded with B ahead, another shard unanswered, and both override attempts refused. Keep the missing-peer positive control and the decided-B FORCE control. Update T29 to refer to #681’s conditional RETIRE, now deferred in that proposal.
+
+- **BP-1 — Defer** until the operator path and tests agree. No objection to the S1–S4 order.
+- **BP-2 — Yes**, omit the field. The last acknowledgement remains ambiguous.
+- **BP-3 — Yes**, endpoint-bound RJ with no fallback to primary.
+- **BP-4 — Yes** to the restated no automatic exception. Accept the outage until explicit operator action.
+
+Source and design review only. No cluster run.
