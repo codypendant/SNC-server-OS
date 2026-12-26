@@ -324,6 +324,15 @@ are held, and `net::Client` fails over as for `E_STANDBY`
   standby was behind is lost (FACT-RUN, async and sync, #671). Before
   such a restart, restart those witnesses without the pair's `--primary`
   and `--standby` (same state file): they then promote nothing (FACT-RUN).
+  The old READY stays in that state file, so to bring a standalone pair
+  back under the witnesses, name it with a group number they never used
+  (`--group G=...`, the same G on every witness), and never use the old
+  number (group 0 for `--primary`/`--standby`) for that space again: a
+  fresh group starts NOT READY (FACT-RUN: no promotion while ungated; READY
+  and failover once back with `--witness`). Clustered nodes send their
+  configured group, so do not renumber them this way. Owner decision
+  SR-1..SR-5 (docs/handoff/SR_Stale_Ready_Owner_Decision.md): no code fix
+  for now (docs/AFR_STALE_READY_DESIGN.md).
 
 **Upgrading a pair is a cutover, not a rolling restart.** The wire is
 SNCREPL5; it and SNCREPL4 refuse each other, and a refused handshake does

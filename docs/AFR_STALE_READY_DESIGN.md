@@ -1,6 +1,7 @@
 # Stale READY after a pair leaves its witnesses (design, PROPOSED)
 
-Status: PROPOSED, docs only, rev 4. Nothing here is built or authorized. Source:
+Status: PROPOSED, docs only, rev 4. Owner decision SR-1..SR-5 recorded in
+docs/handoff/SR_Stale_Ready_Owner_Decision.md (2026-12-26: no code fix for now). Nothing here is built or authorized. Source:
 Duet's F-1 on PR 671 (PL-6), residual listed in docs/REPLICATION.md
 "Primary lease", "Not covered".
 
@@ -260,7 +261,8 @@ check removed; the positive controls pass either way):
    group number those witnesses never used (`--group G=...`); a fresh
    `ha/G` machine starts NOT READY, so the retained READY on the old
    machine is never watched again (INF from snc_witness.cpp:1028-1046 and
-   the group lookup at 484-490; to be run before the docs change).
+   the group lookup at 484-490; FACT-RUN since: no promotion while ungated,
+   READY and failover once back with `--witness`; standalone pairs only).
    Recommendation: yes.
 5. **SR-5** Build authorization, after both reviewers. Needs cody's yes.
 
