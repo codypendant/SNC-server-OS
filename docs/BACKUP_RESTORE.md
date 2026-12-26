@@ -4,10 +4,13 @@ Status: **ACCEPTED** procedure (owner decision BR-1, BR-2, BR-3, BR-5, cody 2026
 `docs/handoff/BR_Owner_Decision.md`). Design and evidence: `docs/AFR_BACKUP_RESTORE.md`. Test:
 `tests/test_backup_restore.py` (ctest `test_backup_restore`, label `slow`).
 
-**Scope:** a standalone node, or a static pair (`--replica-of`, no witness HA). A static pair's nodes start with
-`--accept-acked-write-loss` (PL-6): while its standby is stopped for a backup the primary serves alone, and a failover
-in that window loses what it acknowledged. (`--replica-timeout-ms 0` instead keeps acknowledgements waiting until the
-standby is back.) A witness-HA group and one group of a
+**Scope:** a standalone node, or a static pair (`--replica-of`, no witness HA). A static pair runs fully sync: both
+nodes start with `--replica-timeout-ms 0` (owner decision PL-6/B, `docs/handoff/PL6_Backup_Owner_Decision.md`).
+Writes then wait while the standby is stopped for its copy, and during any other standby outage, until it is back; no
+acknowledged write lives only on the primary. Running the pair with `--accept-acked-write-loss` instead keeps writes
+going but is outside the supported procedure: losing the primary in that window loses what it acknowledged, and
+witnesses that recorded READY for the pair before still promote its standby (`docs/REPLICATION.md`, "Primary lease").
+A witness-HA group and one group of a
 multi-group `--control` cluster are out of contract: a restored witness-HA node is fenced if any failover happened
 since the copy (H2, an expected refusal), and groups have no common recovery point.
 
@@ -20,8 +23,8 @@ silently lose acknowledged writes and leave an in-sync standby diverged (AFR-R-5
 ## Backup
 
 1. Pick the source. In a pair: the **standby**, and only while the primary reports it in sync
-   (`STATUS` on the primary's admin port shows `degraded=0`); the primary keeps serving. A standalone node is stopped
-   for the copy.
+   (`STATUS` on the primary's admin port shows `degraded=0`); the primary keeps answering, but its writes wait until
+   the standby is back. A standalone node is stopped for the copy.
 2. Stop it with `SIGTERM` and wait for the process to exit.
 3. Copy the whole stopped directory into the stage, one of:
    ```sh

@@ -25,8 +25,9 @@ what makes the lossy promotion possible).
       serves S (an older build's standby, promoted) makes the driver abort.
   F8/F9 completed move; B restarted, B failed over (sync), A restarted.
   F10 aborts at PREPARED, SEALED, STAGED.   F11 nine moves over 3 groups.
-  F13 retired by PL-6: witnesses never promote an async standby, which its
-      premise needs (a promoted standby lacking acked records).   F15 promotion with the
+  F13 retired by PL-6: no async primary runs with witnesses, so they never
+      record READY for one (an earlier run's READY aside, docs/REPLICATION.md),
+      and its premise needs a promoted standby lacking acked records.   F15 promotion with the
       control plane down.   F17 (f17:NAME) the standby's directory
       restarted without --standby (fails while the control plane is down).
   F18 a primary's own directory restarted with the control plane down: refused (no lease block), then serves once it is back.

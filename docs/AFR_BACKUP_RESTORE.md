@@ -162,7 +162,7 @@ Why it is safe [INF, with the runs above]:
 
 ### 4.3 Scope (BR-3)
 
-In contract: a standalone node, or a static pair (`--replica-of --accept-acked-write-loss`, no witness HA). Out of contract for now: a
+In contract: a standalone node, or a static pair (`--replica-of --replica-timeout-ms 0`, no witness HA; PL-6/B). Out of contract for now: a
 witness-HA group (H1 works, H2 fails closed with no way back; widening needs a witness-side procedure and cody's
 yes), and restoring one group of a multi-group `--control` cluster. Cross-group transfers, settles and forgets, and slot moves after the copy,
 would be rolled back on one side only (`CLUSTER.md` "Follow-ups between nodes", `MIGRATION.md`) [INF, not run]. A
