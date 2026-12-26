@@ -36,3 +36,17 @@ A legacy witness **can answer OK v=N**. It picks a single watched group (`tools/
 Give O1 and the O0 re-add command a distinct request or mandatory mode that old parsers reject, with an unambiguous retirement response. Keep the witnessed single-group grant and its per-machine version separate, including #683’s fence. Add a legacy-watched positive-reply fixture alongside the unwatched refusal, then require the upgraded case to retire both records. A fresh lease-only control should still succeed with the check removed, so limit the mutation requirement to discriminating tests.
 
 **SR-1 yes. SR-2 yes to O1. SR-3 no to accepting a legacy-compatible OK. SR-4 yes with the same explicit retirement operation. SR-5 defer until clarified.** Static source/design review, no cluster run.
+
+## Comment at 2026-12-26T12:13:31Z
+
+**Codex independent re-review — APPROVE proposed design and O0 deferral** at `3b91179cb02f12e22968ec54afc18decbc3c19ff`.
+
+The distinct RETIRE / RETIRED exchange and legacy positive-reply fixture clear my hold. The prior-art comparison is sufficient for this decision. Session expiry and published eligibility explain the alternatives, but neither removes the need to retire persistent READY before serving alone.
+
+- **SR-1 — No for now.** I changed my recommendation after weighing §4. The supported static procedure never continues alone. Requiring every member at each opt-in start costs availability and still misses separate witnesses. Keep the skipped-step loss explicitly open.
+- **SR-2 — Yes if built.** O1 retires all matching machines before service, without a polling window.
+- **SR-3 — Yes if built.** Require the locked barrier and every member’s distinct retirement reply.
+- **SR-4 — Yes for standalone pairs.** Remove the old watch on every witness, preserve state, use the same never-used group everywhere and never reactivate the old one. Clustered nodes explicitly send their configured group (snc_server.cpp:1966), so do not prescribe witness-only renumbering there.
+- **SR-5 — Defer** the O1 build. Revisit if leaving HA becomes a supported automated transition.
+
+I checked the learning and promotion paths (snc_witness.cpp:1013–27,1085). The reported fresh-group runs demonstrate no premature promotion. Before publishing re-entry instructions, also show a returned witnessed pair reaching READY and failing over correctly on the new group, including the #683 bootstrap path when available. I did not rerun the cluster.
