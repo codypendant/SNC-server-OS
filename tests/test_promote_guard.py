@@ -237,6 +237,10 @@ def g17():
         pr.nodes[0].signal(signal.SIGKILL)
         pr.nodes[0].p.wait()
         assert pr.wait_promoted(30), pr.state()
+        # Node 0 rejoins the primary the record names, with
+        # --resume-single-copy: refused before its directory moves (S3).
+        out = exits(rejoin_args(pr, 0, pr.adm[1]) + ["--resume-single-copy", "0"], 2)
+        assert "refused before anything moves" in out and intact(pr, 0), out
         # The record names node 1 at term 1. Node 1 restarts with --rejoin:
         # its directory is at term 1 too, node 0 is down: it starts as
         # primary, and with its standby unanswered never serves (S3, Y1).
@@ -254,7 +258,8 @@ def g17():
         # the wrong term (0) is not the one named: refused, directory intact.
         out = exits(rejoin_args(pr, 0, fake.port), 6)
         assert "name the other node primary at term 1" in out and intact(pr, 0), out
-        print("g17: self-named at its own term 1 starts as primary (and, its standby down, exits 11); a conflicting peer (self-named) or a peer at "
+        print("g17: rejoin with --resume-single-copy refused, directory intact; self-named at its own term 1 starts "
+              "as primary (and, its standby down, exits 11); a conflicting peer (self-named) or a peer at "
               "the wrong term (peer-named) refused with the directory intact")
     finally:
         if fake:

@@ -504,8 +504,9 @@ class Engine {
     std::function<void(const Uuid& space, u64 term)> adopt_primary_check;
     // Restart yield (Y1, docs/AFR_RESTART_YIELD_BUILD_PLAN.md S3): set, a
     // primary with a standby probes each shard's standby once recovery
-    // knows its ends, before any WAL is created or link opened, and passes
-    // what it saw; the callback throws to refuse the start.
+    // knows its ends (after its lease block and superblock commit), before
+    // new WAL segments, any link or any service, and passes what it saw; the
+    // callback throws to refuse the start. restart_probe_ms 0: no probe.
     struct RestartShard {
       u64 next_lsn = 1;  // this node's end
       bool answered = false;

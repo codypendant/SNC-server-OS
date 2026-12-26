@@ -1462,6 +1462,32 @@ void Engine::recover() {
     };
   }
 
+  if (cfg_.restart_check && !standby_() && !cfg_.replica_host.empty()) {
+    std::vector<Config::RestartShard> seen(n);
+    for (u16 s = 0; s < n; ++s) {
+      Config::RestartShard& r = seen[s];
+      r.next_lsn = next_lsn[s];
+      repl::HelloAck a{};
+      const Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_,
+                                                     &alone_term_, process_cpus_, &state_->history,
+                                                     &state_->authority);
+      r.answered = cfg_.restart_probe_ms > 0 &&
+                   repl::probe_standby(rc.sender, static_cast<int>(cfg_.restart_probe_ms), a);
+      if (!r.answered) continue;
+      r.status = a.status;
+      r.standby_next = a.next_lsn;
+      r.standby_crc = a.last_crc;
+      if (a.status == 0 && a.next_lsn > 1 && a.next_lsn <= next_lsn[s]) {
+        read_stream_range(dir, s, a.next_lsn - 1, a.next_lsn, uuid_, [&](const u8* rec, u32) {
+          std::memcpy(&r.local_crc, rec, 4);  // WalRecord::crc32c
+          r.local_known = true;
+          return false;
+        });
+      }
+    }
+    cfg_.restart_check(seen);
+  }
+
   // 6. Index rebuild and new WAL segments (never append to a possibly torn one).
   auto t3 = std::chrono::steady_clock::now();
   WalConfig wc;
@@ -1488,30 +1514,6 @@ void Engine::recover() {
     }
   }
 
-  if (cfg_.restart_check && !standby_() && !cfg_.replica_host.empty()) {
-    std::vector<Config::RestartShard> seen(n);
-    for (u16 s = 0; s < n; ++s) {
-      Config::RestartShard& r = seen[s];
-      r.next_lsn = next_lsn[s];
-      repl::HelloAck a{};
-      const Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_,
-                                                     &alone_term_, process_cpus_, &state_->history,
-                                                     &state_->authority);
-      r.answered = repl::probe_standby(rc.sender, static_cast<int>(cfg_.restart_probe_ms), a);
-      if (!r.answered) continue;
-      r.status = a.status;
-      r.standby_next = a.next_lsn;
-      r.standby_crc = a.last_crc;
-      if (a.status == 0 && a.next_lsn > 1 && a.next_lsn <= next_lsn[s]) {
-        read_stream_range(dir, s, a.next_lsn - 1, a.next_lsn, uuid_, [&](const u8* rec, u32) {
-          std::memcpy(&r.local_crc, rec, 4);  // WalRecord::crc32c
-          r.local_known = true;
-          return false;
-        });
-      }
-    }
-    cfg_.restart_check(seen);
-  }
   enter_standby();
   if (track_after_role) {
     sb_.flags |= kSbRoleTracked;

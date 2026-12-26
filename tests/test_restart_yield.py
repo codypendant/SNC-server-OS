@@ -11,13 +11,16 @@ y19  the standby stopped: every restart exits 11 and never serves, also
 y20  no witness majority: exit 5 (T20);
 y21  the joint case, node 1 restarted (unproven) and node 0 lost its newest
      flush: node 0 yields, nobody is promoted, nobody serves (T21);
+yread the first superblock read fails, or finds none while the start then
+     finds a directory: exit 1, no sender, no service (Codex #696 1);
 y17  a conflict: node 0 served alone with --resume-single-copy (positive
      control, possible loss logged) on a different deposit 8, then restarts
      with the standby back: the hold's write fails first (exit 1, NOT READY
-     not sent, T22); then ha-hold is written, NOT READY recorded, exit 10
+     not sent, T22); a crash once the hold is durable records nothing and
+     the next start refuses (T17); then ha-hold is written, NOT READY recorded, exit 10
      (T17); every later start refuses with 8, --rejoin too, the directory
      intact (T18, T13b); --resume-single-copy refused at a term other than
-     the record's (T27b);
+     the record's and for a malformed term (T27b);
 yn1  a standby started with an endpoint the witnesses do not dial: exit 5
      (Duet #692 N-1);
 y28  both nodes restarted with the record READY: the standby's tail is known
@@ -135,10 +138,11 @@ def y21():
     try:
         tp.writes(pr)
         assert tp.wait_proven(pr, "1")
+        # Node 0 down first, so nothing proves node 1 again after its restart.
+        kill(pr.nodes[0])
         kill(pr.nodes[1])
         pr.nodes[1] = th.Proc([f"{th.BUILD}/snc_server", "--standby", str(pr.b + 20)] + pr.args[1])
         assert th.wait_port(pr.adm[1], 60, pr.nodes[1]), pr.nodes[1].text()
-        kill(pr.nodes[0])
         tp.zero_newest(f"{pr.work}/n0")
         exits(pr, 9)
         time.sleep(th.FAILOVER_MS / 1000 + 3)
@@ -158,6 +162,8 @@ def y17():
         oid, _ = case3(pr)
         pr.nodes[1].signal(signal.SIGSTOP)
         exits(pr, 2, ("--resume-single-copy", "1"))
+        for bad in ("abc", "1x", "", "-1"):
+            assert "takes a term" in exits(pr, 2, ("--resume-single-copy", bad)), bad
         pr.nodes[0] = start0(pr, ("--resume-single-copy", "0"))
         assert pr.nodes[0].wait_for(r"acknowledged writes may be lost \(G-35\)", 30), pr.nodes[0].text()
         assert th.wait_port(pr.cli[0], 60, pr.nodes[0]), pr.nodes[0].text()
@@ -170,6 +176,12 @@ def y17():
         out = exits(pr, 1, env={"SNC_DEBUG_HOLD_WRITE_FAIL": "1"})
         assert "could not be written durably" in out, out
         assert pr.state()[0] == v0 and not os.path.exists(f"{pr.work}/n0/ha-hold"), pr.state()
+        # A crash once the hold is durable, before NOT READY: nothing
+        # recorded, and the hold refuses the next start (T17).
+        exits(pr, 99, env={"SNC_DEBUG_HOLD_CRASH": "1"})
+        assert pr.state()[0] == v0 and os.path.exists(f"{pr.work}/n0/ha-hold"), pr.state()
+        exits(pr, 8)
+        os.remove(f"{pr.work}/n0/ha-hold")
         out = exits(pr, 10)
         assert "differs from the standby's" in out and "NOT READY: OK v=" in out, out
         assert os.path.exists(f"{pr.work}/n0/ha-hold")
@@ -198,6 +210,27 @@ def yn1():
         assert p.p.wait(timeout=60) == 5, p.text()
         assert "ambiguous" in p.text(), p.text()
         print("yn1: a standby whose endpoint the witnesses do not dial refuses to start (5)")
+    finally:
+        pr.stop()
+
+
+def yread():
+    pr = th.Pair(extra=TIMEOUT0)
+    try:
+        tp.writes(pr)
+        kill(pr.nodes[1])
+        kill(pr.nodes[0])
+        i = pr.args[0].index("--rejoin")
+        args = pr.args[0][:i] + pr.args[0][i + 2:]
+        for how, says in (("fail", "cannot read the superblock"), ("none", "had no superblock before the start")):
+            os.environ["SNC_DEBUG_SB_FIRST_READ"] = how
+            try:
+                p = th.Proc([f"{th.BUILD}/snc_server"] + args)
+            finally:
+                del os.environ["SNC_DEBUG_SB_FIRST_READ"]
+            assert p.p.wait(timeout=60) == 1 and says in p.text(), p.text()
+            assert "replicating to" not in p.text() and not th.ask(pr.cli[0], "PING", 0.5)[0], p.text()
+        print("yread: a failed or empty first superblock read refuses the start (no sender, no service)")
     finally:
         pr.stop()
 
@@ -283,6 +316,6 @@ def y688():
         pr.stop()
 
 
-TESTS = {"y16": y16, "y19": y19, "y20": y20, "y21": y21, "y17": y17, "yn1": yn1, "y28": y28, "y28c": lambda: y28(True), "y688": y688}
+TESTS = {"y16": y16, "y19": y19, "y20": y20, "y21": y21, "y17": y17, "yn1": yn1, "yread": yread, "y28": y28, "y28c": lambda: y28(True), "y688": y688}
 for name in th.ONLY or TESTS:
     TESTS[name]()

@@ -173,6 +173,7 @@
 #include "control.h"
 #include "ha.h"
 #include "migrate.h"
+#include "restart_classify.h"
 #include "snc/net.h"
 #include "snc/snc.h"
 #include "snc/trace.h"
@@ -602,7 +603,19 @@ int main(int argc, char** argv) {
     else if (k == "--standby-reads") cfg.standby_read_lease_ms = static_cast<u32>(std::atoi(val()));
     else if (k == "--admin-port") admin_port = static_cast<unsigned>(std::atoi(val()));
     else if (k == "--admin-endpoint") admin_endpoint = val();
-    else if (k == "--resume-single-copy") resume_term = std::strtoull(val(), nullptr, 10);
+    else if (k == "--resume-single-copy") {
+      const std::string v = val();
+      char* end = nullptr;
+      errno = 0;
+      const unsigned long long t = v.empty() || !std::isdigit(static_cast<unsigned char>(v[0]))
+                                       ? ~0ull
+                                       : std::strtoull(v.c_str(), &end, 10);
+      if (t == ~0ull || errno != 0 || end == nullptr || *end != '\0') {
+        std::fprintf(stderr, "--resume-single-copy takes a term (a whole unsigned number), not '%s'\n", v.c_str());
+        return 2;
+      }
+      resume_term = t;
+    }
     else if (k == "--debug-admin") debug_admin = true;
     else if (k == "--no-keep") admin_keep = false;
     else if (k == "--move-units") {
@@ -1284,6 +1297,11 @@ int main(int argc, char** argv) {
                    names_peer ? "the other node" : "this node", (unsigned long long)rec_term, peer_is.c_str());
       return 6;
     }
+    if (peer_primary && resume_term != ~0ull) {
+      std::fprintf(stderr, "--resume-single-copy: the other node is primary at term %s, so this one would rejoin as "
+                           "its standby; refused before anything moves\n", peer_term.c_str());
+      return 2;
+    }
     if (peer_primary) {
       if (!cfg.data_dir.empty() && ::access(cfg.data_dir.c_str(), F_OK) == 0) {
         std::string aside = cfg.data_dir + ".stale-" + std::to_string(::time(nullptr));
@@ -1311,13 +1329,32 @@ int main(int argc, char** argv) {
   // a standby under witnesses reads its record, then probes the standby
   // before anything is written or served.
   bool y1 = false;
-  std::string nr_req;  // NOT READY at this node's term, on the record it read
+  std::string nr_req;  // NOT READY at this node's term, on the record it read (empty: unlearned)
   u64 y1_v = 0;        // the version of the NOT READY Y1 recorded before any link opened
   if (!witnesses.empty() && !cfg.standby && !cfg.replica_host.empty() && !cfg.data_dir.empty()) {
     std::optional<Superblock> own;
+    // Tests only (--debug-admin): the first read fails, or finds nothing.
+    const char* dbg = debug_admin ? std::getenv("SNC_DEBUG_SB_FIRST_READ") : nullptr;
     try {
-      own = read_superblock(cfg.data_dir);
-    } catch (const std::exception&) {
+      if (dbg && std::string(dbg) == "fail") throw std::runtime_error("debug: first read fails");
+      if (!(dbg && std::string(dbg) == "none")) own = read_superblock(cfg.data_dir);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "restart: cannot read the superblock (%s); not starting\n", e.what());
+      return 1;
+    }
+    if (!own) {
+      // No directory yet: a new primary. If the start then finds one, it
+      // was not checked against its standby: refuse it.
+      cfg.restart_probe_ms = 0;
+      cfg.restart_check = [](const std::vector<Engine::Config::RestartShard>& seen) {
+        for (const auto& r : seen) {
+          if (r.next_lsn > 1) {
+            std::fprintf(stderr, "restart: this directory had no superblock before the start, and has records "
+                                 "now; not starting\n");
+            throw StartExit{1};
+          }
+        }
+      };
     }
     if (own) {
       Uuid mine;
@@ -1386,28 +1423,14 @@ int main(int argc, char** argv) {
     const bool resume = resume_term != ~0ull;
     // Tests only (--debug-admin): the hold's write fails (T22).
     const bool hold_fails = debug_admin && std::getenv("SNC_DEBUG_HOLD_WRITE_FAIL") != nullptr;
-    cfg.restart_check = [&witnesses, hold_path, nr_req, dir = cfg.data_dir, resume, hold_fails,
+    // Tests only (--debug-admin): exit once the hold is durable, before NOT READY (T17).
+    const bool hold_crash = debug_admin && std::getenv("SNC_DEBUG_HOLD_CRASH") != nullptr;
+    cfg.restart_check = [&witnesses, hold_path, nr_req, dir = cfg.data_dir, resume, hold_fails, hold_crash,
                          &y1_v](const std::vector<Engine::Config::RestartShard>& seen) {
-      std::string conflict, ahead;
-      unsigned unanswered = 0;
-      for (std::size_t s = 0; s < seen.size(); ++s) {
-        const Engine::Config::RestartShard& r = seen[s];
-        const std::string at = "shard " + std::to_string(s) + " ";
-        char lsn[64];
-        std::snprintf(lsn, sizeof(lsn), "%llu", (unsigned long long)(r.standby_next - 1));
-        if (!r.answered) {
-          ++unanswered;
-        } else if (r.status != 0) {
-          conflict = at + "standby refused this primary (status " + std::to_string(r.status) + ")";
-        } else if (r.standby_next > r.next_lsn) {
-          if (ahead.empty()) ahead = at + "at LSN " + std::to_string(r.next_lsn) + " (standby " + lsn + ")";
-        } else if (r.standby_next > 1 && r.standby_crc == 0) {
-          conflict = at + "standby's record " + lsn + " is unverified (unknown crc)";
-        } else if (r.standby_next > 1 && (!r.local_known || r.local_crc != r.standby_crc)) {
-          conflict = at + "record " + lsn + (r.local_known ? " differs from the standby's" : " is not here to compare");
-        }
-      }
-      if (!conflict.empty()) {
+      const RestartVerdict v = classify_restart(seen, resume, !nr_req.empty());
+      const std::string& conflict = v.why;
+      const unsigned unanswered = v.unanswered;
+      if (v.kind == RestartVerdict::CONFLICT) {
         if (hold_fails || !write_durable(dir, hold_path, "conflict with the standby: " + conflict + "\n")) {
           std::fprintf(stderr, "restart: conflict (%s) and %s could not be written durably (%s); not starting\n",
                        conflict.c_str(), hold_path.c_str(), std::strerror(errno));
@@ -1415,6 +1438,7 @@ int main(int argc, char** argv) {
         }
         std::fprintf(stderr, "restart: conflict with the standby (%s): held (%s); recording NOT READY\n",
                      conflict.c_str(), hold_path.c_str());
+        if (hold_crash) ::_exit(99);
         // Recorded after the hold is durable; whatever the witnesses answer,
         // every later start refuses at step 0.
         for (const auto& [h, p] : witnesses) {
@@ -1425,17 +1449,17 @@ int main(int argc, char** argv) {
         }
         throw StartExit{10};
       }
-      if (!ahead.empty()) {
-        std::fprintf(stderr, "restart: standby ahead on %s: yielding to it%s\n", ahead.c_str(),
+      if (v.kind == RestartVerdict::AHEAD) {
+        std::fprintf(stderr, "restart: standby ahead on %s: yielding to it%s\n", v.why.c_str(),
                      resume ? " (--resume-single-copy refused)" : "");
         throw StartExit{9};
       }
-      if (unanswered > 0 && !resume) {
+      if (v.kind == RestartVerdict::UNANSWERED) {
         std::fprintf(stderr, "restart: the standby did not answer on %u of %zu shards: not serving (never on a "
                              "timeout); the supervisor retries\n", unanswered, seen.size());
         throw StartExit{11};
       }
-      if (unanswered > 0) {
+      if (unanswered > 0 && resume) {
         std::printf("restart: --resume-single-copy with the standby unanswered on %u of %zu shards and behind or "
                     "equal on the rest: serving as a single copy; acknowledged writes may be lost (G-35)\n",
                     unanswered, seen.size());
