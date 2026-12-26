@@ -20,7 +20,6 @@ under a short net_bench load.
 Usage: test_gauges_admin.py BUILD_DIR
 """
 import os
-import random
 import shutil
 import socket
 import subprocess
@@ -30,7 +29,7 @@ import threading
 import time
 
 import witness_state
-from ports import ASK_FROM
+from ports import ASK_FROM, free_ports
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 SANITIZED = bool(os.environ.get("SNC_SANITIZED"))
@@ -87,24 +86,6 @@ def log(*a):
     print(*a, flush=True)
 
 
-def free_block(n):
-    rnd = random.Random(os.getpid() * 7919 + time.time_ns())
-    while True:
-        base = rnd.randrange(20000, 31000)
-        socks, ok = [], True
-        for i in range(n):
-            s = socket.socket()
-            try:
-                s.bind(("127.0.0.1", base + i))
-            except OSError:
-                ok = False
-            socks.append(s)
-        for s in socks:
-            s.close()
-        if ok:
-            return base
-
-
 def ask(port, line, timeout=5):
     with socket.create_connection(("127.0.0.1", port), timeout, source_address=ASK_FROM) as s:
         s.settimeout(timeout)
@@ -142,15 +123,15 @@ def wait_port(port, proc, timeout=60):
 
 def main():
     work = tempfile.mkdtemp(prefix="snc-gauges-admin-")
-    base = free_block(4)
+    base, auth_port = free_ports(2, span=4)
     cli, adm = base, base + 3  # client ports base, base+1 (2 shards)
-    auth = witness_state.Authority(BUILD, work)
+    auth = witness_state.Authority(BUILD, work, auth_port)
     srv = subprocess.Popen([f"{BUILD}/snc_server", "--shards", "2", "--port", str(cli), "--data-dir", f"{work}/d",
                             "--admin-port", str(adm), "--objects", "100000", "--checkpoint-s", "1",
                             "--debug-admin", *auth.args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                            env=dict(os.environ, SNC_FOLLOWUP_WINDOW="16", SNC_EXCHANGE_BUDGET="256"))
     try:
-        assert wait_port(adm, srv), "snc_server did not start"
+        assert wait_port(adm, srv), "snc_server did not start: " + (srv.stdout.read() if srv.poll() is not None else "")
         r = subprocess.run([f"{BUILD}/net_bench", "--port", str(cli), "--threads", "2", "--objects", "20000",
                             "--seconds", "1", "--reads", "50"], capture_output=True, text=True, timeout=300)
         assert r.returncode == 0, r.stdout + r.stderr
