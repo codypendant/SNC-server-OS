@@ -10,7 +10,7 @@ durable, three replicated witnesses, lease authority).
 | `case3.py 0` | control, no damage | 1 of 1: balance 1009, READY kept |
 | `reverse.py 1` | primary SIGKILLed for good; standby SIGKILLed, its newest flush block zeroed, restarted, promoted | 3 of 3: promoted to term 1, the last acknowledged CREATE answers `E_NOT_FOUND`; 200 of 200 further creates answer OK, none mints its ID again |
 | `reverse.py 0` | control | 1 of 1: the CREATE is present |
-| `b16_rate.py 10` | primary SIGKILLed after 2 s of all-write `net_bench`, no damage, restarted | 0 of 10 runs left the standby ahead (exploratory, an observation, not a bound: a kill between ship and local write issue can still reach it, see the design 2.3) |
+| `b16_rate.py 10` | primary SIGKILLed after 2 s of all-write `net_bench`, no damage, restarted | 0 of 10 runs left the standby ahead (exploratory, an observation, not a bound; no process-kill mechanism is established, see the design 2.3) |
 
 Outputs: `output_case3.txt`, `output_reverse.txt`, `output_b16.txt` (temporary paths masked).
 

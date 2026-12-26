@@ -101,10 +101,12 @@ restart it. In 10 runs the standby was never ahead (FACT-RUN, 0 of 10).
 - **What this shows:** 0 of 10 is an observation, not a bound. It does not show that a process kill cannot reach B16.
 - **Why a kill rarely reaches it, INF:** since AFR-R-49 a start waits for the dead process's ring files (flock), so
   writes already issued complete after a SIGKILL.
-- **Why a kill can still reach it, FACT-CODE:** the primary ships a flush before it issues its own write
-  (`storage.cpp:1270` before `:1303`). A SIGKILL that lands between those two lines leaves the standby holding a flush
-  the primary never wrote. That window is narrow, and nothing here measured it. This is UNRESOLVED.
-- **A host crash or power loss** between the ship and the local write also reaches B16. That is not measured either;
+- **No kill mechanism is established, FACT-CODE (rev 3, after Codex):** `WalStream::start_flush` calls `on_flush`
+  before `sri_write` (`storage.cpp:1270`, `:1303`), but `Sender::on_flush` only queues the chunk
+  (`replication.cpp:336-371`); the send happens later, in `Sender::poll`. That order alone does not put the send
+  before the local write is issued. A B16 path under a process kill is therefore UNPROVEN, not shown and not
+  excluded.
+- **A host crash or power loss** after the send but before the local write is durable can reach B16 (INF). That is not measured either;
   it needs a host-level crash rig (the R640, or dm-log-writes on the hosted durability job).
 - None of this changes the design: every option treats "standby ahead" as "may hold acknowledged writes" (section 3).
 
@@ -155,7 +157,7 @@ The ideas below are taken as ideas only. No system is adopted.
 
 ## 5. Options for the restart half
 
-Rev 2 answers Codex's HOLD at `c8d95eb` (PR #674 comment 8084429607). Y1 no longer stands alone: it is safe only
+Rev 2 answers Codex's HOLD at `c8d95eb` (PR #674 comment 8084429607). Rev 3 answers the HOLD at `38b159a0` (comment 8084566992): the hold transition, the linear read, the exact proof marker and the final guard. Y1 no longer stands alone: it is safe only
 together with R1 (section 6), because a yield hands the group to whoever the witnesses promote, and only R1 makes
 that a proven copy. Y1 no longer continues after a timeout, and it fails closed on conflicting or partial evidence.
 
@@ -165,7 +167,10 @@ At start, a node that was primary of a group with witnesses and `--replica-of` d
 it does today after recovery: before it records NOT READY, before `finish_recovery` creates the WAL or
 `apply_reseal()` appends (`shard.cpp:2005-2026`), and before the admin and client ports open.
 
-1. **Read the group record** from a witness majority (`READ ha/<g>`).
+0. **`ha-hold` present:** refuse to start, before anything else, naming the file. Only an operator removes it.
+1. **Read the group record linearizably.** It must finish any value already chosen but announced to nobody, as the
+   witness does before READY (`snc_witness.cpp:504-510`, `read_linear`). FACT-CODE: today's `READ ha/<g>` returns one
+   acceptor's learned value (`paxos.h:141-145`), so the build adds a linear read of `ha/<g>`.
    - No majority answers: exit with a distinct status. Never serve. The supervisor retries.
    - The record names another node, or a later term: exit and require `--rejoin` (R6.0). Never serve.
    - The record is degraded at this node's term: continue as today. The group is a single copy (D02-3, section 7).
@@ -187,10 +192,21 @@ it does today after recovery: before it records NOT READY, before `finish_recove
      ("standby ahead on shard s at LSN n: yielding to it") and a distinct status. The witnesses see the primary silent
      while READY is on record and promote the standby through today's path, now gated by R1. That the standby holds
      every acknowledged write on the other shards rests on READY and R1's proof, not on this probe (INF).
-   - **Any conflict:** **hold.** Record NOT READY at this node's term, so that the witnesses stop promoting. Then
-     write and fsync a hold file in the data directory (`ha-hold`, naming the shard, both ends and both CRCs) and
-     exit. While `ha-hold` exists, every start refuses, before step 1. The operator decides which copy is right and
-     removes the file. Neither copy is proven correct, so neither is allowed to serve automatically.
+   - **Any conflict:** **hold**, in this order (rev 3, after Codex):
+     1. Write `ha-hold` (naming the shard, both ends and both CRCs), fsync it, and fsync the data directory. On any
+        error, exit without serving and without step 2.
+     2. Propose NOT READY at this node's term on a linear base, so that a promotion chosen but not yet announced is
+        seen.
+     3. Exit. Every later start refuses at step 0 until an operator removes `ha-hold`.
+     - **NOT READY chosen:** the witnesses stop promoting, and nothing serves. Outage until an operator acts.
+     - **Lost reply, or a crash after step 1:** `ha-hold` is durable, so the restart refuses at step 0, whatever
+       the witnesses chose. A conflict cannot be forgotten.
+     - **Crash or error before step 1 is durable:** nothing was sent. The restart probes again and finds the same
+       conflict, or a promotion.
+     - **A promotion won first, or wins concurrently:** NOT READY is refused against the later term. The standby
+       serves, promoted only on R1's proof, and this node stays held. Local state cannot stop the peer, so in a
+       conflict the outcome is "the proven standby serves, or nothing serves". It is never "the unproven primary
+       serves".
    - **Any unanswered shard, and no conflict:** do not serve. Exit with a distinct status, and retry from step 1.
      There is no timeout to serving (decision 3). An unanswered probe may be a slow standby start, and it proves
      nothing about durability.
@@ -212,7 +228,7 @@ acknowledged write. It is the price of correlated restarts, for example both hos
 | Area | Change |
 |---|---|
 | R2′ | New protocol text for the excluded P5/4.2 silent-loss clause (O4); it applies R6.0 to the "standby ahead" case. Frozen rules 1-5, P1-P7 and S1-S5 are unchanged. Needs cody's yes |
-| Witness state machine | none: promotion by silence, P2 READY, gated by R1 |
+| Witness state machine | no new state: promotion by silence, P2 READY, gated by R1. Witness code: a linear read of `ha/<g>` for step 1, and NOT READY on a linear base for the hold |
 | Wire | none: `Hello`/`HelloAck` as today. INF, to be shown in the build: a probe that closes right after `HelloAck` leaves the standby as a normal disconnect does (no NOT READY, no grant) |
 | Storage format | none. `ha-hold` is a new operator-facing file in the data directory, outside the WAL, superblock and checkpoint formats |
 | Engines | C++ only (`Engine::start` order, `snc_server.cpp` start). Rust has no replication |
@@ -270,27 +286,42 @@ Rev 1 put the proof only in the witness's proposal. Codex showed that this is no
   before `PROMOTE`, is promoted by the retry. A proposal-time bit cannot cover that window.
 
 **Rev 2: the receiving node enforces the proof, for every promotion.**
-- **Proof.** A standby process holds `proven = (term, shards)` in memory only. It is set when every shard of this
-  process has been brought in sync by a primary of the node's current term, and it is cleared at process start.
-  It is never read from disk.
-  - FACT-CODE: today the standby cannot see that event. Pings and lease grants also flow during catch-up
-    (`replication.cpp:663`, `:959`). So R1 needs one SNCREPL5 field: the primary marks the frames it sends while the
-    link is in sync. That is a wire change (SNCREPL6) with a cutover upgrade.
+- **Proof (rev 3, after Codex).** A standby process holds `proven = (term, set of shards)` in memory only. It is
+  cleared at process start, never read from disk, and cleared if the node's term changes.
+  - The marker is per shard. The primary sends it on a link only while that shard's sync readiness predicate holds
+    for the current link: live, not catching up from disk, not regressed, not degraded or blocked, and the link's
+    acknowledged LSN at or above the primary's durable LSN (`Shard::repl_summary`, `shard.cpp:2945-2960`).
+  - It is not `in_sync`. `Shard::poll` sets `in_sync` before the sender polls (`shard.cpp:2427`), and a regressed
+    link becomes LIVE and pings ahead of data (`replication.cpp:553-570`, `:663`). Neither shows that the standby
+    holds the primary's durable records.
+  - FACT-CODE: today the standby cannot see that predicate, so the marker is one SNCREPL5 field or control frame.
+    That is a wire change (SNCREPL6) with a cutover upgrade.
+  - An idle, caught-up link satisfies the predicate after the handshake verifies the standby's tail, so idle pairs
+    are proven too (to be tested).
 - **Promotion request.** The witness sends `PROMOTE <term> <uuid>`, where `term` is the decided term. The node
   promotes only if it is a standby, `uuid` is its own, `term` is its term plus one, and `proven` holds at its
   current term. Otherwise it answers `NO unproven` and stays a standby. Retries carry the same arguments, so a
   standby that restarted between the decision and a retry refuses it.
 - **Witness.** It also proposes only for a standby whose STATUS reports `proven=1`. This is now an early filter;
   the node's check is the guard.
-- **Operator promotion.** A bare `PROMOTE` is refused. An operator promotion becomes an explicit
-  `PROMOTE FORCE <term>` that is logged as possible loss (G-35). This also narrows AFR-R-13.
+- **The final guard is where promotion executes.** Today the admin handler only raises SIGUSR1, and the main loop
+  calls `eng.promote()` on any SIGUSR1 (`snc_server.cpp:1773-1777`, `:1909-1915`), so a signal sent from outside
+  bypasses any admin check. In R1 the check runs in the promotion path itself, just before `eng.promote()`. The
+  admin handler only records which request (`term`, `uuid`, or FORCE) it accepted. A SIGUSR1 without an accepted
+  request is ignored and logged.
+- **`--rejoin`** moves the directory aside and starts a fresh standby. It starts with `proven` empty, like any start,
+  and is promotable only after a primary of its term proves every shard.
+- **Operator promotion.** A bare `PROMOTE` is refused. `PROMOTE FORCE <term>` promotes without proof, logged as
+  possible loss (G-35), and only on the node the witness record names at `<term>` (the node checks this with the
+  linear read). FORCE cannot change which node the witnesses named. Choosing the other node needs a new witness
+  decision, which is not designed (HYP). This also narrows AFR-R-13.
 
 **A promotion that is decided, but whose node now lacks proof.** The record names node `o` at term `T+1`, degraded,
 and node `o` refuses `PROMOTE`. The defined outcome:
 - The group has no serving primary. The old primary, if it returns, finds a later term on record and exits (Y1 step
   1). Nothing serves an unproven copy.
 - The witness keeps asking, and logs "decided promotion refused: standby unproven" once per term.
-- Recovery is the operator's: inspect both copies, then `PROMOTE FORCE` on the chosen node, or restore. No
+- Recovery is the operator's: inspect both copies, then `PROMOTE FORCE` on the named node, accepting possible loss, or restore. No
   automatic recovery from this state is proposed. A witness that re-decides toward the other node would be new
   witness-state text (HYP, not designed).
 
@@ -303,7 +334,7 @@ today. If the node also restarted, it is a restarted primary, and Y1 applies.
 | Area | Change |
 |---|---|
 | R2′ | New text for P6 (proof at the promoting node, not only at proposal), plus the excluded P5 clause (O4). Needs cody's yes |
-| Witness | `PROMOTE <term> <uuid>`, one eligibility check, one log line. No witness state-format change |
+| Witness | `PROMOTE <term> <uuid>`, one eligibility check, one log line, a linear read of `ha/<g>` (shared with Y1). No witness state-format change |
 | Wire | one SNCREPL5 field (in-sync marker), so SNCREPL6 and a cutover upgrade. Admin protocol: `PROMOTE` gains arguments; bare `PROMOTE` is refused; `PROMOTE FORCE` is added |
 | Storage format | none |
 | Engines | C++ only |
@@ -330,12 +361,14 @@ today. If the node also restarted, it is a restarted primary, and Y1 applies.
   decision, and (b) after the decision and before `PROMOTE`. It must not be promoted in either window.
 - Missing proof on upgrade: an old-build witness or node in either direction gives no promotion.
 - Lost first promotion reply: drop the first `PROMOTE` reply; exactly one promotion, no double term.
+- Y1 hold transition: crash before `ha-hold` is durable, after it and before NOT READY, after NOT READY is chosen with the reply lost, and a promotion chosen concurrently with the NOT READY proposal. In every case the old primary never serves, and the outcome is the proven standby or nothing.
+- R1 marker: a regressed standby restart with pings delivered, data held back and the primary then lost gives no promotion; an idle caught-up link is proven; a SIGUSR1 sent without an accepted request does not promote; `--rejoin` gives an unproven standby; FORCE on a node the record does not name is refused.
 - Y1: conflict writes `ha-hold` and refuses later starts; an unanswered probe never serves after any time; ahead,
   then unanswered on retry, never serves; no witness majority never serves; the joint case gives no promotion and no
   serving.
 - `case3.py` and `reverse.py` as regressions (exit status and diagnostic checked).
 - Mutants: drop the probe; compare `>=` instead of `>`; ignore the CRC; record NOT READY before the probe; treat an
-  unanswered shard as behind; witness ignores `proven`; node accepts `PROMOTE` without `proven`; retry without
+  unanswered shard as behind; witness ignores `proven`; node accepts `PROMOTE` without `proven`; marker sent on `in_sync` instead of the readiness predicate; promotion path skips the guard on SIGUSR1; NOT READY sent before `ha-hold` is durable; step 1 uses the plain `READ`; retry without
   the term argument.
 
 ## 7. What this does not cover
@@ -349,17 +382,17 @@ today. If the node also restarted, it is a restarted primary, and Y1 applies.
   stop new reuse in the reference configuration, so such a prefix can only come from history before the build, from
   a degraded group, or from two faults (INF). It stays UNPROVEN, under D02-2.
 - **Two faults at once:** a lost newest flush on both nodes, or on both sides of a promotion.
-- **B16 frequency after host crashes,** and its frequency under process kills (2.3): not measured.
+- **B16 after host crashes** (not measured) **and under process kills** (no mechanism established, 2.3).
 
 ## 8. Owner decisions for cody
 
-Codex and Duet give a recommendation on each item before it reaches cody (review queue). Rev 2 changes decisions 2,
-3, 4 and 6 after Codex's HOLD.
+Codex and Duet give a recommendation on each item before it reaches cody (review queue). Rev 2 changed decisions 2,
+3, 4 and 6 after Codex's HOLD; rev 3 keeps them and closes the rules Codex listed at `38b159a0`.
 
 1. **Record AFR-R-56 as a DEFECT, with this evidence.** A yes commits to the register row and the experiment
    directory as evidence, nothing more. It is independent of the fix. **Recommended: yes.**
 2. **The restart half: Y1 with R1, Y0, or neither.** Y1 commits to new protocol text for O4 (R6.0 applied to
-   "standby ahead"), fail-closed handling of conflicts, partial probes and no witness majority, an `ha-hold` file,
+   "standby ahead"), fail-closed handling of conflicts (a durable `ha-hold` before NOT READY), partial probes and no witness majority, a linear read of the group record,
    and one C++ build slice. It is offered only together with R1. Y0 commits to a C++ slice with no protocol text and
    accepts manual outages through an unguarded `PROMOTE`. **Recommended: Y1 with R1, as rev 2 specifies it.**
 3. **A standby that does not answer at restart: wait, and never serve on a timeout.** A yes means a primary that
@@ -367,7 +400,8 @@ Codex and Duet give a recommendation on each item before it reaches cody (review
    alternative, continuing after `failover_ms`, lets a missed probe (perhaps only a slow standby start) become
    permission to serve over a lost acknowledged write. **Recommended: yes (changed from rev 1, after Codex).**
 4. **The reverse half: R1 as rev 2 specifies it, or R0.** R1 commits to new P6 text, proof held by the promoting
-   node in its current process, `PROMOTE <term> <uuid>` with bare `PROMOTE` refused and `PROMOTE FORCE` added, one
+   node in its current process, a per-shard marker sent only under the sync readiness predicate, a guard where promotion executes,
+   `PROMOTE <term> <uuid>` with bare `PROMOTE` refused and `PROMOTE FORCE` limited to the named node, one
    wire field (SNCREPL6, cutover upgrade), a defined fail-closed outcome for a decided but unproven promotion, and no
    automatic failover inside the window after a standby restart. **Recommended: R1.**
 5. **No acknowledged-LSN field on the wire now.** R1 bumps the wire anyway, so this field would cost little extra.
