@@ -50,7 +50,7 @@ Tests are tiered by a ctest label in `CMakeLists.txt`, not by a separate list:
   `test_baseline_retry`, `test_sync_readiness`, `test_baseline_move`, `test_baseline_ha`,
   `test_ready_order`, `test_backup_restore`. Each takes about a minute or more serially (QA timings,
   `docs/audit-20261113-working-notes/qa/ctest_serial.log`), except `test_backup_restore` (about 30 s), kept out of
-  the fast job, which already runs near its 30-minute limit.
+  the fast job, which already runs near its time limit (45 minutes since #664).
 - **fast**: every other registered test, including every C++ unit test other than `test_xnode`
   (object model, pages, runtime, execute, persistence, crash recovery, transfers, replication,
   cluster, migration, admission, pacing, writeback, lifecycle, sync tokens, WAL capacity, intake)

@@ -326,7 +326,11 @@ The restart-safety argument holds only under these. Anything else is unsupported
 directory, restored by the declared procedure of `docs/BACKUP_RESTORE.md` (lease authority checked or refounded
 first, the restored directory without `history` so it forks a new history, started as the only primary, every other
 member reseeded), for a standalone node or a static pair. It rolls the group back to the copy: writes acknowledged
-after it are lost, and IDs issued after it are not issued again under the procedure's step 1. **Every other copy or
+after it are lost. IDs issued after it are not issued again only if the original authority is current (its witnesses
+on their own, never restored state; a matching authority ID alone does not show this) or a refound floor is proven to
+cover every grant the authority made to every space it serves (`AFR_AUTHORITY_REFOUND.md` 4.4, which captures
+in-memory blocks before stopping their holders); any grant not so covered, its evidence missing, omitted or stale, is
+outside the supported history (RF-2). **Every other copy or
 put-back is out of contract and SNC does not detect it** (a copy of a running directory, a partial copy, a put-back
 that keeps `history`; witness-HA groups and multi-group clusters): FM-8 at file level (1.1), and an in-sync standby
 can be left silently diverged (AFR-R-55, open; detection deferred, BR-4).

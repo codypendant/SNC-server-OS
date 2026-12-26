@@ -46,17 +46,27 @@ silently lose acknowledged writes and leave an in-sync standby diverged (AFR-R-5
 A restore rolls the group back to the copy. Use it only when no member holds the data you want; otherwise reseed
 from that member.
 
-1. **Check the lease authority before touching any directory.** With the same witness addresses the nodes are
-   started with (`--leases` or `--control`):
-   ```sh
-   snc_ctl --control W1:PORT[,W2:PORT,...] lease-authority
-   ```
-   It must print the ID that `snc_ctl high-water STAGE` shows as `file=`. If the authority is lost or must itself be
-   restored, run refound now (`AFR_AUTHORITY_REFOUND.md` 4.4): stop every affected node and every witness before it
-   scans, and leave every existing data directory in place, since they are its evidence. A copy still pinned to the
-   old authority then needs `--rebind-authority OLD:NEW@F` on its first start against the new one, even if the
-   directory it replaces was already rebound. If neither the newest authority state nor any directory holding a
-   newer grant survives, IDs issued after the copy may be issued again (RF-2): go on only as a stated exception.
+1. **Check the lease authority before touching any directory.** IDs issued after the copy are kept from being issued
+   again only in one of two cases:
+   - **the original authority is current**: its witnesses run on their own state, never restored or replaced, and,
+     asked at the addresses the nodes are started with (`--leases` or `--control`),
+     ```sh
+     snc_ctl --control W1:PORT[,W2:PORT,...] lease-authority
+     ```
+     prints the ID that `snc_ctl high-water STAGE` shows as `file=`. A matching ID alone does not prove this: a
+     restored witness state answers the same ID;
+   - **the authority is refounded** (`docs/AFR_AUTHORITY_REFOUND.md` 4.4) with a floor proven to cover **every** grant
+     it ever made, to every space it serves. The refound stops the witnesses, reads the live block of every in-memory
+     holder before stopping it, then stops every node of every space and reads every directory and every witness state
+     file; so leave every existing data directory in place until it is done. A copy still pinned to the old authority
+     then needs `--rebind-authority OLD:NEW@F` on its first start against the new one, even if the directory it
+     replaces was already rebound.
+
+   Any grant the floor cannot be shown to cover is outside the supported history (RF-2), whether its evidence is
+   missing, omitted or stale. Example: two spaces share the authority; after the backup space A takes a block, then
+   space B takes a higher one and issues IDs; A's directory survives but B's newest directory and the newest witness
+   state are lost. A proves a newer grant, yet the floor can stay below B's block. IDs from an uncovered grant may be
+   issued again: go on only as a stated exception.
 2. Stop every member of the group.
 3. On one node, replace the whole directory with the stage (never merge into an existing one):
    ```sh
@@ -69,7 +79,7 @@ from that member.
 6. Every other member: clear its directory and start it with `--seed-from`. Unreseeded, it is refused.
 
 What the restore costs: every write acknowledged after the copy is gone, objects created after it are gone, objects
-deleted after it come back. IDs issued after it are never issued again (under step 1). Clients get no signal.
+deleted after it come back. IDs issued after it are not issued again only under one of step 1's two cases. Clients get no signal.
 
 On XFS a plain `cp -a` may share extents and the superblock placement check then refuses the start (fails closed);
 use `--reflink=never` or `rsync`, and if the check still refuses, restore onto ext4 or reseed.
