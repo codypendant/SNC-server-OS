@@ -152,6 +152,7 @@ def run(async_replica, witness, accept, refused=False):
             t_end = time.time() + 30
             while "live=2" not in (ask(p_adm, "STATUS") or "") and time.time() < t_end:
                 time.sleep(0.05)
+            assert "live=2" in (ask(p_adm, "STATUS") or ""), "standby never linked\n" + prim.text()
 
         # 1. Set A, with the standby live; give it time to catch up.
         ids_a, ids_b = f"{work}/ids.a", f"{work}/ids.b"

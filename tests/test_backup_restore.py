@@ -76,7 +76,8 @@ class Static:
         self.procs = []
         self.lport = af.free_ports(1)[0]
         self.procs.append(af.Proc(witness_state.lease_authority(BUILD, str(self.lport), f"{self.work}/lease")))
-        self.common = ["--objects", "4096", "--shards", "1", "--leases", f"127.0.0.1:{self.lport}",
+        self.common = ["--objects", "4096", "--shards", "1", "--accept-acked-write-loss",
+                       "--leases", f"127.0.0.1:{self.lport}",
                        "--lease-authority", witness_state.authority_id(BUILD, self.lport)]
         self.p_cli, self.p_adm, self.s_cli, self.s_adm, r_s, r_p = af.free_ports(6)
         self.pdir, self.sdir = f"{self.work}/p", f"{self.work}/s"

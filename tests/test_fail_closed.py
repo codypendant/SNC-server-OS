@@ -1728,6 +1728,7 @@ def main():
                 size_measure()
             continue
         mode, _, base = name.rpartition(":")
+        assert mode in ("", "f17"), f"{name}: unknown mode (F13 is retired, PL-6)"
         fn = globals()[f"scenario_{base}"]
         opts = globals().get(f"scenario_{base}_cluster", dict)()
         if mode == "f17":

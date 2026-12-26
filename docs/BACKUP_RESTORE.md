@@ -4,7 +4,10 @@ Status: **ACCEPTED** procedure (owner decision BR-1, BR-2, BR-3, BR-5, cody 2026
 `docs/handoff/BR_Owner_Decision.md`). Design and evidence: `docs/AFR_BACKUP_RESTORE.md`. Test:
 `tests/test_backup_restore.py` (ctest `test_backup_restore`, label `slow`).
 
-**Scope:** a standalone node, or a static pair (`--replica-of`, no witness HA). A witness-HA group and one group of a
+**Scope:** a standalone node, or a static pair (`--replica-of`, no witness HA). A static pair's nodes start with
+`--accept-acked-write-loss` (PL-6): while its standby is stopped for a backup the primary serves alone, and a failover
+in that window loses what it acknowledged. (`--replica-timeout-ms 0` instead keeps acknowledgements waiting until the
+standby is back.) A witness-HA group and one group of a
 multi-group `--control` cluster are out of contract: a restored witness-HA node is fenced if any failover happened
 since the copy (H2, an expected refusal), and groups have no common recovery point.
 
