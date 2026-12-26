@@ -203,7 +203,8 @@ inline pid_t fork_child() {
   const pid_t pid = ::fork();
   CHECK(pid >= 0);
   if (pid == 0 && (::prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || ::getppid() != parent)) {
-    std::fprintf(stderr, "fork_child: the child is not tied to its parent\n");
+    static constexpr char kMsg[] = "fork_child: the child is not tied to its parent\n";
+    (void)!::write(2, kMsg, sizeof kMsg - 1);
     std::_Exit(126);
   }
   return pid;
