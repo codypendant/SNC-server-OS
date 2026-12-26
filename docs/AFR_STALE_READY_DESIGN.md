@@ -195,6 +195,9 @@ Tests for the build (each must fail with the start check removed):
 - Retained `ha/0` and later `ha/7` for the same space: both retired.
 - Interleaving: the accepted start is held at the barrier after its OK; a
   witnessed start on the same directory is refused by the lock.
+- Older record (Duet F-1): READY at term 0, node at term 1 after an
+  operator PROMOTE: retired, start proceeds, no promotion. Newer record
+  (term 2 on record, node at 1): refused.
 - One member silent: refused.
 - Positive controls: a genuine lease-only authority (never watched the
   pair) starts, from an existing directory and from a fresh one (uuid
