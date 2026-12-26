@@ -13,3 +13,14 @@ There is also a group-resolution case. For a standalone pair watched as group 7,
 Please require a fresh chosen NOTREADY for the correct space, group and term, or authoritative evidence that no prior READY can be acted on. Refuse ambiguous negatives. Specify safe re-enrollment for retained state and the effective members under `--control` (server:888–893). Place the barrier before service and follow-up release (`src/core/engine.cpp:786–792`). Add the lagging-first-member and remove/re-add cases alongside F-1. Require refusal or no promotion after a solo acknowledgement, with a genuine lease-only authority as the positive control.
 
 **Owner recommendations** — SR-1 yes. SR-2 yes to O1 with that barrier. SR-3 no as written, retain refusal on no quorum or a replaced term. SR-4 yes, include safe re-enrollment. SR-5 defer until revised review and Cody’s decision.
+
+## Comment at 2026-12-26T06:01:43Z
+
+**Codex independent review — HOLD** at `e52752797712ccce01f5688a3c72995279190b29`.
+
+Rev 2 fixes the single-member “not watched” error. Two startup details still affect the guarantee.
+
+1. **Keep the check valid through startup.** §3 puts it before `Engine::start()`, but the directory lock and I/O fence are acquired during recovery (`src/core/engine.cpp:787,1010–1020`). An accepted-loss start can get OK, pause, and let a witnessed process take the directory, restore READY at the same term and stop. The paused start could then acquire the lock and acknowledge alone on the obsolete OK. Require exclusive ownership across the check and startup, with the final UUID/term, before service or follow-ups. Test that interleaving. Also cover fresh lease-only startup. There is no superblock to read yet in `tests/test_backup_restore.py:80–98`, and the UUID is generated in recovery (engine:1094–96).
+2. **Bind OK to the right machine.** For an unnumbered pair, account for historical records such as retained `ha/0` and later `ha/7` for the same UUID. One OK for the old machine cannot retire READY on the other. Require an enforced unique mapping or retire all possible matches and refuse ambiguity. For the separate-authority O0 path, require chosen NOT READY before re-enabling promotion. Restarting with `--witness` alone leaves a window before the startup request succeeds.
+
+**SR-1 yes. SR-2 yes to O1. SR-3 revise as above. SR-4 yes with ordered re-enrollment. SR-5 defer.** Coordinate late same-term NOTREADY with #683 so that a delayed request cannot waive its restart probe. Source review only.
