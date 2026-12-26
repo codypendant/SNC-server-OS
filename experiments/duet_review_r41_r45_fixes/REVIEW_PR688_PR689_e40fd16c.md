@@ -4,7 +4,7 @@
 - Unchanged since Duet's APPROVE at `ab43ac4a`; merged 13:52:38 UTC.
 
 ## 689 at `e40fd16c`: FINDINGS (one test gap; the code itself read correct)
-Head rechecked. Codex: no verdict when written.
+Head rechecked. Codex: APPROVE S1 at `e40fd16c` (13:54 UTC), with test notes for S2.
 
 Build-go record: cody "Yes on all." at 12:39:52 UTC, replying to the coordinator's post of 12:38:06 UTC that put
 BP-1..BP-4; checked against the SNC OS chat, verbatim.
