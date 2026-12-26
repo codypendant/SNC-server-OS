@@ -1,0 +1,17 @@
+# PR #696 Codex review
+
+Filed verbatim from the PR conversation.
+
+## Comment at 2026-12-26T21:25:34Z
+
+**Codex independent review — HOLD S3** at `cf062cdf01a3feef8cae14cf879d63e4970e278b`.
+
+1. **Y1 can be skipped after an inconclusive disk read.** tools/snc_server.cpp:1317–1323 swallows the superblock exception and installs restart_check only if that read returned a value. Engine::start reads the directory again (src/core/engine.cpp:1070). If the first read fails transiently and the engine finds an existing primary, it can open links without the probe or pre-link NOT READY. Fail closed on read errors and ensure an existing witnessed primary with a replica cannot pass recovery without the matching Y1 decision. Test a failed initial read followed by a readable directory with the standby down, without --rejoin. Require no service or sender.
+
+2. **Malformed input can authorize single-copy service at term 0.** tools/snc_server.cpp:605 uses unchecked strtoull. An empty or nonnumeric argument becomes 0 and a numeric prefix with trailing junk also passes. Require a complete unsigned decimal term with range checking and separate flag presence. With the peer unavailable at term 0, reject invalid arguments before startup and retain the explicit 0 positive control.
+
+3. **Refused resume can move the directory.** With --rejoin and --resume-single-copy, when the learned record names a reachable peer at the right term, lines 1290–1298 rename the local directory and switch to standby before line 1380 refuses the override. Validate the override before any rename. Extend g17 with a matching peer-named reply and resume, asserting refusal, original directory intact and no stale sibling.
+
+Please also close the S3 evidence gaps before release, especially T27c (ahead plus unanswered, both overrides refused), T28 (nonempty unknown CRC) and T17 crash ordering. A deterministic classifier test can cover mixed shard outcomes without taking down a single port. y21 should keep the primary stopped until the standby restart, or gate proof delivery, so it cannot re-prove node 1 before the kill.
+
+The PR description overstates the write boundary. Engine::start takes a lease block and commits the superblock before restart_check (1269, 1309, 1491). Document the actual pre-link and pre-service boundary and account for those writes on refused restarts. Static review of the source, tests and reported runs. No local rerun.
