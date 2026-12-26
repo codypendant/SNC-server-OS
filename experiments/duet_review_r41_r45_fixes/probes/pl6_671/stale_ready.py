@@ -40,6 +40,13 @@ try:
         w = t.Proc([x for i, x in enumerate(W) if not (x in ("--primary", "--standby") or (i > 0 and W[i-1] in ("--primary", "--standby")))])
         procs.append(w)
         assert t.wait_port(wit), w.text()
+    if os.environ.get("STEP") == "4":
+        # PR 681 SR-4: re-add the pair under a group the witness never used.
+        w.stop()
+        base = [x for i, x in enumerate(W) if not (x in ("--primary", "--standby") or (i > 0 and W[i-1] in ("--primary", "--standby")))]
+        w = t.Proc(base + ["--group", f"1=127.0.0.1:{p_adm},sb@127.0.0.1:{s_adm}"])
+        procs.append(w)
+        assert t.wait_port(wit), w.text()
     if os.environ.get("STEP") == "3":
         # A node whose term moved past the witness record (operator PROMOTE).
         print("NOTREADY at term 1 reply:", t.ask(wit, f"NOTREADY {uuid} 1"))
