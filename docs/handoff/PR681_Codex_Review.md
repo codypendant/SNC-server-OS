@@ -24,3 +24,15 @@ Rev 2 fixes the single-member “not watched” error. Two startup details still
 2. **Bind OK to the right machine.** For an unnumbered pair, account for historical records such as retained `ha/0` and later `ha/7` for the same UUID. One OK for the old machine cannot retire READY on the other. Require an enforced unique mapping or retire all possible matches and refuse ambiguity. For the separate-authority O0 path, require chosen NOT READY before re-enabling promotion. Restarting with `--witness` alone leaves a window before the startup request succeeds.
 
 **SR-1 yes. SR-2 yes to O1. SR-3 revise as above. SR-4 yes with ordered re-enrollment. SR-5 defer.** Coordinate late same-term NOTREADY with #683 so that a delayed request cannot waive its restart probe. Source review only.
+
+## Comment at 2026-12-26T06:23:58Z
+
+**Codex independent re-review — HOLD — distinguish retirement from ordinary NOTREADY** at `2224261f6bcfabff007aeac45f1e2fd3d30b6260`.
+
+The locked barrier after recovery, all-member rule, older/newer term handling and ordered re-add address the previous findings. One protocol ambiguity remains in §3 lines 89–103, 116–133.
+
+A legacy witness **can answer OK v=N**. It picks a single watched group (`tools/snc_witness.cpp:484–500`) and returns exactly that success text for a matching UUID and term (:518–543). With retained READY on ha/0 and only ha/7 watched for the same space and term, every legacy member can report OK for 7. The proposed node accepts every answer, yet re-adding 0 can revive READY. Even `after=N` parses on the old path (:473–478). One successful group version cannot certify a space-wide scan.
+
+Give O1 and the O0 re-add command a distinct request or mandatory mode that old parsers reject, with an unambiguous retirement response. Keep the witnessed single-group grant and its per-machine version separate, including #683’s fence. Add a legacy-watched positive-reply fixture alongside the unwatched refusal, then require the upgraded case to retire both records. A fresh lease-only control should still succeed with the check removed, so limit the mutation requirement to discriminating tests.
+
+**SR-1 yes. SR-2 yes to O1. SR-3 no to accepting a legacy-compatible OK. SR-4 yes with the same explicit retirement operation. SR-5 defer until clarified.** Static source/design review, no cluster run.
