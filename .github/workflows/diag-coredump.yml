@@ -1,0 +1,42 @@
+name: diag-coredump
+on:
+  push:
+    branches: ["claude/diag-coredump-*"]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - run: cmake --build build -j "$(nproc)" --target test_ckpt_stale test_io_fence test_intake test_afr_r33 test_index_crash
+      - name: Crash settings
+        run: |
+          set -x
+          cat /proc/sys/kernel/core_pattern
+          cat /proc/sys/kernel/core_pipe_limit /proc/sys/kernel/core_uses_pid /proc/sys/fs/suid_dumpable
+          ulimit -c; ulimit -Hc
+          systemctl is-active apport systemd-coredump.socket whoopsie 2>&1 || true
+          cat /etc/default/apport 2>/dev/null || true
+          ls -la /var/crash /var/lib/systemd/coredump 2>&1 || true
+          grep -m1 "model name" /proc/cpuinfo; nproc; df -h /tmp
+      - name: Timings
+        run: |
+          cd build
+          t() { s=$(date +%s.%N); "$@" >/dev/null 2>&1; rc=$?; e=$(date +%s.%N); echo "$(echo "$e - $s" | bc) s rc=$rc"; }
+          for round in 1 2; do
+            for x in test_ckpt_stale test_io_fence test_intake test_index_crash test_afr_r33; do
+              echo "round $round $x default:   $(t ./$x)"
+              echo "round $round $x ulimit0:   $(ulimit -c 0; t ./$x)"
+            done
+          done
+      - name: After
+        if: always()
+        run: |
+          ls -la /var/crash /var/lib/systemd/coredump 2>&1 | tail -20 || true
+          sudo du -sh /var/crash /var/lib/systemd/coredump 2>/dev/null || true
+          journalctl -q --since "-40min" 2>/dev/null | grep -iE "apport|coredump" | tail -20 || true
