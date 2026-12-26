@@ -174,7 +174,10 @@ it does today after recovery: before it records NOT READY, before `finish_recove
    acceptor's learned value (`paxos.h:141-145`), so the build adds a linear read of `ha/<g>`.
    - No majority answers: exit with a distinct status. Never serve. The supervisor retries.
    - The record names another node, or a later term: exit and require `--rejoin` (R6.0). Never serve.
-   - The record is degraded at this node's term: continue as today. The group is a single copy (D02-3, section 7).
+   - The record is degraded at this node's term: probe as in step 2. Any shard ahead or in conflict leads to a hold
+     (step 4), never to serving; an unanswered probe continues as today, a single copy (D02-3, section 7). A stale
+     NOT READY can produce this record after a READY, so the probe is not skipped here; the build plan also fences
+     stale NOT READY requests (`docs/AFR_RESTART_YIELD_BUILD_PLAN.md` 3.1, after Codex's HOLD on #683).
    - The record is READY at this node's term naming it primary: go to step 2.
 2. **Probe every shard's standby** with `Hello` and read the `HelloAck` (`next_lsn`, `last_crc`, and the history
    refusal of AFR-R-33), then close. The probe ships nothing.
