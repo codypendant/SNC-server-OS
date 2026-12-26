@@ -1,10 +1,10 @@
 # Backing up and restoring an SNC node (design)
 
-Status: **PROPOSED**, revision 3 (Codex HOLD at `1410a4de`: the ID promise needs a current authority, two-pass rsync
-needs `--delete`; revision 2 answered Duet's FINDINGS at `6e57701a`; section 9). Docs and two test-only reproducers; no engine, witness, wire or format change. Decisions BR-1..BR-5
-(section 7) are cody's; building anything needs his yes afterwards. Base: `main` at `ba544a2`. Labels follow
-`docs/ENGINEERING_PRINCIPLES.md`: FACT-SRC (read in code here), FACT-RUN (run here), EXT (outside source, cited), INF
-(inference), HYP (untested idea).
+Status: **DECIDED** 2026-12-26 (cody, `docs/handoff/BR_Owner_Decision.md`): BR-1, BR-2, BR-3 and BR-5 accepted, BR-4
+deferred. The operator procedure as adopted is `docs/BACKUP_RESTORE.md`; where it differs from 4.1/4.2 below it wins
+(backup step 4 now removes `history` in the stage, Duet's BR-2 suggestion, run S1-S4, section 9). Below is the design
+as reviewed at revision 3, unchanged. Labels follow `docs/ENGINEERING_PRINCIPLES.md`: FACT-SRC (read in code here),
+FACT-RUN (run here), EXT (outside source, cited), INF (inference), HYP (untested idea).
 
 Question (Duet on PR #638; open owner question in `AFR_001_DURABILITY_CONTRACT.md` 2.7): how does an operator back up
 and restore an SNC node safely, and is a plain `cp`/`rsync` copy put back in place in or out of contract?
@@ -218,6 +218,13 @@ changes). `python3 experiments/afr_backup_restore/ha_restore.py BUILD_DIR` (abou
 
 ## 9. Revisions
 
+- **Decision and BR-5** (2026-12-26): cody's "Yes." recorded in `docs/handoff/BR_Owner_Decision.md`. Duet's BR-2
+  suggestion run before adoption, `experiments/afr_backup_restore/stage_no_history.py` (3/3 identical): S1 a
+  standalone stage without `history` put back forks and serves the copy; S2 the primary's stage put back over the
+  AFR-R-55 setup with no separate delete step forks and the standby is refused; S3 a standby's stage started as
+  primary forks and serves the copy; S4 a standby's stage started as a standby refuses ("no history file ...
+  reseed"). Adopted. CI: `tests/test_backup_restore.py` R2c, R3 (with step 1's authority check), S4, H1, H2 (H2 an
+  expected refusal).
 - **Revision 2** (Duet FINDINGS at `6e57701a`, Duet `cb668b6`): F-1 BR-3 narrowed to standalone and static pair;
   witness-HA restore run (H1 works, H2 fails closed), O-1 updated. N-1 the manual-step risk stated in O-5 and BR-2.
   N-2 verified in code (T6): the restored directory holds the authority's ID, not its state. Duet's XFS runs

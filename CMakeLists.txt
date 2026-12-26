@@ -186,6 +186,8 @@ if(PYTHON3)
   add_test(NAME test_lease_blocks COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lease_blocks.py ${CMAKE_BINARY_DIR})
   # LB-T4, T4b, T4c: one node on one witness grows to a pair.
   add_test(NAME test_lease_growth COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lease_growth.py ${CMAKE_BINARY_DIR})
+  # The backup and restore procedure (docs/BACKUP_RESTORE.md).
+  add_test(NAME test_backup_restore COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_backup_restore.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_fail_closed COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_fail_closed.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_lineage_move COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_lineage_move.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_s1 COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_s1.py ${CMAKE_BINARY_DIR})
@@ -235,7 +237,7 @@ if(PYTHON3)
   # CI tiers (docs/CI.md). "slow" = about a minute or more serially on a
   # 4-core runner; CI runs `ctest -LE slow` on every pull request and the
   # whole suite (slow tests included) on pushes to main, nightly and on demand.
-  set_tests_properties(test_xnode test_health test_health_baseline test_fail_closed test_s1 test_baseline_retry test_sync_readiness
+  set_tests_properties(test_xnode test_health test_health_baseline test_fail_closed test_backup_restore test_s1 test_baseline_retry test_sync_readiness
                        test_baseline_move test_baseline_ha test_ready_order PROPERTIES LABELS slow)
   # The process tests CI runs again with every snc binary in TLS mode:
   # SNC_TEST_TLS=1 and tests/tls_suite on PYTHONPATH (tests/tls_suite.sh).
