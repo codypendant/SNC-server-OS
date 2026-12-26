@@ -190,8 +190,8 @@ def refused_after_release(pr, res, term):
 
 def c2_restart_held(pr):
     """V7: a READY held in the witnesses; the primary process dies and
-    restarts (the standby frozen, so it starts as primary and runs alone
-    under a new grant); the old process's READY, released, is refused.
+    restarts (the standby frozen, so it starts as primary with
+    --resume-single-copy and runs alone under a new grant); the old process's READY, released, is refused.
     The standby resumes, the new process proves it and says READY after its
     own NOT READY; then a failover is exact."""
     res = {}
@@ -207,7 +207,8 @@ def c2_restart_held(pr):
     pr.nodes[0].signal(signal.SIGKILL)
     pr.nodes[0].p.wait(timeout=30)
     pr.old_nodes.append(pr.nodes[0])
-    pr.nodes[0] = th.Proc([f"{BUILD}/snc_server"] + pr.args[0])
+    # The standby frozen: a restart serves only on the operator's override (AFR-R-56 S3, Y1).
+    pr.nodes[0] = th.Proc([f"{BUILD}/snc_server"] + pr.args[0] + ["--resume-single-copy", "0"])
     started = wait_until(lambda: next((l for l in pr.nodes[0].lines if "recorded NOT READY (this primary started)" in l),
                                       None), 30)
     assert started, pr.nodes[0].text()

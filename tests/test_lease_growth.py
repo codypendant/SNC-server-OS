@@ -98,8 +98,10 @@ def grow(work, source, whost="127.0.0.1", stop_witness=False, rejoin=False, bind
         w = start(witness + ["--primary", f"pa@127.0.0.1:{p_adm}", "--standby", f"sb@127.0.0.1:{s_adm}",
                              "--failover-ms", "500", "--poll-ms", "50"])
         assert authority_id(BUILD, at) == ident
-        a = start(prim + [source, at, "--replica-of", f"sb@127.0.0.1:{repl}",
-                          "--replica-timeout-ms", "500"])
+        # Its standby does not exist yet: under witnesses the primary serves
+        # only on the operator's override (AFR-R-56 S3, BP-4).
+        a = start(prim + [source, at, "--replica-of", f"sb@127.0.0.1:{repl}", "--replica-timeout-ms", "500"] +
+                  (["--resume-single-copy", "0"] if source == "--witness" else []))
         assert af.wait_port(p_adm), a.text()
         back = ["--replica-of", f"pa@127.0.0.1:{a_sb}", "--seed-port", s_seed] if rejoin else []
         b = start(node + ["--port", s_cli, "--admin-port", s_adm, "--data-dir", f"{work}/s", "--standby", repl,

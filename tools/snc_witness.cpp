@@ -505,7 +505,9 @@ bool answer(const std::string& line, unsigned role, std::string& reply) {
       // NOT READY (DEGRADE, NOTREADY) always chooses a fresh version: any
       // READY computed from an older one can then never be chosen.
       const bool d = verb == "DEGRADE" || verb == "NOTREADY";
-      if (bad || (verb == "READY" && !has_after)) {
+      // DEGRADE and NOTREADY name the version their node was last answered
+      // (AFR-R-56 S3, 3.1): one without it may be a delayed request.
+      if (bad || ((verb == "READY" || d) && !has_after)) {
         reply = "NO bad request";
       } else if (std::find(watched_groups.begin(), watched_groups.end(), group) == watched_groups.end()) {
         reply = "NO group " + std::to_string(group) + " is not watched here";
@@ -536,6 +538,10 @@ bool answer(const std::string& line, unsigned role, std::string& reply) {
                   // It names no causal base, so a delayed one could restore
                   // READY over a later NOT READY (an older primary binary).
                   return "SYNCED has no causal base: READY uuid term [group] after=N is required";
+                }
+                if (d && !base.degraded && base.version > after) {
+                  // READY was chosen after this request's base: it is stale.
+                  return "ready since v=" + std::to_string(base.version);
                 }
                 if (verb == "READY" && base.version < after) {
                   // Not yet learned here (the linear read failed): ask again.
@@ -642,10 +648,26 @@ std::string slot(std::istream& in) {
   unsigned port = 0, g = 0;
   if (!(in >> uuid >> ep) || !ha::parse_hostport(ep, host, port)) return "NO bad request";
   if (!(in >> g)) {
+    // A lone pair: the group of its space, else the one unlearned group
+    // that dials this endpoint (a pair re-added under a fresh group, #688).
+    bool found = false;
+    unsigned fresh = 0, n_fresh = 0;
     g = 0;
     for (unsigned w : watched_groups) {
-      if (chosen_state(w).uuid == uuid) g = w;
+      const std::string u = chosen_state(w).uuid;
+      if (u == uuid) {
+        g = w;
+        found = true;
+      }
+      const auto p = pair_of().find(w);
+      if (u.empty() && p != pair_of().end() &&
+          ((p->second.host[0] == host && p->second.port[0] == port) ||
+           (p->second.host[1] == host && p->second.port[1] == port))) {
+        fresh = w;
+        ++n_fresh;
+      }
     }
+    if (!found && n_fresh == 1) g = fresh;
   }
   const auto it = pair_of().find(g);
   if (it == pair_of().end()) return "NO group " + std::to_string(g) + " is not watched here";

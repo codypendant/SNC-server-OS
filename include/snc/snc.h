@@ -502,6 +502,25 @@ class Engine {
     // Called (space UUID, superblock term) before a legacy directory is
     // adopted as a primary's; throws std::runtime_error to refuse.
     std::function<void(const Uuid& space, u64 term)> adopt_primary_check;
+    // Restart yield (Y1, docs/AFR_RESTART_YIELD_BUILD_PLAN.md S3): set, a
+    // primary with a standby probes each shard's standby once recovery
+    // knows its ends (after its lease block and superblock commit), before
+    // new WAL segments, any link or any service, and passes what it saw; the
+    // callback throws to refuse the start.
+    struct RestartShard {
+      u64 next_lsn = 1;  // this node's end
+      bool answered = false;
+      u32 status = 0;  // the standby's HelloAck: 0 accepted, else why not
+      u64 standby_next = 0;
+      u32 standby_crc = 0;  // crc of its record standby_next - 1; 0 = unknown
+      bool local_known = false;  // this node's record standby_next - 1 was read
+      u32 local_crc = 0;
+    };
+    std::function<void(const std::vector<RestartShard>&)> restart_check;
+    // Set when the caller found no superblock before the start: one found
+    // now refuses the start before anything is written.
+    bool expect_fresh = false;
+    u32 restart_probe_ms = 2000;
     // Placement refresh (docs/MIGRATION.md): returns the control plane's
     // latest placement (and keeps it where the node starts from next
     // time). Asked every placement_poll_ms, and at once when a newer epoch
