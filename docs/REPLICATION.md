@@ -321,15 +321,20 @@ are held, and `net::Client` fails over as for `E_STANDBY`
   that recorded READY for a pair in an earlier run with `--witness` still
   promote its standby after the pair restarts without `--witness` (with
   `--accept-acked-write-loss`); what the primary acknowledged while its
-  standby was behind is lost (FACT-RUN, async and sync, #671). Before
-  such a restart, restart those witnesses without the pair's `--primary`
-  and `--standby` (same state file): they then promote nothing (FACT-RUN).
-  The old READY stays in that state file, so to bring a standalone pair
-  back under the witnesses, name it with a group number they never used
-  (`--group G=...`, the same G on every witness), and never use the old
-  number (group 0 for `--primary`/`--standby`) for that space again: a
-  fresh group starts NOT READY (FACT-RUN: no promotion while ungated; READY
-  and failover once back with `--witness`). Clustered nodes send their
+  standby was behind is lost (FACT-RUN, async and sync, #671). Before such
+  a restart, restart every witness without any watch for this pair (its
+  `--primary`/`--standby`, which is group 0, and any `--group G=...`
+  naming it), keeping unrelated groups and the same state files, and
+  finish that before the pair starts without `--witness`: they then
+  promote nothing (FACT-RUN). The old READY stays in that state file, so
+  to bring a standalone pair back under the witnesses, name it with a
+  group number they never used (`--group G=...`, the same G on every
+  witness), and never use the old number, or any number retired this way,
+  for that space again: a fresh group starts NOT READY (FACT-RUN: no
+  promotion while ungated; READY and failover once back with `--witness`;
+  leaving again after READY on the new group, with every watch removed,
+  promotes nothing, while removing only `--primary`/`--standby` leaves the
+  new group's watch and loses writes). Clustered nodes send their
   configured group, so do not renumber them this way. Owner decision
   SR-1..SR-5 (docs/handoff/SR_Stale_Ready_Owner_Decision.md): no code fix
   for now (docs/AFR_STALE_READY_DESIGN.md).
