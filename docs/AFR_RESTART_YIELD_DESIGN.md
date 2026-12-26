@@ -115,8 +115,9 @@ restart it. In 10 runs the standby was never ahead (FACT-RUN, 0 of 10).
 **No, with today's wire and storage (FACT-CODE).**
 - `Hello` and `HelloAck` carry `next_lsn` and the tail CRC (`replication.h:42-58`). `RecordsHeader` carries only the
   LSN range (`:60-65`). No message carries the primary's acknowledged boundary.
-- The primary ships before its own write (`storage.cpp:1270`). A standby can therefore legitimately hold records the
-  primary never made durable, and so never acknowledged. Those are B16.
+- The primary queues a flush for its standby before it issues its own write (`storage.cpp:1270`, `:1303`); the send
+  follows later (2.3). If the send then completes before the local write is durable, a standby can legitimately hold
+  records the primary never made durable, and so never acknowledged. Those are B16.
 - The primary's only local evidence of what it acknowledged is its own WAL. The fault under study destroys exactly
   that.
 
@@ -173,7 +174,10 @@ it does today after recovery: before it records NOT READY, before `finish_recove
    acceptor's learned value (`paxos.h:141-145`), so the build adds a linear read of `ha/<g>`.
    - No majority answers: exit with a distinct status. Never serve. The supervisor retries.
    - The record names another node, or a later term: exit and require `--rejoin` (R6.0). Never serve.
-   - The record is degraded at this node's term: continue as today. The group is a single copy (D02-3, section 7).
+   - The record is degraded at this node's term: a stale NOT READY can produce this record after a READY, so the
+     record alone proves nothing. The build plan's rule applies (`docs/AFR_RESTART_YIELD_BUILD_PLAN.md` 3.1-3.2,
+     after Codex's HOLDs on #683): the probe always runs and an unanswered probe waits, as for
+     READY; a standby gone for good needs the operator's `--resume-single-copy`.
    - The record is READY at this node's term naming it primary: go to step 2.
 2. **Probe every shard's standby** with `Hello` and read the `HelloAck` (`next_lsn`, `last_crc`, and the history
    refusal of AFR-R-33), then close. The probe ships nothing.
@@ -186,8 +190,9 @@ it does today after recovery: before it records NOT READY, before `finish_recove
    - **conflict:** the history is refused, or a comparable tail CRC differs.
    - **unanswered:** no `HelloAck` on that shard.
 4. **Decide, over all shards:**
-   - **Every shard behind or equal:** continue as today. Records the primary holds past the standby's end were never
-     acknowledged, because READY means acknowledgement needed the standby.
+   - **Every shard behind or equal:** continue as today. With one fault, records the primary holds past the standby's end
+     were never acknowledged, because READY means acknowledgement needed the standby. A behind standby that itself
+     lost an acknowledged flush is a second fault (section 7), and this rule does not catch it.
    - **No conflict, no unanswered shard, and at least one shard ahead:** **yield.** Exit with a named message
      ("standby ahead on shard s at LSN n: yielding to it") and a distinct status. The witnesses see the primary silent
      while READY is on record and promote the standby through today's path, now gated by R1. That the standby holds
@@ -323,7 +328,9 @@ and node `o` refuses `PROMOTE`. The defined outcome:
 - The group has no serving primary. The old primary, if it returns, finds a later term on record and exits (Y1 step
   1). Nothing serves an unproven copy.
 - The witness keeps asking, and logs "decided promotion refused: standby unproven" once per term.
-- Recovery is the operator's: inspect both copies, then `PROMOTE FORCE` on the named node, accepting possible loss, or restore. No
+- Recovery is the operator's: inspect both copies, then `PROMOTE FORCE` on the named node, accepting possible loss, or restore. FORCE
+  needs this decision; a standby ahead of a degraded primary with no decision for it is held for offline recovery
+  or restore (build plan 3.2). No
   automatic recovery from this state is proposed. A witness that re-decides toward the other node would be new
   witness-state text (HYP, not designed).
 
@@ -383,6 +390,10 @@ today. If the node also restarted, it is a restarted primary, and Y1 applies.
   records differ, after an earlier newest-flush loss whose LSNs were reused, passes as "behind or equal". Y1 and R1
   stop new reuse in the reference configuration, so such a prefix can only come from history before the build, from
   a degraded group, or from two faults (INF). It stays UNPROVEN, under D02-2.
+- **A running standby that silently loses its newest flush (Duet N-1 on #683, INF).** Under FM-3 a write the device
+  acknowledged can be lost without any restart. The standby then stays `proven`, can be promoted, and the loss shows
+  only at its next restart, when it is the sole copy. R1 keys on process restarts and does not see it. That case stays
+  under D02-3 (single-copy detection).
 - **Two faults at once:** a lost newest flush on both nodes, or on both sides of a promotion.
 - **Mixed shards rest on the standby's own newest flush (Duet N-2).** Y1 yields when some shards are ahead and the
   others behind or equal. That is safe only if the standby did not also lose its own newest flush on a shard where
@@ -400,12 +411,12 @@ Codex and Duet give a recommendation on each item before it reaches cody (review
 2. **The restart half: Y1 with R1, Y0, or neither.** Y1 commits to new protocol text for O4 (R6.0 applied to
    "standby ahead"), fail-closed handling of conflicts (a durable `ha-hold` before NOT READY), partial probes and no witness majority, a linear read of the group record,
    and one C++ build slice. It is offered only together with R1. Y0 commits to a C++ slice with no protocol text and
-   accepts manual outages through an unguarded `PROMOTE`. **Recommended: Y1 with R1, as rev 2 specifies it.**
+   accepts manual outages through an unguarded `PROMOTE`. **Recommended: Y1 with R1, as rev 3 specifies it.**
 3. **A standby that does not answer at restart: wait, and never serve on a timeout.** A yes means a primary that
    restarts while its in-sync standby is unreachable stays down until the standby answers or an operator acts. The
    alternative, continuing after `failover_ms`, lets a missed probe (perhaps only a slow standby start) become
    permission to serve over a lost acknowledged write. **Recommended: yes (changed from rev 1, after Codex).**
-4. **The reverse half: R1 as rev 2 specifies it, or R0.** R1 commits to new P6 text, proof held by the promoting
+4. **The reverse half: R1 as rev 3 specifies it, or R0.** R1 commits to new P6 text, proof held by the promoting
    node in its current process, a per-shard marker sent only under the sync readiness predicate, a guard where promotion executes,
    `PROMOTE <term> <uuid>` with bare `PROMOTE` refused and `PROMOTE FORCE` limited to the named node, one
    wire field (SNCREPL6, cutover upgrade), a defined fail-closed outcome for a decided but unproven promotion, and no
