@@ -70,8 +70,8 @@ class FakeNode:
                 if not self.answering:
                     time.sleep(2)  # silent: the caller times out
                     return
-                reply = f"role={self.role} term={self.term} uuid={self.uuid} shards=4 live=4 degraded=0 blocked=0"
-            elif line == "PROMOTE":
+                reply = f"role={self.role} term={self.term} uuid={self.uuid} shards=4 live=4 degraded=0 blocked=0 proven=1"
+            elif line.startswith("PROMOTE"):
                 self.promotes += 1
                 if self.role == "s":
                     self.role = "p"

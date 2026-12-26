@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "../src/core/replication.h"
@@ -307,9 +308,14 @@ void test_proof_sender() {
   drive(s, now, 5);
   CHECK(s.live());
   std::vector<RecordsHeader> proofs;
+  std::string buf;  // headers may arrive split across reads
   auto collect = [&] {
+    char tmp[4096];
+    ssize_t n;
+    while ((n = ::recv(f.fd, tmp, sizeof(tmp), MSG_DONTWAIT)) > 0) buf.append(tmp, static_cast<size_t>(n));
     RecordsHeader h;
-    while (::recv(f.fd, &h, sizeof(h), MSG_DONTWAIT) == static_cast<ssize_t>(sizeof(h))) {
+    for (; buf.size() >= sizeof(h); buf.erase(0, sizeof(h))) {
+      std::memcpy(&h, buf.data(), sizeof(h));
       if (h.kind == kFramePing) {
         Ack k{0, 0, 0, h.first_lsn};
         send_all(f.fd, &k, sizeof(k));

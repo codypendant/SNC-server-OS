@@ -386,6 +386,9 @@ class Pair:
              str(self.adm[1]), "--replica-of", f"{nm[0]}127.0.0.1:{b + 60}", "--witness",
              ",".join(f"127.0.0.1:{p}" for p in self.wit), "--seed-port", str(b + 80)] + common,
         ]
+        if node_bin is None:
+            # How the witnesses dial node 0 (a proxy when proxied): its slot (SLOT, AFR-R-56 S2).
+            self.args[0] += ["--admin-endpoint", f"127.0.0.1:{to0_adm}"]
         self.nodes = [None, None]
         node_bin = node_bin or f"{BUILD}/snc_server"
         witness_bins = witness_bins or [f"{BUILD}/snc_witness"] * 3
@@ -793,8 +796,8 @@ class FakeNode:
     request", as a node built before HEALTH). health_ok / status_ok: False
     makes that verb silent (a stuck shard makes only STATUS silent)."""
 
-    def __init__(self, role, uuid=UUID, term=0, knows_health=True):
-        self.role, self.uuid, self.term = role, uuid, term
+    def __init__(self, role, uuid=UUID, term=0, knows_health=True, old=False):
+        self.role, self.uuid, self.term, self.old = role, uuid, term, old
         self.knows_health, self.health_ok, self.status_ok = knows_health, True, True
         self.promotes = 0
         self.verbs = []
@@ -831,8 +834,8 @@ class FakeNode:
                 if not self.status_ok:
                     time.sleep(2)
                     return
-                reply = base + " shards=2 live=2 degraded=0 blocked=0"
-            elif line == "PROMOTE":
+                reply = base + " shards=2 live=2 degraded=0 blocked=0" + ("" if self.old else " proven=1")
+            elif line == "PROMOTE" if self.old else line.startswith("PROMOTE"):
                 self.promotes += 1
                 if self.role == "s":
                     self.role, self.term = "p", self.term + 1

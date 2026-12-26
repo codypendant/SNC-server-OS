@@ -146,16 +146,27 @@ def b5(degrade=False):
                 assert st and st[2] == 0 and st[3], st  # NOT READY on record: nothing promotable
             pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0])
             assert th.wait_port(pr.adm[0], proc=pr.nodes[0]), pr.nodes[0].text()
-            st = pr.wait_ready(60)
-            assert st, (pr.state(), pr.nodes[0].text()[-2000:], pr.nodes[1].text()[-2000:])
-            time.sleep(1)
+            # Node 1 restarted unproven, so it is not promoted while node 0 is
+            # away (AFR-R-56 S2). Node 0 comes back under its retained READY and
+            # proves node 1 before its admin port answers: the witnesses may then
+            # promote node 1 (safe, it holds what node 0 had). S3's NOT READY
+            # fence before serving closes that window; until then either ends.
+            t_end, last, since = time.time() + 60, None, time.time()
+            while True:
+                st = pr.state()
+                p = st[2]
+                roles = [th.fields(th.ask(pr.adm[k], "HEALTH")[0]).get("role") for k in (0, 1)]
+                settled = roles[p] == "p" and roles[1 - p] in ("s", "f") and (p == 1 or not st[3])
+                if (st, roles) != last:
+                    last, since = (st, roles), time.time()
+                if settled and time.time() - since > 2:
+                    break
+                assert time.time() < t_end, (st, roles, pr.nodes[0].text()[-2000:], pr.nodes[1].text()[-2000:])
+                time.sleep(0.1)
         finally:
             stop.set()
             t.join()
-        p = st[2]
-        assert p == (0 if degrade else 1), st
-        roles = [th.fields(th.ask(pr.adm[k], "HEALTH")[0]).get("role") for k in (0, 1)]
-        assert roles[p] == "p" and roles[1 - p] == "s", (st, roles)
+        assert st[1] == p and (p == 0 or not degrade), (st, roles)
         assert not both and rounds[0] > 0, (len(both), rounds[0])
         got = {i: fc.balance(pr.cli[p], i)[1] for i in ids}
         assert got == want, (got, want)

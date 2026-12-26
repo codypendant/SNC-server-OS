@@ -152,5 +152,6 @@ def p5():
 
 
 TESTS = {"p1": p1, "p3": p3, "p4": p4, "p5": p5}
-for name in th.ONLY or TESTS:
-    TESTS[name]()
+if __name__ == "__main__":
+    for name in th.ONLY or TESTS:
+        TESTS[name]()

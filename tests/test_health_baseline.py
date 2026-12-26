@@ -90,7 +90,7 @@ IDLE = int(os.environ.get("SNC_BASELINE_IDLE", "0"))
 HA_KINDS = [
     ("witness", r"^watch$", r"^HEALTH$"),
     ("witness", r"^watch$", r"^STATUS$"),
-    ("witness", r"^watch$", r"^PROMOTE$"),
+    ("witness", r"^watch$", r"^PROMOTE \d+$"),
     ("witness", r"^watch/propose(/read_latest)?$", r"^(READ|PREPARE|ACCEPT|COMMIT) ha/0$"),
     ("server", r"^promote/placement_sync$", r"^PLACEMENT SYNC$"),
     ("server", r"^promote/lease_blocks$", r"^LEASES TAKE$"),
