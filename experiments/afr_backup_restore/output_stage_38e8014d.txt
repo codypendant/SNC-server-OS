@@ -1,0 +1,15 @@
+S1: standalone stage put back: new history, a = 1000 (as at the copy), next create from a fresh block
+S2: primary's stage put back with no delete step: new history; the unreseeded standby is refused
+S3: standby's stage started as primary: new history, a = 1001 (as at the copy)
+S4: standby's stage started as a standby: refused (exit 1, "no history file ... reseed"); the primary still serves a = 1002
+rc=0
+S1: standalone stage put back: new history, a = 1000 (as at the copy), next create from a fresh block
+S2: primary's stage put back with no delete step: new history; the unreseeded standby is refused
+S3: standby's stage started as primary: new history, a = 1001 (as at the copy)
+S4: standby's stage started as a standby: refused (exit 1, "no history file ... reseed"); the primary still serves a = 1002
+rc=0
+S1: standalone stage put back: new history, a = 1000 (as at the copy), next create from a fresh block
+S2: primary's stage put back with no delete step: new history; the unreseeded standby is refused
+S3: standby's stage started as primary: new history, a = 1001 (as at the copy)
+S4: standby's stage started as a standby: refused (exit 1, "no history file ... reseed"); the primary still serves a = 1002
+rc=0
