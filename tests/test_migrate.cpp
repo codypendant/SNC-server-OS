@@ -36,7 +36,6 @@
 #include <stdlib.h>
 #include <fcntl.h>
 #include <sched.h>
-#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -390,10 +389,8 @@ int node_main(const std::string& dir, u32 k, bool restart) {
 pid_t spawn(const std::vector<std::string>& args, const std::string& log) {
   std::fflush(stdout);
   std::fflush(stderr);
-  const pid_t pid = ::fork();
-  CHECK(pid >= 0);
+  const pid_t pid = fork_child();
   if (pid == 0) {
-    ::prctl(PR_SET_PDEATHSIG, SIGKILL);
     const int fd = ::open(log.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd >= 0) {
       ::dup2(fd, 1);

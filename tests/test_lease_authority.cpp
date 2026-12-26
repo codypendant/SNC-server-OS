@@ -5,7 +5,6 @@
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <signal.h>
-#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -433,8 +432,7 @@ void promotion_in_block() {
   int ready[2], go[2];
   CHECK(::pipe(ready) == 0 && ::pipe(go) == 0);
   std::fflush(stdout);
-  const pid_t child = ::fork();
-  CHECK(child >= 0);
+  const pid_t child = fork_child();
   if (child == 0) {
     Engine::Config c = config(pd, true);
     c.replica_host = "127.0.0.1";
@@ -753,10 +751,8 @@ Primary start_primary(const std::string& pd, bool init, u64 id, u16 port, u16 se
   std::fflush(stdout);
   int fds[2];
   CHECK(::pipe(fds) == 0);
-  const pid_t child = ::fork();
-  CHECK(child >= 0);
+  const pid_t child = fork_child();
   if (child == 0) {
-    ::prctl(PR_SET_PDEATHSIG, SIGKILL);
     ::close(fds[0]);
     g_id = id;
     Engine::Config c = config(pd, init);
@@ -1317,10 +1313,8 @@ int start_on_b(const std::string& d, u64 from, const std::set<ObjectID>& acked) 
 // A standby start of d that dies at `point`, or aborts; returns the status.
 int standby_start_dies(const std::string& d, u8 point, u64 named = kOtherId) {
   std::fflush(stdout);
-  const pid_t child = ::fork();
-  CHECK(child >= 0);
+  const pid_t child = fork_child();
   if (child == 0) {
-    ::prctl(PR_SET_PDEATHSIG, SIGKILL);
     Engine::Config c = standby_of(d, true, free_ports(20000, 30000, kShards), named);
     c.debug_role_crash = point;
     Engine s(c);
@@ -1467,10 +1461,8 @@ void role_loss() {
     s.start();
     CHECK(!verified(p));
     std::fflush(stdout);
-    const pid_t child = ::fork();
-    CHECK(child >= 0);
+    const pid_t child = fork_child();
     if (child == 0) {
-      ::prctl(PR_SET_PDEATHSIG, SIGKILL);
       g_id = kOtherId;
       Engine::Config c = config(sb, false);
       c.lease_authority = kOtherId;

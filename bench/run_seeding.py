@@ -71,7 +71,7 @@ def run(mode, port, seconds):
                                               capture_output=True, text=True, check=True).stdout.strip()]
     prim = subprocess.Popen(
         [f"{BUILD}/snc_server", "--cpus", "0,1", "--port", str(pport), "--objects", "1000000",
-         "--data-dir", f"{WORK}/p", "--replica-of", f"127.0.0.1:{sport}", "--async-replica",
+         "--data-dir", f"{WORK}/p", "--replica-of", f"127.0.0.1:{sport}", "--async-replica", "--accept-acked-write-loss",
          "--seed-port", str(seedport), "--checkpoint-s", "4", "--replica-retain-mib", "64",
          "--report-ms", "100", "--leases", f"127.0.0.1:{lport}"] + la + (["--catchup-mib-s", limit] if limit else []),
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

@@ -100,8 +100,8 @@ def main():
         # S6: a standby takes --space-uuid; --rejoin on an empty directory joins the primary of that space.
         shutil.rmtree(f"{work}/s")
         p = subprocess.Popen([se.SERVER, "--shards", "1", "--objects", "1000", "--port", str(s_cli),
-                              "--data-dir", f"{work}/p", "--admin-port", str(p_adm), "--replica-of",
-                              f"127.0.0.1:{j_repl}", "--seed-port", str(s_repl)] + la,
+                              "--data-dir", f"{work}/p", "--admin-port", str(p_adm), "--accept-acked-write-loss",
+                              "--replica-of", f"127.0.0.1:{j_repl}", "--seed-port", str(s_repl)] + la,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         procs.append(p)
         mine = re.search(r"^space uuid (\w+)", wait_line(p, r"^space uuid "))[1]

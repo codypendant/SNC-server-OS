@@ -94,6 +94,11 @@ writable `/tmp` and `/dev/shm`, 4 vCPUs and Python 3. If a hosted runner stops m
 example io_uring blocked by the runner's seccomp policy), move the affected job to a self-hosted
 Linux runner with the same packages; do not mark the tests skipped.
 
+Core dumps are off in the test jobs (`kernel.core_pattern=core`, and the runner's soft core
+limit is 0). Many tests let children abort on purpose; with the runner's default
+systemd-coredump handler each abort cost about a second (test_afr_r33 76 s, 11 s without it;
+diagnostic runs on branch `claude/diag-coredump-1798258726`).
+
 ## Not yet in CI (follow-up slices, not authorized here)
 
 - ASan/UBSan and TSAN builds (README section "Sanitizer builds"; the audit's M1-0 bullet). None is

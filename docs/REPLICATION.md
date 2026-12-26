@@ -310,8 +310,20 @@ are held, and `net::Client` fails over as for `E_STANDBY`
 - **Clock contract** (AFR-G-46): clocks may run at most 5% fast or slow
   and must keep counting through suspend. A VM pause that hides time,
   or drift beyond 5%, is outside it.
-- **Not covered:** async pairs, pairs without witnesses, and an
-  unguarded admin `PROMOTE` (AFR-R-10, R-11, R-13).
+- **Refused at start (PL-6):** `--async-replica` with `--witness` (the
+  witnesses would promote a standby that lacks acknowledged writes,
+  AFR-R-10), and `--replica-of` without `--witness` (async, or sync
+  running alone after `--replica-timeout-ms` other than 0, AFR-R-11) unless
+  `--accept-acked-write-loss` accepts that a failover can lose
+  acknowledged writes. Only `snc_server` checks this: Engine API callers
+  set `replica_sync` and `replica_degrade_gated` themselves.
+- **Not covered:** an unguarded admin `PROMOTE` (AFR-R-13). And witnesses
+  that recorded READY for a pair in an earlier run with `--witness` still
+  promote its standby after the pair restarts without `--witness` (with
+  `--accept-acked-write-loss`); what the primary acknowledged while its
+  standby was behind is lost (FACT-RUN, async and sync, #671). Before
+  such a restart, restart those witnesses without the pair's `--primary`
+  and `--standby` (same state file): they then promote nothing (FACT-RUN).
 
 **Upgrading a pair is a cutover, not a rolling restart.** The wire is
 SNCREPL5; it and SNCREPL4 refuse each other, and a refused handshake does

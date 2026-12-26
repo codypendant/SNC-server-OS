@@ -25,7 +25,9 @@ what makes the lossy promotion possible).
       serves S (an older build's standby, promoted) makes the driver abort.
   F8/F9 completed move; B restarted, B failed over (sync), A restarted.
   F10 aborts at PREPARED, SEALED, STAGED.   F11 nine moves over 3 groups.
-  F13 (f13:NAME) the same with witness promotion.   F15 promotion with the
+  F13 retired by PL-6: no async primary runs with witnesses, so they never
+      record READY for one (an earlier run's READY aside, docs/REPLICATION.md),
+      and its premise needs a promoted standby lacking acked records.   F15 promotion with the
       control plane down.   F17 (f17:NAME) the standby's directory
       restarted without --standby (fails while the control plane is down).
   F18 a primary's own directory restarted with the control plane down: refused (no lease block), then serves once it is back.
@@ -350,6 +352,8 @@ class Cluster:
             args += ["--witness", self.control]
         if self.lease_authority and (bin_dir or self.bin) == BUILD:
             args += ["--lease-authority", self.lease_authority]
+        if self.how != "ha" and (bin_dir or self.bin) == BUILD:
+            args += ["--accept-acked-write-loss"]
         args += list(extra)
         self.server[k] = subprocess.Popen(args, stdout=open(f"{self.work}/n{k}.log", "a"), stderr=subprocess.STDOUT)
         self.procs.append(self.server[k])
@@ -1703,16 +1707,15 @@ def size_measure():
 
 # Every scenario of the fixed code that needs no older build (ctest runs
 # these); compat and f7b need --old.
-ALL = ["f1", "f2", "f3", "f4", "f5", "f5b", "f6", "f7", "f8_f9", "f10", "copying_small", "f11", "f13:f3", "f13:f6", "f15",
+ALL = ["f1", "f2", "f3", "f4", "f5", "f5b", "f6", "f7", "f8_f9", "f10", "copying_small", "f11", "f15",
        "f17:f1", "f17:f5", "f17:f6", "f18", "role", "backfill", "stuck", "prepared", "f10_reseal", "f7_prepared",
        "legacy_primary", "legacy_standby", "legacy_stale", "f19", "f19r", "admin_pool", "size", "init_fail"]
 
 
 def main():
     """Names: a scenario (f1, f2, ...), or MODE:NAME to run one with the
-    standby taking over another way: f13:NAME through the witnesses (HA),
-    f17:NAME by restarting its directory without --standby. `size` runs
-    the placement measurement."""
+    standby taking over another way: f17:NAME by restarting its directory
+    without --standby. `size` runs the placement measurement."""
     names = sys.argv[2:] or (["f1", "f2", "f4", "f5", "f5b"] if CHAR else ALL)
     results = {}
     for name in names:
@@ -1726,11 +1729,10 @@ def main():
                 size_measure()
             continue
         mode, _, base = name.rpartition(":")
+        assert mode in ("", "f17"), f"{name}: unknown mode (F13 is retired, PL-6)"
         fn = globals()[f"scenario_{base}"]
         opts = globals().get(f"scenario_{base}_cluster", dict)()
-        if mode == "f13":
-            opts["ha"] = True
-        elif mode == "f17":
+        if mode == "f17":
             opts["how"] = "offline"
         work = tempfile.mkdtemp(prefix=f"snc-fc-{base}-")
         c = None

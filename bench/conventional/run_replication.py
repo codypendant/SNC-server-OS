@@ -67,7 +67,7 @@ def snc_run(a, mode, port):
         leases = ["--leases", f"127.0.0.1:{port + 300}", "--lease-authority", authority]
         sargv += ["--replica-of", f"127.0.0.1:{port + 200}", "--replica-timeout-ms", "0"] + leases
         if mode == "async":
-            sargv.append("--async-replica")
+            sargv += ["--async-replica", "--accept-acked-write-loss"]
     srv = subprocess.Popen(sargv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     procs.insert(0, srv)
     if mode != "none":

@@ -80,6 +80,8 @@ def grow(work, source, whost="127.0.0.1", stop_witness=False, rejoin=False, bind
         w = start(first_start(witness))
         ident = authority_id(BUILD, at)
         node = [f"{BUILD}/snc_server", "--shards", "2", "--objects", "10000", "--lease-authority", ident]
+        if source == "--leases":
+            node += ["--accept-acked-write-loss"]
         prim = node + ["--port", p_cli, "--admin-port", p_adm, "--data-dir", f"{work}/p"]
         a = start(prim + ["--leases", at])
         assert af.wait_port(p_cli), a.text()

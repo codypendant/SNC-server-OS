@@ -35,7 +35,7 @@ PROFILES = {
 }
 
 # Flags that take no value.
-SWITCHES = {"--async-replica", "--debug-admin", "--spin", "--no-mint-local"}
+SWITCHES = {"--async-replica", "--accept-acked-write-loss", "--debug-admin", "--spin", "--no-mint-local"}
 
 # The baseline's fixed settings (section 1): absent means the binary's
 # default, given here as the value it stands for.
@@ -77,7 +77,7 @@ STRUCTURAL = {
     "--shards", "--cpus", "--host", "--port", "--objects", "--data-dir", "--control", "--node-id", "--admin-port",
     "--report-ms", "--space-uuid", "--seed-port", "--seed-from", "--rejoin", "--standby-host", "--cluster",
     "--group", "--member", "--standby", "--replica-of", "--witness", "--async-replica", "--replica-retain-mib",
-    "--audit-dir", "--lease-authority",
+    "--audit-dir", "--lease-authority", "--accept-acked-write-loss",
 }
 
 WITNESS_STRUCTURAL = {"--port", "--state", "--id", "--peers", "--failover-ms", "--poll-ms", "--group", "--primary",

@@ -216,7 +216,7 @@ def two_lone_authorities(work, procs):
         procs.append(p)
         return p
     pr = member("p", ["--port", p_cli, "--admin-port", p_adm, "--replica-of", f"127.0.0.1:{repl}",
-                      "--async-replica", "--leases", f"127.0.0.1:{wa}", "--lease-authority", ida])
+                      "--async-replica", "--accept-acked-write-loss", "--leases", f"127.0.0.1:{wa}", "--lease-authority", ida])
     assert af.wait_port(p_cli), pr.text()
     acked = {create_id(p_cli) for _ in range(8)}
     uuid = re.search(r"uuid=(\w+)", af.ask(p_adm, "HEALTH") or "").group(1)  # standbys join its space (N1)
@@ -238,7 +238,7 @@ def two_lone_authorities(work, procs):
 
     def primary():
         return member("p", ["--port", p_cli, "--admin-port", p_adm, "--replica-of", f"127.0.0.1:{repl}",
-                            "--async-replica", "--leases", f"127.0.0.1:{wa}", "--lease-authority", ida])
+                            "--async-replica", "--accept-acked-write-loss", "--leases", f"127.0.0.1:{wa}", "--lease-authority", ida])
     unverified = "promote: this standby never verified its lease authority with a primary"
     # Never met a primary, naming B or A: not promoted; its directory does not start as a primary.
     for named, leases in ((idb, wb), (ida, wa)):

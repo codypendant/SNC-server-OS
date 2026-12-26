@@ -30,7 +30,6 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -1795,11 +1794,9 @@ void t38_seed_order() {
   int ready[2];
   CHECK(::pipe(ready) == 0);
   std::fflush(stdout);
-  const pid_t primary = ::fork();
-  CHECK(primary >= 0);
+  const pid_t primary = fork_child();
   if (primary == 0) {
     ::close(ready[0]);
-    ::prctl(PR_SET_PDEATHSIG, SIGKILL);
     Engine::Config c = config(pd, false);
     c.replica_host = "127.0.0.1";
     c.replica_port = base;
