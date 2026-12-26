@@ -94,19 +94,25 @@ def grow(work, source, whost="127.0.0.1", stop_witness=False, rejoin=False, bind
         a.stop()
         w.stop()
 
-        # The growth: the standby is named (started last, N1; see test_async_failover).
+        # The growth: the standby is named.
         w = start(witness + ["--primary", f"pa@127.0.0.1:{p_adm}", "--standby", f"sb@127.0.0.1:{s_adm}",
                              "--failover-ms", "500", "--poll-ms", "50"])
         assert authority_id(BUILD, at) == ident
-        # Its standby does not exist yet: under witnesses the primary serves
-        # only on the operator's override (AFR-R-56 S3, BP-4).
-        a = start(prim + [source, at, "--replica-of", f"sb@127.0.0.1:{repl}", "--replica-timeout-ms", "500"] +
-                  (["--resume-single-copy", "0"] if source == "--witness" else []))
-        assert af.wait_port(p_adm), a.text()
+        # Under witnesses the standby first: a restarted primary serves only
+        # after its standby answers (AFR-R-56 S3, BP-4).
         back = ["--replica-of", f"pa@127.0.0.1:{a_sb}", "--seed-port", s_seed] if rejoin else []
-        b = start(node + ["--port", s_cli, "--admin-port", s_adm, "--data-dir", f"{work}/s", "--standby", repl,
-                          "--space-uuid", uuid, source, at] + back)
-        assert af.wait_port(s_adm), b.text()
+
+        def standby():
+            b = start(node + ["--port", s_cli, "--admin-port", s_adm, "--data-dir", f"{work}/s", "--standby", repl,
+                              "--space-uuid", uuid, source, at] + back)
+            assert af.wait_port(s_adm), b.text()
+            return b
+        if source == "--witness":
+            b = standby()
+        a = start(prim + [source, at, "--replica-of", f"sb@127.0.0.1:{repl}", "--replica-timeout-ms", "500"])
+        assert af.wait_port(p_adm), a.text()
+        if source != "--witness":
+            b = standby()
         synced = a.wait_for(r"standby back in sync", 30) is not None if source == "--witness" else None
         fc.wait(lambda: linked(p_adm), "standby linked")
         ev = {"uuid": uuid, "synced": synced, "linked": True, "ready_seen": False}

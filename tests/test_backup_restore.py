@@ -222,10 +222,10 @@ def ha(failover):
         stop(p.nodes[1])
         stop(p.nodes[0])
         backup(f"{p.work}/n0", f"{p.work}/stage")
-        p.nodes[0] = th.Proc([f"{BUILD}/snc_server"] + first_args(p))
-        assert th.wait_port(p.adm[0], proc=p.nodes[0]), p.nodes[0].text()
         p.nodes[1] = th.Proc([f"{BUILD}/snc_server", "--standby", str(p.b + 20)] + p.args[1])
         assert th.wait_port(p.adm[1], proc=p.nodes[1]), p.nodes[1].text()
+        p.nodes[0] = th.Proc([f"{BUILD}/snc_server"] + first_args(p))
+        assert th.wait_port(p.adm[0], proc=p.nodes[0]), p.nodes[0].text()
         assert p.wait_ready(30), p.state()
         if failover:
             p.nodes[0].stop()
@@ -239,14 +239,21 @@ def ha(failover):
         before = p.state()
         restore(f"{p.work}/stage", f"{p.work}/n0")
         shutil.rmtree(f"{p.work}/n1")
-        p.nodes[0] = th.Proc([f"{BUILD}/snc_server"] + first_args(p))
+        # Its standby is gone until reseeded: the record names n0 primary,
+        # so the operator's override serves the one copy (AFR-R-56).
+        resume = [] if failover else ["--resume-single-copy", str(before[1])]
+        p.nodes[0] = th.Proc([f"{BUILD}/snc_server"] + first_args(p) + resume)
         up = th.wait_port(p.adm[0], timeout=20, proc=p.nodes[0])
         time.sleep(2)
         h = th.fields(th.ask(p.adm[0], "HEALTH", 2)[0]) if up else {}
         if failover:
-            assert before[1:3] == (1, 1) and h.get("role") == "f" and "was replaced" in p.nodes[0].text(), (before, h)
+            # The record names n1 primary at a newer term: n0 refuses before
+            # it serves (AFR-R-56 S3).
+            rc = p.nodes[0].p.wait(timeout=30)
+            assert before[1:3] == (1, 1) and rc == 6 and "name the other node primary" in p.nodes[0].text(), \
+                (before, rc, p.nodes[0].text())
             assert p.state()[1:3] == (1, 1)
-            print("H2: a failover since the copy: restored n0 fenced (role f), witnesses unchanged")
+            print("H2: a failover since the copy: restored n0 refused (exit 6), witnesses unchanged")
             return
         assert up and h.get("role") == "p" and bal(p.cli[0], a) == 1000, (up, h)
         assert "new history" in p.nodes[0].text()

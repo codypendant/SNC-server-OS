@@ -232,16 +232,16 @@ def q10(step):
                     "both primaries checkpointed after the stop", 30)
             res["checkpoints_after_stop"] = {k: checkpoints_after(c, k, 0) - n_ck[k] for k in (src, dst)}
             # Every node down (standbys first, so the witnesses have no one
-            # to promote), then each primary restarts from its directory and
-            # then its standby.
+            # to promote), then each standby, then each primary from its
+            # directory: it serves only once its standby answers (AFR-R-56).
             for k in (c.peer(src), c.peer(dst), src, dst):
                 c.kill(k)
+            for k in (src, dst):
+                c.start(c.peer(k), standby_of=k)
             for k in (src, dst):
                 c.start(k)
             for k in (src, dst):
                 fc.wait(lambda: c.role(k) in ("p", "n"), f"node {k} restarted as primary", 60)
-            for k in (src, dst):
-                c.start(c.peer(k), standby_of=k)
             after = {k: c.info(k, slot) for k in (src, dst)}
             keys = ("phase", "move", "epoch", "serving", "map_group", "map_epoch")
             res["before"] = {k: {x: before[k][x] for x in keys} for k in before}

@@ -286,6 +286,7 @@ def y688():
         # Node 1 still down: the fresh group knows nothing of its copy, so
         # node 0 does not serve (Duet #696 F-1).
         assert "did not answer" in exits(pr, 11)
+        assert "no record naming this node primary" in exits(pr, 2, ["--resume-single-copy", "0"])
         pr.nodes[1] = th.Proc([f"{th.BUILD}/snc_server", "--standby", str(pr.b + 20)] + pr.args[1])
         assert th.wait_port(pr.adm[1], 60, pr.nodes[1]), pr.nodes[1].text()
         pr.nodes[0] = start0(pr)
@@ -315,8 +316,8 @@ def y688():
         assert got == want, (got, want)
         pr.nodes[0] = start0(pr)
         assert pr.nodes[0].wait_for(r"rejoin: .*standby", 60), pr.nodes[0].text()
-        print("y688: re-added under fresh group 7: no service with node 1 down (11); then READY, failover, old "
-              "primary rejoins as standby")
+        print("y688: re-added under fresh group 7: no service with node 1 down (11, override 2); then READY, failover, "
+              "old primary rejoins as standby")
     finally:
         pr.stop()
 

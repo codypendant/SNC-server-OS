@@ -1368,12 +1368,11 @@ int main(int argc, char** argv) {
         return 6;
       }
       // An unlearned record (a fresh group) is NOT READY already: probe,
-      // record nothing. The override then names this directory's term.
+      // record nothing. No record names this node primary, so no override.
       y1 = true;
-      if (rec->uuid == "-" && resume_term != ~0ull && resume_term != own->term) {
-        std::fprintf(stderr, "--resume-single-copy %llu: the witnesses have no record of this group, and this "
-                             "directory is at term %llu; refused\n",
-                     (unsigned long long)resume_term, (unsigned long long)own->term);
+      if (rec->uuid == "-" && resume_term != ~0ull) {
+        std::fprintf(stderr, "--resume-single-copy: the witnesses have no record naming this node primary; "
+                             "refused\n");
         return 2;
       }
       if (rec->uuid != "-") {
