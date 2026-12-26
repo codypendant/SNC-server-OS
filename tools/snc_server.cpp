@@ -10,7 +10,8 @@
 //                   [--standby PORT [--standby-host H] [--space-uuid HEX]
 //                    [--seed-from HOST:PORT]] [--seed-port P] [--report-ms N]
 //                   [--checkpoint-s N] [--replica-retain-mib N] [--catchup-mib-s N]
-//                   [--admin-port P [--debug-admin] [--no-keep]] [--witness HOST:PORT] [--standby-reads LEASE_MS]
+//                   [--admin-port P [--debug-admin] [--no-keep]] [--witness HOST:PORT] [--admin-endpoint HOST:PORT]
+//                   [--standby-reads LEASE_MS]
 //                   [--adopt-role primary|standby]
 //                   [--io-fence-adopt] [--sb-placement unchecked]
 //                   [--move-units on|off] [--move-unit-us N] [--move-unit-bytes N]
@@ -91,7 +92,7 @@
 // diagnostics; it is the witness's liveness signal and proves nothing
 // about replication or promotion eligibility. STATUS asks every shard for
 // its replication state and may be slow. --debug-admin also accepts DEBUG
-// STALL <shard> <ms>, DEBUG REPL-PAUSE 1|0, DEBUG CATCHUP-STALL 1|0, DEBUG DROP-ANSWERS 1|0, DEBUG CKPT-HOLD commit|sync 1|0
+// STALL <shard> <ms>, DEBUG REPL-PAUSE 1|0, DEBUG CATCHUP-STALL 1|0, DEBUG PROMOTE-HOLD 1|0, DEBUG DROP-ANSWERS 1|0, DEBUG CKPT-HOLD commit|sync 1|0
 // and DEBUG MOVE-STOP <phase> <unit>
 // The admin port keeps a connection that asks with "KEEP 1" (K0,
 // docs/CONTROL_CONNECTIONS_DESIGN.md 4.1, 4.3; only the test probe asks
@@ -119,7 +120,14 @@
 // standby, listening on STANDBY_PORT and seeded from PEER_HOST:SEED. So a
 // supervisor can restart a failed primary with its usual command line. On an
 // empty directory it needs --space-uuid and starts only as that standby
-// (with --control the space is the map's).
+// (with --control the space is the map's). Under witnesses their record
+// decides instead (rule RJ): no majority, exit 5; it names the other node,
+// which is not primary, exit 6; it names this node at a term this directory
+// never reached, exit 7 (start --standby, then PROMOTE FORCE).
+// Under witnesses PROMOTE is PROMOTE <term> <uuid> (from a witness, only on a
+// standby proven in this process) or PROMOTE FORCE <term> (an operator); the
+// promotion runs only if the witnesses name this node, by --admin-endpoint
+// (default: --host and --admin-port, as the witnesses dial it), at that term.
 // --space-uuid names the space a standby or a --rejoin joins: a new
 // primary's space UUID is generated, or the --control map's (N1,
 // docs/AFR_SPACE_LINEAGE.md); start the primary first, then its standby with
@@ -375,6 +383,57 @@ bool parse_uuid(const char* s, Uuid& u) {
   return true;
 }
 
+std::string hex_of(const Uuid& u) {
+  std::string h;
+  for (u8 b : u) {
+    char x[3];
+    std::snprintf(x, sizeof(x), "%02x", b);
+    h += x;
+  }
+  return h;
+}
+
+// The witnesses' ha/<group> record, read linearizably, with this node's slot
+// by the admin endpoint they dial it at (SLOT, docs/AFR_RESTART_YIELD_BUILD_PLAN.md
+// 4.1). A majority must answer and agree on the slot.
+struct HaRecord {
+  u64 version = 0, term = 0;
+  std::string uuid;  // "-": not learned yet
+  unsigned primary = 0, slot = 0;
+  bool degraded = false;
+};
+std::optional<HaRecord> read_record(const std::vector<std::pair<std::string, unsigned>>& ws, const std::string& req,
+                                    std::string& why) {
+  std::optional<HaRecord> best;
+  std::size_t n = 0;
+  for (const auto& [h, p] : ws) {
+    std::string r;
+    if (!ha::ask(h, p, req, r, 4000)) continue;
+    if (r == "NO ambiguous identity") {
+      why = "ambiguous identity: witness " + h + ":" + std::to_string(p) +
+            " dials neither or both of its nodes at this node's admin endpoint (--admin-endpoint)";
+      return std::nullopt;
+    }
+    HaRecord x;
+    std::string tag;
+    int d = 0;
+    std::istringstream in(r);
+    if (!(in >> tag >> x.version >> x.uuid >> x.term >> x.primary >> d >> x.slot) || tag != "SLOT") continue;
+    x.degraded = d != 0;
+    if (best && best->slot != x.slot) {
+      why = "the witnesses disagree on this node's slot";
+      return std::nullopt;
+    }
+    ++n;
+    if (!best || x.version > best->version) best = x;
+  }
+  if (n < ws.size() / 2 + 1) {
+    why = "no witness majority answered";
+    return std::nullopt;
+  }
+  return best;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -398,6 +457,7 @@ int main(int argc, char** argv) {
   bool accept_loss = false;
   std::string audit_dir_path;  // --audit-dir: where AUDIT NAME writes
   std::vector<std::pair<std::string, unsigned>> witnesses;
+  std::string admin_endpoint;  // how the witnesses dial this node's admin port (SLOT)
   control::Members lease_members;  // --leases, else the witnesses
   double checkpoint_s = 0;  // checkpoint every this many seconds (0 = never)
   // Rejoin (see the header): the other node's admin and seed ports, and the
@@ -518,6 +578,7 @@ int main(int argc, char** argv) {
     else if (k == "--report-ms") report_ms = std::atoi(val());
     else if (k == "--standby-reads") cfg.standby_read_lease_ms = static_cast<u32>(std::atoi(val()));
     else if (k == "--admin-port") admin_port = static_cast<unsigned>(std::atoi(val()));
+    else if (k == "--admin-endpoint") admin_endpoint = val();
     else if (k == "--debug-admin") debug_admin = true;
     else if (k == "--no-keep") admin_keep = false;
     else if (k == "--move-units") {
@@ -1084,6 +1145,8 @@ int main(int argc, char** argv) {
               standby_host_given ? (", standby replication on " + cfg.standby_host).c_str() : "");
   std::fflush(stdout);
 
+  if (admin_endpoint.empty()) admin_endpoint = ncfg.host + ":" + std::to_string(admin_port);
+
   // Rejoin: a node starting as primary first asks the other node. If that
   // one serves as primary of the same space, the witnesses promoted it
   // while this node was away: this node's data has fallen behind or
@@ -1093,6 +1156,7 @@ int main(int argc, char** argv) {
   // peer and refuses if it is primary, before the directory is touched.)
   if (rejoin_port != 0 && !cfg.standby && cfg.adopt_role != Engine::Config::AdoptRole::PRIMARY) {
     // N1: the space to compare is this directory's own, or --space-uuid (with --control, the map's).
+    u64 own_term = 0;
     if (!cfg.init_uuid_from_map) {
       std::optional<Superblock> own;
       try {
@@ -1109,9 +1173,38 @@ int main(int argc, char** argv) {
           return 2;
         }
         cfg.init_uuid = mine;
+        own_term = own->term;
       } else if (cfg.init_uuid == Uuid{}) {
         std::fprintf(stderr, "--rejoin on a data directory with no space needs --space-uuid (the space to rejoin)\n");
         return 2;
+      }
+    }
+    // Rule RJ (docs/AFR_RESTART_YIELD_BUILD_PLAN.md 4): under witnesses the
+    // record decides, never the peer's silence.
+    bool names_peer = false;
+    if (!witnesses.empty()) {
+      std::string why;
+      std::optional<HaRecord> rec;
+      const std::string req = "SLOT " + hex_of(cfg.init_uuid) + " " + admin_endpoint +
+                              (cfg.cluster.empty() ? "" : " " + std::to_string(cfg.group_id));
+      for (int i = 0; i < 5 && !rec; ++i) {
+        if (i) ::usleep(200000);
+        rec = read_record(witnesses, req, why);
+      }
+      if (!rec) {
+        std::fprintf(stderr, "rejoin: %s; not starting\n", why.c_str());
+        return 5;
+      }
+      if (rec->uuid != "-") {
+        names_peer = rec->primary != rec->slot;
+        if (!names_peer && rec->term != own_term) {
+          std::fprintf(stderr,
+                       "rejoin: the witnesses name this node primary at term %llu, this directory is at term %llu: "
+                       "a decided promotion with no proof in this process; not starting. Start it with --standby, "
+                       "then PROMOTE FORCE %llu on its admin port (possible loss of acknowledged writes)\n",
+                       (unsigned long long)rec->term, (unsigned long long)own_term, (unsigned long long)rec->term);
+          return 7;
+        }
       }
     }
     std::string reply;
@@ -1152,6 +1245,10 @@ int main(int argc, char** argv) {
       cfg.seed_from = peer_seed;
       cfg.seed_from_name = peer_seed_name;
       std::printf("rejoin: starting as its standby, seeded from %s\n", peer_seed.c_str());
+    } else if (names_peer) {
+      std::fprintf(stderr, "rejoin: the witnesses name the other node primary, and it is %s; not starting\n",
+                   asked ? (role.empty() ? "unknown" : role == "s" ? "a standby" : "not primary") : "unreachable");
+      return 6;
     } else {
       std::printf("rejoin: the other node is %s; starting as primary\n",
                   asked ? (role.empty() ? "unknown" : role == "s" ? "a standby" : "not primary")
@@ -1391,6 +1488,11 @@ int main(int argc, char** argv) {
   // placement until it serves): MOVE ROLE answers m, so a move's commit
   // gate waits (docs/MIGRATION_FAIL_CLOSED.md 5b).
   std::atomic<bool> promoting{false};
+  // Under witnesses a promotion runs only for an accepted PROMOTE request:
+  // its term (0: none) and whether it was FORCE.
+  std::atomic<u64> promote_req{0};
+  std::atomic<bool> promote_force{false};
+  std::atomic<bool> promote_hold{false};  // DEBUG PROMOTE-HOLD (tests)
   std::atomic<u64> term{eng.term()};
   // The mint lease block held (0-0 without blocks), for STATUS.
   std::atomic<u64> lease_lo{eng.lease_block().first}, lease_hi{eng.lease_block().second};
@@ -1672,6 +1774,13 @@ int main(int argc, char** argv) {
         reply = "OK";
         return true;
       }
+      // DEBUG PROMOTE-HOLD 1|0 (tests): witnesses' PROMOTE requests are
+      // refused, so a decided promotion stays unexecuted.
+      if (debug_admin && (line == "DEBUG PROMOTE-HOLD 1" || line == "DEBUG PROMOTE-HOLD 0")) {
+        promote_hold.store(line.back() == '1');
+        reply = "OK";
+        return true;
+      }
       // DEBUG CATCHUP-STALL 1|0 (tests): every catch-up-from-disk reader
       // stalls in its WAL read until released.
       if (debug_admin && (line == "DEBUG CATCHUP-STALL 1" || line == "DEBUG CATCHUP-STALL 0")) {
@@ -1798,8 +1907,36 @@ int main(int argc, char** argv) {
         return b;
       }
       if (line == "AUDIT" || line.rfind("AUDIT ", 0) == 0) return audit(eng, line.size() > 6 ? line.substr(6) : "", audit_dir);
-      if (line == "PROMOTE") {
+      if (line == "PROMOTE" || line.rfind("PROMOTE ", 0) == 0) {
         if (!is_standby.load()) return "NO not a standby";
+        if (witnesses.empty()) {
+          if (line != "PROMOTE") return "NO unknown request";
+          ::kill(::getpid(), SIGUSR1);
+          return "OK";
+        }
+        // PROMOTE <term> <uuid> (a witness) or PROMOTE FORCE <term> (an
+        // operator): docs/AFR_RESTART_YIELD_BUILD_PLAN.md S2, 4.1.
+        std::istringstream in(line.substr(7));
+        std::string a, b, extra;
+        in >> a >> b >> extra;
+        const bool force = a == "FORCE";
+        const std::string& t_s = force ? b : a;
+        if (t_s.empty() || t_s.size() > 19 || t_s.find_first_not_of("0123456789") != std::string::npos ||
+            b.empty() || !extra.empty()) {
+          return "NO PROMOTE <term> <uuid>, or PROMOTE FORCE <term>";
+        }
+        const u64 t = std::stoull(t_s);
+        if (t != term.load() + 1) return "NO term " + t_s + " is not this node's term + 1";
+        if (!force && b != uuid_hex) return "NO another space";
+        if (!force && promote_hold.load()) return "NO held (DEBUG PROMOTE-HOLD)";
+        if (!force) {
+          const Engine::ReplStatus st = eng.replication_status();
+          if (st.role != 2 || st.proven != st.shards) {
+            return "NO unproven: no primary of this term proved this standby in this process";
+          }
+        }
+        promote_force.store(force);
+        promote_req.store(t);
         ::kill(::getpid(), SIGUSR1);
         return "OK";
       }
@@ -1857,6 +1994,7 @@ int main(int argc, char** argv) {
   u64 max_not_ready = 0;
   const u64 start_term = eng.term();  // promoted later: a higher term
   bool too_old_logged = false;
+  u64 refused_term = ~0ull;  // the PROMOTE term whose refusal was last logged
   // Asks the witnesses in turn; the first reply decides. A witness runs
   // Paxos among its peers before answering, so allow it time. A witness
   // that does not know the request (an older binary: no NOTREADY or
@@ -1935,6 +2073,41 @@ int main(int argc, char** argv) {
       auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::max(wake - now, clock::duration::zero())).count();
       timespec ts{static_cast<time_t>(ns / 1000000000), static_cast<long>(ns % 1000000000)};
       if ((sig = sigtimedwait(&set, nullptr, &ts)) == SIGUSR1) {
+        if (cfg.standby && !witnesses.empty()) {
+          // The guard where the promotion executes (S2): an accepted
+          // request, this term + 1, proof (unless FORCE), and the record
+          // naming this node's slot at that term.
+          const u64 t = promote_req.exchange(0);
+          const bool force = promote_force.load();
+          std::string why;
+          if (t == 0) {
+            why = "SIGUSR1 without an accepted PROMOTE request";
+          } else if (t != eng.term() + 1) {
+            why = "term " + std::to_string(t) + " is not this node's term + 1";
+          } else if (const Engine::ReplStatus st = eng.replication_status();
+                     !force && (st.role != 2 || st.proven != st.shards)) {
+            why = "unproven: no primary of this term proved this standby in this process";
+          } else {
+            const std::string req = "SLOT " + uuid_hex + " " + admin_endpoint +
+                                    (cfg.cluster.empty() ? "" : " " + std::to_string(cfg.group_id));
+            const std::optional<HaRecord> rec = read_record(witnesses, req, why);
+            if (rec && (rec->uuid != uuid_hex || rec->term != t || rec->primary != rec->slot)) {
+              why = "the witnesses do not name this node primary at term " + std::to_string(t);
+            }
+          }
+          if (!why.empty()) {
+            if (refused_term != t) {
+              refused_term = t;
+              std::printf("promote refused: %s\n", why.c_str());
+              std::fflush(stdout);
+            }
+            continue;
+          }
+          if (force) {
+            std::printf("PROMOTE FORCE: promoting to term %llu without proof; acknowledged writes may be lost\n",
+                        (unsigned long long)t);
+          }
+        }
         if (cfg.standby) {
           double s = 0;
           promoting.store(true);

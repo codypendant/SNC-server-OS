@@ -315,6 +315,9 @@ const auto t0 = std::chrono::steady_clock::now();
 
 // One request on an accepted connection.
 std::vector<unsigned> watched_groups;  // set before any request is served
+struct Pair;
+std::map<unsigned, Pair>& pair_of();  // by group, set with watched_groups
+std::string slot(std::istream& in);
 
 // --debug 1 (tests only, docs/SYNC_READINESS.md 7): DEBUG HOLD makes every
 // readiness request (SYNCED, READY) that arrives wait, before its
@@ -549,6 +552,8 @@ bool answer(const std::string& line, unsigned role, std::string& reply) {
                     : (verb == "READY" ? "READY after=" + std::to_string(after) : "SYNCED (no causal base)").c_str(),
                   reply.c_str());
       std::fflush(stdout);
+    } else if (verb == "SLOT") {
+      reply = slot(in);
     } else if (verb == "DEBUG") {
       reply = debug_verb(in);
     } else if (verb == "PLACEMENT") {
@@ -614,6 +619,42 @@ struct Pair {
   unsigned port[2];
   std::string name[2];
 };
+std::map<unsigned, Pair>& pair_of() {
+  static std::map<unsigned, Pair> m;
+  return m;
+}
+
+// SLOT uuid HOST:PORT [group] (docs/AFR_RESTART_YIELD_BUILD_PLAN.md 4.1): a
+// linear read of ha/<group> that names the asking node's slot, the one this
+// witness dials at HOST:PORT (0: --primary, 1: --standby).
+//   -> SLOT <version> <uuid|-> <term> <primary> <degraded> <slot> | NO <why>
+std::string slot(std::istream& in) {
+  std::string uuid, ep, host;
+  unsigned port = 0, g = 0;
+  if (!(in >> uuid >> ep) || !ha::parse_hostport(ep, host, port)) return "NO bad request";
+  if (!(in >> g)) {
+    g = 0;
+    for (unsigned w : watched_groups) {
+      if (chosen_state(w).uuid == uuid) g = w;
+    }
+  }
+  const auto it = pair_of().find(g);
+  if (it == pair_of().end()) return "NO group " + std::to_string(g) + " is not watched here";
+  int k = -1, n = 0;
+  for (int m = 0; m < 2; ++m) {
+    if (it->second.host[m] == host && it->second.port[m] == port) {
+      k = m;
+      ++n;
+    }
+  }
+  if (n != 1) return "NO ambiguous identity";
+  paxos::Value v;
+  if (!px.read_linear(ha_machine(g), v)) return "NO no quorum";
+  const State s = to_state(v);
+  if (!s.uuid.empty() && s.uuid != uuid) return "NO another space";
+  return "SLOT " + std::to_string(s.version) + " " + (s.uuid.empty() ? "-" : s.uuid) + " " + std::to_string(s.term) +
+         " " + std::to_string(s.primary) + " " + std::to_string(s.degraded ? 1 : 0) + " " + std::to_string(k);
+}
 void watch(unsigned group, Pair pair, int failover_ms, int poll_ms);
 // Poll liveness with HEALTH (false: STATUS only, --health-verb status).
 bool g_use_health = true;
@@ -740,7 +781,10 @@ int main(int argc, char** argv) {
       }
     }
   }
-  for (auto& [g, pr] : pairs) watched_groups.push_back(g);
+  for (auto& [g, pr] : pairs) {
+    watched_groups.push_back(g);
+    pair_of()[g] = pr;
+  }
   std::vector<paxos::Peer> peers;
   std::vector<std::string> names;
   if (peer_list.empty()) {
@@ -1006,6 +1050,7 @@ void watch(unsigned group, Pair pair, int failover_ms, int poll_ms) {
   double silent_s = 0;   // how long the old primary had been silent then
   u64 decided_term = ~0ull;  // the term of a promotion this witness's proposal made
   auto last_promote = t0 - std::chrono::seconds(1);  // when this witness last sent PROMOTE
+  u64 refused_term = ~0ull;  // the decided term whose refusal was last logged
   while (true) {
     const State st = chosen_state(group);
     const auto now = clock::now();
@@ -1071,7 +1116,13 @@ void watch(unsigned group, Pair pair, int failover_ms, int poll_ms) {
         // runs, so it no longer paces these requests as STATUS did.
         if (clock::now() - last_promote >= std::chrono::milliseconds(50)) {
           std::string reply;
-          ha::ask(host[p], aport[p], "PROMOTE", reply, 1000);
+          if (ha::ask(host[p], aport[p], "PROMOTE " + std::to_string(st.term) + " " + st.uuid, reply, 1000) &&
+              reply.rfind("NO", 0) == 0 && refused_term != st.term) {
+            refused_term = st.term;
+            std::printf("t=%.2f group %u decided promotion refused by node %u at term %llu: %s\n",
+                        secs(t0, clock::now()), group, p, st.term, reply.c_str());
+            std::fflush(stdout);
+          }
           last_promote = clock::now();
         }
         promoting = true;
@@ -1087,7 +1138,9 @@ void watch(unsigned group, Pair pair, int failover_ms, int poll_ms) {
     // every standby shard to run a task within poll_ms; HEALTH would drop
     // that requirement and so widen eligibility (a standby with a stuck
     // shard would be promoted, and Engine::promote would hang on it).
-    if (!ask_node(o, "STATUS", f) || f["role"] != "s") continue;
+    // Only a standby a primary of its term proved in sync in its current
+    // process (docs/AFR_RESTART_YIELD_BUILD_PLAN.md S1, S2).
+    if (!ask_node(o, "STATUS", f) || f["role"] != "s" || f["proven"] != "1") continue;
     const std::string suuid = f["uuid"];
     const u64 sterm = std::strtoull(f["term"].c_str(), nullptr, 10);
     const auto tp = clock::now();

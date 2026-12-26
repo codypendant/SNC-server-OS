@@ -153,7 +153,8 @@ def b5(degrade=False):
             stop.set()
             t.join()
         p = st[2]
-        assert p == (0 if degrade else 1), st
+        # The restarted standby is unproven, so it is never promoted (AFR-R-56 S2).
+        assert p == 0 and st[1] == 0, st
         roles = [th.fields(th.ask(pr.adm[k], "HEALTH")[0]).get("role") for k in (0, 1)]
         assert roles[p] == "p" and roles[1 - p] == "s", (st, roles)
         assert not both and rounds[0] > 0, (len(both), rounds[0])
