@@ -28,12 +28,17 @@ jobs:
         run: |
           cd build
           t() { s=$(date +%s.%N); "$@" >/dev/null 2>&1; rc=$?; e=$(date +%s.%N); echo "$(echo "$e - $s" | bc) s rc=$rc"; }
+          echo "ulimit -c $(ulimit -c), hard $(ulimit -Hc)"
           for round in 1 2; do
             for x in test_ckpt_stale test_io_fence test_intake test_index_crash test_afr_r33; do
-              echo "round $round $x default:   $(t ./$x)"
-              echo "round $round $x ulimit0:   $(ulimit -c 0; t ./$x)"
+              sudo sysctl -q -w kernel.core_pattern='|/usr/lib/systemd/systemd-coredump %P %u %g %s %t 9223372036854775808 %h %d'
+              n0=$(sudo journalctl -q -u 'systemd-coredump@*' --no-pager | wc -l)
+              echo "round $round $x systemd-coredump: $(t ./$x) journal lines +$(( $(sudo journalctl -q -u 'systemd-coredump@*' --no-pager | wc -l) - n0 ))"
+              sudo sysctl -q -w kernel.core_pattern=core
+              echo "round $round $x no dump:          $(ulimit -c 0; t ./$x)"
             done
           done
+          sudo sysctl -q -w kernel.core_pattern='|/usr/lib/systemd/systemd-coredump %P %u %g %s %t 9223372036854775808 %h %d'
       - name: After
         if: always()
         run: |
