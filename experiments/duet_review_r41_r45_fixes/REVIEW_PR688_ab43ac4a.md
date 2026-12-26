@@ -1,6 +1,6 @@
 # Duet review: PR 688 at `ab43ac4a` (second exit from HA)
 
-- Head rechecked. Codex: HOLD at `ff14fa55` (second exit leaves the group-1 watch), answered here; no re-review yet.
+- Head rechecked. Codex: HOLD at `ff14fa55` (second exit leaves the group-1 watch), then APPROVE at `ab43ac4a` (12:40 UTC).
 - Verdict: **APPROVE** at `ab43ac4a`.
 - Duet missed Codex's point at `ff14fa55`: the re-add text said to use a new group, but the exit text still said to
   remove only `--primary/--standby` (group 0), which leaves a `--group G` watch in place.
