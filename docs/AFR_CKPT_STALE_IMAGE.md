@@ -223,8 +223,9 @@ cody chose format 3 with a 64-bit digest (decision card, 2026-12-24 19:11 UTC).
   `Manifest::Part::digest`. `kFormatVersion` is 3 in both engines (Rust has no checkpoints, so only the number
   changes there; the cross-engine tests still read each other's superblock and WAL). Format-2 directories are
   refused, with no carry-forward, as D02-1 did for format 1.
-- `scan_part` refuses a part whose body is not `bytes` long, whose XXH3-64 is not `digest`, or whose record count is
-  not `objects`, before any record is delivered.
+- `scan_part` refuses a part whose body is not `bytes` long or whose XXH3-64 is not `digest` before any record is
+  delivered, and one whose record count is not `objects` after delivering its records; every caller then refuses
+  (recovery aborts, `lease_high_water` throws).
 - `read_manifest(dir, seq)` returns nothing when the manifest's own `seq` is not the one asked for, so all four reads
   (`engine.cpp` remap check and start, `seed.cpp`, `lease_high_water`) refuse case 11.
 - Seeding is unchanged: the standby receives the manifest with its digests and its own recovery checks every part
