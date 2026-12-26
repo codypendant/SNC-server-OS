@@ -296,6 +296,8 @@ Rev 1 put the proof only in the witness's proposal. Codex showed that this is no
     holds the primary's durable records.
   - FACT-CODE: today the standby cannot see that predicate, so the marker is one SNCREPL5 field or control frame.
     That is a wire change (SNCREPL6) with a cutover upgrade.
+  - `proven` survives the loss of the link to the primary, because the standby keeps every record it acknowledged.
+    Only a process restart or a term change clears it. Y1's probe neither clears nor sets it (Duet N-1).
   - An idle, caught-up link satisfies the predicate after the handshake verifies the standby's tail, so idle pairs
     are proven too (to be tested).
 - **Promotion request.** The witness sends `PROMOTE <term> <uuid>`, where `term` is the decided term. The node
@@ -368,7 +370,7 @@ today. If the node also restarted, it is a restarted primary, and Y1 applies.
   serving.
 - `case3.py` and `reverse.py` as regressions (exit status and diagnostic checked).
 - Mutants: drop the probe; compare `>=` instead of `>`; ignore the CRC; record NOT READY before the probe; treat an
-  unanswered shard as behind; witness ignores `proven`; node accepts `PROMOTE` without `proven`; marker sent on `in_sync` instead of the readiness predicate; promotion path skips the guard on SIGUSR1; NOT READY sent before `ha-hold` is durable; step 1 uses the plain `READ`; retry without
+  unanswered shard as behind; witness ignores `proven`; link loss or Y1's probe clears or sets `proven`; node accepts `PROMOTE` without `proven`; marker sent on `in_sync` instead of the readiness predicate; promotion path skips the guard on SIGUSR1; NOT READY sent before `ha-hold` is durable; step 1 uses the plain `READ`; retry without
   the term argument.
 
 ## 7. What this does not cover
@@ -382,6 +384,10 @@ today. If the node also restarted, it is a restarted primary, and Y1 applies.
   stop new reuse in the reference configuration, so such a prefix can only come from history before the build, from
   a degraded group, or from two faults (INF). It stays UNPROVEN, under D02-2.
 - **Two faults at once:** a lost newest flush on both nodes, or on both sides of a promotion.
+- **Mixed shards rest on the standby's own newest flush (Duet N-2).** Y1 yields when some shards are ahead and the
+  others behind or equal. That is safe only if the standby did not also lose its own newest flush on a shard where
+  the primary is ahead. If it did, that is two faults (above), and R1 does not catch it, because the standby did
+  not restart.
 - **B16 after host crashes** (not measured) **and under process kills** (no mechanism established, 2.3).
 
 ## 8. Owner decisions for cody
