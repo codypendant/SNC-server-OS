@@ -1,0 +1,11 @@
+run 1: acked n/a, standby ahead after restart: False
+run 2: acked n/a, standby ahead after restart: False
+run 3: acked n/a, standby ahead after restart: False
+run 4: acked n/a, standby ahead after restart: False
+run 5: acked n/a, standby ahead after restart: False
+run 6: acked n/a, standby ahead after restart: False
+run 7: acked n/a, standby ahead after restart: False
+run 8: acked n/a, standby ahead after restart: False
+run 9: acked n/a, standby ahead after restart: False
+run 10: acked n/a, standby ahead after restart: False
+b16: standby ahead in 0/10 kill-and-restart runs with no storage fault
