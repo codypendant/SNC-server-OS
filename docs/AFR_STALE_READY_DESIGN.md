@@ -1,6 +1,6 @@
 # Stale READY after a pair leaves its witnesses (design, PROPOSED)
 
-Status: PROPOSED, docs only. Nothing here is built or authorized. Source:
+Status: PROPOSED, docs only, rev 2. Nothing here is built or authorized. Source:
 Duet's F-1 on PR 671 (PL-6), residual listed in docs/REPLICATION.md
 "Primary lease", "Not covered".
 
@@ -64,7 +64,7 @@ neither: it is durable and outlives the run that wrote it.
 | | What | Witness protocol | Contracts | Wire | Storage |
 |---|---|---|---|---|---|
 | O0 | Operator step only (today) | none | none | none | none |
-| O1 | An accepted-loss primary records NOT READY at start | none (existing `NOTREADY`) | SYNC_READINESS: an ungated node may write its HA state | none | none |
+| O1 | An accepted-loss primary gets NOT READY chosen (or proof of no HA state) before it serves | `NOTREADY` acts on unwatched machines, resolves the group by linear reads; one new reply | SYNC_READINESS: an ungated node may write its HA state | one reply text | none |
 | O2 | READY bound to the primary's incarnation (pattern a) | new state field, compare on promote | SYNC_READINESS | HEALTH + READY carry an incarnation | witness HA state format |
 | O3 | Primary reports it is ungated in HEALTH; the witness records NOT READY (pattern b) | watch loop proposes NOT READY | SYNC_READINESS | one additive HEALTH field | none |
 | O4 | The witness refuses to promote a pair it was not started with | — | — | — | — |
@@ -72,34 +72,65 @@ neither: it is durable and outlives the run that wrote it.
 **O0.** Documented and run. Costs nothing; protects nothing the operator
 forgets. The failure is silent loss after an unrelated later crash.
 
-**O1.** A primary started with `--replica-of`, no `--witness` and
-`--accept-acked-write-loss` sends `NOTREADY uuid term [group]` to its
-`--leases` members before it serves, reusing the gated primary's request.
+**O1 (rev 2, after Codex's HOLD 8086024687).** A primary started with
+`--replica-of`, no `--witness` and `--accept-acked-write-loss` gets a chosen
+NOT READY for its space recorded, or authoritative proof that no witness
+holds HA state for it, before it serves.
+
+Rev 1 accepted "is not watched here" and the first substantive reply. Both
+are unsound (FACT-SRC): that reply is one process's watch list, decided
+before any Paxos round (snc_witness.cpp:484-500); a group omitted by the
+node is resolved from the member's local, possibly stale, chosen view
+(paxos.h `chosen`), so a member that missed the space answers for group 0
+while its peers hold READY for group 7; and a member restarted without the
+pair answers "not watched" while two peers can still promote. And after O0
+the state file keeps READY, so re-adding the watch later revives it.
+
+Witness side (one change to `NOTREADY`):
+- With a group: propose NOT READY on `ha/<group>` whether or not this
+  process watches it.
+- Without one: linearizably read every `ha/*` machine this member holds and
+  propose on the one whose chosen space is this uuid.
+- The propose keeps today's uuid and term checks; NOT READY is the safe
+  direction, so it may land on a machine nobody watches now. That is what
+  makes a later re-add of the watch safe: it starts NOT READY.
+- New reply `NO no state for this space`, given only when every read
+  succeeded and none names the space; a failed read is `NO no quorum`.
+
+Node side, before `Engine::start` (so before service and before follow-ups
+are released, src/core/engine.cpp:786-792); uuid and term come from the
+superblock:
+- Ask every `--leases` member (under `--control`, the control members:
+  snc_server refuses both, server:888-893).
+- Start if any member answers `OK v=N`: NOT READY is chosen, so no member
+  can promote from READY, now or after a re-add.
+- Start if every member answers `NO no state for this space`: a chosen HA
+  value is accepted by a majority, so it is in some member's machines, and
+  every member was asked. This is the lease-only authority's case.
+- Otherwise exit 2: silence, no quorum, "term N was replaced by M" (the
+  witnesses promoted the other node), an old witness's "not watched" or
+  "unknown request", or any other negative.
+
+Costs and limits:
 - Extra Paxos round: only on accepted-loss starts, not every witnessless
   start (sync with `--replica-timeout-ms 0` never continues alone and is
-  exempt; lone nodes have no `--replica-of`). These nodes already depend on
-  the same members for their lease blocks, so the new availability
-  dependency is small, but it is new at every such start (a restart with
-  ID room left takes no block today).
-- Failure policy (proposed): continue on `OK`, on "is not watched here"
-  (a pure lease authority), "another space" and "not learned yet" (fresh
-  state starts NOT READY). Refuse the start (exit 2) on no answer, "no
-  quorum", or "term N was replaced by M" (the witnesses promoted the other
-  node since: this one is stale).
-- Control clusters holding other groups' HA state: the witness checks uuid
-  and term against the named group's state before choosing anything
-  (snc_witness.cpp, the propose lambda), so a request can only move this
-  space's own machine, and only to NOT READY, the safe direction. Whether an
-  accepted-loss start is possible under `--control` at all is to be checked
-  in the build.
+  exempt; lone nodes have no `--replica-of`).
+- Availability: such a start needs a majority for the NOT READY, or, for a
+  lease-only authority, an answer from every member. These nodes already
+  depend on the same members for lease blocks, but a restart with ID room
+  left takes no block today, so the dependency is new at those starts.
+- Mixed versions: an old witness answers "not watched", so the start is
+  refused. Upgrade the witnesses first.
+- Control clusters: a request can move only the machine whose chosen space
+  is this uuid at this term, and only to NOT READY.
 - TLS: the witness accepts `MEMBER|OPERATOR` peers and name-checks only
   acceptor verbs (snc_witness.cpp:456); the node dials the names its
   `--leases` gives, as for lease blocks. INF: no new refusal; to be run.
-- Blind spot: witnesses that are not among the `--leases` members (a pair
-  that ran with separate `--leases` and `--witness` sets). The node cannot
-  know them. O0 stays the documented step for that case.
-- No window: NOT READY is chosen before the first acknowledgement, and it
-  is durable, so a witness restarted later reads it.
+- Blind spot: witnesses that are not `--leases` members (a pair that ran
+  with separate `--leases` and `--witness` sets). The node cannot know
+  them. O0 stays the documented step for that case, and so does its
+  re-add rule: re-add a watch only for a pair restarted with `--witness`
+  (its start records NOT READY before it can prove READY).
 
 **O2.** Closes the class for any ungated incarnation, but the witness only
 learns a new incarnation by polling, so it needs a durable record per
@@ -128,26 +159,35 @@ growth notes). Not recommended.
 
 ## 4. Recommendation
 
-O1, with O0 kept as the documented step for the blind spot. It reuses an
-existing request, writes only in the safe direction, has no window, and its
-extra round is confined to starts that already opted into loss. O3 is the
+O1 rev 2, with O0 kept as the documented step for the blind spot. It
+writes only in the safe direction, has no window, refuses every ambiguous
+answer, makes a later re-add safe, and its extra round is confined to starts
+that already opted into loss. O3 is the
 fallback if the owner prefers no new start dependency; it trades that for a
 poll-sized window and the witness-restart residual.
 
-Build size estimate (INF): O1 is one call before serving in snc_server plus
-one test case in tests/test_async_failover.py (Duet's F-1 history, expect
-not promoted), negative mutation: skip the call, the case fails.
+Tests for the build (each must fail with the start check removed):
+- F-1 history: refused, or no promotion after a solo acknowledgement and
+  the primary's death.
+- Lagging first member: the first member asked missed the space; still
+  chosen NOT READY, no promotion.
+- Group 7: a standalone pair watched as group 7, node omits the group.
+- Remove and re-add: O0, ungated start, watch re-added: no promotion.
+- One member silent, no OK: refused.
+- Positive control: a genuine lease-only authority (never watched the pair)
+  starts.
 
 ## 5. Owner decisions
 
 1. **SR-1** Close the stale-READY gap in code rather than by operator step
    alone. Recommendation: yes.
-2. **SR-2** Mechanism: O1 (NOTREADY at an accepted-loss start).
+2. **SR-2** Mechanism: O1 rev 2 (chosen NOT READY, or proof of no HA state, before an accepted-loss primary serves).
    Recommendation: yes. Alternative: O3.
-3. **SR-3** O1 failure policy: refuse the start when no `--leases` member
-   answers, or when the witnesses report a newer term. Recommendation: yes.
+3. **SR-3** O1 start rule: start only on a chosen NOT READY or on every
+   member's `no state for this space`; refuse everything else (silence, no
+   quorum, a newer term, ambiguous negatives). Recommendation: yes.
 4. **SR-4** Keep O0 in REPLICATION.md for witnesses outside the `--leases`
-   members. Recommendation: yes.
+   members, with the re-add rule. Recommendation: yes.
 5. **SR-5** Build authorization, after both reviewers. Needs cody's yes.
 
 Per cody's standing rule, Codex and Duet are asked for yes/no/defer on
