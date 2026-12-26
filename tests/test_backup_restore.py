@@ -127,9 +127,10 @@ def sync_backup():
         t = threading.Thread(target=lambda: got.append(fc.request(g.p_cli, 1, fc.OP_DEPOSIT, a,
                                                                   struct.pack("<qQ", 1, 1), timeout=60)[0]))
         t.start()
-        time.sleep(1.5)
-        assert t.is_alive() and not got, got
+        fc.wait(lambda: kv(g.p_adm, "RESOURCES").get("waiters") == "1", "the deposit waits on the primary")
+        time.sleep(1.5)  # well past the opt-in pair's 300 ms: there it would have been answered
         backup(g.sdir, f"{g.work}/stage")
+        assert t.is_alive() and not got and kv(g.p_adm, "RESOURCES").get("waiters") == "1", got
         g.S = g.start(g.s_args, g.s_adm)
         t.join(30)
         assert got == [0] and bal(g.p_cli, a) == 1001, got
