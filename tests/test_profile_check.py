@@ -407,7 +407,7 @@ def profile_a_checkpoint_configuration():
     # B and D: unchanged, no R640 values imposed.
     Guard("B").server(b_primary())
     Guard("D").server([SRV, "--shards", 4, "--data-dir", "/r/n9", "--checkpoint-s", 60, "--replica-of", "h:1",
-                       "--async-replica"])
+                       "--async-replica", "--accept-acked-write-loss"])
 
 
 def main():

@@ -171,7 +171,7 @@ def pair(pr, work, ca, peers, auth, repl, seed, primary_dir=None, prefix=""):
     pd = primary_dir or ca.issue("member", "node-a")
     sd = f"{ca.dir}/node-b" if os.path.exists(f"{ca.dir}/node-b") else ca.issue("member", "node-b")
     pr.start(prefix + "primary", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/{prefix}p",
-                                  "--replica-of", f"node-b@127.0.0.1:{repl}", "--seed-port", seed, "--leases", peers,
+                                  "--accept-acked-write-loss", "--replica-of", f"node-b@127.0.0.1:{repl}", "--seed-port", seed, "--leases", peers,
                                   "--lease-authority", auth] + tls_args(pd))
     lx.wait(lambda: seed in lx.listening(), "seed port")
     pr.start(prefix + "standby", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/{prefix}s",
@@ -369,7 +369,7 @@ def a3_dialer(work):
             fake = FakeServer(repl, d, "snc-repl/3")
             shutil.rmtree(f"{work}/p", ignore_errors=True)
             pr.start("primary", [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/p",
-                                 "--replica-of", f"node-b@127.0.0.1:{repl}", "--leases", peers,
+                                 "--accept-acked-write-loss", "--replica-of", f"node-b@127.0.0.1:{repl}", "--leases", peers,
                                  "--lease-authority", auth] + tls_args(f"{ca.dir}/node-a" if os.path.exists(
                                      f"{ca.dir}/node-a") else ca.issue("member", "node-a")))
             time.sleep(3)
@@ -665,7 +665,7 @@ def relink(work, tag, tls, first, n_silent, byte_src, timeout=30):
             ref = lambda n, h: h  # noqa: E731
         for d in ("sp", "ss"):
             shutil.rmtree(f"{work}/{d}", ignore_errors=True)
-        primary = [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/sp", "--replica-of",
+        primary = [SERVER, "--shards", 1, "--objects", 1000, "--data-dir", f"{work}/sp", "--accept-acked-write-loss", "--replica-of",
                    ref("node-b", f"127.0.0.1:{px if first else repl}"), "--seed-port", seed, "--leases", peers,
                    "--lease-authority", auth] + pa
         pr.start("primary", primary)
