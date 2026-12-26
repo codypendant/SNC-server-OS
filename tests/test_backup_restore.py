@@ -5,7 +5,8 @@ docs/handoff/BR_Owner_Decision.md), with real processes.
   R2c  static pair, the primary's stage put back over a standby that holds
        later writes (the AFR-R-55 setup): new history, the standby refused.
   R3   static pair, the standby's stage started as the primary: step 1's
-       authority check passes, new history, the balances at the copy.
+       authority check passes, new history, the balances at the copy, and
+       the next ID is above one minted on the primary after the copy.
   S4   the standby's stage started as a standby (a wrong restore): refused.
   H1   witness-HA pair, no failover since the copy: restored n0 serves,
        n1 reseeded, n0 killed, n1 promoted.
@@ -146,6 +147,7 @@ def standby_stage(wrong):
         g.stop(g.S)
         backup(g.sdir, f"{g.work}/stage")
         deposit(g.p_cli, a)
+        x = create(g.p_cli)
         if wrong:
             restore(f"{g.work}/stage", g.sdir)
             S = af.Proc([f"{BUILD}/snc_server"] + g.s_args + g.common)
@@ -163,7 +165,7 @@ def standby_stage(wrong):
         N = g.start(["--port", str(g.s_cli), "--admin-port", str(g.s_adm), "--data-dir", g.sdir], g.s_adm)
         assert bal(g.s_cli, a) == 1001 and any("new history" in l for l in N.lines), N.text()
         b = create(g.s_cli)
-        assert struct.unpack("<QQ", b)[::-1] > struct.unpack("<QQ", a)[::-1]
+        assert struct.unpack("<QQ", b) > struct.unpack("<QQ", x) > struct.unpack("<QQ", a), (b.hex(), x.hex())
         print("R3: authority matches the stage's; the standby's stage started as primary: new history, a = 1001")
     finally:
         g.close()
