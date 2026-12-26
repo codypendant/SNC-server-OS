@@ -6,7 +6,8 @@ g1   on a proven standby: SIGUSR1 without a request does not promote (T9);
      refused (T10, T11b); PROMOTE FORCE on a node the record does not name
      is refused where it executes (T10); SLOT from an endpoint the witnesses
      do not dial is refused as ambiguous (T11b);
-g6   the standby restarts just after the primary dies, before failover_ms:
+g6   the standby restarts after a witness took its STATUS (proven) and
+     before the decision (witness DEBUG PROMOTE-GATE): decided, refused,
      no promotion (T6);
 g7   a decided promotion left unexecuted (PROMOTE held), then the named
      standby restarted (unproven): no promotion, the witness logs the
@@ -20,6 +21,12 @@ g11  a new witness with an old-build node (no proof in STATUS, bare PROMOTE
      to a new node, is in g1);
 g16  failover, node 0 rejoins as standby, failover back: node 0 is
      promoted at term 2 (its slot is its endpoint, not its role);
+g17  --rejoin under a learned record: self-named at its own nonzero term
+     starts as primary; a peer claiming primary against a self-named record,
+     or at another term than a peer-named record, is refused with the
+     directory intact;
+g18  witnesses configured (A, B) and (A, C): --rejoin refused (5);
+g19  --host 0.0.0.0 with --witness and no --admin-endpoint refused (2);
 g12  after a failover, the old primary's --rejoin with the new primary down
      refuses with status 6 and never starts as primary (T12);
 g14  --rejoin with no witness answering refuses with status 5 (T14);
@@ -28,6 +35,8 @@ g15  reverse.py's case: node 0 gone for good, node 1 restarted without its
      and the acknowledged account is not answered missing (T15, and T5's
      retained READY with only an unproven standby).
 Usage: test_promote_guard.py BUILD_DIR [TEST ...]"""
+import glob
+import os
 import signal
 import shutil
 import tempfile
@@ -124,19 +133,29 @@ def g7():
 
 
 def g6():
-    pr = th.Pair(extra=TIMEOUT0)
+    pr = th.Pair(extra=TIMEOUT0, witness_extra=("--debug", "1"))
     try:
         tp.writes(pr)
         assert tp.wait_proven(pr, "1")
+        assert all(th.ask(w, "DEBUG PROMOTE-GATE 1")[0] == "OK" for w in pr.wit)
         pr.nodes[0].signal(signal.SIGKILL)
-        pr.nodes[1].signal(signal.SIGKILL)
         pr.nodes[0].p.wait()
+        # A witness took node 1's STATUS (proven) and has not proposed yet.
+        assert any(w.wait_for(r"promotion gated after the standby's STATUS", 15) for w in pr.w)
+        pr.nodes[1].signal(signal.SIGKILL)
         pr.nodes[1].p.wait()
         pr.nodes[1] = th.Proc(standby_args(pr))
         assert th.wait_port(pr.adm[1], 60, pr.nodes[1]), pr.nodes[1].text()
-        time.sleep(th.FAILOVER_MS / 1000 + 4)
+        assert all(th.ask(w, "DEBUG PROMOTE-GATE 0")[0] == "OK" for w in pr.wit)
+        t_end = time.time() + 15
+        while not (pr.state()[1] == 1 and pr.state()[2] == 1):
+            assert time.time() < t_end, pr.state()
+            time.sleep(0.05)
+        assert any(w.wait_for(r"decided promotion refused by node 1 at term 1", 10) for w in pr.w)
+        time.sleep(2)
         assert role(pr.adm[1]) == "s" and "promoted to primary" not in pr.nodes[1].text(), pr.nodes[1].text()
-        print("g6: standby restarted inside the failover window: not promoted")
+        print("g6: standby restarted between the witness's STATUS sample and its decision: decided, refused, "
+              "not promoted")
     finally:
         pr.stop()
 
@@ -181,6 +200,7 @@ def g16():
         while th.fields(th.ask(pr.adm[0], "STATUS", 2)[0] or "").get("proven") != "1":
             assert time.time() < t_end, pr.nodes[0].text()
             time.sleep(0.1)
+        assert pr.wait_ready(60, term=1), pr.state()  # promotable (Duet #692 F-2)
         pr.nodes[1].signal(signal.SIGKILL)
         pr.nodes[1].p.wait()
         t_end = time.time() + 30
@@ -190,6 +210,94 @@ def g16():
         print("g16: failover and back: node 0 (slot 0), rejoined as a proven standby, promoted at term 2")
     finally:
         pr.stop()
+
+
+def rejoin_args(pr, k, peer_adm):
+    """Node k's command line with --rejoin naming peer_adm as the other node's admin port."""
+    a = [f"{th.BUILD}/snc_server"] + [x for x in pr.args[k]]
+    if "--rejoin" in a:
+        i = a.index("--rejoin")
+        del a[i:i + 2]
+    standby_port = pr.b + 60 if k == 0 else pr.b + 20
+    return a + ["--rejoin", f"{standby_port},127.0.0.1:{peer_adm},127.0.0.1:{pr.b + 99}"]
+
+
+def intact(pr, k):
+    return os.path.isdir(f"{pr.work}/n{k}") and not glob.glob(f"{pr.work}/n{k}.stale-*")
+
+
+def g17():
+    """RJ, a learned record against what the peer says (Codex #692 item 1,
+    item 2 without a map)."""
+    pr = th.Pair(extra=TIMEOUT0)
+    fake = None
+    try:
+        tp.writes(pr)
+        assert tp.wait_proven(pr, "1")
+        pr.nodes[0].signal(signal.SIGKILL)
+        pr.nodes[0].p.wait()
+        assert pr.wait_promoted(30), pr.state()
+        # The record names node 1 at term 1. Node 1 restarts with --rejoin:
+        # its directory is at term 1 too, node 0 is down: it starts as primary.
+        pr.nodes[1].signal(signal.SIGKILL)
+        pr.nodes[1].p.wait()
+        pr.nodes[1] = th.Proc(rejoin_args(pr, 1, pr.adm[0]))
+        assert pr.nodes[1].wait_for(r"starting as primary", 30), pr.nodes[1].text()
+        assert th.wait_port(pr.adm[1], 60, pr.nodes[1]), pr.nodes[1].text()
+        pr.nodes[1].signal(signal.SIGKILL)
+        pr.nodes[1].p.wait()
+        # The record names node 1; a peer that says it is primary of the
+        # space (an old primary at term 0): refused, directory intact.
+        fake = th.FakeNode("p", uuid=pr.uuid, term=0)
+        out = exits(rejoin_args(pr, 1, fake.port), 6)
+        assert "name this node primary at term 1" in out and intact(pr, 1), out
+        # The record names node 1, node 0 rejoins: a peer saying primary at
+        # the wrong term (0) is not the one named: refused, directory intact.
+        out = exits(rejoin_args(pr, 0, fake.port), 6)
+        assert "name the other node primary at term 1" in out and intact(pr, 0), out
+        print("g17: self-named at its own term 1 starts as primary; a conflicting peer (self-named) or a peer at "
+              "the wrong term (peer-named) refused with the directory intact")
+    finally:
+        if fake:
+            fake.sock.close()
+        pr.stop()
+
+
+def g18():
+    """Two witnesses configure the pair (A, B), one (A, C): node A's slot is
+    the same everywhere, the group is not (Codex #692 item 3)."""
+    pr = th.Pair(extra=TIMEOUT0)
+    try:
+        w = pr.w[2]
+        args = list(w.p.args)
+        w.stop()
+        i = args.index("--standby")
+        args[i + 1] = "127.0.0.1:1"
+        if "--new-state" in args:
+            j = args.index("--new-state")
+            del args[j:j + 2]
+        pr.w[2] = th.Proc(args)
+        assert th.wait_port(pr.wit[2], 15, pr.w[2]), pr.w[2].text()
+        pr.nodes[0].signal(signal.SIGKILL)
+        pr.nodes[0].p.wait()
+        out = exits([f"{th.BUILD}/snc_server"] + pr.args[0], 5)
+        assert "disagree on this group's node endpoints" in out, out
+        print("g18: witnesses configured (A, B) and (A, C): node A's --rejoin refused (5)")
+    finally:
+        pr.stop()
+
+
+def g19():
+    """--host 0.0.0.0 under witnesses: the default admin endpoint would name
+    no address a witness dials (Duet #692 F-1)."""
+    work = tempfile.mkdtemp(prefix="snc-guard-")
+    try:
+        out = exits([f"{th.BUILD}/snc_server", "--host", "0.0.0.0", "--data-dir", f"{work}/n", "--admin-port", "1",
+                     "--witness", "127.0.0.1:1", "--lease-authority", "0123456789abcdef"], 2, 20)
+        assert "needs --admin-endpoint" in out, out
+        print("g19: --host 0.0.0.0 with --witness and no --admin-endpoint refused (2)")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def g11():
@@ -267,6 +375,6 @@ def g15():
         pr.stop()
 
 
-TESTS = {"g1": g1, "g6": g6, "g7": g7, "g8": g8, "g11": g11, "g12": g12, "g14": g14, "g15": g15, "g16": g16}
+TESTS = {"g1": g1, "g6": g6, "g7": g7, "g8": g8, "g11": g11, "g12": g12, "g14": g14, "g15": g15, "g16": g16, "g17": g17, "g18": g18, "g19": g19}
 for name in th.ONLY or TESTS:
     TESTS[name]()

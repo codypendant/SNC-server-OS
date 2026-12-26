@@ -395,12 +395,13 @@ std::string hex_of(const Uuid& u) {
 
 // The witnesses' ha/<group> record, read linearizably, with this node's slot
 // by the admin endpoint they dial it at (SLOT, docs/AFR_RESTART_YIELD_BUILD_PLAN.md
-// 4.1). A majority must answer and agree on the slot.
+// 4.1). A majority must answer and agree on the slot and both endpoints.
 struct HaRecord {
   u64 version = 0, term = 0;
   std::string uuid;  // "-": not learned yet
   unsigned primary = 0, slot = 0;
   bool degraded = false;
+  std::string endpoints[2];
 };
 std::optional<HaRecord> read_record(const std::vector<std::pair<std::string, unsigned>>& ws, const std::string& req,
                                     std::string& why) {
@@ -418,10 +419,15 @@ std::optional<HaRecord> read_record(const std::vector<std::pair<std::string, uns
     std::string tag;
     int d = 0;
     std::istringstream in(r);
-    if (!(in >> tag >> x.version >> x.uuid >> x.term >> x.primary >> d >> x.slot) || tag != "SLOT") continue;
+    if (!(in >> tag >> x.version >> x.uuid >> x.term >> x.primary >> d >> x.slot >> x.endpoints[0] >>
+          x.endpoints[1]) ||
+        tag != "SLOT") {
+      continue;
+    }
     x.degraded = d != 0;
-    if (best && best->slot != x.slot) {
-      why = "the witnesses disagree on this node's slot";
+    if (best && (best->slot != x.slot || best->endpoints[0] != x.endpoints[0] ||
+                 best->endpoints[1] != x.endpoints[1])) {
+      why = "the witnesses disagree on this group's node endpoints";
       return std::nullopt;
     }
     ++n;
@@ -1033,6 +1039,11 @@ int main(int argc, char** argv) {
                  ncfg.host.c_str());
     return 2;
   }
+  if (!witnesses.empty() && admin_endpoint.empty() && ncfg.host == "0.0.0.0") {
+    std::fprintf(stderr, "snc_server: --host 0.0.0.0 with --witness needs --admin-endpoint HOST:PORT, the address "
+                         "the witnesses dial this node's admin port at\n");
+    return 2;
+  }
   if (!standby_host_given) cfg.standby_host = ncfg.host;
   if (!ha::valid_listen_host(cfg.standby_host)) {
     std::fprintf(stderr, "snc_server: --standby-host %s is not an IPv4 address\n", cfg.standby_host.c_str());
@@ -1156,15 +1167,15 @@ int main(int argc, char** argv) {
   // peer and refuses if it is primary, before the directory is touched.)
   if (rejoin_port != 0 && !cfg.standby && cfg.adopt_role != Engine::Config::AdoptRole::PRIMARY) {
     // N1: the space to compare is this directory's own, or --space-uuid (with --control, the map's).
-    u64 own_term = 0;
+    std::optional<Superblock> own;
+    try {
+      own = read_superblock(cfg.data_dir);
+    } catch (const std::exception& e) {
+      std::fprintf(stderr, "snc_server: not started: %s\n", e.what());
+      return 1;
+    }
+    const u64 own_term = own ? own->term : 0;
     if (!cfg.init_uuid_from_map) {
-      std::optional<Superblock> own;
-      try {
-        own = read_superblock(cfg.data_dir);
-      } catch (const std::exception& e) {
-        std::fprintf(stderr, "snc_server: not started: %s\n", e.what());
-        return 1;
-      }
       if (own) {
         Uuid mine;
         std::memcpy(mine.data(), own->space_uuid, 16);
@@ -1173,7 +1184,6 @@ int main(int argc, char** argv) {
           return 2;
         }
         cfg.init_uuid = mine;
-        own_term = own->term;
       } else if (cfg.init_uuid == Uuid{}) {
         std::fprintf(stderr, "--rejoin on a data directory with no space needs --space-uuid (the space to rejoin)\n");
         return 2;
@@ -1181,7 +1191,8 @@ int main(int argc, char** argv) {
     }
     // Rule RJ (docs/AFR_RESTART_YIELD_BUILD_PLAN.md 4): under witnesses the
     // record decides, never the peer's silence.
-    bool names_peer = false;
+    bool learned = false, names_peer = false;
+    u64 rec_term = 0;
     if (!witnesses.empty()) {
       std::string why;
       std::optional<HaRecord> rec;
@@ -1196,6 +1207,8 @@ int main(int argc, char** argv) {
         return 5;
       }
       if (rec->uuid != "-") {
+        learned = true;
+        rec_term = rec->term;
         names_peer = rec->primary != rec->slot;
         if (!names_peer && rec->term != own_term) {
           std::fprintf(stderr,
@@ -1219,11 +1232,12 @@ int main(int argc, char** argv) {
       }
       if (!asked) ::usleep(100000);
     }
-    std::string role, uuid;
+    std::string role, uuid, peer_term;
     std::istringstream in(reply);
     for (std::string kv; in >> kv;) {
       if (kv.rfind("role=", 0) == 0) role = kv.substr(5);
       else if (kv.rfind("uuid=", 0) == 0) uuid = kv.substr(5);
+      else if (kv.rfind("term=", 0) == 0) peer_term = kv.substr(5);
     }
     std::string my_uuid;
     for (u8 b : cfg.init_uuid) {
@@ -1231,7 +1245,19 @@ int main(int argc, char** argv) {
       std::snprintf(h, sizeof(h), "%02x", b);
       my_uuid += h;
     }
-    if (asked && (role == "p" || role == "n") && uuid == my_uuid) {
+    const bool peer_primary = asked && (role == "p" || role == "n") && uuid == my_uuid;
+    const std::string peer_is =
+        asked ? (role.empty() ? "unknown" : role == "s" ? "a standby" : peer_primary ? "primary at term " + peer_term
+                                                                                      : "not primary")
+              : "unreachable";
+    // A learned record moves this directory aside only for the peer it
+    // names, serving at the recorded term; any disagreement leaves it intact.
+    if (learned && (names_peer ? !(peer_primary && peer_term == std::to_string(rec_term)) : peer_primary)) {
+      std::fprintf(stderr, "rejoin: the witnesses name %s primary at term %llu, and the other node is %s; not starting\n",
+                   names_peer ? "the other node" : "this node", (unsigned long long)rec_term, peer_is.c_str());
+      return 6;
+    }
+    if (peer_primary) {
       if (!cfg.data_dir.empty() && ::access(cfg.data_dir.c_str(), F_OK) == 0) {
         std::string aside = cfg.data_dir + ".stale-" + std::to_string(::time(nullptr));
         if (::rename(cfg.data_dir.c_str(), aside.c_str()) != 0) {
@@ -1245,14 +1271,8 @@ int main(int argc, char** argv) {
       cfg.seed_from = peer_seed;
       cfg.seed_from_name = peer_seed_name;
       std::printf("rejoin: starting as its standby, seeded from %s\n", peer_seed.c_str());
-    } else if (names_peer) {
-      std::fprintf(stderr, "rejoin: the witnesses name the other node primary, and it is %s; not starting\n",
-                   asked ? (role.empty() ? "unknown" : role == "s" ? "a standby" : "not primary") : "unreachable");
-      return 6;
     } else {
-      std::printf("rejoin: the other node is %s; starting as primary\n",
-                  asked ? (role.empty() ? "unknown" : role == "s" ? "a standby" : "not primary")
-                        : "unreachable");
+      std::printf("rejoin: the other node is %s; starting as primary\n", peer_is.c_str());
     }
     std::fflush(stdout);
   }

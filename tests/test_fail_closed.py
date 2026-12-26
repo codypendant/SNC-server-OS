@@ -961,9 +961,12 @@ def scenario_f19(c, ev, forced=False):
         assert deposit(c.client[qb], i, 1) == OK
     # 2. The promoted standby restarts as a primary shipping to b's
     #    listener, with a seed port; b rejoins it from an empty directory.
+    #    With --rejoin and the map's UUID: the witnesses name it at term 1,
+    #    its directory's term (AFR-R-56 rule RJ), and b is down.
     seed = free_ports(1)[0]
     c.kill(qb)
-    c.start(qb, extra=["--seed-port", str(seed)])
+    c.start(qb, extra=["--seed-port", str(seed), "--rejoin",
+                       f"{c.repl[qb]},node-{b}@127.0.0.1:{c.admin[b]},node-{b}@127.0.0.1:{free_ports(1)[0]}"])
     wait(lambda: c.role(qb) in ("p", "n"), "B's new primary restarted")
     for i in ids:
         assert deposit(c.client[qb], i, 1) == OK

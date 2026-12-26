@@ -325,10 +325,12 @@ std::string slot(std::istream& in);
 // delayed in this witness's proposal queue. DEBUG HELD reports how many
 // wait now and how many have waited. DEBUG STALL-PROMISE MS N holds the
 // next N promises MS after they are durable, before the reply (R5 tests).
+// DEBUG PROMOTE-GATE 1|0 (AFR-R-56 T6) holds a promotion between the
+// standby's STATUS sample and the proposal.
 bool g_debug = false;
 std::mutex hold_mu;
 std::condition_variable hold_cv;
-bool hold_on = false;
+bool hold_on = false, gate_on = false;
 unsigned held_now = 0, held_total = 0;
 
 void hold_if_asked() {
@@ -383,6 +385,13 @@ std::string debug_verb(std::istream& in) {
     hold_on = false;
     hold_cv.notify_all();
     return "OK released " + std::to_string(held_now);
+  }
+  if (what == "PROMOTE-GATE") {
+    int on = 0;
+    if (!(in >> on)) return "NO bad request";
+    gate_on = on != 0;
+    hold_cv.notify_all();
+    return "OK";
   }
   if (what == "HELD") return "HELD " + std::to_string(held_now) + " " + std::to_string(held_total);
   if (what == "STALL-PROMISE") {
@@ -653,7 +662,9 @@ std::string slot(std::istream& in) {
   const State s = to_state(v);
   if (!s.uuid.empty() && s.uuid != uuid) return "NO another space";
   return "SLOT " + std::to_string(s.version) + " " + (s.uuid.empty() ? "-" : s.uuid) + " " + std::to_string(s.term) +
-         " " + std::to_string(s.primary) + " " + std::to_string(s.degraded ? 1 : 0) + " " + std::to_string(k);
+         " " + std::to_string(s.primary) + " " + std::to_string(s.degraded ? 1 : 0) + " " + std::to_string(k) + " " +
+         it->second.host[0] + ":" + std::to_string(it->second.port[0]) + " " + it->second.host[1] + ":" +
+         std::to_string(it->second.port[1]);
 }
 void watch(unsigned group, Pair pair, int failover_ms, int poll_ms);
 // Poll liveness with HEALTH (false: STATUS only, --health-verb status).
@@ -1141,6 +1152,14 @@ void watch(unsigned group, Pair pair, int failover_ms, int poll_ms) {
     // Only a standby a primary of its term proved in sync in its current
     // process (docs/AFR_RESTART_YIELD_BUILD_PLAN.md S1, S2).
     if (!ask_node(o, "STATUS", f) || f["role"] != "s" || f["proven"] != "1") continue;
+    if (g_debug) {
+      std::unique_lock<std::mutex> g(hold_mu);
+      if (gate_on) {
+        std::printf("t=%.2f group %u promotion gated after the standby's STATUS\n", secs(t0, clock::now()), group);
+        std::fflush(stdout);
+        hold_cv.wait(g, [] { return !gate_on; });
+      }
+    }
     const std::string suuid = f["uuid"];
     const u64 sterm = std::strtoull(f["term"].c_str(), nullptr, 10);
     const auto tp = clock::now();
