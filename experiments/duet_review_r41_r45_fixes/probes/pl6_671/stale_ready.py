@@ -33,6 +33,13 @@ try:
     # Both die at once: READY stays on record, nobody to promote.
     S.signal(signal.SIGKILL); P.signal(signal.SIGKILL); S.p.wait(); P.p.wait()
     time.sleep(1.5)
+    if os.environ.get("STEP") == "1":
+        # Operator step under review: restart the witness on the same state
+        # file without the pair's --primary/--standby.
+        w.stop()
+        w = t.Proc([x for i, x in enumerate(W) if not (x in ("--primary", "--standby") or (i > 0 and W[i-1] in ("--primary", "--standby")))])
+        procs.append(w)
+        assert t.wait_port(wit), w.text()
     n_w = len(w.lines)
     # Phase 2: same directories, same witness; async + --leases + the flag.
     extra = ["--leases", f"127.0.0.1:{wit}", "--accept-acked-write-loss"] + (["--async-replica"] if mode == "async" else [])
@@ -56,7 +63,7 @@ try:
         ea, _ = t.bench_ids(s_cli, ids_a, 0)
         eb, outb = t.bench_ids(s_cli, ids_b, 0)
         miss = dict(set_a_errors=ea, set_b_errors=eb)
-    print(f"MODE={mode} promoted={promoted} role={role[1] if role else '?'} set_B_check={miss}")
+    print(f"STEP={os.environ.get('STEP','0')} MODE={mode} promoted={promoted} role={role[1] if role else '?'} set_B_check={miss}")
     for l in w.lines[n_w:]:
         if "group" in l or "failover" in l: print("  w:", l)
 finally:
