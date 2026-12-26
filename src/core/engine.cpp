@@ -2403,6 +2403,7 @@ Engine::ReplStatus Engine::replication_status() const {
         st.blocked += r.blocked;
         st.ready += r.ready;
         st.regressed += r.regressed;
+        st.proven += r.proven;
       }
       done.count_down();
     });

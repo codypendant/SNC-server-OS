@@ -11,6 +11,9 @@
 //      is owed.
 //   4. The read lease a sync primary holds for its standby runs from
 //      processing the request, not from the poll's earlier clock sample.
+//   5. Standby proof (docs/AFR_RESTART_YIELD_BUILD_PLAN.md S1): a standby
+//      records a proof frame only at its own term and only up to its durable
+//      LSN; a Sender sends one each time readiness starts to hold on a link.
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -61,10 +64,10 @@ void send_all(int fd, const void* p, std::size_t n) {
 
 struct Standby {
   NodeAuthority authority;
-  u64 grant = 0;
+  u64 grant = 0, proven = 0;
   Receiver rx;
-  Standby() : rx(cfg(authority, grant), [](void*, const u8*) { return true; }, nullptr) {}
-  static Receiver::Config cfg(NodeAuthority& a, u64& grant) {
+  Standby() : rx(cfg(authority, grant, proven), [](void*, const u8*) { return true; }, nullptr) {}
+  static Receiver::Config cfg(NodeAuthority& a, u64& grant, u64& proven) {
     a.id = kAuthority;
     a.establish = [] {};
     Receiver::Config c;
@@ -74,6 +77,7 @@ struct Standby {
     c.term = 1;
     c.authority = &a;
     c.grant_until = &grant;
+    c.proven = &proven;
     return c;
   }
   void poll(u64 now) {
@@ -259,6 +263,82 @@ void test_read_lease() {
   CHECK(s.lease_until_ns() >= sent + kLeaseNs);
 }
 
+void test_proof_frames() {
+  Standby s;
+  HelloAck a{};
+  auto prove = [&](int fd, u64 lsn, u64 term, u64 durable) {
+    RecordsHeader f{0, kFrameProven, lsn, term};
+    send_all(fd, &f, sizeof(f));
+    ::usleep(10'000);
+    for (int i = 0; i < 3; ++i) s.rx.poll(durable + 1, durable, 0, 1);
+  };
+  // A primary at a newer term is admitted, but its proof is not this standby's.
+  int p = dial();
+  Hello h = hello(kMagic);
+  h.term = 2;
+  send_all(p, &h, sizeof(h));
+  s.poll(1);
+  CHECK_EQ(read_n(p, &a, sizeof(a)), sizeof(a));
+  CHECK_EQ(a.status, 0u);
+  prove(p, 0, 2, 0);
+  CHECK_EQ(s.proven, 0u);
+  ::close(p);
+  p = dial();
+  h = hello(kMagic);
+  send_all(p, &h, sizeof(h));
+  s.poll(1);
+  CHECK_EQ(read_n(p, &a, sizeof(a)), sizeof(a));
+  CHECK_EQ(a.status, 0u);
+  prove(p, 5, 1, 4);  // ahead of what is durable here
+  CHECK_EQ(s.proven, 0u);
+  prove(p, 4, 1, 4);
+  CHECK_EQ(s.proven, 2u);  // term + 1
+  ::close(p);
+  s.poll(1);
+  CHECK_EQ(s.proven, 2u);  // kept across link loss
+}
+
+void test_proof_sender() {
+  Fake f;
+  Sender s(sender_cfg());
+  u64 now = 1'000'000'000;
+  drive(s, now, 5);
+  f.greet(kMagic);
+  drive(s, now, 5);
+  CHECK(s.live());
+  std::vector<RecordsHeader> proofs;
+  auto collect = [&] {
+    RecordsHeader h;
+    while (::recv(f.fd, &h, sizeof(h), MSG_DONTWAIT) == static_cast<ssize_t>(sizeof(h))) {
+      if (h.kind == kFramePing) {
+        Ack k{0, 0, 0, h.first_lsn};
+        send_all(f.fd, &k, sizeof(k));
+      }
+      if (h.kind == kFrameProven) proofs.push_back(h);
+    }
+  };
+  drive(s, now, 5);
+  collect();
+  CHECK(proofs.empty());
+  s.set_proven(true, 0);  // an empty log is provable
+  drive(s, now, 10);
+  collect();
+  CHECK_EQ(proofs.size(), 1u);
+  CHECK_EQ(proofs[0].first_lsn, 0u);
+  CHECK_EQ(proofs[0].last_lsn, 1u);  // the term
+  s.set_proven(true, 0);
+  drive(s, now, 10);
+  collect();
+  CHECK_EQ(proofs.size(), 1u);  // once while it holds
+  s.set_proven(false, 0);
+  drive(s, now, 2);
+  s.set_proven(true, 7);
+  drive(s, now, 10);
+  collect();
+  CHECK_EQ(proofs.size(), 2u);
+  CHECK_EQ(proofs[1].first_lsn, 7u);
+}
+
 }  // namespace
 
 int main() {
@@ -268,6 +348,8 @@ int main() {
   test_lagging(false);
   test_lagging(true);
   test_read_lease();
+  test_proof_frames();
+  test_proof_sender();
   std::printf("test_lease_wire: ok\n");
   return 0;
 }

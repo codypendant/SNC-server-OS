@@ -2010,6 +2010,7 @@ void Shard::finish_recovery(const WalConfig& wal_cfg, u64 next_lsn) {
     sri_watch_fd(repl_epfd_);
     repl_cfg_.receiver.epoll_fd = repl_epfd_;
     repl_cfg_.receiver.grant_until = &grant_until_;
+    repl_cfg_.receiver.proven = &proven_;
     receiver_ = std::make_unique<repl::Receiver>(repl_cfg_.receiver, &Shard::apply_replicated, this);
     return;
   }
@@ -2425,6 +2426,8 @@ bool Shard::poll_replication() {
   if (!sender_) return false;
   bool busy = false;
   sender_->set_in_sync(repl_cfg_.sync && repl_hold_ && !repl_degraded_);
+  const bool proven = repl_cfg_.sync && sync_ready();
+  sender_->set_proven(proven, proven ? wal_->durable_lsn() : 0);
   if (sender_->poll(now)) {
     busy = true;
     if (repl_hold_) release_waiters();
@@ -2942,6 +2945,12 @@ void Shard::checkpoint_step() {
 
 // ---- Stats ---------------------------------------------------------------------------
 
+bool Shard::sync_ready() const {
+  return repl_hold_ && !repl_degraded_ && !repl_blocked_ && sender_->live() && !sender_->catching_up() &&
+         wal_ != nullptr && sender_->link_acked_lsn() >= wal_->durable_lsn() && !sender_->regressed() &&
+         repl::lease_now() < sender_->auth_until_ns();  // READY ends alone_ok: the lease must stand
+}
+
 Shard::ReplSummary Shard::repl_summary() const {
   if (sender_) {
     // Ready (docs/SYNC_READINESS.md 3): a sync primary, not degraded or
@@ -2950,16 +2959,12 @@ Shard::ReplSummary Shard::repl_summary() const {
     // An async primary acknowledges before its standby has anything, so
     // no link can prove that; its readiness stays what it was (the link is
     // up), and async promotion policy (R08) is unchanged here.
-    const bool ready =
-        repl_cfg_.sync ? repl_hold_ && !repl_degraded_ && !repl_blocked_ && sender_->live() && !sender_->catching_up() &&
-                             wal_ != nullptr && sender_->link_acked_lsn() >= wal_->durable_lsn() && !sender_->regressed() &&
-                             repl::lease_now() < sender_->auth_until_ns()  // READY ends alone_ok: the lease must stand
-                       : sender_->live() && !repl_degraded_ && !repl_blocked_;
+    const bool ready = repl_cfg_.sync ? sync_ready() : sender_->live() && !repl_degraded_ && !repl_blocked_;
     // A regression only matters to sync readiness; an async primary's is
     // not reported (R08 unchanged).
     return {1, sender_->live(), repl_degraded_, repl_blocked_, ready, repl_cfg_.sync && sender_->regressed()};
   }
-  if (receiver_) return {2, receiver_->connected(), false, false};
+  if (receiver_) return {2, receiver_->connected(), false, false, false, false, proven_ == repl_cfg_.receiver.term + 1};
   return {0, false, false, false};
 }
 

@@ -340,7 +340,8 @@ are held, and `net::Client` fails over as for `E_STANDBY`
   for now (docs/AFR_STALE_READY_DESIGN.md).
 
 **Upgrading a pair is a cutover, not a rolling restart.** The wire is
-SNCREPL5; it and SNCREPL4 refuse each other, and a refused handshake does
+SNCREPL6 (since the standby proof, docs/AFR_RESTART_YIELD_BUILD_PLAN.md S1; SNCREPL5 before); it and
+the previous version refuse each other, and a refused handshake does
 not put the witnesses into NOT READY, so a mixed pair could leave an
 ungated old primary serving while the new standby is promoted. So:
 

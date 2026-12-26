@@ -91,7 +91,7 @@
 // diagnostics; it is the witness's liveness signal and proves nothing
 // about replication or promotion eligibility. STATUS asks every shard for
 // its replication state and may be slow. --debug-admin also accepts DEBUG
-// STALL <shard> <ms>, DEBUG REPL-PAUSE 1|0, DEBUG DROP-ANSWERS 1|0, DEBUG CKPT-HOLD commit|sync 1|0
+// STALL <shard> <ms>, DEBUG REPL-PAUSE 1|0, DEBUG CATCHUP-STALL 1|0, DEBUG DROP-ANSWERS 1|0, DEBUG CKPT-HOLD commit|sync 1|0
 // and DEBUG MOVE-STOP <phase> <unit>
 // The admin port keeps a connection that asks with "KEEP 1" (K0,
 // docs/CONTROL_CONNECTIONS_DESIGN.md 4.1, 4.3; only the test probe asks
@@ -1672,6 +1672,13 @@ int main(int argc, char** argv) {
         reply = "OK";
         return true;
       }
+      // DEBUG CATCHUP-STALL 1|0 (tests): every catch-up-from-disk reader
+      // stalls in its WAL read until released.
+      if (debug_admin && (line == "DEBUG CATCHUP-STALL 1" || line == "DEBUG CATCHUP-STALL 0")) {
+        Engine::debug_stall_catchup_reads(line.back() == '1');
+        reply = "OK";
+        return true;
+      }
       // DEBUG DROP-ANSWERS 1|0 (tests; docs/EXPERIMENTAL_BASELINE.md T-Q2):
       // sequenced requests still run, but their answers are discarded, as
       // if lost on the way back; the reply counts those dropped so far.
@@ -1741,11 +1748,11 @@ int main(int argc, char** argv) {
         u64 unproven = 0;
         for (u16 s = 0; s < n_shards; ++s) unproven += eng.stats(s).slots_unproven;
         char b[320];
-        std::snprintf(b, sizeof(b), "role=%c term=%llu uuid=%s shards=%u live=%u degraded=%u blocked=%u epoch=%llu leases=%llu-%llu unproven=%llu",
+        std::snprintf(b, sizeof(b), "role=%c term=%llu uuid=%s shards=%u live=%u degraded=%u blocked=%u epoch=%llu leases=%llu-%llu unproven=%llu proven=%d",
                       role_now(true, st.role), (unsigned long long)term.load(), uuid_hex.c_str(), st.shards, st.live,
                       st.degraded, st.blocked, (unsigned long long)eng.cluster().epoch,
                       (unsigned long long)lease_lo.load(), (unsigned long long)lease_hi.load(),
-                      (unsigned long long)unproven);
+                      (unsigned long long)unproven, st.role == 2 && st.proven == st.shards ? 1 : 0);
         return b;
       }
       if (line == "RESOURCES") {

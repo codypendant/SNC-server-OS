@@ -294,6 +294,7 @@ class Shard {
     u8 role;
     bool live, degraded, blocked;
     bool ready = false, regressed = false;  // docs/SYNC_READINESS.md 3
+    bool proven = false;  // standby: a primary of its term proved it in this process
   };
   ReplSummary repl_summary() const;
   // Promotion, on the shard's thread: stop_standby, then once every shard
@@ -632,6 +633,7 @@ class Shard {
   static void on_wal_flush(void* ctx, const u8* recs, u32 len, u64 first_lsn, u64 last_lsn);
   static bool apply_replicated(void* ctx, const u8* rec);
   bool poll_replication();
+  bool sync_ready() const;  // docs/SYNC_READINESS.md 3, on a sync primary
   void start_serving();
   // Runs every object's resume hook; what they emit waits for `lsn`.
   void resume_all(u64 lsn);
@@ -692,6 +694,7 @@ class Shard {
   std::atomic<bool>* replicating_flag_ = nullptr;
   bool withdrawn_ = false;
   u64 grant_until_ = 0;
+  u64 proven_ = 0;  // term + 1 of the last proof received; in memory, read only while a standby
   bool repl_hold_ = false;      // sync replication in force: durable() waits for acks
   bool repl_degraded_ = false;  // sync, but continuing without the standby
   bool repl_blocked_ = false;  // overdue, but the degrade gate is closed

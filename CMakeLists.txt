@@ -160,6 +160,7 @@ if(PYTHON3)
   add_test(NAME test_control COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_control.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_health COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_health.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_primary_lease COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_primary_lease.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_proven COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_proven.py ${CMAKE_BINARY_DIR})
   # HEALTH and failover baseline before persistent control connections
   # (docs/CONTROL_CONNECTIONS_DESIGN.md 5, A2; section 6).
   add_test(NAME test_health_baseline COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_health_baseline.py
