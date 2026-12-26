@@ -40,6 +40,21 @@ try:
         w = t.Proc([x for i, x in enumerate(W) if not (x in ("--primary", "--standby") or (i > 0 and W[i-1] in ("--primary", "--standby")))])
         procs.append(w)
         assert t.wait_port(wit), w.text()
+    if os.environ.get("STEP") in ("5a", "5b"):
+        # PR 688: re-added under group 1 to READY, then leaving HA again.
+        base = [x for i, x in enumerate(W) if not (x in ("--primary", "--standby") or (i > 0 and W[i-1] in ("--primary", "--standby")))]
+        g1 = ["--group", f"1=127.0.0.1:{p_adm},sb@127.0.0.1:{s_adm}"]
+        w.stop(); w = t.Proc(base + g1); procs.append(w); assert t.wait_port(wit), w.text()
+        P = primary(["--witness", f"127.0.0.1:{wit}"]); procs.append(P)
+        assert t.wait_port(p_adm), P.text()
+        S = standby(uuid); procs.append(S)
+        assert P.wait_for(r"standby back in sync", 30), P.text()
+        assert w.wait_for(r"group 1 READY", 15), w.text()
+        S.signal(signal.SIGKILL); P.signal(signal.SIGKILL); S.p.wait(); P.p.wait()
+        time.sleep(1.0)
+        w.stop()
+        w = t.Proc(base + (g1 if os.environ["STEP"] == "5a" else [])); procs.append(w)
+        assert t.wait_port(wit), w.text()
     if os.environ.get("STEP") == "4":
         # PR 681 SR-4: re-add the pair under a group the witness never used.
         w.stop()
