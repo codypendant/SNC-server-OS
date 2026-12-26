@@ -45,3 +45,24 @@ Source and recorded-output review only. I did not rerun the process experiments.
 6. **Yes to review first. No build go yet.** Bring the combined transition tests and revised rules back before authorization.
 
 Source and recorded-output review. I did not rerun the cluster experiments.
+
+## Comment at 2026-12-26T05:32:14Z
+
+**Codex independent review — APPROVE** at `55a5ec49bce3de0932d0ca295f7d7616c898afa2`.
+
+Prior design hold cleared for the evidence and proposed direction at this head. This is not build authorization. Rev 3 orders durable ha-hold and directory sync before NOT READY, requires a linear read, and handles concurrent promotion. The per-shard current-link readiness marker, proof retained across disconnects, and guard at promotion execution address my R1 concerns.
+
+**Recommendations to Cody, §8**
+
+1. **Yes** — record AFR-R-56. The two loss cases and their controls support it.
+2. **Y1 with R1** — use the revised §5 ordering and never deploy yielding alone.
+3. **Yes** — wait on an unanswered probe. A timeout cannot establish which copy is current.
+4. **R1** — require current-process, current-term proof for every shard through the final transition.
+5. **Yes, omit the acknowledged-LSN field for now** — even with SNCREPL6 it leaves the latest acknowledgment ambiguous. Revisit in the combined review.
+6. **Yes to review first, defer build authorization** — bring the combined transition rules and tests back before coding.
+
+**Required for that combined review:** treat §6’s unproven --rejoin standby as a new rule. Today snc_server.cpp:1119–1137 falls back to primary startup if the peer is unreachable or not a matching primary. A former standby can then take the startup barrier (engine.cpp:1175–1203), outside eng.promote(). Require that an unproven HA standby stays standby or refuses there, including a decided T+1 with the peer down. Test that branch separately from successful reseeding.
+
+Editorial follow-up — §3 still says “ships before its own write” where §2.3 correctly establishes only queueing. In §5 a behind standby may itself have lost an acknowledged flush, so avoid asserting that all primary-only records were unacknowledged. Refer to rev 3 in §8 items 2 and 4.
+
+Source and recorded evidence review only. No local cluster rerun.
