@@ -115,8 +115,9 @@ restart it. In 10 runs the standby was never ahead (FACT-RUN, 0 of 10).
 **No, with today's wire and storage (FACT-CODE).**
 - `Hello` and `HelloAck` carry `next_lsn` and the tail CRC (`replication.h:42-58`). `RecordsHeader` carries only the
   LSN range (`:60-65`). No message carries the primary's acknowledged boundary.
-- The primary ships before its own write (`storage.cpp:1270`). A standby can therefore legitimately hold records the
-  primary never made durable, and so never acknowledged. Those are B16.
+- The primary queues a flush for its standby before it issues its own write (`storage.cpp:1270`, `:1303`); the send
+  follows later (2.3). If the send then completes before the local write is durable, a standby can legitimately hold
+  records the primary never made durable, and so never acknowledged. Those are B16.
 - The primary's only local evidence of what it acknowledged is its own WAL. The fault under study destroys exactly
   that.
 
@@ -186,8 +187,9 @@ it does today after recovery: before it records NOT READY, before `finish_recove
    - **conflict:** the history is refused, or a comparable tail CRC differs.
    - **unanswered:** no `HelloAck` on that shard.
 4. **Decide, over all shards:**
-   - **Every shard behind or equal:** continue as today. Records the primary holds past the standby's end were never
-     acknowledged, because READY means acknowledgement needed the standby.
+   - **Every shard behind or equal:** continue as today. With one fault, records the primary holds past the standby's end
+     were never acknowledged, because READY means acknowledgement needed the standby. A behind standby that itself
+     lost an acknowledged flush is a second fault (section 7), and this rule does not catch it.
    - **No conflict, no unanswered shard, and at least one shard ahead:** **yield.** Exit with a named message
      ("standby ahead on shard s at LSN n: yielding to it") and a distinct status. The witnesses see the primary silent
      while READY is on record and promote the standby through today's path, now gated by R1. That the standby holds
@@ -400,12 +402,12 @@ Codex and Duet give a recommendation on each item before it reaches cody (review
 2. **The restart half: Y1 with R1, Y0, or neither.** Y1 commits to new protocol text for O4 (R6.0 applied to
    "standby ahead"), fail-closed handling of conflicts (a durable `ha-hold` before NOT READY), partial probes and no witness majority, a linear read of the group record,
    and one C++ build slice. It is offered only together with R1. Y0 commits to a C++ slice with no protocol text and
-   accepts manual outages through an unguarded `PROMOTE`. **Recommended: Y1 with R1, as rev 2 specifies it.**
+   accepts manual outages through an unguarded `PROMOTE`. **Recommended: Y1 with R1, as rev 3 specifies it.**
 3. **A standby that does not answer at restart: wait, and never serve on a timeout.** A yes means a primary that
    restarts while its in-sync standby is unreachable stays down until the standby answers or an operator acts. The
    alternative, continuing after `failover_ms`, lets a missed probe (perhaps only a slow standby start) become
    permission to serve over a lost acknowledged write. **Recommended: yes (changed from rev 1, after Codex).**
-4. **The reverse half: R1 as rev 2 specifies it, or R0.** R1 commits to new P6 text, proof held by the promoting
+4. **The reverse half: R1 as rev 3 specifies it, or R0.** R1 commits to new P6 text, proof held by the promoting
    node in its current process, a per-shard marker sent only under the sync readiness predicate, a guard where promotion executes,
    `PROMOTE <term> <uuid>` with bare `PROMOTE` refused and `PROMOTE FORCE` limited to the named node, one
    wire field (SNCREPL6, cutover upgrade), a defined fail-closed outcome for a decided but unproven promotion, and no
