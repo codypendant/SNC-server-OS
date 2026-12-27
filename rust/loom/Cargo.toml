@@ -1,0 +1,15 @@
+[package]
+name = "snc-ring-loom"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Test only: every interleaving of small ring runs, checked by loom. Nothing here is shipped."
+
+# Not part of rust/Cargo.toml, which has no dependencies.
+[workspace]
+
+[dev-dependencies]
+loom = "=0.7.3"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
