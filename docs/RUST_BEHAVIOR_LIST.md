@@ -13,19 +13,19 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 | `cpp` | Where the C++ does it |
 | `contract` | The accepted contract, or `none` |
 | `test` | A test file that names or covers the area, or `none`. It is **not** proof that the test checks this row |
-| `rust` | `yes`, `partial` or `no`: a first reading of the Rust source, not a test result. For the witness's ballots and placement (PR 740) both programs also got the same starts and requests |
+| `rust` | `yes`, `partial` or `no`: a first reading of the Rust source, not a test result. For the witness (PRs 740 and 756) and the server's command line and admin port (PR 742) both programs also got the same starts and requests |
 | `stage` | Plan stage 0 to 5, `none` (no slice in the plan places it) or `exempt` |
 | `gap` | Open ledger row on the same behavior |
 | `anchor` | For hand rows: C++ text that must still exist |
 
 Two kinds of row:
 
-- **Script rows** (2,339) come from the source: flags and what each program starts with, the engine's settings with their
+- **Script rows** (2,341) come from the source: flags and what each program starts with, the engine's settings with their
   defaults, each exit with its status and the text before it, the status codes and the waits in each function in order,
   wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
   refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
   every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
-- **Hand rows** (359, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (361, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
@@ -69,15 +69,15 @@ For all of these the list depends on step 3, the author and the reviewer.
 
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
-| 0 | 134 | 38 | 64 | 32 |
-| 1 | 298 | 66 | 49 | 183 |
-| 2 | 135 | 0 | 6 | 129 |
-| 3 | 449 | 0 | 2 | 447 |
-| 4 | 775 | 108 | 52 | 615 |
-| 5 | 454 | 0 | 1 | 453 |
-| No slice in the plan | 437 | 11 | 6 | 420 |
+| 0 | 134 | 40 | 73 | 21 |
+| 1 | 298 | 79 | 57 | 162 |
+| 2 | 135 | 0 | 13 | 122 |
+| 3 | 449 | 6 | 21 | 422 |
+| 4 | 779 | 166 | 81 | 532 |
+| 5 | 454 | 0 | 2 | 452 |
+| No slice in the plan | 437 | 16 | 10 | 411 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,698** | **223** | **180** | **2,295** |
+| **Total** | **2,702** | **307** | **257** | **2,138** |
 
 The stage of each row was assigned by rule and by eye.
 
