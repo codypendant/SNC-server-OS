@@ -1,0 +1,78 @@
+== mutant off:  1 file changed, 1 insertion(+), 1 deletion(-)
+test a_segment_of_another_format_is_refused_by_name ... ok
+test a_frame_with_last_below_first_is_ignored ... ok
+test a_large_backlog_is_flushed_in_parts ... ok
+test an_opening_frame_the_walk_stepped_over_still_refuses ... ok
+test an_unfinished_init_never_reaches_through_a_link ... ok
+test a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused ... ok
+test an_unknown_name_in_the_wal_is_refused_not_skipped ... ok
+test a_whole_record_this_build_cannot_read_is_refused_not_dropped ... ok
+test damage_before_the_last_flush_window_is_refused ... ok
+test damage_before_the_last_flush_is_refused ... ok
+test damage_inside_the_last_flush_window_reads_as_a_torn_tail ... ok
+test frames_of_another_nonce_are_ignored ... ok
+test records_beyond_the_window_are_refused_without_a_frame ... FAILED
+test replay_is_idempotent ... ok
+test damage_in_an_older_segment_is_refused_even_in_its_tail ... ok
+test a_torn_last_flush_recovers_a_prefix_and_never_refuses ... ok
+thread 'records_beyond_the_window_are_refused_without_a_frame' (3905) panicked at tests/recovery.rs:160:5:
+test result: FAILED. 15 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.57s
+<stdin>:4: SyntaxWarning: invalid escape sequence '\&'
+== mutant x2:  1 file changed, 1 insertion(+), 1 deletion(-)
+test a_segment_of_another_format_is_refused_by_name ... ok
+test a_large_backlog_is_flushed_in_parts ... ok
+test a_frame_with_last_below_first_is_ignored ... ok
+test an_opening_frame_the_walk_stepped_over_still_refuses ... ok
+test an_unfinished_init_never_reaches_through_a_link ... ok
+test a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused ... ok
+test an_unknown_name_in_the_wal_is_refused_not_skipped ... ok
+test a_whole_record_this_build_cannot_read_is_refused_not_dropped ... ok
+test damage_before_the_last_flush_is_refused ... ok
+test damage_before_the_last_flush_window_is_refused ... ok
+test damage_inside_the_last_flush_window_reads_as_a_torn_tail ... ok
+test frames_of_another_nonce_are_ignored ... ok
+test records_beyond_the_window_are_refused_without_a_frame ... ok
+test replay_is_idempotent ... ok
+test damage_in_an_older_segment_is_refused_even_in_its_tail ... ok
+test a_torn_last_flush_recovers_a_prefix_and_never_refuses ... ok
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.29s
+<stdin>:4: SyntaxWarning: invalid escape sequence '\&'
+== mutant x4:  1 file changed, 1 insertion(+), 1 deletion(-)
+test a_segment_of_another_format_is_refused_by_name ... ok
+test a_frame_with_last_below_first_is_ignored ... ok
+test a_large_backlog_is_flushed_in_parts ... ok
+test an_opening_frame_the_walk_stepped_over_still_refuses ... ok
+test an_unfinished_init_never_reaches_through_a_link ... ok
+test a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused ... ok
+test an_unknown_name_in_the_wal_is_refused_not_skipped ... ok
+test a_whole_record_this_build_cannot_read_is_refused_not_dropped ... ok
+test damage_before_the_last_flush_window_is_refused ... ok
+test damage_before_the_last_flush_is_refused ... ok
+test damage_inside_the_last_flush_window_reads_as_a_torn_tail ... ok
+test frames_of_another_nonce_are_ignored ... ok
+test records_beyond_the_window_are_refused_without_a_frame ... FAILED
+test damage_in_an_older_segment_is_refused_even_in_its_tail ... ok
+test replay_is_idempotent ... ok
+test a_torn_last_flush_recovers_a_prefix_and_never_refuses ... ok
+thread 'records_beyond_the_window_are_refused_without_a_frame' (8148) panicked at tests/recovery.rs:160:5:
+test result: FAILED. 15 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.77s
+<stdin>:4: SyntaxWarning: invalid escape sequence '\&'
+== mutant x1G:  1 file changed, 1 insertion(+), 1 deletion(-)
+test a_segment_of_another_format_is_refused_by_name ... ok
+test a_frame_with_last_below_first_is_ignored ... ok
+test a_large_backlog_is_flushed_in_parts ... ok
+test an_opening_frame_the_walk_stepped_over_still_refuses ... ok
+test an_unfinished_init_never_reaches_through_a_link ... ok
+test a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused ... ok
+test an_unknown_name_in_the_wal_is_refused_not_skipped ... ok
+test a_whole_record_this_build_cannot_read_is_refused_not_dropped ... ok
+test damage_before_the_last_flush_is_refused ... ok
+test damage_before_the_last_flush_window_is_refused ... ok
+test damage_inside_the_last_flush_window_reads_as_a_torn_tail ... ok
+test frames_of_another_nonce_are_ignored ... ok
+test records_beyond_the_window_are_refused_without_a_frame ... FAILED
+test replay_is_idempotent ... ok
+test damage_in_an_older_segment_is_refused_even_in_its_tail ... ok
+test a_torn_last_flush_recovers_a_prefix_and_never_refuses ... ok
+thread 'records_beyond_the_window_are_refused_without_a_frame' (11722) panicked at tests/recovery.rs:160:5:
+test result: FAILED. 15 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.74s

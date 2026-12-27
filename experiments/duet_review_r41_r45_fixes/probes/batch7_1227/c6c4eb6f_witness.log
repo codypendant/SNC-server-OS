@@ -1,0 +1,33 @@
+== seed 1
+test lease_blocks_continue_any_state_alike ... ok
+test placement_requests_answer_alike ... ok
+test promotion_refuses_the_highest_term_and_a_contradiction ... ok
+test acceptors_answer_one_random_schedule_alike ... ok
+test readiness_is_decided_alike ... ok
+test the_same_starts_are_refused ... ok
+test mixed_witnesses_grant_no_lease_twice ... ok
+test proposers_decide_alike ... ok
+test mixed_witnesses_choose_one_value_per_version ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.31s
+== seed 2
+test lease_blocks_continue_any_state_alike ... ok
+test placement_requests_answer_alike ... ok
+test promotion_refuses_the_highest_term_and_a_contradiction ... ok
+test acceptors_answer_one_random_schedule_alike ... ok
+test readiness_is_decided_alike ... ok
+test the_same_starts_are_refused ... ok
+test mixed_witnesses_grant_no_lease_twice ... ok
+test proposers_decide_alike ... ok
+test mixed_witnesses_choose_one_value_per_version ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.28s
+== seed 3
+test lease_blocks_continue_any_state_alike ... ok
+test placement_requests_answer_alike ... ok
+test promotion_refuses_the_highest_term_and_a_contradiction ... ok
+test acceptors_answer_one_random_schedule_alike ... ok
+test readiness_is_decided_alike ... ok
+test the_same_starts_are_refused ... ok
+test mixed_witnesses_grant_no_lease_twice ... ok
+test proposers_decide_alike ... ok
+test mixed_witnesses_choose_one_value_per_version ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.26s

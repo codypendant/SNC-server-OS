@@ -1,0 +1,14 @@
+== M1_no_20_digit_limit
+test the_same_starts_are_refused ... FAILED
+thread 'the_same_starts_are_refused' (7782) panicked at tests/witness.rs:629:5:
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.22s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+== M2_limit_21
+test the_same_starts_are_refused ... FAILED
+thread 'the_same_starts_are_refused' (21187) panicked at tests/witness.rs:629:5:
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.31s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+== M3_verb_cut_41
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.21s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+ALLDONE

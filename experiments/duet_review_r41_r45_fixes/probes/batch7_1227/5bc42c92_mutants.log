@@ -1,0 +1,43 @@
+== MB_refused_pending_not_counted
+test refusals_are_counted_as_the_cxx_engine_counts_them ... FAILED
+test the_admin_port_answers_as_the_cxx_engine ... ok
+thread 'refusals_are_counted_as_the_cxx_engine_counts_them' (19498) panicked at tests/differential.rs:695:13:
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 6.90s
+== MF_cap_one_buffer_short
+test refusals_are_counted_as_the_cxx_engine_counts_them ... FAILED
+test the_admin_port_answers_as_the_cxx_engine ... FAILED
+thread 'refusals_are_counted_as_the_cxx_engine_counts_them' (20354) panicked at tests/differential.rs:695:13:
+thread 'the_admin_port_answers_as_the_cxx_engine' (20355) panicked at tests/differential.rs:695:13:
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 5 filtered out; finished in 1.05s
+== MF2_cap_without_flushing
+test the_admin_port_answers_as_the_cxx_engine ... ok
+test refusals_are_counted_as_the_cxx_engine_counts_them ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 6.81s
+== MF3_cap_without_spare
+test refusals_are_counted_as_the_cxx_engine_counts_them ... FAILED
+test the_admin_port_answers_as_the_cxx_engine ... FAILED
+thread 'refusals_are_counted_as_the_cxx_engine_counts_them' (23422) panicked at tests/differential.rs:695:13:
+thread 'the_admin_port_answers_as_the_cxx_engine' (23423) panicked at tests/differential.rs:695:13:
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 5 filtered out; finished in 1.02s
+== MW_refused_waiter_not_counted
+test the_admin_port_answers_as_the_cxx_engine ... ok
+test refusals_are_counted_as_the_cxx_engine_counts_them ... FAILED
+thread 'refusals_are_counted_as_the_cxx_engine_counts_them' (24231) panicked at tests/differential.rs:695:13:
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 5.47s
+== MV_refused_wal_buffer_not_counted
+test refusals_are_counted_as_the_cxx_engine_counts_them ... FAILED
+test the_admin_port_answers_as_the_cxx_engine ... ok
+thread 'refusals_are_counted_as_the_cxx_engine_counts_them' (26041) panicked at tests/differential.rs:695:13:
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 6.30s
+== MP_pending_peak_not_kept
+test refusals_are_counted_as_the_cxx_engine_counts_them ... FAILED
+test the_admin_port_answers_as_the_cxx_engine ... ok
+thread 'refusals_are_counted_as_the_cxx_engine_counts_them' (26612) panicked at tests/differential.rs:695:13:
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 5.45s
+== MK_waiters_peak_not_kept
+test the_admin_port_answers_as_the_cxx_engine ... FAILED
+test refusals_are_counted_as_the_cxx_engine_counts_them ... FAILED
+thread 'the_admin_port_answers_as_the_cxx_engine' (27281) panicked at tests/differential.rs:695:13:
+thread 'refusals_are_counted_as_the_cxx_engine_counts_them' (27280) panicked at tests/differential.rs:695:13:
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 5 filtered out; finished in 1.05s
+ALLDONE

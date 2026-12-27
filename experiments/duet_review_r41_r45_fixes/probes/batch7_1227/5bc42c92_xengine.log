@@ -1,0 +1,10 @@
+test cxx_serves_a_rust_directory_and_repeats_no_id ... ok
+test a_rust_and_a_cxx_server_never_share_a_directory ... ok
+test refusals_are_counted_as_the_cxx_engine_counts_them ... ok
+test in_memory_it_answers_as_the_cxx_engine ... ok
+test same_operations_same_answers_as_the_cxx_engine ... ok
+test several_shards_answer_as_the_cxx_engine ... ok
+test the_admin_port_answers_as_the_cxx_engine ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.36s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.68s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 1.11s
