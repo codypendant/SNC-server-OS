@@ -1,8 +1,8 @@
 # A standby of an older term is reported READY but can never be promoted (AFR-R-60)
 
-Status: evidence and a **PROPOSED** design, revision 3 (after Codex's HOLDs at `458d91e5` and `c8b37f29`: promotion
-order, the highest term in the engine and the witness, a safer workaround). Nothing is built and no
-contract is changed. The owner decisions are in section 8.
+Status: **BUILT** in PRs 739 and 748 on cody's build go (`docs/handoff/AFR_R60_Build_Go.md`). Sections 1 to 5 describe
+the build before the fix. Design revision 3 (after Codex's HOLDs at `458d91e5` and `c8b37f29`: promotion
+order, the highest term in the engine and the witness, a safer workaround). No contract is changed. The owner decisions are in section 8.
 Found while attacking PR 721 (2026-12-27); that change does not cause it.
 
 Labels: FACT-RUN (ran it here), FACT-SRC (read in this repository), FACT-EXT (another project's primary source),
@@ -219,7 +219,7 @@ Each must fail before the fix, by the assertion named.
 Mutants to catch: no commit before the answer; adoption before the history check; proof kept across the term change;
 `promote` computing its own term; the highest term accepted by the engine; the same by the witness proposal.
 
-## 7. Until a fix is built
+## 7. On a build without the fix
 
 **Prevent it.** Return a failed node with `--rejoin`, which reads the witnesses' record, moves the old directory aside
 instead of deleting it, and seeds.
@@ -263,8 +263,8 @@ fix (PR 748) removed that limit.
 
 ## 8. Decisions for the owner
 
-cody accepted ST-1 to ST-3 on 2026-12-27 (`docs/handoff/AFR_R60_Owner_Decision.md`). ST-4 is open; its build plan is
-`docs/AFR_STANDBY_TERM_BUILD_PLAN.md`. The recommendations below are those of revision 3.
+cody accepted ST-1 to ST-3 on 2026-12-27 (`docs/handoff/AFR_R60_Owner_Decision.md`). ST-4, the build go, followed
+the same day (`docs/handoff/AFR_R60_Build_Go.md`; plan `docs/AFR_STANDBY_TERM_BUILD_PLAN.md`). The recommendations below are those of revision 3.
 
 | | Question | Recommendation |
 |---|---|---|
