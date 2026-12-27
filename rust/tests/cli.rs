@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Output, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use snc_core::testdir::TestDir;
 
@@ -43,11 +45,21 @@ fn run(args: &[&str], env: Option<&str>) -> (Option<i32>, String) {
     let dir = TestDir::new("cli");
     std::fs::create_dir(dir.path()).unwrap();
     let mut c = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
-    c.current_dir(dir.path()).args(args).stdin(Stdio::null());
+    c.current_dir(dir.path()).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     if let Some(name) = env {
         c.env(name, "1");
     }
-    let Output { status, stderr, .. } = c.output().unwrap();
+    let mut c = c.spawn().unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while c.try_wait().unwrap().is_none() {
+        if Instant::now() > end {
+            c.kill().unwrap();
+            c.wait().unwrap();
+            panic!("{args:?} {env:?} started");
+        }
+        sleep(Duration::from_millis(1));
+    }
+    let Output { status, stderr, .. } = c.wait_with_output().unwrap();
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "{args:?} {env:?} wrote something");
     (status.code(), String::from_utf8_lossy(&stderr).into_owned())
 }
@@ -120,7 +132,7 @@ fn a_started_server_says_what_it_lacks() {
     let mut answers = Vec::new();
     for verb in ["RESOURCES", "GAUGES", "AUDIT x"] {
         let s = (0..200).find_map(|_| {
-            std::thread::sleep(std::time::Duration::from_millis(25));
+            sleep(Duration::from_millis(25));
             TcpStream::connect(("127.0.0.1", admin)).ok()
         });
         let mut answer = String::new();
