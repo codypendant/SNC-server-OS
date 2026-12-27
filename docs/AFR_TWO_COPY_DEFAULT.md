@@ -1,7 +1,8 @@
-# The two-copy default is not enforced under witness HA (PROPOSED)
+# The two-copy default is not enforced under witness HA
 
-Status: PROPOSED, docs only. No engine code, default, wire or format change. Nothing here is accepted until cody says
-so. Evidence: `experiments/afr_two_copy_default`, main `f756aeb`, 2026-12-27.
+Status: TC-1 to TC-5 ACCEPTED, TC-6 deferred (cody, 2026-12-27, `docs/handoff/TC_Two_Copy_Owner_Decision.md`). No build
+is authorized; the plan is `docs/AFR_TWO_COPY_BUILD_PLAN.md`. Nothing is built.
+Evidence: `experiments/afr_two_copy_default`, main `f756aeb`, 2026-12-27.
 
 Rev 2 answers the HOLDs of Codex (#713 comment 8112941448) and Duet (`6127f64d`) at `a18ee040`; both confirm the
 finding. Changed: TC-3 (the opt-in belongs to the group, not to each node), the read and write wording, and new runs:
@@ -44,7 +45,7 @@ writes. They are lost if that one machine's data is lost.
 ## 3. Evidence
 
 FACT-RUN, real processes, SIGKILL, 3 of 3 each. Every write is one request on one connection, kept open to the end;
-the final balance always equals the start plus one per OK.
+in every run with a rejoin, the final balance equals the start plus one per OK.
 
 | Case | default | `--replica-timeout-ms 0` (control) |
 |---|---|---|
@@ -55,8 +56,10 @@ the final balance always equals the start plus one per OK.
 | Static pair | exit 2 | no OK in 12 s |
 
 **Waiting is not refusing.** The waiting write is already applied and logged on the primary; only its OK is withheld.
-Until then it is in doubt: a client that gives up must resend it in a session, or it can apply twice. A primary
-without authority answers `E_STALE` instead, before applying anything.
+Until then it is in doubt. A client that gives up may resend it only with its original session and sequence, if it was
+sent with them and the session has not expired. A new session cannot recognise an earlier unsequenced write, so that
+client must reconcile the outcome itself. A primary without authority answers `E_STALE` instead, before applying
+anything.
 
 **A setting on each node does not bind the group** (one node at the default, the other at 0): whichever node is primary
 follows its own flag. With node 0 at the default and node 1 at 0, node 0 acknowledges alone when it loses node 1, and
@@ -148,7 +151,9 @@ two others, hit a port already in use). Several stop at their first failure, so 
 - **By reading, not run:** the `tls_suite` runs of these tests; `bench/run_failover.py` and `bench/run_retries.py`
   (they write to a lone promoted node); `bench/lab/lab.py` (standbys need `--replica-of`, its failover steps a
   rejoin); `bench/profile_check.py` (Profile B); `docs/REPLICATION.md`, `docs/CLUSTER.md` and
-  `docs/EXPERIMENTAL_BASELINE.md` where they say a promoted node runs alone.
+  `docs/EXPERIMENTAL_BASELINE.md` where they say a promoted node runs alone; and the AFR-R-56 runbook in
+  `docs/REPLICATION.md`, whose steps 1 to 4 start standbys without `--replica-of` or expect writes after
+  `--resume-single-copy` (Duet N-1).
 - **Not affected:** the C++ engine tests, which set `replica_sync`, `replica_timeout_ms` and `allow_degrade` themselves.
 
 With no one-copy option (TC-3), tests that write to a lone primary on purpose must bring the other node back first or

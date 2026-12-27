@@ -1258,6 +1258,14 @@ bool Shard::replay_if_seen(const ExecOptions& opts, RunOut& out) {
     out.r.status = Status::E_REPLAYED_OLD;
   }
   out.wait_lsn = s->last_lsn != 0 ? s->last_lsn : recovered_lsn_;
+  if (out.wait_lsn == 0 && repl_hold_ && *repl_cfg_.unproven != 0) {
+    // Recovered from another shard's log (a changed shard count): no position here to wait for.
+    out.r = ExecResult{};
+    out.r.status = Status::E_OVERLOADED;
+    out.r.replayed = true;
+    ++stats_.refused_replay;
+    return true;
+  }
   out.r.durable = durable(out.wait_lsn);
   // S1.2: no waiter is reserved here (waiter_reserved stays false). Every
   // caller passes the answer through admit_answer_wait, which takes the
@@ -1735,6 +1743,10 @@ void Shard::send_request(MsgKind kind, u16 dst, ObjectID target, u32 op_or_type,
 void Shard::flush_batches() {
   for (u16 dst : batch_dsts_) send_batch(dst);
   batch_dsts_.clear();
+  // Completions may issue requests, so none runs until every batch is out.
+  std::vector<u32> refused;
+  refused.swap(refused_);
+  for (u32 slot : refused) fail_pending(slot, pending_[slot].target, Status::E_OVERLOADED);
 }
 
 void Shard::send_batch(u16 dst) {
@@ -1747,7 +1759,7 @@ void Shard::send_batch(u16 dst) {
     for (u32 i = 0; i < n; ++i) {
       ++stats_.overloaded;
       ++stats_.refused_ring;
-      fail_pending(b.recs[i].slot, b.recs[i].target, Status::E_OVERLOADED);
+      refused_.push_back(b.recs[i].slot);
     }
     return;  // the buffer stays for the next batch
   }
@@ -2456,6 +2468,10 @@ bool Shard::poll_replication() {
   const bool proven = repl_cfg_.sync && sync_ready();
   sender_->set_proven(proven, proven ? wal_->durable_lsn() : 0);
   repl_paired_ = proven || paired();
+  if (proven && !repl_counted_) {
+    repl_counted_ = true;
+    --*repl_cfg_.unproven;
+  }
   if (sender_->poll(now)) {
     busy = true;
     if (repl_hold_) release_waiters();

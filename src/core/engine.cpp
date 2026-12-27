@@ -329,6 +329,7 @@ struct EngineState {
   std::unique_ptr<LinksGeneration> links_gen;
   repl::NodeHistory history;
   repl::NodeAuthority authority;
+  std::atomic<u16> unproven{0};  // Shard::ReplicaConfig::unproven
   int dir_lock = -1;
   ~EngineState() {
     if (dir_lock >= 0) ::close(dir_lock);
@@ -1546,8 +1547,10 @@ void Engine::recover() {
     if (!standby_()) wait_for_lease(start_ns_ + repl::kLeaseNs);
   }
   if (!cfg_.replica_host.empty() || standby_()) {
+    state_->unproven = n;
     run_on_all_([&](u16 s) {
       Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
+      rc.unproven = &state_->unproven;
       if (s < repl_fds.v.size()) rc.receiver.listen_fd = std::exchange(repl_fds.v[s], -1);
       current_shard()->set_replication(rc);
     });
@@ -1779,12 +1782,15 @@ double Engine::promote() {
   // recovery): one sent to a shard still a standby would run outside its log.
   serving_since_ns_ = boot_ns();
   role_.store(Role::PRIMARY);  // under control_mu_: no checkpoint sees a mix
+  state_->unproven = cfg_.runtime.n_shards;
   run_on_all_([&](u16 s) {
     Shard* sh = current_shard();
     sh->pause_emits(true);
     sh->set_lease(base + s);
     if (barrier) reseal_from(*barrier);
-    sh->promote(replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority), cfg_.data_dir);
+    Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
+    rc.unproven = &state_->unproven;
+    sh->promote(rc, cfg_.data_dir);
   });
   release_emits();
   finish_barrier(false);  // the re-seal durable here, then role "primary"

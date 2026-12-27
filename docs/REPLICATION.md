@@ -157,9 +157,8 @@ each decision (written and synced) before anyone acts on it:
   serving alone, after `--resume-single-copy` or a promotion, cannot tell
   which recovered writes the other node holds: it answers a resend of any
   of them only once a standby holds its whole log. It does serve reads of
-  them, so a read there may show a write never answered OK. When the
-  standby is back
-  in sync the primary says so (`READY ... after=N`, naming the NOT READY
+  them, so a read there may show a write never answered OK, and proves no
+  second copy. When the standby is back in sync the primary says so (`READY ... after=N`, naming the NOT READY
   its proof follows; [SYNC_READINESS.md](SYNC_READINESS.md) section 7);
   older primaries' `SYNCED` is refused.
 - **When to promote the standby.** It polls both nodes' admin ports
@@ -785,8 +784,10 @@ to the no-standby run next to it.
   limited: it is at most `replica_retain_bytes` and is what the standby
   needs next to go live.
 - The limit must exceed the shard's WAL write rate, or the standby never
-  catches up. A test checks the rate holds and catch-up completes
-  (`test_late(SLOW)`).
+  catches up. A test checks the rate holds, catch-up completes, and the
+  primary keeps its lease meanwhile (`test_late(SLOW)`).
+- Under a limit, frames from disk are cut to what the rate sends in L/4
+  (1 MiB at most), since a lease ping waits for the frame ahead of it.
 
 ### Promotion
 

@@ -1,8 +1,7 @@
 # AFR-R-04: a request overtakes an earlier one from the same caller
 
-Status: **PROPOSED**, docs only. No engine code until cody gives a build go. Nothing here changes a contract until
-cody decides RO-1 to RO-5, after Codex's and Duet's recommendations. Rev 2: section 4 answers the holds of both
-reviewers at `d46956dc`.
+Status: **ACCEPTED**, RO-1 to RO-5, with the build go, 2026-12-27 (`docs/handoff/AFR_R04_Owner_Decision.md`).
+Rev 2: section 4 answers the holds of both reviewers at `d46956dc`.
 
 Labels: **FACT** (read in the code at `f756aeb`, or run there), **EXT** (another system's documented behaviour,
 cited), **INF** (inferred, not run), **UNRESOLVED**.
