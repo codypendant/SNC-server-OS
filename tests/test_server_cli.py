@@ -276,6 +276,15 @@ def c9(work, args, port):
         assert got.stderr.splitlines()[-1].startswith(want), (want, got)
         assert others() == before, want
         shutil.rmtree(d)
+    shutil.copytree(base, d)
+    os.unlink(at("io_fence"))
+    log = f"{work}/adopt.log"
+    with open(log, "w") as f:
+        Node([*args, "--data-dir", d, "--io-fence-adopt"], stderr=f).stop(signal.SIGTERM)
+    assert f"snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of {d}\n" in (
+        open(log).read())
+    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    shutil.rmtree(d)
     os.makedirs(f"{d}/lost+found")  # the root of a new file system
     Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
     for size in 0, 1 << 20:  # a crash while the newest segment was created

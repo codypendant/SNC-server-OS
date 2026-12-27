@@ -20,7 +20,6 @@ const MAX_SHARDS: u64 = 256;
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
     ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
-    ("--io-fence-adopt", false, "legacy directories"),
     ("--checkpoint-s", true, "checkpoints"), ("--ckpt-pacing", true, "checkpoints"),
     ("--ckpt-target-ms", true, "checkpoints"), ("--ckpt-max-age-ms", true, "checkpoints"),
     ("--ckpt-walk-batch", true, "checkpoints"), ("--ckpt-walk-min-us", true, "checkpoints"),
@@ -75,6 +74,7 @@ pub struct Flags {
     pub keep: bool,
     pub mint_local: bool,
     pub placement_unchecked: bool,
+    pub io_fence_adopt: bool,
     pub space_uuid: bool,
     /// One CPU per shard, reused when there are more shards. Empty or negative: the allowed CPUs in turn.
     pub cpus: Vec<i64>,
@@ -112,6 +112,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         keep: true,
         mint_local: true,
         placement_unchecked: false,
+        io_fence_adopt: false,
         space_uuid: false,
         cpus: Vec::new(),
         group_commit: Duration::from_micros(50),
@@ -161,6 +162,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--objects" => drop(val()),
             "--no-mint-local" => f.mint_local = false,
             "--no-keep" => f.keep = false,
+            "--io-fence-adopt" => f.io_fence_adopt = true,
             "--sb-placement" => {
                 if val() != "unchecked" {
                     refuse("--sb-placement takes unchecked");
