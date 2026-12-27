@@ -1,0 +1,27 @@
+== run 1
+B full, its refusal retries:
+  A answered while B is full: NO; B refused repeatedly, 1740564 of them a retry in the same turn; B answered after it drains: yes
+B full, its refusal retries and sends a direct request:
+  killed by signal 11
+write issued by a refusal during index_lookup, B stays full:
+  request to B refused: 1; lookup status 9, finds the write issued after it: no
+write issued by a refusal during index_lookup, B drains meanwhile:
+  request to B refused: 1; lookup status 0, finds the write issued after it: YES
+== run 2
+B full, its refusal retries:
+  A answered while B is full: NO; B refused repeatedly, 1840624 of them a retry in the same turn; B answered after it drains: yes
+B full, its refusal retries and sends a direct request:
+  killed by signal 11
+write issued by a refusal during index_lookup, B stays full:
+  request to B refused: 1; lookup status 9, finds the write issued after it: no
+write issued by a refusal during index_lookup, B drains meanwhile:
+  request to B refused: 1; lookup status 0, finds the write issued after it: YES
+== run 3
+B full, its refusal retries:
+  A answered while B is full: NO; B refused repeatedly, 1868982 of them a retry in the same turn; B answered after it drains: yes
+B full, its refusal retries and sends a direct request:
+  killed by signal 11
+write issued by a refusal during index_lookup, B stays full:
+  request to B refused: 1; lookup status 9, finds the write issued after it: no
+write issued by a refusal during index_lookup, B drains meanwhile:
+  request to B refused: 1; lookup status 0, finds the write issued after it: YES
