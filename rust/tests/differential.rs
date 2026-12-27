@@ -841,7 +841,9 @@ fn the_admin_port_answers_as_the_cxx_engine() {
             assert!(start.elapsed() < Duration::from_millis(700), "{:?}", start.elapsed());
             // One asks the shards, 16 wait for it, and more are turned away.
             let replies: Vec<String> = std::thread::scope(|t| {
-                let all: Vec<_> = (0..20).map(|_| t.spawn(|| e.admin("STATUS"))).collect();
+                let mut all = vec![t.spawn(|| e.admin("STATUS"))];
+                std::thread::sleep(Duration::from_millis(50));
+                all.extend((1..20).map(|_| t.spawn(|| e.admin("STATUS"))));
                 all.into_iter().map(|t| t.join().unwrap()).collect()
             });
             assert_eq!(replies.iter().filter(|r| *r == "NO busy").count(), 3);
