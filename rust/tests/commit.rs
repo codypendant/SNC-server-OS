@@ -50,7 +50,7 @@ impl Held {
         self.shard.poll_commit(NEVER);
     }
 
-    fn ready(&self, p: Pending) -> Reply {
+    fn ready(&mut self, p: Pending) -> Reply {
         self.shard.ready(p).unwrap()
     }
 }

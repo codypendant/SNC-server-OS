@@ -11,6 +11,7 @@ pub enum Status {
     BadArgs = 4,
     VersionConflict = 5,
     App = 6,
+    Overloaded = 9,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,6 +33,7 @@ pub enum Apply {
 pub struct OpDesc {
     pub op_id: u32,
     pub max_args: usize,
+    pub max_result: usize,
     pub validate: fn(payload: &[u8], args: &[u8]) -> Result<(), Reject>,
     pub apply: Apply,
 }

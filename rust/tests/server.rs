@@ -293,3 +293,32 @@ fn a_write_waits_for_the_group_commit_time() {
         assert_eq!(t.elapsed() >= Duration::from_millis(300), waits, "{us}: {:?}", t.elapsed());
     }
 }
+
+#[test]
+fn the_waiter_budget_flag_reaches_the_shard() {
+    let dir = TestDir::new("budget");
+    let srv = Server::start_with(&dir, "unlimited", &["--shards", "1", "--waiter-budget-bytes", "1"]);
+    let mut s = srv.connect();
+    let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
+    // Two in one write are run in one turn, before the first is durable.
+    s.write_all(&[create.clone(), create].concat()).unwrap();
+    assert_eq!([read_resp(&mut s).status, read_resp(&mut s).status], [9, 0]);
+}
+
+/// Reads behind a slow commit log nothing, so only the budget keeps their answers from piling up without end.
+#[test]
+fn reads_behind_a_slow_commit_are_refused_past_the_waiter_budget() {
+    const READS: usize = 200_000;
+    let dir = TestDir::new("pile");
+    let srv = Server::start_with(&dir, "unlimited", &["--shards", "1", "--group-commit-us", "2000000"]);
+    let mut s = srv.connect();
+    let id = call(&mut s, frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"))).id;
+    let mut all = frame(1, 0, OP_DEPOSIT, 1, id, 0, &account::amount_args(1, 1));
+    all.extend(frame(1, 0, OP_GET_BALANCE, 2, id, 0, &[]).repeat(READS));
+    let mut out = s.try_clone().unwrap();
+    let writer = std::thread::spawn(move || out.write_all(&all).unwrap());
+    let refused = (0..=READS).filter(|_| read_resp(&mut s).status == 9).count();
+    writer.join().unwrap();
+    // One answer with a balance counts for 272 bytes, in C++ too.
+    assert_eq!(READS + 1 - refused, (32 << 20) / 272);
+}

@@ -51,7 +51,7 @@ fn main() {
     let leases = Leases::from_witnesses(flags.lease_authority, flags.leases);
     let waker = Waker::new().unwrap_or_else(|e| die("eventfd", e));
     let synced = waker.clone();
-    let cfg = Config { allow_unchecked: flags.placement_unchecked, ..Config::default() };
+    let cfg = Config { allow_unchecked: flags.placement_unchecked, admission: flags.admission, ..Config::default() };
     let shard = Shard::start(dir, &leases, &cfg, Box::new(move || synced.wake())).unwrap_or_else(|e| die("open", e));
     let listener = TcpListener::bind((host, port)).unwrap_or_else(|e| die("bind", e));
     eprintln!(
@@ -107,7 +107,7 @@ fn pin(cpus: &[i64]) {
 /// Runs what the clients sent and answers what is durable; the WAL is synced on its own thread meanwhile. Idle, it
 /// polls for `IDLE_SPIN` before it sleeps.
 fn run(mut shard: Shard, mut conns: Conns, group: Duration, spin: bool) -> io::Result<()> {
-    // Answers waiting for the WAL: at most those of the flush in flight and of the next.
+    // Answers waiting for the WAL; admission bounds them.
     let mut waiting: Vec<(ConnId, u64, Pending)> = Vec::new();
     let mut idle: Option<Instant> = None;
     let mut answered = shard.durable_lsn();

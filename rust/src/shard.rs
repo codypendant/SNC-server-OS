@@ -8,7 +8,7 @@ use crate::id::{Minter, ObjectId};
 use crate::lease::{Block, Leases};
 use crate::node;
 use crate::space::{self, Superblock};
-use crate::types::{Apply, Reject, Status, op_desc, type_desc};
+use crate::types::{Apply, OpDesc, Reject, Status, TypeDesc, op_desc, type_desc};
 use crate::wal::{self, Notify, RecType, Record, Writer};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -44,6 +44,8 @@ pub struct Reply {
 pub struct Pending {
     reply: Reply,
     wait_lsn: u64,
+    /// Counted among the shard's waiters.
+    held: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -86,6 +88,8 @@ pub struct Shard {
     minter: Minter,
     block: Block,
     wal: Writer,
+    admission: Admission,
+    stats: Stats,
     torn_tails: u64,
     /// After `wal`: dropping that waits for the write in flight.
     _lock: fs::File,
@@ -98,11 +102,41 @@ pub struct Config {
     pub allow_unchecked: bool,
     /// How long a start waits for an earlier process's I/O on the WAL.
     pub io_fence_wait: Duration,
+    pub admission: Admission,
+}
+
+/// What a shard lets wait for the disk before it answers `Overloaded` (docs/S1_ADMISSION.md). Whatever finds nothing
+/// waiting is admitted, so one request may pass a budget.
+#[derive(Clone, Copy)]
+pub struct Admission {
+    /// Answers and tombstones waiting for their record.
+    pub waiter_bytes: u64,
+}
+
+impl Default for Admission {
+    fn default() -> Admission {
+        Admission { waiter_bytes: 32 << 20 }
+    }
+}
+
+/// What one waiter counts for besides its result: C++'s sizeof(Waiter), so both refuse at the same load.
+const WAITER: u64 = 256;
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Stats {
+    pub refused_waiter: u64,
+    pub waiters: u64,
+    pub waiter_bytes: u64,
 }
 
 impl Default for Config {
     fn default() -> Config {
-        Config { segment_bytes: DEFAULT_SEGMENT_BYTES, allow_unchecked: false, io_fence_wait: Duration::from_secs(120) }
+        Config {
+            segment_bytes: DEFAULT_SEGMENT_BYTES,
+            allow_unchecked: false,
+            io_fence_wait: Duration::from_secs(120),
+            admission: Admission::default(),
+        }
     }
 }
 
@@ -326,6 +360,8 @@ impl Shard {
             minter: Minter::new(block.lo),
             block,
             wal,
+            admission: cfg.admission,
+            stats: Stats::default(),
             torn_tails: end.torn_tails,
             _lock: lock,
         })
@@ -384,12 +420,22 @@ impl Shard {
         {
             self.objects.remove(&id);
             self.tombstones.pop_front();
+            self.unhold(WAITER);
         }
     }
 
-    pub fn ready(&self, p: Pending) -> Result<Reply, Pending> {
+    /// The reply, once it may be sent. Until then it counts as waiting, so keep what comes back.
+    pub fn ready(&mut self, mut p: Pending) -> Result<Reply, Pending> {
+        let cost = WAITER + p.reply.result.len() as u64;
         if p.wait_lsn > self.wal.durable_lsn() {
+            if !p.held {
+                p.held = true;
+                self.hold(cost);
+            }
             return Err(p);
+        }
+        if p.held {
+            self.unhold(cost);
         }
         let mut r = p.reply;
         r.durable |= p.wait_lsn != 0;
@@ -403,8 +449,36 @@ impl Shard {
         self.ready(p).unwrap_or_else(|_| unreachable!("commit makes every logged record durable"))
     }
 
+    pub fn stats(&self) -> Stats {
+        self.stats
+    }
+
+    fn hold(&mut self, bytes: u64) {
+        self.stats.waiters += 1;
+        self.stats.waiter_bytes += bytes;
+    }
+
+    fn unhold(&mut self, bytes: u64) {
+        self.stats.waiters -= 1;
+        self.stats.waiter_bytes -= bytes;
+    }
+
+    /// Whether a request that may hold back `waiter` bytes may run. Asked before it changes anything, and before the
+    /// lookup, so a refusal tells nothing about the object (M-U7).
+    fn admit(&mut self, waiter: u64) -> bool {
+        if waiter != 0 && self.stats.waiters != 0 && self.stats.waiter_bytes + waiter > self.admission.waiter_bytes {
+            self.stats.refused_waiter += 1;
+            return false;
+        }
+        true
+    }
+
     fn reply(&self, status: Status, id: ObjectId, version: u64, wait_lsn: u64) -> Pending {
-        Pending { reply: Reply { status, app_code: 0, version, durable: false, id, result: Vec::new() }, wait_lsn }
+        Pending {
+            reply: Reply { status, app_code: 0, version, durable: false, id, result: Vec::new() },
+            wait_lsn,
+            held: false,
+        }
     }
 
     /// `p` carries `BadArgs`; an application rejection turns it into `App`.
@@ -450,6 +524,9 @@ impl Shard {
         if args.len() > op.max_args {
             return self.reply(Status::BadArgs, ObjectId::NULL, 0, 0);
         }
+        if !self.admit(WAITER + op.max_result as u64) {
+            return self.reply(Status::Overloaded, ObjectId::NULL, 0, 0);
+        }
         let mut payload = vec![0u8; t.initial_size];
         if let Err(rej) = (op.validate)(&payload, args) {
             return Self::rejected(rej, self.reply(Status::BadArgs, ObjectId::NULL, 0, 0));
@@ -463,8 +540,36 @@ impl Shard {
 
     pub fn execute(&mut self, id: ObjectId, op_id: u32, args: &[u8], opts: ExecOptions) -> Pending {
         let desc = op_desc(op_id);
-        let mutates = desc.is_some_and(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
-        let lazy = opts.allow_undurable || (mutates && opts.durability == Durability::Applied);
+        if let Some((_, OpDesc { apply: Apply::Read(_), .. })) = desc {
+            let p = self.run(id, desc, args, opts, opts.allow_undurable);
+            // It changed nothing, so it can still be refused.
+            let waits = p.wait_lsn > self.wal.durable_lsn();
+            if waits && !self.admit(WAITER + p.reply.result.len() as u64) {
+                return self.reply(Status::Overloaded, id, 0, 0);
+            }
+            return p;
+        }
+        let mutation = desc.filter(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
+        let lazy = opts.allow_undurable || (mutation.is_some() && opts.durability == Durability::Applied);
+        let waiter = match mutation {
+            Some((_, op)) if opts.durability == Durability::Durable => WAITER + op.max_result as u64,
+            None if !lazy => WAITER,
+            _ => 0,
+        };
+        if !self.admit(waiter) {
+            return self.reply(Status::Overloaded, id, 0, 0);
+        }
+        self.run(id, desc, args, opts, lazy)
+    }
+
+    fn run(
+        &mut self,
+        id: ObjectId,
+        desc: Option<(&'static TypeDesc, &'static OpDesc)>,
+        args: &[u8],
+        opts: ExecOptions,
+        lazy: bool,
+    ) -> Pending {
         let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {
             return self.not_found(id, lazy);
         };
@@ -502,6 +607,7 @@ impl Shard {
             Apply::Create(_) | Apply::Delete => unreachable!(),
         };
         let o = &self.objects[&id];
+        debug_assert!(result.len() <= op.max_result);
         let mut p = self.reply(Status::Ok, id, o.version, wait);
         p.reply.durable = o.last_lsn <= self.wal.durable_lsn();
         p.reply.result = result;
@@ -510,6 +616,11 @@ impl Shard {
 
     pub fn delete(&mut self, id: ObjectId, opts: ExecOptions) -> Pending {
         let lazy = opts.allow_undurable || opts.durability == Durability::Applied;
+        // The tombstone waits, and the answer unless it is to come at once.
+        let waiters = if opts.durability == Durability::Durable { 2 } else { 1 };
+        if !self.admit(waiters * WAITER) {
+            return self.reply(Status::Overloaded, id, 0, 0);
+        }
         let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {
             return self.not_found(id, lazy);
         };
@@ -529,6 +640,7 @@ impl Shard {
         let version = obj.version;
         let lsn = self.log(RecType::Delete, id);
         self.tombstones.push_back((id, lsn));
+        self.hold(WAITER);
         let wait = if opts.durability == Durability::Durable { lsn } else { 0 };
         self.reply(Status::Ok, id, version, wait)
     }

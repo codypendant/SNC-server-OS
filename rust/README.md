@@ -20,6 +20,8 @@ placement check; the stop signals; epoll and CPU pinning), denied elsewhere. cod
 - **The shard works while the WAL syncs.** One sync thread owns the segment files. The shard hands it a batch once the
   oldest record is `--group-commit-us` (50) old or 64 KiB wait, as in C++, one flush at a time, and logs into the
   other buffer meanwhile. A full buffer (2 MiB) waits for the flush in flight. `commit()` waits for everything.
+- **What waits for durability has C++'s budget** (S1, `docs/S1_ADMISSION.md`): 32 MiB of answers and tombstones
+  (`--waiter-budget-bytes`). Beyond it a request answers `E_OVERLOADED`, with nothing done (M-U7, C16).
 - **WAL format** 3, the same bytes as C++, written down in `docs/WAL_FORMAT_V1.md`, behind `src/wal.rs`. The Rust
   reader decodes the C++ engine's WAL (tested).
 - **C4 is enforced.** A flush writes at most 2 MiB (`MAX_FLUSH`) and every open starts a new segment, so a torn flush
@@ -231,8 +233,7 @@ lost nothing acknowledged.
   funds, crash loses the first withdraw: the client saw a refusal no durable history explains. Now `execute` and
   `delete` hold every reply produced after the lookup, whatever its status, until the object's last write (or its
   tombstone's) is durable (R-U7-1), unless the request set `allow_undurable` or is a mutation or delete at APPLIED
-  (R-U7-5). Rust has no admission, overload or fencing replies, so M-U7 and P-U7-1/2 have nothing to apply to yet;
-  when Stage B adds admission it goes before the lookup. Contract: `docs/U7_REFUSAL_DURABILITY.md`; the C++ engine
+  (R-U7-5). Admission goes before the lookup (M-U7). Contract: `docs/U7_REFUSAL_DURABILITY.md`; the C++ engine
   has the same rule since PR 268. UNRESOLVED: an `EXEC` naming the create or delete op id (or
   an unknown op) at APPLIED is treated as not a mutation, so its error waits; the contract does not decide it.
 
