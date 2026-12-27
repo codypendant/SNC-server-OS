@@ -1,6 +1,6 @@
 # AFR-R-60 build plan: the standby adopts its primary's term (ST-4)
 
-Status: **PROPOSED**, for ST-4. No engine code is written or authorized. Design: `docs/AFR_STANDBY_TERM.md` section 6.
+Status: **BUILT**: T1 is PR 739, T2 is PR 748. ST-4 was given on 2026-12-27 (`docs/handoff/AFR_R60_Build_Go.md`). Design: `docs/AFR_STANDBY_TERM.md` section 6.
 Owner record for ST-1 to ST-3: `docs/handoff/AFR_R60_Owner_Decision.md`.
 
 Read against main `497cb7d3` (PR 721 merged, the prerequisite). The lines the plan changes are as the design describes

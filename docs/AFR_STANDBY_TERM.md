@@ -1,8 +1,8 @@
 # A standby of an older term is reported READY but can never be promoted (AFR-R-60)
 
-Status: evidence and a **PROPOSED** design, revision 3 (after Codex's HOLDs at `458d91e5` and `c8b37f29`: promotion
-order, the highest term in the engine and the witness, a safer workaround). Nothing is built and no
-contract is changed. The owner decisions are in section 8.
+Status: **BUILT** in PRs 739 and 748 on cody's build go (`docs/handoff/AFR_R60_Build_Go.md`). Sections 1 to 5 describe
+the build before the fix. Design revision 3 (after Codex's HOLDs at `458d91e5` and `c8b37f29`: promotion
+order, the highest term in the engine and the witness, a safer workaround). No contract is changed. The owner decisions are in section 8.
 Found while attacking PR 721 (2026-12-27); that change does not cause it.
 
 Labels: FACT-RUN (ran it here), FACT-SRC (read in this repository), FACT-EXT (another project's primary source),
@@ -219,7 +219,7 @@ Each must fail before the fix, by the assertion named.
 Mutants to catch: no commit before the answer; adoption before the history check; proof kept across the term change;
 `promote` computing its own term; the highest term accepted by the engine; the same by the witness proposal.
 
-## 7. Until a fix is built
+## 7. On a build without the fix
 
 **Prevent it.** Return a failed node with `--rejoin`, which reads the witnesses' record, moves the old directory aside
 instead of deleting it, and seeds.
@@ -246,23 +246,25 @@ FACT-RUN for the mechanics (`workaround`, 3 of 3, there with a cleared directory
 1. The linear record names the held node as primary, for the space in its directory, at exactly its directory's term. If
    it names the other node, a promotion was decided: go to runbook step 5.
 2. The operator has independent evidence that the held node's copy, the one to be kept, covers every acknowledged write
-   on every shard. The hold itself says only that the copies differ.
+   on every shard. The hold itself says only that the copies could not be matched.
 3. Leave the standby stopped, remove `ha-hold`, start the primary with `--resume-single-copy <term>`, and wait until it
    serves.
 4. Move the standby's directory aside and start it on an empty one with `--seed-from`.
 
-Case B was run once, on PR 721 at `1db7c92b` with a changed shard count. It is **not run on main or above term 0**; ST-3
-must run it before the text is written.
+FACT-RUN at term 1 (`experiments/afr_standby_term/hold.py`, `output_hold.txt`), 3 runs each. This order ends in a correct
+failover on main `b550718`, on the two-copy follow-up `edd16597` and on the fixed build `9bf81faa`. Starting an empty
+standby with `--space-uuid` first, as the runbook said, is never promoted on the first two and is promoted on the third.
+After a changed shard count that order is refused, with or without the fix (PR 721; `tests/test_two_copy.py` t7d).
 
 If the primary is already dead, start it again on its own directory (FACT-RUN: it served every acknowledged balance).
 
-ST-3 would put this into `REPLICATION.md`, and correct its "Conflict hold" step, which starts a cleared standby without
-`--seed-from` first, and its "Limits", which do not say what `usual` does.
+ST-3: the "Conflict hold" step of `REPLICATION.md` gives the order of case B. Its "Limits" need no entry for `usual`: the
+fix (PR 748) removed that limit.
 
 ## 8. Decisions for the owner
 
-cody accepted ST-1 to ST-3 on 2026-12-27 (`docs/handoff/AFR_R60_Owner_Decision.md`). ST-4 is open; its build plan is
-`docs/AFR_STANDBY_TERM_BUILD_PLAN.md`. The recommendations below are those of revision 3.
+cody accepted ST-1 to ST-3 on 2026-12-27 (`docs/handoff/AFR_R60_Owner_Decision.md`). ST-4, the build go, followed
+the same day (`docs/handoff/AFR_R60_Build_Go.md`; plan `docs/AFR_STANDBY_TERM_BUILD_PLAN.md`). The recommendations below are those of revision 3.
 
 | | Question | Recommendation |
 |---|---|---|
