@@ -452,7 +452,7 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
             let p = s.create(TYPE_ID, &create_args(i, 1, b"a@b", b"n"));
             assert!(ids.insert(s.wait(p).id));
         }
-        // One flush of 5.9 MiB.
+        // 5.9 MiB that wait together.
         let id = *ids.iter().next().unwrap();
         for _ in 0..24_000 {
             let _ = s.execute(id, OP_DEPOSIT, &amount_args(1, 1), applied);
