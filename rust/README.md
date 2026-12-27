@@ -8,7 +8,8 @@ The production engine in progress, under `docs/adr/SNC-ADR-RUST-001.md`, authori
 What it is: one shard that owns objects by 128-bit ObjectID; `create`, `execute(id, op)`, `delete` with the spec's
 two-phase handlers; a WAL whose acknowledgements follow durability; crash recovery; the Account type without
 transfers. No outside libraries; `unsafe` only in `src/sys.rs` (statfs, fallocate, FIEMAP for the superblock
-placement check; the stop signals; epoll and CPU pinning), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
+placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs` (the queue
+between two shards), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
 
 ## Design
 
@@ -102,6 +103,29 @@ snc_rs_server --shards 1 --data-dir DIR --leases HOST:PORT --lease-authority ID 
 
 Where it still differs from `snc_server` started the same way: `STATUS` has no `writes_waiting`;
 `RESOURCES`, `GAUGES` and `AUDIT` answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does.
+
+## Rings between shards
+
+`src/ring` is Stage 1's cross-shard queue, a module of its own that no shard uses yet. `mesh` gives each shard a port:
+one bounded ring to every other shard, a bounded overflow behind each, and the wake-up of a sleeping shard. `Requests`
+sits on top and holds the order rules of `docs/AFR_REQUEST_ORDER_DESIGN.md`.
+
+- **Same behavior as C++** (`src/native`, `Shard::send_request`): requests are refused when ring and overflow are full,
+  answers never; queued messages go before new ones; messages become visible at the end of the turn, or at `publish`; up
+  to 32 small requests travel as one message; a waiting batch goes before a direct request or a lookup's query.
+- **Refusals are returned, not answered.** `end_turn` sends everything and then hands back what was refused, so no
+  completion can run while a batch is being sent. The defect AFR-R-57 fixed in C++ cannot be written here.
+- **Messages own their buffers,** so nothing like `BUF_RETURN` is needed. Counting bytes and prefetching targets are left
+  to the shard. Rings are allocated by whoever calls `mesh`; placing them on the receiver's NUMA node is not done or
+  measured.
+- **Why `unsafe`:** three accesses to a slot, whose invariant heads `spsc.rs`. Two safe versions were measured on a 4-vCPU
+  VM (exploratory, medians of 13 runs, two rounds). A lock per slot reached 55-74% of the ring's rate; a lock per queue
+  67-68% with one request in flight, 78-91% with 32 or 128, and the same with 8. A lock also lets a descheduled shard
+  stall its peer (INF, not measured).
+- **Tests:** `tests/ring.rs` (rules, drops, a 4-shard stress run whose sleeps have no timeout, and 60 random scripts run on
+  the C++ ring code too, `SNC_CXX_RING=build/ring_script`). `rust/loom` runs the same source under
+  [loom](https://github.com/tokio-rs/loom), which tries every interleaving and every stale read. It is a separate
+  package with its own lock file: a test tool, never shipped, removable with its CI job.
 
 ## Tests
 
