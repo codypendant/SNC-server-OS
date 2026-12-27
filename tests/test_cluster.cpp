@@ -936,7 +936,7 @@ u64 check_balances(const std::map<ObjectID, i64>& got, const std::vector<Xfer>& 
         _exit(0);
       }
     }
-    const double s = eng.promote();
+    const double s = eng.promote(eng.term() + 1);
     write_file(me.dir + "/promoted." + t, std::to_string(s));
   } else {
     std::vector<ObjectID> ids(kAccounts);

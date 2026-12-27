@@ -1,0 +1,66 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bd4720a..c7c06a7 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -289,3 +289,6 @@ target_link_libraries(ckpt_writeback_char PRIVATE Threads::Threads)
+ # The C++ side of the cross-engine file check (rust/tests/cross_engine.rs).
+ add_executable(xengine tests/xengine.cpp)
+ target_link_libraries(xengine PRIVATE snc_core)
++
++add_executable(diag_set_term tools/diag_set_term.cpp)
++target_link_libraries(diag_set_term PRIVATE snc_core)
+diff --git a/src/core/replication.cpp b/src/core/replication.cpp
+index c450d40..09f3b01 100644
+--- a/src/core/replication.cpp
++++ b/src/core/replication.cpp
+@@ -21,6 +21,7 @@
+ #include <cerrno>
+ #include <thread>
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ 
+ namespace snc::repl {
+@@ -1006,6 +1007,11 @@ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
+       continue;
+     }
+     if (h.kind == kFrameProven) {
++      std::fprintf(stderr, "DIAG shard %u proof frame: term %llu lsn %llu | here: term %llu durable %llu -> %s\n", cfg_.shard,
++                   (unsigned long long)h.last_lsn, (unsigned long long)h.first_lsn, (unsigned long long)cfg_.term,
++                   (unsigned long long)durable_lsn, h.last_lsn == cfg_.term && h.first_lsn <= durable_lsn ? "taken" : "dropped");
++      static const bool relaxed = std::getenv("DIAG_RELAXED") != nullptr;
++      if (cfg_.proven && relaxed && h.last_lsn > cfg_.term && h.first_lsn <= durable_lsn) *cfg_.proven = cfg_.term + 1;
+       if (cfg_.proven && h.last_lsn == cfg_.term && h.first_lsn <= durable_lsn) *cfg_.proven = h.last_lsn + 1;
+       off += sizeof(h) + h.len;
+       continue;
+diff --git a/tools/diag_set_term.cpp b/tools/diag_set_term.cpp
+new file mode 100644
+index 0000000..81452e3
+--- /dev/null
++++ b/tools/diag_set_term.cpp
+@@ -0,0 +1,12 @@
++// diag_set_term DIR TERM: writes the directory's superblock again with another term, nothing else.
++#include <cstdio>
++#include <cstdlib>
++#include "snc/storage.h"
++int main(int c, char** v) {
++  if (c != 3) return 2;
++  auto sb = snc::read_superblock(v[1]);
++  if (!sb) return 1;
++  std::printf("term %llu -> %s\n", (unsigned long long)sb->term, v[2]);
++  sb->term = std::strtoull(v[2], nullptr, 10);
++  for (int i = 0; i < 2; ++i) { ++sb->generation; snc::write_superblock(v[1], *sb); }
++}
+diff --git a/tools/snc_witness.cpp b/tools/snc_witness.cpp
+index c882873..638dffe 100644
+--- a/tools/snc_witness.cpp
++++ b/tools/snc_witness.cpp
+@@ -1190,7 +1190,7 @@ void watch(unsigned group, Pair pair, int failover_ms, int poll_ms) {
+       ours = false;
+       if (base.version != st.version) return "";  // decided meanwhile; look again
+       if (base.degraded) return "the primary runs without its standby";
+-      if (suuid != base.uuid || sterm != base.term) return "the standby is not the primary's";
++      if (suuid != base.uuid || (sterm != base.term && !std::getenv("DIAG_RELAXED_WITNESS"))) return "the standby is not the primary's";
+       want.term = base.term + 1;  // promotion bumps the standby's term by one
+       want.primary = o;
+       // The new primary has no standby proven in sync: NOT READY until its

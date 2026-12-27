@@ -128,7 +128,7 @@ waits on it.
 | `checkpoint()` | report with seq 0 |
 | `release_emits()` | no-op |
 | `wait_emits()` | false |
-| `promote()` | throws `std::logic_error` ("not a running standby"), as before for not-running |
+| `promote()` | throws `std::logic_error` ("not a running standby"), as before for not-running; `promote(term)` with any term but its own + 1 throws `std::runtime_error`, nothing changed |
 | `update_placement()` | false |
 | `refresh_placement()` | false (gated in `update_placement`; the fetch itself touches no shard) |
 | `slot_report()` | `SlotReport{}` |
