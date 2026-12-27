@@ -1,10 +1,11 @@
-//! The Linux calls the superblock placement check needs and std does not offer: statfs (file
-//! system type), fallocate, and the FIEMAP ioctl. The crate's only direct system calls.
+//! The Linux calls std does not offer: statfs (file system type), fallocate and the FIEMAP ioctl for the
+//! superblock placement check, getifaddrs for the witness. The crate's only direct system calls.
 #![allow(unsafe_code)]
 
 use std::ffi::CString;
 use std::fs::File;
 use std::io;
+use std::net::Ipv4Addr;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -77,5 +78,47 @@ pub fn extents(f: &File, len: u64) -> io::Result<Vec<Extent>> {
             break;
         }
     }
+    Ok(out)
+}
+
+unsafe extern "C" {
+    fn getifaddrs(list: *mut *mut Ifaddrs) -> i32;
+    fn freeifaddrs(list: *mut Ifaddrs);
+}
+
+/// The head of struct ifaddrs, up to the last field read here.
+#[repr(C)]
+struct Ifaddrs {
+    next: *mut Ifaddrs,
+    name: *mut std::ffi::c_char,
+    flags: u32,
+    addr: *const SockaddrIn,
+}
+
+#[repr(C)]
+struct SockaddrIn {
+    family: u16,
+    port: u16,
+    addr: [u8; 4],
+}
+
+/// The IPv4 addresses of this machine's interfaces, also of those that are down.
+pub fn interface_addresses() -> io::Result<Vec<Ipv4Addr>> {
+    const AF_INET: u16 = 2;
+    let mut list = std::ptr::null_mut();
+    if unsafe { getifaddrs(&mut list) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut out = Vec::new();
+    let mut next = list;
+    // The list and what it points at live until freeifaddrs; only the family of an address is read
+    // before it is known to be a sockaddr_in.
+    while let Some(i) = unsafe { next.as_ref() } {
+        if !i.addr.is_null() && unsafe { (*i.addr).family } == AF_INET {
+            out.push(Ipv4Addr::from(unsafe { (*i.addr).addr }));
+        }
+        next = i.next;
+    }
+    unsafe { freeifaddrs(list) };
     Ok(out)
 }

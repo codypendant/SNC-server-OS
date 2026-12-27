@@ -98,6 +98,32 @@ sits on top and holds the order rules of `docs/AFR_REQUEST_ORDER_DESIGN.md`.
   at three preemptions. It is a separate package with its own lock file: a test tool, never shipped, removable with its
   CI job.
 
+## Witness
+
+`snc_rs_witness` (`src/bin/snc_rs_witness.rs`, `src/witness/`) takes `snc_witness`'s command line and keeps its port,
+messages, state file and exit statuses, so either binary can be any member of a group and can take over the other's
+state file. Built: ballots and acceptor state (`docs/PAXOS_BALLOTS.md`), first-start and peer-list refusals, the
+placement map, the `--debug 1` hooks those need. Not built, and refused by name: lease blocks (`LEASES`), watched pairs
+(`--primary`, `--standby`, `--group` and their timing flags), TLS (`--tls-dir`), so it is loopback only. `SNC_TRACE`
+lines are not written. The C++ witness's limits stay: a state file restored from an older copy is unsafe and not
+detected (AFR-R-19), and a linear read costs a write round (AFR-R-31).
+
+Differences from the C++ witness, none in a message between correct processes:
+
+- A host name in `--peers` works. C++ accepts it at start and then never reaches that peer, because `ha::ask` dials
+  only address literals (FACT-RUN: alone with `--peers localhost:P` it answers every request `NO no quorum`).
+- Numbers in a request are plain decimal. C++ also reads `5x` as 5 and `-1` as 2^64 - 1.
+- A value learned from a `PREPARE` answered `NO behind` is saved; C++ keeps it in memory until its next save.
+- A state file that disappears between the start-up check and the read stops the start; C++ would run on empty state.
+
+Tests: `tests/witness.rs` (`SNC_CXX_WITNESS=.../snc_witness cargo test --release --test witness -- --ignored`) gives a C++
+and a Rust acceptor one random schedule with restarts and compares every reply and the state files; puts C++ and Rust
+proposers among acceptors in the same random states and compares what they decide; and changes the placement through
+mixed groups while witnesses are killed and announcements lost, checking for one value per version and no stale read.
+`tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the existing process tests;
+`.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7 stop the witness at each
+step of a save.
+
 ## Tests
 
 ```sh

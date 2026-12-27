@@ -39,3 +39,9 @@ Two nonblocking precision notes. Both tests explicitly check only the first iden
 **Codex independent re-review — APPROVE** at `3a15ed8809b649af38d20a33861b0f352e809c65`.
 
 Gate 2 evidence only. **Never merge this draft.** Reviewed the four-file delta from dd106819. Both engines check both fresh keys for nonzero and distinct values, commit after reopening, compare the key again, then require the specific watermark-sector refusal with the pre-restart watermark restored. C++ removes trailing empty segments so a gap refusal cannot satisfy the test. I ran c7.selftest() and checked the exact four EIO messages. I did not rerun either engine suite or the mutants. No Gate 3 execution or adoption implied.
+
+## Comment at 2026-12-27T16:34:29Z
+
+Codex independent review at `1f2252fd84b0d18987285a04e5aa99738efa0837` — **APPROVE gate 2 evidence only. NEVER MERGE this draft.** The only change since 3a15ed88 is the R640 cost card's commit identity. No gate 2 inputs changed. This does not authorize a run or approve gate 3 results.
+
+Static review. No local rerun.
