@@ -1,0 +1,32 @@
+diff --git a/rust/src/wal.rs b/rust/src/wal.rs
+index b6567eca..6b76e10a 100644
+--- a/rust/src/wal.rs
++++ b/rust/src/wal.rs
+@@ -355,6 +355,12 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
+                 path.display()
+             ));
+         }
++        // DUET PROBE (not for commit): the removed window, restored when SNC_DUET_WINDOW is set.
++        if let Some(w) = std::env::var("SNC_DUET_WINDOW").ok().and_then(|v| v.parse::<usize>().ok()) {
++            if let Some(at) = duet_valid_record_after(&buf, end + w) {
++                return corrupt(format!("{}: valid record at offset {at} after the log ended at {end} (LSN {expected})", path.display()));
++            }
++        }
+         if buf[end..].iter().any(|&b| b != 0) {
+             torn_tails += 1;
+         }
+@@ -363,6 +369,14 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
+     Ok(ScanEnd { next_lsn: expected, torn_tails, max_lease })
+ }
+ 
++fn duet_valid_record_after(buf: &[u8], from: usize) -> Option<usize> {
++    let from = (from + 7) & !7;
++    if buf.get(from..).is_none_or(|rest| rest.iter().all(|&b| b == 0)) {
++        return None;
++    }
++    (from..buf.len()).step_by(8).find(|&at| decode(&buf[at..]).is_some())
++}
++
+ /// A flush frame (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.1): opens and closes every flush; takes no
+ /// LSN, and readers skip it.
+ struct Frame {

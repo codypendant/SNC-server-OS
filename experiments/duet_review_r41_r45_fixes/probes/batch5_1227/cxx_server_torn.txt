@@ -1,0 +1,6 @@
+segments [1, 2, 24002]
+| torn at 0 | Rust Ok(24001) | C++ snc_server Ok v24001 |
+| torn at 4096 | Rust Ok(1) | C++ snc_server Ok v1 |
+| torn at 8192 | Rust Ok(17) | C++ snc_server Ok v17 |
+| torn at 3076096 | Rust Ok(12001) | C++ snc_server Ok v12001 |
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s

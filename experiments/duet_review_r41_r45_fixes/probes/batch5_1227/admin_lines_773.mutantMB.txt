@@ -1,0 +1,40 @@
+== shards 2 debug true budgets true
+burst C++  [(1000, 0), (1001, 0), (1002, 9), (1003, 9), (1004, 9), (1005, 9), (1006, 9), (1007, 9), (1008, 9), (1009, 9), (1010, 9), (1011, 9)]
+burst Rust [(1000, 0), (1001, 0), (1002, 9), (1003, 9), (1004, 9), (1005, 9), (1006, 9), (1007, 9), (1008, 9), (1009, 9), (1010, 9), (1011, 9)]
+DIFF "DEBUG STALL"
+  C++:  NO unknown request
+  Rust: NO DEBUG STALL is not built yet
+DIFF "DEBUG X"
+  C++:  NO unknown request
+  Rust: NO DEBUG X is not built yet
+DIFF "DEBUG "
+  C++:  NO unknown request
+  Rust: NO DEBUG  is not built yet
+VALUE GAUGES 0: C++ s0.refused_pending=5 Rust s0.refused_pending=0
+VALUE HEALTH: C++ main_ms=81 Rust main_ms=0
+VALUE HEALTH: C++ ckpt_last_ms=5 Rust ckpt_last_ms=0
+VALUE HEALTH: C++ ckpt_done=1 Rust ckpt_done=0
+lines differing: 3 of 35
+== shards 1 debug false budgets false
+burst C++  [(1000, 0), (1001, 0), (1002, 0), (1003, 0), (1004, 0), (1005, 0), (1006, 0), (1007, 0), (1008, 0), (1009, 0), (1010, 0), (1011, 0)]
+burst Rust [(1000, 0), (1001, 0), (1002, 0), (1003, 0), (1004, 0), (1005, 0), (1006, 0), (1007, 0), (1008, 0), (1009, 0), (1010, 0), (1011, 0)]
+VALUE HEALTH: C++ main_ms=67 Rust main_ms=0
+VALUE HEALTH: C++ ckpt_last_ms=4 Rust ckpt_last_ms=0
+VALUE HEALTH: C++ ckpt_done=1 Rust ckpt_done=0
+lines differing: 0 of 35
+== shards 3 debug true budgets false
+burst C++  [(1000, 0), (1001, 0), (1002, 0), (1003, 0), (1004, 0), (1005, 0), (1006, 0), (1007, 0), (1008, 0), (1009, 0), (1010, 0), (1011, 0)]
+burst Rust [(1000, 0), (1001, 0), (1002, 0), (1003, 0), (1004, 0), (1005, 0), (1006, 0), (1007, 0), (1008, 0), (1009, 0), (1010, 0), (1011, 0)]
+DIFF "DEBUG STALL"
+  C++:  NO unknown request
+  Rust: NO DEBUG STALL is not built yet
+DIFF "DEBUG X"
+  C++:  NO unknown request
+  Rust: NO DEBUG X is not built yet
+DIFF "DEBUG "
+  C++:  NO unknown request
+  Rust: NO DEBUG  is not built yet
+VALUE HEALTH: C++ main_ms=94 Rust main_ms=0
+VALUE HEALTH: C++ ckpt_last_ms=3 Rust ckpt_last_ms=0
+VALUE HEALTH: C++ ckpt_done=1 Rust ckpt_done=0
+lines differing: 3 of 35

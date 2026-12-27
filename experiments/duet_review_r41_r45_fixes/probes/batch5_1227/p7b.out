@@ -1,0 +1,17 @@
+== rs group2s op=get
+p7b op=1002 writer: sent>=4402000 ok=4402000 overloaded=0 other=0 closed=false
+p7b op=1002 reader: sent>=6058000 ok=6058000 overloaded=0 other=0 closed=false
+p7b alive=true peak_rss=8108kB
+== cxx group2s op=get
+p7b op=1002 writer: sent>=5036000 ok=5036000 overloaded=0 other=0 closed=false
+p7b op=1002 reader: sent>=6667000 ok=6667000 overloaded=0 other=0 closed=false
+p7b alive=true peak_rss=46104kB
+== rs group2s op=bal
+p7b op=1006 writer: sent>=4025000 ok=4025000 overloaded=0 other=0 closed=false
+p7b op=1006 reader: sent>=5435000 ok=5435000 overloaded=0 other=0 closed=false
+p7b alive=true peak_rss=16948kB
+== cxx group2s op=bal
+p7b op=1006 writer: sent>=4093000 ok=4093000 overloaded=0 other=0 closed=false
+p7b op=1006 reader: sent>=5334000 ok=5334000 overloaded=0 other=0 closed=false
+p7b alive=true peak_rss=65868kB
+p7c sent=88000 ok=25056 overloaded=0 other=0 closed=false alive=true peak_rss=8524kB

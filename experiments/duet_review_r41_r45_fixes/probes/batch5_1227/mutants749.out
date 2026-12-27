@@ -1,0 +1,9 @@
+M1_no_budget_check: KILLED by test a_request_over_the_whole_budget_still_runs_alone ... FAILED;test answers_wait_within_their_budget ... FAILED;error: test failed, to rerun pass `--test admission`;
+M2_cost_ignores_result: KILLED by test answers_wait_within_their_budget ... FAILED;error: test failed, to rerun pass `--test admission`;
+M3_reads_not_admitted: KILLED by test answers_wait_within_their_budget ... FAILED;error: test failed, to rerun pass `--test admission`;
+M4_tombstone_not_held: KILLED by test answers_wait_within_their_budget ... FAILED;error: test failed, to rerun pass `--test admission`;
+M5_refuse_when_empty: KILLED by test a_request_over_the_whole_budget_still_runs_alone ... FAILED;error: test failed, to rerun pass `--test admission`;
+M6_flag_not_wired: KILLED by test the_waiter_budget_flag_reaches_the_shard ... FAILED;error: test failed, to rerun pass `--test server`;
+M7_ge_not_gt: KILLED by test answers_wait_within_their_budget ... FAILED;error: test failed, to rerun pass `--test admission`;
+M8_mutation_reserves_no_result: KILLED by test answers_wait_within_their_budget ... FAILED;error: test failed, to rerun pass `--test admission`;
+M9_delete_reserves_one: KILLED by test answers_wait_within_their_budget ... FAILED;error: test failed, to rerun pass `--test admission`;

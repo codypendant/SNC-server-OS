@@ -1,0 +1,24 @@
+| case | acked | Rust no window | Rust 2 MiB | Rust 1 GiB | C++ xengine |
+| A0 clean: 5.9 MiB last flush, acked | acked<= 24002 | start@24002 | start@24002 | start@24002 | start@24002 |
+| A1 last acked flush, block zeroed at start+4K | acked<= 24002 | start@16399 | start@16399 | start@16399 | start@16399 |
+| A2 last acked flush, bit flip at start+4K+100 | acked<= 24002 | start@16399 | start@16399 | start@16399 | start@16399 |
+| A1 last acked flush, block zeroed at start+8K | acked<= 24002 | start@16415 | start@16415 | start@16415 | start@16415 |
+| A2 last acked flush, bit flip at start+8K+100 | acked<= 24002 | start@16415 | start@16415 | start@16415 | start@16415 |
+| A1 last acked flush, block zeroed at middle | acked<= 24002 | start@20191 | start@20191 | start@20191 | start@20191 |
+| A2 last acked flush, bit flip at middle+100 | acked<= 24002 | start@20191 | start@20191 | start@20191 | start@20191 |
+| A1 last acked flush, block zeroed at end-1MiB | acked<= 24002 | start@19903 | start@19903 | start@19903 | start@19903 |
+| A2 last acked flush, bit flip at end-1MiB+100 | acked<= 24002 | start@19903 | start@19903 | start@19903 | start@19903 |
+| A3 torn in flight (close block lost) + block lost at start+4K [crash only] | acked<= 24002 | start@16399 | start@16399 | start@16399 | start@16399 |
+| A3 torn in flight (close block lost) + block lost at middle [crash only] | acked<= 24002 | start@20191 | start@20191 | start@20191 | start@20191 |
+| A3 torn in flight (close block lost) + block lost at end-1MiB [crash only] | acked<= 24002 | start@19903 | start@19903 | start@19903 | start@19903 |
+| B0 clean | acked<= 24004 | start@24004 | start@24004 | start@24004 | start@24004 |
+| B1 big 2nd-to-last flush: closing frame damaged | acked<= 24004 | start@24003 | start@24003 | start@24003 | start@24003 |
+| B2 big 2nd-to-last flush: record damaged at start+4K | acked<= 24004 | REFUSE(frame) | REFUSE(frame) | REFUSE(frame) | REFUSE(frame) |
+| B3 B2 + last flush's both frames damaged | acked<= 24004 | start@16400 | start@16400 | start@16400 | start@16400 |
+| B4 B2 at end-1MiB + last flush's frames damaged | acked<= 24004 | start@19907 | start@19907 | start@19907 | start@19907 |
+| B5 lost middle flush (big flush zeroed whole) | acked<= 24004 | REFUSE(frame) | REFUSE(frame) | REFUSE(frame) | REFUSE(frame) |
+| B6 last flush's closing frame damaged | acked<= 24004 | start@24004 | start@24004 | start@24004 | start@24004 |
+| C0 clean | acked<= 36005 | start@36005 | start@36005 | start@36005 | start@36005 |
+| C1 record damaged in 1st 3MiB flush; all later frames intact | acked<= 36005 | REFUSE(frame) | REFUSE(frame) | REFUSE(frame) | REFUSE(frame) |
+| C2 C1 + every later frame damaged (records 3-9 MiB on) | acked<= 36005 | start@20209 | REFUSE(window) | start@20209 | start@20209 |
+| C3 C1 + every later OPENING frame damaged | acked<= 36005 | REFUSE(frame) | REFUSE(frame) | REFUSE(frame) | REFUSE(frame) |

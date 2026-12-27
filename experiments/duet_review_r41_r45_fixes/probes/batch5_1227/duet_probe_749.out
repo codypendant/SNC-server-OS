@@ -1,0 +1,10 @@
+p1: staller wrote 9 rounds; worst durable deposit of good client 504.665µs
+p2: worst 19.390479ms; balance body [37, 126, 0, 0, 0, 0, 0, 0]
+p3: 50 reads done at 20.749044ms (worst 160.338µs); deposit answered at 300.297696ms durable=1
+p4: sent 2200000 requests, got 1909727 answers, closed early=true, server alive=true, peak RSS 19764 kB
+p5 round 0: max acked version 17201, recovered version 17201
+p5 round 1: max acked version 23001, recovered version 23001
+p5 round 2: max acked version 23801, recovered version 23801
+p5 round 3: max acked version 22601, recovered version 22601
+p5 round 4: max acked version 28801, recovered version 28801
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 19.72s

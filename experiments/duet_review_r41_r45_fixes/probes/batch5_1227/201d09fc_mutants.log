@@ -1,0 +1,33 @@
+== baseline admin test x3 (flaky keys ignored)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.65s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.65s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.65s
+== MA swap two gauge names
+      1 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.25s
+      1 test the_admin_port_answers_as_the_cxx_engine ... FAILED
+      1 thread 'the_admin_port_answers_as_the_cxx_engine' (7095) panicked at tests/differential.rs:740:13:
+== MB refused_pending not counted (PR test)
+      1 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.65s
+      1 test the_admin_port_answers_as_the_cxx_engine ... ok
+== MB refused_pending not counted (Duet probe)
+      2 DIFF "DEBUG X"
+      1 VALUE GAUGES 0: C++ s0.refused_pending=5 Rust s0.refused_pending=0
+      1 VALUE HEALTH: C++ adm_half=1 Rust adm_half=0
+      3 VALUE HEALTH: C++ ckpt_done=1 Rust ckpt_done=0
+      1 VALUE HEALTH: C++ ckpt_last_ms=1 Rust ckpt_last_ms=0
+      1 VALUE HEALTH: C++ ckpt_last_ms=2 Rust ckpt_last_ms=0
+      1 VALUE HEALTH: C++ ckpt_last_ms=3 Rust ckpt_last_ms=0
+      1 VALUE HEALTH: C++ main_ms=70 Rust main_ms=0
+      1 VALUE HEALTH: C++ main_ms=85 Rust main_ms=0
+      1 VALUE HEALTH: C++ main_ms=88 Rust main_ms=0
+      1 test duet_admin_lines ... ok
+      1 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.66s
+VALUE GAUGES 0: C++ s0.refused_pending=5 Rust s0.refused_pending=0
+== MF wal_buffer_cap counts one buffer fewer
+      1 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.67s
+      1 test the_admin_port_answers_as_the_cxx_engine ... ok
+== MD AUDIT name may start with a dot
+      1 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.26s
+      1 test the_admin_port_answers_as_the_cxx_engine ... FAILED
+      1 thread 'the_admin_port_answers_as_the_cxx_engine' (8394) panicked at tests/differential.rs:670:13:
+ALLDONE

@@ -1,0 +1,8 @@
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.79s 
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 5.15s 
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 5.55s 
+thread 'the_admin_port_answers_as_the_cxx_engine' (29189) panicked at tests/differential.rs:709:17: HEALTH: ("stall_shard", "1") ("stall_shard", "0") test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 2.60s 
+thread 'the_admin_port_answers_as_the_cxx_engine' (29540) panicked at tests/differential.rs:709:17: HEALTH: ("adm_half", "1") ("adm_half", "0") test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 2.57s 
+thread 'the_admin_port_answers_as_the_cxx_engine' (29819) panicked at tests/differential.rs:709:17: HEALTH: ("adm_half", "1") ("adm_half", "0") test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.26s 
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 4.68s 
+thread 'the_admin_port_answers_as_the_cxx_engine' (30713) panicked at tests/differential.rs:709:17: HEALTH: ("stall_shard", "1") ("stall_shard", "0") test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 2.59s 

@@ -1,0 +1,6 @@
+C++ pending-budget 2, 50 rounds: {"0:0:2:id1 1:0:2:id1 2:9:2:id1 3:0:0:id0 4:9:2:null 5:9:2:id1": 50}
+C++ --wal-buffer-budget-bytes 1: creates [2:9 1:0] deposits [4:9 5:9 3:0] alone [6:0 v3] get v3 applied burst [8:0 9:9 10:9]
+C++ --waiter-budget-bytes 1: creates [2:9 1:0] deposits [4:9 5:9 3:0] alone [6:0 v3] get v3 applied burst [8:0 9:0 10:0]
+Rust pending-budget 2, 50 rounds: {"0:0:2:id1 1:0:2:id1 2:9:2:id1 3:0:0:id0 4:9:2:null 5:9:2:id1": 50}
+Rust --wal-buffer-budget-bytes 1: creates [2:9 1:0] deposits [4:9 5:9 3:0] alone [6:0 v3] get v3 applied burst [8:0 9:9 10:9]
+Rust --waiter-budget-bytes 1: creates [2:9 1:0] deposits [4:9 5:9 3:0] alone [6:0 v3] get v3 applied burst [8:0 9:0 10:0]

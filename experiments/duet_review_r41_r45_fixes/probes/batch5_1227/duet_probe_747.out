@@ -1,0 +1,10 @@
+test p1_staller_with_writes_delays_no_writer ... snc_server: listening on 127.0.0.1, loopback only (--host)
+p1: staller wrote 9 rounds; worst durable deposit of good client 1.644393ms
+test p2_idle_half_open_and_reset_clients ... snc_server: listening on 127.0.0.1, loopback only (--host)
+p2: worst 12.181722ms; balance body [100, 80, 0, 0, 0, 0, 0, 0]
+test p3_reads_go_on_while_a_slow_sync_runs ... snc_server: listening on 127.0.0.1, loopback only (--host)
+p3: 50 reads done at 301.665159ms (worst 280.354593ms); deposit answered at 301.6665ms durable=1
+thread 'p3_reads_go_on_while_a_slow_sync_runs' (6605) panicked at tests/duet_probe.rs:224:5:
+test p4_pipelined_reads_behind_a_slow_sync ... snc_server: listening on 127.0.0.1, loopback only (--host)
+p4: sent 280000 requests, got 280000 answers, closed early=false, server alive=true, peak RSS 3060 kB
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out; finished in 11.03s

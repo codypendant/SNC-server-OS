@@ -1,0 +1,15 @@
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running tests/cross_engine.rs (/tmp/duet772/target772/release/deps/cross_engine-b18e221896df4c87)
+
+running 6 tests
+test both_refuse_a_cxx_space_with_a_damaged_superblock_file ... ok
+test both_refuse_a_rust_space_with_a_damaged_superblock_file ... ok
+test cxx_reads_a_rust_space_and_refuses_its_lost_middle_flush ... ok
+test cxx_reads_what_rust_logs_after_a_group_cut_off ... ok
+test placement_judged_alike ... cp: failed to clone '/tmp/duet772/tmp/snc-rs-xe-place-rs-19716-4/copy.a' from '/tmp/duet772/tmp/snc-rs-xe-place-rs-19716-4/superblock.a': Operation not supported
+ok
+test rust_recovers_a_cxx_space_and_refuses_its_lost_middle_flush ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.84s
+
+EXIT 0

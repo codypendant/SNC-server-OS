@@ -1,0 +1,24 @@
+== rs ms=30 op=get
+p7a op=1002 n=200000: ok=0 overloaded=70906 other=0 closed_early=true wrote_all=true alive=true peak_rss=24200kB secs=0.0
+== rs ms=30 op=bal
+p7a op=1006 n=200000: ok=123361 overloaded=76640 other=0 closed_early=false wrote_all=true alive=true peak_rss=17604kB secs=0.1
+== rs ms=300 op=get
+p7a op=1002 n=200000: ok=0 overloaded=126417 other=0 closed_early=true wrote_all=true alive=true peak_rss=25292kB secs=0.3
+== rs ms=300 op=bal
+p7a op=1006 n=200000: ok=123361 overloaded=76640 other=0 closed_early=false wrote_all=true alive=true peak_rss=17972kB secs=0.4
+== cxx ms=30 op=get
+p7a op=1002 n=200000: ok=200001 overloaded=0 other=0 closed_early=false wrote_all=true alive=true peak_rss=12832kB secs=0.1
+== cxx ms=30 op=bal
+p7a op=1006 n=200000: ok=200001 overloaded=0 other=0 closed_early=false wrote_all=true alive=true peak_rss=11228kB secs=0.1
+== cxx ms=300 op=get
+p7a op=1002 n=200000: ok=200001 overloaded=0 other=0 closed_early=false wrote_all=true alive=true peak_rss=12856kB secs=0.2
+== cxx ms=300 op=bal
+p7a op=1006 n=200000: ok=200001 overloaded=0 other=0 closed_early=false wrote_all=true alive=true peak_rss=14260kB secs=0.2
+== cxx pwritev2 ms=30 op=get
+p7a op=1002 n=200000: ok=200001 overloaded=0 other=0 closed_early=false wrote_all=true alive=true peak_rss=12824kB secs=0.2
+== cxx pwritev2 ms=30 op=bal
+p7a op=1006 n=200000: ok=200001 overloaded=0 other=0 closed_early=false wrote_all=true alive=true peak_rss=12016kB secs=0.1
+== cxx pwritev2 ms=300 op=get
+p7a op=1002 n=200000: ok=200001 overloaded=0 other=0 closed_early=false wrote_all=true alive=true peak_rss=12912kB secs=0.4
+== cxx pwritev2 ms=300 op=bal
+p7a op=1006 n=200000: ok=200001 overloaded=0 other=0 closed_early=false wrote_all=true alive=true peak_rss=12064kB secs=0.4

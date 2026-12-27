@@ -1,0 +1,48 @@
+== rs group2s p7a op=get
+p7a op=1002 n=200000: ok=0 overloaded=126417 other=0 closed_early=true wrote_all=true alive=true peak_rss=24168kB secs=2.0
+== cxx group2s p7a op=get
+p7a op=1002 n=200000: ok=0 overloaded=126417 other=0 closed_early=true wrote_all=true alive=true peak_rss=61484kB secs=2.0
+== rs group2s p7a op=bal
+p7a op=1006 n=200000: ok=123361 overloaded=76640 other=0 closed_early=false wrote_all=true alive=true peak_rss=17380kB secs=2.1
+== cxx group2s p7a op=bal
+p7a op=1006 n=200000: ok=123361 overloaded=76640 other=0 closed_early=false wrote_all=true alive=true peak_rss=66792kB secs=2.1
+== rs shim 30 p7a get
+p7a op=1002 n=200000: ok=0 overloaded=0 other=0 closed_early=true wrote_all=false alive=true peak_rss=23472kB secs=0.1
+== rs shim 30 p7b get rep1
+p7b op=1002 writer: sent>=1600000 ok=1600000 overloaded=0 other=0 closed=false
+p7b op=1002 reader: sent>=2145000 ok=2145000 overloaded=0 other=0 closed=false
+p7b alive=true peak_rss=25928kB
+== rs shim 30 p7b get rep2
+p7b op=1002 writer: sent>=1620000 ok=1620000 overloaded=0 other=0 closed=false
+p7b op=1002 reader: sent>=2158000 ok=2158000 overloaded=0 other=0 closed=false
+p7b alive=true peak_rss=24460kB
+== rs shim 30 p7b get rep3
+p7b op=1002 writer: sent>=1608000 ok=1608000 overloaded=0 other=0 closed=false
+p7b op=1002 reader: sent>=2185000 ok=2145509 overloaded=0 other=0 closed=true
+p7b alive=true peak_rss=30160kB
+== rs shim 300 p7a get
+p7a op=1002 n=200000: ok=0 overloaded=126417 other=0 closed_early=true wrote_all=true alive=true peak_rss=24932kB secs=0.3
+== rs shim 300 p7b get rep1
+p7b op=1002 writer: sent>=226000 ok=226000 overloaded=0 other=0 closed=false
+p7b op=1002 reader: sent>=318000 ok=318000 overloaded=0 other=0 closed=false
+p7b alive=true peak_rss=26208kB
+== rs shim 300 p7b get rep2
+p7b op=1002 writer: sent>=227000 ok=227000 overloaded=0 other=0 closed=false
+p7b op=1002 reader: sent>=374000 ok=374000 overloaded=0 other=0 closed=false
+p7b alive=true peak_rss=27564kB
+== rs shim 300 p7b get rep3
+p7b op=1002 writer: sent>=231000 ok=231000 overloaded=0 other=0 closed=false
+p7b op=1002 reader: sent>=283000 ok=283000 overloaded=0 other=0 closed=false
+p7b alive=true peak_rss=25688kB
+== duet_probe p1-p5 shim
+p1: staller wrote 9 rounds; worst durable deposit of good client 662.982µs
+p2: worst 44.511467ms; balance body [37, 126, 0, 0, 0, 0, 0, 0]
+p3: 50 reads done at 20.586963ms (worst 121.882µs); deposit answered at 300.536782ms durable=1
+p4: sent 10560000 requests, got 10560000 answers, closed early=false, server alive=true, peak RSS 35956 kB
+p5 round 0: max acked version 17801, recovered version 17801
+p5 round 1: max acked version 23001, recovered version 23001
+p5 round 2: max acked version 23001, recovered version 23001
+p5 round 3: max acked version 23001, recovered version 23001
+p5 round 4: max acked version 29001, recovered version 29001
+== duet_probe p4 shim 30ms
+p4: sent 740000 requests, got 437742 answers, closed early=true, server alive=true, peak RSS 35524 kB

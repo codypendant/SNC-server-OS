@@ -1,0 +1,13 @@
+diff --git a/rust/tests/differential.rs b/rust/tests/differential.rs
+index 91673f26..22213b64 100644
+--- a/rust/tests/differential.rs
++++ b/rust/tests/differential.rs
+@@ -643,7 +643,7 @@ fn the_admin_port_answers_as_the_cxx_engine() {
+     let w = TestDir::new("admin");
+     std::fs::create_dir_all(w.path()).unwrap();
+     let auth = Authority::start(&cxx, &w.path().join("state"));
+-    let own = ["uuid", "leases", "rss_kb", "hwm_kb", "heap_live", "main_ms", "adm_q_hw", "adm_half_hw", "adm_out_hw"];
++    let own = ["uuid", "leases", "rss_kb", "hwm_kb", "heap_live", "main_ms", "adm_q_hw", "adm_half_hw", "adm_out_hw", "adm_half", "stall_shard"]; // DUET PROBE: flaky keys ignored
+     for data in [true, false] {
+         let both = [(&*cxx, "c"), (rust, "r")].map(|(bin, name)| {
+             let (dir, out) = (w.path().join(format!("{name}{data}")), w.path().join(format!("{name}{data}-out")));
