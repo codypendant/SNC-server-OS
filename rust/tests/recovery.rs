@@ -373,10 +373,11 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
     fs::write(&seg, whole).unwrap();
     fs::write(stream.join("spare.tmp"), vec![0u8; 2 * BLOCK]).unwrap(); // a C++ spare not taken yet
     assert_eq!(recover(d.path()).unwrap().0.len(), 1);
-    let mut taken = fs::read(&seg).unwrap()[..BLOCK].to_vec(); // C++ crashed between its header and its name
+    let mut taken = fs::read(&seg).unwrap()[..BLOCK].to_vec(); // its header can show that a segment is missing
     taken.resize(2 * BLOCK, 0);
     fs::write(stream.join("spare.tmp"), taken).unwrap();
-    assert_eq!(recover(d.path()).unwrap().0.len(), 1);
+    assert!(refuses(d.path()));
+    fs::remove_file(stream.join("spare.tmp")).unwrap();
     for name in ["s001", "s-01", "x"] {
         let other = d.path().join("wal").join(name);
         fs::create_dir(&other).unwrap();
@@ -449,9 +450,12 @@ fn a_whole_record_this_build_cannot_read_is_refused_not_dropped() {
     set(&mut cut, at + len, 18, 1);
     fs::write(&seg, cut).unwrap();
     assert_eq!(recover(d.path()).unwrap().1.next_lsn, 1);
-    for (field, v) in [(18, 1u8), (18, 3), (16, 9)] {
+    for (field, v, both) in [(18, 1u8, false), (18, 3, false), (18, 3, true), (16, 9, false)] {
         let mut b = img.clone();
         set(&mut b, at, field, v);
+        if both {
+            set(&mut b, at + len, field, v);
+        }
         fs::write(&seg, b).unwrap();
         let before = snapshot(d.path());
         assert!(matches!(Shard::open(d.path()), Err(OpenError::Unsupported(_))), "byte {field}");

@@ -19,7 +19,7 @@ placement check), denied elsewhere. cody's principle (2026-12-24): "We just said
   so neither can change the object; the C++ engine checks this with a debug-build checksum.
 - **Group commit is explicit.** `commit()` writes every buffered record in one block-padded write and syncs it. A run
   loop decides when to call it (later slice); tests call it per batch.
-- **WAL format** 3, the same bytes as C++, written down in `docs/WAL_FORMAT_V1.md`, behind `src/wal.rs`. The Rust
+- **WAL format** 3, the same bytes as C++, written down in `docs/formats/WAL.md`, behind `src/wal.rs`. The Rust
   reader decodes the C++ engine's WAL (tested).
 - **C4 is enforced.** A flush writes at most 2 MiB (`MAX_FLUSH`) and every open starts a new segment, so a torn flush
   can only leave bytes within 2 MiB after the end of the log. A valid record further on, a damaged older segment, or
@@ -28,9 +28,10 @@ placement check), denied elsewhere. cody's principle (2026-12-24): "We just said
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
 - **Nothing in the WAL is skipped.** An unknown name there, a link or anything else that is not a plain file or directory, a
-  second stream, a spare with data past its header block, or a whole record of a type or with flags this build does not read
-  refuses recovery. An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does
-  not honour (a checkpoint, a role, an operator hold, C++ superblock fields) is not served and not written to.
+  second stream, a spare that holds data, or a whole record of a type or with flags this build does not read
+  refuses recovery. Only an atomic group cut off before its last record is dropped as a torn tail, as in C++. An unknown
+  name beside the WAL is not looked at, as in C++. A directory with state this build does not honour (a checkpoint, a role,
+  an operator hold, C++ superblock fields) is not served and not written to.
 - A new mint lease per open is durable before anything is served (C12). `init` refuses a non-empty directory (C13).
 
 Prior art consulted (FACT = primary source read; INF = our inference):
@@ -164,10 +165,11 @@ lost nothing acknowledged.
 
 - U-1. Damage to the newest flush reads as a torn tail and drops the acknowledged records in it (pinned by
   `damage_inside_the_last_flush_window_reads_as_a_torn_tail`), as in C++. An older lost flush is refused by its frames.
-  Neither engine notices that the newest segments are gone: deleted, moved out of `wal/`, or cut to their header block
-  or less. It starts with what the older ones hold, or empty if there were none, and gives the lost LSNs out again.
-  Run on both real servers: with the newest of 3 segments gone, both start with 40 of 60 acknowledged objects. A renamed
-  one is refused. The rest needs a second copy or a durable watermark (AFR-D-02 residual).
+  Neither engine notices that the newest segments were deleted or moved out of `wal/`, or that the newest one was cut to
+  exactly its header block or to nothing (C++ does if a spare names a later segment). It starts with what the older ones
+  hold, or empty if there were none, and gives the lost LSNs out again. Run on both real servers: with the newest of 3
+  segments gone, both start with 40 of 60 acknowledged objects. A renamed one is refused. The rest needs a second copy or
+  a durable watermark (AFR-D-02 residual).
 - U-2. Closed on a VM loop device only (above). Still open: a real device's write cache and power-loss protection.
 - U-3. Exploratory measurements only (`bench/results/rust-slice2-20261210/`, not counted, not a language property):
   disk-bound rows are within noise; where the sync is not the limit the C++ engine did 3-19% more ops/s (its WAL
