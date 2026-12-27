@@ -31,9 +31,13 @@ Hello, waits for HelloAck, then sends frames. The standby sends Acks.
 | 0 | accepted |
 | 1 | another magic, space, shard, shard count or slot map |
 | 3 | an older term than the standby knows; the primary is fenced and stops |
+| 1 | a term above 2^64 - 2 |
 | 1 | this standby is itself fenced or promoted |
 | 5 | another lease authority |
 | 4 | another history: the standby must be seeded again |
+
+A term newer than the standby's passes all these checks first. Status 0 then follows only when the standby has stored
+that term in its superblock and all its shards have closed their links to the older primary (AFR-R-60).
 
 Every refusal fills in all the fields, then closes the connection. A first 8 bytes that is not the magic is answered at
 once with status 1. A primary compares the CRC with its own record at that LSN; a difference means the logs diverged.
