@@ -139,6 +139,7 @@ fn client_answers() {
     fill(&dir, &plain_superblock(), &vector("wal_plain", ""));
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut server = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"))
+        .args(["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1"])
         .args(["--port", &port.to_string(), "--sb-placement", "unchecked", "--data-dir"])
         .arg(dir.path())
         .stderr(Stdio::null())

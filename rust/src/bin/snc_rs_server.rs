@@ -1,15 +1,23 @@
-//! One Rust shard behind wire protocol v0 (include/snc/wire.h): EXEC, CREATE, DELETE, TOPOLOGY, CLUSTER.
+//! One Rust shard behind wire protocol v0 (include/snc/wire.h): EXEC, CREATE, DELETE, TOPOLOGY, CLUSTER,
+//! started with snc_server's command line (flags.rs) and answering part of its admin port (admin.rs).
 //! Readers parse frames on their own threads; the shard thread executes a batch, commits once, then answers.
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::PathBuf;
 use std::process::exit;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread;
 
-use snc_core::{DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, ObjectId, OpenError, Shard, Status, init_with};
+use snc_core::{
+    DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, ObjectId, OpenError, Shard, Status, block_stop_signals, init_with,
+    recover, wait_stop_signal,
+};
+
+#[path = "snc_rs_server/admin.rs"]
+mod admin;
+#[path = "snc_rs_server/flags.rs"]
+mod flags;
 
 const HEADER: usize = 48;
 const MAX_FRAME: usize = HEADER + (64 << 10);
@@ -35,33 +43,25 @@ enum Msg {
 }
 
 fn main() {
-    let mut port = 7000u16;
-    let mut host = "127.0.0.1".to_string();
-    let mut dir = None;
-    let mut unchecked = false;
-    let mut args = std::env::args().skip(1);
-    while let Some(k) = args.next() {
-        let v = args.next().unwrap_or_else(|| usage());
-        match k.as_str() {
-            "--port" => port = v.parse().unwrap_or_else(|_| usage()),
-            "--host" => host = v,
-            "--data-dir" => dir = Some(PathBuf::from(v)),
-            "--sb-placement" if v == "unchecked" => unchecked = true,
-            _ => usage(),
-        }
+    let flags = flags::parse(std::env::args_os().skip(1));
+    let (host, port, dir) = (flags.host, flags.port, &flags.data_dir);
+    say(format_args!("snc_server: listening on {host}, loopback only (--host)"));
+    // Before any thread starts, so each inherits it.
+    block_stop_signals();
+    if flags.space_uuid && matches!(recover(dir), Err(OpenError::NotInitialized)) {
+        eprintln!(
+            "snc_server: not started: a new primary's space UUID is generated, or comes from the --control \
+             placement map, never supplied (N1): start it without one, then start its standby with the UUID it reports"
+        );
+        exit(1);
     }
-    let dir = dir.unwrap_or_else(|| usage());
-    // No authentication here, so loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.7).
-    if !host.parse::<std::net::Ipv4Addr>().is_ok_and(|a| a.is_loopback()) {
-        eprintln!("snc_rs_server: --host {host} is not loopback, and this server does not authenticate peers");
-        exit(2);
-    }
-    match init_with(&dir, unchecked) {
+    match init_with(dir, flags.placement_unchecked) {
         Ok(()) | Err(OpenError::AlreadyInitialized) => {}
         Err(e) => die("init", e),
     }
-    let shard = Shard::open_checked(&dir, DEFAULT_SEGMENT_BYTES, unchecked).unwrap_or_else(|e| die("open", e));
-    let listener = TcpListener::bind((host.as_str(), port)).unwrap_or_else(|e| die("bind", e));
+    let shard =
+        Shard::open_checked(dir, DEFAULT_SEGMENT_BYTES, flags.placement_unchecked).unwrap_or_else(|e| die("open", e));
+    let listener = TcpListener::bind((host, port)).unwrap_or_else(|e| die("bind", e));
     eprintln!(
         "snc_rs_server: port {port} objects {} durable_lsn {} torn_tails {} direct_io {}",
         shard.objects().count(),
@@ -69,14 +69,32 @@ fn main() {
         shard.torn_tails(),
         shard.direct_io()
     );
+    eprintln!("snc_rs_server: lease blocks are not built yet: IDs come from this directory's counter, not --leases");
+    let uuid: String = shard.space_uuid().iter().map(|b| format!("{b:02x}")).collect();
+    say(format_args!(
+        "snc_server shards=1 ports {port}-{port} durability=DURABLE (WAL, fdatasync) mint_local={}\nspace uuid {uuid}",
+        u8::from(flags.mint_local)
+    ));
     let (tx, rx) = sync_channel(1 << 16);
     thread::spawn(move || accept(listener, tx));
+    if flags.admin_port != 0 {
+        let at = flags.admin_port as u16;
+        let listener = TcpListener::bind((host, at)).unwrap_or_else(|e| {
+            eprintln!("cannot listen on admin port {host}:{at}: {e}");
+            exit(1)
+        });
+        admin::start(listener, uuid);
+    }
+    thread::spawn(|| {
+        wait_stop_signal();
+        exit(0)
+    });
     run(shard, rx);
 }
 
-fn usage() -> ! {
-    eprintln!("usage: snc_rs_server --data-dir DIR [--port P] [--host H] [--sb-placement unchecked]");
-    exit(2)
+/// println! panics once the reader of stdout is gone.
+fn say(line: std::fmt::Arguments) {
+    let _ = writeln!(io::stdout(), "{line}");
 }
 
 fn die(what: &str, e: impl std::fmt::Debug) -> ! {
