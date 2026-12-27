@@ -306,6 +306,7 @@ class Shard {
   // `new_term` is the term the promotion starts; the replication listener
   // stays up, refusing primaries of older terms.
   void stop_standby(u64 new_term);
+  void adopt_term(u64 term);
   bool standby_settled() const;
   // The latest primary lease this shard granted as a standby (lease_now clock).
   u64 grant_until() const { return grant_until_; }
