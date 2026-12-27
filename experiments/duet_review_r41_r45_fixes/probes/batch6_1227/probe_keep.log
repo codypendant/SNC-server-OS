@@ -1,0 +1,29 @@
+SAME len65535 cxx: b'1 NO unknown request\n' rs: b'1 NO unknown request\n'
+SAME len65536 cxx: b'1 NO unknown request\n' rs: b'1 NO unknown request\n'
+SAME len65537 cxx: b'' rs: b''
+SAME oneshot65536 cxx: b'NO unknown request\n' rs: b'NO unknown request\n'
+SAME oneshot65537 cxx: b'NO line too long\n' rs: b'NO line too long\n'
+SAME seq20split cxx: b'11111111111111111111 role=n te' rs: b'11111111111111111111 role=n te'
+SAME Ksplit cxx: b'5 role=n term=0 uuid=000000000' rs: b'5 role=n term=0 uuid=000000000'
+DIFF halfclose cxx: b'1 role=n term=0 uuid=000000000' rs: b''
+SAME idle_reset cxx: (b'1 role=n t', b'2 role=n t') rs: (b'1 role=n t', b'2 role=n t')
+SAME half400 cxx: b'3 role=n t' rs: b'3 role=n t'
+SAME keepCR cxx: b'NO unknown request\n' rs: b'NO unknown request\n'
+SAME keepSP cxx: b'NO unknown request\n' rs: b'NO unknown request\n'
+SAME keepBare cxx: b'NO unknown request\n' rs: b'NO unknown request\n'
+SAME keepsplit cxx: b'OK keep\n' rs: b'OK keep\n'
+SAME lowerk cxx: b'' rs: b''
+SAME tab cxx: b'' rs: b''
+SAME tab2 cxx: b'' rs: b''
+SAME crlf cxx: b'1 NO unknown request\n' rs: b'1 NO unknown request\n'
+SAME v_GAUGES cxx: b'0 shards=1 ckpt=idle ckp' rs: b'0 shards=1 ckpt=idle ckp'
+SAME v_AUDIT cxx: b'1 AUDIT 0 0 0 1 0 0\n' rs: b'1 AUDIT 0 0 0 1 0 0\n'
+SAME v_STATUS cxx: b'2 role=n term=0 uuid=000' rs: b'2 role=n term=0 uuid=000'
+DIFF v_RESOURCES cxx: b'3 rss_kb=8072 hwm_kb=807' rs: b'3 rss_kb=3180 hwm_kb=318'
+SAME v_DEBUG STALL 0 1 cxx: b'4 NO unknown request\n' rs: b'4 NO unknown request\n'
+SAME v_PROMOTE cxx: b'5 NO not a standby\n' rs: b'5 NO not a standby\n'
+DIFF counts cxx: {'adm_busy': '0', 'adm_timeouts': '0', 'adm_kept': '0', 'adm_keep_ok': '14', 'adm_keep_full': '0', 'adm_kept_idle_closed': '0', 'adm_kept_evicted': '0', 'adm_kept_proto': '4'} rs: {'adm_busy': '0', 'adm_timeouts': '0', 'adm_kept': '0', 'adm_keep_ok': '14', 'adm_keep_full': '0', 'adm_kept_idle_closed': '0', 'adm_kept_evicted': '0', 'adm_kept_proto': '5'}
+SAME nofile20_hellos cxx: [b'OK keep\n', b'OK keep\n', b'OK keep\n', b'OK keep\n'] rs: [b'OK keep\n', b'OK keep\n', b'OK keep\n', b'OK keep\n']
+SAME nofile20_counts cxx: {'adm_busy': '0', 'adm_timeouts': '0', 'adm_kept': '1', 'adm_keep_ok': '4', 'adm_keep_full': '0', 'adm_kept_idle_closed': '0', 'adm_kept_evicted': '3', 'adm_kept_proto': '0'} rs: {'adm_busy': '0', 'adm_timeouts': '0', 'adm_kept': '1', 'adm_keep_ok': '4', 'adm_keep_full': '0', 'adm_kept_idle_closed': '0', 'adm_kept_evicted': '3', 'adm_kept_proto': '0'}
+SAME nofile15_hellos cxx: [b'OK keep\n', b'OK keep\n', b'OK keep\n', b'OK keep\n'] rs: [b'OK keep\n', b'OK keep\n', b'OK keep\n', b'OK keep\n']
+SAME nofile15_counts cxx: {'adm_busy': '0', 'adm_timeouts': '0', 'adm_kept': '1', 'adm_keep_ok': '4', 'adm_keep_full': '0', 'adm_kept_idle_closed': '0', 'adm_kept_evicted': '3', 'adm_kept_proto': '0'} rs: {'adm_busy': '0', 'adm_timeouts': '0', 'adm_kept': '1', 'adm_keep_ok': '4', 'adm_keep_full': '0', 'adm_kept_idle_closed': '0', 'adm_kept_evicted': '3', 'adm_kept_proto': '0'}

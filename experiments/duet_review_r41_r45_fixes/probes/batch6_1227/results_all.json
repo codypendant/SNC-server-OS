@@ -1,0 +1,1686 @@
+[
+ {
+  "case": "datadir-is-file",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: data directory D is in use by another engine (its lock is held)",
+   "all": [
+    "snc_server: not started: data directory D is in use by another engine (its lock is held)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: data directory D is not a directory",
+   "all": [
+    "snc_server: not started: data directory D is not a directory"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "datadir-is-symlink-to-valid",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 98624864256 and 98633252864, slot 1 at 98629066752 and 98637455360",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 98624864256 and 98633252864, slot 1 at 98629066752 and 98637455360"
+   ],
+   "changed": [
+    "('superblock.a', '22fefe64476d')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '22fefe64476d')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', 'bde0742e340f')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 75589746688 and 73987522560, slot 1 at 75593949184 and 73991725056",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', 'f6b3d79c29c5')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', 'f6b3d79c29c5')",
+    "('wal/s000/0000000000000010.wal', '641b4fcd4e49')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "parent-missing",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 74239180800 and 75774296064, slot 1 at 74243383296 and 75778498560",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 74239180800 and 75774296064, slot 1 at 74243383296 and 75778498560"
+   ],
+   "changed": [
+    "('ckpt/0000000000000001/manifest', '9004ed3706ba')",
+    "('ckpt/0000000000000001/part-000.ckpt', '491be3e9998d')",
+    "('history', '6ea16494572d')",
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', '797ebb63b9d2')",
+    "('superblock.b', '797ebb63b9d2')",
+    "('wal/s000/0000000000000001.wal', '60f148a2415c')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 74259300352 and 99961790464, slot 1 at 74263502848 and 99965992960",
+    "snc: superblock placement PASS: slot 0 at 74259300352 and 99961790464, slot 1 at 74263502848 and 99965992960",
+    "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', 'ffb351206811')",
+    "('superblock.b', 'ffb351206811')",
+    "('wal/s000/0000000000000001.wal', 'f34744dedeb2')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "role-is-dir",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 99337895936 and 99346284544, slot 1 at 99342098432 and 99350487040",
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: damaged D/role (errno 0)",
+   "all": [
+    "snc storage: damaged D/role (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "role-is-symlink",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 74767663104 and 74776051712, slot 1 at 74771865600 and 74780254208",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 74767663104 and 74776051712, slot 1 at 74771865600 and 74780254208"
+   ],
+   "changed": [
+    "('superblock.a', '7af90ed45201')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '7af90ed45201')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', '4f83107bb691')"
+   ]
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: not a regular file or directory: D/role (errno 0)",
+   "all": [
+    "snc storage: not a regular file or directory: D/role (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "role-no-newline",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 99337895936 and 100134813696, slot 1 at 99342098432 and 100139016192",
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "role-non-utf8",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 100143202304 and 76000788480, slot 1 at 100147404800 and 76004990976",
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "role-empty",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 100185145344 and 100193533952, slot 1 at 100189347840 and 100197736448",
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "io_fence-is-dir",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "all": [
+    "snc storage: damaged D/io_fence (errno 0)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "all": [
+    "snc storage: damaged D/io_fence (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "io_fence-is-symlink",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: not a regular file or directory: D/io_fence (errno 0)",
+   "all": [
+    "snc storage: not a regular file or directory: D/io_fence (errno 0)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: not a regular file or directory: D/io_fence (errno 0)",
+   "all": [
+    "snc storage: not a regular file or directory: D/io_fence (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "io_fence-short",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "all": [
+    "snc storage: damaged D/io_fence (errno 0)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "all": [
+    "snc storage: damaged D/io_fence (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "junk-in-root",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 76051120128 and 99396616192, slot 1 at 76055322624 and 99400818688",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76051120128 and 99396616192, slot 1 at 76055322624 and 99400818688"
+   ],
+   "changed": [
+    "('superblock.a', '9a589d6c6597')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '9a589d6c6597')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', '05f8cb0a94d5')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76327944192 and 76336332800, slot 1 at 76332146688 and 76340535296",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', '425ab81bf8eb')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', '425ab81bf8eb')",
+    "('wal/s000/0000000000000010.wal', '7f2c32ee64c5')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "junkdir-in-root",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 100671684608 and 100680073216, slot 1 at 100675887104 and 100684275712",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 100671684608 and 100680073216, slot 1 at 100675887104 and 100684275712"
+   ],
+   "changed": [
+    "('superblock.a', '78c305f469a3')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '78c305f469a3')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', '34ee32c1a1c7')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 100873011200 and 101141446656, slot 1 at 100877213696 and 101145649152",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', '342c81c6a4af')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', '342c81c6a4af')",
+    "('wal/s000/0000000000000010.wal', '0accd5d3f8ff')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "wal-is-symlink",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: not a regular file or directory: D/wal (errno 17)",
+   "all": [
+    "snc storage: not a regular file or directory: D/wal (errno 17)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: not a regular file or directory: D/wal (errno 0)",
+   "all": [
+    "snc storage: not a regular file or directory: D/wal (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "s000-is-symlink",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: not a regular file or directory: D/wal/s000 (errno 0)",
+   "all": [
+    "snc storage: not a regular file or directory: D/wal/s000 (errno 0)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: not a regular file or directory: D/wal/s000 (errno 0)",
+   "all": [
+    "snc storage: not a regular file or directory: D/wal/s000 (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "wal-s001-extra-empty",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: WAL stream without a shard under an unchanged slot map (errno 2)",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76512493568 and 101208555520, slot 1 at 76516696064 and 101212758016",
+    "snc storage: WAL stream without a shard under an unchanged slot map (errno 2)"
+   ],
+   "changed": [
+    "('superblock.a', '95e8e6246485')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '95e8e6246485')",
+    "('superblock.b', 'f34ceac994d4')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76378275840 and 76386664448, slot 1 at 76382478336 and 76390866944",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', 'befd5e7c5f9d')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', 'befd5e7c5f9d')",
+    "('wal/s000/0000000000000010.wal', 'd609f0934b24')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "wal-s1-name",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: unknown entry in WAL directory: s1 (errno 0)",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76395053056 and 76403441664, slot 1 at 76399255552 and 76407644160",
+    "snc storage: unknown entry in WAL directory: s1 (errno 0)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: unknown entry in WAL directory: s1 (errno 0)",
+   "all": [
+    "snc storage: unknown entry in WAL directory: s1 (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "wal-s0000-name",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: unknown entry in WAL directory: s0000 (errno 0)",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76512493568 and 76378275840, slot 1 at 76516696064 and 76382478336",
+    "snc storage: unknown entry in WAL directory: s0000 (errno 0)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: unknown entry in WAL directory: s0000 (errno 0)",
+   "all": [
+    "snc storage: unknown entry in WAL directory: s0000 (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "shards-2-on-1-shard-dir",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: the shard count changed: new history; its standbys must be reseeded",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76378275840 and 76386664448, slot 1 at 76382478336 and 76390866944",
+    "snc: the shard count changed: new history; its standbys must be reseeded"
+   ],
+   "changed": [
+    "('ckpt/0000000000000001/manifest', 'c91e0eb3cb7e')",
+    "('ckpt/0000000000000001/part-000.ckpt', 'c3525d3b108f')",
+    "('ckpt/0000000000000002/manifest', '17cfbc8d8ded')",
+    "('ckpt/0000000000000002/part-000.ckpt', '32c416882863')",
+    "('ckpt/0000000000000002/part-001.ckpt', 'a27a5d3db333')",
+    "('history', '2996214de0ac')",
+    "('history', '77add3163031')",
+    "('superblock.a', '3ea1d90f3a39')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '3ea1d90f3a39')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000001.wal', '91059744eae3')",
+    "('wal/s000/0000000000000006.wal', 'eb8c13ab9d79')",
+    "('wal/s000/000000000000000b.wal', '966b7b29e258')",
+    "('wal/s000/0000000000000010.wal', '3691292b1f1a')",
+    "('wal/s001/0000000000000001.wal', '89634afb5a1f')",
+    "('wal/s001/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: WAL stream s000 holds objects that belong elsewhere with 2 shards: start with the number that wrote them (changing it needs checkpoints, a later slice)",
+   "all": [
+    "snc_server: not started: WAL stream s000 holds objects that belong elsewhere with 2 shards: start with the number that wrote them (changing it needs checkpoints, a later slice)"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "spare-nonzero",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 101611208704 and 76378275840, slot 1 at 101615411200 and 76382478336",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 101611208704 and 76378275840, slot 1 at 101615411200 and 76382478336"
+   ],
+   "changed": [
+    "('superblock.a', 'ac1e84ac1bd7')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', 'ac1e84ac1bd7')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', '34310f829dd6')",
+    "('wal/s000/spare.tmp', '343138372151')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: D/wal/s000/spare.tmp holds data (errno 0)",
+   "all": [
+    "snc storage: D/wal/s000/spare.tmp holds data (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "spare-zero",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 76378275840 and 76386664448, slot 1 at 76382478336 and 76390866944",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76378275840 and 76386664448, slot 1 at 76382478336 and 76390866944"
+   ],
+   "changed": [
+    "('superblock.a', 'a954231eff98')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', 'a954231eff98')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', '6c441a1467a7')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')",
+    "('wal/s000/spare.tmp', 'ad7facb2586f')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 101208555520 and 103557365760, slot 1 at 101212758016 and 103561568256",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', 'e348ea733aa8')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', 'e348ea733aa8')",
+    "('wal/s000/0000000000000010.wal', '8138c71a1a7e')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "seg-upper-hex",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: unknown entry in WAL stream directory D/wal/s000: 0000000000000001.WAL (errno 0)",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 103892910080 and 103901298688, slot 1 at 103897112576 and 103905501184",
+    "snc storage: unknown entry in WAL stream directory D/wal/s000: 0000000000000001.WAL (errno 0)"
+   ],
+   "changed": [
+    "('superblock.a', '8a432eedb629')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '8a432eedb629')",
+    "('superblock.b', 'f34ceac994d4')"
+   ]
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: unknown entry in WAL stream directory D/wal/s000: 0000000000000001.WAL (errno 0)",
+   "all": [
+    "snc storage: unknown entry in WAL stream directory D/wal/s000: 0000000000000001.WAL (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "subdir-in-s000",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: not a regular file: D/wal/s000/sub (errno 0)",
+   "all": [
+    "snc storage: not a regular file: D/wal/s000/sub (errno 0)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: not a regular file: D/wal/s000/sub (errno 0)",
+   "all": [
+    "snc storage: not a regular file: D/wal/s000/sub (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "wal-is-file",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: not a directory: D/wal (errno 17)",
+   "all": [
+    "snc storage: not a directory: D/wal (errno 17)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: not a directory: D/wal (errno 0)",
+   "all": [
+    "snc storage: not a directory: D/wal (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "wal-missing",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 103892910080 and 103901298688, slot 1 at 103897112576 and 103905501184",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 103892910080 and 103901298688, slot 1 at 103897112576 and 103905501184"
+   ],
+   "changed": [
+    "('superblock.a', '4abe4565ceb1')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '4abe4565ceb1')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000001.wal', 'f9d814643882')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: missing: D/wal (errno 0)",
+   "all": [
+    "snc storage: missing: D/wal (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "both-superblocks-missing",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)",
+   "all": [
+    "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)",
+   "all": [
+    "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "superblock-a-symlink",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 101208555520 and 76378275840, slot 1 at 101212758016 and 76382478336",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 101208555520 and 76378275840, slot 1 at 101212758016 and 76382478336"
+   ],
+   "changed": [
+    "('sb.real', 'a58ec6d92105')",
+    "('sb.real', 'f34ceac994d4')",
+    "('superblock.a', 'a58ec6d92105')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', 'a58ec6d92105')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', '23511a31d649')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76386664448 and 76395053056, slot 1 at 76390866944 and 76399255552",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('sb.real', '11eb0f5afe0a')",
+    "('sb.real', '6330dd2800a0')",
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', '6330dd2800a0')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', '6330dd2800a0')",
+    "('wal/s000/0000000000000010.wal', '9e48453da13d')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "lost+found-and-junk",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 102089359360 and 76640428032, slot 1 at 102093561856 and 76644630528",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 102089359360 and 76640428032, slot 1 at 102093561856 and 76644630528"
+   ],
+   "changed": [
+    "('ckpt/0000000000000001/manifest', 'd3aed97b1800')",
+    "('ckpt/0000000000000001/part-000.ckpt', '690031ac2253')",
+    "('history', 'ebf7b9c7f820')",
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', '85ad13a0efc8')",
+    "('superblock.b', '85ad13a0efc8')",
+    "('wal/s000/0000000000000001.wal', 'bf09220c1edc')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)",
+   "all": [
+    "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "lost+found-is-file",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 103886626816 and 103483973632, slot 1 at 103890829312 and 103488176128",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 103886626816 and 103483973632, slot 1 at 103890829312 and 103488176128"
+   ],
+   "changed": [
+    "('ckpt/0000000000000001/manifest', '8e187d86b320')",
+    "('ckpt/0000000000000001/part-000.ckpt', 'cf7efd485dfb')",
+    "('history', '57f0452ba4bf')",
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', 'af3f52bc559e')",
+    "('superblock.b', 'af3f52bc559e')",
+    "('wal/s000/0000000000000001.wal', 'ef8e7d03a68e')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76707536896 and 103895031808, slot 1 at 76711739392 and 103899234304",
+    "snc: superblock placement PASS: slot 0 at 76707536896 and 103895031808, slot 1 at 76711739392 and 103899234304",
+    "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', 'c5dcd51a5ff0')",
+    "('superblock.b', 'c5dcd51a5ff0')",
+    "('wal/s000/0000000000000001.wal', '23aa3163af96')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "lost+found-nonempty",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 76640428032 and 103886626816, slot 1 at 76644630528 and 103890829312",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76640428032 and 103886626816, slot 1 at 76644630528 and 103890829312"
+   ],
+   "changed": [
+    "('ckpt/0000000000000001/manifest', '5b1d9f34beee')",
+    "('ckpt/0000000000000001/part-000.ckpt', 'ff4406861a2b')",
+    "('history', '52bf62936581')",
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', '6135de4962f6')",
+    "('superblock.b', '6135de4962f6')",
+    "('wal/s000/0000000000000001.wal', '1b21d9aed084')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 103895031808 and 76841754624, slot 1 at 103899234304 and 76845957120",
+    "snc: superblock placement PASS: slot 0 at 103895031808 and 76841754624, slot 1 at 103899234304 and 76845957120",
+    "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', 'ac4f5da082be')",
+    "('superblock.b', 'ac4f5da082be')",
+    "('wal/s000/0000000000000001.wal', '9c66e95586cc')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "torn-tail-last-seg",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 103909687296 and 103918075904, slot 1 at 103913889792 and 103922278400",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 103909687296 and 103918075904, slot 1 at 103913889792 and 103922278400"
+   ],
+   "changed": [
+    "('superblock.a', '47276c71124e')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '47276c71124e')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', '5e024651c662')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76780929024 and 103557365760, slot 1 at 76785131520 and 103561568256",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('superblock.a', '0f2e625273ea')",
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.b', '0f2e625273ea')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('wal/s000/0000000000000010.wal', '1e65a7c88701')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "last-seg-header-zero-rest-data",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: bad WAL segment header: D/wal/s000/000000000000000b.wal (errno 0)",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 104698216448 and 104706605056, slot 1 at 104702418944 and 104710807552",
+    "snc storage: bad WAL segment header: D/wal/s000/000000000000000b.wal (errno 0)"
+   ],
+   "changed": [
+    "('superblock.a', '3d2d2cf04fc3')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '3d2d2cf04fc3')",
+    "('superblock.b', 'f34ceac994d4')"
+   ]
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: bad WAL segment header: D/wal/s000/000000000000000b.wal (errno 0)",
+   "all": [
+    "snc storage: bad WAL segment header: D/wal/s000/000000000000000b.wal (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "rs-base-role-standby",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76512493568 and 104698216448, slot 1 at 76516696064 and 104702418944",
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "rs-base-io_fence-missing",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)",
+   "all": [
+    "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)",
+   "all": [
+    "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "bad-flag",
+  "cxx": {
+   "code": 2,
+   "last": "unknown flag --bogus",
+   "all": [
+    "unknown flag --bogus"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 2,
+   "last": "unknown flag --bogus",
+   "all": [
+    "unknown flag --bogus"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "shards-0",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 76506210304 and 76774645760, slot 1 at 76510412800 and 76778848256",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76506210304 and 76774645760, slot 1 at 76510412800 and 76778848256"
+   ],
+   "changed": [
+    "('ckpt/0000000000000001/manifest', '1ad7ff2de250')",
+    "('ckpt/0000000000000001/part-000.ckpt', '678c10085bb3')",
+    "('ckpt/0000000000000001/part-001.ckpt', 'b771d4239b17')",
+    "('ckpt/0000000000000001/part-002.ckpt', '96e66a99d314')",
+    "('ckpt/0000000000000001/part-003.ckpt', '69e1b3c3d4bd')",
+    "('history', '3bba87f3b4cc')",
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', '93f3f466f591')",
+    "('superblock.b', '93f3f466f591')",
+    "('wal/s000/0000000000000001.wal', 'b62b31727c29')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')",
+    "('wal/s001/0000000000000001.wal', '9752af749f0c')",
+    "('wal/s001/spare.tmp', '3b6a07d0d404')",
+    "('wal/s002/0000000000000001.wal', '158a9b0e0fc2')",
+    "('wal/s002/spare.tmp', '3b6a07d0d404')",
+    "('wal/s003/0000000000000001.wal', '7f73d1545160')",
+    "('wal/s003/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76975972352 and 103551082496, slot 1 at 76980174848 and 103555284992",
+    "snc: superblock placement PASS: slot 0 at 76975972352 and 103551082496, slot 1 at 76980174848 and 103555284992",
+    "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', 'b1f2056413e2')",
+    "('superblock.b', 'b1f2056413e2')",
+    "('wal/s000/0000000000000001.wal', '336ca1fa5690')",
+    "('wal/s001/0000000000000001.wal', 'add03d086e47')",
+    "('wal/s002/0000000000000001.wal', '60a3871feed0')",
+    "('wal/s003/0000000000000001.wal', '415b7d9c071f')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "shards-x",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 76908863488 and 105497239552, slot 1 at 76913065984 and 105501442048",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 76908863488 and 105497239552, slot 1 at 76913065984 and 105501442048"
+   ],
+   "changed": [
+    "('ckpt/0000000000000001/manifest', '16b44a57ed16')",
+    "('ckpt/0000000000000001/part-000.ckpt', '00e634b89e2d')",
+    "('ckpt/0000000000000001/part-001.ckpt', 'e23cc096f5c5')",
+    "('ckpt/0000000000000001/part-002.ckpt', 'eaeeab40be52')",
+    "('ckpt/0000000000000001/part-003.ckpt', 'e3cddeee51c1')",
+    "('history', '87deecf3a439')",
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', '514e8e60ebdb')",
+    "('superblock.b', '514e8e60ebdb')",
+    "('wal/s000/0000000000000001.wal', '316356af51cc')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')",
+    "('wal/s001/0000000000000001.wal', '3b3fb111ecb5')",
+    "('wal/s001/spare.tmp', '3b6a07d0d404')",
+    "('wal/s002/0000000000000001.wal', '2d6451553b2c')",
+    "('wal/s002/spare.tmp', '3b6a07d0d404')",
+    "('wal/s003/0000000000000001.wal', 'd223ae652873')",
+    "('wal/s003/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 103953735680 and 77244407808, slot 1 at 103957938176 and 77248610304",
+    "snc: superblock placement PASS: slot 0 at 103953735680 and 77244407808, slot 1 at 103957938176 and 77248610304",
+    "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', 'cfc32890a5a7')",
+    "('superblock.b', 'cfc32890a5a7')",
+    "('wal/s000/0000000000000001.wal', '100166f32ff0')",
+    "('wal/s001/0000000000000001.wal', 'b3596e03e135')",
+    "('wal/s002/0000000000000001.wal', '4360d6366ac7')",
+    "('wal/s003/0000000000000001.wal', '2b466f471b5d')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "port-70000",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 106235437056 and 104759042048, slot 1 at 106239639552 and 104763244544",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 106235437056 and 104759042048, slot 1 at 106239639552 and 104763244544"
+   ],
+   "changed": [
+    "('ckpt/0000000000000001/manifest', 'a3b8cc63fd7d')",
+    "('ckpt/0000000000000001/part-000.ckpt', '01377b9abb4c')",
+    "('history', '87f5eb44660d')",
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', 'bfc40b445f06')",
+    "('superblock.b', 'bfc40b445f06')",
+    "('wal/s000/0000000000000001.wal', '40ec63b02999')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 4464 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 104767447040 and 104775852032, slot 1 at 104771649536 and 104780054528",
+    "snc: superblock placement PASS: slot 0 at 104767447040 and 104775852032, slot 1 at 104771649536 and 104780054528",
+    "snc_rs_server: port 4464 objects 0 durable_lsn 0 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', '64ecaa8dacd6')",
+    "('superblock.b', '64ecaa8dacd6')",
+    "('wal/s000/0000000000000001.wal', '6c4e89842cd3')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "dup-data-dir-missing-value",
+  "cxx": {
+   "code": 2,
+   "last": "missing value for --data-dir",
+   "all": [
+    "missing value for --data-dir"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 2,
+   "last": "missing value for --data-dir",
+   "all": [
+    "missing value for --data-dir"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "adopt-unfenced-cxxdir",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 106979917824 and 78257324032, slot 1 at 106984120320 and 78261526528",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 106979917824 and 78257324032, slot 1 at 106984120320 and 78261526528"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', 'ab8d414e7e59')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', 'ab8d414e7e59')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', 'a9810d51f5b0')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 79280734208 and 79674998784, slot 1 at 79284936704 and 79679201280",
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', '1b1e589de510')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', '1b1e589de510')",
+    "('wal/s000/0000000000000010.wal', '590662b74f7c')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "adopt-unfenced-rsdir",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: no history file: new history; its standbys must be reseeded (AFR-R-33)",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 106912808960 and 79389786112, slot 1 at 106917011456 and 79393988608",
+    "snc: no history file: new history; its standbys must be reseeded (AFR-R-33)"
+   ],
+   "changed": [
+    "('history', '0a21f96cebbf')",
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', 'd7b3a897bb5f')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', 'd7b3a897bb5f')",
+    "('wal/s000/0000000000000010.wal', '7c0807c82180')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 79867936768 and 106979917824, slot 1 at 79872139264 and 106984120320",
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', 'ab9e45f0c087')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', 'ab9e45f0c087')",
+    "('wal/s000/0000000000000010.wal', '1c1e88d39661')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "noadopt-unfenced-cxxdir",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)",
+   "all": [
+    "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)",
+   "all": [
+    "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "adopt-fenced",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 80069263360 and 106979917824, slot 1 at 80073465856 and 106984120320",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 80069263360 and 106979917824, slot 1 at 80073465856 and 106984120320"
+   ],
+   "changed": [
+    "('superblock.a', 'c1766a9b489b')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', 'c1766a9b489b')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', 'e50e6222c82b')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 80337698816 and 107583897600, slot 1 at 80341901312 and 107588100096",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', '1f5d9355c988')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', '1f5d9355c988')",
+    "('wal/s000/0000000000000010.wal', 'd810fc6d1675')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "adopt-damaged-fence",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "all": [
+    "snc storage: damaged D/io_fence (errno 0)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "all": [
+    "snc storage: damaged D/io_fence (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "adopt-fence-dir",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "all": [
+    "snc storage: damaged D/io_fence (errno 0)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "all": [
+    "snc storage: damaged D/io_fence (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "adopt-fresh-dir",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 80535879680 and 107107852288, slot 1 at 80540082176 and 107112054784",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 80535879680 and 107107852288, slot 1 at 80540082176 and 107112054784"
+   ],
+   "changed": [
+    "('ckpt/0000000000000001/manifest', '6f92544da671')",
+    "('ckpt/0000000000000001/part-000.ckpt', 'd4b639711128')",
+    "('history', '3715910e193e')",
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', '6bd50301f768')",
+    "('superblock.b', '6bd50301f768')",
+    "('wal/s000/0000000000000001.wal', '334bfdddd6c6')",
+    "('wal/s000/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 107711832064 and 107183366144, slot 1 at 107716034560 and 107187568640",
+    "snc: superblock placement PASS: slot 0 at 107711832064 and 107183366144, slot 1 at 107716034560 and 107187568640",
+    "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('role', 'a06ac4d8f2c3')",
+    "('superblock.a', '2eabb6a30c00')",
+    "('superblock.b', '2eabb6a30c00')",
+    "('wal/s000/0000000000000001.wal', '48923c3d7c69')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "adopt-unfenced-role-missing",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 81210114048 and 107726503936, slot 1 at 81214316544 and 107730706432",
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')"
+   ]
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "adopt-unfenced-role-standby",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 81210114048 and 107718115328, slot 1 at 81214316544 and 107722317824",
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')"
+   ]
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary",
+   "all": [
+    "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "adopt-unfenced-bad-seg-header",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: bad WAL segment header: D/wal/s000/000000000000000b.wal (errno 0)",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 80471916544 and 107718115328, slot 1 at 80476119040 and 107722317824",
+    "snc storage: bad WAL segment header: D/wal/s000/000000000000000b.wal (errno 0)"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', 'a4607dcf45ee')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', 'a4607dcf45ee')",
+    "('superblock.b', 'f34ceac994d4')"
+   ]
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: bad WAL segment header: D/wal/s000/000000000000000b.wal (errno 0)",
+   "all": [
+    "snc storage: bad WAL segment header: D/wal/s000/000000000000000b.wal (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "adopt-unfenced-gap",
+  "cxx": {
+   "code": -6,
+   "last": "snc storage: WAL gap before segment (spec C4): D/wal/s000/000000000000000b.wal (errno 0)",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 81210114048 and 107718115328, slot 1 at 81214316544 and 107722317824",
+    "snc storage: WAL gap before segment (spec C4): D/wal/s000/000000000000000b.wal (errno 0)"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', 'a78de2518fa3')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', 'a78de2518fa3')",
+    "('superblock.b', 'f34ceac994d4')"
+   ]
+  },
+  "rs": {
+   "code": -6,
+   "last": "snc storage: WAL gap before segment (spec C4): D/wal/s000/000000000000000b.wal (errno 0)",
+   "all": [
+    "snc storage: WAL gap before segment (spec C4): D/wal/s000/000000000000000b.wal (errno 0)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "adopt-unfenced-tmp-left",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 81210114048 and 107114135552, slot 1 at 81214316544 and 107118338048",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 81210114048 and 107114135552, slot 1 at 81214316544 and 107118338048"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('io_fence.tmp', '4556a73e645b')",
+    "('superblock.a', 'b4f384890aec')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', 'b4f384890aec')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', '160b1c71615c')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 107718115328 and 107726503936, slot 1 at 107722317824 and 107730706432",
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('io_fence.tmp', '4556a73e645b')",
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', '70b4f59af2ab')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', '70b4f59af2ab')",
+    "('wal/s000/0000000000000010.wal', '8b4d170a45ef')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "noadopt-unfenced-tmp-left",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)",
+   "all": [
+    "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)",
+   "all": [
+    "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "adopt-unfenced-no-segments",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 107785224192 and 82015420416, slot 1 at 107789426688 and 82019622912",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 107785224192 and 82015420416, slot 1 at 107789426688 and 82019622912"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', '53df8938350a')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '53df8938350a')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000001.wal', 'b8e86ef7737b')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 107793612800 and 107802001408, slot 1 at 107797815296 and 107806203904",
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', 'e14dfd9b4793')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', 'e14dfd9b4793')",
+    "('wal/s000/0000000000000001.wal', '708bda7528a7')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "noadopt-unfenced-no-segments",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)",
+   "all": [
+    "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 107919441920 and 107785224192, slot 1 at 107923644416 and 107789426688",
+    "snc_rs_server: port 26400 objects 0 durable_lsn 0 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', '5340c65346d6')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', '5340c65346d6')",
+    "('wal/s000/0000000000000001.wal', '7c7f4149938a')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "adopt-unfenced-no-superblocks",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')"
+   ]
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)",
+   "all": [
+    "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)"
+   ],
+   "changed": []
+  },
+  "same": true
+ },
+ {
+  "case": "noadopt-unfenced-no-superblocks",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)",
+   "all": [
+    "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)",
+   "all": [
+    "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "adopt-unfenced-other-authority",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 81210114048 and 107785224192, slot 1 at 81214316544 and 107789426688",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 81210114048 and 107785224192, slot 1 at 81214316544 and 107789426688"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', 'b15e1d598a32')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', 'b15e1d598a32')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000010.wal', '9fa48c68395e')"
+   ]
+  },
+  "rs": {
+   "code": "HUNG",
+   "last": "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true",
+   "all": [
+    "snc: superblock placement PASS: slot 0 at 108254986240 and 108263374848, slot 1 at 108259188736 and 108267577344",
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc_rs_server: port 26400 objects 15 durable_lsn 15 torn_tails 0 direct_io true"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', '11eb0f5afe0a')",
+    "('superblock.a', '21ed1b0faf44')",
+    "('superblock.b', '11eb0f5afe0a')",
+    "('superblock.b', '21ed1b0faf44')",
+    "('wal/s000/0000000000000010.wal', '00f467f3a263')"
+   ]
+  },
+  "same": false
+ },
+ {
+  "case": "adopt-unfenced-shards2",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: the shard count changed: new history; its standbys must be reseeded",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 82149638144 and 81210114048, slot 1 at 82153840640 and 81214316544",
+    "snc: the shard count changed: new history; its standbys must be reseeded"
+   ],
+   "changed": [
+    "('ckpt/0000000000000001/manifest', 'c91e0eb3cb7e')",
+    "('ckpt/0000000000000001/part-000.ckpt', 'c3525d3b108f')",
+    "('ckpt/0000000000000002/manifest', '17cfbc8d8ded')",
+    "('ckpt/0000000000000002/part-000.ckpt', '32c416882863')",
+    "('ckpt/0000000000000002/part-001.ckpt', 'a27a5d3db333')",
+    "('history', '77add3163031')",
+    "('history', 'f1db3a2e5f09')",
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', 'decf36d89553')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', 'decf36d89553')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000001.wal', '91059744eae3')",
+    "('wal/s000/0000000000000006.wal', 'eb8c13ab9d79')",
+    "('wal/s000/000000000000000b.wal', '966b7b29e258')",
+    "('wal/s000/0000000000000010.wal', '88ecfedb4c5f')",
+    "('wal/s001/0000000000000001.wal', '34e9c3a0fc7f')",
+    "('wal/s001/spare.tmp', '3b6a07d0d404')"
+   ]
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: WAL stream s000 holds objects that belong elsewhere with 2 shards: start with the number that wrote them (changing it needs checkpoints, a later slice)",
+   "all": [
+    "snc_server: not started: WAL stream s000 holds objects that belong elsewhere with 2 shards: start with the number that wrote them (changing it needs checkpoints, a later slice)"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "adopt-unfenced-ckpt-files",
+  "cxx": {
+   "code": "HUNG",
+   "last": "snc: superblock placement PASS: slot 0 at 108858966016 and 82149638144, slot 1 at 108863168512 and 82153840640",
+   "all": [
+    "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of D",
+    "snc: superblock placement PASS: slot 0 at 108858966016 and 82149638144, slot 1 at 108863168512 and 82153840640"
+   ],
+   "changed": [
+    "('io_fence', '4556a73e645b')",
+    "('superblock.a', '256c3ba41e81')",
+    "('superblock.a', 'f34ceac994d4')",
+    "('superblock.b', '256c3ba41e81')",
+    "('superblock.b', 'f34ceac994d4')",
+    "('wal/s000/0000000000000001.wal', '73407c52dc7d')"
+   ]
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: ckpt written by another engine or a later build",
+   "all": [
+    "snc_server: not started: ckpt written by another engine or a later build"
+   ],
+   "changed": []
+  },
+  "same": false
+ },
+ {
+  "case": "noadopt-unfenced-ckpt-files",
+  "cxx": {
+   "code": 1,
+   "last": "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)",
+   "all": [
+    "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)"
+   ],
+   "changed": []
+  },
+  "rs": {
+   "code": 1,
+   "last": "snc_server: not started: ckpt written by another engine or a later build",
+   "all": [
+    "snc_server: not started: ckpt written by another engine or a later build"
+   ],
+   "changed": []
+  },
+  "same": false
+ }
+]

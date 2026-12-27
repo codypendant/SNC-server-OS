@@ -1,0 +1,6 @@
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc: superblock placement PASS: slot 0 at 71204610048 and 88116043776, slot 1 at 71208812544 and 88120246272
+snc: superblock placement PASS: slot 0 at 71204610048 and 88116043776, slot 1 at 71208812544 and 88120246272
+snc_rs_server: port 23051 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc_server shards=3 ports 23051-23053 durability=DURABLE (WAL, fdatasync) mint_local=0
+space uuid c570affac27051f9958b4211916867dd

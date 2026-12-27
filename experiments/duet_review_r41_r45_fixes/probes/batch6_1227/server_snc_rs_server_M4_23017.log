@@ -1,0 +1,7 @@
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_rs_server: port 23017 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_server shards=2 ports 23017-23018 durability=none (in memory) mint_local=0
+
+thread 'shard-1' (16783) panicked at src/shard.rs:701:9:
+ObjectID minted twice: 0100000100000000-0000000000000001
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

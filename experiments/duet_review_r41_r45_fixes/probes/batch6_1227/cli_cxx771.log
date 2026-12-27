@@ -1,0 +1,10 @@
+c1 refused command lines: exit 2, nothing written
+snc: superblock placement PASS: slot 0 at 84022403072 and 53827473408, slot 1 at 84026605568 and 53831675904
+c4 a directory or an admin port in use: exit 1
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 84022403072 and 53827473408, slot 1 at 84026605568 and 53831675904
+snc: superblock placement PASS: slot 0 at 84223729664 and 53888417792, slot 1 at 84227932160 and 53892620288
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+c7 in memory
+test_server_cli: ok

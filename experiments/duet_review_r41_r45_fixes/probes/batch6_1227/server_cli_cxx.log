@@ -1,0 +1,23 @@
+c1 refused command lines: exit 2, nothing written
+snc: superblock placement PASS: slot 0 at 77267468288 and 106124279808, slot 1 at 77271670784 and 106128482304
+c4 a directory or an admin port in use: exit 1
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 77267468288 and 106124279808, slot 1 at 77271670784 and 106128482304
+snc: superblock placement PASS: slot 0 at 77284278272 and 77512843264, slot 1 at 77288480768 and 77517045760
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+c7 in memory
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 104784257024 and 77292683264, slot 1 at 104788459520 and 77296885760
+snc: superblock placement PASS: slot 0 at 104784257024 and 77292683264, slot 1 at 104788459520 and 77296885760
+snc: superblock placement PASS: slot 0 at 104784257024 and 77292683264, slot 1 at 104788459520 and 77296885760
+snc: superblock placement PASS: slot 0 at 105033760768 and 78190215168, slot 1 at 105037963264 and 78194417664
+snc: superblock placement PASS: slot 0 at 105094586368 and 106638090240, slot 1 at 105098788864 and 106642292736
+snc: superblock placement PASS: slot 0 at 105100869632 and 78190215168, slot 1 at 105105072128 and 78194417664
+snc: superblock placement PASS: slot 0 at 105771958272 and 78190215168, slot 1 at 105776160768 and 78194417664
+c9 damaged directories
+snc: superblock placement PASS: slot 0 at 106772307968 and 78251040768, slot 1 at 106776510464 and 78255243264
+snc: superblock placement PASS: slot 0 at 106772307968 and 78251040768, slot 1 at 106776510464 and 78255243264
+snc: superblock placement PASS: slot 0 at 106772307968 and 78251040768, slot 1 at 106776510464 and 78255243264
+c10 answers of a lease authority that must not be used
+test_server_cli: ok

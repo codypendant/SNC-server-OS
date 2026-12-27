@@ -1,0 +1,33 @@
+c1 refused command lines: exit 2, nothing written
+snc: superblock placement PASS: slot 0 at 98115264512 and 77449244672, slot 1 at 98119467008 and 77453447168
+snc: superblock placement PASS: slot 0 at 98115264512 and 77449244672, slot 1 at 98119467008 and 77453447168
+snc_rs_server: port 22880 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c4 a directory or an admin port in use: exit 1
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 98115264512 and 77449244672, slot 1 at 98119467008 and 77453447168
+snc_rs_server: port 22880 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 77177298944 and 98180268032, slot 1 at 77181501440 and 98184470528
+snc: superblock placement PASS: slot 0 at 77177298944 and 98180268032, slot 1 at 77181501440 and 98184470528
+snc_rs_server: port 22880 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+snc_rs_server: port 22880 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c7 in memory
+snc_rs_server: port 22880 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+Traceback (most recent call last):
+  File "/tmp/duet774/w777/tests/test_server_cli.py", line 468, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet774/w777/tests/test_server_cli.py", line 453, in main
+    c8(["--shards", "1", "--debug-admin", "--port", str(port), "--admin-port", str(admin), *auth.args], admin)
+    ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet774/w777/tests/test_server_cli.py", line 181, in c8
+    assert idle[0].line() == b"" and count()["kept"] == 10 and count()["kept_evicted"] == 1
+           ~~~~~~~~~~~~^^
+  File "/tmp/duet774/w777/tests/test_server_cli.py", line 127, in line
+    while not got.endswith(b"\n") and (c := self.s.recv(1)):
+                                            ~~~~~~~~~~~^^^
+TimeoutError: timed out
+
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail

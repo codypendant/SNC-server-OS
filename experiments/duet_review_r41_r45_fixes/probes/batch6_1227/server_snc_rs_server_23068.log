@@ -1,0 +1,2 @@
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_rs_server: open: Io(Custom { kind: InvalidData, error: "unknown entry in the WAL directory: /tmp/duet770/scr/p3/x-s0001-rs/wal/s0001" })

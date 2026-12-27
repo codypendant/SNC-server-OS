@@ -1,0 +1,3 @@
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc: superblock placement PASS: slot 0 at 96982818816 and 96991223808, slot 1 at 96987021312 and 96995426304
+snc storage: unknown entry in WAL directory: s0001 (errno 0)

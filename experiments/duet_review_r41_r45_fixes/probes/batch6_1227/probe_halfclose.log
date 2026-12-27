@@ -1,0 +1,8 @@
+cxx HEALTH same-send answered 0 of 30
+cxx HEALTH sep-shutdown answered 30 of 30
+cxx STATUS same-send answered 0 of 30
+cxx STATUS sep-shutdown answered 30 of 30
+rs HEALTH same-send answered 0 of 30
+rs HEALTH sep-shutdown answered 30 of 30
+rs STATUS same-send answered 0 of 30
+rs STATUS sep-shutdown answered 30 of 30

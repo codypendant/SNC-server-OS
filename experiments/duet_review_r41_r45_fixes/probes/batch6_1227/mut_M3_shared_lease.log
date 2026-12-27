@@ -1,0 +1,343 @@
+   Compiling snc-core v0.1.0 (/tmp/duet770/w770/rust)
+    Finished `release` profile [optimized] target(s) in 19.50s
+     Running unittests src/lib.rs (/tmp/duet770/t770/release/deps/snc_core-cedd01da5b76439f)
+
+running 23 tests
+test crc32c::tests::known_vectors ... ok
+test id::tests::bytes_are_little_endian_hi_then_lo ... ok
+test id::tests::the_hash_is_xxh3 ... ok
+test id::tests::text_form_round_trips_and_rejects_other_forms ... ok
+test lease::tests::a_block_is_taken_only_from_the_named_authority_and_above_what_was_used ... ok
+test lease::tests::a_block_line_is_read_whole_or_not_at_all ... ok
+test space::tests::a_copy_of_another_format_is_refused_by_name ... ok
+test shard::tests::a_directory_without_a_known_authority_is_refused_untouched ... ok
+test space::tests::a_generation_is_lost_only_with_both_copies ... ok
+test space::tests::a_misdirected_4_mib_write_touches_at_most_one_slot ... ok
+test space::tests::create_files_removes_only_what_it_made ... ok
+test space::tests::differing_copies_and_a_missing_file_are_refused ... ok
+test space::tests::files_cut_short_with_valid_slots_are_refused_not_reinitialized ... ok
+test space::tests::init_allocates_and_the_first_writes_move_no_slot ... ok
+test space::tests::init_fills_all_four_slots ... ok
+test space::tests::placement_is_judged_per_generation_pair ... ok
+test space::tests::a_write_refuses_a_file_missing_or_of_the_wrong_size ... ok
+test space::tests::restore_copies_a_one_file_generation_to_the_other ... ok
+test space::tests::the_interim_one_copy_layout_is_refused_by_name ... ok
+test wal::tests::header_layout_matches_the_cxx_struct ... ok
+test wal::tests::record_round_trips_and_every_single_bit_flip_is_rejected ... ok
+test wal::tests::truncated_records_are_rejected ... ok
+test space::tests::superblock_fields_this_engine_does_not_read_are_foreign ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+     Running unittests src/bin/snc_rs_server.rs (/tmp/duet770/t770/release/deps/snc_rs_server-c941a81c74548d84)
+
+running 1 test
+test worker::tests::answers_that_found_the_ring_full_still_arrive ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running unittests src/bin/snc_rs_witness.rs (/tmp/duet770/t770/release/deps/snc_rs_witness-ea4fee464f4244af)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/admission.rs (/tmp/duet770/t770/release/deps/admission-5b81bd0359f7cb3a)
+
+running 2 tests
+test answers_wait_within_their_budget ... ok
+test a_request_over_the_whole_budget_still_runs_alone ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/cli.rs (/tmp/duet770/t770/release/deps/cli-dc13ac18f87bbce1)
+
+running 4 tests
+test defaults_that_need_more_are_refused_by_name ... ok
+test a_started_server_says_what_it_lacks ... ok
+test every_cxx_variable_is_refused_by_name ... ok
+test every_cxx_flag_is_built_or_refused_by_name ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/commit.rs (/tmp/duet770/t770/release/deps/commit-1eaaed352b7dbd68)
+
+running 6 tests
+test a_delete_shows_only_once_it_is_durable ... ok
+test a_flush_waits_for_the_group_time_or_64_kib ... ok
+test a_full_buffer_waits_for_the_flush_in_flight ... ok
+test the_shard_works_on_while_a_flush_is_in_flight ... ok
+test the_directory_stays_locked_until_the_last_flush_ended ... ok
+test what_is_answered_as_durable_is_on_disk ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.20s
+
+     Running tests/conn.rs (/tmp/duet770/t770/release/deps/conn-69625e11ec613579)
+
+running 7 tests
+test a_bad_length_closes_the_client ... ok
+test a_client_that_shut_its_side_unread_gets_every_answer ... ok
+test a_frame_in_pieces_runs_once_whole ... ok
+test a_client_that_does_not_read_is_held_back ... ok
+test answers_after_the_client_shut_its_side_reach_it ... ok
+test answers_owed_past_the_hard_bound_close_the_client ... ok
+test an_answer_for_a_closed_client_reaches_nobody ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests/crash.rs (/tmp/duet770/t770/release/deps/crash-a9ea24a66e94c1dd)
+
+running 2 tests
+test crash_child ... ok
+test sigkill_never_loses_an_acknowledged_write ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.31s
+
+     Running tests/cross_engine.rs (/tmp/duet770/t770/release/deps/cross_engine-b18e221896df4c87)
+
+running 6 tests
+test both_refuse_a_cxx_space_with_a_damaged_superblock_file ... ignored
+test both_refuse_a_rust_space_with_a_damaged_superblock_file ... ignored
+test cxx_reads_a_rust_space_and_refuses_its_lost_middle_flush ... ignored
+test cxx_reads_what_rust_logs_after_a_group_cut_off ... ignored
+test placement_judged_alike ... ignored
+test rust_recovers_a_cxx_space_and_refuses_its_lost_middle_flush ... ignored
+
+test result: ok. 0 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/differential.rs (/tmp/duet770/t770/release/deps/differential-f0701cf9c6d18341)
+
+running 4 tests
+test a_rust_and_a_cxx_server_never_share_a_directory ... ignored, needs SNC_CXX_SERVER
+test cxx_serves_a_rust_directory_and_repeats_no_id ... ignored, needs SNC_CXX_SERVER
+test same_operations_same_answers_as_the_cxx_engine ... ignored, needs SNC_CXX_SERVER
+test several_shards_answer_as_the_cxx_engine ... ignored, needs SNC_CXX_SERVER
+
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/format_vectors.rs (/tmp/duet770/t770/release/deps/format_vectors-33f9fb396031f2f7)
+
+running 6 tests
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 38869-38869 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 101112131415161718191a1b1c1d1e1f
+test client_answers ... ok
+test object_ids ... ok
+test superblock_and_wal ... ok
+test torn_group_ends_the_log ... ok
+test unsupported_is_refused ... ok
+test any_damaged_byte_is_noticed ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/init_crash.rs (/tmp/duet770/t770/release/deps/init_crash-d3a3be24b979c7e4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/lease_blocks.rs (/tmp/duet770/t770/release/deps/lease_blocks-9ec159e7ff7ab4da)
+
+running 11 tests
+test a_block_below_the_last_one_taken_is_refused ... ok
+test a_block_holding_an_id_already_in_the_log_is_refused ... ok
+test a_standbys_directory_is_never_initialized ... ok
+test a_missing_io_fence_is_written_only_once_the_start_is_let_in ... ok
+test a_wal_without_a_sound_io_fence_record_is_refused ... ok
+test an_init_holds_the_directory_while_it_works ... ok
+test a_start_waits_for_an_earlier_processs_io ... ok
+test an_io_fence_or_role_that_is_not_a_plain_file_is_refused ... ok
+test without_a_block_an_interrupted_init_is_left_as_it_is ... ok
+test only_a_directory_whose_role_is_primary_is_served ... ok
+test without_a_block_nothing_is_made_and_nothing_is_served ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.15s
+
+     Running tests/lease_reuse.rs (/tmp/duet770/t770/release/deps/lease_reuse-8b8a44a8e88d4930)
+
+running 3 tests
+test every_refused_create_answers_the_null_id ... ok
+test no_answered_id_is_minted_again_after_a_lost_superblock_write ... ok
+test no_answered_id_is_minted_again_after_the_newest_superblock_is_damaged ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/placement.rs (/tmp/duet770/t770/release/deps/placement-18eb06b3bc6cbfec)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/recovery.rs (/tmp/duet770/t770/release/deps/recovery-74a8215d701343a0)
+
+running 13 tests
+test a_segment_of_another_format_is_refused_by_name ... ok
+test a_frame_with_last_below_first_is_ignored ... ok
+test a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused ... ok
+test a_whole_record_this_build_cannot_read_is_refused_not_dropped ... ok
+test an_opening_frame_the_walk_stepped_over_still_refuses ... ok
+test an_unfinished_init_never_reaches_through_a_link ... ok
+test an_unknown_name_in_the_wal_is_refused_not_skipped ... ok
+test damage_before_the_last_flush_window_is_refused ... ok
+test damage_in_an_older_segment_is_refused_even_in_its_tail ... ok
+test damage_inside_the_last_flush_window_reads_as_a_torn_tail ... ok
+test frames_of_another_nonce_are_ignored ... ok
+test replay_is_idempotent ... ok
+test a_torn_last_flush_recovers_a_prefix_and_never_refuses ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.10s
+
+     Running tests/ring.rs (/tmp/duet770/t770/release/deps/ring-e4be1ba156c90a9c)
+
+running 17 tests
+test a_full_shard_does_not_block_another ... ok
+test a_handler_sends_while_it_drains ... ok
+test a_panic_at_the_end_of_the_turn_strands_no_batch ... ok
+test a_panicking_handler_loses_only_its_message ... ok
+test a_panicking_wake_is_repeated ... ok
+test a_refusal_waits_for_the_end_of_the_turn ... ok
+test batches_travel_together ... ok
+test differential_against_cxx ... ignored, needs SNC_CXX_RING, the ring_script binary
+test batching_to_the_own_shard_panics - should panic ... ok
+test every_message_is_dropped_once ... ok
+test full_ring_then_overflow_then_refusal ... ok
+test refused_batch_whose_completions_issue_more ... ok
+test sending_to_the_own_shard_panics - should panic ... ok
+test slots_must_be_a_power_of_two - should panic ... ok
+test requests_arrive_in_the_order_of_issue ... ok
+test wakes_only_a_sleeping_receiver_and_only_at_the_flush ... ok
+test stress_order_and_wakeups ... ok
+
+test result: ok. 16 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/server.rs (/tmp/duet770/t770/release/deps/server-48013c5582281e6d)
+
+running 13 tests
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 27616-27616 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 766b614b1430e44097bacf01379d4a7e
+snc_server shards=1 ports 27632-27632 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 1368d1331fb3b9b40edbf330428674ac
+test a_half_closed_client_still_gets_every_reply ... ok
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27648-27651 durability=DURABLE (WAL, fdatasync) mint_local=0
+space uuid 4ec06a16b15ee4e9684e387db61f8b12
+test a_client_that_does_not_read_delays_nobody ... ok
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 27664-27664 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid d6b9dac3e523b83501dd53f43c4f8d6c
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 27680-27680 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 8db2b711e5ece8131342136bfc8e237e
+test a_write_waits_for_the_group_commit_time ... ok
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=2 ports 27696-27697 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 45d48e89056e3302dcec52529187f64e
+test every_request_is_answered_once_under_overload ... ok
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27712-27715 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27728-27731 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27744-27747 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27760-27763 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27776-27779 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27792-27795 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27808-27811 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27824-27827 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27840-27843 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27856-27859 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27872-27875 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27888-27891 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27904-27907 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27920-27923 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27936-27939 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 27952-27955 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e53b89f922022f54264c907bc30b5dd1
+test it_stops_at_once_with_requests_between_shards_on_their_way ... ok
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 27968-27968 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 14b7ceacac3d42d83a8219d2aaad2b17
+test out_of_descriptors_it_neither_spins_nor_stops_serving ... ok
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 27984-27984 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 069b602543471fc9535c47e08a0be178
+test reads_behind_a_slow_commit_are_refused_past_the_waiter_budget ... ok
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 28000-28000 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid ee16fc08d654f6df9156bf9f08f8c563
+test requests_held_back_are_committed_without_another_event ... ok
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 28016-28019 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid daf4ec4e5c14f7a5c20294e9ec413729
+test requests_through_another_shard_keep_their_order ... ok
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 28032-28032 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e445b8874441e4c9aa5ae2cff897c524
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 28048-28048 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5455d906d22c19c74fe7e4da2eb6b542
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 28064-28064 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 9783f84fe1ce2597c74078b79d3728c4
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=3 ports 28080-28082 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 8506ce6ab81e05b38ac047e196dafc5c
+test the_shard_is_pinned_and_sleeps_when_idle_unless_told_to_spin ... ok
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 28096-28096 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 025e9e1320086462ea8ddd16d5d2bca7
+test the_waiter_budget_flag_reaches_the_shard ... ok
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 28112-28112 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 84477ebc82d50579acda89e9522c5ef2
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 28128-28128 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 84477ebc82d50579acda89e9522c5ef2
+test wire_ops_pipelined_and_durable_across_kill ... ok
+test a_server_of_four_shards_keeps_everything_across_a_kill ... FAILED
+
+failures:
+
+---- a_server_of_four_shards_keeps_everything_across_a_kill stdout ----
+
+thread 'a_server_of_four_shards_keeps_everything_across_a_kill' (27467) panicked at tests/server.rs:109:26:
+called `Result::unwrap()` on an `Err` value: Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_server_of_four_shards_keeps_everything_across_a_kill
+
+test result: FAILED. 12 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.18s
+
+error: test failed, to rerun pass `--test server`

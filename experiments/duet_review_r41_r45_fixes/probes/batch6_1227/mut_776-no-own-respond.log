@@ -1,0 +1,236 @@
+
+running 23 tests
+.......................
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.28s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.32s
+
+
+running 6 tests
+iiiiii
+test result: ok. 0 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+iiiiiii
+test result: ok. 0 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 34907-34907 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 101112131415161718191a1b1c1d1e1f
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.25s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 15 tests
+...............
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.94s
+
+
+running 17 tests
+........i........
+test result: ok. 16 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 14 tests
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22640-22640 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 50534e96c38e39201230508d60fef236
+snc_server shards=1 ports 22656-22656 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 625df1b0d28923f5aefa8e5f5c24da5c
+a_half_closed_client_still_gets_every_reply --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 22672-22675 durability=DURABLE (WAL, fdatasync) mint_local=0
+space uuid 1aa87b931a5f15b6dc46c65ac4a2a4ac
+a_server_of_four_shards_keeps_everything_across_a_kill --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22688-22688 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 36dffbcf5ec73518a7c6f8d8fc5ef311
+a_write_waits_for_the_group_commit_time --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=2 ports 22704-22705 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid aee095e7d204ad7fe70bc85b8106a2c3
+every_request_is_answered_once_under_overload --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 22720-22723 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 7da289ac9adeee230def9bf3501c2dbb
+it_stops_at_once_with_requests_between_shards_on_their_way --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=2 ports 22736-22737 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 91e47c8efea2235791db4cfc59cea6a0
+only_so_many_requests_are_at_other_shards --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22752-22752 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 6a06dccc68c10339d365c444dfe0e279
+a_client_that_does_not_read_delays_nobody --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22768-22768 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5c225d056e9ec4d6d721310c0ffca0a1
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22784-22784 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 8fac77ab564d3df38f3c51515fe61f0b
+ 8/14
+requests_held_back_are_committed_without_another_event --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 22800-22803 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid a8ea8eb908ef1410a5fcfc448132e24c
+requests_through_another_shard_keep_their_order --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 22816-22819 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid bb880dea669e3fe3f910c71d35404f00
+the_admission_flags_reach_the_shard --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22832-22832 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 1611841113817b273b5b55ee43de2d23
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22848-22848 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid d20c914bf81d9f55c4765099e2706584
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22864-22864 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid b780f4c6cacfb10eb8478c2042c7b0a2
+reads_behind_a_slow_commit_are_refused_past_the_waiter_budget --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22880-22880 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid ea96abb9f8b846b73bdfc698fae8fef5
+wire_ops_pipelined_and_durable_across_kill --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=3 ports 22896-22898 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid ca71652779092f4b21ef5858723c483d
+.
+failures:
+
+---- a_half_closed_client_still_gets_every_reply stdout ----
+
+thread 'a_half_closed_client_still_gets_every_reply' (15287) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_server_of_four_shards_keeps_everything_across_a_kill stdout ----
+
+thread 'a_server_of_four_shards_keeps_everything_across_a_kill' (15298) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+
+---- a_write_waits_for_the_group_commit_time stdout ----
+
+thread 'a_write_waits_for_the_group_commit_time' (15313) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+
+---- every_request_is_answered_once_under_overload stdout ----
+
+thread 'every_request_is_answered_once_under_overload' (15319) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+
+---- it_stops_at_once_with_requests_between_shards_on_their_way stdout ----
+
+thread 'it_stops_at_once_with_requests_between_shards_on_their_way' (15328) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+
+---- only_so_many_requests_are_at_other_shards stdout ----
+
+thread 'only_so_many_requests_are_at_other_shards' (15343) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+
+---- a_client_that_does_not_read_delays_nobody stdout ----
+
+thread 'a_client_that_does_not_read_delays_nobody' (15286) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+
+---- requests_held_back_are_committed_without_another_event stdout ----
+
+thread 'requests_held_back_are_committed_without_another_event' (15364) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+
+---- requests_through_another_shard_keep_their_order stdout ----
+
+thread 'requests_through_another_shard_keep_their_order' (15370) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+
+---- the_admission_flags_reach_the_shard stdout ----
+
+thread 'the_admission_flags_reach_the_shard' (15385) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+
+---- reads_behind_a_slow_commit_are_refused_past_the_waiter_budget stdout ----
+
+thread 'reads_behind_a_slow_commit_are_refused_past_the_waiter_budget' (15358) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+
+---- wire_ops_pipelined_and_durable_across_kill stdout ----
+
+thread 'wire_ops_pipelined_and_durable_across_kill' (15416) panicked at tests/server.rs:116:26:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+
+
+failures:
+    a_client_that_does_not_read_delays_nobody
+    a_half_closed_client_still_gets_every_reply
+    a_server_of_four_shards_keeps_everything_across_a_kill
+    a_write_waits_for_the_group_commit_time
+    every_request_is_answered_once_under_overload
+    it_stops_at_once_with_requests_between_shards_on_their_way
+    only_so_many_requests_are_at_other_shards
+    reads_behind_a_slow_commit_are_refused_past_the_waiter_budget
+    requests_held_back_are_committed_without_another_event
+    requests_through_another_shard_keep_their_order
+    the_admission_flags_reach_the_shard
+    wire_ops_pipelined_and_durable_across_kill
+
+test result: FAILED. 2 passed; 12 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.62s
+
+error: test failed, to rerun pass `--test server`

@@ -1,0 +1,225 @@
+
+running 23 tests
+.......................
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.33s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.33s
+
+
+running 6 tests
+iiiiii
+test result: ok. 0 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+iiiiiii
+test result: ok. 0 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 45425-45425 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 101112131415161718191a1b1c1d1e1f
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.21s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 15 tests
+...............
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.59s
+
+
+running 17 tests
+.......i.........
+test result: ok. 16 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.79s
+
+
+running 14 tests
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 24144-24144 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid ed79530001687f9d96c28c59cf18a9aa
+snc_server shards=1 ports 24160-24160 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 7364216970a0ca334142ec6c8e65a365
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24176-24179 durability=DURABLE (WAL, fdatasync) mint_local=0
+space uuid 2178d13114f4957a759ca997031b3580
+ 1/14
+a_server_of_four_shards_keeps_everything_across_a_kill --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 24192-24192 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 670ca1dd4ff5f91b179cba67199e6560
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 24208-24208 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 2cde6676fbf2d05fbde4edf95827caba
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=2 ports 24224-24225 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 86095d379f62fa8556d02938425ba153
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24240-24243 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=2 ports 24272-24273 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 712af34cb872120149e7adbea2670237
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 24288-24288 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 7cfa17ab76810c56e4bdd79cec915f46
+snc_server shards=4 ports 24256-24259 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24304-24307 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24320-24323 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 24368-24368 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e8837ea3234d3c18bd81691979ff38f3
+snc_server shards=4 ports 24336-24339 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24384-24387 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24400-24403 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24416-24419 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24464-24467 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 24496-24496 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 2e7562439a26f65e59b90787ba599e2c
+snc_server shards=4 ports 24480-24483 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24528-24531 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid b719588ef90df89595470eacb012ed15
+ 9/14
+requests_through_another_shard_keep_their_order --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24544-24547 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 9de7fd874c9de67c3d5080feaa7cb702
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24560-24563 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 52b3af4231e47379e8507a2b51061f94
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 24576-24576 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 1d02931c2f6941c15e1a6d2c3b92ce7f
+snc_server shards=4 ports 24512-24515 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 24608-24608 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid fca4f1027d32e45548f0617f690fb83c
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 24624-24624 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 3745bd6dc5cdc0405e3a2cb1a3680a38
+snc_server shards=4 ports 24592-24595 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=3 ports 24656-24658 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 814c1b1bf64ae66b13552de98c7d670c
+snc_server shards=4 ports 24640-24643 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 24688-24688 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid dbd97ce6ff9d8d543f17f881196bd637
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 24704-24704 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid dbd97ce6ff9d8d543f17f881196bd637
+.snc_server shards=4 ports 24672-24675 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24720-24723 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 24736-24739 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 5447e5e4c0f9fce34183f01008c9fe8a
+.
+failures:
+
+---- a_server_of_four_shards_keeps_everything_across_a_kill stdout ----
+
+thread 'a_server_of_four_shards_keeps_everything_across_a_kill' (13374) panicked at tests/server.rs:401:13:
+assertion `left == right` failed
+  left: (9, 0)
+ right: (0, 1)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- requests_through_another_shard_keep_their_order stdout ----
+
+thread 'requests_through_another_shard_keep_their_order' (13675) panicked at tests/server.rs:346:17:
+assertion `left == right` failed: entry 0, round 1
+  left: (9, 0)
+ right: (0, 6)
+
+
+failures:
+    a_server_of_four_shards_keeps_everything_across_a_kill
+    requests_through_another_shard_keep_their_order
+
+test result: FAILED. 12 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.34s
+
+error: test failed, to rerun pass `--test server`

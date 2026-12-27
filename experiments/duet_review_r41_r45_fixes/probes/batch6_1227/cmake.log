@@ -1,0 +1,67 @@
+-- Found OpenSSL: /home/user/openssl-3.5.10/lib/libcrypto.a (found suitable version "3.5.10", minimum required is "3.5")  
+-- Configuring done (0.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/duet770/build
+[  0%] Building CXX object CMakeFiles/snc_tls.dir/src/net/tls.cpp.o
+[  5%] Linking CXX static library libsnc_tls.a
+[  5%] Built target snc_tls
+[ 10%] Building CXX object CMakeFiles/snc_core.dir/src/core/object_id.cpp.o
+[ 15%] Building CXX object CMakeFiles/snc_core.dir/src/core/allocator.cpp.o
+[ 15%] Building CXX object CMakeFiles/snc_core.dir/src/core/pages.cpp.o
+[ 21%] Building CXX object CMakeFiles/snc_core.dir/src/core/registry.cpp.o
+[ 26%] Building CXX object CMakeFiles/snc_core.dir/src/core/shard.cpp.o
+[ 26%] Building CXX object CMakeFiles/snc_core.dir/src/core/engine.cpp.o
+In file included from /usr/include/string.h:548,
+                 from /usr/include/c++/13/cstring:42,
+                 from /tmp/duet770/w770/include/snc/types.h:6,
+                 from /tmp/duet770/w770/src/core/ckpt_pacer.h:14,
+                 from /tmp/duet770/w770/src/core/shard.h:18,
+                 from /tmp/duet770/w770/src/core/shard.cpp:1:
+In function 'void* memcpy(void*, const void*, size_t)',
+    inlined from 'snc::ObjectHeader* snc::Shard::record_session(const snc::ExecOptions&, const snc::ObjectID&, snc::u64)' at /tmp/duet770/w770/src/core/shard.cpp:1285:14:
+/usr/include/x86_64-linux-gnu/bits/string_fortified.h:29:33: warning: 'void* __builtin_memcpy(void*, const void*, long unsigned int)' offset [0, 47] is out of the bounds [0, 0] [-Warray-bounds=]
+   29 |   return __builtin___memcpy_chk (__dest, __src, __len,
+      |          ~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~
+   30 |                                  __glibc_objsize0 (__dest));
+      |                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 31%] Building CXX object CMakeFiles/snc_core.dir/src/core/storage.cpp.o
+[ 36%] Building CXX object CMakeFiles/snc_core.dir/src/core/replication.cpp.o
+[ 36%] Building CXX object CMakeFiles/snc_core.dir/src/core/seed.cpp.o
+[ 42%] Building CXX object CMakeFiles/snc_core.dir/src/core/session.cpp.o
+[ 47%] Building CXX object CMakeFiles/snc_core.dir/src/core/slot_state.cpp.o
+[ 47%] Building CXX object CMakeFiles/snc_core.dir/src/core/cluster.cpp.o
+[ 52%] Building CXX object CMakeFiles/snc_core.dir/src/core/placement.cpp.o
+[ 57%] Building CXX object CMakeFiles/snc_core.dir/src/core/links_generation.cpp.o
+[ 57%] Building CXX object CMakeFiles/snc_core.dir/src/core/node_link.cpp.o
+[ 63%] Building CXX object CMakeFiles/snc_core.dir/src/core/wal_format.cpp.o
+[ 68%] Building CXX object CMakeFiles/snc_core.dir/src/net/conn_set.cpp.o
+[ 68%] Building CXX object CMakeFiles/snc_core.dir/src/net/server.cpp.o
+[ 73%] Building CXX object CMakeFiles/snc_core.dir/src/net/client.cpp.o
+[ 78%] Building CXX object CMakeFiles/snc_core.dir/src/net/cluster_client.cpp.o
+[ 78%] Building CXX object CMakeFiles/snc_core.dir/src/types/account.cpp.o
+[ 84%] Building CXX object CMakeFiles/snc_core.dir/src/native/runtime.cpp.o
+[ 89%] Linking CXX static library libsnc_core.a
+[ 89%] Built target snc_core
+[ 94%] Building CXX object CMakeFiles/snc_server.dir/tools/snc_server.cpp.o
+[100%] Linking CXX executable snc_server
+[100%] Built target snc_server
+[ 50%] Built target snc_tls
+[100%] Building CXX object CMakeFiles/snc_witness.dir/tools/snc_witness.cpp.o
+[100%] Linking CXX executable snc_witness
+[100%] Built target snc_witness
+[  5%] Built target snc_tls
+[ 94%] Built target snc_core
+[ 94%] Building CXX object CMakeFiles/snc_ctl.dir/tools/snc_ctl.cpp.o
+[100%] Linking CXX executable snc_ctl
+[100%] Built target snc_ctl
+[  5%] Built target snc_tls
+[ 89%] Built target snc_core
+[ 94%] Building CXX object CMakeFiles/xengine.dir/tests/xengine.cpp.o
+[100%] Linking CXX executable xengine
+[100%] Built target xengine
+[  5%] Built target snc_tls
+[ 89%] Built target snc_core
+[ 94%] Building CXX object CMakeFiles/ring_script.dir/tests/ring_script.cpp.o
+[100%] Linking CXX executable ring_script
+[100%] Built target ring_script
+CXX_DONE 0

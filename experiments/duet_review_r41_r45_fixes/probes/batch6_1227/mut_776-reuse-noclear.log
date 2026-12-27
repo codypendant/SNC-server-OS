@@ -1,0 +1,319 @@
+
+running 23 tests
+.......................
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+....
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+
+running 6 tests
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.31s
+
+
+running 9 tests
+.........
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.30s
+
+
+running 6 tests
+iiiiii
+test result: ok. 0 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+iiiiiii
+test result: ok. 0 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 36549-36549 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 101112131415161718191a1b1c1d1e1f
+......
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 11 tests
+...........
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.14s
+
+
+running 3 tests
+...
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 15 tests
+...............
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.42s
+
+
+running 17 tests
+.......i.........
+test result: ok. 16 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.52s
+
+
+running 14 tests
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22896-22896 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 4a0c57974a55ae253562199df75e3239
+snc_server shards=1 ports 22912-22912 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 53ef479018136e322668a334b1577a07
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 22928-22931 durability=DURABLE (WAL, fdatasync) mint_local=0
+space uuid ba339cb541774888b4e1abfe4c6a7de4
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 22944-22947 durability=DURABLE (WAL, fdatasync) mint_local=0
+space uuid ba339cb541774888b4e1abfe4c6a7de4
+ 1/14
+a_server_of_four_shards_keeps_everything_across_a_kill --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22960-22960 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 356827511f6e88b52aaba8e73c6b92cd
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 22976-22976 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid b7cea0a38e8a12e86884b6e6b26adcff
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=2 ports 22992-22993 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid a72059fc83f5f9cd5709a49e4cd4d45a
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 23008-23011 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid eca7fe92d2e52fd5a78f238a02bcae2a
+ 4/14
+every_request_is_answered_once_under_overload --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=2 ports 23024-23025 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 6bf5f4339a69f05f5928942596a6b804
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 23040-23040 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid ca0303d492bf45dd982948bf691c2fed
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 23056-23059 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid eca7fe92d2e52fd5a78f238a02bcae2a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 23072-23075 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid eca7fe92d2e52fd5a78f238a02bcae2a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 23088-23091 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid eca7fe92d2e52fd5a78f238a02bcae2a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 23120-23120 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 8f0250e5e79fea0e1f2b25225699cbbd
+snc_server shards=4 ports 23104-23107 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid eca7fe92d2e52fd5a78f238a02bcae2a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 23136-23139 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid eca7fe92d2e52fd5a78f238a02bcae2a
+ 7/14
+it_stops_at_once_with_requests_between_shards_on_their_way --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 23152-23152 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 9f88cce8cb71c66ebc529f8c7894ad14
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 23168-23171 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid b02196e4c6132b45535a7d8066edc293
+ 9/14
+requests_through_another_shard_keep_their_order --- FAILED
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 23184-23187 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid cff3f43d4797534d71eac7fe24e486f8
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=4 ports 23200-23203 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid c51af67263a594a84554c2e51990d3d0
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 23216-23216 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 95f54864295f5dcb80f90fcacd89e04e
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 23232-23232 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid a5bafa51192249ba8f8005fa2c7390fa
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 23248-23248 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 2a63e55641ed63a5803307a7631c11db
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=3 ports 23264-23266 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid e3c92eb65a02271700ef89cceb5153c3
+.snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 23280-23280 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid d2feda7ad9d5c4266c233e9a40a05144
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 23296-23296 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid d2feda7ad9d5c4266c233e9a40a05144
+..
+failures:
+
+---- a_server_of_four_shards_keeps_everything_across_a_kill stdout ----
+
+thread 'a_server_of_four_shards_keeps_everything_across_a_kill' (14412) panicked at tests/server.rs:396:13:
+assertion `left == right` failed
+  left: Some(1)
+ right: Some(6)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- every_request_is_answered_once_under_overload stdout ----
+
+thread '<unnamed>' (14464) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+
+thread '<unnamed>' (14462) panicked at tests/server.rs:372:21:
+answered twice
+
+thread '<unnamed>' (14466) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+
+thread '<unnamed>' (14468) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+
+thread '<unnamed>' (14472) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+
+thread '<unnamed>' (14470) panicked at tests/server.rs:372:21:
+answered twice
+
+thread '<unnamed>' (14476) panicked at tests/server.rs:372:21:
+answered twice
+
+thread '<unnamed>' (14474) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+
+thread '<unnamed>' (14482) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+
+thread '<unnamed>' (14478) panicked at tests/server.rs:372:21:
+answered twice
+
+thread '<unnamed>' (14523) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+
+thread '<unnamed>' (14494) panicked at tests/server.rs:372:21:
+answered twice
+
+thread '<unnamed>' (14490) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+
+thread '<unnamed>' (14486) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+
+thread '<unnamed>' (14521) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+
+thread '<unnamed>' (14525) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+
+thread '<unnamed>' (14531) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+
+thread '<unnamed>' (14533) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+
+thread '<unnamed>' (14535) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+
+thread '<unnamed>' (14537) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+
+thread '<unnamed>' (14539) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+
+thread '<unnamed>' (14541) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+
+thread 'every_request_is_answered_once_under_overload' (14452) panicked at tests/server.rs:381:61:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+
+thread '<unnamed>' (14543) panicked at tests/server.rs:373:21:
+assertion `left == right` failed
+  left: (ObjectId { hi: 73856012021722129, lo: 1 }, 2)
+ right: (ObjectId { hi: 73856012021722128, lo: 1 }, 2)
+
+---- it_stops_at_once_with_requests_between_shards_on_their_way stdout ----
+
+thread 'it_stops_at_once_with_requests_between_shards_on_their_way' (14495) panicked at tests/server.rs:501:13:
+37761 < 38721
+
+---- requests_through_another_shard_keep_their_order stdout ----
+
+thread 'requests_through_another_shard_keep_their_order' (14653) panicked at tests/server.rs:346:17:
+assertion `left == right` failed: entry 1, round 1
+  left: (0, 2)
+ right: (0, 10)
+
+
+failures:
+    a_server_of_four_shards_keeps_everything_across_a_kill
+    every_request_is_answered_once_under_overload
+    it_stops_at_once_with_requests_between_shards_on_their_way
+    requests_through_another_shard_keep_their_order
+
+test result: FAILED. 10 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.96s
+
+error: test failed, to rerun pass `--test server`
