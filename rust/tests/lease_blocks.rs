@@ -1,29 +1,16 @@
 //! Lease blocks and the node files beside them (docs/AFR_LEASE_BLOCKS_FIRST_START.md, AFR-R-49, role): each refusal
 //! leaves the directory as it was.
 
-use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::path::Path;
 use std::time::Duration;
 
 use snc_core::account::*;
 use snc_core::lease::{Block, FIRST_BLOCK_LEASE, Leases};
-use snc_core::testdir::{TestDir, leases};
+use snc_core::testdir::{TestDir, leases, snapshot};
 use snc_core::{Config, OpenError, Shard, init, wal};
 
 fn fixed(lo: u64) -> Leases {
     Leases::new(7, move |want| Some(Block { lo, hi: lo + want, authority: 7 }))
-}
-
-fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
-    let mut all = BTreeMap::new();
-    for e in fs::read_dir(dir).unwrap().chain(fs::read_dir(wal::stream_dir(dir, 0)).unwrap()) {
-        let p = e.unwrap().path();
-        if p.is_file() {
-            all.insert(p.display().to_string(), fs::read(&p).unwrap());
-        }
-    }
-    all
 }
 
 /// A space with one account.
@@ -41,11 +28,11 @@ fn add(d: &TestDir, l: &Leases) -> snc_core::ObjectId {
 }
 
 fn refused(d: &TestDir, l: &Leases, why: &str) {
-    let before = files(d.path());
+    let before = snapshot(d.path());
     let cfg = Config { io_fence_wait: Duration::from_millis(50), ..Config::default() };
     let e = Shard::open_with(d.path(), l, &cfg).err().expect("opened");
     assert!(format!("{e:?}").contains(why), "{e:?}");
-    assert!(files(d.path()) == before, "a refused open changed the directory");
+    assert!(snapshot(d.path()) == before, "a refused open changed the directory");
 }
 
 #[test]
@@ -108,6 +95,65 @@ fn without_a_block_nothing_is_made_and_nothing_is_served() {
     assert_eq!(fs::read_dir(d.path()).unwrap().count(), 0);
     let d = space("noblock-open", &fixed_rising());
     refused(&d, &none, "no mint lease block");
+}
+
+/// Init was cut off before its first superblock copy: what it left stays until a block is granted.
+#[test]
+fn without_a_block_an_interrupted_init_is_left_as_it_is() {
+    let (d, none) = (TestDir::new("noblock-init"), Leases::new(7, |_| None));
+    fs::create_dir_all(wal::stream_dir(d.path(), 0)).unwrap();
+    for n in ["superblock.a", "superblock.b"] {
+        fs::write(d.path().join(n), vec![0; 8192]).unwrap();
+    }
+    let before = snapshot(d.path());
+    assert!(matches!(init(d.path(), &none), Err(OpenError::Lease(_))));
+    let started = Shard::start(d.path(), &none, &Config::default(), 2, |_| {}, |_| Box::new(|| {}));
+    assert!(matches!(started, Err(OpenError::Lease(_))));
+    assert!(before == snapshot(d.path()));
+    init(d.path(), &leases()).unwrap();
+}
+
+/// With no WAL file a missing io_fence may be written, but only by a start that is let in.
+#[test]
+fn a_missing_io_fence_is_written_only_once_the_start_is_let_in() {
+    let d = TestDir::new("fence-late");
+    init(d.path(), &fixed(FIRST_BLOCK_LEASE + 9)).unwrap();
+    fs::remove_file(d.path().join("io_fence")).unwrap();
+    let other = |want| Some(Block { lo: FIRST_BLOCK_LEASE + 10, hi: FIRST_BLOCK_LEASE + 10 + want, authority: 8 });
+    refused(&d, &Leases::new(8, other), "authority");
+    refused(&d, &fixed(FIRST_BLOCK_LEASE), "below one this directory used");
+    let stream = wal::stream_dir(d.path(), 0);
+    fs::remove_dir(&stream).unwrap();
+    refused(&d, &fixed(FIRST_BLOCK_LEASE + 10), "s000");
+    fs::create_dir(&stream).unwrap();
+    drop(Shard::open(d.path(), &fixed(FIRST_BLOCK_LEASE + 10)).unwrap());
+    assert!(d.path().join("io_fence").is_file());
+}
+
+#[test]
+fn an_io_fence_or_role_that_is_not_a_plain_file_is_refused() {
+    let d = space("node-links", &leases());
+    for n in ["io_fence", "role"] {
+        let (p, away) = (d.path().join(n), d.path().join("away"));
+        fs::rename(&p, &away).unwrap();
+        std::os::unix::fs::symlink(&away, &p).unwrap();
+        refused(&d, &leases(), "not a regular file");
+        fs::remove_file(&p).unwrap();
+        fs::rename(&away, &p).unwrap();
+    }
+    Shard::open(d.path(), &leases()).unwrap();
+}
+
+/// The loser must not remove or write what the winner is making.
+#[test]
+fn an_init_holds_the_directory_while_it_works() {
+    let d = TestDir::new("two-inits");
+    let path = d.path().to_owned();
+    let l = Leases::new(7, move |want| {
+        assert!(matches!(init(&path, &leases()), Err(OpenError::InUse)));
+        Some(Block { lo: FIRST_BLOCK_LEASE, hi: FIRST_BLOCK_LEASE + want, authority: 7 })
+    });
+    init(d.path(), &l).unwrap();
 }
 
 fn fixed_rising() -> Leases {
