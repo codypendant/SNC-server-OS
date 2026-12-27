@@ -6,6 +6,7 @@
   c2 --space-uuid on a new directory: exit 1, nothing written (N1); on an existing one: starts
   c3 a node starts, prints its startup and space lines, answers HEALTH and STATUS, and refuses what it is not;
      SIGINT and SIGTERM end it with status 0; its space and an acknowledged object outlive a restart
+  c3 also: a bare relative --data-dir, both ports on --host alone, SIGUSR1 ignored
   c4 a second node on the same directory, or on an admin port in use, exits 1
   c5 the admin port: no answer to half a line, which is closed after 500 ms; a line over 64 KiB is refused; bytes
      after the line are ignored; HEALTH answers while 300 connections send nothing
@@ -42,7 +43,7 @@ STATUS = {"role": "n", "term": "0", "shards": "1", "live": "0", "degraded": "0",
 
 class Node:
     def __init__(self, args, last="space uuid ", **popen):
-        self.p = subprocess.Popen([se.SERVER, *args], stdout=subprocess.PIPE, text=True, **popen)
+        self.p = subprocess.Popen([os.path.abspath(se.SERVER), *args], stdout=subprocess.PIPE, text=True, **popen)
         self.out = ""
         for line in self.p.stdout:
             self.out += line
@@ -93,10 +94,10 @@ def c1(work, lease):
     assert os.listdir(f"{work}/node") == ["sub"]
 
 
-def ask_raw(admin, data):
+def ask_raw(admin, data, host="127.0.0.1"):
     """What the admin port answers `data` with, up to its close, and the time that took."""
     t = time.time()
-    with socket.create_connection(("127.0.0.1", admin), 10) as s:
+    with socket.create_connection((host, admin), 10) as s:
         s.sendall(data)
         got = b""
         try:
@@ -201,6 +202,14 @@ def c8(args, admin):
         node.kill()
 
 
+def reachable(host, port):
+    try:
+        socket.create_connection((host, port), 1).close()
+        return True
+    except OSError:
+        return False
+
+
 def main():
     work = tempfile.mkdtemp(prefix="snc-cli-")
     auth = witness_state.Authority(BUILD, work)
@@ -238,7 +247,7 @@ def main():
 
         got, took = ask_raw(admin, b"HEALT")
         assert got == b"" and 0.4 < took < 3, (got, took)
-        assert ask_raw(admin, b"x" * (70 << 10))[0] in (b"NO line too long\n", b"")  # lost if the close resets
+        assert ask_raw(admin, b"x" * ((64 << 10) + 1))[0] == b"NO line too long\n"
         assert ask_raw(admin, b"STATUS\nHEALTH\n")[0].count(b"\n") == 1
         idle = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(300)]
         t = time.time()
@@ -263,6 +272,19 @@ def main():
         node.stop(signal.SIGINT)
         node = Node(args + ["--space-uuid", uuid])
         assert node.uuid == uuid and fc.balance(port, acct) == (fc.OK, 1000000)
+        node.p.send_signal(signal.SIGUSR1)  # a standby's promotion, nothing to a primary
+        time.sleep(0.2)
+        assert fc.ask(admin, "HEALTH").startswith("role=n ")
+        node.stop(signal.SIGTERM)
+
+        # A bare relative directory, and both listeners on --host alone.
+        os.mkdir(f"{work}/cwd")
+        node = Node([*args, "--data-dir", "rel", "--host", "127.0.0.2", "--no-mint-local"], cwd=f"{work}/cwd")
+        assert os.path.isdir(f"{work}/cwd/rel/wal") and "mint_local=0" in node.out, node.out
+        fc.wait(lambda: reachable("127.0.0.2", admin), "admin port on 127.0.0.2")
+        assert ask_raw(admin, b"HEALTH\n", "127.0.0.2")[0].startswith(b"role=n ")
+        assert reachable("127.0.0.2", port)
+        assert not reachable("127.0.0.1", port) and not reachable("127.0.0.1", admin)
         node.stop(signal.SIGTERM)
         print("c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM")
 

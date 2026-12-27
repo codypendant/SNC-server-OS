@@ -3,12 +3,15 @@
 
 use std::collections::BTreeSet;
 use std::process::{Command, Output, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, free_ports, lease_flags};
 
-const CPP: [(&str, &str); 3] = [
+const CPP: [(&str, &str); 4] = [
     ("snc_server.cpp", include_str!("../../tools/snc_server.cpp")),
     ("engine.cpp", include_str!("../../src/core/engine.cpp")),
+    ("ha.h", include_str!("../../tools/ha.h")),
     ("trace.h", include_str!("../../include/snc/trace.h")),
 ];
 /// Flags built here, with a value each accepts.
@@ -49,11 +52,21 @@ fn run(args: &[&str], env: Option<&str>) -> (Option<i32>, String) {
     let dir = TestDir::new("cli");
     std::fs::create_dir(dir.path()).unwrap();
     let mut c = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
-    c.current_dir(dir.path()).args(args).stdin(Stdio::null());
+    c.current_dir(dir.path()).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     if let Some(name) = env {
         c.env(name, "1");
     }
-    let Output { status, stderr, .. } = c.output().unwrap();
+    let mut c = c.spawn().unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while c.try_wait().unwrap().is_none() {
+        if Instant::now() > end {
+            c.kill().unwrap();
+            c.wait().unwrap();
+            panic!("{args:?} {env:?} started");
+        }
+        sleep(Duration::from_millis(1));
+    }
+    let Output { status, stderr, .. } = c.wait_with_output().unwrap();
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "{args:?} {env:?} wrote something");
     (status.code(), String::from_utf8_lossy(&stderr).into_owned())
 }
@@ -82,11 +95,32 @@ fn every_cxx_flag_is_built_or_refused_by_name() {
 fn every_cxx_variable_is_refused_by_name() {
     let name = |v: &String| v.bytes().all(|c| c == b'_' || c.is_ascii_uppercase()) && !v.starts_with("SNC_DEBUG_");
     let vars: Vec<String> = literals("", "SNC_").into_iter().filter(name).collect();
-    assert!(vars.len() >= 8, "{vars:?}");
+    assert!(vars.len() >= 9, "{vars:?}");
     let args = ["--shards", "1", "--data-dir", "d", "--port", "0", "--leases", "127.0.0.1:1", "--lease-authority", "1"];
     for var in vars {
         let (code, err) = run(&args, Some(&var));
         let named = err.starts_with(&format!("snc_rs_server: {var} is not built yet: needs "));
         assert!(code == Some(3) && named, "{var}: {code:?} {err}");
     }
+}
+
+#[test]
+fn a_data_dir_ending_in_a_dot_starts() {
+    let dir = TestDir::new("cli-start");
+    std::fs::create_dir(dir.path()).unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"))
+        .current_dir(dir.path())
+        .args(["--shards", "1", "--data-dir", "a/b/.", "--port", &free_ports(1).to_string()])
+        .args(lease_flags())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let made = (0..200).any(|_| {
+        sleep(Duration::from_millis(25));
+        dir.path().join("a/b/superblock.b").is_file()
+    });
+    c.kill().unwrap();
+    c.wait().unwrap();
+    assert!(made);
 }

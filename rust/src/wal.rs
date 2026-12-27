@@ -3,7 +3,7 @@
 //! O-FLOOR) would change what lives here and nothing above it.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -163,8 +163,8 @@ fn segment_path(dir: &Path, stream: u16, first_lsn: u64) -> PathBuf {
 }
 
 /// First LSNs of the stream's segments, ascending. Any other name is damage (`InvalidData`): a renamed segment
-/// would otherwise read as an empty log. So is a spare.tmp with any data, whose records recovery would miss; C++
-/// leaves an empty one behind.
+/// would otherwise read as an empty log. So is a spare.tmp with data past its header block, whose records recovery
+/// would miss. A header alone is what a C++ crash can leave: it is written before the spare gets its name.
 pub fn segments(dir: &Path, stream: u16) -> io::Result<Vec<u64>> {
     let mut v = Vec::new();
     for e in fs::read_dir(stream_dir(dir, stream))? {
@@ -174,7 +174,9 @@ pub fn segments(dir: &Path, stream: u16) -> io::Result<Vec<u64>> {
             return Err(damage(format!("not a regular file: {}", e.path().display())));
         }
         if name == "spare.tmp" {
-            if !all_zero(File::open(e.path())?)? {
+            let mut spare = File::open(e.path())?;
+            spare.seek(SeekFrom::Start(BLOCK as u64))?;
+            if !all_zero(spare)? {
                 return Err(damage(format!("{} holds data", e.path().display())));
             }
             continue;
@@ -245,6 +247,20 @@ pub fn sync_segments(dir: &Path, stream: u16) {
 /// "" is the parent of a relative name.
 pub fn sync_dir(path: &Path) -> io::Result<()> {
     File::open(if path.as_os_str().is_empty() { Path::new(".") } else { path })?.sync_all()
+}
+
+/// Each directory made is durable in its parent before the next one.
+pub fn make_dirs(dir: &Path) -> io::Result<()> {
+    let mut at = PathBuf::new();
+    for name in dir.components() {
+        at.push(name);
+        match fs::create_dir(&at) {
+            Ok(()) => sync_dir(at.parent().unwrap_or(Path::new("/")))?,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 pub struct ScanEnd {

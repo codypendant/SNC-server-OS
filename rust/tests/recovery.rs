@@ -412,6 +412,10 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
     fs::write(&seg, whole).unwrap();
     fs::write(stream.join("spare.tmp"), vec![0u8; 2 * BLOCK]).unwrap(); // a C++ spare not taken yet
     assert_eq!(recover(d.path()).unwrap().0.len(), 1);
+    let mut taken = fs::read(&seg).unwrap()[..BLOCK].to_vec(); // C++ crashed between its header and its name
+    taken.resize(2 * BLOCK, 0);
+    fs::write(stream.join("spare.tmp"), taken).unwrap();
+    assert_eq!(recover(d.path()).unwrap().0.len(), 1);
     for name in ["s01", "s-01", "s0001", "s70000", "x"] {
         let other = d.path().join("wal").join(name);
         fs::create_dir(&other).unwrap();
