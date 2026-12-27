@@ -597,6 +597,12 @@ bool Sender::read_acks(u64 now_ns) {
                      cfg_.shard, (unsigned long long)(a.next_lsn - 1), (unsigned long long)acked_);
         regressed_ = true;
       }
+      if (a.next_lsn < cfg_.remap_lsn) {
+        std::fprintf(stderr, "snc: standby shard %u lacks records from before the shard count changed: reseed it\n",
+                     cfg_.shard);
+        close_link(now_ns);
+        return advanced;
+      }
       position_at(a.next_lsn, a.last_crc, now_ns);
       if (lost_) return advanced;
       // It already has up to next_lsn - 1 durably: those count as acked once

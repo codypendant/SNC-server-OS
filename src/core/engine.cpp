@@ -330,6 +330,7 @@ struct EngineState {
   repl::NodeHistory history;
   repl::NodeAuthority authority;
   std::atomic<u16> unproven{0};  // Shard::ReplicaConfig::unproven
+  std::vector<u64> remap_lsn;    // Sender::Config::remap_lsn, per shard
   int dir_lock = -1;
   ~EngineState() {
     if (dir_lock >= 0) ::close(dir_lock);
@@ -1507,6 +1508,8 @@ void Engine::recover() {
     cfg_.restart_check(seen);
   }
 
+  state_->remap_lsn = recovery_.remapped ? next_lsn : std::vector<u64>(n, 0);
+
   // 6. Index rebuild and new WAL segments (never append to a possibly torn one).
   auto t3 = std::chrono::steady_clock::now();
   WalConfig wc;
@@ -1551,6 +1554,7 @@ void Engine::recover() {
     run_on_all_([&](u16 s) {
       Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
       rc.unproven = &state_->unproven;
+      rc.sender.remap_lsn = state_->remap_lsn[s];
       if (s < repl_fds.v.size()) rc.receiver.listen_fd = std::exchange(repl_fds.v[s], -1);
       current_shard()->set_replication(rc);
     });
@@ -1790,6 +1794,7 @@ double Engine::promote() {
     if (barrier) reseal_from(*barrier);
     Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
     rc.unproven = &state_->unproven;
+    rc.sender.remap_lsn = state_->remap_lsn[s];
     sh->promote(rc, cfg_.data_dir);
   });
   release_emits();

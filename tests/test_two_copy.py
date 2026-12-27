@@ -440,6 +440,21 @@ def t7d():
         # A session that moved with its account to a shard that has logged nothing: applied, answer not ready.
         moved = [i for i, r in enumerate(early) if r == (E_OVERLOADED, True)]
         assert moved, early
+        # A cleared standby that is not seeded never counts, also after the primary restarts at the new count.
+        for again, node, why in ((False, 0, "from before the shard count changed"), (True, 1, "another shard's record")):
+            if again:
+                kill(pr.nodes[0])
+                pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0] +
+                                      ["--resume-single-copy", "0", "--shards", "4"])
+                assert th.wait_port(pr.cli[0], 30, pr.nodes[0]), pr.nodes[0].text()
+            shutil.rmtree(f"{pr.work}/n1", ignore_errors=True)
+            standby(pr, "--shards", "4")
+            assert pr.nodes[node].wait_for(why, 20), pr.nodes[node].text()
+            time.sleep(1.5)
+            unseeded = [s.deposit(pr.cli[0] + k, oid, 2, 0.1) for s, oid in pairs for k in range(4)]
+            assert not any(r and r[0] == fc.OK for r in unseeded), unseeded
+            assert pr.state()[3], pr.state()
+            kill(pr.nodes[1])
         shutil.rmtree(f"{pr.work}/n1")
         standby(pr, "--shards", "4", "--seed-from", f"pair-0@127.0.0.1:{pr.b + 70}")
         until(pr.adm[0], ("2", "ha", "0", "0"), "seeded standby")
@@ -448,8 +463,13 @@ def t7d():
             assert s.deposit(pr.cli[0] + i % 4, oid, 2) == (fc.OK, True)
         for s, oid in pairs:
             assert fc.balance(pr.cli[0], oid) == (fc.OK, start + 2)
+        assert pr.wait_ready(20), pr.state()
+        kill(pr.nodes[0])
+        assert pr.wait_promoted(20), pr.nodes[1].text()
+        for s, oid in pairs:
+            assert fc.balance(pr.cli[1], oid) == (fc.OK, start + 2)
         print(f"t7d: restarted alone with more shards: no OK for a resend ({len(moved)} on new shards) until the seeded "
-              "standby is proven; each applied once")
+              "standby is proven, an unseeded one refused; each applied once, and all there after a failover")
     finally:
         pr.stop()
 
