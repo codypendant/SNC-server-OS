@@ -637,6 +637,7 @@ class Shard {
   static bool apply_replicated(void* ctx, const u8* rec);
   bool poll_replication();
   bool sync_ready() const;  // docs/SYNC_READINESS.md 3, on a sync primary
+  bool paired() const;
   void start_serving();
   // Runs every object's resume hook; what they emit waits for `lsn`.
   void resume_all(u64 lsn);
@@ -703,6 +704,7 @@ class Shard {
   bool repl_blocked_ = false;  // overdue, but the degrade gate is closed
   bool repl_paired_ = false;   // this link proved the standby, and has kept up since
   u64 repl_waits_ = 0, repl_held_lsn_ = 0;
+  u64 recovered_lsn_ = 0;  // log end when serving began; a second copy of recovered state holds all of it
   int repl_epfd_ = -1;          // the replication sockets, for idle wake-ups
   u64 tail_lsn_ = 0;            // standby: last record in its WAL, and its crc
   u32 tail_crc_ = 0;

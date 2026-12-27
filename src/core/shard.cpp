@@ -1257,8 +1257,8 @@ bool Shard::replay_if_seen(const ExecOptions& opts, RunOut& out) {
   } else {
     out.r.status = Status::E_REPLAYED_OLD;
   }
-  out.r.durable = durable(s->last_lsn);
-  out.wait_lsn = s->last_lsn;
+  out.wait_lsn = s->last_lsn != 0 ? s->last_lsn : recovered_lsn_;
+  out.r.durable = durable(out.wait_lsn);
   // S1.2: no waiter is reserved here (waiter_reserved stays false). Every
   // caller passes the answer through admit_answer_wait, which takes the
   // waiter budget if the session record is not yet durable, or refuses
@@ -2056,7 +2056,10 @@ void Shard::finish_recovery(const WalConfig& wal_cfg, u64 next_lsn) {
 
 // Follow-ups the objects' resume hooks re-emit. The state must be durable:
 // what they emit is ready at once.
-void Shard::start_serving() { resume_all(0); }
+void Shard::start_serving() {
+  if (wal_ != nullptr) recovered_lsn_ = wal_->next_lsn() - 1;
+  resume_all(0);
+}
 
 // D.1 (docs/FOLLOWUP_INTAKE_DESIGN.md 3.9.2): a request for a resume
 // pass, run by resume_step in pages under the exchange budget.
@@ -2452,7 +2455,7 @@ bool Shard::poll_replication() {
   sender_->set_in_sync(repl_cfg_.sync && repl_hold_ && !repl_degraded_);
   const bool proven = repl_cfg_.sync && sync_ready();
   sender_->set_proven(proven, proven ? wal_->durable_lsn() : 0);
-  repl_paired_ = proven || (repl_paired_ && sender_->live() && !sender_->catching_up() && !sender_->regressed());
+  repl_paired_ = proven || paired();
   if (sender_->poll(now)) {
     busy = true;
     if (repl_hold_) release_waiters();
@@ -2976,8 +2979,13 @@ bool Shard::sync_ready() const {
          repl::lease_now() < sender_->auth_until_ns();  // READY ends alone_ok: the lease must stand
 }
 
+bool Shard::paired() const {
+  return repl_paired_ && sender_->live() && !sender_->catching_up() && !sender_->regressed();
+}
+
 Shard::ReplSummary Shard::repl_summary() const {
-  const bool ha = authorized() && repl_hold_ && repl_paired_, wait = !authorized() || (repl_hold_ && !repl_paired_);
+  const bool held = authorized(), two = paired();
+  const bool ha = held && repl_hold_ && two, wait = !held || (repl_hold_ && !two);
   if (sender_) {
     // Ready (docs/SYNC_READINESS.md 3): a sync primary, not degraded or
     // blocked, whose current link is live, not catching up from disk, and
