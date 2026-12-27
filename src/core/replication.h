@@ -99,6 +99,20 @@ struct NodeAuthority {
   std::function<void()> establish;
 };
 
+// The node's term as its superblock holds it, and the newest term a standby's
+// shard saw a primary announce (AFR-R-60). The engine makes `wanted` durable,
+// ends every shard's link of the older term, then sets `now`; until then no
+// shard answers that primary.
+struct NodeTerm {
+  std::atomic<u64> now{0};
+  std::atomic<u64> wanted{0};
+  void want(u64 term) {
+    u64 cur = wanted.load();
+    while (cur < term && !wanted.compare_exchange_weak(cur, term)) {}
+    wanted.notify_one();
+  }
+};
+
 // Unknown only in an empty standby directory, which adopts its first primary's.
 struct NodeHistory {
   std::mutex mu;
@@ -311,6 +325,7 @@ class Receiver {
     u16 n_shards = 0;
     u32 slot_crc = 0;
     u64 term = 0;            // primaries from an older term are refused
+    NodeTerm* node_term = nullptr;  // a newer primary is answered once this is its term
     NodeHistory* history = nullptr;  // primaries on another history are refused
     NodeAuthority* authority = nullptr;  // primaries naming another authority are refused
     int epoll_fd = -1;       // if set, sockets are added here for idle wake-ups
@@ -343,6 +358,7 @@ class Receiver {
   // `new_term`. The old primary, if it is alive and reaches this listener,
   // learns that it was replaced and withdraws (docs/CLUSTER.md).
   void fence(u64 new_term);
+  void adopt(u64 term);  // ends the older link; answered once node_term is there
 
   struct Stats {
     u64 records = 0;

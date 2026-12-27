@@ -8,7 +8,7 @@ The production engine in progress, under `docs/adr/SNC-ADR-RUST-001.md`, authori
 What it is: one shard that owns objects by 128-bit ObjectID; `create`, `execute(id, op)`, `delete` with the spec's
 two-phase handlers; a WAL whose acknowledgements follow durability; crash recovery; the Account type without
 transfers. No outside libraries; `unsafe` only in `src/sys.rs` (statfs, fallocate, FIEMAP for the superblock
-placement check), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
+placement check) and `src/ring/spsc.rs` (the queue between two shards), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
 
 ## Design
 
@@ -79,15 +79,41 @@ missing directory is initialized first. A thread per connection reads frames; th
 requests, executes them, commits once, then answers each connection in request order. Only `Shard::wait` turns a
 `Pending` into a reply, so nothing is answered before its commit.
 
+## Rings between shards
+
+`src/ring` is Stage 1's cross-shard queue, a module of its own that no shard uses yet. `mesh` gives each shard a port:
+one bounded ring to every other shard, a bounded overflow behind each, and the wake-up of a sleeping shard. `Requests`
+sits on top and holds the order rules of `docs/AFR_REQUEST_ORDER_DESIGN.md`.
+
+- **Same behavior as C++** (`src/native`, `Shard::send_request`): requests are refused when ring and overflow are full,
+  answers never; queued messages go before new ones; messages become visible at the end of the turn, or at `publish`; up
+  to 32 small requests travel as one message; a waiting batch goes before a direct request or a lookup's query.
+- **Refusals are returned, not answered.** `end_turn` sends everything and then hands back what was refused, so no
+  completion can run while a batch is being sent. The defect AFR-R-57 fixed in C++ cannot be written here.
+- **Messages own their buffers,** so nothing like `BUF_RETURN` is needed. Counting bytes and prefetching targets are left
+  to the shard. Rings are allocated by whoever calls `mesh`; placing them on the receiver's NUMA node is not done or
+  measured.
+- **Why `unsafe`:** three accesses to a slot, whose invariant heads `spsc.rs`. Two safe versions were measured on a 4-vCPU
+  VM (exploratory, medians of 13 runs, two rounds). A lock per slot reached 55-74% of the ring's rate; a lock per queue
+  67-68% with one request in flight, 78-91% with 32 or 128, and the same with 8. A lock also lets a descheduled shard
+  stall its peer (INF, not measured).
+- **Tests:** `tests/ring.rs` (rules, drops, a 4-shard stress run whose sleeps have no timeout, and 60 random scripts run on
+  the C++ ring code too, `SNC_CXX_RING=build/ring_script`; the check before a sleep is rewritten there, not C++'s own).
+  `rust/loom` runs the same source under [loom](https://github.com/tokio-rs/loom), which tries every interleaving of
+  four small runs, stale reads included. Limits: loom does not explore load buffering, and the run with two senders stops
+  at three preemptions. It is a separate package with its own lock file: a test tool, never shipped, removable with its
+  CI job.
+
 ## Witness
 
 `snc_rs_witness` (`src/bin/snc_rs_witness.rs`, `src/witness/`) takes `snc_witness`'s command line and keeps its port,
 messages, state file and exit statuses, so either binary can be any member of a group and can take over the other's
 state file. Built: ballots and acceptor state (`docs/PAXOS_BALLOTS.md`), first-start and peer-list refusals, the
-placement map, the `--debug 1` hooks those need. Not built, and refused by name: lease blocks (`LEASES`), watched pairs
-(`--primary`, `--standby`, `--group` and their timing flags), TLS (`--tls-dir`), so it is loopback only. `SNC_TRACE`
-lines are not written. The C++ witness's limits stay: a state file restored from an older copy is unsafe and not
-detected (AFR-R-19), and a linear read costs a write round (AFR-R-31).
+placement map, mint lease blocks and the authority's identity (`docs/AFR_LEASE_REUSE.md` 7.7), the `--debug 1` hooks
+those need. Not built, and refused by name: watched pairs (`--primary`, `--standby`, `--group` and their timing
+flags), TLS (`--tls-dir`), so it is loopback only. `SNC_TRACE` lines are not written. The C++ witness's limits stay: a
+state file restored from an older copy is unsafe and not detected (AFR-R-19), and a linear read costs a write round
+(AFR-R-31).
 
 Differences from the C++ witness, none in a message between correct processes:
 
@@ -95,15 +121,18 @@ Differences from the C++ witness, none in a message between correct processes:
   only address literals (FACT-RUN: alone with `--peers localhost:P` it answers every request `NO no quorum`).
 - Numbers in a request are plain decimal. C++ also reads `5x` as 5 and `-1` as 2^64 - 1.
 - A value learned from a `PREPARE` answered `NO behind` is saved; C++ keeps it in memory until its next save.
+- A `leases` body whose identity cannot be read is refused (`bad state`). C++ gives the authority a new identity then.
+  Neither witness writes such a body.
 - A state file that disappears between the start-up check and the read stops the start; C++ would run on empty state.
 
-Tests: `tests/witness.rs` (`SNC_CXX_WITNESS=.../snc_witness cargo test --release --test witness -- --ignored`) gives a C++
-and a Rust acceptor one random schedule with restarts and compares every reply and the state files; puts C++ and Rust
-proposers among acceptors in the same random states and compares what they decide; and changes the placement through
-mixed groups while witnesses are killed and announcements lost, checking for one value per version and no stale read.
-`tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the existing process tests;
-`.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7 stop the witness at each
-step of a save.
+Tests: `tests/witness.rs` (`SNC_CXX_WITNESS=.../snc_witness cargo test --release --test witness -- --ignored`) gives a
+C++ and a Rust acceptor one random schedule with restarts and compares every reply and the state files; puts C++ and
+Rust proposers among acceptors in the same random states and compares what they decide; and changes the placement
+through mixed groups while witnesses are killed and announcements lost, checking for one value per version and no
+stale read. For leases: the same answers from the same states, and in mixed groups under kills no lease granted twice
+and one identity. `tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the
+existing process tests; `.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7
+stop the witness at each step of a save.
 
 ## Tests
 
