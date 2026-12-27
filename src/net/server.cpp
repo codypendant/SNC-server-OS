@@ -125,6 +125,10 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
                  &PerShard::on_index, r);
     return;
   }
+  if (h.kind == wire::Kind::OPEN && (h.flags != 0 || args.len != 0)) {
+    ps->cs.respond(c, resp_header(h.req_id, Status::E_BAD_ARGS, kNullId, 0), {});
+    return;
+  }
   ExecOptions opts;
   opts.expected_version = h.expected_version;
   opts.allow_undurable = h.flags & wire::kReqAllowUndurable;
@@ -132,11 +136,11 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
   if (h.flags & wire::kReqSequenced) {
     wire::SeqPrefix sp{};
     if (args.len >= sizeof(sp)) std::memcpy(&sp, args.data, sizeof(sp));
-    if (sp.client_id == 0) {
+    if (sp.session.is_null()) {
       ps->cs.respond(c, resp_header(h.req_id, Status::E_BAD_ARGS, kNullId, 0), {});
       return;
     }
-    opts.client_id = sp.client_id;
+    opts.session = sp.session;
     opts.seq = sp.seq;
     args = ByteView(args.data + sizeof(sp), args.len - static_cast<u32>(sizeof(sp)));
   }
@@ -145,8 +149,8 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
   r->ps = ps;
   r->conn = c;
   r->req_id = h.req_id;
-  r->sequenced = opts.client_id != 0;
-  r->forwarded = (h.kind != wire::Kind::CREATE || !h.target.is_null()) &&
+  r->sequenced = !opts.session.is_null();
+  r->forwarded = h.kind != wire::Kind::OPEN && (h.kind != wire::Kind::CREATE || !h.target.is_null()) &&
                  owner_of(h.target) != sri_shard_id();
   ps->forwarded += r->forwarded;
   ConnSet::hold(c);
@@ -160,6 +164,7 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
       }
       break;
     case wire::Kind::DELETE: remove(h.target, opts, on_done, r); break;
+    case wire::Kind::OPEN: open_session(on_done, r); break;
     default: {
       ExecResult bad;
       bad.status = Status::E_BAD_ARGS;

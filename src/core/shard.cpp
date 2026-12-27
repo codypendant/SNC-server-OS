@@ -178,7 +178,7 @@ void Shard::execute(ObjectID target, OpID op, ByteView args, const ExecOptions& 
   // before the slot moved, and must get that answer, not E_MOVED (a client
   // told E_MOVED sends it again to the new owner, as a new request). Its
   // owner shard checks the session first, then refuses (run_exec).
-  if (cluster_ && !opts.client_id && foreign_slot(static_cast<u16>(h >> 52))) {
+  if (cluster_ && opts.session.is_null() && foreign_slot(static_cast<u16>(h >> 52))) {
     return refuse_moved(*cluster_, target, done, ctx);
   }
   // Follow-ups first: new client work waits while this shard's backlog of
@@ -201,7 +201,7 @@ void Shard::execute(ObjectID target, OpID op, ByteView args, const ExecOptions& 
     // hosts, docs/REAL_MACHINES.md). Its wait still takes the waiter budget
     // (S1.2): refused, it is E_OVERLOADED marked replayed, which a client
     // resends with the same sequence (docs/RETRIES.md).
-    if (opts.client_id && slots_.owner[h >> 52] == id_) {
+    if (!opts.session.is_null() && slots_.owner[h >> 52] == id_) {
       const OpDescriptor* d = desc;
       RunOut out;
       out.r.id = target;
@@ -219,7 +219,7 @@ void Shard::execute(ObjectID target, OpID op, ByteView args, const ExecOptions& 
     return;
   }
   u16 owner = slots_.owner[h >> 52];
-  if (opts.client_id && owner != id_) {
+  if (!opts.session.is_null() && owner != id_) {
     // A sequence is per shard and connection: forwarding could reorder it.
     ExecResult r;
     r.status = Status::E_NOT_OWNER;
@@ -363,7 +363,7 @@ void Shard::create(u32 type_id, ByteView args, const ExecOptions& opts, Completi
   // in a given slot.
   if (near != nullptr) {
     const u16 slot = slot_of(*near);
-    if (opts.client_id && owner_of(*near) == id_) {
+    if (!opts.session.is_null() && owner_of(*near) == id_) {
       // A resend of a create applied here before the slot moved gets its
       // answer, not E_MOVED (see execute).
       RunOut out;
@@ -378,10 +378,10 @@ void Shard::create(u32 type_id, ByteView args, const ExecOptions& opts, Completi
   } else {
     // A sequenced create runs here, where its sequence is kept. Clustered,
     // only IDs in slots this node serves (docs/CLUSTER.md, docs/MIGRATION.md).
-    while (((mint_local_ || opts.client_id) && owner_of(id) != id_) || !serving(slot_of(id))) id = minter_.next();
+    while (((mint_local_ || !opts.session.is_null()) && owner_of(id) != id_) || !serving(slot_of(id))) id = minter_.next();
   }
   u16 owner = owner_of(id);
-  if (opts.client_id && owner != id_) {
+  if (!opts.session.is_null() && owner != id_) {
     ExecResult r;
     r.status = Status::E_NOT_OWNER;  // placed near an object another shard owns
     done(ctx, r);
@@ -428,7 +428,7 @@ bool Shard::followups_refuse(const ExecOptions& opts, ObjectID target, bool repl
   const u64 in_flight = emits_in_flight();
   if (in_flight > emits_peak_) emits_peak_ = in_flight;
   if (in_flight <= kEmitBacklog) return false;
-  if (replay && opts.client_id) {
+  if (replay && !opts.session.is_null()) {
     RunOut out;
     if (replay_if_seen(opts, out)) {
       (void)admit_answer_wait(out);
@@ -571,7 +571,7 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
       return;
     }
   }
-  if (client && opts.client_id) {
+  if (client && !opts.session.is_null()) {
     // Only mutations are sequenced: a read runs again on a retry.
     if (op != nullptr && op->kind == OpKind::MUTATE && replay_if_seen(opts, out)) return;
   }
@@ -590,7 +590,7 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
   const bool reserve = client && mutates && !op->unlogged && !op->followup;
   if (client && (op == nullptr || op->kind != OpKind::READ)) {
     const u64 wal_need = reserve ? record_size(registry().type(op->type_id)->max_size) + peer_record_max_ +
-                                       (opts.client_id ? record_size(sizeof(SessionV1)) : 0)
+                                       (!opts.session.is_null() ? record_size(sizeof(SessionV1)) : 0)
                                  : 0;
     const u64 waiter_need = mutates ? (opts.durability == Durability::DURABLE ? sizeof(Waiter) + op->max_result : 0)
                                     : (lazy ? 0 : sizeof(Waiter));
@@ -715,7 +715,7 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
       ++peer->version;
       log(RecType::UPDATE, *peer, kRecGroupNext);
     }
-    ObjectHeader* session = client && opts.client_id && op->kind == OpKind::MUTATE
+    ObjectHeader* session = client && !opts.session.is_null() && op->kind == OpKind::MUTATE
                                 ? record_session(opts, o->id, o->version)
                                 : nullptr;
     o->last_lsn = log(RecType::UPDATE, *o);
@@ -740,7 +740,7 @@ void Shard::run_exec(ObjectID target, u64 hash, OpID op_id, ByteView args,
 
 void Shard::run_create(ObjectID id, u32 type_id, ByteView args, const ExecOptions& opts,
                        RunOut& out) {
-  if (opts.client_id && replay_if_seen(opts, out)) return;
+  if (!opts.session.is_null() && replay_if_seen(opts, out)) return;
   if (cluster_ && !serving(slot_of(id))) {
     refuse_unserved(slot_of(id), out);
     return;
@@ -761,7 +761,7 @@ void Shard::run_create(ObjectID id, u32 type_id, ByteView args, const ExecOption
   }
   // R1: before the object is allocated and inserted, the create's first
   // change (validate runs on the inserted object; its failure is undone).
-  if (!admit(record_size(t->max_size) + (opts.client_id ? record_size(sizeof(SessionV1)) : 0),
+  if (!admit(record_size(t->max_size) + (!opts.session.is_null() ? record_size(sizeof(SessionV1)) : 0),
              sizeof(Waiter) + op->max_result, out)) {
     return;
   }
@@ -800,7 +800,7 @@ void Shard::run_create(ObjectID id, u32 type_id, ByteView args, const ExecOption
     u32 len = extract_key(*t, *o, key);
     if (len) index_insert(t->index_id, key, len, o->id);
   }
-  ObjectHeader* session = opts.client_id ? record_session(opts, o->id, 1) : nullptr;
+  ObjectHeader* session = !opts.session.is_null() ? record_session(opts, o->id, 1) : nullptr;
   o->last_lsn = log(RecType::CREATE, *o);
   check_reserved(op);
   if (session) session->last_lsn = o->last_lsn;
@@ -1223,20 +1223,28 @@ bool Shard::quiesced() const {
 
 // ---- Client sessions (docs/RETRIES.md) ---------------------------------------------
 
-ObjectHeader* Shard::find_session(u64 client_id) {
-  auto mi = indexes_.find(kSessionIndexId);
-  if (mi == indexes_.end()) return nullptr;
-  auto it = mi->second.find(std::string(reinterpret_cast<const char*>(&client_id), sizeof(client_id)));
-  if (it == mi->second.end() || it->second.empty()) return nullptr;
-  ObjectHeader* o = map_.find(it->second.front());
-  return o && !o->deleted() ? o : nullptr;
+ObjectHeader* Shard::find_session(const ObjectID& session) {
+  ObjectHeader* o = map_.find(session);
+  if (o == nullptr || o->deleted() || o->type_id != kSessionTypeId) return nullptr;
+  u64 client_id;
+  std::memcpy(&client_id, o->payload(), sizeof(client_id));
+  return client_id == 0 ? o : nullptr;
 }
 
 // A sequenced op this shard already applied (seq <= the session's last) is
 // answered from the session, once that record is durable, not run again.
+// One whose session is not held here is refused: it may have been applied
+// under a session since expired or lost, so it is never run as new work.
 bool Shard::replay_if_seen(const ExecOptions& opts, RunOut& out) {
-  ObjectHeader* s = find_session(opts.client_id);
-  if (s == nullptr) return false;
+  if (opts.seq == 0) {
+    out.r.status = Status::E_BAD_ARGS;
+    return true;
+  }
+  ObjectHeader* s = find_session(opts.session);
+  if (s == nullptr) {
+    out.r.status = Status::E_SESSION_EXPIRED;
+    return true;
+  }
   SessionV1 v;
   std::memcpy(&v, s->payload(), sizeof(v));
   if (opts.seq > v.last_seq) return false;
@@ -1260,36 +1268,52 @@ bool Shard::replay_if_seen(const ExecOptions& opts, RunOut& out) {
   return true;
 }
 
+// Called only after replay_if_seen found the session held, in the same turn.
 ObjectHeader* Shard::record_session(const ExecOptions& opts, const ObjectID& id, u64 version) {
-  ObjectHeader* s = find_session(opts.client_id);
-  RecType type = RecType::UPDATE;
-  if (s == nullptr) {
-    const TypeDescriptor* t = registry().type(kSessionTypeId);
-    ObjectID sid = minter_.next();
-    while (owner_of(sid) != id_ || foreign(sid)) sid = minter_.next();
-    std::size_t bytes = sizeof(ObjectHeader) + sizeof(SessionV1);
-    s = static_cast<ObjectHeader*>(alloc_.alloc(bytes, kObjectAlign));
-    if (s == nullptr) {
-      std::fprintf(stderr, "snc: out of memory for a client session on shard %u\n", id_);
-      std::abort();
-    }
-    std::memset(static_cast<void*>(s), 0, bytes);
-    s->id = sid;
-    s->type_id = kSessionTypeId;
-    s->schema_ver = t->schema_ver;
-    s->length = sizeof(SessionV1);
-    s->capacity = static_cast<u32>(alloc_.usable(s) - sizeof(ObjectHeader));
-    map_.upsert(s);
-    index_insert(kSessionIndexId, reinterpret_cast<const u8*>(&opts.client_id),
-                 sizeof(opts.client_id), sid);
-    type = RecType::CREATE;
-  }
-  SessionV1 v{opts.client_id, opts.seq, id, version, static_cast<u16>(Status::OK), 0,
-              static_cast<u32>(::time(nullptr))};
+  ObjectHeader* s = find_session(opts.session);
+  SessionV1 v{0, opts.seq, id, version, static_cast<u16>(Status::OK), 0, static_cast<u32>(::time(nullptr))};
   std::memcpy(s->payload(), &v, sizeof(v));
   ++s->version;
-  log(type, *s, kRecGroupNext);
+  log(RecType::UPDATE, *s, kRecGroupNext);
   return s;
+}
+
+void Shard::open_session(Completion done, void* ctx) {
+  if (repl_cfg_.standby || withdrawn_) return refuse_standby(ObjectID{}, done, ctx);
+  RunOut out;
+  out.create = true;
+  if (!authorized()) {
+    out.r.status = Status::E_STALE;
+    return complete_local(out, done, ctx);
+  }
+  if (!admit(record_size(sizeof(SessionV1)), sizeof(Waiter), out)) return complete_local(out, done, ctx);
+  out.waiter_reserved = true;
+  const TypeDescriptor* t = registry().type(kSessionTypeId);
+  ObjectID sid = minter_.next();
+  while (owner_of(sid) != id_ || foreign(sid)) sid = minter_.next();
+  std::size_t bytes = sizeof(ObjectHeader) + sizeof(SessionV1);
+  auto* s = static_cast<ObjectHeader*>(alloc_.alloc(bytes, kObjectAlign));
+  if (s == nullptr) {
+    out.r.status = Status::E_NO_MEMORY;
+    return complete_local(out, done, ctx);
+  }
+  std::memset(static_cast<void*>(s), 0, bytes);
+  s->id = sid;
+  s->type_id = kSessionTypeId;
+  s->schema_ver = t->schema_ver;
+  s->length = sizeof(SessionV1);
+  s->capacity = static_cast<u32>(alloc_.usable(s) - sizeof(ObjectHeader));
+  s->version = 1;
+  SessionV1 v{};
+  v.touched_s = static_cast<u32>(::time(nullptr));
+  std::memcpy(s->payload(), &v, sizeof(v));
+  map_.upsert(s);
+  s->last_lsn = log(RecType::CREATE, *s);
+  out.r.id = sid;
+  out.r.version = 1;
+  out.r.durable = durable(s->last_lsn);
+  out.wait_lsn = s->last_lsn;
+  complete_local(out, done, ctx);
 }
 
 u64 Shard::expire_sessions(u32 now_s, u32 ttl_s) {
@@ -4556,6 +4580,8 @@ void create_near(const ObjectID& near, u32 type_id, ByteView init_args, const Ex
 void remove(ObjectID target, const ExecOptions& opts, Completion done, void* ctx) {
   tl_shard->remove(target, opts, done, ctx);
 }
+
+void open_session(Completion done, void* ctx) { tl_shard->open_session(done, ctx); }
 
 void index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompletion done, void* ctx) {
   tl_shard->index_lookup(index_id, key, max_results, done, ctx);

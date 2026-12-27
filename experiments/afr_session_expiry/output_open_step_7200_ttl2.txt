@@ -1,0 +1,4 @@
+run 1 step offset 7200s ttl 2s: first (status 0, replayed False), resend before (status 0, replayed True), resends after [(20, False)]; balance 1000 -> 1100 (1 of 1 deposits applied): as expected
+run 2 step offset 7200s ttl 2s: first (status 0, replayed False), resend before (status 0, replayed True), resends after [(20, False)]; balance 1000 -> 1100 (1 of 1 deposits applied): as expected
+run 3 step offset 7200s ttl 2s: first (status 0, replayed False), resend before (status 0, replayed True), resends after [(20, False)]; balance 1000 -> 1100 (1 of 1 deposits applied): as expected
+3 of 3 runs expired, each deposit applied once
