@@ -2,7 +2,8 @@
 
 Status: ED-1 to ED-4 **ACCEPTED** and built in C++, ED-5 deferred (2026-12-27,
 `docs/handoff/AFR_R59_Owner_Decision.md`).
-**ED-7 is PROPOSED** and not built (section 6.1). Sections 1 to 3 describe the code before the fix.
+**ED-7** (section 6.1) was approved by cody at 22:33 UTC the same day and is built. Sections 1 to 3 describe the code
+before the fix.
 
 Labels: **FACT-RUN** (run here, `experiments/afr_empty_primary/`, main `b550718`, C++), **FACT-SRC** (read in the code
 at that commit), **EXT** (another system's documentation, cited), **INF** (inferred, not run), **UNRESOLVED**.
@@ -31,7 +32,7 @@ empty. The fix is to ask, and to refuse to start.
 | ED-4 | Runbook: add this case, and correct step 4 of "Restart yield and promotion proof", which does not work as written under `--control` (section 5). Goes with the build. | Yes |
 | ED-5 | Groups under `--control` **without** witnesses have the same defect (3 of 3) and nothing to ask. Closing it needs a mark in the placement map, a format change. Leave it open in the register. | Defer |
 | ED-6 | Build go for ED-2 to ED-4: one PR, C++ `snc_server` only. | Given |
-| ED-7 | **New, PROPOSED:** the primary of a new group acknowledges nothing until the witnesses have recorded it (section 6.1). | Yes, as its own PR |
+| ED-7 | The primary of a new group acknowledges nothing until a witness majority has recorded it (section 6.1). | Given, as its own PR |
 
 **What the fix touches.**
 
@@ -168,7 +169,7 @@ is not mounted, and never reseed a standby because a primary with an unexpectedl
 | Wrong group or wrong cluster | "another space": exit 5 (FACT-SRC) |
 | Two nodes found the same new group at once | unchanged from today; the rule adds nothing here (INF) |
 | A majority of the witnesses lost their state | outside the fault model; the rule would then allow an empty start |
-| **Acknowledged before the record exists** | **REAL, forced 3 of 3, not fixed** (section 6.1) |
+| **Acknowledged before the record exists** | **REAL, forced 3 of 3; fixed by ED-7** (section 6.1) |
 | **Superblock present, log or checkpoint files lost** | **UNRESOLVED.** Not examined here; the rule looks only at a missing superblock |
 
 ### 6.1 The early window, and ED-7
@@ -182,10 +183,28 @@ It needs three things together: a group in its first second or so, every witness
 that moment, and then the primary's disk lost before any witness records the group. The rule makes this no worse than
 before.
 
-**ED-7 (Duet's suggestion, PROPOSED):** a primary that founds a group acknowledges nothing until a majority has
-recorded it. Then `-` proves that nothing was ever acknowledged. Expected cost (INF): the first start waits for one
-witness poll, about 100 ms; if the witnesses fail in that moment, the new group waits for them instead of serving. No
-wire, format or flag change is expected. It is outside cody's yes of 2026-12-27.
+**ED-7 (Duet's suggestion, cody's yes 2026-12-27 22:33 UTC), built.** A sync primary with witnesses answers no client,
+reads included, until the witnesses' record names this node primary of this space and group at its term. Until then
+every request gets `E_STALE`, the existing answer of a primary without authority, and follow-ups are held. So under
+the rule of section 4, `-` means that nothing was acknowledged.
+
+- **How.** `Shard::authorized()` already decides whether a primary may answer (`AFR_PRIMARY_LEASE_DESIGN.md` 5.1). It
+  now asks for the record first, then for the lease or NOT READY as before. The server's witness loop sets it after
+  its first NOT READY is chosen and a `SLOT` read through a majority names this node. NOT READY alone is not enough:
+  it names the space and the term, not the node, so of two nodes founding one group both would get it.
+- **Restart.** A restart reads the record before it serves (AFR-R-56). If the record is still `-`, the restarted
+  primary is held like a new one, superblock or not. A promoted standby has read the record that names it.
+- **Slot moves.** `MOVE STAGE` is refused by a group whose primary is not on record. Otherwise a move could hand it
+  acknowledged data that an empty restart then hides.
+- **Cost.** A new group waits for the witnesses to find its primary, one poll: start to first acknowledged write went from
+  1.01 s to 1.07 s (medians of two sets of 7 each, poll 50 ms, dev VM). If no majority answers, or the witnesses
+  cannot reach the primary, the group serves nobody until that is repaired. `STATUS` shows `achievable=wait`, and the
+  log says that the primary is not on record. After that the check is one atomic load per request.
+- **Unchanged.** Wire protocols, disk formats, flags, the witness.
+- **Not covered.** A node that acknowledged writes before it had witnesses (runbook step 2, growing one node into a
+  pair) and is lost before they first record it. Groups without witnesses stay with ED-5.
+
+FACT-RUN after the build: `early_window.py` gets no acknowledgement, 3 of 3.
 
 ## 7. Build and tests
 
@@ -199,7 +218,17 @@ One PR, `tests/test_empty_primary.py` (also run in TLS mode):
 4. `found`: a new group starts with its primary first. Every other case starts the standby first.
 5. `both` ends with the corrected runbook step 4, and every acknowledged write is served.
 
-Four mutations of the check are caught: no witness read for an empty directory, no majority read as `-`, exit 7 kept
+For ED-7, with node 1's admin port hidden from the witnesses by a cut proxy, so that the window stays open:
+
+6. `early`: linked to its standby and holding its lease, the primary answers only `E_STALE`: after its first start,
+   after SIGKILL and restart, and with the proxy healed but one witness of three. With a majority back it serves, and
+   an empty restart then exits 12.
+7. `move`: a slot does not move into the group before it is recorded, and does after.
+8. `twice`: both nodes found the group. The node the record does not name answers no client.
+9. `tests/test_replication.cpp`: a lease without a record, or with one at another term, answers `E_STALE`.
+
+Caught mutations: no record needed, the record taken as given after a restart, no `SLOT` read after NOT READY, and no
+check in `MOVE STAGE`. For ED-2 and ED-3, four mutations of the check are caught: no witness read for an empty directory, no majority read as `-`, exit 7 kept
 under `--rejoin`, and exit 6 instead of 12.
 
 ## 8. Why this gap, and not another

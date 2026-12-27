@@ -1,4 +1,4 @@
-# Owner decision: AFR-R-59 emptied primary, ED-1 to ED-6
+# Owner decision: AFR-R-59 emptied primary, ED-1 to ED-7
 
 - **Date:** 2026-12-27 12:50:25 UTC
 - **Decided by:** cody, in the project chat
@@ -33,3 +33,14 @@ build and comes back to you if it is real".
 
 Not covered by this yes: holding a new group's first acknowledgement until the witnesses have recorded its primary
 (ED-7 in the design).
+
+## ED-7, 2026-12-27 22:33:17 UTC
+
+cody chose "Build ED-7" on the decision card "Build ED-7, so a new group's first writes can't be forgotten?" in this
+work's thread. The option said: "A new group's primary gives no OK until most witnesses have recorded it. First writes
+wait for that. One C++ PR, reviewed by Codex and Duet, then your merge tap." Codex and Duet had both recommended yes in
+their reviews of PR #737 (comment 8121636652, `01b0ec4c`).
+
+| Item | Status |
+|---|---|
+| ED-7: a new group's primary acknowledges nothing until a witness majority has recorded it | ACCEPTED; build authorized as its own PR, which needs Codex and Duet at its exact head and cody's merge tap |

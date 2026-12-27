@@ -335,7 +335,8 @@ are held, and `net::Client` fails over as for `E_STANDBY`
 - **Authority** is either the lease or NOT READY on record: the
   witnesses answered OK to this node's NOTREADY/DEGRADE at its current
   term. `snc_server` clears the second before it asks READY, and a shard
-  counts as ready only while it holds its lease.
+  counts as ready only while it holds its lease. Neither counts until the
+  witnesses have recorded this node primary at its term (ED-7, "New group").
 - **The lease.** Each shard's primary sends a ping (stamped with its own
   `CLOCK_BOOTTIME`) every L/4, ahead of disk catch-up; the standby grants
   until its own clock + L when it processes the ping and answers at once.
@@ -477,6 +478,11 @@ unexpectedly empty asks for it.** Stop the service first, so that a supervisor d
 - the disk is only unmounted: mount it and start the node as usual;
 - the witnesses promoted the standby (step 0): start this node with `--rejoin`;
 - nobody was promoted: step 4, if its conditions hold.
+
+**New group.** With witnesses, a new group's primary answers every client `E_STALE`, and takes no slot, until
+a majority of the witnesses has recorded it as primary (AFR-R-59, ED-7). That takes one poll. If it lasts, the log says
+`this primary is not on record yet` with the reason, and `STATUS` says `achievable=wait`: check that a majority of the
+witnesses runs and can reach the primary at its `--admin-endpoint`.
 
 A group started with `--control` but without `--witness` has no such check (AFR-R-59, open): there an emptied primary
 starts and serves an empty database. Make the service require its data mount.
