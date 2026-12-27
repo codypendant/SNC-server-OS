@@ -230,7 +230,10 @@ def ha(failover):
         if failover:
             p.nodes[0].stop()
             assert p.wait_promoted(20), p.state()
+            p.rejoin(0)
+            assert p.wait_ready(30, term=1), p.state()
             deposit(p.cli[1], a)
+            stop(p.nodes[0])
         else:
             deposit(p.cli[0], a)
             assert p.wait_ready(10), p.state()

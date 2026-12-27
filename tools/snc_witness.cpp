@@ -21,10 +21,10 @@
 // witnesses do not promote: the group is unavailable rather than wrong.
 //
 // Replicated (--peers): N witnesses (3 or 5) keep one decision state, and
-// every change to it (learning the primary, a grant to run alone, the
+// every change to it (learning the primary, a NOT READY, the
 // standby back in sync, a promotion) is chosen by single-decree Paxos among
 // them, one Paxos instance per state version. A change needs a majority, so
-// a grant and a promotion can never both be chosen against the same state,
+// a NOT READY and a promotion can never both be chosen against the same state,
 // and any minority of witnesses may be down. Any witness serves the
 // primary's requests and may propose the promotion; whichever witnesses
 // learn it promote the standby (PROMOTE is idempotent).

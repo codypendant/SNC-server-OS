@@ -57,10 +57,11 @@ def linked(adm):
     return bool(m) and m[1] == m[2]
 
 
-def grow(work, source, whost="127.0.0.1", stop_witness=False, rejoin=False, bind=None):
+def grow(work, source, whost="127.0.0.1", stop_witness=False, second=False, bind=None):
     """source: "--witness" or "--leases", on both members after the growth; whost: the witness's
     address, on its own --host with a one-entry --peers when not 127.0.0.1; bind: the witness's --host
-    without --peers; rejoin: after the promotion the old primary rejoins and a second failover follows.
+    without --peers. After a promotion the old primary rejoins, and a write is answered only then (two
+    copies); second: a second failover follows, and its old primary rejoins too.
     Returns the evidence."""
     p_cli, s_cli, p_adm, s_adm, repl, wit, a_sb, a_seed, s_seed = free_ports(9)
     state = f"{work}/witness.state"
@@ -100,9 +101,7 @@ def grow(work, source, whost="127.0.0.1", stop_witness=False, rejoin=False, bind
         assert authority_id(BUILD, at) == ident
         # Under witnesses the standby first: a restarted primary serves only
         # after its standby answers (AFR-R-56 S3, BP-4).
-        back = ["--replica-of", f"pa@127.0.0.1:{a_sb}"] if source == "--witness" else []
-        if rejoin:
-            back += ["--seed-port", s_seed]
+        back = ["--replica-of", f"pa@127.0.0.1:{a_sb}", "--seed-port", s_seed] if source == "--witness" else []
 
         def standby():
             b = start(node + ["--port", s_cli, "--admin-port", s_adm, "--data-dir", f"{work}/s", "--standby", repl,
@@ -145,17 +144,15 @@ def grow(work, source, whost="127.0.0.1", stop_witness=False, rejoin=False, bind
         ev["role"] = re.search(r"role=(\w)", af.ask(s_adm, "HEALTH") or "role=?")[1]
         if ev["promoted"]:
             ev["survived"] = all(fc.balance(s_cli, i) == (fc.OK, 1000000) for i in ids)
-            new = [fc.create_here(s_cli) for _ in range(4)]
-            ids += new
-            ev["distinct"] = len(set(ids)) == len(ids)
-        if rejoin and ev["promoted"]:
             a = start(prim + [source, at, "--replica-of", f"sb@127.0.0.1:{repl}", "--replica-timeout-ms", "500",
                               "--seed-port", a_seed,
                               "--rejoin", f"{a_sb},sb@127.0.0.1:{s_adm},sb@127.0.0.1:{s_seed}"])
             ev["rejoined"] = (a.wait_for(r"rejoin: starting as its standby", 30) is not None and
                               a.wait_for(r"standby, listening", 60) is not None)
             fc.wait(lambda: ha(whost, wit)[1:] == (1, 0, 1), "READY at term 1")
-            ids += [fc.create_here(s_cli) for _ in range(4)]
+            ids += [fc.create_here(s_cli) for _ in range(8 if second else 4)]
+            ev["distinct"] = len(set(ids)) == len(ids)
+        if second and ev["promoted"]:
             since = len(w.lines)
             b.signal(signal.SIGKILL)
             b.p.wait(timeout=30)
@@ -163,6 +160,9 @@ def grow(work, source, whost="127.0.0.1", stop_witness=False, rejoin=False, bind
             fc.wait(lambda: re.search(r"role=[pn]", af.ask(p_adm, "HEALTH") or ""), "old primary promoted")
             ev["after2"] = ha(whost, wit)
             ev["survived2"] = all(fc.balance(p_cli, i) == (fc.OK, 1000000) for i in ids)
+            start(node + ["--port", s_cli, "--admin-port", s_adm, "--data-dir", f"{work}/s", source, at] + back +
+                  ["--rejoin", f"{repl},pa@127.0.0.1:{p_adm},pa@127.0.0.1:{a_seed}"])
+            fc.wait(lambda: ha(whost, wit)[1:] == (2, 0, 0), "READY at term 2")
             new = [fc.create_here(p_cli) for _ in range(4)]
             ev["distinct2"] = len(set(ids + new)) == len(ids) + len(new)
         return ev
@@ -187,7 +187,7 @@ def t4h(work):
 
 
 def t4r(work):
-    ev = grow(work, "--witness", rejoin=True)
+    ev = grow(work, "--witness", second=True)
     assert ev["promoted"] and ev["survived"] and ev["distinct"] and ev["rejoined"] and ev["promoted2"], ev
     assert ev["after2"][:2] == (ev["uuid"], 2) and ev["after2"][3] == 0 and ev["survived2"] and ev["distinct2"], ev
     print("t4r: after t4 the old primary rejoined, READY at term 1, second failover promoted it to term 2: "

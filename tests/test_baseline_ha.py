@@ -5,31 +5,34 @@ snc_witness (--failover-ms 500, --poll-ms 50), real processes.
 
   q3_runtime   T-Q3, run time: the primary checkpoints every second under
                durable write load; the standby is SIGKILLed. Expected (the
-               contract): the primary obtains DEGRADE from the witness,
-               writes resume, and HEALTH main_ms stays small. A primary
+               contract): NOT READY is recorded, reads go on, no write is
+               acknowledged until the standby is back, and HEALTH main_ms
+               stays small. A primary
                whose main thread is held by a checkpoint waiting for
-               durability that needs the dead standby cannot ask for the
-               grant: that is reported as WEDGED, with the main thread's
+               durability that needs the dead standby cannot
+               record it: that is reported as WEDGED, with the main thread's
                stack (gdb) kept as evidence.
   q3_restart   T-Q3, restart (row 19c): the standby is gone; the primary
                restarts with another shard count, which runs a recovery
-               checkpoint inside Engine::start. Expected: it starts, obtains
-               DEGRADE, and serves writes.
+               checkpoint inside Engine::start. Expected: it starts, records
+               NOT READY and serves reads; a write is acknowledged once a
+               new standby has seeded.
   q4_normal    T-Q4: the standby is SIGSTOPped at full durable write load;
-               the witness grants as normal. RESOURCES is sampled every
+               the witness records NOT READY. RESOURCES is sampled every
                100 ms at the primary: RSS, heap, held answers (waiters),
                ring overflow, follow-ups, replication retained bytes and
-               unacknowledged WAL. Expected: growth stops at the grant and
-               the held answers drain.
-               Drained is judged on the published gauges over the last 5 s
-               (drain_rule below), not on one RESOURCES sample.
+               unacknowledged WAL. Expected: for 30 s every client waits,
+               the held answers stay within the clients' window and memory
+               stops growing; the standby back, the writes go on.
+               Judged on the published gauges over the last 5 s of the
+               wait (drain_rule below), not on one RESOURCES sample.
   h1_measurement  Self-test of that measurement (no server): summing per-
                shard counts read one after another can exceed the clients'
                window though no instant does; drain_rule passes a drained
                but sync-bound series and fails blocked, stalled, growing
                and too-short ones.
   q4_delayed   T-Q4: as q4_normal with the witness SIGSTOPped first, so the
-               grant waits DELAY seconds (10, then 60): the growth rate and
+               record waits DELAY seconds (10, then 60): the growth rate and
                its plateau, and the time to a stated memory limit at that
                rate.
 
@@ -68,6 +71,7 @@ import test_async_failover as af  # noqa: E402
 from witness_state import authority_id  # noqa: E402
 import test_fail_closed as fc  # noqa: E402
 import test_health as th  # noqa: E402
+import test_two_copy as tc  # noqa: E402
 
 # RSS per retained replication byte: sanitizer shadow memory and redzones
 # (release measured 1.1x, ASan up to 3x, TSan 3.6x: TSan maps about 4x shadow
@@ -111,15 +115,15 @@ class Group:
         return ["--objects", str(self.objects), "--shards", str(shards),
                 "--lease-authority", self.authority]
 
-    def start_standby(self):
+    def start_standby(self, *extra):
         self.sb = af.Proc([f"{BUILD}/snc_server", "--port", str(self.s_cli), "--data-dir", f"{self.work}/s",
                            "--admin-port", str(self.s_adm), "--standby", str(self.repl),
-                           "--leases", f"127.0.0.1:{self.wit}", "--space-uuid", self.uuid] + self.common(self.shards))
+                           "--leases", f"127.0.0.1:{self.wit}", "--space-uuid", self.uuid] + self.common(self.shards) + list(extra))
         assert af.wait_port(self.s_adm), "standby never opened its admin port\n" + self.sb.text()
 
     def start_primary(self, shards=None, wait=True, extra=()):
         args = [f"{BUILD}/snc_server", "--port", str(self.p_cli), "--data-dir", f"{self.work}/p",
-                "--admin-port", str(self.p_adm), "--replica-of", f"127.0.0.1:{self.repl}",
+                "--admin-port", str(self.p_adm), "--replica-of", f"sb@127.0.0.1:{self.repl}",
                 "--replica-timeout-ms", "500", "--witness", f"127.0.0.1:{self.wit}",
                 "--report-ms", "0"] + self.common(shards or self.shards) + list(extra)
         if self.checkpoint_s:
@@ -130,7 +134,7 @@ class Group:
 
     def start_witness(self, wait=True):
         self.w = af.Proc([f"{BUILD}/snc_witness", "--port", str(self.wit), "--primary", f"127.0.0.1:{self.p_adm}",
-                          "--standby", f"127.0.0.1:{self.s_adm}", "--state", f"{self.work}/witness.state",
+                          "--standby", f"sb@127.0.0.1:{self.s_adm}", "--state", f"{self.work}/witness.state",
                           "--failover-ms", "500", "--poll-ms", "50"] +
                          ([] if os.path.exists(f"{self.work}/witness.state") else ["--new-state", "1"]))
         self.authority = authority_id(BUILD, self.wit)
@@ -234,7 +238,7 @@ def scenario_q3_runtime(work, trials=3):
             ids = f"{g.work}/ids"
             err, txt = af.bench_ids(g.p_cli, ids, 100000)
             assert err == 0, txt
-            probe_id = fc.create_here(g.p_cli)
+            probe_id, quiet_id = fc.create_here(g.p_cli), fc.create_here(g.p_cli)
             load = Load(g.p_cli, ids, 100000, 60)
             # Probe deposits acknowledged with the standby in sync (HA_DURABLE).
             pre = []
@@ -254,7 +258,7 @@ def scenario_q3_runtime(work, trials=3):
             g.sb.signal(signal.SIGKILL)
             writes = []
             probe_writes(g.p_cli, probe_id, t_kill + 15, writes)
-            granted = g.prim.wait_for(r"witness: granted", 0.1)
+            granted = g.prim.wait_for(r"witness: NOT READY recorded", 0.1)
             # main_ms is how long ago the main loop last turned. Before
             # docs/CHECKPOINT_FAILOVER.md it also turned slowly while it cut a
             # checkpoint (Engine::checkpoint ran on the main loop, every 1 s
@@ -270,20 +274,19 @@ def scenario_q3_runtime(work, trials=3):
             h = {"main_ms": min(hs)} if hs else {}
             st = af.ask(g.p_adm, "STATUS", 3)
             res = af.ask(g.p_adm, "RESOURCES", 3)
-            resume = first_ok_after(writes, t_kill + 0.6)
-            # Every acknowledged probe deposit (1 cent each, from 1,000,000),
-            # before the kill (HA_DURABLE) and after (under the grant), is
-            # there; an unacknowledged one may or may not be.
+            # Reads go on: an object no write waits on.
+            try:
+                read_ok = fc.balance(g.p_cli, quiet_id) == (fc.OK, 1000000)
+            except (OSError, RuntimeError):
+                read_ok = False  # no answer: a wedged primary
+            # Every acknowledged probe deposit (1 cent each, from 1,000,000)
+            # is there after a crash and restart, recovered from the
+            # checkpoints cut on local durability plus the WAL; an
+            # unacknowledged one may or may not be.
             okn = sum(1 for _, _, s in pre + writes if s == fc.OK)
             tried = len(pre) + len(writes)
-            try:
-                bst, bal = fc.balance(g.p_cli, probe_id)
-            except (OSError, RuntimeError):
-                bst, bal = None, None  # no answer: a wedged primary
-            # And after a crash and restart, recovered from the checkpoints
-            # cut on local durability plus the WAL: the same balance.
-            bal_restart = None
-            if bst == fc.OK:
+            bal_restart = resume = None
+            if read_ok:
                 g.prim.signal(signal.SIGKILL)
                 g.prim.p.wait(timeout=30)
                 # The standby is gone: a restart serves only on the
@@ -298,18 +301,24 @@ def scenario_q3_runtime(work, trials=3):
                     except (OSError, RuntimeError, AssertionError):
                         pass
                     time.sleep(0.2)
+                # The standby back: writes are acknowledged again.
+                t_back = time.time()
+                g.start_standby()
+                after = []
+                while resume is None and time.time() < t_back + 30:
+                    probe_writes(g.p_cli, probe_id, time.time() + 0.5, after)
+                    resume = first_ok_after(after, t_back)
             r = {"trial": trial, "granted": granted is not None, "main_ms_after_15s": int(h["main_ms"]) if "main_ms" in h else None,
                  "main_ms_samples": hs,
                  "status": st, "resources": res,
                  "writes_ok_after_kill": sum(1 for _, _, s in writes if s == fc.OK),
                  "writes_failed_after_kill": sum(1 for _, _, s in writes if s != fc.OK),
-                 "resume_s": round(resume - t_kill, 2) if resume else None,
+                 "reads_alone": read_ok, "resume_after_standby_back_s": round(resume - t_back, 2) if resume else None,
                  "checkpoint_in_flight_at_kill": True, "ckpts_at_kill": int(ckpt_at_kill.get("ckpts", 0)),
                  "ckpts_after": int(kv(res).get("ckpts", 0)) if res else None,
                  "probe_ok": okn, "probe_tried": tried, "probe_ok_before_kill": sum(1 for _, _, s in pre if s == fc.OK),
-                 "probe_balance": bal if bst == fc.OK else None, "probe_balance_after_restart": bal_restart,
-                 "acked_writes_kept": bst == fc.OK and 1000000 + okn <= bal <= 1000000 + tried
-                 and bal_restart == bal,
+                 "probe_balance_after_restart": bal_restart,
+                 "acked_writes_kept": bal_restart is not None and 1000000 + okn <= bal_restart <= 1000000 + tried,
                  "checkpoint_lines": [l for l in g.prim.lines if l.startswith("checkpoint:")][-3:]}
             # No HEALTH answer counts as wedged, not as a small main_ms.
             r["wedged"] = not r["granted"] and (r["main_ms_after_15s"] is None or r["main_ms_after_15s"] > 5000)
@@ -327,7 +336,8 @@ def scenario_q3_runtime(work, trials=3):
             shutil.rmtree(g.work, ignore_errors=True)  # 20 trials of data dirs fill a disk
     out["wedged_trials"] = sum(t["wedged"] for t in out["trials"])
     # Checkpoints go on after the kill (ckpts grows), so none is wedged.
-    out["pass"] = all(t["granted"] and t["resume_s"] is not None and t["main_ms_after_15s"] is not None
+    out["pass"] = all(t["granted"] and t["writes_ok_after_kill"] == 0 and t["reads_alone"] and
+                      t["resume_after_standby_back_s"] is not None and t["main_ms_after_15s"] is not None
                       and t["main_ms_after_15s"] < 1000 and t["acked_writes_kept"] and
                       (t["ckpts_after"] or 0) > t["ckpts_at_kill"] for t in out["trials"])
     return out
@@ -349,25 +359,32 @@ def scenario_q3_restart(work):
         ids = f"{g.work}/ids"
         err, txt = af.bench_ids(g.p_cli, ids, 20000)
         assert err == 0, txt
+        oid = fc.create_here(g.p_cli)
         g.sb.signal(signal.SIGKILL)
         g.sb.p.wait(timeout=30)
         time.sleep(1.0)
         g.prim.signal(signal.SIGKILL)  # a crash, so the restart recovers
         g.prim.p.wait(timeout=30)
         t0 = time.time()
-        g.start_primary(shards=4, wait=False, extra=("--resume-single-copy", "0"))
+        (seed,) = af.free_ports(1)
+        g.start_primary(shards=4, wait=False, extra=("--resume-single-copy", "0", "--seed-port", str(seed)))
         up = af.wait_port(g.p_adm, 20)
         out["admin_port_open_s"] = round(time.time() - t0, 2) if up else None
         cli = af.wait_port(g.p_cli, 1) if up else False
-        granted = g.prim.wait_for(r"witness: granted", 10 if up else 0.1)
+        granted = g.prim.wait_for(r"witness: NOT READY recorded", 10 if up else 0.1)
         out["granted"] = granted is not None
         st = None
         if up:
-            try:
-                oid = fc.create_here(g.p_cli)
-                st = deposit(g.p_cli, oid, 10)
-            except (OSError, RuntimeError, AssertionError) as e:
-                st = f"create failed: {e}"
+            out["read_alone"] = fc.STATUS.get(fc.balance(g.p_cli, oid)[0])
+            w = tc.Deposit(g.p_cli, oid)
+            w.join(3)
+            out["write_status_alone"] = w.status
+            # A new standby, seeded at the new shard count.
+            shutil.rmtree(f"{g.work}/s")
+            g.shards = 4
+            g.start_standby("--seed-from", f"127.0.0.1:{seed}")
+            w.join(60)
+            st = w.status
         out["write_status"] = fc.STATUS.get(st, st)
         out["client_port_open"] = bool(cli)
         out["log_tail"] = g.prim.lines[-12:]
@@ -380,7 +397,8 @@ def scenario_q3_restart(work):
         # B1: the recovery checkpoint (shard count 2 -> 4) ran with the
         # standby gone, and the start still completed.
         out["recovery_checkpoint"] = next((l for l in g.prim.lines if l.startswith("recovery: checkpoint")), None)
-        out["pass"] = bool(up and out["granted"] and st == fc.OK and out["recovery_checkpoint"])
+        out["pass"] = bool(up and out["granted"] and out["read_alone"] == "OK" and
+                           out["write_status_alone"] is None and st == fc.OK and out["recovery_checkpoint"])
     finally:
         g.stop()
     return out
@@ -604,7 +622,7 @@ def scenario_q4(work, delay):
         hold = delay + 30
         t0 = time.time()
         sampler = Sampler(g.p_adm, t0)
-        load = Load(g.p_cli, ids, 100000, hold + 10, depth=64, threads=4)
+        load = Load(g.p_cli, ids, 100000, hold + 30, depth=64, threads=4)
         time.sleep(3.0)
         t_stop = time.time() - t0
         if delay:
@@ -613,27 +631,19 @@ def scenario_q4(work, delay):
         if delay:
             time.sleep(delay)
             g.w.signal(signal.SIGCONT)
-        granted = g.prim.wait_for(r"witness: granted", 30)
+        granted = g.prim.wait_for(r"witness: NOT READY recorded", 30)
         t_grant = None
         if granted:
-            # The grant's log line has no timestamp: take the first RESOURCES
-            # sample that shows degraded=1.
-            deadline = time.time() + 5
-            while time.time() < deadline and t_grant is None:
-                for t, r in list(sampler.res):
-                    if t > t_stop and r.get("degraded", 0) > 0:
-                        t_grant = t
-                        break
-                time.sleep(0.1)
-        # Long enough after the grant for the replication retention to reach
-        # its cap (--replica-retain-mib, default 1 GiB per shard) at full load.
+            t_grant = time.time() - t0
         time.sleep(30.0)
         t_end = time.time() - t0
+        g.sb.signal(signal.SIGCONT)
+        time.sleep(10.0)
+        t_back = time.time() - t0
         sampler.stop()
         bench_out = load.stop()
         load = None
-        g.sb.signal(signal.SIGCONT)
-        res = sampler.res
+        res = [(t, r) for t, r in sampler.res if t <= t_end]
         out["t_standby_stopped"] = round(t_stop, 2)
         out["t_grant"] = t_grant
         out["granted"] = granted is not None
@@ -650,10 +660,8 @@ def scenario_q4(work, delay):
         out["bench_tail"] = bench_out.strip().splitlines()[-2:] if bench_out else []
         out["series"] = [(t, {k: r.get(k) for k in ("rss_kb", "waiters", "overflow", "wal_unacked", "repl_retained",
                                                       "blocked", "degraded")}) for t, r in res][::5]
-        # The contract: the grant comes; after it the held answers go back to
-        # the load's own level (they are bounded by the clients' depth) and
-        # memory stops growing: the replication retention is capped per shard
-        # (Engine::Config::replica_retain_bytes, 1 GiB by default).
+        # The contract: NOT READY is recorded; the held answers stay within
+        # what the clients keep in flight and memory stops growing.
         out["retain_cap_bytes"] = g.shards * (1 << 30)
         out["last_5s"] = {k: growth(res, t_end - 5, t_end, k) for k in ("rss_kb", "repl_retained", "waiters")}
         # Held answers are bounded by what the clients keep in flight:
@@ -662,15 +670,11 @@ def scenario_q4(work, delay):
         rss_rate = (out["last_5s"]["rss_kb"] or {}).get("rate_per_s", 1e9) * 1024  # bytes/s
         ret_rate = (out["last_5s"]["repl_retained"] or {}).get("rate_per_s", 0)
         end, window = out["at_end"], out["client_in_flight_max"]
-        # Drained (drain_rule): over the last 5 s of published gauges, the
-        # held answers and the not-yet-durable records are not pinned at the
-        # clients' window (while blocked they sit at it); nothing waits
-        # behind full rings, no follow-up is held. The last RESOURCES sample
-        # is kept for the record only. Memory: what still grows in the last
-        # 5 s is the capped replication retention (it may still be filling on
-        # a slow host): at most RSS_PER_RETAINED times its rate, plus 5 MiB/s
-        # of slack.
-        tail = [r for t, r in sampler.gauges if t >= t_end - DRAIN_WINDOW_S and r["consistent"]]
+        # Held (drain_rule): over the last 5 s of published gauges, answers
+        # wait on records already durable here, none for a record no client
+        # waits on; nothing waits behind full rings, no follow-up is held.
+        # The last RESOURCES sample is kept for the record only.
+        tail = [r for t, r in sampler.gauges if t_end - DRAIN_WINDOW_S <= t <= t_end and r["consistent"]]
         out["drain"] = drain_rule(tail, window)
         out["drain"]["skew_ms_max"] = max((r["skew_ms"] or 0) for r in tail) if tail else None
         out["drain"]["end_sample_waiters"] = end["waiters"]
@@ -679,18 +683,23 @@ def scenario_q4(work, delay):
         # waits on; LSN and flush deltas between samples show what was appended and synced.
         out["drain"]["series"] = [
             {"t": t, "skew_ms": r["skew_ms"], "undurable": r["undurable"], "waiters": r["waiters"],
-             "shards": r["shards"]} for t, r in sampler.gauges if t >= t_end - DRAIN_WINDOW_S and r["consistent"]]
+             "shards": r["shards"]} for t, r in sampler.gauges
+            if t_end - DRAIN_WINDOW_S <= t <= t_end and r["consistent"]]
+        resumed = [r["durable_lsn"] for t, r in sampler.gauges if t_end + 5 <= t <= t_back and r["consistent"]]
         blocked = [r for t, r in sampler.gauges if t_stop + 0.3 <= t <= (t_grant or t_end) and r["consistent"]]
         if len(blocked) >= DRAIN_MIN_SAMPLES:
             out["while_blocked_drain"] = drain_rule(blocked, window)
         out["checks"] = {
             "granted": bool(out["granted"] and t_grant is not None),
-            "answers_drained": out["drain"]["drained"],
+            "answers_held": bool(tail) and not out["drain"]["drained"] and out["drain"].get("excess_median", 0) > 0,
+            "no_write_runs_on": bool(tail) and tail[0]["durable_lsn"] == tail[-1]["durable_lsn"],
+            "waiters_in_window": bool(tail) and max(r["waiters"] for r in tail) <= window,
+            "writes_resume": len(resumed) > 1 and resumed[-1] > resumed[0],
             "undurable_bounded": out["drain"]["bounded"],
             "no_overflow": end["overflow"] == 0,
             "no_held_follow_ups": end["emits_held"] == 0,
             "retention_capped": (end["repl_retained"] or 0) <= out["retain_cap_bytes"],
-            "memory_growth_is_retention": rss_rate < RSS_PER_RETAINED * max(ret_rate, 0) + 5 * (1 << 20),
+            "memory_stops_growing": rss_rate < 5 * (1 << 20) and ret_rate <= 0,
         }
         out["pass"] = all(out["checks"].values())
         if not out["checks"]["granted"]:

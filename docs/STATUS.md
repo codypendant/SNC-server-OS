@@ -622,6 +622,9 @@ Decided by cody on 2026-11-04.
   one caller to one owner shard are executed in the order they were issued (AFR-G-19; design
   [AFR_REQUEST_ORDER_DESIGN.md](AFR_REQUEST_ORDER_DESIGN.md), [owner decision](handoff/AFR_R04_Owner_Decision.md)).
   AFR-R-57 (a refused batch corrupted by its own completions) is fixed too. Cost in section 5 of the design.
+- **AFR-R-59, a primary restarted on an empty directory hides acknowledged data:** OPEN, found 2026-12-27, design
+  PROPOSED ([AFR_EMPTY_PRIMARY.md](AFR_EMPTY_PRIMARY.md)). Under `--control` a primary whose disk is lost or not mounted
+  can start as a new, empty primary while its standby holds the data. Do not reseed that standby.
 - **AFR-R-60, a returned node that can never take over:** open, design proposed. A failed primary that returns with plain
   `--standby` keeps its older term, so the pair is recorded READY but the standby is never promoted; without witnesses
   both nodes can acknowledge writes at one term. Return a failed node with `--rejoin`

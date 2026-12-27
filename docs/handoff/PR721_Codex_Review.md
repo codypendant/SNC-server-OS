@@ -50,3 +50,24 @@ Codex independent re-review at `072d7456d44dcd1869ea86bba50f2948a9d450d3`
 2. New source finding: the ownership check in Shard::apply_replicated (shard.cpp:2411–24) runs one record at a time. Receiver::poll (replication.cpp:1026–35) can append and install the first record of an atomic group, then drop the link when a later record belongs elsewhere after remap. There is no rollback in that path. Validate ownership across the whole group before its first append/install, or reject the incompatible stream before applying it. Test a group whose first ID stays and second ID moves. Verify the standby's WAL and state remain at the previous complete group.
 
 I reviewed source and reported results. I did not reproduce the shrink case or run the split-group test.
+
+## Comment at 2026-12-27T12:26:57Z
+
+Codex independent re-review at `6088cb25daf88047e836d947aaa0692e85de0d66`
+
+**HOLD.** The history fork and admission check address the earlier shrink/restart and partial-group concerns for the tested cases. Two points remain.
+
+1. `src/core/replication.cpp:77` shifts a 32-bit epoch delta left 16 bits. At the same shard count, `SlotMap::make_default(n, 65537)` and `make_default(n, 1)` give identical inputs to the check. A cleared standby has no history to reject the mismatch in `Receiver::same_history`. This is rare but deterministic. Preserve the full epoch distinction for a given count, guard epoch increment against wrap, and add a direct comparison test for those two maps. No long restart loop needed.
+2. `docs/REPLICATION.md` promises refusal in both upgrade directions. An older remapped primary sends the original owner/count value, which matches a new cleared standby at epoch 1. With other admission fields matching, the standby can adopt that history. Narrow the guarantee and explicitly require upgrading the primary and reseeding before relying on this protection, or enforce refusal in that direction too. A legacy-value fixture would pin the boundary.
+
+Static review of the changes and reported results. No local rerun.
+
+## Comment at 2026-12-27T12:33:17Z
+
+Codex independent re-review at `1db7c92b014b45b2ff8f33a13f7e7098b3ca9695` — **APPROVE**. Prior hold cleared.
+
+The slot check now uses the full epoch delta with shard count checked separately. Recovery rejects a count change at UINT32_MAX before incrementing and preserves same-count restarts. test_slot_check covers 65537 and the legacy epoch-1 value. The upgrade instructions correctly require primary upgrade and reseeding after a legacy remap.
+
+Nonblocking follow-up — test the maximum-epoch startup refusal alongside a same-count restart at that epoch.
+
+Static review. I did not rerun the tests.

@@ -149,8 +149,8 @@ def balance(port, oid):
     return st, (struct.unpack_from("<q", body, 0)[0] if st == OK else None)
 
 
-def deposit(port, oid, cents):
-    st, _, _, _ = request(port, 1, OP_DEPOSIT, oid_bytes(oid), struct.pack("<qQ", cents, 1))
+def deposit(port, oid, cents, timeout=5):
+    st, _, _, _ = request(port, 1, OP_DEPOSIT, oid_bytes(oid), struct.pack("<qQ", cents, 1), timeout)
     return st
 
 
@@ -938,9 +938,12 @@ def scenario_f19(c, ev, forced=False):
     (D1); A never serves S again (D7); a never-moved slot serves
     throughout. forced (f19r, V9 of docs/handoff/PR49_Review_Handoff.txt):
     the new primary's first READY is held in every witness while the
-    rejoined standby is lost, the primary is granted and acknowledges
-    deposits alone; released, that READY is refused (docs/SYNC_READINESS.md
-    7), and the second failover still has every acked write."""
+    rejoined standby is lost and the primary records NOT READY again;
+    released, that READY is refused (docs/SYNC_READINESS.md
+    7), and the second failover still has every acked write. No deposit is
+    acknowledged while the standby is away (docs/AFR_TWO_COPY_DEFAULT.md,
+    TC-2)."""
+    import threading
     ids, S = c.create(1, 1, in_slot=10)
     a = owner_primary(c, S)
     b = 3 if a == 1 else 1
@@ -957,8 +960,7 @@ def scenario_f19(c, ev, forced=False):
     st1 = ha_state(c, gb)
     ev["after_first"] = st1
     assert st1[1] == 1 and st1[2] is True, st1
-    for i in ids:
-        assert deposit(c.client[qb], i, 1) == OK
+    wait(lambda: balance(c.client[qb], ids[0]) == (OK, 1000007), "B's new primary serves reads")
     # 2. The promoted standby restarts as a primary shipping to b's
     #    listener, with a seed port; b rejoins it from an empty directory.
     #    With --rejoin and the map's UUID: the witnesses name it at term 1,
@@ -969,14 +971,23 @@ def scenario_f19(c, ev, forced=False):
     c.start(qb, extra=["--seed-port", str(seed), "--resume-single-copy", "1", "--rejoin",
                        f"{c.repl[qb]},node-{b}@127.0.0.1:{c.admin[b]},node-{b}@127.0.0.1:{free_ports(1)[0]}"])
     wait(lambda: c.role(qb) in ("p", "n"), "B's new primary restarted")
-    for i in ids:
-        assert deposit(c.client[qb], i, 1) == OK
+    oks = []
+
+    def write():
+        t = threading.Thread(target=lambda: oks.extend(deposit(c.client[qb], i, 1, 90) for i in ids))
+        t.start()
+        return t
+
+    first = write()
+    time.sleep(1.5)
+    assert not oks, ("acknowledged on one copy", oks)
     if forced:  # before b rejoins: its first proof is the READY held
         assert all(ask(w, "DEBUG HOLD") == "OK" for w in c.wports), "witnesses without --debug"
     shutil.move(f"{c.work}/n{b}", f"{c.work}/n{b}.aside")
     c.start(b, standby_of=qb, extra=["--seed-from", f"node-{qb}@127.0.0.1:{seed}"])
     wait(lambda: c.role(b) == "s", "B's old primary rejoined as a standby", timeout=60)
-    alone = 0
+    first.join()
+    assert oks == [OK] * len(ids), oks
     if forced:
         def held():
             n = 0
@@ -986,21 +997,17 @@ def scenario_f19(c, ev, forced=False):
             return n
 
         def grants():
-            return open(f"{c.work}/n{qb}.log").read().count("witness: granted")
+            return open(f"{c.work}/n{qb}.log").read().count("witness: NOT READY recorded")
 
         wait(lambda: held() >= 1, "the new primary's READY held", timeout=60)
-        import threading
         g0 = grants()
         c.server[b].send_signal(signal.SIGSTOP)
-        # Writes reveal the lost standby (its acks stop) and wait for the
-        # grant; then they are acknowledged on B's durability alone.
-        oks = []
-        t = threading.Thread(target=lambda: oks.extend(deposit(c.client[qb], i, 1) for i in ids))
-        t.start()
-        wait(lambda: grants() > g0, "B's new primary granted to run alone", timeout=30)
-        t.join()
-        assert oks == [OK] * len(ids), oks
-        alone = 1
+        # Writes reveal the lost standby (its acks stop) and wait.
+        oks.clear()
+        second = write()
+        wait(lambda: grants() > g0, "NOT READY recorded without the standby", timeout=30)
+        time.sleep(1.5)
+        assert not oks, ("acknowledged on one copy", oks)
         ev["released"] = [ask(w, "DEBUG RELEASE") for w in c.wports]
         time.sleep(1.5)
         st = ha_state(c, gb)
@@ -1010,6 +1017,8 @@ def scenario_f19(c, ev, forced=False):
         ev["refusals"] = refusals
         assert refusals >= 1, "no READY was refused"
         c.server[b].send_signal(signal.SIGCONT)
+        second.join()
+        assert oks == [OK] * len(ids), oks
     # 3. READY again only once proven; then the new primary dies.
     wait(lambda: (lambda s: s and s[1] == 1 and s[2] is False)(ha_state(c, gb)), "B READY at term 1", timeout=60)
     # In the new primary's own log: NOT READY recorded at its start, the
@@ -1037,7 +1046,7 @@ def scenario_f19(c, ev, forced=False):
     wait(lambda: c.info(b, S)["serving"] == 1, "S served at the rejoined node")
     bals = [balance(c.client[b], i)[1] for i in ids]
     served = probe.stop()
-    ev.update(slot=S, balances_ok=bals == [1000007 + 2 + alone] * len(ids),
+    ev.update(slot=S, balances_ok=bals == [1000007 + 1 + forced] * len(ids),
               probe=f"{probe.samples} samples, A served {len(served)}",
               a_info=c.info(a, S), never_moved=STATUS.get(balance(c.client[a], other[0])[0]))
     assert ev["balances_ok"], bals

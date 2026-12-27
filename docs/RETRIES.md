@@ -65,6 +65,10 @@ shards.
     itself every 2 ms and never hands the refusal to its caller
     (`replay_retries()`). If a later request lands first, the resend is
     answered `E_REPLAYED_OLD`; it is never applied twice.
+  - **Same answer after a changed shard count:** a sync primary restarted
+    with another `--shards` answers it for a session that moved to a shard
+    that had logged nothing, until every shard has proven its standby
+    (the seeded standby holds the state recovered here).
   Specifically:
   - When `seq == last_seq`, the owner answers with the recorded status and
     version, marked `replayed`. It waits for that record to be durable, as
