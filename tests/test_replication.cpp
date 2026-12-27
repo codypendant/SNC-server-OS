@@ -1643,7 +1643,8 @@ void test_session_ttl() {
 }
 
 // SE-4: no expiry until one TTL of CLOCK_BOOTTIME after serving began:
-// none during recovery, however long it takes, and none a nanosecond early.
+// recovery (10 s per clock read here) counts for nothing, and the deadline
+// is exact to the nanosecond.
 std::atomic<u64> g_boot{0};
 u64 fake_boot() { return g_boot.load(); }
 u64 stepping_boot() { return g_boot.fetch_add(10'000'000'000ull); }
@@ -1666,22 +1667,43 @@ void test_session_grace() {
     if (one(eng, own, [&](Completion cb, void* ctx) { execute(acc, kOpDeposit, ByteView(&a, sizeof(a)), o, cb, ctx); })
             .r.status != Status::OK)
       _exit(90);
+    u64 objects = 0;
+    for (u16 s = 0; s < kShards; ++s) objects += eng.stats(s).objects;
     eng.stop();
-    _exit(0);
+    _exit(static_cast<int>(objects));
   }
-  wait_ok(pid);
+  int status = 0;
+  CHECK_EQ(::waitpid(pid, &status, 0), pid);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) >= 2);
+  const u64 before = WEXITSTATUS(status);
   std::this_thread::sleep_for(std::chrono::milliseconds(2100));  // idle by wall time
   pid = fork_child();
   if (pid == 0) {
     Engine::debug_boot_clock(stepping_boot);  // 10 s pass at every read
+    g_boot = 100'000'000'000ull;
     Engine::Config c = config(d, false);
     c.runtime.n_shards = kShards + 1;  // a remap: recovery checkpoints before serving
     c.session_ttl_s = 1;
     Engine eng(c);
     eng.start();
-    u64 expired = 0;
-    for (u16 s = 0; s < kShards + 1; ++s) expired += eng.stats(s).sessions_expired;
-    if (!eng.recovery().remapped || expired != 0) _exit(91);
+    Engine::debug_boot_clock(fake_boot);
+    g_boot = g_boot - 10'000'000'000ull + 500'000'000ull;  // half a TTL after the last read in start
+    auto objects = [&] {
+      u64 n = 0;
+      for (u16 s = 0; s < kShards + 1; ++s) n += eng.stats(s).objects;
+      return n;
+    };
+    if (!eng.recovery().remapped || objects() != before) _exit(91);
+    auto expired = [&] {
+      u64 n = 0;
+      for (u16 s = 0; s < kShards + 1; ++s) n += eng.stats(s).sessions_expired;
+      return n;
+    };
+    eng.checkpoint();
+    if (expired() != 0) _exit(95);
+    g_boot = g_boot + 500'000'000ull;
+    eng.checkpoint();
+    if (expired() != 1) _exit(96);
     eng.stop();
     _exit(0);
   }
