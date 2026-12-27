@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, TryLockError};
 use std::io;
 use std::path::Path;
 
@@ -92,9 +92,8 @@ pub fn init(dir: &Path) -> Result<(), OpenError> {
 /// `init`; `allow_unchecked` accepts superblock placement that cannot be read (--sb-placement unchecked).
 pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
     fs::create_dir_all(dir)?;
-    let lock = fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join("lock"))?;
-    lock.try_lock().map_err(|_| OpenError::InUse)?;
-    if fs::read_dir(dir)?.any(|e| e.map_or(true, |e| e.file_name() != "lock")) {
+    let _lock = lock(dir)?;
+    if fs::read_dir(dir)?.next().is_some() {
         if !matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)? {
             return Err(OpenError::AlreadyInitialized);
         }
@@ -125,6 +124,16 @@ pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
     Ok(())
 }
 
+/// One engine per data directory: the C++ engine locks the directory itself too, so they exclude each other.
+fn lock(dir: &Path) -> Result<fs::File, OpenError> {
+    let d = fs::File::open(dir)?;
+    match d.try_lock() {
+        Ok(()) => Ok(d),
+        Err(TryLockError::WouldBlock) => Err(OpenError::InUse),
+        Err(TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
 /// With no valid superblock copy: whether `dir` holds only what init makes before its first copy, so init
 /// never finished and runs again (crash design rule 3). Anything else, a WAL segment above all, is damage.
 fn unfinished_init(dir: &Path) -> io::Result<bool> {
@@ -144,10 +153,18 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
         }
     }
     // Init makes wal/s000 before either superblock file, so a superblock file without it is not init's.
-    let made_by_init = wal::stream_dir(dir).is_dir()
-        || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
+    let real = |p: &Path| match wal::is_real_dir(p) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        r => r.map(Some),
+    };
+    let (wal, stream) = (real(&dir.join("wal"))?, real(&wal::stream_dir(dir))?);
+    if wal == Some(false) || stream == Some(false) {
+        return Ok(false);
+    }
+    let made_by_init =
+        stream.is_some() || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
     Ok(made_by_init
-        && only(dir, &["lock", "wal", "superblock.a", "superblock.b"])?
+        && only(dir, &["wal", "superblock.a", "superblock.b"])?
         && only(&dir.join("wal"), &["s000"])?
         && only(&wal::stream_dir(dir), &[])?)
 }
@@ -223,8 +240,10 @@ impl Shard {
 
     /// `open_with`; `allow_unchecked` as for `init_with`.
     pub fn open_checked(dir: &Path, segment_bytes: u64, allow_unchecked: bool) -> Result<Shard, OpenError> {
-        let lock = fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join("lock"))?;
-        lock.try_lock().map_err(|_| OpenError::InUse)?;
+        let lock = lock(dir)?;
+        if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
+            return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
+        }
         let (objects, end, mut sb) = recover(dir)?;
         space::require_placement(dir, allow_unchecked).map_err(OpenError::Placement)?;
         wal::sync_segments(dir);
