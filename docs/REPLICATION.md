@@ -112,7 +112,9 @@ primary shard i                              standby shard i
   (below).
 - **Fencing by term.** Each superblock carries a term; promotion bumps it,
   the handshake carries it, and a standby refuses a primary of an older
-  term. An old primary that comes back therefore cannot get its writes
+  term. A standby takes on a newer primary's term, on disk, before it
+  answers (AFR-R-60, docs/AFR_STANDBY_TERM.md), so a failed node that
+  returns with plain `--standby` can be promoted again. An old primary that comes back therefore cannot get its writes
   acknowledged by any standby of the new primary. With sync replication
   and `replica_timeout_ms = 0` it then acknowledges no durable write at
   all; with a nonzero timeout and no witness it would degrade and carry on
@@ -407,6 +409,12 @@ ungated old primary serving while the new standby is promoted. So:
    failover between new-build nodes: bring the other directory back as
    its standby (`--rejoin`) and follow the witnesses' term and roles.
 
+**The standby-term fix (AFR-R-60)** changes neither the wire nor a file,
+so from a build that already speaks SNCREPL6 it needs no cutover. Upgrade
+the witnesses first, one at a time, then the nodes in either order. A node
+still on the old build that returns with plain `--standby` stays
+unpromotable until it is upgraded.
+
 ## Restart yield and promotion proof (AFR-R-56)
 
 A sync pair with witnesses no longer loses an acknowledged write when one
@@ -543,7 +551,9 @@ in sync: a step is finished only when `STATUS` says `achievable=ha`.
    degraded record is out of contract, below). FORCE does not help: it needs a record that already
    names the standby at its term + 1. Prerequisite, from step 0's linear
    read: it names the original primary at exactly the term of the
-   standby's directory, and it is not degraded. That is necessary, not
+   standby's directory, and it is not degraded. A standby takes on its
+   primary's term when the link forms, before it has caught up, so its
+   directory's term does not say how far its copy got. That is necessary, not
    sufficient: the record shows current state, not its history at that
    term, and a standby that restarted can have lost its newest flush while
    the record stayed READY. So the operator also needs independent
