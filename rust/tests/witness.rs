@@ -43,7 +43,8 @@ impl Proc {
         self.child = Some(c.spawn().unwrap());
         let end = Instant::now() + Duration::from_secs(10);
         while self.ask(b"READ up").is_none() {
-            assert!(Instant::now() < end, "{} did not start", self.binary);
+            let exited = self.child.as_mut().unwrap().try_wait().unwrap();
+            assert!(exited.is_none() && Instant::now() < end, "{} did not start: {exited:?}", self.binary);
             thread::sleep(Duration::from_millis(5));
         }
     }
@@ -82,14 +83,15 @@ impl Drop for Proc {
 }
 
 /// One group with a witness per binary, on loopback addresses no other test uses.
-fn group(dir: &TestDir, rng: &mut Rng, binaries: &[String]) -> Vec<Proc> {
-    group_with(dir, rng, binaries, &[])
+fn group(dir: &TestDir, binaries: &[String]) -> Vec<Proc> {
+    group_with(dir, binaries, &[])
 }
 
-fn group_with(dir: &TestDir, rng: &mut Rng, binaries: &[String], flags: &[&str]) -> Vec<Proc> {
+fn group_with(dir: &TestDir, binaries: &[String], flags: &[&str]) -> Vec<Proc> {
     std::fs::create_dir_all(dir.path()).unwrap();
-    let r = rng.next() ^ u64::from(std::process::id());
-    let ip = Ipv4Addr::new(127, 1 + (r >> 8) as u8 % 200, (r >> 16) as u8, 1 + (r >> 24) as u8 % 200);
+    static GROUPS: AtomicU64 = AtomicU64::new(0);
+    let pid = std::process::id();
+    let ip = Ipv4Addr::new(127, 1 + (pid >> 8) as u8 % 200, pid as u8, 1 + GROUPS.fetch_add(1, SeqCst) as u8 % 200);
     let free: Vec<_> = binaries.iter().map(|_| TcpListener::bind((ip, 0)).unwrap()).collect();
     let ports: Vec<_> = free.iter().map(|l| l.local_addr().unwrap().port()).collect();
     let peers = ports.iter().map(|p| format!("{ip}:{p}")).collect::<Vec<_>>().join(",");
@@ -120,8 +122,8 @@ fn group_with(dir: &TestDir, rng: &mut Rng, binaries: &[String], flags: &[&str])
 fn acceptors_answer_one_random_schedule_alike() {
     let mut rng = Rng(seed());
     let (dc, dr) = (TestDir::new("wit-c"), TestDir::new("wit-r"));
-    let mut cxx = group(&dc, &mut rng, &[cxx()]).remove(0);
-    let mut rust = group(&dr, &mut rng, &[RUST.into()]).remove(0);
+    let mut cxx = group(&dc, &[cxx()]).remove(0);
+    let mut rust = group(&dr, &[RUST.into()]).remove(0);
     const MACHINES: [&str; 5] = ["ha/0", "placement", "leases", "debug/x", "5"];
     const BODIES: [&[u8]; 7] = [b"-", b"a", b"b c", b"trailing  ", b"\ttab", b"", b"\xff\xfe\x00"];
     let mut top = [0u64; MACHINES.len()];
@@ -175,7 +177,7 @@ fn acceptors_answer_one_random_schedule_alike() {
 fn proposers_decide_alike() {
     let mut rng = Rng(seed());
     let (dc, dr) = (TestDir::new("wit-pc"), TestDir::new("wit-pr"));
-    let mut groups = [group(&dc, &mut rng, &[cxx(), cxx(), cxx()]), group(&dr, &mut rng, &[RUST.into(), cxx(), cxx()])];
+    let mut groups = [group(&dc, &[cxx(), cxx(), cxx()]), group(&dr, &[RUST.into(), cxx(), cxx()])];
     let mut adopted = 0;
     let mut newest = 0;
     for case in 0..122 {
@@ -248,7 +250,7 @@ fn under_kills(group: Vec<Proc>, rng: &mut Rng, client: impl Fn(u64, Rng, &Atomi
 /// and announcements are lost: no version ever has two values, and a read never misses an answered change.
 fn one_value_per_version(binaries: [String; 3], rng: &mut Rng) {
     let dir = TestDir::new("wit-mix");
-    let group = group(&dir, rng, &binaries);
+    let group = group(&dir, &binaries);
     let at: Vec<_> = group.iter().map(|p| p.at).collect();
     let values = Mutex::new(BTreeMap::<u64, Vec<u8>>::new());
     let (newest_ok, changes) = (AtomicU64::new(0), AtomicU64::new(0));
@@ -302,7 +304,7 @@ fn one_value_per_version(binaries: [String; 3], rng: &mut Rng) {
 /// The same with lease blocks: no lease is granted twice, and the authority keeps one identity.
 fn blocks_disjoint(binaries: [String; 3], rng: &mut Rng) {
     let dir = TestDir::new("wit-lease");
-    let group = group(&dir, rng, &binaries);
+    let group = group(&dir, &binaries);
     let at: Vec<_> = group.iter().map(|p| p.at).collect();
     let grants = Mutex::new(Vec::new());
     under_kills(group, rng, |_, mut rng, stop| {
@@ -349,9 +351,8 @@ fn mixed_witnesses_grant_no_lease_twice() {
 #[test]
 #[ignore]
 fn lease_blocks_continue_any_state_alike() {
-    let mut rng = Rng(seed());
     let (dc, dr) = (TestDir::new("wit-lc"), TestDir::new("wit-lr"));
-    let both = [group(&dc, &mut rng, &[cxx()]).remove(0), group(&dr, &mut rng, &[RUST.into()]).remove(0)];
+    let both = [group(&dc, &[cxx()]).remove(0), group(&dr, &[RUST.into()]).remove(0)];
     let limit = (1u64 << 56) - 1;
     let known = "id 00000000000000ab";
     let states = [
@@ -411,7 +412,7 @@ fn readiness_is_decided_alike() {
     // Nodes that do not exist, and no failover: only the requests decide.
     let flags =
         ["--group", "0=127.0.0.1:1,127.0.0.1:2", "--group", "3=127.0.0.1:3,127.0.0.1:4", "--failover-ms", "9999999"];
-    let both = [(&dc, cxx()), (&dr, RUST.to_string())].map(|(d, b)| group_with(d, &mut rng, &[b], &flags).remove(0));
+    let both = [(&dc, cxx()), (&dr, RUST.to_string())].map(|(d, b)| group_with(d, &[b], &flags).remove(0));
     let mut seen = HashMap::<String, u32>::new();
     let mut versions = [0u64; 2];
     for step in 0..4000 {
@@ -480,7 +481,6 @@ fn readiness_is_decided_alike() {
 #[test]
 #[ignore]
 fn promotion_refuses_the_highest_term_and_a_contradiction() {
-    let mut rng = Rng(seed());
     let cases = [
         (u64::MAX - 2, "proven=1", true),
         (u64::MAX - 1, "proven=1", false),
@@ -505,7 +505,7 @@ fn promotion_refuses_the_highest_term_and_a_contradiction() {
         let dir = TestDir::new("wit-t");
         let pair = format!("0={p},{s}");
         let flags = ["--group", &pair, "--failover-ms", "100", "--poll-ms", "20"];
-        let w = group_with(&dir, &mut rng, &[binary], &flags).remove(0);
+        let w = group_with(&dir, &[binary], &flags).remove(0);
         w.ask(format!("COMMIT ha/0 7 aa {term} 0 0").as_bytes()).unwrap();
         let end = Instant::now() + Duration::from_secs(20);
         while asked.load(SeqCst) < 5 {
