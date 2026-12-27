@@ -54,9 +54,9 @@ impl Superblock {
         }
     }
 
-    pub(crate) fn hold(&mut self, b: Block) {
+    pub(crate) fn hold(&mut self, b: Block, shards: u16) {
         (self.lease_lo, self.lease_hi, self.lease_authority) = (b.lo, b.hi, b.authority);
-        self.next_lease = b.lo + 1;
+        self.next_lease = b.lo + u64::from(shards);
     }
 
     fn encode(&self) -> Vec<u8> {

@@ -19,6 +19,7 @@ use crate::shard::OpenError;
 
 pub const BLOCK: usize = 4096;
 pub const FORMAT: u16 = 3;
+pub const MAX_SHARDS: u16 = 256;
 const MAGIC: &[u8; 8] = b"SNCWAL01";
 const FILE_HEADER: usize = 48;
 pub const RECORD_HEADER: usize = 56;
@@ -228,7 +229,7 @@ pub fn streams(dir: &Path) -> io::Result<Vec<u16>> {
         let p = e?.path();
         let id = p.file_name().and_then(|n| n.to_str()?.strip_prefix('s')?.parse().ok());
         match id {
-            Some(id) if p == stream_dir(dir, id) => {
+            Some(id) if id < MAX_SHARDS && p == stream_dir(dir, id) => {
                 real(&p)?;
                 v.push(id);
             }
