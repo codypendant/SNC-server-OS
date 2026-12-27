@@ -1,0 +1,186 @@
+== plain run 1
+plain: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+plain: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 decided promotion refused by node 1 at term 1: NO unproven: no primary of this term proved this standby in this process
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.080s
+plain: RESULT never promoted; the primary started again serves every acknowledged balance
+== plain run 2
+plain: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+plain: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.049s
+plain: RESULT never promoted; the primary started again serves every acknowledged balance
+== plain run 3
+plain: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+plain: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.063s
+plain: RESULT never promoted; the primary started again serves every acknowledged balance
+== quick run 1
+   node 0 is back as a standby; witnesses (version, term, node, degraded) = (3, 0, 0, False)
+quick: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+quick: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.049s
+quick: RESULT never promoted; the primary started again serves every acknowledged balance
+== quick run 2
+   node 0 is back as a standby; witnesses (version, term, node, degraded) = (3, 0, 0, False)
+quick: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+quick: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 decided promotion refused by node 1 at term 1: NO not a standby
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.065s
+quick: RESULT never promoted; the primary started again serves every acknowledged balance
+== quick run 3
+   node 0 is back as a standby; witnesses (version, term, node, degraded) = (3, 0, 0, False)
+quick: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+quick: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 decided promotion refused by node 1 at term 1: NO unproven: no primary of this term proved this standby in this process
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.065s
+quick: RESULT never promoted; the primary started again serves every acknowledged balance
+== usual run 1
+usual: witnesses READY at term 2; primary {'role': 'p', 'term': '2', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+usual: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (10, 2, 0, False); PROMOTE FORCE: {2: 'OK', 3: "NO term 3 is not this node's term + 1"}; standby still {'role': 's', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 1: promote refused: the witnesses do not name this node primary at term 2
+   witness: group 0 decided promotion refused by node 1 at term 1: NO unproven: no primary of this term proved this standby in this process
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.080s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.057s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.062s
+usual: RESULT never promoted; the primary started again serves every acknowledged balance
+== usual run 2
+usual: witnesses READY at term 2; primary {'role': 'p', 'term': '2', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+usual: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (10, 2, 0, False); PROMOTE FORCE: {2: 'OK', 3: "NO term 3 is not this node's term + 1"}; standby still {'role': 's', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 1: promote refused: the witnesses do not name this node primary at term 2
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.043s
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 2 in 0.059s
+usual: RESULT never promoted; the primary started again serves every acknowledged balance
+== usual run 3
+usual: witnesses READY at term 2; primary {'role': 'p', 'term': '2', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+usual: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (10, 2, 0, False); PROMOTE FORCE: {2: 'OK', 3: "NO term 3 is not this node's term + 1"}; standby still {'role': 's', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 1: promote refused: the witnesses do not name this node primary at term 2
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.051s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.058s
+usual: RESULT never promoted; the primary started again serves every acknowledged balance
+== cleared run 1
+cleared: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+cleared: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.086s
+cleared: RESULT never promoted; the primary started again serves every acknowledged balance
+== cleared run 2
+cleared: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+cleared: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.043s
+cleared: RESULT never promoted; the primary started again serves every acknowledged balance
+== cleared run 3
+cleared: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+cleared: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.048s
+cleared: RESULT never promoted; the primary started again serves every acknowledged balance
+== seeded run 1
+seeded: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+seeded: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.036s
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 2 in 0.058s
+seeded: RESULT promoted
+== seeded run 2
+seeded: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+seeded: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 decided promotion refused by node 0 at term 2: NO unproven: no primary of this term proved this standby in this process
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.047s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.071s
+seeded: RESULT promoted
+== seeded run 3
+seeded: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+seeded: promoted 1.0 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.054s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.057s
+seeded: RESULT promoted
+== rejoin run 1
+rejoin: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+rejoin: promoted 1.0 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.049s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.042s
+rejoin: RESULT promoted
+== rejoin run 2
+rejoin: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+rejoin: promoted 1.0 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.071s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.054s
+rejoin: RESULT promoted
+== rejoin run 3
+rejoin: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+rejoin: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.040s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.043s
+rejoin: RESULT promoted
+== workaround run 1
+workaround: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+workaround: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.050s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.049s
+workaround: RESULT promoted
+== workaround run 2
+workaround: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+workaround: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.058s
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 2 in 0.049s
+workaround: RESULT promoted
+== workaround run 3
+workaround: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+workaround: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.056s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.055s
+workaround: RESULT promoted
+== no_witness run 1
+   node 0 {'role': 'p', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'local'}; node 1 {'role': 'p', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'local'}; deposit answers (0 = OK) [0, 0]
+   node 0: snc: standby refused shard 0 (another space, shard count or slot map)
+   node 0: snc: standby refused shard 1 (another space, shard count or slot map)
+   node 1: snc: standby refused shard 0 (another space, shard count or slot map)
+   node 1: snc: standby refused shard 1 (another space, shard count or slot map)
+no_witness: RESULT both acknowledge
+== no_witness run 2
+   node 0 {'role': 'p', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'local'}; node 1 {'role': 'p', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'local'}; deposit answers (0 = OK) [0, 0]
+   node 0: snc: standby refused shard 0 (another space, shard count or slot map)
+   node 0: snc: standby refused shard 1 (another space, shard count or slot map)
+   node 1: snc: standby refused shard 0 (another space, shard count or slot map)
+   node 1: snc: standby refused shard 1 (another space, shard count or slot map)
+no_witness: RESULT both acknowledge
+== no_witness run 3
+   node 0 {'role': 'p', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'local'}; node 1 {'role': 'p', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'local'}; deposit answers (0 = OK) [0, 0]
+   node 0: snc: standby refused shard 0 (another space, shard count or slot map)
+   node 0: snc: standby refused shard 1 (another space, shard count or slot map)
+   node 1: snc: standby refused shard 0 (another space, shard count or slot map)
+   node 1: snc: standby refused shard 1 (another space, shard count or slot map)
+no_witness: RESULT both acknowledge
+== no_witness_seeded run 1
+   node 0 {'role': 'p', 'term': '2', 'live': '0', 'proven': '0', 'achievable': 'local'}; node 1 {'role': 'f', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'wait'}; deposit answers (0 = OK) [0, 11]
+   node 0: snc: standby refused shard 0 (another space, shard count or slot map)
+   node 0: snc: standby refused shard 1 (another space, shard count or slot map)
+   node 1: snc: shard 0: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: shard 1: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: standby refused shard 0 (this primary's term is older: it was replaced)
+   node 1: snc: standby refused shard 1 (this primary's term is older: it was replaced)
+no_witness_seeded: RESULT one primary
+== no_witness_seeded run 2
+   node 0 {'role': 'p', 'term': '2', 'live': '0', 'proven': '0', 'achievable': 'local'}; node 1 {'role': 'f', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'wait'}; deposit answers (0 = OK) [0, 11]
+   node 0: snc: standby refused shard 0 (another space, shard count or slot map)
+   node 0: snc: standby refused shard 1 (another space, shard count or slot map)
+   node 1: snc: shard 0: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: shard 1: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: standby refused shard 0 (this primary's term is older: it was replaced)
+   node 1: snc: standby refused shard 1 (this primary's term is older: it was replaced)
+no_witness_seeded: RESULT one primary
+== no_witness_seeded run 3
+   node 0 {'role': 'p', 'term': '2', 'live': '0', 'proven': '0', 'achievable': 'local'}; node 1 {'role': 'f', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'wait'}; deposit answers (0 = OK) [0, 11]
+   node 0: snc: standby refused shard 0 (another space, shard count or slot map)
+   node 0: snc: standby refused shard 1 (another space, shard count or slot map)
+   node 1: snc: shard 0: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: shard 1: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: standby refused shard 0 (this primary's term is older: it was replaced)
+   node 1: snc: standby refused shard 1 (this primary's term is older: it was replaced)
+no_witness_seeded: RESULT one primary

@@ -148,7 +148,7 @@ void failover(const char* name, bool in_place, bool control, Gap gap = Gap::NONE
     Engine e(c); e.start(); char k = 1; if (::write(ready[1], &k, 1) != 1) _exit(3);
     int sig = 0; sigwait(&set, &sig);
     if (sig == SIGUSR1) {
-      e.promote(); ObjectID r = good(e);
+      e.promote(e.term() + 1); ObjectID r = good(e);
       if (::write(out[1], &r, sizeof(r)) != sizeof(r)) _exit(3);
     }
     e.stop(); _exit(0);
@@ -205,7 +205,7 @@ void lost_promotion(const char* name, bool down = false) {
       int sig = 0; sigwait(&set, &sig);
       std::string a = slurp(sd + "/superblock.a"), b = slurp(sd + "/superblock.b");
       g_authority_down = down;
-      try { e.promote(); } catch (const std::exception& ex) {
+      try { e.promote(e.term() + 1); } catch (const std::exception& ex) {
         std::printf("%s: promotion REFUSED (%s)\n", name, ex.what()); e.stop(); _exit(0);
       }
       xy[0] = good(e); e.stop();
