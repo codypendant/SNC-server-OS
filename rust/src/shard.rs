@@ -8,7 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::id::{IdMap, Minter, ObjectId};
-use crate::lease::{Block, Leases};
+use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::node;
 use crate::space::{self, Superblock};
 use crate::types::{Apply, OpDesc, Reject, Status, TypeDesc, largest_record, op_desc, type_desc};
@@ -456,10 +456,17 @@ impl Shard {
         let mut fenced = true;
         if let Some(sb) = space::read(dir).map_err(OpenError::Corrupt)? {
             if sb.lease_hi == 0 || sb.lease_authority == 0 {
+                let counted = sb.lease_hi == 0 && (2..=FIRST_BLOCK_LEASE).contains(&sb.next_lease);
                 return Err(OpenError::Lease(
-                    "this directory holds no lease block of a known authority, so its IDs may repeat another's \
-                     (AD-1, N2): start a new directory"
-                        .into(),
+                    if counted {
+                        "this data directory minted IDs from its own counter (no lease blocks), so it never joins a \
+                         lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease \
+                         blocks"
+                    } else {
+                        "this data directory has no lease authority on record but held a lease block (N2): it never \
+                         adopts one; reseed it from a verified peer"
+                    }
+                    .into(),
                 ));
             }
             if !node::is_primary(dir)? {

@@ -16,6 +16,8 @@
      used idle one makes room, more than twice that many are refused, a silent one closes after 30 s; --no-keep
   c9 a damaged directory: the same reason and exit status, and the refused start changes no file but, on snc_server, the
      superblock, whose fresh lease block it records before it reads the log
+  c10 a lease block that must not be used (not the named authority's, no identity, one used before) or a
+     directory whose leases came from none: refused
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -29,6 +31,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -283,6 +286,63 @@ def c9(work, args, port):
         Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
 
 
+def c10(work, args, port):
+    said = []
+    lone = socket.create_server(("127.0.0.1", 0))
+
+    def authority():
+        while True:
+            try:
+                c, _ = lone.accept()
+            except OSError:
+                return
+            with c:
+                assert c.recv(100) == b"LEASES TAKE 65536\n"
+                c.sendall(said[0].encode())
+
+    threading.Thread(target=authority, daemon=True).start()
+    d = f"{work}/leases"
+    args = [*args, "--data-dir", d, "--leases", f"127.0.0.1:{lone.getsockname()[1]}", "--lease-authority"]
+    block = lambda n, by="abc": f"BLOCK {(1 << 32) + (n << 16)} {(1 << 32) + (n + 1 << 16)} {by}\n"  # noqa: E731
+
+    def start(answer, named="abc"):
+        said[:] = [answer]
+        return Node([*args, named])
+
+    def refused(answer, why, named="abc"):
+        said[:] = [answer]
+        se.refused([*args, named], f"snc_server: not started: {why}", code=1)
+
+    start(block(1)).kill()
+    old = {n: open(f"{d}/superblock.{n}", "rb").read() for n in "ab"}
+    node = start(block(2))
+    fc.create_here(port)
+    node.kill()
+    refused("BLOCK 5 65541 abc\n", "no mint lease block from the lease authority")
+    refused(block(3).replace(" abc", " 0"), "the lease authority has no identity")
+    refused(block(3, "def"), "the lease authority is not the one this cluster names")
+    refused(block(3, "def"), "the lease authority is not the one this directory took blocks from", named="def")
+    refused(block(2), "the lease authority gave a block below one this directory used")
+    for n, sb in old.items():
+        overwrite(f"{d}/superblock.{n}", 0, sb)
+    refused(block(2), "an ID in this directory is in the fresh lease block")
+    start(block(3)).kill()
+    for leases, why in [((9, 0, 0, 0), "this data directory minted IDs from its own counter (no lease blocks)"),
+                        ((1 << 33, 1 << 32, 1 << 33, 0), "this data directory has no lease authority on record but held "
+                                                         "a lease block (N2)")]:
+        for path in (f"{d}/superblock.{n}" for n in "ab"):
+            whole = bytearray(open(path, "rb").read())
+            for slot in (0, len(whole) // 2):
+                sb = whole[slot:slot + 8192]
+                assert sb[:8] == b"SNCSUPR1"
+                sb[12:16] = bytes(4)
+                sb[40:48], sb[64:88] = struct.pack("<Q", leases[0]), struct.pack("<3Q", *leases[1:])
+                sb[12:16] = struct.pack("<I", fc.crc32c(bytes(sb)))
+                overwrite(path, slot, sb)
+        refused(block(4), why)
+    lone.close()
+
+
 def reachable(host, port):
     try:
         socket.create_connection((host, port), 1).close()
@@ -384,6 +444,8 @@ def main():
         print("c8 kept admin connections")
         c9(work, ["--shards", "1", "--port", str(port), *auth.args], port)
         print("c9 damaged directories")
+        c10(work, ["--shards", "1", "--port", str(port)], port)
+        print("c10 answers of a lease authority that must not be used")
         print("test_server_cli: ok")
     finally:
         if node:
