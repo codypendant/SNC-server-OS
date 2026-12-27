@@ -1,6 +1,6 @@
 //! The Linux calls std does not offer: statfs (file system type), fallocate and the FIEMAP ioctl for the
-//! superblock placement check, getifaddrs for the witness, the signal mask and sigwait for the server's clean stop.
-//! The crate's only direct system calls.
+//! superblock placement check, getifaddrs, clock_gettime, getrandom and listen for the witness, the signal mask and
+//! sigwait for the server's clean stop. The crate's only direct system calls.
 #![allow(unsafe_code)]
 
 use std::ffi::CString;
