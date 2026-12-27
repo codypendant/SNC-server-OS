@@ -44,14 +44,24 @@ class FullRing {
     });
     wait_for([&] { return held.load(); });
     on0([this] {
-      ExecOptions direct;
-      direct.expected_version = 1;
-      for (int i = 0; i < 100; ++i) execute(b, account::kOpGetBalance, {}, direct, [](void*, const ExecResult&) {}, nullptr);
+      for (int i = 0; i < 100; ++i) read_direct();
     });
   }
-  ~FullRing() { eng.stop(); }
+  ~FullRing() {
+    // stop() can hang while a shard still waits for another shard's answer.
+    wait_for([this] { return unanswered_ == 0; });
+    eng.stop();
+  }
 
   void release() { release_ = true; }
+  // On shard 0: a request to the full shard that is never batched.
+  void read_direct() {
+    ExecOptions direct;
+    direct.expected_version = 1;
+    ++unanswered_;
+    execute(b, account::kOpGetBalance, {}, direct,
+            [](void* v, const ExecResult&) { --static_cast<FullRing*>(v)->unanswered_; }, this);
+  }
   void on0(const std::function<void()>& f) {
     std::latch done(1);
     const Engine::DataPlane dp = eng.data_plane();
@@ -101,6 +111,7 @@ class FullRing {
   }
 
   std::atomic<bool> release_{false};
+  std::atomic<int> unanswered_{0};
 };
 
 void deposit(ObjectID id, i64 cents, Completion c, void* ctx) {
@@ -431,7 +442,7 @@ void pipelined_to_another_shard(u16 port) {
 // A refusal that issues a small and a direct request to the same full shard must not recurse.
 void refusal_issues_direct() {
   struct Run {
-    ObjectID b;
+    FullRing* t;
     std::atomic<int> refused{0}, ok{0};
     int depth = 0;
     static void done(void* v, const ExecResult& r) {
@@ -443,16 +454,14 @@ void refusal_issues_direct() {
       CHECK_EQ(q->depth, 0);
       ++q->depth;
       ++q->refused;
-      deposit(q->b, 1, done, q);
-      ExecOptions direct;
-      direct.expected_version = 1;
-      execute(q->b, account::kOpGetBalance, {}, direct, [](void*, const ExecResult&) {}, nullptr);
+      deposit(q->t->b, 1, done, q);
+      q->t->read_direct();
       --q->depth;
     }
   };
   FullRing t;
   Run run;
-  run.b = t.b;
+  run.t = &t;
   t.on0([&] { deposit(t.b, 1, Run::done, &run); });
   wait_for([&] { return run.refused >= 100; });
   t.release();

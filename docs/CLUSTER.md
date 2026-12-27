@@ -197,6 +197,9 @@ state) or an operator promote its standby. What the cluster adds:
 - **Nothing about placement changes.** The map, its crc and its epoch are
   the same before, during and after; a client holding the map routes by
   it throughout and only its group's connection moves.
+- **The promoted member answers reads, and no DURABLE write until the failed
+  member is back as its standby** (two copies, AFR-R-58). Moves and
+  transfers that write in this group wait with it.
 - **The other groups keep working.** Their transfers to the failed
   group's accounts still commit (the debit is local); the credits wait in
   their outboxes until the group has a primary again.
