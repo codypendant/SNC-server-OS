@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{Rng, seed};
+use common::{Rng, crc32c, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, snapshot};
 use snc_core::wal::{self, BLOCK, MAX_FLUSH, Record};
@@ -169,17 +169,6 @@ fn damage_inside_the_last_flush_window_reads_as_a_torn_tail() {
     fs::write(last_segment(d.path()), &bad).unwrap();
     let (_, end, _) = recover(d.path()).unwrap();
     assert!(end.next_lsn < full);
-}
-
-fn crc32c(b: &[u8]) -> u32 {
-    let mut c = !0u32;
-    for &x in b {
-        c ^= x as u32;
-        for _ in 0..8 {
-            c = if c & 1 != 0 { (c >> 1) ^ 0x82f6_3b78 } else { c >> 1 };
-        }
-    }
-    !c
 }
 
 /// Sets bytes of the segment header and reseals its CRC.
@@ -449,7 +438,7 @@ fn a_whole_record_this_build_cannot_read_is_refused_not_dropped() {
     set(&mut cut, at, 18, 1);
     set(&mut cut, at + len, 18, 1);
     fs::write(&seg, cut).unwrap();
-    assert_eq!(recover(d.path()).unwrap().1.next_lsn, 1);
+    assert_eq!(recover(d.path()).unwrap().1.next_lsn, 3);
     for (field, v, both) in [(18, 1u8, false), (18, 3, false), (18, 3, true), (16, 9, false)] {
         let mut b = img.clone();
         set(&mut b, at, field, v);

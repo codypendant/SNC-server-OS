@@ -290,7 +290,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
             }
         };
         // An atomic group is acknowledged only whole: cut off before its last record, the one without GROUP_NEXT, it is
-        // a torn tail, as in C++.
+        // dropped, and its LSNs are not given out again, as in C++.
         let (mut at, mut lsn) = (end, expected);
         while let Some(len) = whole(&buf[at..]).filter(|_| le64(&buf[at + 8..]) == lsn) {
             if u16_at(&buf, at + 18) == GROUP_NEXT {
@@ -325,6 +325,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
         if buf[end..].iter().any(|&b| b != 0) {
             torn_tails += 1;
         }
+        expected = lsn;
     }
     Ok(ScanEnd { next_lsn: expected, torn_tails })
 }
