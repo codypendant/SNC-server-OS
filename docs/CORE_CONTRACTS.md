@@ -402,17 +402,6 @@ Admin `PROMOTE` has no term guard.
 
 ## 9. R08: async replication contract (deliverable F)
 
-**Status (2026-12-27).** G-1 to G-5 ACCEPTED by the owner as SE-1, SE-2,
-SE-4 and SE-5 of `docs/AFR_SESSION_EXPIRY.md`
-(`docs/handoff/AFR_R06_Owner_Decision.md`) and built in PR #706, with two
-changes from the text below: a session not held is refused whatever its
-lease (no high-water mark test; G-3's expired/invalid split is not
-needed for safety), and expiry waits one TTL of `CLOCK_BOOTTIME` after a
-start or promotion (SE-4), armed when recovery ends, never during it. G-6
-(CLOSED) is not built. G-7 stays as
-written: a session is not moved with its slot, so a resend after a move is
-refused.
-
 **Problem (MEASURED, EL2).** `test_async_failover`: an async primary
 acknowledged 500 writes, was killed, the witness promoted the async
 standby, and all 500 acknowledged writes were missing. The witness cannot
@@ -461,6 +450,17 @@ authorized):
    first); test that an old witness refuses to act on a new-format state.
 
 ## 10. R11: session incarnation (deliverable G)
+
+**Status (2026-12-27).** G-1 to G-5 ACCEPTED by the owner as SE-1, SE-2,
+SE-4 and SE-5 of `docs/AFR_SESSION_EXPIRY.md`
+(`docs/handoff/AFR_R06_Owner_Decision.md`) and built in PR #706, with two
+changes from the text below: a session not held is refused whatever its
+lease (no high-water mark test; G-3's expired/invalid split is not
+needed for safety), and expiry waits one TTL of `CLOCK_BOOTTIME` after a
+start or promotion (SE-4), armed when recovery ends, never during it. G-6
+(CLOSED) is not built. G-7 stays as
+written: a session is not moved with its slot, so a resend after a move is
+refused.
 
 **Problem (MEASURED, EL2).** `test_session_ttl`: a request was applied and
 answered `OK`; its session expired; a resend of the same sequence found
