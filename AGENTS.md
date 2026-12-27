@@ -4477,3 +4477,12 @@ adversarial reviewer). Reviews flow through
 -   **Changes assumptions:** until a fix, a plain `E_OVERLOADED` from a pair with witnesses does not prove "not applied" after a failover.
 -   **Not verified:** clustered groups, separate machines, the R640; the old-connection case in section 8 of the design.
 -   **Next action:** Codex and Duet answer RA-1 to RA-6; then cody. No engine code before cody's go.
+
+### 2026-12-27 UTC --- Claude (Claude Code): AFR-R-61 fixed in C++; AFR-R-62 found
+
+-   **What:** RA-1 to RA-4 accepted, RA-6 build go (`docs/handoff/RA_Stale_Refusal_Owner_Decision.md`). Three conditions in
+    `src/core/shard.cpp`; `test_two_copy` `t11`, `test_resend_refusals`; `RETRIES.md` and `CORE_CONTRACTS.md` corrected.
+-   **Found:** AFR-R-62, open: a late first copy of a request runs after its resend was refused as overloaded, by a primary
+    with authority and without a failover (`experiments/afr_stale_refusal/late_copy.py`).
+-   **Not verified:** clustered groups with real processes, separate machines, the R640; AFR-R-62 with `net::Client`.
+-   **Next action:** Codex and Duet review; a design for AFR-R-62.

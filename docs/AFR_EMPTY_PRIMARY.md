@@ -1,7 +1,8 @@
 # AFR-R-59: a primary restarted on an empty directory hides the group's data
 
-Status: **PROPOSED**. Evidence and design only; nothing here is built. A build needs the recommendations of Codex and
-Duet, then cody's go.
+Status: ED-1 to ED-4 **ACCEPTED** and built in C++, ED-5 deferred (2026-12-27,
+`docs/handoff/AFR_R59_Owner_Decision.md`).
+**ED-7 is PROPOSED** and not built (section 6.1). Sections 1 to 3 describe the code before the fix.
 
 Labels: **FACT-RUN** (run here, `experiments/afr_empty_primary/`, main `b550718`, C++), **FACT-SRC** (read in the code
 at that commit), **EXT** (another system's documentation, cited), **INF** (inferred, not run), **UNRESOLVED**.
@@ -29,7 +30,8 @@ empty. The fix is to ask, and to refuse to start.
 | ED-3 | A new exit status **12** for "the witnesses name this node primary, but its directory is empty". Status 6 stays for "they name the other node", and 5 for "no majority answered". | Yes |
 | ED-4 | Runbook: add this case, and correct step 4 of "Restart yield and promotion proof", which does not work as written under `--control` (section 5). Goes with the build. | Yes |
 | ED-5 | Groups under `--control` **without** witnesses have the same defect (3 of 3) and nothing to ask. Closing it needs a mark in the placement map, a format change. Leave it open in the register. | Defer |
-| ED-6 | Build go for ED-2 to ED-4: one PR, C++ `snc_server` only. | After both reviews |
+| ED-6 | Build go for ED-2 to ED-4: one PR, C++ `snc_server` only. | Given |
+| ED-7 | **New, PROPOSED:** the primary of a new group acknowledges nothing until the witnesses have recorded it (section 6.1). | Yes, as its own PR |
 
 **What the fix touches.**
 
@@ -111,12 +113,19 @@ existing `SLOT <map uuid> <admin endpoint> <group>`, with the same five tries as
 | Answer | Action |
 |---|---|
 | the group has no primary on record (`-`) | start as a new primary, as today |
-| the record names this node | exit 12: this group already has data, this directory is empty; use the standby's copy, do not reseed it |
+| the record names this node, at any term, with or without `--rejoin` | exit 12: this group already has data, this directory is empty; use the standby's copy, do not reseed it |
 | the record names the other node | exit 6, as for a directory that is behind: start with `--rejoin` |
 | no majority, or another space | exit 5, as today |
 
 The check sits after the `--rejoin` block, so it also covers a `--rejoin` that fell through to "starting as primary".
-A `--rejoin` that became a standby never reaches it. Nothing is written by the engine before the refusal.
+A `--rejoin` that became a standby never reaches it. The `--rejoin` block gives the same exit 12 where it would
+otherwise exit 7, whose advice is `PROMOTE FORCE`: an empty node must never be sent there. Nothing is written by the
+engine before the refusal; the control plane's `node` and `placement` files may already be in the directory.
+
+**A side effect on first starts.** A new group's primary under `--control` and `--witness` now needs, at its first
+start, what every restart already needed: a witness majority that dials it at its `--admin-endpoint`. A wrong endpoint
+used to show only at the first restart; now the first start exits 5. One test had this
+(`tests/test_health_baseline.py` partition, which reaches node 1 through a proxy) and now names the endpoint.
 
 **The evidence is there when needed (FACT-RUN).** In every witnessed run the record read `-` before the first start,
 with the standby already up, and the group's UUID after it was READY. With the script applying the rule before
@@ -129,13 +138,13 @@ served. This plays the rule from outside; it is not a test of an implementation.
 - *A flag to allow founding.* It ends up on the supervised command line and then allows the same accident.
 - *A marker file in the directory.* It is lost with the disk.
 
-**Until it is built:** do not let a supervisor start a node whose data file system is not mounted, and never reseed a
-standby because a primary with an unexpectedly empty directory asks for it.
+**Builds without this rule, and groups without witnesses:** do not let a supervisor start a node whose data file system
+is not mounted, and never reseed a standby because a primary with an unexpectedly empty directory asks for it.
 
 ## 5. After a refusal
 
 - **Standby in sync and running:** the witnesses promote it after the failover timeout, and node 1 then rejoins with
-  `--rejoin` (the rejoin itself is INF here).
+  `--rejoin`, from its empty directory (`tests/test_empty_primary.py` rejoin).
 - **Both nodes restarted:** the standby is unproven in its new process, so nobody is promoted and the group stays down
   until an operator acts. That trades wrong answers for unavailability. The way back is step 4 of the runbook in
   `REPLICATION.md`: copy the standby's directory to the primary's node and start it with `--resume-single-copy`.
@@ -159,21 +168,39 @@ standby because a primary with an unexpectedly empty directory asks for it.
 | Wrong group or wrong cluster | "another space": exit 5 (FACT-SRC) |
 | Two nodes found the same new group at once | unchanged from today; the rule adds nothing here (INF) |
 | A majority of the witnesses lost their state | outside the fault model; the rule would then allow an empty start |
-| **Acknowledged before the record exists** | **UNRESOLVED.** The founding check passes, then the witnesses become unreachable before their first poll (about 100 ms apart) records the primary. The standby's lease lets it acknowledge writes. If its disk is then lost, the record still says `-`. Needs three events in a new group's first moments. Not run |
+| **Acknowledged before the record exists** | **REAL, forced 3 of 3, not fixed** (section 6.1) |
 | **Superblock present, log or checkpoint files lost** | **UNRESOLVED.** Not examined here; the rule looks only at a missing superblock |
 
-## 7. Build and tests, if approved
+### 6.1 The early window, and ED-7
 
-One PR. Tests, each seen to fail without the rule:
+FACT-RUN (`early_window.py`, 3 of 3, on the build with the rule): a new group's primary passes the founding check. All
+three witnesses are then killed before one records it. The standby's lease lets the primary acknowledge a create. The
+primary's directory is lost, the witnesses return, and the record still says `-`. Node 1 starts empty and answers
+`E_NOT_FOUND` for the acknowledged account.
 
-1. `both`, `degraded`, `empty` and `rejoin` exit 12, and the engine writes nothing in the directory.
-2. `empty` with a running standby: promotion, then `--rejoin` of node 1 from its empty directory, READY, a second
-   failover, every acknowledged write present.
-3. Record naming the other node: exit 6. No witness majority: exit 5.
-4. A new group still founds, with the standby started first or second.
-5. `restore` through the corrected runbook step.
+It needs three things together: a group in its first second or so, every witness (INF: a majority is enough) lost in
+that moment, and then the primary's disk lost before any witness records the group. The rule makes this no worse than
+before.
 
-Mutations: skip the check, treat no majority as `-`, and check only without `--rejoin`.
+**ED-7 (Duet's suggestion, PROPOSED):** a primary that founds a group acknowledges nothing until a majority has
+recorded it. Then `-` proves that nothing was ever acknowledged. Expected cost (INF): the first start waits for one
+witness poll, about 100 ms; if the witnesses fail in that moment, the new group waits for them instead of serving. No
+wire, format or flag change is expected. It is outside cody's yes of 2026-12-27.
+
+## 7. Build and tests
+
+One PR, `tests/test_empty_primary.py` (also run in TLS mode):
+
+1. `both`, `degraded` and `rejoin` exit 12, and no engine file is left in the directory.
+2. `rejoin`: the standby is promoted, node 1 rejoins from its empty directory, READY, a second failover, every
+   acknowledged write present.
+3. `peer`: record naming the other node, exit 6; a node named at term 1 and empty, exit 12 and no mention of FORCE.
+   `nomaj`: no witness majority, exit 5.
+4. `found`: a new group starts with its primary first. Every other case starts the standby first.
+5. `both` ends with the corrected runbook step 4, and every acknowledged write is served.
+
+Four mutations of the check are caught: no witness read for an empty directory, no majority read as `-`, exit 7 kept
+under `--rejoin`, and exit 6 instead of 12.
 
 ## 8. Why this gap, and not another
 

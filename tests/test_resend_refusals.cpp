@@ -143,10 +143,46 @@ void check_stage(Engine& eng, const Fixture& f, Status refusal, const char* stag
               stage, status_name(refusal));
 }
 
+// Without authority (a sync primary under witnesses whose standby never came up) a sequenced request gets E_STALE
+// before its session or its slot is looked at, or E_NOT_OWNER from the wrong shard: any other refusal may be false
+// (docs/AFR_STALE_REFUSAL.md). With authority the same requests get their own refusals.
+void check_authority(bool held) {
+  g_dir = temp_dir();
+  g_ports = free_ports(24000, 30000, 24);
+  Engine::Config c = config(true);
+  if (!held) {
+    c.replica_host = "127.0.0.1";
+    c.replica_port = static_cast<u16>(g_ports + 20);
+    c.replica_sync = c.replica_degrade_gated = true;
+  }
+  Engine eng(c);
+  eng.start();
+  const SlotMap map = SlotMap::make_default(kShards);
+  for (const bool served : {true, false}) {
+    Fixture f;
+    f.acc = ObjectID{1, 1};
+    while ((eng.cluster().group_of[slot_of(f.acc)] == 0) != served) ++f.acc.lo;
+    for (const bool right : {true, false}) {
+      f.own = right ? map.owner_of(f.acc) : static_cast<u16>(1 - map.owner_of(f.acc));
+      const Status paid = deposit(eng, f, ObjectID{7, 7}, 1).r.status;
+      const Status made = make_near(eng, f, ObjectID{7, 7}, 1).r.status;
+      CHECK_EQ(paid, !right ? Status::E_NOT_OWNER : held ? Status::E_SESSION_EXPIRED : Status::E_STALE);
+      CHECK_EQ(made, !held    ? Status::E_STALE
+                     : right  ? Status::E_SESSION_EXPIRED
+                     : served ? Status::E_NOT_OWNER
+                              : Status::E_MOVED);
+    }
+  }
+  eng.stop();
+  rm_rf(g_dir);
+}
+
 }  // namespace
 
 int main() {
   register_type();
+  check_authority(false);
+  check_authority(true);
   g_dir = temp_dir();
   g_ports = free_ports(24000, 30000, 20);
   Fixture f;

@@ -450,13 +450,28 @@ decisions in `docs/handoff/AFR_R56_Owner_Decision.md` and
 |---|---|---|
 | 1 | The superblock could not be read, one appeared after the first read found none, or the `ha-hold` write failed | Fix the disk or directory, then start again |
 | 2 | `--witness` without `--replica-of`, or `--resume-single-copy` refused: not a whole decimal term, no record naming this node primary at that term (a fresh group has none), the other node is primary, or used where it does not apply | Name the other node, use the record's term, or start the standby |
-| 5 | No witness majority answered, or the witnesses do not dial this node's endpoint | Bring witnesses back; check `--admin-endpoint` |
-| 6 | The record names the other node, or another term | Start this node with `--rejoin` (standby) |
+| 5 | No witness majority answered, or the witnesses do not dial this node's endpoint (with `--control`, also at a group's first start) | Bring witnesses back; check `--admin-endpoint` |
+| 6 | The record names the other node, or another term (an empty directory named at any term exits 12) | Start this node with `--rejoin` (standby) |
 | 7 | `--rejoin`: the record names this node at a term this directory never reached | Step 5 |
 | 8 | `DIR/ha-hold` exists | See "Conflict hold" |
 | 9 | A standby shard is ahead: yield to it | Find out whether the witnesses promoted the standby (step 0). If they did and it serves, `--rejoin` this node. If not (the standby is unproven, stopped, or the group degraded), step 4 |
 | 10 | Conflict with the standby: `ha-hold` is written durably, which is certain. NOT READY is then asked of the witnesses in turn until one answers; after a timeout the decision is unknown (it may have been chosen with its reply lost), and under a fresh group nothing is asked. The standby may have been promoted | Step 3 |
 | 11 | A standby shard did not answer: never serves on a timeout | Start or repair the standby; see "Standby gone" |
+| 12 | The record names this node, but its directory has no superblock (AFR-R-59) | See "Emptied primary" |
+
+After its command line (2), a node checks in this order: 8, then 5, then 12, then 2, 6 or 7, and only then the standby (9, 10, 11). Under
+`--rejoin`, a directory with no superblock that is named primary at any term exits 12, never 7: FORCE is not for it.
+
+**Emptied primary (exit 12).** The group already had a primary and this node has no data: its disk was lost, replaced or
+not mounted. The standby may hold the only copy. **Never clear or reseed a standby because a primary that is
+unexpectedly empty asks for it.** Stop the service first, so that a supervisor does not restart it in a loop. Then:
+
+- the disk is only unmounted: mount it and start the node as usual;
+- the witnesses promoted the standby (step 0): start this node with `--rejoin`;
+- nobody was promoted: step 4, if its conditions hold.
+
+A group started with `--control` but without `--witness` has no such check (AFR-R-59, open): there an emptied primary
+starts and serves an empty database. Make the service require its data mount.
 
 **Runbook.** `--resume-single-copy` and `PROMOTE FORCE` are explicit
 operator exceptions that accept possible loss of acknowledged writes;
@@ -506,20 +521,23 @@ in sync: a step is finished only when `STATUS` says `achievable=ha`.
    directory and seed it as the standby). Otherwise, with the record still
    naming the primary at its directory's term, keep one copy:
    - keep the primary's: clearing the standby is the operator's decision
-     to discard its copy. Clear its directory and start it empty
-     (`--standby`, `--space-uuid`), remove `DIR/ha-hold`, start the
-     primary, then the standby seeds (`--seed-from` if it is refused).
-     After a shard-count change an empty standby is refused too and the
-     primary holds again, so there: stop the standby, remove
-     `DIR/ha-hold`, start the primary with `--resume-single-copy <term>`,
-     then clear the standby and start it with `--seed-from` (`t7d`);
+     to discard its copy, on independent evidence that the primary's copy
+     covers every acknowledged write on every shard. In this order: stop
+     the standby, remove `DIR/ha-hold`, start the primary with
+     `--resume-single-copy <term>` (the record's term) and wait until it
+     serves, then clear the standby and start it with `--seed-from`. Do not
+     start an empty standby first: after a shard-count change it is refused
+     and the primary holds again (`t7d`), and on a build without the
+     AFR-R-60 fix, above term 0, the pair says READY but the standby is
+     never promoted;
    - keep the standby's: step 4, if its conditions hold.
 
    Removing `ha-hold` without changing a copy only repeats the conflict
-   (`tests/test_restart_yield.py` y17). The keep-the-primary path is not
-   run here; Duet ran it 2 of 2 at #700 with every acknowledged write kept.
-   Which copy holds the acknowledged writes is the operator's judgement:
-   SNC only knows that they differ.
+   (`tests/test_restart_yield.py` y17). The keep-the-primary path was run
+   at term 1 (`experiments/afr_standby_term/hold.py`, 3 of 3 with and
+   without the fix): READY, then a failover to the seeded standby with
+   every balance right. Which copy holds the acknowledged writes is the
+   operator's judgement: SNC only knows that it could not match them.
 4. **Restore from the standby's copy** (standby ahead, nobody promoted:
    the standby was restarted and is unproven, or it was stopped; a
    degraded record is out of contract, below). FORCE does not help: it needs a record that already
@@ -536,13 +554,18 @@ in sync: a step is finished only when `STATUS` says `achievable=ha`.
    contract. After step 0, on the primary's
    node replace the whole data directory with a copy of the standby's,
    delete its `history` file (a new history, as in
-   [AFR_BACKUP_RESTORE.md](AFR_BACKUP_RESTORE.md)), start it with its usual
+   [AFR_BACKUP_RESTORE.md](AFR_BACKUP_RESTORE.md)) and, with `--control`,
+   its `node` file (it names the standby, and the start would refuse
+   it). Delete them only in the copy. Start the node with its usual
    primary arguments and `--resume-single-copy <term>` (the record's
-   term), then clear the standby's directory and seed it (`--seed-from`).
+   term), and verify that it serves the acknowledged writes. Only then
+   clear the standby's directory and seed it (`--seed-from`); the copy
+   from step 0 stays until READY.
    FACT-RUN 3 of 3: `experiments/afr_restart_yield/restore_b.py`
    (one account, the standby ahead by one acknowledged deposit, the record
    READY at term 0 naming the primary; every acknowledged write kept, READY
-   again, failover after). A restore across shards where the copies differ
+   again, failover after), and with `--control` for a primary that lost
+   its disk (`tests/test_empty_primary.py` both). A restore across shards where the copies differ
    in direction is not run.
 5. **A decided promotion not executed** (after a cutover the standby is
    unproven in its new process; exit 7 on `--rejoin`). The record names

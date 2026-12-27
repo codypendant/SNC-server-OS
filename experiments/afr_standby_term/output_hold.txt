@@ -1,0 +1,72 @@
+== main_new_order run 1
+new_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+new_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+new_order: RESULT promoted, every balance right
+== main_new_order run 2
+new_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+new_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+new_order: RESULT promoted, every balance right
+== main_new_order run 3
+new_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+new_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+new_order: RESULT promoted, every balance right
+== main_old_order run 1
+old_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+old_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+old_order: RESULT never promoted
+== main_old_order run 2
+old_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+old_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+old_order: RESULT never promoted
+== main_old_order run 3
+old_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+old_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+old_order: RESULT never promoted
+== fol_new_order run 1
+new_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+new_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+new_order: RESULT promoted, every balance right
+== fol_new_order run 2
+new_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+new_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+new_order: RESULT promoted, every balance right
+== fol_new_order run 3
+new_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+new_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+new_order: RESULT promoted, every balance right
+== fol_old_order run 1
+old_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+old_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+old_order: RESULT never promoted
+== fol_old_order run 2
+old_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+old_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+old_order: RESULT never promoted
+== fol_old_order run 3
+old_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+old_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+old_order: RESULT never promoted
+== fixed_new_order run 1
+new_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+new_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+new_order: RESULT promoted, every balance right
+== fixed_old_order run 1
+old_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+old_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+old_order: RESULT promoted, every balance right
+== fixed_new_order run 2
+new_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+new_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+new_order: RESULT promoted, every balance right
+== fixed_old_order run 2
+old_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+old_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+old_order: RESULT promoted, every balance right
+== fixed_new_order run 3
+new_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+new_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+new_order: RESULT promoted, every balance right
+== fixed_old_order run 3
+old_order: node 1 holds (exit 10, then 8); witnesses (version, term, node, degraded) = (9, 1, 1, True)
+old_order: READY; node 1 {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; node 0 {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+old_order: RESULT promoted, every balance right

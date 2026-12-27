@@ -1,5 +1,6 @@
 //! The Linux calls std does not offer: statfs (file system type), fallocate and the FIEMAP ioctl for the
-//! superblock placement check, getifaddrs for the witness. The crate's only direct system calls.
+//! superblock placement check, getifaddrs for the witness, the signal mask and sigwait for the server's clean stop.
+//! The crate's only direct system calls.
 #![allow(unsafe_code)]
 
 use std::ffi::CString;
@@ -14,6 +15,39 @@ unsafe extern "C" {
     fn statfs(path: *const std::ffi::c_char, buf: *mut u64) -> i32;
     fn fallocate(fd: i32, mode: i32, offset: i64, len: i64) -> i32;
     fn ioctl(fd: i32, request: u64, ...) -> i32;
+    fn sigemptyset(set: *mut SigSet) -> i32;
+    fn sigaddset(set: *mut SigSet, sig: i32) -> i32;
+    fn pthread_sigmask(how: i32, set: *const SigSet, old: *mut SigSet) -> i32;
+    fn sigwait(set: *const SigSet, sig: *mut i32) -> i32;
+}
+
+/// glibc's sigset_t: 1,024 bits.
+type SigSet = [u64; 16];
+const SIG_BLOCK: i32 = 0;
+const SIGINT: i32 = 2;
+const SIGUSR1: i32 = 10;
+const SIGTERM: i32 = 15;
+
+fn signals(sigs: &[i32]) -> SigSet {
+    let mut set = [0; 16];
+    unsafe { sigemptyset(&mut set) };
+    for &s in sigs {
+        assert_eq!(unsafe { sigaddset(&mut set, s) }, 0);
+    }
+    set
+}
+
+/// Blocks SIGINT, SIGTERM and SIGUSR1 (snc_server's promotion request, nothing to a primary) in this
+/// thread and the threads it starts from now on.
+pub fn block_stop_signals() {
+    let set = signals(&[SIGINT, SIGTERM, SIGUSR1]);
+    assert_eq!(unsafe { pthread_sigmask(SIG_BLOCK, &set, std::ptr::null_mut()) }, 0);
+}
+
+/// Returns once the process is sent SIGINT or SIGTERM, blocked by `block_stop_signals`.
+pub fn wait_stop_signal() {
+    let mut sig = 0;
+    assert_eq!(unsafe { sigwait(&signals(&[SIGINT, SIGTERM]), &mut sig) }, 0);
 }
 
 const FS_IOC_FIEMAP: u64 = 0xC020_660B;
