@@ -3,7 +3,7 @@
 //! O-FLOOR) would change what lives here and nothing above it.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -74,9 +74,11 @@ pub fn encode(r: &Record, out: &mut [u8]) -> usize {
     total
 }
 
-/// A self-validating record (C3) at the front of `b`, and its size. Flags other than 0, such as
-/// C++'s atomic groups, belong to features this slice does not have, so such a record is refused.
-pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
+/// The next record belongs to the same atomic group (`kRecGroupNext`).
+const GROUP_NEXT: u16 = 1;
+
+/// The size of the self-validating record (C3) at the front of `b`, of any type and flags.
+fn whole(b: &[u8]) -> Option<usize> {
     if b.len() < RECORD_HEADER {
         return None;
     }
@@ -85,13 +87,21 @@ pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
     if total > b.len() || payload_len > MAX_PAYLOAD || record_size(payload_len) != total {
         return None;
     }
+    (crc32c(&b[4..total]) == u32_at(b, 0)).then_some(total)
+}
+
+/// The record at the front of `b`, and its size. Flags other than 0, such as C++'s atomic groups, belong to
+/// features this slice does not have.
+pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
+    let total = whole(b)?;
+    let payload_len = u32_at(b, 52) as usize;
     let rec_type = match u16_at(b, 16) {
         1 => RecType::Create,
         2 => RecType::Update,
         3 => RecType::Delete,
         _ => return None,
     };
-    if u16_at(b, 18) != 0 || crc32c(&b[4..total]) != u32_at(b, 0) {
+    if u16_at(b, 18) != 0 {
         return None;
     }
     let r = Record {
@@ -145,20 +155,69 @@ fn segment_path(dir: &Path, first_lsn: u64) -> PathBuf {
     stream_dir(dir).join(format!("{first_lsn:016x}.wal"))
 }
 
-/// First LSNs of the stream's segments, ascending. Other files (C++'s spare.tmp) are not segments.
+/// First LSNs of the stream's segments, ascending. Any other name is damage (`InvalidData`): a renamed segment
+/// would otherwise read as an empty log. So is a spare.tmp that holds anything: C++ takes one with a header for the
+/// segment it names, which this build does not do, and past its header there would be records.
 pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
+    let damage = |m: String| Err(io::Error::new(ErrorKind::InvalidData, m));
     let mut v = Vec::new();
     for e in fs::read_dir(stream_dir(dir))? {
-        let name = e?.file_name();
-        let Some(hex) = name.to_str().and_then(|n| n.strip_suffix(".wal")) else { continue };
-        if hex.len() == 16
-            && let Ok(lsn) = u64::from_str_radix(hex, 16)
-        {
-            v.push(lsn);
+        let e = e?;
+        let name = e.file_name();
+        if !e.file_type()?.is_file() {
+            return damage(format!("not a regular file: {}", e.path().display()));
+        }
+        if name == "spare.tmp" {
+            if !all_zero(File::open(e.path())?)? {
+                return damage(format!("{} holds data", e.path().display()));
+            }
+            continue;
+        }
+        let lsn = name.to_str().and_then(|n| n.strip_suffix(".wal")).and_then(|h| u64::from_str_radix(h, 16).ok());
+        match lsn {
+            Some(lsn) if e.path() == segment_path(dir, lsn) => v.push(lsn),
+            _ => return damage(format!("unknown entry in the WAL stream directory: {}", e.path().display())),
         }
     }
     v.sort_unstable();
     Ok(v)
+}
+
+fn all_zero(mut f: File) -> io::Result<bool> {
+    let mut buf = vec![0; 1 << 20];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => return Ok(true),
+            Ok(n) if buf[..n].iter().any(|&b| b != 0) => return Ok(false),
+            Err(e) if e.kind() != ErrorKind::Interrupted => return Err(e),
+            _ => {}
+        }
+    }
+}
+
+/// A link would lead out of the locked directory, into a log another engine may be writing.
+pub fn is_real_dir(path: &Path) -> io::Result<bool> {
+    Ok(fs::symlink_metadata(path)?.is_dir())
+}
+
+/// This engine reads one stream. Another one holds records it would silently leave out.
+fn only_stream_0(dir: &Path) -> Result<(), OpenError> {
+    let ours = stream_dir(dir);
+    for p in [&dir.join("wal"), &ours] {
+        if !is_real_dir(p).map_err(context(&format!("checking {}", p.display())))? {
+            return Err(OpenError::Corrupt(format!("not a directory: {}", p.display())));
+        }
+    }
+    for e in fs::read_dir(dir.join("wal")).map_err(context("listing the WAL directory"))? {
+        let p = e?.path();
+        if p != ours {
+            return Err(OpenError::Unsupported(format!(
+                "{} in the WAL directory (one stream, s000, is read)",
+                p.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// What recovery read may still be only in the page cache after a process crash: it becomes
@@ -171,8 +230,9 @@ pub fn sync_segments(dir: &Path) {
     }
 }
 
+/// "" is the parent of a relative name.
 pub fn sync_dir(path: &Path) -> io::Result<()> {
-    File::open(path)?.sync_all()
+    File::open(if path.as_os_str().is_empty() { Path::new(".") } else { path })?.sync_all()
 }
 
 pub struct ScanEnd {
@@ -187,7 +247,11 @@ pub struct ScanEnd {
 /// A read error is an I/O error, never an end of log.
 pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
     let corrupt = |m: String| Err(OpenError::Corrupt(m));
-    let segs = segments(dir).map_err(context("listing WAL segments"))?;
+    only_stream_0(dir)?;
+    let segs = match segments(dir) {
+        Err(e) if e.kind() == ErrorKind::InvalidData => return corrupt(e.to_string()),
+        r => r.map_err(context("listing WAL segments"))?,
+    };
     let mut expected = 1;
     let mut torn_tails = 0;
     for (i, &first) in segs.iter().enumerate() {
@@ -225,6 +289,19 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
                 }
             }
         };
+        // An atomic group is acknowledged only whole: cut off before its last record, the one without GROUP_NEXT, it is
+        // dropped, and its LSNs are not given out again, as in C++.
+        let (mut at, mut lsn) = (end, expected);
+        while let Some(len) = whole(&buf[at..]).filter(|_| le64(&buf[at + 8..]) == lsn) {
+            if u16_at(&buf, at + 18) == GROUP_NEXT {
+                (at, lsn) = (at + len, lsn + 1);
+                continue;
+            }
+            return Err(OpenError::Unsupported(format!(
+                "{}: the record for LSN {expected} at offset {end} belongs to a group or has a type or flags this build does not read",
+                path.display()
+            )));
+        }
         // AFR-D-02 5.2 step 1: one flush in flight, so a frame of this segment whose flush starts
         // above the end proves the missing records were acknowledged. The whole segment is
         // searched: the walk can step over such a frame before it stops.
@@ -248,6 +325,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
         if buf[end..].iter().any(|&b| b != 0) {
             torn_tails += 1;
         }
+        expected = lsn;
     }
     Ok(ScanEnd { next_lsn: expected, torn_tails })
 }

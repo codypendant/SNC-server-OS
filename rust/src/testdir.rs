@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -21,6 +22,21 @@ impl TestDir {
     pub fn path(&self) -> &Path {
         &self.0
     }
+}
+
+/// Everything below `dir`: each file's bytes, None for a directory.
+pub fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+    let mut all = BTreeMap::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            all.extend(snapshot(&p));
+            all.insert(p, None);
+        } else {
+            all.insert(p.clone(), Some(std::fs::read(p).unwrap()));
+        }
+    }
+    all
 }
 
 impl Drop for TestDir {

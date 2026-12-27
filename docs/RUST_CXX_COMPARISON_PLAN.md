@@ -1,7 +1,7 @@
 # SNC Rust/C++ architectural comparison plan (PROPOSED revision 4, authorizes nothing)
 
 > **2026-12-27:** the build order, Stage C outline and per-increment gates below are replaced by
-> [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) once cody accepts it (PROPOSED). The measuring rules (5.4, 6) stay in force.
+> [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md), accepted that day. The measuring rules (5.4, 6) stay in force.
 > The matrix and register describe the engines as of 2026-12-12; the newer plan has today's inventory and ledger.
 
 ## 0. Status, authority and labels
