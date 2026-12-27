@@ -13,7 +13,7 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 | `cpp` | Where the C++ does it |
 | `contract` | The accepted contract, or `none` |
 | `test` | A test file that names or covers the area, or `none`. It is **not** proof that the test checks this row |
-| `rust` | `yes`, `partial` or `no`: a first reading of the Rust source, not a test result. For the witness (PR 740) both programs also got the same starts and requests |
+| `rust` | `yes`, `partial` or `no`: a first reading of the Rust source, not a test result. For the witness's ballots and placement (PR 740) both programs also got the same starts and requests |
 | `stage` | Plan stage 0 to 5, `none` (no slice in the plan places it) or `exempt` |
 | `gap` | Open ledger row on the same behavior |
 | `anchor` | For hand rows: C++ text that must still exist |
@@ -73,11 +73,11 @@ For all of these the list depends on step 3, the author and the reviewer.
 | 1 | 298 | 66 | 49 | 183 |
 | 2 | 135 | 0 | 6 | 129 |
 | 3 | 449 | 0 | 2 | 447 |
-| 4 | 767 | 102 | 44 | 621 |
+| 4 | 767 | 110 | 50 | 607 |
 | 5 | 454 | 0 | 1 | 453 |
 | No slice in the plan | 436 | 11 | 6 | 419 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,689** | **217** | **172** | **2,300** |
+| **Total** | **2,689** | **225** | **178** | **2,286** |
 
 The stage of each row was assigned by rule and by eye.
 
