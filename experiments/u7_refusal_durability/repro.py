@@ -93,7 +93,8 @@ def start(engine, binary, data, port, log, extra=()):
     if engine == "cxx":
         cmd = [binary, "--shards", "1", "--objects", "4096", "--port", str(port), "--data-dir", data, *extra]
     else:
-        cmd = [binary, "--port", str(port), "--data-dir", data]
+        cmd = [binary, "--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1", "--port", str(port),
+               "--data-dir", data]
     p = subprocess.Popen(cmd, stdout=log, stderr=log)
     end = time.time() + 30
     while time.time() < end and p.poll() is None:

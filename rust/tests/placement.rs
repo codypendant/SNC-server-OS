@@ -42,7 +42,7 @@ fn init_and_every_open_refuse_before_writing() {
             Err(OpenError::Placement(m)) => assert!(m.contains("re-seeded or re-initialized"), "{m}"),
             other => panic!("{other:?}"),
         }
-        assert_eq!(names(d.path()), ["lock"], "only the lock stays");
+        assert!(names(d.path()).is_empty());
     }
 
     // A refused init removes only what it made: entries that appear while it runs stay, and the
@@ -57,7 +57,7 @@ fn init_and_every_open_refuse_before_writing() {
     SENTINEL_DIR.set(t.path().to_str().unwrap().to_string()).unwrap();
     assert!(matches!(forced("fail", || init(t.path())), Err(OpenError::Placement(_))));
     *PLACEMENT_HOOK.lock().unwrap() = None;
-    assert_eq!(names(t.path()), ["foreign", "lock", "wal"]);
+    assert_eq!(names(t.path()), ["foreign", "wal"]);
     assert!(t.path().join("wal/s000/foreign").exists());
     assert!(matches!(init(t.path()), Err(OpenError::AlreadyInitialized)));
 

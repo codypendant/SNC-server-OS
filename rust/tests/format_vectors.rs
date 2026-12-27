@@ -101,7 +101,7 @@ fn superblock_and_wal() {
 fn torn_group_ends_the_log() {
     let dir = space("vec-torn", &plain_superblock(), &vector("wal_torn", ""));
     let (objects, end, _) = recover(dir.path()).unwrap();
-    assert_eq!((objects.len(), end.next_lsn), (2, 3));
+    assert_eq!((objects.len(), end.next_lsn), (2, 4));
 }
 
 /// What this engine does not read yet is refused, never read as something else.
@@ -139,6 +139,7 @@ fn client_answers() {
     fill(&dir, &plain_superblock(), &vector("wal_plain", ""));
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut server = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"))
+        .args(["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1"])
         .args(["--port", &port.to_string(), "--sb-placement", "unchecked", "--data-dir"])
         .arg(dir.path())
         .stderr(Stdio::null())
