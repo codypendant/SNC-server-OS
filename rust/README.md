@@ -101,10 +101,12 @@ snc_rs_server --shards 1 --data-dir DIR --leases HOST:PORT --lease-authority ID 
   status): `snc_rs_server: --witness is not built yet: needs witnesses`. So are the defaults that need more than is
   built: no `--data-dir` (in-memory mode) and no `--shards` on a machine with several CPUs.
 - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block and `leases=` shows it.
-- Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH` and `STATUS` in C++'s format, `PROMOTE` answers `NO not a
-  standby`, a verb C++ does not know answers `NO unknown request`. SIGINT and SIGTERM stop it with exit 0.
+- Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH` and `STATUS` in C++'s format as far as they go, `PROMOTE`
+  answers `NO not a standby`, a verb C++ does not know answers `NO unknown request`. SIGINT and SIGTERM stop it with
+  exit 0.
 
-Where it still differs from `snc_server` started the same way: `STATUS` has no `writes_waiting`;
+Where it still differs from `snc_server` started the same way: `HEALTH` ends at `shards=`, without the loop timing and
+checkpoint fields C++ adds; `STATUS` has no `writes_waiting`;
 `RESOURCES`, `GAUGES` and `AUDIT` answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does.
 
 ## Tests
@@ -116,9 +118,10 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
 ```
 
 - `tests/run_on_engine.py` runs the Python process tests, unchanged, with this server in place of `snc_server`.
-  `tests/rust_tests.txt` lists every test that names `snc_server` and the capabilities it waits for. A listed pass
+  `tests/rust_tests.txt` lists every test that can start `snc_server` and the capabilities it waits for. A listed pass
   that fails is a failure; `--all` also runs the waiting ones and fails when one passes or meets a refusal its row
-  does not name. A slice that builds a capability moves its rows.
+  does not name; it says so when a waiting test met no refusal or timed out, which can also be a broken server. A
+  slice that builds a capability moves its rows.
 - `../tests/test_server_cli.py`: the command line, start, `HEALTH`, `STATUS`, admin port limits and stop, on both
   engines. `tests/cli.rs`: every flag and variable in the C++ source is taken or refused by name.
 

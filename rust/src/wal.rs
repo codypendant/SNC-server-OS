@@ -239,6 +239,20 @@ pub fn sync_dir(path: &Path) -> io::Result<()> {
     File::open(if path.as_os_str().is_empty() { Path::new(".") } else { path })?.sync_all()
 }
 
+/// Each directory made is durable in its parent before the next one.
+pub fn make_dirs(dir: &Path) -> io::Result<()> {
+    let mut at = PathBuf::new();
+    for name in dir.components() {
+        at.push(name);
+        match fs::create_dir(&at) {
+            Ok(()) => sync_dir(at.parent().unwrap_or(Path::new("/")))?,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 pub struct ScanEnd {
     /// The LSN the stream continues with.
     pub next_lsn: u64,
