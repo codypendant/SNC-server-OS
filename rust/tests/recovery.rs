@@ -354,6 +354,19 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
         assert!(Shard::open(d.path()).is_err(), "{name}");
         fs::rename(&to, &seg).unwrap();
     }
+    // Its name lost and its header too: the records behind it are still there.
+    let whole = fs::read(&seg).unwrap();
+    let mut headless = whole.clone();
+    headless[..BLOCK].fill(0);
+    fs::remove_file(&seg).unwrap();
+    fs::write(stream.join("spare.tmp"), headless).unwrap();
+    assert!(refuses(d.path()));
+    assert!(Shard::open(d.path()).is_err());
+    fs::remove_file(stream.join("spare.tmp")).unwrap();
+    fs::create_dir(stream.join("spare.tmp")).unwrap();
+    assert!(refuses(d.path()));
+    fs::remove_dir(stream.join("spare.tmp")).unwrap();
+    fs::write(&seg, whole).unwrap();
     fs::write(stream.join("spare.tmp"), vec![0u8; 2 * BLOCK]).unwrap(); // a C++ spare not taken yet
     assert_eq!(recover(d.path()).unwrap().0.len(), 1);
     for name in ["s001", "s-01", "x"] {

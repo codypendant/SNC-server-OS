@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, TryLockError};
 use std::io;
 use std::path::Path;
 
@@ -127,8 +127,11 @@ pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
 /// One engine per data directory: the C++ engine locks the directory itself too, so they exclude each other.
 fn lock(dir: &Path) -> Result<fs::File, OpenError> {
     let d = fs::File::open(dir)?;
-    d.try_lock().map_err(|_| OpenError::InUse)?;
-    Ok(d)
+    match d.try_lock() {
+        Ok(()) => Ok(d),
+        Err(TryLockError::WouldBlock) => Err(OpenError::InUse),
+        Err(TryLockError::Error(e)) => Err(e.into()),
+    }
 }
 
 /// With no valid superblock copy: whether `dir` holds only what init makes before its first copy, so init

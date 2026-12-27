@@ -146,7 +146,8 @@ fn segment_path(dir: &Path, first_lsn: u64) -> PathBuf {
 }
 
 /// First LSNs of the stream's segments, ascending. Any other name is damage (`InvalidData`): a renamed segment
-/// would otherwise read as an empty log. So is a spare.tmp with a header, whose records recovery would miss.
+/// would otherwise read as an empty log. So is a spare.tmp with any data, whose records recovery would miss; C++
+/// leaves an empty one behind.
 pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
     let damage = |m: String| Err(io::Error::new(ErrorKind::InvalidData, m));
     let mut v = Vec::new();
@@ -154,10 +155,8 @@ pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
         let e = e?;
         let name = e.file_name();
         if name == "spare.tmp" {
-            let mut head = Vec::new();
-            File::open(e.path())?.take(BLOCK as u64).read_to_end(&mut head)?;
-            if head.iter().any(|&b| b != 0) {
-                return damage(format!("{} is in use as a segment", e.path().display()));
+            if !e.file_type()?.is_file() || !all_zero(File::open(e.path())?)? {
+                return damage(format!("{} holds data", e.path().display()));
             }
             continue;
         }
@@ -169,6 +168,18 @@ pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
     }
     v.sort_unstable();
     Ok(v)
+}
+
+fn all_zero(mut f: File) -> io::Result<bool> {
+    let mut buf = vec![0; 1 << 20];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => return Ok(true),
+            Ok(n) if buf[..n].iter().any(|&b| b != 0) => return Ok(false),
+            Err(e) if e.kind() != ErrorKind::Interrupted => return Err(e),
+            _ => {}
+        }
+    }
 }
 
 /// This engine reads one stream. Another one holds records it would silently leave out.
@@ -196,8 +207,9 @@ pub fn sync_segments(dir: &Path) {
     }
 }
 
+/// "" is the parent of a relative name.
 pub fn sync_dir(path: &Path) -> io::Result<()> {
-    File::open(path)?.sync_all()
+    File::open(if path.as_os_str().is_empty() { Path::new(".") } else { path })?.sync_all()
 }
 
 pub struct ScanEnd {
