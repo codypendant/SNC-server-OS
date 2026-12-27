@@ -1003,6 +1003,13 @@ static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const Slo
                            "; refusing to remap a cluster member's state (docs/SHARD_COUNT_D3.md)");
 }
 
+[[noreturn]] static void refuse_standby_remap(const std::string& dir, u16 has, u16 want) {
+  throw std::runtime_error("standby data directory " + dir + " holds " + std::to_string(has) +
+                           " shards, started with " + std::to_string(want) +
+                           ": a standby is never remapped (AFR-R-59). Reseed it: clear the directory and start "
+                           "with --seed-from");
+}
+
 void Engine::recover() {
   const auto t0 = std::chrono::steady_clock::now();
   const std::string& dir = cfg_.data_dir;
@@ -1059,10 +1066,13 @@ void Engine::recover() {
   // another count is refused here, before the role file or anything else in
   // it is written, not remapped (docs/SHARD_COUNT_D3.md). Step 3 checks
   // again, for a directory seeded below.
-  if (!cfg_.cluster.empty()) {
+  if (!cfg_.cluster.empty() || standby_()) {
     if (const std::optional<Superblock> pre = read_superblock(dir); pre && pre->active_ckpt != 0) {
       const std::optional<Manifest> pm = read_manifest(dir, pre->active_ckpt);
-      if (pm && pm->n_shards != cfg_.runtime.n_shards) refuse_cluster_remap(dir, pm->n_shards, cfg_.runtime.n_shards);
+      if (pm && pm->n_shards != cfg_.runtime.n_shards) {
+        if (!cfg_.cluster.empty()) refuse_cluster_remap(dir, pm->n_shards, cfg_.runtime.n_shards);
+        refuse_standby_remap(dir, pm->n_shards, cfg_.runtime.n_shards);
+      }
     }
   }
   // R-RL-2 (docs/AFR_ROLE_LOSS_R_RL2_IMPL.md): authority evidence never
@@ -1254,6 +1264,7 @@ void Engine::recover() {
   // its group's is not remapped to it (checked before anything was written
   // above; here again for a directory just seeded from a peer).
   if (m && m->n_shards != n && !cfg_.cluster.empty()) refuse_cluster_remap(dir, m->n_shards, n);
+  if (m && m->n_shards != n && standby_()) refuse_standby_remap(dir, m->n_shards, n);
   if (m && m->n_shards == n) {
     slots_ = m->slots;
   } else {
@@ -1461,6 +1472,16 @@ void Engine::recover() {
     }
     barrier();
     recovery_.wal_replay_s = since(t2);
+    // AFR-R-59: the remap's checkpoint holds state no stream's log holds,
+    // and the records below it were written under the old slot map. Each
+    // stream goes on one LSN past its end, so no standby below can be
+    // caught up from the log: it must be seeded.
+    if (recovery_.remapped) {
+      for (u16 s = 0; s < n; ++s) {
+        ++next_lsn[s];
+        tail_crc[s] = 0;
+      }
+    }
   }
 
   // Durable before any WAL write, link or client op (AFR-R-33 PO-4).
@@ -1577,6 +1598,14 @@ void Engine::recover() {
     auto t4 = std::chrono::steady_clock::now();
     checkpoint();
     recovery_.final_checkpoint_s = since(t4);
+  }
+  if (recovery_.remapped) {
+    for (u16 s = 0; s < n; ++s) {
+      for (u64 first : list_segments(dir, s)) {
+        if (first < next_lsn[s]) ::unlink(segment_path(dir, s, first).c_str());
+      }
+      fsync_dir(stream_dir(dir, s));
+    }
   }
   for (u16 s = 0; s < n; ++s) recovery_.objects += stats(s).objects;
   recovery_.total_s = since(t0);
