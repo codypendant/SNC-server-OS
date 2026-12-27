@@ -853,6 +853,9 @@ u32 Receiver::admit(const Hello& h) {
     status = kRefusedSpace;
   } else if (h.term < cfg_.term) {
     status = kRefusedTerm;
+  } else if (h.term > kMaxTerm) {
+    std::fprintf(stderr, "snc: standby shard %u: the primary's term is not a valid one\n", cfg_.shard);
+    status = kRefusedSpace;
   } else if (fencing_) {
     status = kRefusedSpace;  // not a standby any more
   } else if (!same_authority(h.lease_authority)) {
