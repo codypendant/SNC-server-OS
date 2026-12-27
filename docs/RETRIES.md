@@ -54,8 +54,27 @@ shards.
   or failed with no effect.
 - **Duplicates.** A request with `seq <= last_seq` is not run again, and
   gets its answer before any refusal a new request would get (`E_MOVED`,
-  `E_MIGRATING`, `E_OVERLOADED`): a client resends a refused request as a
+  `E_MIGRATING`, `E_OVERLOADED`): a client may resend a refused request as a
   new one, so refusing a duplicate would apply it twice.
+  - **Only a primary with authority refuses (AFR-R-61).** In a synchronous
+    pair with witnesses, a node without a valid lease answers a sequenced
+    request `E_STALE`, or `E_NOT_OWNER` from the wrong shard, whatever its
+    load, sessions or map. The client then sends the same request, with the
+    same sequence, to the other node. So a plain `E_OVERLOADED` never comes
+    from a primary that was replaced.
+  - **Open (AFR-R-62):** the refusal speaks for the copy it answers. An
+    earlier copy of the same request, sent on a connection the client gave
+    up, can still arrive later and run, unless a newer sequence of the
+    session was applied first. So:
+    - **Every copy sent was refused:** the request was not applied. Send it
+      as a new one.
+    - **An earlier copy was never answered:** the request is in doubt.
+      Read the state before deciding; do not send it as a new one blindly,
+      as it can then be applied twice.
+    - **As shipped,** `net::Client` resends unanswered requests itself and
+      hands its caller a plain `E_OVERLOADED` in both cases, without saying
+      which. A caller that always sends the request as new is exposed to
+      this after a timeout or a lost connection.
   - **Exception (S1.2, docs/S1_2_REPLAY.md):** waiting for the session
     record's durability takes the waiter budget like any other answer.
     With no room, the duplicate is answered `E_OVERLOADED` **with
