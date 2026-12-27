@@ -41,6 +41,10 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl xengine test_afr_r33
+      - name: Python process tests on snc_rs_server (tests/rust_tests.txt says what the others wait for)
+        run: |
+          cargo build --release
+          python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server
       - name: Superblock placement on ext4, XFS and btrfs (both engines pass on ext4 and XFS before and after the first writes, judge the same files alike, and say UNCHECKED on btrfs)
         run: |
           sudo apt-get install -y -q xfsprogs btrfs-progs

@@ -4464,3 +4464,16 @@ adversarial reviewer). Reviews flow through
 -   **Plan correction:** the C++ to Rust directory check moved from Stage 1 to Stage 2 (C++ checkpoints every new
     directory at its first start). Agreed by the coordinator.
 -   **Limit:** a directory whose WAL files were all deleted still starts empty in both engines (INF, not reproduced).
+
+### 2026-12-27 UTC --- Claude (Claude Code): Rust plan Stage 0c, `snc_server`'s command line and admin port on `snc_rs_server`
+
+-   **Classification:** KEEP. No contract, disk format or wire protocol changes; the C++ engine is unchanged.
+-   **Changes assumptions:** `snc_rs_server` needs `--shards 1`, `--leases` and `--lease-authority`, as `snc_server`
+    does for one durable shard. What is not built is refused by name with exit 3, never ignored. The lease authority
+    is checked, not asked: IDs still come from the directory's counter (Stage 1).
+-   **Output:** `tests/run_on_engine.py BUILD ENGINE` runs the unchanged Python process tests on either engine;
+    `tests/rust_tests.txt` says what each waits for. `tests/test_server_cli.py` (both engines) and `rust/tests/cli.rs`
+    (every flag and variable in the C++ source) are new.
+-   **Evidence:** 12 deliberate bugs, each caught by one of the two.
+-   **Found, not fixed:** `snc_server` aborts (SIGABRT) when its client port is in use, against D4.
+-   **Next action:** a slice that builds a capability moves its rows in `tests/rust_tests.txt`.

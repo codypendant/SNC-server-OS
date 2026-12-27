@@ -373,6 +373,10 @@ impl Writer {
         self.durable_lsn
     }
 
+    pub fn uuid(&self) -> [u8; 16] {
+        self.uuid
+    }
+
     pub fn direct(&self) -> bool {
         self.direct
     }

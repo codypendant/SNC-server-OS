@@ -5,7 +5,8 @@ from lib import *
 RS = os.path.join(HERE, "..", "..", "rust", "target", "release", "snc_rs_server")
 d = work_dir("rs")
 (port,) = free_ports(1)
-srv = Proc([RS, "--data-dir", f"{d}/n", "--port", str(port)], f"{d}/n.log")
+srv = Proc([RS, "--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1",
+            "--data-dir", f"{d}/n", "--port", str(port)], f"{d}/n.log")
 end = time.time() + 20
 while time.time() < end:
     try:
