@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -73,12 +74,13 @@ static void write(const std::string& path, X509* a, X509* b = nullptr) {
 
 
 // A TLS server on loopback running script(fd, n) on its n-th connection,
-// counting connections open at once; the handshake of connection slow_n
-// starts slow_ms late.
+// counting connections the client holds open at once; the handshake of
+// connection slow_n starts slow_ms late.
 struct Server {
   int lfd = -1;
   uint16_t port = 0;
-  std::atomic<int> open{0}, peak{0}, total{0};
+  std::atomic<int> peak{0}, total{0};
+  std::vector<int> fds;  // closed only by ~Server, so each one still shows whether the client closed it
   std::thread t;
   std::vector<std::thread> conns;
   explicit Server(std::function<void(int, int)> script, int slow_n = 0, int slow_ms = 0) {
@@ -96,12 +98,17 @@ struct Server {
         const int fd = ::accept4(lfd, nullptr, nullptr, SOCK_CLOEXEC);
         if (fd < 0) return;
         const int n = ++total;
-        peak.store(std::max(peak.load(), ++open));
+        fds.push_back(fd);
+        // Before this connection's handshake: the client waits in its dial.
+        int open = 0;
+        for (const int f : fds) {
+          pollfd p{f, POLLRDHUP, 0};
+          open += ::poll(&p, 1, 0) == 0;
+        }
+        peak = std::max(peak.load(), open);
         conns.emplace_back([this, fd, n, script, slow_n, slow_ms] {
           if (n == slow_n) std::this_thread::sleep_for(std::chrono::milliseconds(slow_ms));
           if (tls::handshake(fd, true, tls::Chan::WITNESS, tls::MEMBER, "", 2000, nullptr, nullptr)) script(fd, n);
-          tls::close(fd);
-          --open;
         });
       }
     });
@@ -111,6 +118,7 @@ struct Server {
     ::close(lfd);
     t.join();
     for (auto& c : conns) c.join();
+    for (const int fd : fds) tls::close(fd);
   }
 };
 

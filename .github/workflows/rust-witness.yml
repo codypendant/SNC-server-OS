@@ -45,6 +45,13 @@ jobs:
             rust/tests/own_net.sh python3 tests/test_paxos_ballots.py $b
             rust/tests/own_net.sh python3 tests/test_witness_hardening.py $b
           done
+      - name: Lease authority, two and three Rust witnesses
+        run: |
+          for b in build-two build-rs; do
+            rust/tests/own_net.sh python3 tests/test_lease_blocks.py $b
+            rust/tests/own_net.sh python3 tests/test_lease_witness.py $b
+            rust/tests/own_net.sh python3 tests/test_refound_state.py $b
+          done
       - name: Placement and slot moves with mixed witnesses
         run: |
           rust/tests/own_net.sh build-one/test_cluster

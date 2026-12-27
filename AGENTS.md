@@ -4468,3 +4468,17 @@ adversarial reviewer). Reviews flow through
 -   **Requirement added (cody, 13:27 UTC):** Rust "must match current C++ in every way"; read as same behavior and
     guarantees, known defects fixed in both (RB-8). Section 10 covers the Rust Anything project he named.
 -   **Next action:** Codex and Duet answer RB-1 to RB-8; then cody. No Rust code before cody's go.
+
+### 2026-12-27 UTC --- Claude (Claude Code): a returned standby takes on its primary's term (AFR-R-60; PRs #734, #735, #739, #748, T3 docs)
+
+-   **Classification:** a DEFECT, fixed in C++. No wire, disk format or flag change; one replication receiver rule
+    changes.
+-   **Owner decisions:** cody, 2026-12-27: ST-1 to ST-3 (`docs/handoff/AFR_R60_Owner_Decision.md`), build go ST-4
+    (`docs/handoff/AFR_R60_Build_Go.md`).
+-   **Changes assumptions:** a standby stores its primary's newer term before it answers, so the term in a directory
+    does not say how far that copy got. `Engine::promote(term)` runs only own term + 1. The highest term is 2^64 - 2, in
+    the engine and the witness.
+-   **Evidence:** `experiments/afr_standby_term/output_after.txt`: the four ways to return are promoted 12 of 12; without
+    witnesses one primary, 3 of 3.
+-   **Not verified:** old and new witnesses mixed; several machines; the R640.
+-   **Next action:** Codex and Duet review the T3 docs; then the ST-3 runbook PR.
