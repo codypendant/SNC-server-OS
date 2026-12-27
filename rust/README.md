@@ -141,12 +141,13 @@ Differences from the C++ witness, none in a message between correct processes:
 
 - A host name in `--peers` works. C++ accepts it at start and then never reaches that peer, because `ha::ask` dials
   only address literals (FACT-RUN: alone with `--peers localhost:P` it answers every request `NO no quorum`).
-- Numbers in a request are plain decimal. C++ also reads `5x` as 5, `+5` as 5 and `-1` as 2^64 - 1. An `ACCEPT` for
+- Numbers in a request are plain decimal, at most 20 digits. C++ also reads `5x` as 5, `+5` as 5 and `-1` as 2^64 - 1. An `ACCEPT` for
   version 0, which no proposer sends, is a bad request; C++ answers `LATE`. So is `DEBUG SKIP-COMMIT`
   without a number, which C++ reads as 0.
 - `--port 70000`, any other flag's number that is not one, and a negative `--poll-ms` or `--failover-ms` stop the
   start. A `SLOT` whose group is no number is a bad request; C++ looks the pair up as if none was given.
 - A value learned from a `PREPARE` answered `NO behind` is saved; C++ keeps it in memory until its next save.
+- After a `COMMIT` of version 2^64 - 1, which no proposer reaches, the open version stays there; in C++ it wraps to 1.
 - The state file has no lines for a machine that holds nothing; C++ writes them for one that a bad request named. Each
   reads the other's file.
 - A `leases` body whose number or identity cannot be read is refused (`bad state`): C++ reads what it can of the

@@ -23,10 +23,10 @@ impl<'a> Line<'a> {
         Some(word)
     }
 
-    /// The next field as a plain decimal number.
+    /// The next field as a plain decimal number of at most 20 digits.
     pub fn number(&mut self) -> Option<u64> {
         let w = self.word()?;
-        if !w.iter().all(u8::is_ascii_digit) {
+        if w.len() > 20 || !w.iter().all(u8::is_ascii_digit) {
             return None;
         }
         str::from_utf8(w).ok()?.parse().ok()
