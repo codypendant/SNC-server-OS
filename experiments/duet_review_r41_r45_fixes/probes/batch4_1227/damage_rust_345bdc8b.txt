@@ -1,0 +1,23 @@
+== rust base with 3 run(s): files ['superblock.a', 'superblock.b', 'wal']; stream ['0000000000000001.wal', '0000000000000191.wal', '0000000000000321.wal']
+rust 3seg_intact                  [3 segs] -> STARTED with 1200 of 1200 objects
+rust 3seg_delete_newest           [3 segs, deleted 0000000000000321.wal] -> STARTED with 800 of 1200 objects
+rust 3seg_trunc0_newest           [3 segs, newest cut to 0] -> STARTED with 800 of 1200 objects
+rust 3seg_trunc4096_newest        [3 segs, newest cut to 4096] -> STARTED with 800 of 1200 objects
+rust 3seg_rename_bak              [3 segs] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("unknown entry in the WAL stream directory: /tmp/duet743/run1/rust_3seg_rename_bak/wal/s000/0000000000000321.wal.bak")
+rust 3seg_move_top                [3 segs] -> STARTED with 800 of 1200 objects
+rust 3seg_spare_header_only       [spare.tmp = newest's header block + zeros] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("/tmp/duet743/run1/rust_3seg_spare_header_only/wal/s000/spare.tmp holds data")
+rust 3seg_spare_full_copy         [spare.tmp = copy of newest segment] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("/tmp/duet743/run1/rust_3seg_spare_full_copy/wal/s000/spare.tmp holds data")
+rust 3seg_delete_two_newest       [3 segs] -> STARTED with 400 of 1200 objects
+rust 3seg_spare_next_hdr_zero     [spare.tmp: valid header for next LSN 1201, then 0 bytes of 0xAB] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("/tmp/duet743/run1/rust_3seg_spare_next_hdr_zero/wal/s000/spare.tmp holds data")
+rust 3seg_spare_next_hdr_data     [spare.tmp: valid header for next LSN 1201, then 4096 bytes of 0xAB] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("/tmp/duet743/run1/rust_3seg_spare_next_hdr_data/wal/s000/spare.tmp holds data")
+== rust base with 1 run(s): files ['superblock.a', 'superblock.b', 'wal']; stream ['0000000000000001.wal']
+rust 1seg_intact                  [1 segs] -> STARTED with 400 of 400 objects
+rust 1seg_delete_newest           [1 segs, deleted 0000000000000001.wal] -> STARTED with 0 of 400 objects
+rust 1seg_trunc0_newest           [1 segs, newest cut to 0] -> STARTED with 0 of 400 objects
+rust 1seg_trunc4096_newest        [1 segs, newest cut to 4096] -> STARTED with 0 of 400 objects
+rust 1seg_rename_bak              [1 segs] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("unknown entry in the WAL stream directory: /tmp/duet743/run1/rust_1seg_rename_bak/wal/s000/0000000000000001.wal.bak")
+rust 1seg_move_top                [1 segs] -> STARTED with 0 of 400 objects
+rust 1seg_spare_header_only       [spare.tmp = newest's header block + zeros] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("/tmp/duet743/run1/rust_1seg_spare_header_only/wal/s000/spare.tmp holds data")
+rust 1seg_spare_full_copy         [spare.tmp = copy of newest segment] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("/tmp/duet743/run1/rust_1seg_spare_full_copy/wal/s000/spare.tmp holds data")
+rust 1seg_spare_next_hdr_zero     [spare.tmp: valid header for next LSN 401, then 0 bytes of 0xAB] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("/tmp/duet743/run1/rust_1seg_spare_next_hdr_zero/wal/s000/spare.tmp holds data")
+rust 1seg_spare_next_hdr_data     [spare.tmp: valid header for next LSN 401, then 4096 bytes of 0xAB] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("/tmp/duet743/run1/rust_1seg_spare_next_hdr_data/wal/s000/spare.tmp holds data")

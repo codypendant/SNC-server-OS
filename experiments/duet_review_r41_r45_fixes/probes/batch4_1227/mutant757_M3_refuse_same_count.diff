@@ -1,0 +1,12 @@
+diff --git a/src/core/engine.cpp b/src/core/engine.cpp
+index 9b8debbd..65ce1b88 100644
+--- a/src/core/engine.cpp
++++ b/src/core/engine.cpp
+@@ -1259,6 +1259,7 @@ void Engine::recover() {
+   // its group's is not remapped to it (checked before anything was written
+   // above; here again for a directory just seeded from a peer).
+   if (m && m->n_shards != n && !cfg_.cluster.empty()) refuse_cluster_remap(dir, m->n_shards, n);
++  if (m && m->slots.epoch == UINT32_MAX) throw std::runtime_error("the shard count of " + dir + " changed too often");
+   if (m && m->n_shards == n) {
+     slots_ = m->slots;
+   } else {

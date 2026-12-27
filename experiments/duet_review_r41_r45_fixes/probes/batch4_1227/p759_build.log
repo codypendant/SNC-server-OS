@@ -1,0 +1,5 @@
+[  5%] Built target snc_tls
+[ 88%] Built target snc_core
+[ 94%] Building CXX object CMakeFiles/test_intake.dir/tests/test_intake.cpp.o
+[100%] Linking CXX executable test_intake
+[100%] Built target test_intake

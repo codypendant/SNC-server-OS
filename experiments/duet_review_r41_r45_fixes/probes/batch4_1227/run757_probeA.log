@@ -1,0 +1,12 @@
+PROBE A exit without a standby beside: 11 False
+Traceback (most recent call last):
+  File "/tmp/duet757/w757/tests/test_two_copy_probeA.py", line 724, in <module>
+    globals()[name]()
+    ~~~~~~~~~~~~~~~^^
+  File "/tmp/duet757/w757/tests/test_two_copy_probeA.py", line 473, in t7d
+    assert rc == 10, pr.nodes[0].text()
+           ^^^^^^^^
+AssertionError: snc_server: listening on 127.0.0.1, loopback only (--host)
+rejoin: the other node is unreachable; starting as primary
+snc: superblock placement PASS: slot 0 at 191502577664 and 193008144384, slot 1 at 191506780160 and 193012346880
+restart: the standby did not answer on 4 of 4 shards: not serving (never on a timeout); the supervisor retries

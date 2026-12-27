@@ -1,0 +1,13 @@
+PROBE C: ha-hold left in place
+Traceback (most recent call last):
+  File "/tmp/duet757/w757/tests/test_two_copy_probeC.py", line 721, in <module>
+    globals()[name]()
+    ~~~~~~~~~~~~~~~^^
+  File "/tmp/duet757/w757/tests/test_two_copy_probeC.py", line 473, in t7d
+    alone()
+    ~~~~~^^
+  File "/tmp/duet757/w757/tests/test_two_copy_probeC.py", line 441, in alone
+    assert pr.nodes[0].wait_for("snc_server shards=", 30), pr.nodes[0].text()
+           ~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: snc_server: listening on 127.0.0.1, loopback only (--host)
+ha-hold: /tmp/snc-health-4p8g5rxt/n0/ha-hold is present (this node held for a conflict with its standby); not starting until an operator removes it

@@ -1,0 +1,13 @@
+diff --git a/tools/ha.h b/tools/ha.h
+index 425e5431..10c76106 100644
+--- a/tools/ha.h
++++ b/tools/ha.h
+@@ -617,7 +617,7 @@ class Conn {
+            got == "OK keep";
+     }
+     trace_ask("KEEP 1", port_, "handshake", ok);  // A2(a): a KEEP is visible in the trace
+-    if (!ok && fd >= 0) close_rst(fd);
++    if (!ok && fd >= 0) std::thread([fd] { std::this_thread::sleep_for(std::chrono::milliseconds(20)); close_rst(fd); }).detach();
+     if (!ok) return -1;
+     until = keep_until(fd);
+     return fd;

@@ -1,0 +1,8 @@
+== rust base with 3 run(s): files ['superblock.a', 'superblock.b', 'wal']; stream ['0000000000000001.wal', '0000000000000191.wal', '0000000000000321.wal']
+rust 3seg_intact                  [3 segs] -> STARTED with 1200 of 1200 objects
+rust 3seg_spare_next_hdr_zero     [spare.tmp: valid header for next LSN 1201, then 0 bytes of 0xAB] -> STARTED with 1200 of 1200 objects
+rust 3seg_spare_next_hdr_data     [spare.tmp: valid header for next LSN 1201, then 4096 bytes of 0xAB] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("/tmp/duet743/run1/rust_3seg_spare_next_hdr_data/wal/s000/spare.tmp holds data")
+== rust base with 1 run(s): files ['superblock.a', 'superblock.b', 'wal']; stream ['0000000000000001.wal']
+rust 1seg_intact                  [1 segs] -> STARTED with 400 of 400 objects
+rust 1seg_spare_next_hdr_zero     [spare.tmp: valid header for next LSN 401, then 0 bytes of 0xAB] -> STARTED with 400 of 400 objects
+rust 1seg_spare_next_hdr_data     [spare.tmp: valid header for next LSN 401, then 4096 bytes of 0xAB] -> REFUSED (exit 1): snc_rs_server: open: Corrupt("/tmp/duet743/run1/rust_1seg_spare_next_hdr_data/wal/s000/spare.tmp holds data")

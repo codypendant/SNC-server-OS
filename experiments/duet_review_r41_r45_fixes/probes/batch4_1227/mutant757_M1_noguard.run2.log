@@ -1,0 +1,14 @@
+snc: superblock placement PASS: slot 0 at 172088098816 and 174768259072, slot 1 at 172092301312 and 174772461568
+snc: superblock placement PASS: slot 0 at 172088098816 and 174768259072, slot 1 at 172092301312 and 174772461568
+snc: superblock placement PASS: slot 0 at 172088098816 and 174768259072, slot 1 at 172092301312 and 174772461568
+snc: the shard count changed: new history; its standbys must be reseeded
+snc: superblock placement PASS: slot 0 at 172088098816 and 174768259072, slot 1 at 172092301312 and 174772461568
+snc: the shard count changed: new history; its standbys must be reseeded
+snc: superblock placement PASS: slot 0 at 172088098816 and 174768259072, slot 1 at 172092301312 and 174772461568
+snc: superblock placement PASS: slot 0 at 172088098816 and 174768259072, slot 1 at 172092301312 and 174772461568
+snc: the shard count changed: new history; its standbys must be reseeded
+/tmp/duet757/w757/tests/test_persistence.cpp:311: CHECK failed: why.find("changed too often") != std::string::npos
+A: wal records(shard0) 4058 flushes 174 written 1458176 B direct=1
+B: recovered 7950 objects, 16200 WAL records in 0.033s
+B: checkpoint 2: 7951 objects, 2035456 bytes, 8 segments deleted, 0.025s
+C: remapped to 3 shards: 7951 images + 200 WAL records in 0.049s

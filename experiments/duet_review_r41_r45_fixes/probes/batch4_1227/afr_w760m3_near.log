@@ -1,0 +1,12 @@
+== near_same
+cut off, no lease: resend of a create durable on two copies: OK replayed | same id: True
+node 1 promoted: node 0 still answers: OK replayed | node 1 holds it: True
+== near
+healthy: near-create OK | deposit OK
+cut off, no lease:
+  resend of the durable near-create: no answer (seq 2, one copy)
+  deposit resend (normal path): E_STALE
+  create without a neighbour (normal path): E_STALE
+  resend of seq 1, older than the session's last: no answer
+node 1 promoted; it holds the confirmed create: True
+  the one-copy create, asked again on node 0 for 3 s: no answer

@@ -1,0 +1,15 @@
+== client
+cut off, no lease, waiters=96 emits_in_flight=1179 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=79 applied=79 refused=50174 other=0 failovers=32 timeouts=0 resends=120
+  deposits the caller made: 79; deposits in the balance, on two copies: 79; extra: 0
+== client
+cut off, no lease, waiters=109 emits_in_flight=1161 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=413 other=0 failovers=10 timeouts=2 resends=234
+  deposits the caller made: 78; deposits in the balance, on two copies: 121; extra: 43
+== client
+cut off, no lease, waiters=152 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=429 other=0 failovers=12 timeouts=2 resends=284
+  deposits the caller made: 78; deposits in the balance, on two copies: 122; extra: 44

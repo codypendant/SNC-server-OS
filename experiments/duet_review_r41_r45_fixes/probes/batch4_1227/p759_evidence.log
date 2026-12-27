@@ -1,0 +1,75 @@
+baseline probe: FAILED, evidence:
+-- ha/0: STATE 3 23ad23855d3ca347181be6ea73fde9a7 0 0 0
+-- node 1 HEALTH: None
+-- node 2 HEALTH: None
+-- n1.log
+control: node 1, group 0 member 0, placement epoch 1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 20176-20177 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+cluster: group 0 of 1 (member 0), slots 0-4095, node links on ports 20160-20161 while primary (map crc e77a6f73, placement epoch 1)
+space uuid 23ad23855d3ca347181be6ea73fde9a7  replicating to 127.0.0.1:20256 (sync)
+witness: recorded NOT READY (this primary started) at v=2
+witness: standby back in sync (READY after v=2)
+-- n1.trace
+snc: superblock placement PASS: slot 0 at 67178078208 and 66506989568, slot 1 at 67182280704 and 66511192064
+snc: lease authority verified with a peer
+T 8554131527908 19616 ask_witness port=20096 req=NOTREADY 23ad23855d3ca34 ok=1 ms=7.2 reply=OK v=2
+T 8554139876499 19616 ask_witness port=20096 req=READY 23ad23855d3ca34718 ok=1 ms=8.1 reply=OK v=3
+-- n2.log
+control: node 2, group 0 member 1, placement epoch 1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 20240-20241 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+cluster: group 0 of 1 (member 1), slots 0-4095, node links on ports 20224-20225 while primary (map crc e77a6f73, placement epoch 1)
+space uuid 23ad23855d3ca347181be6ea73fde9a7  standby, listening on 20256-20257
+-- n2.trace
+snc: superblock placement PASS: slot 0 at 66395832320 and 66404237312, slot 1 at 66400034816 and 66408439808
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: standby shard 0: replication link from 127.0.0.1
+snc: standby shard 1: replication link from 127.0.0.1
+-- w0.log
+snc_witness: port 20096, 3 witnesses
+snc_witness: listening on 127.0.0.1, loopback only (--host)
+snc_witness: group 0: state version 0, term 0, primary node 0
+snc_witness: liveness polled with HEALTH (STATUS for nodes without it)
+t=1.41 group 0 primary up: term 0
+t=1.45 group 0 NOTREADY: primary term 0 NOT READY: OK v=2
+t=1.45 group 0 READY: primary term 0 READY after=2: OK v=3
+-- w0.trace
+T 8567806558165 19499 witness_suspect group=0 primary=0 term=0 silent_ms=13588.8 degraded=0
+T 8567906015328 19499 witness_ask group=0 node=1 port=20208 verb=STATUS ok=0 ms=99.4 reply=
+T 8567906123510 19499 witness_ask group=0 node=0 port=20144 verb=HEALTH ok=0 ms=0.1 reply=
+T 8568006272237 19499 witness_suspect group=0 primary=0 term=0 silent_ms=13788.6 degraded=0
+T 8568105774677 19499 witness_ask group=0 node=1 port=20208 verb=STATUS ok=0 ms=99.5 reply=
+T 8568105887915 19499 witness_ask group=0 node=0 port=20144 verb=HEALTH ok=0 ms=0.1 reply=
+-- w1.log
+snc_witness: port 20112, 3 witnesses
+snc_witness: listening on 127.0.0.1, loopback only (--host)
+snc_witness: group 0: state version 0, term 0, primary node 0
+snc_witness: liveness polled with HEALTH (STATUS for nodes without it)
+t=1.41 group 0 primary up: term 0
+-- w1.trace
+T 8567806546387 19500 witness_suspect group=0 primary=0 term=0 silent_ms=13602.0 degraded=0
+T 8567906020753 19500 witness_ask group=0 node=1 port=20208 verb=STATUS ok=0 ms=99.4 reply=
+T 8567906118098 19500 witness_ask group=0 node=0 port=20144 verb=HEALTH ok=0 ms=0.1 reply=
+T 8568006272014 19500 witness_suspect group=0 primary=0 term=0 silent_ms=13801.7 degraded=0
+T 8568105770170 19500 witness_ask group=0 node=1 port=20208 verb=STATUS ok=0 ms=99.5 reply=
+T 8568105888050 19500 witness_ask group=0 node=0 port=20144 verb=HEALTH ok=0 ms=0.1 reply=
+-- w2.log
+snc_witness: port 20128, 3 witnesses
+snc_witness: listening on 127.0.0.1, loopback only (--host)
+snc_witness: group 0: state version 0, term 0, primary node 0
+snc_witness: liveness polled with HEALTH (STATUS for nodes without it)
+t=1.41 group 0 primary up: term 0
+-- w2.trace
+T 8567806559901 19501 witness_suspect group=0 primary=0 term=0 silent_ms=13588.3 degraded=0
+T 8567906015305 19501 witness_ask group=0 node=1 port=20208 verb=STATUS ok=0 ms=99.4 reply=
+T 8567906127885 19501 witness_ask group=0 node=0 port=20144 verb=HEALTH ok=0 ms=0.1 reply=
+T 8568006337609 19501 witness_suspect group=0 primary=0 term=0 silent_ms=13788.1 degraded=0
+T 8568105786951 19501 witness_ask group=0 node=1 port=20208 verb=STATUS ok=0 ms=99.4 reply=
+T 8568105892000 19501 witness_ask group=0 node=0 port=20144 verb=HEALTH ok=0 ms=0.1 reply=
+PROBE: AssertionError kept: timed out: the standby promoted

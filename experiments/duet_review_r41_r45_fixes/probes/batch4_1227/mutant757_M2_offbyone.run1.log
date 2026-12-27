@@ -1,0 +1,17 @@
+snc: superblock placement PASS: slot 0 at 174500491264 and 173956308992, slot 1 at 174504693760 and 173960511488
+snc: superblock placement PASS: slot 0 at 174500491264 and 173956308992, slot 1 at 174504693760 and 173960511488
+snc: superblock placement PASS: slot 0 at 174500491264 and 173956308992, slot 1 at 174504693760 and 173960511488
+snc: the shard count changed: new history; its standbys must be reseeded
+snc: superblock placement PASS: slot 0 at 174500491264 and 173956308992, slot 1 at 174504693760 and 173960511488
+snc: the shard count changed: new history; its standbys must be reseeded
+snc: superblock placement PASS: slot 0 at 174500491264 and 173956308992, slot 1 at 174504693760 and 173960511488
+snc: superblock placement PASS: slot 0 at 174500491264 and 173956308992, slot 1 at 174504693760 and 173960511488
+snc: superblock placement PASS: slot 0 at 174500491264 and 173956308992, slot 1 at 174504693760 and 173960511488
+snc: superblock placement PASS: slot 0 at 174500491264 and 173956308992, slot 1 at 174504693760 and 173960511488
+snc: superblock placement PASS: slot 0 at 174500491264 and 173956308992, slot 1 at 174504693760 and 173960511488
+snc: superblock placement PASS: slot 0 at 174500491264 and 173956308992, slot 1 at 174504693760 and 173960511488
+A: wal records(shard0) 4058 flushes 167 written 1454080 B direct=1
+B: recovered 7950 objects, 16200 WAL records in 0.033s
+B: checkpoint 2: 7951 objects, 2035456 bytes, 8 segments deleted, 0.019s
+C: remapped to 3 shards: 7951 images + 200 WAL records in 0.034s
+test_persistence: ok

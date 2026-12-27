@@ -1,0 +1,9 @@
+snc: superblock placement PASS: slot 0 at 174249807872 and 172142641152, slot 1 at 174254010368 and 172146843648
+snc: superblock placement PASS: slot 0 at 174249807872 and 172142641152, slot 1 at 174254010368 and 172146843648
+snc: superblock placement PASS: slot 0 at 174249807872 and 172142641152, slot 1 at 174254010368 and 172146843648
+snc: the shard count changed: new history; its standbys must be reseeded
+snc: superblock placement PASS: slot 0 at 174249807872 and 172142641152, slot 1 at 174254010368 and 172146843648
+snc: the shard count changed: new history; its standbys must be reseeded
+snc: superblock placement PASS: slot 0 at 174249807872 and 172142641152, slot 1 at 174254010368 and 172146843648
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  the shard count of /tmp/snc-persist-hl7m3v changed too often

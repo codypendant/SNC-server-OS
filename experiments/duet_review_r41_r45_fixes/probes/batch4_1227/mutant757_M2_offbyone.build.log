@@ -1,0 +1,6 @@
+[  5%] Built target snc_tls
+[ 11%] Building CXX object CMakeFiles/snc_core.dir/src/core/engine.cpp.o
+[ 11%] Linking CXX static library libsnc_core.a
+[ 88%] Built target snc_core
+[ 94%] Linking CXX executable test_persistence
+[100%] Built target test_persistence

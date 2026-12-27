@@ -1,0 +1,19 @@
+== cxx base with 3 run(s): files ['ckpt', 'history', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal']; stream ['0000000000000001.wal', '0000000000000191.wal', '0000000000000321.wal', 'spare.tmp']
+cxx  3seg_intact                  [3 segs] -> STARTED with 1200 of 1200 objects
+cxx  3seg_delete_newest           [3 segs, deleted 0000000000000321.wal] -> STARTED with 800 of 1200 objects
+cxx  3seg_trunc0_newest           [3 segs, newest cut to 0] -> STARTED with 800 of 1200 objects
+cxx  3seg_trunc4096_newest        [3 segs, newest cut to 4096] -> STARTED with 800 of 1200 objects
+cxx  3seg_rename_bak              [3 segs] -> REFUSED after listening (exit -6): snc storage: unknown entry in WAL stream directory /tmp/duet743/run1/cxx_3seg_rename_bak/wal/s000: 0000000000000321.wal.bak (errno 0)
+cxx  3seg_move_top                [3 segs] -> STARTED with 800 of 1200 objects
+cxx  3seg_spare_header_only       [spare.tmp = newest's header block + zeros] -> REFUSED after listening (exit -6): snc storage: WAL spare names an existing segment: /tmp/duet743/run1/cxx_3seg_spare_header_only/wal/s000/0000000000000321.wal (errno 0)
+cxx  3seg_spare_full_copy         [spare.tmp = copy of newest segment] -> REFUSED (exit -6): snc storage: WAL spare names an existing segment: /tmp/duet743/run1/cxx_3seg_spare_full_copy/wal/s000/0000000000000321.wal (errno 0)
+cxx  3seg_delete_two_newest       [3 segs] -> STARTED with 400 of 1200 objects
+== cxx base with 1 run(s): files ['ckpt', 'history', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal']; stream ['0000000000000001.wal', 'spare.tmp']
+cxx  1seg_intact                  [1 segs] -> STARTED with 400 of 400 objects
+cxx  1seg_delete_newest           [1 segs, deleted 0000000000000001.wal] -> STARTED with 0 of 400 objects
+cxx  1seg_trunc0_newest           [1 segs, newest cut to 0] -> STARTED with 0 of 400 objects
+cxx  1seg_trunc4096_newest        [1 segs, newest cut to 4096] -> STARTED with 0 of 400 objects
+cxx  1seg_rename_bak              [1 segs] -> REFUSED after listening (exit -6): snc storage: unknown entry in WAL stream directory /tmp/duet743/run1/cxx_1seg_rename_bak/wal/s000: 0000000000000001.wal.bak (errno 0)
+cxx  1seg_move_top                [1 segs] -> STARTED with 0 of 400 objects
+cxx  1seg_spare_header_only       [spare.tmp = newest's header block + zeros] -> REFUSED (exit -6): snc storage: WAL spare names an existing segment: /tmp/duet743/run1/cxx_1seg_spare_header_only/wal/s000/0000000000000001.wal (errno 0)
+cxx  1seg_spare_full_copy         [spare.tmp = copy of newest segment] -> REFUSED (exit -6): snc storage: WAL spare names an existing segment: /tmp/duet743/run1/cxx_1seg_spare_full_copy/wal/s000/0000000000000001.wal (errno 0)

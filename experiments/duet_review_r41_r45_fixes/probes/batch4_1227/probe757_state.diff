@@ -1,0 +1,33 @@
+diff --git a/tests/test_persistence.cpp b/tests/test_persistence.cpp
+index e3302ae8..40d40195 100644
+--- a/tests/test_persistence.cpp
++++ b/tests/test_persistence.cpp
+@@ -4,6 +4,7 @@
+ #include <stdlib.h>
+ #include <unistd.h>
+ 
++#include <filesystem>
+ #include <map>
+ #include <mutex>
+ #include <set>
+@@ -301,6 +302,9 @@ int main() {
+       CHECK(!eng.recovery().remapped);
+       eng.stop();
+     }
++    auto snap = [] { std::string o; for (auto& e : std::filesystem::recursive_directory_iterator(g_dir)) { if (!e.is_regular_file()) continue; std::FILE* f = std::fopen(e.path().c_str(), "rb"); std::string b; char buf[65536]; size_t k; while ((k = std::fread(buf, 1, sizeof buf, f)) > 0) b.append(buf, k); std::fclose(f); o += e.path().string() + ":" + std::to_string(std::hash<std::string>{}(b)) + "\n"; } return o; };
++    { auto sb = read_superblock(g_dir); auto mm = sb ? read_manifest(g_dir, sb->active_ckpt) : std::nullopt; std::printf("PROBE after same-count start: active_ckpt=%llu (edited seq=%llu) epoch=%u\n", (unsigned long long)(sb ? sb->active_ckpt : 0), (unsigned long long)seq, mm ? mm->slots.epoch : 0u); }
++    const std::string before = snap();
+     std::string why;
+     try {
+       Engine eng(config(3, false));
+@@ -309,7 +313,10 @@ int main() {
+       why = e.what();
+     }
+     CHECK(why.find("changed too often") != std::string::npos);
++    std::printf("PROBE refused start left the directory byte-identical: %d\n", int(before == snap()));
++    if (before != snap()) std::printf("BEFORE\n%sAFTER\n%s", before.c_str(), snap().c_str());
+     write_manifest(g_dir, *was);
++    { auto sb = read_superblock(g_dir); auto mm = sb ? read_manifest(g_dir, sb->active_ckpt) : std::nullopt; std::printf("PROBE after restore: active_ckpt=%llu epoch=%u\n", (unsigned long long)(sb ? sb->active_ckpt : 0), mm ? mm->slots.epoch : 0u); }
+   }
+ 
+   // E. A torn tail: garbage after the last record of the newest segment (a

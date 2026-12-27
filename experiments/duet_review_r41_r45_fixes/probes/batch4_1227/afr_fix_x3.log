@@ -1,0 +1,26 @@
+== client
+cut off, no lease, waiters=91 emits_in_flight=1204 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=45770 other=0 failovers=1 timeouts=0 resends=3
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+== client
+cut off, no lease, waiters=121 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=120 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+== client
+cut off, no lease, waiters=121 emits_in_flight=1234 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=45841 other=0 failovers=1 timeouts=0 resends=3
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+== create
+cut off, no lease, waiters=180 emits_in_flight=1234 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_STALE
+== backlog
+cut off, no lease, waiters=90 emits_in_flight=1174 emits_held=0
+  a read (normal path): E_STALE
+  net::Client's is-this-the-primary probe: E_STALE
+  resend of a durable deposit: E_STALE
+  a new deposit, never applied anywhere: E_STALE
+node 1 promoted. deposit seq 2 sent there: no answer ; balance there went up by 1
+the same request resent to node 0: E_STALE

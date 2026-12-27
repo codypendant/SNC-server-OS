@@ -1,0 +1,6 @@
+F6: child not killed (signal 0), stderr:
+snc: superblock placement PASS: slot 0 at 66249031680 and 66320334848, slot 1 at 66253234176 and 66324537344
+
+(child exited 4)
+
+/tmp/duet757/w759/tests/test_intake.cpp:1221: CHECK failed: (sig) == (9)

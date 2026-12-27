@@ -1,0 +1,8 @@
+== cxx base with 3 run(s): files ['ckpt', 'history', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal']; stream ['0000000000000001.wal', '0000000000000191.wal', '0000000000000321.wal', 'spare.tmp']
+cxx  3seg_intact                  [3 segs] -> STARTED with 1200 of 1200 objects
+cxx  3seg_spare_next_hdr_zero     [spare.tmp: valid header for next LSN 1201, then 0 bytes of 0xAB] -> STARTED with 1200 of 1200 objects
+cxx  3seg_spare_next_hdr_data     [spare.tmp: valid header for next LSN 1201, then 4096 bytes of 0xAB] -> STARTED with 1200 of 1200 objects
+== cxx base with 1 run(s): files ['ckpt', 'history', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal']; stream ['0000000000000001.wal', 'spare.tmp']
+cxx  1seg_intact                  [1 segs] -> STARTED with 400 of 400 objects
+cxx  1seg_spare_next_hdr_zero     [spare.tmp: valid header for next LSN 401, then 0 bytes of 0xAB] -> STARTED with 400 of 400 objects
+cxx  1seg_spare_next_hdr_data     [spare.tmp: valid header for next LSN 401, then 4096 bytes of 0xAB] -> STARTED with 400 of 400 objects

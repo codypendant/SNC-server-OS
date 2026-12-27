@@ -1,0 +1,2 @@
+t7d: restarted alone with 2 -> 1 shards: a lagging or cleared standby is refused and no resend gets OK (0 on new shards) until one is seeded; each applied once, and all there after a failover
+test_two_copy: OK
