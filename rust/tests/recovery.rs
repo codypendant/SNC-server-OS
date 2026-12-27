@@ -7,9 +7,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use common::{Rng, seed};
+use common::{Rng, crc32c, seed};
 use snc_core::account::*;
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, snapshot};
 use snc_core::wal::{self, BLOCK, MAX_FLUSH, Record};
 use snc_core::{ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, replay};
 
@@ -171,17 +171,6 @@ fn damage_inside_the_last_flush_window_reads_as_a_torn_tail() {
     assert!(end.next_lsn < full);
 }
 
-fn crc32c(b: &[u8]) -> u32 {
-    let mut c = !0u32;
-    for &x in b {
-        c ^= x as u32;
-        for _ in 0..8 {
-            c = if c & 1 != 0 { (c >> 1) ^ 0x82f6_3b78 } else { c >> 1 };
-        }
-    }
-    !c
-}
-
 /// Sets bytes of the segment header and reseals its CRC.
 fn reseal_header(img: &mut [u8], at: usize, v: &[u8]) {
     img[at..at + v.len()].copy_from_slice(v);
@@ -327,4 +316,138 @@ fn an_opening_frame_the_walk_stepped_over_still_refuses() {
     torn[newest + 72 + 9] ^= 1;
     fs::write(last_segment(d.path()), &torn).unwrap();
     assert!(recover(d.path()).is_ok());
+}
+
+#[test]
+fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
+    let d = TestDir::new("names");
+    init(d.path()).unwrap();
+    let mut s = Shard::open(d.path()).unwrap();
+    let _ = s.create(TYPE_ID, &create_args(5, 1, b"a@b", b"n"));
+    s.commit();
+    drop(s);
+    let seg = last_segment(d.path());
+    let stream = wal::stream_dir(d.path());
+    for name in [
+        "junk.wal",
+        "+000000000000001.wal",
+        "000000000000000A.wal",
+        "1.wal",
+        "0000000000000001",
+        "0000000000000001.wal.bak",
+        "spare.tmp",
+    ] {
+        let to = stream.join(name);
+        fs::rename(&seg, &to).unwrap();
+        assert!(refuses(d.path()), "{name}");
+        assert!(Shard::open(d.path()).is_err(), "{name}");
+        fs::rename(&to, &seg).unwrap();
+    }
+    // Its name lost and its header too: the records behind it are still there.
+    let whole = fs::read(&seg).unwrap();
+    let mut headless = whole.clone();
+    headless[..BLOCK].fill(0);
+    fs::remove_file(&seg).unwrap();
+    fs::write(stream.join("spare.tmp"), headless).unwrap();
+    assert!(refuses(d.path()));
+    assert!(Shard::open(d.path()).is_err());
+    fs::remove_file(stream.join("spare.tmp")).unwrap();
+    fs::create_dir(stream.join("spare.tmp")).unwrap();
+    assert!(refuses(d.path()));
+    fs::remove_dir(stream.join("spare.tmp")).unwrap();
+    let mut late = vec![0u8; 3 << 20];
+    *late.last_mut().unwrap() = 1;
+    fs::write(stream.join("spare.tmp"), late).unwrap();
+    assert!(refuses(d.path()));
+    fs::write(&seg, whole).unwrap();
+    fs::write(stream.join("spare.tmp"), vec![0u8; 2 * BLOCK]).unwrap(); // a C++ spare not taken yet
+    assert_eq!(recover(d.path()).unwrap().0.len(), 1);
+    let mut taken = fs::read(&seg).unwrap()[..BLOCK].to_vec(); // its header can show that a segment is missing
+    taken.resize(2 * BLOCK, 0);
+    fs::write(stream.join("spare.tmp"), taken).unwrap();
+    assert!(refuses(d.path()));
+    fs::remove_file(stream.join("spare.tmp")).unwrap();
+    for name in ["s001", "s-01", "x"] {
+        let other = d.path().join("wal").join(name);
+        fs::create_dir(&other).unwrap();
+        assert!(matches!(recover(d.path()), Err(OpenError::Unsupported(_))), "{name}");
+        fs::remove_dir(&other).unwrap();
+    }
+    assert_eq!(Shard::open(d.path()).unwrap().objects().count(), 1);
+}
+
+/// As C++ does (test_io_fence.cpp): a link would lead to a log another engine may hold the lock of.
+#[test]
+fn a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused() {
+    let d = TestDir::new("links");
+    init(d.path()).unwrap();
+    let mut s = Shard::open(d.path()).unwrap();
+    let _ = s.create(TYPE_ID, &create_args(5, 1, b"a@b", b"n"));
+    s.commit();
+    drop(s);
+    let (seg, away) = (last_segment(d.path()), TestDir::new("links-away"));
+    let stream = wal::stream_dir(d.path());
+    for p in [&seg, &stream, &d.path().join("wal")] {
+        fs::rename(p, away.path()).unwrap();
+        std::os::unix::fs::symlink(away.path(), p).unwrap();
+        let before = snapshot(d.path());
+        assert!(refuses(d.path()), "{}", p.display());
+        assert!(Shard::open(d.path()).is_err(), "{}", p.display());
+        assert!(before == snapshot(d.path()), "{}", p.display());
+        fs::remove_file(p).unwrap();
+        fs::rename(away.path(), p).unwrap();
+    }
+    let fifo = stream.join("00000000000000ff.wal");
+    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    assert!(refuses(d.path()));
+    fs::remove_file(fifo).unwrap();
+    assert_eq!(recover(d.path()).unwrap().0.len(), 1);
+}
+
+#[test]
+fn an_unfinished_init_never_reaches_through_a_link() {
+    let (d, away) = (TestDir::new("init-link"), TestDir::new("init-away"));
+    fs::create_dir(d.path()).unwrap();
+    fs::create_dir_all(away.path().join("s000")).unwrap();
+    std::os::unix::fs::symlink(away.path(), d.path().join("wal")).unwrap();
+    assert!(matches!(init(d.path()), Err(OpenError::AlreadyInitialized)));
+    assert!(away.path().join("s000").is_dir());
+}
+
+/// C++ sets a flag on every record of an atomic group but the last.
+#[test]
+fn a_whole_record_this_build_cannot_read_is_refused_not_dropped() {
+    let d = TestDir::new("flags");
+    init(d.path()).unwrap();
+    let mut s = Shard::open(d.path()).unwrap();
+    for i in 0..2 {
+        let _ = s.create(TYPE_ID, &create_args(5, 1, format!("{i}@b").as_bytes(), b"n"));
+    }
+    s.commit();
+    drop(s);
+    let seg = last_segment(d.path());
+    let img = fs::read(&seg).unwrap();
+    let at = (BLOCK..).step_by(8).find(|&at| wal::decode(&img[at..]).is_some()).unwrap();
+    let len = wal::decode(&img[at..]).unwrap().1;
+    let set = |b: &mut [u8], at: usize, field: usize, v: u8| {
+        b[at + field] = v;
+        let crc = crc32c(&b[at + 4..at + len]);
+        b[at..at + 4].copy_from_slice(&crc.to_le_bytes());
+    };
+    let mut cut = img.clone(); // a group without its last record: the log ends before it
+    set(&mut cut, at, 18, 1);
+    set(&mut cut, at + len, 18, 1);
+    fs::write(&seg, cut).unwrap();
+    assert_eq!(recover(d.path()).unwrap().1.next_lsn, 3);
+    for (field, v, both) in [(18, 1u8, false), (18, 3, false), (18, 3, true), (16, 9, false)] {
+        let mut b = img.clone();
+        set(&mut b, at, field, v);
+        if both {
+            set(&mut b, at + len, field, v);
+        }
+        fs::write(&seg, b).unwrap();
+        let before = snapshot(d.path());
+        assert!(matches!(Shard::open(d.path()), Err(OpenError::Unsupported(_))), "byte {field}");
+        assert!(before == snapshot(d.path()));
+    }
 }
