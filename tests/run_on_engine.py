@@ -3,7 +3,8 @@
 
 ENGINE is "cxx" (BUILD's own snc_server) or the path of snc_rs_server. The tests are not changed: they get a build
 directory whose snc_server is that binary and whose other programs are BUILD's. rust_tests.txt says what each test
-waits for on Rust; every test that names snc_server, or imports a module that does, needs a row there.
+waits for on Rust; every test that names snc_server, or imports a module that does, needs a row there: a missing one
+is named, and fails --all.
 
 Prints one line per row: pass, fail, "not yet: needs ...", or "starts no server". A row that should pass and does not
 is a failure. With --all the waiting rows run too: one that passes, or whose server refused for a capability the row
@@ -23,6 +24,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REFUSAL = re.compile(r"^snc_rs_server: .* is not built yet: needs (.*)$", re.M)
 TIMEOUT = {"cxx": 2400, "pass": 600, "waiting": 180}
+NO_ROW = "no row in rust_tests.txt"
 
 
 def rows():
@@ -40,8 +42,8 @@ def rows():
     while more := {m for m in text.keys() - named if named & imports[m]}:
         named |= more
     named = {f"{m}.py" for m in named if m.startswith("test_")}
-    assert listed == named, f"rust_tests.txt lacks {sorted(named - listed)}, has no use for {sorted(listed - named)}"
-    return out
+    assert listed <= named, f"rust_tests.txt has no use for {sorted(listed - named)}"
+    return out + [([f], NO_ROW) for f in sorted(named - listed)]
 
 
 def build_dir(work, build, engine, keep_stderr):
@@ -83,6 +85,8 @@ def verdict(cmd, state, build, engine, run_all):
     if engine == "cxx":
         ok, out = run(cmd, build, TIMEOUT["cxx"])
         return ("pass" if ok else "fail"), out
+    if state == NO_ROW:
+        return (f"fail: {state}" if run_all else state), ""
     waiting = state.startswith("needs ")
     if state == "starts no server" or waiting and not run_all:
         return (f"not yet: {state.partition('; seen ')[0]}" if waiting else state), ""

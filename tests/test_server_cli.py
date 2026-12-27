@@ -152,6 +152,7 @@ def main():
         node.stop(signal.SIGINT)
         node = Node(args + ["--space-uuid", uuid])
         assert node.uuid == uuid and fc.balance(port, acct) == (fc.OK, 1000000)
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port after the restart")
         node.p.send_signal(signal.SIGUSR1)  # a standby's promotion, nothing to a primary
         time.sleep(0.2)
         assert fc.ask(admin, "HEALTH").startswith("role=n ")

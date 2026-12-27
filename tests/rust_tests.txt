@@ -38,6 +38,7 @@ test_async_failover.py : needs replication, witnesses, failover, several shards
 test_two_copy.py : needs replication, witnesses, failover, in-memory mode, several shards, pinned loop, debug hooks
 test_primary_lease.py : needs replication, witnesses, failover, several shards, pinned loop, debug hooks
 test_proven.py : needs replication, witnesses, failover, several shards, pinned loop, debug hooks
+test_standby_term_pair.py : needs replication, witnesses, failover, several shards, pinned loop, checkpoints, debug hooks
 test_promote_guard.py : needs replication, witnesses, failover, several shards, pinned loop, debug hooks
 test_restart_yield.py : needs replication, witnesses, failover, several shards, pinned loop, debug hooks
 test_ready_order.py : needs replication, witnesses, failover, several shards, pinned loop, sessions, debug hooks
