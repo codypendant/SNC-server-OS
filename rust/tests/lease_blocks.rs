@@ -131,17 +131,19 @@ fn a_missing_io_fence_is_written_only_once_the_start_is_let_in() {
 }
 
 #[test]
-fn an_io_fence_or_role_that_is_not_a_plain_file_is_refused() {
+fn an_io_fence_through_a_link_is_refused_and_a_role_is_read() {
     let d = space("node-links", &leases());
     for n in ["io_fence", "role"] {
         let (p, away) = (d.path().join(n), d.path().join("away"));
         fs::rename(&p, &away).unwrap();
         std::os::unix::fs::symlink(&away, &p).unwrap();
-        refused(&d, &leases(), "not a regular file");
+        match n {
+            "role" => drop(Shard::open(d.path(), &leases()).unwrap()), // as C++ does
+            _ => refused(&d, &leases(), "not a regular file"),
+        }
         fs::remove_file(&p).unwrap();
         fs::rename(&away, &p).unwrap();
     }
-    Shard::open(d.path(), &leases()).unwrap();
 }
 
 /// The loser must not remove or write what the winner is making.

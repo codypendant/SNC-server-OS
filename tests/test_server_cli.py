@@ -240,6 +240,13 @@ def c9(work, args, port):
         os.mkdir(at(name))
 
     refusal, fatal = "snc_server: not started: ", "snc storage: "
+
+    def stops(want, *flags):
+        got = subprocess.run([se.SERVER, *args, "--data-dir", d, *flags], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.PIPE, text=True, timeout=30)
+        assert got.returncode == (1 if want.startswith(refusal) else -signal.SIGABRT), (want, got)
+        assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+
     for damage, want in [
             (lambda: os.unlink(at("superblock.a")), f"{refusal}superblock file {d}/superblock.a is missing or has the "
                                                     "wrong size"),
@@ -250,10 +257,16 @@ def c9(work, args, port):
                                "C13)"),
             (lambda: os.unlink(at("io_fence")), f"{refusal}this data directory was last written by a binary without "
                                                 "I/O fencing (AFR-R-49)"),
+            (lambda: (zero_superblocks(), os.unlink(at("io_fence"))), f"{refusal}this data directory was last written "
+                                                                      "by a binary without I/O fencing (AFR-R-49)"),
             (lambda: overwrite(at("io_fence"), 3, b"\xff"), f"{fatal}damaged {d}/io_fence"),
+            (lambda: as_dir("io_fence"), f"{fatal}damaged {d}/io_fence"),
             (lambda: overwrite(at("role"), 0, b"standby\n"), f"{refusal}this data directory may hold a standby's "
                                                              "records"),
             (lambda: os.unlink(at("role")), f"{refusal}this data directory may hold a standby's records"),
+            (lambda: as_dir("role"), f"{refusal}this data directory may hold a standby's records"),
+            (lambda: os.mkdir(at("wal/s001")), f"{fatal}WAL stream without a shard under an unchanged slot map"),
+            (lambda: os.mkdir(at("wal/s256")), f"{fatal}unknown entry in WAL directory: s256"),
             (lambda: os.mkdir(at("wal/x")), f"{fatal}unknown entry in WAL directory: x"),
             (lambda: open(at("wal/x"), "w").close(), f"{fatal}not a directory: {d}/wal/x"),
             (lambda: os.rename(at(first), at("wal/s000/x")), f"{fatal}unknown entry in WAL stream directory "
@@ -270,12 +283,14 @@ def c9(work, args, port):
         damage()
         others = lambda: [f for f in se.listing(d) if not f[0].startswith("superblock.")]  # noqa: E731
         before = others()
-        got = subprocess.run([se.SERVER, *args, "--data-dir", d], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                             text=True, timeout=30)
-        assert got.returncode == (1 if want.startswith(refusal) else -signal.SIGABRT), (want, got)
-        assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+        stops(want)
         assert others() == before, want
         shutil.rmtree(d)
+    shutil.copytree(base, d)
+    link("role")
+    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    os.unlink(at("elsewhere"))
+    shutil.rmtree(d)
     shutil.copytree(base, d)
     os.unlink(at("io_fence"))
     log = f"{work}/adopt.log"
@@ -284,6 +299,8 @@ def c9(work, args, port):
     assert f"snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of {d}\n" in (
         open(log).read())
     Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    overwrite(at("io_fence"), 3, b"\xff")  # the flag adopts a missing record, not a damaged one
+    stops(f"{fatal}damaged {d}/io_fence", "--io-fence-adopt")
     shutil.rmtree(d)
     os.makedirs(f"{d}/lost+found")  # the root of a new file system
     Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
