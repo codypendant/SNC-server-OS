@@ -1,0 +1,84 @@
+diff --git a/include/snc/net.h b/include/snc/net.h
+index 0165783..03d55da 100644
+--- a/include/snc/net.h
++++ b/include/snc/net.h
+@@ -62,6 +62,8 @@ class ConnSet {
+   // Keeps `c` valid across an asynchronous completion.
+   static void hold(Conn* c);
+   static void release(Conn* c);
++  static u64 number(const Conn* c);  // in the order this set took them
++  void close(Conn* c) { close_conn(c); }
+ 
+   struct Stats {
+     u64 accepted = 0;
+diff --git a/src/net/conn_set.cpp b/src/net/conn_set.cpp
+index ce25599..dd58977 100644
+--- a/src/net/conn_set.cpp
++++ b/src/net/conn_set.cpp
+@@ -32,6 +32,7 @@ constexpr int kMaxEvents = 64;
+ 
+ struct ConnSet::Conn {
+   int fd = -1;
++  u64 number = 0;
+   u32 refs = 1;  // the open connection holds one
+   u32 events = 0;
+   bool closed = false;
+@@ -85,6 +86,7 @@ ConnSet::~ConnSet() {
+ }
+ 
+ void ConnSet::hold(Conn* c) { ++c->refs; }
++u64 ConnSet::number(const Conn* c) { return c->number; }
+ 
+ void ConnSet::release(Conn* c) {
+   if (--c->refs == 0) delete c;
+@@ -114,7 +116,7 @@ void ConnSet::add_conn(int fd) {
+   ev.data.ptr = c;
+   if (::epoll_ctl(epfd_, EPOLL_CTL_ADD, fd, &ev) != 0) die("epoll_ctl");
+   conns_.push_back(c);
+-  ++stats_.accepted;
++  c->number = ++stats_.accepted;
+ }
+ 
+ void ConnSet::close_conn(Conn* c) {
+diff --git a/src/net/server.cpp b/src/net/server.cpp
+index e8bfabc..aa8ba5a 100644
+--- a/src/net/server.cpp
++++ b/src/net/server.cpp
+@@ -5,12 +5,19 @@
+ #include <atomic>
+ #include <cstring>
+ #include <memory>
++#include <unordered_map>
+ 
+ #include "snc/net.h"
+ #include "snc/snc.h"
+ 
+ namespace snc::net {
+ 
++namespace {
++struct IdHash {
++  std::size_t operator()(const ObjectID& i) const { return snc_hash64(i); }
++};
++}  // namespace
++
+ struct NetServer::PerShard {
+   explicit PerShard(const std::string& host, u16 port)
+       : cs(host, port, &PerShard::on_request, this) {
+@@ -43,6 +50,7 @@ struct NetServer::PerShard {
+   u64 requests = 0, forwarded = 0;
+   std::vector<std::unique_ptr<Req>> all_reqs;
+   std::vector<Req*> free_reqs;
++  std::unordered_map<ObjectID, u64, IdHash> newest;  // session -> its newest connection
+ };
+ 
+ namespace {
+@@ -140,6 +148,9 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
+       ps->cs.respond(c, resp_header(h.req_id, Status::E_BAD_ARGS, kNullId, 0), {});
+       return;
+     }
++    u64& newest = ps->newest[sp.session];
++    if (ConnSet::number(c) < newest) return ps->cs.close(c);  // the client gave this connection up
++    newest = ConnSet::number(c);
+     opts.session = sp.session;
+     opts.seq = sp.seq;
+     args = ByteView(args.data + sizeof(sp), args.len - static_cast<u32>(sizeof(sp)));
