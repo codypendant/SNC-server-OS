@@ -449,11 +449,16 @@ fn readiness_is_decided_alike() {
             }
             verb => format!("{verb} {s} {t}{at}{after}"),
         };
+        let mut took = Vec::new();
         let [c, r] = both.each_ref().map(|w| {
             let text = |line: &str| String::from_utf8(w.ask(line.as_bytes()).unwrap()).unwrap();
-            [text(&line), text("READ ha/0"), text("READ ha/3")]
+            let asked = Instant::now();
+            let reply = text(&line);
+            took.push(asked.elapsed());
+            [reply, text("READ ha/0"), text("READ ha/3")]
         });
-        assert_eq!(c, r, "seed {:#x} step {step}: {line}", seed());
+        // After a save slower than a round's 300 ms, a proposer adopts its own value and takes one more version.
+        assert_eq!(c, r, "seed {:#x} step {step}: {line}, answered in {took:?}", seed());
         versions = [1, 2].map(|i: usize| c[i].split(' ').nth(1).unwrap().parse().unwrap());
         let kind = c[0].split(|ch: char| ch.is_ascii_digit() || ch == '=').next().unwrap().trim();
         *seen.entry(kind.to_string()).or_default() += 1;
