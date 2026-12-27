@@ -27,8 +27,8 @@ placement check; the stop signals; epoll and CPU pinning), denied elsewhere. cod
 - **Recovered bytes are synced at open** before they count as acknowledged state: after a process crash they may sit
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
-- **Nothing in the WAL is skipped.** An unknown name there, a link or anything else that is not a plain file or directory,
-  a second stream, a spare with any data in it, or a whole record of a type or with flags this build does not read
+- **Nothing in the WAL is skipped.** An unknown name there, a link or anything else that is not a plain file or directory, a
+  second stream, a spare with data past its header block, or a whole record of a type or with flags this build does not read
   refuses recovery. An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does
   not honour (a checkpoint, a standby role, an operator hold, later superblock fields) is not served and not written to.
   Within a segment's header block only the 48-byte header is checked, as in C++.
@@ -108,6 +108,32 @@ Where it still differs from `snc_server` started the same way: `HEALTH` ends at 
 checkpoint fields C++ adds; `STATUS` has no `writes_waiting`;
 `RESOURCES`, `GAUGES` and `AUDIT` answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does.
 
+## Witness
+
+`snc_rs_witness` (`src/bin/snc_rs_witness.rs`, `src/witness/`) takes `snc_witness`'s command line and keeps its port,
+messages, state file and exit statuses, so either binary can be any member of a group and can take over the other's
+state file. Built: ballots and acceptor state (`docs/PAXOS_BALLOTS.md`), first-start and peer-list refusals, the
+placement map, the `--debug 1` hooks those need. Not built, and refused by name: lease blocks (`LEASES`), watched pairs
+(`--primary`, `--standby`, `--group` and their timing flags), TLS (`--tls-dir`), so it is loopback only. `SNC_TRACE`
+lines are not written. The C++ witness's limits stay: a state file restored from an older copy is unsafe and not
+detected (AFR-R-19), and a linear read costs a write round (AFR-R-31).
+
+Differences from the C++ witness, none in a message between correct processes:
+
+- A host name in `--peers` works. C++ accepts it at start and then never reaches that peer, because `ha::ask` dials
+  only address literals (FACT-RUN: alone with `--peers localhost:P` it answers every request `NO no quorum`).
+- Numbers in a request are plain decimal. C++ also reads `5x` as 5 and `-1` as 2^64 - 1.
+- A value learned from a `PREPARE` answered `NO behind` is saved; C++ keeps it in memory until its next save.
+- A state file that disappears between the start-up check and the read stops the start; C++ would run on empty state.
+
+Tests: `tests/witness.rs` (`SNC_CXX_WITNESS=.../snc_witness cargo test --release --test witness -- --ignored`) gives a C++
+and a Rust acceptor one random schedule with restarts and compares every reply and the state files; puts C++ and Rust
+proposers among acceptors in the same random states and compares what they decide; and changes the placement through
+mixed groups while witnesses are killed and announcements lost, checking for one value per version and no stale read.
+`tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the existing process tests;
+`.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7 stop the witness at each
+step of a save.
+
 ## Tests
 
 ```sh
@@ -177,7 +203,10 @@ lost nothing acknowledged.
 
 - U-1. Damage to the newest flush reads as a torn tail and drops the acknowledged records in it (pinned by
   `damage_inside_the_last_flush_window_reads_as_a_torn_tail`), as in C++. An older lost flush is refused by its frames.
-  The rest needs a second copy or a durable watermark (AFR-D-02 residual).
+  Neither engine notices that the newest segments are gone: deleted, moved out of `wal/`, or cut to their header block
+  or less. It starts with what the older ones hold, or empty if there were none, and gives the lost LSNs out again.
+  Run on both real servers: with the newest of 3 segments gone, both start with 40 of 60 acknowledged objects. A renamed
+  one is refused. The rest needs a second copy or a durable watermark (AFR-D-02 residual).
 - U-2. Closed on a VM loop device only (above). Still open: a real device's write cache and power-loss protection.
 - U-3. Exploratory measurements only (`bench/results/rust-slice2-20261210/`, not counted, not a language property):
   disk-bound rows are within noise; where the sync is not the limit the C++ engine did 3-19% more ops/s (its WAL
@@ -194,6 +223,7 @@ lost nothing acknowledged.
   (seen with ENOSPC: 103 unacknowledged deposits recovered, and 1 after a failed sync). They were never acknowledged,
   so this is within C7, but a client cannot tell them from lost ones.
 - U-8 (fixed, PR 654). A crash in the middle of `init` leaves init to run again (`tests/init_crash.rs`).
+  Builds before PR 743 made a `lock` file first; a directory with only that is now refused. Delete it.
 - U-9 (fixed). `snc_rs_server`'s accept loop retried at once on a persistent accept error (EMFILE), spinning a core.
 - U-7 (fixed in Rust). Refusals and request errors were answered at once from state that may not be durable yet.
   Example: balance 100 durable, `withdraw 100` logged but not durable, `withdraw 50` refused for insufficient

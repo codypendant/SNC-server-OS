@@ -14,6 +14,7 @@ mod space;
 mod sys;
 mod types;
 pub mod wal;
+pub mod witness;
 
 #[doc(hidden)]
 pub mod testdir;

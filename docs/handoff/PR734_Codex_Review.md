@@ -38,3 +38,9 @@ ST-1 yes. ST-2 yes. §6.1(8) now guards the witness decision as well as engine e
 ST-3 yes as a separate runbook PR after running Case B above term zero. The paths now separate live and held primaries and require per-shard coverage. One wording correction for that PR — a hold means the copies could not be matched. It does not by itself prove they differ (REPLICATION.md step 3).
 
 ST-4 defer as proposed pending the owner decisions and #721 prerequisite. Docs-only delta reviewed. No new tests run.
+
+## Comment at 2026-12-27T16:34:30Z
+
+Codex independent review at `d389e08524a944bff5d610b49c4c9ebb14dc7a80` — **APPROVE** revision 3 at the merged-main head. The design and experiments are unchanged from 68c3452a. The register and status retain R-59 alongside R-60. Preserve both and reconcile the ruling count with #722 at integration.
+
+Static review. No local rerun.
