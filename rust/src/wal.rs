@@ -352,19 +352,22 @@ impl Batch {
         Batch { raw, start, len: 0, first: 0, last: 0 }
     }
 
-    fn reserve(&mut self, more: usize) {
+    /// Returns by how much it grew.
+    fn reserve(&mut self, more: usize) -> usize {
         let size = self.raw.len() - BLOCK;
         let need = 2 * FRAME + self.len + more;
         if need <= size {
-            return;
+            return 0;
         }
         if need > BUFFER_MAX {
             fatal("WAL buffer", io::Error::new(ErrorKind::OutOfMemory, "more than 1 GiB waits for the disk"));
         }
-        let mut b = Batch::new(need.next_power_of_two());
+        let grown = need.next_power_of_two();
+        let mut b = Batch::new(grown);
         let used = FRAME + self.len;
         b.raw[b.start..][..used].copy_from_slice(&self.raw[self.start..][..used]);
         *self = Batch { len: self.len, first: self.first, last: self.last, ..b };
+        grown - size
     }
 }
 
@@ -413,6 +416,17 @@ impl Segments {
 /// Called on the sync thread after every flush.
 pub type Notify = Box<dyn Fn() + Send>;
 
+#[derive(Clone, Copy, Default)]
+pub struct Stats {
+    pub active_bytes_peak: usize,
+    /// Of both buffers.
+    pub capacity: usize,
+    pub flushes: u64,
+    /// From handing a flush over to taking it in, as in C++: the mean moves an eighth of the way each time.
+    pub flush_ewma_us: f64,
+    pub flush_max_us: u64,
+}
+
 /// One stream's appender. Records are buffered; a flush hands them to the sync thread, one flush at a time, so
 /// durability is a prefix (C2) and a crash tears at most one flush (C4).
 pub struct Writer {
@@ -425,6 +439,9 @@ pub struct Writer {
     spare: Option<Batch>,
     next_lsn: u64,
     durable_lsn: u64,
+    /// The start of the flush in flight.
+    flushing: Option<Instant>,
+    stats: Stats,
     /// None only while dropping.
     to_sync: Option<Sender<Batch>>,
     synced: Receiver<Batch>,
@@ -471,6 +488,8 @@ impl Writer {
             active: Batch::new(BUFFER),
             since: Instant::now(),
             spare: Some(Batch::new(BUFFER)),
+            flushing: None,
+            stats: Stats { capacity: 2 * BUFFER, ..Stats::default() },
             next_lsn,
             durable_lsn: next_lsn - 1,
             to_sync: Some(to_sync),
@@ -481,6 +500,18 @@ impl Writer {
 
     pub fn durable_lsn(&self) -> u64 {
         self.durable_lsn
+    }
+
+    pub fn next_lsn(&self) -> u64 {
+        self.next_lsn
+    }
+
+    pub fn flushing(&self) -> Option<Instant> {
+        self.flushing
+    }
+
+    pub fn stats(&self) -> Stats {
+        self.stats
     }
 
     pub fn uuid(&self) -> [u8; 16] {
@@ -506,7 +537,7 @@ impl Writer {
         schema_ver: u16,
         payload: &[u8],
     ) -> u64 {
-        self.active.reserve(record_size(payload.len()));
+        self.stats.capacity += self.active.reserve(record_size(payload.len()));
         let lsn = self.next_lsn;
         let b = &mut self.active;
         if b.len == 0 {
@@ -516,6 +547,7 @@ impl Writer {
         let r = Record { lsn, rec_type, type_id, id, version, schema_ver, payload };
         b.len += encode(&r, &mut b.raw[b.start + FRAME + b.len..]);
         b.last = lsn;
+        self.stats.active_bytes_peak = self.stats.active_bytes_peak.max(b.len);
         self.next_lsn += 1;
         lsn
     }
@@ -523,11 +555,17 @@ impl Writer {
     /// Hands the buffered records to the sync thread. No flush may be in flight.
     fn start(&mut self) {
         let b = std::mem::replace(&mut self.active, self.spare.take().expect("one flush at a time"));
+        self.flushing = Some(Instant::now());
         self.to_sync.as_ref().unwrap().send(b).expect("the WAL sync thread");
     }
 
     fn finished(&mut self, mut b: Batch) {
         self.durable_lsn = b.last;
+        let us = self.flushing.take().map_or(0, |t| t.elapsed().as_micros() as u64);
+        let s = &mut self.stats;
+        s.flush_ewma_us += (us as f64 - s.flush_ewma_us) / if s.flushes == 0 { 1.0 } else { 8.0 };
+        s.flush_max_us = s.flush_max_us.max(us);
+        s.flushes += 1;
         b.len = 0;
         self.spare = Some(b);
     }

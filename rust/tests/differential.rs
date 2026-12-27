@@ -94,7 +94,12 @@ impl Drop for Authority {
 
 impl Client {
     fn start(bin: &Path, dir: &Path, auth: &Authority, shards: u16) -> Client {
-        let port = free_ports(shards);
+        Self::start_with(bin, dir, auth, shards, &[])
+    }
+
+    /// The admin port follows the shards'.
+    fn start_with(bin: &Path, dir: &Path, auth: &Authority, shards: u16, flags: &[&str]) -> Client {
+        let port = free_ports(shards + 1);
         let child = Command::new(bin)
             .args([
                 "--shards",
@@ -106,6 +111,8 @@ impl Client {
             ])
             .args(["--lease-authority", &auth.id, "--data-dir"])
             .arg(dir)
+            .args(["--admin-port", &(port + shards).to_string()])
+            .args(flags)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -122,6 +129,7 @@ impl Client {
             }
         };
         let conns = (port..port + shards).map(connect).collect();
+        connect(port + shards);
         Client { child, conns, entry: 0, next_req: 1 }
     }
 
@@ -168,6 +176,26 @@ impl Client {
             id,
             result,
         }
+    }
+
+    fn admin(&self, line: &str) -> String {
+        let port = self.conns[0].peer_addr().unwrap().port() + self.conns.len() as u16;
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(format!("{line}\n").as_bytes()).unwrap();
+        let mut reply = String::new();
+        s.read_to_string(&mut reply).unwrap();
+        assert!(reply.ends_with('\n'), "{line}: {reply:?}");
+        reply.trim_end().into()
+    }
+
+    fn facts(&self, line: &str) -> Vec<(String, String)> {
+        let reply = self.admin(line);
+        let all = reply.split(' ').map(|t| t.split_once('=').unwrap_or_else(|| panic!("{line}: {t}")));
+        all.map(|(k, v)| (k.into(), v.into())).collect()
+    }
+
+    fn fact(&self, line: &str, key: &str) -> u64 {
+        self.facts(line).into_iter().find(|f| f.0 == key).unwrap().1.parse().unwrap()
     }
 
     fn kill(self) {}
@@ -600,6 +628,142 @@ fn in_memory_it_answers_as_the_cxx_engine() {
         for (bin, ids) in [(&*cxx, cids), (rust, rids)] {
             let mut e = Client::start(bin, none, &auth, shards);
             assert!(all(&mut e, &ids).iter().all(|a| a.0 == Status::NotFound));
+        }
+    }
+}
+
+/// Every reply of the admin port: the same keys in the same order, the same refusals, and the same values where both
+/// engines have what is counted.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn the_admin_port_answers_as_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let rust = Path::new(env!("CARGO_BIN_EXE_snc_rs_server"));
+    let w = TestDir::new("admin");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let own = ["uuid", "leases", "rss_kb", "hwm_kb", "heap_live", "main_ms", "adm_q_hw", "adm_half_hw", "adm_out_hw"];
+    for data in [true, false] {
+        let both = [(&*cxx, "c"), (rust, "r")].map(|(bin, name)| {
+            let (dir, out) = (w.path().join(format!("{name}{data}")), w.path().join(format!("{name}{data}-out")));
+            std::fs::create_dir(&out).unwrap();
+            let flags = ["--debug-admin", "--audit-dir", out.to_str().unwrap()];
+            let mut e = Client::start_with(bin, if data { &dir } else { Path::new("") }, &auth, 2, &flags);
+            let mut ids = Vec::new();
+            for i in 0..40 {
+                e.entry = i % 2;
+                ids.push(e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i as i64, 1, b"a@b", b"n")).id);
+            }
+            for (i, id) in ids.iter().enumerate() {
+                // At the owner: C++ does not count the small result of a forwarded answer.
+                e.entry = i % 2;
+                assert_eq!(e.call(EXEC, 0, OP_DEPOSIT, *id, 0, &amount_args(100, 1)).status, Status::Ok);
+            }
+            assert_eq!(e.call(EXEC, 0, OP_WITHDRAW, ids[3], 0, &amount_args(103, 1)).status, Status::Ok);
+            assert_eq!(e.call(DELETE, 0, 0, ids[3], 0, &[]).status, Status::Ok);
+            std::thread::sleep(Duration::from_millis(20)); // the last values are published
+            (e, out)
+        });
+        let same = |line: &str| {
+            let [c, r] = both.each_ref().map(|(e, _)| e.admin(line));
+            assert_eq!(c, r, "{line}");
+            c
+        };
+        assert_eq!(same("AUDIT"), format!("AUDIT 39 {} 0 1 0 0", 39 * 100 + 780 - 3));
+        for refused in [
+            "NOPE",
+            "health",
+            "HEALTH ",
+            "STATUS x",
+            "RESOURCES ",
+            "PROMOTE",
+            "GAUGES 2",
+            "GAUGES x",
+            "GAUGES 1x",
+            "GAUGES -1",
+            "AUDIT ../x",
+            "AUDIT .x",
+            "AUDIT a/b",
+            "AUDIT a b",
+            "DEBUG STALL 2 1",
+            "DEBUG STALL 0",
+            "DEBUG STALL 0 600001",
+            "DEBUG",
+        ] {
+            assert!(same(refused).starts_with("NO "), "{refused}");
+        }
+        same("AUDIT all");
+        let [c, r] = both.each_ref().map(|(_, out)| {
+            let text = std::fs::read_to_string(out.join("all")).unwrap();
+            let mut all: Vec<_> = text.lines().map(|l| l.split_once(' ').unwrap().1.to_string()).collect();
+            assert!(text.lines().all(|l| l.split_once(' ').unwrap().0.parse::<ObjectId>().is_ok()));
+            all.sort();
+            all
+        });
+        assert_eq!(c, r);
+
+        for line in ["HEALTH", "STATUS", "RESOURCES"] {
+            let [c, r] = both.each_ref().map(|(e, _)| e.facts(line));
+            for (c, r) in c.iter().zip(&r) {
+                assert!(
+                    c.0 == r.0 && (c.1 == r.1 || own.contains(&&*c.0) || c.0.starts_with("ckpt")),
+                    "{line}: {c:?} {r:?}"
+                );
+            }
+            assert_eq!(c.len(), r.len(), "{line}");
+        }
+        let counted = [
+            "refused_waiter",
+            "refused_wal_buffer",
+            "refused_ring",
+            "refused_pending",
+            "waiters_now",
+            "waiters_peak",
+            "waiter_bytes_now",
+            "waiter_bytes_peak",
+            "wal_present",
+            "wal_direct",
+            "wal_active_bytes_now",
+            "wal_active_bytes_peak",
+            "wal_next_lsn",
+            "wal_durable_lsn",
+            "wal_undurable",
+            "wal_flush_since_ns",
+            "pending_now",
+            "pending_peak",
+            "wal_flush_age_ms",
+            "consistent",
+        ];
+        for line in ["GAUGES", "GAUGES 1", "GAUGES  0"] {
+            let [c, r] = both.each_ref().map(|(e, _)| e.facts(line));
+            assert!(c.iter().map(|f| &f.0).eq(r.iter().map(|f| &f.0)), "{line}");
+            for (c, r) in c.iter().zip(&r) {
+                if c.0.split_once('.').is_some_and(|(_, name)| counted.contains(&name)) {
+                    assert_eq!(c, r, "{line}, data {data}");
+                }
+            }
+        }
+
+        // A stuck shard: what is published still answers, and says so. What asks the shards waits.
+        for (e, _) in &both {
+            let start = Instant::now();
+            assert_eq!(e.admin("DEBUG STALL 1 1000"), "OK");
+            std::thread::sleep(Duration::from_millis(300));
+            let (ms, shard) = (e.fact("HEALTH", "stall_ms"), e.fact("HEALTH", "stall_shard"));
+            assert!((200..600).contains(&ms) && shard == 1, "stall_ms {ms} stall_shard {shard}");
+            e.admin("GAUGES");
+            assert!(start.elapsed() < Duration::from_millis(700), "{:?}", start.elapsed());
+            // One asks the shards, 16 wait for it, and more are turned away.
+            let replies: Vec<String> = std::thread::scope(|t| {
+                let all: Vec<_> = (0..20).map(|_| t.spawn(|| e.admin("STATUS"))).collect();
+                all.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            assert_eq!(replies.iter().filter(|r| *r == "NO busy").count(), 3);
+            assert_eq!(e.fact("HEALTH", "adm_busy"), 3);
+            assert!(start.elapsed() >= Duration::from_secs(1));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(e.fact("HEALTH", "stall_ms") < 30);
         }
     }
 }

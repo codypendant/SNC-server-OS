@@ -13,8 +13,12 @@ use snc_core::{Config, OpenError, Shard, allowed_cpus, block_stop_signals, pin_t
 
 #[path = "snc_rs_server/admin.rs"]
 mod admin;
+#[path = "snc_rs_server/audit.rs"]
+mod audit;
 #[path = "snc_rs_server/flags.rs"]
 mod flags;
+#[path = "snc_rs_server/gauges.rs"]
+mod gauges;
 #[path = "snc_rs_server/worker.rs"]
 mod worker;
 
@@ -74,22 +78,25 @@ fn main() {
     if dir.is_some() {
         say(format_args!("space uuid {uuid}"));
     }
-    if flags.admin_port != 0 {
-        let at = flags.admin_port as u16;
-        let listener = TcpListener::bind((host, at)).unwrap_or_else(|e| {
-            eprintln!("cannot listen on admin port {host}:{at}: {e}");
-            exit(1)
-        });
-        admin::start(listener, uuid, shards[0].lease_block(), shards.len(), dir.is_some());
-    }
+    let leases = shards[0].lease_block();
     let cfg = worker::Config {
         mint_local: flags.mint_local,
         group_commit: flags.group_commit,
         spin: flags.spin,
         pending_budget: flags.pending_budget,
     };
+    let (team, desks) = worker::team(shards, &wakers, cfg);
+    if flags.admin_port != 0 {
+        let at = flags.admin_port as u16;
+        let listener = TcpListener::bind((host, at)).unwrap_or_else(|e| {
+            eprintln!("cannot listen on admin port {host}:{at}: {e}");
+            exit(1)
+        });
+        let durable = dir.is_some();
+        admin::start(listener, admin::Node::new(uuid, leases, desks, durable, flags.audit_dir, flags.debug_admin));
+    }
     thread::scope(|t| {
-        for ((s, w), conns) in (0..).zip(worker::team(shards, &wakers, cfg)).zip(conns) {
+        for ((s, w), conns) in (0..).zip(team).zip(conns) {
             let named = thread::Builder::new().name(format!("shard-{s}"));
             let started = named.spawn_scoped(t, move || {
                 pin(s);

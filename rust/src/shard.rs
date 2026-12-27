@@ -135,7 +135,11 @@ pub struct Stats {
     pub refused_wal_buffer: u64,
     pub refused_waiter: u64,
     pub waiters: u64,
+    pub waiters_peak: u64,
     pub waiter_bytes: u64,
+    pub waiter_bytes_peak: u64,
+    /// Bytes of the objects' payloads.
+    pub payload_bytes: u64,
 }
 
 impl Default for Config {
@@ -446,6 +450,7 @@ impl Shard {
         wal::sync_dir(&dir.join("wal"))?;
         let lock = Arc::new(lock);
         let shard = |(s, (objects, end)): (u16, Recovered)| {
+            let payload_bytes = objects.values().map(|o: &Object| o.payload.len() as u64).sum();
             Ok(Shard {
                 id: s,
                 shards,
@@ -455,7 +460,7 @@ impl Shard {
                 block,
                 wal: Some(Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?),
                 admission: cfg.admission,
-                stats: Stats::default(),
+                stats: Stats { payload_bytes, ..Stats::default() },
                 torn_tails: end.torn_tails,
                 _lock: Some(lock.clone()),
             })
@@ -578,9 +583,21 @@ impl Shard {
         self.stats
     }
 
+    /// Memory the objects take.
+    pub fn heap_live(&self) -> u64 {
+        self.stats.payload_bytes + (self.objects.len() * size_of::<(ObjectId, Object)>()) as u64
+    }
+
+    /// None in memory.
+    pub fn wal(&self) -> Option<&Writer> {
+        self.wal.as_ref()
+    }
+
     fn hold(&mut self, bytes: u64) {
         self.stats.waiters += 1;
         self.stats.waiter_bytes += bytes;
+        self.stats.waiters_peak = self.stats.waiters_peak.max(self.stats.waiters);
+        self.stats.waiter_bytes_peak = self.stats.waiter_bytes_peak.max(self.stats.waiter_bytes);
     }
 
     fn unhold(&mut self, bytes: u64) {
@@ -687,6 +704,7 @@ impl Shard {
             return Self::rejected(rej, self.reply(Status::BadArgs, ObjectId::NULL, 0, 0));
         }
         apply(&mut payload, args);
+        self.stats.payload_bytes += payload.len() as u64;
         let o = Object { type_id, schema_ver: t.schema_ver, version: 1, payload, last_lsn: 0, deleted: false };
         assert!(self.objects.insert(id, o).is_none(), "ObjectID minted twice: {id}");
         let lsn = self.log(RecType::Create, id);
@@ -795,12 +813,15 @@ impl Shard {
         let obj = self.objects.get_mut(&id).unwrap();
         obj.version += 1;
         obj.deleted = true;
-        obj.payload = Vec::new();
+        self.stats.payload_bytes -= std::mem::take(&mut obj.payload).len() as u64;
         let version = obj.version;
         let lsn = self.log(RecType::Delete, id);
-        self.tombstones.push_back((id, lsn));
-        self.hold(WAITER);
-        self.drop_tombstones();
+        if self.durable(lsn) {
+            self.objects.remove(&id); // in memory
+        } else {
+            self.tombstones.push_back((id, lsn));
+            self.hold(WAITER);
+        }
         let wait = if opts.durability == Durability::Durable { lsn } else { 0 };
         let mut p = self.reply(Status::Ok, id, version, wait);
         p.reply.durable = self.durable(lsn);

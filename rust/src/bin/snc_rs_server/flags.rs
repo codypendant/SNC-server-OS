@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use snc_core::{Admission, allowed_cpus};
 
+use crate::audit::AuditDir;
+
 /// No snc_server exit status, so a missing capability never passes for one of its refusals.
 pub const NOT_BUILT: i32 = 3;
 const MAX_SHARDS: u64 = 256;
@@ -25,7 +27,7 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--ckpt-walk-max-us", true, "checkpoints"), ("--ckpt-walk-ceiling-us", true, "checkpoints"),
     ("--ckpt-walk-step-us", true, "checkpoints"), ("--ckpt-io", true, "checkpoints"),
     ("--ckpt-window", true, "checkpoints"), ("--ckpt-sync-tokens", true, "checkpoints"),
-    ("--session-ttl-s", true, "sessions"), ("--audit-dir", true, "AUDIT"), ("--debug-admin", false, "debug hooks"),
+    ("--session-ttl-s", true, "sessions"),
     ("--debug-barrier", true, "debug hooks"),
     ("--replica-of", true, "replication"), ("--async-replica", false, "replication"),
     ("--accept-acked-write-loss", false, "replication"), ("--replica-timeout-ms", true, "replication"),
@@ -64,6 +66,10 @@ pub struct Flags {
     pub admin_port: u32,
     /// None: in memory.
     pub data_dir: Option<PathBuf>,
+    /// Where AUDIT NAME writes.
+    pub audit_dir: Option<AuditDir>,
+    /// Whether the admin port takes the DEBUG verbs.
+    pub debug_admin: bool,
     pub mint_local: bool,
     pub placement_unchecked: bool,
     pub space_uuid: bool,
@@ -98,6 +104,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         port: 7000,
         admin_port: 0,
         data_dir: None,
+        audit_dir: None,
+        debug_admin: false,
         mint_local: true,
         placement_unchecked: false,
         space_uuid: false,
@@ -112,6 +120,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     let mut shards = 0;
     let mut leases = Vec::new();
     let mut waiting = None;
+    let mut audit_dir = PathBuf::new();
     let mut args = args;
     while let Some(k) = args.next() {
         let k = k.to_string_lossy().into_owned();
@@ -142,6 +151,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--port" => f.port = leading_number(&val()) as u16,
             "--admin-port" => f.admin_port = leading_number(&val()) as u32,
             "--data-dir" => f.data_dir = Some(raw().into()).filter(|d: &PathBuf| !d.as_os_str().is_empty()),
+            "--audit-dir" => audit_dir = raw().into(),
+            "--debug-admin" => f.debug_admin = true,
             // Only sizes C++'s tables in advance.
             "--objects" => drop(val()),
             "--no-mint-local" => f.mint_local = false,
@@ -210,6 +221,10 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "snc_server: binding {host} needs --tls-dir: without it every listener is loopback only \
              (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)"
         ));
+    }
+    if !audit_dir.as_os_str().is_empty() {
+        let opened = AuditDir::open(&audit_dir, f.data_dir.as_deref());
+        f.audit_dir = Some(opened.unwrap_or_else(|why| refuse(&why)));
     }
     for (var, needs) in WAITING_ENV {
         if std::env::var_os(var).is_some_and(|v| !v.is_empty()) {

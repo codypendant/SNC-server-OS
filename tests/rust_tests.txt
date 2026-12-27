@@ -15,8 +15,8 @@ test_default_shards.py : pass
 test_ckpt_cli.py : needs checkpoints
 test_listen_exposure.py l1_defaults : needs replication, clusters
 test_listen_exposure.py l2_explicit : needs TLS, replication
-test_listen_exposure.py l3_audit : needs AUDIT
-test_listen_exposure.py l4_refusals : needs AUDIT, clusters, replication, witnesses
+test_listen_exposure.py l3_audit : pass
+test_listen_exposure.py l4_refusals : needs clusters, replication, witnesses
 test_listen_exposure.py l5_control : needs clusters
 test_space_n1.py : needs clusters, replication
 test_system_objects.py session : needs sessions
@@ -53,7 +53,7 @@ test_health_baseline.py : needs clusters, replication, witnesses, failover, debu
 test_fail_closed.py : needs clusters, replication, transfers, debug hooks
 test_lineage_move.py : needs clusters, replication, transfers, debug hooks
 test_s1.py : needs clusters, replication, transfers, debug hooks
-test_xnode_proc.py : needs clusters, replication, transfers, AUDIT, debug hooks
+test_xnode_proc.py : needs clusters, replication, transfers, debug hooks
 
 test_pilot.py : starts no server
 test_profile_check.py : starts no server

@@ -105,11 +105,17 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - A directory with records opens only with the number of shards that wrote them, and with every stream present.
 - `--admission legacy` (exit 3) is not offered (RB-4); `s1` is the only mode.
 - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
-- Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH` and `STATUS` in C++'s format, `PROMOTE` answers `NO not a
-  standby`, a verb C++ does not know answers `NO unknown request`. SIGINT and SIGTERM stop it with exit 0.
+- Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH`, `STATUS`, `RESOURCES`, `GAUGES` and `AUDIT` with C++'s keys
+  in C++'s order, and its refusals. `HEALTH` and `GAUGES` read what each shard publishes (`gauges.rs`), so a stuck shard
+  does not hold them up; the others ask the shards, one request at a time. `AUDIT NAME` writes only inside `--audit-dir`.
+  `--debug-admin` adds `DEBUG STALL`. SIGINT and SIGTERM stop the server with exit 0.
 
-Where it still differs from `snc_server` started the same way: `STATUS` has no `writes_waiting`;
-`RESOURCES`, `GAUGES` and `AUDIT` answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does.
+Where it still differs from `snc_server` started the same way:
+
+- `KEEP` is refused, as `snc_server --no-keep` does, and only `DEBUG STALL` of the debug verbs is there.
+- Gauges of what is not built (`ckpt_*`, `intake_*`, `xnode_*`, `emits_*`) read 0, also those that show C++'s settings.
+- `main_ms` is always 0: the main thread only waits for the stop signal. `adm_half_hw` counts every connection, C++ only
+  one whose line did not come at once. `waiter_bytes` includes a forwarded answer's small result.
 
 ## Rings between shards
 
@@ -147,7 +153,7 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
   that fails is a failure; `--all` also runs the waiting ones and fails when one passes or meets a refusal its row
   does not name. A slice that builds a capability moves its rows.
 - `../tests/test_server_cli.py`: the command line, start, `HEALTH`, `STATUS`, admin port limits and stop, on both
-  engines. `tests/cli.rs`: every flag and variable in the C++ source is taken or refused by name.
+  engines. `the_admin_port_answers_as_the_cxx_engine` in `tests/differential.rs` compares every admin reply. `tests/cli.rs`: every flag and variable in the C++ source is taken or refused by name.
 
 - `tests/shard.rs`: acknowledgement rules, every refusal against the C++ engine's statuses, delete and tombstones,
   restart, leases, segment rollover, directory lock.
