@@ -1,7 +1,7 @@
 # C++ behaviors the Rust engine must match
 
 The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, brought
-up to date at main `f1cec63b`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+up to date at main `8014f9fa`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
 its rows runs on both engines with the same result, or cody has exempted it by name.
 
 ## Reading a row
@@ -72,12 +72,12 @@ For all of these the list depends on step 3, the author and the reviewer.
 | 0 | 134 | 40 | 73 | 21 |
 | 1 | 298 | 79 | 57 | 162 |
 | 2 | 135 | 0 | 13 | 122 |
-| 3 | 449 | 6 | 21 | 422 |
-| 4 | 779 | 166 | 81 | 532 |
+| 3 | 449 | 4 | 23 | 422 |
+| 4 | 779 | 163 | 84 | 532 |
 | 5 | 454 | 0 | 2 | 452 |
 | No slice in the plan | 437 | 16 | 10 | 411 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,702** | **307** | **257** | **2,138** |
+| **Total** | **2,702** | **302** | **262** | **2,138** |
 
 The stage of each row was assigned by rule and by eye.
 
@@ -110,10 +110,6 @@ build, and once in 122 runs of a normal build at the same place.
 Candidate, read in the code and not confirmed: `--rejoin` renames the data directory, and `--control` writes the node and
 placement files, before the server holds the directory lock. A process that still runs on that directory would not be
 protected from it.
-
-Candidate, read in the code and not run: a resent create placed near an object of the same shard, and any resend during
-a long backlog of follow-ups, is answered from its record before the check for authority (`Shard::create`,
-`Shard::execute` and `followups_refuse` in `src/core/shard.cpp`). `AFR_PRIMARY_LEASE_DESIGN.md` 5.1 puts that check first.
 
 ## C++ code that no test reaches
 
