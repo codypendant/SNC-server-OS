@@ -870,6 +870,10 @@ class Engine {
     // Standby: shards that a primary of this node's term proved in sync
     // since this process started (docs/AFR_RESTART_YIELD_BUILD_PLAN.md S1).
     u16 proven = 0;
+    // Shards where a durable write is answered from two copies now, and
+    // where none can be answered now; the others answer on this copy alone.
+    u16 ha = 0;
+    u16 wait = 0;
   };
   ReplStatus replication_status() const;
   const RecoveryReport& recovery() const { return recovery_; }

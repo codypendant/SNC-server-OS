@@ -924,6 +924,9 @@ int main(int argc, char** argv) {
     }
     std::printf("replicating without witnesses: a failover can lose acknowledged writes (--accept-acked-write-loss)\n");
   }
+  // STATUS min_copies: the durable copies this configuration wants under an OK.
+  const bool never_alone = !cfg.replica_host.empty() && cfg.replica_sync && cfg.replica_timeout_ms == 0;
+  const int min_copies = cfg.data_dir.empty() ? 0 : !witnesses.empty() || never_alone ? 2 : 1;
   account::register_type();
 
   // Control plane (docs/CONTROL_PLANE.md): the placement map, this node's
@@ -2079,14 +2082,25 @@ int main(int argc, char** argv) {
         }
         // Owned slots the map gives this group that fail the serving proof
         // (docs/MIGRATION_FAIL_CLOSED.md 13).
-        u64 unproven = 0;
-        for (u16 s = 0; s < n_shards; ++s) unproven += eng.stats(s).slots_unproven;
-        char b[320];
-        std::snprintf(b, sizeof(b), "role=%c term=%llu uuid=%s shards=%u live=%u degraded=%u blocked=%u epoch=%llu leases=%llu-%llu unproven=%llu proven=%d",
-                      role_now(true, st.role), (unsigned long long)term.load(), uuid_hex.c_str(), st.shards, st.live,
+        u64 unproven = 0, waiting = 0;
+        for (u16 s = 0; s < n_shards; ++s) {
+          const ShardStats ss = eng.stats(s);
+          unproven += ss.slots_unproven;
+          waiting += ss.waiters_now;
+        }
+        const char role = role_now(true, st.role);
+        const bool proven = st.role == 2 && st.proven == st.shards;
+        const bool serving = role == 'p' || role == 'n';
+        const char* achievable = cfg.data_dir.empty() ? "none" : !serving || st.wait ? "wait" : st.ha == st.shards ? "ha" : "local";
+        const bool both = serving ? st.ha == st.shards : proven && st.live == st.shards;
+        char b[448];
+        std::snprintf(b, sizeof(b), "role=%c term=%llu uuid=%s shards=%u live=%u degraded=%u blocked=%u epoch=%llu leases=%llu-%llu unproven=%llu proven=%d "
+                      "min_copies=%d achievable=%s writes_waiting=%llu reduced=%d",
+                      role, (unsigned long long)term.load(), uuid_hex.c_str(), st.shards, st.live,
                       st.degraded, st.blocked, (unsigned long long)eng.cluster().epoch,
                       (unsigned long long)lease_lo.load(), (unsigned long long)lease_hi.load(),
-                      (unsigned long long)unproven, st.role == 2 && st.proven == st.shards ? 1 : 0);
+                      (unsigned long long)unproven, proven, min_copies, achievable,
+                      (unsigned long long)waiting, min_copies == 2 && !both);
         return b;
       }
       if (line == "RESOURCES") {

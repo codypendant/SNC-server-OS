@@ -295,6 +295,7 @@ class Shard {
     bool live, degraded, blocked;
     bool ready = false, regressed = false;  // docs/SYNC_READINESS.md 3
     bool proven = false;  // standby: a primary of its term proved it in this process
+    bool ha = false, wait = false;  // what a durable write gets now (Engine::ReplStatus)
   };
   ReplSummary repl_summary() const;
   // Promotion, on the shard's thread: stop_standby, then once every shard
@@ -700,6 +701,7 @@ class Shard {
   bool repl_hold_ = false;      // sync replication in force: durable() waits for acks
   bool repl_degraded_ = false;  // sync, but continuing without the standby
   bool repl_blocked_ = false;  // overdue, but the degrade gate is closed
+  bool repl_paired_ = false;   // this link proved the standby, and has kept up since
   u64 repl_waits_ = 0, repl_held_lsn_ = 0;
   int repl_epfd_ = -1;          // the replication sockets, for idle wake-ups
   u64 tail_lsn_ = 0;            // standby: last record in its WAL, and its crc

@@ -2452,6 +2452,7 @@ bool Shard::poll_replication() {
   sender_->set_in_sync(repl_cfg_.sync && repl_hold_ && !repl_degraded_);
   const bool proven = repl_cfg_.sync && sync_ready();
   sender_->set_proven(proven, proven ? wal_->durable_lsn() : 0);
+  repl_paired_ = proven || (repl_paired_ && sender_->live() && !sender_->catching_up() && !sender_->regressed());
   if (sender_->poll(now)) {
     busy = true;
     if (repl_hold_) release_waiters();
@@ -2976,6 +2977,7 @@ bool Shard::sync_ready() const {
 }
 
 Shard::ReplSummary Shard::repl_summary() const {
+  const bool ha = authorized() && repl_hold_ && repl_paired_, wait = !authorized() || (repl_hold_ && !repl_paired_);
   if (sender_) {
     // Ready (docs/SYNC_READINESS.md 3): a sync primary, not degraded or
     // blocked, whose current link is live, not catching up from disk, and
@@ -2986,10 +2988,13 @@ Shard::ReplSummary Shard::repl_summary() const {
     const bool ready = repl_cfg_.sync ? sync_ready() : sender_->live() && !repl_degraded_ && !repl_blocked_;
     // A regression only matters to sync readiness; an async primary's is
     // not reported (R08 unchanged).
-    return {1, sender_->live(), repl_degraded_, repl_blocked_, ready, repl_cfg_.sync && sender_->regressed()};
+    return {1, sender_->live(), repl_degraded_, repl_blocked_, ready, repl_cfg_.sync && sender_->regressed(),
+            false, ha, wait};
   }
-  if (receiver_) return {2, receiver_->connected(), false, false, false, false, proven_ == repl_cfg_.receiver.term + 1};
-  return {0, false, false, false};
+  if (receiver_) {
+    return {2, receiver_->connected(), false, false, false, false, proven_ == repl_cfg_.receiver.term + 1, false, true};
+  }
+  return {0, false, false, false, false, false, false, false, wait};
 }
 
 ShardStats Shard::stats() const {
