@@ -20,7 +20,8 @@ t8   timeouts and resends of one waiting write in a session;
 t9   checkpoints and a seed finish while a write waits, and the waiting writes reach the standby from disk;
 t10  two groups: one waits, the other answers; transfers both ways and a slot move finish after the rejoin;
 t11  a primary cut off with more than 1,024 follow-ups on a shard answers every request E_STALE, never a refusal that
-     has a client send it as a new one; asked of the new primary, each is applied once (docs/AFR_STALE_REFUSAL.md).
+     has a client send it as a new one; a deposit and a create asked of the new primary are applied once
+     (docs/AFR_STALE_REFUSAL.md).
 Usage: test_two_copy.py BUILD_DIR [TEST ...]"""
 import os
 import shutil
@@ -813,7 +814,7 @@ def t11():
         assert answer(lambda: near(n, 2)) == (fc.OK, True, made[2])
         assert fc.balance(n, oid) == (fc.OK, START + 2)
         assert fc.balance(n, victim) == (fc.OK, START)
-        print(f"t11: cut off with {backlog} follow-ups: only E_STALE; on the new primary each request applied once")
+        print(f"t11: cut off with {backlog} follow-ups: only E_STALE; the deposit and the create applied once on the new primary")
     finally:
         pr.stop()
 

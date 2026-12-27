@@ -163,7 +163,8 @@ double apply was shown for the replay itself: the `OK` it gave was true.
 
 - `RETRIES.md`: for a pair with witnesses, a node without authority never answers a sequenced request `E_OVERLOADED`. It answers `E_STALE`,
   and the client resends the same request elsewhere. So a plain `E_OVERLOADED` is not a statement by a primary that
-  has been replaced. The text promises no more than that until the buffered-copy case of section 8 is settled.
+  has been replaced. It also says when a refused request may be sent as new: only if no earlier
+  copy of it is unanswered. Otherwise it is in doubt (AFR-R-62, section 8).
 - `CORE_CONTRACTS.md` says of `E_OVERLOADED` "resend the same sequence", while `RETRIES.md` and `net::Client` use a new
   one. The first is safe only if the session sent nothing later. Say so. Its `E_STALE` row says "standby read"
   only; since the primary lease a primary sends it too, for writes as well.
@@ -181,7 +182,8 @@ budget lower (`SNC_EXCHANGE_BUDGET`) helps only if all shards together stay belo
 - `test_two_copy` `t11`, in plain and TLS mode: node 0 is cut off with more than 1,024 follow-ups on shard 0 (read from
   `GAUGES`). The probe, a read, a new deposit, a resend, a deposit without a session or with one not held, a create, a
   near-create (new, resent, session not held) and a delete all answer `E_STALE`, before and after node 1 is promoted.
-  The same requests then go to node 1 and are applied once, as its answers and the balances show.
+  The new deposit and the new near-create then go to node 1, the same sequences until each is answered `OK`: the balance
+  went up once, and a resend of the create names the same object. Whether node 1 ran them before node 0 rejoined is not checked.
 - `test_resend_refusals`: a clustered engine without authority, near-create and deposit, right and wrong shard, slot
   served here and elsewhere; then the same with authority, each with its own refusal.
 - With authority above the gate, a new request is still refused and a resend still gets its answer (`test_transfer`).
