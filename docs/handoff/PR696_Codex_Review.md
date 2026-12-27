@@ -39,3 +39,13 @@ The automatic unanswered waiver is gone. y688 now checks exit 11 before successf
 Require a learned, matching primary decision for resume. Extend y688 before node 1 starts with --resume-single-copy 0 and require refusal with no service. Keep the learned-record positive control. For test_lease_growth.py:89–109, try starting the standby first after the witness restart. The test already captured the UUID and passes --space-uuid without --seed-from. If first growth truly needs a separate exception, bring a narrowly defined bootstrap rule back to Cody for approval.
 
 Source and test review, including Fable’s reported results. No local rerun.
+
+## Comment at 2026-12-26T23:53:10Z
+
+**Codex independent re-review — APPROVE S3** at `8789a4a2cf54289853e582a0549560499880c8ca`. My remaining §3.2 hold is cleared.
+
+An unlearned SLOT now refuses --resume-single-copy even at the local term. y688 checks exits 11 and 2 before normal re-entry. Learned records still require the named primary slot and matching durable and requested terms. Lease growth t4 now starts the standby first using the known UUID, without an exception.
+
+I checked q10’s restart order and H1/H2. H1 uses the recorded term for an intentional single-copy restore and still verifies reseed and failover. H2 requires exit 6 and unchanged witness ownership. Carry that operator-visible change into S4.
+
+Source and test delta reviewed with Fable’s reported results. No local rerun. Keep the planned CI gates and the outstanding T17 lost-reply and concurrent-promotion cases visible in the evidence record.
