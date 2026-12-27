@@ -120,8 +120,9 @@ def c1_delayed_ready(pr):
     time.sleep(2)
     n0, n1 = pr.nodes
     # 1. The standby lost: the primary is granted to run alone (grant 1).
+    grants = count(n0, GRANTED)  # a slow start may have been granted already
     n1.signal(signal.SIGSTOP)
-    assert wait_until(lambda: count(n0, GRANTED) >= 1, 20), n0.text()
+    assert wait_until(lambda: count(n0, GRANTED) > grants, 20), n0.text()
     res["state_after_grant_1"] = pr.state()
     # 2. Every witness holds readiness requests; the standby comes back and
     #    catches up; the primary proves it in sync and asks: held.
@@ -309,8 +310,9 @@ def m2_old_primary_new_witnesses(pr):
     time.sleep(3)
     res["state"] = pr.state()
     res["synced_refused"] = any("NO SYNCED has no causal base" in l for w in pr.w for l in w.lines)
+    grants = count(pr.nodes[0], GRANTED)
     pr.nodes[1].signal(signal.SIGSTOP)
-    res["granted"] = bool(wait_until(lambda: count(pr.nodes[0], GRANTED) >= 1, 20))
+    res["granted"] = bool(wait_until(lambda: count(pr.nodes[0], GRANTED) > grants, 20))
     pr.nodes[0].signal(signal.SIGKILL)
     pr.nodes[1].signal(signal.SIGCONT)
     held, seen = sr.no_promotion(pr, 1, sr.NO_PROMOTION_S)
