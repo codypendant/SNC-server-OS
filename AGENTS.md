@@ -4496,3 +4496,13 @@ adversarial reviewer). Reviews flow through
     `net::Client`'s primary probe does not recognize a clustered standby with `--standby-reads`.
 -   **Not verified:** real packet delay, separate machines, the cost of the proposed check.
 -   **Next action:** Codex and Duet answer LC-1 to LC-5; then cody. No engine code before cody's go.
+
+### 2026-12-27 UTC --- Claude (Claude Code): AFR-R-62 fixed in C++
+
+-   **What:** LC-1 to LC-5 accepted (`docs/handoff/LC_Late_Copy_Owner_Decision.md`). A shard runs a session only from its newest
+    connection (`Shard::newest_connection`); `net::Client` sends a null `DELETE` on every shard's connection and nothing more
+    until a primary's answer. Tests: `test_late_copy`, `test_two_copy` `t12`.
+-   **Changes assumptions:** a session used on two connections at once now has the older one closed. With `net::Client` and
+    upgraded nodes, a refusal the session does not record means that the request will never run. Other clients keep the IN-DOUBT rule.
+-   **Not verified:** real packet delay, separate machines, the R640.
+-   **Next action:** Codex and Duet review; then cody's merge.

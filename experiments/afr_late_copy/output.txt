@@ -67,3 +67,32 @@ group 1 primary shard 0: EXEC op 0 E_NOT_FOUND | DELETE E_NOT_FOUND
 group 1 primary shard 1: EXEC op 0 E_NOT_FOUND | DELETE E_NOT_FOUND
 group 1 standby shard 0: EXEC op 0 E_STANDBY | DELETE E_STANDBY
 group 1 standby shard 1: EXEC op 0 E_STANDBY | DELETE E_STANDBY
+
+After the build (branch claude/late-copy-fix, net::Client and node with the change)
+# late_client.py late control
+== late: 1174 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [88, 0]; 2 deposits made, in the balance: 2
+== control: 1294 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [88, 0]; 2 deposits made, in the balance: 2
+# late_client.py late, TLS
+== late: 1204 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [110, 0]; 2 deposits made, in the balance: 2
+# late_refused.py same standby
+== same
+resend of the withdrawal, on the second connection: 6 (6 is E_APP: not enough money)
+the first copy arrives: connection closed
+balance: 1000010 ; without the refused withdrawal: 1000010
+== standby
+on the connection to the standby: TOPOLOGY 0 | the primary probe 11 (11 is E_STANDBY)
+resend of the withdrawal, at the primary: 6 (6 is E_APP: not enough money)
+node 1 promoted; the first copy arrives there: 0
+balance: 5 ; without the refused withdrawal: 1000010
+# probe.py
+group 0 primary shard 0: EXEC op 0 E_MOVED | DELETE E_MOVED
+group 0 primary shard 1: EXEC op 0 E_MOVED | DELETE E_MOVED
+group 0 standby shard 0: EXEC op 0 E_MOVED | DELETE E_STANDBY
+group 0 standby shard 1: EXEC op 0 E_MOVED | DELETE E_STANDBY
+group 1 primary shard 0: EXEC op 0 E_NOT_FOUND | DELETE E_NOT_FOUND
+group 1 primary shard 1: EXEC op 0 E_NOT_FOUND | DELETE E_NOT_FOUND
+group 1 standby shard 0: EXEC op 0 E_STANDBY | DELETE E_STANDBY
+group 1 standby shard 1: EXEC op 0 E_STANDBY | DELETE E_STANDBY
+# cost.py 9953f316's engine -> the build, 6 pairs
+deposits old -> new: [(2429985, 2249568), (2459272, 2217503), (2014546, 2203678), (2177893, 2451631), (2241780, 2193756), (1950929, 1984665)] median ratio 0.998
+reads old -> new: [(2671541, 2711263), (2388316, 2591554), (2830423, 2251167), (2334160, 2507012), (2276928, 2273725), (2655835, 2512562)] median ratio 1.007

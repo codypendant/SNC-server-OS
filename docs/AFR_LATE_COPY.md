@@ -1,7 +1,7 @@
 # AFR-R-62: a late first copy runs after its request was refused
 
-Status: **PROPOSED**. Evidence and design only; nothing here is built. A build needs the answers of Codex and Duet, then
-cody's go.
+Status: **BUILT IN C++**. LC-1 to LC-5 accepted by cody on 2026-12-27 (`docs/handoff/LC_Late_Copy_Owner_Decision.md`). Sections 0 to 7
+are the design as accepted; section 8 says what was built and what it showed.
 
 Labels: **FACT-RUN** (`experiments/afr_late_copy/`, C++ at `9953f316`), **FACT-SRC** (read in the code there), **EXT** (another
 system's documentation), **INF** (inferred, not run).
@@ -154,3 +154,26 @@ of section 6 pass. After that it goes only for nodes and clients with this chang
 
 Either side can go first; answers and formats do not change. The rule holds once the nodes and the client have the change. A new
 node with an old client already covers every connection to the same node on which the client has had an answer.
+
+## 8. As built (2026-12-27)
+
+- **Node.** `Shard::newest_connection`, called by the socket front end for every sequenced request before anything else. The marks
+  are a map per shard, only for sessions it holds. The expiry pass, the only thing that deletes a session on a primary, drops the
+  marks of the sessions it removed. `ShardStats::session_marks` counts them.
+- **A standby keeps no marks.** It refuses every sequenced mutation with `E_STANDBY` or `E_STALE`, which no client may take as final, and it runs no expiry pass
+  that would drop them.
+- **Client.** Stricter than section 3's table: only `E_NOT_FOUND`, `E_MOVED`, `E_MIGRATING` and `E_OVERLOADED` are a primary's answers.
+  Any other status, a frame that is not the answer to this probe, or one that does not arrive whole counts as "not a primary".
+- **`enable_session` after `connect`.** That connection was not probed, but its first sequenced request waits for the shard's `OPEN`, and
+  only a primary answers that `OK`, on the same connection.
+
+| Check | Result (FACT-RUN) |
+|---|---|
+| Section 6, tests 1 to 6 | `tests/test_late_copy.cpp` (in one process; the refusal `E_OVERLOADED` and the standby of a real pair, plain and TLS, in `test_two_copy` `t12`) |
+| Mutants, test 7 | 12 of 12 caught: no comparison; mark never raised; marks for unknown sessions; no sweep; an answer instead of a close; probe on shard 0 only; answers not awaited; `TOPOLOGY`; `EXEC` op 0; body unread; frame unchecked; other statuses accepted |
+| Cost, test 8 (`cost.py`: one shard in memory, 2 clients, 6 pairs of 3 s runs) | median new/old 0.998 for deposits, 1.007 for reads; single runs vary by about 15%, so a cost of a few percent would not show |
+
+**Differences from section 6.** The mutant "raised only for accepted requests" was run as "never raised". Late delivery to a promoted standby (test 5's
+second half) is not run with `net::Client`, because it sends nothing sequenced there; `late_refused.py standby` still shows what a client
+without the probe gets.
+**Not measured.** The cost with many sessions per shard, where the lookup leaves the cache.
