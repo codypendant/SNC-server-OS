@@ -1,0 +1,102 @@
+SAME --port 70000 (wraps?)
+   cxx: RUNNING
+   rs : RUNNING
+SAME --admin-port 70000
+   cxx: RUNNING
+   rs : RUNNING
+SAME --admin-port -1
+   cxx: RUNNING
+   rs : RUNNING
+DIFF --shards 0
+   cxx: RUNNING
+   rs : exit 3: snc_rs_server: a server of 4 shards (--shards, by default one per CPU) is not built yet: needs several shards
+DIFF --shards abc
+   cxx: RUNNING
+   rs : exit 3: snc_rs_server: a server of 4 shards (--shards, by default one per CPU) is not built yet: needs several shards
+DIFF --shards 2
+   cxx: RUNNING
+   rs : exit 3: snc_rs_server: a server of 2 shards (--shards, by default one per CPU) is not built yet: needs several shards
+SAME --shards 1x
+   cxx: RUNNING
+   rs : RUNNING
+SAME --objects 0
+   cxx: RUNNING
+   rs : RUNNING
+SAME --port abc
+   cxx: RUNNING
+   rs : RUNNING
+DIFF --data-dir ''
+   cxx: RUNNING
+   rs : exit 3: snc_rs_server: a server without --data-dir is not built yet: needs in-memory mode
+DIFF --data-dir /proc/x (unwritable)
+   cxx: exit -6: snc storage: mkdir failed: /proc/nonexistent (errno 2)
+   rs : exit 1: snc_rs_server: init: Io(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+SAME --lease-authority 0x10
+   cxx: exit 2: --lease-authority takes the authority's ID (hex)
+   rs : exit 2: --lease-authority takes the authority's ID (hex)
+SAME --lease-authority twice, second bad
+   cxx: exit 2: --lease-authority takes the authority's ID (hex)
+   rs : exit 2: --lease-authority takes the authority's ID (hex)
+SAME --leases twice
+   cxx: RUNNING
+   rs : RUNNING
+DIFF --cpus 0 (waiting)
+   cxx: RUNNING
+   rs : exit 3: snc_rs_server: --cpus is not built yet: needs pinned loop
+DIFF --versions
+   cxx: exit 0: OpenSSL 3.5.10 1 Dec 2026, providers: default
+   rs : exit 3: snc_rs_server: --versions is not built yet: needs TLS
+DIFF --tls-dir x
+   cxx: exit 2: snc_server: --tls-dir and --cluster-name go together
+   rs : exit 3: snc_rs_server: --tls-dir is not built yet: needs TLS
+SAME --cpus then --bogus
+   cxx: exit 2: unknown flag --bogus
+   rs : exit 2: unknown flag --bogus
+SAME --bogus then --cpus
+   cxx: exit 2: unknown flag --bogus
+   rs : exit 2: unknown flag --bogus
+DIFF SNC_TRACE=1
+   cxx: RUNNING
+   rs : exit 3: snc_rs_server: SNC_TRACE is not built yet: needs trace lines
+DIFF SNC_CKPT_IO=x
+   cxx: exit 2: snc_server: refused: SNC_CKPT_IO must be legacy or dsync
+   rs : exit 3: snc_rs_server: SNC_CKPT_IO is not built yet: needs checkpoints
+SAME SNC_DEBUG=1
+   cxx: RUNNING
+   rs : RUNNING
+SAME SNC_HA_KEEP=0
+   cxx: RUNNING
+   rs : RUNNING
+SAME --space-uuid of another space, existing dir
+   cxx: RUNNING
+   rs : RUNNING
+ADMIN DIFF b'HEALTH\n'
+   cxx: role=n term=0 uuid=86a2d9691b57f997d03c7d4197745ca4 epoch=1 leases=4295884800-4295950336 shards=1 stall_ms=0 stall_shard=0 main_ms=68 adm_q=0 adm_q_hw=0 adm_busy=0 adm_half=0 adm_half_hw=0 adm_evicted=0 adm_timeouts=0 ckpt=idle ckpt_age_ms=0 ckpt_last_ms=6 ckpt_done=1 ckpt_state=ok ckpt_past_target=0 ckpt_catchup=0 ckpt_io=dsync ckpt_sync_writes=0 ckpt_sync_k=0 ckpt_sync_active=0 ckpt_sync_waiting
+   rs : role=n term=0 uuid=9cc9facba77647a04497c809814b6984 epoch=1 leases=0-0 shards=1
+ADMIN DIFF b'STATUS\n'
+   cxx: role=n term=0 uuid=86a2d9691b57f997d03c7d4197745ca4 shards=1 live=0 degraded=0 blocked=0 epoch=1 leases=4295884800-4295950336 unproven=0 proven=0 min_copies=1 achievable=local writes_waiting=0 reduced=0
+   rs : role=n term=0 uuid=9cc9facba77647a04497c809814b6984 shards=1 live=0 degraded=0 blocked=0 epoch=1 leases=0-0 unproven=0 proven=0 min_copies=1 achievable=local reduced=0
+ADMIN DIFF b'RESOURCES\n'
+   cxx: rss_kb=7764 hwm_kb=7764 heap_live=0 waiters=0 overflow=0 emits_in_flight=0 emits_held=0 repl_retained=0 wal_unacked=0 wal_undurable=0 blocked=0 degraded=0 disk_readers=0 disk_queued=0 disk_queued_hwm=0 disk_started=0 disk_stopped_on_cancel=0 ckpt_running=0 ckpts=0
+   rs : NO RESOURCES is not built yet: needs the Stage 1 shard loop
+ADMIN DIFF b'GAUGES\n'
+   cxx: shards=1 ckpt=idle ckpt_seq=1 ckpt_age_ms=0 ckpt_last_ms=6 ckpt_last_shards_ms=3 ckpt_last_commit_ms=2 ckpt_last_reclaim_ms=0 ckpt_done=1 sync_tokens_k=0 sync_tokens_requests=1 sync_tokens_grants=1 sync_tokens_releases=1 sync_tokens_active=0 sync_tokens_waiting=0 sync_tokens_active_peak=1 sync_tokens_waiting_peak=1 sync_tokens_wait_max_us=0 syncs_inflight=0 syncs_inflight_peak=1 s0.refused_followu
+   rs : NO GAUGES is not built yet: needs the Stage 1 shard loop
+ADMIN DIFF b'AUDIT\n'
+   cxx: AUDIT 0 0 0 1 0 0
+   rs : NO AUDIT is not built yet: needs the Stage 1 shard loop
+ADMIN SAME b'KEEP\n'
+   cxx: NO unknown request
+   rs : NO unknown request
+ADMIN SAME b'HEALTH\r\n'
+   cxx: NO unknown request
+   rs : NO unknown request
+ADMIN SAME b'STATUS extra\n'
+   cxx: NO unknown request
+   rs : NO unknown request
+ADMIN SAME b'\n'
+   cxx: NO unknown request
+   rs : NO unknown request
+ADMIN SAME b'xxxxxxxxxxxxxxxxxxxx'
+   cxx: NO unknown request
+   rs : NO unknown request

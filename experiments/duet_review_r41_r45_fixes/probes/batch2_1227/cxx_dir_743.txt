@@ -1,0 +1,7 @@
+C++ alive after 3 s: True
+Rust while C++ runs: EXIT 1: snc_rs_server: init: InUse
+C++ exit 0
+C++ dir contents: ['ckpt', 'history', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal'] ['s000']
+Rust on C++ dir after stop: EXIT 1: snc_rs_server: open: Unsupported("ckpt written by another engine or a later build")
+C++ dir contents after Rust: ['ckpt', 'history', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal']
+C++ while Rust runs: exit 1 ['snc_server: not started: data directory /tmp/duet741/cxxdir/rdata is in use by another engine (its lock is held)']

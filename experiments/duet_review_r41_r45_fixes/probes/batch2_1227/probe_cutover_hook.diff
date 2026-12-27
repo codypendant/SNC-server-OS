@@ -1,0 +1,31 @@
+diff --git a/src/core/replication.cpp b/src/core/replication.cpp
+index 3eeb7b7b..cd511f86 100644
+--- a/src/core/replication.cpp
++++ b/src/core/replication.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include <cerrno>
+ #include <thread>
++#include <chrono>
+ #include <cstdio>
+ #include <cstring>
+ 
+@@ -961,11 +962,18 @@ bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
+   return did;
+ }
+ 
++std::atomic<int> g_duet_hold_poll{-1};  // DUET PROBE
++std::atomic<bool> g_duet_poll_held{false};  // DUET PROBE
+ bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
+   if (const u64 t = cfg_.node_term->now.load(); t > cfg_.term) {
+     drop();
+     cfg_.term = t;
+   }
++  if (g_duet_hold_poll.load() == static_cast<int>(cfg_.shard)) {  // DUET PROBE: pause after the term load
++    g_duet_poll_held = true;
++    while (g_duet_hold_poll.load() == static_cast<int>(cfg_.shard)) std::this_thread::sleep_for(std::chrono::milliseconds(1));
++    g_duet_poll_held = false;
++  }
+   bool did = serve_pending(next_lsn, tail_crc, now_ns);
+   sockaddr_in peer{};
+   socklen_t peer_len = sizeof(peer);

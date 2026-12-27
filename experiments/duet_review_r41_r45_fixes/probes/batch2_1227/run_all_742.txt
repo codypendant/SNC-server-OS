@@ -1,0 +1,100 @@
+test_server_cli.py: pass
+test_lease_blocks.py t2: pass
+DUET test_lease_blocks.py t3 refused=['in-memory mode']
+test_lease_blocks.py t3: not yet: needs in-memory mode, lease blocks
+DUET test_lease_blocks.py t2b refused=['in-memory mode']
+test_lease_blocks.py t2b: not yet: needs in-memory mode, lease blocks
+DUET test_lease_blocks.py t2b_dir refused=[]
+test_lease_blocks.py t2b_dir: not yet: needs lease blocks
+DUET test_lease_blocks.py t6 refused=[]
+test_lease_blocks.py t6: not yet: needs lease blocks
+DUET test_startup_errors.py refused=['clusters']
+test_startup_errors.py: not yet: needs clusters, several shards, checkpoints, transfers, replication, witnesses
+DUET test_default_shards.py refused=['in-memory mode']
+test_default_shards.py: not yet: needs in-memory mode, several shards, pinned loop
+DUET test_ckpt_cli.py refused=['in-memory mode']
+test_ckpt_cli.py: not yet: needs in-memory mode, checkpoints
+DUET test_listen_exposure.py l1_defaults refused=['replication']
+test_listen_exposure.py l1_defaults: not yet: needs replication, clusters, in-memory mode
+DUET test_listen_exposure.py l2_explicit refused=['replication']
+test_listen_exposure.py l2_explicit: not yet: needs TLS, replication
+DUET test_listen_exposure.py l3_audit refused=[]
+test_listen_exposure.py l3_audit: not yet: needs AUDIT
+DUET test_listen_exposure.py l4_refusals refused=['clusters']
+test_listen_exposure.py l4_refusals: not yet: needs AUDIT, clusters, replication, witnesses, in-memory mode
+DUET test_listen_exposure.py l5_control refused=['clusters']
+test_listen_exposure.py l5_control: not yet: needs clusters
+DUET test_space_n1.py refused=['clusters']
+test_space_n1.py: not yet: needs clusters, replication
+DUET test_system_objects.py session refused=[]
+test_system_objects.py session: not yet: needs sessions
+DUET test_system_objects.py slot refused=['clusters']
+test_system_objects.py slot: not yet: needs clusters
+DUET test_system_objects.py failover refused=['clusters']
+test_system_objects.py failover: not yet: needs clusters, failover
+DUET test_system_objects.py sealed refused=['clusters']
+test_system_objects.py sealed: not yet: needs clusters
+DUET test_gauges_admin.py refused=['checkpoints']
+test_gauges_admin.py: not yet: needs several shards, checkpoints, debug hooks, transfers
+DUET test_net_bench_rate.py refused=['several shards']
+test_net_bench_rate.py: not yet: needs several shards, in-memory mode, transfers, index
+DUET test_net_bench_verify.py refused=['several shards']
+test_net_bench_verify.py: not yet: needs several shards, transfers
+DUET test_index_wire.py refused=['replication']
+test_index_wire.py: not yet: needs index, replication, debug hooks
+DUET test_snc_bench_cli.py refused=[]
+test_snc_bench_cli.py: not yet: needs several shards, replication
+DUET test_lease_witness.py refused=[]
+test_lease_witness.py: not yet: needs several shards, lease blocks, replication, clusters
+DUET test_lease_growth.py refused=['several shards']
+test_lease_growth.py: not yet: needs several shards, lease blocks, replication, witnesses, failover
+DUET test_refound_state.py refused=['several shards']
+test_refound_state.py: not yet: needs lease blocks, replication, clusters, in-memory mode, several shards
+DUET test_backup_restore.py refused=['replication']
+test_backup_restore.py: not yet: needs lease blocks, replication, witnesses, failover
+DUET test_afr_r33.py refused=['replication']
+test_afr_r33.py: not yet: needs transfers, checkpoints, replication, debug hooks
+DUET test_async_failover.py refused=['replication']
+test_async_failover.py: not yet: needs replication, witnesses, failover, several shards
+DUET test_two_copy.py refused=['pinned loop']
+test_two_copy.py: not yet: needs replication, witnesses, failover, in-memory mode, several shards, pinned loop, debug hooks
+DUET test_primary_lease.py refused=['pinned loop']
+test_primary_lease.py: not yet: needs replication, witnesses, failover, several shards, pinned loop, debug hooks
+DUET test_proven.py refused=['pinned loop']
+test_proven.py: not yet: needs replication, witnesses, failover, several shards, pinned loop, debug hooks
+DUET test_promote_guard.py refused=['pinned loop']
+test_promote_guard.py: not yet: needs replication, witnesses, failover, several shards, pinned loop, debug hooks
+DUET test_restart_yield.py refused=['pinned loop']
+test_restart_yield.py: not yet: needs replication, witnesses, failover, several shards, pinned loop, debug hooks
+DUET test_ready_order.py refused=['pinned loop']
+test_ready_order.py: not yet: needs replication, witnesses, failover, several shards, pinned loop, sessions, debug hooks
+DUET test_sync_readiness.py refused=['pinned loop']
+test_sync_readiness.py: not yet: needs replication, witnesses, failover, several shards, pinned loop, sessions, checkpoints, debug hooks
+DUET test_health.py refused=['pinned loop']
+test_health.py: not yet: needs replication, witnesses, failover, several shards, pinned loop, debug hooks
+DUET test_ckpt_failover.py refused=['pinned loop']
+test_ckpt_failover.py: not yet: needs replication, witnesses, failover, several shards, pinned loop, checkpoints, debug hooks
+DUET test_baseline_ha.py refused=['replication']
+test_baseline_ha.py: not yet: needs replication, witnesses, failover, several shards, checkpoints
+DUET test_baseline_retry.py refused=['pinned loop']
+test_baseline_retry.py: not yet: needs replication, witnesses, failover, several shards, pinned loop, sessions, debug hooks
+DUET test_cluster_shards.py refused=['clusters']
+test_cluster_shards.py: not yet: needs clusters, replication, several shards, pinned loop
+DUET test_control.py refused=['clusters']
+test_control.py: not yet: needs clusters, replication, witnesses, failover, several shards
+DUET test_health_baseline.py refused=['clusters']
+test_health_baseline.py: not yet: needs clusters, replication, witnesses, failover, several shards, debug hooks, trace lines
+DUET test_fail_closed.py refused=['clusters']
+test_fail_closed.py: not yet: needs clusters, replication, transfers, several shards, debug hooks
+DUET test_lineage_move.py refused=['clusters']
+test_lineage_move.py: not yet: needs clusters, replication, transfers, several shards, debug hooks
+DUET test_s1.py refused=['clusters']
+test_s1.py: not yet: needs clusters, replication, transfers, several shards, debug hooks
+DUET test_xnode_proc.py refused=['clusters']
+test_xnode_proc.py: not yet: needs clusters, replication, transfers, AUDIT, several shards, debug hooks
+test_pilot.py: starts no server
+test_profile_check.py: starts no server
+test_s6.py: starts no server
+test_snc_recover_card.py: starts no server
+run_on_engine snc_rs_server: 46 not yet, 2 pass, 4 starts no server
+EXIT 0

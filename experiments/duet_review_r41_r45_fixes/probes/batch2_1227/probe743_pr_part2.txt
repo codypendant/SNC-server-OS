@@ -1,0 +1,13 @@
+CASE only segment replaced by a directory                    => REFUSED rc=Some(1) snc_rs_server: open: Io(Custom { kind: IsADirectory, error: "reading /tmp/snc-rs-duet743-30204-9/wal/s000/0000000000000001.wal: Is a directory (os error 21)" })
+CASE wal/s000 deleted                                        => REFUSED rc=Some(1) snc_rs_server: open: Io(Custom { kind: NotFound, error: "listing WAL segments: No such file or directory (os error 2)" })
+CASE wal/ deleted                                            => REFUSED rc=Some(1) snc_rs_server: open: Io(Custom { kind: NotFound, error: "listing the WAL directory: No such file or directory (os error 2)" })
+CASE spare.tmp as a directory                                => REFUSED rc=Some(1) snc_rs_server: open: Io(Custom { kind: IsADirectory, error: "listing WAL segments: Is a directory (os error 21)" })
+CASE empty dir ckpt                                          => REFUSED rc=Some(1) snc_rs_server: open: Unsupported("ckpt written by another engine or a later build")
+CASE multi-seg baseline                                      => STARTED snc_rs_server: port 39097 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE multi-seg: oldest segment deleted                       => STARTED snc_rs_server: port 45397 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+CASE multi-seg: newest segment deleted                       => STARTED snc_rs_server: port 33985 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+CASE multi-seg: middle segment deleted                       => STARTED snc_rs_server: port 41355 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+CASE multi-seg: newest segment renamed junk.wal              => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("unknown entry in the WAL stream directory: /tmp/snc-rs-duet743-30204-40/wal/s000/junk.wal")
+thread 'probes' (30205) panicked at tests/duet_probe_743.rs:148:43:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.71s
+error: test failed, to rerun pass `--test duet_probe_743`

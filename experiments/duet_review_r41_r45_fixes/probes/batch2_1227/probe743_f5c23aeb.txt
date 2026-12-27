@@ -1,0 +1,45 @@
+CASE baseline 20 objects                                     => STARTED snc_rs_server: port 34819 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE only segment renamed junk.wal                           => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("unknown entry in the WAL stream directory: /tmp/snc-rs-duet743-27000-1/wal/s000/junk.wal")
+CASE only segment renamed to valid name LSN 2                => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("/tmp/snc-rs-duet743-27000-2/wal/s000/0000000000000002.wal: bad segment header")
+CASE only segment renamed to valid name LSN 0                => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("/tmp/snc-rs-duet743-27000-3/wal/s000/0000000000000000.wal: bad segment header")
+CASE only segment moved to wal/s001                          => REFUSED rc=Some(1) snc_rs_server: open: Unsupported("/tmp/snc-rs-duet743-27000-4/wal/s001 in the WAL directory (one stream, s000, is read)")
+CASE only segment moved to top level                         => STARTED snc_rs_server: port 41519 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+CASE only segment deleted (known INF)                        => STARTED snc_rs_server: port 34907 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+CASE only segment truncated to 0 bytes                       => STARTED snc_rs_server: port 35573 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+CASE only segment truncated to 4096 (header only)            => STARTED snc_rs_server: port 46565 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+CASE only segment replaced by a directory                    => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("not a regular file: /tmp/snc-rs-duet743-27000-9/wal/s000/0000000000000001.wal")
+CASE segment replaced by symlink to itself elsewhere         => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("not a regular file: /tmp/snc-rs-duet743-27000-10/wal/s000/0000000000000001.wal")
+CASE wal/s000 deleted                                        => REFUSED rc=Some(1) snc_rs_server: open: Io(Custom { kind: NotFound, error: "checking /tmp/snc-rs-duet743-27000-11/wal/s000: No such file or directory (os error 2)" })
+CASE wal/ deleted                                            => REFUSED rc=Some(1) snc_rs_server: open: Io(Custom { kind: NotFound, error: "checking /tmp/snc-rs-duet743-27000-12/wal: No such file or directory (os error 2)" })
+CASE wal/s000 renamed wal/s0                                 => REFUSED rc=Some(1) snc_rs_server: open: Io(Custom { kind: NotFound, error: "checking /tmp/snc-rs-duet743-27000-13/wal/s000: No such file or directory (os error 2)" })
+CASE extra empty file in wal/s000 named zzz                  => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("unknown entry in the WAL stream directory: /tmp/snc-rs-duet743-27000-14/wal/s000/zzz")
+CASE extra empty newest segment 00..ff.wal (0 bytes)         => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("/tmp/snc-rs-duet743-27000-15/wal/s000/00000000000000ff.wal: bad segment header")
+CASE extra zero-filled newest segment 00..ff.wal             => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("/tmp/snc-rs-duet743-27000-16/wal/s000/00000000000000ff.wal: bad segment header")
+CASE spare.tmp zero-filled                                   => STARTED snc_rs_server: port 44531 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE spare.tmp with copy of real segment header only         => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("/tmp/snc-rs-duet743-27000-18/wal/s000/spare.tmp holds data")
+CASE spare.tmp as a directory                                => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("not a regular file: /tmp/snc-rs-duet743-27000-19/wal/s000/spare.tmp")
+CASE spare.tmp 0 bytes                                       => STARTED snc_rs_server: port 44221 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE extra top-level file junk                               => STARTED snc_rs_server: port 35763 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE extra top-level file superblock.c                       => STARTED snc_rs_server: port 35317 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE extra top-level file ha-hold                            => REFUSED rc=Some(1) snc_rs_server: open: Unsupported("ha-hold written by another engine or a later build")
+CASE extra top-level file role.tmp                           => STARTED snc_rs_server: port 38859 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE extra top-level file history.tmp                        => STARTED snc_rs_server: port 37447 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE extra top-level file manifest                           => STARTED snc_rs_server: port 37207 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE extra top-level file lock                               => STARTED snc_rs_server: port 39661 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE extra top-level file lease_authority.tmp                => STARTED snc_rs_server: port 36477 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE extra top-level file links_generation.lock              => STARTED snc_rs_server: port 36061 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE extra top-level file cert.pem                           => STARTED snc_rs_server: port 36455 objects 20 durable_lsn 20 torn_tails 0 direct_io true
+CASE empty dir ckpt                                          => REFUSED rc=Some(1) snc_rs_server: open: Unsupported("ckpt written by another engine or a later build")
+CASE dangling symlink role                                   => REFUSED rc=Some(1) snc_rs_server: open: Unsupported("role written by another engine or a later build")
+CASE superblock.a deleted                                    => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("superblock file superblock.a is missing or has the wrong size")
+CASE both superblocks deleted                                => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("no valid superblock copy")
+CASE superblock.a truncated to 0                             => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("superblock file superblock.a is missing or has the wrong size")
+segments: 3
+CASE multi-seg baseline                                      => STARTED snc_rs_server: port 43235 objects 1200 durable_lsn 1200 torn_tails 0 direct_io true
+CASE multi-seg: oldest segment deleted                       => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("/tmp/snc-rs-duet743-27000-37/wal/s000/0000000000000202.wal: starts at LSN 514, stream is at 1")
+CASE multi-seg: newest segment deleted                       => STARTED snc_rs_server: port 44513 objects 1026 durable_lsn 1026 torn_tails 0 direct_io true
+CASE multi-seg: middle segment deleted                       => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("/tmp/snc-rs-duet743-27000-39/wal/s000/0000000000000403.wal: starts at LSN 1027, stream is at 514")
+CASE multi-seg: newest segment renamed junk.wal              => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("unknown entry in the WAL stream directory: /tmp/snc-rs-duet743-27000-40/wal/s000/junk.wal")
+CASE dir with only old lock file                             => REFUSED rc=Some(1) snc_rs_server: open: Corrupt("no valid superblock copy")
+CASE empty dir (fresh init)                                  => STARTED snc_rs_server: port 42771 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.23s
