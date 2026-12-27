@@ -43,7 +43,7 @@ UNSEEN = re.compile(r'SNC_TRACE\(|proto_error\(|static_assert\(|ha::Caller \w+\(
 
 def sources():
     files = []
-    for pattern in ("src/**/*.cpp", "src/**/*.h", "include/**/*.h", "tools/*.cpp", "tools/*.h"):
+    for pattern in (f"{top}/**/*.{end}" for top in ("src", "include", "tools") for end in ("cpp", "cc", "h", "hpp")):
         files += glob.glob(os.path.join(ROOT, pattern), recursive=True)
     return sorted(os.path.relpath(f, ROOT) for f in files if "seastar" not in f)
 
@@ -110,7 +110,7 @@ def extract():
 
         if path in PROGRAMS:
             program = PROGRAMS[path]
-            for m in re.finditer(r'== "(--[a-z0-9-]+)"', text):
+            for m in re.finditer(r'== "(--?[a-z0-9][a-z0-9-]*)"', text):
                 put(f"flag.{program}.{m[1]}", f"snc_{program} {m[1]}", m.start())
                 taken.append(m.span())
             main = text.index("int main(")

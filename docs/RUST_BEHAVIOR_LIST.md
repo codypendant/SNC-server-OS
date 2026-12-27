@@ -13,7 +13,7 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 | `cpp` | Where the C++ does it |
 | `contract` | The accepted contract, or `none` |
 | `test` | A test file that names or covers the area, or `none`. It is **not** proof that the test checks this row |
-| `rust` | `yes`, `partial` or `no`: a first reading of the Rust source, not a test result |
+| `rust` | `yes`, `partial` or `no`: a first reading of the Rust source, not a test result. For the witness (PR 740) both programs also got the same starts and requests |
 | `stage` | Plan stage 0 to 5, `none` (no slice in the plan places it) or `exempt` |
 | `gap` | Open ledger row on the same behavior |
 | `anchor` | For hand rows: C++ text that must still exist |
@@ -41,6 +41,9 @@ changes, when the anchor line of a hand row changes, or when a row has empty col
 2. Fill the empty columns of the new rows, and remove rows whose behavior is gone.
 3. If the change adds a rule that has no text of its own, add a `contract.*` row with an anchor.
 
+Open Rust PRs do not edit the table. Each names the rows it completes and the test for each; the `rust` column is set
+after they merge, once each claim was checked.
+
 The check only compares texts, values and names in the source. It does not follow logic, so a C++ change that passes
 it can still change behavior. The main things it does **not** see:
 
@@ -53,10 +56,12 @@ it can still change behavior. The main things it does **not** see:
 - a new rule that has no text, value or anchor, and the code around an anchor line, such as an assignment that is
   dropped;
 - a constant of a library, such as an OpenSSL error code;
+- scripts: `tools/snc_certs.sh`, which makes the certificates, has no rows and works the same for either engine;
 - wording that only goes to the log, the trace or a `debug:` line, and the names in `INTERNAL` in the script, which
   never leave the process. These are left out on purpose;
 - texts with fewer than three letters or digits, such as the separators in the placement map and in replies. The
-  one-letter roles are held by hand rows where the server writes them, not where the witness reads them.
+  one-letter roles are held by hand rows where the server writes them, not where another program or `--adopt-role`
+  reads them.
 
 For all of these the list depends on step 3, the author and the reviewer.
 
@@ -68,11 +73,11 @@ For all of these the list depends on step 3, the author and the reviewer.
 | 1 | 298 | 66 | 49 | 183 |
 | 2 | 135 | 0 | 6 | 129 |
 | 3 | 449 | 0 | 2 | 447 |
-| 4 | 767 | 0 | 2 | 765 |
+| 4 | 767 | 102 | 44 | 621 |
 | 5 | 454 | 0 | 1 | 453 |
-| No slice in the plan | 436 | 0 | 0 | 436 |
+| No slice in the plan | 436 | 11 | 6 | 419 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,689** | **104** | **124** | **2,461** |
+| **Total** | **2,689** | **217** | **172** | **2,300** |
 
 The stage of each row was assigned by rule and by eye.
 

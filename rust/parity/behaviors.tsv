@@ -122,7 +122,7 @@ const.conn_set.kOutSoft	kOutSoft = 1u << 20	src/net/conn_set.cpp:23	none	test_co
 const.control.kLeaseBlock	kLeaseBlock = u64{1} << 16	tools/control.h:150	AFR_LEASE_BLOCKS_FIRST_START	none	no	1		
 const.engine.kMaxCkptWriteWindow	kMaxCkptWriteWindow = 64	src/core/engine.cpp:40	CORE_CONTRACTS 13A	none	no	2		
 const.gauges.kPublishNs	kPublishNs = 50'000	include/snc/gauges.h:396	none	none	no	3		
-const.ha.kDefaultListenHost	kDefaultListenHost = "127.0.0.1"	tools/ha.h:113	REPLICATION	none	no	4		
+const.ha.kDefaultListenHost	kDefaultListenHost = "127.0.0.1"	tools/ha.h:113	REPLICATION	none	partial	4		
 const.ha.kHandshakeMs	kHandshakeMs = 1000	tools/ha.h:471	none	none	no	4		
 const.ha.kIdleMs	kIdleMs = 20000	tools/ha.h:469	none	none	no	4		
 const.ha.kRetryMs	kRetryMs = 60000	tools/ha.h:470	none	none	no	4		
@@ -272,7 +272,7 @@ contract.engine.ckpt.old-kept-until-commit	The previous checkpoint and the log i
 contract.engine.ckpt.one-at-a-time	One checkpoint runs at a time and never beside a promotion	src/core/engine.cpp:1823	CORE_CONTRACTS 13A	test_ckpt_failover.py	no	2		u64 seq = sb_.active_ckpt + 1;
 contract.engine.ckpt.segment-delete-needs-next	A log segment is deleted only if the next one is a real segment	src/core/engine.cpp:1958	WAL_FORMAT_V1	test_persistence.cpp	no	2		if (!needed && segment_header_ok(dir, s, segs[i + 1], uuid_)) {
 contract.engine.ckpt.sessions-after-serving-ttl	Sessions expire only after this node has served for the whole time to live, so downtime does not expire them	src/core/engine.cpp:1836	AFR_SESSION_EXPIRY	test_net.cpp	no	3		boot_ns() >= serving_since_ns_ + cfg_.session_ttl_s * 1'000'000'000ull) {
-contract.engine.map.epoch-only-forward	A running node adopts a placement map only at a higher epoch than the one it holds. The start barrier also takes the map it read at an equal epoch	src/core/engine.cpp:2018	MIGRATION	test_migrate.cpp	no	5		if (epoch <= cur->epoch) return false;
+contract.engine.map.epoch-only-forward	A running node adopts a placement map only at a higher epoch than the one it holds. The first placement read of a start barrier also takes the map at an equal epoch	src/core/engine.cpp:2018	MIGRATION	test_migrate.cpp	no	5		if (epoch <= cur->epoch) return false;
 contract.engine.map.hint-refresh	A node asks for the map every placement_poll_ms, and within about 50 ms once a node link shows a newer epoch	src/core/engine.cpp:2046	MIGRATION	test_migrate.cpp	no	5		const bool hinted = epoch_seen() != 0 && since_last >= std::chrono::milliseconds(50);
 contract.engine.move.block-ids-only	Objects whose IDs were not minted from lease blocks do not move: the stage answers E_LINEAGE	src/core/engine.cpp:2103	AFR_SPACE_LINEAGE	test_lineage_move.py	no	5		if (o.id.lease() < kFirstBlockLease) return false;
 contract.engine.move.final-export-durable	A final export is answered only once the seal is durable	src/core/engine.cpp:2147	MIGRATION	test_migrate.cpp	no	5		if (r.phase == static_cast<u8>(SlotPhase::SEALED) && r.move_id == move && !r.durable) {
@@ -346,17 +346,17 @@ contract.node_link.steer-to-primary	A link attached to the wrong member of a gro
 contract.node_link.stuck-output	An outgoing link the peer no longer reads is reset and tried again	src/core/node_link.cpp:411	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		(o.r_stuck_since_ns != 0 && o.hb_ns - o.r_stuck_since_ns >= opt_.dead_ns)) {
 contract.node_link.sync-exact	On a new link both sides agree the exact number of open follow-ups	src/core/node_link.cpp:907	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		const u64 after = fr.target.hi + (o.pushed - r);
 contract.node_link.unknown-frame-ignored	A frame of an unknown kind is counted and ignored	src/core/node_link.cpp:1071	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		if (kind(f) != DATA) {
-contract.paxos.accept.lower-ballot	A lower ballot than promised is refused with the promise	tools/paxos.h:206	PAXOS_BALLOTS	test_paxos_ballots.py	no	4		if (ballot < a.promised) {
-contract.paxos.adopt-accepted	A proposer takes over the value accepted at the highest ballot among the members that answered its prepare	tools/paxos.h:393	PAXOS_BALLOTS	test_paxos_ballots.py	no	4		const bool adopted = best != 0;
-contract.paxos.commit-monotonic	COMMIT only moves the decided version forward	tools/paxos.h:154	PAXOS_BALLOTS	test_paxos_ballots.py	no	4		if (s.version > a.chosen.version) { learn(a, s);
-contract.paxos.fresh-version	A NOT READY never answers with a version another request may have been given	tools/paxos.h:422	SYNC_READINESS	test_ready_order.py	no	4		if (same(value.body, want.body) && !(fresh && adopted)) {
-contract.paxos.new-state-never-replaces	Creating a state file never replaces one that exists	tools/paxos.h:94	CONTROL_PLANE	test_witness_state.py	no	4		void create() {
-contract.paxos.no-quorum	Without a majority a request answers NO no quorum once its deadline has passed. The deadline starts after the wait for the proposal lock and is checked between rounds, so the answer can come later than that. Some members may already have accepted the value, so it can still be decided later	tools/paxos.h:428	CONTROL_PLANE	test_witness.py	no	4		return "NO no quorum";
-contract.paxos.prepare.base-required	A PREPARE must build on the version just before it	tools/paxos.h:165	PAXOS_BALLOTS	test_paxos_ballots.py	no	4		if (!base.parse(in) || base.version + 1 != v) {
-contract.paxos.prepare.late	A request for a decided version is told the newest decided value, or NO behind when this member has a later version open and has not learned the decision	tools/paxos.h:175	PAXOS_BALLOTS	test_paxos_ballots.py	no	4		reply = "LATE " + a.chosen.str(); } else if (v < a.open_v) { reply = "NO behind"; } else { open_instance(a, v); if (ballot <= a.promised) {
-contract.paxos.promise-durable	A witness promises and accepts only after its state file is durable	tools/paxos.h:184	PAXOS_BALLOTS	test_paxos_ballots.py	no	4		a.promised = ballot; save();
-contract.paxos.read-never-creates	READ never changes the state file	tools/paxos.h:144	PAXOS_BALLOTS	test_witness_state.py	no	4		reply = "STATE " + (it == acc_.end() ? Value{} : it->second.chosen).str();
-contract.paxos.self-serialised	One witness runs one proposal at a time	tools/paxos.h:337	PAXOS_BALLOTS	test_paxos_ballots.py	no	4		ha::Caller tag("propose"); std::lock_guard<std::mutex> serial(one_at_a_time_);
+contract.paxos.accept.lower-ballot	A lower ballot than promised is refused with the promise	tools/paxos.h:206	PAXOS_BALLOTS	test_paxos_ballots.py	yes	4		if (ballot < a.promised) {
+contract.paxos.adopt-accepted	A proposer takes over the value accepted at the highest ballot among the members that answered its prepare	tools/paxos.h:393	PAXOS_BALLOTS	test_paxos_ballots.py	yes	4		const bool adopted = best != 0;
+contract.paxos.commit-monotonic	COMMIT only moves the decided version forward	tools/paxos.h:154	PAXOS_BALLOTS	test_paxos_ballots.py	yes	4		if (s.version > a.chosen.version) { learn(a, s);
+contract.paxos.fresh-version	A NOT READY never answers with a version another request may have been given	tools/paxos.h:422	SYNC_READINESS	test_ready_order.py	partial	4		if (same(value.body, want.body) && !(fresh && adopted)) {
+contract.paxos.new-state-never-replaces	Creating a state file never replaces one that exists	tools/paxos.h:94	CONTROL_PLANE	test_witness_state.py	yes	4		void create() {
+contract.paxos.no-quorum	Without a majority a request answers NO no quorum once its deadline has passed. The deadline starts after the wait for the proposal lock and is checked between rounds, so the answer can come later than that. Some members may already have accepted the value, so it can still be decided later	tools/paxos.h:428	CONTROL_PLANE	test_witness.py	yes	4		return "NO no quorum";
+contract.paxos.prepare.base-required	A PREPARE must build on the version just before it	tools/paxos.h:165	PAXOS_BALLOTS	test_paxos_ballots.py	yes	4		if (!base.parse(in) || base.version + 1 != v) {
+contract.paxos.prepare.late	A request for a decided version is told the newest decided value, or NO behind when this member has a later version open and has not learned the decision	tools/paxos.h:175	PAXOS_BALLOTS	test_paxos_ballots.py	yes	4		reply = "LATE " + a.chosen.str(); } else if (v < a.open_v) { reply = "NO behind"; } else { open_instance(a, v); if (ballot <= a.promised) {
+contract.paxos.promise-durable	A witness promises and accepts only after its state file is durable	tools/paxos.h:184	PAXOS_BALLOTS	test_paxos_ballots.py	yes	4		a.promised = ballot; save();
+contract.paxos.read-never-creates	READ never changes the state file	tools/paxos.h:144	PAXOS_BALLOTS	test_witness_state.py	yes	4		reply = "STATE " + (it == acc_.end() ? Value{} : it->second.chosen).str();
+contract.paxos.self-serialised	One witness runs one proposal at a time	tools/paxos.h:337	PAXOS_BALLOTS	test_paxos_ballots.py	yes	4		ha::Caller tag("propose"); std::lock_guard<std::mutex> serial(one_at_a_time_);
 contract.replication.ack-durable-only	A standby acknowledges only records durable on its own disk	src/core/replication.cpp:1046	REPLICATION	test_replication.cpp	no	4		Ack k{std::max(durable_lsn, acked_), 0, 0, ping_ts_};
 contract.replication.ack-timeout	A standby that owes an acknowledgement or a ping answer and stays silent for the timeout is treated as down from its last progress	src/core/replication.cpp:695	REPLICATION	test_replication.cpp	no	4		} else if (cfg_.ack_timeout_ns != 0 && now_ns - progress_ns_ >= cfg_.ack_timeout_ns) {
 contract.replication.admit.authority	A primary that names another lease authority is refused with code 5	src/core/replication.cpp:861	REPLICATION	test_replication.cpp	no	4		} else if (!same_authority(h.lease_authority)) {
@@ -514,7 +514,7 @@ contract.snc_server.promote.without-witnesses	A standby without witnesses promot
 contract.snc_server.rejoin.move-aside	When --rejoin finds the other node serving as primary of the same space, it renames its own data directory to .stale-TIME and starts as a standby seeded from that node. Otherwise it starts as primary on its own data	tools/snc_server.cpp:1319	CONTROL_PLANE	none	no	4		std::string aside = cfg.data_dir + ".stale-" + std::to_string(::time(nullptr));
 contract.snc_server.rejoin.record-decides	With witnesses --rejoin follows their record: it starts as a standby only if the record names the other node and that node serves as primary at the recorded term, and stops, moving nothing, when they disagree or no record can be read. Witnesses that know no primary yet leave the decision to the other node	tools/snc_server.cpp:1307	AFR_RESTART_YIELD_DESIGN	none	no	4		if (learned && (names_peer ? !(peer_primary && peer_term == std::to_string(rec_term)) : peer_primary)) {
 contract.snc_server.restart.classify	A primary that restarts with a standby under witnesses compares each shard with it first. A conflict on any shard wins (held, exit 10), then a standby that is ahead (exit 9), then a shard that did not answer (exit 11, unless --resume-single-copy). Only then does it serve	tools/restart_classify.h:46	AFR_RESTART_YIELD_DESIGN	test_restart_classify.cpp	no	4		} else if (v.unanswered > 0 && !resume) {
-contract.snc_server.restart.hold	A restart that finds a conflict makes the ha-hold file durable first and then records NOT READY; every later start with witnesses is refused until an operator removes the file. A start without --witness does not look at the file	tools/snc_server.cpp:1440	AFR_RESTART_YIELD_DESIGN	none	no	4		if (hold_fails || !write_durable(dir, hold_path, "conflict with the standby: " + conflict + "\n")) {
+contract.snc_server.restart.hold	A restart that finds a conflict makes the ha-hold file durable first and then records NOT READY; every later start with witnesses is refused until an operator removes the file. A start without --witness does not look at the file	tools/snc_server.cpp:1440	AFR_RESTART_YIELD_DESIGN	test_restart_yield.py	no	4		if (hold_fails || !write_durable(dir, hold_path, "conflict with the standby: " + conflict + "\n")) {
 contract.snc_server.role-letter	role= in STATUS and HEALTH is s for a standby, also while it is being promoted, f for a fenced node, p for a primary with a standby configured and n for one without. p does not say that the standby is connected or in sync	tools/snc_server.cpp:1745	CONTROL_PLANE	test_health.py	no	3		if (is_standby.load()) return 's'; if (eng.fenced()) return 'f'; if (p_from_status) return status_role == 1 ? 'p' : 'n'; return eng.replicating() ? 'p' : 'n';
 contract.snc_server.seed.not-ready-recorded	A seed request makes the primary record NOT READY first	tools/snc_server.cpp:2438	SYNC_READINESS	test_sync_readiness.py	no	4		const bool seed = seed_wanted.load() && !not_ready_on_record.load();
 contract.snc_server.stop.order	On a stop signal a running checkpoint ends, the admin port closes and moves finish before the engine stops	tools/snc_server.cpp:2548	ENGINE_LIFECYCLE	test_ckpt_cli.py	no	3		if (admin_owner) admin_owner->stop();
@@ -531,8 +531,8 @@ contract.snc_witness.leases.exhausted	When the lease space is used up no block i
 contract.snc_witness.leases.never-twice	Each lease block is decided by a majority and never given twice, also when an answer is lost	tools/snc_witness.cpp:288	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	no	4		want = "next " + std::to_string(lo + count) + " id " + idx + " by " + tag;
 contract.snc_witness.notready.replaced-term	A request of a replaced term is refused with the current term	tools/snc_witness.cpp:535	CONTROL_PLANE	test_witness.py	no	4		return "term " + std::to_string(term) + " was replaced by " + std::to_string(base.term);
 contract.snc_witness.paxos-verbs-members-only	With TLS only members may take part in decisions	tools/snc_witness.cpp:468	PORT_AUTHENTICATION_DESIGN	test_port_auth.py	no	4		if (tls::on() && role != tls::MEMBER && (verb == "PREPARE" || verb == "ACCEPT" || verb == "COMMIT")) return false;
-contract.snc_witness.placement.cas	A placement change applies only to the version it was made from	tools/snc_witness.cpp:230	CONTROL_PLANE	test_control.py	no	4		if (base.version != at) return "version " + std::to_string(base.version);
-contract.snc_witness.placement.init-once	The first placement is set once; the same one again is OK	tools/snc_witness.cpp:245	CONTROL_PLANE	test_control.py	no	4		if (!base.body.empty() && base.body != body) return "already initialised";
+contract.snc_witness.placement.cas	A placement change applies only to the version it was made from	tools/snc_witness.cpp:230	CONTROL_PLANE	test_control.py	yes	4		if (base.version != at) return "version " + std::to_string(base.version);
+contract.snc_witness.placement.init-once	The first placement is set once; the same one again is OK	tools/snc_witness.cpp:245	CONTROL_PLANE	test_control.py	yes	4		if (!base.body.empty() && base.body != body) return "already initialised";
 contract.snc_witness.promote.decision-stands	A decided promotion is never undone; PROMOTE is repeated until the node serves	tools/snc_witness.cpp:1150	CONTROL_PLANE	test_witness.py	no	4		if (clock::now() - last_promote >= std::chrono::milliseconds(50)) {
 contract.snc_witness.promote.highest-term	The witnesses decide no promotion from term 2^64 - 2: the record keeps its primary and term	tools/snc_witness.cpp:1194	AFR_R60_Build_Go	test_promote_guard.py	no	4		if (base.term >= kMaxTerm) return "no term is left after this one";
 contract.snc_witness.promote.identity	The standby must be of the primary's space and term; the new term is one higher	tools/snc_witness.cpp:1193	CONTROL_PLANE	test_witness.py	no	4		if (suuid != base.uuid || sterm != base.term) return "the standby is not the primary's";
@@ -583,7 +583,7 @@ default.net.request_timeout_ms_	request_timeout_ms_ = 5000	include/snc/net.h:314
 default.node_link.dead_ns	dead_ns = 1'000'000'000	src/core/node_link.h:86	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 default.node_link.hb_ns	hb_ns = 100'000'000	src/core/node_link.h:85	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 default.node_link.release_ns	release_ns = 3'000'000'000	src/core/node_link.h:87	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
-default.paxos.deadline_ms	deadline_ms = 3000 | deadline_ms = 1000 (2 places)	tools/paxos.h:256	PAXOS_BALLOTS	none	no	4		
+default.paxos.deadline_ms	deadline_ms = 3000 | deadline_ms = 1000 (2 places)	tools/paxos.h:256	PAXOS_BALLOTS	none	partial	4		
 default.replication.retain_bytes	retain_bytes = 1ull << 30	src/core/replication.h:130	REPLICATION	none	no	4		
 default.server.accept_loss	snc_server starts with accept_loss = false	tools/snc_server.cpp:483	none	none	no	4		
 default.server.admin_keep	snc_server starts with admin_keep = true	tools/snc_server.cpp:498	none	none	no	3		
@@ -617,12 +617,12 @@ default.storage.flush_bytes	flush_bytes = 64u << 10	include/snc/storage.h:242	WA
 default.storage.segment_bytes	segment_bytes = 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	none	yes	0		
 default.tls.timeout	timeout = 1000	src/net/tls.cpp:417	PORT_AUTHENTICATION_DESIGN	none	no	4		
 default.witness.failover_ms	snc_witness starts with failover_ms = 1000	tools/snc_witness.cpp:705	CONTROL_PLANE	none	no	4		
-default.witness.listen_host	snc_witness starts with listen_host = ha::kDefaultListenHost	tools/snc_witness.cpp:702	CONTROL_PLANE	none	no	4		
-default.witness.new_state	snc_witness starts with new_state = false	tools/snc_witness.cpp:706	CONTROL_PLANE	none	no	4		
+default.witness.listen_host	snc_witness starts with listen_host = ha::kDefaultListenHost	tools/snc_witness.cpp:702	CONTROL_PLANE	none	yes	4		
+default.witness.new_state	snc_witness starts with new_state = false	tools/snc_witness.cpp:706	CONTROL_PLANE	none	yes	4		
 default.witness.poll_ms	snc_witness starts with poll_ms = 100	tools/snc_witness.cpp:705	CONTROL_PLANE	none	no	4		
-default.witness.port	snc_witness starts with port = 0	tools/snc_witness.cpp:698	CONTROL_PLANE	none	no	4		
+default.witness.port	snc_witness starts with port = 0	tools/snc_witness.cpp:698	CONTROL_PLANE	none	yes	4		
 default.witness.pport	snc_witness starts with pport = 0	tools/snc_witness.cpp:698	CONTROL_PLANE	none	no	4		
-default.witness.self_id	snc_witness starts with self_id = 0	tools/snc_witness.cpp:704	CONTROL_PLANE	none	no	4		
+default.witness.self_id	snc_witness starts with self_id = 0	tools/snc_witness.cpp:704	CONTROL_PLANE	none	yes	4		
 default.witness.sport	snc_witness starts with sport = 0	tools/snc_witness.cpp:698	CONTROL_PLANE	none	no	4		
 enum.account.codes.kAppBusy	codes value kAppBusy = 4	include/snc/types/account.h:34	TRANSFERS	test_cluster.cpp test_migrate.cpp +2	no	3		
 enum.account.codes.kAppInsufficientFunds	codes value kAppInsufficientFunds = 1	include/snc/types/account.h:31	none	test_cluster.cpp test_execute.cpp +3	yes	1		
@@ -790,8 +790,8 @@ exit.engine.9.adopt-role-data-directory-already-has-98c2	engine exits 9 after: -
 exit.engine.9.debug-crash-before-role-primary-0056	engine exits 9 after: debug: crash before role primary	src/core/engine.cpp:1672	LEGACY_ROLE	none	no	4		
 exit.engine.9.debug-stage-chain-crash-before-unit-4d4f	engine exits 9 after: debug: stage chain crash before %s unit %u	src/core/engine.cpp:2373	none	none	no	none		
 exit.engine.9.write-role-dir-dirrole-standby-if-e3fd	engine exits 9 after: ; write_role(dir, DirRole::STANDBY); if (entering && cfg_.debug_role_crash == 2) ::	src/core/engine.cpp:1085	LISTENER_EXPOSURE	none	no	4		
-exit.paxos.2.paxos-state-file-not-starting-docs-5cf2	paxos exits 2 after: paxos: state file %s: %s; not starting (docs/PAXOS_BALLOTS.md 9)	tools/paxos.h:642	PAXOS_BALLOTS	none	no	4		
-exit.paxos.3.paxos-cannot-save-state-stopping-before-e031	paxos exits 3 after: paxos: cannot save state: %s: %s; stopping before any reply that depends on it	tools/paxos.h:569	PAXOS_BALLOTS	none	no	4		
+exit.paxos.2.paxos-state-file-not-starting-docs-5cf2	paxos exits 2 after: paxos: state file %s: %s; not starting (docs/PAXOS_BALLOTS.md 9)	tools/paxos.h:642	PAXOS_BALLOTS	none	partial	4		
+exit.paxos.3.paxos-cannot-save-state-stopping-before-e031	paxos exits 3 after: paxos: cannot save state: %s: %s; stopping before any reply that depends on it	tools/paxos.h:569	PAXOS_BALLOTS	none	partial	4		
 exit.server.0.total-requests-forwarded-frames-recv-frames-f801	server exits 0 after: total: requests %llu forwarded %.1f%% frames/recv %.1f frames/send %.1f ring msgs/request %.2f	tools/snc_server.cpp:2593	none	none	no	none		
 exit.server.0.versions-5e30	server exits 0 after: --versions	tools/snc_server.cpp:532	none	none	no	none		
 exit.server.1.cannot-listen-on-admin-port-7416	server exits 1 after: cannot listen on admin port %s:%u: %s	tools/snc_server.cpp:1942	HEALTH_DECOUPLING	none	no	3		
@@ -873,41 +873,41 @@ exit.server.5.snc-server-ambiguous-identity-of-witnesses-ee4e	server exits 5 aft
 exit.server.6.rejoin-the-witnesses-name-primary-at-0b0d	server exits 6 after: rejoin: the witnesses name %s primary at term %llu, and the other node is %s; not starting …the other node…this node	tools/snc_server.cpp:1310	CONTROL_PLANE	none	no	4		
 exit.server.6.restart-the-witnesses-name-primary-at-0906	server exits 6 after: restart: the witnesses name %s primary at term %llu, this directory is at term %llu; not starting (start it with --rejoin) …the other node…this node	tools/snc_server.cpp:1380	AFR_RESTART_YIELD_DESIGN	none	no	4		
 exit.server.7.rejoin-the-witnesses-name-this-node-b01b	server exits 7 after: rejoin: the witnesses name this node primary at term %llu, this directory is at term %llu: a decided promotion with no proof in this process; not starting. Start it with --standby, then PROMOTE FORCE %llu on its admin port (possible loss of acknowledged writes)	tools/snc_server.cpp:1271	CONTROL_PLANE	none	no	4		
-exit.server.8.ha-hold-is-present-this-node-e73e	server exits 8 after: ha-hold: %s is present (this node held for a conflict with its standby); not starting until an operator removes it	tools/snc_server.cpp:1210	AFR_RESTART_YIELD_DESIGN	none	no	4		
+exit.server.8.ha-hold-is-present-this-node-e73e	server exits 8 after: ha-hold: %s is present (this node held for a conflict with its standby); not starting until an operator removes it	tools/snc_server.cpp:1210	AFR_RESTART_YIELD_DESIGN	test_restart_yield.py	no	4		
 exit.server.9.restart-standby-ahead-on-yielding-to-1637	server exits 9 after: restart: standby ahead on %s: yielding to it%s … (--resume-single-copy refused)…	tools/snc_server.cpp:1461	AFR_RESTART_YIELD_DESIGN	test_restart_yield.py	no	4		
 exit.server.99.restart-conflict-with-the-standby-held-a4f9	server exits 99 after: restart: conflict with the standby (%s): held (%s); recording NOT READY	tools/snc_server.cpp:1447	AFR_RESTART_YIELD_DESIGN	none	no	4		
-exit.witness.1.snc-witness-cannot-listen-on-0b2b	witness exits 1 after: snc_witness: cannot listen on %s:%u: %s	tools/snc_witness.cpp:978	CONTROL_PLANE	none	no	4		
-exit.witness.2.bad-flag-c464	witness exits 2 after: bad flag %s %s	tools/snc_witness.cpp:761	CONTROL_PLANE	test_net_bench_rate.py	no	4		
-exit.witness.2.bad-peer-fb1b	witness exits 2 after: bad peer %s	tools/snc_witness.cpp:846	CONTROL_PLANE	test_startup_errors.py	no	4		
-exit.witness.2.bad-peer-list-empty-leave-peers-bad2	witness exits 2 after: bad peer list '' (empty; leave --peers out for a lone witness)	tools/snc_witness.cpp:748	CONTROL_PLANE	none	no	4		
-exit.witness.2.bad-peer-list-trailing-comma-9706	witness exits 2 after: bad peer list %s (trailing comma)	tools/snc_witness.cpp:837	CONTROL_PLANE	none	no	4		
-exit.witness.2.debug-clock-offset-ms-needs-debug-b0a8	witness exits 2 after: --debug-clock-offset-ms needs --debug 1 (tests only)	tools/snc_witness.cpp:778	CONTROL_PLANE	none	no	4		
+exit.witness.1.snc-witness-cannot-listen-on-0b2b	witness exits 1 after: snc_witness: cannot listen on %s:%u: %s	tools/snc_witness.cpp:978	CONTROL_PLANE	none	partial	4		
+exit.witness.2.bad-flag-c464	witness exits 2 after: bad flag %s %s	tools/snc_witness.cpp:761	CONTROL_PLANE	test_net_bench_rate.py	partial	4		
+exit.witness.2.bad-peer-fb1b	witness exits 2 after: bad peer %s	tools/snc_witness.cpp:846	CONTROL_PLANE	test_startup_errors.py	yes	4		
+exit.witness.2.bad-peer-list-empty-leave-peers-bad2	witness exits 2 after: bad peer list '' (empty; leave --peers out for a lone witness)	tools/snc_witness.cpp:748	CONTROL_PLANE	none	yes	4		
+exit.witness.2.bad-peer-list-trailing-comma-9706	witness exits 2 after: bad peer list %s (trailing comma)	tools/snc_witness.cpp:837	CONTROL_PLANE	none	yes	4		
+exit.witness.2.debug-clock-offset-ms-needs-debug-b0a8	witness exits 2 after: --debug-clock-offset-ms needs --debug 1 (tests only)	tools/snc_witness.cpp:778	CONTROL_PLANE	none	yes	4		
 exit.witness.2.group-takes-g-name-primary-host-7f67	witness exits 2 after: --group takes G=[NAME@]PRIMARY_HOST:ADMIN,[NAME@]STANDBY_HOST:ADMIN	tools/snc_witness.cpp:737	CONTROL_PLANE	none	no	4		
-exit.witness.2.id-must-index-this-witness-port-3cba	witness exits 2 after: --id must index this witness (port %u) in --peers	tools/snc_witness.cpp:867	CONTROL_PLANE	none	no	4		
-exit.witness.2.id-names-which-is-not-an-c59f	witness exits 2 after: --id %u names %s, which is not an address of this machine	tools/snc_witness.cpp:901	CONTROL_PLANE	none	no	4		
-exit.witness.2.missing-value-for-22c7	witness exits 2 after: missing value for %s	tools/snc_witness.cpp:712	CONTROL_PLANE	none	no	4		
-exit.witness.2.peer-cannot-resolve-its-host-3bdd	witness exits 2 after: peer %s:%u: cannot resolve its host (2 places)	tools/snc_witness.cpp:881	CONTROL_PLANE	none	no	4		
-exit.witness.2.peers-names-twice-entries-and-one-9458	witness exits 2 after: --peers names %s twice (entries %zu and %zu): one witness would count twice toward a majority	tools/snc_witness.cpp:894	CONTROL_PLANE	none	no	4		
+exit.witness.2.id-must-index-this-witness-port-3cba	witness exits 2 after: --id must index this witness (port %u) in --peers	tools/snc_witness.cpp:867	CONTROL_PLANE	none	yes	4		
+exit.witness.2.id-names-which-is-not-an-c59f	witness exits 2 after: --id %u names %s, which is not an address of this machine	tools/snc_witness.cpp:901	CONTROL_PLANE	none	yes	4		
+exit.witness.2.missing-value-for-22c7	witness exits 2 after: missing value for %s	tools/snc_witness.cpp:712	CONTROL_PLANE	none	yes	4		
+exit.witness.2.peer-cannot-resolve-its-host-3bdd	witness exits 2 after: peer %s:%u: cannot resolve its host (2 places)	tools/snc_witness.cpp:881	CONTROL_PLANE	none	yes	4		
+exit.witness.2.peers-names-twice-entries-and-one-9458	witness exits 2 after: --peers names %s twice (entries %zu and %zu): one witness would count twice toward a majority	tools/snc_witness.cpp:894	CONTROL_PLANE	none	yes	4		
 exit.witness.2.snc-witness-group-d2b4	witness exits 2 after: snc_witness: group %u: %s	tools/snc_witness.cpp:794	CONTROL_PLANE	none	no	4		
 exit.witness.2.snc-witness-group-s-node-is-734b	witness exits 2 after: snc_witness: group %u's node %s is on another machine and dials this witness, but it would listen on %s only. Pass --host with this machine's address (or --host 0.0.0.0) (docs/LISTENER_EXPOSURE.md)	tools/snc_witness.cpp:812	CONTROL_PLANE	none	no	4		
-exit.witness.2.snc-witness-host-is-not-an-84b9	witness exits 2 after: snc_witness: --host %s is not an IPv4 address (0.0.0.0 is every interface)	tools/snc_witness.cpp:774	CONTROL_PLANE	none	no	4		
-exit.witness.2.snc-witness-host-is-not-loopback-c4f8	witness exits 2 after: snc_witness: --host %s is not loopback: without --tls-dir every channel is loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)	tools/snc_witness.cpp:801	PORT_AUTHENTICATION_DESIGN	none	no	4		
-exit.witness.2.snc-witness-host-without-peers-alone-ca6d	witness exits 2 after: snc_witness: --host %s without --peers: alone it would dial itself at 127.0.0.1:%u and never reach its own quorum. Pass --peers naming this witness at %s:%u	tools/snc_witness.cpp:829	CONTROL_PLANE	none	no	4		
+exit.witness.2.snc-witness-host-is-not-an-84b9	witness exits 2 after: snc_witness: --host %s is not an IPv4 address (0.0.0.0 is every interface)	tools/snc_witness.cpp:774	CONTROL_PLANE	none	yes	4		
+exit.witness.2.snc-witness-host-is-not-loopback-c4f8	witness exits 2 after: snc_witness: --host %s is not loopback: without --tls-dir every channel is loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)	tools/snc_witness.cpp:801	PORT_AUTHENTICATION_DESIGN	none	yes	4		
+exit.witness.2.snc-witness-host-without-peers-alone-ca6d	witness exits 2 after: snc_witness: --host %s without --peers: alone it would dial itself at 127.0.0.1:%u and never reach its own quorum. Pass --peers naming this witness at %s:%u	tools/snc_witness.cpp:829	CONTROL_PLANE	none	yes	4		
 exit.witness.2.snc-witness-in-tls-mode-every-fc21	witness exits 2 after: snc_witness: in TLS mode every --peers entry is NAME@HOST:PORT (%s has no name)	tools/snc_witness.cpp:851	PORT_AUTHENTICATION_DESIGN	none	no	4		
-exit.witness.2.snc-witness-new-state-1-but-041f	witness exits 2 after: snc_witness: --new-state 1 but %s exists: refusing to replace a witness's state (a witness that lost its state must not rejoin as itself)	tools/snc_witness.cpp:963	CONTROL_PLANE	none	no	4		
-exit.witness.2.snc-witness-peer-is-not-loopback-cab3	witness exits 2 after: snc_witness: peer %s:%u is not loopback: without --tls-dir every channel is loopback only	tools/snc_witness.cpp:938	PORT_AUTHENTICATION_DESIGN	none	no	4		
+exit.witness.2.snc-witness-new-state-1-but-041f	witness exits 2 after: snc_witness: --new-state 1 but %s exists: refusing to replace a witness's state (a witness that lost its state must not rejoin as itself)	tools/snc_witness.cpp:963	CONTROL_PLANE	none	yes	4		
+exit.witness.2.snc-witness-peer-is-not-loopback-cab3	witness exits 2 after: snc_witness: peer %s:%u is not loopback: without --tls-dir every channel is loopback only	tools/snc_witness.cpp:938	PORT_AUTHENTICATION_DESIGN	none	yes	4		
 exit.witness.2.snc-witness-peers-b252	witness exits 2 after: snc_witness: --peers: %s	tools/snc_witness.cpp:943	CONTROL_PLANE	none	no	4		
 exit.witness.2.snc-witness-peers-names-this-witness-2961	witness exits 2 after: snc_witness: --peers names this witness (--id %u) %s, but its certificate is %s	tools/snc_witness.cpp:863	CONTROL_PLANE	none	no	4		
-exit.witness.2.snc-witness-peers-names-this-witness-c7df	witness exits 2 after: snc_witness: --peers names this witness (--id %u) at %s, but peer %s is on another machine and could not reach it there: name this machine's address in --peers and pass it as --host (docs/LISTENER_EXPOSURE.md)	tools/snc_witness.cpp:916	CONTROL_PLANE	none	no	4		
-exit.witness.2.snc-witness-peers-names-this-witness-e48f	witness exits 2 after: snc_witness: --peers names this witness (--id %u) at %s, but it would listen on %s only: the other witnesses could not reach it. Pass --host %s (or --host 0.0.0.0); nothing on the witness port authenticates its peer (docs/LISTENER_EXPOSURE.md)	tools/snc_witness.cpp:926	CONTROL_PLANE	none	no	4		
-exit.witness.2.snc-witness-peers-names-twice-one-95ee	witness exits 2 after: snc_witness: --peers names %s twice: one witness would count twice	tools/snc_witness.cpp:855	CONTROL_PLANE	none	no	4		
-exit.witness.2.snc-witness-state-file-1188	witness exits 2 after: snc_witness: state file %s: %s	tools/snc_witness.cpp:954	CONTROL_PLANE	none	no	4		
-exit.witness.2.snc-witness-state-file-does-not-b2a8	witness exits 2 after: snc_witness: state file %s does not exist. A witness's first start says so with --new-state 1; a witness that ran before and lost its state must not be restarted as itself (docs/PAXOS_BALLOTS.md)	tools/snc_witness.cpp:969	AFR_RESTART_YIELD_DESIGN	none	no	4		
-exit.witness.2.snc-witness-state-file-is-not-cd3d	witness exits 2 after: snc_witness: state file %s is not a regular file	tools/snc_witness.cpp:958	CONTROL_PLANE	none	no	4		
+exit.witness.2.snc-witness-peers-names-this-witness-c7df	witness exits 2 after: snc_witness: --peers names this witness (--id %u) at %s, but peer %s is on another machine and could not reach it there: name this machine's address in --peers and pass it as --host (docs/LISTENER_EXPOSURE.md)	tools/snc_witness.cpp:916	CONTROL_PLANE	none	yes	4		
+exit.witness.2.snc-witness-peers-names-this-witness-e48f	witness exits 2 after: snc_witness: --peers names this witness (--id %u) at %s, but it would listen on %s only: the other witnesses could not reach it. Pass --host %s (or --host 0.0.0.0); nothing on the witness port authenticates its peer (docs/LISTENER_EXPOSURE.md)	tools/snc_witness.cpp:926	CONTROL_PLANE	none	yes	4		
+exit.witness.2.snc-witness-peers-names-twice-one-95ee	witness exits 2 after: snc_witness: --peers names %s twice: one witness would count twice	tools/snc_witness.cpp:855	CONTROL_PLANE	none	yes	4		
+exit.witness.2.snc-witness-state-file-1188	witness exits 2 after: snc_witness: state file %s: %s	tools/snc_witness.cpp:954	CONTROL_PLANE	none	partial	4		
+exit.witness.2.snc-witness-state-file-does-not-b2a8	witness exits 2 after: snc_witness: state file %s does not exist. A witness's first start says so with --new-state 1; a witness that ran before and lost its state must not be restarted as itself (docs/PAXOS_BALLOTS.md)	tools/snc_witness.cpp:969	AFR_RESTART_YIELD_DESIGN	none	yes	4		
+exit.witness.2.snc-witness-state-file-is-not-cd3d	witness exits 2 after: snc_witness: state file %s is not a regular file	tools/snc_witness.cpp:958	CONTROL_PLANE	none	yes	4		
 exit.witness.2.snc-witness-tls-38d1	witness exits 2 after: snc_witness: TLS: %s	tools/snc_witness.cpp:788	PORT_AUTHENTICATION_DESIGN	none	no	4		
 exit.witness.2.snc-witness-tls-dir-and-cluster-3a97	witness exits 2 after: snc_witness: --tls-dir and --cluster-name go together	tools/snc_witness.cpp:783	PORT_AUTHENTICATION_DESIGN	none	no	4		
 exit.witness.2.takes-name-host-admin-af4a	witness exits 2 after: %s takes [NAME@]HOST:ADMIN	tools/snc_witness.cpp:721	CONTROL_PLANE	none	no	4		
-exit.witness.2.usage-snc-witness-port-p-primary-dbe2	witness exits 2 after: usage: snc_witness --port P [--primary [NAME@]HOST:ADMIN --standby [NAME@]HOST:ADMIN] [--group G=[NAME@]PHOST:ADMIN,[NAME@]SHOST:ADMIN ...] --state FILE [--failover-ms N] [--health-verb health|status] [--poll-ms N] [--id I --peers H:P,...] [--new-state 1] [--host ADDR]	tools/snc_witness.cpp:769	CONTROL_PLANE	none	no	4		
+exit.witness.2.usage-snc-witness-port-p-primary-dbe2	witness exits 2 after: usage: snc_witness --port P [--primary [NAME@]HOST:ADMIN --standby [NAME@]HOST:ADMIN] [--group G=[NAME@]PHOST:ADMIN,[NAME@]SHOST:ADMIN ...] --state FILE [--failover-ms N] [--health-verb health|status] [--poll-ms N] [--id I --peers H:P,...] [--new-state 1] [--host ADDR]	tools/snc_witness.cpp:769	CONTROL_PLANE	none	partial	4		
 fatal.conn_set.bind-6bdd	bind	src/net/conn_set.cpp:63	none	none	no	1		
 fatal.conn_set.epoll-create1-56e0	epoll_create1	src/net/conn_set.cpp:66	none	none	no	1		
 fatal.conn_set.epoll-ctl-835d	epoll_ctl (4 places)	src/net/conn_set.cpp:70	none	none	no	1		
@@ -922,13 +922,13 @@ fatal.engine.seed-superblock-not-readable-after-seeding-f612	seed: superblock no
 fatal.engine.superblock-names-a-checkpoint-with-no-aad5	superblock names a checkpoint with no valid manifest	src/core/engine.cpp:1247	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	no	2		
 fatal.engine.wal-stream-without-a-shard-under-312e	WAL stream without a shard under an unchanged slot map	src/core/engine.cpp:1404	WAL_FORMAT_V1	none	no	2		
 fatal.paxos.close-da38	close	tools/paxos.h:542	PAXOS_BALLOTS	none	no	4		
-fatal.paxos.create-it-appeared-after-this-witness-b61c	create … (it appeared after this witness looked: refusing to replace it)…link to	tools/paxos.h:548	PAXOS_BALLOTS	none	no	4		
-fatal.paxos.fsync-1f66	fsync	tools/paxos.h:541	PAXOS_BALLOTS	none	no	4		
-fatal.paxos.fsync-directory-8add	fsync directory	tools/paxos.h:560	PAXOS_BALLOTS	none	no	4		
-fatal.paxos.open-5fc7	open	tools/paxos.h:539	PAXOS_BALLOTS	none	no	4		
-fatal.paxos.open-directory-18bf	open directory	tools/paxos.h:559	PAXOS_BALLOTS	none	no	4		
-fatal.paxos.rename-to-a1a3	rename to	tools/paxos.h:553	PAXOS_BALLOTS	none	no	4		
-fatal.paxos.write-e1d0	write	tools/paxos.h:540	PAXOS_BALLOTS	none	no	4		
+fatal.paxos.create-it-appeared-after-this-witness-b61c	create … (it appeared after this witness looked: refusing to replace it)…link to	tools/paxos.h:548	PAXOS_BALLOTS	none	partial	4		
+fatal.paxos.fsync-1f66	fsync	tools/paxos.h:541	PAXOS_BALLOTS	none	partial	4		
+fatal.paxos.fsync-directory-8add	fsync directory	tools/paxos.h:560	PAXOS_BALLOTS	none	partial	4		
+fatal.paxos.open-5fc7	open	tools/paxos.h:539	PAXOS_BALLOTS	none	partial	4		
+fatal.paxos.open-directory-18bf	open directory	tools/paxos.h:559	PAXOS_BALLOTS	none	partial	4		
+fatal.paxos.rename-to-a1a3	rename to	tools/paxos.h:553	PAXOS_BALLOTS	none	partial	4		
+fatal.paxos.write-e1d0	write	tools/paxos.h:540	PAXOS_BALLOTS	none	partial	4		
 fatal.registry.a-follow-up-op-emits-at-4c06	a follow-up op emits at most once (reply-only)	src/core/registry.cpp:44	FOLLOWUP_INTAKE_DESIGN	none	no	none		
 fatal.registry.a-follow-up-op-must-be-0dd9	a follow-up op must be a MUTATE	src/core/registry.cpp:45	FOLLOWUP_INTAKE_DESIGN	none	no	none		
 fatal.registry.bad-or-duplicate-index-id-1f5e	bad or duplicate index id	src/core/registry.cpp:52	AFR_R36_INDEX_DESIGN	none	no	none		
@@ -1253,20 +1253,20 @@ flag.server.--xnode-dead-ms	snc_server --xnode-dead-ms	tools/snc_server.cpp:582	
 flag.server.--xnode-hb-ms	snc_server --xnode-hb-ms	tools/snc_server.cpp:581	CROSS_NODE_EXCHANGE_DESIGN	test_startup_errors.py	no	5		
 flag.server.--xnode-release-ms	snc_server --xnode-release-ms	tools/snc_server.cpp:583	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 flag.witness.--cluster-name	snc_witness --cluster-name	tools/snc_witness.cpp:758	CONTROL_PLANE	test_listen_exposure.py test_port_auth.py +1	no	4		
-flag.witness.--debug	snc_witness --debug	tools/snc_witness.cpp:754	CONTROL_PLANE	test_fail_closed.py test_kept_move.py +6	no	4		
-flag.witness.--debug-clock-offset-ms	snc_witness --debug-clock-offset-ms	tools/snc_witness.cpp:755	CONTROL_PLANE	test_paxos_ballots.py	no	4		
+flag.witness.--debug	snc_witness --debug	tools/snc_witness.cpp:754	CONTROL_PLANE	test_fail_closed.py test_kept_move.py +6	yes	4		
+flag.witness.--debug-clock-offset-ms	snc_witness --debug-clock-offset-ms	tools/snc_witness.cpp:755	CONTROL_PLANE	test_paxos_ballots.py	partial	4		
 flag.witness.--failover-ms	snc_witness --failover-ms	tools/snc_witness.cpp:742	CONTROL_PLANE	test_async_failover.py test_baseline_ha.py +10	no	4		
 flag.witness.--group	snc_witness --group	tools/snc_witness.cpp:724	CONTROL_PLANE	test_cluster_shards.py test_control.py +13	no	4		
 flag.witness.--health-verb	snc_witness --health-verb	tools/snc_witness.cpp:753	CONTROL_PLANE	test_health.py test_profile_check.py	no	4		
-flag.witness.--host	snc_witness --host	tools/snc_witness.cpp:752	CONTROL_PLANE	test_lease_growth.py test_listen_exposure.py +2	no	4		
-flag.witness.--id	snc_witness --id	tools/snc_witness.cpp:744	CONTROL_PLANE	test_cluster.cpp test_cluster_shards.py +17	no	4		
-flag.witness.--new-state	snc_witness --new-state	tools/snc_witness.cpp:756	CONTROL_PLANE	test_async_failover.py test_baseline_ha.py +16	no	4		
-flag.witness.--peers	snc_witness --peers	tools/snc_witness.cpp:745	CONTROL_PLANE	test_cluster.cpp test_cluster_shards.py +17	no	4		
+flag.witness.--host	snc_witness --host	tools/snc_witness.cpp:752	CONTROL_PLANE	test_lease_growth.py test_listen_exposure.py +2	yes	4		
+flag.witness.--id	snc_witness --id	tools/snc_witness.cpp:744	CONTROL_PLANE	test_cluster.cpp test_cluster_shards.py +17	partial	4		
+flag.witness.--new-state	snc_witness --new-state	tools/snc_witness.cpp:756	CONTROL_PLANE	test_async_failover.py test_baseline_ha.py +16	yes	4		
+flag.witness.--peers	snc_witness --peers	tools/snc_witness.cpp:745	CONTROL_PLANE	test_cluster.cpp test_cluster_shards.py +17	partial	4		
 flag.witness.--poll-ms	snc_witness --poll-ms	tools/snc_witness.cpp:743	CONTROL_PLANE	test_async_failover.py test_baseline_ha.py +10	no	4		
-flag.witness.--port	snc_witness --port	tools/snc_witness.cpp:715	CONTROL_PLANE	test_afr_r33.py test_async_failover.py +39	no	4		
+flag.witness.--port	snc_witness --port	tools/snc_witness.cpp:715	CONTROL_PLANE	test_afr_r33.py test_async_failover.py +39	partial	4		
 flag.witness.--primary	snc_witness --primary (2 places)	tools/snc_witness.cpp:716	CONTROL_PLANE	test_async_failover.py test_baseline_ha.py +6	no	4		
 flag.witness.--standby	snc_witness --standby	tools/snc_witness.cpp:716	CONTROL_PLANE	test_afr_r33.py test_async_failover.py +25	no	4		
-flag.witness.--state	snc_witness --state	tools/snc_witness.cpp:741	CONTROL_PLANE	test_async_failover.py test_baseline_ha.py +19	no	4		
+flag.witness.--state	snc_witness --state	tools/snc_witness.cpp:741	CONTROL_PLANE	test_async_failover.py test_baseline_ha.py +19	yes	4		
 flag.witness.--tls-dir	snc_witness --tls-dir	tools/snc_witness.cpp:757	PORT_AUTHENTICATION_DESIGN	test_listen_exposure.py test_port_auth.py +1	no	4		
 gauge.ckpt_age_state	GAUGES field ckpt_age_state	include/snc/gauges.h:293	CORE_CONTRACTS 13A	test_gauges_admin.py	no	3		
 gauge.ckpt_buf_bytes	GAUGES field ckpt_buf_bytes	include/snc/gauges.h:298	CORE_CONTRACTS 13A	test_gauges_admin.py	no	3		
@@ -1584,10 +1584,10 @@ print.snc_server.witness-refused-durable-writes-wait-4ff6	witness: refused (%s);
 print.snc_server.witness-standby-back-in-sync-ready-36f9	witness: standby back in sync (READY after v=%llu)	tools/snc_server.cpp:2478	CONTROL_PLANE	test_ready_order.py	no	4		
 print.snc_server.witness-this-primary-s-term-was-03a3	witness: this primary's term was replaced; withdrawn (2 places)	tools/snc_server.cpp:2423	CONTROL_PLANE	none	no	4		
 print.snc_witness.snc-witness-group-state-version-term-307d	snc_witness: group %u: state version %llu, term %llu, primary node %u%s …, running without its standby…	tools/snc_witness.cpp:985	CONTROL_PLANE	none	no	4		
-print.snc_witness.snc-witness-listening-on-host-loopback-3b7e	snc_witness: listening on %s%s (--host) …, loopback only…0.0.0.0…, every interface…	tools/snc_witness.cpp:981	CONTROL_PLANE	none	no	4		
+print.snc_witness.snc-witness-listening-on-host-loopback-3b7e	snc_witness: listening on %s%s (--host) …, loopback only…0.0.0.0…, every interface…	tools/snc_witness.cpp:981	CONTROL_PLANE	none	partial	4		
 print.snc_witness.snc-witness-liveness-polled-with-health-c2cc	snc_witness: liveness polled with %s …HEALTH (STATUS for nodes without it)…STATUS (--health-verb status)	tools/snc_witness.cpp:989	HEALTH_DECOUPLING	none	no	4		
-print.snc_witness.snc-witness-no-pair-to-watch-3c91	snc_witness: no pair to watch: placement and leases only	tools/snc_witness.cpp:988	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
-print.snc_witness.snc-witness-port-witness-es-e271	snc_witness: port %u, %zu witness%s ……es	tools/snc_witness.cpp:980	CONTROL_PLANE	none	no	4		
+print.snc_witness.snc-witness-no-pair-to-watch-3c91	snc_witness: no pair to watch: placement and leases only	tools/snc_witness.cpp:988	AFR_LEASE_BLOCKS_FIRST_START	none	partial	4		
+print.snc_witness.snc-witness-port-witness-es-e271	snc_witness: port %u, %zu witness%s ……es	tools/snc_witness.cpp:980	CONTROL_PLANE	none	yes	4		
 print.snc_witness.snc-witness-tls-as-in-cluster-c98e	snc_witness: TLS as %s in cluster %s (%s), certificate expires in %ld days	tools/snc_witness.cpp:995	PORT_AUTHENTICATION_DESIGN	none	no	4		
 print.snc_witness.t-group-decided-promotion-refused-by-8198	t=%.2f group %u decided promotion refused by node %u at term %llu: %s	tools/snc_witness.cpp:1155	CONTROL_PLANE	test_promote_guard.py	no	4		
 print.snc_witness.t-group-failover-learned-node-serves-7b90	t=%.2f group %u failover learned: node %u serves as primary, term %llu	tools/snc_witness.cpp:1133	CONTROL_PLANE	test_control.py	no	4		
@@ -1682,8 +1682,8 @@ refuse.node_link.snc-node-link-refused-link-member-4683	snc: node link: refused 
 refuse.node_link.snc-node-link-refused-link-member-5df2	snc: node link: refused link %u member %u incarnation %llu while incarnation %llu is live (two instances of one member?)	src/core/node_link.cpp:569	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 refuse.pages.snc-cannot-map-bytes-c3c2	snc: cannot map %zu bytes	src/core/pages.cpp:58	none	none	no	none		
 refuse.pages.snc-cannot-reserve-bytes-of-address-10b1	snc: cannot reserve %zu bytes of address space	src/core/pages.cpp:36	none	none	no	none		
-refuse.paxos.paxos-cannot-save-state-stopping-before-e031	paxos: cannot save state: %s: %s; stopping before any reply that depends on it	tools/paxos.h:566	PAXOS_BALLOTS	none	no	4		
-refuse.paxos.paxos-state-file-not-starting-docs-5cf2	paxos: state file %s: %s; not starting (docs/PAXOS_BALLOTS.md 9)	tools/paxos.h:639	PAXOS_BALLOTS	none	no	4		
+refuse.paxos.paxos-cannot-save-state-stopping-before-e031	paxos: cannot save state: %s: %s; stopping before any reply that depends on it	tools/paxos.h:566	PAXOS_BALLOTS	none	partial	4		
+refuse.paxos.paxos-state-file-not-starting-docs-5cf2	paxos: state file %s: %s; not starting (docs/PAXOS_BALLOTS.md 9)	tools/paxos.h:639	PAXOS_BALLOTS	none	partial	4		
 refuse.placement.placement-unknown-or-repeated-node-b47c	placement: unknown or repeated node	src/core/placement.cpp:77	CONTROL_PLANE	none	no	5		
 refuse.placement.placement-v1-cannot-carry-arrivals-8b81	placement: v1 cannot carry arrivals	src/core/placement.cpp:85	CONTROL_PLANE	none	no	5		
 refuse.registry.snc-registry-7fcc	snc registry: %s (%u)	src/core/registry.cpp:10	none	none	no	none		
@@ -1766,7 +1766,7 @@ refuse.snc_server.control-takes-the-group-s-space-1078	--control takes the group
 refuse.snc_server.control-the-placement-map-s-admin-260b	control: the placement map's admin ports: %s	tools/snc_server.cpp:967	CONTROL_PLANE	none	no	5		
 refuse.snc_server.debug-barrier-is-for-tests-it-e48a	--debug-barrier is for tests: it needs --debug-admin	tools/snc_server.cpp:858	none	none	no	none		
 refuse.snc_server.debug-barrier-takes-hold-ms-or-9526	--debug-barrier takes hold:MS or crash	tools/snc_server.cpp:772	none	none	no	none		
-refuse.snc_server.ha-hold-is-present-this-node-e73e	ha-hold: %s is present (this node held for a conflict with its standby); not starting until an operator removes it	tools/snc_server.cpp:1208	AFR_RESTART_YIELD_DESIGN	none	no	4		
+refuse.snc_server.ha-hold-is-present-this-node-e73e	ha-hold: %s is present (this node held for a conflict with its standby); not starting until an operator removes it	tools/snc_server.cpp:1208	AFR_RESTART_YIELD_DESIGN	test_restart_yield.py	no	4		
 refuse.snc_server.lease-authority-takes-the-authority-s-63d1	--lease-authority takes the authority's ID (hex)	tools/snc_server.cpp:788	AFR_LEASE_BLOCKS_FIRST_START	none	no	1		
 refuse.snc_server.leases-with-control-mint-leases-come-95dc	--leases: with --control, mint leases come from the control members	tools/snc_server.cpp:999	AFR_LEASE_BLOCKS_FIRST_START	none	no	5		
 refuse.snc_server.links-generation-min-takes-a-number-3a0b	--links-generation-min takes a number above 0	tools/snc_server.cpp:592	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
@@ -1830,38 +1830,38 @@ refuse.snc_server.takes-name-host-port-a9ee	%s takes [NAME@]HOST:PORT[,...]	tool
 refuse.snc_server.total-requests-forwarded-frames-recv-frames-f801	total: requests %llu forwarded %.1f%% frames/recv %.1f frames/send %.1f ring msgs/request %.2f	tools/snc_server.cpp:2588	none	none	no	none		
 refuse.snc_server.unknown-flag-526d	unknown flag %s	tools/snc_server.cpp:853	none	none	partial	1		
 refuse.snc_server.witness-notready-answered-with-v-not-3552	witness: NOTREADY answered with v=%llu, not above v=%llu; asking again	tools/snc_server.cpp:2292	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.bad-flag-c464	bad flag %s %s	tools/snc_witness.cpp:760	CONTROL_PLANE	test_net_bench_rate.py	no	4		
-refuse.snc_witness.bad-peer-fb1b	bad peer %s	tools/snc_witness.cpp:845	CONTROL_PLANE	test_startup_errors.py	no	4		
-refuse.snc_witness.bad-peer-list-empty-leave-peers-bad2	bad peer list '' (empty; leave --peers out for a lone witness)	tools/snc_witness.cpp:747	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.bad-peer-list-trailing-comma-9706	bad peer list %s (trailing comma)	tools/snc_witness.cpp:836	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.debug-clock-offset-ms-needs-debug-b0a8	--debug-clock-offset-ms needs --debug 1 (tests only)	tools/snc_witness.cpp:777	CONTROL_PLANE	none	no	4		
+refuse.snc_witness.bad-flag-c464	bad flag %s %s	tools/snc_witness.cpp:760	CONTROL_PLANE	test_net_bench_rate.py	partial	4		
+refuse.snc_witness.bad-peer-fb1b	bad peer %s	tools/snc_witness.cpp:845	CONTROL_PLANE	test_startup_errors.py	yes	4		
+refuse.snc_witness.bad-peer-list-empty-leave-peers-bad2	bad peer list '' (empty; leave --peers out for a lone witness)	tools/snc_witness.cpp:747	CONTROL_PLANE	none	yes	4		
+refuse.snc_witness.bad-peer-list-trailing-comma-9706	bad peer list %s (trailing comma)	tools/snc_witness.cpp:836	CONTROL_PLANE	none	yes	4		
+refuse.snc_witness.debug-clock-offset-ms-needs-debug-b0a8	--debug-clock-offset-ms needs --debug 1 (tests only)	tools/snc_witness.cpp:777	CONTROL_PLANE	none	yes	4		
 refuse.snc_witness.group-takes-g-name-primary-host-7f67	--group takes G=[NAME@]PRIMARY_HOST:ADMIN,[NAME@]STANDBY_HOST:ADMIN	tools/snc_witness.cpp:736	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.id-must-index-this-witness-port-3cba	--id must index this witness (port %u) in --peers	tools/snc_witness.cpp:866	AFR_R36_INDEX_DESIGN	none	no	4		
-refuse.snc_witness.id-names-which-is-not-an-c59f	--id %u names %s, which is not an address of this machine	tools/snc_witness.cpp:899	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.missing-value-for-22c7	missing value for %s	tools/snc_witness.cpp:711	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.peer-cannot-resolve-its-host-3bdd	peer %s:%u: cannot resolve its host (2 places)	tools/snc_witness.cpp:880	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.peers-names-twice-entries-and-one-9458	--peers names %s twice (entries %zu and %zu): one witness would count twice toward a majority	tools/snc_witness.cpp:892	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.snc-witness-cannot-listen-on-0b2b	snc_witness: cannot listen on %s:%u: %s	tools/snc_witness.cpp:977	CONTROL_PLANE	none	no	4		
+refuse.snc_witness.id-must-index-this-witness-port-3cba	--id must index this witness (port %u) in --peers	tools/snc_witness.cpp:866	AFR_R36_INDEX_DESIGN	none	yes	4		
+refuse.snc_witness.id-names-which-is-not-an-c59f	--id %u names %s, which is not an address of this machine	tools/snc_witness.cpp:899	CONTROL_PLANE	none	yes	4		
+refuse.snc_witness.missing-value-for-22c7	missing value for %s	tools/snc_witness.cpp:711	CONTROL_PLANE	none	yes	4		
+refuse.snc_witness.peer-cannot-resolve-its-host-3bdd	peer %s:%u: cannot resolve its host (2 places)	tools/snc_witness.cpp:880	CONTROL_PLANE	none	yes	4		
+refuse.snc_witness.peers-names-twice-entries-and-one-9458	--peers names %s twice (entries %zu and %zu): one witness would count twice toward a majority	tools/snc_witness.cpp:892	CONTROL_PLANE	none	yes	4		
+refuse.snc_witness.snc-witness-cannot-listen-on-0b2b	snc_witness: cannot listen on %s:%u: %s	tools/snc_witness.cpp:977	CONTROL_PLANE	none	partial	4		
 refuse.snc_witness.snc-witness-group-d2b4	snc_witness: group %u: %s	tools/snc_witness.cpp:793	CONTROL_PLANE	none	no	4		
 refuse.snc_witness.snc-witness-group-s-node-is-734b	snc_witness: group %u's node %s is on another machine and dials this witness, but it would listen on %s only. Pass --host with this machine's address (or --host 0.0.0.0) (docs/LISTENER_EXPOSURE.md)	tools/snc_witness.cpp:809	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.snc-witness-host-is-not-an-84b9	snc_witness: --host %s is not an IPv4 address (0.0.0.0 is every interface)	tools/snc_witness.cpp:772	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.snc-witness-host-is-not-loopback-c4f8	snc_witness: --host %s is not loopback: without --tls-dir every channel is loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)	tools/snc_witness.cpp:799	PORT_AUTHENTICATION_DESIGN	none	no	4		
-refuse.snc_witness.snc-witness-host-without-peers-alone-ca6d	snc_witness: --host %s without --peers: alone it would dial itself at 127.0.0.1:%u and never reach its own quorum. Pass --peers naming this witness at %s:%u	tools/snc_witness.cpp:826	CONTROL_PLANE	none	no	4		
+refuse.snc_witness.snc-witness-host-is-not-an-84b9	snc_witness: --host %s is not an IPv4 address (0.0.0.0 is every interface)	tools/snc_witness.cpp:772	CONTROL_PLANE	none	yes	4		
+refuse.snc_witness.snc-witness-host-is-not-loopback-c4f8	snc_witness: --host %s is not loopback: without --tls-dir every channel is loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)	tools/snc_witness.cpp:799	PORT_AUTHENTICATION_DESIGN	none	yes	4		
+refuse.snc_witness.snc-witness-host-without-peers-alone-ca6d	snc_witness: --host %s without --peers: alone it would dial itself at 127.0.0.1:%u and never reach its own quorum. Pass --peers naming this witness at %s:%u	tools/snc_witness.cpp:826	CONTROL_PLANE	none	yes	4		
 refuse.snc_witness.snc-witness-in-tls-mode-every-fc21	snc_witness: in TLS mode every --peers entry is NAME@HOST:PORT (%s has no name)	tools/snc_witness.cpp:849	PORT_AUTHENTICATION_DESIGN	none	no	4		
-refuse.snc_witness.snc-witness-new-state-1-but-041f	snc_witness: --new-state 1 but %s exists: refusing to replace a witness's state (a witness that lost its state must not rejoin as itself)	tools/snc_witness.cpp:961	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.snc-witness-peer-is-not-loopback-cab3	snc_witness: peer %s:%u is not loopback: without --tls-dir every channel is loopback only	tools/snc_witness.cpp:936	PORT_AUTHENTICATION_DESIGN	none	no	4		
+refuse.snc_witness.snc-witness-new-state-1-but-041f	snc_witness: --new-state 1 but %s exists: refusing to replace a witness's state (a witness that lost its state must not rejoin as itself)	tools/snc_witness.cpp:961	CONTROL_PLANE	none	yes	4		
+refuse.snc_witness.snc-witness-peer-is-not-loopback-cab3	snc_witness: peer %s:%u is not loopback: without --tls-dir every channel is loopback only	tools/snc_witness.cpp:936	PORT_AUTHENTICATION_DESIGN	none	yes	4		
 refuse.snc_witness.snc-witness-peers-b252	snc_witness: --peers: %s	tools/snc_witness.cpp:942	CONTROL_PLANE	none	no	4		
 refuse.snc_witness.snc-witness-peers-names-this-witness-2961	snc_witness: --peers names this witness (--id %u) %s, but its certificate is %s	tools/snc_witness.cpp:861	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.snc-witness-peers-names-this-witness-c7df	snc_witness: --peers names this witness (--id %u) at %s, but peer %s is on another machine and could not reach it there: name this machine's address in --peers and pass it as --host (docs/LISTENER_EXPOSURE.md)	tools/snc_witness.cpp:912	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.snc-witness-peers-names-this-witness-e48f	snc_witness: --peers names this witness (--id %u) at %s, but it would listen on %s only: the other witnesses could not reach it. Pass --host %s (or --host 0.0.0.0); nothing on the witness port authenticates its peer (docs/LISTENER_EXPOSURE.md)	tools/snc_witness.cpp:922	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.snc-witness-peers-names-twice-one-95ee	snc_witness: --peers names %s twice: one witness would count twice	tools/snc_witness.cpp:854	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.snc-witness-state-file-1188	snc_witness: state file %s: %s	tools/snc_witness.cpp:953	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.snc-witness-state-file-does-not-b2a8	snc_witness: state file %s does not exist. A witness's first start says so with --new-state 1; a witness that ran before and lost its state must not be restarted as itself (docs/PAXOS_BALLOTS.md)	tools/snc_witness.cpp:966	AFR_RESTART_YIELD_DESIGN	none	no	4		
-refuse.snc_witness.snc-witness-state-file-is-not-cd3d	snc_witness: state file %s is not a regular file	tools/snc_witness.cpp:957	CONTROL_PLANE	none	no	4		
+refuse.snc_witness.snc-witness-peers-names-this-witness-c7df	snc_witness: --peers names this witness (--id %u) at %s, but peer %s is on another machine and could not reach it there: name this machine's address in --peers and pass it as --host (docs/LISTENER_EXPOSURE.md)	tools/snc_witness.cpp:912	CONTROL_PLANE	none	yes	4		
+refuse.snc_witness.snc-witness-peers-names-this-witness-e48f	snc_witness: --peers names this witness (--id %u) at %s, but it would listen on %s only: the other witnesses could not reach it. Pass --host %s (or --host 0.0.0.0); nothing on the witness port authenticates its peer (docs/LISTENER_EXPOSURE.md)	tools/snc_witness.cpp:922	CONTROL_PLANE	none	yes	4		
+refuse.snc_witness.snc-witness-peers-names-twice-one-95ee	snc_witness: --peers names %s twice: one witness would count twice	tools/snc_witness.cpp:854	CONTROL_PLANE	none	yes	4		
+refuse.snc_witness.snc-witness-state-file-1188	snc_witness: state file %s: %s	tools/snc_witness.cpp:953	CONTROL_PLANE	none	partial	4		
+refuse.snc_witness.snc-witness-state-file-does-not-b2a8	snc_witness: state file %s does not exist. A witness's first start says so with --new-state 1; a witness that ran before and lost its state must not be restarted as itself (docs/PAXOS_BALLOTS.md)	tools/snc_witness.cpp:966	AFR_RESTART_YIELD_DESIGN	none	yes	4		
+refuse.snc_witness.snc-witness-state-file-is-not-cd3d	snc_witness: state file %s is not a regular file	tools/snc_witness.cpp:957	CONTROL_PLANE	none	yes	4		
 refuse.snc_witness.snc-witness-tls-38d1	snc_witness: TLS: %s	tools/snc_witness.cpp:787	PORT_AUTHENTICATION_DESIGN	none	no	4		
 refuse.snc_witness.snc-witness-tls-dir-and-cluster-3a97	snc_witness: --tls-dir and --cluster-name go together	tools/snc_witness.cpp:782	PORT_AUTHENTICATION_DESIGN	none	no	4		
 refuse.snc_witness.takes-name-host-admin-af4a	%s takes [NAME@]HOST:ADMIN	tools/snc_witness.cpp:720	CONTROL_PLANE	none	no	4		
-refuse.snc_witness.usage-snc-witness-port-p-primary-dbe2	usage: snc_witness --port P [--primary [NAME@]HOST:ADMIN --standby [NAME@]HOST:ADMIN] [--group G=[NAME@]PHOST:ADMIN,[NAME@]SHOST:ADMIN ...] --state FILE [--failover-ms N] [--health-verb health|status] [--poll-ms N] [--id I --peers H:P,...] [--new-state 1] [--host ADDR]	tools/snc_witness.cpp:765	CONTROL_PLANE	none	no	4		
+refuse.snc_witness.usage-snc-witness-port-p-primary-dbe2	usage: snc_witness --port P [--primary [NAME@]HOST:ADMIN --standby [NAME@]HOST:ADMIN] [--group G=[NAME@]PHOST:ADMIN,[NAME@]SHOST:ADMIN ...] --state FILE [--failover-ms N] [--health-verb health|status] [--poll-ms N] [--id I --peers H:P,...] [--new-state 1] [--host ADDR]	tools/snc_witness.cpp:765	CONTROL_PLANE	none	partial	4		
 refuse.storage.cannot-read-superblock-copy-b9ab	cannot read superblock copy …: (2 places)	src/core/storage.cpp:486	WAL_FORMAT_V1	test_lease_authority.cpp	partial	0		
 refuse.storage.checkpoint-part-differs-from-its-manifest-892c	checkpoint part differs from its manifest in	src/core/storage.cpp:1530	CORE_CONTRACTS 13A	none	no	2		
 refuse.storage.file-still-locked-after-ms-an-ff03	file still locked after … ms: …; an earlier process's I/O has not finished (AFR-R-49)	src/core/storage.cpp:295	WAL_FORMAT_V1	none	no	1		
@@ -1959,17 +1959,17 @@ reply.migrate.stuck-no-group-f0ce	STUCK no group	tools/migrate.h:528	MIGRATION_F
 reply.migrate.stuck-the-destination-holds-no-evidence-abea	STUCK the destination holds no evidence of move … (proof=missing): slot … stays unavailable until repaired	tools/migrate.h:1051	MIGRATION_FAIL_CLOSED	none	no	none		
 reply.migrate.the-source-s-primary-holds-no-f0e8	the source's primary holds no seal for this move	tools/migrate.h:970	MIGRATION_FAIL_CLOSED	none	no	none		
 reply.migrate.the-source-s-sealed-image-is-85a4	the source's sealed image is older than the destination's copy	tools/migrate.h:989	MIGRATION_FAIL_CLOSED	none	no	none		
-reply.paxos.-dc3b	…-	tools/paxos.h:51	PAXOS_BALLOTS	none	no	4		
-reply.paxos.accepted-2d1d	ACCEPTED	tools/paxos.h:213	PAXOS_BALLOTS	test_paxos_ballots.py test_witness_hardening.py	no	4		
-reply.paxos.late-00c1	LATE (2 places)	tools/paxos.h:175	PAXOS_BALLOTS	none	no	4		
-reply.paxos.nack-bca7	NACK (2 places)	tools/paxos.h:182	PAXOS_BALLOTS	none	no	4		
-reply.paxos.no-a050	NO	tools/paxos.h:351	PAXOS_BALLOTS	none	no	4		
-reply.paxos.no-bad-request-e817	NO bad request (4 places)	tools/paxos.h:137	PAXOS_BALLOTS	test_lineage_move.py test_tls_keep.cpp +1	no	4		
-reply.paxos.no-behind-765a	NO behind (2 places)	tools/paxos.h:177	PAXOS_BALLOTS	none	no	4		
-reply.paxos.no-no-quorum-9742	NO no quorum	tools/paxos.h:428	PAXOS_BALLOTS	none	no	4		
-reply.paxos.ok-9ce3	OK (3 places)	tools/paxos.h:158	PAXOS_BALLOTS	none	no	4		
-reply.paxos.promise-bb98	PROMISE …	tools/paxos.h:189	PAXOS_BALLOTS	none	no	4		
-reply.paxos.state-bef8	STATE	tools/paxos.h:144	PAXOS_BALLOTS	none	no	4		
+reply.paxos.-dc3b	…-	tools/paxos.h:51	PAXOS_BALLOTS	none	yes	4		
+reply.paxos.accepted-2d1d	ACCEPTED	tools/paxos.h:213	PAXOS_BALLOTS	test_paxos_ballots.py test_witness_hardening.py	yes	4		
+reply.paxos.late-00c1	LATE (2 places)	tools/paxos.h:175	PAXOS_BALLOTS	none	yes	4		
+reply.paxos.nack-bca7	NACK (2 places)	tools/paxos.h:182	PAXOS_BALLOTS	none	yes	4		
+reply.paxos.no-a050	NO	tools/paxos.h:351	PAXOS_BALLOTS	none	yes	4		
+reply.paxos.no-bad-request-e817	NO bad request (4 places)	tools/paxos.h:137	PAXOS_BALLOTS	test_lineage_move.py test_tls_keep.cpp +1	partial	4		
+reply.paxos.no-behind-765a	NO behind (2 places)	tools/paxos.h:177	PAXOS_BALLOTS	none	yes	4		
+reply.paxos.no-no-quorum-9742	NO no quorum	tools/paxos.h:428	PAXOS_BALLOTS	none	yes	4		
+reply.paxos.ok-9ce3	OK (3 places)	tools/paxos.h:158	PAXOS_BALLOTS	none	yes	4		
+reply.paxos.promise-bb98	PROMISE …	tools/paxos.h:189	PAXOS_BALLOTS	none	yes	4		
+reply.paxos.state-bef8	STATE	tools/paxos.h:144	PAXOS_BALLOTS	none	yes	4		
 reply.snc_ctl.backfilled-nothing-4792	BACKFILLED…NOTHING	tools/snc_ctl.cpp:393	none	test_fail_closed.py	no	none		
 reply.snc_ctl.cannot-read-the-accepted-leases-value-5303	cannot read the accepted leases value:	tools/snc_ctl.cpp:285	AFR_LEASE_BLOCKS_FIRST_START	none	no	none		
 reply.snc_ctl.cannot-read-the-chosen-leases-value-3597	cannot read the chosen leases value:	tools/snc_ctl.cpp:273	AFR_LEASE_BLOCKS_FIRST_START	none	no	none		
@@ -2020,44 +2020,44 @@ reply.snc_server.the-witnesses-disagree-on-this-group-991a	the witnesses disagre
 reply.snc_server.the-witnesses-do-not-name-this-2fb6	the witnesses do not name this node primary at term	tools/snc_server.cpp:2356	CONTROL_PLANE	test_promote_guard.py	no	4		
 reply.snc_server.unproven-no-primary-of-this-term-0b6e	unproven: no primary of this term proved this standby in this process	tools/snc_server.cpp:2350	REPLICATION	none	no	4		
 reply.snc_server.witness-polls-this-node-s-admin-e3f2	--witness … polls this node's admin port	tools/snc_server.cpp:1138	CONTROL_PLANE	none	no	4		
-reply.snc_witness.already-initialised-5819	already initialised	tools/snc_witness.cpp:245	CONTROL_PLANE	none	no	4		
+reply.snc_witness.already-initialised-5819	already initialised	tools/snc_witness.cpp:245	CONTROL_PLANE	none	yes	4		
 reply.snc_witness.another-space-92d8	another space	tools/snc_witness.cpp:533	CONTROL_PLANE	test_lease_authority.cpp test_space_n1.py	no	4		
 reply.snc_witness.bad-state-c371	bad state	tools/snc_witness.cpp:281	CONTROL_PLANE	none	no	4		
-reply.snc_witness.ballot-e923	BALLOT	tools/snc_witness.cpp:439	CONTROL_PLANE	none	no	none		
-reply.snc_witness.ballots-dee4	ballots=	tools/snc_witness.cpp:455	CONTROL_PLANE	test_paxos_ballots.py	no	none		
+reply.snc_witness.ballot-e923	BALLOT	tools/snc_witness.cpp:439	CONTROL_PLANE	none	yes	none		
+reply.snc_witness.ballots-dee4	ballots=	tools/snc_witness.cpp:455	CONTROL_PLANE	test_paxos_ballots.py	yes	none		
 reply.snc_witness.behind-v-08be	behind v=	tools/snc_witness.cpp:548	CONTROL_PLANE	none	no	4		
 reply.snc_witness.block-105b	BLOCK … …	tools/snc_witness.cpp:296	CONTROL_PLANE	none	no	4		
-reply.snc_witness.ha-aa11	ha/	tools/snc_witness.cpp:153	CONTROL_PLANE	none	no	4		
+reply.snc_witness.ha-aa11	ha/	tools/snc_witness.cpp:153	CONTROL_PLANE	none	partial	4		
 reply.snc_witness.held-e89f	HELD …	tools/snc_witness.cpp:396	CONTROL_PLANE	none	no	none		
 reply.snc_witness.id-89f8	ID	tools/snc_witness.cpp:295	CONTROL_PLANE	none	no	4		
 reply.snc_witness.lease-space-exhausted-1f0f	lease space exhausted	tools/snc_witness.cpp:283	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
 reply.snc_witness.no-ambiguous-identity-3bd2	NO ambiguous identity	tools/snc_witness.cpp:681	CONTROL_PLANE	test_promote_guard.py	no	4		
 reply.snc_witness.no-another-space-5606	NO another space	tools/snc_witness.cpp:685	CONTROL_PLANE	none	no	4		
-reply.snc_witness.no-bad-request-e817	NO bad request (17 places)	tools/snc_witness.cpp:222	CONTROL_PLANE	test_lineage_move.py test_tls_keep.cpp +1	no	4		
+reply.snc_witness.no-bad-request-e817	NO bad request (17 places)	tools/snc_witness.cpp:222	CONTROL_PLANE	test_lineage_move.py test_tls_keep.cpp +1	partial	4		
 reply.snc_witness.no-group-is-not-watched-here-42f6	NO group … is not watched here (2 places)	tools/snc_witness.cpp:513	CONTROL_PLANE	none	no	4		
-reply.snc_witness.no-no-quorum-9742	NO no quorum (4 places)	tools/snc_witness.cpp:208	CONTROL_PLANE	none	no	4		
+reply.snc_witness.no-no-quorum-9742	NO no quorum (4 places)	tools/snc_witness.cpp:208	CONTROL_PLANE	none	partial	4		
 reply.snc_witness.no-term-is-left-after-this-4c25	no term is left after this one	tools/snc_witness.cpp:1194	AFR_R60_Build_Go	test_promote_guard.py	no	4		
-reply.snc_witness.no-unknown-request-e8df	NO unknown request (2 places)	tools/snc_witness.cpp:375	CONTROL_PLANE	test_admin_loop.cpp test_health.py +2	no	4		
-reply.snc_witness.none-map-aa3e	NONE…MAP	tools/snc_witness.cpp:209	CONTROL_PLANE	none	no	4		
+reply.snc_witness.no-unknown-request-e8df	NO unknown request (2 places)	tools/snc_witness.cpp:375	CONTROL_PLANE	test_admin_loop.cpp test_health.py +2	yes	4		
+reply.snc_witness.none-map-aa3e	NONE…MAP	tools/snc_witness.cpp:209	CONTROL_PLANE	none	yes	4		
 reply.snc_witness.not-learned-yet-34d2	not learned yet	tools/snc_witness.cpp:532	CONTROL_PLANE	none	no	4		
 reply.snc_witness.not-ready-since-v-b25c	not ready since v=	tools/snc_witness.cpp:553	CONTROL_PLANE	test_ready_order.py test_witness.py	no	4		
-reply.snc_witness.ok-9ce3	OK (7 places)	tools/snc_witness.cpp:382	CONTROL_PLANE	none	no	4		
-reply.snc_witness.ok-cert-days-c538	OK cert_days=	tools/snc_witness.cpp:579	CONTROL_PLANE	test_port_auth.py	no	4		
+reply.snc_witness.ok-9ce3	OK (7 places)	tools/snc_witness.cpp:382	CONTROL_PLANE	none	partial	4		
+reply.snc_witness.ok-cert-days-c538	OK cert_days=	tools/snc_witness.cpp:579	CONTROL_PLANE	test_port_auth.py	partial	4		
 reply.snc_witness.ok-released-7c89	OK released	tools/snc_witness.cpp:387	AFR_LEASE_BLOCKS_FIRST_START	none	no	none		
 reply.snc_witness.ready-since-v-237e	ready since v=	tools/snc_witness.cpp:544	CONTROL_PLANE	test_ready_order.py test_witness.py	no	4		
 reply.snc_witness.slot-f0b0	SLOT … …-… … … … … …:… …:	tools/snc_witness.cpp:686	MIGRATION_FAIL_CLOSED	none	no	4		
-reply.snc_witness.state-bef8	STATE	tools/snc_witness.cpp:217	CONTROL_PLANE	none	no	4		
+reply.snc_witness.state-bef8	STATE	tools/snc_witness.cpp:217	CONTROL_PLANE	none	yes	4		
 reply.snc_witness.status-7168	STATUS (2 places)	tools/snc_witness.cpp:1056	CONTROL_PLANE	none	no	4		
 reply.snc_witness.synced-has-no-causal-base-ready-4800	SYNCED has no causal base: READY uuid term [group] after=N is required	tools/snc_witness.cpp:540	CONTROL_PLANE	none	no	4		
 reply.snc_witness.term-was-replaced-by-0d05	term … was replaced by	tools/snc_witness.cpp:535	CONTROL_PLANE	test_sync_readiness.py test_witness.py	no	4		
 reply.snc_witness.the-primary-runs-without-its-standby-de4c	the primary runs without its standby	tools/snc_witness.cpp:1192	CONTROL_PLANE	none	no	4		
 reply.snc_witness.the-standby-is-not-the-primary-d577	the standby is not the primary's	tools/snc_witness.cpp:1193	CONTROL_PLANE	none	no	4		
 reply.snc_witness.v-775c	v=	tools/snc_witness.cpp:561	CONTROL_PLANE	none	no	4		
-reply.snc_witness.version-c692	version	tools/snc_witness.cpp:230	CONTROL_PLANE	none	no	4		
+reply.snc_witness.version-c692	version	tools/snc_witness.cpp:230	CONTROL_PLANE	none	yes	4		
 signal.server.SIGINT	snc_server handles or sends SIGINT	tools/snc_server.cpp:1589	ENGINE_LIFECYCLE	none	no	1		
 signal.server.SIGTERM	snc_server handles or sends SIGTERM	tools/snc_server.cpp:1590	ENGINE_LIFECYCLE	none	no	1		
 signal.server.SIGUSR1	snc_server handles or sends SIGUSR1 (5 places)	tools/snc_server.cpp:1591	none	none	no	4		
-signal.witness.SIGPIPE	snc_witness handles or sends SIGPIPE	tools/snc_witness.cpp:972	none	none	no	4		
+signal.witness.SIGPIPE	snc_witness handles or sends SIGPIPE	tools/snc_witness.cpp:972	none	none	yes	4		
 status.account.create_validate	create_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:39	ROUTING	none	yes	1		
 status.account.credit_validate	credit_validate uses, in order: OK OK	src/types/account.cpp:258	TRANSFERS	none	no	3		
 status.account.delete_validate	delete_validate uses, in order: OK kAppNotEmpty	src/types/account.cpp:130	ROUTING	none	partial	1		
@@ -2322,26 +2322,26 @@ text.object_id.e-version-conflict-7d54	E_VERSION_CONFLICT	src/core/object_id.cpp
 text.object_id.e-wrong-node-0d93	E_WRONG_NODE	src/core/object_id.cpp:65	ROUTING	none	no	1		
 text.pages.hugetlb-0162	hugetlb	src/core/pages.cpp:18	none	none	no	none		
 text.pages.thp-d329	thp	src/core/pages.cpp:17	none	none	no	none		
-text.paxos.accept-5141	ACCEPT (2 places)	tools/paxos.h:306	PAXOS_BALLOTS	test_paxos_ballots.py test_port_auth.py +2	no	4		
-text.paxos.accepted-51c8	accepted (2 places)	tools/paxos.h:628	PAXOS_BALLOTS	none	no	4		
-text.paxos.both-unnamed-and-named-machine-lines-8521	both unnamed and named machine lines	tools/paxos.h:606	PAXOS_BALLOTS	none	no	4		
-text.paxos.cannot-open-57b9	cannot open:	tools/paxos.h:581	PAXOS_BALLOTS	none	no	4		
-text.paxos.cannot-read-line-8283	cannot read line:	tools/paxos.h:635	PAXOS_BALLOTS	none	no	4		
-text.paxos.chosen-3fe6	chosen	tools/paxos.h:630	PAXOS_BALLOTS	none	no	4		
-text.paxos.chosen-open-promised-accepted-465a	chosen … open … promised … accepted …	tools/paxos.h:522	PAXOS_BALLOTS	none	no	4		
-text.paxos.commit-bb8e	COMMIT … (2 places)	tools/paxos.h:310	PAXOS_BALLOTS	test_health.py test_paxos_ballots.py +5	no	4		
-text.paxos.late-00c1	LATE (2 places)	tools/paxos.h:293	PAXOS_BALLOTS	test_admin_loop.cpp	no	4		
-text.paxos.nack-bca7	NACK (2 places)	tools/paxos.h:289	PAXOS_BALLOTS	none	no	4		
-text.paxos.new-tmp-0a34	.new.….tmp	tools/paxos.h:526	PAXOS_BALLOTS	none	no	4		
-text.paxos.open-5fc7	open	tools/paxos.h:631	PAXOS_BALLOTS	none	no	4		
-text.paxos.open-promised-b1c3	open…promised	tools/paxos.h:604	PAXOS_BALLOTS	none	no	4		
-text.paxos.prepare-66e2	PREPARE (2 places)	tools/paxos.h:274	PAXOS_BALLOTS	test_paxos_ballots.py test_port_auth.py +2	no	4		
-text.paxos.promise-9063	PROMISE (2 places)	tools/paxos.h:279	PAXOS_BALLOTS	test_paxos_ballots.py test_witness_hardening.py	no	4		
-text.paxos.promised-6f05	promised	tools/paxos.h:632	PAXOS_BALLOTS	none	no	4		
-text.paxos.read-0a37	READ	tools/paxos.h:225	PAXOS_BALLOTS	test_baseline_retry.py test_cluster.cpp +15	no	4		
-text.paxos.read-error-9484	read error	tools/paxos.h:595	PAXOS_BALLOTS	test_u7.cpp	no	4		
-text.paxos.read-prepare-accept-commit-945a	READ…PREPARE…ACCEPT…COMMIT	tools/paxos.h:134	PAXOS_BALLOTS	test_paxos_ballots.py test_port_auth.py +2	no	4		
-text.paxos.state-bef8	STATE	tools/paxos.h:230	PAXOS_BALLOTS	test_cluster.cpp test_fail_closed.py +9	no	4		
+text.paxos.accept-5141	ACCEPT (2 places)	tools/paxos.h:306	PAXOS_BALLOTS	test_paxos_ballots.py test_port_auth.py +2	yes	4		
+text.paxos.accepted-51c8	accepted (2 places)	tools/paxos.h:628	PAXOS_BALLOTS	none	yes	4		
+text.paxos.both-unnamed-and-named-machine-lines-8521	both unnamed and named machine lines	tools/paxos.h:606	PAXOS_BALLOTS	none	yes	4		
+text.paxos.cannot-open-57b9	cannot open:	tools/paxos.h:581	PAXOS_BALLOTS	none	partial	4		
+text.paxos.cannot-read-line-8283	cannot read line:	tools/paxos.h:635	PAXOS_BALLOTS	none	partial	4		
+text.paxos.chosen-3fe6	chosen	tools/paxos.h:630	PAXOS_BALLOTS	none	yes	4		
+text.paxos.chosen-open-promised-accepted-465a	chosen … open … promised … accepted …	tools/paxos.h:522	PAXOS_BALLOTS	none	yes	4		
+text.paxos.commit-bb8e	COMMIT … (2 places)	tools/paxos.h:310	PAXOS_BALLOTS	test_health.py test_paxos_ballots.py +5	yes	4		
+text.paxos.late-00c1	LATE (2 places)	tools/paxos.h:293	PAXOS_BALLOTS	test_admin_loop.cpp	yes	4		
+text.paxos.nack-bca7	NACK (2 places)	tools/paxos.h:289	PAXOS_BALLOTS	none	yes	4		
+text.paxos.new-tmp-0a34	.new.….tmp	tools/paxos.h:526	PAXOS_BALLOTS	none	yes	4		
+text.paxos.open-5fc7	open	tools/paxos.h:631	PAXOS_BALLOTS	none	yes	4		
+text.paxos.open-promised-b1c3	open…promised	tools/paxos.h:604	PAXOS_BALLOTS	none	yes	4		
+text.paxos.prepare-66e2	PREPARE (2 places)	tools/paxos.h:274	PAXOS_BALLOTS	test_paxos_ballots.py test_port_auth.py +2	yes	4		
+text.paxos.promise-9063	PROMISE (2 places)	tools/paxos.h:279	PAXOS_BALLOTS	test_paxos_ballots.py test_witness_hardening.py	yes	4		
+text.paxos.promised-6f05	promised	tools/paxos.h:632	PAXOS_BALLOTS	none	yes	4		
+text.paxos.read-0a37	READ	tools/paxos.h:225	PAXOS_BALLOTS	test_baseline_retry.py test_cluster.cpp +15	yes	4		
+text.paxos.read-error-9484	read error	tools/paxos.h:595	PAXOS_BALLOTS	test_u7.cpp	partial	4		
+text.paxos.read-prepare-accept-commit-945a	READ…PREPARE…ACCEPT…COMMIT	tools/paxos.h:134	PAXOS_BALLOTS	test_paxos_ballots.py test_port_auth.py +2	yes	4		
+text.paxos.state-bef8	STATE	tools/paxos.h:230	PAXOS_BALLOTS	test_cluster.cpp test_fail_closed.py +9	yes	4		
 text.paxos.unnamed-machine-lines-and-no-legacy-fb0d	unnamed machine lines and no legacy machine	tools/paxos.h:607	PAXOS_BALLOTS	none	no	4		
 text.placement.arrived-1b28	arrived	src/core/placement.cpp:200	CONTROL_PLANE	none	no	5		
 text.placement.arrived-a73e	arrived=	src/core/placement.cpp:112	CONTROL_PLANE	test_fail_closed.py test_placement.cpp	no	5		
@@ -2495,11 +2495,11 @@ text.snc_server.vmhwm-4702	VmHWM:	tools/snc_server.cpp:2135	none	none	no	3
 text.snc_server.vmrss-4cc1	VmRSS:	tools/snc_server.cpp:2134	none	none	no	3		
 text.snc_server.warn-4c8e	warn	tools/snc_server.cpp:1862	none	none	no	3		
 text.snc_witness.127-0-0-1-0-0-d6be	127.0.0.1…0.0.0.0	tools/snc_witness.cpp:825	none	none	no	4		
-text.snc_witness.127-0-0-1-4b84	127.0.0.1	tools/snc_witness.cpp:831	none	none	no	4		
+text.snc_witness.127-0-0-1-4b84	127.0.0.1	tools/snc_witness.cpp:831	none	none	yes	4		
 text.snc_witness.after-78dd	after=	tools/snc_witness.cpp:487	CONTROL_PLANE	test_fail_closed.py test_health.py +5	no	4		
-text.snc_witness.debug-8031	debug/	tools/snc_witness.cpp:444	none	test_paxos_ballots.py test_witness_hardening.py	no	none		
-text.snc_witness.dir-fsync-ab7f	dir-fsync	tools/snc_witness.cpp:425	none	test_witness_hardening.py	no	none		
-text.snc_witness.dir-open-5e93	dir-open	tools/snc_witness.cpp:425	none	test_witness_hardening.py	no	none		
+text.snc_witness.debug-8031	debug/	tools/snc_witness.cpp:444	none	test_paxos_ballots.py test_witness_hardening.py	yes	none		
+text.snc_witness.dir-fsync-ab7f	dir-fsync	tools/snc_witness.cpp:425	none	test_witness_hardening.py	yes	none		
+text.snc_witness.dir-open-5e93	dir-open	tools/snc_witness.cpp:425	none	test_witness_hardening.py	yes	none		
 text.snc_witness.health-8300	HEALTH	tools/snc_witness.cpp:1057	CONTROL_PLANE	test_admin_loop.cpp test_afr_r33.py +22	no	4		
 text.snc_witness.health-834b	health	tools/snc_witness.cpp:753	CONTROL_PLANE	none	no	4		
 text.snc_witness.health-status-af14	health…status	tools/snc_witness.cpp:753	CONTROL_PLANE	none	no	4		
@@ -2510,9 +2510,9 @@ text.snc_witness.no-keep-full-5c4a	NO keep full	tools/snc_witness.cpp:603	CONTRO
 text.snc_witness.ok-degrade-6d64	OK…DEGRADE	tools/snc_witness.cpp:561	CONTROL_PLANE	probe_x7_not_ready.py test_async_failover.py +5	no	4		
 text.snc_witness.ok-keep-5577	OK keep	tools/snc_witness.cpp:610	CONTROL_PLANE	test_admin_loop.cpp test_health_baseline.py +2	no	4		
 text.snc_witness.on-the-witness-port-346d	on the witness port	tools/snc_witness.cpp:611	CONTROL_PLANE	none	no	4		
-text.snc_witness.placement-7843	placement	tools/snc_witness.cpp:154	CONTROL_PLANE	none	no	4		
+text.snc_witness.placement-7843	placement	tools/snc_witness.cpp:154	CONTROL_PLANE	none	yes	4		
 text.snc_witness.promote-3f6e	PROMOTE …	tools/snc_witness.cpp:1152	CONTROL_PLANE	test_admin_loop.cpp test_afr_r33.py +8	no	4		
-text.snc_witness.rename-04a2	rename	tools/snc_witness.cpp:425	none	none	no	none		
+text.snc_witness.rename-04a2	rename	tools/snc_witness.cpp:425	none	none	yes	none		
 text.snc_witness.role-8dca	role	tools/snc_witness.cpp:1058	CONTROL_PLANE	none	no	4		
 text.snc_witness.role-bb03	role=	tools/snc_witness.cpp:1046	CONTROL_PLANE	test_async_failover.py test_health.py +5	no	4		
 text.snc_witness.role-c66b	role…	tools/snc_witness.cpp:1046	CONTROL_PLANE	none	no	4		
@@ -2523,10 +2523,10 @@ text.snc_witness.role-s-uuid-988e	role…s…uuid	tools/snc_witness.cpp:1145	CON
 text.snc_witness.status-7168	STATUS	tools/snc_witness.cpp:1176	CONTROL_PLANE	test_admin_loop.cpp test_afr_r33.py +21	no	4		
 text.snc_witness.take-id-0604	TAKE…ID	tools/snc_witness.cpp:269	CONTROL_PLANE	test_port_auth.py test_refound_state.py +1	no	4		
 text.snc_witness.term-2a4c	term	tools/snc_witness.cpp:1124	CONTROL_PLANE	none	no	4		
-text.snc_witness.this-machine-8ada	this machine	tools/snc_witness.cpp:889	CONTROL_PLANE	test_listen_exposure.py test_witness_hardening.py	no	4		
-text.snc_witness.tmp-fsync-4393	tmp-fsync	tools/snc_witness.cpp:425	none	test_witness_hardening.py	no	none		
-text.snc_witness.tmp-open-56a1	tmp-open	tools/snc_witness.cpp:425	none	test_witness_hardening.py	no	none		
-text.snc_witness.tmp-write-7ab3	tmp-write	tools/snc_witness.cpp:425	none	test_witness_hardening.py	no	none		
+text.snc_witness.this-machine-8ada	this machine	tools/snc_witness.cpp:889	CONTROL_PLANE	test_listen_exposure.py test_witness_hardening.py	yes	4		
+text.snc_witness.tmp-fsync-4393	tmp-fsync	tools/snc_witness.cpp:425	none	test_witness_hardening.py	yes	none		
+text.snc_witness.tmp-open-56a1	tmp-open	tools/snc_witness.cpp:425	none	test_witness_hardening.py	yes	none		
+text.snc_witness.tmp-write-7ab3	tmp-write	tools/snc_witness.cpp:425	none	test_witness_hardening.py	yes	none		
 text.snc_witness.uuid-term-f9fe	uuid…term	tools/snc_witness.cpp:1185	CONTROL_PLANE	none	no	4		
 text.snc_witness.witness-4a86	witness	tools/snc_witness.cpp:1000	CONTROL_PLANE	none	no	4		
 text.storage.cannot-list-cd93	cannot list (2 places)	src/core/storage.cpp:200	WAL_FORMAT_V1	test_afr_r33.cpp test_intake.cpp +1	no	0		
@@ -2626,11 +2626,11 @@ verb.migrate.SEAL	migrate: request SEAL	tools/migrate.h:252	MIGRATION_FAIL_CLOSE
 verb.migrate.STAGE	migrate: request STAGE	tools/migrate.h:274	MIGRATION_FAIL_CLOSED	test_lineage_move.py test_migrate.cpp +1	no	5		
 verb.migrate.STATES	migrate: request STATES	tools/migrate.h:232	MIGRATION_FAIL_CLOSED	none	no	5		
 verb.migrate.UNSEAL	migrate: request UNSEAL	tools/migrate.h:262	MIGRATION_FAIL_CLOSED	test_fail_closed.py test_lineage_move.py +1	no	5		
-verb.paxos.ACCEPTED	paxos: request ACCEPTED (2 places)	tools/paxos.h:307	PAXOS_BALLOTS	test_paxos_ballots.py test_witness_hardening.py	no	4		
-verb.paxos.COMMIT	paxos: request COMMIT	tools/paxos.h:148	PAXOS_BALLOTS	test_health.py test_health_baseline.py +8	no	4		
-verb.paxos.NACK	paxos: request NACK	tools/paxos.h:398	PAXOS_BALLOTS	none	no	4		
-verb.paxos.PREPARE	paxos: request PREPARE	tools/paxos.h:163	PAXOS_BALLOTS	test_health_baseline.py test_paxos_ballots.py +3	no	4		
-verb.paxos.READ	paxos: request READ	tools/paxos.h:141	PAXOS_BALLOTS	test_baseline_retry.py test_cluster.cpp +23	no	4		
+verb.paxos.ACCEPTED	paxos: request ACCEPTED (2 places)	tools/paxos.h:307	PAXOS_BALLOTS	test_paxos_ballots.py test_witness_hardening.py	yes	4		
+verb.paxos.COMMIT	paxos: request COMMIT	tools/paxos.h:148	PAXOS_BALLOTS	test_health.py test_health_baseline.py +8	partial	4		
+verb.paxos.NACK	paxos: request NACK	tools/paxos.h:398	PAXOS_BALLOTS	none	yes	4		
+verb.paxos.PREPARE	paxos: request PREPARE	tools/paxos.h:163	PAXOS_BALLOTS	test_health_baseline.py test_paxos_ballots.py +3	partial	4		
+verb.paxos.READ	paxos: request READ	tools/paxos.h:141	PAXOS_BALLOTS	test_baseline_retry.py test_cluster.cpp +23	yes	4		
 verb.snc_ctl.backfill	snc_ctl: request backfill	tools/snc_ctl.cpp:383	none	test_fail_closed.py	no	none		
 verb.snc_ctl.get	snc_ctl: request get	tools/snc_ctl.cpp:363	none	test_admin_loop.cpp test_afr_r33.cpp +89	no	none		
 verb.snc_ctl.lease-authority	snc_ctl: request lease-authority	tools/snc_ctl.cpp:373	AFR_LEASE_BLOCKS_FIRST_START	test_backup_restore.py test_cluster.cpp +4	no	none		
@@ -2658,33 +2658,33 @@ verb.snc_server.PROMOTE	snc_server: request PROMOTE (2 places)	tools/snc_server.
 verb.snc_server.RESOURCES	snc_server: request RESOURCES	tools/snc_server.cpp:2114	none	test_afr_r33.py test_backup_restore.py +6	no	3		
 verb.snc_server.STATUS	snc_server: request STATUS	tools/snc_server.cpp:2084	none	test_admin_loop.cpp test_afr_r33.py +23	no	0		
 verb.snc_witness.ACCEPT	snc_witness: request ACCEPT	tools/snc_witness.cpp:468	CONTROL_PLANE	test_health_baseline.py test_paxos_ballots.py +3	no	4		
-verb.snc_witness.CAS	snc_witness: request CAS	tools/snc_witness.cpp:219	CONTROL_PLANE	test_fail_closed.py test_placement.cpp	no	4		
-verb.snc_witness.CLOCK-OFFSET-MS	snc_witness: request CLOCK-OFFSET-MS	tools/snc_witness.cpp:411	CONTROL_PLANE	none	no	none		
+verb.snc_witness.CAS	snc_witness: request CAS	tools/snc_witness.cpp:219	CONTROL_PLANE	test_fail_closed.py test_placement.cpp	partial	4		
+verb.snc_witness.CLOCK-OFFSET-MS	snc_witness: request CLOCK-OFFSET-MS	tools/snc_witness.cpp:411	CONTROL_PLANE	none	partial	none		
 verb.snc_witness.COMMIT	snc_witness: request COMMIT	tools/snc_witness.cpp:468	CONTROL_PLANE	test_health.py test_health_baseline.py +8	no	4		
-verb.snc_witness.DEBUG	snc_witness: request DEBUG	tools/snc_witness.cpp:572	CONTROL_PLANE	test_admin_loop.cpp test_afr_r33.py +21	no	none		
+verb.snc_witness.DEBUG	snc_witness: request DEBUG	tools/snc_witness.cpp:572	CONTROL_PLANE	test_admin_loop.cpp test_afr_r33.py +21	partial	none		
 verb.snc_witness.DEGRADE	snc_witness: request DEGRADE (3 places)	tools/snc_witness.cpp:470	CONTROL_PLANE	test_async_failover.py test_baseline_move.py +6	no	4		
-verb.snc_witness.FAIL-PERSIST	snc_witness: request FAIL-PERSIST	tools/snc_witness.cpp:423	CONTROL_PLANE	test_witness_hardening.py	no	none		
-verb.snc_witness.GET	snc_witness: request GET	tools/snc_witness.cpp:206	CONTROL_PLANE	test_afr_r33.py test_backup_restore.py +9	no	4		
-verb.snc_witness.HEALTH	snc_witness: request HEALTH	tools/snc_witness.cpp:578	HEALTH_DECOUPLING	test_admin_loop.cpp test_afr_r33.py +23	no	4		
+verb.snc_witness.FAIL-PERSIST	snc_witness: request FAIL-PERSIST	tools/snc_witness.cpp:423	CONTROL_PLANE	test_witness_hardening.py	partial	none		
+verb.snc_witness.GET	snc_witness: request GET	tools/snc_witness.cpp:206	CONTROL_PLANE	test_afr_r33.py test_backup_restore.py +9	yes	4		
+verb.snc_witness.HEALTH	snc_witness: request HEALTH	tools/snc_witness.cpp:578	HEALTH_DECOUPLING	test_admin_loop.cpp test_afr_r33.py +23	partial	4		
 verb.snc_witness.HELD	snc_witness: request HELD	tools/snc_witness.cpp:396	CONTROL_PLANE	test_fail_closed.py test_intake.cpp +3	no	none		
 verb.snc_witness.HOLD	snc_witness: request HOLD	tools/snc_witness.cpp:379	CONTROL_PLANE	test_fail_closed.py test_intake.cpp +5	no	none		
 verb.snc_witness.ID	snc_witness: request ID	tools/snc_witness.cpp:295	CONTROL_PLANE	test_afr_r33.cpp test_b2.py +45	no	4		
-verb.snc_witness.INIT	snc_witness: request INIT	tools/snc_witness.cpp:236	CONTROL_PLANE	test_kept_move.py test_witness.py	no	4		
+verb.snc_witness.INIT	snc_witness: request INIT	tools/snc_witness.cpp:236	CONTROL_PLANE	test_kept_move.py test_witness.py	yes	4		
 verb.snc_witness.KEEP-1	snc_witness: request KEEP 1	tools/snc_witness.cpp:627	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp test_health_baseline.py +2	no	4		
 verb.snc_witness.LEASES	snc_witness: request LEASES	tools/snc_witness.cpp:576	CONTROL_PLANE	test_health_baseline.py test_port_auth.py +2	no	4	AFR-R-19	
-verb.snc_witness.MOVE	snc_witness: request MOVE	tools/snc_witness.cpp:216	MIGRATION_FAIL_CLOSED	test_admin_loop.cpp test_fail_closed.py +6	no	4		
-verb.snc_witness.NEXT-BALLOT	snc_witness: request NEXT-BALLOT	tools/snc_witness.cpp:439	CONTROL_PLANE	test_paxos_ballots.py	no	none		
+verb.snc_witness.MOVE	snc_witness: request MOVE	tools/snc_witness.cpp:216	MIGRATION_FAIL_CLOSED	test_admin_loop.cpp test_fail_closed.py +6	partial	4		
+verb.snc_witness.NEXT-BALLOT	snc_witness: request NEXT-BALLOT	tools/snc_witness.cpp:439	CONTROL_PLANE	test_paxos_ballots.py	yes	none		
 verb.snc_witness.NOTREADY	snc_witness: request NOTREADY (2 places)	tools/snc_witness.cpp:470	CONTROL_PLANE	test_health.py test_health_baseline.py +2	no	4		
-verb.snc_witness.PLACEMENT	snc_witness: request PLACEMENT	tools/snc_witness.cpp:574	CONTROL_PLANE	test_afr_r33.cpp test_default_shards.py +7	no	4		
+verb.snc_witness.PLACEMENT	snc_witness: request PLACEMENT	tools/snc_witness.cpp:574	CONTROL_PLANE	test_afr_r33.cpp test_default_shards.py +7	yes	4		
 verb.snc_witness.PREPARE	snc_witness: request PREPARE	tools/snc_witness.cpp:468	CONTROL_PLANE	test_health_baseline.py test_paxos_ballots.py +3	no	4		
 verb.snc_witness.PROMOTE-GATE	snc_witness: request PROMOTE-GATE	tools/snc_witness.cpp:389	CONTROL_PLANE	test_promote_guard.py	no	none		
-verb.snc_witness.PROPOSE	snc_witness: request PROPOSE	tools/snc_witness.cpp:440	CONTROL_PLANE	test_paxos_ballots.py test_witness_hardening.py	no	none		
+verb.snc_witness.PROPOSE	snc_witness: request PROPOSE	tools/snc_witness.cpp:440	CONTROL_PLANE	test_paxos_ballots.py test_witness_hardening.py	yes	none		
 verb.snc_witness.READY	snc_witness: request READY (6 places)	tools/snc_witness.cpp:470	CONTROL_PLANE	test_afr_r33.py test_async_failover.py +19	no	4		
 verb.snc_witness.RELEASE	snc_witness: request RELEASE	tools/snc_witness.cpp:384	CONTROL_PLANE	test_fail_closed.py test_ready_order.py +1	no	none		
-verb.snc_witness.SET-COUNTER	snc_witness: request SET-COUNTER	tools/snc_witness.cpp:417	CONTROL_PLANE	test_paxos_ballots.py	no	none		
-verb.snc_witness.SKIP-COMMIT	snc_witness: request SKIP-COMMIT	tools/snc_witness.cpp:404	CONTROL_PLANE	test_paxos_ballots.py test_refound_state.py +2	no	none		
+verb.snc_witness.SET-COUNTER	snc_witness: request SET-COUNTER	tools/snc_witness.cpp:417	CONTROL_PLANE	test_paxos_ballots.py	partial	none		
+verb.snc_witness.SKIP-COMMIT	snc_witness: request SKIP-COMMIT	tools/snc_witness.cpp:404	CONTROL_PLANE	test_paxos_ballots.py test_refound_state.py +2	partial	none		
 verb.snc_witness.SLOT	snc_witness: request SLOT	tools/snc_witness.cpp:570	CONTROL_PLANE	test_d02_sb_q3.py test_fail_closed.py +3	no	4		
-verb.snc_witness.STALL-PROMISE	snc_witness: request STALL-PROMISE	tools/snc_witness.cpp:397	CONTROL_PLANE	test_kept_move.py	no	none		
-verb.snc_witness.SYNC	snc_witness: request SYNC	tools/snc_witness.cpp:211	CONTROL_PLANE	test_admin_loop.cpp test_baseline_ha.py +17	no	4		
+verb.snc_witness.STALL-PROMISE	snc_witness: request STALL-PROMISE	tools/snc_witness.cpp:397	CONTROL_PLANE	test_kept_move.py	partial	none		
+verb.snc_witness.SYNC	snc_witness: request SYNC	tools/snc_witness.cpp:211	CONTROL_PLANE	test_admin_loop.cpp test_baseline_ha.py +17	yes	4		
 verb.snc_witness.SYNCED	snc_witness: request SYNCED (2 places)	tools/snc_witness.cpp:470	CONTROL_PLANE	test_baseline_retry.py test_fail_closed.py +7	no	4		
 verb.snc_witness.TAKE	snc_witness: request TAKE	tools/snc_witness.cpp:268	CONTROL_PLANE	test_health_baseline.py test_port_auth.py +2	no	4	AFR-R-19	
