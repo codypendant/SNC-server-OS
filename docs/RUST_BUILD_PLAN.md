@@ -1,6 +1,6 @@
 # Finishing the Rust engine: build plan
 
-**Status: PROPOSED, revision 2, 2026-12-27. Docs only. It authorizes no Rust code, no C++ change and no R640 run.**
+**Status: PROPOSED, revision 3, 2026-12-27. Docs only. It authorizes no Rust code, no C++ change and no R640 run.**
 The build starts after Codex and Duet have given their recommendations and cody has said go (section 8).
 
 This is the one plan for the Rust engine. Once accepted, it replaces the build order, Stage C outline and per-slice
@@ -24,6 +24,10 @@ shard, without checkpoints, sessions, an index, transfers, replication or TLS.
 Section 3 says how this plan reads "in every way", and section 10 what Rust Anything offers. Revision 2 changes the
 plan accordingly: nothing in C++ is left out unless cody exempts it, and open C++ gaps are fixed in both engines.
 
+Revision 3 answers Codex's review of revision 2 (HOLD at `46ddc00a`, PR 736): lease blocks move into Stage 1, ahead of the
+first shared data directory; the estimate is redone after Stage 0; the adoption flags are built; and the switch of the
+default engine becomes its own decision after F2.
+
 **What to do.** Make Rust the main line of work now. Limit C++ to serious defects and to the gaps that must be settled in
 both engines. Build in five stages after a short catch-up stage, with the same bytes on disk and on the wire as C++, so
 that C++ can check every stage. Give one go per stage instead of one per slice.
@@ -33,13 +37,15 @@ that C++ can check every stage. Give one go per stage instead of one per slice.
 | Finish line | What it means | Rust slices | C++ gap slices | Elapsed (INF) |
 |---|---|---|---|---|
 | **F1** | Rust matches C++ for a single node | about 19 | about 5 | 1 to 3 weeks |
-| **F2** | Rust matches C++ for pairs, with and without witnesses. **Rust becomes the default engine here** | about 33 | about 9 | 2 to 5 weeks |
+| **F2** | Rust matches C++ for pairs, with and without witnesses. The earliest point at which Rust can become the default for single nodes and pairs (RB-7) | about 33 | about 9 | 2 to 5 weeks |
 | **F3** | Rust matches C++ in every way, with clusters and slot moves; C++ becomes a frozen reference | about 39 | about 12 | 3 to 7 weeks |
 
 Counts are running totals.
 
 The basis and its weak points are in section 6. The dates hold only if the limit on C++ work (RB-2) holds, because the two
-engines share the same reviewers and the same merge taps. After Stage 1, the measured rate replaces this table.
+engines share the same reviewers and the same merge taps. Treat the ranges as a planning scenario.
+They are redone after Stage 0, from the behavior list, and again after the first shared data directory in Stage 1, from
+measured review time, rework and waiting.
 
 ## 2. What exists today
 
@@ -73,7 +79,9 @@ written from the contracts, not translated.
   the checkpoint refusal keeps it from opening a normal C++ directory (INF). Stage 0 must replace that accident with a
   rule: refuse any file or record it does not understand.
 - One client that never reads its replies blocks every other client (D-8, one run, 8 seconds).
-- C++ refuses to open a Rust directory, because Rust does not write the I/O-fence record C++ requires (AFR-R-49). The
+- C++ refuses to open a Rust directory, because Rust does not write the I/O-fence record C++ requires (AFR-R-49). Behind
+  that is a second refusal (Codex; confirmed in the code): Rust mints IDs from its own counter, and C++ never accepts a
+  directory with counter history (AD-1, `engine.cpp:279`). Both refusals are right and stay. The
   cross-engine tests compare the logs and superblocks, not a server start on the other engine's directory.
 - `tests/test_system_objects.py`, run with the Rust server in place of `snc_server`, stops at "server up", because the
   Rust server lacks the C++ command line and admin port. 40 Python test files name `snc_server`, and 22 of those name
@@ -92,6 +100,8 @@ written from the contracts, not translated.
 3. **Same bytes until F2.** Disk format 3, client wire v0, `SNCREPL6`, `SNCSEED4` and the witness and admin text do not
    change, except where settling a gap in section 5 needs it, and then in both engines together. A Rust node can then
    pair with a C++ node, and every fault test can run mixed. Format improvements (AFR-D-06 and others) come after F2.
+   Byte-for-byte comparison uses fixed inputs. Generated UUIDs, leases and timestamps, and results that may differ under
+   concurrency, are compared under controlled inputs or against the contract's invariant.
 4. **Bytes on paper first.** AFR-G-49 requires every durable format and message to be specified in bytes before a
    second implementation exists. Each stage starts with its byte specification and shared test vectors.
 5. **Minimal unsafe code and minimal outside libraries, only as required.** This is a preference, not a ban. New Linux
@@ -109,25 +119,27 @@ stages cover every row of section 2. A stage closes when:
   verb, STATUS field, exit status, durable file and start-up refusal;
 - C++ line and branch coverage, measured while the shared tests run, shows no unexplained C++ code in the stage's area;
 - the differential test is extended to the new requests and passes in CI on fixed and random seeds;
-- the C++ process tests for that capability pass with the Rust binary, or a listed test says why it cannot;
+- the C++ process tests for that capability pass with the Rust binary. A skipped test needs equivalent evidence or a
+  waiver by name from cody;
 - a crash test at each new write step loses nothing acknowledged, and a deliberately broken build fails that test;
-- the result names the exact C++ commit it was compared with; a later C++ change makes it stale until it is rerun;
+- the result names both commits and the configuration; a later change to either makes the affected results stale until
+  they are rerun. Accepted limits are listed apart from open defects;
 - no ledger row marked for the stage is open, and Codex and Duet approve each PR at its exact head.
 
 | Stage | Slices | What is built | Own exit criterion |
 |---|---|---|---|
-| **0. Catch up** | 4 | (a) Refuse unknown names, roles and records; write the I/O-fence record; correct stale lines in `rust/README.md`. (b) Byte specifications and pinned hash vectors (AFR-R-30). (c) C++ command line and STATUS subset; process tests runnable against either binary. (d) The behavior list, with the coverage run | Rust refuses every damaged or foreign one-shard directory that the C++ tests refuse; each server starts on the other's fresh one-shard directory or refuses it by name |
-| **1. Execution** | 5 | Nonblocking server with output and connection limits; pinned loop; pipelined commit; several shards with rings; per-caller order, batching and admission | A stalled client does not delay others; order test (RO-1 to RO-5) passes; ring checked by exhaustive interleaving; data opens in both engines at 1, 2 and 4 shards |
+| **0. Catch up** | 4 | (a) Refuse unknown names, roles and records; correct stale lines in `rust/README.md`. (b) Byte specifications and pinned hash vectors (AFR-R-30). (c) C++ command line and STATUS subset; process tests runnable against either binary. (d) The behavior list, with the coverage run | Rust refuses every damaged or foreign one-shard directory that the C++ tests refuse; each engine reads the other's WAL and superblock offline to the same records; **the estimate is redone from the behavior list before Stage 1 starts** |
+| **1. Identity and execution** | 6 | First, lease blocks from a named authority (the C++ witness), with the metadata C++ requires: authority ID, block range, role and I/O-fence record; the local counter is removed. Then nonblocking server with output and connection limits; pinned loop; pipelined commit; several shards with rings; per-caller order, batching and admission | A stalled client does not delay others; order test (RO-1 to RO-5) passes; ring checked by exhaustive interleaving; a directory **with data** passes from each engine to the other and back at 1, 2 and 4 shards, both keep minting and no ID repeats; a directory with counter history is still refused by both |
 | **2. Durable state** | 4 | Atomic groups; checkpoints and recovery; WAL reclaim, spares and pacing; change of shard count | Each engine recovers the other's checkpointed directory to the same objects; crash at every checkpoint step; `dm-log-writes` run repeated |
-| **3. Single node: F1** | 6 | Sessions and OPEN; index; transfers; follow-up intake; lease blocks from a named authority; admin port, backup and restore | Retry, index, transfer-conservation and lease tests pass; no ID is ever issued twice across crashes |
+| **3. Single node: F1** | 5 | Sessions and OPEN; index; transfers; follow-up intake; admin port, authority rebind, backup and restore | Retry, index, transfer-conservation and lease tests pass; no ID is issued twice across crashes, within the supported restore model (limits RF-2 and AFR-R-19) |
 | **4. Pair: F2** | 14 | Replication; catch-up and seeding; history and authority checks; primary leases; restart yield, promotion and term adoption; two-copy rule and STATUS; pairs without witnesses, asynchronous pairs and standby reads (2). In parallel: witness (3), TLS on all ports (3) | The failover, partition and restart suites pass for Rust/Rust, Rust/C++ and C++/Rust pairs, with C++ and with Rust witnesses, and without witnesses |
 | **5. Cluster: F3** | 6 | Node links; cross-node exchange; cluster map; slot-move states; recovery of a move; admission and lineage checks | The move, exchange and cluster suites pass; no object is lost or served by two groups under crashes and cuts |
 
 **What runs in parallel.** Stages 0, 1 and 2 are mostly one line of work, because each changes the shard's core.
 
 - During Stages 1 and 2, separate threads can write byte specifications, the test runner, the witness and TLS. None of
-  them touches the shard.
-- In Stage 3, sessions, the index, lease blocks and the admin port can each have a thread. Transfers and intake are
+  them touches the shard. Building the witness or TLS early needs to be named in the go (RB-1).
+- In Stage 3, sessions, the index and the admin port can each have a thread. Transfers and intake are
   one thread and need the atomic groups.
 - In Stage 4, the replication stream comes first. Leases and promotion, and the two-copy rule, follow it.
 - More than three or four threads will not help, because review is the limit (section 6).
@@ -157,7 +169,7 @@ marked with the Rust stage it belongs to. A stage cannot close with an open row.
 | 2 | [CORE_CONTRACTS](CORE_CONTRACTS.md) 13A, [backpressure](CHECKPOINT_BACKPRESSURE_DESIGN.md), [stale image](AFR_CKPT_STALE_IMAGE.md), [atomic groups](AFR_R33_DISPOSITION.md) | Reclaim checks #415; spares #565, #572; checkpoint digest #647; history ID #266 | Remap writes before its checkpoint record (X-8); checkpoint `max_lsn` too low for later truncation (X-7) |
 | 3, clients | [Session expiry](AFR_SESSION_EXPIRY.md), [RETRIES](RETRIES.md), [index](AFR_R36_INDEX_DESIGN.md) | System objects #286; short prefix #293; index durability #309; sessions #706 | A retry is not checked against the original request (AFR-R-05) |
 | 3, transfers | [TRANSFERS](TRANSFERS.md), [intake](FOLLOWUP_INTAKE_DESIGN.md) | Atomic groups #266 | Undurable delete seen by a follow-up (X-21) |
-| 3, identity | [Lease reuse](AFR_LEASE_REUSE.md), [first start](AFR_LEASE_BLOCKS_FIRST_START.md), [refound](AFR_AUTHORITY_REFOUND.md), [backup](BACKUP_RESTORE.md) | Lease blocks #269, #512, #521, #534; refound #490, #495; backup test #667 | A witness majority restored from old state can issue a block twice (AFR-R-19); the refound procedure's stated limit (RF-2) |
+| 1 and 3, identity | [Lease reuse](AFR_LEASE_REUSE.md), [first start](AFR_LEASE_BLOCKS_FIRST_START.md), [refound](AFR_AUTHORITY_REFOUND.md), [backup](BACKUP_RESTORE.md) | Lease blocks #269, #512, #521, #534; refound #490, #495; backup test #667 | A witness majority restored from old state can issue a block twice (AFR-R-19, settled once for Stages 1, 3 and 4); the refound procedure's stated limit (RF-2) |
 | 4, copying | [REPLICATION](REPLICATION.md), [space lineage](AFR_SPACE_LINEAGE.md), [two copies](AFR_TWO_COPY_DEFAULT.md) | Stray connect #296; catch-up readers #387; failed standby start #424; pair rules #671; two copies #717, #719, #721; ping delay #728 | Unlimited standby receive buffer (AFR-R-15); undeclared put-back of an old copy (**AFR-R-55**) |
 | 4, authority | [Primary lease](AFR_PRIMARY_LEASE_DESIGN.md), [restart yield](AFR_RESTART_YIELD_DESIGN.md) | Leases #620, #644; promotion guard #692 | Emptied primary hides acknowledged data (**AFR-R-59**, [design](AFR_EMPTY_PRIMARY.md), build approved); a returned standby of an older term is READY but cannot be promoted (**AFR-R-60**, design PR 734, build approved); fencing and promotion are weak without witnesses (AFR-R-12, 13) |
 | 4, witness | [CONTROL_PLANE](CONTROL_PLANE.md), [PAXOS_BALLOTS](PAXOS_BALLOTS.md) | None listed | A witness restored from an old state file (AFR-R-19, AFR-D-13); a read costs a write round (AFR-R-31) |
@@ -190,6 +202,8 @@ What could make this wrong:
 - **Reusing the C++ process tests is unproven.** Those that need debug hooks may need changes. Stage 0 measures this.
 - **"In every way" may be larger than the inventory.** The behavior list of Stage 0 will show it. If the list adds work,
   the estimate is revised then, openly.
+- **Recent fixes do not prove the same rate for whole subsystems** (Codex), so the estimate
+  is redone twice early on.
 - **The gap count is a guess.** Some of the 12 C++ slices may become a stated limit, and some may need two PRs.
 - **Performance is unknown.** Early numbers were exploratory and Rust recovery was slower (X-12). A stage closes on
   correctness, but a large gap at an R640 session could add work.
@@ -198,11 +212,12 @@ What could make this wrong:
 
 **Continues:**
 
-- the work cody has already approved: PR 722 (records), the AFR-R-59 build, and the AFR-R-60 build and runbook. C++ is
-  the oracle for Stage 4, so these are worth finishing;
+- the work cody has already approved: PR 722 (records); the AFR-R-59 build (ED-6, cody 2026-12-27 12:50 UTC); the
+  AFR-R-60 runbook and build (ST-3, 13:11 UTC; ST-4, 13:22 UTC, after PR 735 was written). Their owner records land with
+  those PRs and are not on `main` yet. C++ is the oracle for Stage 4, so these are worth finishing;
 - a fix for a **confirmed, reproduced** defect that loses or corrupts acknowledged data, issues an ID twice, or lets
   two primaries serve;
-- keeping its CI green, since every Rust stage is tested against it;
+- keeping its CI green, and the C++ side of any matched benchmark, since every Rust stage is tested against it;
 - an open gap in section 5, when the Rust stage that needs it has settled it, so that both engines stay the same.
 
 **Stops:** new C++ features, searches for further C++ gaps, C++ performance work and C++ R640 runs. A new minor defect
@@ -220,13 +235,13 @@ Codex and Duet: please answer yes, no or defer for each.
 
 | # | Decision | Recommendation |
 |---|---|---|
-| **RB-1** | Adopt this plan, with **one build go per stage**. Slices inside a stage still need both reviews and a merge tap. The first go covers Stages 0 and 1 | **Yes.** A go per slice would mean about 50 stops |
+| **RB-1** | Adopt this plan, with **one build go per stage**. Slices inside a stage still need both reviews and a merge tap. The first go covers Stages 0 and 1 and an early start on the Rust witness. Stage 1 starts only after the Stage 0 list and new estimate have been shown to cody | **Yes.** A go per slice would mean about 50 stops |
 | **RB-2** | Limit C++ work as section 7 says, from the go | **Yes.** Without it the dates do not hold |
 | **RB-3** | Keep today's bytes on disk and on the wire until F2 | **Yes.** It makes C++ a live check and allows mixed pairs |
-| **RB-4** | Exempt three things from "every way": the Seastar runtime (a second C++ runtime with the same semantics), the `legacy` measurement switches, and `--adopt-role` and `--io-fence-adopt`, which serve directories from before format 3 that current C++ already refuses by format (INF). Everything else is built, including pairs without witnesses, asynchronous pairs and standby reads, which revision 1 left out | **Yes**, for these three only |
-| **RB-5** | Build the Rust witness in Stage 4 with today's protocol and today's documented limit on restored state files (AFR-R-19). The holds on raft-rs and on final acceptance of the protocol stay | **Yes.** It is testable against the C++ witness. If deferred, F2 ships with the C++ witness |
-| **RB-6** | Choose the TLS library before the TLS slices, from a short measured comparison of the pinned OpenSSL and a Rust library | **Defer** until Stage 1 is under way. Writing our own TLS is not proposed |
-| **RB-7** | Rust becomes the default engine at F2, not at F1 | **Yes.** At F1 it cannot yet protect data against the loss of a machine |
+| **RB-4** | Exempt two things from "every way": the Seastar runtime (a second C++ runtime with the same semantics) and the `legacy` measurement switches. Everything else is built, including pairs without witnesses, asynchronous pairs, standby reads, and the `--adopt-role` and `--io-fence-adopt` recovery flags | **Yes** |
+| **RB-5** | Build the Rust witness for Stage 4 with today's protocol and today's documented limit on restored state files (AFR-R-19). The holds on raft-rs and on final acceptance of the protocol stay | **Yes.** It is testable against the C++ witness. If deferred, F2 ships with the C++ witness |
+| **RB-6** | Choose the TLS library before the TLS slices, from a short measured comparison of the pinned OpenSSL and a Rust library | **Defer** until Stage 1 is under way; no TLS code before it. Writing our own TLS is not proposed |
+| **RB-7** | When does Rust become the default engine? F2 is the earliest candidate, for single nodes and pairs only; clusters stay on C++ until F3 | **Defer** to its own decision at F2, on evidence for mixed-version recovery, rollback, security and measured performance ([readiness assessment](RUST_TRANSITION_READINESS.md)). Passing the tests alone does not switch it |
 | **RB-8** | Confirm the reading of "match in every way" in section 3, rules 1 and 2: same observable behavior and guarantees, with known defects fixed in both engines instead of copied | **Yes.** Copying a known defect would put a data-loss case into new code on purpose |
 
 ## 9. Attempts to break this plan
@@ -237,7 +252,8 @@ Codex and Duet: please answer yes, no or defer for each.
 | Build replication first, since it is the hardest part | Rejected. It ships WAL records of several shards, with atomic groups and checkpoints for seeding, so Stages 1 and 2 must exist first |
 | Stop C++ completely | Rejected. AFR-R-59 and AFR-R-60 are reproduced failures in the very area Stage 4 is tested against |
 | Skip F1 and count only F2 | F1 needs no extra slice, since all of it is needed for F2. It gives cody an early, usable check of the rate |
-| Rust opens a live C++ directory by mistake once it reads checkpoints | Real. Stage 0 adds the refusal rule before Stage 2 removes the accident that protects it today |
+| Shared data directories work once Rust writes the I/O-fence record (revision 2) | **Broken by Codex.** C++ also refuses Rust's counter-minted history. Lease blocks now come first in Stage 1 |
+| Rust opens a live C++ directory by mistake once it reads checkpoints | Real. Stage 0 adds the refusal rule before Stage 1 writes C++-compatible metadata and Stage 2 removes the accident that protects it today |
 | Differential tests miss a defect that both engines share | Real. That is why each stage also has crash tests and a deliberately broken build, and why the contract, not C++, decides |
 
 ## 10. What Rust Anything offers
