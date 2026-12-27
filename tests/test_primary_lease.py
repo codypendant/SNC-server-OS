@@ -133,10 +133,11 @@ def b5(degrade=False):
         ids = [fc.create_here(pr.cli[0]) for _ in range(8)]
         assert all(fc.deposit(pr.cli[0], i, 7) == fc.OK for i in ids)
         want = {i: fc.balance(pr.cli[0], i)[1] for i in ids}
+        said = len(pr.nodes[0].lines)  # a slow start may have been granted already
         pr.nodes[1].signal(signal.SIGTERM)
         pr.nodes[1].p.wait(timeout=30)
         if degrade:
-            assert pr.nodes[0].wait_for(r"witness: NOT READY recorded", 30), pr.nodes[0].text()
+            assert pr.nodes[0].wait_for(r"witness: NOT READY recorded", 30, since=said), pr.nodes[0].text()
         pr.nodes[0].signal(signal.SIGTERM)
         pr.nodes[0].p.wait(timeout=30)
         rounds, both, stop = [0], [], threading.Event()
@@ -162,7 +163,8 @@ def b5(degrade=False):
             time.sleep(th.FAILOVER_MS / 1000 * 3)
             if degrade:
                 st = pr.state()
-                assert st and st[2] == 0 and st[3], st  # NOT READY on record: nothing promotable
+                # NOT READY on record: nothing promotable
+                assert st and st[2] == 0 and st[3], (st, pr.nodes[0].text()[-2000:], pr.nodes[1].text()[-2000:])
             pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0])
             assert th.wait_port(pr.adm[0], proc=pr.nodes[0]), pr.nodes[0].text()
             # Node 1 restarted unproven, so it is not promoted while node 0 is
