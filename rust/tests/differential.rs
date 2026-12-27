@@ -9,7 +9,7 @@ mod common;
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use common::{Rng, seed};
 use snc_core::account::*;
 use snc_core::lease::Leases;
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, free_ports, snapshot};
 use snc_core::wal::{self, Record};
 use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Reply, Shard, Status, init, owner, replay};
 
@@ -44,16 +44,6 @@ struct Client {
     next_req: u64,
 }
 
-/// The first of `n` consecutive ports nobody listens on.
-fn free_ports(n: u16) -> u16 {
-    loop {
-        let first = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        if first < u16::MAX - n && (first..first + n).all(|p| TcpListener::bind(("127.0.0.1", p)).is_ok()) {
-            return first;
-        }
-    }
-}
-
 /// A one-witness lease authority beside the C++ server (docs/AFR_LEASE_BLOCKS_FIRST_START.md LB-3),
 /// its identity asked once and pinned for every start.
 struct Authority {
@@ -64,7 +54,7 @@ struct Authority {
 
 impl Authority {
     fn start(bin: &Path, state: &Path) -> Authority {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = free_ports(1);
         let child = Command::new(bin.with_file_name("snc_witness"))
             .args(["--port", &port.to_string(), "--new-state", "1", "--state"])
             .arg(state)
@@ -601,5 +591,42 @@ fn in_memory_it_answers_as_the_cxx_engine() {
             let mut e = Client::start(bin, none, &auth, shards);
             assert!(all(&mut e, &ids).iter().all(|a| a.0 == Status::NotFound));
         }
+    }
+}
+
+/// Two real servers on one directory, both ways round: the second must stop before it changes anything.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_rust_and_a_cxx_server_never_share_a_directory() {
+    let _one = ONE.lock();
+    let (cxx, rust) = (cxx_bin(), PathBuf::from(env!("CARGO_BIN_EXE_snc_rs_server")));
+    let (w, d) = (TestDir::new("exclude-w"), TestDir::new("exclude"));
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    init(d.path(), &auth.leases()).unwrap();
+    for (first, second, why) in [(&rust, &cxx, "is in use by another engine"), (&cxx, &rust, "InUse")] {
+        let mut running = Client::start(first, d.path(), &auth, 1);
+        let before = snapshot(d.path());
+        let log = std::fs::File::create(w.path().join("log")).unwrap();
+        let port = free_ports(1);
+        let mut c = Command::new(second);
+        c.args(["--shards", "1", "--port", &port.to_string(), "--leases", &format!("127.0.0.1:{}", auth.port)]);
+        c.args(["--lease-authority", &auth.id, "--data-dir"]).arg(d.path());
+        let mut c = c.stdout(Stdio::null()).stderr(log).spawn().unwrap();
+        let start = Instant::now();
+        let ended = loop {
+            match c.try_wait().unwrap() {
+                None if start.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(20)),
+                ended => break ended,
+            }
+        };
+        let _ = c.kill();
+        let _ = c.wait();
+        let said = std::fs::read_to_string(w.path().join("log")).unwrap();
+        assert!(ended.is_some_and(|e| !e.success()) && said.contains(why), "{}: {ended:?} {said}", second.display());
+        // A running C++ server checkpoints on its own, so only the Rust one's directory stands still.
+        assert!(first == &cxx || before == snapshot(d.path()), "a refused C++ start changed the directory");
+        let r = running.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(5, 1, b"a@b", b"n"));
+        assert_eq!(r.status, Status::Ok);
     }
 }
