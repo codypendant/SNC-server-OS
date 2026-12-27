@@ -1,0 +1,4 @@
+run 1 step offset 7200s: first (status 0, replayed False), resend before (status 0, replayed True), resend after (status 0, replayed False); balance 1000 -> 1200: double
+run 2 step offset 7200s: first (status 0, replayed False), resend before (status 0, replayed True), resend after (status 0, replayed False); balance 1000 -> 1200: double
+run 3 step offset 7200s: first (status 0, replayed False), resend before (status 0, replayed True), resend after (status 0, replayed False); balance 1000 -> 1200: double
+3 of 3 runs double
