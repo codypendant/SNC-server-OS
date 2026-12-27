@@ -4450,7 +4450,8 @@ adversarial reviewer). Reviews flow through
     witness-format change.
 -   **Owner decisions:** cody, 2026-12-27: TC-1 to TC-5 accepted, TC-6 deferred
     (`docs/handoff/TC_Two_Copy_Owner_Decision.md`); build go TB-1 (`docs/handoff/TC_Build_Go.md`).
--   **Changes assumptions:** a primary under witnesses never acknowledges alone. After a failover no write is answered
+-   **Changes assumptions:** a primary under witnesses never answers a DURABLE write OK alone, a resend of a recovered
+    one included. After a failover no write is answered
     until the failed node rejoins, so every script and test must bring it back before it writes. `--witness` needs
     `--replica-of`, on a standby too. A waiting write is in the primary's log and is in doubt for its client.
 -   **Not verified:** `lab.py` p5 with a crash and `soak`; several machines; the R640.

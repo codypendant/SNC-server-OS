@@ -612,8 +612,10 @@ Decided by cody on 2026-11-04.
   (AFR-R-10, R-11): since PL-6 `snc_server` refuses them at start unless `--accept-acked-write-loss`.
 - **AFR-R-58, writes admitted on one copy by default:** fixed for a pair or group with witnesses (#717, #719, #721,
   2026-12-27; decisions TC-1..TC-6 `docs/handoff/TC_Two_Copy_Owner_Decision.md`, build go
-  `docs/handoff/TC_Build_Go.md`). An OK means both copies hold the write. With the standby away the primary serves
-  reads and writes wait, after a failover until the failed node has rejoined. `--witness` needs `--replica-of` on every
+  `docs/handoff/TC_Build_Go.md`). The OK of a DURABLE write means both copies hold it, for a resend
+  too; one sent as APPLIED is outside this. With the standby away a primary that holds authority (its lease, or NOT
+  READY on record) serves reads of state both copies held or it recovered, and writes wait, after a failover until the
+  failed node has rejoined. `--witness` needs `--replica-of` on every
   node. STATUS reports `min_copies`, `achievable`, `writes_waiting` and `reduced`. There is no one-copy setting
   ([REPLICATION.md](REPLICATION.md), "What STATUS says about copies").
 - **AFR-R-56, a restarted primary discards its standby's newer copy:** fixed for a sync pair with witnesses

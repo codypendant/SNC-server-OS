@@ -152,10 +152,10 @@ Verified against the code and tests (work order Part III):
 
 | Claim | Verdict | Evidence |
 | --- | --- | --- |
-| sync replicated DURABLE OK → HA_DURABLE | **holds** under witnesses: with the standby away no OK is given (AFR-R-58, 2026-12-27), and the witnesses refuse promotion until READY (SYNC_READINESS.md section 7). Without witnesses, a sync pair past a nonzero timeout answers at LOCAL_DURABLE (`--accept-acked-write-loss`) | EL2-EL4 (`test_replication`, `test_witness.py`, `test_two_copy.py`, Vultr P3); `Shard::durable` |
+| sync replicated DURABLE OK → HA_DURABLE | **holds** under witnesses: with the standby away no DURABLE write is answered OK (AFR-R-58, 2026-12-27), and the witnesses refuse promotion until READY (SYNC_READINESS.md section 7). Without witnesses, a sync pair past a nonzero timeout answers at LOCAL_DURABLE (`--accept-acked-write-loss`) | EL2-EL4 (`test_replication`, `test_witness.py`, `test_two_copy.py`, Vultr P3); `Shard::durable` |
 | async replicated DURABLE OK → LOCAL_DURABLE, not necessarily HA_DURABLE | **holds, and is a KNOWN ISSUE**: the witness still auto-promotes, so the OK is not HA_DURABLE but is treated as if it were | `test_async_failover` (EL2) |
 | cross-group transfer OK → durable debit + durable obligation, not SETTLED | **holds** | `test_transfer`, `test_cluster`, P4 (26K unsettled during a cut, all settled after) |
-| a group whose standby was lost (fenced old primary, never rejoined) | was: every OK LOCAL_DURABLE, with no fault reported (`role=n`). Since AFR-R-58, under witnesses: no OK, reads go on, STATUS `achievable=wait reduced=1` | MEASURED, STABILIZATION_REPORT D; `test_two_copy.py` t2 |
+| a group whose standby was lost (fenced old primary, never rejoined) | was: every OK LOCAL_DURABLE, with no fault reported (`role=n`). Since AFR-R-58, under witnesses: no OK for a DURABLE write, reads go on while the node holds authority, STATUS `achievable=wait reduced=1` | MEASURED, STABILIZATION_REPORT D; `test_two_copy.py` t2 |
 
 [PROPOSED] Acknowledgement durability (the class an OK guarantees) and
 settlement (whether its obligations completed) MUST be reported
@@ -218,7 +218,7 @@ Cross-object reads:
 
 ### 6.1 The matrix
 
-**Under witnesses the "degraded" and "lost standby" columns no longer acknowledge** (AFR-R-58, 2026-12-27): the write
+**Under witnesses the "degraded" and "lost standby" columns no longer acknowledge a DURABLE mutation** (AFR-R-58, 2026-12-27): it
 is logged and applied on the primary and waits for HA_DURABLE. The two columns describe a pair without witnesses.
 
 One row per configured mode; the columns are the stages of section 3.
