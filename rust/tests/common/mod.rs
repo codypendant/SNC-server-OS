@@ -37,3 +37,14 @@ pub fn seed() -> u64 {
 pub fn state(s: &Shard) -> HashMap<ObjectId, (u64, Vec<u8>)> {
     s.objects().map(|(id, o)| (*id, (o.version, o.payload.clone()))).collect()
 }
+
+pub fn crc32c(b: &[u8]) -> u32 {
+    let mut c = !0u32;
+    for &x in b {
+        c ^= x as u32;
+        for _ in 0..8 {
+            c = if c & 1 != 0 { (c >> 1) ^ 0x82f6_3b78 } else { c >> 1 };
+        }
+    }
+    !c
+}

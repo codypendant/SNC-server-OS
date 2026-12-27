@@ -1,0 +1,110 @@
+== plain_diag run 1
+plain: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+plain: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 0 durable 20 -> dropped
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 0 durable 21 -> dropped
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 0 durable 0 -> dropped
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.056s
+plain: RESULT never promoted; the primary started again serves every acknowledged balance
+== plain_diag run 2
+plain: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+plain: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 0 durable 20 -> dropped
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 0 durable 21 -> dropped
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 0 durable 0 -> dropped
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.054s
+plain: RESULT never promoted; the primary started again serves every acknowledged balance
+== plain_diag run 3
+plain: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '0', 'achievable': 'wait'}
+plain: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '0', 'achievable': 'wait'}
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 0 durable 20 -> dropped
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 0 durable 21 -> dropped
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 0 durable 0 -> dropped
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.053s
+plain: RESULT never promoted; the primary started again serves every acknowledged balance
+== term_only run 1
+term_only: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+term_only: promoted 1.0 s after the kill, every acknowledged balance right
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 1 durable 20 -> taken
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 1 durable 21 -> taken
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 1 durable 0 -> taken
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.060s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.050s
+term_only: RESULT promoted
+== term_only run 2
+term_only: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+term_only: promoted 1.0 s after the kill, every acknowledged balance right
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 1 durable 20 -> taken
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 1 durable 21 -> taken
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 1 durable 0 -> taken
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.098s
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 2 in 0.056s
+term_only: RESULT promoted
+== term_only run 3
+term_only: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+term_only: promoted 1.1 s after the kill, every acknowledged balance right
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 1 durable 20 -> taken
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 1 durable 21 -> taken
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 1 durable 0 -> taken
+   witness: group 0 decided promotion refused by node 1 at term 1: NO unproven: no primary of this term proved this standby in this process
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.067s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.053s
+term_only: RESULT promoted
+== relaxed run 1
+relaxed: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+relaxed: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (7, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '1', 'achievable': 'wait'}
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 0 durable 20 -> dropped
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 0 durable 21 -> dropped
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 0 durable 0 -> dropped
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.057s
+relaxed: RESULT never promoted; the primary started again serves every acknowledged balance
+== relaxed run 2
+relaxed: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+relaxed: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '1', 'achievable': 'wait'}
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 0 durable 20 -> dropped
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 0 durable 21 -> dropped
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 0 durable 0 -> dropped
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.075s
+relaxed: RESULT never promoted; the primary started again serves every acknowledged balance
+== relaxed run 3
+relaxed: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+relaxed: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (6, 1, 1, False); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '1', 'achievable': 'wait'}
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 0 durable 20 -> dropped
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 0 durable 21 -> dropped
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 0 durable 0 -> dropped
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.061s
+relaxed: RESULT never promoted; the primary started again serves every acknowledged balance
+== relaxed_2 run 1
+relaxed_2: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+relaxed_2: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (7, 2, 0, True); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '1', 'achievable': 'wait'}
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 0 durable 20 -> dropped
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 0 durable 21 -> dropped
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 0 durable 0 -> dropped
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.060s
+relaxed_2: RESULT never promoted
+== relaxed_2 run 2
+relaxed_2: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+relaxed_2: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (7, 2, 0, True); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '1', 'achievable': 'wait'}
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 0 durable 20 -> dropped
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 0 durable 21 -> dropped
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 0 durable 0 -> dropped
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.057s
+relaxed_2: RESULT never promoted
+== relaxed_2 run 3
+relaxed_2: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '0', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+relaxed_2: 10 s after the primary was killed nobody serves; witnesses (version, term, node, degraded) = (7, 2, 0, True); PROMOTE FORCE: {1: 'OK', 2: "NO term 2 is not this node's term + 1"}; standby still {'role': 's', 'term': '0', 'live': '0', 'proven': '1', 'achievable': 'wait'}
+   node 0: DIAG shard 0 proof frame: term 1 lsn 20 | here: term 0 durable 20 -> dropped
+   node 0: DIAG shard 0 proof frame: term 1 lsn 21 | here: term 0 durable 21 -> dropped
+   node 0: DIAG shard 1 proof frame: term 1 lsn 0 | here: term 0 durable 0 -> dropped
+   node 0: promote refused: the witnesses do not name this node primary at term 1
+   witness: group 0 decided promotion refused by node 1 at term 1: NO unproven: no primary of this term proved this standby in this process
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.099s
+relaxed_2: RESULT never promoted
