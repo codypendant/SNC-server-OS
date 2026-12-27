@@ -1,0 +1,447 @@
+SAME debug=1 'PREPARE m 1 5 0 -'
+   C++ : PROMISE 0 0 -
+   Rust: PROMISE 0 0 -
+SAME debug=1 'PREPARE m 1 5 0 -'
+   C++ : NACK 5
+   Rust: NACK 5
+SAME debug=1 'PREPARE m 1 4 0 -'
+   C++ : NACK 5
+   Rust: NACK 5
+SAME debug=1 'ACCEPT m 1 5 1 v5'
+   C++ : ACCEPTED
+   Rust: ACCEPTED
+SAME debug=1 'ACCEPT m 1 5 1 v5b'
+   C++ : ACCEPTED
+   Rust: ACCEPTED
+SAME debug=1 'ACCEPT m 1 4 1 old'
+   C++ : NACK 5
+   Rust: NACK 5
+SAME debug=1 'PREPARE m 1 6 0 -'
+   C++ : PROMISE 5 1 v5b
+   Rust: PROMISE 5 1 v5b
+SAME debug=1 'ACCEPT m 1 5 1 late5'
+   C++ : NACK 6
+   Rust: NACK 6
+SAME debug=1 'PREPARE m 1 18446744073709551615 0 -'
+   C++ : PROMISE 5 1 v5b
+   Rust: PROMISE 5 1 v5b
+SAME debug=1 'ACCEPT m 1 18446744073709551615 1 top'
+   C++ : ACCEPTED
+   Rust: ACCEPTED
+SAME debug=1 'PREPARE m 1 18446744073709551615 0 -'
+   C++ : NACK 18446744073709551615
+   Rust: NACK 18446744073709551615
+SAME debug=1 'ACCEPT m 1 99 1 lower'
+   C++ : NACK 18446744073709551615
+   Rust: NACK 18446744073709551615
+SAME debug=1 'PREPARE m 1 18446744073709551616 0 -'
+   C++ : NO bad request
+   Rust: NO bad request
+DIFF debug=1 'PREPARE m 1 -1 0 -'
+   C++ : NACK 18446744073709551615
+   Rust: NO bad request
+DIFF debug=1 'ACCEPT m 1 -1 1 neg'
+   C++ : ACCEPTED
+   Rust: NO bad request
+DIFF debug=1 'PREPARE m 1 +7 0 -'
+   C++ : NACK 18446744073709551615
+   Rust: NO bad request
+SAME debug=1 'PREPARE m 1 7abc 0 -'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'ACCEPT m 1 0 1 zero'
+   C++ : NACK 18446744073709551615
+   Rust: NACK 18446744073709551615
+SAME debug=1 'PREPARE m 1 0 0 -'
+   C++ : NACK 18446744073709551615
+   Rust: NACK 18446744073709551615
+SAME debug=1 'COMMIT m 1 top'
+   C++ : OK
+   Rust: OK
+SAME debug=1 'READ m'
+   C++ : STATE 1 top
+   Rust: STATE 1 top
+SAME debug=1 'PREPARE m 2 3 1 top'
+   C++ : PROMISE 0 0 -
+   Rust: PROMISE 0 0 -
+SAME debug=1 'ACCEPT m 2 3 2 two'
+   C++ : ACCEPTED
+   Rust: ACCEPTED
+SAME debug=1 'COMMIT m 2 two'
+   C++ : OK
+   Rust: OK
+SAME debug=1 'PREPARE n 18446744073709551615 1 18446744073709551614 x'
+   C++ : PROMISE 0 0 -
+   Rust: PROMISE 0 0 -
+SAME debug=1 'ACCEPT n 18446744073709551615 1 18446744073709551615 y'
+   C++ : ACCEPTED
+   Rust: ACCEPTED
+SAME debug=1 'COMMIT n 18446744073709551615 z'
+   C++ : OK
+   Rust: OK
+SAME debug=1 'READ n'
+   C++ : STATE 18446744073709551615 z
+   Rust: STATE 18446744073709551615 z
+SAME debug=1 'PREPARE n 18446744073709551615 2 18446744073709551614 x'
+   C++ : LATE 18446744073709551615 z
+   Rust: LATE 18446744073709551615 z
+SAME debug=1 'PREPARE n 1 1 0 -'
+   C++ : LATE 18446744073709551615 z
+   Rust: LATE 18446744073709551615 z
+SAME debug=1 'PREPARE p 0 1 0 -'
+   C++ : NO bad request
+   Rust: NO bad request
+DIFF debug=1 'ACCEPT p 0 1 0 -'
+   C++ : LATE 0 -
+   Rust: NO bad request
+DIFF debug=1 'PLACEMENT CAS -1 x'
+   C++ : NO version 0
+   Rust: NO bad request
+DIFF debug=1 'PLACEMENT CAS 5abc x'
+   C++ : NO version 0
+   Rust: NO bad request
+SAME debug=1 'PLACEMENT CAS 0 x'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'PLACEMENT INIT'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'PLACEMENT INIT   '
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'PLACEMENT GET'
+   C++ : NONE
+   Rust: NONE
+SAME debug=1 'PLACEMENT BOGUS'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'PLACEMENT INIT a'
+   C++ : OK
+   Rust: OK
+SAME debug=1 'PLACEMENT INIT b'
+   C++ : NO already initialised
+   Rust: NO already initialised
+SAME debug=1 'PLACEMENT INIT a'
+   C++ : OK
+   Rust: OK
+SAME debug=1 'PLACEMENT CAS 1 b'
+   C++ : OK
+   Rust: OK
+SAME debug=1 'PLACEMENT CAS 1 c'
+   C++ : NO version 2
+   Rust: NO version 2
+SAME debug=1 'PLACEMENT SYNC'
+   C++ : STATE 2 b
+   Rust: STATE 2 b
+SAME debug=1 'PLACEMENT SYNC MOVE'
+   C++ : STATE 2 b
+   Rust: STATE 2 b
+SAME debug=1 'PLACEMENT GET'
+   C++ : MAP b
+   Rust: MAP b
+DIFF debug=1 'DEBUG SKIP-COMMIT'
+   C++ : OK
+   Rust: NO bad request
+SAME debug=1 'DEBUG NEXT-BALLOT'
+   C++ : BALLOT <n>
+   Rust: BALLOT <n>
+DIFF debug=1 'DEBUG SET-COUNTER -1'
+   C++ : OK
+   Rust: NO bad request
+SAME debug=1 'DEBUG PROPOSE ha/0 x'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'DEBUG PROPOSE debug/a'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'DEBUG FAIL-PERSIST nope'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'DEBUG CLOCK-OFFSET-MS +5'
+   C++ : OK
+   Rust: OK
+SAME debug=1 'HEALTH'
+   C++ : OK cert_days=-1
+   Rust: OK cert_days=-1
+SAME debug=1 ''
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=1 '   '
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=1 'NOPE x'
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=1 'PREPARE'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'ACCEPT m'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'COMMIT m'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'COMMIT m x'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=1 'PREPARE m 3 9 2'
+   C++ : PROMISE 0 0 -
+   Rust: PROMISE 0 0 -
+SAME debug=1 'READ'
+   C++ : NO bad request
+   Rust: NO bad request
+FILES DIFF debug=1
+chosen m 2 two
+open m 3
+promised m 9
+accepted m 0 0 -
+chosen n 18446744073709551615 z
+open n 18446744073709551615
+promised n 1
+accepted n 1 18446744073709551615 y
+chosen p 0 -
+open p 1
+promised p 0
+accepted p 0 0 -
+chosen placement 2 b
+open placement 3
+promised placement 115097568868672
+accepted placement 0 0 -
+
+chosen m 2 two
+open m 3
+promised m 9
+accepted m 0 0 -
+chosen n 18446744073709551615 z
+open n 18446744073709551615
+promised n 1
+accepted n 1 18446744073709551615 y
+chosen placement 2 b
+open placement 3
+promised placement 115097568873280
+accepted placement 0 0 -
+
+SAME debug=0 'PREPARE m 1 5 0 -'
+   C++ : PROMISE 0 0 -
+   Rust: PROMISE 0 0 -
+SAME debug=0 'PREPARE m 1 5 0 -'
+   C++ : NACK 5
+   Rust: NACK 5
+SAME debug=0 'PREPARE m 1 4 0 -'
+   C++ : NACK 5
+   Rust: NACK 5
+SAME debug=0 'ACCEPT m 1 5 1 v5'
+   C++ : ACCEPTED
+   Rust: ACCEPTED
+SAME debug=0 'ACCEPT m 1 5 1 v5b'
+   C++ : ACCEPTED
+   Rust: ACCEPTED
+SAME debug=0 'ACCEPT m 1 4 1 old'
+   C++ : NACK 5
+   Rust: NACK 5
+SAME debug=0 'PREPARE m 1 6 0 -'
+   C++ : PROMISE 5 1 v5b
+   Rust: PROMISE 5 1 v5b
+SAME debug=0 'ACCEPT m 1 5 1 late5'
+   C++ : NACK 6
+   Rust: NACK 6
+SAME debug=0 'PREPARE m 1 18446744073709551615 0 -'
+   C++ : PROMISE 5 1 v5b
+   Rust: PROMISE 5 1 v5b
+SAME debug=0 'ACCEPT m 1 18446744073709551615 1 top'
+   C++ : ACCEPTED
+   Rust: ACCEPTED
+SAME debug=0 'PREPARE m 1 18446744073709551615 0 -'
+   C++ : NACK 18446744073709551615
+   Rust: NACK 18446744073709551615
+SAME debug=0 'ACCEPT m 1 99 1 lower'
+   C++ : NACK 18446744073709551615
+   Rust: NACK 18446744073709551615
+SAME debug=0 'PREPARE m 1 18446744073709551616 0 -'
+   C++ : NO bad request
+   Rust: NO bad request
+DIFF debug=0 'PREPARE m 1 -1 0 -'
+   C++ : NACK 18446744073709551615
+   Rust: NO bad request
+DIFF debug=0 'ACCEPT m 1 -1 1 neg'
+   C++ : ACCEPTED
+   Rust: NO bad request
+DIFF debug=0 'PREPARE m 1 +7 0 -'
+   C++ : NACK 18446744073709551615
+   Rust: NO bad request
+SAME debug=0 'PREPARE m 1 7abc 0 -'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=0 'ACCEPT m 1 0 1 zero'
+   C++ : NACK 18446744073709551615
+   Rust: NACK 18446744073709551615
+SAME debug=0 'PREPARE m 1 0 0 -'
+   C++ : NACK 18446744073709551615
+   Rust: NACK 18446744073709551615
+SAME debug=0 'COMMIT m 1 top'
+   C++ : OK
+   Rust: OK
+SAME debug=0 'READ m'
+   C++ : STATE 1 top
+   Rust: STATE 1 top
+SAME debug=0 'PREPARE m 2 3 1 top'
+   C++ : PROMISE 0 0 -
+   Rust: PROMISE 0 0 -
+SAME debug=0 'ACCEPT m 2 3 2 two'
+   C++ : ACCEPTED
+   Rust: ACCEPTED
+SAME debug=0 'COMMIT m 2 two'
+   C++ : OK
+   Rust: OK
+SAME debug=0 'PREPARE n 18446744073709551615 1 18446744073709551614 x'
+   C++ : PROMISE 0 0 -
+   Rust: PROMISE 0 0 -
+SAME debug=0 'ACCEPT n 18446744073709551615 1 18446744073709551615 y'
+   C++ : ACCEPTED
+   Rust: ACCEPTED
+SAME debug=0 'COMMIT n 18446744073709551615 z'
+   C++ : OK
+   Rust: OK
+SAME debug=0 'READ n'
+   C++ : STATE 18446744073709551615 z
+   Rust: STATE 18446744073709551615 z
+SAME debug=0 'PREPARE n 18446744073709551615 2 18446744073709551614 x'
+   C++ : LATE 18446744073709551615 z
+   Rust: LATE 18446744073709551615 z
+SAME debug=0 'PREPARE n 1 1 0 -'
+   C++ : LATE 18446744073709551615 z
+   Rust: LATE 18446744073709551615 z
+SAME debug=0 'PREPARE p 0 1 0 -'
+   C++ : NO bad request
+   Rust: NO bad request
+DIFF debug=0 'ACCEPT p 0 1 0 -'
+   C++ : LATE 0 -
+   Rust: NO bad request
+DIFF debug=0 'PLACEMENT CAS -1 x'
+   C++ : NO version 0
+   Rust: NO bad request
+DIFF debug=0 'PLACEMENT CAS 5abc x'
+   C++ : NO version 0
+   Rust: NO bad request
+SAME debug=0 'PLACEMENT CAS 0 x'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=0 'PLACEMENT INIT'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=0 'PLACEMENT INIT   '
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=0 'PLACEMENT GET'
+   C++ : NONE
+   Rust: NONE
+SAME debug=0 'PLACEMENT BOGUS'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=0 'PLACEMENT INIT a'
+   C++ : OK
+   Rust: OK
+SAME debug=0 'PLACEMENT INIT b'
+   C++ : NO already initialised
+   Rust: NO already initialised
+SAME debug=0 'PLACEMENT INIT a'
+   C++ : OK
+   Rust: OK
+SAME debug=0 'PLACEMENT CAS 1 b'
+   C++ : OK
+   Rust: OK
+SAME debug=0 'PLACEMENT CAS 1 c'
+   C++ : NO version 2
+   Rust: NO version 2
+SAME debug=0 'PLACEMENT SYNC'
+   C++ : STATE 2 b
+   Rust: STATE 2 b
+SAME debug=0 'PLACEMENT SYNC MOVE'
+   C++ : STATE 2 b
+   Rust: STATE 2 b
+SAME debug=0 'PLACEMENT GET'
+   C++ : MAP b
+   Rust: MAP b
+SAME debug=0 'DEBUG SKIP-COMMIT'
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=0 'DEBUG NEXT-BALLOT'
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=0 'DEBUG SET-COUNTER -1'
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=0 'DEBUG PROPOSE ha/0 x'
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=0 'DEBUG PROPOSE debug/a'
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=0 'DEBUG FAIL-PERSIST nope'
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=0 'DEBUG CLOCK-OFFSET-MS +5'
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=0 'HEALTH'
+   C++ : OK cert_days=-1
+   Rust: OK cert_days=-1
+SAME debug=0 ''
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=0 '   '
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=0 'NOPE x'
+   C++ : NO unknown request
+   Rust: NO unknown request
+SAME debug=0 'PREPARE'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=0 'ACCEPT m'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=0 'COMMIT m'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=0 'COMMIT m x'
+   C++ : NO bad request
+   Rust: NO bad request
+SAME debug=0 'PREPARE m 3 9 2'
+   C++ : PROMISE 0 0 -
+   Rust: PROMISE 0 0 -
+SAME debug=0 'READ'
+   C++ : NO bad request
+   Rust: NO bad request
+FILES DIFF debug=0
+chosen m 2 two
+open m 3
+promised m 9
+accepted m 0 0 -
+chosen n 18446744073709551615 z
+open n 18446744073709551615
+promised n 1
+accepted n 1 18446744073709551615 y
+chosen p 0 -
+open p 1
+promised p 0
+accepted p 0 0 -
+chosen placement 2 b
+open placement 3
+promised placement 115097568878464
+accepted placement 0 0 -
+
+chosen m 2 two
+open m 3
+promised m 9
+accepted m 0 0 -
+chosen n 18446744073709551615 z
+open n 18446744073709551615
+promised n 1
+accepted n 1 18446744073709551615 y
+chosen placement 2 b
+open placement 3
+promised placement 115097568883392
+accepted placement 0 0 -
+
+128 requests, 14 replies differ

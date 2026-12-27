@@ -1,0 +1,235 @@
+SAME good
+   C++ : ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 next one')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 next one')
+SAME empty
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME newline_only
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME legacy
+   C++ : ('started', (b'STATE 3 old body', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 70 4 acc')
+   Rust: ('started', (b'STATE 3 old body', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 70 4 acc')
+SAME zero_4096
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: ')
+   Rust: ('refused', 2, '\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00')
+SAME zero_tail
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: ')
+   Rust: ('refused', 2, 'state file STATE: cannot read line: \x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00')
+SAME truncated_mid_line_number
+   C++ : ('started', (b'STATE 3 body three', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME truncated_after_key
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: promised ')
+   Rust: ('refused', 2, 'paxos: state file STATE: both unnamed and named machine lines')
+SAME truncated_in_body
+   C++ : ('started', (b'STATE 3 body three', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 1200 4 nex')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 1200 4 nex')
+SAME truncated_line_boundary_missing_promised
+   C++ : ('started', (b'STATE 3 body three', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME torn_no_final_newline
+   C++ : ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 next one')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 next one')
+SAME older_copy
+   C++ : ('started', (b'STATE 2 body two', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 2 body two', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME mixed_named_unnamed
+   C++ : ('refused', 2, 'paxos: state file STATE: both unnamed and named machine lines')
+   Rust: ('refused', 2, 'paxos: state file STATE: both unnamed and named machine lines')
+SAME open_one_field
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: open')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: open')
+SAME promised_one_field
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: promised')
+   Rust: ('refused', 2, 'paxos: state file STATE: both unnamed and named machine lines')
+DIFF open_four_fields
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: open ha/0 4 5')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME neg_number
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 -1')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 -1')
+SAME plus_number
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 +5')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 +5')
+SAME hex_number
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 0x10')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 0x10')
+SAME num_suffix
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 5abc')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 5abc')
+SAME u64_max
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME u64_over
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 18446744073709551616')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 18446744073709551616')
+DIFF num_21_digits_leading_zero
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 000000000000000000005')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME num_20_digits_leading_zero
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME chosen_no_version
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: chosen ha/0')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: chosen ha/0')
+SAME chosen_version_no_body
+   C++ : ('started', (b'STATE 5 -', b'STATE 0 -', b'STATE 0 -'), b'LATE 5 -')
+   Rust: ('started', (b'STATE 5 -', b'STATE 0 -', b'STATE 0 -'), b'LATE 5 -')
+SAME accepted_no_value
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: accepted ha/0 5')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: accepted ha/0 5')
+SAME accepted_bad_ballot
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: accepted ha/0 x 5 b')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: accepted ha/0 x 5 b')
+SAME accepted_value_suffix
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: accepted ha/0 5 6x b')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: accepted ha/0 5 6x b')
+SAME unknown_key
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: hello ha/0 5')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: hello ha/0 5')
+SAME crlf
+   C++ : ('started', (b'STATE 3 body three\r', b'STATE 2 map two\r', b'STATE 0 -'), b'PROMISE 1200 4 next one\r')
+   Rust: ('started', (b'STATE 3 body three\r', b'STATE 2 map two\r', b'STATE 0 -'), b'PROMISE 1200 4 next one\r')
+SAME tab_sep
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME vtab_sep
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME ff_sep
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME nul_in_machine
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME nul_in_body
+   C++ : ('started', (b'STATE 3 a\x00b', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 3 a\x00b', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME high_bytes_machine
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME dup_lines_last_wins
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME legacy_with_tab
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME legacy_chosen_named_style
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: chosen ha/0 ha/0 3 x')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: chosen ha/0 3 x')
+SAME only_chosen_unnamed_like
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: chosen 3 x')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: chosen 3 x')
+SAME leading_space
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME nbsp_sep
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: promised�ha/0 7')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: promised�ha/0 7')
+SAME chosen_body_leading_tab
+   C++ : ('started', (b'STATE 3 \tx', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 3 \tx', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME dir_not_file
+   C++ : ('refused', 2, 'snc_witness: state file STATE is not a regular file')
+   Rust: ('refused', 2, 'snc_witness: state file STATE is not a regular file')
+SAME open_below_chosen
+   C++ : ('started', (b'STATE 5 x', b'STATE 0 -', b'STATE 0 -'), b'LATE 5 x')
+   Rust: ('started', (b'STATE 5 x', b'STATE 0 -', b'STATE 0 -'), b'LATE 5 x')
+SAME accepted_version_not_open
+   C++ : ('started', (b'STATE 3 x', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 9 7 y')
+   Rust: ('started', (b'STATE 3 x', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 9 7 y')
+SAME accepted_ballot_above_promised
+   C++ : ('started', (b'STATE 3 x', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 2000 4 y')
+   Rust: ('started', (b'STATE 3 x', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 2000 4 y')
+SAME open_zero
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME machine_only_promised
+   C++ : ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 0 -', b'STATE 0 -', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME bitflip_0_0
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: bhosen ha/0 3 body three')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: bhosen ha/0 3 body three')
+SAME bitflip_0_5
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: Chosen ha/0 3 body three')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: Chosen ha/0 3 body three')
+SAME bitflip_13_0
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: chosen ha/0 3!body three')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: chosen ha/0 3!body three')
+SAME bitflip_13_5
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: chosen ha/0 3')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: chosen ha/0 3\x00body three')
+SAME bitflip_26_0
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: oqen ha/0 4')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: oqen ha/0 4')
+SAME bitflip_26_5
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: oPen ha/0 4')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: oPen ha/0 4')
+SAME bitflip_39_0
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: prnmised ha/0 1234')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: prnmised ha/0 1234')
+SAME bitflip_39_5
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: prOmised ha/0 1234')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: prOmised ha/0 1234')
+SAME bitflip_52_0
+   C++ : ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 next one')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 next one')
+SAME bitflip_52_5
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 1\x1234')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: promised ha/0 1\x1234')
+SAME bitflip_65_0
+   C++ : ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME bitflip_65_5
+   C++ : ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 0 0 -')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 0 0 -')
+SAME bitflip_78_0
+   C++ : ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 ndxt one')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 ndxt one')
+SAME bitflip_78_5
+   C++ : ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 nExt one')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 nExt one')
+SAME bitflip_91_0
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: choseo placement 2 map two')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: choseo placement 2 map two')
+SAME bitflip_91_5
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: choseN placement 2 map two')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: choseN placement 2 map two')
+SAME bitflip_104_0
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: chosen placement 2!map two')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: chosen placement 2!map two')
+SAME bitflip_104_5
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: chosen placement 2')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: chosen placement 2\x00map two')
+SAME bitflip_117_0
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: open!placement 3')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: open!placement 3')
+SAME bitflip_117_5
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: open')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: open\x00placement 3')
+SAME bitflip_130_0
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: qromised placement 0')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: qromised placement 0')
+SAME bitflip_130_5
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: Promised placement 0')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: Promised placement 0')
+SAME bitflip_143_0
+   C++ : ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 next one')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 next one')
+SAME bitflip_143_5
+   C++ : ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 next one')
+   Rust: ('started', (b'STATE 3 body three', b'STATE 2 map two', b'STATE 0 -'), b'PROMISE 1200 4 next one')
+SAME bitflip_156_0
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: accepued placement 0 0 -')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: accepued placement 0 0 -')
+SAME bitflip_156_5
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: accepTed placement 0 0 -')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: accepTed placement 0 0 -')
+SAME bitflip_169_0
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: accepted placement!0 0 -')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: accepted placement!0 0 -')
+SAME bitflip_169_5
+   C++ : ('refused', 2, 'paxos: state file STATE: cannot read line: accepted placement')
+   Rust: ('refused', 2, 'paxos: state file STATE: cannot read line: accepted placement\x000 0 -')
+78 cases, 2 differ
