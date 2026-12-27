@@ -569,8 +569,8 @@ mod tests {
             assert_eq!(status(&mut two.client), overloaded);
         }
         let answer = |two: &mut Two, n: usize| {
-            let mut left = n;
-            while left > 0 {
+            let (mut left, mut queued) = (n, false);
+            while left > 0 || queued {
                 let Two { other: Worker { inbox, state, .. }, wakers, .. } = two;
                 inbox.drain(RING, |m| {
                     let Msg::Run(all) = m else { panic!("an answer") };
@@ -582,7 +582,7 @@ mod tests {
                     }
                     state.requests.outbox.deliver(0, Msg::Answers(a));
                 });
-                state.requests.outbox.flush(|dst| wakers[dst].wake());
+                queued = state.requests.outbox.flush(|dst| wakers[dst].wake());
             }
             (0..n).filter(|_| status(&mut two.client) != overloaded).count()
         };

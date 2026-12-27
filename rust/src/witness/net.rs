@@ -1,10 +1,11 @@
 //! The control plane's line protocol: one request line, one reply line, then the connection closes.
 
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
-use crate::sys::interface_addresses;
+use super::trace;
+use crate::sys::{interface_addresses, set_backlog};
 
 const MAX_LINE: usize = 1 << 28;
 const WRITE_STALL: Duration = Duration::from_secs(5);
@@ -25,10 +26,24 @@ pub fn resolve(host: &str) -> Option<Ipv4Addr> {
     })
 }
 
+/// A peer as its operator named it, "HOST:PORT", and where that is.
+#[derive(Clone, Debug)]
+pub struct Endpoint {
+    pub name: String,
+    pub addr: SocketAddrV4,
+}
+
 /// Whether a connection to `ip` reaches this machine. Interfaces are listed, not test-bound: with
 /// net.ipv4.ip_nonlocal_bind=1 any address binds.
 pub fn is_this_machine(ip: Ipv4Addr) -> bool {
     ip.is_loopback() || ip.is_unspecified() || interface_addresses().is_ok_and(|a| a.contains(&ip))
+}
+
+/// Listens with C++'s queue of 16: with std's 128 a flood of idle connections takes every descriptor.
+pub fn listen(at: (Ipv4Addr, u16)) -> io::Result<TcpListener> {
+    let l = TcpListener::bind(at)?;
+    set_backlog(&l, 16)?;
+    Ok(l)
 }
 
 /// Reads one line, without its newline, within `timeout`.
@@ -64,8 +79,12 @@ pub fn write_line(s: &mut TcpStream, line: &[u8]) -> io::Result<()> {
 
 /// Sends `line` and returns the reply line. An error means the outcome is unknown, never "not executed".
 pub fn ask(to: SocketAddrV4, line: &[u8], timeout: Duration) -> io::Result<Vec<u8>> {
-    let mut s = TcpStream::connect_timeout(&to.into(), timeout)?;
-    s.set_nodelay(true)?;
-    write_line(&mut s, line)?;
-    read_line(&mut s, timeout)
+    let reply = (|| {
+        let mut s = TcpStream::connect_timeout(&to.into(), timeout)?;
+        s.set_nodelay(true)?;
+        write_line(&mut s, line)?;
+        read_line(&mut s, timeout)
+    })();
+    trace::asked(line, to.port(), reply.is_ok());
+    reply
 }

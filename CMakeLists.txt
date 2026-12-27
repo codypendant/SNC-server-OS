@@ -173,6 +173,7 @@ if(PYTHON3)
            ${CMAKE_BINARY_DIR})
   add_test(NAME test_promote_guard COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_promote_guard.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_two_copy COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_two_copy.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_empty_primary COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_empty_primary.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_restart_yield COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_restart_yield.py ${CMAKE_BINARY_DIR})
   # HEALTH and failover baseline before persistent control connections
   # (docs/CONTROL_CONNECTIONS_DESIGN.md 5, A2; section 6).
@@ -262,7 +263,7 @@ if(PYTHON3)
   set_property(TEST test_witness test_async_failover test_lease_witness test_afr_r33_proc test_control test_health test_primary_lease
                test_health_baseline test_gauges_admin test_ckpt_cli test_default_shards test_cluster_shards
                test_listen_exposure test_startup_errors test_lease_blocks test_lease_growth test_fail_closed test_s1 test_baseline_retry test_sync_readiness
-               test_baseline_move test_xnode_proc test_baseline_ha test_ready_order test_ckpt_failover test_paxos_ballots test_two_copy
+               test_baseline_move test_xnode_proc test_baseline_ha test_ready_order test_ckpt_failover test_paxos_ballots test_two_copy test_empty_primary
                test_witness_hardening test_index_wire test_system_objects test_net_bench_rate
                test_standby_term_pair test_net_bench_verify APPEND PROPERTY LABELS tls_suite)
 endif()
