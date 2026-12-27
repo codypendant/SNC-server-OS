@@ -194,7 +194,7 @@ void check_refused(Engine& eng, u16 home, u16 foreign) {
   (void)eng.stats(0);   // final values, never blocks
   bool threw = false;
   try {
-    eng.promote();
+    eng.promote(eng.term() + 1);
   } catch (const std::logic_error&) {
     threw = true;
   }
@@ -763,7 +763,7 @@ void c_overlap(bool checkpoint_first) {
       ck_done = true;
     };
     auto run_pr = [&] {
-      (void)eng.promote();
+      (void)eng.promote(eng.term() + 1);
       pr_done = true;
     };
     if (checkpoint_first) {
@@ -826,6 +826,72 @@ void c_overlap(bool checkpoint_first) {
               checkpoint_first ? "standby" : "primary");
 }
 
+// AFR-R-60 T1: a promotion runs the term its caller was authorized for or
+// changes nothing, and no node reaches a term with nothing after it.
+void t1_terms() {
+  constexpr u64 kNever = kMaxTerm + 1;
+  g_next_block = kBlockLo;
+  const std::string dir = fresh_dir();
+  const Engine::Config c = standby_config(dir, true);
+  auto set_term = [&](u64 term) {
+    Superblock sb = disk_sb(dir);
+    sb.term = term;
+    for (int i = 0; i < 4; ++i) {  // every slot
+      ++sb.generation;
+      write_superblock(dir, sb);
+    }
+  };
+  auto refused = [&](Engine& eng, u64 term) {
+    const Superblock before = disk_sb(dir);
+    const u64 block = g_next_block;
+    bool threw = false;
+    try {
+      (void)eng.promote(term);
+    } catch (const std::runtime_error& e) {
+      threw = std::string(e.what()).find("is not the one after") != std::string::npos;
+    }
+    CHECK(threw);
+    CHECK_EQ(disk_sb(dir).generation, before.generation);
+    CHECK_EQ(disk_sb(dir).term, before.term);
+    CHECK_EQ(g_next_block, block);  // no lease block taken
+    CHECK_EQ(eng.replication_status().role, 2);
+  };
+  {
+    Engine eng(c);
+    eng.start();
+    for (u64 t : {u64{0}, u64{2}, kNever}) refused(eng, t);
+    (void)eng.promote(1);
+    CHECK_EQ(eng.term(), 1u);
+    eng.stop();
+  }
+  set_term(kMaxTerm);
+  {
+    Engine eng(c);
+    eng.start();
+    CHECK_EQ(eng.term(), kMaxTerm);
+    CHECK_EQ(eng.replication_status().proven, 0u);
+    for (u64 t : {u64{0}, kMaxTerm, kNever}) refused(eng, t);
+    eng.stop();
+  }
+  set_term(kNever);
+  const u64 gen = disk_sb(dir).generation;
+  for (bool as_standby : {true, false}) {
+    Engine::Config s = c;
+    s.standby = as_standby;
+    bool threw = false;
+    try {
+      Engine eng(s);
+      eng.start();
+    } catch (const std::runtime_error& e) {
+      threw = std::string(e.what()).find("term is not a valid one") != std::string::npos;
+    }
+    CHECK(threw);
+  }
+  CHECK_EQ(disk_sb(dir).generation, gen);
+  std::printf("T1 terms: only this node's term + 1 is promoted, a refusal changes nothing; the highest term is "
+              "not left, a start past it is refused\n");
+}
+
 void c1_c3() {
   c_overlap(true);
   c_overlap(false);
@@ -852,10 +918,10 @@ void c4_crash() {
         Engine::debug_ckpt_hold_commit(true);
         ck = std::thread([&] { (void)eng.checkpoint(); });
         while (!Engine::debug_ckpt_commit_reached()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        pr = std::thread([&] { (void)eng.promote(); });
+        pr = std::thread([&] { (void)eng.promote(eng.term() + 1); });
       } else {
         Engine::debug_park_promote(true);
-        pr = std::thread([&] { (void)eng.promote(); });
+        pr = std::thread([&] { (void)eng.promote(eng.term() + 1); });
         while (!Engine::debug_promote_parked()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         ck = std::thread([&] { (void)eng.checkpoint(); });
       }
@@ -899,7 +965,7 @@ int main(int argc, char** argv) {
       {"L1", l1_stats}, {"L2", l2_slot_report}, {"L3", l3_stage_chain}, {"L4", l4_replication},
       {"L5", l5_placement}, {"L7", l7_start_stop}, {"L8", l8_many}, {"L9", l9_failed_start},
       {"L10", l10_cross_engine}, {"L11", l11_aborts}, {"R", r_lease}, {"C1", c1_c3}, {"C1A", c1a}, {"C1B", c1b},
-      {"C4", c4_crash},
+      {"C4", c4_crash}, {"T1", t1_terms},
   };
   for (int k = 1; k < argc; ++k) {  // a name that matches no test fails, not passes (review S2)
     bool known = false;

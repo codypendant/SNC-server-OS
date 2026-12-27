@@ -2331,7 +2331,7 @@ void x19_variant(bool undeliverable) {
     // S is promoted; A's Out connection moves to it and binds exactly. P,
     // unblocked, learns of the new term and withdraws.
     net.px(1, 0).set(LinkProxy::PASS, LinkProxy::PASS);
-    net.nodes[2].eng->promote();
+    net.nodes[2].eng->promote(net.nodes[2].eng->term() + 1);
     net.nodes[2].promoted = true;
     wait_until([&] { return bound_to(A, 1, 1); }, "A bound to the promoted member", 20);
     inc_after = entry(A, 1, 1).e.inc;
