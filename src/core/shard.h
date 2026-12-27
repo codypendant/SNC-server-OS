@@ -672,6 +672,7 @@ class Shard {
   bool batch_remote_ = true;
   std::vector<OutBatch> out_batches_;  // per destination
   std::vector<u16> batch_dsts_;        // destinations with a batch open
+  std::vector<u32> refused_;           // pending slots of refused batches, answered by flush_batches
   ShardAllocator& alloc_;
   ShardStats stats_;
   std::vector<Pending> pending_;

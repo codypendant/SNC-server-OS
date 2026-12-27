@@ -33,6 +33,7 @@ inline constexpr char kMagic[8] = {'S', 'N', 'C', 'R', 'E', 'P', 'L', '6'};
 // Primary lease (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.2): a constant of the
 // wire version, since a restart must know the longest grant it gave.
 inline constexpr u64 kLeaseNs = 1'000'000'000;
+inline constexpr u64 kPingNs = kLeaseNs / 4;
 // Every lease value and comparison: counts through suspend (5.5).
 inline u64 lease_now() {
   timespec ts;
@@ -261,7 +262,7 @@ class Sender {
   u64 proven_lsn_ = 0;
   u64 lease_until_ = 0;
   u64 echo_ts_ = 0;
-  // Primary lease: pings due every kLeaseNs / 4; one answered ends owing.
+  // Primary lease: pings due every kPingNs; one answered ends owing.
   u64 auth_until_ = 0;
   u64 ping_at_ = 0;
   u64 ping_sent_ = 0, ping_acked_ = 0;
