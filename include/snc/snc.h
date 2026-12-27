@@ -57,6 +57,9 @@ void create_near(const ObjectID& near, u32 type_id, ByteView init_args, const Ex
                  Completion done, void* ctx);
 // Opens a session on this shard (docs/RETRIES.md): done gets its ID once durable.
 void open_session(Completion done, void* ctx);
+// A sequenced request arrived in `session` on client connection `conn` (this shard's, numbered in the order it took them).
+// False: a newer one has used the session, so its client gave this one up and the request must not run (AFR-R-62).
+bool newest_connection(const ObjectID& session, u64 conn);
 // A system object (type_id < 256) is the runtime's: E_UNKNOWN_OP.
 void remove(ObjectID target, const ExecOptions& opts, Completion done, void* ctx);
 
@@ -252,6 +255,7 @@ struct ShardStats {
   bool repl_blocked = false;   // primary, sync: past the timeout, waiting for leave to degrade
   u64 stale_reads = 0;
   u64 replayed = 0;            // sequenced requests answered from a client session
+  u64 session_marks = 0;       // sessions whose newest connection is known (now)
   u64 sessions_expired = 0;         // standby: reads refused for want of a lease (E_STALE)
   bool repl_lost = false;      // primary: the standby must be reseeded
   u64 lease_ms_left = 0;       // primary: its primary lease (docs/AFR_PRIMARY_LEASE_DESIGN.md)
