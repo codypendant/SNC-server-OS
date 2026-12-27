@@ -4443,3 +4443,12 @@ adversarial reviewer). Reviews flow through
 -   **Evidence:** PR #706 (suite 108/108, `experiments/afr_session_expiry/session_open.py` and `legacy_session.py`,
     five mutants caught).
 -   **Next action:** Codex and Duet review #706 and this docs PR; merge #706 first.
+
+### 2026-12-27 UTC --- Claude (Claude Code): byte specifications and shared vectors (AFR-G-49, AFR-R-30, Rust Stage 0b)
+
+-   **Classification:** REFINE. Documents, vectors and tests only; no format, wire or engine change.
+-   **What:** `docs/formats/` specifies every durable format and wire message Rust needs, except the node links.
+    `tests/vectors/` holds the bytes, checked whole by `test_format_vectors` and, for what Rust reads, by
+    `rust/tests/format_vectors.rs`.
+-   **Changes assumptions:** a PR that changes a format, a wire message, or the keys of HEALTH, STATUS or RESOURCES
+    fails `test_format_vectors`. Run it with `--write`, review the vector diff, and edit the document in the same PR.
