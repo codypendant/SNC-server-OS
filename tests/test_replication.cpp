@@ -1528,7 +1528,7 @@ void test_retries_local() {
   std::string d = temp_dir("r");
   pid_t pid = fork_child();
   if (pid == 0) {
-    ObjectID acc, made;
+    ObjectID acc, made, sess;
     u16 own = 0;
     for (int round = 0; round < 2; ++round) {
       Engine eng(config(d, round == 0));
@@ -1536,7 +1536,7 @@ void test_retries_local() {
       auto seq_op = [&](u16 shard, u64 seq, bool mk) {
         return one(eng, shard, [&](Completion cb, void* ctx) {
           ExecOptions o;
-          o.client_id = 42;
+          o.session = sess;
           o.seq = seq;
           if (mk) {
             CreateArgs a{};
@@ -1556,6 +1556,7 @@ void test_retries_local() {
       if (round == 0) {
         acc = create_accounts(eng, 1)[0];
         own = test_owner(acc);
+        sess = open_session(eng, own);
         auto a = seq_op(own, 1, false);
         auto b = seq_op(own, 1, false);  // a retry
         if (a.r.status != Status::OK || a.r.replayed) _exit(50);
@@ -1578,6 +1579,9 @@ void test_retries_local() {
         if (c.r.status != Status::E_REPLAYED_OLD) _exit(60);
         if (balance() != kStart + 3) _exit(61);
         if (eng.stats(own).replayed == 0) _exit(62);
+        sess = ObjectID{sess.hi, sess.lo + 1000};
+        if (seq_op(own, 5, false).r.status != Status::E_SESSION_EXPIRED) _exit(63);
+        if (balance() != kStart + 3) _exit(64);
         (void)made;
       }
       eng.stop();
@@ -1589,8 +1593,9 @@ void test_retries_local() {
   rm_rf(d);
 }
 
-// 12b. Sessions idle past their TTL are deleted at a checkpoint; the
-// client's old sequences are then forgotten.
+// 12b. Sessions idle past their TTL are deleted at a checkpoint; a resend
+// in the deleted session is then refused E_SESSION_EXPIRED, not run again
+// (AFR-R-06), and a new session starts afresh.
 void test_session_ttl() {
   std::string d = temp_dir("t");
   pid_t pid = fork_child();
@@ -1601,37 +1606,139 @@ void test_session_ttl() {
     eng.start();
     ObjectID acc = create_accounts(eng, 1)[0];
     u16 own = test_owner(acc);
+    ObjectID sess = open_session(eng, own);
     auto dep = [&] {
       return one(eng, own, [&](Completion cb, void* ctx) {
         ExecOptions o;
-        o.client_id = 9;
+        o.session = sess;
         o.seq = 1;
         AmountArgs a{1, 0};
         execute(acc, kOpDeposit, ByteView(&a, sizeof(a)), o, cb, ctx);
       });
     };
-    if (dep().r.replayed || !dep().r.replayed) _exit(80);
-    eng.checkpoint();  // not idle long enough yet
-    if (eng.stats(own).sessions_expired != 0 || !dep().r.replayed) _exit(81);
-    std::this_thread::sleep_for(std::chrono::milliseconds(2100));
-    eng.checkpoint();
-    if (eng.stats(own).sessions_expired != 1) _exit(82);
-    // R11 characterization (docs/EVIDENCE.md section 1, observed 2026-11-04):
-    // the resend of an applied (client 9, seq 1) after its session expired
-    // is not recognized and applies a second time. Not the intended
-    // contract; change this with it.
-    auto again = dep();
-    if (again.r.status != Status::OK || again.r.replayed) _exit(83);
     auto balance = [&] {
       return one(eng, own, [&](Completion cb, void* ctx) {
         execute(acc, kOpGetBalance, {}, {}, cb, ctx);
       }).as<BalanceResult>().balance_cents;
     };
-    if (balance() != kStart + 2) _exit(84);  // one deposit, applied twice
-    if (!dep().r.replayed) _exit(85);       // the second run opened a new session
+    if (dep().r.replayed || !dep().r.replayed) _exit(80);
+    eng.checkpoint();  // not idle long enough yet, and within the grace after start
+    if (eng.stats(own).sessions_expired != 0 || !dep().r.replayed) _exit(81);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2100));
+    eng.checkpoint();
+    if (eng.stats(own).sessions_expired != 1) _exit(82);
+    auto again = dep();
+    if (again.r.status != Status::E_SESSION_EXPIRED || again.r.replayed) _exit(83);
+    if (balance() != kStart + 1) _exit(84);
+    sess = open_session(eng, own);
+    if (dep().r.status != Status::OK || !dep().r.replayed) _exit(85);
     if (balance() != kStart + 2) _exit(86);
     std::printf("session ttl: an idle session expires at the checkpoint after its TTL; "
-                "a resend after that applies again (balance start+2)\n");
+                "a resend after that is refused E_SESSION_EXPIRED (balance start+1)\n");
+    eng.stop();
+    _exit(0);
+  }
+  wait_ok(pid);
+  rm_rf(d);
+}
+
+// SE-4: no expiry until one TTL of CLOCK_BOOTTIME after serving began:
+// recovery (10 s per clock read here) counts for nothing, and the deadline
+// is exact to the nanosecond.
+std::atomic<u64> g_boot{0};
+u64 fake_boot() { return g_boot.load(); }
+u64 stepping_boot() { return g_boot.fetch_add(10'000'000'000ull); }
+
+void test_session_grace() {
+  std::string d = temp_dir("g");
+  pid_t pid = fork_child();
+  if (pid == 0) {
+    Engine::Config c = config(d, true);
+    c.session_ttl_s = 1;
+    Engine eng(c);
+    eng.start();
+    ObjectID acc = create_accounts(eng, 1)[0];
+    u16 own = test_owner(acc);
+    ObjectID sess = open_session(eng, own);
+    ExecOptions o;
+    o.session = sess;
+    o.seq = 1;
+    AmountArgs a{1, 0};
+    if (one(eng, own, [&](Completion cb, void* ctx) { execute(acc, kOpDeposit, ByteView(&a, sizeof(a)), o, cb, ctx); })
+            .r.status != Status::OK)
+      _exit(90);
+    u64 objects = 0;
+    for (u16 s = 0; s < kShards; ++s) objects += eng.stats(s).objects;
+    eng.stop();
+    _exit(static_cast<int>(objects));
+  }
+  int status = 0;
+  CHECK_EQ(::waitpid(pid, &status, 0), pid);
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) >= 2);
+  const u64 before = WEXITSTATUS(status);
+  std::this_thread::sleep_for(std::chrono::milliseconds(2100));  // idle by wall time
+  pid = fork_child();
+  if (pid == 0) {
+    Engine::debug_boot_clock(stepping_boot);  // 10 s pass at every read
+    g_boot = 100'000'000'000ull;
+    Engine::Config c = config(d, false);
+    c.runtime.n_shards = kShards + 1;  // a remap: recovery checkpoints before serving
+    c.session_ttl_s = 1;
+    Engine eng(c);
+    eng.start();
+    Engine::debug_boot_clock(fake_boot);
+    g_boot = g_boot - 10'000'000'000ull + 500'000'000ull;  // half a TTL after the last read in start
+    auto objects = [&] {
+      u64 n = 0;
+      for (u16 s = 0; s < kShards + 1; ++s) n += eng.stats(s).objects;
+      return n;
+    };
+    if (!eng.recovery().remapped || objects() != before) _exit(91);
+    auto expired = [&] {
+      u64 n = 0;
+      for (u16 s = 0; s < kShards + 1; ++s) n += eng.stats(s).sessions_expired;
+      return n;
+    };
+    eng.checkpoint();
+    if (expired() != 0) _exit(95);
+    g_boot = g_boot + 500'000'000ull;
+    eng.checkpoint();
+    if (expired() != 1) _exit(96);
+    eng.stop();
+    _exit(0);
+  }
+  wait_ok(pid);
+  rm_rf(d);
+
+  d = temp_dir("g");
+  pid = fork_child();
+  if (pid == 0) {
+    Engine::debug_boot_clock(fake_boot);
+    g_boot = 10'990'000'000ull;
+    Engine::Config c = config(d, true);
+    c.session_ttl_s = 1;
+    Engine eng(c);
+    eng.start();
+    ObjectID acc = create_accounts(eng, 1)[0];
+    u16 own = test_owner(acc);
+    ObjectID sess = open_session(eng, own);
+    ExecOptions o;
+    o.session = sess;
+    o.seq = 1;
+    AmountArgs a{1, 0};
+    auto dep = [&] {
+      return one(eng, own, [&](Completion cb, void* ctx) { execute(acc, kOpDeposit, ByteView(&a, sizeof(a)), o, cb, ctx); });
+    };
+    if (dep().r.status != Status::OK) _exit(92);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2100));
+    g_boot = 11'989'999'999ull;
+    eng.checkpoint();
+    if (eng.stats(own).sessions_expired != 0) _exit(93);
+    g_boot = 11'990'000'000ull;
+    eng.checkpoint();
+    if (eng.stats(own).sessions_expired != 1 || dep().r.status != Status::E_SESSION_EXPIRED) _exit(94);
+    std::printf("session grace: none expired by a recovery checkpoint; kept 1 ns before the deadline, "
+                "expired at it\n");
     eng.stop();
     _exit(0);
   }
@@ -1684,10 +1791,11 @@ void test_retries_failover() {
     eng.promote();
     // The plan: the accounts, then how many requests each shard sent.
     std::vector<ObjectID> accs(64);
+    ObjectID sess[kShards];
     u64 sent[kShards];
     if (::read(plan[0], accs.data(), accs.size() * sizeof(ObjectID)) !=
             static_cast<ssize_t>(accs.size() * sizeof(ObjectID)) ||
-        ::read(plan[0], sent, sizeof(sent)) != sizeof(sent)) {
+        ::read(plan[0], sess, sizeof(sess)) != sizeof(sess) || ::read(plan[0], sent, sizeof(sent)) != sizeof(sent)) {
       _exit(3);
     }
     auto picks = retry_picks(accs, kPer);
@@ -1705,7 +1813,7 @@ void test_retries_failover() {
       w.done = &done;
       w.issue = [&, s](u64 i, Completion cb, void* ctx) {
         ExecOptions o;
-        o.client_id = 7;
+        o.session = sess[s];
         o.seq = i + 1;
         AmountArgs a{1, 0};
         execute(picks[s][i], kOpDeposit, ByteView(&a, sizeof(a)), o, cb, ctx);
@@ -1759,8 +1867,11 @@ void test_retries_failover() {
     Engine eng(primary_config(pd, true, true, 0));
     eng.start();
     auto accs = create_accounts(eng, 64);
+    ObjectID sess[kShards];
+    for (u16 s = 0; s < kShards; ++s) sess[s] = open_session(eng, s);
     if (::write(out[1], accs.data(), accs.size() * sizeof(ObjectID)) !=
-        static_cast<ssize_t>(accs.size() * sizeof(ObjectID))) {
+            static_cast<ssize_t>(accs.size() * sizeof(ObjectID)) ||
+        ::write(out[1], sess, sizeof(sess)) != sizeof(sess)) {
       _exit(3);
     }
     auto picks = retry_picks(accs, kPer);
@@ -1770,7 +1881,7 @@ void test_retries_failover() {
           Sent x{s, i};
           if (::write(out[1], &x, sizeof(x)) != sizeof(x)) _exit(3);  // before it can apply
           ExecOptions o;
-          o.client_id = 7;
+          o.session = sess[s];
           o.seq = i + 1;
           AmountArgs a{1, 0};
           execute(picks[s][i], kOpDeposit, ByteView(&a, sizeof(a)), o, cb, ctx);
@@ -1784,6 +1895,8 @@ void test_retries_failover() {
   std::vector<ObjectID> accs(64);
   CHECK_EQ(::read(out[0], accs.data(), accs.size() * sizeof(ObjectID)),
            static_cast<ssize_t>(accs.size() * sizeof(ObjectID)));
+  ObjectID sess[kShards];
+  CHECK_EQ(::read(out[0], sess, sizeof(sess)), static_cast<ssize_t>(sizeof(sess)));
   u64 sent[kShards] = {}, total = 0;
   bool killed = false;
   Sent x;
@@ -1801,6 +1914,7 @@ void test_retries_failover() {
   ::kill(sb, SIGUSR1);
   CHECK_EQ(::write(plan[1], accs.data(), accs.size() * sizeof(ObjectID)),
            static_cast<ssize_t>(accs.size() * sizeof(ObjectID)));
+  CHECK_EQ(::write(plan[1], sess, sizeof(sess)), static_cast<ssize_t>(sizeof(sess)));
   CHECK_EQ(::write(plan[1], sent, sizeof(sent)), static_cast<ssize_t>(sizeof(sent)));
   ::close(plan[1]);
   wait_ok(sb);
@@ -1844,6 +1958,7 @@ int main() {
   test_promotion_wait();
   test_retries_local();
   test_session_ttl();
+  test_session_grace();
   test_retries_failover();
   test_degrade(0);
   test_degrade(200);

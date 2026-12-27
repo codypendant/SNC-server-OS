@@ -9,7 +9,7 @@
 //                   [--accept-acked-write-loss] (--replica-of without --witness, unless sync with timeout 0)
 //                   [--standby PORT [--standby-host H] [--space-uuid HEX]
 //                    [--seed-from HOST:PORT]] [--seed-port P] [--report-ms N]
-//                   [--checkpoint-s N] [--replica-retain-mib N] [--catchup-mib-s N]
+//                   [--checkpoint-s N] [--session-ttl-s N] [--replica-retain-mib N] [--catchup-mib-s N]
 //                   [--admin-port P [--debug-admin] [--no-keep]] [--witness HOST:PORT] [--admin-endpoint HOST:PORT]
 //                   [--standby-reads LEASE_MS]
 //                   [--adopt-role primary|standby]
@@ -827,6 +827,7 @@ int main(int argc, char** argv) {
       rejoin_port = static_cast<u16>(standby_port);
     }
     else if (k == "--checkpoint-s") checkpoint_s = std::atof(val());
+    else if (k == "--session-ttl-s") cfg.session_ttl_s = static_cast<u32>(std::strtoul(val(), nullptr, 10));
     else if (k == "--catchup-mib-s") cfg.replica_catchup_bytes_per_s = static_cast<u64>(std::atof(val()) * (1 << 20));
     else if (k == "--replica-retain-mib") cfg.replica_retain_bytes = std::strtoull(val(), nullptr, 10) << 20;
     else if (k == "--space-uuid") {

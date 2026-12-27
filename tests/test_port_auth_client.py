@@ -208,7 +208,7 @@ def c4_failover(work):
         app = ca.issue("client", "app")
         r = bench(["--port", cp[0], "--objects", 300, "--seconds", 0.5], app)
         assert r.returncode == 0, r.stdout + r.stderr
-        run = subprocess.Popen([BENCH, "--port", str(cp[0]), "--endpoint", f"127.0.0.1:{cp[1]}", "--session", "7",
+        run = subprocess.Popen([BENCH, "--port", str(cp[0]), "--endpoint", f"127.0.0.1:{cp[1]}", "--session",
                                 "--objects", "300", "--seconds", "8", "--transfer", "30", "--verify",
                                 "--tls-dir", app, "--cluster-name", "lab"],
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

@@ -8,11 +8,11 @@
 //   E_MOVED      this node's map gives the slot to another group
 //
 // One clustered engine (group 0 of 2; group 1 never runs). On an account in
-// slot S, client 5 applies two deposits (seq 1, 2) and client 6 a
+// slot S, one session applies two deposits (seq 1, 2) and another a
 // create_near (seq 1). Then S is sealed, then the placement gives S to
 // group 1. At each stage, and again after a restart from the data
 // directory, the resends must be answered from the sessions, never
-// refused: each client's latest with its first result, client 5's older
+// refused: each session's latest with its first result, the first's older
 // seq 1 with E_REPLAYED_OLD (decided, outcome not kept; docs/RETRIES.md).
 // New sequences and unsequenced requests are refused. Nothing runs twice:
 // the account's version and balance do not move.
@@ -36,7 +36,7 @@ namespace {
 
 constexpr u16 kShards = 2;
 constexpr i64 kStart = 1000;
-constexpr u64 kClient = 5, kCreator = 6;
+ObjectID kClient, kCreator;  // sessions on the account's shard
 
 std::string g_dir;
 void rm_rf(const std::string& d) { CHECK_EQ(std::system(("rm -rf " + d).c_str()), 0); }
@@ -85,20 +85,20 @@ struct Fixture {
   u64 version = 0;  // the account's after the second deposit
 };
 
-OneResult deposit(Engine& eng, const Fixture& f, u64 client, u64 seq) {
+OneResult deposit(Engine& eng, const Fixture& f, const ObjectID& session, u64 seq) {
   return one(eng, f.own, [&](Completion cb, void* ctx) {
     ExecOptions o;
-    o.client_id = client;
+    o.session = session;
     o.seq = seq;
     AmountArgs a{1, 0};
     execute(f.acc, kOpDeposit, ByteView(&a, sizeof(a)), o, cb, ctx);
   });
 }
 
-OneResult make_near(Engine& eng, const Fixture& f, u64 client, u64 seq) {
+OneResult make_near(Engine& eng, const Fixture& f, const ObjectID& session, u64 seq) {
   return one(eng, f.own, [&](Completion cb, void* ctx) {
     ExecOptions o;
-    o.client_id = client;
+    o.session = session;
     o.seq = seq;
     CreateArgs a = account_args();
     create_near(f.acc, kTypeId, ByteView(&a, sizeof(a)), o, cb, ctx);
@@ -134,7 +134,7 @@ void check_stage(Engine& eng, const Fixture& f, Status refusal, const char* stag
   OneResult m = make_near(eng, f, kCreator, next_seq++);
   CHECK_EQ(m.r.status, refusal);
   CHECK(m.r.id == ObjectID{});
-  CHECK_EQ(deposit(eng, f, 0, 0).r.status, refusal);
+  CHECK_EQ(deposit(eng, f, ObjectID{}, 0).r.status, refusal);
   // Applied once.
   auto [version, balance] = stored(eng, f);
   CHECK_EQ(version, f.version);
@@ -163,6 +163,8 @@ int main() {
     f.slot = slot_of(f.acc);
     f.own = SlotMap::make_default(kShards).owner_of(f.acc);
     CHECK_EQ(eng.cluster().group_of[f.slot], 0);
+    kClient = open_session(eng, f.own);
+    kCreator = open_session(eng, f.own);
 
     CHECK_EQ(deposit(eng, f, kClient, 1).r.status, Status::OK);
     OneResult d = deposit(eng, f, kClient, 2);

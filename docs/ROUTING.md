@@ -37,7 +37,8 @@ op or type id, client-chosen `req_id`, target ObjectID, expected version)
 followed by the args, and a 48-byte response header (status, app code,
 owner, map epoch, `req_id`, ID, version, flags) followed by the result.
 Responses can arrive out of order; `req_id` pairs them. Kinds are EXEC,
-CREATE, DELETE, TOPOLOGY, CLUSTER and INDEX.
+CREATE, DELETE, TOPOLOGY, CLUSTER, INDEX and OPEN (opens a retry session,
+docs/RETRIES.md).
 
 **Routing is a hint, never a requirement.** Any shard accepts any request
 and runs it through the ordinary API, so a request for another shard's

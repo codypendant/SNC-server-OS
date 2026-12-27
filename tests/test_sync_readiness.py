@@ -76,7 +76,6 @@ sys.argv = [sys.argv[0], BUILD]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_health as th  # noqa: E402
 
-SESSION = 1000
 WINDOW = 2 * 64 * 2  # the client's requests in flight, as records per shard pair
 # Catch-up from WAL files: little kept in memory, and slowly, so that the
 # windows these tests aim at last seconds.
@@ -112,7 +111,7 @@ class Bench:
         # so its catch-up (throttled) has a fixed backlog to work through.
         self.out = f"{pr.work}/bench.out"
         args = [f"{BUILD}/net_bench", "--port", str(pr.to0_cli), "--endpoint", f"127.0.0.1:{pr.to0_cli}",
-                "--endpoint", f"127.0.0.1:{pr.cli[1]}", "--session", str(SESSION), "--threads", str(threads),
+                "--endpoint", f"127.0.0.1:{pr.cli[1]}", "--session", "--threads", str(threads),
                 "--depth", str(depth), "--objects", str(objects), "--reads", "0", "--seconds", str(seconds),
                 "--route", "owner", "--verify", "--retry-claim-ttl-s", "3600"]
         self.f = open(self.out, "w")

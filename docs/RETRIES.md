@@ -24,14 +24,23 @@ transfers and other mutations are not.
 The approach is the one Kafka's idempotent producer uses, fitted to SNC's
 shards.
 
-- **Sessions.** A client that wants safe retries picks a random 64-bit
-  `client_id`. It numbers its mutating requests to each owner shard
-  1, 2, 3 and so on (`ExecOptions::client_id`, `seq`), in the order it
-  sends them on that shard's connection. Reads carry no sequence.
+- **Sessions.** A client that wants safe retries opens a session on each
+  owner shard with an `OPEN` request; the shard answers with a SessionID,
+  the ObjectID of a new session object, once it is durable (AFR-R-06,
+  docs/AFR_SESSION_EXPIRY.md; before that the client chose a `client_id`).
+  It gives its requests to that shard increasing sequence numbers
+  (`ExecOptions::session`, `seq`), in the order it sends them on that
+  shard's connection. `net::Client` numbers every request on a session,
+  reads included, so the sequences of its mutations can have gaps (a
+  mutation, a read and a mutation are 1, 2 and 3). The owner records only
+  mutations: a read with a prefix is run again on a resend, never
+  answered from the session. Deletes are not sequenced: a sequenced
+  delete ignores its prefix (IDs are never reused, so a resent delete
+  cannot remove anything new; it can answer `E_NOT_FOUND`).
 - **The owner remembers the last sequence.** Each shard keeps a session
-  per client: `{client_id, last_seq, last_status, last_version}`. It is
-  stored as a small system object of a `Session` type, found by a
-  shard-local index on `client_id`. Storing it this way means sessions get
+  per client: `{last_seq, last_status, last_version}`. It is
+  stored as a small system object of a `Session` type, found by its
+  SessionID. Storing it this way means sessions get
   the same treatment as any object, with no new machinery: WAL, checkpoint,
   replication to the standby (with its live index), recovery and
   promotion.
@@ -62,6 +71,10 @@ shards.
     for any write.
   - When `seq < last_seq`, it answers `E_REPLAYED_OLD`: decided earlier
     (applied, or failed with no effect), with the outcome not kept.
+  - When the shard does not hold the session (expired, or never opened
+    on it), it answers `E_SESSION_EXPIRED` and runs nothing. Every
+    unanswered request of that session is in doubt. `seq` 0 is refused
+    `E_BAD_ARGS`.
   - A gap (`seq > last_seq + 1`) is normal: failed requests leave gaps, and
     so do requests lost unlogged in a failover. The owner runs the request.
 - **Ordering.** A sequence is per (client, owner shard), so a client must
@@ -81,28 +94,43 @@ connection fails, or a node answers `E_STANDBY`:
 3. It resends unanswered reads as they are.
 
 The application sees each request answered once, with `replayed` set when
-the answer came from a session record.
+the answer came from a session record. After `E_SESSION_EXPIRED` the
+client hands each unanswered request of that session to the caller with
+that status, in doubt, and opens a new session for new requests. It never
+resends an in-doubt request on the new session: that would be the double
+apply this status exists to stop.
 
 ## As built
 
-- `ExecOptions::client_id` and `seq`; `ExecResult::replayed`; statuses
-  `E_REPLAYED_OLD` and `E_NOT_OWNER`. Sessions are `System.Session`
-  objects (type 1) with a shard-local index on `client_id`
+- `open_session()`, `ExecOptions::session` and `seq`;
+  `ExecResult::replayed`; statuses `E_REPLAYED_OLD`, `E_NOT_OWNER` and
+  `E_SESSION_EXPIRED`. Sessions are `System.Session` objects (type 1)
+  found by their ID; only sessions opened by `OPEN` (`client_id` 0 in the
+  record) match, so sessions from before the upgrade never do
   (`src/core/session.{h,cpp}`); MUTATE ops and creates are sequenced,
   reads are not (a retried read runs again).
-- Wire: `kReqSequenced` (the body starts with `{client_id, seq}`) and
-  `kRespReplayed`. A sequenced request whose body is shorter than that
-  prefix, or names `client_id` 0, is refused `E_BAD_ARGS`, never run
-  unsequenced (AFR-R-44).
+- Wire: kind `OPEN`, `kReqSequenced` (the body starts with
+  `{SessionID, seq}`, 24 bytes) and `kRespReplayed`. A sequenced request
+  whose body is shorter than that prefix, or names a null session, is
+  refused `E_BAD_ARGS`, never run unsequenced (AFR-R-44).
 - `net::Client::add_endpoint` and `enable_session`: on a failed
   connection, or an `E_STANDBY` answer, it tries the next endpoint until
   one answers as primary (a probe that a standby answers `E_STANDBY`), then
-  resends every unanswered request in order. `net_bench --session ID
+  resends every unanswered request in order. Sessions are opened lazily,
+  one per shard; requests wait behind the `OPEN`. `net_bench --session
   --endpoint H:P --verify`.
-- Session expiry: `Engine::Config::session_ttl_s` (default 3600). A
-  primary deletes sessions untouched that long just before each checkpoint;
-  the deletes replicate like any other. Tested with a 1 s TTL.
-- Request timeout: `enable_session(id, failover_ms, request_timeout_ms)`
+- Session expiry: `Engine::Config::session_ttl_s` (default 3600;
+  `snc_server --session-ttl-s`). A primary deletes sessions untouched that
+  long just before each checkpoint; the deletes replicate like any other.
+  Wall time stays the idle policy, but no pass runs until one TTL of
+  `CLOCK_BOOTTIME` has passed since the node started serving as primary:
+  armed when recovery ends and rearmed at promotion, so recovery itself
+  expires nothing however long it takes, and compared in nanoseconds, so a clock ahead on a promoted standby does not
+  expire the sessions a failover's resends need. Expiry is liveness only:
+  a resend after it is refused, never run. Tested with a 1 s TTL, and with
+  real processes under a clock step and a skewed promotion
+  (`experiments/afr_session_expiry/`).
+- Request timeout: `enable_session(failover_ms, request_timeout_ms)`
   (default 5000 ms; `net_bench --request-timeout-ms`). A node that leaves a
   request unanswered that long counts as failed, like a broken connection.
   This covers a primary that is alive but cut off: fenced, it acknowledges
@@ -155,8 +183,13 @@ accounts, 256 in flight, 8 s, `--verify` reading every account at the end.
 - **Memory.** There is one session object per (client, shard) the client
   wrote to. Sessions idle for longer than a configured time
   (`session_ttl_s`, default one hour) are deleted before a checkpoint. A client
-  returning after that has its old sequences forgotten, and must start a new
-  `client_id`.
+  returning after that gets `E_SESSION_EXPIRED`: its unanswered requests
+  are in doubt, and it opens a new session.
+- **Slot moves.** Sessions do not move with a slot. A resend that reaches
+  the new owner finds no session and is refused `E_SESSION_EXPIRED`: in
+  doubt, never applied twice.
+- **SessionIDs can be guessed** (lease and sequence); a client that names
+  another's session shares its sequence. Out of contract until AFR-D-07.
 - **Replayed results are status and version only.** An op whose result
   carries data (a transfer's balance) returns it on the first answer only;
   a replay returns the status. Storing the result would cost its bytes in

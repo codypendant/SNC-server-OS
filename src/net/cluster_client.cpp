@@ -6,6 +6,8 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
 
 #include "snc/cluster.h"
@@ -78,7 +80,7 @@ bool ClusterClient::connect(const std::string& host, u16 base_port) {
   members_.clear();
   auto make_client = [&] {
     auto c = std::make_unique<Client>();
-    if (client_id_ != 0) c->enable_session(client_id_, failover_ms_, request_timeout_ms_);
+    if (sessions_) c->enable_session(failover_ms_, request_timeout_ms_);
     return c;
   };
   if (b.n_groups == 0) {
@@ -158,8 +160,8 @@ bool ClusterClient::on_moved(ByteView result) {
   return m.epoch > epoch_ && refresh();
 }
 
-void ClusterClient::enable_sessions(u64 client_id, int failover_ms, int request_timeout_ms) {
-  client_id_ = client_id;
+void ClusterClient::enable_sessions(int failover_ms, int request_timeout_ms) {
+  sessions_ = true;
   failover_ms_ = failover_ms;
   request_timeout_ms_ = request_timeout_ms;
 }
@@ -188,15 +190,27 @@ int ClusterClient::poll(Client::OnResponse on, void* ctx, int timeout_ms) {
     if (wake >= 0 && (timeout_ms < 0 || timeout_ms > wake)) timeout_ms = wake;
   }
   epoll_event evs[16];
-  const int n = ::epoll_wait(epfd_, evs, 16, timeout_ms);
-  for (int i = 0; i < n; ++i) {
-    const int r = groups_[evs[i].data.u32]->poll(on, ctx, 0);
-    if (r < 0) {
-      error_ = groups_[evs[i].data.u32]->error();
-      return -1;
+  const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+  bool opened = false;
+  // A session's OPEN answered releases held requests: wait on for their answers.
+  do {
+    opened = false;
+    const int wait = timeout_ms < 0 ? -1
+                                    : static_cast<int>(std::max<i64>(0, std::chrono::ceil<std::chrono::milliseconds>(
+                                                                            until - std::chrono::steady_clock::now())
+                                                                            .count()));
+    const int n = ::epoll_wait(epfd_, evs, 16, wait);
+    for (int i = 0; i < n; ++i) {
+      Client& c = *groups_[evs[i].data.u32];
+      const int r = c.poll(on, ctx, 0);
+      if (r < 0) {
+        error_ = c.error();
+        return -1;
+      }
+      got += r;
+      opened |= c.opened_now();
     }
-    got += r;
-  }
+  } while (got == 0 && opened && (timeout_ms < 0 || std::chrono::steady_clock::now() < until));
   return got;
 }
 

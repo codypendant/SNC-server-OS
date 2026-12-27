@@ -1,0 +1,4 @@
+run 1 pending offset 0s ttl 3600s: first (status None, replayed None), resend before (status None, replayed None), resends after [(13, True), (13, True), (13, True), (13, True), (0, True)]; balance 1000 -> 1500 (5 of 5 deposits applied): as expected
+run 2 pending offset 0s ttl 3600s: first (status None, replayed None), resend before (status None, replayed None), resends after [(13, True), (13, True), (13, True), (13, True), (0, True)]; balance 1000 -> 1500 (5 of 5 deposits applied): as expected
+run 3 pending offset 0s ttl 3600s: first (status None, replayed None), resend before (status None, replayed None), resends after [(13, True), (13, True), (13, True), (13, True), (0, True)]; balance 1000 -> 1500 (5 of 5 deposits applied): as expected
+3 of 3 runs replayed, each deposit applied once

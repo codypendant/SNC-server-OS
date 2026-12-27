@@ -150,6 +150,13 @@ inline OneResult one(Engine& eng, u16 shard, const std::function<void(Completion
   return out;
 }
 
+// Opens a session on `shard` (docs/RETRIES.md) and returns its ID.
+inline ObjectID open_session(Engine& eng, u16 shard) {
+  OneResult r = one(eng, shard, [](Completion cb, void* ctx) { open_session(cb, ctx); });
+  CHECK(r.r.status == Status::OK);
+  return r.r.id;
+}
+
 inline std::vector<ObjectID> lookup(Engine& eng, u16 shard, u32 index_id, const std::string& key,
                                     Status* status = nullptr) {
   std::vector<ObjectID> out;
