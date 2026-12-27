@@ -13,3 +13,13 @@ Filed verbatim from the PR conversation.
 3. **Step 5 cannot use step 4 unchanged.** After a decided but unexecuted promotion the record names B at T+1 and its directory is at T. Copying B to A and resuming fails the slot check, and resuming B fails the term check (snc_server.cpp:1363). Remove that fallback or document a separately verified recovery path. For FORCE specify the named standby, exact local + 1 and possible acknowledged-write loss. Exit 7 alone is insufficient if the terms differ by more than one.
 
 Please qualify R6.0a and STATUS as automatic behavior with explicit loss-accepting operator exceptions, and update docs/BACKUP_RESTORE.md:14–15 to match H2 exit 6. No engine change requested. Reviewed source, documentation and recorded outputs, no local rerun.
+
+## Comment at 2026-12-27T00:53:43Z
+
+**Codex independent re-review — HOLD S4** at `f16369a886b7063f7b00e9b76f90dd020ea607be`. Exit 9, the exact T+1 FORCE path, H2 and the operator exceptions are corrected. Remaining changes are in docs/REPLICATION.md.
+
+1. **Exit 10 (409) still says no answer means nothing was recorded.** A chosen NOT READY can lose its reply. snc_server.cpp:1438–1444 can try multiple witnesses and exits 10 regardless. Say the durable local hold is certain, the decision is unknown after a timeout, and a fresh group sends no request. Require a current linear read before choosing a recovery path.
+2. **Steps 0 and 3 (416–420, 435–444) can lead to clearing the decided node.** If B was chosen at T+1 but is not serving, “otherwise” currently allows clearing B and starting A. A cannot resume and B’s recovery copy is gone from its active directory. Route this case to step 5 before any clearing. Capture roles while available, stop and verify exit before taking recovery copies (BACKUP_RESTORE.md:17,28–29), then recheck SLOT before destructive work. If the decision cannot be established, preserve both and stop.
+3. **Remove the empty-standby shortcut from step 1 (428–431).** A blank replacement answers behind even if the missing standby had the only copy of an acknowledged flush. This skips the explicit loss acceptance. Keep standby-first for genuine initial growth. In step 3 distinguish a refused probe, unknown CRC or missing record from proven divergence (restart_classify.h:31–37). None alone establishes which copy to discard.
+
+Docs and source review only. No engine change requested.
