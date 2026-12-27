@@ -6,17 +6,17 @@
 test_server_cli.py : pass
 
 test_lease_blocks.py t2 : pass
-test_lease_blocks.py t3 : needs in-memory mode
-test_lease_blocks.py t2b : needs in-memory mode
+test_lease_blocks.py t3 : pass
+test_lease_blocks.py t2b : pass
 test_lease_blocks.py t2b_dir : pass
-test_lease_blocks.py t6 : needs in-memory mode
+test_lease_blocks.py t6 : pass
 test_startup_errors.py : needs clusters, checkpoints, transfers, replication, witnesses
-test_default_shards.py : needs in-memory mode
-test_ckpt_cli.py : needs in-memory mode, checkpoints
-test_listen_exposure.py l1_defaults : needs replication, clusters, in-memory mode
+test_default_shards.py : pass
+test_ckpt_cli.py : needs checkpoints
+test_listen_exposure.py l1_defaults : needs replication, clusters
 test_listen_exposure.py l2_explicit : needs TLS, replication
 test_listen_exposure.py l3_audit : needs AUDIT
-test_listen_exposure.py l4_refusals : needs AUDIT, clusters, replication, witnesses, in-memory mode
+test_listen_exposure.py l4_refusals : needs AUDIT, clusters, replication, witnesses
 test_listen_exposure.py l5_control : needs clusters
 test_space_n1.py : needs clusters, replication
 test_system_objects.py session : needs sessions
@@ -24,18 +24,18 @@ test_system_objects.py slot : needs clusters
 test_system_objects.py failover : needs clusters, failover
 test_system_objects.py sealed : needs clusters
 test_gauges_admin.py : needs checkpoints, debug hooks, transfers
-test_net_bench_rate.py : needs in-memory mode, transfers, index
+test_net_bench_rate.py : needs transfers, index
 test_net_bench_verify.py : needs transfers
 test_index_wire.py : needs index, replication, debug hooks
 
 test_snc_bench_cli.py : needs replication
 test_lease_witness.py : needs replication, clusters
 test_lease_growth.py : needs replication, witnesses, failover
-test_refound_state.py : needs replication, clusters, in-memory mode
+test_refound_state.py : needs replication, clusters
 test_backup_restore.py : needs replication, witnesses, failover
 test_afr_r33.py : needs transfers, checkpoints, replication, debug hooks
 test_async_failover.py : needs replication, witnesses, failover
-test_two_copy.py : needs replication, witnesses, failover, in-memory mode, debug hooks
+test_two_copy.py : needs replication, witnesses, failover, debug hooks
 test_primary_lease.py : needs replication, witnesses, failover, debug hooks
 test_proven.py : needs replication, witnesses, failover, debug hooks
 test_promote_guard.py : needs replication, witnesses, failover, debug hooks

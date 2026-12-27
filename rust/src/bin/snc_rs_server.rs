@@ -20,11 +20,11 @@ mod worker;
 
 fn main() {
     let flags = flags::parse(std::env::args_os().skip(1));
-    let (host, port, dir) = (flags.host, flags.port, &flags.data_dir);
+    let (host, port, dir) = (flags.host, flags.port, flags.data_dir.as_deref());
     say(format_args!("snc_server: listening on {host}, loopback only (--host)"));
     // Before any thread starts, so each inherits it.
     block_stop_signals();
-    if flags.space_uuid && matches!(recover(dir), Err(OpenError::NotInitialized)) {
+    if flags.space_uuid && dir.is_some_and(|d| matches!(recover(d), Err(OpenError::NotInitialized))) {
         eprintln!(
             "snc_server: not started: a new primary's space UUID is generated, or comes from the --control \
              placement map, never supplied (N1): start it without one, then start its standby with the UUID it reports"
@@ -47,7 +47,11 @@ fn main() {
         let waker = wakers[usize::from(s)].clone();
         Box::new(move || waker.wake()) as Box<dyn Fn() + Send>
     };
-    let shards = Shard::start(dir, &leases, &cfg, flags.shards, pin, notify).unwrap_or_else(|e| die("open", e));
+    let shards = match dir {
+        Some(dir) => Shard::start(dir, &leases, &cfg, flags.shards, pin, notify),
+        None => Shard::in_memory(&leases, flags.shards),
+    };
+    let shards = shards.unwrap_or_else(|e| die("open", e));
     let ports: Vec<u16> = (0..flags.shards).map(|s| port.wrapping_add(s)).collect();
     let listeners = ports.iter().map(|&p| TcpListener::bind((host, p)).unwrap_or_else(|e| die("bind", e)));
     let conns: Vec<Conns> =
@@ -61,18 +65,22 @@ fn main() {
     );
     let uuid: String = shards[0].space_uuid().iter().map(|b| format!("{b:02x}")).collect();
     say(format_args!(
-        "snc_server shards={} ports {port}-{} durability=DURABLE (WAL, fdatasync) mint_local={}\nspace uuid {uuid}",
+        "snc_server shards={} ports {port}-{} durability={} mint_local={}",
         shards.len(),
         ports.last().unwrap(),
+        if dir.is_some() { "DURABLE (WAL, fdatasync)" } else { "none (in memory)" },
         u8::from(flags.mint_local)
     ));
+    if dir.is_some() {
+        say(format_args!("space uuid {uuid}"));
+    }
     if flags.admin_port != 0 {
         let at = flags.admin_port as u16;
         let listener = TcpListener::bind((host, at)).unwrap_or_else(|e| {
             eprintln!("cannot listen on admin port {host}:{at}: {e}");
             exit(1)
         });
-        admin::start(listener, uuid, shards[0].lease_block(), shards.len());
+        admin::start(listener, uuid, shards[0].lease_block(), shards.len(), dir.is_some());
     }
     let cfg = worker::Config { mint_local: flags.mint_local, group_commit: flags.group_commit, spin: flags.spin };
     thread::scope(|t| {

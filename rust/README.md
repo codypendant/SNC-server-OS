@@ -98,8 +98,8 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - What both servers have is checked alike: same messages, exit 2, nothing written. `--objects`, `--no-mint-local`,
   `--no-keep`, `--sb-placement` and `--space-uuid` are taken too.
 - Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
-  status): `snc_rs_server: --witness is not built yet: needs witnesses`. So are the defaults that need more than is
-  built: no `--data-dir` (in-memory mode).
+  status): `snc_rs_server: --witness is not built yet: needs witnesses`.
+- Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
 - A directory with records opens only with the number of shards that wrote them, and with every stream present.
 - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH` and `STATUS` in C++'s format, `PROMOTE` answers `NO not a

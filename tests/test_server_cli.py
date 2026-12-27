@@ -9,6 +9,7 @@
   c4 a second node on the same directory, or on an admin port in use, exits 1
   c5 the admin port: no answer to half a line, which is closed after 500 ms; a line over 64 KiB is refused; bytes
      after the line are ignored; HEALTH answers while 300 connections send nothing
+  c6 without --data-dir: in memory, no space UUID, no copy on disk to report
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -35,12 +36,12 @@ STATUS = {"role": "n", "term": "0", "shards": "1", "live": "0", "degraded": "0",
 
 
 class Node:
-    def __init__(self, args):
+    def __init__(self, args, last="space uuid "):
         self.p = subprocess.Popen([se.SERVER, *args], stdout=subprocess.PIPE, text=True)
         self.out = ""
         for line in self.p.stdout:
             self.out += line
-            if line.startswith("space uuid "):
+            if line.startswith(last):
                 self.uuid = line.split()[2]
                 return
         raise AssertionError(f"{args}: exited {self.p.wait()}\n{self.out}")
@@ -101,7 +102,7 @@ def main():
         c1(work, auth.args)
         print("c1 refused command lines: exit 2, nothing written")
 
-        port, admin, port2 = free_ports(3)
+        (port,), (admin,), (port2,) = free_ports(1, 2), free_ports(1), free_ports(1)
         d = f"{work}/d"
         args = ["--shards", "1", "--objects", "1000", "--data-dir", d, "--port", str(port), "--admin-port", str(admin),
                 *auth.args]
@@ -144,6 +145,17 @@ def main():
         assert node.uuid == uuid and fc.balance(port, acct) == (fc.OK, 1000000)
         node.stop(signal.SIGTERM)
         print("c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM")
+
+        node = Node(["--shards", "2", "--space-uuid", "4e" * 16, "--port", str(port), "--admin-port", str(admin),
+                     *auth.args], last="snc_server shards=")
+        assert re.search(rf"^snc_server shards=2 ports {port}-{port + 1} durability=none \(in memory\) mint_local=1$",
+                         node.out, re.M), node.out
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        st = dict(x.split("=", 1) for x in fc.ask(admin, "STATUS").split())
+        want = STATUS | {"uuid": "0" * 32, "shards": "2", "min_copies": "0", "achievable": "none"}
+        assert {k: st[k] for k in want} == want, st
+        node.stop(signal.SIGTERM)
+        print("c6 in memory")
         print("test_server_cli: ok")
     finally:
         if node:

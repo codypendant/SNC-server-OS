@@ -90,10 +90,11 @@ pub struct Shard {
     tombstones: VecDeque<(ObjectId, u64)>,
     minter: Minter,
     block: Block,
-    wal: Writer,
+    /// None in memory: what is applied counts as durable at once.
+    wal: Option<Writer>,
     torn_tails: u64,
     /// Shared by all the space's shards. After `wal`: dropping that waits for the write in flight.
-    _lock: Arc<fs::File>,
+    _lock: Option<Arc<fs::File>>,
 }
 
 /// How a directory is opened, beyond the authority it mints from.
@@ -415,16 +416,38 @@ impl Shard {
                 tombstones: VecDeque::new(),
                 minter: Minter::new(block.lo + u64::from(s)),
                 block,
-                wal: Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?,
+                wal: Some(Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?),
                 torn_tails: end.torn_tails,
-                _lock: lock.clone(),
+                _lock: Some(lock.clone()),
             })
         };
         (0..).zip(recovered).map(shard).collect()
     }
 
+    /// Shards that keep nothing on disk. Each start takes a fresh block, so an ID from an earlier one is not found.
+    pub fn in_memory(leases: &Leases, shards: u16) -> Result<Vec<Shard>, OpenError> {
+        let block = leases.take(shards.into(), &Superblock::new([0; 16]))?;
+        let shard = |id: u16| Shard {
+            id,
+            shards,
+            objects: HashMap::new(),
+            tombstones: VecDeque::new(),
+            minter: Minter::new(block.lo + u64::from(id)),
+            block,
+            wal: None,
+            torn_tails: 0,
+            _lock: None,
+        };
+        Ok((0..shards).map(shard).collect())
+    }
+
+    /// 0 in memory.
     pub fn durable_lsn(&self) -> u64 {
-        self.wal.durable_lsn()
+        self.wal.as_ref().map_or(0, Writer::durable_lsn)
+    }
+
+    fn durable(&self, lsn: u64) -> bool {
+        self.wal.as_ref().is_none_or(|w| lsn <= w.durable_lsn())
     }
 
     /// The leases this shard mints from, [lo, hi).
@@ -432,13 +455,14 @@ impl Shard {
         (self.block.lo, self.block.hi)
     }
 
+    /// All zero in memory.
     pub fn space_uuid(&self) -> [u8; 16] {
-        self.wal.uuid()
+        self.wal.as_ref().map_or([0; 16], Writer::uuid)
     }
 
     /// False when the filesystem refused O_DIRECT (outside the durability contract).
     pub fn direct_io(&self) -> bool {
-        self.wal.direct()
+        self.wal.as_ref().is_some_and(Writer::direct)
     }
 
     pub fn torn_tails(&self) -> u64 {
@@ -452,27 +476,31 @@ impl Shard {
 
     /// Every record logged so far becomes durable before this returns.
     pub fn commit(&mut self) -> u64 {
-        self.wal.flush();
+        if let Some(w) = &mut self.wal {
+            w.flush();
+        }
         self.drop_tombstones();
-        self.wal.durable_lsn()
+        self.durable_lsn()
     }
 
     /// Group commit without waiting: takes in the flush that finished and starts the next when it is due, once the
     /// oldest record is `group` old.
     pub fn poll_commit(&mut self, group: Duration) {
-        self.wal.poll(group);
+        if let Some(w) = &mut self.wal {
+            w.poll(group);
+        }
         self.drop_tombstones();
     }
 
     /// `poll_commit` has a flush to start, and `notify` will not say when.
     pub fn gathering(&self) -> bool {
-        self.wal.gathering()
+        self.wal.as_ref().is_some_and(Writer::gathering)
     }
 
     /// Drops the tombstones whose delete is durable.
     fn drop_tombstones(&mut self) {
         while let Some(&(id, lsn)) = self.tombstones.front()
-            && lsn <= self.wal.durable_lsn()
+            && self.durable(lsn)
         {
             self.objects.remove(&id);
             self.tombstones.pop_front();
@@ -480,7 +508,7 @@ impl Shard {
     }
 
     pub fn ready(&self, p: Pending) -> Result<Reply, Pending> {
-        if p.wait_lsn > self.wal.durable_lsn() {
+        if !self.durable(p.wait_lsn) {
             return Err(p);
         }
         let mut r = p.reply;
@@ -489,7 +517,7 @@ impl Shard {
     }
 
     pub fn wait(&mut self, p: Pending) -> Reply {
-        if p.wait_lsn > self.wal.durable_lsn() {
+        if !self.durable(p.wait_lsn) {
             self.commit();
         }
         self.ready(p).unwrap_or_else(|_| unreachable!("commit makes every logged record durable"))
@@ -512,7 +540,7 @@ impl Shard {
     /// object's last write whatever its status (R-U7-1); `lazy` requests answer at once (R-U7-5).
     fn observed(&self, status: Status, id: ObjectId, version: u64, lsn: u64, lazy: bool) -> Pending {
         let mut p = self.reply(status, id, version, if lazy { 0 } else { lsn });
-        p.reply.durable = lsn != 0 && lsn <= self.wal.durable_lsn();
+        p.reply.durable = lsn != 0 && self.durable(lsn);
         p
     }
 
@@ -522,10 +550,12 @@ impl Shard {
         self.observed(Status::NotFound, id, 0, lsn, lazy)
     }
 
+    /// The record's LSN; 1 in memory.
     fn log(&mut self, rec_type: RecType, id: ObjectId) -> u64 {
         let o = &self.objects[&id];
         let payload: &[u8] = if rec_type == RecType::Delete { &[] } else { &o.payload };
-        let lsn = self.wal.append(rec_type, o.type_id, id, o.version, o.schema_ver, payload);
+        let append = |w: &mut Writer| w.append(rec_type, o.type_id, id, o.version, o.schema_ver, payload);
+        let lsn = self.wal.as_mut().map_or(1, append);
         self.objects.get_mut(&id).unwrap().last_lsn = lsn;
         lsn
     }
@@ -617,7 +647,7 @@ impl Shard {
         };
         let o = &self.objects[&id];
         let mut p = self.reply(Status::Ok, id, o.version, wait);
-        p.reply.durable = o.last_lsn <= self.wal.durable_lsn();
+        p.reply.durable = self.durable(o.last_lsn);
         p.reply.result = result;
         p
     }
@@ -643,8 +673,11 @@ impl Shard {
         let version = obj.version;
         let lsn = self.log(RecType::Delete, id);
         self.tombstones.push_back((id, lsn));
+        self.drop_tombstones();
         let wait = if opts.durability == Durability::Durable { lsn } else { 0 };
-        self.reply(Status::Ok, id, version, wait)
+        let mut p = self.reply(Status::Ok, id, version, wait);
+        p.reply.durable = self.durable(lsn);
+        p
     }
 }
 
