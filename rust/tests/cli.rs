@@ -2,7 +2,7 @@
 //! checked, or refused by name. One that C++ gains later fails here until Rust answers for it.
 
 use std::collections::BTreeSet;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Output, Stdio};
 use std::thread::sleep;
@@ -127,8 +127,6 @@ fn a_started_server_says_what_it_lacks() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut err = BufReader::new(c.stderr.take().unwrap()).lines();
-    let notice = err.any(|l| l.unwrap().contains("lease blocks are not built yet"));
     let mut answers = Vec::new();
     for verb in ["RESOURCES", "GAUGES", "AUDIT x"] {
         let s = (0..200).find_map(|_| {
@@ -143,8 +141,8 @@ fn a_started_server_says_what_it_lacks() {
         answers.push((verb, answer));
     }
     c.kill().unwrap();
-    c.wait().unwrap();
-    assert!(notice);
+    let err = String::from_utf8(c.wait_with_output().unwrap().stderr).unwrap();
+    assert!(err.contains("lease blocks are not built yet"), "{err}");
     for (verb, answer) in answers {
         let name = verb.split(' ').next().unwrap();
         assert!(answer.starts_with(&format!("NO {name} is not built yet: needs ")), "{verb}: {answer}");
