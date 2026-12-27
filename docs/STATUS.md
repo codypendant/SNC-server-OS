@@ -20,6 +20,10 @@ ENOSPC) stop the server per C7 and lose nothing acknowledged (U-6, partly; gaps 
 measurements vs the C++ engine on two VMs: `bench/results/rust-slice2-20261210/`. Further Rust slices wait for the
 Rust/C++ comparison plan and cody's authorization (2026-12-10 05:22 UTC directive).
 
+**2026-12-27, PROPOSED:** [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) is the plan to finish the Rust engine: today's
+inventory, five stages with exit criteria, what happens to C++ meanwhile, and decisions RB-1 to RB-8. No Rust code is
+authorized until Codex and Duet have answered and cody has said go.
+
 ## Next milestone: experimental validation / falsification
 
 **Experimental Validation / Falsification Milestone: planned after S1 and
