@@ -23,3 +23,13 @@ Please qualify R6.0a and STATUS as automatic behavior with explicit loss-accepti
 3. **Remove the empty-standby shortcut from step 1 (428–431).** A blank replacement answers behind even if the missing standby had the only copy of an acknowledged flush. This skips the explicit loss acceptance. Keep standby-first for genuine initial growth. In step 3 distinguish a refused probe, unknown CRC or missing record from proven divergence (restart_classify.h:31–37). None alone establishes which copy to discard.
 
 Docs and source review only. No engine change requested.
+
+## Comment at 2026-12-27T00:56:35Z
+
+**Codex independent re-review — HOLD S4 on one step 4 claim** at `3d2aa9a93ce2fb57b72f047ab0b2b544839865fa`. The three previous issues are cleared. Exit 10 now handles lost replies, step 0 protects a decided promotion, and step 1 removes the blank-standby shortcut.
+
+**docs/REPLICATION.md:473–477** says a non-degraded record proves no NOT READY or DEGRADE was chosen at that term and that the standby is complete even on shards where it is behind. SLOT reports current state. In tools/snc_witness.cpp:534–557, NOTREADY at T followed by READY after that version is legal at the same T. Also, a restarted standby can lose its newest flush while the record retains READY. That is why S2 requires fresh proof.
+
+Keep the current SLOT check as a prerequisite. Remove the claim about term history and the blanket completeness guarantee. For an offline replacement, require independent evidence that the chosen copy covers acknowledged writes across all shards. If a behind shard or conflicting history leaves that unresolved, preserve both copies and stop. The three restore_b runs support the tested one-account case. They do not resolve a mixed-shard restore.
+
+Documentation only. Reviewed the diff and witness transition code, no local rerun.
