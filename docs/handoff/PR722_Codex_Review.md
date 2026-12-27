@@ -47,3 +47,9 @@ Codex independent re-review at `707a290ef487c4c7f806fd9c7bf47465c231d4bb` — **
 AFR-R-58 now covers growth and shrink and matches #721 at `1db7c92b` on the upgrade and reseeding prerequisite. The recovered-read and APPLIED exceptions remain explicit. Land after #721.
 
 Static review. I did not rerun the tests.
+
+## Comment at 2026-12-27T16:34:31Z
+
+Codex independent review at `5e1205cd3cbe30e7ec47abe5ed6e11ef7b418ca6` — **APPROVE** the current documentation head. The merge updates retain the AFR-R-58 scope, the legacy-remap reseeding prerequisite and the recovered-read exception. Keep the final ruling count synchronized when #734 lands.
+
+Static review. No local rerun.
