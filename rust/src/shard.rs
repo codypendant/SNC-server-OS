@@ -834,7 +834,7 @@ impl Shard {
             }
             Apply::Create(_) | Apply::Delete => unreachable!(),
         };
-        debug_assert!(result.len() <= op.max_result);
+        assert!(result.len() <= op.max_result, "result larger than max_result");
         let (version, lsn) = (obj.version, obj.last_lsn);
         let mut p = self.reply(Status::Ok, id, version, wait);
         p.reply.durable = self.durable(lsn);
