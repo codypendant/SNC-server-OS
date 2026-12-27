@@ -140,6 +140,7 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
       ps->cs.respond(c, resp_header(h.req_id, Status::E_BAD_ARGS, kNullId, 0), {});
       return;
     }
+    if (!newest_connection(sp.session, ConnSet::number(c))) return ps->cs.close(c);
     opts.session = sp.session;
     opts.seq = sp.seq;
     args = ByteView(args.data + sizeof(sp), args.len - static_cast<u32>(sizeof(sp)));

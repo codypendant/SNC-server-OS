@@ -178,6 +178,36 @@ impl Client {
         }
     }
 
+    /// One deposit to each target in one write; each request's number and status, in order.
+    fn burst(&mut self, targets: &[ObjectId]) -> Vec<(u64, u16)> {
+        let args = amount_args(1, 1);
+        let mut f = Vec::new();
+        for (i, id) in (0u64..).zip(targets) {
+            f.extend_from_slice(&((48 + args.len()) as u32).to_le_bytes());
+            f.extend_from_slice(&[EXEC, 0, 0, 0]);
+            f.extend_from_slice(&OP_DEPOSIT.to_le_bytes());
+            f.extend_from_slice(&0u32.to_le_bytes());
+            f.extend_from_slice(&i.to_le_bytes());
+            f.extend_from_slice(&id.to_bytes());
+            f.extend_from_slice(&0u64.to_le_bytes());
+            f.extend_from_slice(&args);
+        }
+        let conn = &mut self.conns[self.entry];
+        conn.write_all(&f).unwrap();
+        let mut answers: Vec<_> = targets
+            .iter()
+            .map(|_| {
+                let mut h = [0u8; 48];
+                conn.read_exact(&mut h).unwrap();
+                let len = u32::from_le_bytes(h[0..4].try_into().unwrap()) as usize;
+                conn.read_exact(&mut vec![0u8; len - 48]).unwrap();
+                (u64::from_le_bytes(h[16..24].try_into().unwrap()), u16::from_le_bytes([h[6], h[7]]))
+            })
+            .collect();
+        answers.sort();
+        answers
+    }
+
     fn admin(&self, line: &str) -> String {
         let port = self.conns[0].peer_addr().unwrap().port() + self.conns.len() as u16;
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -717,6 +747,77 @@ fn every_frame_is_answered_as_by_the_cxx_engine() {
     }
 }
 
+/// What of `GAUGES` both engines count, and so has one right value.
+const COUNTED: &[&str] = &[
+    "refused_waiter",
+    "refused_wal_buffer",
+    "refused_ring",
+    "refused_pending",
+    "waiters_now",
+    "waiters_peak",
+    "waiter_bytes_now",
+    "waiter_bytes_peak",
+    "wal_present",
+    "wal_direct",
+    "wal_active_bytes_now",
+    "wal_active_bytes_peak",
+    "wal_buffer_cap_bytes",
+    "wal_next_lsn",
+    "wal_durable_lsn",
+    "wal_undurable",
+    "wal_flush_since_ns",
+    "pending_now",
+    "pending_peak",
+    "wal_flush_age_ms",
+    "consistent",
+];
+
+fn same_gauges<T>(both: &[(Client, T); 2], line: &str, but: &str) {
+    let [c, r] = both.each_ref().map(|(e, _)| e.facts(line));
+    assert!(c.iter().map(|f| &f.0).eq(r.iter().map(|f| &f.0)), "{line}");
+    for (c, r) in c.iter().zip(&r) {
+        if c.0.split_once('.').is_some_and(|(_, name)| COUNTED.contains(&name) && name != but) {
+            assert_eq!(c, r, "{line}");
+        }
+    }
+}
+
+/// One burst over each budget: the same requests are refused, and the gauges count the same.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn refusals_are_counted_as_the_cxx_engine_counts_them() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("refused");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for (budget, bytes, counter) in [
+        ("--waiter-budget-bytes", "1000", "refused_waiter"),
+        ("--wal-buffer-budget-bytes", "1000", "refused_wal_buffer"),
+        ("--pending-budget", "3", "refused_pending"),
+    ] {
+        let both = [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")].map(|(bin, name)| {
+            let dir = w.path().join(format!("{name}{budget}"));
+            // The commit waits long enough for the whole burst to be behind it.
+            let mut e = Client::start_with(bin, &dir, &auth, 2, &[budget, bytes, "--group-commit-us", "100000"]);
+            let ids = [0, 1].map(|s| {
+                e.entry = s;
+                e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"a@b", b"n")).id
+            });
+            e.entry = 0;
+            let answers = e.burst(&[ids[0], ids[0], ids[1], ids[1], ids[1], ids[1], ids[0], ids[1], ids[0], ids[0]]);
+            (e, answers)
+        });
+        assert_eq!(both[0].1, both[1].1, "{budget}");
+        assert!(both[0].1.iter().any(|a| a.1 == 9) && both[0].1.iter().any(|a| a.1 == 0), "{budget}: {:?}", both[0].1);
+        std::thread::sleep(Duration::from_millis(20)); // the last values are published
+        let facts = both[0].0.facts("GAUGES");
+        assert!(facts.iter().any(|(k, v)| k.ends_with(counter) && v != "0"), "{counter}");
+        // C++ does not count the small result of a forwarded answer.
+        same_gauges(&both, "GAUGES", "waiter_bytes_peak");
+    }
+}
+
 /// Every reply of the admin port: the same keys in the same order, the same refusals, and the same values where both
 /// engines have what is counted.
 #[test]
@@ -728,7 +829,19 @@ fn the_admin_port_answers_as_the_cxx_engine() {
     let w = TestDir::new("admin");
     std::fs::create_dir_all(w.path()).unwrap();
     let auth = Authority::start(&cxx, &w.path().join("state"));
-    let own = ["uuid", "leases", "rss_kb", "hwm_kb", "heap_live", "main_ms", "adm_q_hw", "adm_half_hw", "adm_out_hw"];
+    // `stall_shard` says which of two shards that are not stuck was seen last; a stuck one is asked for below.
+    let own = [
+        "uuid",
+        "leases",
+        "rss_kb",
+        "hwm_kb",
+        "heap_live",
+        "main_ms",
+        "stall_shard",
+        "adm_q_hw",
+        "adm_half_hw",
+        "adm_out_hw",
+    ];
     for data in [true, false] {
         let both = [(&*cxx, "c"), (rust, "r")].map(|(bin, name)| {
             let (dir, out) = (w.path().join(format!("{name}{data}")), w.path().join(format!("{name}{data}-out")));
@@ -774,6 +887,10 @@ fn the_admin_port_answers_as_the_cxx_engine() {
             "DEBUG STALL 2 1",
             "DEBUG STALL 0",
             "DEBUG STALL 0 600001",
+            "DEBUG STALL",
+            "DEBUG STALL ",
+            "DEBUG X",
+            "DEBUG ",
             "DEBUG",
         ] {
             assert!(same(refused).starts_with("NO "), "{refused}");
@@ -789,45 +906,20 @@ fn the_admin_port_answers_as_the_cxx_engine() {
         assert_eq!(c, r);
 
         for line in ["HEALTH", "STATUS", "RESOURCES"] {
-            let [c, r] = both.each_ref().map(|(e, _)| e.facts(line));
-            for (c, r) in c.iter().zip(&r) {
-                assert!(
-                    c.0 == r.0 && (c.1 == r.1 || own.contains(&&*c.0) || c.0.starts_with("ckpt")),
-                    "{line}: {c:?} {r:?}"
-                );
-            }
-            assert_eq!(c.len(), r.len(), "{line}");
-        }
-        let counted = [
-            "refused_waiter",
-            "refused_wal_buffer",
-            "refused_ring",
-            "refused_pending",
-            "waiters_now",
-            "waiters_peak",
-            "waiter_bytes_now",
-            "waiter_bytes_peak",
-            "wal_present",
-            "wal_direct",
-            "wal_active_bytes_now",
-            "wal_active_bytes_peak",
-            "wal_next_lsn",
-            "wal_durable_lsn",
-            "wal_undurable",
-            "wal_flush_since_ns",
-            "pending_now",
-            "pending_peak",
-            "wal_flush_age_ms",
-            "consistent",
-        ];
-        for line in ["GAUGES", "GAUGES 1", "GAUGES  0"] {
-            let [c, r] = both.each_ref().map(|(e, _)| e.facts(line));
-            assert!(c.iter().map(|f| &f.0).eq(r.iter().map(|f| &f.0)), "{line}");
-            for (c, r) in c.iter().zip(&r) {
-                if c.0.split_once('.').is_some_and(|(_, name)| counted.contains(&name)) {
-                    assert_eq!(c, r, "{line}, data {data}");
+            // A connection leaves `adm_half` a moment after its line is read.
+            let start = Instant::now();
+            loop {
+                let [c, r] = both.each_ref().map(|(e, _)| e.facts(line));
+                assert!(c.iter().map(|f| &f.0).eq(r.iter().map(|f| &f.0)), "{line}");
+                let other = c.iter().zip(&r).find(|(c, r)| c != r && !own.contains(&&*c.0) && !c.0.starts_with("ckpt"));
+                match other {
+                    None => break,
+                    Some(f) => assert!(start.elapsed() < Duration::from_secs(1), "{line}: {f:?}"),
                 }
             }
+        }
+        for line in ["GAUGES", "GAUGES 1", "GAUGES  0"] {
+            same_gauges(&both, line, "");
         }
 
         // A stuck shard: what is published still answers, and says so. What asks the shards waits.

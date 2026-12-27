@@ -596,6 +596,7 @@ class Shard {
  public:
   // Deletes sessions untouched for ttl_s (primary, before a checkpoint).
   u64 expire_sessions(u32 now_s, u32 ttl_s);
+  bool newest_connection(const ObjectID& session, u64 conn);
   // Kind::OPEN: a new session owned by this shard; done gets its ID once durable.
   void open_session(Completion done, void* ctx);
  private:
@@ -684,6 +685,9 @@ class Shard {
   std::vector<Gather> gathers_;
   std::vector<u32> free_gathers_;
   std::vector<u8> result_scratch_;
+
+  // The newest client connection that sent a request in a session held here (AFR-R-62).
+  std::unordered_map<ObjectID, u64, ObjectIdHash> session_conn_;
 
   using IndexMap = std::unordered_map<std::string, std::vector<ObjectID>>;
   std::unordered_map<u32, IndexMap> indexes_;

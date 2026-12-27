@@ -4500,3 +4500,23 @@ adversarial reviewer). Reviews flow through
     with authority and without a failover (`experiments/afr_stale_refusal/late_copy.py`).
 -   **Not verified:** clustered groups with real processes, separate machines, the R640; AFR-R-62 with `net::Client`.
 -   **Next action:** Codex and Duet review; a design for AFR-R-62.
+
+### 2026-12-27 UTC --- Claude (Claude Code): a late first copy runs after its request was refused (AFR-R-62, evidence and PROPOSED design)
+
+-   **What:** `docs/AFR_LATE_COPY.md`, `experiments/afr_late_copy`. No engine change.
+-   **Found:** `net::Client` applied one deposit twice without a failover; a withdrawal refused for lack of funds ran later.
+-   **Changes assumptions:** any refusal that the session does not record, not only `E_OVERLOADED`, is no proof of "not applied"
+    while an earlier copy is unanswered.
+    `net::Client`'s primary probe does not recognize a clustered standby with `--standby-reads`.
+-   **Not verified:** real packet delay, separate machines, the cost of the proposed check.
+-   **Next action:** Codex and Duet answer LC-1 to LC-5; then cody. No engine code before cody's go.
+
+### 2026-12-27 UTC --- Claude (Claude Code): AFR-R-62 fixed in C++
+
+-   **What:** LC-1 to LC-5 accepted (`docs/handoff/LC_Late_Copy_Owner_Decision.md`). A shard runs a session only from its newest
+    connection (`Shard::newest_connection`); `net::Client` sends a null `DELETE` on every shard's connection and nothing more
+    until a primary's answer. Tests: `test_late_copy`, `test_two_copy` `t12`.
+-   **Changes assumptions:** a session used on two connections at once now has the older one closed. With `net::Client` and
+    upgraded nodes, a refusal the session does not record means that the request will never run. Other clients keep the IN-DOUBT rule.
+-   **Not verified:** real packet delay, separate machines, the R640.
+-   **Next action:** Codex and Duet review; then cody's merge.
