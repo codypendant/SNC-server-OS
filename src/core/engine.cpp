@@ -215,9 +215,10 @@ void write_role(const std::string& dir, DirRole role) {
 
 // nullopt: an empty standby directory, which adopts its primary's history.
 std::optional<History> open_history(const std::string& dir, HistoryRead got, History h, bool standby, bool fresh,
-                                    const std::vector<u64>& top_hole, const std::vector<u64>& next_lsn, bool& dropped) {
+                                    bool remapped, const std::vector<u64>& top_hole,
+                                    const std::vector<u64>& next_lsn, bool& dropped) {
   dropped = false;
-  if (got != HistoryRead::OK && standby) return std::nullopt;
+  if (got != HistoryRead::OK && standby && !remapped) return std::nullopt;
   // A stream removed by a shard-count change starts again at LSN 1.
   bool restarted = false;
   for (std::size_t s = 0; s < h.forked_through.size(); ++s) {
@@ -235,7 +236,7 @@ std::optional<History> open_history(const std::string& dir, HistoryRead got, His
       at = s;
     }
   }
-  if (got == HistoryRead::OK && !dropped) {
+  if (got == HistoryRead::OK && !dropped && !remapped) {
     if (restarted) write_history(dir, h);
     return h;
   }
@@ -249,6 +250,9 @@ std::optional<History> open_history(const std::string& dir, HistoryRead got, His
                  "(AFR-R-33)\n",
                  static_cast<unsigned>(at), (unsigned long long)top_hole[at],
                  standby ? "this standby must be reseeded" : "its standbys must be reseeded");
+  } else if (remapped) {
+    std::fprintf(stderr, "snc: the shard count changed: new history; %s must be reseeded\n",
+                 standby ? "this standby" : "its standbys");
   } else if (!fresh) {
     std::fprintf(stderr, "snc: %s history file: new history; its standbys must be reseeded (AFR-R-33)\n",
                  got == HistoryRead::MISSING ? "no" : "a damaged");
@@ -330,7 +334,6 @@ struct EngineState {
   repl::NodeHistory history;
   repl::NodeAuthority authority;
   std::atomic<u16> unproven{0};  // Shard::ReplicaConfig::unproven
-  std::vector<u64> remap_lsn;    // Sender::Config::remap_lsn, per shard
   int dir_lock = -1;
   ~EngineState() {
     if (dir_lock >= 0) ::close(dir_lock);
@@ -1469,7 +1472,8 @@ void Engine::recover() {
   bool forked = false;
   if (!dir.empty()) {
     const std::optional<History> h =
-        open_history(dir, history_read, history, standby_(), recovery_.fresh, top_hole, next_lsn, forked);
+        open_history(dir, history_read, history, standby_(), recovery_.fresh, recovery_.remapped, top_hole, next_lsn,
+                     forked);
     repl::NodeHistory& nh = state_->history;
     if (h) {
       nh.id = h->id;
@@ -1507,8 +1511,6 @@ void Engine::recover() {
     }
     cfg_.restart_check(seen);
   }
-
-  state_->remap_lsn = recovery_.remapped ? next_lsn : std::vector<u64>(n, 0);
 
   // 6. Index rebuild and new WAL segments (never append to a possibly torn one).
   auto t3 = std::chrono::steady_clock::now();
@@ -1554,7 +1556,6 @@ void Engine::recover() {
     run_on_all_([&](u16 s) {
       Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
       rc.unproven = &state_->unproven;
-      rc.sender.remap_lsn = state_->remap_lsn[s];
       if (s < repl_fds.v.size()) rc.receiver.listen_fd = std::exchange(repl_fds.v[s], -1);
       current_shard()->set_replication(rc);
     });
@@ -1794,7 +1795,6 @@ double Engine::promote() {
     if (barrier) reseal_from(*barrier);
     Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
     rc.unproven = &state_->unproven;
-    rc.sender.remap_lsn = state_->remap_lsn[s];
     sh->promote(rc, cfg_.data_dir);
   });
   release_emits();

@@ -2411,10 +2411,6 @@ bool Shard::apply_replicated(void* ctx, const u8* rec) {
   auto* s = static_cast<Shard*>(ctx);
   WalRecord r;
   std::memcpy(&r, rec, sizeof(r));
-  if (s->slots_.owner_of(r.id) != s->id_) {
-    std::fprintf(stderr, "snc: standby shard %u was sent another shard's record (shard count changed): reseed it\n", s->id_);
-    return false;
-  }
   if (!s->wal_->append_raw(rec)) return false;  // not the next LSN
   s->tail_lsn_ = r.lsn;
   s->tail_crc_ = r.crc32c;
