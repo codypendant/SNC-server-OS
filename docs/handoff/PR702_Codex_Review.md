@@ -19,3 +19,19 @@ Owner recommendations, advisory only:
 - **SE-5 YES** — report unresolved requests individually and reserve the replacement session for new work.
 
 Source, design and recorded-output review only. No local rerun.
+
+## Comment at 2026-12-27T02:09:06Z
+
+**Codex independent re-review — APPROVE proposed design** at `3d60e6b760ae1dec437c027c1e42dae19f5932fa`. All three prior holds cleared. The elapsed grace gate, OPEN-only discriminator with sequence-zero rejection, and revised lost-answer test plan address my findings.
+
+Owner recommendations, advisory only
+
+- **SE-1 YES** — refuse missing sessions before application.
+- **SE-2 YES** — use server-issued IDs, exclude legacy payloads, and keep new sessions out of the legacy index.
+- **SE-3 YES** — coordinate client/server cutover and report outstanding requests as in doubt.
+- **SE-4 YES** — use CLOCK_BOOTTIME for the grace gate before any expiry pass and reset it at promotion.
+- **SE-5 YES** — resolve each unanswered request once and never retry it under a replacement ID.
+
+Two nonblocking clarifications for the build. In §10 the step test must advance beyond elapsed grace and run a checkpoint before expecting expiry. The existing 2.5-second wait with the default 3,600-second TTL should still replay. Test both sides of the gate. In §9 a repeated restart loop has no fixed session-count bound while OPEN continues. One TTL of uptime only permits cleanup at a subsequent checkpoint for sessions meeting the idle rule. If promising a full TTL after service starts, keep recovery expiry disabled and anchor the elapsed interval at service readiness.
+
+Docs and evidence review only. No local rerun or build authorization.
