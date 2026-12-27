@@ -6,6 +6,7 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/file.h>
 #include <sys/wait.h>
 #include <xxhash.h>
 
@@ -540,6 +541,16 @@ Bytes seed_request(const Uuid& space, u64 authority) {
   return raw(r);
 }
 
+// Whether another process holds the lock on `path` (a directory, or a file the engine writes).
+bool locked(const fs::path& path) {
+  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  CHECK(fd >= 0);
+  const bool held = ::flock(fd, LOCK_EX | LOCK_NB) != 0;
+  CHECK(!held || errno == EWOULDBLOCK);
+  ::close(fd);
+  return held;
+}
+
 // The whole answer to an accepted request, its files in name order.
 Bytes seed_exchange(Proc& p) {
   Sock c = dial(kSeed, p);
@@ -749,6 +760,21 @@ void standby_exchange(const fs::path& dir, const Space& s, const Bytes& seed) {
   CHECK_EQ(scan_text(dir / "standby", 0, kStart), "5:2:2 6:2:3 7:1:1 8:3:2 9:2:4 ");
 }
 
+// The other direction: with the directory locked by this process, snc_server does not start.
+void refused_while_locked(const fs::path& dir) {
+  const int fd = ::open((dir / "space").c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  CHECK(fd >= 0 && ::flock(fd, LOCK_EX | LOCK_NB) == 0);
+  Proc p(dir / "refused.log", {SNC_SERVER, "--host", kHost, "--control", kHost + ":" + std::to_string(kWitness),
+                               "--node-id", "1", "--data-dir", dir / "space", "--lease-authority", "5ec0de0000000a11",
+                               "--sb-placement", "unchecked"});
+  int status = 0;
+  CHECK(::waitpid(p.pid, &status, 0) == p.pid);
+  p.pid = -1;
+  CHECK(WIFEXITED(status) && WEXITSTATUS(status) != 0);
+  CHECK(slurp(p.log).find("in use by another engine") != Bytes::npos);
+  ::close(fd);
+}
+
 void servers(const fs::path& dir, const Space& s, const Bytes& state) {
   spill(dir / "w2", state);
   Proc w(dir / "w2.log", witness_args(dir / "w2"));
@@ -767,7 +793,19 @@ void servers(const fs::path& dir, const Space& s, const Bytes& state) {
     client_exchange(p, s);
     admin_exchange(p);
     p.must_run();
+    // The locks of SMALL_FILES.md: the directory's, and each stream's newest segment's.
+    std::vector<fs::path> locks{dir / "space"};
+    for (const char* stream : {"wal/s000", "wal/s001"}) {
+      fs::path newest;
+      for (const auto& e : fs::directory_iterator(dir / "space" / stream)) {
+        if (e.path().extension() == ".wal") newest = std::max(newest, e.path());
+      }
+      locks.push_back(newest);
+    }
+    for (const auto& l : locks) CHECK(locked(l));
     p.stop();
+    for (const auto& l : locks) CHECK(!locked(l));
+    refused_while_locked(dir);
     for (const char* f : {"node", "placement"}) put("small_files", f, slurp(dir / "space" / f));
   }
   standby_exchange(dir, s, seed);

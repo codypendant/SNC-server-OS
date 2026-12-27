@@ -20,7 +20,7 @@ previous generation stays whole in the other slot.
 | 24 | 16 | space UUID |
 | 40 | u64 | `next_lease`: the next mint lease to use |
 | 48 | u64 | active checkpoint's sequence, 0 = none |
-| 56 | u64 | term this node last served or followed |
+| 56 | u64 | the term stored by the last write. A standby may be following a primary of a higher term without having stored it, so this is not proof of the last link's term |
 | 64 | u64 | `lease_lo` |
 | 72 | u64 | `lease_hi`: the node holds lease block `[lease_lo, lease_hi)`; 0 = no block |
 | 80 | u64 | lease authority's ID, 0 = none known |

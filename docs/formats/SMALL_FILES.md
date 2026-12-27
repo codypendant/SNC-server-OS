@@ -13,7 +13,6 @@ temporary file means nothing.
 | `node` | the node's ID in decimal, `\n` |
 | `placement` | the newest placement line this node has seen ([WITNESS.md](WITNESS.md)), `\n` |
 | `ha-hold` | `conflict with the standby: <text>\n`. With witnesses its presence alone stops the start, exit code 8, until someone removes it |
-| `lock` | empty; a running process holds an exclusive `flock` on it |
 
 ## history
 
@@ -37,9 +36,23 @@ superblock names at offset 80, kept apart so that losing one does not lose both.
 
 ## io_fence, 12 bytes
 
-`SNCIOF01`, u32 CRC of those 8 bytes. It says that every process that ever opened the directory stops its I/O before
-the lock is released. If `wal/` or `ckpt/` holds a file and `io_fence` is missing, the start is refused unless
+`SNCIOF01`, u32 CRC of those 8 bytes. It says that every process that has written this directory locked its ring-written
+files as below. If `wal/` or `ckpt/` holds a file and `io_fence` is missing, the start is refused unless
 `--io-fence-adopt` is given. A damaged file always refuses.
+
+## Locks
+
+Both are `flock(LOCK_EX)`. The data directory holds no lock file. (Only a `--links-generation-file` named on the command
+line has one beside it, `<path>.lock`, locked for as long as the engine runs.)
+
+- **The directory.** A running engine holds a lock on the data directory itself, opened with `O_RDONLY | O_DIRECTORY`. It
+  is taken without waiting, before recovery reads or writes anything; a held lock refuses the start ("in use by another
+  engine"). It is kept until the engine has stopped or the process has ended. Only a program that locks this same
+  directory is kept out: a lock on a file inside it excludes nobody.
+- **Ring-written files.** Each WAL segment, `spare.tmp` and checkpoint part is locked by the process that creates it,
+  on the descriptor it writes through, before the first write. It is never unlocked, only closed, so after a kill the
+  lock lasts as long as any of the dead process's writes. A start that holds the directory's lock then takes and drops
+  the lock of every file under `wal/` and `ckpt/` before it reads them. It waits for them, 120 s in total, then refuses.
 
 ## links_generation, 24 bytes
 
