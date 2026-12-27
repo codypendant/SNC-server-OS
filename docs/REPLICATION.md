@@ -123,6 +123,22 @@ primary shard i                              standby shard i
   delay a reconnect whose Hello is slow to arrive; a forged Hello still
   takes over (AFR-R-21: the port is unauthenticated).
 
+### What STATUS says about copies
+
+Four fields end the admin `STATUS` line, on every node:
+
+| Field | Value |
+|---|---|
+| `min_copies` | Durable copies this node's flags ask for under an OK: 2 with `--witness`, or with synchronous `--replica-of` at `--replica-timeout-ms 0`; 1 otherwise; 0 without `--data-dir` |
+| `achievable` | What a durable write gets now. `ha`: an OK once two copies hold it. `local`: an OK from this copy alone. `wait`: no OK now (the standby is away, unproven or catching up, the primary has no authority, or the node is not a primary). `none`: no `--data-dir` |
+| `writes_waiting` | Answers held for durability now, including reads of an object with a waiting write |
+| `reduced` | 1 when `min_copies` is 2 and the other copy is not known to hold every acknowledged write |
+
+`min_copies=2 achievable=local` means this build answers alone although two
+copies are wanted: with `--witness` it still does so after the timeout
+(TC-1, `docs/AFR_TWO_COPY_DEFAULT.md`). A standby that hangs with its socket
+open reads `ha` until the timeout drops it.
+
 ## Automatic failover
 
 `snc_witness` is a third process that decides two things, and records

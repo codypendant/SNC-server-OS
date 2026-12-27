@@ -2451,6 +2451,8 @@ Engine::ReplStatus Engine::replication_status() const {
         st.ready += r.ready;
         st.regressed += r.regressed;
         st.proven += r.proven;
+        st.ha += r.ha;
+        st.wait += r.wait;
       }
       done.count_down();
     });
