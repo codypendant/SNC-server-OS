@@ -2,7 +2,7 @@
 //! no TLS, so every channel is loopback only.
 
 use std::collections::BTreeMap;
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::sync::Arc;
@@ -10,17 +10,17 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
 use snc_core::witness::ha::{Holds, Watching};
-use snc_core::witness::net::{Endpoint, host_port, is_this_machine, resolve};
+use snc_core::witness::net::{Endpoint, host_port, is_this_machine, listen, resolve};
 use snc_core::witness::paxos::{Node, create_state};
-use snc_core::witness::say;
 use snc_core::witness::serve::Witness;
+use snc_core::witness::{complain, say};
 
 const USAGE: &str = "usage: snc_rs_witness --port P [--primary HOST:ADMIN --standby HOST:ADMIN] [--group G=PHOST:ADMIN,SHOST:ADMIN ...] \
      --state FILE [--failover-ms N] [--health-verb health|status] [--poll-ms N] [--id I --peers H:P,...] \
      [--new-state 1] [--host ADDR]";
 
 fn refuse(why: impl AsRef<str>) -> ! {
-    eprintln!("{}", why.as_ref());
+    complain(format_args!("{}", why.as_ref()));
     exit(2)
 }
 
@@ -68,8 +68,8 @@ fn main() {
         refuse(format!("paxos: state file {}: {why}; not starting (docs/PAXOS_BALLOTS.md 9)", a.state.display()))
     });
     paxos.debug.clock_offset_ms.store(a.clock_offset_ms, Relaxed);
-    let listener = TcpListener::bind((a.host, a.port)).unwrap_or_else(|e| {
-        eprintln!("snc_witness: cannot listen on {}:{}: {e}", a.host, a.port);
+    let listener = listen((a.host, a.port)).unwrap_or_else(|e| {
+        complain(format_args!("snc_witness: cannot listen on {}:{}: {e}", a.host, a.port));
         exit(1)
     });
     say(format_args!("snc_witness: port {}, {n} witness{}", a.port, if n == 1 { "" } else { "es" }));
@@ -176,7 +176,7 @@ fn dialable(group: u32, name: String, listen: Ipv4Addr) -> Endpoint {
             "snc_witness: group {group}'s node {name} is not loopback: without --tls-dir every channel is loopback only"
         ));
     }
-    Endpoint { addr: SocketAddrV4::new(ip, port), name }
+    Endpoint { addr: SocketAddrV4::new(ip, port), name: format!("{host}:{port}") }
 }
 
 /// One acceptor, one place in the quorum (docs/PAXOS_BALLOTS.md 9): every entry names a distinct endpoint,

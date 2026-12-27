@@ -114,7 +114,7 @@ impl Holds {
 }
 
 /// The fields a node reports, from "role=R key=value ...". An answer that does not start with a role is no
-/// answer to the question.
+/// answer to the question, and a field given twice is none.
 struct Report(Vec<u8>);
 
 impl Report {
@@ -122,7 +122,9 @@ impl Report {
         if !self.0.starts_with(b"role=") {
             return None;
         }
-        self.0.split(|b| *b == b' ').find_map(|f| f.strip_prefix(key.as_bytes())?.strip_prefix(b"="))
+        let mut found =
+            self.0.split(u8::is_ascii_whitespace).filter_map(|f| f.strip_prefix(key.as_bytes())?.strip_prefix(b"="));
+        found.next().filter(|_| found.next().is_none())
     }
 
     fn term(&self) -> Option<u64> {
@@ -300,7 +302,8 @@ impl Witness {
     ///   -> SLOT VERSION SPACE|- TERM PRIMARY DEGRADED PLACE NODE0 NODE1
     pub fn slot(&self, mut l: Line) -> Result<Vec<u8>, String> {
         let (space, at) = l.word().zip(l.word()).ok_or("bad request")?;
-        let at = str::from_utf8(at).ok().filter(|at| host_port(at).is_some()).ok_or("bad request")?;
+        let (host, port) = str::from_utf8(at).ok().and_then(host_port).ok_or("bad request")?;
+        let at = format!("{host}:{port}");
         let pairs = &self.watching.pairs;
         let group = match l.word() {
             Some(g) => Line(g).number().and_then(|g| u32::try_from(g).ok()).ok_or("bad request")?,

@@ -435,7 +435,15 @@ fn readiness_is_decided_alike() {
         let after = pick(&[&after, &after, &after, &after, &after, &after, "", " after=z"]);
         let line = match pick(&["READY", "READY", "READY", "NOTREADY", "DEGRADE", "SYNCED", "SLOT", "SLOT"]).as_str() {
             "SLOT" => {
-                let node = pick(&["127.0.0.1:1", "127.0.0.1:2", "127.0.0.1:3", "127.0.0.1:4", "127.0.0.1:5", "x"]);
+                let node = pick(&[
+                    "127.0.0.1:1",
+                    "127.0.0.1:2",
+                    "127.0.0.1:3",
+                    "127.0.0.1:4",
+                    "127.0.0.1:5",
+                    "127.0.0.1:02",
+                    "x",
+                ]);
                 format!("SLOT {s} {node}{}", if at.len() > 2 || at == " z" { "" } else { &at })
             }
             verb => format!("{verb} {s} {t}{at}{after}"),
@@ -467,13 +475,21 @@ fn readiness_is_decided_alike() {
     }
 }
 
-/// The highest term is never proposed: a term must leave room for the one after it (AFR-R-60, ST-2). C++
-/// does not have this bound yet, so only the Rust witness runs here.
+/// The highest term is never proposed: a term must leave room for the one after it (AFR-R-60, ST-2). Nor is
+/// a standby whose answer says both that it is proven and that it is not. C++ differs in both (rust/README.md),
+/// so only the Rust witness runs here.
 #[test]
 #[ignore]
-fn a_promotion_stops_at_the_highest_term() {
+fn promotion_refuses_the_highest_term_and_a_contradiction() {
     let mut rng = Rng(seed());
-    for (term, promoted) in [(u64::MAX - 2, true), (u64::MAX - 1, false), (u64::MAX, false)] {
+    let cases = [
+        (u64::MAX - 2, "proven=1", true),
+        (u64::MAX - 1, "proven=1", false),
+        (u64::MAX, "proven=1", false),
+        (4, "proven=1 proven=0", false),
+        (4, "proven=0 proven=1", false),
+    ];
+    for (term, proven, promoted) in cases {
         let (silent, standby) = (TcpListener::bind("127.0.0.1:0").unwrap(), TcpListener::bind("127.0.0.1:0").unwrap());
         let [p, s] = [&silent, &standby].map(|l| l.local_addr().unwrap().to_string());
         let asked = Arc::new(AtomicU64::new(0));
@@ -481,7 +497,7 @@ fn a_promotion_stops_at_the_highest_term() {
         thread::spawn(move || {
             for mut c in standby.incoming().map(Result::unwrap) {
                 let _ = read_line(&mut c, TIMEOUT);
-                let _ = write_line(&mut c, format!("role=s uuid=aa term={term} proven=1").as_bytes());
+                let _ = write_line(&mut c, format!("role=s uuid=aa term={term} {proven}").as_bytes());
                 count.fetch_add(1, SeqCst);
             }
         });

@@ -28,7 +28,8 @@ jobs:
           rustup toolchain install stable --profile minimal && rustup default stable
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl test_cluster test_migrate
+          cmake --build build -j "$(nproc)" --target \
+            snc_server snc_witness snc_ctl snc_load net_bench test_cluster test_migrate
           cargo build --release --manifest-path rust/Cargo.toml --bin snc_rs_witness
           rust/tests/witness_build.sh build build-rs "0 1 2"
           rust/tests/witness_build.sh build build-one "1"

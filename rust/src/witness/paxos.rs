@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use super::net::ask;
 use super::trace::Caller;
-use super::{Line, random_u64};
+use super::{Line, complain, random_u64};
 
 const ROUND: Duration = Duration::from_millis(300);
 const DEADLINE: Duration = Duration::from_secs(3);
@@ -189,7 +189,10 @@ fn sync_dir(path: &Path) -> io::Result<()> {
 }
 
 fn cannot_save(path: &Path, e: &io::Error) -> ! {
-    eprintln!("paxos: cannot save state: {}: {e}; stopping before any reply that depends on it", path.display());
+    complain(format_args!(
+        "paxos: cannot save state: {}: {e}; stopping before any reply that depends on it",
+        path.display()
+    ));
     std::process::exit(3)
 }
 

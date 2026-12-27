@@ -1,11 +1,11 @@
 //! The control plane's line protocol: one request line, one reply line, then the connection closes.
 
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
 use super::trace;
-use crate::sys::interface_addresses;
+use crate::sys::{interface_addresses, set_backlog};
 
 const MAX_LINE: usize = 1 << 28;
 const WRITE_STALL: Duration = Duration::from_secs(5);
@@ -37,6 +37,13 @@ pub struct Endpoint {
 /// net.ipv4.ip_nonlocal_bind=1 any address binds.
 pub fn is_this_machine(ip: Ipv4Addr) -> bool {
     ip.is_loopback() || ip.is_unspecified() || interface_addresses().is_ok_and(|a| a.contains(&ip))
+}
+
+/// Listens as C++ does: idle connections beyond 16 wait in the kernel, not on this process's descriptors.
+pub fn listen(at: (Ipv4Addr, u16)) -> io::Result<TcpListener> {
+    let l = TcpListener::bind(at)?;
+    set_backlog(&l, 16)?;
+    Ok(l)
 }
 
 /// Reads one line, without its newline, within `timeout`.
