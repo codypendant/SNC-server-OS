@@ -24,7 +24,9 @@ cluster.
   seeded after it; an unseeded one, cleared or not, is refused. This
   needs a primary that changed its count under a build with this check
   (#721). If an older build changed it, upgrade the primary, then clear
-  and seed every standby: an older primary still accepts an unseeded one.
+  and seed every standby: an older primary still accepts an unseeded one,
+  and two copies that both changed it there still match, even if one was
+  behind.
 - **What travels is the WAL.** Records are full post-op object images
   (spec §12) with their LSNs, types and group flags, byte for byte as the
   primary wrote them. Nothing is re-executed on the standby, so it needs no
@@ -500,7 +502,11 @@ in sync: a step is finished only when `STATUS` says `achievable=ha`.
    - keep the primary's: clearing the standby is the operator's decision
      to discard its copy. Clear its directory and start it empty
      (`--standby`, `--space-uuid`), remove `DIR/ha-hold`, start the
-     primary, then the standby seeds (`--seed-from` if it is refused);
+     primary, then the standby seeds (`--seed-from` if it is refused).
+     After a shard-count change an empty standby is refused too and the
+     primary holds again, so there: stop the standby, remove
+     `DIR/ha-hold`, start the primary with `--resume-single-copy <term>`,
+     then clear the standby and start it with `--seed-from` (`t7d`);
    - keep the standby's: step 4, if its conditions hold.
 
    Removing `ha-hold` without changing a copy only repeats the conflict
