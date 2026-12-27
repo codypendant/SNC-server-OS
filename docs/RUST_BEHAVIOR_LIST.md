@@ -103,6 +103,10 @@ Candidate, read in the code and not confirmed: `--rejoin` renames the data direc
 placement files, before the server holds the directory lock. A process that still runs on that directory would not be
 protected from it.
 
+Candidate, read in the code and not run: a resent create placed near an object of the same shard, and any resend during
+a long backlog of follow-ups, is answered from its record before the check for authority (`Shard::create`,
+`Shard::execute` and `followups_refuse` in `src/core/shard.cpp`). `AFR_PRIMARY_LEASE_DESIGN.md` 5.1 puts that check first.
+
 ## C++ code that no test reaches
 
 Measured at `bc512a9`: the whole ctest suite with the TLS variants, 143 runs, on a clang source-coverage build. Clang was

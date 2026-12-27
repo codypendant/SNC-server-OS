@@ -23,7 +23,6 @@ CURATED = ["behavior", "contract", "test", "rust", "stage"]
 STAGES = {"0", "1", "2", "3", "4", "5", "none", "exempt"}
 RUST = {"yes", "partial", "no", "n/a"}
 PROGRAMS = {"tools/snc_server.cpp": "server", "tools/snc_witness.cpp": "witness", "tools/snc_ctl.cpp": "ctl"}
-COUNTED = {"refuse", "fatal", "print", "reply", "text", "exit", "signal"}  # kinds whose row says how often it occurs
 GUARANTEES = "docs/SNC_GUARANTEES.md"
 # Names that never leave the process: not on disk, on the wire, in a reply or in a limit a caller can meet.
 INTERNAL = set("""
@@ -198,7 +197,7 @@ def extract():
         add(f"guarantee.{m[1]}", " ".join(plain.split())[:200], GUARANTEES, text, m.start())
     out = {}
     for key, (said, cpp) in rows.items():
-        many = places[key] > 1 and key.split(".")[0] in COUNTED
+        many = places[key] > 1
         said = said if len(set(said)) > 1 else said[:1]  # a repeated value counts when the others differ
         out[key] = (" | ".join(said) + (f" ({places[key]} places)" if many else ""), cpp)
     return out
