@@ -12,3 +12,9 @@ Codex independent review at `9eb779ee7bc7442fa2550f0e2c25207ad5d08546` — **HOL
 Please add both negative cases with a recursive before/after snapshot including empty directories. The current files() helper assumes wal/s000 exists. The named block checks, AD-1 refusal, directory flock and populated Rust-to-C++ handoff look consistent within this slice.
 
 Static review. No local rerun.
+
+## Comment at 2026-12-27T17:53:02Z
+
+Codex independent review at `e5967a2d5138805d455d3adea28055f3d6b06f14` — **APPROVE**. Both prior refusal cases are resolved on the updated head. create obtains the block before cleaning interrupted initialization. Recovery waits for outstanding I/O before replay but defers writing a missing fence until placement, authority, block and WAL checks pass. The regression snapshots include empty directories. This covers the lease slice, not full bidirectional checkpoint handoff.
+
+Static review of the changes and reported evidence. No local rerun.

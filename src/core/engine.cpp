@@ -333,6 +333,7 @@ struct EngineState {
   std::unique_ptr<LinksGeneration> links_gen;
   repl::NodeHistory history;
   repl::NodeAuthority authority;
+  repl::NodeTerm node_term;
   std::atomic<u16> unproven{0};  // Shard::ReplicaConfig::unproven
   int dir_lock = -1;
   ~EngineState() {
@@ -382,6 +383,7 @@ std::atomic<bool> g_debug_park_start{false};
 std::atomic<bool> g_debug_start_parked{false};
 std::atomic<void (*)(const Engine&)> g_debug_op_hook{nullptr};
 std::atomic<bool> g_debug_park_promote{false};
+std::atomic<int> g_debug_hold_adoption{0}, g_debug_adoption_held{0};
 std::atomic<bool> g_debug_promote_parked{false};
 std::atomic<bool> g_debug_promote_at_control{false};
 }  // namespace
@@ -478,6 +480,14 @@ u32 Engine::debug_ops_parked() { return g_debug_ops_parked.load(); }
 void Engine::debug_park_start(bool on) { g_debug_park_start.store(on); }
 bool Engine::debug_start_parked() { return g_debug_start_parked.load(); }
 void Engine::debug_op_hook(void (*fn)(const Engine&)) { g_debug_op_hook.store(fn); }
+void Engine::debug_hold_adoption(int at) { g_debug_hold_adoption.store(at); }
+int Engine::debug_adoption_held() { return g_debug_adoption_held.load(); }
+static void debug_hold_adoption_at(int at) {
+  if (g_debug_hold_adoption.load() != at) return;
+  g_debug_adoption_held.store(at);
+  while (g_debug_hold_adoption.load() == at) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  g_debug_adoption_held.store(0);
+}
 void Engine::debug_park_promote(bool on) { g_debug_park_promote.store(on); }
 bool Engine::debug_promote_parked() { return g_debug_promote_parked.load(); }
 bool Engine::debug_promote_at_control() { return g_debug_promote_at_control.load(); }
@@ -532,7 +542,8 @@ void Engine::DataPlane::run_on_all(const std::function<void(u16)>& fn) const {
 // ---- Superblock view (S3.3) -----------------------------------------------------------
 void Engine::publish_sb_() {
   std::lock_guard<std::mutex> g(sb_view_mu_);
-  sb_view_ = SbView{sb_.term, sb_.lease_lo, sb_.lease_hi, sb_.lease_authority};
+  sb_view_ = SbView{sb_.lease_lo, sb_.lease_hi, sb_.lease_authority};
+  state_->node_term.now.store(sb_.term);
 }
 
 void Engine::commit_superblock_() {
@@ -540,10 +551,7 @@ void Engine::commit_superblock_() {
   publish_sb_();
 }
 
-u64 Engine::term() const {
-  std::lock_guard<std::mutex> g(sb_view_mu_);
-  return sb_view_.term;
-}
+u64 Engine::term() const { return state_->node_term.now.load(); }
 
 u64 Engine::lineage() const {
   std::lock_guard<std::mutex> g(sb_view_mu_);
@@ -814,6 +822,42 @@ void Engine::start_() {
     watcher_stop_ = false;
     watcher_ = std::thread([this] { watch_placement(); });
   }
+  if (standby_()) {
+    adopter_ = std::thread([this] {
+      for (u64 seen = 0;;) {
+        state_->node_term.wanted.wait(seen);
+        const u64 term = state_->node_term.wanted.load();
+        if (term > kMaxTerm) return;  // stop()
+        if (adopt_term(term)) seen = term;
+        else std::this_thread::sleep_for(std::chrono::milliseconds(5));  // still starting
+      }
+    });
+  }
+}
+
+// A standby takes on the term of the primary it follows (AFR-R-60, rule R4).
+// Not on a shard's thread: a checkpoint holds these locks while it waits for
+// every shard.
+bool Engine::adopt_term(u64 term) {
+  Op op(*this);
+  if (!op) return false;
+  debug_hold_adoption_at(1);
+  std::lock_guard<std::mutex> control(control_mu_);
+  if (!standby_() || term <= sb_.term) return true;
+  const u64 old = sb_.term;
+  {
+    std::lock_guard<std::mutex> g(seed_->mu);
+    sb_.term = term;
+    ++sb_.generation;
+    write_superblock(cfg_.data_dir, sb_);
+  }
+  // Every shard has left the older primary before any answers the new one.
+  run_on_all_([&](u16) { current_shard()->adopt_term(term); });
+  debug_hold_adoption_at(2);
+  publish_sb_();
+  std::fprintf(stderr, "snc: standby: adopted its primary's term %llu (was %llu)\n", (unsigned long long)term,
+               (unsigned long long)old);
+  return true;
 }
 
 // Follow-ups queued on any shard or still in a ring, and emitted so far.
@@ -886,6 +930,7 @@ void Engine::stop() {
   // Threads of the engine's own that enter operations are told to finish
   // (the placement watcher's next refresh is refused anyway).
   watcher_stop_ = true;
+  state_->node_term.want(~u64{0});
   if (seed_) seed_->stop = true;
   {
     std::unique_lock<std::mutex> lk(life_mu_);
@@ -899,6 +944,7 @@ void Engine::stop() {
   }
   OwnerScope own(*this);  // this thread's internal shard calls below
   if (watcher_.joinable()) watcher_.join();
+  if (adopter_.joinable()) adopter_.join();
   if (seed_ && seed_->thread.joinable()) {
     seed_->thread.join();
     ::close(seed_->listen_fd);
@@ -1558,6 +1604,7 @@ void Engine::recover() {
     run_on_all_([&](u16 s) {
       Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
       rc.unproven = &state_->unproven;
+      rc.receiver.node_term = &state_->node_term;
       if (s < repl_fds.v.size()) rc.receiver.listen_fd = std::exchange(repl_fds.v[s], -1);
       current_shard()->set_replication(rc);
     });
@@ -2451,6 +2498,7 @@ Engine::ReplStatus Engine::replication_status() const {
   ReplStatus st;
   st.shards = cfg_.runtime.n_shards;
   Op op(*this);
+  st.term = term();
   if (!op || !running_) return st;
   std::mutex mu;
   std::latch done(st.shards);
@@ -2473,6 +2521,7 @@ Engine::ReplStatus Engine::replication_status() const {
     });
   }
   done.wait();
+  if (term() != st.term) st.proven = 0;  // adopted meanwhile: no proof is of one term for certain
   return st;
 }
 
