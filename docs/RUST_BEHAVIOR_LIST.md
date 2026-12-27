@@ -1,7 +1,7 @@
 # C++ behaviors the Rust engine must match
 
-The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, made at main
-`07c3c2e2`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, brought
+up to date at main `f1cec63b`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
 its rows runs on both engines with the same result, or cody has exempted it by name.
 
 ## Reading a row
@@ -20,12 +20,12 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 
 Two kinds of row:
 
-- **Script rows** (2,330) come from the source: flags and what each program starts with, the engine's settings with their
+- **Script rows** (2,335) come from the source: flags and what each program starts with, the engine's settings with their
   defaults, each exit with its status and the text before it, the status codes and the waits in each function in order,
   wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
   refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
   every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
-- **Hand rows** (350, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (354, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
@@ -50,10 +50,13 @@ it can still change behavior. The main things it does **not** see:
   expression, unless it is a wait written with its unit such as `seconds(5)`
   (about 40 waits are plain milliseconds in a call), and a yes/no, 0 or 1 that a variable outside the settings starts with;
 - bytes that code writes one by one instead of copying a struct, such as the manifest and the checkpoint parts;
-- a new rule that has no text, value or anchor, and the code around an anchor line;
-- wording that only goes to the log, the trace or a `debug:` line, texts with fewer than three letters or digits (so
-  also the separators in the placement map and in replies), and the names in `INTERNAL` in the script, which never
-  leave the process. These are left out on purpose.
+- a new rule that has no text, value or anchor, and the code around an anchor line, such as an assignment that is
+  dropped;
+- a constant of a library, such as an OpenSSL error code;
+- wording that only goes to the log, the trace or a `debug:` line, and the names in `INTERNAL` in the script, which
+  never leave the process. These are left out on purpose;
+- texts with fewer than three letters or digits, such as the separators in the placement map and in replies. The
+  one-letter roles are held by hand rows where the server writes them, not where the witness reads them.
 
 For all of these the list depends on step 3, the author and the reviewer.
 
@@ -61,15 +64,15 @@ For all of these the list depends on step 3, the author and the reviewer.
 
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
-| 0 | 134 | 40 | 62 | 32 |
-| 1 | 296 | 66 | 49 | 181 |
+| 0 | 134 | 38 | 64 | 32 |
+| 1 | 298 | 66 | 49 | 183 |
 | 2 | 135 | 0 | 6 | 129 |
 | 3 | 449 | 0 | 2 | 447 |
-| 4 | 760 | 0 | 2 | 758 |
+| 4 | 767 | 0 | 2 | 765 |
 | 5 | 454 | 0 | 1 | 453 |
 | No slice in the plan | 436 | 0 | 0 | 436 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,680** | **106** | **122** | **2,452** |
+| **Total** | **2,689** | **104** | **124** | **2,461** |
 
 The stage of each row was assigned by rule and by eye.
 
@@ -150,4 +153,4 @@ Limits of the measurement:
 - `test_request_order` hung at its last case (the defect above), so that case is not counted.
 - The jobs outside ctest are not counted: the power-loss jobs, the benchmarks and the R640 runs.
 - Reached is not checked: a line can run without any test looking at its result.
-- `never_triggered.tsv` is a snapshot. CI does not keep it current.
+- `never_triggered.tsv` is a snapshot of ids and places. CI does not keep it current.

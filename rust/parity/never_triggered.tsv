@@ -1,155 +1,155 @@
-stage	id	cpp
-0	fatal.storage.cannot-create-superblock-file-f68c	src/core/storage.cpp:724
-0	fatal.storage.cannot-map-the-extents-of-c83f	src/core/storage.cpp:606
-0	fatal.storage.cannot-stat-3d5a	src/core/storage.cpp:232
-0	fatal.storage.cannot-write-24a9	src/core/storage.cpp:282
-0	fatal.storage.mkdir-failed-c717	src/core/storage.cpp:181
-0	fatal.storage.read-failed-c778	src/core/storage.cpp:77
-0	fatal.storage.size-wal-segment-failed-5aa2	src/core/storage.cpp:1167
-0	fatal.storage.wal-gap-before-segment-spec-c4-020d	src/core/storage.cpp:1019
-0	fatal.storage.wal-missing-records-before-8ced	src/core/storage.cpp:1026
-0	fatal.storage.wal-write-failed-spec-c7-fail-66bd	src/core/storage.cpp:1504
-0	refuse.snc_server.sb-placement-takes-unchecked-17b3	tools/snc_server.cpp:757
-1	refuse.engine.must-be-a-number-0-9712	src/core/engine.cpp:591
-1	refuse.shard.snc-batched-response-for-unknown-request-4067	src/core/shard.cpp:1864
-1	refuse.shard.snc-objectid-minted-twice-dcef	src/core/shard.cpp:759
-1	refuse.shard.snc-out-of-memory-for-a-dab2	src/core/shard.cpp:3882
-1	refuse.shard.snc-recovery-out-of-memory-on-6555	src/core/shard.cpp:2018
-1	refuse.shard.snc-response-for-unknown-request-on-c286	src/core/shard.cpp:1965
-1	refuse.shard.snc-shard-got-unexpected-message-kind-85c3	src/core/shard.cpp:1657
-1	refuse.snc_server.admission-takes-s1-or-legacy-55a6	tools/snc_server.cpp:648
-1	refuse.snc_server.pages-takes-4k-thp-or-hugetlb-083d	tools/snc_server.cpp:848
-1	refuse.snc_server.snc-server-not-started-7b38	tools/snc_server.cpp:1226
-1	refuse.snc_server.takes-a-number-of-milliseconds-e343	tools/snc_server.cpp:683
-1	refuse.snc_server.takes-a-positive-number-8d08	tools/snc_server.cpp:637
-1	refuse.snc_server.unknown-flag-526d	tools/snc_server.cpp:853
-1	reply.snc_server.no-not-running-073e	tools/snc_server.cpp:1969
-2	fatal.storage.adopt-wal-spare-failed-1100	src/core/storage.cpp:1494
-2	fatal.storage.bad-checkpoint-part-header-22b6	src/core/storage.cpp:1100
-2	fatal.storage.cannot-open-wal-spare-dfa1	src/core/storage.cpp:1443
-2	fatal.storage.rename-wal-spare-failed-22b2	src/core/storage.cpp:1328
-2	fatal.storage.size-wal-spare-failed-355e	src/core/storage.cpp:1428
-2	refuse.engine.type-catalog-mismatch-for-type-refusing-7a91	src/core/engine.cpp:1251
-2	refuse.shard.snc-checkpoint-write-completed-twice-chunk-239a	src/core/shard.cpp:2691
-2	refuse.shard.snc-recovery-invalid-object-image-for-c3ce	src/core/shard.cpp:2009
-2	refuse.snc_server.ckpt-io-takes-legacy-or-dsync-9f49	tools/snc_server.cpp:717
-2	refuse.snc_server.ckpt-pacing-takes-on-or-off-09dc	tools/snc_server.cpp:671
-2	refuse.snc_server.ckpt-sync-tokens-takes-0-unlimited-813a	tools/snc_server.cpp:740
-2	refuse.snc_server.ckpt-target-ms-must-not-exceed-92ed	tools/snc_server.cpp:1620
-2	refuse.snc_server.ckpt-window-takes-1-to-64-ef85	tools/snc_server.cpp:728
-3	refuse.engine.follow-up-intake-followup-wal-cap-23ed	src/core/engine.cpp:623
-3	refuse.shard.snc-index-part-for-unknown-request-5c27	src/core/shard.cpp:1552
-3	refuse.shard.snc-index-response-for-unknown-request-ee4e	src/core/shard.cpp:1633
-3	refuse.shard.snc-shard-followup-wal-cap-bytes-d9c3	src/core/shard.cpp:269
-4	contract.control.sync.malformed-stops	tools/control.h:123
-4	contract.engine.start.seed-only-empty	src/core/engine.cpp:1100
-4	contract.seed.serve.no-checkpoint	src/core/seed.cpp:158
-4	contract.seed.serve.space	src/core/seed.cpp:152
-4	fatal.engine.cannot-write-24a9	src/core/engine.cpp:209
-4	fatal.paxos.create-it-appeared-after-this-witness-b61c	tools/paxos.h:548
-4	print.snc_server.witness-does-not-know-an-older-aaeb	tools/snc_server.cpp:2264
-4	print.snc_server.witness-ready-after-v-refused-not-28f1	tools/snc_server.cpp:2481
-4	refuse.engine.adopt-role-primary-contradicts-standby-0ae4	src/core/engine.cpp:1049
-4	refuse.engine.seed-from-has-data-but-no-7868	src/core/engine.cpp:1100
-4	refuse.engine.start-barrier-the-control-plane-stopped-50c2	src/core/engine.cpp:1649
-4	refuse.replication.snc-standby-cannot-listen-on-8891	src/core/replication.cpp:785
-4	refuse.seed.seed-cannot-resolve-00e3	src/core/seed.cpp:219
-4	refuse.seed.seed-is-not-loopback-and-without-4e91	src/core/seed.cpp:223
-4	refuse.seed.seed-the-primary-minted-ids-from-ad7e	src/core/seed.cpp:274
-4	refuse.seed.seed-tls-to-9d5f	src/core/seed.cpp:243
-4	refuse.seed.seed-transfer-failed-9950	src/core/seed.cpp:284
-4	refuse.snc_server.adopt-role-primary-a-member-of-9e42	tools/snc_server.cpp:1517
-4	refuse.snc_server.adopt-role-primary-group-member-gave-70b4	tools/snc_server.cpp:1549
-4	refuse.snc_server.adopt-role-primary-group-member-was-f568	tools/snc_server.cpp:1571
-4	refuse.snc_server.adopt-role-primary-this-data-directory-aa69	tools/snc_server.cpp:1507
-4	refuse.snc_server.adopt-role-takes-primary-or-standby-da2e	tools/snc_server.cpp:751
-4	refuse.snc_server.replica-of-takes-name-host-port-3cdb	tools/snc_server.cpp:544
-4	refuse.snc_server.restart-not-ready-not-recorded-not-d7f1	tools/snc_server.cpp:1483
-4	refuse.snc_server.restart-not-starting-ec07	tools/snc_server.cpp:1372
-4	refuse.snc_server.resume-single-copy-needs-a-primary-f0c7	tools/snc_server.cpp:1424
-4	refuse.snc_server.snc-server-rejoin-2cae	tools/snc_server.cpp:889
-4	refuse.snc_server.snc-server-standby-host-is-not-7c97	tools/snc_server.cpp:1092
-4	refuse.snc_server.witness-notready-answered-with-v-not-3552	tools/snc_server.cpp:2291
-4	refuse.snc_witness.bad-flag-c464	tools/snc_witness.cpp:760
-4	refuse.snc_witness.debug-clock-offset-ms-needs-debug-b0a8	tools/snc_witness.cpp:777
-4	refuse.snc_witness.group-takes-g-name-primary-host-7f67	tools/snc_witness.cpp:736
-4	refuse.snc_witness.missing-value-for-22c7	tools/snc_witness.cpp:711
-4	refuse.snc_witness.peer-cannot-resolve-its-host-3bdd	tools/snc_witness.cpp:880
-4	refuse.snc_witness.snc-witness-cannot-listen-on-0b2b	tools/snc_witness.cpp:977
-4	refuse.snc_witness.snc-witness-host-is-not-an-84b9	tools/snc_witness.cpp:772
-4	refuse.snc_witness.snc-witness-in-tls-mode-every-fc21	tools/snc_witness.cpp:849
-4	refuse.snc_witness.snc-witness-peer-is-not-loopback-cab3	tools/snc_witness.cpp:936
-4	refuse.snc_witness.snc-witness-peers-names-this-witness-e48f	tools/snc_witness.cpp:922
-4	refuse.snc_witness.snc-witness-state-file-1188	tools/snc_witness.cpp:953
-4	refuse.snc_witness.snc-witness-state-file-is-not-cd3d	tools/snc_witness.cpp:957
-4	refuse.snc_witness.snc-witness-tls-38d1	tools/snc_witness.cpp:787
-4	refuse.snc_witness.snc-witness-tls-dir-and-cluster-3a97	tools/snc_witness.cpp:782
-4	refuse.snc_witness.takes-name-host-admin-af4a	tools/snc_witness.cpp:720
-4	refuse.snc_witness.usage-snc-witness-port-p-primary-dbe2	tools/snc_witness.cpp:765
-4	reply.ha.does-not-resolve-to-an-ipv4-924d	tools/ha.h:380
-4	reply.paxos.no-bad-request-e817	tools/paxos.h:137
-4	reply.paxos.no-behind-765a	tools/paxos.h:177
-4	reply.snc_server.rejoin-dials-this-node-4782	tools/snc_server.cpp:1150
-4	reply.snc_server.term-is-not-this-node-s-24c1	tools/snc_server.cpp:2346
-4	reply.snc_server.unproven-no-primary-of-this-term-0b6e	tools/snc_server.cpp:2349
-4	reply.snc_witness.behind-v-08be	tools/snc_witness.cpp:548
-4	reply.snc_witness.no-group-is-not-watched-here-42f6	tools/snc_witness.cpp:513
-5	refuse.cluster.cluster-bad-entry-9f06	src/core/cluster.cpp:94
-5	refuse.cluster.cluster-bad-number-in-880f	src/core/cluster.cpp:91
-5	refuse.control.control-the-control-plane-serves-another-21a9	tools/control.h:328
-5	refuse.engine.cluster-group-id-or-member-out-48f5	src/core/engine.cpp:678
-5	refuse.engine.follow-up-intake-exchange-budget-must-87ed	src/core/engine.cpp:617
-5	refuse.links_generation.snc-links-generation-is-exhausted-4efe	src/core/links_generation.cpp:147
-5	refuse.shard.snc-shard-a-counted-reply-returned-db9f	src/core/shard.cpp:2145
-5	refuse.shard.snc-shard-exchange-budget-must-be-46ae	src/core/shard.cpp:274
-5	refuse.shard.snc-shard-exchanges-ended-exceed-started-02d1	src/core/shard.cpp:3297
-5	refuse.shard.snc-shard-follow-up-exchange-of-bf2b	src/core/shard.cpp:3708
-5	refuse.shard.snc-shard-slot-not-re-sealed-363f	src/core/shard.cpp:4238
-5	refuse.snc_server.control-3fbf	tools/snc_server.cpp:963
-5	refuse.snc_server.control-needs-node-id-and-data-9244	tools/snc_server.cpp:952
-5	refuse.snc_server.control-the-placement-map-s-admin-260b	tools/snc_server.cpp:967
-5	refuse.snc_server.leases-with-control-mint-leases-come-95dc	tools/snc_server.cpp:999
-5	refuse.snc_server.links-generation-min-takes-a-number-3a0b	tools/snc_server.cpp:592
-5	refuse.snc_server.move-units-takes-on-or-off-3d2f	tools/snc_server.cpp:627
-5	reply.control.a-malformed-map-from-fbd6	tools/control.h:92
-5	reply.control.cannot-write-24a9	tools/control.h:274
-5	reply.control.no-placement-or-a-malformed-one-06bf	tools/control.h:123
-5	reply.control.the-control-plane-serves-another-cluster-43d8	tools/control.h:261
-5	reply.control.the-stored-map-is-newer-than-7ef4	tools/control.h:265
-5	reply.control.the-stored-placement-map-is-malformed-326c	tools/control.h:238
-5	reply.migrate.no-its-move-is-in-progress-6789	tools/migrate.h:339
-none	contract.client.shard-count-fixed	src/net/client.cpp:172
-none	contract.migrate.driver.version-conflict	tools/migrate.h:985
-none	fatal.registry.bad-type-sizes-d184	src/core/registry.cpp:25
-none	print.snc_server.report-t-live-lost-lag-shipped-ae18	tools/snc_server.cpp:2532
-none	print.snc_server.report-t-standby-live-records-78d7	tools/snc_server.cpp:2529
-none	refuse.engine.snc-engine-operations-nested-deeper-than-5520	src/core/engine.cpp:371
-none	refuse.engine.snc-shard-work-submitted-outside-an-2f34	src/core/engine.cpp:455
-none	refuse.pages.snc-cannot-map-bytes-c3c2	src/core/pages.cpp:58
-none	refuse.pages.snc-cannot-reserve-bytes-of-address-10b1	src/core/pages.cpp:36
-none	refuse.runtime.snc-n-shards-must-be-1-cbeb	src/native/runtime.cpp:559
-none	refuse.runtime.snc-ring-slots-must-be-a-058c	src/native/runtime.cpp:563
-none	refuse.snc_ctl.none-71f8	tools/snc_ctl.cpp:368
-none	refuse.snc_ctl.snc-ctl-backfill-writes-placement-v2-ca4c	tools/snc_ctl.cpp:385
-none	refuse.snc_ctl.snc-ctl-cannot-read-the-chosen-8966	tools/snc_ctl.cpp:190
-none	refuse.snc_ctl.snc-ctl-control-d5cc	tools/snc_ctl.cpp:359
-none	refuse.snc_ctl.snc-ctl-tls-9de1	tools/snc_ctl.cpp:354
-none	refuse.snc_server.debug-barrier-is-for-tests-it-e48a	tools/snc_server.cpp:858
-none	refuse.snc_server.debug-barrier-takes-hold-ms-or-9526	tools/snc_server.cpp:772
-none	reply.migrate.commit-gate-no-info-from-source-7f25	tools/migrate.h:799
-none	reply.migrate.commit-gate-no-source-primary-answers-f1e5	tools/migrate.h:810
-none	reply.migrate.commit-gate-source-node-serves-the-9aef	tools/migrate.h:803
-none	reply.migrate.destination-have-no-answer-f42e	tools/migrate.h:836
-none	reply.migrate.final-stage-e-version-conflict-retrying-0d87	tools/migrate.h:986
-none	reply.migrate.move-epoch-is-not-placement-epoch-5b2c	tools/migrate.h:1003
-none	reply.migrate.no-group-sent-a-malformed-state-86ab	tools/migrate.h:646
-none	reply.migrate.placement-changed-61b8	tools/migrate.h:711
-none	reply.migrate.source-export-no-answer-27f6	tools/migrate.h:857
-none	reply.migrate.stuck-d731	tools/migrate.h:600
-none	reply.migrate.the-source-s-primary-holds-no-f0e8	tools/migrate.h:970
-none	reply.migrate.the-source-s-sealed-image-is-85a4	tools/migrate.h:989
-none	reply.snc_ctl.does-not-read-back-as-written-fd5b	tools/snc_ctl.cpp:296
-none	reply.snc_server.no-debug-accept-hold-ms-f446	tools/snc_server.cpp:1989
-none	reply.snc_server.no-debug-ckpt-hold-commit-sync-dac9	tools/snc_server.cpp:2049
-none	reply.snc_server.no-debug-move-stop-admit-check-1d8e	tools/snc_server.cpp:2072
-none	reply.snc_server.no-debug-stall-shard-ms-935e	tools/snc_server.cpp:1963
+id	cpp
+fatal.storage.cannot-create-superblock-file-f68c	src/core/storage.cpp:724
+fatal.storage.cannot-map-the-extents-of-c83f	src/core/storage.cpp:606
+fatal.storage.cannot-stat-3d5a	src/core/storage.cpp:232
+fatal.storage.cannot-write-24a9	src/core/storage.cpp:282
+fatal.storage.mkdir-failed-c717	src/core/storage.cpp:181
+fatal.storage.read-failed-c778	src/core/storage.cpp:77
+fatal.storage.size-wal-segment-failed-5aa2	src/core/storage.cpp:1167
+fatal.storage.wal-gap-before-segment-spec-c4-020d	src/core/storage.cpp:1019
+fatal.storage.wal-missing-records-before-8ced	src/core/storage.cpp:1026
+fatal.storage.wal-write-failed-spec-c7-fail-66bd	src/core/storage.cpp:1504
+refuse.snc_server.sb-placement-takes-unchecked-17b3	tools/snc_server.cpp:757
+refuse.engine.must-be-a-number-0-9712	src/core/engine.cpp:591
+refuse.shard.snc-batched-response-for-unknown-request-4067	src/core/shard.cpp:1864
+refuse.shard.snc-objectid-minted-twice-dcef	src/core/shard.cpp:759
+refuse.shard.snc-out-of-memory-for-a-dab2	src/core/shard.cpp:3882
+refuse.shard.snc-recovery-out-of-memory-on-6555	src/core/shard.cpp:2018
+refuse.shard.snc-response-for-unknown-request-on-c286	src/core/shard.cpp:1965
+refuse.shard.snc-shard-got-unexpected-message-kind-85c3	src/core/shard.cpp:1657
+refuse.snc_server.admission-takes-s1-or-legacy-55a6	tools/snc_server.cpp:648
+refuse.snc_server.pages-takes-4k-thp-or-hugetlb-083d	tools/snc_server.cpp:848
+refuse.snc_server.snc-server-not-started-7b38	tools/snc_server.cpp:1226
+refuse.snc_server.takes-a-number-of-milliseconds-e343	tools/snc_server.cpp:683
+refuse.snc_server.takes-a-positive-number-8d08	tools/snc_server.cpp:637
+refuse.snc_server.unknown-flag-526d	tools/snc_server.cpp:853
+reply.snc_server.no-not-running-073e	tools/snc_server.cpp:1969
+fatal.storage.adopt-wal-spare-failed-1100	src/core/storage.cpp:1494
+fatal.storage.bad-checkpoint-part-header-22b6	src/core/storage.cpp:1100
+fatal.storage.cannot-open-wal-spare-dfa1	src/core/storage.cpp:1443
+fatal.storage.rename-wal-spare-failed-22b2	src/core/storage.cpp:1328
+fatal.storage.size-wal-spare-failed-355e	src/core/storage.cpp:1428
+refuse.engine.type-catalog-mismatch-for-type-refusing-7a91	src/core/engine.cpp:1251
+refuse.shard.snc-checkpoint-write-completed-twice-chunk-239a	src/core/shard.cpp:2691
+refuse.shard.snc-recovery-invalid-object-image-for-c3ce	src/core/shard.cpp:2009
+refuse.snc_server.ckpt-io-takes-legacy-or-dsync-9f49	tools/snc_server.cpp:717
+refuse.snc_server.ckpt-pacing-takes-on-or-off-09dc	tools/snc_server.cpp:671
+refuse.snc_server.ckpt-sync-tokens-takes-0-unlimited-813a	tools/snc_server.cpp:740
+refuse.snc_server.ckpt-target-ms-must-not-exceed-92ed	tools/snc_server.cpp:1620
+refuse.snc_server.ckpt-window-takes-1-to-64-ef85	tools/snc_server.cpp:728
+refuse.engine.follow-up-intake-followup-wal-cap-23ed	src/core/engine.cpp:623
+refuse.shard.snc-index-part-for-unknown-request-5c27	src/core/shard.cpp:1552
+refuse.shard.snc-index-response-for-unknown-request-ee4e	src/core/shard.cpp:1633
+refuse.shard.snc-shard-followup-wal-cap-bytes-d9c3	src/core/shard.cpp:269
+contract.control.sync.malformed-stops	tools/control.h:123
+contract.engine.start.seed-only-empty	src/core/engine.cpp:1100
+contract.seed.serve.no-checkpoint	src/core/seed.cpp:158
+contract.seed.serve.space	src/core/seed.cpp:152
+fatal.engine.cannot-write-24a9	src/core/engine.cpp:209
+fatal.paxos.create-it-appeared-after-this-witness-b61c	tools/paxos.h:548
+print.snc_server.witness-does-not-know-an-older-aaeb	tools/snc_server.cpp:2264
+print.snc_server.witness-ready-after-v-refused-not-28f1	tools/snc_server.cpp:2481
+refuse.engine.adopt-role-primary-contradicts-standby-0ae4	src/core/engine.cpp:1049
+refuse.engine.seed-from-has-data-but-no-7868	src/core/engine.cpp:1100
+refuse.engine.start-barrier-the-control-plane-stopped-50c2	src/core/engine.cpp:1649
+refuse.replication.snc-standby-cannot-listen-on-8891	src/core/replication.cpp:785
+refuse.seed.seed-cannot-resolve-00e3	src/core/seed.cpp:219
+refuse.seed.seed-is-not-loopback-and-without-4e91	src/core/seed.cpp:223
+refuse.seed.seed-the-primary-minted-ids-from-ad7e	src/core/seed.cpp:274
+refuse.seed.seed-tls-to-9d5f	src/core/seed.cpp:243
+refuse.seed.seed-transfer-failed-9950	src/core/seed.cpp:284
+refuse.snc_server.adopt-role-primary-a-member-of-9e42	tools/snc_server.cpp:1517
+refuse.snc_server.adopt-role-primary-group-member-gave-70b4	tools/snc_server.cpp:1549
+refuse.snc_server.adopt-role-primary-group-member-was-f568	tools/snc_server.cpp:1571
+refuse.snc_server.adopt-role-primary-this-data-directory-aa69	tools/snc_server.cpp:1507
+refuse.snc_server.adopt-role-takes-primary-or-standby-da2e	tools/snc_server.cpp:751
+refuse.snc_server.replica-of-takes-name-host-port-3cdb	tools/snc_server.cpp:544
+refuse.snc_server.restart-not-ready-not-recorded-not-d7f1	tools/snc_server.cpp:1483
+refuse.snc_server.restart-not-starting-ec07	tools/snc_server.cpp:1372
+refuse.snc_server.resume-single-copy-needs-a-primary-f0c7	tools/snc_server.cpp:1424
+refuse.snc_server.snc-server-rejoin-2cae	tools/snc_server.cpp:889
+refuse.snc_server.snc-server-standby-host-is-not-7c97	tools/snc_server.cpp:1092
+refuse.snc_server.witness-notready-answered-with-v-not-3552	tools/snc_server.cpp:2291
+refuse.snc_witness.bad-flag-c464	tools/snc_witness.cpp:760
+refuse.snc_witness.debug-clock-offset-ms-needs-debug-b0a8	tools/snc_witness.cpp:777
+refuse.snc_witness.group-takes-g-name-primary-host-7f67	tools/snc_witness.cpp:736
+refuse.snc_witness.missing-value-for-22c7	tools/snc_witness.cpp:711
+refuse.snc_witness.peer-cannot-resolve-its-host-3bdd	tools/snc_witness.cpp:880
+refuse.snc_witness.snc-witness-cannot-listen-on-0b2b	tools/snc_witness.cpp:977
+refuse.snc_witness.snc-witness-host-is-not-an-84b9	tools/snc_witness.cpp:772
+refuse.snc_witness.snc-witness-in-tls-mode-every-fc21	tools/snc_witness.cpp:849
+refuse.snc_witness.snc-witness-peer-is-not-loopback-cab3	tools/snc_witness.cpp:936
+refuse.snc_witness.snc-witness-peers-names-this-witness-e48f	tools/snc_witness.cpp:922
+refuse.snc_witness.snc-witness-state-file-1188	tools/snc_witness.cpp:953
+refuse.snc_witness.snc-witness-state-file-is-not-cd3d	tools/snc_witness.cpp:957
+refuse.snc_witness.snc-witness-tls-38d1	tools/snc_witness.cpp:787
+refuse.snc_witness.snc-witness-tls-dir-and-cluster-3a97	tools/snc_witness.cpp:782
+refuse.snc_witness.takes-name-host-admin-af4a	tools/snc_witness.cpp:720
+refuse.snc_witness.usage-snc-witness-port-p-primary-dbe2	tools/snc_witness.cpp:765
+reply.ha.does-not-resolve-to-an-ipv4-924d	tools/ha.h:380
+reply.paxos.no-bad-request-e817	tools/paxos.h:137
+reply.paxos.no-behind-765a	tools/paxos.h:177
+reply.snc_server.rejoin-dials-this-node-4782	tools/snc_server.cpp:1150
+reply.snc_server.term-is-not-this-node-s-24c1	tools/snc_server.cpp:2346
+reply.snc_server.unproven-no-primary-of-this-term-0b6e	tools/snc_server.cpp:2349
+reply.snc_witness.behind-v-08be	tools/snc_witness.cpp:548
+reply.snc_witness.no-group-is-not-watched-here-42f6	tools/snc_witness.cpp:513
+refuse.cluster.cluster-bad-entry-9f06	src/core/cluster.cpp:94
+refuse.cluster.cluster-bad-number-in-880f	src/core/cluster.cpp:91
+refuse.control.control-the-control-plane-serves-another-21a9	tools/control.h:328
+refuse.engine.cluster-group-id-or-member-out-48f5	src/core/engine.cpp:678
+refuse.engine.follow-up-intake-exchange-budget-must-87ed	src/core/engine.cpp:617
+refuse.links_generation.snc-links-generation-is-exhausted-4efe	src/core/links_generation.cpp:147
+refuse.shard.snc-shard-a-counted-reply-returned-db9f	src/core/shard.cpp:2145
+refuse.shard.snc-shard-exchange-budget-must-be-46ae	src/core/shard.cpp:274
+refuse.shard.snc-shard-exchanges-ended-exceed-started-02d1	src/core/shard.cpp:3297
+refuse.shard.snc-shard-follow-up-exchange-of-bf2b	src/core/shard.cpp:3708
+refuse.shard.snc-shard-slot-not-re-sealed-363f	src/core/shard.cpp:4238
+refuse.snc_server.control-3fbf	tools/snc_server.cpp:963
+refuse.snc_server.control-needs-node-id-and-data-9244	tools/snc_server.cpp:952
+refuse.snc_server.control-the-placement-map-s-admin-260b	tools/snc_server.cpp:967
+refuse.snc_server.leases-with-control-mint-leases-come-95dc	tools/snc_server.cpp:999
+refuse.snc_server.links-generation-min-takes-a-number-3a0b	tools/snc_server.cpp:592
+refuse.snc_server.move-units-takes-on-or-off-3d2f	tools/snc_server.cpp:627
+reply.control.a-malformed-map-from-fbd6	tools/control.h:92
+reply.control.cannot-write-24a9	tools/control.h:274
+reply.control.no-placement-or-a-malformed-one-06bf	tools/control.h:123
+reply.control.the-control-plane-serves-another-cluster-43d8	tools/control.h:261
+reply.control.the-stored-map-is-newer-than-7ef4	tools/control.h:265
+reply.control.the-stored-placement-map-is-malformed-326c	tools/control.h:238
+reply.migrate.no-its-move-is-in-progress-6789	tools/migrate.h:339
+contract.client.shard-count-fixed	src/net/client.cpp:172
+contract.migrate.driver.version-conflict	tools/migrate.h:985
+fatal.registry.bad-type-sizes-d184	src/core/registry.cpp:25
+print.snc_server.report-t-live-lost-lag-shipped-ae18	tools/snc_server.cpp:2532
+print.snc_server.report-t-standby-live-records-78d7	tools/snc_server.cpp:2529
+refuse.engine.snc-engine-operations-nested-deeper-than-5520	src/core/engine.cpp:371
+refuse.engine.snc-shard-work-submitted-outside-an-2f34	src/core/engine.cpp:455
+refuse.pages.snc-cannot-map-bytes-c3c2	src/core/pages.cpp:58
+refuse.pages.snc-cannot-reserve-bytes-of-address-10b1	src/core/pages.cpp:36
+refuse.runtime.snc-n-shards-must-be-1-cbeb	src/native/runtime.cpp:559
+refuse.runtime.snc-ring-slots-must-be-a-058c	src/native/runtime.cpp:563
+refuse.snc_ctl.none-71f8	tools/snc_ctl.cpp:368
+refuse.snc_ctl.snc-ctl-backfill-writes-placement-v2-ca4c	tools/snc_ctl.cpp:385
+refuse.snc_ctl.snc-ctl-cannot-read-the-chosen-8966	tools/snc_ctl.cpp:190
+refuse.snc_ctl.snc-ctl-control-d5cc	tools/snc_ctl.cpp:359
+refuse.snc_ctl.snc-ctl-tls-9de1	tools/snc_ctl.cpp:354
+refuse.snc_server.debug-barrier-is-for-tests-it-e48a	tools/snc_server.cpp:858
+refuse.snc_server.debug-barrier-takes-hold-ms-or-9526	tools/snc_server.cpp:772
+reply.migrate.commit-gate-no-info-from-source-7f25	tools/migrate.h:799
+reply.migrate.commit-gate-no-source-primary-answers-f1e5	tools/migrate.h:810
+reply.migrate.commit-gate-source-node-serves-the-9aef	tools/migrate.h:803
+reply.migrate.destination-have-no-answer-f42e	tools/migrate.h:836
+reply.migrate.final-stage-e-version-conflict-retrying-0d87	tools/migrate.h:986
+reply.migrate.move-epoch-is-not-placement-epoch-5b2c	tools/migrate.h:1003
+reply.migrate.no-group-sent-a-malformed-state-86ab	tools/migrate.h:646
+reply.migrate.placement-changed-61b8	tools/migrate.h:711
+reply.migrate.source-export-no-answer-27f6	tools/migrate.h:857
+reply.migrate.stuck-d731	tools/migrate.h:600
+reply.migrate.the-source-s-primary-holds-no-f0e8	tools/migrate.h:970
+reply.migrate.the-source-s-sealed-image-is-85a4	tools/migrate.h:989
+reply.snc_ctl.does-not-read-back-as-written-fd5b	tools/snc_ctl.cpp:296
+reply.snc_server.no-debug-accept-hold-ms-f446	tools/snc_server.cpp:1989
+reply.snc_server.no-debug-ckpt-hold-commit-sync-dac9	tools/snc_server.cpp:2049
+reply.snc_server.no-debug-move-stop-admit-check-1d8e	tools/snc_server.cpp:2072
+reply.snc_server.no-debug-stall-shard-ms-935e	tools/snc_server.cpp:1963
