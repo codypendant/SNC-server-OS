@@ -819,6 +819,11 @@ void Receiver::fence(u64 new_term) {
   fencing_ = true;
 }
 
+void Receiver::adopt(u64 term) {
+  drop();
+  cfg_.term = term;
+}
+
 bool Receiver::same_history(const u8* id) {
   if (cfg_.history == nullptr) return true;
   NodeHistory& h = *cfg_.history;
@@ -846,6 +851,9 @@ bool Receiver::same_authority(u64 id) {
   return true;
 }
 
+// admit()'s answer while the primary's newer term is not this node's yet.
+constexpr u32 kAdopting = ~u32{0};
+
 u32 Receiver::admit(const Hello& h) {
   u32 status = 0;
   if (std::memcmp(h.magic, kMagic, 8) != 0 || std::memcmp(h.space_uuid, cfg_.uuid.data(), 16) != 0 ||
@@ -862,6 +870,9 @@ u32 Receiver::admit(const Hello& h) {
     status = kRefusedAuthority;
   } else if (!same_history(h.history)) {
     status = kRefusedHistory;
+  } else if (h.term > cfg_.node_term->now.load()) {
+    cfg_.node_term->want(h.term);
+    return kAdopting;
   } else {
     std::lock_guard<std::mutex> g(cfg_.authority->mu);
     if (!cfg_.authority->established) {
@@ -895,8 +906,9 @@ bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
       p.job.reset();
       watch(cfg_.epoll_fd, p.fd);
     }
-    ssize_t r = tls::recv(p.fd, p.hello + p.len, sizeof(Hello) - p.len);
-    if (r > 0) {
+    const bool whole = p.len == sizeof(Hello);  // waiting for its term to be adopted
+    ssize_t r = whole ? 1 : tls::recv(p.fd, p.hello + p.len, sizeof(Hello) - p.len);
+    if (r > 0 && !whole) {
       p.len += static_cast<std::size_t>(r);
       did = true;
     }
@@ -913,6 +925,10 @@ bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
         Hello h;
         std::memcpy(&h, p.hello, sizeof(h));
         status = admit(h);
+        if (status == kAdopting && now_ns < p.deadline_ns) {
+          ++i;
+          continue;
+        }
       } else {
         ++stats_.refused;
         std::fprintf(stderr, "snc: standby shard %u: refused another replication version: a mixed pair does not run\n",
@@ -928,6 +944,11 @@ bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
         ++stats_.connects;
         pending_.erase(pending_.begin() + static_cast<long>(i));
         did = true;
+        continue;
+      }
+      if (status == kAdopting) {  // the primary dials again
+        close_pending(p);
+        pending_.erase(pending_.begin() + static_cast<long>(i));
         continue;
       }
       HelloAck a{};
