@@ -153,7 +153,12 @@ each decision (written and synced) before anyone acts on it:
   it** (TC-2, [AFR_TWO_COPY_DEFAULT.md](AFR_TWO_COPY_DEFAULT.md)): a write
   sent meanwhile is logged here and answered once the standby is back and
   has it. Until then its outcome is unknown to the client, which may retry
-  it only with its original session and sequence. When the standby is back
+  it only with its original session and sequence. A node that starts
+  serving alone, after `--resume-single-copy` or a promotion, cannot tell
+  which recovered writes the other node holds: it answers a resend of any
+  of them only once a standby holds its whole log. It does serve reads of
+  them, so a read there may show a write never answered OK. When the
+  standby is back
   in sync the primary says so (`READY ... after=N`, naming the NOT READY
   its proof follows; [SYNC_READINESS.md](SYNC_READINESS.md) section 7);
   older primaries' `SYNCED` is refused.

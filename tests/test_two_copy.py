@@ -4,7 +4,8 @@ What STATUS says (min_copies, achievable, writes_waiting, reduced):
 s1   witness pair: ha through steady writes; standby killed: wait; ha once it is back;
 s2   the same at --replica-timeout-ms 0, waiting through the catch-up;
 s5   static pair, timeout 0 (waits) and with --accept-acked-write-loss (one copy is what it asks for);
-s6   one node, with and without --data-dir.
+s6   one node, with and without --data-dir;
+s7   link loss: never ha beside live=0.
 A write waits, another object's reads go on, and each write counts once when it is answered:
 t1   standby killed, then back;
 t2   failover, until the old primary rejoins;
@@ -13,7 +14,8 @@ t4   standby stopped (SIGSTOP), and its link cut;
 t5   --witness without --replica-of is refused, primary and standby;
 t6   witness majority lost: a before NOT READY is on record, reads stop; b after, reads go on;
 t7   the primary dies with a write waiting: a after NOT READY, no promotion; b before, with the link cut: the promoted
-     node has every acknowledged write, and the resend of the waiting one waits and counts once;
+     node has every acknowledged write, and the resend of the waiting one waits and counts once; c after NOT READY and
+     restarted alone: the resend of the write it recovered waits;
 t8   timeouts and resends of one waiting write in a session;
 t9   checkpoints and a seed finish while a write waits, and the waiting writes reach the standby from disk;
 t10  two groups: one waits, the other answers; transfers both ways and a slot move finish after the rejoin.
@@ -385,6 +387,34 @@ def t7a():
         pr.stop()
 
 
+def t7c(ckpt=False):
+    pr = th.Pair(extra=("--checkpoint-s", "1") if ckpt else ())
+    try:
+        oid, other = accounts(pr.cli[0])
+        s = Session(pr.cli[0])
+        assert s.deposit(pr.cli[0], oid, 1) == (fc.OK, False)
+        kill(pr.nodes[1])
+        assert s.deposit(pr.cli[0], oid, 2, 3) is None
+        recorded(pr)
+        kill(pr.nodes[0])
+        pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0] + ["--resume-single-copy", "0"])
+        assert th.wait_port(pr.cli[0], 30, pr.nodes[0]), pr.nodes[0].text()
+        recorded(pr)
+        assert s.deposit(pr.cli[0], oid, 2, 3) is None
+        assert once(pr.cli[0], other) == fc.OK
+        standby(pr)
+        assert s.deposit(pr.cli[0], oid, 2, 60) == (fc.OK, True)
+        assert fc.balance(pr.cli[0], oid) == (fc.OK, START + 2)
+        print(f"t7c: restarted alone with a waiting write{', checkpoints on' if ckpt else ''}: its resend waits for the "
+              "standby, and it is applied once")
+    finally:
+        pr.stop()
+
+
+def t7c_ckpt():
+    t7c(ckpt=True)
+
+
 def t7b():
     pr = th.Pair(proxied=True, extra=("--replica-timeout-ms", "5000"))
     try:
@@ -400,6 +430,7 @@ def t7b():
         kill(pr.nodes[0])
         assert pr.wait_promoted(20), pr.nodes[1].text()
         assert fc.balance(pr.cli[1], oid) == (fc.OK, START + 5)
+        assert s.deposit(pr.cli[1], oid, 5, 2) is None  # held here; nothing proves the copy node 0 had
         assert s.deposit(pr.cli[1], oid, 6, 2) is None
         for p in pr.proxies[3:5]:
             p.heal()
@@ -584,7 +615,25 @@ def s6():
         c.stop()
 
 
-TESTS = ("s1", "s2", "s5", "s6", "t1", "t2", "t3", "t4", "t5", "t6a", "t6b", "t7a", "t7b", "t8", "t9", "t10")
+def s7():
+    pr = th.Pair(proxied=True, extra=("--shards", "1"))
+    try:
+        for _ in range(20):
+            until(pr.adm[0], ("2", "ha", "0", "0"), "pair up")
+            for p in pr.proxies[3:5]:
+                p.cut()
+            f = {}
+            while f.get("live") != "0":
+                f = th.fields(th.ask(pr.adm[0], "STATUS", 2)[0])
+            assert (f["achievable"], f["reduced"]) == ("wait", "1"), f
+            for p in pr.proxies[3:5]:
+                p.heal()
+        print("s7: link lost 20 times: the first STATUS with live=0 says wait, reduced")
+    finally:
+        pr.stop()
+
+
+TESTS = ("s1", "s2", "s5", "s6", "s7", "t1", "t2", "t3", "t4", "t5", "t6a", "t6b", "t7a", "t7b", "t7c", "t7c_ckpt", "t8", "t9", "t10")
 
 if __name__ == "__main__":
     for name in sys.argv[2:] or TESTS:

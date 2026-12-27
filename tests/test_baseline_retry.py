@@ -419,7 +419,12 @@ def two_failovers(pr, second, caught_up=True, rejoin_delay=0.0):
     res["term_2"] = st[1] if st else None
     if caught_up and not st:
         res["no_promotion"] = no_promotion_evidence(pr)
-    if caught_up and second == "kill":
+    if second == "stop":
+        time.sleep(6)  # past the client's request timeout, so it moves to node 0
+        pr.nodes[1].signal(signal.SIGCONT)
+        res["old_primary_role"] = old_role(pr, 1)
+        pr.nodes[1].signal(signal.SIGKILL)
+    if caught_up:
         pr.rejoin(1)
     res["bench"] = r = b.wait(180)
     if caught_up:
@@ -436,13 +441,6 @@ def two_failovers(pr, second, caught_up=True, rejoin_delay=0.0):
         ok = (not st) and bool(ws) and ws[1] == 1 and ws[3] is True
         res["no_promotion_while_catching_up"] = ok
     if second == "stop":
-        pr.nodes[1].signal(signal.SIGCONT)
-        r1, _ = th.ask(pr.adm[1], "HEALTH", 1)
-        t_end = time.time() + 15
-        while th.fields(r1).get("role") not in ("f",) and time.time() < t_end:
-            time.sleep(0.1)
-            r1, _ = th.ask(pr.adm[1], "HEALTH", 1)
-        res["old_primary_role"] = th.fields(r1).get("role")
         ok = ok and res["old_primary_role"] == "f"
     res["pass"] = ok
     return res, b
