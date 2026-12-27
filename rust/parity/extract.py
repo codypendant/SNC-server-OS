@@ -43,7 +43,7 @@ UNSEEN = re.compile(r'SNC_TRACE\(|proto_error\(|static_assert\(|ha::Caller \w+\(
 
 def sources():
     files = []
-    for pattern in (f"{top}/**/*.{end}" for top in ("src", "include", "tools") for end in ("cpp", "cc", "h", "hpp")):
+    for pattern in (f"{top}/**/*.{end}" for top in ("src", "include", "tools") for end in ("cpp", "cc", "h", "hh", "hpp")):
         files += glob.glob(os.path.join(ROOT, pattern), recursive=True)
     return sorted(os.path.relpath(f, ROOT) for f in files if "seastar" not in f)
 
@@ -132,7 +132,7 @@ def extract():
         for m in re.finditer(r"enum (?:class )?(\w+)?(?: ?: [\w:]+)? \{", text):
             values = list(re.finditer(r"(?:^|,)\s*(\w+)\b(?:\s*=\s*([^,]+))?", text[m.end():end_of(text, m.end(), "}")]))
             name = m[1] or "codes"
-            if path.endswith(".h") and not {name, f"{name}:{values[0][1]}"} & INTERNAL:
+            if path.endswith((".h", ".hh", ".hpp")) and not {name, f"{name}:{values[0][1]}"} & INTERNAL:
                 value = -1
                 for e in values:
                     value = " ".join(e[2].split()) if e[2] else int(value) + 1
@@ -184,7 +184,7 @@ def extract():
                     owner = {"snc": "Engine", "net": "NetServer"}.get(base, "Runtime")
                     key = f"config.{f[1]}" if owner == "Engine" else f"config.{owner}.{f[1]}"
                     put(key, f"{owner}::Config {' '.join(f[0].split()).rstrip(';')}", m.end() + f.start(1))
-        declared = r"(?:\b(?:u\d+|i\d+|int|unsigned|double|size_t) |, )" if path.endswith(".h") else r"\b"
+        declared = r"(?:\b(?:u\d+|i\d+|int|unsigned|double|size_t) |, )" if path.endswith((".h", ".hh", ".hpp")) else r"\b"
         for m in re.finditer(declared + r"((?!k[A-Z])[a-z]\w*) = ((?![01][;,)])\d[\d'a-z <*]*)(?=[;,)])", text):
             if len(m[1]) == 1 or f"default.{PROGRAMS.get(path)}.{m[1]}" in rows or path.endswith(".cpp") and not re.search(LIMIT, m[1]):
                 continue
