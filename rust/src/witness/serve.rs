@@ -1,14 +1,16 @@
-//! The witness's requests: Paxos messages from its peers, the cluster's placement map and mint lease
-//! blocks, and test hooks.
+//! The witness's requests: Paxos messages from its peers, the nodes' readiness, the cluster's
+//! placement map and mint lease blocks, and test hooks.
 
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use super::ha::{Holds, Watching};
 use super::net::{read_line, write_line};
 use super::paxos::{Node, SAVE_STEPS, Value};
+use super::trace::{self, Caller};
 use super::{Line, random_u64};
 
 const PLACEMENT: &[u8] = b"placement";
@@ -20,7 +22,10 @@ const MAX_BLOCK: u64 = 1 << 32;
 
 pub struct Witness {
     pub paxos: Node,
+    pub watching: Watching,
     pub debug: bool,
+    pub holds: Holds,
+    pub start: Instant,
 }
 
 impl Witness {
@@ -46,10 +51,13 @@ impl Witness {
     }
 
     fn answer(&self, line: &[u8]) -> Vec<u8> {
+        let _caller = trace::on().then(|| Caller::enter(&format!("serve {}", trace::verb(line))));
         let mut l = Line(line);
         match l.word().unwrap_or_default() {
             b"PLACEMENT" => outcome(self.placement(l)),
             b"LEASES" => outcome(self.leases(l)),
+            verb @ (b"DEGRADE" | b"NOTREADY" | b"SYNCED" | b"READY") => self.readiness(verb, l),
+            b"SLOT" => outcome(self.slot(l)),
             b"DEBUG" if self.debug => outcome(self.debug(l)),
             // No certificate: this build has no TLS.
             b"HEALTH" => b"OK cert_days=-1".to_vec(),
@@ -64,7 +72,7 @@ impl Witness {
     fn placement(&self, mut l: Line) -> Result<Vec<u8>, String> {
         let propose = |body: &[u8], check: &dyn Fn(&Value) -> Result<(), String>| {
             let change = |base: &Value| check(base).map(|()| body.to_vec());
-            self.paxos.propose(PLACEMENT, change, |a, b| a == b, false).map(|_| b"OK".to_vec())
+            self.paxos.propose(PLACEMENT, change, false).map(|_| b"OK".to_vec())
         };
         match l.word() {
             Some(b"GET") => {
@@ -111,7 +119,7 @@ impl Witness {
             let end = lo.checked_add(count).filter(|end| *end <= LEASE_LIMIT).ok_or("lease space exhausted")?;
             Ok(format!("next {end} id {id:016x} by {tag}").into_bytes())
         };
-        self.paxos.propose(LEASES, change, |a, b| a == b, false)?;
+        self.paxos.propose(LEASES, change, false)?;
         Ok(if count == 0 { format!("ID {id:016x}") } else { format!("BLOCK {lo} {} {id:016x}", lo + count) }.into())
     }
 
@@ -120,6 +128,13 @@ impl Witness {
         let what = l.word().unwrap_or_default();
         let mut number = || l.number().ok_or("bad request");
         match what {
+            b"HOLD" => self.holds.hold(),
+            b"RELEASE" => return Ok(format!("OK released {}", self.holds.release()).into_bytes()),
+            b"HELD" => {
+                let (now, total) = self.holds.counts();
+                return Ok(format!("HELD {now} {total}").into_bytes());
+            }
+            b"PROMOTE-GATE" => self.holds.gate(number()? != 0),
             b"SKIP-COMMIT" => debug.skip_commits.store(number()? as u32, Relaxed),
             b"STALL-PROMISE" => {
                 debug.stall_ms.store(number()?, Relaxed);
@@ -139,7 +154,7 @@ impl Witness {
                 let machine = l.word().filter(|m| m.starts_with(b"debug/")).ok_or("bad request")?;
                 let body = l.word().ok_or("bad request")?;
                 *debug.ballots.lock().unwrap() = Some(Vec::new());
-                let r = self.paxos.propose(machine, |_| Ok(body.to_vec()), |a, b| a == b, false);
+                let r = self.paxos.propose(machine, |_| Ok(body.to_vec()), false);
                 let used: Vec<_> =
                     debug.ballots.lock().unwrap().take().unwrap_or_default().iter().map(u64::to_string).collect();
                 let r = r.map_or_else(|why| format!("NO {why}"), |v| format!("OK v={v}"));
