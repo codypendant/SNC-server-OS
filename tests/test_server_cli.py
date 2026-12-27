@@ -307,22 +307,22 @@ def c10(work, args, port):
                 return
             with c:
                 assert c.recv(100) == b"LEASES TAKE 65536\n"
-                c.sendall(said[0].encode())
+                c.sendall((said.pop(0) if len(said) > 1 else said[0]).encode())
 
     threading.Thread(target=authority, daemon=True).start()
     d = f"{work}/leases"
     args = [*args, "--data-dir", d, "--leases", f"127.0.0.1:{lone.getsockname()[1]}", "--lease-authority"]
     block = lambda n, by="abc": f"BLOCK {(1 << 32) + (n << 16)} {(1 << 32) + (n + 1 << 16)} {by}\n"  # noqa: E731
 
-    def start(answer, named="abc"):
-        said[:] = [answer]
+    def start(*answers, named="abc"):
+        said[:] = answers
         return Node([*args, named])
 
     def refused(answer, why, named="abc"):
         said[:] = [answer]
         se.refused([*args, named], f"snc_server: not started: {why}", code=1)
 
-    start(block(1)).kill()
+    start("BLOCK 4294967296 4294967296 abc\n", block(1)).kill()  # too short: asks again
     old = {n: open(f"{d}/superblock.{n}", "rb").read() for n in "ab"}
     node = start(block(2))
     fc.create_here(port)
