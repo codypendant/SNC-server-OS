@@ -102,7 +102,7 @@ primary shard i                              standby shard i
   timeout it records NOT READY, keeps serving reads, and writes wait for
   the standby.
 - **Primary lost.** An operator (or, later, an arbiter) promotes the
-  standby: in place with `Engine::promote()` (`snc_server`: SIGUSR1), or by
+  standby: in place with `Engine::promote(term)` (`snc_server`: SIGUSR1), or by
   stopping it and starting it as a primary on its data directory. Every
   write acknowledged in sync mode is in its WAL. Follow-ups in flight
   (transfers' credits and settles) resume from the objects' resume hooks,
@@ -660,7 +660,7 @@ lease** from a sync primary, and answers `E_STALE` without one.
   authority it names (`--leases` or `--witness` or `--control`, and
   `--lease-authority`; docs/AFR_LEASE_BLOCKS_FIRST_START.md); a standby
   takes no block, and a promotion takes a fresh one first.
-- **Promotion in place** (`Engine::promote()`): each shard stops taking
+- **Promotion in place** (`Engine::promote(term)`, only at its term + 1): each shard stops taking
   records and waits until every installed record is durable; the engine
   then takes leases above every ID the old primary minted, bumps the term
   and the generation in a durable superblock, resumes follow-ups, and

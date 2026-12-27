@@ -364,7 +364,7 @@ int node_main(const std::string& dir, u32 k, bool restart) {
     if (sigtimedwait(&set, nullptr, &tick) == SIGUSR1) want_promote = standby.load();
     if (want_promote) {
       try {
-        const double s = eng.promote();
+        const double s = eng.promote(eng.term() + 1);
         standby = false;
         want_promote = false;
         write_file(e.dir + "/promoted." + t, std::to_string(s));
