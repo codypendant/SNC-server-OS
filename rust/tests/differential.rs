@@ -115,6 +115,7 @@ impl Client {
             match TcpStream::connect(("127.0.0.1", port)) {
                 Ok(c) => {
                     c.set_nodelay(true).unwrap();
+                    c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
                     break c;
                 }
                 Err(_) if start.elapsed() < Duration::from_secs(20) => std::thread::sleep(Duration::from_millis(50)),
@@ -616,7 +617,8 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
     init(d.path(), &auth.leases()).unwrap();
     for (first, second, why) in [(&rust, &cxx, "is in use by another engine"), (&cxx, &rust, "InUse")] {
         let mut running = Client::start(first, d.path(), &auth, 1);
-        let before = snapshot(d.path());
+        // A running C++ server checkpoints on its own, so only the Rust one's directory stands still.
+        let before = (first == &rust).then(|| snapshot(d.path()));
         let log = std::fs::File::create(w.path().join("log")).unwrap();
         let port = free_ports(1);
         let mut c = Command::new(second);
@@ -634,8 +636,7 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
         let _ = c.wait();
         let said = std::fs::read_to_string(w.path().join("log")).unwrap();
         assert!(ended.is_some_and(|e| !e.success()) && said.contains(why), "{}: {ended:?} {said}", second.display());
-        // A running C++ server checkpoints on its own, so only the Rust one's directory stands still.
-        assert!(first == &cxx || before == snapshot(d.path()), "a refused C++ start changed the directory");
+        assert!(before.is_none_or(|b| b == snapshot(d.path())), "a refused C++ start changed the directory");
         let r = running.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(5, 1, b"a@b", b"n"));
         assert_eq!(r.status, Status::Ok);
     }
