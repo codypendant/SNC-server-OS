@@ -1,0 +1,21 @@
+src/core/shard.cpp:1934 E_OVERLOADED->E_BAD_ARGS detected=True
+src/core/shard.cpp:292 E_OVERLOADED->E_TYPE_MISMATCH detected=True
+src/core/shard.cpp:4290 E_MIGRATING->E_BAD_ARGS detected=True
+src/core/object_id.cpp:53 E_UNKNOWN_OP->E_NOT_FOUND detected=True
+src/core/object_id.cpp:59 E_OVERLOADED->E_TYPE_MISMATCH detected=True
+src/types/account.cpp:42 E_BAD_ARGS->E_NOT_FOUND detected=True
+src/core/object_id.cpp:65 E_WRONG_NODE->E_TYPE_MISMATCH detected=True
+src/core/shard.cpp:4197 E_MIGRATING->E_TYPE_MISMATCH detected=True
+src/core/object_id.cpp:55 E_VERSION_CONFLICT->E_BUSY detected=True
+src/net/client.cpp:388 E_FENCED->E_BAD_ARGS detected=True
+src/core/shard.cpp:683 E_OVERLOADED->E_NOT_FOUND detected=True
+src/core/engine.cpp:2181 E_LINEAGE->E_BAD_ARGS detected=True
+src/core/object_id.cpp:63 E_REPLAYED_OLD->E_TYPE_MISMATCH detected=True
+src/core/shard.cpp:4415 E_OVERLOADED->E_NOT_FOUND detected=True
+src/core/shard.cpp:4396 E_MIGRATING->E_STALE detected=True
+src/core/object_id.cpp:58 E_NO_MEMORY->E_BUSY detected=True
+src/core/shard.cpp:1240 E_BAD_ARGS->E_STALE detected=True
+src/core/object_id.cpp:64 E_NOT_OWNER->E_TYPE_MISMATCH detected=True
+src/types/account.cpp:89 E_BAD_ARGS->E_NOT_FOUND detected=True
+src/core/shard.cpp:4400 E_MIGRATING->E_TYPE_MISMATCH detected=True
+20/20 detected of 149 sites

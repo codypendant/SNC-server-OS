@@ -1,0 +1,6 @@
+bins=['snc_witness', 'snc_rs_witness', 'snc_witness'] grants=1197 blocks=1071 crashes=81 ids=1 overlaps=0 min_lo=4294967303
+bins=['snc_rs_witness', 'snc_witness', 'snc_rs_witness'] grants=1160 blocks=1031 crashes=89 ids=1 overlaps=0 min_lo=4294967296
+bins=['snc_rs_witness', 'snc_rs_witness', 'snc_rs_witness'] grants=871 blocks=803 crashes=64 ids=1 overlaps=0 min_lo=4294967296
+bins=['snc_witness', 'snc_rs_witness', 'snc_witness'] grants=1074 blocks=962 crashes=82 ids=1 overlaps=0 min_lo=4294967296
+bins=['snc_rs_witness', 'snc_witness', 'snc_rs_witness'] grants=1024 blocks=930 crashes=87 ids=1 overlaps=0 min_lo=4294967296
+bins=['snc_rs_witness', 'snc_rs_witness', 'snc_rs_witness'] grants=849 blocks=761 crashes=64 ids=1 overlaps=0 min_lo=4294967296

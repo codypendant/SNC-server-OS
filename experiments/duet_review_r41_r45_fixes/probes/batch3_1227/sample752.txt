@@ -1,0 +1,140 @@
+===  contract.shard.slot.seal-repeat | src/core/shard.cpp:4197 | rust= no stage= 5 test= test_migrate.cpp
+  behavior: Sealing again for the same move is the same seal; for another move E_MIGRATING
+  contract: MIGRATION  anchor: if (cur.move_id != move) return Status::E_MIGRATING; lsn = o->last_lsn;
+   4196:   if (ph == SlotPhase::SEALED) {
+   4197:     if (cur.move_id != move) return Status::E_MIGRATING;  // sealed for another move
+   4198:     lsn = o->last_lsn;  // again: the same seal
+   4199:     return Status::OK;
+===  contract.admin_loop.health-while-busy | tools/admin_loop.h:192 | rust= no stage= 3 test= test_health.py
+  behavior: HEALTH, GAUGES and the like are answered while a slow admin request runs
+  contract: HEALTH_DECOUPLING  anchor: std::function<bool(const std::string& line, std::string& reply)> inline_verb;
+   191:     // not one of them.
+   192:     std::function<bool(const std::string& line, std::string& reply)> inline_verb;
+   193:     // Heavy verbs, on the worker thread, one at a time.
+   194:     std::function<std::string(const std::string& line)> heavy;
+===  contract.seed.fetch.counter-history | src/core/seed.cpp:273 | rust= no stage= 4 test= test_lease_authority.cpp
+  behavior: A node is not seeded from a primary that minted IDs from a local counter
+  contract: AFR_LEASE_BLOCKS_FIRST_START  anchor: if (h.next_lease > 1 && h.next_lease <= kFirstBlockLease) {
+   272:   // AD-1 on the source's counter: a block source's next_lease is above 2^32.
+   273:   if (h.next_lease > 1 && h.next_lease <= kFirstBlockLease) {
+   274:     throw std::runtime_error("seed: the primary minted IDs from its own counter (AD-1): not seeded from it");
+   275:   }
+===  contract.shard.ckpt.paced-walk | src/core/shard.cpp:2913 | rust= no stage= 2 test= test_s2_pacing.cpp
+  behavior: The checkpoint walk works in time-bounded steps between requests, slower under pressure and faster when late
+  contract: CHECKPOINT_BACKPRESSURE_DESIGN  anchor: } while (c.cursor < end && !c.blocked && t1 < deadline);
+   2912:           t1 = sri_now_ns();
+   2913:         } while (c.cursor < end && !c.blocked && t1 < deadline);
+   2914:       }
+   2915:       ckpt_note_buf();
+===  contract.control.leases.short-block | tools/control.h:160 | rust= no stage= 1 test= test_lease_witness.py
+  behavior: A block smaller than the caller needs, or an answer without an authority identity, is not used. A block smaller than the 65,536 asked for is used if it covers the need
+  contract: AFR_LEASE_BLOCKS_FIRST_START  anchor: if (std::sscanf(reply.c_str(), "BLOCK %llu %llu %llx", &a, &b, &id) == 3 && b >= a + want) {
+   159:       unsigned long long a = 0, b = 0, id = 0;
+   160:       if (std::sscanf(reply.c_str(), "BLOCK %llu %llu %llx", &a, &b, &id) == 3 && b >= a + want) {
+   161:         lo = a;
+   162:         hi = b;
+===  contract.storage.log.torn-tail | src/core/storage.cpp:935 | rust= yes stage= 0 test= test_persistence.cpp
+  behavior: Damaged bytes with no later flush evidence are a torn tail: recovery keeps everything before them
+  contract: AFR_D02_END_OF_LOG_DESIGN  anchor: if (!all_zero(buf_.data() + off_, std::min(block_end, buf_.size()) - off_)) {
+   934:         const std::size_t block_end = (off_ / kBlock + 1) * kBlock;
+   935:         if (!all_zero(buf_.data() + off_, std::min(block_end, buf_.size()) - off_)) {
+   936:           torn_ = true;
+   937:           break;
+===  contract.paxos.accept.lower-ballot | tools/paxos.h:206 | rust= no stage= 4 test= test_paxos_ballots.py
+  behavior: A lower ballot than promised is refused with the promise
+  contract: PAXOS_BALLOTS  anchor: if (ballot < a.promised) {
+   205:       open_instance(a, v);
+   206:       if (ballot < a.promised) {
+   207:         reply = "NACK " + std::to_string(a.promised);
+   208:       } else {
+===  contract.engine.start.checkpoint-before-serving | src/core/engine.cpp:1585 | rust= no stage= 2 test= test_persistence.cpp
+  behavior: New, redistributed and repaired directories are checkpointed before the node serves
+  contract: CORE_CONTRACTS 13A  anchor: if (recovery_.remapped || orphans || recovery_.fresh || hole_above_ckpt) {
+   1584:   for (u16 s = 0; s < std::min<std::size_t>(n, top_hole.size()); ++s) hole_above_ckpt |= top_hole[s] >= from_lsn(s);
+   1585:   if (recovery_.remapped || orphans || recovery_.fresh || hole_above_ckpt) {
+   1586:     auto t4 = std::chrono::steady_clock::now();
+   1587:     checkpoint();
+===  refuse.engine.adopt-role-has-no-superblock-nothing-3bd3 | src/core/engine.cpp:1055 | rust= no stage= 4 test= none
+  behavior: --adopt-role: … has no superblock (nothing to adopt)
+  contract: WAL_FORMAT_V1  anchor: 
+   1054:     const std::optional<Superblock> pre = read_superblock(dir);
+   1055:     if (!pre) throw std::runtime_error("--adopt-role: " + dir + " has no superblock (nothing to adopt)");
+   1056:     const bool untracked = role == DirRole::MISSING && !(pre->flags & kSbRoleTracked);
+   1057:     if (!untracked && role != want) {
+===  reply.ha.age-cap-1744 | tools/ha.h:415 | rust= no stage= 4 test= none
+  behavior: age cap
+  contract: none  anchor: 
+   414:   if (std::chrono::system_clock::now() >= until) {
+   415:     why = "age cap";
+   416:   } else if (!tls::chain_valid(fd, &why)) {
+   417:     why = "peer chain invalid: " + why;
+===  enum.snc.Lifecycle.STOPPED | include/snc/snc.h:359 | rust= no stage= none test= test_b2.py test_baseline_move.py +6
+  behavior: Lifecycle value STOPPED = 4
+  contract: ENGINE_LIFECYCLE  anchor: 
+   358: // FAILED: start() threw; only stop() (or the destructor) is accepted.
+   359: enum class Lifecycle : u8 { CONSTRUCTED, STARTING, RUNNING, STOPPING, STOPPED, FAILED };
+   360: const char* lifecycle_name(Lifecycle l);
+   361: 
+===  refuse.snc_ctl.snc-ctl-7eaa | tools/snc_ctl.cpp:176 | rust= no stage= none test= none
+  behavior: snc_ctl: %s: %s
+  contract: none  anchor: 
+   175:   if (::stat(path.c_str(), &st) != 0) {
+   176:     std::fprintf(stderr, "snc_ctl: %s: %s\n", path.c_str(), std::strerror(errno));
+   177:     return false;
+   178:   }
+===  text.ha.ok-keep-5577 | tools/ha.h:617 | rust= no stage= 4 test= test_admin_loop.cpp test_health_baseline.py +2
+  behavior: OK keep
+  contract: none  anchor: 
+   616:       ok = tls_handshake(fd, end) && send_by(fd, "KEEP 1\n", end) && read_reply(fd, got, end, any) &&
+   617:            got == "OK keep";
+   618:     }
+   619:     trace_ask("KEEP 1", port_, "handshake", ok);  // A2(a): a KEEP is visible in the trace
+===  text.node_link.node-link-ea9d | src/core/node_link.cpp:259 | rust= no stage= 5 test= link_proxy.h test_cluster.cpp +8
+  behavior: node link (3 places)
+  contract: CROSS_NODE_EXCHANGE_DESIGN  anchor: 
+   258:     ::freeaddrinfo(res);
+   259:     tls::log_refusal("node link", o.ip, "plaintext mode dials loopback only");
+   260:     o.at = (o.at + 1) % o.members.size();
+   261:     return;
+===  field.snc_server.HEALTH.adm_evicted | tools/snc_server.cpp:1821 | rust= no stage= 3 test= test_gauges_admin.py test_health.py +2
+  behavior: HEALTH field adm_evicted=%llu
+  contract: HEALTH_DECOUPLING  anchor: 
+   1820:       const admin::Counters& c = al->counters();
+   1821:       n += std::snprintf(b + n, sizeof(b) - n, " adm_q=%llu adm_q_hw=%llu adm_busy=%llu adm_half=%llu adm_half_hw=%llu "
+   1822:                     "adm_evicted=%llu adm_timeouts=%llu",
+   1823:                     c.queue_depth.load(), c.queue_hw.load(), c.busy.load(), c.half.load(), c.half_hw.load(),
+===  config.pending_budget | include/snc/snc.h:576 | rust= no stage= 1 test= test_create_ids.cpp test_s1_admission.cpp
+  behavior: Engine::Config u64 pending_budget = 131072
+  contract: S1_ADMISSION  anchor: 
+   575:     u64 wal_buffer_budget_bytes = 30ull << 20;  // unflushed WAL record bytes
+   576:     u64 pending_budget = 131072;                // S1.1: forwarded requests in flight, per shard (0 refuses every forwarded request)
+   577: 
+   578:     // Checkpoint walk pacing (slice S2, docs/S2_PACING.md). ckpt_pacing
+===  signal.server.SIGINT | tools/snc_server.cpp:1589 | rust= no stage= 1 test= none
+  behavior: snc_server handles or sends SIGINT
+  contract: ENGINE_LIFECYCLE  anchor: 
+   1588:   sigemptyset(&set);
+   1589:   sigaddset(&set, SIGINT);
+   1590:   sigaddset(&set, SIGTERM);
+   1591:   sigaddset(&set, SIGUSR1);  // a standby: promote to primary
+===  exit.server.8.ha-hold-is-present-this-node-e73e | tools/snc_server.cpp:1210 | rust= no stage= 4 test= none
+  behavior: server exits 8 after: ha-hold: %s is present (this node held for a conflict with its standby); not starting until an operator removes it
+  contract: AFR_RESTART_YIELD_DESIGN  anchor: 
+   1209:                          "until an operator removes it\n", hold_path.c_str());
+   1210:     return 8;
+   1211:   }
+   1212: 
+===  refuse.engine.checkpoint-pacing-need-1-walk-min-2fc1 | src/core/engine.cpp:649 | rust= no stage= 2 test= none
+  behavior: checkpoint pacing: need 1 <= walk_min <= walk_max <= walk_ceiling <= 60 s, 1 <= step <= 60 s, update <= 60 s, batch >= 1, low < high for each pressure signal, 1 <= warn_pct <= 100, target <= max age
+  contract: CORE_CONTRACTS 13A  anchor: 
+   648:         cfg.ckpt_max_age_ms > (1ull << 40)) {
+   649:       throw std::invalid_argument(
+   650:           "checkpoint pacing: need 1 <= walk_min <= walk_max <= walk_ceiling <= 60 s, 1 <= step <= 60 s, "
+   651:           "update <= 60 s, batch >= 1, low < high for each pressure signal, 1 <= warn_pct <= 100, "
+===  refuse.replication.snc-standby-shard-the-primary-names-3177 | src/core/replication.cpp:842 | rust= no stage= 4 test= none
+  behavior: snc: standby shard %u: the primary names another lease authority (%016llx, here %016llx)
+  contract: AFR_LEASE_BLOCKS_FIRST_START  anchor: 
+   841:   if (id == 0 || id != a.id) {
+   842:     std::fprintf(stderr, "snc: standby shard %u: the primary names another lease authority (%016llx, here %016llx)\n",
+   843:                  cfg_.shard, (unsigned long long)id, (unsigned long long)a.id);
+   844:     return false;

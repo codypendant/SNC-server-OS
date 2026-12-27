@@ -1,0 +1,46 @@
+diff --git a/rust/tests/witness.rs b/rust/tests/witness.rs
+index b4a41bda..8acffe9b 100644
+--- a/rust/tests/witness.rs
++++ b/rust/tests/witness.rs
+@@ -515,3 +515,41 @@ fn promotion_refuses_the_highest_term_and_a_contradiction() {
+         assert_eq!(String::from_utf8(w.ask(b"READ ha/0").unwrap()).unwrap(), expect);
+     }
+ }
++
++#[test]
++#[ignore]
++fn probe_ceiling_cxx_main() {
++    let mut rng = Rng(seed());
++    let cases = [
++        (u64::MAX - 2, "proven=1", true),
++        (u64::MAX - 1, "proven=1", false),
++        (u64::MAX, "proven=1", false),
++        (4, "proven=1 proven=0", false),
++        (4, "proven=0 proven=1", false),
++    ];
++    for (term, proven, promoted) in cases {
++        let (silent, standby) = (TcpListener::bind("127.0.0.1:0").unwrap(), TcpListener::bind("127.0.0.1:0").unwrap());
++        let [p, s] = [&silent, &standby].map(|l| l.local_addr().unwrap().to_string());
++        let asked = Arc::new(AtomicU64::new(0));
++        let count = Arc::clone(&asked);
++        thread::spawn(move || {
++            for mut c in standby.incoming().map(Result::unwrap) {
++                let _ = read_line(&mut c, TIMEOUT);
++                let _ = write_line(&mut c, format!("role=s uuid=aa term={term} {proven}").as_bytes());
++                count.fetch_add(1, SeqCst);
++            }
++        });
++        let dir = TestDir::new("wit-t");
++        let pair = format!("0={p},{s}");
++        let flags = ["--group", &pair, "--failover-ms", "100", "--poll-ms", "20"];
++        let w = group_with(&dir, &mut rng, &[std::env::var("PROBE_BIN").unwrap()], &flags).remove(0);
++        w.ask(format!("COMMIT ha/0 7 aa {term} 0 0").as_bytes()).unwrap();
++        let end = Instant::now() + Duration::from_secs(20);
++        while asked.load(SeqCst) < 5 {
++            assert!(Instant::now() < end, "the standby is not asked");
++            thread::sleep(Duration::from_millis(10));
++        }
++        let expect = if promoted { format!("STATE 8 aa {} 1 1", term + 1) } else { format!("STATE 7 aa {term} 0 0") };
++        assert_eq!(String::from_utf8(w.ask(b"READ ha/0").unwrap()).unwrap(), expect);
++    }
++}
