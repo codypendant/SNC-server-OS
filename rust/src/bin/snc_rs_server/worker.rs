@@ -1,11 +1,12 @@
 //! One shard's thread: its clients, its objects, and the requests that belong to other shards.
 
 use std::io;
+use std::mem::{replace, take};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use snc_core::conn::{ConnId, Conns, HEADER, Waker};
+use snc_core::conn::{ConnId, Conns, Frames, HEADER, Handler, Waker};
 use snc_core::ring::{Inbox, Port, Requests, mesh};
 use snc_core::{Durability, ExecOptions, ObjectId, Pending, SLOTS, Shard, Status, owner};
 
@@ -14,6 +15,7 @@ use crate::gauges::{self, Board, Live};
 /// C++'s NativeRuntime defaults.
 const RING: usize = 256;
 const IDLE_SPIN: Duration = Duration::from_micros(50);
+const SPARE: usize = 16;
 const MAP_EPOCH: u32 = 1;
 
 const EXEC: u8 = 1;
@@ -51,8 +53,20 @@ type Request = (Asker, Call<Vec<u8>>);
 
 enum Msg {
     Run(Vec<Request>),
-    /// Finished frames for the receiver's clients.
-    Answers(Vec<(ConnId, Vec<u8>)>),
+    Answers(Answers),
+}
+
+/// Finished frames, one after another, for the receiver's clients.
+#[derive(Default)]
+struct Answers {
+    to: Vec<ConnId>,
+    frames: Vec<u8>,
+}
+
+impl Answers {
+    fn each(&self) -> impl Iterator<Item = (ConnId, &[u8])> {
+        self.to.iter().copied().zip(Frames(&self.frames))
+    }
 }
 
 impl From<Request> for Msg {
@@ -125,7 +139,8 @@ pub struct State {
     /// Answers waiting for the WAL; admission bounds them.
     waiting: Vec<(Asker, Pending)>,
     /// Answers to send to each shard at the end of the turn.
-    answers: Vec<Vec<(ConnId, Vec<u8>)>>,
+    answers: Vec<Answers>,
+    spare: Vec<Answers>,
 }
 
 pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> (Vec<Worker<'_>>, Vec<Desk>) {
@@ -150,7 +165,8 @@ pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> (Vec<Worker<'_
                 refused_ring: 0,
                 requests: Requests::new(port.outbox),
                 waiting: Vec::new(),
-                answers: (0..n).map(|_| Vec::new()).collect(),
+                answers: (0..n).map(|_| Answers::default()).collect(),
+                spare: Vec::new(),
             },
             wakers,
             cfg,
@@ -187,7 +203,7 @@ impl Worker<'_> {
             } else {
                 Some(Duration::ZERO)
             };
-            let mut did = conns.poll(wait, |c, f| s.frame(c, f))?;
+            let mut did = conns.poll(wait, &mut s)?;
             if sleep {
                 inbox.woke();
                 board.awake(gauges::now_ns());
@@ -197,41 +213,44 @@ impl Worker<'_> {
                 did = true;
             }
             did |= inbox.drain(RING, |m| match m {
-                Msg::Run(all) => {
-                    for (to, call) in all {
-                        if let Some(f) = s.run(to, &call) {
-                            s.answers[usize::from(to.shard)].push((to.conn, f));
-                        }
+                Msg::Run(mut all) => {
+                    let from = usize::from(all[0].0.shard);
+                    s.shard.prefetch(all.iter().map(|(_, c)| c.id));
+                    for (to, call) in all.drain(..) {
+                        s.collect(to, |s, out| s.call(to, &call, out));
                     }
+                    s.requests.reuse(all);
+                    // Its clients wait: they get these before the other messages here are run.
+                    s.send_answers(from);
+                    s.requests.outbox.publish(from);
                 }
                 Msg::Answers(all) => {
-                    s.pending -= all.len() as u64;
-                    all.iter().for_each(|(c, f)| conns.respond(*c, f));
+                    s.pending -= all.to.len() as u64;
+                    all.each().for_each(|(c, f)| conns.respond(c, f));
+                    s.reuse(all);
                 }
             });
             s.shard.poll_commit(cfg.group_commit);
             if s.shard.durable_lsn() != answered {
                 answered = s.shard.durable_lsn();
                 did = true;
-                for (to, p) in std::mem::take(&mut s.waiting) {
-                    match s.settle(to, p) {
-                        Some(f) if to.shard == s.id => conns.respond(to.conn, &f),
-                        Some(f) => s.answers[usize::from(to.shard)].push((to.conn, f)),
-                        None => {}
-                    }
+                for (to, p) in take(&mut s.waiting) {
+                    s.collect(to, |s, out| s.settle(to, p, out));
                 }
+                take(&mut s.answers[usize::from(s.id)]).each().for_each(|(c, f)| conns.respond(c, f));
             }
-            did |= conns.flush(|c, f| s.frame(c, f));
             for (to, call) in s.requests.end_turn() {
                 s.pending -= 1;
                 s.refused_ring += 1;
-                conns.respond(to.conn, &s.overloaded(to, call.kind, call.id));
+                let mut f = Vec::new();
+                s.overloaded(to, call.kind, call.id, &mut f);
+                conns.respond(to.conn, &f);
                 did = true;
             }
-            for (dst, all) in s.answers.iter_mut().enumerate().filter(|(_, all)| !all.is_empty()) {
-                s.requests.outbox.deliver(dst, Msg::Answers(std::mem::take(all)));
-            }
+            (0..wakers.len()).for_each(|dst| s.send_answers(dst));
             queued = s.requests.outbox.flush(|dst| wakers[dst].wake());
+            // After the rings: the other shards work while this one is in the kernel.
+            did |= conns.flush(&mut s);
             if did {
                 idle = None;
             } else {
@@ -250,16 +269,52 @@ fn u64_at(f: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(f[at..at + 8].try_into().unwrap())
 }
 
+impl Handler for State {
+    fn ahead(&self, input: &[u8]) {
+        let ids = Frames(input).filter(|f| matches!(f[4], EXEC | DELETE)).map(|f| ObjectId::from_bytes(&f[24..40]));
+        self.shard.prefetch(ids.filter(|&id| self.shard.owns(id)));
+    }
+
+    fn run(&mut self, conn: ConnId, frame: &[u8], out: &mut Vec<u8>) -> bool {
+        self.frame(conn, frame, out)
+    }
+}
+
 impl State {
-    /// A client's request: its answer, or None when that comes later.
-    fn frame(&mut self, conn: ConnId, f: &[u8]) -> Option<Vec<u8>> {
+    fn send_answers(&mut self, dst: usize) {
+        if !self.answers[dst].to.is_empty() {
+            let next = self.spare.pop().unwrap_or_default();
+            self.requests.outbox.deliver(dst, Msg::Answers(replace(&mut self.answers[dst], next)));
+        }
+    }
+
+    /// Keeps buffers another shard allocated. Freed here instead, they make both threads wait for one malloc arena.
+    fn reuse(&mut self, mut a: Answers) {
+        if self.spare.len() < SPARE {
+            a.to.clear();
+            a.frames.clear();
+            self.spare.push(a);
+        }
+    }
+
+    /// Puts what `answer` writes with the other answers for that shard; false: it has none yet.
+    fn collect(&mut self, to: Asker, answer: impl FnOnce(&mut State, &mut Vec<u8>) -> bool) {
+        let mut a = take(&mut self.answers[usize::from(to.shard)]);
+        if answer(self, &mut a.frames) {
+            a.to.push(to.conn);
+        }
+        self.answers[usize::from(to.shard)] = a;
+    }
+
+    /// A client's request: appends its answer, or false when that comes later.
+    fn frame(&mut self, conn: ConnId, f: &[u8], out: &mut Vec<u8>) -> bool {
         let (kind, flags, target) = (f[4], f[5], ObjectId::from_bytes(&f[24..40]));
         let mut to = Asker { shard: self.id, conn, req_id: u64_at(f, 16), forwarded: false };
         match kind {
-            TOPOLOGY => return Some(self.frame_of(to, Status::Ok, &self.topology())),
-            CLUSTER => return Some(self.frame_of(to, Status::Ok, &[0; 24 + SLOTS])),
-            INDEX => return Some(self.refusal(to, Status::BadArgs, ObjectId::NULL)),
-            _ if flags & SEQUENCED != 0 => return Some(self.refusal(to, Status::BadArgs, ObjectId::NULL)),
+            TOPOLOGY => return self.frame_of(to, Status::Ok, &self.topology(), out),
+            CLUSTER => return self.frame_of(to, Status::Ok, &[0; 24 + SLOTS], out),
+            INDEX => return self.refusal(to, Status::BadArgs, ObjectId::NULL, out),
+            _ if flags & SEQUENCED != 0 => return self.refusal(to, Status::BadArgs, ObjectId::NULL, out),
             _ => {}
         }
         let near = kind == CREATE && !target.is_null();
@@ -269,7 +324,7 @@ impl State {
             CREATE if near => self.shard.mint(|_, id| id.slot() == target.slot()),
             CREATE if self.mint_local => self.shard.mint(Shard::owns),
             CREATE => self.shard.mint(|_, _| true),
-            _ => return Some(self.refusal(to, Status::BadArgs, target)),
+            _ => return self.refusal(to, Status::BadArgs, target, out),
         };
         let opts = ExecOptions {
             expected_version: u64_at(f, 40),
@@ -278,42 +333,40 @@ impl State {
         };
         let call = Call { kind, id, op: u32_at(f, 8), opts, args: &f[HEADER..] };
         if self.shard.owns(id) {
-            return self.run(to, &call);
+            return self.call(to, &call, out);
         }
         if self.pending >= self.pending_budget {
             self.refused_pending += 1;
-            return Some(self.overloaded(to, kind, id));
+            return self.overloaded(to, kind, id, out);
         }
         self.pending += 1;
         self.pending_peak = self.pending_peak.max(self.pending);
         let call = Call { kind, id, op: call.op, opts, args: call.args.to_vec() };
         self.requests.batch(self.shard.owner(id).into(), (to, call));
-        None
+        false
     }
 
-    /// Runs a call on an object of this shard: its answer, or None if it waits for the WAL.
-    fn run<A: AsRef<[u8]>>(&mut self, to: Asker, c: &Call<A>) -> Option<Vec<u8>> {
+    /// Runs a call on an object of this shard and appends its answer, or false if it waits for the WAL.
+    fn call<A: AsRef<[u8]>>(&mut self, to: Asker, c: &Call<A>, out: &mut Vec<u8>) -> bool {
         let p = match c.kind {
             EXEC => self.shard.execute(c.id, c.op, c.args.as_ref(), c.opts),
             CREATE => self.shard.create_as(c.id, c.op, c.args.as_ref()),
             DELETE => self.shard.delete(c.id, c.opts),
             _ => unreachable!("checked where it arrived"),
         };
-        self.settle(to, p)
+        self.settle(to, p, out)
     }
 
-    /// The answer if it is durable; else it waits.
-    fn settle(&mut self, to: Asker, p: Pending) -> Option<Vec<u8>> {
+    /// Appends the answer if it is durable; else it waits.
+    fn settle(&mut self, to: Asker, p: Pending, out: &mut Vec<u8>) -> bool {
         match self.shard.ready(p) {
             Ok(r) => {
                 let flags = if r.durable { DURABLE } else { 0 };
-                let mut h = self.header(to, flags, r.status, r.app_code, r.id, r.version, r.result.len());
-                h.extend_from_slice(&r.result);
-                Some(h)
+                self.answer(to, flags, r.status, r.app_code, r.id, r.version, &r.result, out)
             }
             Err(p) => {
                 self.waiting.push((to, p));
-                None
+                false
             }
         }
     }
@@ -365,22 +418,20 @@ impl State {
         b
     }
 
-    fn overloaded(&self, to: Asker, kind: u8, id: ObjectId) -> Vec<u8> {
-        self.refusal(to, Status::Overloaded, if kind == CREATE { ObjectId::NULL } else { id })
+    fn overloaded(&self, to: Asker, kind: u8, id: ObjectId, out: &mut Vec<u8>) -> bool {
+        self.refusal(to, Status::Overloaded, if kind == CREATE { ObjectId::NULL } else { id }, out)
     }
 
-    fn refusal(&self, to: Asker, status: Status, id: ObjectId) -> Vec<u8> {
-        self.header(to, 0, status, 0, id, 0, 0)
+    fn refusal(&self, to: Asker, status: Status, id: ObjectId, out: &mut Vec<u8>) -> bool {
+        self.answer(to, 0, status, 0, id, 0, &[], out)
     }
 
-    fn frame_of(&self, to: Asker, status: Status, body: &[u8]) -> Vec<u8> {
-        let mut h = self.header(to, 0, status, 0, ObjectId::NULL, 0, body.len());
-        h.extend_from_slice(body);
-        h
+    fn frame_of(&self, to: Asker, status: Status, body: &[u8], out: &mut Vec<u8>) -> bool {
+        self.answer(to, 0, status, 0, ObjectId::NULL, 0, body, out)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn header(
+    fn answer(
         &self,
         to: Asker,
         flags: u8,
@@ -388,19 +439,23 @@ impl State {
         app_code: u16,
         id: ObjectId,
         version: u64,
-        body: usize,
-    ) -> Vec<u8> {
-        let mut h = Vec::with_capacity(HEADER + body);
-        h.extend_from_slice(&((HEADER + body) as u32).to_le_bytes());
-        h.extend_from_slice(&[RESP, flags | if to.forwarded { FORWARDED } else { 0 }]);
-        h.extend_from_slice(&(status as u16).to_le_bytes());
-        h.extend_from_slice(&app_code.to_le_bytes());
-        h.extend_from_slice(&owner(id, self.shards).to_le_bytes());
-        h.extend_from_slice(&MAP_EPOCH.to_le_bytes());
-        h.extend_from_slice(&to.req_id.to_le_bytes());
-        h.extend_from_slice(&id.to_bytes());
-        h.extend_from_slice(&version.to_le_bytes());
-        h
+        body: &[u8],
+        out: &mut Vec<u8>,
+    ) -> bool {
+        let mut h = [0; HEADER];
+        h[..4].copy_from_slice(&((HEADER + body.len()) as u32).to_le_bytes());
+        h[4] = RESP;
+        h[5] = flags | if to.forwarded { FORWARDED } else { 0 };
+        h[6..8].copy_from_slice(&(status as u16).to_le_bytes());
+        h[8..10].copy_from_slice(&app_code.to_le_bytes());
+        h[10..12].copy_from_slice(&owner(id, self.shards).to_le_bytes());
+        h[12..16].copy_from_slice(&MAP_EPOCH.to_le_bytes());
+        h[16..24].copy_from_slice(&to.req_id.to_le_bytes());
+        h[24..40].copy_from_slice(&id.to_bytes());
+        h[40..48].copy_from_slice(&version.to_le_bytes());
+        out.extend_from_slice(&h);
+        out.extend_from_slice(body);
+        true
     }
 }
 
@@ -479,8 +534,8 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(5), "{} of {sent} answers", got.len());
             two.other.inbox.drain(RING, |m| {
                 let Msg::Answers(all) = m else { panic!("a request") };
-                assert_eq!(all.len(), 1, "answers of two turns in one message");
-                got.extend(all.iter().map(|(_, f)| u64_at(f, 16)));
+                assert_eq!(all.to.len(), 1, "answers of two turns in one message");
+                got.extend(all.each().map(|(_, f)| u64_at(f, 16)));
             });
         }
         assert!(got.into_iter().eq(0..sent as u64));
@@ -519,8 +574,12 @@ mod tests {
                 inbox.drain(RING, |m| {
                     let Msg::Run(all) = m else { panic!("an answer") };
                     left -= all.len();
-                    let all = all.iter().map(|(to, c)| (to.conn, state.refusal(*to, Status::NotFound, c.id))).collect();
-                    state.requests.outbox.deliver(0, Msg::Answers(all));
+                    let mut a = Answers::default();
+                    for (to, c) in all {
+                        state.refusal(to, Status::NotFound, c.id, &mut a.frames);
+                        a.to.push(to.conn);
+                    }
+                    state.requests.outbox.deliver(0, Msg::Answers(a));
                 });
                 state.requests.outbox.flush(|dst| wakers[dst].wake());
             }

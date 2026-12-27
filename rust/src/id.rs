@@ -1,4 +1,6 @@
+use std::collections::HashMap;
 use std::fmt;
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::str::FromStr;
 
 const FORMAT: u64 = 0x01;
@@ -19,7 +21,7 @@ fn hash16(first: u64, last: u64) -> u64 {
 }
 
 /// Spec section 1: format byte, 56-bit mint lease, 64-bit sequence. Carries no location.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Debug)]
 pub struct ObjectId {
     pub hi: u64,
     pub lo: u64,
@@ -60,6 +62,32 @@ impl ObjectId {
 pub(crate) fn le64(b: &[u8]) -> u64 {
     u64::from_le_bytes(b[..8].try_into().unwrap())
 }
+
+impl Hash for ObjectId {
+    fn hash<H: Hasher>(&self, to: &mut H) {
+        to.write_u64(hash16(self.hi, self.lo));
+    }
+}
+
+/// Takes an `ObjectId`'s own hash as it is. Nobody can choose IDs that collide: the server mints them.
+#[derive(Default)]
+pub struct IdHasher(u64);
+
+impl Hasher for IdHasher {
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("only for ObjectId");
+    }
+
+    fn write_u64(&mut self, hash: u64) {
+        self.0 = hash;
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+pub type IdMap<V> = HashMap<ObjectId, V, BuildHasherDefault<IdHasher>>;
 
 impl fmt::Display for ObjectId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

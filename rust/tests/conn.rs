@@ -5,17 +5,34 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::thread::sleep;
 use std::time::Duration;
 
-use snc_core::conn::{ConnId, Conns, HEADER, OUT_HARD, Waker};
+use snc_core::conn::{ConnId, Conns, HEADER, Handler, OUT_HARD, Waker};
 
 const ANSWER: usize = HEADER + 8192;
 
 struct Server {
     conns: Conns,
     at: std::net::SocketAddr,
+    app: App,
+}
+
+#[derive(Default)]
+struct App {
     /// Requests run, and those answered later.
     run: u64,
     defer: bool,
     owed: Vec<(ConnId, u64)>,
+}
+
+impl Handler for App {
+    fn run(&mut self, c: ConnId, f: &[u8], out: &mut Vec<u8>) -> bool {
+        self.run += 1;
+        if self.defer {
+            self.owed.push((c, req_id(f)));
+        } else {
+            out.extend(answer(req_id(f)));
+        }
+        !self.defer
+    }
 }
 
 fn answer(req_id: u64) -> Vec<u8> {
@@ -42,21 +59,12 @@ impl Server {
     fn new(defer: bool) -> Server {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let at = l.local_addr().unwrap();
-        Server { conns: Conns::new(l, Waker::new().unwrap()).unwrap(), at, run: 0, defer, owed: Vec::new() }
+        Server { conns: Conns::new(l, Waker::new().unwrap()).unwrap(), at, app: App { defer, ..App::default() } }
     }
 
     fn turn(&mut self) -> bool {
-        let Server { conns, run, defer, owed, .. } = self;
-        let mut handle = |c: ConnId, f: &[u8]| {
-            *run += 1;
-            if *defer {
-                owed.push((c, req_id(f)));
-                return None;
-            }
-            Some(answer(req_id(f)))
-        };
-        let did = conns.poll(Some(Duration::ZERO), &mut handle).unwrap();
-        conns.flush(&mut handle);
+        let did = self.conns.poll(Some(Duration::ZERO), &mut self.app).unwrap();
+        self.conns.flush(&mut self.app);
         did
     }
 
@@ -142,7 +150,7 @@ fn unread(half_close: bool) {
         slow.shutdown(Shutdown::Write).unwrap();
     }
     s.settle();
-    assert!(s.run < n, "ran all {n} requests of a client that reads nothing");
+    assert!(s.app.run < n, "ran all {n} requests of a client that reads nothing");
     assert_eq!(s.conns.len(), 1);
 
     let other = s.dial();
@@ -176,11 +184,11 @@ fn answers_owed_past_the_hard_bound_close_the_client() {
     let all = frames(0, n as u64);
     let mut req = &all[..];
     let slow = s.dial();
-    while s.owed.len() < n {
+    while s.app.owed.len() < n {
         push(&slow, &mut req);
         s.turn();
     }
-    for (c, id) in std::mem::take(&mut s.owed) {
+    for (c, id) in std::mem::take(&mut s.app.owed) {
         s.conns.respond(c, &answer(id));
     }
     assert!(s.conns.is_empty());
@@ -194,8 +202,8 @@ fn answers_after_the_client_shut_its_side_reach_it() {
     (&c).write_all(&frames(0, 20)).unwrap();
     c.shutdown(Shutdown::Write).unwrap();
     s.settle();
-    assert_eq!((s.owed.len(), s.conns.len()), (20, 1));
-    for (c, id) in std::mem::take(&mut s.owed) {
+    assert_eq!((s.app.owed.len(), s.conns.len()), (20, 1));
+    for (c, id) in std::mem::take(&mut s.app.owed) {
         s.conns.respond(c, &answer(id));
     }
     assert!(s.drain(&c, 20, &[]).into_iter().eq(0..20));
@@ -211,7 +219,7 @@ fn an_answer_for_a_closed_client_reaches_nobody() {
     drop(gone);
     s.settle();
     // The first is half-closed, so it is still owed its answer; a reset ends it.
-    let (c, id) = s.owed.pop().unwrap();
+    let (c, id) = s.app.owed.pop().unwrap();
     s.conns.respond(c, &answer(id));
     s.settle();
     assert!(s.conns.is_empty());
@@ -243,7 +251,7 @@ fn a_frame_in_pieces_runs_once_whole() {
     for piece in [&f[..3], &f[3..40], &f[40..60_000]] {
         (&c).write_all(piece).unwrap();
         s.settle();
-        assert_eq!(s.run, 0);
+        assert_eq!(s.app.run, 0);
     }
     assert_eq!(s.drain(&c, 1, &f[60_000..]), [0]);
 }

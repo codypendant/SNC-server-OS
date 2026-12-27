@@ -20,7 +20,7 @@ use snc_core::account::*;
 use snc_core::lease::Leases;
 use snc_core::testdir::{TestDir, free_ports, snapshot};
 use snc_core::wal::{self, Record};
-use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Reply, Shard, Status, init, owner, replay};
+use snc_core::{Durability, ExecOptions, IdMap, ObjectId, OpenError, Reply, Shard, Status, init, owner, replay};
 
 const EXEC: u8 = 1;
 const CREATE: u8 = 2;
@@ -436,7 +436,7 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     assert_eq!(std::fs::metadata(&part).unwrap().len(), 4096, "init checkpoint is not empty");
     let sb = std::fs::read(copy.path().join("superblock.a")).unwrap();
     let uuid: [u8; 16] = sb[24..40].try_into().unwrap();
-    let mut objects = HashMap::new();
+    let mut objects = IdMap::default();
     let mut bad = None;
     wal::scan(copy.path(), 0, &uuid, |r: &Record| {
         if let Err(e) = replay(&mut objects, r) {
