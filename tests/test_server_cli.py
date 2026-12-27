@@ -260,6 +260,7 @@ def c9(work, args, port):
             (lambda: os.unlink(at(first)), f"{fatal}WAL missing records before {d}/{middle}"),
             (lambda: os.unlink(at(middle)), f"{fatal}WAL gap before segment (spec C4): {d}/{last}"),
             (lambda: overwrite(at(last), 2, b"\xff"), f"{fatal}bad WAL segment header: {d}/{last}"),
+            (lambda: os.truncate(at(middle), 0), f"{fatal}bad WAL segment header: {d}/{middle}"),
             (lambda: overwrite(at(last), 4096 + 200, b"\xff"), f"{fatal}acknowledged WAL records missing from LSN 11 "
                                                                f"(frame for LSN 12 at offset 8192): {d}/{last}")]:
         shutil.copytree(base, d)
@@ -274,6 +275,12 @@ def c9(work, args, port):
         shutil.rmtree(d)
     os.makedirs(f"{d}/lost+found")  # the root of a new file system
     Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    for size in 0, 1 << 20:  # a crash while the newest segment was created
+        shutil.rmtree(d)
+        shutil.copytree(base, d)
+        os.truncate(at(last), 0)
+        os.truncate(at(last), size)
+        Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
 
 
 def reachable(host, port):
