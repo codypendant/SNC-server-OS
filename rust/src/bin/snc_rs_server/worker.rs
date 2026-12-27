@@ -122,7 +122,7 @@ pub struct State {
     refused_pending: u64,
     refused_ring: u64,
     requests: Requests<Request, Msg>,
-    /// Answers waiting for the WAL: at most those of the flush in flight and of the next.
+    /// Answers waiting for the WAL; admission bounds them.
     waiting: Vec<(Asker, Pending)>,
     /// Answers to send to each shard at the end of the turn.
     answers: Vec<Vec<(ConnId, Vec<u8>)>>,
