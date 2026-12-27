@@ -1,4 +1,5 @@
-//! The witness's requests: Paxos messages from its peers, the cluster's placement map, and test hooks.
+//! The witness's requests: Paxos messages from its peers, the cluster's placement map and mint lease
+//! blocks, and test hooks.
 
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
@@ -6,11 +7,16 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::thread;
 use std::time::Duration;
 
-use super::Line;
 use super::net::{read_line, write_line};
 use super::paxos::{Node, SAVE_STEPS, Value};
+use super::{Line, random_u64};
 
 const PLACEMENT: &[u8] = b"placement";
+const LEASES: &[u8] = b"leases";
+/// Blocks start above every lease a space once minted from its own counter.
+const FIRST_BLOCK_LEASE: u64 = 1 << 32;
+const LEASE_LIMIT: u64 = (1 << 56) - 1;
+const MAX_BLOCK: u64 = 1 << 32;
 
 pub struct Witness {
     pub paxos: Node,
@@ -43,6 +49,7 @@ impl Witness {
         let mut l = Line(line);
         match l.word().unwrap_or_default() {
             b"PLACEMENT" => outcome(self.placement(l)),
+            b"LEASES" => outcome(self.leases(l)),
             b"DEBUG" if self.debug => outcome(self.debug(l)),
             // No certificate: this build has no TLS.
             b"HEALTH" => b"OK cert_days=-1".to_vec(),
@@ -85,6 +92,29 @@ impl Witness {
         }
     }
 
+    /// LEASES TAKE COUNT  -> BLOCK LO HI ID    the leases [LO, HI), given to no one else
+    /// LEASES ID          -> ID X              the authority's permanent identity
+    fn leases(&self, mut l: Line) -> Result<Vec<u8>, String> {
+        let count = match l.word() {
+            Some(b"TAKE") => l.number().filter(|n| (1..=MAX_BLOCK).contains(n)).ok_or("bad request")?,
+            Some(b"ID") => 0,
+            _ => return Err("bad request".into()),
+        };
+        let fresh_id = random_u64() | 1;
+        // Without the tag, two witnesses taking a block from one base would propose the same body and both
+        // be told it was chosen.
+        let tag = random_u64();
+        let (mut lo, mut id) = (0, 0);
+        let change = |base: &Value| {
+            let (next, known) = lease_state(&base.body).ok_or("bad state")?;
+            (lo, id) = (next, known.unwrap_or(fresh_id));
+            let end = lo.checked_add(count).filter(|end| *end <= LEASE_LIMIT).ok_or("lease space exhausted")?;
+            Ok(format!("next {end} id {id:016x} by {tag}").into_bytes())
+        };
+        self.paxos.propose(LEASES, change, |a, b| a == b, false)?;
+        Ok(if count == 0 { format!("ID {id:016x}") } else { format!("BLOCK {lo} {} {id:016x}", lo + count) }.into())
+    }
+
     fn debug(&self, mut l: Line) -> Result<Vec<u8>, String> {
         let debug = &self.paxos.debug;
         let what = l.word().unwrap_or_default();
@@ -119,6 +149,22 @@ impl Witness {
         }
         Ok(b"OK".to_vec())
     }
+}
+
+/// The first lease never handed out and the authority's identity, from "next N id X by TAG". A state from
+/// before identities has none: it gets one at its next round.
+fn lease_state(body: &[u8]) -> Option<(u64, Option<u64>)> {
+    if body.is_empty() {
+        return Some((FIRST_BLOCK_LEASE, None));
+    }
+    let mut l = Line(body);
+    let next = l.word().filter(|w| *w == b"next").and_then(|_| l.number())?;
+    let id = match l.word() {
+        None | Some(b"by") => 0,
+        Some(b"id") => u64::from_str_radix(str::from_utf8(l.word()?).ok()?, 16).ok()?,
+        _ => return None,
+    };
+    Some((next, Some(id).filter(|id| *id != 0)))
 }
 
 fn required(l: Line<'_>) -> Result<&[u8], String> {

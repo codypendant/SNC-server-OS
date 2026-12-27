@@ -962,7 +962,7 @@ void test_promote() {
     int sig = 0;
     sigwait(&set, &sig);
     if (sig != SIGUSR1) _exit(22);
-    double secs = eng.promote();
+    double secs = eng.promote(eng.term() + 1);
     if (eng.term() != 1) _exit(23);
     if (!eng.wait_emits()) _exit(8);
     // The index came over live: 244 accounts keep "e", 20 moved.
@@ -1454,7 +1454,7 @@ void test_promotion_wait() {
     if (::write(ready[1], &b, 1) != 1) _exit(3);
     ObjectID x;
     if (::read(idp[0], &x, sizeof(x)) != sizeof(x)) _exit(3);
-    const double secs = eng.promote();
+    const double secs = eng.promote(eng.term() + 1);
     Prom p{repl::lease_now(), 0, secs};
     auto r = one(eng, test_owner(x), [&](Completion cb, void* ctx) {
       AmountArgs d{1000, 0};
@@ -1799,7 +1799,7 @@ void test_retries_failover() {
     if (::write(ready[1], &b, 1) != 1) _exit(3);
     int sig = 0;
     sigwait(&set, &sig);
-    eng.promote();
+    eng.promote(eng.term() + 1);
     // The plan: the accounts, then how many requests each shard sent.
     std::vector<ObjectID> accs(64);
     ObjectID sess[kShards];
