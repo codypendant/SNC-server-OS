@@ -83,6 +83,14 @@ add_executable(test_io_fence tests/test_io_fence.cpp)
 target_link_libraries(test_io_fence PRIVATE snc_core)
 target_compile_definitions(test_io_fence PRIVATE SNC_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 add_test(NAME test_io_fence COMMAND test_io_fence)
+# The byte vectors of docs/formats/, checked against the engine's code and real processes.
+add_executable(test_format_vectors tests/test_format_vectors.cpp)
+target_link_libraries(test_format_vectors PRIVATE snc_core)
+target_include_directories(test_format_vectors PRIVATE ${CMAKE_SOURCE_DIR}/tools)
+target_compile_definitions(test_format_vectors PRIVATE SNC_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+                           SNC_SERVER="$<TARGET_FILE:snc_server>" SNC_WITNESS="$<TARGET_FILE:snc_witness>")
+add_dependencies(test_format_vectors snc_server snc_witness)
+add_test(NAME test_format_vectors COMMAND test_format_vectors)
 add_executable(test_tls_write tests/test_tls_write.cpp)
 target_link_libraries(test_tls_write PRIVATE snc_core OpenSSL::SSL)
 # ha::Conn with SNC_HA_KEEP=0: never a KEEP (K0, docs/CONTROL_CONNECTIONS_DESIGN.md 4.2)
@@ -290,3 +298,5 @@ target_link_libraries(ckpt_writeback_char PRIVATE Threads::Threads)
 # The C++ side of the cross-engine file check (rust/tests/cross_engine.rs).
 add_executable(xengine tests/xengine.cpp)
 target_link_libraries(xengine PRIVATE snc_core)
+add_executable(ring_script tests/ring_script.cpp)  # C++ side of rust/tests/ring.rs
+target_link_libraries(ring_script PRIVATE snc_core)

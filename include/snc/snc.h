@@ -700,7 +700,9 @@ class Engine {
   // Fuzzy checkpoint of every shard (spec section 12). Control path; blocks.
   CheckpointReport checkpoint();
 
-  // A standby becomes the primary in place (docs/REPLICATION.md): it stops
+  // A standby becomes the primary of `term` in place (docs/REPLICATION.md).
+  // `term` is the one its caller was authorized for: anything but this
+  // node's term + 1 throws, with nothing changed. The standby stops
   // taking records, waits until what it has is durable, starts a new term
   // (written to the superblock before anything is served: a primary of an
   // older term is refused by any standby that knows the new one), rebuilds
@@ -708,7 +710,7 @@ class Engine {
   // Returns the seconds it took. Control path; blocks.
   // Serialized with checkpoint() (S3.3, docs/ENGINE_LIFECYCLE.md section
   // 10): the two never overlap.
-  double promote();
+  double promote(u64 term);
   // The current term and mint lease block, [lo, hi) (0, 0 without blocks):
   // the values last written to the superblock. Safe from any thread.
   u64 term() const;

@@ -1,0 +1,59 @@
+# The Rust witness (rust/README.md, "Witness") against the C++ one, alone and in mixed groups.
+name: rust witness
+
+on:
+  pull_request:
+    paths: ["rust/**", "tools/**", "tests/**", "CMakeLists.txt", ".github/workflows/rust-witness.yml"]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-witness-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: rust witness against C++
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
+      - name: Build
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl test_cluster test_migrate
+          cargo build --release --manifest-path rust/Cargo.toml --bin snc_rs_witness
+          rust/tests/witness_build.sh build build-rs "0 1 2"
+          rust/tests/witness_build.sh build build-one "1"
+          rust/tests/witness_build.sh build build-two "0 2"
+      - name: Random schedules, both witnesses (3 seeds)
+        run: |
+          for seed in 1 2 3; do
+            SNC_SEED=$seed SNC_CXX_WITNESS="$PWD/build/snc_witness" \
+              rust/tests/own_net.sh cargo test --release --manifest-path rust/Cargo.toml --test witness -- --ignored --nocapture
+          done
+      - name: Ballots and state file, one, two and three Rust witnesses
+        run: |
+          for b in build-one build-two build-rs; do
+            rust/tests/own_net.sh python3 tests/test_paxos_ballots.py $b
+            rust/tests/own_net.sh python3 tests/test_witness_hardening.py $b
+          done
+      - name: Lease authority, two and three Rust witnesses
+        run: |
+          for b in build-two build-rs; do
+            rust/tests/own_net.sh python3 tests/test_lease_blocks.py $b
+            rust/tests/own_net.sh python3 tests/test_lease_witness.py $b
+            rust/tests/own_net.sh python3 tests/test_refound_state.py $b
+          done
+      - name: Placement and slot moves with mixed witnesses
+        run: |
+          rust/tests/own_net.sh build-one/test_cluster
+          rust/tests/own_net.sh build-two/test_cluster
+          rust/tests/own_net.sh build-two/test_migrate
