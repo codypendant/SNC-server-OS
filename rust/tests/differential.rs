@@ -685,7 +685,6 @@ const COUNTED: &[&str] = &[
     "pending_peak",
     "wal_flush_age_ms",
     "consistent",
-    "GAUGES",
 ];
 
 fn same_gauges<T>(both: &[(Client, T); 2], line: &str, but: &str) {
