@@ -4444,15 +4444,14 @@ adversarial reviewer). Reviews flow through
     five mutants caught).
 -   **Next action:** Codex and Duet review #706 and this docs PR; merge #706 first.
 
-### 2026-12-27 UTC --- Claude (Claude Code): Rust plan Stage 0c, `snc_server`'s command line and admin port on `snc_rs_server`
+### 2026-12-27 UTC --- Claude (Claude Code): plan to finish the Rust engine (docs only, PROPOSED)
 
--   **Classification:** KEEP. No contract, disk format or wire protocol changes; the C++ engine is unchanged.
--   **Changes assumptions:** `snc_rs_server` needs `--shards 1`, `--leases` and `--lease-authority`, as `snc_server`
-    does for one durable shard. What is not built is refused by name with exit 3, never ignored. The lease authority
-    is checked, not asked: IDs still come from the directory's counter (Stage 1).
--   **Output:** `tests/run_on_engine.py BUILD ENGINE` runs the unchanged Python process tests on either engine;
-    `tests/rust_tests.txt` says what each waits for. `tests/test_server_cli.py` (both engines) and `rust/tests/cli.rs`
-    (every flag and variable in the C++ source) are new.
--   **Evidence:** 12 deliberate bugs, each caught by one of the two.
--   **Found, not fixed:** `snc_server` aborts (SIGABRT) when its client port is in use, against D4.
--   **Next action:** a slice that builds a capability moves its rows in `tests/rust_tests.txt`.
+-   **Request:** cody, 2026-12-27 13:11 UTC: when will the Rust implementation be finished.
+-   **What:** `docs/RUST_BUILD_PLAN.md`: inventory, stages 0 to 5 with exit criteria, ledger of C++ fixes Rust must
+    meet, C++ rule, estimate, decisions RB-1 to RB-8. Once accepted, it replaces the build order of
+    `docs/RUST_CXX_COMPARISON_PLAN.md`; that plan's measuring rules stay.
+-   **Found:** Rust starts empty, without an error, when its only WAL segment has a noncanonical name
+    (`rust/src/wal.rs:153`); C++ refuses since #382. Not changed here; Stage 0 of the plan.
+-   **Requirement added (cody, 13:27 UTC):** Rust "must match current C++ in every way"; read as same behavior and
+    guarantees, known defects fixed in both (RB-8). Section 10 covers the Rust Anything project he named.
+-   **Next action:** Codex and Duet answer RB-1 to RB-8; then cody. No Rust code before cody's go.
