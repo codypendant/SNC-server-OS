@@ -1,0 +1,71 @@
+//! The control plane's line protocol: one request line, one reply line, then the connection closes.
+
+use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs};
+use std::time::{Duration, Instant};
+
+use crate::sys::interface_addresses;
+
+const MAX_LINE: usize = 1 << 28;
+const WRITE_STALL: Duration = Duration::from_secs(5);
+
+/// HOST:PORT with a nonempty host and a port of 1 to 65535.
+pub fn host_port(s: &str) -> Option<(&str, u16)> {
+    let (host, port) = s.rsplit_once(':')?;
+    if host.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) || port.len() > 5 {
+        return None;
+    }
+    port.parse().ok().filter(|p| *p != 0).map(|p| (host, p))
+}
+
+pub fn resolve(host: &str) -> Option<Ipv4Addr> {
+    (host, 0).to_socket_addrs().ok()?.find_map(|a| match a {
+        SocketAddr::V4(a) => Some(*a.ip()),
+        SocketAddr::V6(_) => None,
+    })
+}
+
+/// Whether a connection to `ip` reaches this machine. Interfaces are listed, not test-bound: with
+/// net.ipv4.ip_nonlocal_bind=1 any address binds.
+pub fn is_this_machine(ip: Ipv4Addr) -> bool {
+    ip.is_loopback() || ip.is_unspecified() || interface_addresses().is_ok_and(|a| a.contains(&ip))
+}
+
+/// Reads one line, without its newline, within `timeout`.
+pub fn read_line(s: &mut TcpStream, timeout: Duration) -> io::Result<Vec<u8>> {
+    let end = Instant::now() + timeout;
+    let mut line = Vec::new();
+    let mut buf = [0u8; 16384];
+    while line.len() < MAX_LINE {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        s.set_read_timeout(Some(left))?;
+        let n = match s.read(&mut buf) {
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if let Some(nl) = buf[..n].iter().position(|b| *b == b'\n') {
+            line.extend_from_slice(&buf[..nl]);
+            return Ok(line);
+        }
+        line.extend_from_slice(&buf[..n]);
+    }
+    Err(io::ErrorKind::InvalidData.into())
+}
+
+pub fn write_line(s: &mut TcpStream, line: &[u8]) -> io::Result<()> {
+    s.set_write_timeout(Some(WRITE_STALL))?;
+    s.write_all(&[line, b"\n"].concat())
+}
+
+/// Sends `line` and returns the reply line. An error means the outcome is unknown, never "not executed".
+pub fn ask(to: SocketAddrV4, line: &[u8], timeout: Duration) -> io::Result<Vec<u8>> {
+    let mut s = TcpStream::connect_timeout(&to.into(), timeout)?;
+    s.set_nodelay(true)?;
+    write_line(&mut s, line)?;
+    read_line(&mut s, timeout)
+}
