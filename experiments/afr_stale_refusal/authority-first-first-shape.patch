@@ -1,0 +1,44 @@
+--- a/src/core/shard.cpp
++++ b/src/core/shard.cpp
+@@ -193,6 +193,13 @@
+   const OpDescriptor* desc = registry().op(op);
+   const bool local_read =
+       !adm_.legacy && desc != nullptr && desc->kind == OpKind::READ && slots_.owner[h >> 52] == id_;
++  if (in_flight > kEmitBacklog && !local_read && !authorized()) {
++    ExecResult r;
++    r.status = Status::E_STALE;
++    r.id = target;
++    done(ctx, r);
++    return;
++  }
+   if (in_flight > kEmitBacklog && !local_read) {
+     // A resent sequenced mutation already applied here gets its answer,
+     // not the follow-up refusal: a client told plain E_OVERLOADED sends it
+@@ -357,6 +364,13 @@
+                    void* ctx, const ObjectID* near) {
+   if (repl_cfg_.standby || withdrawn_) return refuse_standby(ObjectID{}, done, ctx);
+   if (!adm_.legacy && followups_refuse(opts, ObjectID{}, true, done, ctx)) return;
++  if (near != nullptr && !authorized()) {
++    ExecResult r;
++    r.status = Status::E_STALE;
++    r.id = ObjectID{};
++    done(ctx, r);
++    return;
++  }
+   ObjectID id = minter_.next();
+   // Skipping sequence numbers keeps IDs unique and never reused (C12); with
+   // N shards this takes N hashes per create on average, and kSlots to land
+@@ -428,6 +442,13 @@
+   const u64 in_flight = emits_in_flight();
+   if (in_flight > emits_peak_) emits_peak_ = in_flight;
+   if (in_flight <= kEmitBacklog) return false;
++  if (!authorized()) {
++    ExecResult r;
++    r.status = Status::E_STALE;
++    r.id = target;
++    done(ctx, r);
++    return true;
++  }
+   if (replay && !opts.session.is_null()) {
+     RunOut out;
+     if (replay_if_seen(opts, out)) {
