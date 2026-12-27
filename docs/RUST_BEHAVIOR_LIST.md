@@ -20,12 +20,12 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 
 Two kinds of row:
 
-- **Script rows** (2,335) come from the source: flags and what each program starts with, the engine's settings with their
+- **Script rows** (2,339) come from the source: flags and what each program starts with, the engine's settings with their
   defaults, each exit with its status and the text before it, the status codes and the waits in each function in order,
   wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
   refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
   every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
-- **Hand rows** (354, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (359, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
@@ -73,11 +73,11 @@ For all of these the list depends on step 3, the author and the reviewer.
 | 1 | 298 | 66 | 49 | 183 |
 | 2 | 135 | 0 | 6 | 129 |
 | 3 | 449 | 0 | 2 | 447 |
-| 4 | 767 | 110 | 50 | 607 |
+| 4 | 775 | 110 | 50 | 615 |
 | 5 | 454 | 0 | 1 | 453 |
-| No slice in the plan | 436 | 11 | 6 | 419 |
+| No slice in the plan | 437 | 11 | 6 | 420 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,689** | **225** | **178** | **2,286** |
+| **Total** | **2,698** | **225** | **178** | **2,295** |
 
 The stage of each row was assigned by rule and by eye.
 
