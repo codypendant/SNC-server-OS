@@ -4500,3 +4500,13 @@ adversarial reviewer). Reviews flow through
     with authority and without a failover (`experiments/afr_stale_refusal/late_copy.py`).
 -   **Not verified:** clustered groups with real processes, separate machines, the R640; AFR-R-62 with `net::Client`.
 -   **Next action:** Codex and Duet review; a design for AFR-R-62.
+
+### 2026-12-27 UTC --- Claude (Claude Code): a late first copy runs after its request was refused (AFR-R-62, evidence and PROPOSED design)
+
+-   **What:** `docs/AFR_LATE_COPY.md`, `experiments/afr_late_copy`. No engine change.
+-   **Found:** `net::Client` applied one deposit twice without a failover; a withdrawal refused for lack of funds ran later.
+-   **Changes assumptions:** any refusal that the session does not record, not only `E_OVERLOADED`, is no proof of "not applied"
+    while an earlier copy is unanswered.
+    `net::Client`'s primary probe does not recognize a clustered standby with `--standby-reads`.
+-   **Not verified:** real packet delay, separate machines, the cost of the proposed check.
+-   **Next action:** Codex and Duet answer LC-1 to LC-5; then cody. No engine code before cody's go.
