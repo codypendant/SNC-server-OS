@@ -1,11 +1,11 @@
 # Finishing the Rust engine: build plan
 
-**Status: PROPOSED, 2026-12-27. Docs only. It authorizes no Rust code, no C++ change and no R640 run.** The build
-starts after Codex and Duet have given their recommendations and cody has said go (section 8).
+**Status: PROPOSED, revision 2, 2026-12-27. Docs only. It authorizes no Rust code, no C++ change and no R640 run.**
+The build starts after Codex and Duet have given their recommendations and cody has said go (section 8).
 
 This is the one plan for the Rust engine. Once accepted, it replaces the build order, Stage C outline and per-slice
-gates of [RUST_CXX_COMPARISON_PLAN.md](RUST_CXX_COMPARISON_PLAN.md). That document stays in force for how the two engines are
-measured (its sections 5.4 and 6) and as the record of discrepancies up to 2026-12-12.
+gates of [RUST_CXX_COMPARISON_PLAN.md](RUST_CXX_COMPARISON_PLAN.md). That document stays in force for how the two
+engines are measured (its sections 5.4 and 6) and as the record of discrepancies up to 2026-12-12.
 
 Labels: **FACT** = read in the code at `497cb7d3` or run; **INF** = inferred. All sizes and dates are INF.
 
@@ -16,19 +16,29 @@ Labels: **FACT** = read in the code at `497cb7d3` or run; **INF** = inferred. Al
 2026-12-10; they were correctness fixes and tests. Rust has 2,336 lines against about 30,300 in C++. It serves one
 shard, without checkpoints, sessions, an index, transfers, replication or TLS.
 
-**What to do.** Make Rust the main line of work now. Freeze C++ except for confirmed data-loss and safety defects.
-Build in five stages, with the same bytes on disk and on the wire as C++, so that C++ can check every stage. Give one
-go per stage instead of one per slice.
+**The requirement.** cody, 2026-12-27 13:27 UTC, verbatim ("REST" is his phone's spelling of Rust):
+
+> Yeah, the REST implementation must match current C++ in every way. There's a GitHub called Rust Anything that you can
+> refer to that's used for exactly what we're doing here.
+
+Section 3 says how this plan reads "in every way", and section 10 what Rust Anything offers. Revision 2 changes the
+plan accordingly: nothing in C++ is left out unless cody exempts it, and open C++ gaps are fixed in both engines.
+
+**What to do.** Make Rust the main line of work now. Limit C++ to serious defects and to the gaps that must be settled in
+both engines. Build in five stages after a short catch-up stage, with the same bytes on disk and on the wire as C++, so
+that C++ can check every stage. Give one go per stage instead of one per slice.
 
 **When.** There are three finish lines, counted from cody's go:
 
-| Finish line | What it means | Slices | Elapsed (INF) |
-|---|---|---|---|
-| **F1** | Rust replaces C++ for a single node | about 18 | 1 to 2 weeks |
-| **F2** | Rust replaces C++ for the reference setup: a synchronous pair with witnesses. **Rust becomes the default engine here** | about 30 | 2 to 4 weeks |
-| **F3** | Clusters and slot moves; C++ becomes a frozen reference | about 36 | 3 to 6 weeks |
+| Finish line | What it means | Rust slices | C++ gap slices | Elapsed (INF) |
+|---|---|---|---|---|
+| **F1** | Rust matches C++ for a single node | about 19 | about 5 | 1 to 3 weeks |
+| **F2** | Rust matches C++ for pairs, with and without witnesses. **Rust becomes the default engine here** | about 33 | about 9 | 2 to 5 weeks |
+| **F3** | Rust matches C++ in every way, with clusters and slot moves; C++ becomes a frozen reference | about 39 | about 12 | 3 to 7 weeks |
 
-The basis and its weak points are in section 6. The dates hold only if the C++ freeze (RB-2) holds, because the two
+Counts are running totals.
+
+The basis and its weak points are in section 6. The dates hold only if the limit on C++ work (RB-2) holds, because the two
 engines share the same reviewers and the same merge taps. After Stage 1, the measured rate replaces this table.
 
 ## 2. What exists today
@@ -72,34 +82,45 @@ written from the contracts, not translated.
 
 ## 3. Rules for the build
 
-1. **Written from the contracts, not from the C++ code.** C++ is the oracle for behavior. The contract wins where
-   they differ, and the difference gets a ledger row (section 5).
-2. **Same bytes until F2.** Disk format 3, client wire v0, `SNCREPL6`, `SNCSEED4` and the witness and admin text do not
-   change. A Rust node can then pair with a C++ node, and every fault test can run mixed. Format improvements (AFR-D-06
-   and others) come after F2, once, in one engine.
-3. **Bytes on paper first.** AFR-G-49 requires every durable format and message to be specified in bytes before a
+1. **Match C++ in every way.** This is the coordinator's reading of cody's words, open to objection from Codex, Duet
+   and cody (RB-8): for the same input, configuration and fault, Rust gives the same observable behavior and the same
+   guarantees as current C++. Observable means replies and status codes, bytes on disk and on the wire, command line,
+   exit statuses, admin and STATUS text, start-up refusals, and what survives a crash or failover. It does not mean the
+   same internal structure, log wording or timing. Rust is written from scratch, not translated.
+2. **A known C++ defect is not copied. It is settled once and fixed in both engines**, so that they still match. Where
+   the two differ, the accepted contract decides which one is wrong.
+3. **Same bytes until F2.** Disk format 3, client wire v0, `SNCREPL6`, `SNCSEED4` and the witness and admin text do not
+   change, except where settling a gap in section 5 needs it, and then in both engines together. A Rust node can then
+   pair with a C++ node, and every fault test can run mixed. Format improvements (AFR-D-06 and others) come after F2.
+4. **Bytes on paper first.** AFR-G-49 requires every durable format and message to be specified in bytes before a
    second implementation exists. Each stage starts with its byte specification and shared test vectors.
-4. **Minimal unsafe code and minimal outside libraries, only as required.** This is a preference, not a ban. New Linux
+5. **Minimal unsafe code and minimal outside libraries, only as required.** This is a preference, not a ban. New Linux
    calls (epoll, CPU pinning) go into the one existing module, `rust/src/sys.rs`. A sync thread comes before io_uring,
    which is added only if a measurement shows the need.
-5. **Leave out what only C++ history needs** (RB-4).
+6. **Nothing is left out silently.** A C++ behavior is matched, or cody has exempted it by name (RB-4).
 
 ## 4. Stages and exit criteria
 
-Every stage ends with the same gate, plus its own line below:
+**Every stage ends with the same gate: shown equivalence with current C++ for everything the stage covers.** Together the
+stages cover every row of section 2. A stage closes when:
 
+- every C++ behavior on the **behavior list** for that stage has a test that runs on both engines and gives the same
+  result, or an exemption by cody. Stage 0 makes the list from the C++ source: each request, status code, flag, admin
+  verb, STATUS field, exit status, durable file and start-up refusal;
+- C++ line and branch coverage, measured while the shared tests run, shows no unexplained C++ code in the stage's area;
 - the differential test is extended to the new requests and passes in CI on fixed and random seeds;
 - the C++ process tests for that capability pass with the Rust binary, or a listed test says why it cannot;
 - a crash test at each new write step loses nothing acknowledged, and a deliberately broken build fails that test;
+- the result names the exact C++ commit it was compared with; a later C++ change makes it stale until it is rerun;
 - no ledger row marked for the stage is open, and Codex and Duet approve each PR at its exact head.
 
 | Stage | Slices | What is built | Own exit criterion |
 |---|---|---|---|
-| **0. Catch up** | 3 | (a) Refuse unknown names, roles and records; write the I/O-fence record; correct stale lines in `rust/README.md`. (b) Byte specifications and pinned hash vectors (AFR-R-30). (c) C++ command line and STATUS subset; process tests runnable against either binary | Rust refuses every damaged or foreign one-shard directory that the C++ tests refuse; each server starts on the other's fresh one-shard directory or refuses it by name |
+| **0. Catch up** | 4 | (a) Refuse unknown names, roles and records; write the I/O-fence record; correct stale lines in `rust/README.md`. (b) Byte specifications and pinned hash vectors (AFR-R-30). (c) C++ command line and STATUS subset; process tests runnable against either binary. (d) The behavior list, with the coverage run | Rust refuses every damaged or foreign one-shard directory that the C++ tests refuse; each server starts on the other's fresh one-shard directory or refuses it by name |
 | **1. Execution** | 5 | Nonblocking server with output and connection limits; pinned loop; pipelined commit; several shards with rings; per-caller order, batching and admission | A stalled client does not delay others; order test (RO-1 to RO-5) passes; ring checked by exhaustive interleaving; data opens in both engines at 1, 2 and 4 shards |
 | **2. Durable state** | 4 | Atomic groups; checkpoints and recovery; WAL reclaim, spares and pacing; change of shard count | Each engine recovers the other's checkpointed directory to the same objects; crash at every checkpoint step; `dm-log-writes` run repeated |
 | **3. Single node: F1** | 6 | Sessions and OPEN; index; transfers; follow-up intake; lease blocks from a named authority; admin port, backup and restore | Retry, index, transfer-conservation and lease tests pass; no ID is ever issued twice across crashes |
-| **4. Pair: F2** | 12 | Replication; catch-up and seeding; history and authority checks; primary leases; restart yield, promotion and term adoption; two-copy rule and STATUS. In parallel: witness (3), TLS on all ports (3) | The failover, partition and restart suites pass for Rust/Rust, Rust/C++ and C++/Rust pairs, with C++ and with Rust witnesses |
+| **4. Pair: F2** | 14 | Replication; catch-up and seeding; history and authority checks; primary leases; restart yield, promotion and term adoption; two-copy rule and STATUS; pairs without witnesses, asynchronous pairs and standby reads (2). In parallel: witness (3), TLS on all ports (3) | The failover, partition and restart suites pass for Rust/Rust, Rust/C++ and C++/Rust pairs, with C++ and with Rust witnesses, and without witnesses |
 | **5. Cluster: F3** | 6 | Node links; cross-node exchange; cluster map; slot-move states; recovery of a move; admission and lineage checks | The move, exchange and cluster suites pass; no object is lost or served by two groups under crashes and cuts |
 
 **What runs in parallel.** Stages 0, 1 and 2 are mostly one line of work, because each changes the shard's core.
@@ -115,11 +136,11 @@ Every stage ends with the same gate, plus its own line below:
 
 | Stage | Contract decisions | R640 |
 |---|---|---|
-| 0 | none beyond section 8 | none |
-| 1 | none | none |
+| 0 | the file-system refusal (AFR-R-54) | none |
+| 1 | a distinct status for "ran, but outcome unknown" (AFR-R-25) | none |
 | 2 | none | one session: the counted single-shard and commit comparison from the older plan |
 | 3 | whether a retry is bound to its request (AFR-R-05); whether a follow-up may decide on a delete that is not yet durable (X-21) | one session: multi-shard throughput and recovery; power-loss check of the SSD |
-| 4 | TLS library; whether a Rust witness may use today's protocol (RB-5) | one session: failover and pair throughput, with the second node's hardware agreed first |
+| 4 | AFR-R-15, 31 and 55, and the witnessless cases (AFR-R-12, 13); TLS library; whether a Rust witness may use today's protocol (RB-5) | one session: failover and pair throughput, with the second node's hardware agreed first |
 | 5 | session behavior across a slot move (AFR-R-20) | none planned |
 
 R640 work does not block the next stage's code. It blocks only the claim that depends on it.
@@ -138,14 +159,14 @@ marked with the Rust stage it belongs to. A stage cannot close with an open row.
 | 3, transfers | [TRANSFERS](TRANSFERS.md), [intake](FOLLOWUP_INTAKE_DESIGN.md) | Atomic groups #266 | Undurable delete seen by a follow-up (X-21) |
 | 3, identity | [Lease reuse](AFR_LEASE_REUSE.md), [first start](AFR_LEASE_BLOCKS_FIRST_START.md), [refound](AFR_AUTHORITY_REFOUND.md), [backup](BACKUP_RESTORE.md) | Lease blocks #269, #512, #521, #534; refound #490, #495; backup test #667 | A witness majority restored from old state can issue a block twice (AFR-R-19); the refound procedure's stated limit (RF-2) |
 | 4, copying | [REPLICATION](REPLICATION.md), [space lineage](AFR_SPACE_LINEAGE.md), [two copies](AFR_TWO_COPY_DEFAULT.md) | Stray connect #296; catch-up readers #387; failed standby start #424; pair rules #671; two copies #717, #719, #721; ping delay #728 | Unlimited standby receive buffer (AFR-R-15); undeclared put-back of an old copy (**AFR-R-55**) |
-| 4, authority | [Primary lease](AFR_PRIMARY_LEASE_DESIGN.md), [restart yield](AFR_RESTART_YIELD_DESIGN.md) | Leases #620, #644; promotion guard #692 | Emptied primary hides acknowledged data (**AFR-R-59**, design PR 732); a returned standby of an older term is READY but cannot be promoted (**AFR-R-60**, design PR 734); fencing and promotion are weak without witnesses (AFR-R-12, 13) |
+| 4, authority | [Primary lease](AFR_PRIMARY_LEASE_DESIGN.md), [restart yield](AFR_RESTART_YIELD_DESIGN.md) | Leases #620, #644; promotion guard #692 | Emptied primary hides acknowledged data (**AFR-R-59**, [design](AFR_EMPTY_PRIMARY.md), build approved); a returned standby of an older term is READY but cannot be promoted (**AFR-R-60**, design PR 734, build approved); fencing and promotion are weak without witnesses (AFR-R-12, 13) |
 | 4, witness | [CONTROL_PLANE](CONTROL_PLANE.md), [PAXOS_BALLOTS](PAXOS_BALLOTS.md) | None listed | A witness restored from an old state file (AFR-R-19, AFR-D-13); a read costs a write round (AFR-R-31) |
 | 4, TLS | [Port authentication](PORT_AUTHENTICATION_DESIGN.md) PA-1 to PA-6 | #332, #344, #357 | None known |
 | 5 | [CLUSTER](CLUSTER.md), [cluster admission](AFR_CLUSTER_ADMISSION.md), [exchange](CROSS_NODE_EXCHANGE_DESIGN.md) | Kept connections #419; admission #445, #465, #475; node links #589 | Sessions do not move with a slot (AFR-R-20); UUID checked after the barrier (AFR-R-26); no re-send timer for follow-ups (AFR-R-27) |
 
-For an open gap, "not copy" means one of two things. Where the correct behavior is already decided, Rust builds it
-and C++ is marked as the known violation. Where it is not decided, Rust refuses the case and the gap is listed as a
-limit of that stage.
+**An open gap is settled when Rust reaches it.** The stage first brings the gap to Codex, Duet and cody as one question
+with a recommendation. Then the same rule is built in both engines, with one shared test. If cody decides to leave a gap
+open, both engines keep the same stated limit, and the test pins it.
 
 ## 6. Size, and how the dates were estimated
 
@@ -154,7 +175,7 @@ to merge was 2.7 hours; the slowest took 32 hours, when Codex had reached its us
 slices took about 33 hours, and the four restart-yield slices about 13 hours. The first Rust slice (2,679 lines) merged
 within an hour of its go.
 
-**INF.** 36 slices at two to four merged Rust slices a day is 9 to 18 working days without a stop, and the low
+**INF.** 51 slices (39 Rust, 12 C++) at two to four merged a day is 13 to 26 working days without a stop, and the low
 end assumes same-day reviews and merge taps. Stages 1 and 2 are nearly serial, so they set the pace. The ranges in
 section 1 add time for stage gates, defects found on the way and days without reviews.
 
@@ -167,6 +188,9 @@ What could make this wrong:
   not more threads.
 - **Slices here are larger** than most C++ slices of the last two weeks, so a review can take longer than 2.7 hours.
 - **Reusing the C++ process tests is unproven.** Those that need debug hooks may need changes. Stage 0 measures this.
+- **"In every way" may be larger than the inventory.** The behavior list of Stage 0 will show it. If the list adds work,
+  the estimate is revised then, openly.
+- **The gap count is a guess.** Some of the 12 C++ slices may become a stated limit, and some may need two PRs.
 - **Performance is unknown.** Early numbers were exploratory and Rust recovery was slower (X-12). A stage closes on
   correctness, but a large gap at an R640 session could add work.
 
@@ -178,17 +202,17 @@ What could make this wrong:
   the oracle for Stage 4, so these are worth finishing;
 - a fix for a **confirmed, reproduced** defect that loses or corrupts acknowledged data, issues an ID twice, or lets
   two primaries serve;
-- keeping its CI green, since every Rust stage is tested against it.
+- keeping its CI green, since every Rust stage is tested against it;
+- an open gap in section 5, when the Rust stage that needs it has settled it, so that both engines stay the same.
 
-**Stops:** new C++ features, searches for further C++ gaps, C++ performance work and C++ R640 runs. Other defects are
-recorded as ledger rows for Rust and not fixed in C++.
+**Stops:** new C++ features, searches for further C++ gaps, C++ performance work and C++ R640 runs. A new minor defect
+becomes a ledger row and waits for its stage.
 
 **How a C++ fix reaches Rust.** The C++ PR must contain the failing case as a process-level test or a byte vector that
 can run against either engine, and a ledger row naming the Rust stage. If Rust already has that capability, a Rust PR
 follows before the next Rust slice merges. If not, the test waits as part of that stage's exit gate.
 
-At F2, C++ fixes stop except where a defect would make it a wrong oracle for Stage 5. At F3 the C++ engine is frozen
-and its evidence is kept.
+At F3 the C++ engine is frozen and its evidence is kept.
 
 ## 8. Decisions for cody
 
@@ -196,21 +220,56 @@ Codex and Duet: please answer yes, no or defer for each.
 
 | # | Decision | Recommendation |
 |---|---|---|
-| **RB-1** | Adopt this plan, with **one build go per stage**. Slices inside a stage still need both reviews and a merge tap. The first go covers Stages 0 and 1 | **Yes.** A go per slice would mean 36 stops |
-| **RB-2** | Freeze C++ as section 7 says, from the go | **Yes.** Without it the dates do not hold |
+| **RB-1** | Adopt this plan, with **one build go per stage**. Slices inside a stage still need both reviews and a merge tap. The first go covers Stages 0 and 1 | **Yes.** A go per slice would mean about 50 stops |
+| **RB-2** | Limit C++ work as section 7 says, from the go | **Yes.** Without it the dates do not hold |
 | **RB-3** | Keep today's bytes on disk and on the wire until F2 | **Yes.** It makes C++ a live check and allows mixed pairs |
-| **RB-4** | Do not build in Rust: the Seastar runtime, upgrade paths for old C++ directories (`--adopt-role`, `--io-fence-adopt`), the `legacy` switches, pairs without witnesses, asynchronous pairs, and standby reads | **Yes.** Each can be added later if a use appears. A pair without witnesses is where most of the open authority gaps are |
+| **RB-4** | Exempt three things from "every way": the Seastar runtime (a second C++ runtime with the same semantics), the `legacy` measurement switches, and `--adopt-role` and `--io-fence-adopt`, which serve directories from before format 3 that current C++ already refuses by format (INF). Everything else is built, including pairs without witnesses, asynchronous pairs and standby reads, which revision 1 left out | **Yes**, for these three only |
 | **RB-5** | Build the Rust witness in Stage 4 with today's protocol and today's documented limit on restored state files (AFR-R-19). The holds on raft-rs and on final acceptance of the protocol stay | **Yes.** It is testable against the C++ witness. If deferred, F2 ships with the C++ witness |
 | **RB-6** | Choose the TLS library before the TLS slices, from a short measured comparison of the pinned OpenSSL and a Rust library | **Defer** until Stage 1 is under way. Writing our own TLS is not proposed |
 | **RB-7** | Rust becomes the default engine at F2, not at F1 | **Yes.** At F1 it cannot yet protect data against the loss of a machine |
+| **RB-8** | Confirm the reading of "match in every way" in section 3, rules 1 and 2: same observable behavior and guarantees, with known defects fixed in both engines instead of copied | **Yes.** Copying a known defect would put a data-loss case into new code on purpose |
 
 ## 9. Attempts to break this plan
 
 | Attack | Result |
 |---|---|
-| Copying C++ bytes copies its mistakes | Partly true. Known mistakes are in section 5. Changing bytes and engine together would leave no oracle, so formats wait until F2 |
+| Matching C++ copies its mistakes | Partly true. Known ones are in section 5 and are fixed in both. Unknown ones that both engines share stay hidden, except where a crash test or the contract exposes them. Changing bytes and engine together would leave no oracle, so formats wait until F2 |
 | Build replication first, since it is the hardest part | Rejected. It ships WAL records of several shards, with atomic groups and checkpoints for seeding, so Stages 1 and 2 must exist first |
 | Stop C++ completely | Rejected. AFR-R-59 and AFR-R-60 are reproduced failures in the very area Stage 4 is tested against |
 | Skip F1 and count only F2 | F1 needs no extra slice, since all of it is needed for F2. It gives cody an early, usable check of the rate |
 | Rust opens a live C++ directory by mistake once it reads checkpoints | Real. Stage 0 adds the refusal rule before Stage 2 removes the accident that protects it today |
 | Differential tests miss a defect that both engines share | Real. That is why each stage also has crash tests and a deliberately broken build, and why the contract, not C++, decides |
+
+## 10. What Rust Anything offers
+
+**Which project.** [rustanything.ai](https://rustanything.ai/), the link cody gave, and its repository
+[erkamyaman/rust-anything](https://github.com/erkamyaman/rust-anything), version 6.4.1 of 2026-12-27, MIT license.
+Only its documentation was read. It was not installed or run.
+
+**What it does (EXT).** It records what the original program does, replays the same inputs against the Rust version and
+shows each difference ([README](https://github.com/erkamyaman/rust-anything/blob/main/README.md)). A "gate" then tries
+new inputs, checks the build and tests, and says what was not shown.
+
+**It cannot show SNC's equivalence as it is (EXT, except where marked).**
+
+- C++ has no adapter, so it cannot analyze C++ source or compare single C++ functions. It can compare a C++ program only
+  from outside ([STATUS](https://github.com/erkamyaman/rust-anything/blob/main/docs/STATUS.md)).
+- From outside it compares command-line output or HTTP answers
+  ([whole apps](https://github.com/erkamyaman/rust-anything/blob/main/docs/whole-apps.md)). SNC speaks its own binary
+  protocol, which our differential test already drives on both engines (INF: wrapping SNC in a command-line client for
+  this tool would add nothing to that test).
+- Timing, memory and concurrency under load are not compared
+  ([limits](https://github.com/erkamyaman/rust-anything/blob/main/docs/how-it-works.md#what-it-cant-catch)). I found no
+  check of power loss, failover or two running nodes. Those are the core of SNC's guarantees.
+
+**Ideas worth using, written ourselves.** Outside projects are for learning, not a dependency.
+
+| Its idea ([how it works](https://github.com/erkamyaman/rust-anything/blob/main/docs/how-it-works.md), [confidence](https://github.com/erkamyaman/rust-anything/blob/main/docs/verification-confidence.md)) | Here |
+|---|---|
+| `obligations`: a list of what the original offers; the port is not finished while an item is open without a written waiver | The behavior list of Stage 0; only cody waives (RB-4) |
+| `held-out`: new inputs that were not in the recording, to catch a port that only fits known cases | Random seeds in every CI run of the differential test, beside the fixed ones |
+| `selftest` and `mutate`: plant a wrong port and require the check to refuse it | The deliberately broken build in every stage gate |
+| `coverage`: look for what the recorded inputs never reached | C++ coverage measured while the shared tests run |
+| `app handoff`: the original and the port must read each other's files | Stage 2: each engine recovers the other's directory |
+| A recording goes stale when the original changes | Each result names its C++ commit |
+| The first line of a pass names what was not shown | Every stage report starts with what was not tested |

@@ -4448,8 +4448,10 @@ adversarial reviewer). Reviews flow through
 
 -   **Request:** cody, 2026-12-27 13:11 UTC: when will the Rust implementation be finished.
 -   **What:** `docs/RUST_BUILD_PLAN.md`: inventory, stages 0 to 5 with exit criteria, ledger of C++ fixes Rust must
-    meet, C++ freeze rule, estimate, decisions RB-1 to RB-7. Once accepted, it replaces the build order of
+    meet, C++ rule, estimate, decisions RB-1 to RB-8. Once accepted, it replaces the build order of
     `docs/RUST_CXX_COMPARISON_PLAN.md`; that plan's measuring rules stay.
 -   **Found:** Rust starts empty, without an error, when its only WAL segment has a noncanonical name
     (`rust/src/wal.rs:153`); C++ refuses since #382. Not changed here; Stage 0 of the plan.
--   **Next action:** Codex and Duet answer RB-1 to RB-7; then cody. No Rust code before cody's go.
+-   **Requirement added (cody, 13:27 UTC):** Rust "must match current C++ in every way"; read as same behavior and
+    guarantees, known defects fixed in both (RB-8). Section 10 covers the Rust Anything project he named.
+-   **Next action:** Codex and Duet answer RB-1 to RB-8; then cody. No Rust code before cody's go.
