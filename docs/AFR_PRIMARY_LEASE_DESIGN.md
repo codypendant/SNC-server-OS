@@ -310,7 +310,7 @@ A downgrade (SNCREPL5 back to SNCREPL4) is the same cutover, and the old build b
 | Failover, full partition | One witness round (the promoted node's NOT READY, 5.4). No lease wait when L <= the witnesses' failover time: the standby stopped hearing the primary at the cut, and promotion comes at least `failover_ms` (default 1000) later | INF; measure (M-2) |
 | Failover, primary-witness path only | Up to L added: the standby heard the primary until `PROMOTE` | INF; measure (M-2) |
 | Restart | Every start of a replicated node waits L (1 s) before serving as primary, then one witness round | FACT (design) |
-| Lease lapses on a healthy link | A ping waits at most one frame; a slow link with large frames could still let a lease lapse and answer `E_STALE` briefly | HYP; measure (M-2) |
+| Lease lapses on a healthy link | A ping waits at most one frame. A rate-limited catch-up frame from disk takes at most about L/4 at the configured rate (it is cut only between atomic groups, so a larger group takes longer). Other frames are not bounded by time: a link that itself carries less than about 2 MiB/s can still let a lease lapse mid-frame and answer `E_STALE` briefly | FACT-RUN for the paced case (`test_late(SLOW)`); the slow link INF |
 | Standby lost while the primary is reachable by the witnesses | Reads stop from lease expiry until the grant (ack timeout + `replica_timeout_ms` + one witness round). Writes already stop for that window | INF; measure (M-2) |
 | Idle pair, standby down | The ping makes the ack timeout run on an idle link, so an idle primary degrades and the group goes NOT READY, where today it stays promotable. Safe; an availability change operators will see | INF |
 

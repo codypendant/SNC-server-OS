@@ -746,8 +746,10 @@ to the no-standby run next to it.
   limited: it is at most `replica_retain_bytes` and is what the standby
   needs next to go live.
 - The limit must exceed the shard's WAL write rate, or the standby never
-  catches up. A test checks the rate holds and catch-up completes
-  (`test_late(SLOW)`).
+  catches up. A test checks the rate holds, catch-up completes, and the
+  primary keeps its lease meanwhile (`test_late(SLOW)`).
+- Under a limit, frames from disk are cut to what the rate sends in L/4
+  (1 MiB at most), since a lease ping waits for the frame ahead of it.
 
 ### Promotion
 
