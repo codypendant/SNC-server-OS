@@ -1,0 +1,745 @@
+######## main_arranged
+
+== create
+cut off, no lease, waiters=150 emits_in_flight=1204 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: E_OVERLOADED | objects for ONE create: 1
+
+== create
+cut off, no lease, waiters=120 emits_in_flight=1174 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: E_OVERLOADED | objects for ONE create: 1
+
+== create
+cut off, no lease, waiters=90 emits_in_flight=1174 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: E_OVERLOADED | objects for ONE create: 1
+
+== client
+cut off, no lease, waiters=92 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=49198 other=0 failovers=6 timeouts=0 resends=24
+  deposits the caller made: 78; deposits in the balance, on two copies: 78; extra: 0
+
+== client
+cut off, no lease, waiters=152 emits_in_flight=1204 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=49270 other=0 failovers=2 timeouts=0 resends=9
+  deposits the caller made: 78; deposits in the balance, on two copies: 78; extra: 0
+
+== client
+cut off, no lease, waiters=91 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=268 other=0 failovers=36 timeouts=2 resends=323
+  deposits the caller made: 78; deposits in the balance, on two copies: 121; extra: 43
+
+== client
+cut off, no lease, waiters=92 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=442 other=0 failovers=10 timeouts=2 resends=265
+  deposits the caller made: 78; deposits in the balance, on two copies: 121; extra: 43
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=79 applied=79 refused=288 other=0 failovers=42 timeouts=2 resends=341
+  deposits the caller made: 79; deposits in the balance, on two copies: 122; extra: 43
+
+== client
+cut off, no lease, waiters=126 emits_in_flight=1264 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=79 applied=79 refused=474 other=0 failovers=10 timeouts=2 resends=197
+  deposits the caller made: 79; deposits in the balance, on two copies: 122; extra: 43
+
+== client
+cut off, no lease, waiters=152 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=79 applied=79 refused=356 other=0 failovers=8 timeouts=2 resends=264
+  deposits the caller made: 79; deposits in the balance, on two copies: 79; extra: 0
+
+== client
+cut off, no lease, waiters=92 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=363 other=0 failovers=8 timeouts=2 resends=252
+  deposits the caller made: 78; deposits in the balance, on two copies: 93; extra: 15
+
+== client
+cut off, no lease, waiters=127 emits_in_flight=1149 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=434 other=0 failovers=10 timeouts=2 resends=209
+  deposits the caller made: 78; deposits in the balance, on two copies: 121; extra: 43
+
+== client
+cut off, no lease, waiters=212 emits_in_flight=1216 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=434 other=0 failovers=8 timeouts=2 resends=209
+  deposits the caller made: 78; deposits in the balance, on two copies: 121; extra: 43
+
+== client
+cut off, no lease, waiters=14524 emits_in_flight=1276 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=77 applied=77 refused=51024 other=0 failovers=1 timeouts=0 resends=5
+  deposits the caller made: 77; deposits in the balance, on two copies: 77; extra: 0
+
+== client
+cut off, no lease, waiters=152 emits_in_flight=1234 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=428 other=0 failovers=12 timeouts=2 resends=274
+  deposits the caller made: 78; deposits in the balance, on two copies: 122; extra: 44
+######## tls_arranged
+
+== backlog
+cut off, no lease, waiters=120 emits_in_flight=1174 emits_held=0
+  a read (normal path): E_STALE
+  net::Client's is-this-the-primary probe: E_OVERLOADED
+  resend of a durable deposit: OK replayed
+  a new deposit, never applied anywhere: E_OVERLOADED
+node 1 promoted. deposit seq 2 sent there: no answer ; balance there went up by 1
+the same request resent to node 0: E_OVERLOADED
+sent again as a new request, as the protocol says: balance on node 1 went up by 2 for ONE deposit
+
+== create
+cut off, no lease, waiters=137 emits_in_flight=1161 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: OK | objects for ONE create: 2
+
+== create
+cut off, no lease, waiters=120 emits_in_flight=1174 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: OK | objects for ONE create: 2
+
+== client
+cut off, no lease, waiters=152 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=79 applied=79 refused=451 other=0 failovers=10 timeouts=2 resends=282
+  deposits the caller made: 79; deposits in the balance, on two copies: 123; extra: 44
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=291 other=0 failovers=26 timeouts=2 resends=307
+  deposits the caller made: 78; deposits in the balance, on two copies: 121; extra: 43
+
+== client
+cut off, no lease, waiters=122 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=439 other=0 failovers=10 timeouts=2 resends=279
+  deposits the caller made: 78; deposits in the balance, on two copies: 122; extra: 44
+
+== client
+cut off, no lease, waiters=98 emits_in_flight=1151 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=78 applied=78 refused=49336 other=0 failovers=22 timeouts=0 resends=96
+  deposits the caller made: 78; deposits in the balance, on two copies: 78; extra: 0
+
+== client
+cut off, no lease, waiters=152 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=79 applied=79 refused=448 other=0 failovers=10 timeouts=2 resends=285
+  deposits the caller made: 79; deposits in the balance, on two copies: 123; extra: 44
+
+== client
+cut off, no lease, waiters=97 emits_in_flight=1149 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=79 applied=79 refused=49148 other=0 failovers=4 timeouts=0 resends=18
+  deposits the caller made: 79; deposits in the balance, on two copies: 79; extra: 0
+
+== client
+cut off, no lease, waiters=122 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=79 applied=79 refused=474 other=0 failovers=10 timeouts=2 resends=284
+  deposits the caller made: 79; deposits in the balance, on two copies: 123; extra: 44
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=80 applied=80 refused=328 other=0 failovers=28 timeouts=2 resends=327
+  deposits the caller made: 80; deposits in the balance, on two copies: 124; extra: 44
+######## main_plain
+
+== client
+cut off, no lease, waiters=7652 emits_in_flight=1801 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 E_OVERLOADED
+  net::Client: made=75 applied=75 refused=56101 other=0 failovers=12 timeouts=0 resends=48
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=22518 emits_in_flight=2048 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=0 other=0 failovers=3 timeouts=2 resends=87
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=11474 emits_in_flight=2017 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=213 other=0 failovers=22 timeouts=2 resends=298
+  deposits the caller made: 76; deposits in the balance, on two copies: 91; extra: 15
+
+== client
+cut off, no lease, waiters=11710 emits_in_flight=1979 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  balance read refused: E_OVERLOADED
+  net::Client: made=78 applied=78 refused=352 other=0 failovers=3 timeouts=2 resends=93
+  deposits the caller made: 78; deposits in the balance, on two copies: 78; extra: 0
+
+== client
+cut off, no lease, waiters=10588 emits_in_flight=1675 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=220 other=0 failovers=22 timeouts=2 resends=296
+  deposits the caller made: 76; deposits in the balance, on two copies: 118; extra: 42
+
+== client
+cut off, no lease, waiters=6542 emits_in_flight=1634 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 E_OVERLOADED
+  net::Client: made=74 applied=74 refused=50543 other=0 failovers=2 timeouts=0 resends=12
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=11971 emits_in_flight=1970 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  balance read refused: E_OVERLOADED
+  net::Client: made=77 applied=77 refused=51989 other=0 failovers=1 timeouts=0 resends=6
+  deposits the caller made: 77; deposits in the balance, on two copies: 77; extra: 0
+
+== client
+cut off, no lease, waiters=10718 emits_in_flight=2048 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 E_OVERLOADED
+  net::Client: made=74 applied=74 refused=55295 other=0 failovers=1 timeouts=0 resends=5
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=10551 emits_in_flight=1829 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 E_OVERLOADED
+  net::Client: made=74 applied=74 refused=56164 other=0 failovers=10 timeouts=0 resends=48
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=11345 emits_in_flight=2017 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=225 other=0 failovers=22 timeouts=2 resends=298
+  deposits the caller made: 76; deposits in the balance, on two copies: 103; extra: 27
+
+== client
+cut off, no lease, waiters=11150 emits_in_flight=1765 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 E_OVERLOADED
+  net::Client: made=74 applied=74 refused=53544 other=0 failovers=12 timeouts=0 resends=64
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=11680 emits_in_flight=2017 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=77 applied=77 refused=342 other=0 failovers=3 timeouts=2 resends=91
+  deposits the caller made: 77; deposits in the balance, on two copies: 77; extra: 0
+
+== client
+cut off, no lease, waiters=9972 emits_in_flight=2048 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=51579 other=0 failovers=1 timeouts=0 resends=2
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=12269 emits_in_flight=1857 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  balance read refused: E_OVERLOADED
+  net::Client: made=77 applied=77 refused=52380 other=0 failovers=16 timeouts=0 resends=70
+  deposits the caller made: 77; deposits in the balance, on two copies: 77; extra: 0
+
+== client
+cut off, no lease, waiters=9404 emits_in_flight=1820 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=52409 other=0 failovers=16 timeouts=0 resends=62
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=5679 emits_in_flight=1869 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 E_OVERLOADED
+  net::Client: made=75 applied=75 refused=54712 other=0 failovers=1 timeouts=0 resends=6
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+######## main_create
+
+== create
+cut off, no lease, waiters=113 emits_in_flight=1167 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: OK | objects for ONE create: 2
+
+== create
+cut off, no lease, waiters=150 emits_in_flight=1174 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: OK | objects for ONE create: 2
+
+== create
+cut off, no lease, waiters=95 emits_in_flight=1149 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: OK | objects for ONE create: 2
+######## tls_create
+
+== create
+cut off, no lease, waiters=120 emits_in_flight=1144 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: OK | objects for ONE create: 2
+######## main_near
+
+== near_same
+cut off, no lease: resend of a create durable on two copies: OK replayed | same id: True
+node 1 promoted: node 0 still answers: OK replayed | node 1 holds it: True
+
+== near
+healthy: near-create OK | deposit OK
+cut off, no lease:
+  resend of the durable near-create: no answer (seq 2, one copy)
+  deposit resend (normal path): E_STALE
+  create without a neighbour (normal path): E_STALE
+  resend of seq 1, older than the session's last: no answer
+node 1 promoted; it holds the confirmed create: True
+  the one-copy create, asked again on node 0 for 3 s: no answer
+######## old_arranged
+
+== backlog
+cut off, no lease, waiters=180 emits_in_flight=1216 emits_held=0
+  a read (normal path): E_STALE
+  net::Client's is-this-the-primary probe: E_OVERLOADED
+  resend of a durable deposit: OK replayed
+  a new deposit, never applied anywhere: E_OVERLOADED
+node 1 promoted. deposit seq 2 sent there: OK ; balance there went up by 1
+the same request resent to node 0: E_OVERLOADED
+sent again as a new request, as the protocol says: balance on node 1 went up by 2 for ONE deposit
+
+== create
+cut off, no lease, waiters=150 emits_in_flight=1174 emits_held=0
+  create seq 1 on node 1: OK | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: OK | objects for ONE create: 2
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1234 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=75 applied=75 refused=573 other=0 failovers=34 timeouts=0 resends=128
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1204 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=75 applied=75 refused=215 other=0 failovers=32 timeouts=0 resends=111
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=97 emits_in_flight=1149 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=75 applied=75 refused=348 other=0 failovers=2 timeouts=0 resends=12
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=92 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=705 other=0 failovers=2 timeouts=0 resends=9
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+######## old_arranged2
+
+== backlog
+cut off, no lease, waiters=90 emits_in_flight=1144 emits_held=0
+  a read (normal path): E_STALE
+  net::Client's is-this-the-primary probe: E_OVERLOADED
+  resend of a durable deposit: OK replayed
+  a new deposit, never applied anywhere: E_OVERLOADED
+node 1 promoted. deposit seq 2 sent there: OK ; balance there went up by 1
+the same request resent to node 0: E_OVERLOADED
+sent again as a new request, as the protocol says: balance on node 1 went up by 2 for ONE deposit
+
+== create
+cut off, no lease, waiters=150 emits_in_flight=1204 emits_held=0
+  create seq 1 on node 1: OK | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: OK | objects for ONE create: 2
+
+== client
+cut off, no lease, waiters=242 emits_in_flight=1216 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=346 other=0 failovers=2 timeouts=0 resends=12
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1204 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=187 other=0 failovers=32 timeouts=0 resends=125
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=1938 emits_in_flight=1279 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=790 other=0 failovers=2 timeouts=0 resends=11
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=152 emits_in_flight=1234 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=683 other=0 failovers=2 timeouts=0 resends=9
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=152 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=348 other=0 failovers=2 timeouts=0 resends=9
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=128 emits_in_flight=1234 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=75 applied=75 refused=739 other=0 failovers=6 timeouts=0 resends=42
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=92 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=345 other=0 failovers=2 timeouts=0 resends=12
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1234 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=76 applied=76 refused=190 other=0 failovers=28 timeouts=0 resends=107
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+######## old_plain
+
+== client
+cut off, no lease, waiters=12051 emits_in_flight=2027 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=650 other=0 failovers=1 timeouts=0 resends=6
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=6619 emits_in_flight=1550 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=73 applied=73 refused=410 other=0 failovers=1 timeouts=0 resends=4
+  deposits the caller made: 73; deposits in the balance, on two copies: 73; extra: 0
+
+== client
+cut off, no lease, waiters=12285 emits_in_flight=1953 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=74 applied=74 refused=342 other=0 failovers=1 timeouts=0 resends=6
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=10625 emits_in_flight=2048 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=74 applied=74 refused=382 other=0 failovers=2 timeouts=0 resends=9
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=11287 emits_in_flight=1880 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=75 applied=75 refused=175 other=0 failovers=18 timeouts=0 resends=83
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=11292 emits_in_flight=1921 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=74 applied=74 refused=371 other=0 failovers=2 timeouts=0 resends=9
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=7106 emits_in_flight=1965 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=610 other=0 failovers=2 timeouts=0 resends=12
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=11408 emits_in_flight=2017 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=74 applied=74 refused=177 other=0 failovers=20 timeouts=0 resends=98
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=11450 emits_in_flight=1995 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=74 applied=74 refused=399 other=0 failovers=2 timeouts=0 resends=9
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=12552 emits_in_flight=1985 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=342 other=0 failovers=1 timeouts=0 resends=6
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=9775 emits_in_flight=1866 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=73 applied=73 refused=155 other=0 failovers=1 timeouts=0 resends=4
+  deposits the caller made: 73; deposits in the balance, on two copies: 73; extra: 0
+
+== client
+cut off, no lease, waiters=10946 emits_in_flight=2048 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=74 applied=74 refused=509 other=0 failovers=1 timeouts=0 resends=5
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=12173 emits_in_flight=1951 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=588 other=0 failovers=1 timeouts=0 resends=6
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=10822 emits_in_flight=1805 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=74 applied=74 refused=507 other=0 failovers=1 timeouts=0 resends=4
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=23066 emits_in_flight=2048 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=0 other=0 failovers=1 timeouts=0 resends=5
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=11289 emits_in_flight=2021 emits_held=0
+  the client's primary probe: node 0 E_OVERLOADED | node 1 1
+  net::Client: made=75 applied=75 refused=435 other=0 failovers=22 timeouts=0 resends=98
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+######## old_create
+
+== create
+cut off, no lease, waiters=90 emits_in_flight=1144 emits_held=0
+  create seq 1 on node 1: OK | the same request at node 0: E_OVERLOADED
+  two copies again. seq 1: OK replayed | sent as new: OK | objects for ONE create: 2
+######## fix_arranged
+
+== backlog
+cut off, no lease, waiters=167 emits_in_flight=1281 emits_held=0
+  a read (normal path): E_STALE
+  net::Client's is-this-the-primary probe: E_STALE
+  resend of a durable deposit: E_STALE
+  a new deposit, never applied anywhere: E_STALE
+node 1 promoted. deposit seq 2 sent there: no answer ; balance there went up by 1
+the same request resent to node 0: E_STALE
+
+== create
+cut off, no lease, waiters=150 emits_in_flight=1204 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_STALE
+
+== create
+cut off, no lease, waiters=120 emits_in_flight=1144 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_STALE
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=99 other=0 failovers=3 timeouts=2 resends=81
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=80 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=86 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=78 applied=78 refused=126 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 78; deposits in the balance, on two copies: 78; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1234 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=77 applied=77 refused=121 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 77; deposits in the balance, on two copies: 77; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1264 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=77 applied=77 refused=46796 other=0 failovers=1 timeouts=0 resends=3
+  deposits the caller made: 77; deposits in the balance, on two copies: 77; extra: 0
+
+== client
+cut off, no lease, waiters=91 emits_in_flight=1204 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  balance read refused: E_OVERLOADED
+  net::Client: made=76 applied=76 refused=46534 other=0 failovers=1 timeouts=0 resends=3
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=106 other=0 failovers=3 timeouts=2 resends=81
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1204 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=77 applied=77 refused=111 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 77; deposits in the balance, on two copies: 77; extra: 0
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=77 applied=77 refused=117 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 77; deposits in the balance, on two copies: 77; extra: 0
+
+== client
+cut off, no lease, waiters=138 emits_in_flight=1161 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=119 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=91 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=77 applied=77 refused=138 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 77; deposits in the balance, on two copies: 77; extra: 0
+######## min_arranged
+
+== near_same
+cut off, no lease: resend of a create durable on two copies: E_STALE | same id: False
+node 1 promoted: node 0 still answers: E_STALE | node 1 holds it: True
+
+== near
+healthy: near-create OK | deposit OK
+cut off, no lease:
+  resend of the durable near-create: no answer (seq 2, one copy)
+  deposit resend (normal path): E_STALE
+  create without a neighbour (normal path): E_STALE
+  resend of seq 1, older than the session's last: E_STALE
+node 1 promoted; it holds the confirmed create: True
+  the one-copy create, asked again on node 0 for 3 s: E_STALE
+
+== backlog
+cut off, no lease, waiters=180 emits_in_flight=1234 emits_held=0
+  a read (normal path): E_STALE
+  net::Client's is-this-the-primary probe: E_STALE
+  resend of a durable deposit: E_STALE
+  a new deposit, never applied anywhere: E_STALE
+node 1 promoted. deposit seq 2 sent there: no answer ; balance there went up by 1
+the same request resent to node 0: E_STALE
+
+== create
+cut off, no lease, waiters=90 emits_in_flight=1144 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_STALE
+
+== create
+cut off, no lease, waiters=141 emits_in_flight=1225 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_STALE
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1204 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  balance read refused: E_OVERLOADED
+  net::Client: made=76 applied=76 refused=46585 other=0 failovers=1 timeouts=0 resends=3
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=182 emits_in_flight=1324 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=77 applied=77 refused=46949 other=0 failovers=1 timeouts=0 resends=4
+  deposits the caller made: 77; deposits in the balance, on two copies: 77; extra: 0
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  balance read refused: E_OVERLOADED
+  net::Client: made=76 applied=76 refused=80 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1234 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=74 applied=74 refused=44472 other=0 failovers=1 timeouts=0 resends=2
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=91 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=46319 other=0 failovers=1 timeouts=0 resends=3
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=98 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=103 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=79 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=31 emits_in_flight=1114 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=102 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=92 other=0 failovers=3 timeouts=2 resends=81
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1264 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=77 applied=77 refused=46688 other=0 failovers=1 timeouts=0 resends=3
+  deposits the caller made: 77; deposits in the balance, on two copies: 77; extra: 0
+
+== client
+cut off, no lease, waiters=91 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=76 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+######## min_tls
+
+== backlog
+cut off, no lease, waiters=120 emits_in_flight=1144 emits_held=0
+  a read (normal path): E_STALE
+  net::Client's is-this-the-primary probe: E_STALE
+  resend of a durable deposit: E_STALE
+  a new deposit, never applied anywhere: E_STALE
+node 1 promoted. deposit seq 2 sent there: no answer ; balance there went up by 1
+the same request resent to node 0: E_STALE
+
+== create
+cut off, no lease, waiters=125 emits_in_flight=1149 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_STALE
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=67 other=0 failovers=3 timeouts=2 resends=81
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=76 other=0 failovers=3 timeouts=2 resends=81
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1144 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=86 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=126 emits_in_flight=1149 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=84 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+######## main_race
+== race
+132 creates confirmed by node 0, 12 answers after the cut; missing on node 1: 0
+== race
+132 creates confirmed by node 0, 12 answers after the cut; missing on node 1: 0
+== race
+120 creates confirmed by node 0, 0 answers after the cut; missing on node 1: 0
+== race
+120 creates confirmed by node 0, 0 answers after the cut; missing on node 1: 0
