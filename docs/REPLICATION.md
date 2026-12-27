@@ -506,20 +506,23 @@ in sync: a step is finished only when `STATUS` says `achievable=ha`.
    directory and seed it as the standby). Otherwise, with the record still
    naming the primary at its directory's term, keep one copy:
    - keep the primary's: clearing the standby is the operator's decision
-     to discard its copy. Clear its directory and start it empty
-     (`--standby`, `--space-uuid`), remove `DIR/ha-hold`, start the
-     primary, then the standby seeds (`--seed-from` if it is refused).
-     After a shard-count change an empty standby is refused too and the
-     primary holds again, so there: stop the standby, remove
-     `DIR/ha-hold`, start the primary with `--resume-single-copy <term>`,
-     then clear the standby and start it with `--seed-from` (`t7d`);
+     to discard its copy, on independent evidence that the primary's copy
+     covers every acknowledged write on every shard. In this order: stop
+     the standby, remove `DIR/ha-hold`, start the primary with
+     `--resume-single-copy <term>` (the record's term) and wait until it
+     serves, then clear the standby and start it with `--seed-from`. Do not
+     start an empty standby first: after a shard-count change it is refused
+     and the primary holds again (`t7d`), and on a build without the
+     AFR-R-60 fix, above term 0, the pair says READY but the standby is
+     never promoted;
    - keep the standby's: step 4, if its conditions hold.
 
    Removing `ha-hold` without changing a copy only repeats the conflict
-   (`tests/test_restart_yield.py` y17). The keep-the-primary path is not
-   run here; Duet ran it 2 of 2 at #700 with every acknowledged write kept.
-   Which copy holds the acknowledged writes is the operator's judgement:
-   SNC only knows that they differ.
+   (`tests/test_restart_yield.py` y17). The keep-the-primary path was run
+   at term 1 (`experiments/afr_standby_term/hold.py`, 3 of 3 with and
+   without the fix): READY, then a failover to the seeded standby with
+   every balance right. Which copy holds the acknowledged writes is the
+   operator's judgement: SNC only knows that it could not match them.
 4. **Restore from the standby's copy** (standby ahead, nobody promoted:
    the standby was restarted and is unproven, or it was stopped; a
    degraded record is out of contract, below). FORCE does not help: it needs a record that already
