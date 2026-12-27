@@ -1,7 +1,7 @@
 # C++ behaviors the Rust engine must match
 
 The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, made at main
-`bc512a9`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+`07c3c2e2`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
 its rows runs on both engines with the same result, or cody has exempted it by name.
 
 ## Reading a row
@@ -20,13 +20,14 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 
 Two kinds of row:
 
-- **Script rows** (1,458) come from the source: flags, exit statuses, wire and status values, limits, record sizes,
-  environment variables, files, requests, refusals, fatal errors, replies, STATUS and GAUGES fields, and the rows of
-  [SNC_GUARANTEES.md](SNC_GUARANTEES.md).
+- **Script rows** (2,044) come from the source: flags and what each program starts with, the engine's settings with their
+  defaults, exit statuses, wire and status values, limits, record sizes, environment variables, files, requests,
+  refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
+  every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
 - **Hand rows** (335, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
-A row is not a unit of work. Many are one status text, and one rule can have both a text row and a hand row.
+A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
 
 ## Keeping it true
 
@@ -39,21 +40,30 @@ changes, when the code behind a hand row changes, or when a row has empty column
 2. Fill the empty columns of the new rows, and remove rows whose behavior is gone.
 3. If the change adds a rule that has no text of its own, add a `contract.*` row with an anchor.
 
-The check cannot see a new rule without a text, a value or an anchor. Step 3 depends on the author and the reviewer.
+The check compares texts, values and names. It does **not** see:
+
+- a changed condition behind an unchanged text, such as a flag that accepts a larger number, or a refusal that is never
+  reached any more;
+- a number written inside a call or an expression;
+- a new rule that has no text, value or anchor;
+- wording that only goes to the log or the trace, texts of one or two letters, and the names in `INTERNAL` in the
+  script, which never leave the process. These are left out on purpose.
+
+For all of these the list depends on step 3, the author and the reviewer.
 
 ## Count
 
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
-| 0 | 113 | 36 | 45 | 32 |
-| 1 | 187 | 64 | 29 | 94 |
-| 2 | 110 | 0 | 10 | 100 |
-| 3 | 329 | 0 | 2 | 327 |
-| 4 | 501 | 0 | 0 | 501 |
-| 5 | 313 | 0 | 0 | 313 |
-| No slice in the plan | 237 | 0 | 0 | 237 |
-| Exempt | 3 | 0 | 0 | 3 |
-| **Total** | **1,793** | **100** | **86** | **1,607** |
+| 0 | 137 | 41 | 58 | 38 |
+| 1 | 247 | 63 | 30 | 154 |
+| 2 | 125 | 0 | 10 | 115 |
+| 3 | 393 | 0 | 2 | 391 |
+| 4 | 676 | 0 | 0 | 676 |
+| 5 | 396 | 0 | 0 | 396 |
+| No slice in the plan | 394 | 0 | 0 | 394 |
+| Exempt | 11 | 0 | 0 | 11 |
+| **Total** | **2,379** | **104** | **100** | **2,175** |
 
 The stage of each row was assigned by rule and by eye.
 
@@ -61,14 +71,14 @@ The stage of each row was assigned by rule and by eye.
 
 | Area | Rows |
 |---|---|
-| `snc_ctl`: its commands, output and exit statuses. The plan names only "`snc_ctl` support" | 61 |
-| The slot-move driver in `tools/migrate.h`, which only `snc_ctl` runs | 57 |
-| Test and debug hooks of the server and the witness. The C++ process tests need them | 37 |
-| In-process use: `Engine`, type registration, page and runtime options | about 47 |
-| Server and witness prints, reports and small options | about 25 |
-| The C++ client libraries | 10 |
+| The slot-move driver in `tools/migrate.h`, which only `snc_ctl` runs | 112 |
+| Server and witness: test and debug hooks (the C++ process tests need them), prints, reports and small options | 91 |
+| In-process use: `Engine`, type registration, page and runtime options | 77 |
+| `snc_ctl`: its commands, output and exit statuses. The plan names only "`snc_ctl` support" | 73 |
+| The C++ client libraries | 41 |
 
-The exempt rows are the `legacy` switches of RB-4: `--admission`, `--ckpt-io` and `SNC_CKPT_IO`. Seastar has no rows.
+The exempt rows are the `legacy` switches of RB-4: `--admission`, `--ckpt-io` and `SNC_CKPT_IO`, with their settings and
+value texts. Seastar has no rows.
 
 These could be exempted, but **nothing here is exempt until cody names it**: `snc_ctl` and its move driver (the C++
 program could keep serving a Rust node, since the admin text is the same), the in-process C++ API, the C++ client
@@ -108,7 +118,8 @@ so it needs tests that both engines can run. 535 of these lines are the C++ clie
 | Other headers | 595 | 37 | 80 | 444 | 92 | 141 |
 | **Total** | **19,272** | **1,338 (7%)** | **3,266 (17%)** | **13,510** | **2,437 (18%)** | **4,000 (30%)** |
 
-Of the 943 refusal, fatal error, reply, print and hand rows, 154 were never triggered. They are listed in
+Of the 943 refusal, fatal error, reply, print and hand rows that the list had at `bc512a9`, 154 were never triggered.
+The rows added since, mostly texts and defaults, were not measured. The 154 are listed in
 [`rust/parity/never_triggered.tsv`](../rust/parity/never_triggered.tsv). The largest groups are in the
 server program (44), the witness (18), `shard.cpp` (16) and `storage.cpp` (15). For these the C++ gives no test to share, so each needs a new one or an exemption by name.
 

@@ -34,6 +34,9 @@ INTERNAL = set("""
 
 LEX = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|(?<![0-9a-fA-F])\'(?:\\.|[^\'\\\n])+\'', re.S)
 STRING = re.compile(r'"((?:\\.|[^"\\\n])*)"')
+FORMAT = r"%[-0-9.#]*l*[a-z]"
+# Text no caller, operator or disk sees: traces, names for them, and digit alphabets.
+UNSEEN = re.compile(r'SNC_TRACE\(|static_assert\(|ha::Caller \w+\(|start_tag\.emplace\(|"0123456789\w*"|#include[^\n]*')
 
 
 def sources():
@@ -85,24 +88,33 @@ def slug(text):
 
 
 def extract():
-    rows = {}
+    rows, places = {}, Counter()
 
     def add(key, behavior, path, text, pos):
         rows.setdefault(key, (behavior, f"{path}:{text.count(chr(10), 0, pos) + 1}"))
+        places[key] += 1
 
     for path in sources():
         text = load(path)
         base = os.path.basename(path).split(".")[0]
         put = lambda key, behavior, pos: add(key, behavior, path, text, pos)
+        taken = []  # spans whose strings already have a row, or need none
 
         if path in PROGRAMS:
             program = PROGRAMS[path]
             for m in re.finditer(r'== "(--[a-z0-9-]+)"', text):
                 put(f"flag.{program}.{m[1]}", f"snc_{program} {m[1]}", m.start())
+                taken.append(m.span())
             main = text.index("int main(")
-            for m in re.finditer(r"\breturn (\d+);|_?exit\((\d+)\)|StartExit\{(\d+)\}", text[main:]):
-                code = m[1] or m[2] or m[3]
-                put(f"exit.{program}.{code}", f"snc_{program} exit status {code}", main + m.start())
+            for m in re.finditer(r"\breturn (\d+);", text[main:]):
+                put(f"exit.{program}.{m[1]}", f"snc_{program} exit status {m[1]}", main + m.start())
+            flags = text.index("for (int i = ", main)
+            for m in re.finditer(r"([\w.]+) = ([^,;]+)[,;]", text[main:flags]):
+                put(f"default.{program}.{m[1]}", f"snc_{program} starts with {m[1]} = {m[2]}", main + m.start())
+        name = f"snc_{PROGRAMS[path]}" if path in PROGRAMS else base
+        for m in re.finditer(r"_?exit\((\d+)\)|StartExit\{(\d+)\}", text):
+            code = m[1] or m[2]
+            put(f"exit.{PROGRAMS.get(path, base)}.{code}", f"{name} exit status {code}", m.start())
 
         for m in re.finditer(r"enum (?:class )?(\w+)?(?: ?: [\w:]+)? \{", text):
             values = list(re.finditer(r"(?:^|,)\s*(\w+)\b(?:\s*=\s*([^,]+))?", text[m.end():end_of(text, m.end(), "}")]))
@@ -123,43 +135,59 @@ def extract():
 
         for m in re.finditer(r'"(SNC_[A-Z0-9_]+)"', text):
             put(f"env.{m[1]}", f"environment variable {m[1]}", m.start())
+            taken.append(m.span())
 
         if re.match(r"src/|tools/snc_server|tools/control", path):
             for m in re.finditer(r'"(?:%s)?([/.][a-z][a-z_.%0-9-]+)"', text):
                 put(f"file.{m[1]}", f"file or directory {m[1]}", m.start())
+                taken.append(m.span())
 
         for m in re.finditer(r'\b(?:verb|what|cmd|line|sub|from|op) == "([A-Za-z0-9 -]+)"|(?:line\.rfind|c\.buf\.compare)\((?:0, 5, )?"([A-Z -]+)"', text):
             if path.startswith("tools/"):
                 word = (m[1] or m[2]).strip()
                 put(f"verb.{base}.{word.replace(' ', '-')}", f"{base}: request {word}", m.start())
+                taken.append(m.span())
 
-        messages(text, path, base, put)
+        taken += messages(text, path, base, put)
         if path.startswith("tools/"):
             reply_fields(text, base, put)
-
-        if path == "include/snc/gauges.h":
+        if path != "include/snc/gauges.h":
+            other_text(text, base, put, taken)
+        else:
             names = text.index("kGaugeNames")
             for m in STRING.finditer(text, names, end_of(text, text.index("{", names) + 1, "}")):
                 put(f"gauge.{m[1]}", f"GAUGES field {m[1]}", m.start())
-        if path == "include/snc/snc.h":
-            start = text.index("struct Config {") + len("struct Config {")
-            server = load("tools/snc_server.cpp")
-            for m in re.finditer(r"^    [\w:<>, ]+?[ >](\w+)(?: = [^;]+|\{\})?;", re.sub(r"struct RestartShard \{.*?\};", lambda s: " " * len(s[0]),
-                                        text[start:end_of(text, start, "}")], flags=re.S), re.M):
-                if not re.search(rf"cfg\.{m[1]}\b", server):  # else its flag has a row
-                    put(f"config.{m[1]}", f"Engine::Config {' '.join(m[0].split()).rstrip(';')}", start + m.start(1))
+        for m in re.finditer(r"struct (Config|RuntimeConfig) \{", text):
+            if path.startswith("include/"):
+                body = text[m.end():end_of(text, m.end(), "}")]
+                body = re.sub(r"struct \w+ \{.*?\};", lambda s: " " * len(s[0]), body, flags=re.S)
+                for f in re.finditer(r"^ +[\w:<>, ]+?[ >](\w+)(?: = [^;]+|\{\})?;", body, re.M):
+                    owner = {"snc": "Engine", "net": "NetServer"}.get(base, "Runtime")
+                    key = f"config.{f[1]}" if owner == "Engine" else f"config.{owner}.{f[1]}"
+                    put(key, f"{owner}::Config {' '.join(f[0].split()).rstrip(';')}", m.end() + f.start(1))
+        if path.endswith(".h"):
+            for m in re.finditer(r"^ +(?:u\d+|i\d+|int|unsigned|double) (\w+) = ((?![01];)\d[\d'a-z <]*);", text, re.M):
+                if not {f"config.{m[1]}", f"config.Runtime.{m[1]}", f"config.NetServer.{m[1]}"} & rows.keys():
+                    put(f"default.{base}.{m[1]}", f"{m[1]} starts as {' '.join(m[2].split())}", m.start(1))
     with open(os.path.join(ROOT, GUARANTEES)) as f:
         text = f.read()
     for m in re.finditer(r"^\| (AFR-G-\d+) \| (.+?) \| ", text, re.M):
         plain = re.sub(r"[*`]|\[[^]]*\]", "", m[2])
         add(f"guarantee.{m[1]}", " ".join(plain.split())[:200], GUARANTEES, text, m.start())
+    for key, n in places.items():
+        if n > 1 and key.split(".")[0] in ("refuse", "fatal", "print", "reply", "text"):
+            rows[key] = (f"{rows[key][0]} ({n} places)", rows[key][1])
     return rows
 
 
 def messages(text, path, base, put):
-    calls = r"throw std::\w+(\()|\b(?:storage_fatal|fatal|die|refused)(\()|std::(?:fprintf\(stderr|printf(?=\())([,(])"
+    """Rows for what is thrown, printed or returned. Gives the spans it read, logs included."""
+    taken = []
+    calls = (r"throw std::\w+(\()|\b(?:storage_fatal|fatal|die|refused|contract_violation)(\()"
+             r"|std::(?:fprintf\(stderr|printf(?=\())([,(])")
     for m in re.finditer(calls, text):
         end = end_of(text, m.end(), ")")
+        taken.append((m.start(), end))
         said = literal(text[m.end():end])
         if len(re.findall("[A-Za-z]", re.sub("%[-0-9.]*l*[a-z]+", "", said))) < 4:
             continue
@@ -174,20 +202,37 @@ def messages(text, path, base, put):
             continue
         put(f"{kind}.{base}.{slug(said)}", said, m.start())
     if not path.startswith("tools/"):
-        return
+        return taken
     for m in re.finditer(r"\b(?:return|reply \+?=|last =|why =)\s+(?=[^;]*\")", text):
-        said = literal(text[m.end():end_of(text, m.end(), ";")].split("{")[0])
+        end = end_of(text, m.end(), ";")
+        said = literal(text[m.end():end].split("{")[0])
         if len(said) >= 2 and said not in ("prefix", "seq", "0123456789", "0123456789abcdefABCDEF"):
+            taken.append((m.start(), end))
             put(f"reply.{base}.{slug(said)}", said, m.start())
+    return taken
+
+
+def other_text(text, base, put, taken):
+    """Every string that no other rule read, so that a new way to write a reply still gets a row."""
+    taken += [(m.start(), m.end() if m[0][0] in '"#' else end_of(text, m.end(), ")")) for m in UNSEEN.finditer(text)]
+    done = 0
+    for m in LEX.finditer(text):
+        if m[0][0] != '"' or m.start() < done or any(a <= m.start() < b for a, b in taken):
+            continue
+        done = end_of(text, m.end(), ";{}),")
+        said = literal(text[m.start():done])
+        plain = re.sub(rf"[\w.%]+=(?={FORMAT})|{FORMAT}", "", said)
+        if len(re.findall("[A-Za-z]", plain)) > 2:
+            put(f"text.{base}.{slug(said)}", said, m.start())
 
 
 def reply_fields(text, base, put):
     for m in re.finditer(r"snprintf\(", text):
         said = literal(text[m.end():end_of(text, m.end(), ")")])
-        for f in re.finditer(r"(?:^| )([a-z_0-9]+)=%", said):
+        for f in re.finditer(rf"(?:^| )(?:s%u\.)?([a-z_0-9]+)=({FORMAT})", said):
             where = re.findall(r'line == "([A-Z]+)"|auto (health) = |string (gauges)_line\(', text[:m.start()])
             section = next((a or b or c for a, b, c in reversed(where)), "text").upper()
-            put(f"field.{base}.{section}.{f[1]}", f"{section} field {f[1]}", m.start())
+            put(f"field.{base}.{section}.{f[1]}", f"{section} field {f[1]}={f[2]}", m.start())
 
 
 def read_table():
