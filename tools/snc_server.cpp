@@ -98,9 +98,12 @@
 // docs/CONTROL_CONNECTIONS_DESIGN.md 4.1, 4.3; only the test probe asks
 // today); --no-keep refuses that, as a server from before K0 does.
 // hold:MS|crash, and --debug-barrier hold:MS|crash
-// (the end of the start barrier, docs/MIGRATION_FAIL_CLOSED.md; tests only). With --witness, a sync primary past --replica-timeout-ms continues
-// without its standby only once the witness grants it, and tells the
-// witness when its standby is back in sync. --witness takes a comma-separated
+// (the end of the start barrier, docs/MIGRATION_FAIL_CLOSED.md; tests only).
+// With --witness (which needs --replica-of, on a standby too: its peer once
+// promoted) a write is answered OK only once both nodes hold it: past
+// --replica-timeout-ms without its standby a primary has the witness record
+// NOT READY and serves reads while writes wait, and tells the witness when
+// its standby is back in sync. --witness takes a comma-separated
 // list of replicated witnesses; each request goes to the first that
 // answers; mint leases then come in blocks from them, or from the snc_witness
 // processes --leases names (without --control, every node needs one of the
@@ -904,6 +907,11 @@ int main(int argc, char** argv) {
   if ((lease_members.empty() && witnesses.empty() && control_members.empty()) || cfg.lease_authority == 0) {
     std::fprintf(stderr, "snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and "
                          "--lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)\n");
+    return 2;
+  }
+  if (!witnesses.empty() && cfg.replica_host.empty()) {
+    std::fprintf(stderr, "snc_server: --witness needs --replica-of, the group's other node, on a primary and on a "
+                         "standby: without it the node would acknowledge writes that no other node holds (TC-4)\n");
     return 2;
   }
   // PL-6 (AFR-R-10, R-11): an async standby can lack what its primary
@@ -2215,9 +2223,9 @@ int main(int argc, char** argv) {
     admin_loop.store(admin_owner.get());  // before any HEALTH: its counters
     admin_owner->start();
   }
-  // The witness's grant to continue without the standby (see the header).
-  // After running alone, the primary owes the witnesses a SYNCED: until one
-  // is confirmed they keep the grant on record and will not promote.
+  // granted: NOT READY is on record, so reads go on without the standby (see
+  // the header). The primary then owes the witnesses a READY: until one is
+  // confirmed they will not promote.
   // Sync readiness (docs/SYNC_READINESS.md): the witnesses record a new
   // primary (first learned, or promoted) as NOT READY, so a primary owes a
   // SYNCED from its start until its standby is proven in sync.
@@ -2403,8 +2411,7 @@ int main(int argc, char** argv) {
             granted = true;
             refused = false;
             not_ready_on_record.store(true);
-            eng.allow_degrade(true);
-            std::printf("witness: granted, continuing without the standby\n");
+            std::printf("witness: NOT READY recorded; writes wait for the standby\n");
           } else if (reply.rfind("NO", 0) == 0 && !refused) {
             refused = true;
             std::printf("witness: refused (%s); durable writes wait\n", reply.c_str());
@@ -2414,17 +2421,12 @@ int main(int argc, char** argv) {
             std::printf("witness: this primary's term was replaced; withdrawn\n");
           }
         } else if (granted && healthy) {
-          // Close the gate first: a shard that drops again waits for a new
-          // grant. The gate stays closed even if the witnesses do not hear
-          // the SYNCED: a lost reply may hide that they recorded it.
-          eng.allow_degrade(false);
           granted = false;
           owe_synced = true;
         }
         // NOT READY to record (docs/SYNC_READINESS.md 4): the standby came
         // back without records it had acknowledged, or a seed is asked for
-        // while READY may be on record. DEGRADE records it; the degrade
-        // gate stays as it is (this is not a leave to run alone).
+        // while READY may be on record.
         // At start, this process does not know what is on record (a READY
         // from before a restart, or from an older witness), nor what its
         // standby acknowledged before: it records NOT READY once first.

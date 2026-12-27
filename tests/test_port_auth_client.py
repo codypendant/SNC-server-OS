@@ -215,6 +215,9 @@ def c4_failover(work):
         time.sleep(3)
         node_a = next(x for x in pr.ps if x.args[:3] == a[:3] and x.poll() is None)
         node_a.send_signal(signal.SIGKILL)
+        node_a.wait()
+        lx.wait(lambda: pb.fields(pb.admin(adm_b, "HEALTH", op)).get("role") == "p", "node-b promoted", 30)
+        pr.start("a2", a)  # node b answers writes once node a is back
         out = run.communicate(timeout=90)[0]
         assert run.returncode == 0, out
         fo = int(out.split("failovers ")[1].split()[0])

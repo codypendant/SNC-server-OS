@@ -205,6 +205,7 @@ def q1_kill(pr):
     pr.nodes[0].signal(signal.SIGKILL)
     st = wait_state(pr, 1, 15)
     res = {"promoted_s": round(time.time() - t, 2) if st else None}
+    pr.rejoin(0)
     res["bench"] = r = b.wait(120)
     res["pass"] = bool(st) and exact(r) and r.get("resends", 0) > 0 and r["max_resend_age_ms"] < BOUND_MS
     return res, b
@@ -217,9 +218,12 @@ def q1_stop(pr):
     pr.nodes[0].signal(signal.SIGSTOP)
     st = wait_state(pr, 1, 15)
     res = {"promoted_s": round(time.time() - t, 2) if st else None}
-    res["bench"] = r = b.wait(120)
+    time.sleep(6)  # past the client's request timeout, so it moves to node 1
     pr.nodes[0].signal(signal.SIGCONT)
     res["old_primary_role"] = old_role(pr, 0)
+    pr.nodes[0].signal(signal.SIGKILL)
+    pr.rejoin(0)
+    res["bench"] = r = b.wait(120)
     res["pass"] = (bool(st) and exact(r) and r.get("timeouts", 0) > 0 and r["max_resend_age_ms"] < BOUND_MS
                    and res["old_primary_role"] in ("f", None))
     return res, b
@@ -247,10 +251,13 @@ def q1_partition(pr):
         x.cut()
     st = wait_state(pr, 1, 15)
     res = {"promoted_s": round(time.time() - t, 2) if st else None}
-    res["bench"] = r = b.wait(120)
+    time.sleep(6)  # past the client's request timeout, so it moves to node 1
     for x in pr.proxies:
         x.heal()
     res["old_primary_role"] = old_role(pr, 0, 30)
+    pr.nodes[0].signal(signal.SIGKILL)
+    pr.rejoin(0)
+    res["bench"] = r = b.wait(120)
     res["pass"] = (bool(st) and exact(r) and r.get("resends", 0) > 0 and r["max_resend_age_ms"] < BOUND_MS
                    and res["old_primary_role"] in ("f", None))
     return res, b
@@ -302,7 +309,7 @@ def q1_blocked(pr):
     time.sleep(BLOCK_S)
     for w in pr.w:
         w.signal(signal.SIGCONT)
-    granted = pr.nodes[0].wait_for(r"witness: granted", 15, since=n)
+    granted = pr.nodes[0].wait_for(r"witness: NOT READY recorded", 15, since=n)
     res = {"blocked_s": round(time.time() - t, 2), "granted": granted is not None}
     pr.nodes[1].signal(signal.SIGCONT)
     res["bench"] = r = b.wait(180)
@@ -412,6 +419,8 @@ def two_failovers(pr, second, caught_up=True, rejoin_delay=0.0):
     res["term_2"] = st[1] if st else None
     if caught_up and not st:
         res["no_promotion"] = no_promotion_evidence(pr)
+    if caught_up and second == "kill":
+        pr.rejoin(1)
     res["bench"] = r = b.wait(180)
     if caught_up:
         ok = bool(st) and exact(r) and r.get("max_resend_age_ms", BOUND_MS) < BOUND_MS
@@ -450,6 +459,7 @@ def r11_guard(pr):
     pr.nodes[0].signal(signal.SIGKILL)
     st = wait_state(pr, 1, 15)
     res = {"promoted": bool(st)}
+    pr.rejoin(0)
     res["bench"] = r = b.wait(120)
     res["pass"] = (bool(st) and r.get("rc") == 3 and r.get("retry_claim") == "INVALID" and
                    r.get("mismatches") == 0 and r.get("max_resend_age_ms", 0) > 100)
@@ -459,9 +469,9 @@ def r11_guard(pr):
 # ---- B3: catch-up from disk over a link that keeps dropping -----------------------------
 
 def b3_stalled_catchup(pr):
-    """docs/BASELINE_READINESS.md B3. Node 1, promoted, runs alone for 8 s
-    with 16 MiB of in-memory retention per shard, so the rejoined node 0
-    catches up from WAL files. Node 0 is then SIGSTOPped 0.7 s of every
+    """docs/BASELINE_READINESS.md B3. Eleven seconds of writes before node 0
+    is killed, with 16 MiB of in-memory retention per shard, so the rejoined
+    node 0 catches up from node 1's WAL files. Node 0 is then SIGSTOPped 0.7 s of every
     1 s for 20 s: it keeps missing the 500 ms ack timeout, so node 1 cancels
     its catch-up reader and starts another, again and again. The contract:
     a cancelled reader stops producing, so readers and read-ahead stay
@@ -469,12 +479,11 @@ def b3_stalled_catchup(pr):
     the catch-up completes, no reader is left, and a failover to node 0
     then keeps every acknowledged write."""
     b = Bench(pr, 75, threads=2, depth=64)
-    started(b)
+    started(b, 11)
     res = {}
     pr.nodes[0].signal(signal.SIGKILL)
     pr.nodes[0].p.wait(timeout=30)
     assert wait_state(pr, 1, 15), "node 1 not promoted"
-    time.sleep(8)
     pr.old_nodes.append(pr.nodes[0])
     pr.nodes[0] = th.Proc([f"{BUILD}/snc_server"] + pr.args[0])
     assert pr.nodes[0].wait_for(r"standby, listening", 30), pr.nodes[0].text()
@@ -523,6 +532,7 @@ def b3_stalled_catchup(pr):
     pr.nodes[1].signal(signal.SIGKILL)
     st = wait_state(pr, 0, 20)
     res["second_promoted"] = bool(st)
+    pr.rejoin(1)
     res["bench"] = r = b.wait(180)
     shards = 2
     res["checks"] = {

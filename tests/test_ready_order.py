@@ -86,7 +86,7 @@ def wait_until(cond, timeout, step=0.05):
     return None
 
 
-GRANTED = "witness: granted, continuing without the standby"
+GRANTED = "witness: NOT READY recorded; writes wait for the standby"
 
 
 def first_ready_line(lines):
@@ -130,12 +130,12 @@ def c1_delayed_ready(pr):
     assert wait_until(lambda: held_total(pr) >= 1, 30), (pr.state(), n0.lines[-10:])
     res["held_before_loss"] = held_total(pr)
     # 3. The standby lost again while that request is held: grant 2, and
-    #    writes acknowledged on the primary's durability alone.
+    #    writes logged on the primary alone, none acknowledged.
     grants = count(n0, GRANTED)
     n1.signal(signal.SIGSTOP)
     assert wait_until(lambda: count(n0, GRANTED) > grants, 30), n0.lines[-20:]
     res["state_after_grant_2"] = pr.state()
-    time.sleep(2)  # deposits acknowledged alone
+    time.sleep(2)  # deposits waiting
     assert b.running(), "the client finished early"
     # 4. The held requests are released.
     res["released"] = debug_all(pr, "RELEASE")
@@ -202,7 +202,7 @@ def c2_restart_held(pr):
     assert all(r == "OK" for r in debug_all(pr, "HOLD"))
     pr.nodes[1].signal(signal.SIGCONT)
     assert wait_until(lambda: held_total(pr) >= 1, 30), pr.nodes[0].lines[-10:]
-    old_base = [l for l in pr.nodes[0].lines if "recorded NOT READY" in l or "granted" in l]
+    old_base = [l for l in pr.nodes[0].lines if "recorded NOT READY" in l or GRANTED in l]
     pr.nodes[1].signal(signal.SIGSTOP)
     pr.nodes[0].signal(signal.SIGKILL)
     pr.nodes[0].p.wait(timeout=30)
@@ -233,6 +233,7 @@ def c2_restart_held(pr):
     time.sleep(1)
     pr.nodes[0].signal(signal.SIGKILL)
     res["promoted"] = sr.wait_state(pr, 1, 20)
+    pr.rejoin(0)
     res["bench"] = r = b.wait(180)
     res["pass"] = (res["refused"] and bool(st) and res["grounded"] and bool(res["promoted"]) and sr.exact(r))
     return res
@@ -257,7 +258,7 @@ def c3_two_failovers(pr):
     sr.rejoined(pr)
     assert wait_until(lambda: held_total(pr) >= 1, 60), pr.nodes[1].lines[-10:]
     grant_alone(pr, 1, 0)
-    time.sleep(1)  # deposits acknowledged alone
+    time.sleep(1)  # deposits waiting
     res["refused"] = refused_after_release(pr, res, 1)
     pr.nodes[0].signal(signal.SIGCONT)
     st = pr.wait_ready(60, term=1)
@@ -267,6 +268,7 @@ def c3_two_failovers(pr):
     pr.nodes[1].signal(signal.SIGKILL)
     st2 = sr.wait_state(pr, 0, 20)
     res["second_promoted"] = st2
+    pr.rejoin(1)
     res["bench"] = r = b.wait(180)
     res["pass"] = (res["promotion_not_ready"] and res["refused"] and bool(st) and bool(st2) and st2[1] == 2 and
                    sr.exact(r))
@@ -310,7 +312,7 @@ def m2_old_primary_new_witnesses(pr):
     res["state"] = pr.state()
     res["synced_refused"] = any("NO SYNCED has no causal base" in l for w in pr.w for l in w.lines)
     pr.nodes[1].signal(signal.SIGSTOP)
-    res["granted"] = bool(wait_until(lambda: count(pr.nodes[0], GRANTED) >= 1, 20))
+    res["granted"] = bool(wait_until(lambda: count(pr.nodes[0], "witness: granted, continuing without") >= 1, 20))
     pr.nodes[0].signal(signal.SIGKILL)
     pr.nodes[1].signal(signal.SIGCONT)
     held, seen = sr.no_promotion(pr, 1, sr.NO_PROMOTION_S)

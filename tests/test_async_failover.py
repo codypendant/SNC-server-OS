@@ -161,15 +161,23 @@ def run(async_replica, witness, accept, refused=False):
         time.sleep(1.0)
 
         # 2. Set B, with the standby stopped: async acknowledges at once; sync
-        # waits past --replica-timeout-ms, then runs alone (with --witness,
-        # once the witness grants it).
+        # waits past --replica-timeout-ms, then runs alone; with --witness
+        # NOT READY is recorded and nothing is acknowledged.
         n = len(prim.lines)
         sb.signal(signal.SIGSTOP)
         time.sleep(0.2)
-        err, out = bench_ids(p_cli, ids_b, 500)
-        assert err == 0 and os.path.exists(ids_b), "set B not acknowledged\n" + out + prim.text()
         if witness:
-            assert prim.wait_for(r"witness: granted", 5, since=n), "no grant\n" + prim.text()
+            b = subprocess.Popen([f"{BUILD}/net_bench", "--port", str(p_cli), "--threads", "1", "--objects", "500",
+                                  "--seconds", "0.3", "--route", "owner", "--depth", "16", "--ids", ids_b],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            assert prim.wait_for(r"witness: NOT READY recorded", 5, since=n), "NOT READY not recorded\n" + prim.text()
+            time.sleep(2)
+            assert b.poll() is None and not os.path.exists(ids_b), "set B acknowledged on one copy"
+            b.kill()
+            b.wait()
+        else:
+            err, out = bench_ids(p_cli, ids_b, 500)
+            assert err == 0 and os.path.exists(ids_b), "set B not acknowledged\n" + out + prim.text()
 
         # 3. Kill the primary, resume the standby.
         prim.signal(signal.SIGKILL)

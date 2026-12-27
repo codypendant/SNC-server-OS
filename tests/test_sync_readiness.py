@@ -99,7 +99,7 @@ def witness_states(pr):
     return out
 
 
-GRANTED = "witness: granted, continuing without the standby"
+GRANTED = "witness: NOT READY recorded; writes wait for the standby"
 SETUP_TRIES = 3
 
 
@@ -334,7 +334,7 @@ def s2_mid_catchup(pr):
     res = {}
     b = Bench(pr, 9)
     time.sleep(2)
-    first_failover(pr, res, rejoin_delay=4.0)  # node 1 alone: a backlog
+    first_failover(pr, res, rejoin_delay=4.0)  # node 0 comes back empty: a backlog
     res["halfway"] = catching_up(pr, res, 0.5)
     assert res["halfway"], res
     pr.nodes[1].signal(signal.SIGKILL)
@@ -416,6 +416,7 @@ def synced_then_fail(pr, at_once):
     st = wait_state(pr, 0, 20)
     res["second_promoted_s"] = round(time.time() - t, 2) if st else None
     res["term_2"] = st[1] if st else None
+    pr.rejoin(1)
     res["bench"] = r = b.wait(180)
     res["pass"] = res["promotion_not_ready"] and bool(st) and st[1] == 2 and exact(r)
     return res
@@ -478,6 +479,7 @@ def s4_restart_reseed(pr):
     pr.nodes[0].signal(signal.SIGKILL)
     st = wait_state(pr, 1, 20)
     res["promoted"] = st
+    pr.rejoin(0)
     res["bench"] = r = b.wait(180)
     res["pass"] = (res["restart_ready"] and res["not_ready_before_seed"] and res["not_ready_seen"] and
                    res["ready_again"] and bool(st) and exact(r))
@@ -488,8 +490,8 @@ def s4_restart_reseed(pr):
 
 def s6_writes_catchup(pr):
     res = {}
-    # Writes all along, at full rate; node 1 runs alone 4 s first, so
-    # node 0 has a backlog to catch up while they continue.
+    # Writes all along, at full rate; node 0 comes back empty 4 s after the
+    # failover, with a backlog to catch up while the waiting writes go on.
     b = Bench(pr, 40)
     time.sleep(2)
     first_failover(pr, res, rejoin_delay=4.0)
@@ -564,7 +566,7 @@ SCEN = {
     "s3_synced_fail": lambda: run("s3_synced_fail", lambda pr: synced_then_fail(pr, False)),
     "s4_restart_reseed": lambda: run("s4_restart_reseed", s4_restart_reseed, extra=("--replica-timeout-ms", "5000")),
     "s5_stale_synced": lambda: run("s5_stale_synced", s5_stale_synced, extra=THROTTLED),
-    "s6_writes_catchup": lambda: run("s6_writes_catchup", s6_writes_catchup),
+    "s6_writes_catchup": lambda: run("s6_writes_catchup", s6_writes_catchup, extra=THROTTLED),
     "s7_fail_at_synced": lambda: run("s7_fail_at_synced", lambda pr: synced_then_fail(pr, True)),
     "s10_majority_loss": lambda: run("s10_majority_loss", s10_majority_loss, extra=THROTTLED),
     "s10b_one_witness_lost": lambda: run("s10b_one_witness_lost", lambda pr: s10_majority_loss(pr, 1),

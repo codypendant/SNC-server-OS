@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Primary lease with real processes (docs/AFR_PRIMARY_LEASE_DESIGN.md):
-b1  node 0 cut off from everything: once node 1 is promoted and has
-    acknowledged a deposit, node 0 answers no read with the old balance (B1),
-    and refuses a delete, a create and an index lookup;
+b1  node 0 cut off from everything: once node 1 is promoted and holds newer
+    deposits, node 0 answers no read (B1), and refuses a delete, a create and
+    an index lookup; node 1 acknowledges the deposits once node 0 rejoins;
 b3  only the replication link cut: node 0 answers E_STALE once its lease
-    ends, then serves again once the witnesses grant DEGRADE (A2), and is
-    not replaced (B3);
+    ends, then serves reads again once NOT READY is on record (A2), and is
+    not replaced (B3); a deposit waits until the link is back;
 b5  the upgrade cutover (5.6): standby then primary stopped, the standby
     restarted first and the primary only past failover_ms: no two nodes
     answer at once, and the roles end as the witnesses chose them. b5
@@ -20,6 +20,7 @@ import time
 
 import test_fail_closed as fc
 import test_health as th
+import test_two_copy as tc
 
 READ_S = 2.0
 
@@ -57,24 +58,35 @@ def b1(extra=()):
         for x in pr.proxies:
             x.cut()
         assert pr.wait_promoted(th.FAILOVER_MS / 1000 + 10), "node 1 never promoted"
-        assert all(fc.deposit(pr.cli[1], i, 1000) == fc.OK for i in ids), "node 1 did not acknowledge"
+        writes = [tc.Deposit(pr.cli[1], i) for i in ids]  # node 1 has them, and waits for a second copy
+        fc.wait(lambda: int(tc.shown(pr.adm[1])[2]) >= len(ids), "node 1 holds the deposits")
         stale = refused = 0
         t_end = time.time() + READ_S
         while time.time() < t_end:
             for i in ids:
-                st, bal = read(pr.cli[0], i)
-                stale += st == fc.OK and bal == old[i]
+                st, _ = read(pr.cli[0], i)
+                stale += st == fc.OK
                 refused += st == fc.E_STALE
         assert stale == 0 and refused > 0, (stale, refused)
         # Create, delete and index lookup pass the same gate: a delete of an
-        # object node 1 created after the cut would otherwise answer E_NOT_FOUND.
-        new = fc.oid_bytes(fc.create_here(pr.cli[1]))
+        # object node 0 does not hold would otherwise answer E_NOT_FOUND.
+        new = bytes(x ^ 1 for x in fc.oid_bytes(ids[0]))
         args = struct.pack("<qQBB6s64s96s", 1000, 1, 1, 1, b"", b"e", b"n")
         others = [fc.request_once(pr.cli[0], 3, 0, new, b"", 2)[0],
                   fc.request_once(pr.cli[0], 2, fc.ACCOUNT, b"\0" * 16, args, 2)[0],
                   fc.request_once(pr.cli[0], 6, 1, b"\0" * 16, struct.pack("<II", 16, 0) + b"e", 2)[0]]
         assert others == [fc.E_STALE] * 3, others
-        print(f"b1{extra}: node 0 cut off: {refused} reads E_STALE, none stale after node 1 acknowledged")
+        assert all(w.status is None for w in writes), "node 1 acknowledged alone"
+        pr.nodes[0].signal(signal.SIGKILL)
+        for x in pr.proxies:
+            x.heal()
+        pr.rejoin(0)
+        for w in writes:
+            w.join(60)
+        got = [(w.status, fc.balance(pr.cli[1], i)[1] - old[i]) for w, i in zip(writes, ids)]
+        assert got == [(fc.OK, 1)] * len(ids), got
+        print(f"b1{extra}: node 0 cut off: {refused} reads E_STALE, none answered once node 1 holds newer deposits; "
+              "node 1 acknowledges them once node 0 is its standby")
     finally:
         pr.stop()
 
@@ -100,8 +112,13 @@ def b3():
             time.sleep(0.005)
         assert seen_stale is not None and st == fc.OK, (seen_stale, st)
         assert seen_stale < 1.0, seen_stale
-        assert fc.deposit(pr.to0_cli, oid, 5) == fc.OK
-        assert not pr.wait_promoted(1), "node 1 promoted while node 0 held NOT READY"
+        w = tc.Deposit(pr.cli[0], oid)
+        assert not pr.wait_promoted(2), "node 1 promoted while node 0 held NOT READY"
+        assert w.status is None, w.status
+        for x in pr.proxies[3:5]:
+            x.heal()
+        w.join(30)
+        assert w.status == fc.OK, w.status
         print(f"b3: replication cut: E_STALE after {seen_stale:.2f}s, served again after "
               f"{time.time() - t0:.2f}s under NOT READY on record, not replaced")
     finally:
@@ -117,7 +134,7 @@ def b5(degrade=False):
         pr.nodes[1].signal(signal.SIGTERM)
         pr.nodes[1].p.wait(timeout=30)
         if degrade:
-            assert pr.nodes[0].wait_for(r"witness: granted", 30), pr.nodes[0].text()
+            assert pr.nodes[0].wait_for(r"witness: NOT READY recorded", 30), pr.nodes[0].text()
         pr.nodes[0].signal(signal.SIGTERM)
         pr.nodes[0].p.wait(timeout=30)
         rounds, both, stop = [0], [], threading.Event()

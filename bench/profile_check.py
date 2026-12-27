@@ -168,6 +168,9 @@ class Guard:
                 raise ProfileViolation("Profile B is synchronous only (--async-replica)")
             if primary and "--witness" not in f:
                 raise ProfileViolation("Profile B: a primary needs the witness gate (--witness)")
+            if "--witness" in f and not primary:
+                raise ProfileViolation("Profile B: --witness needs the group's other node (--replica-of), "
+                                       "on a standby too")
         if p in ("A", "C") and (primary or standby or "--witness" in f):
             raise ProfileViolation(f"Profile {p}: no replication or witness gate (--replica-of/--standby/--witness)")
         if p == "C" and "--data-dir" in f:

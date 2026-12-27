@@ -433,6 +433,14 @@ class Pair:
             assert self.wait_ready(30), f"the pair never became READY: {self.state()}\n" + self.nodes[0].text()
         self.load = None
 
+    def rejoin(self, k):
+        """Restarts node k, dead, as the other's standby: seeded, its old directory moved aside."""
+        args = self.args[k]
+        if k == 1:
+            args = args + ["--rejoin", f"{self.b + 20},pair-0@127.0.0.1:{self.to0_adm},pair-0@127.0.0.1:{self.b + 70}"]
+        self.nodes[k].p.wait(timeout=30)
+        self.nodes[k] = Proc([f"{BUILD}/snc_server"] + args)
+
     def wait_ready(self, timeout, term=None):
         """The witnesses' chosen state once READY (degraded false), at
         `term` if given; None on timeout."""
