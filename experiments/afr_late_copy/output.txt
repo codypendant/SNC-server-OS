@@ -1,0 +1,37 @@
+late_client.py, engine of 9953f316, and the same with newest.patch. First the two trial runs.
+ == late: 1174 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [88, 0]; 2 deposits made, in the balance: 3
+ == control: 1204 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [88, 0]; 2 deposits made, in the balance: 2
+# current
+== late: 1149 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [88, 0]; 2 deposits made, in the balance: 3
+# current
+== late: 1144 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [88, 0]; 2 deposits made, in the balance: 3
+# current
+== control: 1204 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [88, 0]; 2 deposits made, in the balance: 2
+# current TLS
+== late: 1144 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [110, 0]; 2 deposits made, in the balance: 3
+# fix
+== late: 1174 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [88, 0]; 2 deposits made, in the balance: 2
+# fix
+== late: 1174 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [88, 0]; 2 deposits made, in the balance: 2
+# fix
+== control: 1174 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [88, 0]; 2 deposits made, in the balance: 2
+# fix TLS
+== late: 1161 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [110, 0]; 2 deposits made, in the balance: 2
+
+late_refused.py
+# current engine (9953f316), run 1
+resend of the withdrawal, on the second connection: 6 (6 is E_APP: not enough money)
+the first copy arrives: 0
+balance: 5 ; without the refused withdrawal: 1000010
+# newest.patch, run 1
+resend of the withdrawal, on the second connection: 6 (6 is E_APP: not enough money)
+the first copy arrives: connection closed
+balance: 1000010 ; without the refused withdrawal: 1000010
+# current engine (9953f316), run 2
+resend of the withdrawal, on the second connection: 6 (6 is E_APP: not enough money)
+the first copy arrives: 0
+balance: 5 ; without the refused withdrawal: 1000010
+# newest.patch, run 2
+resend of the withdrawal, on the second connection: 6 (6 is E_APP: not enough money)
+the first copy arrives: connection closed
+balance: 1000010 ; without the refused withdrawal: 1000010

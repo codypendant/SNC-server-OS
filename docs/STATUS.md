@@ -645,9 +645,9 @@ Decided by cody on 2026-11-04.
   standby and the witnesses, with over 1,024 follow-ups on a shard, answered "overloaded"; it now answers `E_STALE`, and the
   client sends the same request to the new primary. Upgrade the standby, wait for READY, then the primary; the pair is
   covered once both run it ([AFR_STALE_REFUSAL.md](AFR_STALE_REFUSAL.md)).
-- **AFR-R-62, a late copy of a refused request:** open, no design yet. A request refused as "overloaded" can still run
-  if an earlier, unanswered copy of it arrives later, and then once more when the client sends it as new
-  ([AFR_STALE_REFUSAL.md](AFR_STALE_REFUSAL.md) section 8).
+- **AFR-R-62, a late copy of a refused request:** open, design proposed. A refused request can still run if an earlier,
+  unanswered copy of it arrives later, and then once more if the client has sent it as new
+  ([AFR_LATE_COPY.md](AFR_LATE_COPY.md), decisions LC-1 to LC-5).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
