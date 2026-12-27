@@ -39,7 +39,7 @@ STRING = re.compile(r'"((?:\\.|[^"\\\n])*)"')
 LIMIT = r"_(ms|us|ns|s|bytes|pct)_?$|backlog|limit|deadline|timeout|budget|chunk|window"  # names of numbers that bound something
 FORMAT = r"%[-0-9.#]*l*[a-z]"
 # Text no caller, operator or disk sees: traces, names for them, and digit alphabets.
-UNSEEN = re.compile(r'SNC_TRACE\(|static_assert\(|ha::Caller \w+\(|start_tag\.emplace\(|"0123456789\w*"|#include[^\n]*')
+UNSEEN = re.compile(r'SNC_TRACE\(|proto_error\(|static_assert\(|ha::Caller \w+\(|start_tag\.emplace\(|"0123456789\w*"|#include[^\n]*')
 
 
 def sources():
@@ -104,6 +104,7 @@ def extract():
     copied |= {m[1] for t in texts.values() for m in re.finditer(r"\b([A-Z]\w+) (\w+)(?:\{[^;]*\})?;", t) if f"sizeof({m[2]})" in t}
     copied -= INTERNAL
     sizes = dict(re.findall(r"sizeof\((\w+)\) == (\d+)", " ".join(texts.values())))
+    where = {n: [t for t in texts.values() if f"struct {n} {{" in t] for n in copied}
     for path, text in texts.items():
         base = os.path.basename(path).split(".")[0]
         put = lambda key, behavior, pos: add(key, behavior, path, text, pos)
@@ -146,7 +147,8 @@ def extract():
         for m in re.finditer(r"struct (\w+) \{", text):
             fields = members(text[m.end():end_of(text, m.end(), "}")])
             if m[1] in copied and fields and not re.search(r"std::|\bbool |\*", fields):  # these cannot be copied out
-                size = f" is {sizes[m[1]]} bytes" if m[1] in sizes else ""
+                own = re.search(rf"sizeof\({m[1]}\) == (\d+)", text)
+                size = f" is {own[1]} bytes" if own else f" is {sizes[m[1]]} bytes" if len(where[m[1]]) == 1 and m[1] in sizes else ""
                 put(f"layout.{base}.{m[1]}", f"{m[1]}{size}: {fields}", m.start())
 
         for m in re.finditer(r"\bSIG(?!_)[A-Z0-9]+\b", text if path in PROGRAMS else ""):
@@ -271,7 +273,7 @@ def messages(text, path, base, put):
         put(f"{kind}.{base}.{slug(said)}", said, m.start())
     if not path.startswith("tools/"):
         return taken
-    for m in re.finditer(r"\b(?:return|reply \+?=|last =|why =)\s+(?=[^;]*\")", text):
+    for m in re.finditer(r"\b(?:return|reply \+?=|last =|why =)\s+(?!proto_error)(?=[^;]*\")", text):
         end = end_of(text, m.end(), ";")
         said = literal(text[m.end():end].split("{")[0])
         if len(said) >= 2 and said not in ("prefix", "seq", "0123456789", "0123456789abcdefABCDEF"):

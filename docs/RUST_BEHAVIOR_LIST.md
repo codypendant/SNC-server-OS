@@ -20,7 +20,7 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 
 Two kinds of row:
 
-- **Script rows** (2,334) come from the source: flags and what each program starts with, the engine's settings with their
+- **Script rows** (2,330) come from the source: flags and what each program starts with, the engine's settings with their
   defaults, each exit with its status and the text before it, the status codes and the waits in each function in order,
   wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
   refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
@@ -60,15 +60,15 @@ For all of these the list depends on step 3, the author and the reviewer.
 
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
-| 0 | 134 | 41 | 61 | 32 |
-| 1 | 296 | 67 | 48 | 181 |
+| 0 | 134 | 40 | 62 | 32 |
+| 1 | 296 | 66 | 49 | 181 |
 | 2 | 135 | 0 | 6 | 129 |
-| 3 | 451 | 0 | 2 | 449 |
+| 3 | 449 | 0 | 2 | 447 |
 | 4 | 760 | 0 | 2 | 758 |
 | 5 | 454 | 0 | 1 | 453 |
-| No slice in the plan | 438 | 0 | 0 | 438 |
+| No slice in the plan | 436 | 0 | 0 | 436 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,684** | **108** | **120** | **2,456** |
+| **Total** | **2,680** | **106** | **122** | **2,452** |
 
 The stage of each row was assigned by rule and by eye.
 
@@ -80,7 +80,7 @@ file named `lock` in it, so neither engine keeps the other out of the same direc
 | Area | Rows |
 |---|---|
 | The slot-move driver in `tools/migrate.h`, which only `snc_ctl` runs | 114 |
-| Server and witness: test and debug hooks (the C++ process tests need them), prints, reports and small options | 94 |
+| Server and witness: test and debug hooks (the C++ process tests need them), prints, reports and small options | 92 |
 | In-process use: `Engine`, type registration, page and runtime options | 82 |
 | `snc_ctl`: its commands, output and exit statuses. The plan names only "`snc_ctl` support" | 101 |
 | The C++ client libraries | 47 |
