@@ -250,10 +250,16 @@ def c9(work, args, port):
                                "C13)"),
             (lambda: os.unlink(at("io_fence")), f"{refusal}this data directory was last written by a binary without "
                                                 "I/O fencing (AFR-R-49)"),
+            (lambda: (zero_superblocks(), os.unlink(at("io_fence"))), f"{refusal}this data directory was last written "
+                                                                      "by a binary without I/O fencing (AFR-R-49)"),
             (lambda: overwrite(at("io_fence"), 3, b"\xff"), f"{fatal}damaged {d}/io_fence"),
+            (lambda: as_dir("io_fence"), f"{fatal}damaged {d}/io_fence"),
             (lambda: overwrite(at("role"), 0, b"standby\n"), f"{refusal}this data directory may hold a standby's "
                                                              "records"),
             (lambda: os.unlink(at("role")), f"{refusal}this data directory may hold a standby's records"),
+            (lambda: as_dir("role"), f"{refusal}this data directory may hold a standby's records"),
+            (lambda: os.mkdir(at("wal/s001")), f"{fatal}WAL stream without a shard under an unchanged slot map"),
+            (lambda: os.mkdir(at("wal/s256")), f"{fatal}unknown entry in WAL directory: s256"),
             (lambda: os.mkdir(at("wal/x")), f"{fatal}unknown entry in WAL directory: x"),
             (lambda: open(at("wal/x"), "w").close(), f"{fatal}not a directory: {d}/wal/x"),
             (lambda: os.rename(at(first), at("wal/s000/x")), f"{fatal}unknown entry in WAL stream directory "
@@ -276,6 +282,11 @@ def c9(work, args, port):
         assert got.stderr.splitlines()[-1].startswith(want), (want, got)
         assert others() == before, want
         shutil.rmtree(d)
+    shutil.copytree(base, d)
+    link("role")
+    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    os.unlink(at("elsewhere"))
+    shutil.rmtree(d)
     os.makedirs(f"{d}/lost+found")  # the root of a new file system
     Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
     for size in 0, 1 << 20:  # a crash while the newest segment was created

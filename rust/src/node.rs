@@ -18,8 +18,8 @@ fn damaged(path: &Path) -> io::Error {
     io::Error::new(ErrorKind::InvalidData, format!("damaged {}", path.display()))
 }
 
-fn read(dir: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
-    let path = dir.join(name);
+fn fence(dir: &Path) -> io::Result<Option<Vec<u8>>> {
+    let path = dir.join("io_fence");
     match fs::symlink_metadata(&path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Ok(m) if m.is_dir() => Err(damaged(&path)),
@@ -64,7 +64,7 @@ fn files(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
 /// Whether the record is there; without one there is no WAL file either.
 pub fn fence_wait(dir: &Path, wait: Duration) -> Result<bool, OpenError> {
     let files = files(dir)?;
-    let fence = read(dir, "io_fence")?;
+    let fence = fence(dir)?;
     match &fence {
         Some(b) => {
             if b.len() != 12 || &b[..8] != FENCE_MAGIC || b[8..] != crc32c(FENCE_MAGIC).to_le_bytes() {
@@ -109,14 +109,22 @@ pub fn write_primary(dir: &Path) -> io::Result<()> {
     put(dir, "role", PRIMARY)
 }
 
+/// Through a link too, as in C++. What cannot be read is empty.
+fn role(dir: &Path) -> Option<Vec<u8>> {
+    match fs::read(dir.join("role")) {
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        r => Some(r.unwrap_or_default()),
+    }
+}
+
 /// Whether the directory is a primary's own. Standbys are a later stage, and a missing or unreadable role may hide one.
-pub fn is_primary(dir: &Path) -> io::Result<bool> {
-    Ok(read(dir, "role")?.is_some_and(|r| r == PRIMARY))
+pub fn is_primary(dir: &Path) -> bool {
+    role(dir).is_some_and(|r| r == PRIMARY)
 }
 
 /// No role, or a primary's: init may run.
-pub fn may_become_primary(dir: &Path) -> io::Result<bool> {
-    Ok(read(dir, "role")?.is_none_or(|r| r == PRIMARY))
+pub fn may_become_primary(dir: &Path) -> bool {
+    role(dir).is_none_or(|r| r == PRIMARY)
 }
 
 /// What init made, for one that is undone.

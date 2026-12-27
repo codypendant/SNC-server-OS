@@ -117,13 +117,15 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
   connection takes one numbered request after another, with C++'s limits (`--no-keep` refuses that). SIGINT and SIGTERM stop the server with exit 0.
 
 - A refused start says what C++ says, with its exit status: 1 after `snc_server: not started:`, an abort after
-  `snc storage:` (a damaged log or node file, an I/O error). `test_server_cli.py` c9 checks 17 damaged directories on both.
+  `snc storage:` (a damaged log or node file, an I/O error). `test_server_cli.py` c9 checks
+  22 damaged directories on both. The `(errno N)` that ends an abort is whatever each engine's last call left there.
 
 Where it still differs from `snc_server` started the same way:
 
 - A refused start: Rust reads the log before it takes a lease block, so it leaves the superblock as it was; C++ records a
   fresh block first. Rust also refuses what C++ starts with: a missing `wal/` or `wal/s000` (C++ starts empty), a new
-  directory that holds anything but `lost+found`, `ha-hold`, and another number of shards. A taken client port ends it
+  directory that holds anything but `lost+found`, `ha-hold`, another number of shards, and a `spare.tmp` that holds
+  data, which may be a renamed segment. A taken client port ends it
   with exit 1, where C++ aborts. A `--data-dir` that is a file is said to be one; C++ says it is in use.
 - Only `DEBUG STALL` of the debug verbs is there.
 - Gauges of what is not built (`ckpt_*`, `intake_*`, `xnode_*`, `emits_*`) read 0, also those that show C++'s settings.
