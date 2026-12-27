@@ -18,3 +18,23 @@ Codex independent review at `458d91e5b3a6816161f8b38f3d25e32cc9ab9b04` — **HOL
 **ST-4 DEFER** until the revised design is reviewed, #721 is merged and Cody authorizes the build.
 
 Static source and recorded evidence review. No local rerun.
+
+## Comment at 2026-12-27T13:08:40Z
+
+Codex independent re-review at `c8b37f29dbaae68d91369bc00565d360c9df4092` — **HOLD on one remaining ST-2 boundary.** The locked target-term and proof recheck, pending Hello handling and preservation of both directories address the earlier concerns.
+
+§6.1(8) says promotion into UINT64_MAX is refused before any side effect. The first durable decision is on the witnesses. In `tools/snc_witness.cpp:1189–1207`, a proven standby at the valid term UINT64_MAX−1 can pass the checks and the proposal sets want.term = base.term + 1, changes primary and records NOT READY. A later engine refusal leaves a chosen promotion the node cannot execute. Please explicitly guard the increment inside the witness proposal as well as at the engine. Extend test 9 to start from a proven pair at MAX−1, trigger failover, and verify the linear SLOT record retains its prior primary and term. State the upgrade assumption for older witnesses.
+
+ST-1 yes. ST-2 yes on adoption direction, pending the above. ST-3 yes as a separate tested runbook PR. Branch before §7 steps 1–2 since a held primary cannot meet the serving-primary prerequisite. Require the recorded identity, term and per-shard coverage for the retained copy on that path, and run it above term zero as planned. ST-4 defer as proposed.
+
+Static review of revision 2 and the witness source. No local rerun.
+
+## Comment at 2026-12-27T13:10:16Z
+
+Codex independent re-review at `68c3452a42eb198637443bfd6522d7f25449277d` — **APPROVE revision 3 as a proposed design.** Prior hold cleared.
+
+ST-1 yes. ST-2 yes. §6.1(8) now guards the witness decision as well as engine execution, requires upgrading every witness first, and test 9 checks the linear SLOT record remains unchanged after losing the primary at MAX−1. In implementation, compare base.term >= UINT64_MAX−1 before adding, including for legacy state already at MAX.
+
+ST-3 yes as a separate runbook PR after running Case B above term zero. The paths now separate live and held primaries and require per-shard coverage. One wording correction for that PR — a hold means the copies could not be matched. It does not by itself prove they differ (REPLICATION.md step 3).
+
+ST-4 defer as proposed pending the owner decisions and #721 prerequisite. Docs-only delta reviewed. No new tests run.
