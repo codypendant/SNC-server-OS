@@ -23,7 +23,7 @@ Two kinds of row:
 - **Script rows** (1,458) come from the source: flags, exit statuses, wire and status values, limits, record sizes,
   environment variables, files, requests, refusals, fatal errors, replies, STATUS and GAUGES fields, and the rows of
   [SNC_GUARANTEES.md](SNC_GUARANTEES.md).
-- **Hand rows** (289, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (334, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one status text, and one rule can have both a text row and a hand row.
@@ -46,14 +46,14 @@ The check cannot see a new rule without a text, a value or an anchor. Step 3 dep
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
 | 0 | 113 | 36 | 45 | 32 |
-| 1 | 184 | 64 | 29 | 91 |
+| 1 | 186 | 64 | 29 | 93 |
 | 2 | 110 | 0 | 10 | 100 |
 | 3 | 329 | 0 | 2 | 327 |
-| 4 | 489 | 0 | 0 | 489 |
-| 5 | 296 | 0 | 0 | 296 |
-| No slice in the plan | 223 | 0 | 0 | 223 |
+| 4 | 501 | 0 | 0 | 501 |
+| 5 | 313 | 0 | 0 | 313 |
+| No slice in the plan | 237 | 0 | 0 | 237 |
 | Exempt | 3 | 0 | 0 | 3 |
-| **Total** | **1,747** | **100** | **86** | **1,561** |
+| **Total** | **1,792** | **100** | **86** | **1,606** |
 
 The stage of each row was assigned by rule and by eye.
 
@@ -62,9 +62,9 @@ The stage of each row was assigned by rule and by eye.
 | Area | Rows |
 |---|---|
 | `snc_ctl`: its commands, output and exit statuses. The plan names only "`snc_ctl` support" | 61 |
-| The slot-move driver in `tools/migrate.h`, which only `snc_ctl` runs | 45 |
+| The slot-move driver in `tools/migrate.h`, which only `snc_ctl` runs | 57 |
 | Test and debug hooks of the server and the witness. The C++ process tests need them | 37 |
-| In-process use: `Engine`, type registration, page and runtime options | about 45 |
+| In-process use: `Engine`, type registration, page and runtime options | about 47 |
 | Server and witness prints, reports and small options | about 25 |
 | The C++ client libraries | 10 |
 
