@@ -387,7 +387,7 @@ void promotion() {
     g_down = true;
     bool refused = false;
     try {
-      (void)e.promote();
+      (void)e.promote(e.term() + 1);
     } catch (const std::exception& ex) {
       refused = true;
       std::printf("  promote refused (authority down): %s\n", ex.what());
@@ -410,7 +410,7 @@ void promotion() {
     Engine e(standby(d, false, port));
     e.start();
     const u64 lo = g_next;
-    (void)e.promote();
+    (void)e.promote(e.term() + 1);
     CHECK_EQ(e.term(), 1u);
     CHECK_EQ(e.lease_block().first, lo);
     CHECK_EQ(good(e).lease(), lo);
@@ -473,7 +473,7 @@ void promotion_in_block() {
   g_next = primary_block;
   bool refused = false;
   try {
-    (void)s.promote();
+    (void)s.promote(s.term() + 1);
   } catch (const std::exception& ex) {
     refused = std::string(ex.what()).find(kInBlock) != std::string::npos;
     std::printf("  promote refused (block holds a replicated ID): %s\n", ex.what());
@@ -634,7 +634,7 @@ void set_authority(const std::string& d, u64 id) {
 }
 bool promote_refused(Engine& e, const char* what, const char* why) {
   try {
-    (void)e.promote();
+    (void)e.promote(e.term() + 1);
     return false;
   } catch (const std::exception& ex) {
     std::printf("  promote refused (%s): %s\n", what, ex.what());
@@ -724,7 +724,7 @@ void identity() {
     c.lease_authority = kId;
     Engine e(c);
     e.start();
-    (void)e.promote();
+    (void)e.promote(e.term() + 1);
     CHECK_EQ(e.term(), 1u);
     e.stop();
   }
@@ -800,7 +800,7 @@ bool wait_verified(const std::string& d) {
 }
 int reissued_after_promotion(Engine& s, const std::set<ObjectID>& acked, const char* what) {
   int reissued = 0;
-  (void)s.promote();
+  (void)s.promote(s.term() + 1);
   for (int k = 0; k < 8; ++k) reissued += acked.count(good(s, static_cast<u16>(k % kShards)));
   std::printf("  %s: promoted, %d of 8 new IDs were acknowledged by the old primary\n", what, reissued);
   return reissued;
@@ -975,7 +975,8 @@ void pair() {
     ::close(fd);
     end(q, true);
     // A seed source answering for B, or of the previous version: the standby naming A refuses it.
-    for (const bool old : {false, true}) {
+    enum class Source { OTHER_AUTHORITY, OLD_VERSION, HIGHEST_TERM };
+    for (const Source src : {Source::OTHER_AUTHORITY, Source::OLD_VERSION, Source::HIGHEST_TERM}) {
       const u16 fake = free_ports(38000, 42000, 1);
       const int ls = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
       const int one = 1;
@@ -985,25 +986,32 @@ void pair() {
       a.sin_port = htons(fake);
       a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
       CHECK(::bind(ls, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 && ::listen(ls, 4) == 0);
-      std::thread server([ls, old] {
+      std::thread server([ls, src] {
         const int c = ::accept(ls, nullptr, nullptr);
         if (c < 0) return;
         (void)read_reply(c, sizeof(SeedRequest));
         SeedHeader h{};
         std::memcpy(h.magic, kSeedMagic, 8);
-        if (old) h.magic[7] = '2';
+        if (src == Source::OLD_VERSION) h.magic[7] = '2';
+        if (src == Source::HIGHEST_TERM) h.term = kMaxTerm + 1;
         h.seq = 1;
         h.next_lease = kFirstBlockLease;
         h.history[0] = 1;
-        h.lease_authority = kOtherId;
+        h.lease_authority = src == Source::HIGHEST_TERM ? kId : kOtherId;
         (void)!::send(c, &h, sizeof h, 0);
         ::close(c);
       });
       const std::string fd2 = tmp();
       Engine::Config f = standby(fd2 + "/s", false, port);
       f.seed_from = "127.0.0.1:" + std::to_string(fake);
-      CHECK(start_refused(f, old ? "seed source of the previous version" : "seed source naming B",
-                          old ? "no answer" : "names another lease authority"));
+      CHECK(start_refused(f,
+                          src == Source::OLD_VERSION      ? "seed source of the previous version"
+                          : src == Source::HIGHEST_TERM ? "seed source at the highest term"
+                                                        : "seed source naming B",
+                          src == Source::OLD_VERSION      ? "no answer"
+                          : src == Source::HIGHEST_TERM ? "term is not a valid one"
+                                                        : "names another lease authority"));
+      CHECK(!read_superblock(fd2 + "/s"));
       server.join();
       ::close(ls);
       CHECK(!verified(fd2 + "/s"));
@@ -1741,7 +1749,7 @@ void admission2() {
     {
       Engine e(standby(so, false, port));
       e.start();
-      (void)e.promote();
+      (void)e.promote(e.term() + 1);
       CHECK(good(e).lease() >= kFirstBlockLease);
       e.stop();
     }

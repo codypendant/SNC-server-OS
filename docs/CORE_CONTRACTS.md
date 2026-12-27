@@ -121,7 +121,7 @@ Rules:
 | ACCEPTED | passed every check (role, session, serving, existence, type, args, version, `validate`); a refusal before this changes nothing | `run_exec` | the refusal status |
 | APPLIED | the object's new state in memory; later ops on this shard see it | `apply` | only with `allow_undurable` reads, or APPLIED-mode ack |
 | LOCALLY COMMITTED | the after-image (plus session record and `local()` peer) appended to the shard's WAL buffer as one atomic group | `kRecGroupNext` | no |
-| LOCAL_DURABLE | that group written with `RWF_DSYNC` on this node | `WalStream::flush_done` | DURABLE ack without a standby, or async, or degraded |
+| LOCAL_DURABLE | that group written with `RWF_DSYNC` on this node | `WalStream::flush_done` | DURABLE ack without a standby, async, or a sync pair without witnesses past its timeout |
 | REPLICATED | the standby has received the group | sender | no |
 | HA_DURABLE | the group is durable on every member a covered failover could promote: sync, not degraded → the standby's fsync ack | `Shard::durable()` with `repl_hold_` | DURABLE ack in sync mode |
 | ACKNOWLEDGED | the client got OK | `complete_local` after the mode's stage | yes |
@@ -152,10 +152,10 @@ Verified against the code and tests (work order Part III):
 
 | Claim | Verdict | Evidence |
 | --- | --- | --- |
-| sync replicated DURABLE OK → HA_DURABLE | **holds** while not degraded. While degraded the OK is LOCAL_DURABLE, and the witnesses refuse promotion until READY (SYNC_READINESS.md section 7), so no stale promotion happens | EL2-EL4 (`test_replication`, `test_witness.py`, Vultr P3); `Shard::durable` |
+| sync replicated DURABLE OK → HA_DURABLE | **holds** under witnesses: with the standby away no DURABLE write is answered OK (AFR-R-58, 2026-12-27), and the witnesses refuse promotion until READY (SYNC_READINESS.md section 7). Without witnesses, a sync pair past a nonzero timeout answers at LOCAL_DURABLE (`--accept-acked-write-loss`) | EL2-EL4 (`test_replication`, `test_witness.py`, `test_two_copy.py`, Vultr P3); `Shard::durable` |
 | async replicated DURABLE OK → LOCAL_DURABLE, not necessarily HA_DURABLE | **holds, and is a KNOWN ISSUE**: the witness still auto-promotes, so the OK is not HA_DURABLE but is treated as if it were | `test_async_failover` (EL2) |
 | cross-group transfer OK → durable debit + durable obligation, not SETTLED | **holds** | `test_transfer`, `test_cluster`, P4 (26K unsettled during a cut, all settled after) |
-| a group whose standby was lost (fenced old primary, never rejoined) | every OK is LOCAL_DURABLE, with no fault reported (`role=n`) | MEASURED, STABILIZATION_REPORT D |
+| a group whose standby was lost (fenced old primary, never rejoined) | was: every OK LOCAL_DURABLE, with no fault reported (`role=n`). Since AFR-R-58, under witnesses: no OK for a DURABLE write, reads go on while the node holds authority, STATUS `achievable=wait reduced=1` | MEASURED, STABILIZATION_REPORT D; `test_two_copy.py` t2 |
 
 [PROPOSED] Acknowledgement durability (the class an OK guarantees) and
 settlement (whether its obligations completed) MUST be reported
@@ -174,7 +174,7 @@ object. There is no multi-object read, snapshot or version-pinned read
 
 | Read | Sees | Answered when | Contract |
 | --- | --- | --- | --- |
-| Owner, default | the applied in-memory state, which can include writes not yet durable | only once the object's last LSN is `durable()` (`shard.cpp:362-364`, `complete_local`); in sync mode that includes the standby's ack | **AS-BUILT — CONTRACT UNDECIDED**. In effect: the answer never reveals a state that could be lost by a covered failover, because it waits for the same point an acknowledgement would. A read that was answered is at least as new as every write acknowledged before it started (single object), **while this node holds authority**; see the cut-off row below |
+| Owner, default | the applied in-memory state, which can include writes not yet durable | only once the object's last LSN is `durable()` (`shard.cpp:362-364`, `complete_local`); in sync mode that includes the standby's ack, except for state recovered by a node restarted alone or just promoted: its reads do not wait, so seeing the value cannot establish HA_DURABLE (AFR-R-58) | **AS-BUILT — CONTRACT UNDECIDED**. In effect: the answer never reveals a state that could be lost by a covered failover, because it waits for the same point an acknowledgement would, except for the recovered state named on the left, which such a failover could still lose. A read that was answered is at least as new as every write acknowledged before it started (single object), **while this node holds authority**; see the cut-off row below |
 | Owner, `allow_undurable` (`kReqAllowUndurable`) | the applied state | immediately | **AS-BUILT**: may show a state that a crash or failover later loses. Documented as "reads: do not wait" (`snc.h:26`) |
 | Standby, under a read lease | the standby's installed state (whole WAL groups only, `replication.cpp:640`) | once locally durable on the standby; `E_STALE` without a valid lease, `E_STANDBY` for any non-READ op (`shard.cpp:300-313`) | **AS-BUILT — CONTRACT UNDECIDED**. The lease is granted only in sync, non-degraded mode, and the primary may not degrade while a lease it granted is unexpired (`shard.cpp:1501-1515`). The lease uses each side's own clock and a 0.9 factor: **its safety depends on bounded clock rate drift (UNPROVEN)**; with session TTL, one of the two clock dependencies listed in section 14 |
 | Secondary index (`index_lookup`, wire `INDEX`) | per shard, the matches in that shard's applied index for the slots it serves, observed when the shard serves its part | each shard's part once the state it observed is durable (the key's pending removals, each seen slot's state, each shown object's last LSN; `index_find`), after a fan-out to every shard | **R-5** (below, #309): never answers from an index change or a missing match that could still be lost; results are hints the caller re-reads. Not a snapshot across shards: each part is observed at a different moment. Order is arbitrary and changes at recovery; `max_results` truncation picks an arbitrary subset. Any answer other than `OK` (`E_OVERLOADED` without waiter room, `E_FENCED` once fenced, `E_STALE` without authority) carries no IDs |
@@ -217,6 +217,9 @@ Cross-object reads:
 ## 6. Acknowledgement semantics (deliverable H)
 
 ### 6.1 The matrix
+
+**Under witnesses the "degraded" and "lost standby" columns no longer acknowledge a DURABLE mutation** (AFR-R-58, 2026-12-27): it
+is logged and applied on the primary and waits for HA_DURABLE. The two columns describe a pair without witnesses.
 
 One row per configured mode; the columns are the stages of section 3.
 "Ack" is the point the client gets `OK` for a `DURABLE` mutation (the

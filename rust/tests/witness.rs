@@ -1,0 +1,299 @@
+//! The witness's ballot code against the C++ witness's: `SNC_CXX_WITNESS=.../snc_witness cargo test
+//! --release --test witness -- --ignored`. Seeds: SNC_SEED.
+
+use std::collections::{BTreeMap, HashMap};
+use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use snc_core::testdir::TestDir;
+use snc_core::witness::net::ask;
+
+#[path = "common/mod.rs"]
+mod common;
+use common::{Rng, seed};
+
+const RUST: &str = env!("CARGO_BIN_EXE_snc_rs_witness");
+
+fn cxx() -> String {
+    std::env::var("SNC_CXX_WITNESS").expect("SNC_CXX_WITNESS: path of the C++ snc_witness")
+}
+
+struct Proc {
+    binary: String,
+    args: Vec<String>,
+    state: PathBuf,
+    at: SocketAddrV4,
+    child: Option<Child>,
+}
+
+impl Proc {
+    fn start(&mut self) {
+        let mut c = Command::new(&self.binary);
+        c.args(&self.args).stdout(Stdio::null());
+        if !self.state.exists() {
+            c.args(["--new-state", "1"]);
+        }
+        self.child = Some(c.spawn().unwrap());
+        let end = Instant::now() + Duration::from_secs(10);
+        while self.ask(b"READ up").is_none() {
+            assert!(Instant::now() < end, "{} did not start", self.binary);
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn kill(&mut self) {
+        let mut c = self.child.take().unwrap();
+        c.kill().unwrap();
+        c.wait().unwrap();
+    }
+
+    fn ask(&self, line: &[u8]) -> Option<Vec<u8>> {
+        ask(self.at, line, Duration::from_secs(5)).ok()
+    }
+
+    /// The state file's lines, without machines that hold nothing: C++ also keeps those it was only asked about.
+    fn file(&self) -> BTreeMap<Vec<u8>, Vec<Vec<u8>>> {
+        let mut out = BTreeMap::<_, Vec<_>>::new();
+        for l in std::fs::read(&self.state).unwrap().split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+            let machine = l.split(|b| *b == b' ').nth(1).unwrap();
+            out.entry(machine.to_vec()).or_default().push(l.to_vec());
+        }
+        out.retain(|m, l| {
+            let empty = [("chosen ", " 0 -"), ("open ", " 1"), ("promised ", " 0"), ("accepted ", " 0 0 -")];
+            *l != empty.map(|(key, value)| [key.as_bytes(), m, value.as_bytes()].concat())
+        });
+        out
+    }
+}
+
+impl Drop for Proc {
+    fn drop(&mut self) {
+        if self.child.is_some() {
+            self.kill();
+        }
+    }
+}
+
+/// One group with a witness per binary, on loopback addresses no other test uses.
+fn group(dir: &TestDir, rng: &mut Rng, binaries: &[String]) -> Vec<Proc> {
+    std::fs::create_dir_all(dir.path()).unwrap();
+    let r = rng.next() ^ u64::from(std::process::id());
+    let ip = Ipv4Addr::new(127, 1 + (r >> 8) as u8 % 200, (r >> 16) as u8, 1 + (r >> 24) as u8 % 200);
+    let free: Vec<_> = binaries.iter().map(|_| TcpListener::bind((ip, 0)).unwrap()).collect();
+    let ports: Vec<_> = free.iter().map(|l| l.local_addr().unwrap().port()).collect();
+    let peers = ports.iter().map(|p| format!("{ip}:{p}")).collect::<Vec<_>>().join(",");
+    let one = |(i, b): (usize, &String)| {
+        let state = dir.path().join(format!("w{i}"));
+        let args = [
+            ("--port", ports[i].to_string()),
+            ("--host", ip.to_string()),
+            ("--id", i.to_string()),
+            ("--peers", peers.clone()),
+            ("--state", state.display().to_string()),
+            ("--debug", "1".into()),
+        ];
+        let args = args.into_iter().flat_map(|(k, v)| [k.to_string(), v]).collect();
+        Proc { binary: b.clone(), args, state, at: SocketAddrV4::new(ip, ports[i]), child: None }
+    };
+    let mut group: Vec<_> = binaries.iter().enumerate().map(one).collect();
+    drop(free);
+    group.iter_mut().for_each(Proc::start);
+    group
+}
+
+/// Both acceptors get one random schedule of Paxos messages and restarts: every reply and the state file
+/// are the same.
+#[test]
+#[ignore]
+fn acceptors_answer_one_random_schedule_alike() {
+    let mut rng = Rng(seed());
+    let (dc, dr) = (TestDir::new("wit-c"), TestDir::new("wit-r"));
+    let mut cxx = group(&dc, &mut rng, &[cxx()]).remove(0);
+    let mut rust = group(&dr, &mut rng, &[RUST.into()]).remove(0);
+    const MACHINES: [&str; 5] = ["ha/0", "placement", "leases", "debug/x", "5"];
+    const BODIES: [&[u8]; 7] = [b"-", b"a", b"b c", b"trailing  ", b"\ttab", b"", b"\xff\xfe\x00"];
+    let mut top = [0u64; MACHINES.len()];
+    let mut seen = HashMap::<Vec<u8>, u32>::new();
+    // C++ keeps a value learned under "NO behind" in memory only until its next save.
+    let mut unsaved = false;
+    for step in 0..6000 {
+        if rng.below(40) == 0 {
+            if std::mem::take(&mut unsaved) {
+                let save = format!("COMMIT save {} x", step + 1).into_bytes();
+                assert_eq!(cxx.ask(&save), rust.ask(&save));
+            }
+            assert_eq!(cxx.file(), rust.file(), "step {step}");
+            if rng.chance(20) {
+                for p in [&mut cxx, &mut rust] {
+                    p.kill();
+                    p.start();
+                }
+            }
+        }
+        let k = rng.below(MACHINES.len() as u64) as usize;
+        let version = (top[k] + rng.below(4)).saturating_sub(1);
+        let (m, ballot) = (MACHINES[k], rng.below(12));
+        let body = BODIES[rng.below(7) as usize];
+        let (head, version) = match rng.below(20) {
+            0..2 => (format!("READ {m}"), None),
+            2..10 => (format!("PREPARE {m} {} {ballot} {version} ", version + 1), Some(version)),
+            10..18 => (format!("ACCEPT {m} {0} {ballot} {0} ", version + 1), Some(version)),
+            18 => (format!("COMMIT {m} {version} "), Some(version)),
+            // Two versions that do not fit, and a missing machine.
+            _ => (["PREPARE x 3 9 1 ", "ACCEPT x 3 9 2 ", "COMMIT "][rng.below(3) as usize].to_string(), None),
+        };
+        top[k] = top[k].max(version.unwrap_or(0));
+        let line = [head.as_bytes(), body].concat();
+        let (c, r) = (cxx.ask(&line), rust.ask(&line));
+        let text = |b: &Option<Vec<u8>>| b.as_ref().map(|b| b.escape_ascii().to_string());
+        assert_eq!(text(&c), text(&r), "seed {:#x} step {step}: {}", seed(), line.escape_ascii());
+        unsaved |= c.as_deref() == Some(b"NO behind");
+        let kind = c.unwrap().split(|b| *b == b' ').next().unwrap().to_vec();
+        *seen.entry(kind).or_default() += 1;
+    }
+    for reply in ["STATE", "PROMISE", "ACCEPTED", "NACK", "LATE", "NO", "OK"] {
+        assert!(seen.get(reply.as_bytes()).is_some_and(|n| *n >= 50), "{reply} not exercised: {seen:?}");
+    }
+}
+
+/// A proposer among two C++ acceptors, all three first put into one random state, with one of them or two
+/// down in the later cases: the C++ and the Rust proposer decide the same.
+#[test]
+#[ignore]
+fn proposers_decide_alike() {
+    let mut rng = Rng(seed());
+    let (dc, dr) = (TestDir::new("wit-pc"), TestDir::new("wit-pr"));
+    let mut groups = [group(&dc, &mut rng, &[cxx(), cxx(), cxx()]), group(&dr, &mut rng, &[RUST.into(), cxx(), cxx()])];
+    let mut adopted = 0;
+    let mut newest = 0;
+    for case in 0..122 {
+        if case == 60 || case == 120 {
+            groups.iter_mut().for_each(|g| drop(g.pop()));
+        }
+        let up = groups[0].len() as u64;
+        let linear = case % 2 == 0;
+        let (machine, base) = if linear { ("placement".into(), newest) } else { (format!("debug/{case}"), 0) };
+        let base = base + rng.below(3);
+        let mut setup = Vec::new();
+        for w in 0..up {
+            // An instance is only opened by a majority that learned the one before it.
+            let accepts = rng.chance(60);
+            if accepts || rng.chance(50) {
+                setup.push((w, format!("COMMIT {machine} {base} base{base}")));
+            }
+            if accepts {
+                let ballot = 1 + rng.below(9);
+                setup.push((w, format!("ACCEPT {machine} {0} {ballot} {0} at{ballot}", base + 1)));
+            }
+        }
+        let ask = if linear { "PLACEMENT SYNC".into() } else { format!("DEBUG PROPOSE {machine} mine") };
+        let mut outcome = groups.iter().map(|g| {
+            for (w, line) in &setup {
+                g[*w as usize].ask(line.as_bytes()).unwrap();
+            }
+            let text = |r: Vec<u8>| String::from_utf8(r).unwrap();
+            // Which ballots it took is the clock's business, not the decision's.
+            let reply = text(g[0].ask(ask.as_bytes()).unwrap());
+            let reply = reply.split(" ballots=").next().unwrap().to_string();
+            (reply, g.iter().map(|w| text(w.ask(format!("READ {machine}").as_bytes()).unwrap())).collect::<Vec<_>>())
+        });
+        let (c, r) = (outcome.next().unwrap(), outcome.next().unwrap());
+        assert_eq!(c, r, "seed {:#x} case {case} ({up} up): {ask} after {setup:?}", seed());
+        assert_eq!(up == 1, c.0 == "NO no quorum", "case {case}: {}", c.0);
+        adopted += u32::from(c.1.iter().any(|v| v.contains(" at")) || c.0 == format!("OK v={}", base + 2));
+        if linear && up > 1 {
+            newest = c.0.split(' ').nth(1).unwrap().parse().unwrap();
+        }
+    }
+    assert!(adopted >= 40, "only {adopted} cases adopted an accepted value");
+}
+
+/// Clients change the placement through mixed witnesses while one after another is killed and restarted
+/// and announcements are lost: no version ever has two values, and a read never misses an answered change.
+fn one_value_per_version(binaries: [String; 3], rng: &mut Rng) {
+    let dir = TestDir::new("wit-mix");
+    let group: Arc<Vec<Mutex<Proc>>> = Arc::new(group(&dir, rng, &binaries).into_iter().map(Mutex::new).collect());
+    let at: Vec<_> = group.iter().map(|p| p.lock().unwrap().at).collect();
+    let values = Mutex::new(BTreeMap::<u64, Vec<u8>>::new());
+    let (newest_ok, changes, kills, stop) =
+        (AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicBool::new(false));
+    let saw = |version: u64, body: &[u8]| {
+        let mut v = values.lock().unwrap();
+        let first = v.entry(version).or_insert_with(|| body.to_vec());
+        assert_eq!(
+            first.escape_ascii().to_string(),
+            body.escape_ascii().to_string(),
+            "two values at version {version}"
+        );
+    };
+    let value = |r: &[u8]| {
+        let r = r.strip_prefix(b"STATE ")?.to_vec();
+        let sp = r.iter().position(|b| *b == b' ')?;
+        Some((str::from_utf8(&r[..sp]).ok()?.parse::<u64>().ok()?, r[sp + 1..].to_vec()))
+    };
+    let timeout = Duration::from_secs(4);
+    let first = ask(at[0], b"PLACEMENT INIT first", timeout).unwrap();
+    assert_eq!(first, b"OK");
+    thread::scope(|s| {
+        for c in 0..4 {
+            let mut rng = Rng(rng.next());
+            let (at, saw, newest_ok, changes, stop) = (&at, &saw, &newest_ok, &changes, &stop);
+            s.spawn(move || {
+                for n in 0.. {
+                    if stop.load(SeqCst) {
+                        break;
+                    }
+                    let floor = newest_ok.load(SeqCst);
+                    let Ok(r) = ask(at[rng.below(3) as usize], b"PLACEMENT SYNC", timeout) else { continue };
+                    let Some((version, body)) = value(&r) else { continue };
+                    assert!(version >= floor, "read version {version} after version {floor} was answered");
+                    saw(version, &body);
+                    let mine = format!("client {c} change {n}");
+                    let cas = format!("PLACEMENT CAS {version} {mine}");
+                    let w = at[rng.below(3) as usize];
+                    if rng.chance(20) {
+                        let _ = ask(w, b"DEBUG SKIP-COMMIT 1", timeout);
+                    }
+                    if ask(w, cas.as_bytes(), timeout).is_ok_and(|r| r == b"OK") {
+                        saw(version + 1, mine.as_bytes());
+                        newest_ok.fetch_max(version + 1, SeqCst);
+                        changes.fetch_add(1, SeqCst);
+                    }
+                    for w in at {
+                        if let Some((v, b)) = ask(*w, b"READ placement", timeout).ok().and_then(|r| value(&r)) {
+                            saw(v, &b);
+                        }
+                    }
+                }
+            });
+        }
+        let end = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < end {
+            thread::sleep(Duration::from_millis(rng.below(150)));
+            let mut p = group[rng.below(3) as usize].lock().unwrap();
+            p.kill();
+            thread::sleep(Duration::from_millis(rng.below(100)));
+            p.start();
+            kills.fetch_add(1, SeqCst);
+        }
+        stop.store(true, SeqCst);
+    });
+    let (changes, kills) = (changes.into_inner(), kills.into_inner());
+    println!("{changes} changes answered, {} versions seen, {kills} kills", values.lock().unwrap().len());
+    assert!(changes >= 20 && kills >= 20, "{changes} changes, {kills} kills");
+}
+
+#[test]
+#[ignore]
+fn mixed_witnesses_choose_one_value_per_version() {
+    let mut rng = Rng(seed());
+    let (c, r) = (cxx(), RUST.to_string());
+    one_value_per_version([c.clone(), r.clone(), c.clone()], &mut rng);
+    one_value_per_version([r.clone(), c, r.clone()], &mut rng);
+    one_value_per_version([r.clone(), r.clone(), r], &mut rng);
+}

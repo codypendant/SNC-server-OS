@@ -215,6 +215,13 @@ def x6(work):
         c.stop()
 
 
+def print_failover_evidence(c):
+    print(f"group 1 (version, term, degraded, primary): {fc.ha_state(c, 1)}")
+    for name in ("n3", "n4", "w0", "w1", "w2"):
+        with open(f"{c.work}/{name}.log") as f:
+            print(f"-- {name}\n" + "".join(f.readlines()[-25:]), flush=True)
+
+
 def x7(work, stop_not_kill=False):
     c = XCluster(work, ha=True)
     res = {}
@@ -249,10 +256,12 @@ def x7(work, stop_not_kill=False):
             res["node3_role"] = c.role(3)
         else:
             fc.wait(lambda: g_sum(gauges(c, 1), "xnode_quarantines") > q0, "node 3's entry quarantined", timeout=30)
+        # Node 4 answers writes once node 3, its directory cleared, is its standby (docs/AFR_TWO_COPY_DEFAULT.md).
+        c.kill(3)
+        shutil.move(f"{c.work}/n3", f"{c.work}/n3.aside")
+        c.start(3, standby_of=4)
         s = load.wait()
         res["load"] = {k: s.get(k) for k in ("rc", "acked", "unknown", "failovers", "resends", "error")}
-        if stop_not_kill:
-            c.kill(3)  # the withdrawn old primary, shut down before the audit
         ok = tbm.settle_and_check(c, ids, res)
         # Node 3's entry at node 1 keeps its quarantined debt (bounded: U)
         # until member 0 of group 1 has a next instance.
@@ -265,7 +274,12 @@ def x7(work, stop_not_kill=False):
         ok = counts_zero(c, res, debt_zero=False) and ok
         res["end_owed_frozen"] = e0 == {k: res["xnode"][k]["xnode_end_owed"] for k in res["xnode"]}
         res["pass"] = ok and res["end_owed_frozen"] and s["rc"] == 0
+        if not res["pass"]:
+            print_failover_evidence(c)
         return res
+    except Exception:
+        print_failover_evidence(c)
+        raise
     finally:
         if load:
             load.stop()

@@ -21,10 +21,10 @@
 // witnesses do not promote: the group is unavailable rather than wrong.
 //
 // Replicated (--peers): N witnesses (3 or 5) keep one decision state, and
-// every change to it (learning the primary, a grant to run alone, the
+// every change to it (learning the primary, a NOT READY, the
 // standby back in sync, a promotion) is chosen by single-decree Paxos among
 // them, one Paxos instance per state version. A change needs a majority, so
-// a grant and a promotion can never both be chosen against the same state,
+// a NOT READY and a promotion can never both be chosen against the same state,
 // and any minority of witnesses may be down. Any witness serves the
 // primary's requests and may propose the promotion; whichever witnesses
 // learn it promote the standby (PROMOTE is idempotent).
@@ -1191,6 +1191,7 @@ void watch(unsigned group, Pair pair, int failover_ms, int poll_ms) {
       if (base.version != st.version) return "";  // decided meanwhile; look again
       if (base.degraded) return "the primary runs without its standby";
       if (suuid != base.uuid || sterm != base.term) return "the standby is not the primary's";
+      if (base.term >= kMaxTerm) return "no term is left after this one";
       want.term = base.term + 1;  // promotion bumps the standby's term by one
       want.primary = o;
       // The new primary has no standby proven in sync: NOT READY until its

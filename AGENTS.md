@@ -4443,3 +4443,28 @@ adversarial reviewer). Reviews flow through
 -   **Evidence:** PR #706 (suite 108/108, `experiments/afr_session_expiry/session_open.py` and `legacy_session.py`,
     five mutants caught).
 -   **Next action:** Codex and Duet review #706 and this docs PR; merge #706 first.
+
+### 2026-12-27 UTC --- Claude (Claude Code): two copies before OK under witnesses (AFR-R-58; PRs #717, #719, #721, S4 docs)
+
+-   **Classification:** a DEFECT against the accepted `m = 2` default (PR148 section 3), fixed. No wire, disk or
+    witness-format change.
+-   **Owner decisions:** cody, 2026-12-27: TC-1 to TC-5 accepted, TC-6 deferred
+    (`docs/handoff/TC_Two_Copy_Owner_Decision.md`); build go TB-1 (`docs/handoff/TC_Build_Go.md`).
+-   **Changes assumptions:** a primary under witnesses never answers a DURABLE write OK alone, a resend of a recovered
+    one included. After a failover no write is answered
+    until the failed node rejoins, so every script and test must bring it back before it writes. `--witness` needs
+    `--replica-of`, on a standby too. A waiting write is in the primary's log and is in doubt for its client.
+-   **Not verified:** `lab.py` p5 with a crash and `soak`; several machines; the R640.
+-   **Next action:** Codex and Duet review; merge in the order #713, #714, #717, #719, #721, then this one.
+
+### 2026-12-27 UTC --- Claude (Claude Code): plan to finish the Rust engine (docs only, PROPOSED)
+
+-   **Request:** cody, 2026-12-27 13:11 UTC: when will the Rust implementation be finished.
+-   **What:** `docs/RUST_BUILD_PLAN.md`: inventory, stages 0 to 5 with exit criteria, ledger of C++ fixes Rust must
+    meet, C++ rule, estimate, decisions RB-1 to RB-8. Once accepted, it replaces the build order of
+    `docs/RUST_CXX_COMPARISON_PLAN.md`; that plan's measuring rules stay.
+-   **Found:** Rust starts empty, without an error, when its only WAL segment has a noncanonical name
+    (`rust/src/wal.rs:153`); C++ refuses since #382. Not changed here; Stage 0 of the plan.
+-   **Requirement added (cody, 13:27 UTC):** Rust "must match current C++ in every way"; read as same behavior and
+    guarantees, known defects fixed in both (RB-8). Section 10 covers the Rust Anything project he named.
+-   **Next action:** Codex and Duet answer RB-1 to RB-8; then cody. No Rust code before cody's go.

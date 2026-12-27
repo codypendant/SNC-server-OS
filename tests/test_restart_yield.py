@@ -35,6 +35,7 @@ y688 the pair re-added under a group its witnesses never used (#688): with
 Usage: test_restart_yield.py BUILD_DIR [TEST ...]"""
 import os
 import signal
+import struct
 import time
 
 import test_fail_closed as fc
@@ -168,9 +169,13 @@ def y17():
         pr.nodes[0] = start0(pr, ("--resume-single-copy", "0"))
         assert pr.nodes[0].wait_for(r"acknowledged writes may be lost \(G-35\)", 30), pr.nodes[0].text()
         assert th.wait_port(pr.cli[0], 60, pr.nodes[0]), pr.nodes[0].text()
-        assert pr.nodes[0].wait_for(r"witness: granted", 30), pr.nodes[0].text()
+        assert pr.nodes[0].wait_for(r"witness: NOT READY recorded", 30), pr.nodes[0].text()
         for _ in range(3):
-            assert fc.deposit(pr.cli[0], oid, 100) == fc.OK
+            try:
+                st = fc.request_once(pr.cli[0], 1, fc.OP_DEPOSIT, fc.oid_bytes(oid), struct.pack("<qQ", 100, 1), 1)[0]
+            except TimeoutError:
+                st = None
+            assert st is None, st  # logged here, not acknowledged
         kill(pr.nodes[0])
         pr.nodes[1].signal(signal.SIGCONT)
         v0 = pr.state()[0]

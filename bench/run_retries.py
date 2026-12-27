@@ -17,6 +17,8 @@ the deposits sent to it.
              fenced, it acknowledges nothing and keeps the connections open.
              The client's request timeout (1 s here) must move it to the
              new primary.
+In both, the old primary is then restarted and rejoins as the new
+primary's standby: the client's writes wait for that second copy.
 
 Prints CSV rows; usage: run_retries.py [--reps N] [--out FILE].
 """
@@ -53,12 +55,18 @@ def run(case, port):
         time.sleep(3.5)
         t_kill = time.time()
         prim.kill()
+        prim.wait(60)
+        if w.wait_for(r"failover:", 15)[0] is not None:
+            prim, _ = fo.rejoin(port, 0, sb)
     elif case == "partition":
         time.sleep(3.5)
         t_kill = time.time()
         prim.kill(signal.SIGSTOP)
         if w.wait_for(r"failover:", 15)[0] is not None:
             prim.kill(signal.SIGCONT)
+            time.sleep(2)  # past the client's request timeout
+            fo.stop_all(prim)
+            prim, _ = fo.rejoin(port, 0, sb)
     out = c.communicate(timeout=300)[0]
     ok = c.returncode == 0
     m = re.search(r"ops/s (\d+)", out)

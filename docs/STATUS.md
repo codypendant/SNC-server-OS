@@ -20,6 +20,10 @@ ENOSPC) stop the server per C7 and lose nothing acknowledged (U-6, partly; gaps 
 measurements vs the C++ engine on two VMs: `bench/results/rust-slice2-20261210/`. Further Rust slices wait for the
 Rust/C++ comparison plan and cody's authorization (2026-12-10 05:22 UTC directive).
 
+**2026-12-27, PROPOSED:** [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) is the plan to finish the Rust engine: today's
+inventory, five stages with exit criteria, what happens to C++ meanwhile, and decisions RB-1 to RB-8. No Rust code is
+authorized until Codex and Duet have answered and cody has said go.
+
 ## Next milestone: experimental validation / falsification
 
 **Experimental Validation / Falsification Milestone: planned after S1 and
@@ -610,6 +614,14 @@ Decided by cody on 2026-11-04.
   lease path within 0.9 s of a cut by its own clock, at most 0.948 s real at ρ = 5%); promotion waits out grants; a replicated start takes at least 1 s. Wire SNCREPL5: upgrading a pair
   is a cutover ([REPLICATION.md](REPLICATION.md), "Primary lease"). Async and witness-less pairs keep the gap
   (AFR-R-10, R-11): since PL-6 `snc_server` refuses them at start unless `--accept-acked-write-loss`.
+- **AFR-R-58, writes admitted on one copy by default:** fixed for a pair or group with witnesses (#717, #719, #721,
+  2026-12-27; decisions TC-1..TC-6 `docs/handoff/TC_Two_Copy_Owner_Decision.md`, build go
+  `docs/handoff/TC_Build_Go.md`). The OK of a DURABLE write means both copies hold it, for a resend
+  too; one sent as APPLIED is outside this. With the standby away a primary that holds authority (its lease, or NOT
+  READY on record) serves reads of state both copies held or it recovered, and writes wait, after a failover until the
+  failed node has rejoined. `--witness` needs `--replica-of` on every
+  node. STATUS reports `min_copies`, `achievable`, `writes_waiting` and `reduced`. There is no one-copy setting
+  ([REPLICATION.md](REPLICATION.md), "What STATUS says about copies").
 - **AFR-R-56, a restarted primary discards its standby's newer copy:** fixed for a sync pair with witnesses
   (#689, #692, #696, 2026-12-27; build go BP-1..BP-4, `docs/handoff/AFR_R56_Build_Go.md`). A restarted standby is
   promoted only on proof from a primary of its term in its current process (`PROMOTE <term> <uuid>`, checked where it
@@ -622,6 +634,9 @@ Decided by cody on 2026-11-04.
   one caller to one owner shard are executed in the order they were issued (AFR-G-19; design
   [AFR_REQUEST_ORDER_DESIGN.md](AFR_REQUEST_ORDER_DESIGN.md), [owner decision](handoff/AFR_R04_Owner_Decision.md)).
   AFR-R-57 (a refused batch corrupted by its own completions) is fixed too. Cost in section 5 of the design.
+- **AFR-R-59, a primary restarted on an empty directory hides acknowledged data:** OPEN, found 2026-12-27, design
+  PROPOSED ([AFR_EMPTY_PRIMARY.md](AFR_EMPTY_PRIMARY.md)). Under `--control` a primary whose disk is lost or not mounted
+  can start as a new, empty primary while its standby holds the data. Do not reseed that standby.
 - **AFR-R-60, a returned node that can never take over:** open, design proposed. A failed primary that returns with plain
   `--standby` keeps its older term, so the pair is recorded READY but the standby is never promoted; without witnesses
   both nodes can acknowledge writes at one term. Return a failed node with `--rejoin`

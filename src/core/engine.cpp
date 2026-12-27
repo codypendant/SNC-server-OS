@@ -215,9 +215,10 @@ void write_role(const std::string& dir, DirRole role) {
 
 // nullopt: an empty standby directory, which adopts its primary's history.
 std::optional<History> open_history(const std::string& dir, HistoryRead got, History h, bool standby, bool fresh,
-                                    const std::vector<u64>& top_hole, const std::vector<u64>& next_lsn, bool& dropped) {
+                                    bool remapped, const std::vector<u64>& top_hole,
+                                    const std::vector<u64>& next_lsn, bool& dropped) {
   dropped = false;
-  if (got != HistoryRead::OK && standby) return std::nullopt;
+  if (got != HistoryRead::OK && standby && !remapped) return std::nullopt;
   // A stream removed by a shard-count change starts again at LSN 1.
   bool restarted = false;
   for (std::size_t s = 0; s < h.forked_through.size(); ++s) {
@@ -235,7 +236,7 @@ std::optional<History> open_history(const std::string& dir, HistoryRead got, His
       at = s;
     }
   }
-  if (got == HistoryRead::OK && !dropped) {
+  if (got == HistoryRead::OK && !dropped && !remapped) {
     if (restarted) write_history(dir, h);
     return h;
   }
@@ -249,6 +250,9 @@ std::optional<History> open_history(const std::string& dir, HistoryRead got, His
                  "(AFR-R-33)\n",
                  static_cast<unsigned>(at), (unsigned long long)top_hole[at],
                  standby ? "this standby must be reseeded" : "its standbys must be reseeded");
+  } else if (remapped) {
+    std::fprintf(stderr, "snc: the shard count changed: new history; %s must be reseeded\n",
+                 standby ? "this standby" : "its standbys");
   } else if (!fresh) {
     std::fprintf(stderr, "snc: %s history file: new history; its standbys must be reseeded (AFR-R-33)\n",
                  got == HistoryRead::MISSING ? "no" : "a damaged");
@@ -329,6 +333,7 @@ struct EngineState {
   std::unique_ptr<LinksGeneration> links_gen;
   repl::NodeHistory history;
   repl::NodeAuthority authority;
+  std::atomic<u16> unproven{0};  // Shard::ReplicaConfig::unproven
   int dir_lock = -1;
   ~EngineState() {
     if (dir_lock >= 0) ::close(dir_lock);
@@ -1114,6 +1119,7 @@ void Engine::recover() {
     sb = new_superblock(given ? cfg_.init_uuid : random_uuid());
     recovery_.fresh = true;
   }
+  if (sb->term > kMaxTerm) throw std::runtime_error("the superblock's term is not a valid one");
   sb_ = *sb;
   list_streams(dir);  // a damaged wal/ is refused before anything is written (AFR-R-38)
   refuse_counter_history(sb_);
@@ -1257,6 +1263,7 @@ void Engine::recover() {
   if (m && m->n_shards == n) {
     slots_ = m->slots;
   } else {
+    if (m && m->slots.epoch == UINT32_MAX) throw std::runtime_error("the shard count of " + dir + " changed too often");
     slots_ = SlotMap::make_default(n, m ? m->slots.epoch + 1 : 1);
     recovery_.remapped = m.has_value();
   }
@@ -1467,7 +1474,8 @@ void Engine::recover() {
   bool forked = false;
   if (!dir.empty()) {
     const std::optional<History> h =
-        open_history(dir, history_read, history, standby_(), recovery_.fresh, top_hole, next_lsn, forked);
+        open_history(dir, history_read, history, standby_(), recovery_.fresh, recovery_.remapped, top_hole, next_lsn,
+                     forked);
     repl::NodeHistory& nh = state_->history;
     if (h) {
       nh.id = h->id;
@@ -1546,8 +1554,10 @@ void Engine::recover() {
     if (!standby_()) wait_for_lease(start_ns_ + repl::kLeaseNs);
   }
   if (!cfg_.replica_host.empty() || standby_()) {
+    state_->unproven = n;
     run_on_all_([&](u16 s) {
       Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
+      rc.unproven = &state_->unproven;
       if (s < repl_fds.v.size()) rc.receiver.listen_fd = std::exchange(repl_fds.v[s], -1);
       current_shard()->set_replication(rc);
     });
@@ -1676,7 +1686,7 @@ bool Engine::authority_established_() {
   return state_->authority.established;
 }
 
-double Engine::promote() {
+double Engine::promote(u64 term) {
   Op op(*this);
   if (!op) throw std::logic_error("promote: not a running standby");
   g_debug_promote_at_control.store(true);  // tests only (C1A): waiting for the lock until it clears
@@ -1686,6 +1696,10 @@ double Engine::promote() {
   g_debug_promote_at_control.store(false);
   if (!running_ || !standby_() || cfg_.data_dir.empty()) {
     throw std::logic_error("promote: not a running standby");
+  }
+  if (term > kMaxTerm || term != sb_.term + 1) {
+    throw std::runtime_error("promote: term " + std::to_string(term) + " is not the one after this node's, " +
+                             std::to_string(sb_.term));
   }
   refuse_counter_history(sb_);
   {
@@ -1718,10 +1732,8 @@ double Engine::promote() {
   if (barrier) update_placement(barrier->slots, barrier->epoch, &barrier->arrived);
   // 1. Take no more records, and wait until all installed are durable: the
   // follow-ups resumed below act on them.
-  // The listeners stay, refusing the old primary's term (sb_.term + 1 is
-  // the term this promotion starts, below).
-  const u64 new_term = sb_.term + 1;
-  run_on_all_([&](u16) { current_shard()->stop_standby(new_term); });
+  // The listeners stay, refusing the old primary's term.
+  run_on_all_([&](u16) { current_shard()->stop_standby(term); });
   while (true) {
     std::atomic<bool> settled{true};
     run_on_all_([&](u16) {
@@ -1766,7 +1778,7 @@ double Engine::promote() {
     sb_.lease_lo = block_lo;
     sb_.lease_hi = block_hi;
     sb_.next_lease = base + n;
-    ++sb_.term;
+    sb_.term = term;
     ++sb_.generation;
     commit_superblock_();
   }
@@ -1779,12 +1791,15 @@ double Engine::promote() {
   // recovery): one sent to a shard still a standby would run outside its log.
   serving_since_ns_ = boot_ns();
   role_.store(Role::PRIMARY);  // under control_mu_: no checkpoint sees a mix
+  state_->unproven = cfg_.runtime.n_shards;
   run_on_all_([&](u16 s) {
     Shard* sh = current_shard();
     sh->pause_emits(true);
     sh->set_lease(base + s);
     if (barrier) reseal_from(*barrier);
-    sh->promote(replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority), cfg_.data_dir);
+    Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
+    rc.unproven = &state_->unproven;
+    sh->promote(rc, cfg_.data_dir);
   });
   release_emits();
   finish_barrier(false);  // the re-seal durable here, then role "primary"

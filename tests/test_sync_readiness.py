@@ -99,7 +99,7 @@ def witness_states(pr):
     return out
 
 
-GRANTED = "witness: granted, continuing without the standby"
+GRANTED = "witness: NOT READY recorded; writes wait for the standby"
 SETUP_TRIES = 3
 
 
@@ -107,8 +107,6 @@ class Bench:
     """net_bench with a session through both nodes, deposits only."""
 
     def __init__(self, pr, seconds, threads=2, depth=64, objects=2000):
-        # The backlog scenarios run the client only until node 0 rejoins,
-        # so its catch-up (throttled) has a fixed backlog to work through.
         self.out = f"{pr.work}/bench.out"
         args = [f"{BUILD}/net_bench", "--port", str(pr.to0_cli), "--endpoint", f"127.0.0.1:{pr.to0_cli}",
                 "--endpoint", f"127.0.0.1:{pr.cli[1]}", "--session", "--threads", str(threads),
@@ -311,6 +309,15 @@ def s1_seed_start(pr):
     return res
 
 
+def logged(pr, records=600000):
+    """Node 0 has logged `records`: the disk readers run about 230,000 ahead of
+    the standby, so they are still at work when half of these are left."""
+    t_end = time.time() + 180
+    while sum(map(int, re.findall(r"\.wal_next_lsn=(\d+)", th.ask(pr.adm[0], "GAUGES", 2)[0] or ""))) < records:
+        assert time.time() < t_end, f"node 0 never logged {records} records: {open(pr.bench.out).read()[-400:]}"
+        time.sleep(0.1)
+
+
 def catching_up(pr, res, frac):
     """Waits until node 0, rejoined, has caught up `frac` of the backlog it
     started with (node 1's unacknowledged WAL), from WAL files."""
@@ -332,9 +339,9 @@ def catching_up(pr, res, frac):
 
 def s2_mid_catchup(pr):
     res = {}
-    b = Bench(pr, 9)
-    time.sleep(2)
-    first_failover(pr, res, rejoin_delay=4.0)  # node 1 alone: a backlog
+    b = Bench(pr, 240)
+    logged(pr)
+    first_failover(pr, res, rejoin_delay=4.0)  # node 0 comes back empty: a backlog
     res["halfway"] = catching_up(pr, res, 0.5)
     assert res["halfway"], res
     pr.nodes[1].signal(signal.SIGKILL)
@@ -350,8 +357,8 @@ def s10_majority_loss(pr, n_killed=2):
     """n_killed witnesses lost: 2 (a majority: nothing can be chosen) or 1
     (a majority remains, so only NOT READY stops the promotion)."""
     res = {"witnesses_killed": n_killed}
-    b = Bench(pr, 9)
-    time.sleep(2)
+    b = Bench(pr, 240)
+    logged(pr)
     first_failover(pr, res, rejoin_delay=4.0)
     res["halfway"] = catching_up(pr, res, 0.2)
     assert res["halfway"], res
@@ -370,8 +377,8 @@ def s10_majority_loss(pr, n_killed=2):
 
 def s5_stale_synced(pr):
     res = {}
-    b = Bench(pr, 9)
-    time.sleep(2)
+    b = Bench(pr, 240)
+    logged(pr)
     first_failover(pr, res, rejoin_delay=4.0)
     res["halfway"] = catching_up(pr, res, 0.2)
     assert res["halfway"], res
@@ -416,6 +423,7 @@ def synced_then_fail(pr, at_once):
     st = wait_state(pr, 0, 20)
     res["second_promoted_s"] = round(time.time() - t, 2) if st else None
     res["term_2"] = st[1] if st else None
+    pr.rejoin(1)
     res["bench"] = r = b.wait(180)
     res["pass"] = res["promotion_not_ready"] and bool(st) and st[1] == 2 and exact(r)
     return res
@@ -478,6 +486,7 @@ def s4_restart_reseed(pr):
     pr.nodes[0].signal(signal.SIGKILL)
     st = wait_state(pr, 1, 20)
     res["promoted"] = st
+    pr.rejoin(0)
     res["bench"] = r = b.wait(180)
     res["pass"] = (res["restart_ready"] and res["not_ready_before_seed"] and res["not_ready_seen"] and
                    res["ready_again"] and bool(st) and exact(r))
@@ -488,8 +497,8 @@ def s4_restart_reseed(pr):
 
 def s6_writes_catchup(pr):
     res = {}
-    # Writes all along, at full rate; node 1 runs alone 4 s first, so
-    # node 0 has a backlog to catch up while they continue.
+    # Writes all along, at full rate; node 0 comes back empty 4 s after the
+    # failover, with a backlog to catch up while the waiting writes go on.
     b = Bench(pr, 40)
     time.sleep(2)
     first_failover(pr, res, rejoin_delay=4.0)
@@ -564,7 +573,7 @@ SCEN = {
     "s3_synced_fail": lambda: run("s3_synced_fail", lambda pr: synced_then_fail(pr, False)),
     "s4_restart_reseed": lambda: run("s4_restart_reseed", s4_restart_reseed, extra=("--replica-timeout-ms", "5000")),
     "s5_stale_synced": lambda: run("s5_stale_synced", s5_stale_synced, extra=THROTTLED),
-    "s6_writes_catchup": lambda: run("s6_writes_catchup", s6_writes_catchup),
+    "s6_writes_catchup": lambda: run("s6_writes_catchup", s6_writes_catchup, extra=THROTTLED),
     "s7_fail_at_synced": lambda: run("s7_fail_at_synced", lambda pr: synced_then_fail(pr, True)),
     "s10_majority_loss": lambda: run("s10_majority_loss", s10_majority_loss, extra=THROTTLED),
     "s10b_one_witness_lost": lambda: run("s10b_one_witness_lost", lambda pr: s10_majority_loss(pr, 1),

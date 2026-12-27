@@ -147,6 +147,13 @@ def standby_reads_in_b():
 
 
 @case
+def witness_without_the_other_node():
+    argv = b_standby()
+    i = argv.index("--replica-of")
+    refused("--witness needs the group's other node", Guard("B").server, argv[:i] + argv[i + 2:])
+
+
+@case
 def undeclared_deviations():
     refused("--checkpoint-s 5 instead of 60", Guard("B").server, setf(b_primary(), "--checkpoint-s", 5))
     # Absent: the binary's default (0) is not the profile's 60.

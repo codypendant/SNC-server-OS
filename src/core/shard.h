@@ -285,6 +285,9 @@ class Shard {
     // runs follow-ups only under its primary lease or while this is its term
     // (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.1).
     const std::atomic<u64>* alone = nullptr;
+    // Shards of this node whose standby has not been proven since it began
+    // serving. Only all of them show that a standby holds the state recovered here.
+    std::atomic<u16>* unproven = nullptr;
     // Standby: receive, install and log the primary's records.
     bool standby = false;
     repl::Receiver::Config receiver;
@@ -703,8 +706,10 @@ class Shard {
   bool repl_hold_ = false;      // sync replication in force: durable() waits for acks
   bool repl_degraded_ = false;  // sync, but continuing without the standby
   bool repl_blocked_ = false;  // overdue, but the degrade gate is closed
+  bool repl_counted_ = false;  // off repl_cfg_.unproven
   bool repl_paired_ = false;   // this link proved the standby, and has kept up since
   u64 repl_waits_ = 0, repl_held_lsn_ = 0;
+  u64 recovered_lsn_ = 0;  // log end when serving began; a second copy of recovered state holds all of it
   int repl_epfd_ = -1;          // the replication sockets, for idle wake-ups
   u64 tail_lsn_ = 0;            // standby: last record in its WAL, and its crc
   u32 tail_crc_ = 0;

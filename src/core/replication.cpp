@@ -75,7 +75,7 @@ void watch(int epfd, int fd) {
 }  // namespace
 
 u32 slot_map_crc(const SlotMap& m) {
-  return crc32c(m.owner.data(), m.owner.size() * sizeof(m.owner[0]), m.n_shards);
+  return crc32c(m.owner.data(), m.owner.size() * sizeof(m.owner[0]), m.n_shards + (m.epoch - 1));
 }
 
 // ---- Sender -------------------------------------------------------------------
@@ -573,7 +573,7 @@ bool Sender::read_acks(u64 now_ns) {
                      : a.status == kRefusedHistory   ? "it holds another history than this primary: reseed it"
                      : a.status == kRefusedAuthority || (a.status == 0 && std::memcmp(a.magic, kMagic, 8) == 0)
                          ? "it names another lease authority than this primary"
-                         : "another space, shard count or slot map");
+                         : "another space or shard count, or a copy from before the count changed: reseed it");
         if (a.status == kRefusedTerm) fenced_ = true;
         close_link(now_ns);
         retry_at_ = now_ns + 10 * kRetryNs;
@@ -853,6 +853,9 @@ u32 Receiver::admit(const Hello& h) {
     status = kRefusedSpace;
   } else if (h.term < cfg_.term) {
     status = kRefusedTerm;
+  } else if (h.term > kMaxTerm) {
+    std::fprintf(stderr, "snc: standby shard %u: the primary's term is not a valid one\n", cfg_.shard);
+    status = kRefusedSpace;
   } else if (fencing_) {
     status = kRefusedSpace;  // not a standby any more
   } else if (!same_authority(h.lease_authority)) {

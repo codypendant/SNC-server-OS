@@ -47,7 +47,7 @@ sys.argv = [sys.argv[0], BUILD]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_health as th  # noqa: E402
 
-GRANTED = "witness: granted, continuing without the standby"
+GRANTED = "witness: NOT READY recorded; writes wait for the standby"
 # A grant needs the standby timeout (--replica-timeout-ms 500) and one
 # witness round; the other tests allow 20 s for it under sanitizers.
 GRANT_BOUND_S = 20
@@ -109,11 +109,12 @@ def standby_lost_during_checkpoint(name, what):
         granted = wait_until(lambda: count(n0, GRANTED) > grants0, GRANT_BOUND_S)
         res["grant_s"] = round(time.time() - t0, 2) if granted else None
         assert granted, f"no grant within {GRANT_BOUND_S} s while a checkpoint is held\n" + n0.text()
-        # 3. Writes acknowledged alone, the checkpoint still held.
+        # 3. Reads served, no write acknowledged alone, the checkpoint still held.
         acked0 = len(pr.load.acked)
-        assert wait_until(lambda: len(pr.load.acked) >= acked0 + 3, GRANT_BOUND_S), (
-            f"no writes acknowledged after the grant ({acked0} batches)\n" + n0.text())
-        res["acked_while_held"] = len(pr.load.acked) - acked0
+        t_end = time.time() + 3
+        while time.time() < t_end:
+            assert th.count_missing(pr.cli[0], pr.load.acked[0]) == 0
+        assert len(pr.load.acked) == acked0, "a batch of creates was acknowledged on one copy"
         res["held_throughout"] = count(n0, "checkpoint: ") == ckpts_held and (
             at_commit(pr.adm[0]) if what == "commit" else health(pr.adm[0]).get("ckpt") == "shards")
         assert res["held_throughout"], "the checkpoint was not held throughout"
@@ -126,6 +127,11 @@ def standby_lost_during_checkpoint(name, what):
         assert pr.wait_ready(60, term=0), f"never READY again: {pr.state()}\n" + n0.text()
         res["ready_while_held"] = count(n0, "checkpoint: ") == ckpts_held
         assert res["ready_while_held"], "the checkpoint ended before READY"
+        assert wait_until(lambda: len(pr.load.acked) >= acked0 + 3, GRANT_BOUND_S), (
+            f"no writes acknowledged after READY ({acked0} batches)\n" + n0.text())
+        res["acked_while_held"] = len(pr.load.acked) - acked0
+        res["ready_while_held"] = count(n0, "checkpoint: ") == ckpts_held
+        assert res["ready_while_held"], "the checkpoint ended before the writes resumed"
         # 5. Released: the checkpoint commits.
         hold(pr.adm[0], what, False)
         assert wait_until(lambda: count(n0, "checkpoint: ") > ckpts_held, 30), n0.text()

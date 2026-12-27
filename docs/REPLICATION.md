@@ -19,7 +19,12 @@ cluster.
 - **Same shape.** The standby has the same shard count and slot map. Shard
   *i* on the standby owns the same slots as shard *i* on the primary, so
   replication is stream to stream: primary WAL stream *i* to standby shard
-  *i*. A standby with a different shard count is out of scope.
+  *i*. A standby with a different shard count is out of scope. A
+  change of the count starts a new history, so every standby must be
+  seeded after it; an unseeded one, cleared or not, is refused. This
+  needs a primary that changed its count under a build with this check
+  (#721). If an older build changed it, upgrade the primary, then clear
+  and seed every standby: an older primary still accepts an unseeded one.
 - **What travels is the WAL.** Records are full post-op object images
   (spec §12) with their LSNs, types and group flags, byte for byte as the
   primary wrote them. Nothing is re-executed on the standby, so it needs no
@@ -93,9 +98,11 @@ primary shard i                              standby shard i
   sets the timeout to 0. Either way the choice is explicit, not silent. A
   standby that hangs with its socket open (stopped, or wedged) counts as
   lost once it acks nothing new for the same timeout while records wait.
-  With a witness (below), continuing alone needs the witness's leave.
+  With witnesses (below) the primary never continues alone: past the
+  timeout it records NOT READY, keeps serving reads, and writes wait for
+  the standby.
 - **Primary lost.** An operator (or, later, an arbiter) promotes the
-  standby: in place with `Engine::promote()` (`snc_server`: SIGUSR1), or by
+  standby: in place with `Engine::promote(term)` (`snc_server`: SIGUSR1), or by
   stopping it and starting it as a primary on its data directory. Every
   write acknowledged in sync mode is in its WAL. Follow-ups in flight
   (transfers' credits and settles) resume from the objects' resume hooks,
@@ -134,9 +141,7 @@ Four fields end the admin `STATUS` line, on every node:
 | `writes_waiting` | Answers held for durability now, including reads of an object with a waiting write |
 | `reduced` | 1 when `min_copies` is 2 and the other copy is not known to hold every acknowledged write |
 
-`min_copies=2 achievable=local` means this build answers alone although two
-copies are wanted: with `--witness` it still does so after the timeout
-(TC-1, `docs/AFR_TWO_COPY_DEFAULT.md`). A standby that hangs with its socket
+With `--witness`, `achievable` is never `local`. A standby that hangs with its socket
 open reads `ha` until the timeout drops it.
 
 ## Automatic failover
@@ -144,15 +149,24 @@ open reads `ha` until the timeout drops it.
 `snc_witness` is a third process that decides two things, and records
 each decision (written and synced) before anyone acts on it:
 
-- **Whether the primary may continue without its standby.** A sync
-  primary started with `--witness` (`Engine::Config::replica_degrade_gated`)
-  that passes its timeout asks the witness (`DEGRADE uuid term`) instead
-  of degrading on its own. The witness grants it only to the term it
-  considers current. When the standby is back in sync the primary says so
+- **Whether the standby may be promoted: READY or NOT READY.** A sync
+  primary started with `--witness` that passes its timeout tells the
+  witnesses `NOTREADY` (answered `OK v=N`; `DEGRADE` is the older form),
+  accepted only from the term they consider current. From then on they do
+  not promote its standby, so the primary may answer reads without the
+  standby's lease. **It still acknowledges no DURABLE write until two copies
+  hold it** (TC-2, [AFR_TWO_COPY_DEFAULT.md](AFR_TWO_COPY_DEFAULT.md)): a write
+  sent meanwhile is logged here and answered once the standby is back and
+  has it. Until then its outcome is unknown to the client, which may retry
+  it only with its original session and sequence. A node that starts
+  serving alone, after `--resume-single-copy` or a promotion, cannot tell
+  which recovered writes the other node holds: it answers a resend of any
+  of them only once a standby holds its whole log. It does serve reads of
+  them, so a read there may show a write never answered OK, and proves no
+  second copy. When the standby is back in sync the primary says so
   (`READY ... after=N`, naming the NOT READY its proof follows;
-  [SYNC_READINESS.md](SYNC_READINESS.md) section 7), closing the grant.
-  The primary asks the grant as `NOTREADY`, answered `OK v=N`; `DEGRADE`
-  is the older form, and older primaries' `SYNCED` is refused.
+  [SYNC_READINESS.md](SYNC_READINESS.md) section 7); older primaries'
+  `SYNCED` is refused.
 - **When to promote the standby.** It polls both nodes' admin ports
   (`snc_server --admin-port`) with `HEALTH`, which the node answers
   without waiting on its shard threads, so a long task on a shard does
@@ -165,17 +179,16 @@ each decision (written and synced) before anyone acts on it:
   may lack acknowledged writes, so it waits for the primary. READY means
   the primary of the current term has said `READY` after proving its
   standby holds every acknowledged write; a primary first learned, a
-  promotion, a grant to run alone, a reseed and a primary restart all
+  promotion, a standby past the timeout, a reseed and a primary restart all
   record NOT READY ([SYNC_READINESS.md](SYNC_READINESS.md), blocker B2). An
   answer to `HEALTH` proves the process is alive, nothing more: a primary
   whose shard is stuck but whose process answers is not failed over.
 
 Together these keep one rule: **a write is acknowledged only if the node
-that will serve next has it.** Either the standby acked it (sync), or the
-witness let the primary run alone and then will not promote the standby.
+that will serve next has it**, and under witnesses only once two copies do.
 A primary that is cut off rather than dead (from the witness, or from
 everything) is fenced twice: its standby, once promoted, refuses its
-term; and the witness refuses to let it continue alone. It acknowledges
+term; and the witness refuses its NOT READY. It acknowledges
 nothing durable, and with the primary lease (below) it answers nothing.
 
 **A fenced primary withdraws.** A promoted node keeps its replication
@@ -206,34 +219,34 @@ docs/CONTROL_PLANE.md section 11).
 ### Replicated witnesses
 
 One witness is a single point of failure for availability: while it is
-down, failover waits, and so does a primary past its timeout. Started with
+down, failover waits, and so do the reads of a primary past its timeout. Started with
 `--id I --peers H:P,H:P,H:P` (every witness, this one at index I), N
 witnesses (3 or 5) keep one decision state between them, and any minority
 of them may be down.
 
-- **One state, changed by Paxos.** The state (space, term, grant, failed
-  over) has a version. Every change (learning the primary, a grant, the
+- **One state, changed by Paxos.** The state (space, term, readiness, failed
+  over) has a version. Every change (learning the primary, a NOT READY, the
   standby back in sync, a promotion) is the value of one single-decree
   Paxos instance, the one for the next version: a majority of witnesses
   promises a ballot, then accepts the value. A proposer that finds a value
   already accepted in that instance proposes that value instead, then
   retries its own change on the newer state. Promises and accepts are
   synced to each witness's state file before they are answered.
-- **A grant and a promotion exclude each other.** Each is a change to the
-  same version of the state, checked against it (a promotion needs no
-  grant out; a grant needs the term not replaced). Only one value is chosen
-  per version, so a primary can never be granted while the standby is
-  promoted over it, whichever witnesses each request reached.
+- **NOT READY and a promotion exclude each other.** Each is a change to the
+  same version of the state, checked against it (a promotion needs READY;
+  a NOT READY needs the term not replaced). Only one value is chosen
+  per version, so a NOT READY can never be accepted while the standby is
+  promoted over that primary, whichever witnesses each request reached.
 - **Any witness serves.** The primary sends `NOTREADY` and `READY` to the
   first witness on its `--witness` list that answers (one that does not
   know them, an older binary, is skipped); that witness runs the
   Paxos round and answers `OK` only once the change is chosen. Every
   witness watches the nodes and may propose the promotion; whichever
   witnesses learn it promote the standby (`PROMOTE` is idempotent).
-- **A lost answer is safe.** A grant chosen without the primary hearing
+- **A lost answer is safe.** A NOT READY chosen without the primary hearing
   `OK` only makes the witnesses more careful (they will not promote); the
-  primary asks again and gets `OK` for the grant already chosen. After
-  running alone, the primary closes its gate before telling the witnesses
+  primary asks again and gets `OK` for the one already chosen. The primary
+  stops relying on NOT READY before telling the witnesses
   its standby is back, and keeps telling them until one confirms.
 
 ### Failing over again
@@ -242,11 +255,12 @@ The witnesses watch two nodes, not two roles: `--primary` and `--standby`
 name them as they start, and the decision state records which node holds
 the current term. After a failover:
 
-1. The promoted node runs alone. Started with `--replica-of` the other
-   node and `--witness` (flags a standby ignores until it is promoted), it
-   is a sync primary without a standby, so it asks the witnesses to run
-   alone and they grant it for its new term. While the grant is out they
-   promote nothing.
+1. The promoted node records NOT READY for its new term and serves reads.
+   Its writes wait for the other node to rejoin, however long that takes,
+   so restart it at once. Every node of the group, the standby included,
+   therefore starts with `--witness` and `--replica-of` the other node (a
+   standby ignores both until it is promoted); `--witness` without
+   `--replica-of` is refused (exit 2).
 2. The old primary is restarted as its standby, seeded from it. With
    `--rejoin STANDBY_PORT,PEER:ADMIN,PEER:SEED` this happens on its own
    when the node is restarted with its usual command line: before serving,
@@ -255,8 +269,8 @@ the current term. After a failover:
    deleted) and starts as that node's standby, seeded from it. The seed
    carries the new term, so the new primary's records are accepted.
 3. Once that standby is back in sync (its link has proven it holds every
-   durable record), the primary reports `SYNCED`, the grant is closed,
-   and the witnesses will promote the old primary if the new one fails.
+   durable record), the primary answers the waiting writes and reports
+   `READY`, and the witnesses will promote the old primary if the new one fails.
    Until then a second failure makes the group unavailable, not wrong.
 
 No witness is restarted and no configuration changes. A supervisor that
@@ -280,12 +294,13 @@ Limits of this version:
   standby) is not supported.
 - **Rejoin covers the node started as primary.** A node started with
   `--standby` that was promoted and then failed comes back as a standby
-  with its old data; if that data diverged (writes it acknowledged alone),
+  with its old data; if that data diverged (writes it logged that never
+  reached the other copy),
   the new primary refuses it and it has to be reseeded by hand.
 - **Each rejoin keeps a full copy aside.** Old `.stale-` directories are
   left for an operator to remove.
 - **A majority of witnesses must be up** for failover or for a primary
-  past its timeout to continue alone: availability needs them, safety does
+  past its timeout to serve reads: availability needs them, safety does
   not. With three, one may be down. A single witness (no `--peers`) runs
   the same protocol with itself as the majority. Their state files survive
   restarts.
@@ -326,9 +341,13 @@ are held, and `net::Client` fails over as for `E_STANDBY`
 - **Clock contract** (AFR-G-46): clocks may run at most 5% fast or slow
   and must keep counting through suspend. A VM pause that hides time,
   or drift beyond 5%, is outside it.
+- **`--replica-timeout-ms 0` with `--witness` is not needed** and costs
+  reads: NOT READY is never asked, so once the standby is gone and the lease
+  has ended reads answer `E_STALE`, and a hung link is never dropped.
 - **Refused at start (PL-6):** `--async-replica` with `--witness` (the
   witnesses would promote a standby that lacks acknowledged writes,
-  AFR-R-10), and `--replica-of` without `--witness` (async, or sync
+  AFR-R-10), `--witness` without `--replica-of` (a promoted node without it
+  has no second copy to wait for, TC-4), and `--replica-of` without `--witness` (async, or sync
   running alone after `--replica-timeout-ms` other than 0, AFR-R-11) unless
   `--accept-acked-write-loss` accepts that a failover can lose
   acknowledged writes. Only `snc_server` checks this: Engine API callers
@@ -356,6 +375,12 @@ are held, and `net::Client` fails over as for `E_STANDBY`
   configured group, so do not renumber them this way. Owner decision
   SR-1..SR-5 (docs/handoff/SR_Stale_Ready_Owner_Decision.md): no code fix
   for now (docs/AFR_STALE_READY_DESIGN.md).
+
+**The two-copy rule in an upgrade** (TC-2, TC-4): it holds only while the
+primary runs a build that has it; in a mixed pair an older primary still
+answers alone past its timeout. A command line with `--witness` and no
+`--replica-of` must be fixed first: the new build refuses it. A group with
+one member in the placement map runs with `--control` and no `--witness`.
 
 **Upgrading a pair is a cutover, not a rolling restart.** The wire is
 SNCREPL6 (since the standby proof, docs/AFR_RESTART_YIELD_BUILD_PLAN.md S1; SNCREPL5 before); it and
@@ -416,7 +441,7 @@ decisions in `docs/handoff/AFR_R56_Owner_Decision.md` and
 | Exit | Meaning | What the operator does |
 |---|---|---|
 | 1 | The superblock could not be read, one appeared after the first read found none, or the `ha-hold` write failed | Fix the disk or directory, then start again |
-| 2 | `--resume-single-copy` refused: not a whole decimal term, no record naming this node primary at that term (a fresh group has none), the other node is primary, or used where it does not apply | Use the record's term, or start the standby |
+| 2 | `--witness` without `--replica-of`, or `--resume-single-copy` refused: not a whole decimal term, no record naming this node primary at that term (a fresh group has none), the other node is primary, or used where it does not apply | Name the other node, use the record's term, or start the standby |
 | 5 | No witness majority answered, or the witnesses do not dial this node's endpoint | Bring witnesses back; check `--admin-endpoint` |
 | 6 | The record names the other node, or another term | Start this node with `--rejoin` (standby) |
 | 7 | `--rejoin`: the record names this node at a term this directory never reached | Step 5 |
@@ -427,7 +452,9 @@ decisions in `docs/handoff/AFR_R56_Owner_Decision.md` and
 
 **Runbook.** `--resume-single-copy` and `PROMOTE FORCE` are explicit
 operator exceptions that accept possible loss of acknowledged writes;
-everything else above is automatic.
+everything else above is automatic. In every step below the serving node
+answers reads, and its writes wait until the other copy is seeded and back
+in sync: a step is finished only when `STATUS` says `achievable=ha`.
 
 0. **Before any destructive step**, in this order:
    - disable automatic restarts of both nodes;
@@ -452,13 +479,13 @@ everything else above is automatic.
    a fresh group and on `ha-hold` (exit 8). A shard that answers ahead
    still yields (exit 9), and one that answers in conflict still writes
    `ha-hold` (exit 10), override or not. It logs possible loss of
-   acknowledged writes (G-35). Then clear the standby's directory and seed
+   acknowledged writes (G-35). It then serves reads only; writes wait. Clear the standby's directory and seed
    it (`--seed-from`). Do not start a blank replacement standby instead:
    it answers as behind even if the missing standby held the only copy of
    an acknowledged flush, which skips that explicit acceptance.
 2. **Growing one node into a pair under witnesses** (initial growth only:
    the node never had a standby). Start the standby first (`--standby`
-   with `--space-uuid`), then the primary. No override is needed or
+   with `--space-uuid`, `--witness` and `--replica-of`), then the primary. No override is needed or
    accepted under a fresh group.
 3. **Conflict hold (exit 10, then 8).** `ha-hold` names the reason. Only
    "differs from the standby's" is proven divergence (both copies hold the
@@ -510,7 +537,8 @@ everything else above is automatic.
    the standby B at `T+1`. Start B with `--standby` and send its admin
    `PROMOTE FORCE <T+1>`; it is accepted only on the node the record names,
    only when `T+1` is exactly B's directory term + 1, and it logs possible
-   loss of acknowledged writes. If the terms differ by more than one,
+   loss of acknowledged writes. B then serves reads; seed the other node
+   from it so writes go on. If the terms differ by more than one,
    there is no supported path: keep both directories. Step 4 does not
    apply here (the record names B at a newer term, so neither node can
    resume).
@@ -632,7 +660,7 @@ lease** from a sync primary, and answers `E_STALE` without one.
   authority it names (`--leases` or `--witness` or `--control`, and
   `--lease-authority`; docs/AFR_LEASE_BLOCKS_FIRST_START.md); a standby
   takes no block, and a promotion takes a fresh one first.
-- **Promotion in place** (`Engine::promote()`): each shard stops taking
+- **Promotion in place** (`Engine::promote(term)`, only at its term + 1): each shard stops taking
   records and waits until every installed record is durable; the engine
   then takes leases above every ID the old primary minted, bumps the term
   and the generation in a durable superblock, resumes follow-ups, and
@@ -791,7 +819,8 @@ for 5 s. Then the primary is SIGKILLed and the standby gets SIGUSR1.
   version of this benchmark), 92% of the promotion. The primary's
   throughput with the live index, 632K, is within this VM's run-to-run
   spread of the 663K measured with it rebuilt at promotion.
-- The promoted node runs without a standby until one is seeded from it.
+- The promoted node runs without a standby until one is seeded from it;
+  under witnesses its writes wait until then.
 
 ### Automatic failover
 
@@ -800,7 +829,10 @@ for 5 s. Then the primary is SIGKILLed and the standby gets SIGUSR1.
 `--failover-ms 500 --poll-ms 50`, one `net_bench` thread on core 3, 100K
 accounts. Each case is checked, 3 runs of each case in each witness
 configuration (one witness; three; three with one killed once the primary
-is up, the one the primary lists first). All 36 passed.
+is up, the one the primary lists first). All 36 passed. These numbers are
+from before the two-copy rule: the cases below are as run then. Since TC-2
+the script restarts the old primary (`--rejoin`) after each failover before
+it expects a write to be acknowledged.
 
 | Case | Checked |
 | --- | --- |
