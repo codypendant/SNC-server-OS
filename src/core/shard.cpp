@@ -1258,6 +1258,14 @@ bool Shard::replay_if_seen(const ExecOptions& opts, RunOut& out) {
     out.r.status = Status::E_REPLAYED_OLD;
   }
   out.wait_lsn = s->last_lsn != 0 ? s->last_lsn : recovered_lsn_;
+  if (out.wait_lsn == 0 && repl_hold_ && *repl_cfg_.unproven != 0) {
+    // Recovered from another shard's log (a changed shard count): no position here to wait for.
+    out.r = ExecResult{};
+    out.r.status = Status::E_OVERLOADED;
+    out.r.replayed = true;
+    ++stats_.refused_replay;
+    return true;
+  }
   out.r.durable = durable(out.wait_lsn);
   // S1.2: no waiter is reserved here (waiter_reserved stays false). Every
   // caller passes the answer through admit_answer_wait, which takes the
@@ -2456,6 +2464,10 @@ bool Shard::poll_replication() {
   const bool proven = repl_cfg_.sync && sync_ready();
   sender_->set_proven(proven, proven ? wal_->durable_lsn() : 0);
   repl_paired_ = proven || paired();
+  if (proven && !repl_counted_) {
+    repl_counted_ = true;
+    --*repl_cfg_.unproven;
+  }
   if (sender_->poll(now)) {
     busy = true;
     if (repl_hold_) release_waiters();

@@ -15,7 +15,7 @@ t5   --witness without --replica-of is refused, primary and standby;
 t6   witness majority lost: a before NOT READY is on record, reads stop; b after, reads go on;
 t7   the primary dies with a write waiting: a after NOT READY, no promotion; b before, with the link cut: the promoted
      node has every acknowledged write, and the resend of the waiting one waits and counts once; c after NOT READY and
-     restarted alone: the resend of the write it recovered waits;
+     restarted alone: the resend of the write it recovered waits; d the same with more shards, the session on a new one;
 t8   timeouts and resends of one waiting write in a session;
 t9   checkpoints and a seed finish while a write waits, and the waiting writes reach the standby from disk;
 t10  two groups: one waits, the other answers; transfers both ways and a slot move finish after the rejoin.
@@ -36,6 +36,7 @@ import test_health as th
 from witness_state import authority_id, lease_authority
 
 START = 1000000
+E_OVERLOADED = 9
 KEYS = ("min_copies", "achievable", "writes_waiting", "reduced")
 
 
@@ -396,12 +397,16 @@ def t7c(ckpt=False):
         kill(pr.nodes[1])
         assert s.deposit(pr.cli[0], oid, 2, 3) is None
         recorded(pr)
+        if ckpt:  # the second to finish from here began after the write
+            done = int(th.fields(th.ask(pr.adm[0], "HEALTH")[0])["ckpt_done"])
+            fc.wait(lambda: int(th.fields(th.ask(pr.adm[0], "HEALTH")[0])["ckpt_done"]) >= done + 2, "a checkpoint")
         kill(pr.nodes[0])
         pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0] + ["--resume-single-copy", "0"])
         assert th.wait_port(pr.cli[0], 30, pr.nodes[0]), pr.nodes[0].text()
         recorded(pr)
         assert s.deposit(pr.cli[0], oid, 2, 3) is None
         assert once(pr.cli[0], other) == fc.OK
+        assert fc.balance(pr.cli[0], oid) == (fc.OK, START + 2)  # a read shows it, and proves no second copy
         standby(pr)
         assert s.deposit(pr.cli[0], oid, 2, 60) == (fc.OK, True)
         assert fc.balance(pr.cli[0], oid) == (fc.OK, START + 2)
@@ -413,6 +418,40 @@ def t7c(ckpt=False):
 
 def t7c_ckpt():
     t7c(ckpt=True)
+
+
+def t7d():
+    pr = th.Pair()
+    try:
+        pairs = [(Session(pr.cli[0]), fc.create_here(pr.cli[0])) for _ in range(16)]
+        start = fc.balance(pr.cli[0], pairs[0][1])[1]
+        for s, oid in pairs:
+            assert s.deposit(pr.cli[0], oid, 1) == (fc.OK, False)
+        kill(pr.nodes[1])
+        for s, oid in pairs:
+            assert s.deposit(pr.cli[0], oid, 2, 0.3) is None
+        recorded(pr)
+        kill(pr.nodes[0])
+        pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0] + ["--resume-single-copy", "0", "--shards", "4"])
+        assert th.wait_port(pr.cli[0], 30, pr.nodes[0]), pr.nodes[0].text()
+        recorded(pr)
+        early = [s.deposit(pr.cli[0] + k, oid, 2, 0.5) for s, oid in pairs for k in range(4)]
+        assert not any(r and r[0] == fc.OK for r in early), early
+        # A session that moved with its account to a shard that has logged nothing: applied, answer not ready.
+        moved = [i for i, r in enumerate(early) if r == (E_OVERLOADED, True)]
+        assert moved, early
+        shutil.rmtree(f"{pr.work}/n1")
+        standby(pr, "--shards", "4", "--seed-from", f"pair-0@127.0.0.1:{pr.b + 70}")
+        until(pr.adm[0], ("2", "ha", "0", "0"), "seeded standby")
+        for i in moved:
+            s, oid = pairs[i // 4]
+            assert s.deposit(pr.cli[0] + i % 4, oid, 2) == (fc.OK, True)
+        for s, oid in pairs:
+            assert fc.balance(pr.cli[0], oid) == (fc.OK, start + 2)
+        print(f"t7d: restarted alone with more shards: no OK for a resend ({len(moved)} on new shards) until the seeded "
+              "standby is proven; each applied once")
+    finally:
+        pr.stop()
 
 
 def t7b():
@@ -622,8 +661,9 @@ def s7():
             until(pr.adm[0], ("2", "ha", "0", "0"), "pair up")
             for p in pr.proxies[3:5]:
                 p.cut()
-            f = {}
+            f, end = {}, time.time() + 20
             while f.get("live") != "0":
+                assert time.time() < end, f"the cut link never went down: {f}"
                 f = th.fields(th.ask(pr.adm[0], "STATUS", 2)[0])
             assert (f["achievable"], f["reduced"]) == ("wait", "1"), f
             for p in pr.proxies[3:5]:
@@ -633,7 +673,7 @@ def s7():
         pr.stop()
 
 
-TESTS = ("s1", "s2", "s5", "s6", "s7", "t1", "t2", "t3", "t4", "t5", "t6a", "t6b", "t7a", "t7b", "t7c", "t7c_ckpt", "t8", "t9", "t10")
+TESTS = ("s1", "s2", "s5", "s6", "s7", "t1", "t2", "t3", "t4", "t5", "t6a", "t6b", "t7a", "t7b", "t7c", "t7c_ckpt", "t7d", "t8", "t9", "t10")
 
 if __name__ == "__main__":
     for name in sys.argv[2:] or TESTS:
