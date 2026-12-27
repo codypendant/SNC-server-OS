@@ -76,7 +76,8 @@ fn the_directory_is_locked_until_the_last_shard_is_gone() {
 fn another_number_of_shards_is_refused_once_there_are_records() {
     let dir = TestDir::new("shardcount");
     for shards in [4, 2, 3] {
-        start(dir.path(), shards).unwrap(); // no record yet
+        let lo = start(dir.path(), shards).unwrap()[0].lease_block().0; // no record yet
+        assert_eq!(recover(dir.path()).unwrap().2.next_lease, lo + u64::from(shards)); // as C++ writes it
     }
     let mut all = start(dir.path(), 3).unwrap();
     fill(&mut all, 20);
@@ -96,6 +97,8 @@ fn records_of_a_shard_beyond_the_last_are_not_left_out() {
     create(&mut all[1]);
     drop(all);
     refused(dir.path(), 1, "s001");
+    fs::create_dir(wal::stream_dir(dir.path(), 256)).unwrap(); // C++ has no such shard
+    assert!(format!("{:?}", start(dir.path(), 2).err()).contains("unknown entry"));
 }
 
 #[test]

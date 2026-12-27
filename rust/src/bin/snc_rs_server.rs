@@ -89,7 +89,7 @@ fn main() {
     say(format_args!(
         "snc_server shards={} ports {port}-{} durability={} mint_local={}",
         shards.len(),
-        ports.last().unwrap(),
+        u32::from(port) + shards.len() as u32 - 1,
         if dir.is_some() { "DURABLE (WAL, fdatasync)" } else { "none (in memory)" },
         u8::from(flags.mint_local)
     ));

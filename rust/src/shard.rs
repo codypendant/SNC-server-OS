@@ -190,7 +190,7 @@ fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Bloc
     }
     let mut sb = Superblock::new(space::random_uuid()?);
     let block = leases.take(shards.into(), &sb)?;
-    sb.hold(block);
+    sb.hold(block, shards);
     if leftover {
         space::remove_files(dir);
         let _ = fs::remove_dir(wal::stream_dir(dir, 0));
@@ -265,7 +265,7 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
     let made_by_init =
         stream.is_some() || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
     Ok(made_by_init
-        && node::may_become_primary(dir)?
+        && node::may_become_primary(dir)
         && only(
             dir,
             &["wal", "superblock.a", "superblock.b", "io_fence", "io_fence.tmp", "role", "role.tmp", "lost+found"],
@@ -367,6 +367,10 @@ fn recover_shards(
         )));
     }
     for &s in found.iter().filter(|&&s| s >= shards) {
+        // Every start with that many shards leaves a segment in it: without one, its log was lost.
+        if wal::segments(dir, s)?.is_empty() {
+            return Err(OpenError::Storage("WAL stream without a shard under an unchanged slot map".into()));
+        }
         if recover_stream(dir, uuid, s, None)?.1.next_lsn > 1 {
             return Err(other_shards(s, shards));
         }
@@ -457,7 +461,7 @@ impl Shard {
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
         }
-        let mut fenced = true;
+        let fenced = node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // before anything else is judged, as in C++
         if let Some(sb) = space::read(dir).map_err(OpenError::Corrupt)? {
             if sb.lease_hi == 0 || sb.lease_authority == 0 {
                 let counted = sb.lease_hi == 0 && (2..=FIRST_BLOCK_LEASE).contains(&sb.next_lease);
@@ -473,14 +477,13 @@ impl Shard {
                     .into(),
                 ));
             }
-            if !node::is_primary(dir)? {
+            if !node::is_primary(dir) {
                 return Err(OpenError::Unsupported(
                     "this data directory may hold a standby's records and never verified its lease authority with a \
                      primary: it does not start as a primary"
                         .into(),
                 ));
             }
-            fenced = node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?;
         }
         let mut sb = superblock(dir)?;
         let recovered = recover_shards(dir, &sb.uuid, shards, enter)?;
@@ -493,7 +496,7 @@ impl Shard {
             node::write_fence(dir, cfg.io_fence_adopt)?;
         }
         wal::streams(dir)?.into_iter().for_each(|s| wal::sync_segments(dir, s));
-        sb.hold(block);
+        sb.hold(block, shards);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;
         for s in 0..shards {
