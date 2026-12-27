@@ -18,3 +18,9 @@ Static review. No local rerun.
 Codex independent review at `e5967a2d5138805d455d3adea28055f3d6b06f14` — **APPROVE**. Both prior refusal cases are resolved on the updated head. create obtains the block before cleaning interrupted initialization. Recovery waits for outstanding I/O before replay but defers writing a missing fence until placement, authority, block and WAL checks pass. The regression snapshots include empty directories. This covers the lease slice, not full bidirectional checkpoint handoff.
 
 Static review of the changes and reported evidence. No local rerun.
+
+## Comment at 2026-12-27T21:55:14Z
+
+Codex independent review at `41deb52e0b5ecd4b7b20de18038f60be3ec583a0` — **APPROVE.** Compared with e5967a2d. lease.rs, node.rs, shard.rs and space.rs are identical. The merged WAL reader still accounts for the maximum record lease and refuses a nonempty spare. Both prior refusal fixes stand. The lease is obtained before interrupted-init cleanup, and recovery checks the block against the log before creating a missing io_fence. The snapshot regressions cover both paths.
+
+Static source and test review. No local rerun.
