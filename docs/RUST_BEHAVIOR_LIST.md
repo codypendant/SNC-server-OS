@@ -23,7 +23,7 @@ Two kinds of row:
 - **Script rows** (1,458) come from the source: flags, exit statuses, wire and status values, limits, record sizes,
   environment variables, files, requests, refusals, fatal errors, replies, STATUS and GAUGES fields, and the rows of
   [SNC_GUARANTEES.md](SNC_GUARANTEES.md).
-- **Hand rows** (334, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (335, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one status text, and one rule can have both a text row and a hand row.
@@ -46,14 +46,14 @@ The check cannot see a new rule without a text, a value or an anchor. Step 3 dep
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
 | 0 | 113 | 36 | 45 | 32 |
-| 1 | 186 | 64 | 29 | 93 |
+| 1 | 187 | 64 | 29 | 94 |
 | 2 | 110 | 0 | 10 | 100 |
 | 3 | 329 | 0 | 2 | 327 |
 | 4 | 501 | 0 | 0 | 501 |
 | 5 | 313 | 0 | 0 | 313 |
 | No slice in the plan | 237 | 0 | 0 | 237 |
 | Exempt | 3 | 0 | 0 | 3 |
-| **Total** | **1,792** | **100** | **86** | **1,606** |
+| **Total** | **1,793** | **100** | **86** | **1,607** |
 
 The stage of each row was assigned by rule and by eye.
 
@@ -74,3 +74,52 @@ These could be exempted, but **nothing here is exempt until cody names it**: `sn
 program could keep serving a Rust node, since the admin text is the same), the in-process C++ API, the C++ client
 libraries, and the periodic report prints.
 
+## Known C++ defect, not to be matched
+
+`contract.runtime.stop.known-defect`: a clean stop can hang, because a shard may stop while requests from another shard
+are still on their way to it, and the other shard then waits forever. `test_request_order` hung this way in the coverage
+build, and once in 122 runs of a normal build at the same place.
+
+## C++ code that no test reaches
+
+Measured at `bc512a9`: the whole ctest suite with the TLS variants, 143 runs, on a clang source-coverage build. Clang was
+used instead of gcov because many tests kill the programs, and gcov loses the counts of a killed process.
+
+"By any test" counts everything. "Through the programs" counts only what ran inside `snc_server`, `snc_witness` and
+`snc_ctl`. **The difference, 1,928 lines, is code that only in-process C++ tests reach.** Those tests cannot run on Rust,
+so it needs tests that both engines can run. 535 of these lines are the C++ client libraries.
+
+| Area | Lines | Not reached by any test | Not reached through the programs | Branches | Not taken by any test | Not taken through the programs |
+|---|---|---|---|---|---|---|
+| Client protocol | 439 | 6 | 57 | 236 | 31 | 55 |
+| Client libraries | 601 | 66 | 601 | 416 | 101 | 416 |
+| Execution, sessions, index | 4,153 | 201 | 686 | 2,870 | 410 | 816 |
+| Account type | 346 | 2 | 35 | 122 | 33 | 52 |
+| Storage and recovery | 1,445 | 84 | 218 | 982 | 172 | 346 |
+| Engine start, checkpoint, promotion | 2,266 | 89 | 301 | 1,508 | 235 | 409 |
+| Runtime and memory | 737 | 53 | 125 | 422 | 79 | 154 |
+| Replication and seeding | 1,225 | 105 | 164 | 808 | 168 | 230 |
+| Node links and cluster map | 1,239 | 78 | 218 | 856 | 156 | 262 |
+| TLS | 703 | 29 | 35 | 466 | 77 | 96 |
+| Server program and admin port | 2,720 | 327 | 405 | 2,234 | 451 | 533 |
+| Witness | 1,353 | 112 | 112 | 1,028 | 174 | 174 |
+| Slot-move driver and control plane client | 1,092 | 128 | 208 | 772 | 195 | 253 |
+| `snc_ctl` | 358 | 21 | 21 | 346 | 63 | 63 |
+| Other headers | 595 | 37 | 80 | 444 | 92 | 141 |
+| **Total** | **19,272** | **1,338 (7%)** | **3,266 (17%)** | **13,510** | **2,437 (18%)** | **4,000 (30%)** |
+
+Of the 943 refusal, fatal error, reply, print and hand rows, 154 were never triggered. They are listed in
+[`rust/parity/never_triggered.tsv`](../rust/parity/never_triggered.tsv). The largest groups are in the
+server program (44), the witness (18), `shard.cpp` (16) and `storage.cpp` (15). For these the C++ gives no test to share, so each needs a new one or an exemption by name.
+
+Limits of the measurement:
+
+- The coverage build is slower, so some timed tests fail on it. `test_s1`, `test_baseline_move`,
+  `test_port_auth_admin` and `test_restart_yield` failed there, also when rerun, and passed on a normal build. For
+  `test_restart_yield` the cases after the failed one were run separately, so they are counted.
+- `test_lab_witness_guard` failed on both builds in this container (its load did not finish in time); the cause is not
+  known. `test_pilot` needs the full git history, which this checkout lacks. It runs no engine code.
+- `test_request_order` hung at its last case (the defect above), so that case is not counted.
+- The jobs outside ctest are not counted: the power-loss jobs, the benchmarks and the R640 runs.
+- Reached is not checked: a line can run without any test looking at its result.
+- `never_triggered.tsv` is a snapshot. CI does not keep it current.
