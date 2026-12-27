@@ -20,9 +20,9 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 
 Two kinds of row:
 
-- **Script rows** (2,044) come from the source: flags and what each program starts with, the engine's settings with their
-  defaults, exit statuses, wire and status values, limits, record sizes, environment variables, files, requests,
-  refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
+- **Script rows** (2,227) come from the source: flags and what each program starts with, the engine's settings with their
+  defaults, each exit with its status and the text before it, wire and status values, limits, the fields of records and
+  messages, signals, environment variables, files, requests, refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
   every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
 - **Hand rows** (335, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
@@ -44,10 +44,13 @@ The check compares texts, values and names. It does **not** see:
 
 - a changed condition behind an unchanged text, such as a flag that accepts a larger number, or a refusal that is never
   reached any more;
-- a number written inside a call or an expression;
+- a number written inside a call, a comparison or an expression, and a yes/no, 0 or 1 that a variable outside the
+  settings starts with;
+- bytes that code writes one by one instead of copying a struct, such as the manifest and the checkpoint parts;
 - a new rule that has no text, value or anchor;
-- wording that only goes to the log or the trace, texts of one or two letters, and the names in `INTERNAL` in the
-  script, which never leave the process. These are left out on purpose.
+- wording that only goes to the log, the trace or a `debug:` line, texts with fewer than three letters or digits (so
+  also the separators in the placement map and in replies), and the names in `INTERNAL` in the script, which never
+  leave the process. These are left out on purpose.
 
 For all of these the list depends on step 3, the author and the reviewer.
 
@@ -55,30 +58,33 @@ For all of these the list depends on step 3, the author and the reviewer.
 
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
-| 0 | 137 | 41 | 58 | 38 |
-| 1 | 247 | 63 | 30 | 154 |
-| 2 | 125 | 0 | 10 | 115 |
-| 3 | 393 | 0 | 2 | 391 |
-| 4 | 676 | 0 | 0 | 676 |
-| 5 | 396 | 0 | 0 | 396 |
-| No slice in the plan | 394 | 0 | 0 | 394 |
-| Exempt | 11 | 0 | 0 | 11 |
-| **Total** | **2,379** | **104** | **100** | **2,175** |
+| 0 | 138 | 41 | 60 | 37 |
+| 1 | 264 | 66 | 32 | 166 |
+| 2 | 134 | 0 | 6 | 128 |
+| 3 | 419 | 0 | 2 | 417 |
+| 4 | 749 | 0 | 2 | 747 |
+| 5 | 418 | 0 | 1 | 417 |
+| No slice in the plan | 427 | 0 | 0 | 427 |
+| Exempt | 13 | 0 | 0 | 13 |
+| **Total** | **2,562** | **107** | **103** | **2,352** |
 
 The stage of each row was assigned by rule and by eye.
+
+One `partial` to close early: `contract.engine.start.lock-first`. C++ locks the data directory itself and Rust locks a
+file named `lock` in it, so neither engine keeps the other out of the same directory.
 
 ## What the plan does not place
 
 | Area | Rows |
 |---|---|
 | The slot-move driver in `tools/migrate.h`, which only `snc_ctl` runs | 112 |
-| Server and witness: test and debug hooks (the C++ process tests need them), prints, reports and small options | 91 |
-| In-process use: `Engine`, type registration, page and runtime options | 77 |
-| `snc_ctl`: its commands, output and exit statuses. The plan names only "`snc_ctl` support" | 73 |
-| The C++ client libraries | 41 |
+| Server and witness: test and debug hooks (the C++ process tests need them), prints, reports and small options | 95 |
+| In-process use: `Engine`, type registration, page and runtime options | 78 |
+| `snc_ctl`: its commands, output and exit statuses. The plan names only "`snc_ctl` support" | 100 |
+| The C++ client libraries | 42 |
 
-The exempt rows are the `legacy` switches of RB-4: `--admission`, `--ckpt-io` and `SNC_CKPT_IO`, with their settings and
-value texts. Seastar has no rows.
+The exempt rows are the `legacy` switches of RB-4: `--admission`, `--ckpt-io` and `SNC_CKPT_IO`, with their
+settings, value texts and refusals. Seastar has no rows.
 
 These could be exempted, but **nothing here is exempt until cody names it**: `snc_ctl` and its move driver (the C++
 program could keep serving a Rust node, since the admin text is the same), the in-process C++ API, the C++ client

@@ -23,11 +23,13 @@ CURATED = ["behavior", "contract", "test", "rust", "stage"]
 STAGES = {"0", "1", "2", "3", "4", "5", "none", "exempt"}
 RUST = {"yes", "partial", "no", "n/a"}
 PROGRAMS = {"tools/snc_server.cpp": "server", "tools/snc_witness.cpp": "witness", "tools/snc_ctl.cpp": "ctl"}
+COUNTED = {"refuse", "fatal", "print", "reply", "text", "exit", "signal"}  # kinds whose row says how often it occurs
 GUARANTEES = "docs/SNC_GUARANTEES.md"
 # Names that never leave the process: not on disk, on the wire, in a reply or in a limit a caller can meet.
 INTERNAL = set("""
     Gauge MsgKind MsgFlags ObjectFlags SbPlacement HistoryRead AuthorityRead Pressure State:RUNNING State:DOWN
     EntryState Phase Source Kind:LOCAL Msg ObjectHeader Waiter BatchReq kMsgInlineBytes kOpenReqId kObjectAlign
+    Entry Gather BatchResp SlotReport
     KSt Sent Got Gate Role:PRIMARY PageMode AdoptRole kArenaAlign kHuge kTable kHex kMs kMax kOff kPage kBatch kBatchMax kBatchAnsweredApart kNoShard kMsgRespDurable
     kCacheUnproven kMaxEvents kReadChunk kInBuf kHistoryHead kObjectsPerStep kLongIterNs kCheckpointChunkReserve
 """.split())
@@ -91,11 +93,17 @@ def extract():
     rows, places = {}, Counter()
 
     def add(key, behavior, path, text, pos):
-        rows.setdefault(key, (behavior, f"{path}:{text.count(chr(10), 0, pos) + 1}"))
+        said, _ = rows.setdefault(key, ([], f"{path}:{text.count(chr(10), 0, pos) + 1}"))
+        if behavior not in said:
+            said.append(behavior)
         places[key] += 1
 
-    for path in sources():
-        text = load(path)
+    texts = {path: load(path) for path in sources()}
+    copied = {n for t in texts.values() for n in re.findall(r"sizeof\((\w+)\)", t)}
+    copied |= {m[1] for t in texts.values() for m in re.finditer(r"\b([A-Z]\w+) (\w+)(?:\{[^;]*\})?;", t) if f"sizeof({m[2]})" in t}
+    copied -= INTERNAL
+    sizes = dict(re.findall(r"sizeof\((\w+)\) == (\d+)", " ".join(texts.values())))
+    for path, text in texts.items():
         base = os.path.basename(path).split(".")[0]
         put = lambda key, behavior, pos: add(key, behavior, path, text, pos)
         taken = []  # spans whose strings already have a row, or need none
@@ -106,15 +114,14 @@ def extract():
                 put(f"flag.{program}.{m[1]}", f"snc_{program} {m[1]}", m.start())
                 taken.append(m.span())
             main = text.index("int main(")
-            for m in re.finditer(r"\breturn (\d+);", text[main:]):
-                put(f"exit.{program}.{m[1]}", f"snc_{program} exit status {m[1]}", main + m.start())
             flags = text.index("for (int i = ", main)
             for m in re.finditer(r"([\w.]+) = ([^,;]+)[,;]", text[main:flags]):
                 put(f"default.{program}.{m[1]}", f"snc_{program} starts with {m[1]} = {m[2]}", main + m.start())
-        name = f"snc_{PROGRAMS[path]}" if path in PROGRAMS else base
-        for m in re.finditer(r"_?exit\((\d+)\)|StartExit\{(\d+)\}", text):
-            code = m[1] or m[2]
-            put(f"exit.{PROGRAMS.get(path, base)}.{code}", f"{name} exit status {code}", m.start())
+        last = 0
+        for m, code in exits(text, path in PROGRAMS):
+            said, last = before(text, last, m.start()), m.end()
+            who = PROGRAMS.get(path, base)
+            put(f"exit.{who}.{code.replace(' ', '')}.{slug(said)}", f"{who} exits {code} after: {said}", m.start())
 
         for m in re.finditer(r"enum (?:class )?(\w+)?(?: ?: [\w:]+)? \{", text):
             values = list(re.finditer(r"(?:^|,)\s*(\w+)\b(?:\s*=\s*([^,]+))?", text[m.end():end_of(text, m.end(), "}")]))
@@ -125,13 +132,18 @@ def extract():
                     value = " ".join(e[2].split()) if e[2] else int(value) + 1
                     put(f"enum.{base}.{name}.{e[1]}", f"{name} value {e[1]} = {value}", m.end() + e.start(1))
 
-        for m in re.finditer(r"constexpr\s+(?:static\s+)?[\w:<> ]+?\s(k[A-Z]\w*)(?:\[\d*\])?\s*=\s*([^;]+);", text):
+        for m in re.finditer(r"constexpr\s+(?:static\s+)?[\w:<>* ]+?[\s*](k[A-Z]\w*)(?:\[\d*\])?\s*=\s*([^;]+);", text):
             if m[1] not in INTERNAL:
                 put(f"const.{base}.{m[1]}", f"{m[1]} = {' '.join(m[2].split())}", m.start())
 
-        for m in re.finditer(r"sizeof\((\w+)\) == (\d+)", text):
-            if m[1] not in INTERNAL:
-                put(f"layout.{base}.{m[1]}", f"{m[1]} is {m[2]} bytes on disk or on the wire", m.start())
+        for m in re.finditer(r"struct (\w+) \{", text):
+            fields = members(text[m.end():end_of(text, m.end(), "}")])
+            if m[1] in copied and fields and not re.search(r"std::|\bbool |\*", fields):  # these cannot be copied out
+                size = f" is {sizes[m[1]]} bytes" if m[1] in sizes else ""
+                put(f"layout.{base}.{m[1]}", f"{m[1]}{size}: {fields}", m.start())
+
+        for m in re.finditer(r"\bSIG(?!_)[A-Z0-9]+\b", text if path in PROGRAMS else ""):
+            put(f"signal.{PROGRAMS[path]}.{m[0]}", f"snc_{PROGRAMS[path]} handles or sends {m[0]}", m.start())
 
         for m in re.finditer(r'"(SNC_[A-Z0-9_]+)"', text):
             put(f"env.{m[1]}", f"environment variable {m[1]}", m.start())
@@ -166,7 +178,7 @@ def extract():
                     key = f"config.{f[1]}" if owner == "Engine" else f"config.{owner}.{f[1]}"
                     put(key, f"{owner}::Config {' '.join(f[0].split()).rstrip(';')}", m.end() + f.start(1))
         if path.endswith(".h"):
-            for m in re.finditer(r"^ +(?:u\d+|i\d+|int|unsigned|double) (\w+) = ((?![01];)\d[\d'a-z <]*);", text, re.M):
+            for m in re.finditer(r"^ +(?:u\d+|i\d+|int|unsigned|double) (?:[^;(){}]*, )?(\w+) = ((?![01][;,])\d[\d'a-z <]*)[;,]", text, re.M):
                 if not {f"config.{m[1]}", f"config.Runtime.{m[1]}", f"config.NetServer.{m[1]}"} & rows.keys():
                     put(f"default.{base}.{m[1]}", f"{m[1]} starts as {' '.join(m[2].split())}", m.start(1))
     with open(os.path.join(ROOT, GUARANTEES)) as f:
@@ -174,10 +186,42 @@ def extract():
     for m in re.finditer(r"^\| (AFR-G-\d+) \| (.+?) \| ", text, re.M):
         plain = re.sub(r"[*`]|\[[^]]*\]", "", m[2])
         add(f"guarantee.{m[1]}", " ".join(plain.split())[:200], GUARANTEES, text, m.start())
-    for key, n in places.items():
-        if n > 1 and key.split(".")[0] in ("refuse", "fatal", "print", "reply", "text"):
-            rows[key] = (f"{rows[key][0]} ({n} places)", rows[key][1])
-    return rows
+    out = {}
+    for key, (said, cpp) in rows.items():
+        many = places[key] > 1 and key.split(".")[0] in COUNTED
+        out[key] = (" | ".join(said) + (f" ({places[key]} places)" if many else ""), cpp)
+    return out
+
+
+def exits(text, program):
+    """Each place that ends the process, in order, with its status."""
+    found = list(re.finditer(r"_?exit\((\d+)\)|StartExit\{(\d+)\}", text))
+    returned = re.compile(r"\breturn (?:[^;{}]*\? )?(\d+(?: : \d+)?);")
+    for f in re.finditer(r"^int \w+\(", text, re.M) if program else ():
+        body = text.index("{", f.end())
+        found += returned.finditer(text, body, end_of(text, body + 1, "}"))
+    return [(m, next(filter(None, m.groups()))) for m in sorted(found, key=lambda m: m.start())]
+
+
+def before(text, start, pos):
+    """What leads to an exit at pos: the last statement with a text since start, or else the code before it."""
+    part = text[start:pos]
+    plain = STRING.sub(lambda m: "_" * len(m[0]), part)
+    for m in reversed(list(re.finditer(r"[^;{}]+", plain))):
+        said = literal(part[m.start():m.end()])
+        if len(re.findall("[A-Za-z]", said)) > 3:
+            return said
+    return " ".join(part.split())[-120:]
+
+
+def members(body):
+    """The fields of a struct in order, without its functions."""
+    out = []
+    for part in re.sub(r"\{[^{}]*\}", ";", body).split(";"):
+        part = " ".join(part.split())
+        if part and "(" not in part and not part.startswith(("static ", "using ", "constexpr ")):
+            out.append(part)
+    return "; ".join(out)
 
 
 def messages(text, path, base, put):
@@ -222,7 +266,7 @@ def other_text(text, base, put, taken):
         done = end_of(text, m.end(), ";{}),")
         said = literal(text[m.start():done])
         plain = re.sub(rf"[\w.%]+=(?={FORMAT})|{FORMAT}", "", said)
-        if len(re.findall("[A-Za-z]", plain)) > 2:
+        if len(re.findall("[A-Za-z0-9]", plain)) > 2 or len(re.findall(FORMAT, said)) > 2:
             put(f"text.{base}.{slug(said)}", said, m.start())
 
 
