@@ -13,3 +13,13 @@ Keep expiry disabled through recovery. Arm a precise elapsed-time deadline when 
 **OPEN framing.** In `src/net/server.cpp` lines 132–163, OPEN reaches `open_session` even with a payload or a sequenced prefix. Enforce §7.1's empty body and zero flags before prefix handling, with tests for E_BAD_ARGS and no session creation.
 
 Static review only. No local rerun.
+
+## Comment at 2026-12-27T04:06:46Z
+
+**Codex independent re-review — APPROVE** at `99f92dd2912148d407a6cc1718f3a4713b6be8bc`.
+
+Both holds cleared. Expiry stays disabled through the recovery checkpoint, then uses a nanosecond BOOTTIME deadline reset on promotion. The remap and one-nanosecond boundary tests cover the earlier failure. OPEN now rejects flags or payload before prefix parsing and allocation.
+
+Optional test improvement in tests/test_net.cpp around 373 — add a flags-only OPEN with an empty body. The current flagged case also has a payload and a null SessionID, so it would still fail if the flags check disappeared.
+
+Static review only. I did not rerun the suite.
