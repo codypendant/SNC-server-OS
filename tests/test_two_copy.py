@@ -462,7 +462,15 @@ def t7d(shards=4):
             time.sleep(1.5)
             resend(0.1)
             assert pr.state()[3], pr.state()
-            kill(pr.nodes[1])
+            if not wipe:
+                kill(pr.nodes[1])
+        # A primary restarted beside the refused standby holds itself; the runbook's way out (REPLICATION.md, step 3).
+        kill(pr.nodes[0])
+        pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0] + ["--shards", str(shards)])
+        assert pr.nodes[0].p.wait(20) == 10, pr.nodes[0].text()
+        kill(pr.nodes[1])
+        os.unlink(f"{pr.work}/n0/ha-hold")
+        alone()
         shutil.rmtree(f"{pr.work}/n1")
         standby(pr, "--shards", str(shards), "--seed-from", f"pair-0@127.0.0.1:{pr.b + 70}")
         until(pr.adm[0], ("2", "ha", "0", "0"), "seeded standby")
