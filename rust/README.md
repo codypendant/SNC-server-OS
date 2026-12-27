@@ -100,8 +100,6 @@ Differences from the C++ witness, none in a message between correct processes:
   C++ the sum wraps and it grants the block. Neither witness writes such a body.
 - A node of a pair is resolved at start, and one that cannot be is refused. C++ accepts a host name there and never
   reaches it, for the reason above.
-- Promotion never goes past term 2^64 - 2, the bound of `docs/AFR_STANDBY_TERM.md` ST-2 (AFR-R-60, PR 734); the C++
-  witness built here does not have it.
 - A node's report without a readable term is no report; C++ reads it as term 0. A field given twice counts as missing;
   C++ takes the last one.
 - An `ha/N` body that cannot be read is refused (`bad state`).

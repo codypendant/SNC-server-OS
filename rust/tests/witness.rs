@@ -475,9 +475,8 @@ fn readiness_is_decided_alike() {
     }
 }
 
-/// The highest term is never proposed: a term must leave room for the one after it (AFR-R-60, ST-2). Nor is
-/// a standby whose answer says both that it is proven and that it is not. C++ differs in both (rust/README.md),
-/// so only the Rust witness runs here.
+/// No term is decided past the highest, 2^64 - 2 (AFR-R-60, ST-2), and no standby is promoted whose answer
+/// says both that it is proven and that it is not. C++ takes the last of the two (rust/README.md).
 #[test]
 #[ignore]
 fn promotion_refuses_the_highest_term_and_a_contradiction() {
@@ -489,7 +488,9 @@ fn promotion_refuses_the_highest_term_and_a_contradiction() {
         (4, "proven=1 proven=0", false),
         (4, "proven=0 proven=1", false),
     ];
-    for (term, proven, promoted) in cases {
+    let runs = cases.iter().flat_map(|c| [(c, RUST.to_string()), (c, cxx())]);
+    for (&(term, proven, promoted), binary) in runs {
+        let promoted = promoted || (binary != RUST && proven == "proven=0 proven=1");
         let (silent, standby) = (TcpListener::bind("127.0.0.1:0").unwrap(), TcpListener::bind("127.0.0.1:0").unwrap());
         let [p, s] = [&silent, &standby].map(|l| l.local_addr().unwrap().to_string());
         let asked = Arc::new(AtomicU64::new(0));
@@ -504,7 +505,7 @@ fn promotion_refuses_the_highest_term_and_a_contradiction() {
         let dir = TestDir::new("wit-t");
         let pair = format!("0={p},{s}");
         let flags = ["--group", &pair, "--failover-ms", "100", "--poll-ms", "20"];
-        let w = group_with(&dir, &mut rng, &[RUST.into()], &flags).remove(0);
+        let w = group_with(&dir, &mut rng, &[binary], &flags).remove(0);
         w.ask(format!("COMMIT ha/0 7 aa {term} 0 0").as_bytes()).unwrap();
         let end = Instant::now() + Duration::from_secs(20);
         while asked.load(SeqCst) < 5 {
