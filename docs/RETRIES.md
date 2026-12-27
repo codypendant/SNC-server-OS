@@ -62,19 +62,22 @@ shards.
     load, sessions or map. The client then sends the same request, with the
     same sequence, to the other node. So a plain `E_OVERLOADED` never comes
     from a primary that was replaced.
-  - **Open (AFR-R-62):** the refusal speaks for the copy it answers. An
-    earlier copy of the same request, sent on a connection the client gave
-    up, can still arrive later and run, unless a newer sequence of the
-    session was applied first. So:
-    - **Every copy sent was refused:** the request was not applied. Send it
-      as a new one.
-    - **An earlier copy was never answered:** the request is in doubt.
-      Read the state before deciding; do not send it as a new one blindly,
-      as it can then be applied twice.
-    - **As shipped,** `net::Client` resends unanswered requests itself and
-      hands its caller a plain `E_OVERLOADED` in both cases, without saying
-      which. A caller that always sends the request as new is exposed to
-      this after a timeout or a lost connection.
+  - **An earlier copy (AFR-R-62, docs/AFR_LATE_COPY.md):** a refusal is not
+    recorded, so an earlier copy of the request, sent on a connection the
+    client gave up, could arrive later and run. Each shard therefore runs a
+    session's requests only from the newest connection that has used the
+    session, and closes an older one that sends more.
+    - **With `net::Client`,** which also checks that every connection
+      reaches a primary before it sends on it, `E_APP`, `E_NOT_FOUND`,
+      `E_VERSION_CONFLICT`, `E_MIGRATING` and `E_OVERLOADED` mean: not
+      applied, and never will be. Send it as a new request, or give up.
+      Both the nodes and the client must have this change.
+      `E_SESSION_EXPIRED` and `E_REPLAYED_OLD` stay in doubt. So does a
+      refused delete that was sent twice: deletes are not sequenced.
+    - **Any other client, or a node or client without the change:** the
+      same holds only if every copy sent was refused. If an earlier copy was
+      never answered, the request is in doubt: read the state before
+      deciding, and do not send it as a new one blindly.
   - **Exception (S1.2, docs/S1_2_REPLAY.md):** waiting for the session
     record's durability takes the waiter budget like any other answer.
     With no room, the duplicate is answered `E_OVERLOADED` **with
@@ -116,6 +119,12 @@ connection fails, or a node answers `E_STANDBY`:
    with its original sequence number.
 3. It resends unanswered reads as they are.
 
+After each connect it first sends a `DELETE` without a target on every shard's
+connection, and nothing more until each is answered. Only `E_NOT_FOUND`,
+`E_MOVED`, `E_MIGRATING` and `E_OVERLOADED` make the node a primary; any other
+answer, or none, sends it to the next endpoint. A connection opened before
+`enable_session` is covered by its `OPEN`, which only a primary answers `OK`.
+
 The application sees each request answered once, with `replayed` set when
 the answer came from a session record. After `E_SESSION_EXPIRED` the
 client hands each unanswered request of that session to the caller with
@@ -138,7 +147,7 @@ apply this status exists to stop.
   refused `E_BAD_ARGS`, never run unsequenced (AFR-R-44).
 - `net::Client::add_endpoint` and `enable_session`: on a failed
   connection, or an `E_STANDBY` answer, it tries the next endpoint until
-  one answers as primary (a probe that a standby answers `E_STANDBY`), then
+  one answers as primary on every shard (see "Client side"), then
   resends every unanswered request in order. Sessions are opened lazily,
   one per shard; requests wait behind the `OPEN`. `net_bench --session
   --endpoint H:P --verify`.
