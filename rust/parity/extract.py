@@ -95,8 +95,7 @@ def extract():
 
     def add(key, behavior, path, text, pos):
         said, _ = rows.setdefault(key, ([], f"{path}:{text.count(chr(10), 0, pos) + 1}"))
-        if behavior not in said:
-            said.append(behavior)
+        said.append(behavior)
         places[key] += 1
 
     texts = {path: load(path) for path in sources()}
@@ -200,6 +199,7 @@ def extract():
     out = {}
     for key, (said, cpp) in rows.items():
         many = places[key] > 1 and key.split(".")[0] in COUNTED
+        said = said if len(set(said)) > 1 else said[:1]  # a repeated value counts when the others differ
         out[key] = (" | ".join(said) + (f" ({places[key]} places)" if many else ""), cpp)
     return out
 

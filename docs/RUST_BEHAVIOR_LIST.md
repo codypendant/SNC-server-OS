@@ -46,7 +46,8 @@ it can still change behavior. The main things it does **not** see:
 
 - a changed condition behind an unchanged text or status, such as a flag that accepts a larger number, or a refusal
   that is never reached any more;
-- a number inside a call, a comparison or an expression, unless it is a wait written with its unit such as `seconds(5)`
+- a plain number assigned to a field (such as a seed answer's `h.status = 3`), or inside a call, a comparison or an
+  expression, unless it is a wait written with its unit such as `seconds(5)`
   (about 40 waits are plain milliseconds in a call), and a yes/no, 0 or 1 that a variable outside the settings starts with;
 - bytes that code writes one by one instead of copying a struct, such as the manifest and the checkpoint parts;
 - a new rule that has no text, value or anchor, and the code around an anchor line;
