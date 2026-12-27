@@ -614,7 +614,8 @@ Decided by cody on 2026-11-04.
   (#689, #692, #696, 2026-12-27; build go BP-1..BP-4, `docs/handoff/AFR_R56_Build_Go.md`). A restarted standby is
   promoted only on proof from a primary of its term in its current process (`PROMOTE <term> <uuid>`, checked where it
   executes); a restarted primary probes its standby before it serves, yields if the standby is ahead, holds on a
-  conflict (`ha-hold`), and never serves on an unanswered probe without `--resume-single-copy <term>`. Wire SNCREPL6:
+  conflict (`ha-hold`), and never serves on an unanswered probe. That is automatic; the operator's
+`--resume-single-copy <term>` and `PROMOTE FORCE` are explicit exceptions that accept possible loss. Wire SNCREPL6:
   upgrading is a cutover. Operator runbook and exit statuses: [REPLICATION.md](REPLICATION.md), "Restart yield and
   promotion proof". `case3.py` and `reverse.py` now lose nothing (3 of 3 each).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**

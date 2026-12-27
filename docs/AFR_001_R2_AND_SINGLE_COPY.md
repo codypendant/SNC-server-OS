@@ -221,8 +221,10 @@ marked R2′ apply only if R2′ is adopted.
 **R6.0a (AFR-R-56, Y1).** How the reference configuration meets R6.0 when the standby may be ahead. A restarted
 primary under witnesses reads the record linearly and probes every shard's standby before NOT READY, any append, link
 or port. It yields if a standby is ahead, holds for the operator on a conflict, and never serves on an unanswered
-probe or without a witness majority. Restarts where every shard is behind or equal still resume the old term: the
-known R6.0 nonconformance, recorded and not changed here.
+probe or without a witness majority. That is the automatic behaviour; the operator's `--resume-single-copy` (serve
+on an unanswered probe) and `PROMOTE FORCE` (promote without proof) are explicit exceptions that accept possible loss
+of acknowledged writes (G-35). Restarts where every shard is behind or equal still resume the old term: the known R6.0
+nonconformance, recorded and not changed here.
 
 **Operator promotion** carries the expected term and goes through the same compare-and-set (R7).
 - **Inside S:** P2 is waived. The barrier still applies.
