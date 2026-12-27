@@ -255,3 +255,25 @@ fn a_frame_in_pieces_runs_once_whole() {
     }
     assert_eq!(s.drain(&c, 1, &f[60_000..]), [0]);
 }
+
+#[test]
+fn a_poll_accepts_sixteen_and_leaves_the_rest_to_the_next() {
+    let mut s = Server::new(false);
+    let _clients: Vec<_> = (0..40).map(|_| s.dial()).collect();
+    for now in [16, 32, 40] {
+        assert!(s.turn());
+        assert_eq!(s.conns.len(), now);
+    }
+}
+
+#[test]
+fn answers_go_out_in_the_order_they_are_ready() {
+    let mut s = Server::new(true);
+    let c = s.dial();
+    (&c).write_all(&frames(0, 20)).unwrap();
+    s.settle();
+    for (c, id) in std::mem::take(&mut s.app.owed).into_iter().rev() {
+        s.conns.respond(c, &answer(id));
+    }
+    assert!(s.drain(&c, 20, &[]).into_iter().eq((0..20).rev()));
+}
