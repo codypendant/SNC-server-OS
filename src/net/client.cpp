@@ -87,6 +87,27 @@ bool read_all(int fd, void* p, std::size_t n) {
   }
   return true;
 }
+
+// Is the node at the other end of this connection a primary (docs/RETRIES.md, client side)? A DELETE without a target
+// changes nothing, and a standby refuses it before anything else; it answers some reads and TOPOLOGY as a primary does.
+bool ask_role(int fd) {
+  wire::ReqHeader q{};
+  q.len = sizeof(q);
+  q.kind = wire::Kind::DELETE;
+  return write_all(fd, &q, sizeof(q));
+}
+
+bool is_primary(int fd) {
+  wire::RespHeader r;
+  if (!read_all(fd, &r, sizeof(r))) return false;
+  errno = EPROTO;
+  if (r.kind != wire::Kind::RESP || r.req_id != 0 || r.len < sizeof(r) || r.len > wire::kMaxFrame) return false;
+  std::vector<u8> body(r.len - sizeof(r));
+  if (!read_all(fd, body.data(), body.size())) return false;
+  errno = EAGAIN;
+  const auto st = static_cast<Status>(r.status);
+  return st == Status::E_NOT_FOUND || st == Status::E_MOVED || st == Status::E_MIGRATING || st == Status::E_OVERLOADED;
+}
 }  // namespace
 
 Client::~Client() { close_links(); }
@@ -145,26 +166,9 @@ bool Client::open(const std::string& host, u16 base_port) {
     errno = EPROTO;
     return fail("topology");
   }
-  if (sessions_) {
-    // A standby answers ops with E_STANDBY: not the primary (yet).
-    wire::ReqHeader p{};
-    p.len = sizeof(p);
-    p.kind = wire::Kind::EXEC;
-    wire::RespHeader r;
-    if (!write_all(fd0, &p, sizeof(p)) || !read_all(fd0, &r, sizeof(r))) {
-      tls::close(fd0);
-      return fail("probe");
-    }
-    std::vector<u8> body(r.len > sizeof(r) ? r.len - sizeof(r) : 0);
-    if (!body.empty() && !read_all(fd0, body.data(), body.size())) {
-      tls::close(fd0);
-      return fail("probe");
-    }
-    if (static_cast<Status>(r.status) == Status::E_STANDBY || static_cast<Status>(r.status) == Status::E_STALE) {
-      tls::close(fd0);
-      errno = EAGAIN;
-      return fail("a standby");
-    }
+  if (sessions_ && !(ask_role(fd0) && is_primary(fd0))) {
+    tls::close(fd0);
+    return fail("no primary");
   }
   if (!links_.empty() && b.n_shards != map_.n_shards) {
     tls::close(fd0);
@@ -185,6 +189,12 @@ bool Client::open(const std::string& host, u16 base_port) {
       error_ = "connect shard: " + why;
       return false;
     }
+  }
+  if (sessions_) {
+    for (u16 s = 1; s < map_.n_shards; ++s)
+      if (!ask_role(links_[s].fd)) return fail("no primary");
+    for (u16 s = 1; s < map_.n_shards; ++s)
+      if (!is_primary(links_[s].fd)) return fail("no primary");
   }
   for (u16 s = 0; s < map_.n_shards; ++s) {
     Link& l = links_[s];

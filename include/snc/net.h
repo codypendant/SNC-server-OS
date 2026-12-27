@@ -62,6 +62,8 @@ class ConnSet {
   // Keeps `c` valid across an asynchronous completion.
   static void hold(Conn* c);
   static void release(Conn* c);
+  static u64 number(const Conn* c);  // 1, 2, ... in the order this set took them
+  void close(Conn* c) { close_conn(c); }
 
   struct Stats {
     u64 accepted = 0;

@@ -30,6 +30,10 @@ const IDLE_MAX: usize = 64;
 /// Requests waiting for the one that asks the shards.
 const QUEUE_MAX: u64 = 16;
 
+/// `snc_server`'s other DEBUG verbs: what they act on is still to come.
+const NOT_BUILT: &[&str] =
+    &["ACCEPT-HOLD", "REPL-PAUSE", "PROMOTE-HOLD", "CATCHUP-STALL", "DROP-ANSWERS", "CKPT-HOLD", "MOVE-STOP"];
+
 /// At most `max` connections, oldest first: one more closes the oldest.
 #[derive(Default)]
 struct Crowd {
@@ -414,9 +418,9 @@ impl Node {
     fn health(&self) -> String {
         let mut stall = (0, 0);
         for (i, d) in self.desks.iter().enumerate() {
-            let ms = d.board.stall_ms();
-            if ms > stall.0 {
-                stall = (ms, i);
+            let ns = d.board.stall_ns();
+            if ns > stall.0 {
+                stall = (ns, i);
             }
         }
         let at = |a: &AtomicU64| a.load(Relaxed);
@@ -430,7 +434,7 @@ impl Node {
             self.uuid,
             self.leases,
             self.desks.len(),
-            stall.0,
+            stall.0 / 1_000_000,
             stall.1,
             at(&self.queue).saturating_sub(1),
             at(&self.queue_high),
@@ -556,7 +560,8 @@ impl Node {
 
     fn debug(&self, what: &str) -> String {
         let Some(stall) = what.strip_prefix("STALL ") else {
-            return format!("NO DEBUG {what} is not built yet");
+            let known = what.split_once(' ').is_some_and(|(verb, _)| NOT_BUILT.contains(&verb));
+            return if known { format!("NO DEBUG {what} is not built yet") } else { "NO unknown request".into() };
         };
         let mut n = stall.split_whitespace().map(|n| n.parse::<usize>().ok());
         match (n.next().flatten(), n.next().flatten()) {
