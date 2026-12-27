@@ -4,6 +4,7 @@ use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
+use super::trace;
 use crate::sys::interface_addresses;
 
 const MAX_LINE: usize = 1 << 28;
@@ -23,6 +24,13 @@ pub fn resolve(host: &str) -> Option<Ipv4Addr> {
         SocketAddr::V4(a) => Some(*a.ip()),
         SocketAddr::V6(_) => None,
     })
+}
+
+/// A peer as its operator named it, "HOST:PORT", and where that is.
+#[derive(Clone, Debug)]
+pub struct Endpoint {
+    pub name: String,
+    pub addr: SocketAddrV4,
 }
 
 /// Whether a connection to `ip` reaches this machine. Interfaces are listed, not test-bound: with
@@ -64,8 +72,12 @@ pub fn write_line(s: &mut TcpStream, line: &[u8]) -> io::Result<()> {
 
 /// Sends `line` and returns the reply line. An error means the outcome is unknown, never "not executed".
 pub fn ask(to: SocketAddrV4, line: &[u8], timeout: Duration) -> io::Result<Vec<u8>> {
-    let mut s = TcpStream::connect_timeout(&to.into(), timeout)?;
-    s.set_nodelay(true)?;
-    write_line(&mut s, line)?;
-    read_line(&mut s, timeout)
+    let reply = (|| {
+        let mut s = TcpStream::connect_timeout(&to.into(), timeout)?;
+        s.set_nodelay(true)?;
+        write_line(&mut s, line)?;
+        read_line(&mut s, timeout)
+    })();
+    trace::asked(line, to.port(), reply.is_ok());
+    reply
 }

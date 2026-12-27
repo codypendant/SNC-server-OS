@@ -19,7 +19,7 @@ jobs:
   test:
     name: rust witness against C++
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/openssl
@@ -52,6 +52,13 @@ jobs:
             rust/tests/own_net.sh python3 tests/test_lease_witness.py $b
             rust/tests/own_net.sh python3 tests/test_refound_state.py $b
           done
+      - name: Readiness and failover, two and three Rust witnesses
+        run: |
+          for t in sync_readiness fail_closed two_copy health ready_order restart_yield promote_guard proven async_failover \
+              witness primary_lease; do
+            echo $t build-two; echo $t build-rs
+          done | xargs -P 3 -L 1 sh -c 'log=$0-$1.log
+            rust/tests/own_net.sh python3 tests/test_$0.py $1 > $log 2>&1 && echo "$0 $1: ok" || { cat $log; exit 1; }'
       - name: Placement and slot moves with mixed witnesses
         run: |
           rust/tests/own_net.sh build-one/test_cluster

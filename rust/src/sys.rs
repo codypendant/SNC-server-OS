@@ -1,5 +1,5 @@
 //! The Linux calls std does not offer: statfs (file system type), fallocate and the FIEMAP ioctl for the
-//! superblock placement check, getifaddrs for the witness. The only unsafe code in the crate.
+//! superblock placement check, getifaddrs and clock_gettime for the witness. The only unsafe code in the crate.
 #![allow(unsafe_code)]
 
 use std::ffi::CString;
@@ -121,4 +121,17 @@ pub fn interface_addresses() -> io::Result<Vec<Ipv4Addr>> {
     }
     unsafe { freeifaddrs(list) };
     Ok(out)
+}
+
+unsafe extern "C" {
+    fn clock_gettime(clock: i32, out: *mut [i64; 2]) -> i32;
+}
+
+/// CLOCK_MONOTONIC in nanoseconds: one clock for every process on this host.
+pub fn monotonic_ns() -> u64 {
+    const CLOCK_MONOTONIC: i32 = 1;
+    let mut t = [0i64; 2];
+    // Fails only for a clock that does not exist.
+    unsafe { clock_gettime(CLOCK_MONOTONIC, &mut t) };
+    t[0] as u64 * 1_000_000_000 + t[1] as u64
 }

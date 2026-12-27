@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::net::ask;
+use super::trace::Caller;
 use super::{Line, random_u64};
 
 const ROUND: Duration = Duration::from_millis(300);
@@ -242,6 +243,11 @@ impl Node {
         Ok(Node { peers, id, store, proposing: Mutex::new(()), debug: Debug::default() })
     }
 
+    /// This witness's latest chosen value, which may be behind.
+    pub fn chosen(&self, machine: &[u8]) -> Value {
+        self.store().chosen(machine)
+    }
+
     fn store(&self) -> MutexGuard<'_, Store> {
         self.store.lock().unwrap()
     }
@@ -313,14 +319,20 @@ impl Node {
 
     /// The replies that arrived; a missing one may still have taken effect.
     fn broadcast(&self, line: &[u8]) -> Vec<Vec<u8>> {
+        let caller = Caller::path();
+        let one = |peer: &SocketAddrV4| {
+            let _caller = Caller::enter(&caller);
+            ask(*peer, line, ROUND).ok()
+        };
         thread::scope(|s| {
-            let asks: Vec<_> = self.peers.iter().map(|p| s.spawn(|| ask(*p, line, ROUND).ok())).collect();
+            let asks: Vec<_> = self.peers.iter().map(|p| s.spawn(move || one(p))).collect();
             asks.into_iter().filter_map(|a| a.join().unwrap()).collect()
         })
     }
 
     /// The newest value a majority has learned. A value chosen but not yet announced is not in it.
     pub fn read_latest(&self, machine: &[u8]) -> Option<Value> {
+        let _caller = Caller::enter("read_latest");
         let learned: Vec<Value> = self
             .broadcast(&[b"READ ", machine].concat())
             .iter()
@@ -337,6 +349,7 @@ impl Node {
     /// The latest value, linearizably: every value chosen before the call is this one or older. Phase 1 on
     /// the next instance finds a value chosen but announced to nobody, and phase 2 finishes it.
     pub fn read_linear(&self, machine: &[u8]) -> Option<Value> {
+        let _caller = Caller::enter("read_linear");
         let _one = self.proposing.lock().unwrap();
         let end = Instant::now() + DEADLINE;
         while Instant::now() < end {
@@ -355,16 +368,16 @@ impl Node {
     }
 
     /// Changes a machine: `change` gets the latest value and returns the wanted body, or why it is refused.
-    /// `same` says whether two bodies record one decision. Returns the version that holds the wanted body.
+    /// Returns the version that holds the wanted body.
     /// `fresh`: always choose a new instance, and never answer with the version of a value adopted in
     /// phase 1, which another request may already have been answered with (docs/SYNC_READINESS.md 7).
     pub fn propose(
         &self,
         machine: &[u8],
         mut change: impl FnMut(&Value) -> Result<Vec<u8>, String>,
-        same: impl Fn(&[u8], &[u8]) -> bool,
         fresh: bool,
     ) -> Result<u64, String> {
+        let _caller = Caller::enter("propose");
         let _one = self.proposing.lock().unwrap();
         let end = Instant::now() + DEADLINE;
         while Instant::now() < end {
@@ -373,7 +386,7 @@ impl Node {
                 continue;
             };
             let want = change(&base)?;
-            if !fresh && same(&want, &base.body) {
+            if !fresh && want == base.body {
                 return Ok(base.version);
             }
             let Some((ballot, accepted)) = self.phase1(machine, &base) else {
@@ -391,7 +404,7 @@ impl Node {
             } else {
                 self.announce(machine, &v);
             }
-            if same(&v.body, &want) && !(fresh && adopted) {
+            if v.body == want && !(fresh && adopted) {
                 return Ok(v.version);
             }
         }

@@ -1,8 +1,12 @@
 //! The Rust witness (`snc_rs_witness`): the C++ witness's protocol, state file and exit statuses.
 
+pub mod ha;
 pub mod net;
 pub mod paxos;
 pub mod serve;
+mod trace;
+
+use std::io::Write;
 
 /// One line of the witness text protocol: fields between ASCII whitespace, then possibly a body that is
 /// the rest of the line. Bodies are opaque bytes.
@@ -34,4 +38,9 @@ impl<'a> Line<'a> {
 fn random_u64() -> u64 {
     let r = crate::space::random_uuid().expect("/dev/urandom");
     u64::from_le_bytes(r[..8].try_into().unwrap())
+}
+
+/// One line to standard output. Unlike println!, a closed one is no reason to stop.
+pub fn say(line: std::fmt::Arguments) {
+    let _ = std::io::stdout().write_all(format!("{line}\n").as_bytes());
 }

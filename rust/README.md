@@ -79,10 +79,10 @@ requests, executes them, commits once, then answers each connection in request o
 messages, state file and exit statuses, so either binary can be any member of a group and can take over the other's
 state file. Built: ballots and acceptor state (`docs/PAXOS_BALLOTS.md`), first-start and peer-list refusals, the
 placement map, mint lease blocks and the authority's identity (`docs/AFR_LEASE_REUSE.md` 7.7), the `--debug 1` hooks
-those need. Not built, and refused by name: watched pairs (`--primary`, `--standby`, `--group` and their timing
-flags), TLS (`--tls-dir`), so it is loopback only. `SNC_TRACE` lines are not written. The C++ witness's limits stay: a
-state file restored from an older copy is unsafe and not detected (AFR-R-19), and a linear read costs a write round
-(AFR-R-31).
+those need, watched pairs with readiness, `SLOT` and promotion (`docs/SYNC_READINESS.md`, `docs/HEALTH_DECOUPLING.md`),
+and the `SNC_TRACE` lines. Not built, and refused by name: TLS (`--tls-dir`, `--cluster-name`), so it and the nodes it
+watches are loopback only. The C++ witness's limits stay: a state file restored from an older copy is unsafe and not
+detected (AFR-R-19), and a linear read costs a write round (AFR-R-31).
 
 Differences from the C++ witness, none in a message between correct processes:
 
@@ -92,6 +92,11 @@ Differences from the C++ witness, none in a message between correct processes:
 - A value learned from a `PREPARE` answered `NO behind` is saved; C++ keeps it in memory until its next save.
 - A `leases` body whose identity cannot be read is refused (`bad state`). C++ gives the authority a new identity then.
   Neither witness writes such a body.
+- A node of a pair is resolved at start, and one that cannot be is refused. C++ accepts a host name there and never
+  reaches it, for the reason above.
+- Promotion never goes past term 2^64 - 2, the bound decided for AFR-R-60; C++ does not have it yet.
+- A node's report without a readable term is no report. C++ reads it as term 0.
+- An `ha/N` body that cannot be read is refused (`bad state`), and a negative `--failover-ms` stops the start.
 - A state file that disappears between the start-up check and the read stops the start; C++ would run on empty state.
 
 Tests: `tests/witness.rs` (`SNC_CXX_WITNESS=.../snc_witness cargo test --release --test witness -- --ignored`) gives a
@@ -99,7 +104,8 @@ C++ and a Rust acceptor one random schedule with restarts and compares every rep
 Rust proposers among acceptors in the same random states and compares what they decide; and changes the placement
 through mixed groups while witnesses are killed and announcements lost, checking for one value per version and no
 stale read. For leases: the same answers from the same states, and in mixed groups under kills no lease granted twice
-and one identity. `tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the
+and one identity. For pairs: readiness and `SLOT` requests decided alike from the same random decisions, and the
+highest term. `tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the
 existing process tests; `.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7
 stop the witness at each step of a save.
 
