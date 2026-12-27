@@ -112,7 +112,7 @@ pub fn init(dir: &Path, leases: &Leases) -> Result<(), OpenError> {
 
 /// `init`; `allow_unchecked` as in `Config`.
 pub fn init_with(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<(), OpenError> {
-    fs::create_dir_all(dir)?;
+    wal::make_dirs(dir)?;
     let _lock = lock(dir)?;
     create(dir, leases, allow_unchecked).map(drop)
 }
@@ -269,7 +269,7 @@ impl Shard {
 
     /// A server's start: opens the space in `dir`, creating it first if there is none. Either way it takes one block.
     pub fn start(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
-        fs::create_dir_all(dir)?;
+        wal::make_dirs(dir)?;
         let lock = lock(dir)?;
         let block = match create(dir, leases, cfg.allow_unchecked) {
             Err(OpenError::AlreadyInitialized) => None,

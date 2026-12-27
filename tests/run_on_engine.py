@@ -3,11 +3,11 @@
 
 ENGINE is "cxx" (BUILD's own snc_server) or the path of snc_rs_server. The tests are not changed: they get a build
 directory whose snc_server is that binary and whose other programs are BUILD's. rust_tests.txt says what each test
-waits for on Rust; every test that names snc_server needs a row there.
+waits for on Rust; every test that names snc_server, or imports a module that does, needs a row there.
 
 Prints one line per row: pass, fail, "not yet: needs ...", or "starts no server". A row that should pass and does not
 is a failure. With --all the waiting rows run too: one that passes, or whose server refused for a capability the row
-does not name, is a failure, so the list cannot go stale.
+does not name, is a failure, so the list cannot go stale. A waiting row that met no refusal or timed out says so.
 
 Usage: run_on_engine.py BUILD ENGINE [--all] [TEST...]
 """
@@ -21,6 +21,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REFUSAL = re.compile(r"^snc_rs_server: .* is not built yet: needs (.*)$", re.M)
+TIMED_OUT = "\nrun_on_engine: timed out"
 TIMEOUT = {"cxx": 2400, "pass": 600, "waiting": 180}
 
 
@@ -32,8 +33,13 @@ def rows():
             assert state in ("pass", "starts no server") or state.startswith("needs "), line
             out.append((cmd.split(), state))
     listed = {cmd[0] for cmd, _ in out}
-    named = {f for f in os.listdir(HERE) if f.startswith("test_") and f.endswith(".py")
-             and "snc_server" in open(os.path.join(HERE, f)).read()}
+    lab = os.path.join(HERE, "..", "bench", "lab", "lab.py")
+    text = {os.path.basename(f)[:-3]: open(f).read() for f in [*glob.glob(os.path.join(HERE, "*.py")), lab]}
+    named = {m for m in text if "snc_server" in text[m]}
+    imports = {m: set(re.findall(r"^\s*(?:import|from) (\w+)", t, re.M)) for m, t in text.items()}
+    while more := {m for m in text.keys() - named if named & imports[m]}:
+        named |= more
+    named = {f"{m}.py" for m in named if m.startswith("test_")}
     assert listed == named, f"rust_tests.txt lacks {sorted(named - listed)}, has no use for {sorted(listed - named)}"
     return out
 
@@ -65,7 +71,7 @@ def run(cmd, build, timeout):
         return p.returncode == 0, out
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL)
-        return False, p.communicate()[0] + f"\ntimed out after {timeout} s"
+        return False, p.communicate()[0] + TIMED_OUT
     finally:
         try:
             os.killpg(p.pid, signal.SIGKILL)
@@ -84,6 +90,7 @@ def verdict(cmd, state, build, engine, run_all):
         ok, out = run(cmd, build_dir(work, build, engine, waiting), TIMEOUT["waiting" if waiting else "pass"])
         logs = [open(f, errors="replace").read() for f in glob.glob(f"{work}/stderr.*")]
         refused = {c for text in logs for c in REFUSAL.findall(text)}
+        started = len(logs)
     if not waiting:
         return ("pass" if ok else "fail"), out
     if ok:
@@ -91,7 +98,8 @@ def verdict(cmd, state, build, engine, run_all):
     unnamed = refused - set(state[len("needs "):].split(", "))
     if unnamed:
         return f"fail: the server also refused for {', '.join(sorted(unnamed))}, which its row does not name", out
-    return f"not yet: {state}", ""
+    met = "" if refused else f" ({'timed out' if TIMED_OUT in out else 'met no refusal'}, {started} servers started)"
+    return f"not yet: {state}{met}", ""
 
 
 def main():
