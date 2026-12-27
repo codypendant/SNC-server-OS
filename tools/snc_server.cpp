@@ -1210,6 +1210,14 @@ int main(int argc, char** argv) {
     return 8;
   }
 
+  // AFR-R-59 (docs/AFR_EMPTY_PRIMARY.md): the group has data, this directory has none.
+  const auto emptied = [](const HaRecord& rec) {
+    std::fprintf(stderr, "restart: the witnesses name this node primary at term %llu, but its data directory has no "
+                         "superblock (a lost or unmounted disk?); not starting. The standby may hold the only copy: do "
+                         "not clear or reseed it. See docs/REPLICATION.md, \"Emptied primary\"\n",
+                 (unsigned long long)rec.term);
+    return 12;
+  };
   // Rejoin: a node starting as primary first asks the other node. If that
   // one serves as primary of the same space, the witnesses promoted it
   // while this node was away: this node's data has fallen behind or
@@ -1262,6 +1270,7 @@ int main(int argc, char** argv) {
         learned = true;
         rec_term = rec->term;
         names_peer = rec->primary != rec->slot;
+        if (!names_peer && !own) return emptied(*rec);
         if (!names_peer && rec->term != own_term) {
           std::fprintf(stderr,
                        "rejoin: the witnesses name this node primary at term %llu, this directory is at term %llu: "
@@ -1357,9 +1366,9 @@ int main(int argc, char** argv) {
     // No directory yet: a new primary. One the start then finds was not
     // checked against its standby.
     if (!own) cfg.expect_fresh = true;
-    if (own) {
-      Uuid mine;
-      std::memcpy(mine.data(), own->space_uuid, 16);
+    if (own || cfg.init_uuid_from_map) {
+      Uuid mine{};
+      if (own) std::memcpy(mine.data(), own->space_uuid, 16);
       const std::string req = "SLOT " + hex_of(cfg.init_uuid_from_map ? cfg.init_uuid : mine) + " " +
                               admin_endpoint + (cfg.cluster.empty() ? "" : " " + std::to_string(cfg.group_id));
       std::string why;
@@ -1372,16 +1381,18 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "restart: %s; not starting\n", why.c_str());
         return 5;
       }
-      if (rec->uuid != "-" && (rec->primary != rec->slot || rec->term != own->term)) {
+      if (!own && rec->uuid != "-" && rec->primary == rec->slot) return emptied(*rec);
+      const u64 own_term = own ? own->term : 0;
+      if (rec->uuid != "-" && (rec->primary != rec->slot || rec->term != own_term)) {
         std::fprintf(stderr, "restart: the witnesses name %s primary at term %llu, this directory is at term %llu; "
                              "not starting (start it with --rejoin)\n",
                      rec->primary != rec->slot ? "the other node" : "this node", (unsigned long long)rec->term,
-                     (unsigned long long)own->term);
+                     (unsigned long long)own_term);
         return 6;
       }
       // An unlearned record (a fresh group) is NOT READY already: probe,
       // record nothing. No record names this node primary, so no override.
-      y1 = true;
+      y1 = own.has_value();
       if (rec->uuid == "-" && resume_term != ~0ull) {
         std::fprintf(stderr, "--resume-single-copy: the witnesses have no record naming this node primary; "
                              "refused\n");
