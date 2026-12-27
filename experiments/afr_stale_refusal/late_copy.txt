@@ -1,0 +1,39 @@
+# run 1
+== same: 1185 follow-ups; a read: 0; resend of seq 1: (9, False)
+   the copy of seq 1 arrives: 0
+   sent again as seq 2: (0, False)
+   deposits in the balance for ONE deposit: 2
+== standby: 1144 follow-ups; a read: 0; resend of seq 1: (9, False)
+   the copy of seq 1 arrives: 0
+   sent again as seq 2: (0, False)
+   deposits in the balance for ONE deposit: 2
+== order: 1174 follow-ups; a read: 0; resend of seq 1: (9, False)
+   sent again as seq 2: (0, False)
+   the copy of seq 1 arrives: 13
+   deposits in the balance for ONE deposit: 1
+# run 2
+== same: 1204 follow-ups; a read: 0; resend of seq 1: (9, False)
+   the copy of seq 1 arrives: 0
+   sent again as seq 2: (0, False)
+   deposits in the balance for ONE deposit: 2
+== standby: 1234 follow-ups; a read: 0; resend of seq 1: (9, False)
+   the copy of seq 1 arrives: 0
+   sent again as seq 2: (0, False)
+   deposits in the balance for ONE deposit: 2
+== order: 1174 follow-ups; a read: 0; resend of seq 1: (9, False)
+   sent again as seq 2: (0, False)
+   the copy of seq 1 arrives: 13
+   deposits in the balance for ONE deposit: 1
+# run 3
+== same: 1174 follow-ups; a read: 0; resend of seq 1: (9, False)
+   the copy of seq 1 arrives: 0
+   sent again as seq 2: (0, False)
+   deposits in the balance for ONE deposit: 2
+== standby: 1204 follow-ups; a read: 0; resend of seq 1: (9, False)
+   the copy of seq 1 arrives: 0
+   sent again as seq 2: (0, False)
+   deposits in the balance for ONE deposit: 2
+== order: 1204 follow-ups; a read: 0; resend of seq 1: (9, False)
+   sent again as seq 2: (0, False)
+   the copy of seq 1 arrives: 13
+   deposits in the balance for ONE deposit: 1
