@@ -58,8 +58,10 @@ def b1(extra=()):
         for x in pr.proxies:
             x.cut()
         assert pr.wait_promoted(th.FAILOVER_MS / 1000 + 10), "node 1 never promoted"
-        writes = [tc.Deposit(pr.cli[1], i) for i in ids]  # node 1 has them, and waits for a second copy
-        fc.wait(lambda: int(tc.shown(pr.adm[1])[2]) >= len(ids), "node 1 holds the deposits")
+        writes = []  # node 1 has them, and waits for a second copy
+        for i in ids:  # one at a time: a node admits 4 TLS handshakes at once from an address
+            writes.append(tc.Deposit(pr.cli[1], i))
+            fc.wait(lambda: int(tc.shown(pr.adm[1])[2]) >= len(writes), "node 1 holds the deposits")
         stale = refused = 0
         t_end = time.time() + READ_S
         while time.time() < t_end:

@@ -107,8 +107,6 @@ class Bench:
     """net_bench with a session through both nodes, deposits only."""
 
     def __init__(self, pr, seconds, threads=2, depth=64, objects=2000):
-        # The backlog scenarios run the client only until node 0 rejoins,
-        # so its catch-up (throttled) has a fixed backlog to work through.
         self.out = f"{pr.work}/bench.out"
         args = [f"{BUILD}/net_bench", "--port", str(pr.to0_cli), "--endpoint", f"127.0.0.1:{pr.to0_cli}",
                 "--endpoint", f"127.0.0.1:{pr.cli[1]}", "--session", "--threads", str(threads),
@@ -311,6 +309,15 @@ def s1_seed_start(pr):
     return res
 
 
+def logged(pr, records=600000):
+    """Node 0 has logged `records`: the disk readers run about 230,000 ahead of
+    the standby, so they are still at work when half of these are left."""
+    t_end = time.time() + 180
+    while sum(map(int, re.findall(r"\.wal_next_lsn=(\d+)", th.ask(pr.adm[0], "GAUGES", 2)[0] or ""))) < records:
+        assert time.time() < t_end, f"node 0 never logged {records} records: {open(pr.bench.out).read()[-400:]}"
+        time.sleep(0.1)
+
+
 def catching_up(pr, res, frac):
     """Waits until node 0, rejoined, has caught up `frac` of the backlog it
     started with (node 1's unacknowledged WAL), from WAL files."""
@@ -332,8 +339,8 @@ def catching_up(pr, res, frac):
 
 def s2_mid_catchup(pr):
     res = {}
-    b = Bench(pr, 9)
-    time.sleep(2)
+    b = Bench(pr, 240)
+    logged(pr)
     first_failover(pr, res, rejoin_delay=4.0)  # node 0 comes back empty: a backlog
     res["halfway"] = catching_up(pr, res, 0.5)
     assert res["halfway"], res
@@ -350,8 +357,8 @@ def s10_majority_loss(pr, n_killed=2):
     """n_killed witnesses lost: 2 (a majority: nothing can be chosen) or 1
     (a majority remains, so only NOT READY stops the promotion)."""
     res = {"witnesses_killed": n_killed}
-    b = Bench(pr, 9)
-    time.sleep(2)
+    b = Bench(pr, 240)
+    logged(pr)
     first_failover(pr, res, rejoin_delay=4.0)
     res["halfway"] = catching_up(pr, res, 0.2)
     assert res["halfway"], res
@@ -370,8 +377,8 @@ def s10_majority_loss(pr, n_killed=2):
 
 def s5_stale_synced(pr):
     res = {}
-    b = Bench(pr, 9)
-    time.sleep(2)
+    b = Bench(pr, 240)
+    logged(pr)
     first_failover(pr, res, rejoin_delay=4.0)
     res["halfway"] = catching_up(pr, res, 0.2)
     assert res["halfway"], res
