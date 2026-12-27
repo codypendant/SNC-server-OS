@@ -112,7 +112,9 @@ primary shard i                              standby shard i
   (below).
 - **Fencing by term.** Each superblock carries a term; promotion bumps it,
   the handshake carries it, and a standby refuses a primary of an older
-  term. An old primary that comes back therefore cannot get its writes
+  term. A standby takes on a newer primary's term, on disk, before it
+  answers (AFR-R-60, docs/AFR_STANDBY_TERM.md), so a failed node that
+  returns with plain `--standby` can be promoted again. An old primary that comes back therefore cannot get its writes
   acknowledged by any standby of the new primary. With sync replication
   and `replica_timeout_ms = 0` it then acknowledges no durable write at
   all; with a nonzero timeout and no witness it would degrade and carry on
@@ -407,6 +409,12 @@ ungated old primary serving while the new standby is promoted. So:
    failover between new-build nodes: bring the other directory back as
    its standby (`--rejoin`) and follow the witnesses' term and roles.
 
+**The standby-term fix (AFR-R-60)** changes neither the wire nor a file,
+so from a build that already speaks SNCREPL6 it needs no cutover. Upgrade
+the witnesses first, one at a time, then the nodes in either order. A node
+still on the old build that returns with plain `--standby` stays
+unpromotable until it is upgraded.
+
 ## Restart yield and promotion proof (AFR-R-56)
 
 A sync pair with witnesses no longer loses an acknowledged write when one
@@ -506,26 +514,31 @@ in sync: a step is finished only when `STATUS` says `achievable=ha`.
    directory and seed it as the standby). Otherwise, with the record still
    naming the primary at its directory's term, keep one copy:
    - keep the primary's: clearing the standby is the operator's decision
-     to discard its copy. Clear its directory and start it empty
-     (`--standby`, `--space-uuid`), remove `DIR/ha-hold`, start the
-     primary, then the standby seeds (`--seed-from` if it is refused).
-     After a shard-count change an empty standby is refused too and the
-     primary holds again, so there: stop the standby, remove
-     `DIR/ha-hold`, start the primary with `--resume-single-copy <term>`,
-     then clear the standby and start it with `--seed-from` (`t7d`);
+     to discard its copy, on independent evidence that the primary's copy
+     covers every acknowledged write on every shard. In this order: stop
+     the standby, remove `DIR/ha-hold`, start the primary with
+     `--resume-single-copy <term>` (the record's term) and wait until it
+     serves, then clear the standby and start it with `--seed-from`. Do not
+     start an empty standby first: after a shard-count change it is refused
+     and the primary holds again (`t7d`), and on a build without the
+     AFR-R-60 fix, above term 0, the pair says READY but the standby is
+     never promoted;
    - keep the standby's: step 4, if its conditions hold.
 
    Removing `ha-hold` without changing a copy only repeats the conflict
-   (`tests/test_restart_yield.py` y17). The keep-the-primary path is not
-   run here; Duet ran it 2 of 2 at #700 with every acknowledged write kept.
-   Which copy holds the acknowledged writes is the operator's judgement:
-   SNC only knows that they differ.
+   (`tests/test_restart_yield.py` y17). The keep-the-primary path was run
+   at term 1 (`experiments/afr_standby_term/hold.py`, 3 of 3 with and
+   without the fix): READY, then a failover to the seeded standby with
+   every balance right. Which copy holds the acknowledged writes is the
+   operator's judgement: SNC only knows that it could not match them.
 4. **Restore from the standby's copy** (standby ahead, nobody promoted:
    the standby was restarted and is unproven, or it was stopped; a
    degraded record is out of contract, below). FORCE does not help: it needs a record that already
    names the standby at its term + 1. Prerequisite, from step 0's linear
    read: it names the original primary at exactly the term of the
-   standby's directory, and it is not degraded. That is necessary, not
+   standby's directory, and it is not degraded. A standby takes on its
+   primary's term when the link forms, before it has caught up, so its
+   directory's term does not say how far its copy got. That is necessary, not
    sufficient: the record shows current state, not its history at that
    term, and a standby that restarted can have lost its newest flush while
    the record stayed READY. So the operator also needs independent

@@ -57,8 +57,9 @@ own thread:
 1. It is a sync primary that is neither degraded nor blocked
    (`repl_hold_` and not `repl_degraded_`).
 2. Its link to the standby is LIVE: past the handshake, in this process,
-   to the standby of this term. A standby of an older term refuses the
-   handshake; a newer one fences this primary.
+   to the standby of this term. A standby at an older term first makes
+   this term durable and only then answers (AFR-R-60); one at a newer
+   term refuses the handshake and fences this primary.
 3. The link is not catching up from WAL files (no disk reader), and the
    standby lacks nothing that memory still holds unsent.
 4. **The link's own acknowledged frontier** is at least the shard's
