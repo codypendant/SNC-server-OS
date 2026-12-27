@@ -92,9 +92,11 @@ sits on top and holds the order rules of `docs/AFR_REQUEST_ORDER_DESIGN.md`.
   67-68% with one request in flight, 78-91% with 32 or 128, and the same with 8. A lock also lets a descheduled shard
   stall its peer (INF, not measured).
 - **Tests:** `tests/ring.rs` (rules, drops, a 4-shard stress run whose sleeps have no timeout, and 60 random scripts run on
-  the C++ ring code too, `SNC_CXX_RING=build/ring_script`). `rust/loom` runs the same source under
-  [loom](https://github.com/tokio-rs/loom), which tries every interleaving and every stale read. It is a separate
-  package with its own lock file: a test tool, never shipped, removable with its CI job.
+  the C++ ring code too, `SNC_CXX_RING=build/ring_script`; the check before a sleep is rewritten there, not C++'s own).
+  `rust/loom` runs the same source under [loom](https://github.com/tokio-rs/loom), which tries every interleaving of
+  four small runs, stale reads included. Limits: loom does not explore load buffering, and the run with two senders stops
+  at three preemptions. It is a separate package with its own lock file: a test tool, never shipped, removable with its
+  CI job.
 
 ## Tests
 

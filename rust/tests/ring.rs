@@ -130,18 +130,28 @@ fn every_message_is_dropped_once() {
 
 #[test]
 fn a_panicking_handler_loses_only_its_message() {
-    let token = Arc::new(());
-    let mut p = mesh::<(u32, Arc<()>)>(2, 4, 0);
-    for i in 0..4 {
-        p[0].outbox.send(1, (i, token.clone())).unwrap();
+    for bad in 0..4 {
+        for goes_on in [true, false] {
+            let token = Arc::new(());
+            let mut p = mesh::<(u32, Arc<()>)>(2, 4, 2);
+            for i in 0..6 {
+                p[0].outbox.send(1, (i, token.clone())).unwrap();
+            }
+            p[0].outbox.flush(|_| ());
+            let inbox = &mut p[1].inbox;
+            let r =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| inbox.drain(32, |m| assert_ne!(m.0, bad))));
+            assert!(r.is_err());
+            if goes_on {
+                let mut rest = drained(&mut p[1], 32);
+                p[0].outbox.flush(|_| ());
+                rest.extend(drained(&mut p[1], 32));
+                assert_eq!(rest.iter().map(|m| m.0).collect::<Vec<_>>(), (bad + 1..6).collect::<Vec<_>>());
+            }
+            drop(p);
+            assert_eq!(Arc::strong_count(&token), 1);
+        }
     }
-    p[0].outbox.flush(|_| ());
-    let inbox = &mut p[1].inbox;
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| inbox.drain(32, |m| assert_ne!(m.0, 1))));
-    assert!(r.is_err());
-    assert_eq!(drained(&mut p[1], 32).iter().map(|m| m.0).collect::<Vec<_>>(), [2, 3]);
-    drop(p);
-    assert_eq!(Arc::strong_count(&token), 1);
 }
 
 #[test]

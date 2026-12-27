@@ -26,7 +26,7 @@ impl<T> Ring<T> {
 
 impl<T> Drop for Ring<T> {
     fn drop(&mut self) {
-        // Both sides are gone and stored their final index when they were dropped.
+        // Both sides are gone: the consumer stored its index after every drain, the producer when it was dropped.
         let mut head = self.head.0.load(Relaxed);
         while head != self.tail.0.load(Relaxed) {
             // SAFETY: slots in `head..tail` hold a value, and nothing else can reach them.
@@ -97,28 +97,32 @@ impl<T> Drop for Producer<T> {
 
 impl<T> Consumer<T> {
     pub fn is_empty(&self) -> bool {
-        self.ring.tail.0.load(Acquire) == self.head
+        self.ring.tail.0.load(Relaxed) == self.head
     }
 
     /// Hands over up to `max` of the values visible at the call. The producer gets their slots back at the end.
     pub fn drain(&mut self, max: usize, mut f: impl FnMut(T)) -> bool {
         let n = self.ring.tail.0.load(Acquire).wrapping_sub(self.head).min(max);
+        if n == 0 {
+            return false;
+        }
+        let read = GiveBack(self);
         for _ in 0..n {
             // SAFETY: the slot is below a tail the producer released, so it holds a value and is ours. `head` moves
             // past it before `f` can panic, so the value is read once.
-            let v = self.ring.slot(self.head).with_mut(|p| unsafe { (*p).assume_init_read() });
-            self.head = self.head.wrapping_add(1);
+            let v = read.0.ring.slot(read.0.head).with_mut(|p| unsafe { (*p).assume_init_read() });
+            read.0.head = read.0.head.wrapping_add(1);
             f(v);
         }
-        if n != 0 {
-            self.ring.head.0.store(self.head, Release);
-        }
-        n != 0
+        true
     }
 }
 
-impl<T> Drop for Consumer<T> {
+/// Gives the slots read back to the producer, also when a handler panics.
+struct GiveBack<'a, T>(&'a mut Consumer<T>);
+
+impl<T> Drop for GiveBack<'_, T> {
     fn drop(&mut self) {
-        self.ring.head.0.store(self.head, Release);
+        self.0.ring.head.0.store(self.0.head, Release);
     }
 }

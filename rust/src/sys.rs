@@ -1,5 +1,5 @@
 //! The Linux calls the superblock placement check needs and std does not offer: statfs (file
-//! system type), fallocate, and the FIEMAP ioctl. The crate's only system calls.
+//! system type), fallocate, and the FIEMAP ioctl. The crate's only direct system calls.
 #![allow(unsafe_code)]
 
 use std::ffi::CString;

@@ -2,7 +2,8 @@
 //! sleeping shard. Behaves as the C++ engine's rings (`src/native`) and request batches (`Shard::send_request`).
 //!
 //! A shard's loop turn: `Inbox::drain`, its own work, `Requests::end_turn`, `Outbox::flush`. It may sleep only when
-//! nothing was done, `flush` returned false, and `Inbox::going_to_sleep` returned true.
+//! nothing was done, `flush` returned false, and `Inbox::going_to_sleep` returned true. Refusals from `end_turn` count as
+//! something done: requests issued while answering them wait for the next `end_turn`.
 
 mod spsc;
 mod sync;
@@ -239,10 +240,11 @@ impl<R, M: From<R> + From<Vec<R>>> Requests<R, M> {
     /// Sends every waiting batch, then returns the batched requests the rings refused this turn. They did not run.
     #[must_use]
     pub fn end_turn(&mut self) -> Vec<R> {
-        for i in 0..self.open.len() {
-            self.send_batch(self.open[i]);
+        let mut open = std::mem::take(&mut self.open);
+        for dst in open.drain(..) {
+            self.send_batch(dst);
         }
-        self.open.clear();
+        self.open = open;
         std::mem::take(&mut self.refused)
     }
 
