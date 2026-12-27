@@ -21,9 +21,10 @@ cluster.
   replication is stream to stream: primary WAL stream *i* to standby shard
   *i*. A standby with a different shard count is out of scope. A
   change of the count starts a new history, so every standby must be
-  seeded after it; an unseeded one, cleared or not, is refused. While only
-  one node of a pair that changed its count runs a build with this check,
-  the link is refused too.
+  seeded after it; an unseeded one, cleared or not, is refused. This
+  needs a primary that changed its count under a build with this check
+  (#721). If an older build changed it, upgrade the primary, then clear
+  and seed every standby: an older primary still accepts an unseeded one.
 - **What travels is the WAL.** Records are full post-op object images
   (spec §12) with their LSNs, types and group flags, byte for byte as the
   primary wrote them. Nothing is re-executed on the standby, so it needs no
