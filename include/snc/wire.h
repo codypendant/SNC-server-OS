@@ -17,6 +17,7 @@ enum class Kind : u8 {
   TOPOLOGY = 4,  // returns a TopologyBody: slot map and shard count
   CLUSTER = 5,   // returns a ClusterBody (docs/CLUSTER.md); n_groups 0 when not clustered
   INDEX = 6,     // secondary-index lookup: op = index id, body IndexQueryBody + key; see below
+  OPEN = 7,      // opens a session on this shard; the result is its ObjectID (docs/RETRIES.md)
   RESP = 16,
 };
 
@@ -27,7 +28,7 @@ enum ReqFlags : u8 {
   kReqSequenced = 1u << 2,
 };
 struct SeqPrefix {
-  u64 client_id;
+  ObjectID session;
   u64 seq;
 };
 

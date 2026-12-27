@@ -536,7 +536,7 @@ struct Workload {
   void run() {
     net::ClusterClient cc;
     std::mt19937_64 rng(static_cast<u64>(::getpid()) * 1000003 + static_cast<u64>(clk::now().time_since_epoch().count()));
-    cc.enable_sessions(rng() | 1, 30000, 3000);
+    cc.enable_sessions(30000, 3000);
     const auto t0 = clk::now();
     while (!cc.connect("127.0.0.1", port)) {
       if (since(t0) > 10) {

@@ -13,8 +13,8 @@
 //                  [--objects N] [--seconds S] [--depth D] [--reads PCT]
 //                  [--route owner|any] [--misroute PCT] [--ids FILE]
 //
-// --endpoint H:P (repeatable) and --session ID: fail over to another node
-// and resend unanswered requests with per-shard sequences (docs/RETRIES.md).
+// --endpoint H:P (repeatable) and --session: fail over to another node and
+// resend unanswered requests in per-shard sessions (docs/RETRIES.md).
 // --request-timeout-ms MS (default 5000, 0 = off): with --session, fail over
 // when a node leaves a request unanswered that long (a hung primary).
 // --verify: after the run, read every account until two scans in a row show
@@ -125,7 +125,7 @@ struct Args {
   double drain_s = 10;   // --drain-s (with --rate)
   std::string ids_file;
   std::vector<std::pair<std::string, u16>> endpoints;
-  u64 session = 0;
+  bool session = false;
   int request_timeout_ms = 5000;
   bool verify = false;
   i64 start_balance = 1000;
@@ -835,7 +835,7 @@ Args parse(int argc, char** argv) {
       std::string v = val();
       auto c = v.rfind(':');
       a.endpoints.emplace_back(v.substr(0, c), static_cast<u16>(std::atoi(v.c_str() + c + 1)));
-    } else if (k == "--session") a.session = std::strtoull(val(), nullptr, 10);
+    } else if (k == "--session") a.session = true;
     else if (k == "--request-timeout-ms") a.request_timeout_ms = std::atoi(val());
     else if (k == "--verify") a.verify = true;
     else if (k == "--start-balance") a.start_balance = std::strtoll(val(), nullptr, 10);
@@ -940,7 +940,7 @@ int main(int argc, char** argv) {
       bool ok = t.client.connect(a.host, a.port);
       if (!ok) t.error = t.client.error();
       for (const auto& [h, p] : a.endpoints) t.client.add_endpoint(h, p);
-      if (a.session) t.client.enable_session(a.session + i, 30000, a.request_timeout_ms);
+      if (a.session) t.client.enable_session(30000, a.request_timeout_ms);
       if (ok) ok = load(t);
       if (!ok) failed = true;
       loaded.arrive_and_wait();

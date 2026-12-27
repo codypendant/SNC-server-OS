@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstdio>
+#include <ctime>
 #include <functional>
 #include <latch>
 #include <optional>
@@ -711,6 +712,14 @@ Engine::~Engine() {
   state_.reset();
 }
 
+namespace {
+u64 boot_s() {
+  timespec t{};
+  ::clock_gettime(CLOCK_BOOTTIME, &t);
+  return static_cast<u64>(t.tv_sec);
+}
+}  // namespace
+
 void Engine::start() {
   {
     std::unique_lock<std::mutex> lk(life_mu_);
@@ -732,6 +741,7 @@ void Engine::start() {
   // The starting thread owns the engine until RUNNING: its internal calls
   // (recovery's checkpoint, stats, release_emits) pass as nested.
   OwnerScope own(*this);
+  serving_since_s_ = boot_s();
   try {
     start_();
   } catch (...) {
@@ -1762,6 +1772,7 @@ double Engine::promote() {
   }
   // 3. Serve. Follow-ups wait until every shard is a primary (as after
   // recovery): one sent to a shard still a standby would run outside its log.
+  serving_since_s_ = boot_s();
   role_.store(Role::PRIMARY);  // under control_mu_: no checkpoint sees a mix
   run_on_all_([&](u16 s) {
     Shard* sh = current_shard();
@@ -1801,7 +1812,7 @@ CheckpointReport Engine::checkpoint() {
 
   // Expired client sessions go first (a standby gets the deletes from its
   // primary).
-  if (cfg_.session_ttl_s != 0 && !standby_()) {
+  if (cfg_.session_ttl_s != 0 && !standby_() && boot_s() >= serving_since_s_ + cfg_.session_ttl_s) {
     const u32 now_s = static_cast<u32>(::time(nullptr));
     run_on_all_([&](u16) { current_shard()->expire_sessions(now_s, cfg_.session_ttl_s); });
   }

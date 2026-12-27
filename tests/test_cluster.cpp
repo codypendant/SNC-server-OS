@@ -398,7 +398,7 @@ void check_routing(const std::string& dir, u16 port_base, u32 members = 1, u32 v
     ids.insert(ids.end(), v.begin(), v.end());
   }
   net::ClusterClient cc;
-  if (members > 1) cc.enable_sessions(0xC1u, 10000, 2000);
+  if (members > 1) cc.enable_sessions(10000, 2000);
   const std::vector<ClusterGroup> groups = cluster(port_base, members);
   CHECK(cc.connect("127.0.0.1", groups[via_group].members[0].client_port));
   CHECK_EQ(cc.group_count(), kNodes);

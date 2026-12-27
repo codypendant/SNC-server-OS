@@ -9,10 +9,12 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <latch>
 #include <cstring>
 #include <map>
 #include <string>
+#include <thread>
 
 #include "harness.h"
 #include "snc/net.h"
@@ -307,7 +309,7 @@ void run(const std::string& data_dir, u16 port) {
     // older server does with INDEX.
     {
       wire::ReqHeader q{};
-      q.kind = static_cast<wire::Kind>(7);
+      q.kind = static_cast<wire::Kind>(8);
       q.req_id = 230;
       c.send(0, q, {});
       q.kind = wire::Kind::EXEC;
@@ -320,8 +322,9 @@ void run(const std::string& data_dir, u16 port) {
       CHECK_EQ(got[231].h.status, u16(Status::OK));
     }
     // AFR-R-44: the sequenced flag with a prefix shorter than SeqPrefix, or
-    // with client_id 0, is refused rather than run unsequenced; a resend of
-    // a valid sequenced deposit is replayed, not applied twice.
+    // with a null session, is refused rather than run unsequenced; a resend
+    // of a valid sequenced deposit is replayed, not applied twice. AFR-R-06:
+    // a session not held here, or seq 0, is refused and runs nothing.
     {
       const ObjectID a = ids[11];
       const u16 sh = c.owner_of(a);
@@ -355,14 +358,31 @@ void run(const std::string& data_dir, u16 port) {
       struct {
         wire::SeqPrefix sp;
         AmountArgs d;
-      } dep{{0, 1}, {100, 1}};
+      } dep{{ObjectID{}, 1}, {100, 1}};
       send(243, kOpDeposit, &dep, sizeof(dep));
       send(244, kOpDeposit, &dep, sizeof(dep));
       got = collect(c, 5);
       for (u64 r = 240; r <= 244; ++r) CHECK_EQ(got[r].h.status, u16(Status::E_BAD_ARGS));
       CHECK_EQ(balance(), before);
 
-      dep.sp.client_id = 77;
+      wire::ReqHeader o{};
+      o.kind = wire::Kind::OPEN;
+      o.req_id = 250;
+      c.send(sh, o, {});
+      got = collect(c, 1);
+      CHECK_EQ(got[250].h.status, u16(Status::OK));
+      const ObjectID session = got[250].h.id;
+      CHECK(!session.is_null());
+      dep.sp.session = ObjectID{session.hi, session.lo + 1};
+      send(247, kOpDeposit, &dep, sizeof(dep));
+      dep.sp = {session, 0};
+      send(248, kOpDeposit, &dep, sizeof(dep));
+      got = collect(c, 2);
+      CHECK_EQ(got[247].h.status, u16(Status::E_SESSION_EXPIRED));
+      CHECK_EQ(got[248].h.status, u16(Status::E_BAD_ARGS));
+      CHECK_EQ(balance(), before);
+
+      dep.sp = {session, 1};
       send(245, kOpDeposit, &dep, sizeof(dep));
       CHECK_EQ(collect(c, 1)[245].h.status, u16(Status::OK));
       send(246, kOpDeposit, &dep, sizeof(dep));
@@ -460,17 +480,103 @@ void run(const std::string& data_dir, u16 port) {
   eng.stop();
 }
 
+// AFR-R-06 through net::Client: requests in a session that expired are each
+// answered E_SESSION_EXPIRED once (in doubt) and never resent; the next
+// request opens a new session and runs once.
+void run_session_expiry(const std::string& data_dir, u16 port) {
+  Engine::Config cfg;
+  cfg.lease_blocks = snc::test::lease_blocks;
+  cfg.lease_authority = snc::test::kLeaseAuthority;
+  cfg.runtime.n_shards = 1;
+  cfg.runtime.pin = false;
+  cfg.expected_objects = 1000;
+  cfg.mint_local = true;
+  cfg.data_dir = data_dir;
+  cfg.init = true;
+  cfg.session_ttl_s = 1;
+  net::NetServer::Config ncfg;
+  ncfg.base_port = port;
+  net::NetServer server(ncfg, 1);
+  cfg.app_poll = net::NetServer::poll_hook;
+  cfg.app_user = &server;
+  Engine eng(cfg);
+  eng.start();
+  {
+    net::Client c;
+    CHECK(c.connect("127.0.0.1", port));
+    c.enable_session(30000, 0);
+    CreateArgs a = account_args(1);
+    wire::ReqHeader q{};
+    q.kind = wire::Kind::CREATE;
+    q.op = kTypeId;
+    q.req_id = 1;
+    c.send(0, q, ByteView(&a, sizeof(a)));
+    auto g = collect(c, 1);
+    CHECK_EQ(g[1].h.status, u16(Status::OK));
+    const ObjectID acc = g[1].h.id;
+    const ObjectID first = c.session(0);
+    CHECK(!first.is_null());
+    auto deposit = [&](u64 req_id) {
+      wire::ReqHeader d{};
+      d.kind = wire::Kind::EXEC;
+      d.op = kOpDeposit;
+      d.req_id = req_id;
+      d.target = acc;
+      AmountArgs x{100, 7};
+      c.send(0, d, ByteView(&x, sizeof(x)));
+    };
+    deposit(2);
+    CHECK_EQ(collect(c, 1)[2].h.status, u16(Status::OK));
+    std::this_thread::sleep_for(std::chrono::milliseconds(2100));
+    eng.checkpoint();
+    CHECK_EQ(eng.stats(0).sessions_expired, 1u);
+    for (u64 r = 10; r < 13; ++r) deposit(r);
+    g = collect(c, 3);
+    for (u64 r = 10; r < 13; ++r) {
+      CHECK_EQ(g[r].h.status, u16(Status::E_SESSION_EXPIRED));
+      CHECK(!(g[r].h.flags & wire::kRespReplayed));
+    }
+    CHECK(c.session(0).is_null());
+    std::map<u64, Got> late;
+    for (int i = 0; i < 10; ++i) {
+      CHECK(c.poll([](void* p, const wire::RespHeader& h, ByteView) { (*static_cast<std::map<u64, Got>*>(p))[h.req_id] = Got{h, {}}; },
+                   &late, 10) >= 0);
+    }
+    CHECK(late.empty());
+    deposit(13);
+    g = collect(c, 1);
+    CHECK_EQ(g[13].h.status, u16(Status::OK));
+    CHECK(!(g[13].h.flags & wire::kRespReplayed));
+    CHECK(!c.session(0).is_null() && !(c.session(0) == first));
+    wire::ReqHeader b{};
+    b.kind = wire::Kind::EXEC;
+    b.op = kOpGetBalance;
+    b.req_id = 14;
+    b.target = acc;
+    c.send(0, b, {});
+    g = collect(c, 1);
+    BalanceResult bal{};
+    std::memcpy(&bal, g[14].body.data(), sizeof(bal));
+    CHECK_EQ(bal.balance_cents, 1000 + 200);
+  }
+  eng.stop();
+}
+
 }  // namespace
 
 int main() {
   register_type();
-  u16 port = test::free_ports(20000, 26000, 20);
+  u16 port = test::free_ports(20000, 26000, 21);
   run("", port);
   char tmpl[] = "/tmp/snc-test-net-XXXXXX";
   CHECK(mkdtemp(tmpl) != nullptr);
   run(tmpl, static_cast<u16>(port + 10));
   std::string cmd = std::string("rm -rf ") + tmpl;
   CHECK(std::system(cmd.c_str()) == 0);
+  char tmpl2[] = "/tmp/snc-test-net-XXXXXX";
+  CHECK(mkdtemp(tmpl2) != nullptr);
+  run_session_expiry(tmpl2, static_cast<u16>(port + 20));
+  CHECK(std::system((std::string("rm -rf ") + tmpl2).c_str()) == 0);
   std::puts("test_net: OK");
   return 0;
 }

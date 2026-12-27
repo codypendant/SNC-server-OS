@@ -273,7 +273,7 @@ void gate_replay(bool fence, bool near) {
     else dst = r.id;
   }
   ExecOptions seq;
-  seq.client_id = 0xc0de;
+  seq.session = open_session(eng, 0);
   seq.seq = 1;
   seq.durability = Durability::APPLIED;
   Engine::debug_hold_wal(0, true);

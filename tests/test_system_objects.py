@@ -3,7 +3,7 @@
 runtime's; no client request may delete them or find them by index.
 Real snc_server processes.
 
-  session  A sequenced deposit, then its Session object, found by its
+  session  A sequenced deposit, then its Session object, also found by its
            neighbouring ID (IDs are lease + sequence), is DELETEd: refused
            E_UNKNOWN_OP. A resend of the deposit is replayed, not applied
            again, before and after a SIGKILL and restart. INDEX on the
@@ -38,7 +38,7 @@ import witness_state  # noqa: E402
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 else "build"
 ONLY = sys.argv[2:]
-EXEC, DELETE, INDEX = 1, 3, 6
+EXEC, DELETE, INDEX, OPEN = 1, 3, 6, 7
 E_TYPE_MISMATCH, E_UNKNOWN_OP, E_BAD_ARGS, E_MIGRATING = 2, 3, 4, 18
 SESSION_INDEX, SLOT_INDEX = 0x80000001, 0x80000002
 REPLAYED = 4
@@ -66,13 +66,20 @@ def system_neighbours(port, oid, span=64):
     return [t for t in ids if req(port, EXEC, fc.OP_GET_BALANCE, t)[0] == E_TYPE_MISMATCH]
 
 
-def seq_create(port, cid):
-    """An account minted by the shard at port (a sequenced create runs where
-    it is sent), seq 1; its ID."""
-    args = struct.pack("<qQBB6s64s96s", 1000000, 1, 1, 1, b"", b"e", b"n")
-    st, _, oid = req(port, 2, fc.ACCOUNT, args=struct.pack("<QQ", cid, 1) + args, flags=4)
+def open_session(port):
+    st, _, sid = req(port, OPEN, 0)
     assert st == fc.OK, st
-    return oid
+    return sid
+
+
+def seq_create(port):
+    """An account minted by the shard at port (a sequenced create runs where
+    it is sent), seq 1 of a session opened there; its ID and the session."""
+    sid = open_session(port)
+    args = struct.pack("<qQBB6s64s96s", 1000000, 1, 1, 1, b"", b"e", b"n")
+    st, _, oid = req(port, 2, fc.ACCOUNT, args=struct.pack("<16sQ", sid, 1) + args, flags=4)
+    assert st == fc.OK, st
+    return oid, sid
 
 
 def until(f, timeout=30):
@@ -119,12 +126,12 @@ def scenario_session():
         fc.wait(lambda: fc.ask(admin, "PING", 1) is not None, "server up")
         acct = fc.create_here(port)
         oid = fc.oid_bytes(acct)
-        cid = 0x5eed
-        dep = struct.pack("<QQqQ", cid, 1, 100, 1)
+        sid = open_session(port)
+        dep = struct.pack("<16sQqQ", sid, 1, 100, 1)
         assert req(port, EXEC, fc.OP_DEPOSIT, oid, dep, flags=4)[0] == fc.OK
         sessions = system_neighbours(port, oid)
-        assert len(sessions) == 1, sessions
-        assert index(port, SESSION_INDEX, struct.pack("<Q", cid)) == E_BAD_ARGS
+        assert sessions == [sid], sessions
+        assert index(port, SESSION_INDEX, struct.pack("<Q", 0x5eed)) == E_BAD_ARGS
         refused(port, sessions)
         assert [req(port, 2, t)[0] for t in (1, 2)] == [E_UNKNOWN_OP] * 2  # client CREATE of a system type
         st, fl, _ = req(port, EXEC, fc.OP_DEPOSIT, oid, dep, flags=4)
@@ -162,7 +169,7 @@ def scenario_slot():
         # that shard's last: one per shard of B finds S's SlotState (and
         # the new Sessions; every system object found is tried).
         found = [t for shard in range(2)
-                 for t in system_neighbours(c.client[b], seq_create(c.client[b] + shard, 0x5107 + shard))]
+                 for t in system_neighbours(c.client[b], seq_create(c.client[b] + shard)[0])]
         assert len(found) == 3, found  # two new Sessions and S's SlotState
         assert index(c.client[b], SLOT_INDEX, struct.pack("<H", S)) == E_BAD_ARGS
         refused(c.client[b], found)
@@ -182,10 +189,9 @@ def scenario_failover():
     work = tempfile.mkdtemp(prefix="snc-sysobj-")
     c = fc.Cluster(work, groups=1, async_replica=False)
     try:
-        cid = 0x5e55
-        oid = seq_create(c.client[1], cid)
+        oid, sid = seq_create(c.client[1])
         acct = "%016x%016x" % struct.unpack("<QQ", oid)
-        dep = struct.pack("<QQqQ", cid, 2, 100, 1)
+        dep = struct.pack("<16sQqQ", sid, 2, 100, 1)
         assert req(c.client[1], EXEC, fc.OP_DEPOSIT, oid, dep, flags=4)[0] == fc.OK
         sessions = system_neighbours(c.client[1], oid)
         assert len(sessions) == 1, sessions
@@ -215,7 +221,7 @@ def scenario_sealed():
         # Minted after the seal on each of A's shards: S's SlotState and the
         # two new Sessions.
         found = [t for shard in range(2)
-                 for t in system_neighbours(c.client[a], seq_create(c.client[a] + shard, 0x5ea1 + shard))]
+                 for t in system_neighbours(c.client[a], seq_create(c.client[a] + shard)[0])]
         assert len(found) == 3, found
         refused(c.client[a], found)
         c.kill(a)

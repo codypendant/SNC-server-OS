@@ -27,10 +27,10 @@ struct ExecOptions {
   u64 expected_version = 0;  // 0 = unconditional
   Durability durability = Durability::DURABLE;
   bool allow_undurable = false;  // reads: do not wait for durability
-  // Safe retries (docs/RETRIES.md): a client's mutations and creates on one
-  // shard numbered 1, 2, 3...; one already applied is answered from the
-  // client's session instead of run again. 0 = unsequenced.
-  u64 client_id = 0;
+  // Safe retries (docs/RETRIES.md): mutations and creates in a session
+  // (Engine::open_session) numbered 1, 2, 3...; one already applied is
+  // answered from the session instead of run again. Null = unsequenced.
+  ObjectID session;
   u64 seq = 0;
 };
 
@@ -55,6 +55,8 @@ void create(u32 type_id, ByteView init_args, const ExecOptions& opts, Completion
 // (OpCtx::local) belong together. Mints about 4096 IDs per call to find one.
 void create_near(const ObjectID& near, u32 type_id, ByteView init_args, const ExecOptions& opts,
                  Completion done, void* ctx);
+// Opens a session on this shard (docs/RETRIES.md): done gets its ID once durable.
+void open_session(Completion done, void* ctx);
 // A system object (type_id < 256) is the runtime's: E_UNKNOWN_OP.
 void remove(ObjectID target, const ExecOptions& opts, Completion done, void* ctx);
 
@@ -442,8 +444,9 @@ class Engine {
     // replica_timeout_ms, which a lease can stretch.
     u32 standby_read_lease_ms = 0;
     // Client sessions (docs/RETRIES.md) untouched this long are deleted at
-    // the next checkpoint (0 = keep forever). A client returning later must
-    // use a new client_id.
+    // the next checkpoint once the engine has served this long since start
+    // or promotion (0 = keep forever). Requests in a deleted session are
+    // refused E_SESSION_EXPIRED.
     u32 session_ttl_s = 3600;
 
     // Cluster (docs/CLUSTER.md): every replication group of a cluster, in
@@ -988,6 +991,9 @@ class Engine {
   // superblock and the role, so they run one at a time and linearize.
   // Lock order: permit, then control_mu_, then seed_->mu, then sb_view_mu_.
   std::mutex control_mu_;
+  // Boot-clock seconds when this engine began serving (start, promotion):
+  // no session expires within one TTL of it, whatever the wall clock does.
+  u64 serving_since_s_ = 0;
   // The runtime role: from cfg_.standby at construction, changed only by
   // promote() under control_mu_. cfg_ is not changed after construction.
   enum class Role : u8 { PRIMARY, STANDBY };

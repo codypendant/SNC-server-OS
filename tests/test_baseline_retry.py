@@ -90,7 +90,6 @@ TTL_S = 3600
 # value for those paths, not the R11 contract: that is "every in-doubt resend
 # before session expiry", checked by net_bench --retry-claim-ttl-s (r11_guard).
 BOUND_MS = 35000
-SESSION = 1000
 
 
 class Bench:
@@ -100,7 +99,7 @@ class Bench:
         self.out = f"{pr.work}/bench.out"
         port = first_port or pr.to0_cli
         args = [f"{BUILD}/net_bench", "--port", str(port), "--endpoint", f"127.0.0.1:{pr.to0_cli}",
-                "--endpoint", f"127.0.0.1:{pr.cli[1]}", "--session", str(SESSION), "--threads", str(threads),
+                "--endpoint", f"127.0.0.1:{pr.cli[1]}", "--session", "--threads", str(threads),
                 "--depth", str(depth), "--objects", str(objects), "--reads", "0", "--seconds", str(seconds),
                 "--route", "owner", "--verify", "--retry-claim-ttl-s", str(claim_ttl_s)]
         self.f = open(self.out, "w")
