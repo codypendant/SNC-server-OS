@@ -420,58 +420,70 @@ def t7c_ckpt():
     t7c(ckpt=True)
 
 
-def t7d():
+def t7d(shards=4):
+    """The primary comes back alone with another shard count: only a standby seeded after that is a second copy."""
     pr = th.Pair()
     try:
-        pairs = [(Session(pr.cli[0]), fc.create_here(pr.cli[0])) for _ in range(16)]
+        # Accounts and sessions on both shards, so a lowered count drops a stream that holds some of them.
+        pairs = [(Session(pr.cli[0] + k % 2), fc.create_here(pr.cli[0] + k % 2), pr.cli[0] + k % 2) for k in range(16)]
         start = fc.balance(pr.cli[0], pairs[0][1])[1]
-        for s, oid in pairs:
-            assert s.deposit(pr.cli[0], oid, 1) == (fc.OK, False)
+        for s, oid, port in pairs:
+            assert s.deposit(port, oid, 1) == (fc.OK, False)
         kill(pr.nodes[1])
-        for s, oid in pairs:
-            assert s.deposit(pr.cli[0], oid, 2, 0.3) is None
+        for s, oid, port in pairs:
+            assert s.deposit(port, oid, 2, 0.3) is None
         recorded(pr)
-        kill(pr.nodes[0])
-        pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0] + ["--resume-single-copy", "0", "--shards", "4"])
-        assert th.wait_port(pr.cli[0], 30, pr.nodes[0]), pr.nodes[0].text()
+
+        def alone():
+            kill(pr.nodes[0])
+            pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0] +
+                                  ["--resume-single-copy", "0", "--shards", str(shards)])
+            assert pr.nodes[0].wait_for("snc_server shards=", 30), pr.nodes[0].text()
+
+        def resend(wait):
+            got = [s.deposit(pr.cli[0] + k, oid, 2, wait) for s, oid, _ in pairs for k in range(shards)]
+            assert not any(r and r[0] == fc.OK for r in got), got
+            return got
+
+        alone()
         recorded(pr)
-        early = [s.deposit(pr.cli[0] + k, oid, 2, 0.5) for s, oid in pairs for k in range(4)]
-        assert not any(r and r[0] == fc.OK for r in early), early
         # A session that moved with its account to a shard that has logged nothing: applied, answer not ready.
-        moved = [i for i, r in enumerate(early) if r == (E_OVERLOADED, True)]
-        assert moved, early
-        # A cleared standby that is not seeded never counts, also after the primary restarts at the new count.
-        for again, node, why in ((False, 0, "from before the shard count changed"), (True, 1, "another shard's record")):
+        moved = [i for i, r in enumerate(resend(0.5)) if r == (E_OVERLOADED, True)]
+        assert bool(moved) == (shards > 2), moved
+        # Neither a standby that stopped before the change nor a cleared one counts, also after one more restart.
+        for again, wipe in ((False, False), (True, False), (False, True)):
             if again:
-                kill(pr.nodes[0])
-                pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0] +
-                                      ["--resume-single-copy", "0", "--shards", "4"])
-                assert th.wait_port(pr.cli[0], 30, pr.nodes[0]), pr.nodes[0].text()
-            shutil.rmtree(f"{pr.work}/n1", ignore_errors=True)
-            standby(pr, "--shards", "4")
-            assert pr.nodes[node].wait_for(why, 20), pr.nodes[node].text()
+                alone()
+            if wipe:
+                shutil.rmtree(f"{pr.work}/n1")
+            since = len(pr.nodes[0].lines)
+            standby(pr, "--shards", str(shards))
+            assert pr.nodes[0].wait_for("standby refused shard .*reseed it", 20, since), pr.nodes[0].text()
             time.sleep(1.5)
-            unseeded = [s.deposit(pr.cli[0] + k, oid, 2, 0.1) for s, oid in pairs for k in range(4)]
-            assert not any(r and r[0] == fc.OK for r in unseeded), unseeded
+            resend(0.1)
             assert pr.state()[3], pr.state()
             kill(pr.nodes[1])
         shutil.rmtree(f"{pr.work}/n1")
-        standby(pr, "--shards", "4", "--seed-from", f"pair-0@127.0.0.1:{pr.b + 70}")
+        standby(pr, "--shards", str(shards), "--seed-from", f"pair-0@127.0.0.1:{pr.b + 70}")
         until(pr.adm[0], ("2", "ha", "0", "0"), "seeded standby")
         for i in moved:
-            s, oid = pairs[i // 4]
-            assert s.deposit(pr.cli[0] + i % 4, oid, 2) == (fc.OK, True)
-        for s, oid in pairs:
+            s, oid, _ = pairs[i // shards]
+            assert s.deposit(pr.cli[0] + i % shards, oid, 2) == (fc.OK, True)
+        for _, oid, _ in pairs:
             assert fc.balance(pr.cli[0], oid) == (fc.OK, start + 2)
         assert pr.wait_ready(20), pr.state()
         kill(pr.nodes[0])
         assert pr.wait_promoted(20), pr.nodes[1].text()
-        for s, oid in pairs:
+        for _, oid, _ in pairs:
             assert fc.balance(pr.cli[1], oid) == (fc.OK, start + 2)
-        print(f"t7d: restarted alone with more shards: no OK for a resend ({len(moved)} on new shards) until the seeded "
-              "standby is proven, an unseeded one refused; each applied once, and all there after a failover")
+        print(f"t7d: restarted alone with 2 -> {shards} shards: a lagging or cleared standby is refused and no resend gets "
+              f"OK ({len(moved)} on new shards) until one is seeded; each applied once, and all there after a failover")
     finally:
         pr.stop()
+
+
+def t7d_fewer():
+    t7d(1)
 
 
 def t7b():
@@ -693,7 +705,8 @@ def s7():
         pr.stop()
 
 
-TESTS = ("s1", "s2", "s5", "s6", "s7", "t1", "t2", "t3", "t4", "t5", "t6a", "t6b", "t7a", "t7b", "t7c", "t7c_ckpt", "t7d", "t8", "t9", "t10")
+TESTS = ("s1", "s2", "s5", "s6", "s7", "t1", "t2", "t3", "t4", "t5", "t6a", "t6b", "t7a", "t7b", "t7c", "t7c_ckpt", "t7d", "t7d_fewer",
+         "t8", "t9", "t10")
 
 if __name__ == "__main__":
     for name in sys.argv[2:] or TESTS:

@@ -19,12 +19,11 @@ cluster.
 - **Same shape.** The standby has the same shard count and slot map. Shard
   *i* on the standby owns the same slots as shard *i* on the primary, so
   replication is stream to stream: primary WAL stream *i* to standby shard
-  *i*. A standby with a different shard count is out of scope. After a
-  change of the count, seed the standby: records from before it are
-  refused, by the primary that changed the count and by the standby they
-  do not belong to. Not caught: a count that was *lowered*, and a primary
-  restarted once more before an unseeded standby came back. That standby
-  is taken as in sync without the dropped shards' older records.
+  *i*. A standby with a different shard count is out of scope. A
+  change of the count starts a new history, so every standby must be
+  seeded after it; an unseeded one, cleared or not, is refused. While only
+  one node of a pair that changed its count runs a build with this check,
+  the link is refused too.
 - **What travels is the WAL.** Records are full post-op object images
   (spec §12) with their LSNs, types and group flags, byte for byte as the
   primary wrote them. Nothing is re-executed on the standby, so it needs no
@@ -164,8 +163,9 @@ each decision (written and synced) before anyone acts on it:
   of them only once a standby holds its whole log. It does serve reads of
   them, so a read there may show a write never answered OK, and proves no
   second copy. When the standby is back in sync the primary says so
-  (`READY ... after=N`, naming the NOT READY its proof follows; [SYNC_READINESS.md](SYNC_READINESS.md) section 7);
-  older primaries' `SYNCED` is refused.
+  (`READY ... after=N`, naming the NOT READY its proof follows;
+  [SYNC_READINESS.md](SYNC_READINESS.md) section 7); older primaries'
+  `SYNCED` is refused.
 - **When to promote the standby.** It polls both nodes' admin ports
   (`snc_server --admin-port`) with `HEALTH`, which the node answers
   without waiting on its shard threads, so a long task on a shard does

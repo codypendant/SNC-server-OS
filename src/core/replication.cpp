@@ -75,7 +75,7 @@ void watch(int epfd, int fd) {
 }  // namespace
 
 u32 slot_map_crc(const SlotMap& m) {
-  return crc32c(m.owner.data(), m.owner.size() * sizeof(m.owner[0]), m.n_shards);
+  return crc32c(m.owner.data(), m.owner.size() * sizeof(m.owner[0]), m.n_shards + ((m.epoch - 1) << 16));
 }
 
 // ---- Sender -------------------------------------------------------------------
@@ -573,7 +573,7 @@ bool Sender::read_acks(u64 now_ns) {
                      : a.status == kRefusedHistory   ? "it holds another history than this primary: reseed it"
                      : a.status == kRefusedAuthority || (a.status == 0 && std::memcmp(a.magic, kMagic, 8) == 0)
                          ? "it names another lease authority than this primary"
-                         : "another space, shard count or slot map");
+                         : "another space or shard count, or a copy from before the count changed: reseed it");
         if (a.status == kRefusedTerm) fenced_ = true;
         close_link(now_ns);
         retry_at_ = now_ns + 10 * kRetryNs;
@@ -596,12 +596,6 @@ bool Sender::read_acks(u64 now_ns) {
                      "not ready until it catches up\n",
                      cfg_.shard, (unsigned long long)(a.next_lsn - 1), (unsigned long long)acked_);
         regressed_ = true;
-      }
-      if (a.next_lsn < cfg_.remap_lsn) {
-        std::fprintf(stderr, "snc: standby shard %u lacks records from before the shard count changed: reseed it\n",
-                     cfg_.shard);
-        close_link(now_ns);
-        return advanced;
       }
       position_at(a.next_lsn, a.last_crc, now_ns);
       if (lost_) return advanced;
