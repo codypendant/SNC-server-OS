@@ -1743,6 +1743,10 @@ void Shard::send_request(MsgKind kind, u16 dst, ObjectID target, u32 op_or_type,
 void Shard::flush_batches() {
   for (u16 dst : batch_dsts_) send_batch(dst);
   batch_dsts_.clear();
+  // Completions may issue requests, so none runs until every batch is out.
+  std::vector<u32> refused;
+  refused.swap(refused_);
+  for (u32 slot : refused) fail_pending(slot, pending_[slot].target, Status::E_OVERLOADED);
 }
 
 void Shard::send_batch(u16 dst) {
@@ -1755,7 +1759,7 @@ void Shard::send_batch(u16 dst) {
     for (u32 i = 0; i < n; ++i) {
       ++stats_.overloaded;
       ++stats_.refused_ring;
-      fail_pending(b.recs[i].slot, b.recs[i].target, Status::E_OVERLOADED);
+      refused_.push_back(b.recs[i].slot);
     }
     return;  // the buffer stays for the next batch
   }
