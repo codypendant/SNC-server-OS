@@ -35,6 +35,9 @@ struct Superblock {
   u64 lease_authority;
 };
 static_assert(sizeof(Superblock) == 88);
+// The highest valid term. "Term + 1" is computed from every term, so the
+// last value is never one (docs/AFR_STANDBY_TERM.md 6.1).
+inline constexpr u64 kMaxTerm = ~u64{0} - 1;
 // Lease blocks start here, above any lease a space's own counter reaches.
 inline constexpr u64 kFirstBlockLease = u64{1} << 32;
 // The data directory keeps DIR/role (docs/MIGRATION_FAIL_CLOSED.md 4.3):
