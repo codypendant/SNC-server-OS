@@ -278,12 +278,38 @@ int main() {
   CHECK(list_streams(g_dir).size() == 3);
 
   // D. Back to 4 shards.
+  u64 seq = 0;
   {
     Engine eng(config(4, false));
     eng.start();
     CHECK(eng.recovery().remapped);
     verify(eng);
+    seq = eng.checkpoint().seq;
     eng.stop();
+  }
+
+  // At the last slot map epoch the same count starts and another is refused.
+  {
+    const std::optional<Manifest> was = read_manifest(g_dir, seq);
+    CHECK(was.has_value());
+    Manifest last = *was;
+    last.slots.epoch = UINT32_MAX;
+    write_manifest(g_dir, last);
+    {
+      Engine eng(config(4, false));
+      eng.start();
+      CHECK(!eng.recovery().remapped);
+      eng.stop();
+    }
+    std::string why;
+    try {
+      Engine eng(config(3, false));
+      eng.start();
+    } catch (const std::runtime_error& e) {
+      why = e.what();
+    }
+    CHECK(why.find("changed too often") != std::string::npos);
+    write_manifest(g_dir, *was);
   }
 
   // E. A torn tail: garbage after the last record of the newest segment (a

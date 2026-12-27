@@ -87,11 +87,12 @@ bool open_now(int fd) {
 
 struct Rig {
   NodeAuthority authority;
+  NodeTerm term{1};
   Receiver rx;
   u64 now = 1'000'000;
   u64 durable = 0;
-  Rig() : rx(cfg(authority), [](void*, const u8*) { return true; }, nullptr) {}
-  static Receiver::Config cfg(NodeAuthority& a) {
+  Rig() : rx(cfg(authority, term), [](void*, const u8*) { return true; }, nullptr) {}
+  static Receiver::Config cfg(NodeAuthority& a, NodeTerm& t) {
     a.id = kAuthority;
     a.establish = [] {};
     Receiver::Config c;
@@ -99,11 +100,18 @@ struct Rig {
     c.uuid = kUuid;
     c.n_shards = 1;
     c.term = 1;
+    c.node_term = &t;
     c.authority = &a;
     return c;
   }
   void poll(int times = 3) {
-    for (int i = 0; i < times; ++i) rx.poll(1, durable, 0, now);
+    for (int i = 0; i < times; ++i) {
+      rx.poll(1, durable, 0, now);
+      if (term.wanted.load() > term.now.load()) {  // the engine's part
+        rx.adopt(term.wanted.load());
+        term.now = term.wanted.load();
+      }
+    }
   }
   // A primary that connects and is answered.
   int primary(u64 term = 1) {
