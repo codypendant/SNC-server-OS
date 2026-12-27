@@ -1,5 +1,5 @@
 use std::collections::{HashMap, VecDeque};
-use std::fs;
+use std::fs::{self, TryLockError};
 use std::io;
 use std::path::Path;
 use std::time::Duration;
@@ -120,18 +120,19 @@ pub fn init_with(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<(
 
 /// The new space holds the block returned. The caller holds the directory's lock.
 fn create(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<Block, OpenError> {
-    if fs::read_dir(dir)?.next().is_some() {
-        if !matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)? {
-            return Err(OpenError::AlreadyInitialized);
-        }
-        space::remove_files(dir);
-        let _ = fs::remove_dir(wal::stream_dir(dir));
-        let _ = fs::remove_dir(dir.join("wal"));
+    let leftover = fs::read_dir(dir)?.next().is_some();
+    if leftover && (!matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)?) {
+        return Err(OpenError::AlreadyInitialized);
     }
     let mut sb = Superblock::new(space::random_uuid()?);
     let block = leases.take(1, &sb)?;
     sb.hold(block);
-    node::fence_start(dir, Duration::ZERO)?;
+    if leftover {
+        space::remove_files(dir);
+        let _ = fs::remove_dir(wal::stream_dir(dir));
+        let _ = fs::remove_dir(dir.join("wal"));
+    }
+    node::write_fence(dir)?;
     node::write_primary(dir)?;
     fs::create_dir(dir.join("wal"))?;
     fs::create_dir(wal::stream_dir(dir))?;
@@ -159,8 +160,11 @@ fn create(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<Block, O
 /// One engine per data directory: the C++ engine locks the directory itself too, so they exclude each other.
 fn lock(dir: &Path) -> Result<fs::File, OpenError> {
     let d = fs::File::open(dir)?;
-    d.try_lock().map_err(|_| OpenError::InUse)?;
-    Ok(d)
+    match d.try_lock() {
+        Ok(()) => Ok(d),
+        Err(TryLockError::WouldBlock) => Err(OpenError::InUse),
+        Err(TryLockError::Error(e)) => Err(e.into()),
+    }
 }
 
 /// With no valid superblock copy: whether `dir` holds only what init makes before its first copy, so init
@@ -182,8 +186,16 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
         }
     }
     // Init makes wal/s000 before either superblock file, so a superblock file without it is not init's.
-    let made_by_init = wal::stream_dir(dir).is_dir()
-        || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
+    let real = |p: &Path| match wal::is_real_dir(p) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        r => r.map(Some),
+    };
+    let (wal, stream) = (real(&dir.join("wal"))?, real(&wal::stream_dir(dir))?);
+    if wal == Some(false) || stream == Some(false) {
+        return Ok(false);
+    }
+    let made_by_init =
+        stream.is_some() || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
     Ok(made_by_init
         && node::may_become_primary(dir)?
         && only(dir, &["wal", "superblock.a", "superblock.b", "io_fence", "io_fence.tmp", "role", "role.tmp"])?
@@ -280,6 +292,7 @@ impl Shard {
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
         }
+        let mut fenced = true;
         if let Some(sb) = space::read(dir).map_err(OpenError::Corrupt)? {
             if sb.lease_hi == 0 || sb.lease_authority == 0 {
                 return Err(OpenError::Lease(
@@ -291,13 +304,16 @@ impl Shard {
             if !node::is_primary(dir)? {
                 return Err(OpenError::Unsupported("role is not \"primary\": the records may be incomplete".into()));
             }
-            node::fence_start(dir, cfg.io_fence_wait)?;
+            fenced = node::fence_wait(dir, cfg.io_fence_wait)?;
         }
         let (objects, end, mut sb) = recover(dir)?;
         space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?;
         let block = block.map_or_else(|| leases.take(1, &sb), Ok)?;
         if end.max_lease >= block.lo {
             return Err(OpenError::Lease("an ID in this directory is in the fresh lease block".into()));
+        }
+        if !fenced {
+            node::write_fence(dir)?;
         }
         wal::sync_segments(dir);
         sb.hold(block);

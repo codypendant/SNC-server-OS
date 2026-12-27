@@ -28,14 +28,18 @@ placement check; the stop signals; epoll and CPU pinning), denied elsewhere. cod
 - **Recovered bytes are synced at open** before they count as acknowledged state: after a process crash they may sit
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
-- **Nothing on disk is skipped.** An unknown name in the WAL, a second stream, or a spare that took a header refuses
-  recovery. A directory with state this build does not honour (a checkpoint, a standby role, later superblock fields) is not
-  served and not written to.
+- **Nothing in the WAL is skipped.** An unknown name there, a link or anything else that is not a plain file or directory,
+  a second stream, a spare with any data in it, or a whole record of a type or with flags this build does not read
+  refuses recovery. An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does
+  not honour (a checkpoint, a standby role, an operator hold, later superblock fields) is not served and not written to.
+  Within a segment's header block only the 48-byte header is checked, as in C++.
 - **IDs come only from lease blocks** (`src/lease.rs`). Each open takes a block from the named authority, a C++
   `snc_witness`, and makes it durable before anything is served (C12). There is no local counter, and a directory that
   minted from one is refused, as in C++ (AD-1). C++ opens a Rust directory and goes on from the same authority.
 - `io_fence` and `role` are written and checked as in C++ (`src/node.rs`); only a primary's directory is served.
   `init` refuses a non-empty directory (C13).
+- **A refused start changes nothing.** The lease block is taken before the first write, a leftover of an interrupted
+  init included. (A missing directory is created, empty; init that finds the superblock placement bad undoes itself.)
 
 Prior art consulted (FACT = primary source read; INF = our inference):
 - FACT: RocksDB's WAL recovery modes ([wiki](https://github.com/facebook/rocksdb/wiki/WAL-Recovery-Modes)) choose

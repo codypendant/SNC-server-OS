@@ -1,11 +1,11 @@
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use snc_core::account::{self, OP_DEPOSIT, OP_GET_BALANCE, OP_WITHDRAW, TYPE_ID};
-use snc_core::testdir::{TestDir, lease_flags};
+use snc_core::testdir::{TestDir, free_ports, lease_flags};
 use snc_core::{ObjectId, Status, allowed_cpus};
 
 struct Server(Child, u16);
@@ -17,7 +17,7 @@ impl Server {
 
     /// `fds`: how many descriptors it may have open.
     fn start_with(dir: &TestDir, fds: &str, flags: &[&str]) -> Server {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = free_ports(1);
         let limit = if fds == "unlimited" { String::new() } else { format!("ulimit -n {fds}; ") };
         let child = Command::new("sh")
             .args(["-c", &format!("{limit}exec \"$0\" \"$@\""), env!("CARGO_BIN_EXE_snc_rs_server")])
