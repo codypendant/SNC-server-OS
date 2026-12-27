@@ -156,6 +156,8 @@ Differences from the C++ witness, none in a message between correct processes:
 - A node's report without a readable term is no report; C++ reads it as term 0. Nor does Rust learn a primary whose
   report has no `uuid`; C++ records one with an empty space. A field given twice counts as missing;
   C++ takes the last one.
+- A message about a system error adds its number, one about a failed save does not name the step, and one about a host
+  that cannot be used has other words. The exit statuses are the same.
 - An `ha/N` body that cannot be read is refused (`bad state`).
 - A state file that disappears between the start-up check and the read stops the start; C++ would run on empty state.
 
@@ -165,7 +167,7 @@ Rust proposers among acceptors in the same random states and compares what they 
 through mixed groups while witnesses are killed and announcements lost, checking for one value per version and no
 stale read. For leases: the same answers from the same states, and in mixed groups under kills no lease granted twice
 and one identity. For pairs: readiness and `SLOT` requests decided alike from the same random decisions, and the
-highest term. `tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the
+highest term. Command lines and state files refused with the same text and status, and the placement requests. `tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the
 existing process tests; `.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7
 stop the witness at each step of a save.
 
