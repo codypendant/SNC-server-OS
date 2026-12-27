@@ -1454,6 +1454,7 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
 
   for (u16 s = 0; s < slots_.n_shards; ++s) {
     if (s == id_) continue;
+    send_batch(s);
     Msg m;
     zero_header(m);
     m.kind = MsgKind::INDEX_QUERY;
@@ -1692,6 +1693,7 @@ void Shard::send_request(MsgKind kind, u16 dst, ObjectID target, u32 op_or_type,
       return;
     }
   }
+  send_batch(dst);  // keeps this caller's order (AFR-G-19)
 
   u8* ext = nullptr;
   if (args.len > kMsgInlineBytes) {
@@ -1742,6 +1744,7 @@ void Shard::flush_batches() {
 }
 
 void Shard::send_batch(u16 dst) {
+  if (dst >= out_batches_.size()) return;
   OutBatch& b = out_batches_[dst];
   if (b.n == 0) return;
   const u32 n = b.n;
