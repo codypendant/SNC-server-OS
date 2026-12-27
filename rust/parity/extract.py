@@ -36,6 +36,7 @@ INTERNAL = set("""
 
 LEX = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|(?<![0-9a-fA-F])\'(?:\\.|[^\'\\\n])+\'', re.S)
 STRING = re.compile(r'"((?:\\.|[^"\\\n])*)"')
+LIMIT = r"_(ms|us|ns|s|bytes|pct)_?$|backlog|limit|deadline|timeout|budget|chunk|window"  # names of numbers that bound something
 FORMAT = r"%[-0-9.#]*l*[a-z]"
 # Text no caller, operator or disk sees: traces, names for them, and digit alphabets.
 UNSEEN = re.compile(r'SNC_TRACE\(|static_assert\(|ha::Caller \w+\(|start_tag\.emplace\(|"0123456789\w*"|#include[^\n]*')
@@ -123,6 +124,12 @@ def extract():
             who = PROGRAMS.get(path, base)
             put(f"exit.{who}.{code.replace(' ', '')}.{slug(said)}", f"{who} exits {code} after: {said}", m.start())
 
+        for name, (pos, codes, times) in functions(text, path.endswith(".h")).items():
+            if codes:
+                put(f"status.{base}.{name}", f"{name} uses, in order: {' '.join(codes)}", pos)
+            if times:
+                put(f"time.{base}.{name}", f"{name} waits or counts, in order: {', '.join(times)}", pos)
+
         for m in re.finditer(r"enum (?:class )?(\w+)?(?: ?: [\w:]+)? \{", text):
             values = list(re.finditer(r"(?:^|,)\s*(\w+)\b(?:\s*=\s*([^,]+))?", text[m.end():end_of(text, m.end(), "}")]))
             name = m[1] or "codes"
@@ -177,10 +184,12 @@ def extract():
                     owner = {"snc": "Engine", "net": "NetServer"}.get(base, "Runtime")
                     key = f"config.{f[1]}" if owner == "Engine" else f"config.{owner}.{f[1]}"
                     put(key, f"{owner}::Config {' '.join(f[0].split()).rstrip(';')}", m.end() + f.start(1))
-        if path.endswith(".h"):
-            for m in re.finditer(r"^ +(?:u\d+|i\d+|int|unsigned|double) (?:[^;(){}]*, )?(\w+) = ((?![01][;,])\d[\d'a-z <]*)[;,]", text, re.M):
-                if not {f"config.{m[1]}", f"config.Runtime.{m[1]}", f"config.NetServer.{m[1]}"} & rows.keys():
-                    put(f"default.{base}.{m[1]}", f"{m[1]} starts as {' '.join(m[2].split())}", m.start(1))
+        declared = r"(?:\b(?:u\d+|i\d+|int|unsigned|double|size_t) |, )" if path.endswith(".h") else r"\b"
+        for m in re.finditer(declared + r"((?!k[A-Z])[a-z]\w*) = ((?![01][;,)])\d[\d'a-z <*]*)(?=[;,)])", text):
+            if len(m[1]) == 1 or f"default.{PROGRAMS.get(path)}.{m[1]}" in rows or path.endswith(".cpp") and not re.search(LIMIT, m[1]):
+                continue
+            if not {f"config.{m[1]}", f"config.Runtime.{m[1]}", f"config.NetServer.{m[1]}"} & rows.keys():
+                put(f"default.{base}.{m[1]}", f"{m[1]} = {' '.join(m[2].split())}", m.start(1))
     with open(os.path.join(ROOT, GUARANTEES)) as f:
         text = f.read()
     for m in re.finditer(r"^\| (AFR-G-\d+) \| (.+?) \| ", text, re.M):
@@ -190,6 +199,21 @@ def extract():
     for key, (said, cpp) in rows.items():
         many = places[key] > 1 and key.split(".")[0] in COUNTED
         out[key] = (" | ".join(said) + (f" ({places[key]} places)" if many else ""), cpp)
+    return out
+
+
+def functions(text, header):
+    """For each function, the status, refusal and application codes and the durations in it, in order."""
+    out, at = {}, ("declarations", 0)
+    head = r"^(?:  )?" if header else "^"
+    find = re.compile(head + r"(?![ #}]|using |return |static_assert)[^\n(;={]*?\b(\w+)\((?=[^;{]*\{)"
+                      r"|\bStatus::(\w+)|\b(k(?:Refused|App[A-Z])\w+)\b(?! =)|\b((?:hours|minutes|seconds|milliseconds|microseconds)\([\d']+\))", re.M)
+    for m in find.finditer(text):
+        if m[1]:
+            at = (m[1], m.start())
+        else:
+            _, codes, times = out.setdefault(at[0], (at[1], [], []))
+            (times if m[4] else codes).append(m[2] or m[3] or m[4])
     return out
 
 

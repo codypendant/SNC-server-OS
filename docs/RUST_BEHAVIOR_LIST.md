@@ -20,11 +20,12 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 
 Two kinds of row:
 
-- **Script rows** (2,227) come from the source: flags and what each program starts with, the engine's settings with their
-  defaults, each exit with its status and the text before it, wire and status values, limits, the fields of records and
-  messages, signals, environment variables, files, requests, refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
+- **Script rows** (2,334) come from the source: flags and what each program starts with, the engine's settings with their
+  defaults, each exit with its status and the text before it, the status codes and the waits in each function in order,
+  wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
+  refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
   every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
-- **Hand rows** (335, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (337, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
@@ -34,20 +35,21 @@ A row is not a unit of work. Many are one text or one default, and one rule can 
 CI runs `python3 rust/parity/extract.py`. **For now it only reports**: the job prints the rows that need work and
 passes, so that the C++ PRs already in review keep their approvals. It becomes blocking once those are merged and
 listed. The script itself exits 1 when the C++ gains or loses a behavior, when a value or a text
-changes, when the code behind a hand row changes, or when a row has empty columns. After a C++ change:
+changes, when the anchor line of a hand row changes, or when a row has empty columns. After a C++ change:
 
 1. Run `rust/parity/extract.py --update`. It refreshes text and line numbers and adds new rows.
 2. Fill the empty columns of the new rows, and remove rows whose behavior is gone.
 3. If the change adds a rule that has no text of its own, add a `contract.*` row with an anchor.
 
-The check compares texts, values and names. It does **not** see:
+The check only compares texts, values and names in the source. It does not follow logic, so a C++ change that passes
+it can still change behavior. The main things it does **not** see:
 
-- a changed condition behind an unchanged text, such as a flag that accepts a larger number, or a refusal that is never
-  reached any more;
-- a number written inside a call, a comparison or an expression, and a yes/no, 0 or 1 that a variable outside the
-  settings starts with;
+- a changed condition behind an unchanged text or status, such as a flag that accepts a larger number, or a refusal
+  that is never reached any more;
+- a number inside a call, a comparison or an expression, unless it is a wait such as `seconds(5)`, and a yes/no, 0 or 1
+  that a variable outside the settings starts with;
 - bytes that code writes one by one instead of copying a struct, such as the manifest and the checkpoint parts;
-- a new rule that has no text, value or anchor;
+- a new rule that has no text, value or anchor, and the code around an anchor line;
 - wording that only goes to the log, the trace or a `debug:` line, texts with fewer than three letters or digits (so
   also the separators in the placement map and in replies), and the names in `INTERNAL` in the script, which never
   leave the process. These are left out on purpose.
@@ -59,14 +61,14 @@ For all of these the list depends on step 3, the author and the reviewer.
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
 | 0 | 138 | 41 | 60 | 37 |
-| 1 | 264 | 66 | 32 | 166 |
-| 2 | 134 | 0 | 6 | 128 |
-| 3 | 419 | 0 | 2 | 417 |
-| 4 | 749 | 0 | 2 | 747 |
-| 5 | 418 | 0 | 1 | 417 |
-| No slice in the plan | 427 | 0 | 0 | 427 |
+| 1 | 300 | 70 | 41 | 189 |
+| 2 | 136 | 0 | 6 | 130 |
+| 3 | 437 | 0 | 2 | 435 |
+| 4 | 767 | 0 | 1 | 766 |
+| 5 | 441 | 0 | 1 | 440 |
+| No slice in the plan | 439 | 0 | 0 | 439 |
 | Exempt | 13 | 0 | 0 | 13 |
-| **Total** | **2,562** | **107** | **103** | **2,352** |
+| **Total** | **2,671** | **111** | **111** | **2,449** |
 
 The stage of each row was assigned by rule and by eye.
 
@@ -77,11 +79,11 @@ file named `lock` in it, so neither engine keeps the other out of the same direc
 
 | Area | Rows |
 |---|---|
-| The slot-move driver in `tools/migrate.h`, which only `snc_ctl` runs | 112 |
+| The slot-move driver in `tools/migrate.h`, which only `snc_ctl` runs | 114 |
 | Server and witness: test and debug hooks (the C++ process tests need them), prints, reports and small options | 95 |
-| In-process use: `Engine`, type registration, page and runtime options | 78 |
-| `snc_ctl`: its commands, output and exit statuses. The plan names only "`snc_ctl` support" | 100 |
-| The C++ client libraries | 42 |
+| In-process use: `Engine`, type registration, page and runtime options | 82 |
+| `snc_ctl`: its commands, output and exit statuses. The plan names only "`snc_ctl` support" | 101 |
+| The C++ client libraries | 47 |
 
 The exempt rows are the `legacy` switches of RB-4: `--admission`, `--ckpt-io` and `SNC_CKPT_IO`, with their
 settings, value texts and refusals. Seastar has no rows.

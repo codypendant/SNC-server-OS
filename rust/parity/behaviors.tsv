@@ -348,7 +348,7 @@ contract.paxos.adopt-accepted	A proposer takes over the highest value already ac
 contract.paxos.commit-monotonic	COMMIT only moves the decided version forward	tools/paxos.h:154	PAXOS_BALLOTS	test_paxos_ballots.py	no	4		if (s.version > a.chosen.version) { learn(a, s);
 contract.paxos.fresh-version	A NOT READY never answers with a version another request may have been given	tools/paxos.h:422	SYNC_READINESS	test_ready_order.py	no	4		if (same(value.body, want.body) && !(fresh && adopted)) {
 contract.paxos.new-state-never-replaces	Creating a state file never replaces one that exists	tools/paxos.h:94	CONTROL_PLANE	test_witness_state.py	no	4		void create() {
-contract.paxos.no-quorum	Without a majority a request answers no quorum within its deadline and changes nothing it can report	tools/paxos.h:428	CONTROL_PLANE	test_witness.py	no	4		return "NO no quorum";
+contract.paxos.no-quorum	Without a majority a request answers NO no quorum within its deadline. Some members may already have accepted the value, so it can still be decided later	tools/paxos.h:428	CONTROL_PLANE	test_witness.py	no	4		return "NO no quorum";
 contract.paxos.prepare.base-required	A PREPARE must build on the version just before it	tools/paxos.h:165	PAXOS_BALLOTS	test_paxos_ballots.py	no	4		if (!base.parse(in) || base.version + 1 != v) {
 contract.paxos.prepare.late	A request for a decided version is told the decision	tools/paxos.h:175	PAXOS_BALLOTS	test_paxos_ballots.py	no	4		reply = "LATE " + a.chosen.str(); } else if (v < a.open_v) { reply = "NO behind"; } else { open_instance(a, v); if (ballot <= a.promised) {
 contract.paxos.promise-durable	A witness promises and accepts only after its state file is durable	tools/paxos.h:184	PAXOS_BALLOTS	test_paxos_ballots.py	no	4		a.promised = ballot; save();
@@ -448,6 +448,7 @@ contract.shard.links.blocked-primary-leaves	A primary whose standby stops acknow
 contract.shard.links.pause-reads	Reading from other nodes pauses while the held follow-ups are at the limit and resumes at half	src/core/shard.cpp:2294	FOLLOWUP_INTAKE_DESIGN	test_xnode.cpp	no	5		if (!links_paused_ && link_held_ >= lmax) {
 contract.shard.links.resume-on-connect	When a node link comes up, every unsettled follow-up is sent again	src/core/shard.cpp:2305	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		if (links_->take_connected()) {
 contract.shard.moved-result	E_MOVED and E_MIGRATING carry the placement epoch and the group to ask; a sealed slot names its destination	src/core/shard.cpp:164	CLUSTER	test_migrate.cpp	no	5		moved_buf_ = MovedResult{cluster_->epoch, group, {}};
+contract.shard.no-memory	Without memory for it, a create, a session open, a request or answer to another shard, an index query, a growing operation or a slot stage is refused with E_NO_MEMORY and changes nothing	src/core/shard.cpp:3096	ROUTING	none	no	1	AFR-R-25	if (!tl_shard->alloc().can_reserve(extra)) return Status::E_NO_MEMORY;
 contract.shard.non-followup-from-peer	A follow-up frame that names an ordinary operation is dropped with one log line; the node keeps running	src/core/shard.cpp:630	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	5		if (!client && !op->followup) {
 contract.shard.not-found-waits-for-delete	E_NOT_FOUND for an object whose delete is not yet durable waits for that delete	src/core/shard.cpp:610	U7_REFUSAL_DURABILITY	test_u7.cpp	partial	1		if (obj) seen(obj->last_lsn); return; } if (op == nullptr
 contract.shard.op.reserve-too-large	An operation that would grow its object past the type's maximum is refused before it changes anything	src/core/shard.cpp:3093	CORE_CONTRACTS	test_execute.cpp	no	3		if (new_len > type_->max_size) return Status::E_TOO_LARGE;
@@ -459,6 +460,7 @@ contract.shard.read-waits	A read waits until the state it returns is durable, un
 contract.shard.replay-before-refusal	A resend of a change already applied gets its first answer before any check that could refuse it; reads are never deduplicated	src/core/shard.cpp:576	RETRIES	test_resend_refusals.cpp	no	3		if (op != nullptr && op->kind == OpKind::MUTATE && replay_if_seen(opts, out)) return;
 contract.shard.session-in-group	The session's sequence record is in the same atomic group as the change it stands for	src/core/shard.cpp:719	RETRIES	test_crash.cpp	no	3		? record_session(opts, o->id, o->version)
 contract.shard.session.expiry	A session unused for the time to live is deleted at a checkpoint; its next request answers E_SESSION_EXPIRED	src/core/shard.cpp:1333	AFR_SESSION_EXPIRY	test_net.cpp	no	3		if (v.touched_s + static_cast<u64>(ttl_s) < now_s) old.push_back(o->id);
+contract.shard.session.replayed-old	A sequenced request older than the last one its session recorded answers E_REPLAYED_OLD, marked as a replay, and is not run	src/core/shard.cpp:1258	RETRIES	none	no	3		out.r.status = Status::E_REPLAYED_OLD;
 contract.shard.slot.exact-activation	Staged objects start serving only when the map names the very move that staged them	src/core/shard.cpp:4062	MIGRATION_FAIL_CLOSED	test_proof.cpp	no	5		cluster_->epoch >= st.epoch && (a.move == 0 || a.move == st.move_id)) {
 contract.shard.slot.export-durable-only	A copy taken before the seal holds only durable object versions	src/core/shard.cpp:4305	MIGRATION	test_migrate.cpp	no	5		if (!final && !durable(x->last_lsn)) return;
 contract.shard.slot.export-final-needs-durable-seal	The final copy is given only once the seal is durable	src/core/shard.cpp:4290	MIGRATION	test_migrate.cpp	no	5		if (!sealed_here || !durable(o->last_lsn)) return Status::E_MIGRATING;
@@ -545,19 +547,26 @@ contract.tls.one-address-per-name	One member name may not be configured at two a
 contract.tls.role.per-port	Each port accepts only the roles it is for	src/net/tls.cpp:165	PORT_AUTHENTICATION_DESIGN	test_port_auth.py	no	4		if (c->server && !(role & c->roles)) {
 contract.tls.server.name-checked	A dialer that expects a named member refuses any other	src/net/tls.cpp:169	PORT_AUTHENTICATION_DESIGN	test_port_auth.py	no	4		} else if (!c->server && !c->name.empty() && name != c->name) {
 contract.tls.tls13-only	Only TLS 1.3, without tickets, resumption or early data	src/net/tls.cpp:491	PORT_AUTHENTICATION_DESIGN	test_tls.cpp	no	4		SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
-default.admin_loop.timeout	timeout starts as 100	tools/admin_loop.h:521	HEALTH_DECOUPLING	none	no	3		
+default.admin_loop.timeout	timeout = 100	tools/admin_loop.h:521	HEALTH_DECOUPLING	none	no	3		
+default.control.wait_ms	wait_ms = 5000	tools/control.h:152	AFR_LEASE_BLOCKS_FIRST_START	none	no	1		
 default.ctl.v2	snc_ctl starts with v2 = false	tools/snc_ctl.cpp:314	none	none	no	none		
-default.migrate.chunk	chunk starts as 8	tools/migrate.h:486	MIGRATION_FAIL_CLOSED	none	no	none		
-default.migrate.deadline_ms	deadline_ms starts as 30000	tools/migrate.h:485	MIGRATION_FAIL_CLOSED	none	no	none		
-default.migrate.gate_serving_limit	gate_serving_limit starts as 3	tools/migrate.h:494	MIGRATION_FAIL_CLOSED	none	no	none		
-default.migrate.stage_resends	stage_resends starts as 6	tools/migrate.h:498	MIGRATION_FAIL_CLOSED	none	no	none		
-default.migrate.version_conflict_limit	version_conflict_limit starts as 3	tools/migrate.h:496	MIGRATION_FAIL_CLOSED	none	no	none		
-default.net.failover_ms_	failover_ms_ starts as 30000	include/snc/net.h:248	RETRIES	none	no	none		
-default.net.request_timeout_ms_	request_timeout_ms_ starts as 5000	include/snc/net.h:314	RETRIES	none	no	none		
-default.node_link.dead_ns	dead_ns starts as 1'000'000'000	src/core/node_link.h:86	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
-default.node_link.hb_ns	hb_ns starts as 100'000'000	src/core/node_link.h:85	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
-default.node_link.release_ns	release_ns starts as 3'000'000'000	src/core/node_link.h:87	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
-default.replication.retain_bytes	retain_bytes starts as 1ull << 30	src/core/replication.h:130	REPLICATION	none	no	4		
+default.ha.backlog	backlog = 16	tools/ha.h:183	none	none	no	4		
+default.local_map.cap	cap = 16	include/snc/local_map.h:117	none	none	no	none		
+default.local_map.expected	expected = 1024	include/snc/local_map.h:24	none	none	no	none		
+default.migrate.chunk	chunk = 8	tools/migrate.h:486	MIGRATION_FAIL_CLOSED	none	no	none		
+default.migrate.deadline_ms	deadline_ms = 30000	tools/migrate.h:485	MIGRATION_FAIL_CLOSED	none	no	none		
+default.migrate.gate_serving_limit	gate_serving_limit = 3	tools/migrate.h:494	MIGRATION_FAIL_CLOSED	none	no	none		
+default.migrate.stage_resends	stage_resends = 6	tools/migrate.h:498	MIGRATION_FAIL_CLOSED	none	no	none		
+default.migrate.version_conflict_limit	version_conflict_limit = 3	tools/migrate.h:496	MIGRATION_FAIL_CLOSED	none	no	none		
+default.net.failover_ms	failover_ms = 30000	include/snc/net.h:162	RETRIES	none	no	none		
+default.net.failover_ms_	failover_ms_ = 30000	include/snc/net.h:248	RETRIES	none	no	none		
+default.net.request_timeout_ms	request_timeout_ms = 5000	include/snc/net.h:162	RETRIES	none	no	none		
+default.net.request_timeout_ms_	request_timeout_ms_ = 5000	include/snc/net.h:314	RETRIES	none	no	none		
+default.node_link.dead_ns	dead_ns = 1'000'000'000	src/core/node_link.h:86	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
+default.node_link.hb_ns	hb_ns = 100'000'000	src/core/node_link.h:85	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
+default.node_link.release_ns	release_ns = 3'000'000'000	src/core/node_link.h:87	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
+default.paxos.deadline_ms	deadline_ms = 3000 | deadline_ms = 1000	tools/paxos.h:256	PAXOS_BALLOTS	none	no	4		
+default.replication.retain_bytes	retain_bytes = 1ull << 30	src/core/replication.h:130	REPLICATION	none	no	4		
 default.server.accept_loss	snc_server starts with accept_loss = false	tools/snc_server.cpp:483	none	none	no	4		
 default.server.admin_keep	snc_server starts with admin_keep = true	tools/snc_server.cpp:498	none	none	no	3		
 default.server.admin_port	snc_server starts with admin_port = 0	tools/snc_server.cpp:481	none	none	no	3		
@@ -576,13 +585,19 @@ default.server.rejoin_port	snc_server starts with rejoin_port = 0	tools/snc_serv
 default.server.report_ms	snc_server starts with report_ms = 0	tools/snc_server.cpp:480	none	none	no	none		
 default.server.resume_term	snc_server starts with resume_term = ~0ull	tools/snc_server.cpp:487	none	none	no	4		
 default.server.standby_host_given	snc_server starts with standby_host_given = false	tools/snc_server.cpp:482	none	none	no	4		
-default.shard.batch	batch starts as 16	src/core/shard.h:187	none	none	no	none		
-default.shard.block_ns	block_ns starts as 2'000'000'000	src/core/shard.h:221	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
-default.shard.window	window starts as 4 | window starts as 64	src/core/shard.h:195	CORE_CONTRACTS 13A	none	no	2		
-default.snc.ckpt_backlog_low_pct	ckpt_backlog_low_pct starts as 25	include/snc/snc.h:591	CORE_CONTRACTS 13A	none	no	2		
-default.snc.ckpt_wal_low_pct	ckpt_wal_low_pct starts as 125	include/snc/snc.h:590	CORE_CONTRACTS 13A	none	no	2		
-default.storage.flush_bytes	flush_bytes starts as 64u << 10	include/snc/storage.h:242	WAL_FORMAT_V1	none	no	0		
-default.storage.segment_bytes	segment_bytes starts as 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	none	yes	0		
+default.shard.batch	batch = 16	src/core/shard.h:187	none	none	no	none		
+default.shard.block_ns	block_ns = 2'000'000'000	src/core/shard.h:221	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
+default.shard.dead_ns	dead_ns = 1'000'000'000	src/core/shard.h:221	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
+default.shard.hb_ns	hb_ns = 100'000'000	src/core/shard.h:221	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
+default.shard.release_ns	release_ns = 3'000'000'000	src/core/shard.h:221	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
+default.shard.window	window = 4 | window = 64	src/core/shard.h:195	CORE_CONTRACTS 13A	none	no	2		
+default.snc.ckpt_backlog_low_pct	ckpt_backlog_low_pct = 25	include/snc/snc.h:591	CORE_CONTRACTS 13A	none	no	2		
+default.snc.ckpt_wal_low_pct	ckpt_wal_low_pct = 125	include/snc/snc.h:590	CORE_CONTRACTS 13A	none	no	2		
+default.snc.timeout_s	timeout_s = 30 | timeout_s = 10	include/snc/snc.h:696	MIGRATION_FAIL_CLOSED	none	no	5		
+default.snc_ctl.deadline_ms	deadline_ms = 60000	tools/snc_ctl.cpp:389	MIGRATION_FAIL_CLOSED	none	no	none		
+default.storage.flush_bytes	flush_bytes = 64u << 10	include/snc/storage.h:242	WAL_FORMAT_V1	none	no	0		
+default.storage.segment_bytes	segment_bytes = 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	none	yes	0		
+default.tls.timeout	timeout = 1000	src/net/tls.cpp:417	PORT_AUTHENTICATION_DESIGN	none	no	4		
 default.witness.failover_ms	snc_witness starts with failover_ms = 1000	tools/snc_witness.cpp:705	CONTROL_PLANE	none	no	4		
 default.witness.listen_host	snc_witness starts with listen_host = ha::kDefaultListenHost	tools/snc_witness.cpp:702	CONTROL_PLANE	none	no	4		
 default.witness.new_state	snc_witness starts with new_state = false	tools/snc_witness.cpp:706	CONTROL_PLANE	none	no	4		
@@ -2023,6 +2038,76 @@ signal.server.SIGINT	snc_server handles or sends SIGINT	tools/snc_server.cpp:158
 signal.server.SIGTERM	snc_server handles or sends SIGTERM	tools/snc_server.cpp:1590	ENGINE_LIFECYCLE	none	no	1		
 signal.server.SIGUSR1	snc_server handles or sends SIGUSR1 (5 places)	tools/snc_server.cpp:1591	none	none	no	4		
 signal.witness.SIGPIPE	snc_witness handles or sends SIGPIPE	tools/snc_witness.cpp:972	none	none	no	4		
+status.account.create_validate	create_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:39	ROUTING	none	yes	1		
+status.account.credit_validate	credit_validate uses, in order: OK OK	src/types/account.cpp:258	TRANSFERS	none	no	3		
+status.account.delete_validate	delete_validate uses, in order: OK kAppNotEmpty	src/types/account.cpp:130	ROUTING	none	partial	1		
+status.account.deposit_validate	deposit_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:69	ROUTING	none	yes	1		
+status.account.followup_validate	followup_validate uses, in order: E_BAD_ARGS OK E_BAD_ARGS	src/types/account.cpp:212	TRANSFERS	none	no	3		
+status.account.read_validate	read_validate uses, in order: OK E_BAD_ARGS	src/types/account.cpp:59	ROUTING	none	partial	1		
+status.account.set_email_validate	set_email_validate uses, in order: E_BAD_ARGS OK E_BAD_ARGS	src/types/account.cpp:106	ROUTING	none	yes	1		
+status.account.transfer_validate	transfer_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds kAppOverflow OK kAppBusy OK	src/types/account.cpp:220	TRANSFERS	none	no	3		
+status.account.withdraw_validate	withdraw_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds OK	src/types/account.cpp:88	ROUTING	none	yes	1		
+status.client.open	open uses, in order: E_STANDBY E_STALE	src/net/client.cpp:121	RETRIES	none	no	none		
+status.client.read_link	read_link uses, in order: OK E_OVERLOADED E_OVERLOADED E_STANDBY E_FENCED E_STALE E_SESSION_EXPIRED	src/net/client.cpp:326	RETRIES	none	no	none		
+status.engine.export_slot	export_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK	src/core/engine.cpp:2135	MIGRATION_FAIL_CLOSED	none	no	5		
+status.engine.seal_slot	seal_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK	src/core/engine.cpp:2105	MIGRATION_FAIL_CLOSED	none	no	5		
+status.engine.slot_objects	slot_objects uses, in order: E_SHUTTING_DOWN OK	src/core/engine.cpp:2159	MIGRATION_FAIL_CLOSED	none	no	5		
+status.engine.stage_slot	stage_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK OK OK OK OK OK OK	src/core/engine.cpp:2174	MIGRATION_FAIL_CLOSED	none	no	5		
+status.engine.unseal_slot	unseal_slot uses, in order: E_SHUTTING_DOWN OK	src/core/engine.cpp:2124	MIGRATION_FAIL_CLOSED	none	no	5		
+status.engine.wait_lsn	wait_lsn uses, in order: OK E_FENCED E_OVERLOADED	src/core/engine.cpp:2056	ENGINE_LIFECYCLE	none	no	1		
+status.migrate.handle	handle uses, in order: OK OK OK	tools/migrate.h:217	MIGRATION_FAIL_CLOSED	none	no	5		
+status.migrate.unseal	unseal uses, in order: OK	tools/migrate.h:331	MIGRATION_FAIL_CLOSED	none	no	none		
+status.object_id.status_name	status_name uses, in order: OK E_NOT_FOUND E_TYPE_MISMATCH E_UNKNOWN_OP E_BAD_ARGS E_VERSION_CONFLICT E_APP E_TOO_LARGE E_NO_MEMORY E_OVERLOADED E_SHUTTING_DOWN E_STANDBY E_STALE E_REPLAYED_OLD E_NOT_OWNER E_WRONG_NODE E_MOVED E_FENCED E_MIGRATING E_LINEAGE E_SESSION_EXPIRED	src/core/object_id.cpp:48	ROUTING	none	no	1		
+status.replication.admit	admit uses, in order: kRefusedSpace kRefusedTerm kRefusedSpace kRefusedAuthority kRefusedHistory	src/core/replication.cpp:849	REPLICATION	none	no	4		
+status.replication.read_acks	read_acks uses, in order: kRefusedTerm kRefusedHistory kRefusedAuthority kRefusedTerm	src/core/replication.cpp:552	REPLICATION	none	no	4		
+status.replication.serve_pending	serve_pending uses, in order: kRefusedSpace	src/core/replication.cpp:875	REPLICATION	none	no	4		
+status.server.on_index	on_index uses, in order: OK	src/net/server.cpp:195	ROUTING	none	no	1		
+status.server.on_request	on_request uses, in order: OK OK E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS	src/net/server.cpp:65	ROUTING	none	partial	1		
+status.session.refuse	refuse uses, in order: E_UNKNOWN_OP	src/core/session.cpp:10	RETRIES	none	no	3		
+status.shard.admit	admit uses, in order: OK E_OVERLOADED E_OVERLOADED OK	src/core/shard.cpp:282	S1_ADMISSION	none	no	1		
+status.shard.alloc	alloc uses, in order: OK	src/core/shard.h:356	none	none	no	1		
+status.shard.apply_reseal	apply_reseal uses, in order: OK	src/core/shard.cpp:4249	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.complete	complete uses, in order: OK	src/core/shard.cpp:1961	ROUTING	none	no	1		
+status.shard.complete_local	complete_local uses, in order: OK	src/core/shard.cpp:464	ROUTING	none	partial	1		
+status.shard.create	create uses, in order: E_NOT_OWNER	src/core/shard.cpp:356	ROUTING	none	no	1		
+status.shard.emit_result	emit_result uses, in order: E_NOT_FOUND E_TYPE_MISMATCH E_UNKNOWN_OP	src/core/shard.cpp:3795	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.execute	execute uses, in order: E_OVERLOADED E_NOT_OWNER	src/core/shard.cpp:170	ROUTING	none	no	1		
+status.shard.expire_sessions	expire_sessions uses, in order: OK	src/core/shard.cpp:1327	RETRIES	none	no	3		
+status.shard.export_slot	export_slot uses, in order: E_STANDBY E_MIGRATING E_MIGRATING E_MOVED E_MIGRATING E_LINEAGE OK	src/core/shard.cpp:4279	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.fill_resp	fill_resp uses, in order: E_NO_MEMORY	src/core/shard.cpp:1897	ROUTING	none	no	1		
+status.shard.finish_gather	finish_gather uses, in order: OK	src/core/shard.cpp:1559	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.flush_batches	flush_batches uses, in order: E_OVERLOADED	src/core/shard.cpp:1745	ROUTING	none	no	1		
+status.shard.followups_refuse	followups_refuse uses, in order: E_OVERLOADED	src/core/shard.cpp:426	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+status.shard.gather_charge	gather_charge uses, in order: E_OVERLOADED	src/core/shard.cpp:1523	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.gather_keep	gather_keep uses, in order: OK	src/core/shard.cpp:1539	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.gather_part_done	gather_part_done uses, in order: OK	src/core/shard.cpp:1548	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.index_lookup	index_lookup uses, in order: E_STANDBY E_STALE E_BAD_ARGS OK E_OVERLOADED E_NO_MEMORY E_OVERLOADED OK	src/core/shard.cpp:1424	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.open_session	open_session uses, in order: E_STALE E_NO_MEMORY	src/core/shard.cpp:1289	RETRIES	none	no	3		
+status.shard.pending_refuse	pending_refuse uses, in order: E_OVERLOADED	src/core/shard.cpp:345	S1_ADMISSION	none	no	1		
+status.shard.record_session	record_session uses, in order: OK	src/core/shard.cpp:1280	RETRIES	none	no	3		
+status.shard.refuse_moved	refuse_moved uses, in order: E_MOVED	src/core/shard.cpp:141	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.refuse_standby	refuse_standby uses, in order: E_STANDBY	src/core/shard.cpp:133	REPLICATION	none	no	4		
+status.shard.refuse_unserved	refuse_unserved uses, in order: E_MOVED E_MIGRATING	src/core/shard.cpp:154	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.release_waiters	release_waiters uses, in order: OK	src/core/shard.cpp:923	ROUTING	none	partial	1		
+status.shard.replay_if_seen	replay_if_seen uses, in order: E_BAD_ARGS E_SESSION_EXPIRED E_REPLAYED_OLD E_OVERLOADED	src/core/shard.cpp:1238	RETRIES	none	no	3		
+status.shard.reseal_slot	reseal_slot uses, in order: E_STANDBY OK OK	src/core/shard.cpp:4226	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.reserve	reserve uses, in order: E_TOO_LARGE E_NO_MEMORY OK	src/core/shard.cpp:3092	S1_ADMISSION	none	no	1		
+status.shard.run	run uses, in order: E_STALE	src/core/shard.cpp:484	REPLICATION	none	no	4		
+status.shard.run_create	run_create uses, in order: E_TYPE_MISMATCH E_BAD_ARGS E_NO_MEMORY OK	src/core/shard.cpp:741	ROUTING	none	partial	1		
+status.shard.run_delete	run_delete uses, in order: E_NOT_FOUND E_UNKNOWN_OP E_VERSION_CONFLICT OK	src/core/shard.cpp:814	ROUTING	none	partial	1		
+status.shard.run_exec	run_exec uses, in order: E_STANDBY E_STALE E_STANDBY E_STALE E_NOT_FOUND E_UNKNOWN_OP E_TYPE_MISMATCH E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS E_VERSION_CONFLICT OK E_OVERLOADED	src/core/shard.cpp:549	ROUTING	none	partial	1		
+status.shard.seal_slot	seal_slot uses, in order: E_STANDBY E_MIGRATING E_MIGRATING OK E_MIGRATING E_MOVED E_MIGRATING OK	src/core/shard.cpp:4184	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.send_request	send_request uses, in order: E_NO_MEMORY E_OVERLOADED	src/core/shard.cpp:1663	ROUTING	none	no	1		
+status.shard.serve	serve uses, in order: E_OVERLOADED	src/core/shard.cpp:1925	ROUTING	none	no	1		
+status.shard.serve_index	serve_index uses, in order: E_FENCED E_STALE E_NO_MEMORY OK	src/core/shard.cpp:1575	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.serve_multi	serve_multi uses, in order: E_OVERLOADED	src/core/shard.cpp:1791	ROUTING	none	no	1		
+status.shard.stage_admit	stage_admit uses, in order: E_STANDBY E_MIGRATING E_MIGRATING E_VERSION_CONFLICT OK E_MOVED E_OVERLOADED OK	src/core/shard.cpp:4385	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.stage_unit	stage_unit uses, in order: E_STANDBY E_FENCED E_MIGRATING E_MOVED E_VERSION_CONFLICT OK OK E_BAD_ARGS E_VERSION_CONFLICT E_BAD_ARGS E_VERSION_CONFLICT E_NO_MEMORY E_VERSION_CONFLICT	src/core/shard.cpp:4430	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.unseal_slot	unseal_slot uses, in order: E_STANDBY OK E_MIGRATING OK	src/core/shard.cpp:4258	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.withdraw	withdraw uses, in order: E_FENCED E_FENCED E_FENCED	src/core/shard.cpp:2366	REPLICATION	none	no	4		
+status.slot_state.refuse	refuse uses, in order: E_UNKNOWN_OP	src/core/slot_state.cpp:10	MIGRATION_FAIL_CLOSED	none	no	5		
+status.snc.declarations	declarations uses, in order: OK	include/snc/snc.h:1	ROUTING	none	no	1		
+status.snc.reject	reject uses, in order: E_APP	include/snc/snc.h:100	ROUTING	none	no	1		
 text.account.account-85df	Account	src/types/account.cpp:352	none	none	no	1		
 text.account.account-create-5f7a	Account.create	src/types/account.cpp:382	none	none	no	1		
 text.account.account-delete-c0e0	Account.delete	src/types/account.cpp:393	none	none	no	1		
@@ -2486,6 +2571,30 @@ text.tls.the-server-did-not-select-fcb7	the server did not select	src/net/tls.cp
 text.tls.the-server-is-not-27c5	the server is …, not	src/net/tls.cpp:170	PORT_AUTHENTICATION_DESIGN	none	no	4		
 text.tls.the-server-is-not-a-member-a9cb	the server is … …, not a member	src/net/tls.cpp:168	PORT_AUTHENTICATION_DESIGN	none	no	4		
 text.tls.uri-name-is-not-snc-f927	URI name … is not snc://	src/net/tls.cpp:136	PORT_AUTHENTICATION_DESIGN	none	no	4		
+time.admin_loop.run	run waits or counts, in order: milliseconds(10), milliseconds(10)	tools/admin_loop.h:494	HEALTH_DECOUPLING	none	no	3		
+time.client.fail_over	fail_over waits or counts, in order: milliseconds(20)	src/net/client.cpp:263	RETRIES	none	no	none		
+time.control.resolve	resolve waits or counts, in order: milliseconds(100)	tools/control.h:225	CONTROL_PLANE	none	no	5		
+time.control.take_leases	take_leases waits or counts, in order: milliseconds(100)	tools/control.h:152	AFR_LEASE_BLOCKS_FIRST_START	none	no	1		
+time.engine.checkpoint	checkpoint waits or counts, in order: milliseconds(1), milliseconds(1)	src/core/engine.cpp:1806	CORE_CONTRACTS 13A	none	no	2		
+time.engine.finish_barrier	finish_barrier waits or counts, in order: microseconds(200)	src/core/engine.cpp:1638	CORE_CONTRACTS 13A	none	no	2		
+time.engine.lifecycle_name	lifecycle_name waits or counts, in order: milliseconds(1)	src/core/engine.cpp:389	none	none	no	none		
+time.engine.promote	promote waits or counts, in order: microseconds(200), milliseconds(1)	src/core/engine.cpp:1688	REPLICATION	none	no	4		
+time.engine.start	start waits or counts, in order: milliseconds(1)	src/core/engine.cpp:733	ENGINE_LIFECYCLE	none	no	1		
+time.engine.stop	stop waits or counts, in order: seconds(5), milliseconds(1)	src/core/engine.cpp:863	ENGINE_LIFECYCLE	none	no	1		
+time.engine.wait_emits	wait_emits waits or counts, in order: milliseconds(1)	src/core/engine.cpp:845	none	none	no	none		
+time.engine.wait_lsn	wait_lsn waits or counts, in order: milliseconds(1)	src/core/engine.cpp:2056	ENGINE_LIFECYCLE	none	no	1		
+time.engine.watch_placement	watch_placement waits or counts, in order: hours(1), milliseconds(10), milliseconds(50)	src/core/engine.cpp:2036	CONTROL_PLANE	none	no	5		
+time.gauges.read	read waits or counts, in order: microseconds(100)	include/snc/gauges.h:414	CORE_CONTRACTS 13A	none	no	3		
+time.ha.keep_until	keep_until waits or counts, in order: hours(1)	tools/ha.h:404	none	none	no	4		
+time.migrate.pause	pause waits or counts, in order: milliseconds(50)	tools/migrate.h:738	MIGRATION_FAIL_CLOSED	none	no	none		
+time.replication.start_disk	start_disk waits or counts, in order: milliseconds(1)	src/core/replication.cpp:168	REPLICATION	none	no	4		
+time.seed.serve_seed	serve_seed waits or counts, in order: hours(1)	src/core/seed.cpp:110	REPLICATION	none	no	4		
+time.snc_server.main	main waits or counts, in order: milliseconds(10), milliseconds(100), milliseconds(20), milliseconds(50)	tools/snc_server.cpp:465	ENGINE_LIFECYCLE	none	no	1		
+time.snc_witness.main	main waits or counts, in order: hours(1)	tools/snc_witness.cpp:697	CONTROL_PLANE	none	no	4		
+time.snc_witness.watch	watch waits or counts, in order: seconds(10), seconds(1), milliseconds(50)	tools/snc_witness.cpp:1025	CONTROL_PLANE	none	no	4		
+time.storage.io_fence_start	io_fence_start waits or counts, in order: milliseconds(10)	src/core/storage.cpp:253	none	none	no	4		
+time.tls.init	init waits or counts, in order: hours(24)	src/net/tls.cpp:475	PORT_AUTHENTICATION_DESIGN	none	no	4		
+time.tls.log_refusal	log_refusal waits or counts, in order: minutes(1)	src/net/tls.cpp:768	PORT_AUTHENTICATION_DESIGN	none	no	4		
 verb.admin_loop.MOVE	admin_loop: request MOVE	tools/admin_loop.h:817	HEALTH_DECOUPLING	test_admin_loop.cpp test_fail_closed.py +6	no	3		
 verb.migrate.ACTIVATE	migrate: request ACTIVATE	tools/migrate.h:296	MIGRATION_FAIL_CLOSED	test_fail_closed.py	no	5		
 verb.migrate.EXPORT	migrate: request EXPORT	tools/migrate.h:263	MIGRATION_FAIL_CLOSED	test_lineage_move.py test_port_auth_admin.py	no	5		
