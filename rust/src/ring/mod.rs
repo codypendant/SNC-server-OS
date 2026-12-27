@@ -2,7 +2,8 @@
 //! sleeping shard. Behaves as the C++ engine's rings (`src/native`) and request batches (`Shard::send_request`).
 //!
 //! A shard's loop turn: `Inbox::drain`, its own work, `Requests::end_turn`, `Outbox::flush`. It may sleep only when
-//! nothing was done, `flush` returned false, and `Inbox::going_to_sleep` returned true.
+//! nothing was done, `flush` returned false, and `Inbox::going_to_sleep` returned true. Refusals from `end_turn` count as
+//! something done: requests issued while answering them wait for the next `end_turn`.
 
 mod spsc;
 mod sync;
@@ -55,7 +56,7 @@ pub struct Inbox<T> {
 }
 
 impl<T> Inbox<T> {
-    /// Hands over up to `max` messages from each other shard, in the order that shard sent them. True if there were
+    /// Hands over up to `max` messages (at least 1) from each other shard, in the order that shard sent them. True if there were
     /// any.
     pub fn drain(&mut self, max: usize, mut f: impl FnMut(T)) -> bool {
         self.rings.iter_mut().fold(false, |did, r| r.drain(max, &mut f) | did)
@@ -97,6 +98,7 @@ struct Lane<T> {
     stats: RingStats,
 }
 
+/// Dropped, it wakes nobody and loses what waits behind a full ring.
 pub struct Outbox<T> {
     lanes: Vec<Option<Lane<T>>>,
     touched: Vec<usize>,
@@ -149,9 +151,10 @@ impl<T> Outbox<T> {
         }
         self.touched.retain(|&dst| {
             let l = lane(&mut self.lanes, dst);
-            if std::mem::take(&mut l.wake_due) && self.asleep[dst].0.load(Relaxed) {
+            if l.wake_due && self.asleep[dst].0.load(Relaxed) {
                 wake(dst);
             }
+            l.wake_due = false;
             l.touched = !l.overflow.is_empty();
             l.touched
         });
@@ -221,6 +224,7 @@ impl<R, M: From<R> + From<Vec<R>>> Requests<R, M> {
     pub fn batch(&mut self, dst: usize, r: R) {
         let b = &mut self.batches[dst];
         if b.is_empty() {
+            lane(&mut self.outbox.lanes, dst);
             b.reserve(BATCH_MAX);
             self.open.push(dst);
         }

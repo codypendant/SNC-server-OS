@@ -1,0 +1,20 @@
+# Every C++ behavior has a row in rust/parity/behaviors.tsv (docs/RUST_BEHAVIOR_LIST.md).
+name: behavior list
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 rust/parity/extract.py
+        continue-on-error: true  # report only until the C++ PRs open on 2026-12-27 are merged and listed
