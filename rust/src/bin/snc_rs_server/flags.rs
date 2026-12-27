@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::exit;
 use std::time::Duration;
 
-use snc_core::allowed_cpus;
+use snc_core::{Admission, allowed_cpus};
 
 /// No snc_server exit status, so a missing capability never passes for one of its refusals.
 pub const NOT_BUILT: i32 = 3;
@@ -17,8 +17,6 @@ const MAX_SHARDS: u64 = 256;
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
-    ("--admission", true, "admission"), ("--waiter-budget-bytes", true, "admission"),
-    ("--wal-buffer-budget-bytes", true, "admission"), ("--pending-budget", true, "admission"),
     ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
     ("--io-fence-adopt", false, "legacy directories"),
     ("--checkpoint-s", true, "checkpoints"), ("--ckpt-pacing", true, "checkpoints"),
@@ -75,6 +73,9 @@ pub struct Flags {
     pub group_commit: Duration,
     /// Never sleep.
     pub spin: bool,
+    pub admission: Admission,
+    /// How many requests a shard may have at other shards.
+    pub pending_budget: u64,
     pub leases: Vec<SocketAddr>,
     pub lease_authority: u64,
 }
@@ -103,6 +104,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         cpus: Vec::new(),
         group_commit: Duration::from_micros(50),
         spin: false,
+        admission: Admission::default(),
+        pending_budget: 131_072,
         leases: Vec::new(),
         lease_authority: 0,
     };
@@ -124,6 +127,17 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--cpus" => f.cpus = val().split_terminator(',').map(leading_number).collect(),
             "--group-commit-us" => f.group_commit = Duration::from_micros((leading_number(&val()) as u32).into()),
             "--spin" => f.spin = true,
+            "--admission" => match val().as_str() {
+                "s1" => {}
+                "legacy" => {
+                    eprintln!("snc_rs_server: --admission legacy is not offered, only s1");
+                    exit(NOT_BUILT)
+                }
+                _ => refuse("--admission takes s1 or legacy"),
+            },
+            "--wal-buffer-budget-bytes" => f.admission.wal_buffer_bytes = positive(&k, &val()),
+            "--waiter-budget-bytes" => f.admission.waiter_bytes = positive(&k, &val()),
+            "--pending-budget" => f.pending_budget = positive(&k, &val()),
             "--host" => host = val(),
             "--port" => f.port = leading_number(&val()) as u16,
             "--admin-port" => f.admin_port = leading_number(&val()) as u32,
@@ -218,6 +232,12 @@ fn leading_number(v: &str) -> i64 {
     let n = digits.bytes().take_while(u8::is_ascii_digit);
     let n = n.fold(0i64, |n, d| n.saturating_mul(10).saturating_add(i64::from(d - b'0')));
     if neg { -n } else { n }
+}
+
+fn positive(flag: &str, v: &str) -> u64 {
+    let digits = v.starts_with(|c: char| c.is_ascii_digit());
+    let n = v.parse().ok().filter(|&n| digits && n != 0);
+    n.unwrap_or_else(|| refuse(&format!("{flag} takes a positive number")))
 }
 
 fn valid_uuid(v: &str) -> bool {

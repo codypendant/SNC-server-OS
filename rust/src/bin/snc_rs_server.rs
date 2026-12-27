@@ -42,7 +42,7 @@ fn main() {
         }
     };
     let wakers: Vec<Waker> = (0..flags.shards).map(|_| Waker::new().unwrap_or_else(|e| die("eventfd", e))).collect();
-    let cfg = Config { allow_unchecked: flags.placement_unchecked, ..Config::default() };
+    let cfg = Config { allow_unchecked: flags.placement_unchecked, admission: flags.admission, ..Config::default() };
     let notify = |s: u16| {
         let waker = wakers[usize::from(s)].clone();
         Box::new(move || waker.wake()) as Box<dyn Fn() + Send>
@@ -82,7 +82,12 @@ fn main() {
         });
         admin::start(listener, uuid, shards[0].lease_block(), shards.len(), dir.is_some());
     }
-    let cfg = worker::Config { mint_local: flags.mint_local, group_commit: flags.group_commit, spin: flags.spin };
+    let cfg = worker::Config {
+        mint_local: flags.mint_local,
+        group_commit: flags.group_commit,
+        spin: flags.spin,
+        pending_budget: flags.pending_budget,
+    };
     thread::scope(|t| {
         for ((s, w), conns) in (0..).zip(worker::team(shards, &wakers, cfg)).zip(conns) {
             let named = thread::Builder::new().name(format!("shard-{s}"));

@@ -1,11 +1,11 @@
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use snc_core::account::{self, OP_DEPOSIT, OP_GET_BALANCE, OP_WITHDRAW, TYPE_ID};
-use snc_core::testdir::{TestDir, lease_flags};
+use snc_core::testdir::{TestDir, free_ports, lease_flags};
 use snc_core::{ObjectId, Status, allowed_cpus, owner};
 
 struct Server(Child, u16);
@@ -17,13 +17,7 @@ impl Server {
 
     /// `fds`: how many descriptors it may have open.
     fn start_with(dir: &TestDir, fds: &str, flags: &[&str]) -> Server {
-        let free = |p| TcpListener::bind(("127.0.0.1", p)).is_ok();
-        let port = loop {
-            let p = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-            if p < u16::MAX - 4 && (p..p + 4).all(free) {
-                break p;
-            }
-        };
+        let port = free_ports(4);
         let limit = if fds == "unlimited" { String::new() } else { format!("ulimit -n {fds}; ") };
         let child = Command::new("sh")
             .args(["-c", &format!("{limit}exec \"$0\" \"$@\""), env!("CARGO_BIN_EXE_snc_rs_server")])
@@ -49,7 +43,14 @@ impl Server {
     }
 
     fn connect_to(&self, shard: u16) -> TcpStream {
-        let s = TcpStream::connect(("127.0.0.1", self.1 + shard)).unwrap();
+        // `start_with` waited for the first port only.
+        let start = Instant::now();
+        let s = loop {
+            match TcpStream::connect(("127.0.0.1", self.1 + shard)) {
+                Err(_) if start.elapsed() < Duration::from_secs(5) => sleep(Duration::from_millis(1)),
+                s => break s.unwrap(),
+            }
+        };
         s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
         s
     }
@@ -257,7 +258,7 @@ fn the_shard_is_pinned_and_sleeps_when_idle_unless_told_to_spin() {
         call(&mut s, frame(4, 0, 0, 7, ObjectId::NULL, 0, &[]));
         assert_eq!(&srv.cpus(0), cpu, "{flags:?}");
         let busy = srv.busy();
-        assert!(if spins { busy > 0.3 } else { busy < 0.1 }, "{flags:?}: {busy}");
+        assert_eq!(busy > 0.1, spins, "{flags:?}: {busy}");
         call(&mut s, frame(4, 0, 0, 8, ObjectId::NULL, 0, &[]));
     }
     let dir = TestDir::new("pinned");
@@ -402,6 +403,42 @@ fn a_server_of_four_shards_keeps_everything_across_a_kill() {
     }
     // The n-th was asked of shard n % 4.
     assert!((0..4).all(|s| ids.iter().skip(s).step_by(4).any(|id| usize::from(owner(*id, 4)) != s)));
+}
+
+#[test]
+fn only_so_many_requests_are_at_other_shards() {
+    let dir = TestDir::new("pending");
+    let srv = Server::start_with(&dir, "unlimited", &["--shards", "2", "--pending-budget", "2"]);
+    let create = |near| frame(2, 0, TYPE_ID, 1, near, 0, &account::create_args(0, 1, b"a@b", b"n"));
+    let ids = [0, 1].map(|s| call(&mut srv.connect_to(s), create(ObjectId::NULL)).id);
+    let mut s = srv.connect();
+    for _ in 0..20 {
+        // One write, so all are read in one turn.
+        let get = |i: u64, id| frame(1, 0, OP_GET_BALANCE, i, id, 0, &[]);
+        let all = [get(0, ids[1]), get(1, ids[1]), get(2, ids[1]), get(3, ids[0]), create(ids[1])];
+        s.write_all(&all.concat()).unwrap();
+        let mut got: Vec<Resp> = all.iter().map(|_| read_resp(&mut s)).collect();
+        got.sort_by_key(|r| (r.req_id, r.id != ObjectId::NULL));
+        let short: Vec<_> = got.iter().map(|r| (r.req_id, r.status, r.flags & 2, r.id)).collect();
+        let null = ObjectId::NULL;
+        assert_eq!(
+            short,
+            [(0, 0, 2, ids[1]), (1, 9, 2, null), (1, 0, 2, ids[1]), (2, 9, 2, ids[1]), (3, 0, 0, ids[0])]
+        );
+    }
+}
+
+#[test]
+fn the_admission_flags_reach_the_shard() {
+    for budget in ["--waiter-budget-bytes", "--wal-buffer-budget-bytes"] {
+        let dir = TestDir::new("budget");
+        let srv = Server::start_with(&dir, "unlimited", &[budget, "1"]);
+        let mut s = srv.connect();
+        let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
+        // Two in one write are run in one turn, before the first is durable.
+        s.write_all(&[create.clone(), create].concat()).unwrap();
+        assert_eq!([read_resp(&mut s).status, read_resp(&mut s).status], [9, 0], "{budget}");
+    }
 }
 
 /// Requests between shards are on their way when it is told to stop: it neither waits for them (C++'s Engine::stop

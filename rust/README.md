@@ -20,12 +20,14 @@ between two shards), denied elsewhere. cody's principle (2026-12-24): "We just s
   so neither can change the object; the C++ engine checks this with a debug-build checksum.
 - **The shard works while the WAL syncs.** One sync thread owns the segment files. The shard hands it a batch once the
   oldest record is `--group-commit-us` (50) old or 64 KiB wait, as in C++, one flush at a time, and logs into the
-  other buffer meanwhile. A full buffer (2 MiB) waits for the flush in flight. `commit()` waits for everything.
+  other buffer meanwhile. Logging never waits: buffers grow, and admission bounds them. `commit()` waits for everything.
+- **Work that may pile up has C++'s budgets** (S1, `docs/S1_ADMISSION.md`), with its defaults, flags and units: 30 MiB
+  of unflushed records, 32 MiB of answers waiting for durability, 131,072 requests at other shards. Beyond one, the
+  request answers `E_OVERLOADED`, before the lookup, with nothing done (M-U7, C16).
 - **WAL format** 3, the same bytes as C++, written down in `docs/WAL_FORMAT_V1.md`, behind `src/wal.rs`. The Rust
   reader decodes the C++ engine's WAL (tested).
-- **C4 is enforced.** A flush writes at most 2 MiB (`MAX_FLUSH`) and every open starts a new segment, so a torn flush
-  can only leave bytes within 2 MiB after the end of the log. A valid record further on, a damaged older segment, or
-  a gap between segments refuses recovery. The C++ engine does not check this.
+- **A lost flush refuses recovery** (C4), as in C++: every flush ends in a frame, and a frame past the end of the log
+  that starts after it proves acknowledged records are gone. So do a damaged older segment and a gap between segments.
 - **Recovered bytes are synced at open** before they count as acknowledged state: after a process crash they may sit
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
@@ -41,8 +43,8 @@ between two shards), denied elsewhere. cody's principle (2026-12-24): "We just s
 Prior art consulted (FACT = primary source read; INF = our inference):
 - FACT: RocksDB's WAL recovery modes ([wiki](https://github.com/facebook/rocksdb/wiki/WAL-Recovery-Modes)) choose
   between tolerating a corrupted tail, stopping at the first error, and treating any error as corruption; none can
-  tell a torn tail from mid-log damage without extra information. INF: SNC's C4 needs a bound on where a torn write
-  can land; the flush cap plus a fresh segment per run gives one without a format change.
+  tell a torn tail from mid-log damage without extra information. SNC's is the frame that ends each flush
+  (`docs/AFR_D02_END_OF_LOG_DESIGN.md`).
 - FACT: Protocol-Aware Recovery (Alagappan et al., FAST 2018) and etcd's WAL CRC chain, already summarised in
   `docs/AFR_001_DURABILITY_CONTRACT.md` section 8: telling a crash from corruption at the very end of a log needs
   redundancy (a watermark or a peer). INF: hence the residual below stays UNRESOLVED here, for D-02.
@@ -67,7 +69,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-1 | C++ runtime types 1 (sessions) and 2 (slot state): a client create answers `E_BAD_ARGS` there, `E_TYPE_MISMATCH` here | accepted behavioral difference | the types belong to later slices |
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ answers the null ID too since its M1 fix; the differential test compares both |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
-| D-4 | Refusal of a valid record past the last flush window, and the sync of recovered segments at open | unresolved | both engines refuse a lost older flush by its frames (AFR-D-02); these two checks are Rust only. The behavior list of Stage 0 decides them |
+| D-4 | Rust syncs recovered segments at open | unresolved | Rust only. Its second check, a valid record more than 2 MiB past the end, is gone: a flush may now be as large as in C++ (the 30 MiB budget and more), so it would refuse a torn one, and the frames find every lost older flush |
 | D-5 | No transfers, index, checkpoints, sessions | accepted behavioral difference | later slices |
 | D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
@@ -101,6 +103,7 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
   status): `snc_rs_server: --witness is not built yet: needs witnesses`.
 - Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
 - A directory with records opens only with the number of shards that wrote them, and with every stream present.
+- `--admission legacy` (exit 3) is not offered (RB-4); `s1` is the only mode.
 - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH` and `STATUS` in C++'s format, `PROMOTE` answers `NO not a
   standby`, a verb C++ does not know answers `NO unknown request`. SIGINT and SIGTERM stop it with exit 0.
@@ -222,8 +225,7 @@ lost nothing acknowledged.
   funds, crash loses the first withdraw: the client saw a refusal no durable history explains. Now `execute` and
   `delete` hold every reply produced after the lookup, whatever its status, until the object's last write (or its
   tombstone's) is durable (R-U7-1), unless the request set `allow_undurable` or is a mutation or delete at APPLIED
-  (R-U7-5). Rust has no admission, overload or fencing replies, so M-U7 and P-U7-1/2 have nothing to apply to yet;
-  when Stage B adds admission it goes before the lookup. Contract: `docs/U7_REFUSAL_DURABILITY.md`; the C++ engine
+  (R-U7-5). Admission goes before the lookup (M-U7). Contract: `docs/U7_REFUSAL_DURABILITY.md`; the C++ engine
   has the same rule since PR 268. UNRESOLVED: an `EXEC` naming the create or delete op id (or
   an unknown op) at APPLIED is treated as not a mutation, so its error waits; the contract does not decide it.
 

@@ -226,8 +226,9 @@ Let `e` be the first LSN the walk does not find, which is today's end of the log
 2. **Discard as a torn tail, as today,** when a frame after the end has a first LSN `<= e`. That is the flush that was
    in flight at the crash.
 3. **Treat a valid data record after the end, with no frame proving the gap, as a torn tail.** It can belong to the
-   in-flight flush. The Rust `MAX_FLUSH` window stays as an extra check, and its accounting must include frame
-   bytes. The rule itself needs no window. C++ has no per-flush cap: a flush is the whole active buffer
+   in-flight flush. PROPOSED (2026-12-27, for review with the Rust admission slice): the Rust `MAX_FLUSH`
+   window, which this text first kept as an extra check, is removed. Rust now has the 30 MiB budget below and no per-flush
+   cap, so a torn flush may leave a valid record more than 2 MiB past the end. The rule itself needs no window. C++ has no per-flush cap: a flush is the whole active buffer
    (`storage.cpp:963-967`), bounded only by `max_active_bytes` (1 GiB, default and hard maximum, `storage.h:177-179`).
    Under S1 admission the unflushed bytes are held near `wal_buffer_budget_bytes` (30 MiB default, `snc.h:548`) plus
    the follow-up headroom (`shard.cpp:265-268`). `admission_legacy` has no such budget. So C++ does not borrow
@@ -453,7 +454,7 @@ O-FLOOR is not touched. Frames add no ordering between checkpoint, floor and rec
 | completely missing or zeroed WAL flushes are detectable | middle flushes: 5.2 (B4, B8). The newest flush: 5.3, by PY (open cases listed) or a single-copy candidate (spaced mirror or K2); else UNRESOLVED (D02-3) |
 | metadata rollback is addressed | 5.4 |
 | overhead is measured on the R640 | section 8: the card follows design approval and cody's go |
-| the design informs both C++ and Rust | one byte format and one rule for both; Rust's `MAX_FLUSH` check stays |
+| the design informs both C++ and Rust | one byte format and one rule for both; Rust's `MAX_FLUSH` check goes with its flush cap (section 5.2, PROPOSED) |
 
 ## 11. Unresolved
 

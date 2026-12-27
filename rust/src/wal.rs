@@ -23,9 +23,9 @@ const FILE_HEADER: usize = 48;
 pub const RECORD_HEADER: usize = 56;
 const FRAME: usize = 72;
 pub const MAX_PAYLOAD: usize = 1 << 20;
-/// Most bytes one flush writes before its sync, its two frames included. Recovery uses it as the
-/// torn-tail window (C4).
-pub const MAX_FLUSH: usize = 2 << 20;
+/// A buffer's first size, which fits the largest record. It doubles as needed, up to `BUFFER_MAX`.
+const BUFFER: usize = 2 << 20;
+const BUFFER_MAX: usize = 1 << 30;
 /// Records enough to flush without waiting for more.
 const FLUSH_BYTES: usize = 64 << 10;
 
@@ -228,8 +228,8 @@ impl ScanEnd {
 }
 
 /// Delivers the stream's records in LSN order. A segment ends at its first record that is invalid,
-/// out of sequence, or a zero block (spec "End of log"). Anything valid more than one flush past
-/// that end cannot be a torn tail and is refused as corruption (C4); a gap between segments too.
+/// out of sequence, or a zero block (spec "End of log"). A frame past that end whose flush starts above it proves
+/// that acknowledged records are missing, which is refused as corruption (C4); a gap between segments too.
 /// A read error is an I/O error, never an end of log.
 pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
     let corrupt = |m: String| Err(OpenError::Corrupt(m));
@@ -291,12 +291,6 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
                 path.display()
             ));
         }
-        if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH) {
-            return corrupt(format!(
-                "{}: valid record at offset {at} after the log ended at {end} (LSN {expected})",
-                path.display()
-            ));
-        }
         if buf[end..].iter().any(|&b| b != 0) {
             torn_tails += 1;
         }
@@ -334,14 +328,6 @@ fn encode_frame(f: &Frame, out: &mut [u8]) {
     out[..4].copy_from_slice(&crc.to_le_bytes());
 }
 
-fn valid_record_after(buf: &[u8], from: usize) -> Option<usize> {
-    let from = (from + 7) & !7;
-    if buf.get(from..).is_none_or(|rest| rest.iter().all(|&b| b == 0)) {
-        return None;
-    }
-    (from..buf.len()).step_by(8).find(|&at| decode(&buf[at..]).is_some())
-}
-
 /// Some filesystems (tmpfs) refuse O_DIRECT; the writer then falls back to buffered writes,
 /// which the durability contract places outside every guarantee, and says so through `direct()`.
 #[cfg(target_arch = "x86_64")]
@@ -349,7 +335,7 @@ const O_DIRECT: i32 = 0o40000;
 #[cfg(target_arch = "aarch64")]
 const O_DIRECT: i32 = 0o200000;
 
-/// Records on their way to one flush, in a block-aligned buffer.
+/// Records on their way to one flush, in a block-aligned buffer with room for both frames and the padding.
 struct Batch {
     raw: Vec<u8>,
     start: usize,
@@ -359,11 +345,26 @@ struct Batch {
 }
 
 impl Batch {
-    fn new() -> Batch {
-        let raw = vec![0u8; MAX_FLUSH + 2 * BLOCK];
+    fn new(size: usize) -> Batch {
+        let raw = vec![0u8; size + BLOCK];
         let start = raw.as_ptr().align_offset(BLOCK);
         assert!(start < BLOCK);
         Batch { raw, start, len: 0, first: 0, last: 0 }
+    }
+
+    fn reserve(&mut self, more: usize) {
+        let size = self.raw.len() - BLOCK;
+        let need = 2 * FRAME + self.len + more;
+        if need <= size {
+            return;
+        }
+        if need > BUFFER_MAX {
+            fatal("WAL buffer", io::Error::new(ErrorKind::OutOfMemory, "more than 1 GiB waits for the disk"));
+        }
+        let mut b = Batch::new(need.next_power_of_two());
+        let used = FRAME + self.len;
+        b.raw[b.start..][..used].copy_from_slice(&self.raw[self.start..][..used]);
+        *self = Batch { len: self.len, first: self.first, last: self.last, ..b };
     }
 }
 
@@ -385,7 +386,7 @@ impl Segments {
     fn flush(&mut self, b: &mut Batch) {
         let used = FRAME + b.len + FRAME;
         let padded = used.div_ceil(BLOCK) * BLOCK;
-        if self.off + padded as u64 > self.bytes {
+        if self.off > BLOCK as u64 && self.off + padded as u64 > self.bytes {
             match new_segment(&self.dir, self.stream, &self.uuid, b.first, self.bytes) {
                 Ok((file, direct, nonce)) => {
                     (self.file, self.off, self.nonce) = (file, BLOCK as u64, nonce);
@@ -431,7 +432,7 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Starts a new segment at `next_lsn`. `segment_bytes` must leave room for one flush.
+    /// Starts a new segment at `next_lsn`. A flush larger than `segment_bytes` gets a longer segment of its own.
     pub fn open(
         dir: &Path,
         stream: u16,
@@ -440,7 +441,7 @@ impl Writer {
         segment_bytes: u64,
         notify: Option<Notify>,
     ) -> io::Result<Writer> {
-        assert!(segment_bytes >= (MAX_FLUSH + BLOCK) as u64 && segment_bytes.is_multiple_of(BLOCK as u64));
+        assert!(segment_bytes >= 2 * BLOCK as u64 && segment_bytes.is_multiple_of(BLOCK as u64));
         let (file, direct, nonce) = new_segment(dir, stream, &uuid, next_lsn, segment_bytes)?;
         let direct = Arc::new(AtomicBool::new(direct));
         let mut segments = Segments {
@@ -467,9 +468,9 @@ impl Writer {
         Ok(Writer {
             uuid,
             direct,
-            active: Batch::new(),
+            active: Batch::new(BUFFER),
             since: Instant::now(),
-            spare: Some(Batch::new()),
+            spare: Some(Batch::new(BUFFER)),
             next_lsn,
             durable_lsn: next_lsn - 1,
             to_sync: Some(to_sync),
@@ -490,8 +491,12 @@ impl Writer {
         self.direct.load(Ordering::Relaxed)
     }
 
-    /// Buffers a record with the next LSN and returns it. When it would not fit, the buffer is flushed first, which
-    /// waits for the flush in flight.
+    /// Record bytes no flush has taken yet.
+    pub fn active_bytes(&self) -> usize {
+        self.active.len
+    }
+
+    /// Buffers a record with the next LSN and returns it. Admission (`Shard`) bounds the buffer, not this.
     pub fn append(
         &mut self,
         rec_type: RecType,
@@ -501,12 +506,7 @@ impl Writer {
         schema_ver: u16,
         payload: &[u8],
     ) -> u64 {
-        let size = record_size(payload.len());
-        assert!(size <= MAX_FLUSH - 2 * FRAME);
-        if self.active.len + size > MAX_FLUSH - 2 * FRAME {
-            self.finish();
-            self.start();
-        }
+        self.active.reserve(record_size(payload.len()));
         let lsn = self.next_lsn;
         let b = &mut self.active;
         if b.len == 0 {

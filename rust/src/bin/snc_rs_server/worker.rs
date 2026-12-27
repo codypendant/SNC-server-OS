@@ -69,6 +69,8 @@ pub struct Config {
     pub mint_local: bool,
     pub group_commit: Duration,
     pub spin: bool,
+    /// How many requests may be at other shards at once.
+    pub pending_budget: u64,
 }
 
 pub struct Worker<'a> {
@@ -83,6 +85,9 @@ struct State {
     shards: u16,
     shard: Shard,
     mint_local: bool,
+    pending_budget: u64,
+    /// Requests at other shards.
+    pending: u64,
     requests: Requests<Request, Msg>,
     /// Answers waiting for the WAL: at most those of the flush in flight and of the next.
     waiting: Vec<(Asker, Pending)>,
@@ -99,6 +104,8 @@ pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> impl Iterator<
             shards: n as u16,
             shard,
             mint_local: cfg.mint_local,
+            pending_budget: cfg.pending_budget,
+            pending: 0,
             requests: Requests::new(port.outbox),
             waiting: Vec::new(),
             answers: (0..n).map(|_| Vec::new()).collect(),
@@ -135,7 +142,10 @@ impl Worker<'_> {
                         }
                     }
                 }
-                Msg::Answers(all) => all.iter().for_each(|(c, f)| conns.respond(*c, f)),
+                Msg::Answers(all) => {
+                    s.pending -= all.len() as u64;
+                    all.iter().for_each(|(c, f)| conns.respond(*c, f));
+                }
             });
             s.shard.poll_commit(cfg.group_commit);
             if s.shard.durable_lsn() != answered {
@@ -151,8 +161,8 @@ impl Worker<'_> {
             }
             did |= conns.flush(|c, f| s.frame(c, f));
             for (to, call) in s.requests.end_turn() {
-                let id = if call.kind == CREATE { ObjectId::NULL } else { call.id };
-                conns.respond(to.conn, &s.refusal(to, Status::Overloaded, id));
+                s.pending -= 1;
+                conns.respond(to.conn, &s.overloaded(to, call.kind, call.id));
                 did = true;
             }
             for (dst, all) in s.answers.iter_mut().enumerate().filter(|(_, all)| !all.is_empty()) {
@@ -207,6 +217,10 @@ impl State {
         if self.shard.owns(id) {
             return self.run(to, &call);
         }
+        if self.pending >= self.pending_budget {
+            return Some(self.overloaded(to, kind, id));
+        }
+        self.pending += 1;
         let call = Call { kind, id, op: call.op, opts, args: call.args.to_vec() };
         self.requests.batch(self.shard.owner(id).into(), (to, call));
         None
@@ -245,6 +259,10 @@ impl State {
         b.extend_from_slice(&[0; 2]);
         b.extend((0..SLOTS as u16).flat_map(|slot| (slot % self.shards).to_le_bytes()));
         b
+    }
+
+    fn overloaded(&self, to: Asker, kind: u8, id: ObjectId) -> Vec<u8> {
+        self.refusal(to, Status::Overloaded, if kind == CREATE { ObjectId::NULL } else { id })
     }
 
     fn refusal(&self, to: Asker, status: Status, id: ObjectId) -> Vec<u8> {
@@ -293,43 +311,61 @@ mod tests {
 
     use super::*;
 
-    /// Plays shard 1, which stops reading until shard 0 has more answers for it than the ring holds and nothing else
-    /// to do. Taking them in tells shard 0 nothing, so it must not have gone to sleep on the rest.
+    /// Shard 0 serves a client; the test plays shard 1.
+    struct Two {
+        _dir: TestDir,
+        id: ObjectId,
+        client: TcpStream,
+        other: Worker<'static>,
+        wakers: &'static [Waker],
+    }
+
+    impl Two {
+        fn start(tag: &str, pending_budget: u64) -> Two {
+            let dir = TestDir::new(tag);
+            let mut shards =
+                Shard::start(dir.path(), &leases(), &Default::default(), 2, |_| {}, |_| Box::new(|| {})).unwrap();
+            let made = shards[0].create(TYPE_ID, &create_args(7, 1, b"a@b", b"n"));
+            let id = shards[0].wait(made).id;
+            let wakers: &'static [Waker] = vec![Waker::new().unwrap(), Waker::new().unwrap()].leak();
+            let cfg = Config { mint_local: true, group_commit: Duration::ZERO, spin: false, pending_budget };
+            let mut both: Vec<Worker> = team(shards, wakers, cfg).collect();
+            let other = both.pop().unwrap();
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            client.set_nodelay(true).unwrap();
+            let conns = Conns::new(listener, wakers[0].clone()).unwrap();
+            let shard_0 = both.pop().unwrap();
+            thread::spawn(move || shard_0.serve(conns));
+            Two { _dir: dir, id, client, other, wakers }
+        }
+
+        /// One answered after another: shard 0 finished a turn in between.
+        fn turn(&mut self) {
+            let mut topology = [0u8; HEADER];
+            topology[0] = HEADER as u8;
+            topology[4] = TOPOLOGY;
+            for _ in 0..2 {
+                self.client.write_all(&topology).unwrap();
+                self.client.read_exact(&mut [0; HEADER + 8 + 2 * SLOTS]).unwrap();
+            }
+        }
+    }
+
+    /// Shard 1 stops reading until shard 0 has more answers for it than the ring holds and nothing else to do. Taking
+    /// them in tells shard 0 nothing, so it must not have gone to sleep on the rest.
     #[test]
     fn answers_that_found_the_ring_full_still_arrive() {
-        let dir = TestDir::new("ringfull");
-        let mut shards =
-            Shard::start(dir.path(), &leases(), &Default::default(), 2, |_| {}, |_| Box::new(|| {})).unwrap();
-        let made = shards[0].create(TYPE_ID, &create_args(7, 1, b"a@b", b"n"));
-        let id = shards[0].wait(made).id;
-        let wakers: &'static [Waker] = vec![Waker::new().unwrap(), Waker::new().unwrap()].leak();
-        let cfg = Config { mint_local: true, group_commit: Duration::ZERO, spin: false };
-        let mut both: Vec<Worker> = team(shards, wakers, cfg).collect();
-        let mut other = both.pop().unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let conns = Conns::new(listener, wakers[0].clone()).unwrap();
-        let shard_0 = both.pop().unwrap();
-        thread::spawn(move || shard_0.serve(conns));
-
-        // One answered after another: shard 0 finished a turn in between.
-        let mut topology = [0u8; HEADER];
-        topology[0] = HEADER as u8;
-        topology[4] = TOPOLOGY;
-        let mut turn = || {
-            for _ in 0..2 {
-                client.write_all(&topology).unwrap();
-                client.read_exact(&mut [0; HEADER + 8 + 2 * SLOTS]).unwrap();
-            }
-        };
+        let mut two = Two::start("ringfull", 1 << 20);
         let sent = RING + 10;
         for req_id in 0..sent as u64 {
             let to = Asker { shard: 1, conn: ConnId::default(), req_id, forwarded: true };
-            let call = Call { kind: EXEC, id, op: OP_GET_BALANCE, opts: ExecOptions::default(), args: Vec::new() };
-            let outbox = &mut other.state.requests.outbox;
+            let call =
+                Call { kind: EXEC, id: two.id, op: OP_GET_BALANCE, opts: ExecOptions::default(), args: Vec::new() };
+            let outbox = &mut two.other.state.requests.outbox;
             outbox.deliver(0, Msg::Run(vec![(to, call)]));
-            assert!(!outbox.flush(|dst| wakers[dst].wake()));
-            turn();
+            assert!(!outbox.flush(|dst| two.wakers[dst].wake()));
+            two.turn();
         }
         thread::sleep(Duration::from_millis(50));
 
@@ -337,12 +373,57 @@ mod tests {
         let start = Instant::now();
         while got.len() < sent {
             assert!(start.elapsed() < Duration::from_secs(5), "{} of {sent} answers", got.len());
-            other.inbox.drain(RING, |m| {
+            two.other.inbox.drain(RING, |m| {
                 let Msg::Answers(all) = m else { panic!("a request") };
                 assert_eq!(all.len(), 1, "answers of two turns in one message");
                 got.extend(all.iter().map(|(_, f)| u64_at(f, 16)));
             });
         }
         assert!(got.into_iter().eq(0..sent as u64));
+    }
+
+    /// Requests refused because ring and overflow are full are not at the other shard, so they must not go on
+    /// counting against the pending budget.
+    #[test]
+    fn requests_the_ring_refused_are_not_pending() {
+        let held = 2 * RING;
+        let mut two = Two::start("notpending", held as u64 + 1);
+        let id = (0..).map(|n| ObjectId::new(1, n)).find(|&id| owner(id, 2) == 1).unwrap();
+        let mut get = vec![0u8; HEADER];
+        get[0] = HEADER as u8;
+        get[4] = EXEC;
+        get[8..12].copy_from_slice(&OP_GET_BALANCE.to_le_bytes());
+        get[24..40].copy_from_slice(&id.to_bytes());
+        let status = |c: &mut TcpStream| {
+            let mut b = [0u8; HEADER];
+            c.read_exact(&mut b).unwrap();
+            u16::from_le_bytes([b[6], b[7]])
+        };
+        let overloaded = Status::Overloaded as u16;
+        for _ in 0..held {
+            two.client.write_all(&get).unwrap();
+            two.turn();
+        }
+        for _ in 0..10 {
+            two.client.write_all(&get).unwrap();
+            assert_eq!(status(&mut two.client), overloaded);
+        }
+        let answer = |two: &mut Two, n: usize| {
+            let mut left = n;
+            while left > 0 {
+                let Two { other: Worker { inbox, state, .. }, wakers, .. } = two;
+                inbox.drain(RING, |m| {
+                    let Msg::Run(all) = m else { panic!("an answer") };
+                    left -= all.len();
+                    let all = all.iter().map(|(to, c)| (to.conn, state.refusal(*to, Status::NotFound, c.id))).collect();
+                    state.requests.outbox.deliver(0, Msg::Answers(all));
+                });
+                state.requests.outbox.flush(|dst| wakers[dst].wake());
+            }
+            (0..n).filter(|_| status(&mut two.client) != overloaded).count()
+        };
+        assert_eq!(answer(&mut two, held), held);
+        two.client.write_all(&get.repeat(held + 1)).unwrap();
+        assert_eq!(answer(&mut two, held + 1), held + 1);
     }
 }

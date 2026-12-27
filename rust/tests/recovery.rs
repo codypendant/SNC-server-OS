@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use common::{Rng, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases, seg};
-use snc_core::wal::{self, BLOCK, MAX_FLUSH, Record};
-use snc_core::{ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, replay};
+use snc_core::wal::{self, BLOCK, Record};
+use snc_core::{Durability, ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, replay};
 
 type State = HashMap<ObjectId, Object>;
 
@@ -106,22 +106,61 @@ fn a_torn_last_flush_recovers_a_prefix_and_never_refuses() {
     assert!(trials > 400);
 }
 
+/// Requests that do not wait can make one flush as large as the WAL budget. Torn anywhere, it is still the end of
+/// the log, whatever is left of it: nothing in it was acknowledged.
+#[test]
+fn a_large_flush_is_one_flush() {
+    let d = TestDir::new("largeflush");
+    init(d.path(), &leases()).unwrap();
+    let mut s = Shard::open_with(d.path(), &leases(), &seg(4 << 20)).unwrap();
+    let made = s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n"));
+    let id = s.wait(made).id;
+    let applied = ExecOptions { durability: Durability::Applied, ..Default::default() };
+    let n = 24_000; // 5.9 MiB, more than a segment
+    for i in 0..n {
+        let p = s.execute(id, OP_DEPOSIT, &amount_args(1, 1), applied);
+        assert_eq!(s.ready(p).unwrap().version, i + 2);
+    }
+    s.commit();
+    let p = s.execute(id, OP_DEPOSIT, &amount_args(1, 1), ExecOptions::default());
+    s.wait(p);
+    drop(s);
+    let segs = wal::segments(d.path(), 0).unwrap();
+    assert_eq!(segs, [1, 2, n + 2]);
+    assert_eq!(recover(d.path()).unwrap().0[&id].version, n + 2);
+
+    let path = |lsn: u64| wal::stream_dir(d.path(), 0).join(format!("{lsn:016x}.wal"));
+    fs::remove_file(path(n + 2)).unwrap();
+    let whole = fs::read(path(2)).unwrap();
+    assert!(whole.len() > 5 << 20);
+    for torn in [BLOCK, 2 * BLOCK, whole.len() / 2] {
+        let mut b = whole.clone();
+        b[torn..torn + BLOCK].fill(0);
+        fs::write(path(2), &b).unwrap();
+        let (got, end, _) = recover(d.path()).unwrap_or_else(|e| panic!("torn at {torn}: {e:?}"));
+        assert_eq!(got[&id].version, end[0].next_lsn - 1);
+        assert!(end[0].next_lsn as usize <= 2 + torn / 256, "torn at {torn}: {}", end[0].next_lsn);
+    }
+}
+
 fn refuses(dir: &Path) -> bool {
     matches!(recover(dir), Err(OpenError::Corrupt(_)))
 }
 
 #[test]
-fn damage_before_the_last_flush_window_is_refused() {
+fn damage_before_the_last_flush_is_refused() {
     let d = TestDir::new("c4");
     let mut rng = Rng(seed());
     let snaps = run(d.path(), &mut rng, 140, 8 << 20);
     let img = snaps.last().unwrap();
     let used = img.iter().rposition(|&b| b != 0).unwrap();
-    assert!(used > MAX_FLUSH + 64 * BLOCK, "log too short for the test: {used}");
+    // The last flush proves what came before it, up to the closing frame of the flush before.
+    let last = (0..2).fold(frame_before(img, used), |at, _| frame_before(img, at - 8));
+    assert!(last > 64 * BLOCK, "log too short for the test: {used}");
     let seg = last_segment(d.path());
     for _ in 0..30 {
         let mut bad = img.clone();
-        let at = BLOCK + rng.below((used - MAX_FLUSH - 2 * BLOCK) as u64) as usize;
+        let at = BLOCK + rng.below((last - BLOCK) as u64) as usize;
         if rng.chance(50) {
             bad[at] ^= 1 << rng.below(8);
         } else {
@@ -247,7 +286,7 @@ fn a_segment_of_another_format_is_refused_by_name() {
 fn damage_in_an_older_segment_is_refused_even_in_its_tail() {
     let d = TestDir::new("oldseg");
     let mut rng = Rng(seed());
-    run(d.path(), &mut rng, 300, (MAX_FLUSH + BLOCK) as u64);
+    run(d.path(), &mut rng, 300, 2 << 20);
     let segs = wal::segments(d.path(), 0).unwrap();
     assert!(segs.len() >= 3, "{} segments", segs.len());
     let path = |i: usize| wal::stream_dir(d.path(), 0).join(format!("{:016x}.wal", segs[i]));

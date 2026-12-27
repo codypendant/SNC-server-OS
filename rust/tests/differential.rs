@@ -9,7 +9,7 @@ mod common;
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use common::{Rng, seed};
 use snc_core::account::*;
 use snc_core::lease::Leases;
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, free_ports};
 use snc_core::wal::{self, Record};
 use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Reply, Shard, Status, init, owner, replay};
 
@@ -44,16 +44,6 @@ struct Client {
     next_req: u64,
 }
 
-/// The first of `n` consecutive ports nobody listens on.
-fn free_ports(n: u16) -> u16 {
-    loop {
-        let first = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        if first < u16::MAX - n && (first..first + n).all(|p| TcpListener::bind(("127.0.0.1", p)).is_ok()) {
-            return first;
-        }
-    }
-}
-
 /// A one-witness lease authority beside the C++ server (docs/AFR_LEASE_BLOCKS_FIRST_START.md LB-3),
 /// its identity asked once and pinned for every start.
 struct Authority {
@@ -64,7 +54,7 @@ struct Authority {
 
 impl Authority {
     fn start(bin: &Path, state: &Path) -> Authority {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = free_ports(1);
         let child = Command::new(bin.with_file_name("snc_witness"))
             .args(["--port", &port.to_string(), "--new-state", "1", "--state"])
             .arg(state)
@@ -454,12 +444,21 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
     let auth = Authority::start(&bin, &w.path().join("state"));
     init(d.path(), &auth.leases()).unwrap();
     let mut ids = HashSet::new();
+    let mut large = std::collections::HashMap::new();
+    let applied = ExecOptions { durability: Durability::Applied, ..Default::default() };
     for _ in 0..2 {
         let mut s = Shard::open(d.path(), &auth.leases()).unwrap();
         for i in 0..50 {
             let p = s.create(TYPE_ID, &create_args(i, 1, b"a@b", b"n"));
             assert!(ids.insert(s.wait(p).id));
         }
+        // One flush of 5.9 MiB.
+        let id = *ids.iter().next().unwrap();
+        for _ in 0..24_000 {
+            let _ = s.execute(id, OP_DEPOSIT, &amount_args(1, 1), applied);
+        }
+        s.commit();
+        *large.entry(id).or_insert(0) += 24_000;
     }
     // Another authority, as after a witness lost its state: refused, and by name.
     let other = Authority::start(&bin, &w.path().join("other"));
@@ -471,7 +470,8 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
     for _ in 0..2 {
         let mut c = Client::start(&bin, d.path(), &auth, 1);
         for &id in &rust_ids {
-            assert_eq!(c.call(EXEC, 0, OP_GET, id, 0, &[]).status, Status::Ok, "{id} is gone");
+            let r = c.call(EXEC, 0, OP_GET, id, 0, &[]);
+            assert_eq!((r.status, r.version), (Status::Ok, 1 + large.get(&id).unwrap_or(&0)), "{id}");
         }
         for i in 0..50 {
             let r = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i, 1, b"a@b", b"n"));
