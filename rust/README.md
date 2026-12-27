@@ -19,14 +19,15 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   so neither can change the object; the C++ engine checks this with a debug-build checksum.
 - **The shard works while the WAL syncs.** One sync thread owns the segment files. The shard hands it a batch once the
   oldest record is `--group-commit-us` (50) old or 64 KiB wait, as in C++, one flush at a time, and logs into the
-  other buffer meanwhile. Logging never waits: buffers grow, and admission bounds them. `commit()` waits for everything.
+  other buffer meanwhile. Logging never waits: full buffers (2 MiB) queue, and admission bounds them. `commit()` waits for everything.
 - **Work that may pile up has C++'s budgets** (S1, `docs/S1_ADMISSION.md`), with its defaults, flags and units: 30 MiB
   of unflushed records, 32 MiB of answers waiting for durability, 131,072 requests at other shards. Beyond one, the
   request answers `E_OVERLOADED`, before the lookup, with nothing done (M-U7, C16).
 - **WAL format** 3, the same bytes as C++, written down in `docs/formats/WAL.md`, behind `src/wal.rs`. The Rust
   reader decodes the C++ engine's WAL (tested).
-- **A lost flush refuses recovery** (C4), as in C++: every flush ends in a frame, and a frame past the end of the log
-  that starts after it proves acknowledged records are gone. So do a damaged older segment and a gap between segments.
+- **C4 is enforced.** A flush writes at most 2 MiB (`MAX_FLUSH`) and every open starts a new segment, so a torn flush
+  can only leave bytes within 2 MiB after the end of the log. A valid record further on, a damaged older segment, or
+  a gap between segments refuses recovery. The C++ engine does not check this.
 - **Recovered bytes are synced at open** before they count as acknowledged state: after a process crash they may sit
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
@@ -47,8 +48,8 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
 Prior art consulted (FACT = primary source read; INF = our inference):
 - FACT: RocksDB's WAL recovery modes ([wiki](https://github.com/facebook/rocksdb/wiki/WAL-Recovery-Modes)) choose
   between tolerating a corrupted tail, stopping at the first error, and treating any error as corruption; none can
-  tell a torn tail from mid-log damage without extra information. SNC's is the frame that ends each flush
-  (`docs/AFR_D02_END_OF_LOG_DESIGN.md`).
+  tell a torn tail from mid-log damage without extra information. INF: SNC's C4 needs a bound on where a torn write
+  can land; the flush cap plus a fresh segment per run gives one without a format change.
 - FACT: Protocol-Aware Recovery (Alagappan et al., FAST 2018) and etcd's WAL CRC chain, already summarised in
   `docs/AFR_001_DURABILITY_CONTRACT.md` section 8: telling a crash from corruption at the very end of a log needs
   redundancy (a watermark or a peer). INF: hence the residual below stays UNRESOLVED here, for D-02.
@@ -73,7 +74,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-1 | C++ runtime types 1 (sessions) and 2 (slot state): a client create answers `E_BAD_ARGS` there, `E_TYPE_MISMATCH` here | accepted behavioral difference | the types belong to later slices |
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ answers the null ID too since its M1 fix; the differential test compares both |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
-| D-4 | Rust syncs recovered segments at open | unresolved | Rust only. Its second check, a valid record more than 2 MiB past the end, is gone: a flush may now be as large as in C++ (the 30 MiB budget and more), so it would refuse a torn one, and the frames find every lost older flush |
+| D-4 | Refusal of a valid record past the last flush window, and the sync of recovered segments at open | unresolved | both engines refuse a lost older flush by its frames (AFR-D-02); these two checks are Rust only. The behavior list of Stage 0 decides them |
 | D-5 | No transfers, index, checkpoints, sessions | accepted behavioral difference | later slices |
 | D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
@@ -153,19 +154,30 @@ sits on top and holds the order rules of `docs/AFR_REQUEST_ORDER_DESIGN.md`.
 messages, state file and exit statuses, so either binary can be any member of a group and can take over the other's
 state file. Built: ballots and acceptor state (`docs/PAXOS_BALLOTS.md`), first-start and peer-list refusals, the
 placement map, mint lease blocks and the authority's identity (`docs/AFR_LEASE_REUSE.md` 7.7), the `--debug 1` hooks
-those need. Not built, and refused by name: watched pairs (`--primary`, `--standby`, `--group` and their timing
-flags), TLS (`--tls-dir`), so it is loopback only. `SNC_TRACE` lines are not written. The C++ witness's limits stay: a
-state file restored from an older copy is unsafe and not detected (AFR-R-19), and a linear read costs a write round
-(AFR-R-31).
+those need, watched pairs with readiness, `SLOT` and promotion (`docs/SYNC_READINESS.md`, `docs/HEALTH_DECOUPLING.md`),
+and the `SNC_TRACE` lines. Not built, and refused by name: TLS (`--tls-dir`, `--cluster-name`), so it and the nodes it
+watches are loopback only. The C++ witness's limits stay: a state file restored from an older copy is unsafe and not
+detected (AFR-R-19), and a linear read costs a write round (AFR-R-31).
 
 Differences from the C++ witness, none in a message between correct processes:
 
 - A host name in `--peers` works. C++ accepts it at start and then never reaches that peer, because `ha::ask` dials
   only address literals (FACT-RUN: alone with `--peers localhost:P` it answers every request `NO no quorum`).
-- Numbers in a request are plain decimal. C++ also reads `5x` as 5 and `-1` as 2^64 - 1.
+- Numbers in a request are plain decimal. C++ also reads `5x` as 5, `+5` as 5 and `-1` as 2^64 - 1. An `ACCEPT` for
+  version 0, which no proposer sends, is a bad request; C++ answers `LATE`.
+- `--port 70000`, `--port 7100x` and a negative `--poll-ms` or `--failover-ms` stop the start. A `SLOT` whose group is
+  no number is a bad request; C++ looks the pair up as if none was given.
 - A value learned from a `PREPARE` answered `NO behind` is saved; C++ keeps it in memory until its next save.
-- A `leases` body whose identity cannot be read is refused (`bad state`). C++ gives the authority a new identity then.
-  Neither witness writes such a body.
+- The state file has no lines for a machine that holds nothing; C++ writes them for one that a bad request named. Each
+  reads the other's file.
+- A `leases` body whose number or identity cannot be read is refused (`bad state`): C++ reads what it can of the
+  number, and gives the authority a new identity when it finds none. A `next` near 2^64 is `lease space exhausted`; in
+  C++ the sum wraps and it grants the block. Neither witness writes such a body.
+- A node of a pair is resolved at start, and one that cannot be is refused. C++ accepts a host name there and never
+  reaches it, for the reason above.
+- A node's report without a readable term is no report; C++ reads it as term 0. A field given twice counts as missing;
+  C++ takes the last one.
+- An `ha/N` body that cannot be read is refused (`bad state`).
 - A state file that disappears between the start-up check and the read stops the start; C++ would run on empty state.
 
 Tests: `tests/witness.rs` (`SNC_CXX_WITNESS=.../snc_witness cargo test --release --test witness -- --ignored`) gives a
@@ -173,7 +185,8 @@ C++ and a Rust acceptor one random schedule with restarts and compares every rep
 Rust proposers among acceptors in the same random states and compares what they decide; and changes the placement
 through mixed groups while witnesses are killed and announcements lost, checking for one value per version and no
 stale read. For leases: the same answers from the same states, and in mixed groups under kills no lease granted twice
-and one identity. `tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the
+and one identity. For pairs: readiness and `SLOT` requests decided alike from the same random decisions, and the
+highest term. `tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the
 existing process tests; `.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7
 stop the witness at each step of a save.
 
