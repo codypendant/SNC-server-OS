@@ -154,8 +154,8 @@ each decision (written and synced) before anyone acts on it:
   witnesses `NOTREADY` (answered `OK v=N`; `DEGRADE` is the older form),
   accepted only from the term they consider current. From then on they do
   not promote its standby, so the primary may answer reads without the
-  standby's lease. **It still acknowledges no write until two copies hold
-  it** (TC-2, [AFR_TWO_COPY_DEFAULT.md](AFR_TWO_COPY_DEFAULT.md)): a write
+  standby's lease. **It still acknowledges no DURABLE write until two copies
+  hold it** (TC-2, [AFR_TWO_COPY_DEFAULT.md](AFR_TWO_COPY_DEFAULT.md)): a write
   sent meanwhile is logged here and answered once the standby is back and
   has it. Until then its outcome is unknown to the client, which may retry
   it only with its original session and sequence. A node that starts
