@@ -1,4 +1,4 @@
-# Every Python test that names snc_server, and whether it passes with snc_rs_server in its place
+# Every Python test that can start snc_server, and whether it passes with snc_rs_server in its place
 # (tests/run_on_engine.py). TEST [CASE] : pass | needs CAPABILITY, ... | starts no server
 # A capability is named as the server's refusal names it (rust/src/bin/snc_rs_server/flags.rs); "sessions" is also
 # the OPEN request, "in-memory mode" no --data-dir, "failover" everything the sync pair under witnesses does.
@@ -55,6 +55,15 @@ test_lineage_move.py : needs clusters, replication, transfers, several shards, d
 test_s1.py : needs clusters, replication, transfers, several shards, debug hooks
 test_xnode_proc.py : needs clusters, replication, transfers, AUDIT, several shards, debug hooks
 
+test_port_auth.py : needs TLS, replication, witnesses
+test_port_auth_admin.py : needs TLS, replication, witnesses, failover
+test_port_auth_client.py : needs TLS, replication, witnesses
+test_baseline_move.py : needs clusters, replication, witnesses, failover, several shards, sessions, checkpoints
+test_lab_witness_guard.py : needs clusters, replication, witnesses, several shards
+
+test_kept_move.py : starts no server
+test_witness.py : starts no server
+test_witness_state.py : starts no server
 test_pilot.py : starts no server
 test_profile_check.py : starts no server
 test_s6.py : starts no server
