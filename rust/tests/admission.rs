@@ -104,6 +104,28 @@ fn records_wait_within_their_budget() {
     assert_eq!(s.wait(p).version, 6);
 }
 
+/// The budget counts every buffer that waits, not only the last, and is free again once they are on disk.
+#[test]
+fn records_of_many_flushes_wait_within_one_budget() {
+    let d = TestDir::new("manyflushes");
+    let budget = 5 << 20;
+    let mut s = shard(&d, Admission { wal_buffer_bytes: budget, ..Default::default() });
+    let a = account(&mut s);
+    for _ in 0..2 {
+        let mut n = 0;
+        loop {
+            let p = s.execute(a, OP_DEPOSIT, &amount_args(1, 1), applied());
+            if s.ready(p).unwrap().status != Status::Ok {
+                break;
+            }
+            n += 1;
+            assert!(n * DEPOSIT_RECORD < 2 * budget, "no limit");
+        }
+        assert_eq!(n, (budget - DEPOSIT_WAL) / DEPOSIT_RECORD + 1);
+        s.commit();
+    }
+}
+
 #[test]
 fn a_request_over_the_whole_budget_still_runs_alone() {
     let d = TestDir::new("alone");
