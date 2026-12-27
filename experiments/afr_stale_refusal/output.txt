@@ -743,3 +743,94 @@ cut off, no lease, waiters=126 emits_in_flight=1149 emits_held=0
 120 creates confirmed by node 0, 0 answers after the cut; missing on node 1: 0
 == race
 120 creates confirmed by node 0, 0 answers after the cut; missing on node 1: 0
+######## rev2_s1
+
+== near_same
+cut off, no lease: resend of a create durable on two copies: E_STALE | same id: False
+node 1 promoted: node 0 still answers: E_STALE | node 1 holds it: True
+
+== near
+healthy: near-create OK | deposit OK
+cut off, no lease:
+  resend of the durable near-create: no answer (seq 2, one copy)
+  deposit resend (normal path): E_STALE
+  create without a neighbour (normal path): E_STALE
+  resend of seq 1, older than the session's last: E_STALE
+node 1 promoted; it holds the confirmed create: True
+  the one-copy create, asked again on node 0 for 3 s: E_STALE
+
+== backlog
+cut off, no lease, waiters=120 emits_in_flight=1234 emits_held=0
+  a read (normal path): E_STALE
+  net::Client's is-this-the-primary probe: E_STALE
+  resend of a durable deposit: E_STALE
+  a new deposit, never applied anywhere: E_STALE
+node 1 promoted. deposit seq 2 sent there: no answer ; balance there went up by 1
+the same request resent to node 0: E_STALE
+
+== create
+cut off, no lease, waiters=150 emits_in_flight=1294 emits_held=0
+  create seq 1 on node 1: no answer | the same request at node 0: E_STALE
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1204 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=150 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=61 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=46238 other=0 failovers=1 timeouts=0 resends=3
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+######## rev2_s2
+
+== client
+cut off, no lease, waiters=96 emits_in_flight=1149 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=113 other=0 failovers=3 timeouts=2 resends=84
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1204 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=76 applied=76 refused=45817 other=0 failovers=1 timeouts=0 resends=2
+  deposits the caller made: 76; deposits in the balance, on two copies: 76; extra: 0
+
+== client
+cut off, no lease, waiters=121 emits_in_flight=1174 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=74 applied=74 refused=70 other=0 failovers=3 timeouts=2 resends=81
+  deposits the caller made: 74; deposits in the balance, on two copies: 74; extra: 0
+
+== client
+cut off, no lease, waiters=151 emits_in_flight=1204 emits_held=0
+  the client's primary probe: node 0 E_STALE | node 1 1
+  net::Client: made=75 applied=75 refused=45324 other=0 failovers=1 timeouts=0 resends=2
+  deposits the caller made: 75; deposits in the balance, on two copies: 75; extra: 0
+
+######## wrong_shard on main
+authority absent
+  slot served,    right shard: near-create E_SESSION_EXPIRED  deposit E_STALE
+  slot served,    wrong shard: near-create E_NOT_OWNER        deposit E_NOT_OWNER
+  slot elsewhere, right shard: near-create E_SESSION_EXPIRED  deposit E_STALE
+  slot elsewhere, wrong shard: near-create E_MOVED            deposit E_NOT_OWNER
+authority held
+  slot served,    right shard: near-create E_SESSION_EXPIRED  deposit E_SESSION_EXPIRED
+  slot served,    wrong shard: near-create E_NOT_OWNER        deposit E_NOT_OWNER
+  slot elsewhere, right shard: near-create E_SESSION_EXPIRED  deposit E_SESSION_EXPIRED
+  slot elsewhere, wrong shard: near-create E_MOVED            deposit E_NOT_OWNER
+FAIL
+
+######## wrong_shard on fix
+authority absent
+  slot served,    right shard: near-create E_STALE            deposit E_STALE
+  slot served,    wrong shard: near-create E_STALE            deposit E_NOT_OWNER
+  slot elsewhere, right shard: near-create E_STALE            deposit E_STALE
+  slot elsewhere, wrong shard: near-create E_STALE            deposit E_NOT_OWNER
+authority held
+  slot served,    right shard: near-create E_SESSION_EXPIRED  deposit E_SESSION_EXPIRED
+  slot served,    wrong shard: near-create E_NOT_OWNER        deposit E_NOT_OWNER
+  slot elsewhere, right shard: near-create E_SESSION_EXPIRED  deposit E_SESSION_EXPIRED
+  slot elsewhere, wrong shard: near-create E_MOVED            deposit E_NOT_OWNER
+PASS: without authority only E_STALE, or E_NOT_OWNER from the wrong shard

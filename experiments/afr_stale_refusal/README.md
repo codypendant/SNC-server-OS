@@ -14,7 +14,10 @@ builds it.
 - `output.txt`: every run counted in the design's table, in order, by engine. The three creates in `main_arranged` and those in the first runs of
   `old_arranged`, `fix_arranged` and `tls_arranged` used an earlier driver that did not repeat the new request
   while the node was refusing for load; `main_create`, `old_create` and `tls_create` are the complete ones.
-- `authority-first.patch`: the scratch patch in the shape of the design's section 4 (`min_*` in the output).
-  `authority-first-first-shape.patch`: the first one tried (`fix_*`). Neither is a proposed diff.
+- `authority-first.patch`: the scratch patch in the shape of the design's section 4, rev 2 (`rev2_*` in the output).
+  `authority-first-first-shape.patch` (`fix_*`) and `authority-first-second-shape.patch` (`min_*`) came before it; the
+  second missed the wrong-shard create Codex found. None is a proposed diff.
+- `wrong_shard.cpp`: near-create and deposit on a clustered engine without and with authority. Build it like the tests, against
+  `libsnc_core.a` of the engine to check, with `include/`, `src/` and `tests/` on the include path.
 - Not kept: the earlier runs reported to the coordinator
   (3 of 11 plain cuts with extra deposits). They are not in the table.

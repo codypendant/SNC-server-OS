@@ -7,6 +7,10 @@ Labels: **FACT-RUN** (run here, `experiments/afr_stale_refusal/`, C++ at `07c3c2
 main `2e47afb2`), **FACT-SRC** (read in the code at that commit), **EXT** (another system's documentation, cited),
 **INF** (inferred, not run), **UNRESOLVED**.
 
+Rev 2 answers Codex's HOLD at `4b11e1e0` (#760 comment 8127940247), which accepts the evidence. Changed: the near-create check
+covers a request sent to the wrong shard too (section 4, reproduced), the RA-3 promise is limited (section 5), and the
+create runs are labelled.
+
 ## 0. Summary and owner decisions
 
 After a failover, one deposit can land twice, and one create can make two objects. The old primary is cut off from its
@@ -41,6 +45,8 @@ A shard with more than 1,024 follow-ups in flight (`kEmitBacklog`) refuses new c
 | Sequenced deposit or create not seen here, above the gate | **`E_OVERLOADED`** | `E_STALE` |
 | Resend already applied here, above the gate | `OK` + replayed | `E_STALE` |
 | Resent create next to an object of this shard, at any load | `OK` + replayed | `E_STALE` |
+| Sequenced create next to an object of this shard, session not held here, at any load | `E_SESSION_EXPIRED` | `E_STALE` |
+| Sequenced create next to an object of another shard and another group, at any load | `E_MOVED`, from its old map | `E_STALE` |
 | `net::Client`'s "are you the primary" probe, above the gate | **`E_OVERLOADED`**, taken as yes | `E_STALE` |
 
 A plain `E_OVERLOADED` promises "not applied; send it as a new request" (`RETRIES.md`). A node can promise that only
@@ -74,15 +80,17 @@ copies.
 | Before AFR-R-58 (`132b1adc`), arranged | 12 | 12 | 0 | 0 | **0** |
 | Before AFR-R-58, plain cut | 16 | 3 | 0 | 0 | **0** |
 | Scratch fix, first shape, arranged | 12 | 0 | 10 | 0 | **0** |
-| Scratch fix, shape of section 4, arranged | 12 | 0 | 7 | 0 | **0** |
+| Scratch fix, second shape, arranged | 12 | 0 | 7 | 0 | **0** |
 | Same, TLS | 4 | 0 | 4 | 0 | **0** |
+| Scratch fix, rev 2 (section 4), arranged | 6 | 0 | 3 | 0 | **0** |
 
 Every run with extra deposits had both conditions, and 17 of the 18 runs with both had extra deposits. The scratch fix
 removes the first condition. The engine before AFR-R-58 never had the second.
 
 By hand, one step at a time, on the current engine, in TLS, and on the engine before AFR-R-58: a deposit applied by the new
 primary, refused by the old one and sent again as new raised the balance by 2. A create did the same and left two
-objects, 5 of 5 (3 current, 1 TLS, 1 older engine). With the scratch fix the old primary answered `E_STALE` each time.
+objects, 5 of 5 in the dedicated `main_create`, `tls_create` and `old_create` runs (3, 1 and 1). On the older engine the
+new primary had answered `OK`, so there the lost reply is simulated. With the scratch fix the old primary answered `E_STALE` each time.
 
 **Severity: double issue, high.** Not two primaries (the old one applies nothing), and not loss: a replayed `OK` waits for
 the standby's durable acknowledgement. In 4 races of 12 sessions across a cut, 504 creates were confirmed and none was
@@ -112,11 +120,15 @@ A sequenced request at a shard without authority falls through to the check that
 |---|---|
 | `Shard::execute`, the backlog gate | the gate applies only with authority; without it `run_exec` answers `E_STALE` |
 | `Shard::followups_refuse` | the same; `run` answers `E_STALE` |
-| `Shard::create`, the replay of a create near an object | `E_STALE` without authority, before the session is read and before `E_MOVED` |
+| `Shard::create`, a sequenced create near an object | `E_STALE` without authority, whichever shard owns the object, before the session and the group map are read. The replay itself stays with the owner shard |
 
 The third must read the authority **once**. Read twice, a lease ending in between would skip both the replay and the
 refusal and answer `OK` for a create that never ran. The exact lines tested are in
 `experiments/afr_stale_refusal/authority-first.patch`; it is a probe, not a proposed diff.
+
+**Run (`wrong_shard.cpp`):** a clustered engine without authority, a near-create and a deposit, to the right and the wrong
+shard, for a slot served here and one served elsewhere. Today the near-create answers `E_SESSION_EXPIRED` twice, `E_NOT_OWNER` and `E_MOVED`.
+With the patch it answers `E_STALE` four times. With authority held, all eight answers are the same before and after.
 
 Checked and left alone (FACT-SRC):
 
@@ -141,8 +153,9 @@ shard makes no claim.
 
 ## 5. What the texts must say (RA-3)
 
-- `RETRIES.md`: a plain `E_OVERLOADED` is sent only by a node that holds authority, so "not applied" holds for the whole
-  group; a node without it answers `E_STALE`, and the client resends the same request elsewhere.
+- `RETRIES.md`: for a pair with witnesses, a node without authority never answers a sequenced request `E_OVERLOADED`. It answers `E_STALE`,
+  and the client resends the same request elsewhere. So a plain `E_OVERLOADED` is not a statement by a primary that
+  has been replaced. The text promises no more than that until the buffered-copy case of section 8 is settled.
 - `CORE_CONTRACTS.md` says of `E_OVERLOADED` "resend the same sequence", while `RETRIES.md` and `net::Client` use a new
   one. The first is safe only if the session sent nothing later. Say so. Its `E_STALE` row says "standby read"
   only; since the primary lease a primary sends it too, for writes as well.
@@ -160,10 +173,12 @@ budget lower (`SNC_EXCHANGE_BUDGET`) helps only if all shards together stay belo
 1. A process test with the arranged cut: above the gate and without authority, a new deposit, a resend, a create, a
    near-create and the client's probe all answer `E_STALE`. It must fail on today's engine.
 2. The same request then goes to the new primary, is applied once, and answers `OK` when the failed node is back; one create leaves one object.
-3. Controls: with authority, above the gate, a new request is still refused and a resend still gets its answer
+3. A clustered engine without authority: a sequenced near-create and a deposit, right and wrong shard, slot served and
+   not, answer `E_STALE` (`E_NOT_OWNER` is allowed from the wrong shard), with a control that holds authority.
+4. Controls: with authority, above the gate, a new request is still refused and a resend still gets its answer
    (`test_transfer`, `test_resend_refusals`).
-4. Mutants: each of the three conditions removed must be caught.
-5. Tests 1 and 2 in TLS mode.
+5. Mutants: each of the three conditions removed must be caught.
+6. Tests 1 and 2 in TLS mode.
 
 ## 8. Not covered
 
@@ -171,4 +186,7 @@ budget lower (`SNC_EXCHANGE_BUDGET`) helps only if all shards together stay belo
 - **UNRESOLVED, found by reading, not run:** an earlier copy of a request can still wait in the old connection's buffer
   when the resend is refused as overloaded by the same, authorized node. If the node then reads that copy, it runs, and the client's new
   request runs too. The fix neither causes nor closes this. It needs its own check.
-- Not run: clustered groups, a real network partition between machines, the R640.
+- **With** authority, a sequenced request sent to the wrong shard can still get `E_OVERLOADED` above the gate, or `E_MOVED` for a near-create, before
+  `E_NOT_OWNER` (FACT-SRC, the second also run). `net::Client` sends each session's requests to its own shard, so no
+  double apply is known. It is not part of this failover defect.
+- Not run: clustered groups with real processes, a real network partition between machines, the R640.

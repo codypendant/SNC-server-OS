@@ -9,14 +9,19 @@
      // A resent sequenced mutation already applied here gets its answer,
      // not the follow-up refusal: a client told plain E_OVERLOADED sends it
      // again as a new request, which would apply it twice. Promotion leaves
-@@ -367,7 +367,9 @@
+@@ -363,11 +363,13 @@
+   // in a given slot.
+   if (near != nullptr) {
+     const u16 slot = slot_of(*near);
+-    if (!opts.session.is_null() && owner_of(*near) == id_) {
++    if (!opts.session.is_null()) {
        // A resend of a create applied here before the slot moved gets its
        // answer, not E_MOVED (see execute).
        RunOut out;
 -      if (replay_if_seen(opts, out)) {
 +      const bool stale = !authorized();
 +      if (stale) out.r.status = Status::E_STALE;
-+      if (stale || replay_if_seen(opts, out)) {
++      if (stale || (owner_of(*near) == id_ && replay_if_seen(opts, out))) {
          (void)admit_answer_wait(out);
          out.create = true;
          return complete_local(out, done, ctx);
