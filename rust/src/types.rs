@@ -11,6 +11,7 @@ pub enum Status {
     BadArgs = 4,
     VersionConflict = 5,
     App = 6,
+    Overloaded = 9,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -113,11 +113,11 @@ pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
     Some((r, total))
 }
 
-fn file_header(first_lsn: u64, uuid: &[u8; 16], nonce: u64) -> [u8; FILE_HEADER] {
+fn file_header(stream: u16, first_lsn: u64, uuid: &[u8; 16], nonce: u64) -> [u8; FILE_HEADER] {
     let mut h = [0u8; FILE_HEADER];
     h[..8].copy_from_slice(MAGIC);
     h[8..10].copy_from_slice(&FORMAT.to_le_bytes());
-    // stream 0 at [10..12]
+    h[10..12].copy_from_slice(&stream.to_le_bytes());
     h[16..24].copy_from_slice(&nonce.to_le_bytes());
     h[24..32].copy_from_slice(&first_lsn.to_le_bytes());
     h[32..48].copy_from_slice(uuid);
@@ -127,12 +127,15 @@ fn file_header(first_lsn: u64, uuid: &[u8; 16], nonce: u64) -> [u8; FILE_HEADER]
 }
 
 /// (first LSN, nonce) of a valid header.
-fn header_ok(b: &[u8], uuid: &[u8; 16]) -> Option<(u64, u64)> {
+fn header_ok(b: &[u8], stream: u16, uuid: &[u8; 16]) -> Option<(u64, u64)> {
     let mut h: [u8; FILE_HEADER] = b.get(..FILE_HEADER)?.try_into().ok()?;
     let crc = u32_at(&h, 12);
     h[12..16].fill(0);
-    let ok =
-        &h[..8] == MAGIC && u16_at(&h, 8) == FORMAT && u16_at(&h, 10) == 0 && &h[32..48] == uuid && crc32c(&h) == crc;
+    let ok = &h[..8] == MAGIC
+        && u16_at(&h, 8) == FORMAT
+        && u16_at(&h, 10) == stream
+        && &h[32..48] == uuid
+        && crc32c(&h) == crc;
     ok.then(|| (le64(&h[24..]), le64(&h[16..])))
 }
 
@@ -144,60 +147,63 @@ fn other_format(b: &[u8]) -> Option<u16> {
     (&h[..8] == MAGIC && crc32c(&h) == crc && u16_at(&h, 8) != FORMAT).then(|| u16_at(&h, 8))
 }
 
-pub fn stream_dir(dir: &Path) -> PathBuf {
-    dir.join("wal").join("s000")
+pub fn stream_dir(dir: &Path, stream: u16) -> PathBuf {
+    dir.join("wal").join(format!("s{stream:03}"))
 }
 
-fn segment_path(dir: &Path, first_lsn: u64) -> PathBuf {
-    stream_dir(dir).join(format!("{first_lsn:016x}.wal"))
+fn segment_path(dir: &Path, stream: u16, first_lsn: u64) -> PathBuf {
+    stream_dir(dir, stream).join(format!("{first_lsn:016x}.wal"))
 }
 
 /// First LSNs of the stream's segments, ascending. Any other name is damage (`InvalidData`): a renamed segment
 /// would otherwise read as an empty log. So is a spare.tmp with a header, whose records recovery would miss.
-pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
-    let damage = |m: String| Err(io::Error::new(ErrorKind::InvalidData, m));
+pub fn segments(dir: &Path, stream: u16) -> io::Result<Vec<u64>> {
     let mut v = Vec::new();
-    for e in fs::read_dir(stream_dir(dir))? {
+    for e in fs::read_dir(stream_dir(dir, stream))? {
         let e = e?;
         let name = e.file_name();
         if name == "spare.tmp" {
             let mut head = Vec::new();
             File::open(e.path())?.take(BLOCK as u64).read_to_end(&mut head)?;
             if head.iter().any(|&b| b != 0) {
-                return damage(format!("{} is in use as a segment", e.path().display()));
+                return Err(damage(format!("{} is in use as a segment", e.path().display())));
             }
             continue;
         }
         let lsn = name.to_str().and_then(|n| n.strip_suffix(".wal")).and_then(|h| u64::from_str_radix(h, 16).ok());
         match lsn {
-            Some(lsn) if e.path() == segment_path(dir, lsn) => v.push(lsn),
-            _ => return damage(format!("unknown entry in the WAL stream directory: {}", e.path().display())),
+            Some(lsn) if e.path() == segment_path(dir, stream, lsn) => v.push(lsn),
+            _ => return Err(damage(format!("unknown entry in the WAL stream directory: {}", e.path().display()))),
         }
     }
     v.sort_unstable();
     Ok(v)
 }
 
-/// This engine reads one stream. Another one holds records it would silently leave out.
-fn only_stream_0(dir: &Path) -> Result<(), OpenError> {
-    let ours = stream_dir(dir);
-    for e in fs::read_dir(dir.join("wal")).map_err(context("listing the WAL directory"))? {
+/// The streams `dir` has, ascending. Another name could be a renamed one, whose records recovery would miss.
+pub fn streams(dir: &Path) -> io::Result<Vec<u16>> {
+    let mut v = Vec::new();
+    for e in fs::read_dir(dir.join("wal"))? {
         let p = e?.path();
-        if p != ours {
-            return Err(OpenError::Unsupported(format!(
-                "{} in the WAL directory (one stream, s000, is read)",
-                p.display()
-            )));
+        let id = p.file_name().and_then(|n| n.to_str()?.strip_prefix('s')?.parse().ok());
+        match id {
+            Some(id) if p == stream_dir(dir, id) => v.push(id),
+            _ => return Err(damage(format!("unknown entry in the WAL directory: {}", p.display()))),
         }
     }
-    Ok(())
+    v.sort_unstable();
+    Ok(v)
+}
+
+fn damage(m: String) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, m)
 }
 
 /// What recovery read may still be only in the page cache after a process crash: it becomes
 /// durable here before it counts as acknowledged state. A failure stops the process (C7).
-pub fn sync_segments(dir: &Path) {
-    let all = segments(dir)
-        .and_then(|segs| segs.iter().try_for_each(|&first| File::open(segment_path(dir, first))?.sync_all()));
+pub fn sync_segments(dir: &Path, stream: u16) {
+    let all = segments(dir, stream)
+        .and_then(|segs| segs.iter().try_for_each(|&first| File::open(segment_path(dir, stream, first))?.sync_all()));
     if let Err(e) = all {
         fatal("syncing recovered WAL segments", e);
     }
@@ -215,14 +221,19 @@ pub struct ScanEnd {
     pub max_lease: u64,
 }
 
+impl ScanEnd {
+    pub fn empty() -> ScanEnd {
+        ScanEnd { next_lsn: 1, torn_tails: 0, max_lease: 0 }
+    }
+}
+
 /// Delivers the stream's records in LSN order. A segment ends at its first record that is invalid,
 /// out of sequence, or a zero block (spec "End of log"). Anything valid more than one flush past
 /// that end cannot be a torn tail and is refused as corruption (C4); a gap between segments too.
 /// A read error is an I/O error, never an end of log.
-pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
+pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
     let corrupt = |m: String| Err(OpenError::Corrupt(m));
-    only_stream_0(dir)?;
-    let segs = match segments(dir) {
+    let segs = match segments(dir, stream) {
         Err(e) if e.kind() == ErrorKind::InvalidData => return corrupt(e.to_string()),
         r => r.map_err(context("listing WAL segments"))?,
     };
@@ -230,9 +241,10 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
     let mut torn_tails = 0;
     let mut max_lease = 0;
     for (i, &first) in segs.iter().enumerate() {
-        let path = segment_path(dir, first);
+        let path = segment_path(dir, stream, first);
         let buf = fs::read(&path).map_err(context(&format!("reading {}", path.display())))?;
-        let Some((first_lsn, nonce)) = header_ok(&buf, uuid).filter(|&(l, _)| l == first && buf.len() >= BLOCK) else {
+        let Some((first_lsn, nonce)) = header_ok(&buf, stream, uuid).filter(|&(l, _)| l == first && buf.len() >= BLOCK)
+        else {
             if i + 1 == segs.len() && first == expected && buf.iter().all(|&b| b == 0) {
                 break; // the newest segment's creation was cut short
             }
@@ -358,6 +370,7 @@ impl Batch {
 /// The stream's files. After `open` only the sync thread uses them.
 struct Segments {
     dir: PathBuf,
+    stream: u16,
     uuid: [u8; 16],
     bytes: u64,
     file: File,
@@ -373,7 +386,7 @@ impl Segments {
         let used = FRAME + b.len + FRAME;
         let padded = used.div_ceil(BLOCK) * BLOCK;
         if self.off + padded as u64 > self.bytes {
-            match new_segment(&self.dir, &self.uuid, b.first, self.bytes) {
+            match new_segment(&self.dir, self.stream, &self.uuid, b.first, self.bytes) {
                 Ok((file, direct, nonce)) => {
                     (self.file, self.off, self.nonce) = (file, BLOCK as u64, nonce);
                     self.direct.store(direct, Ordering::Relaxed);
@@ -421,16 +434,18 @@ impl Writer {
     /// Starts a new segment at `next_lsn`. `segment_bytes` must leave room for one flush.
     pub fn open(
         dir: &Path,
+        stream: u16,
         uuid: [u8; 16],
         next_lsn: u64,
         segment_bytes: u64,
         notify: Option<Notify>,
     ) -> io::Result<Writer> {
         assert!(segment_bytes >= (MAX_FLUSH + BLOCK) as u64 && segment_bytes.is_multiple_of(BLOCK as u64));
-        let (file, direct, nonce) = new_segment(dir, &uuid, next_lsn, segment_bytes)?;
+        let (file, direct, nonce) = new_segment(dir, stream, &uuid, next_lsn, segment_bytes)?;
         let direct = Arc::new(AtomicBool::new(direct));
         let mut segments = Segments {
             dir: dir.to_owned(),
+            stream,
             uuid,
             bytes: segment_bytes,
             file,
@@ -564,9 +579,9 @@ impl Drop for Writer {
 /// Creates a segment: sized, header written and synced, directory synced (C8), before any
 /// record goes in. A leftover segment of the same name holds no valid record (the scan ended
 /// at its start), so it is replaced.
-fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::Result<(File, bool, u64)> {
-    let path = segment_path(dir, first_lsn);
-    let sdir = stream_dir(dir);
+fn new_segment(dir: &Path, stream: u16, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::Result<(File, bool, u64)> {
+    let path = segment_path(dir, stream, first_lsn);
+    let sdir = stream_dir(dir, stream);
     if path.exists() {
         fault("leftover-remove").and_then(|_| fs::remove_file(&path)).map_err(context("leftover segment removal"))?;
         fault("leftover-sync").and_then(|_| sync_dir(&sdir)).map_err(context("leftover segment directory sync"))?;
@@ -581,7 +596,7 @@ fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::R
     let mut block = vec![0u8; 2 * BLOCK];
     let at = block.as_ptr().align_offset(BLOCK);
     let nonce = new_nonce()?;
-    block[at..at + FILE_HEADER].copy_from_slice(&file_header(first_lsn, uuid, nonce));
+    block[at..at + FILE_HEADER].copy_from_slice(&file_header(stream, first_lsn, uuid, nonce));
     fault("header-write")
         .and_then(|_| file.write_all_at(&block[at..at + BLOCK], 0))
         .map_err(context("segment header write"))?;

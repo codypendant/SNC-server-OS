@@ -2,6 +2,8 @@ use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 use crate::id::{Minter, ObjectId};
@@ -81,14 +83,17 @@ pub const DEFAULT_SEGMENT_BYTES: u64 = 64 << 20;
 
 /// One shard: the single owner of its objects, its WAL stream and its mint lease.
 pub struct Shard {
+    id: u16,
+    /// How many the space has.
+    shards: u16,
     objects: HashMap<ObjectId, Object>,
     tombstones: VecDeque<(ObjectId, u64)>,
     minter: Minter,
     block: Block,
     wal: Writer,
     torn_tails: u64,
-    /// After `wal`: dropping that waits for the write in flight.
-    _lock: fs::File,
+    /// Shared by all the space's shards. After `wal`: dropping that waits for the write in flight.
+    _lock: Arc<fs::File>,
 }
 
 /// How a directory is opened, beyond the authority it mints from.
@@ -115,26 +120,26 @@ pub fn init(dir: &Path, leases: &Leases) -> Result<(), OpenError> {
 pub fn init_with(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<(), OpenError> {
     fs::create_dir_all(dir)?;
     let _lock = lock(dir)?;
-    create(dir, leases, allow_unchecked).map(drop)
+    create(dir, leases, 1, allow_unchecked).map(drop)
 }
 
 /// The new space holds the block returned. The caller holds the directory's lock.
-fn create(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<Block, OpenError> {
+fn create(dir: &Path, leases: &Leases, shards: u16, allow_unchecked: bool) -> Result<Block, OpenError> {
     if fs::read_dir(dir)?.next().is_some() {
         if !matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)? {
             return Err(OpenError::AlreadyInitialized);
         }
         space::remove_files(dir);
-        let _ = fs::remove_dir(wal::stream_dir(dir));
+        let _ = fs::remove_dir(wal::stream_dir(dir, 0));
         let _ = fs::remove_dir(dir.join("wal"));
     }
     let mut sb = Superblock::new(space::random_uuid()?);
-    let block = leases.take(1, &sb)?;
+    let block = leases.take(shards.into(), &sb)?;
     sb.hold(block);
     node::fence_start(dir, Duration::ZERO)?;
     node::write_primary(dir)?;
     fs::create_dir(dir.join("wal"))?;
-    fs::create_dir(wal::stream_dir(dir))?;
+    fs::create_dir(wal::stream_dir(dir, 0))?;
     wal::sync_dir(&dir.join("wal"))?;
     wal::sync_dir(dir)?;
     if let Some(parent) = dir.parent() {
@@ -147,7 +152,7 @@ fn create(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<Block, O
             space::remove_files(dir);
             node::remove(dir);
         }
-        let _ = fs::remove_dir(wal::stream_dir(dir));
+        let _ = fs::remove_dir(wal::stream_dir(dir, 0));
         let _ = fs::remove_dir(dir.join("wal"));
         return Err(e);
     }
@@ -182,17 +187,41 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
         }
     }
     // Init makes wal/s000 before either superblock file, so a superblock file without it is not init's.
-    let made_by_init = wal::stream_dir(dir).is_dir()
+    let made_by_init = wal::stream_dir(dir, 0).is_dir()
         || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
     Ok(made_by_init
         && node::may_become_primary(dir)?
         && only(dir, &["wal", "superblock.a", "superblock.b", "io_fence", "io_fence.tmp", "role", "role.tmp"])?
         && only(&dir.join("wal"), &["s000"])?
-        && only(&wal::stream_dir(dir), &[])?)
+        && only(&wal::stream_dir(dir, 0), &[])?)
 }
 
-/// Recovery, read only: the objects the space's WAL holds, by the version rule (section 12).
-pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, Superblock), OpenError> {
+/// What a stream's log says: its objects by the version rule (section 12), and where it ends.
+type Recovered = (HashMap<ObjectId, Object>, wal::ScanEnd);
+
+/// `shards`: how many this space is opened with; every object must be in its owner's stream.
+fn recover_stream(dir: &Path, uuid: &[u8; 16], stream: u16, shards: Option<u16>) -> Result<Recovered, OpenError> {
+    let mut objects = HashMap::new();
+    let mut bad = None;
+    let end = wal::scan(dir, stream, uuid, |r| {
+        if bad.is_none() {
+            bad = match shards {
+                Some(n) if owner(r.id, n) != stream => Some(other_shards(stream, n)),
+                _ => replay(&mut objects, r).err().map(OpenError::Corrupt),
+            };
+        }
+    })?;
+    bad.map_or(Ok((objects, end)), Err)
+}
+
+fn other_shards(stream: u16, shards: u16) -> OpenError {
+    OpenError::Unsupported(format!(
+        "WAL stream s{stream:03} holds objects that belong elsewhere with {shards} shards: start with the number that \
+         wrote them (changing it needs checkpoints, a later slice)"
+    ))
+}
+
+fn superblock(dir: &Path) -> Result<Superblock, OpenError> {
     let sb = match space::read(dir).map_err(OpenError::Corrupt)? {
         Some(sb) => sb,
         None if !unfinished_init(dir)? => return Err(OpenError::Corrupt("no valid superblock copy".into())),
@@ -201,17 +230,74 @@ pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, S
     if sb.active_ckpt != 0 {
         return Err(OpenError::Unsupported(format!("checkpoint {} (checkpoints are a later slice)", sb.active_ckpt)));
     }
+    Ok(sb)
+}
+
+fn streams(dir: &Path) -> Result<Vec<u16>, OpenError> {
+    wal::streams(dir).map_err(|e| match e.kind() {
+        io::ErrorKind::InvalidData => OpenError::Corrupt(e.to_string()),
+        _ => e.into(),
+    })
+}
+
+/// Recovery of the whole space, read only: its objects, and the end of each stream.
+#[allow(clippy::type_complexity)]
+pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, Vec<wal::ScanEnd>, Superblock), OpenError> {
+    let sb = superblock(dir)?;
     let mut objects = HashMap::new();
-    let mut bad = None;
-    let end = wal::scan(dir, &sb.uuid, |r| {
-        if bad.is_none() {
-            bad = replay(&mut objects, r).err();
-        }
-    })?;
-    if let Some(b) = bad {
-        return Err(OpenError::Corrupt(b));
+    let mut ends = Vec::new();
+    for s in streams(dir)? {
+        let (o, end) = recover_stream(dir, &sb.uuid, s, None)?;
+        objects.extend(o);
+        ends.push(end);
     }
-    Ok((objects, end, sb))
+    Ok((objects, ends, sb))
+}
+
+/// Recovers every shard's stream on a thread of its own that calls `enter` first: what is allocated there is close to
+/// the CPU `enter` pins it to.
+fn recover_shards(
+    dir: &Path,
+    uuid: &[u8; 16],
+    shards: u16,
+    enter: impl Fn(u16) + Sync,
+) -> Result<Vec<Recovered>, OpenError> {
+    let found = streams(dir)?;
+    let all = thread::scope(|t| {
+        let started: Vec<_> = (0..shards)
+            .map(|s| {
+                let (found, enter) = (&found, &enter);
+                t.spawn(move || {
+                    enter(s);
+                    if !found.contains(&s) {
+                        return Ok((HashMap::new(), wal::ScanEnd::empty()));
+                    }
+                    recover_stream(dir, uuid, s, Some(shards))
+                })
+            })
+            .collect();
+        started.into_iter().map(|t| t.join().expect("recovery")).collect::<Result<Vec<_>, _>>()
+    })?;
+    // Every stream's directory is made before the first record, so one that is missing was lost.
+    if all.iter().any(|(_, end)| end.next_lsn > 1)
+        && let Some(s) = (0..shards).find(|s| !found.contains(s))
+    {
+        return Err(OpenError::Unsupported(format!(
+            "WAL stream s{s:03} is missing: lost, or this space was written with fewer than {shards} shards (changing \
+             that needs checkpoints, a later slice)"
+        )));
+    }
+    for &s in found.iter().filter(|&&s| s >= shards) {
+        if recover_stream(dir, uuid, s, None)?.1.next_lsn > 1 {
+            return Err(other_shards(s, shards));
+        }
+    }
+    Ok(all)
+}
+
+/// The shard that owns `id` in a space of `shards` (include/snc/slot_map.h's default assignment).
+pub fn owner(id: ObjectId, shards: u16) -> u16 {
+    id.slot() % shards
 }
 
 /// Version-gated redo (C11), idempotent in LSN order. A delete forgets the object, so an older
@@ -246,37 +332,49 @@ pub fn replay(objects: &mut HashMap<ObjectId, Object>, r: &Record) -> Result<(),
 }
 
 impl Shard {
-    /// Recovers the space in `dir`, takes a fresh mint lease block (C12), and starts a new WAL
+    /// Recovers the space in `dir`, one shard, takes a fresh mint lease block (C12), and starts a new WAL
     /// segment. Nothing is served before this returns.
     pub fn open(dir: &Path, leases: &Leases) -> Result<Shard, OpenError> {
         Self::open_with(dir, leases, &Config::default())
     }
 
     pub fn open_with(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
-        Self::recovered(lock(dir)?, dir, leases, cfg, None, None)
+        let mut one = Self::recovered(lock(dir)?, dir, leases, cfg, 1, None, |_| {}, |_| None)?;
+        Ok(one.pop().unwrap())
     }
 
-    /// A server's start: opens the space in `dir`, creating it first if there is none. Either way it takes one block.
-    /// `notify` is called, on another thread, whenever a commit made progress that `poll_commit` can take in.
-    pub fn start(dir: &Path, leases: &Leases, cfg: &Config, notify: Notify) -> Result<Shard, OpenError> {
+    /// A server's start: opens the space in `dir` as `shards` shards, creating it first if there is none. Either way
+    /// it takes one block. `enter` is called on each shard's recovery thread. `notify(s)` is called, on another
+    /// thread, whenever a commit of shard `s` made progress that `poll_commit` can take in.
+    pub fn start(
+        dir: &Path,
+        leases: &Leases,
+        cfg: &Config,
+        shards: u16,
+        enter: impl Fn(u16) + Sync,
+        notify: impl Fn(u16) -> Notify,
+    ) -> Result<Vec<Shard>, OpenError> {
         fs::create_dir_all(dir)?;
         let lock = lock(dir)?;
-        let block = match create(dir, leases, cfg.allow_unchecked) {
+        let block = match create(dir, leases, shards, cfg.allow_unchecked) {
             Err(OpenError::AlreadyInitialized) => None,
             r => Some(r?),
         };
-        Self::recovered(lock, dir, leases, cfg, block, Some(notify))
+        Self::recovered(lock, dir, leases, cfg, shards, block, enter, |s| Some(notify(s)))
     }
 
     /// `block`: the one a space just created holds, else a fresh one is taken.
+    #[allow(clippy::too_many_arguments)]
     fn recovered(
         lock: fs::File,
         dir: &Path,
         leases: &Leases,
         cfg: &Config,
+        shards: u16,
         block: Option<Block>,
-        notify: Option<Notify>,
-    ) -> Result<Shard, OpenError> {
+        enter: impl Fn(u16) + Sync,
+        notify: impl Fn(u16) -> Option<Notify>,
+    ) -> Result<Vec<Shard>, OpenError> {
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
         }
@@ -293,26 +391,36 @@ impl Shard {
             }
             node::fence_start(dir, cfg.io_fence_wait)?;
         }
-        let (objects, end, mut sb) = recover(dir)?;
+        let mut sb = superblock(dir)?;
+        let recovered = recover_shards(dir, &sb.uuid, shards, enter)?;
         space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?;
-        let block = block.map_or_else(|| leases.take(1, &sb), Ok)?;
-        if end.max_lease >= block.lo {
+        let block = block.map_or_else(|| leases.take(shards.into(), &sb), Ok)?;
+        if recovered.iter().any(|(_, end)| end.max_lease >= block.lo) {
             return Err(OpenError::Lease("an ID in this directory is in the fresh lease block".into()));
         }
-        wal::sync_segments(dir);
+        streams(dir)?.into_iter().for_each(|s| wal::sync_segments(dir, s));
         sb.hold(block);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;
-        let wal = Writer::open(dir, sb.uuid, end.next_lsn, cfg.segment_bytes, notify)?;
-        Ok(Shard {
-            objects,
-            tombstones: VecDeque::new(),
-            minter: Minter::new(block.lo),
-            block,
-            wal,
-            torn_tails: end.torn_tails,
-            _lock: lock,
-        })
+        for s in 0..shards {
+            fs::create_dir_all(wal::stream_dir(dir, s))?;
+        }
+        wal::sync_dir(&dir.join("wal"))?;
+        let lock = Arc::new(lock);
+        let shard = |(s, (objects, end)): (u16, Recovered)| {
+            Ok(Shard {
+                id: s,
+                shards,
+                objects,
+                tombstones: VecDeque::new(),
+                minter: Minter::new(block.lo + u64::from(s)),
+                block,
+                wal: Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?,
+                torn_tails: end.torn_tails,
+                _lock: lock.clone(),
+            })
+        };
+        (0..).zip(recovered).map(shard).collect()
     }
 
     pub fn durable_lsn(&self) -> u64 {
@@ -422,10 +530,32 @@ impl Shard {
         lsn
     }
 
-    /// The ID is minted first, as on the entry shard (spec section 1). A refused create uses it up
-    /// but answers the null ID: an ID no client saw need not be remembered (AFR-R-34, M1).
+    pub fn owner(&self, id: ObjectId) -> u16 {
+        owner(id, self.shards)
+    }
+
+    pub fn owns(&self, id: ObjectId) -> bool {
+        self.owner(id) == self.id
+    }
+
+    /// An ID no object ever had. The entry shard mints, and skips the ones it does not `want` (spec section 1).
+    pub fn mint(&mut self, want: impl Fn(&Shard, ObjectId) -> bool) -> ObjectId {
+        loop {
+            let id = self.minter.next();
+            if want(self, id) {
+                return id;
+            }
+        }
+    }
+
     pub fn create(&mut self, type_id: u32, args: &[u8]) -> Pending {
-        let id = self.minter.next();
+        let id = self.mint(Shard::owns);
+        self.create_as(id, type_id, args)
+    }
+
+    /// `id`: fresh from a shard's `mint`, and owned by this one. A refused create uses it up but answers the null
+    /// ID: an ID no client saw need not be remembered (AFR-R-34, M1).
+    pub fn create_as(&mut self, id: ObjectId, type_id: u32, args: &[u8]) -> Pending {
         let Some(t) = type_desc(type_id) else {
             return self.reply(Status::TypeMismatch, ObjectId::NULL, 0, 0);
         };

@@ -16,8 +16,8 @@ use snc_core::{ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, r
 type State = HashMap<ObjectId, Object>;
 
 fn last_segment(dir: &Path) -> PathBuf {
-    let first = *wal::segments(dir).unwrap().last().unwrap();
-    wal::stream_dir(dir).join(format!("{first:016x}.wal"))
+    let first = *wal::segments(dir, 0).unwrap().last().unwrap();
+    wal::stream_dir(dir, 0).join(format!("{first:016x}.wal"))
 }
 
 fn owned(r: &Record) -> (Record<'static>, Vec<u8>) {
@@ -29,7 +29,7 @@ fn owned(r: &Record) -> (Record<'static>, Vec<u8>) {
 fn records(dir: &Path) -> Vec<(Record<'static>, Vec<u8>)> {
     let uuid = recover(dir).unwrap().2.uuid;
     let mut v = Vec::new();
-    wal::scan(dir, &uuid, |r| v.push(owned(r))).unwrap();
+    wal::scan(dir, 0, &uuid, |r| v.push(owned(r))).unwrap();
     v
 }
 
@@ -97,7 +97,7 @@ fn a_torn_last_flush_recovers_a_prefix_and_never_refuses() {
             }
             fs::write(&seg, &img).unwrap();
             let (got, end, _) = recover(d.path()).unwrap_or_else(|e| panic!("commit {k}: refused a torn tail: {e:?}"));
-            let n = (end.next_lsn - 1) as usize;
+            let n = (end[0].next_lsn - 1) as usize;
             assert!(counts[k] <= n && n <= counts[k + 1], "commit {k}: recovered {n} records, acked {}", counts[k]);
             assert_eq!(got, replay_prefix(&all[..n]), "commit {k}: state is not the prefix of {n} records");
             trials += 1;
@@ -157,7 +157,7 @@ fn damage_inside_the_last_flush_window_reads_as_a_torn_tail() {
     let mut rng = Rng(seed());
     let snaps = run(d.path(), &mut rng, 20, 8 << 20);
     let img = snaps.last().unwrap().clone();
-    let full = recover(d.path()).unwrap().1.next_lsn;
+    let full = recover(d.path()).unwrap().1[0].next_lsn;
     let mut bad = img.clone();
     bad[BLOCK + 100] ^= 1;
     fs::write(last_segment(d.path()), &bad).unwrap();
@@ -168,7 +168,7 @@ fn damage_inside_the_last_flush_window_reads_as_a_torn_tail() {
     bad[opening + 72 + 9] ^= 1;
     fs::write(last_segment(d.path()), &bad).unwrap();
     let (_, end, _) = recover(d.path()).unwrap();
-    assert!(end.next_lsn < full);
+    assert!(end[0].next_lsn < full);
 }
 
 fn crc32c(b: &[u8]) -> u32 {
@@ -215,7 +215,7 @@ fn a_frame_with_last_below_first_is_ignored() {
     let mut img = run(d.path(), &mut rng, 20, 8 << 20).pop().unwrap();
     let used = img.iter().rposition(|&b| b != 0).unwrap();
     let at = (used + BLOCK) / BLOCK * BLOCK + BLOCK;
-    let first = recover(d.path()).unwrap().1.next_lsn + 5;
+    let first = recover(d.path()).unwrap().1[0].next_lsn + 5;
     let f = &mut img[at..at + 72];
     f[4..8].copy_from_slice(&72u32.to_le_bytes());
     f[8..16].copy_from_slice(&first.to_le_bytes());
@@ -248,9 +248,9 @@ fn damage_in_an_older_segment_is_refused_even_in_its_tail() {
     let d = TestDir::new("oldseg");
     let mut rng = Rng(seed());
     run(d.path(), &mut rng, 300, (MAX_FLUSH + BLOCK) as u64);
-    let segs = wal::segments(d.path()).unwrap();
+    let segs = wal::segments(d.path(), 0).unwrap();
     assert!(segs.len() >= 3, "{} segments", segs.len());
-    let path = |i: usize| wal::stream_dir(d.path()).join(format!("{:016x}.wal", segs[i]));
+    let path = |i: usize| wal::stream_dir(d.path(), 0).join(format!("{:016x}.wal", segs[i]));
     let good = fs::read(path(0)).unwrap();
     let used = good.iter().rposition(|&b| b != 0).unwrap();
 
@@ -338,7 +338,7 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
     s.commit();
     drop(s);
     let seg = last_segment(d.path());
-    let stream = wal::stream_dir(d.path());
+    let stream = wal::stream_dir(d.path(), 0);
     for name in [
         "junk.wal",
         "+000000000000001.wal",
@@ -356,10 +356,10 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
     }
     fs::write(stream.join("spare.tmp"), vec![0u8; 2 * BLOCK]).unwrap(); // a C++ spare not taken yet
     assert_eq!(recover(d.path()).unwrap().0.len(), 1);
-    for name in ["s001", "s-01", "x"] {
+    for name in ["s01", "s-01", "s0001", "s70000", "x"] {
         let other = d.path().join("wal").join(name);
         fs::create_dir(&other).unwrap();
-        assert!(matches!(recover(d.path()), Err(OpenError::Unsupported(_))), "{name}");
+        assert!(refuses(d.path()), "{name}");
         fs::remove_dir(&other).unwrap();
     }
     assert_eq!(Shard::open(d.path(), &leases()).unwrap().objects().count(), 1);

@@ -19,10 +19,10 @@ pub mod wal;
 #[doc(hidden)]
 pub mod testdir;
 
-pub use id::ObjectId;
+pub use id::{ObjectId, SLOTS};
 pub use shard::{
     Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, init, init_with,
-    recover, replay,
+    owner, recover, replay,
 };
 #[cfg(feature = "faults")]
 #[doc(hidden)]

@@ -25,7 +25,7 @@ const LISTENER: u64 = u64::MAX;
 const WAKE: u64 = u64::MAX - 1;
 
 /// One connection, for an answer that comes later. It names nothing once the connection is closed.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct ConnId(u64);
 
 impl ConnId {
@@ -156,8 +156,8 @@ impl Conns {
     }
 
     /// One send per connection with answers waiting; what a socket will not take waits until it has room. A connection
-    /// that drained under `OUT_SOFT` runs the requests it held back.
-    pub fn flush(&mut self, mut run: impl FnMut(ConnId, &[u8]) -> Option<Vec<u8>>) {
+    /// that drained under `OUT_SOFT` runs the requests it held back. False if there was nothing to do.
+    pub fn flush(&mut self, mut run: impl FnMut(ConnId, &[u8]) -> Option<Vec<u8>>) -> bool {
         let mut at = 0;
         while at < self.dirty.len() {
             let id = self.dirty[at];
@@ -186,6 +186,7 @@ impl Conns {
             self.settle(id);
         }
         self.dirty.clear();
+        at > 0
     }
 
     pub fn len(&self) -> usize {

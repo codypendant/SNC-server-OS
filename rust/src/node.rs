@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::crc32c::crc32c;
 use crate::shard::OpenError;
-use crate::wal::{stream_dir, sync_dir};
+use crate::wal::sync_dir;
 
 const FENCE_MAGIC: &[u8; 8] = b"SNCIOF01";
 const PRIMARY: &[u8] = b"primary\n";
@@ -32,10 +32,18 @@ fn put(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn files(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
-    match fs::read_dir(stream_dir(dir)) {
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
-        r => r?.map(|e| e.map(|e| e.path())).collect(),
+    let mut v = Vec::new();
+    match fs::read_dir(dir.join("wal")) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        r => {
+            for stream in r? {
+                for f in fs::read_dir(stream?.path())? {
+                    v.push(f?.path());
+                }
+            }
+        }
     }
+    Ok(v)
 }
 
 /// Waits until no earlier process has I/O in flight on a WAL file: C++ locks each file for its ring, and the kernel

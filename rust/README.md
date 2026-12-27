@@ -68,36 +68,40 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ answers the null ID too since its M1 fix; the differential test compares both |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
 | D-4 | Refusal of a valid record past the last flush window, and the sync of recovered segments at open | unresolved | both engines refuse a lost older flush by its frames (AFR-D-02); these two checks are Rust only. The behavior list of Stage 0 decides them |
-| D-5 | No transfers, index, checkpoints, sessions, multiple shards | accepted behavioral difference | later slices |
+| D-5 | No transfers, index, checkpoints, sessions | accepted behavioral difference | later slices |
 | D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
 | D-9 | A listener that cannot accept for want of descriptors rests 100 ms; C++ polls it without pause | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
+| D-10 | A directory with records is refused with another number of shards; C++ moves the records at start | accepted behavioral difference | the move needs checkpoints (Stage 2) |
+| D-11 | Stopping never waits for requests between shards; C++ `Engine::stop` can, for ever | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
 ## Server
 
-`snc_rs_server` (`src/bin/snc_rs_server.rs`) serves one shard on wire protocol
-v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY` (map epoch 1, one shard), `CLUSTER`. An empty or
-missing directory is initialized first. One thread reads what is ready, executes it and answers what is durable;
-another syncs the WAL. Only `Shard::ready` turns a `Pending` into a reply, so nothing is answered before its commit.
+`snc_rs_server` (`src/bin/snc_rs_server.rs`) serves wire protocol
+v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY` (map epoch 1), `CLUSTER`. An empty or missing
+directory is initialized first. Shard `s` has port `P + s`, WAL stream `s`, a mint lease and the objects whose hash slot
+is `s` modulo the number of shards. One thread per shard reads what is ready, executes it or sends it to the owner
+(`snc_rs_server/worker.rs`, over the rings below) and answers what is durable; another syncs the shard's WAL. Only `Shard::ready` turns a `Pending` into a reply, so nothing is answered before its commit.
 No client can block the shard (`src/conn.rs`): past 1 MiB of unread answers it runs no more of that client's requests,
-past 8 MiB it closes the client. The shard thread is pinned to the first CPU it may use, or to `--cpus`, and sleeps
-after 50 µs with nothing to do unless `--spin` is given.
+past 8 MiB it closes the client. Shard threads are pinned to the CPUs the server may use, or to `--cpus`, in turn, and
+sleep after 50 µs with nothing to do unless `--spin` is given.
 
-It takes `snc_server`'s command line (`src/bin/snc_rs_server/flags.rs`), for one durable shard:
+It takes `snc_server`'s command line (`src/bin/snc_rs_server/flags.rs`), for durable shards:
 
 ```sh
-snc_rs_server --shards 1 --data-dir DIR --leases HOST:PORT --lease-authority ID [--port P] [--host H] [--admin-port P]
+snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID [--port P] [--host H] [--admin-port P]
 ```
 
 - What both servers have is checked alike: same messages, exit 2, nothing written. `--objects`, `--no-mint-local`,
   `--no-keep`, `--sb-placement` and `--space-uuid` are taken too.
 - Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
   status): `snc_rs_server: --witness is not built yet: needs witnesses`. So are the defaults that need more than is
-  built: no `--data-dir` (in-memory mode) and no `--shards` on a machine with several CPUs.
-- `--leases` and `--lease-authority` are required, as in C++. Every start takes one block and `leases=` shows it.
+  built: no `--data-dir` (in-memory mode).
+- A directory with records opens only with the number of shards that wrote them, and with every stream present.
+- `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH` and `STATUS` in C++'s format, `PROMOTE` answers `NO not a
   standby`, a verb C++ does not know answers `NO unknown request`. SIGINT and SIGTERM stop it with exit 0.
 
@@ -106,7 +110,7 @@ Where it still differs from `snc_server` started the same way: `STATUS` has no `
 
 ## Rings between shards
 
-`src/ring` is Stage 1's cross-shard queue, a module of its own that no shard uses yet. `mesh` gives each shard a port:
+`src/ring` is Stage 1's cross-shard queue. `mesh` gives each shard a port:
 one bounded ring to every other shard, a bounded overflow behind each, and the wake-up of a sleeping shard. `Requests`
 sits on top and holds the order rules of `docs/AFR_REQUEST_ORDER_DESIGN.md`.
 

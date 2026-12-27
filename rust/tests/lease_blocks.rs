@@ -17,7 +17,7 @@ fn fixed(lo: u64) -> Leases {
 
 fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut all = BTreeMap::new();
-    for e in fs::read_dir(dir).unwrap().chain(fs::read_dir(wal::stream_dir(dir)).unwrap()) {
+    for e in fs::read_dir(dir).unwrap().chain(fs::read_dir(wal::stream_dir(dir, 0)).unwrap()) {
         let p = e.unwrap().path();
         if p.is_file() {
             all.insert(p.display().to_string(), fs::read(&p).unwrap());
@@ -88,7 +88,7 @@ fn a_wal_without_a_sound_io_fence_record_is_refused() {
 #[test]
 fn a_start_waits_for_an_earlier_processs_io() {
     let d = space("fence-wait", &leases());
-    let seg = wal::stream_dir(d.path()).join(format!("{:016x}.wal", wal::segments(d.path()).unwrap()[0]));
+    let seg = wal::stream_dir(d.path(), 0).join(format!("{:016x}.wal", wal::segments(d.path(), 0).unwrap()[0]));
     let held = File::open(seg).unwrap();
     held.lock().unwrap();
     refused(&d, &leases(), "still locked");

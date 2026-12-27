@@ -59,6 +59,7 @@ const WAITING_ENV: &[(&str, &str)] = &[
 ];
 
 pub struct Flags {
+    pub shards: u16,
     pub host: Ipv4Addr,
     pub port: u16,
     /// 0: no admin port.
@@ -90,6 +91,7 @@ fn not_built(what: &str, needs: &str) -> ! {
 pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     let mut host = "127.0.0.1".to_string();
     let mut f = Flags {
+        shards: 0,
         host: Ipv4Addr::LOCALHOST,
         port: 7000,
         admin_port: 0,
@@ -127,7 +129,6 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--data-dir" => f.data_dir = raw().into(),
             // Only sizes C++'s tables in advance.
             "--objects" => drop(val()),
-            // With one shard, every ID is minted on its entry shard either way.
             "--no-mint-local" => f.mint_local = false,
             // This admin port keeps no connection yet, flag or not.
             "--no-keep" => {}
@@ -185,9 +186,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             ));
         }
     }
-    if shards != 1 {
-        not_built(&format!("a server of {shards} shards (--shards, --cpus, by default one per CPU)"), "several shards");
-    }
+    f.shards = shards as u16;
     f.host = host.parse().unwrap_or_else(|_| {
         refuse(&format!("snc_server: --host {host} is not an IPv4 address (0.0.0.0 is every interface)"))
     });
