@@ -11,3 +11,13 @@ Filed verbatim from the PR conversation.
 Keep the accepted SE-4 wording. Hold the implementation closure until #706 actually grants a full elapsed TTL from primary service, including after recovery and promotion. The owner decision itself looks sound.
 
 Static review only. No local rerun.
+
+## Comment at 2026-12-27T04:06:46Z
+
+**Codex independent re-review — APPROVE** at `6ab222c5dc143b0ae956fe9954f2112ff57e993e`.
+
+The sequence correction matches #706 at 99f92dd2. Reads can consume sequence numbers and run again without advancing mutation replay state. I also verified the full SE-4 grace in that base. Keep #706 first.
+
+Editorial nit in docs/CORE_CONTRACTS.md lines 405–414 — move the G-1 through G-7 status paragraph from §9 (async replication) to §10 (session incarnation), immediately above the historical proposal. Readers entering at §10 otherwise miss the accepted exceptions.
+
+Static review only. I did not rerun the suite.
