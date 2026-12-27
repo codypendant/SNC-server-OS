@@ -74,9 +74,8 @@ pub fn encode(r: &Record, out: &mut [u8]) -> usize {
     total
 }
 
-/// A self-validating record (C3) at the front of `b`, and its size. Flags other than 0, such as
-/// C++'s atomic groups, belong to features this slice does not have, so such a record is refused.
-pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
+/// The size of the self-validating record (C3) at the front of `b`, of any type and flags.
+fn whole(b: &[u8]) -> Option<usize> {
     if b.len() < RECORD_HEADER {
         return None;
     }
@@ -85,13 +84,21 @@ pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
     if total > b.len() || payload_len > MAX_PAYLOAD || record_size(payload_len) != total {
         return None;
     }
+    (crc32c(&b[4..total]) == u32_at(b, 0)).then_some(total)
+}
+
+/// The record at the front of `b`, and its size. Flags other than 0, such as C++'s atomic groups, belong to
+/// features this slice does not have.
+pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
+    let total = whole(b)?;
+    let payload_len = u32_at(b, 52) as usize;
     let rec_type = match u16_at(b, 16) {
         1 => RecType::Create,
         2 => RecType::Update,
         3 => RecType::Delete,
         _ => return None,
     };
-    if u16_at(b, 18) != 0 || crc32c(&b[4..total]) != u32_at(b, 0) {
+    if u16_at(b, 18) != 0 {
         return None;
     }
     let r = Record {
@@ -146,18 +153,20 @@ fn segment_path(dir: &Path, first_lsn: u64) -> PathBuf {
 }
 
 /// First LSNs of the stream's segments, ascending. Any other name is damage (`InvalidData`): a renamed segment
-/// would otherwise read as an empty log. So is a spare.tmp with a header, whose records recovery would miss.
+/// would otherwise read as an empty log. So is a spare.tmp with any data, whose records recovery would miss; C++
+/// leaves an empty one behind.
 pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
     let damage = |m: String| Err(io::Error::new(ErrorKind::InvalidData, m));
     let mut v = Vec::new();
     for e in fs::read_dir(stream_dir(dir))? {
         let e = e?;
         let name = e.file_name();
+        if !e.file_type()?.is_file() {
+            return damage(format!("not a regular file: {}", e.path().display()));
+        }
         if name == "spare.tmp" {
-            let mut head = Vec::new();
-            File::open(e.path())?.take(BLOCK as u64).read_to_end(&mut head)?;
-            if head.iter().any(|&b| b != 0) {
-                return damage(format!("{} is in use as a segment", e.path().display()));
+            if !all_zero(File::open(e.path())?)? {
+                return damage(format!("{} holds data", e.path().display()));
             }
             continue;
         }
@@ -171,9 +180,31 @@ pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
     Ok(v)
 }
 
+fn all_zero(mut f: File) -> io::Result<bool> {
+    let mut buf = vec![0; 1 << 20];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => return Ok(true),
+            Ok(n) if buf[..n].iter().any(|&b| b != 0) => return Ok(false),
+            Err(e) if e.kind() != ErrorKind::Interrupted => return Err(e),
+            _ => {}
+        }
+    }
+}
+
+/// A link would lead out of the locked directory, into a log another engine may be writing.
+pub fn is_real_dir(path: &Path) -> io::Result<bool> {
+    Ok(fs::symlink_metadata(path)?.is_dir())
+}
+
 /// This engine reads one stream. Another one holds records it would silently leave out.
 fn only_stream_0(dir: &Path) -> Result<(), OpenError> {
     let ours = stream_dir(dir);
+    for p in [&dir.join("wal"), &ours] {
+        if !is_real_dir(p).map_err(context(&format!("checking {}", p.display())))? {
+            return Err(OpenError::Corrupt(format!("not a directory: {}", p.display())));
+        }
+    }
     for e in fs::read_dir(dir.join("wal")).map_err(context("listing the WAL directory"))? {
         let p = e?.path();
         if p != ours {
@@ -196,8 +227,9 @@ pub fn sync_segments(dir: &Path) {
     }
 }
 
+/// "" is the parent of a relative name.
 pub fn sync_dir(path: &Path) -> io::Result<()> {
-    File::open(path)?.sync_all()
+    File::open(if path.as_os_str().is_empty() { Path::new(".") } else { path })?.sync_all()
 }
 
 pub struct ScanEnd {
@@ -258,6 +290,12 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
                 }
             }
         };
+        if whole(&buf[end..]).is_some() && le64(&buf[end + 8..]) == expected {
+            return Err(OpenError::Unsupported(format!(
+                "{}: the record for LSN {expected} at offset {end} has a type or flags this build does not read",
+                path.display()
+            )));
+        }
         // AFR-D-02 5.2 step 1: one flush in flight, so a frame of this segment whose flush starts
         // above the end proves the missing records were acknowledged. The whole segment is
         // searched: the walk can step over such a frame before it stops.
