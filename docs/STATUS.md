@@ -20,9 +20,10 @@ ENOSPC) stop the server per C7 and lose nothing acknowledged (U-6, partly; gaps 
 measurements vs the C++ engine on two VMs: `bench/results/rust-slice2-20261210/`. Further Rust slices wait for the
 Rust/C++ comparison plan and cody's authorization (2026-12-10 05:22 UTC directive).
 
-**2026-12-27, PROPOSED:** [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) is the plan to finish the Rust engine: today's
-inventory, five stages with exit criteria, what happens to C++ meanwhile, and decisions RB-1 to RB-8. No Rust code is
-authorized until Codex and Duet have answered and cody has said go.
+**2026-12-27:** [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) is accepted
+([owner decision](handoff/RUST_Build_Owner_Decision.md)): Rust must match current C++ in every way, in stages with exit
+criteria. Stage 0 is under way. Rust now refuses an unknown name in its WAL instead of starting empty, and does not serve
+a directory with state it would ignore.
 
 ## Next milestone: experimental validation / falsification
 

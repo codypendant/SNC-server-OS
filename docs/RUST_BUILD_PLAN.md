@@ -1,9 +1,10 @@
 # Finishing the Rust engine: build plan
 
-**Status: PROPOSED, revision 3, 2026-12-27. Docs only. It authorizes no Rust code, no C++ change and no R640 run.**
-The build starts after Codex and Duet have given their recommendations and cody has said go (section 8).
+**Status: ACCEPTED, revision 3, 2026-12-27** ([owner decision](handoff/RUST_Build_Owner_Decision.md)). Stage 0 is under
+way. Stage 1 follows once the new estimate is posted. RB-6 (TLS library) and RB-7 (default engine) are deferred. Later
+stages and R640 runs each need their own go.
 
-This is the one plan for the Rust engine. Once accepted, it replaces the build order, Stage C outline and per-slice
+This is the one plan for the Rust engine. It replaces the build order, Stage C outline and per-slice
 gates of [RUST_CXX_COMPARISON_PLAN.md](RUST_CXX_COMPARISON_PLAN.md). That document stays in force for how the two
 engines are measured (its sections 5.4 and 6) and as the record of discrepancies up to 2026-12-12.
 

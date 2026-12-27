@@ -289,3 +289,22 @@ fn a_damaged_newest_superblock_never_mints_a_used_lease_again() {
     let b = new_account(&mut s, 0);
     assert_ne!(a.hi, b.hi);
 }
+
+#[test]
+fn state_this_engine_would_ignore_is_refused_and_left_alone() {
+    let (d, s) = fresh("foreign");
+    drop(s);
+    let sb = |f: &str| std::fs::read(d.path().join(f)).unwrap();
+    let before = (sb("superblock.a"), sb("superblock.b"));
+    for n in ["ckpt", "history", "io_fence", "lease_authority", "links_generation", "node", "placement", "role"] {
+        let p = d.path().join(n);
+        std::fs::write(&p, b"standby").unwrap();
+        match Shard::open_with(d.path(), SEG) {
+            Err(OpenError::Unsupported(m)) => assert!(m.starts_with(n), "{m}"),
+            r => panic!("{n}: {:?}", r.map(|_| ())),
+        }
+        std::fs::remove_file(&p).unwrap();
+    }
+    assert_eq!(before, (sb("superblock.a"), sb("superblock.b")));
+    assert!(Shard::open_with(d.path(), SEG).is_ok());
+}

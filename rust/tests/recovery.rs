@@ -328,3 +328,39 @@ fn an_opening_frame_the_walk_stepped_over_still_refuses() {
     fs::write(last_segment(d.path()), &torn).unwrap();
     assert!(recover(d.path()).is_ok());
 }
+
+#[test]
+fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
+    let d = TestDir::new("names");
+    init(d.path()).unwrap();
+    let mut s = Shard::open(d.path()).unwrap();
+    let _ = s.create(TYPE_ID, &create_args(5, 1, b"a@b", b"n"));
+    s.commit();
+    drop(s);
+    let seg = last_segment(d.path());
+    let stream = wal::stream_dir(d.path());
+    for name in [
+        "junk.wal",
+        "+000000000000001.wal",
+        "000000000000000A.wal",
+        "1.wal",
+        "0000000000000001",
+        "0000000000000001.wal.bak",
+        "spare.tmp",
+    ] {
+        let to = stream.join(name);
+        fs::rename(&seg, &to).unwrap();
+        assert!(refuses(d.path()), "{name}");
+        assert!(Shard::open(d.path()).is_err(), "{name}");
+        fs::rename(&to, &seg).unwrap();
+    }
+    fs::write(stream.join("spare.tmp"), vec![0u8; 2 * BLOCK]).unwrap(); // a C++ spare not taken yet
+    assert_eq!(recover(d.path()).unwrap().0.len(), 1);
+    for name in ["s001", "s-01", "x"] {
+        let other = d.path().join("wal").join(name);
+        fs::create_dir(&other).unwrap();
+        assert!(matches!(recover(d.path()), Err(OpenError::Unsupported(_))), "{name}");
+        fs::remove_dir(&other).unwrap();
+    }
+    assert_eq!(Shard::open(d.path()).unwrap().objects().count(), 1);
+}

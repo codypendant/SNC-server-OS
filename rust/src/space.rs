@@ -19,6 +19,7 @@ const SLOT: usize = 8192;
 const SPACING: u64 = SLOT as u64 + (4 << 20);
 const FILE_BYTES: u64 = 2 * SPACING;
 const FILES: [&str; 2] = ["superblock.a", "superblock.b"];
+const FIELDS_END: usize = 56;
 const _: () = assert!(SPACING >= (SLOT + MAX_FLUSH) as u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,7 +46,7 @@ impl Superblock {
 
     /// A valid copy, or nothing; a valid copy of another format is an error (R-32).
     fn decode(b: &[u8], name: &str) -> Result<Option<Superblock>, String> {
-        if b.len() < 56 || &b[..8] != MAGIC {
+        if b.len() < FIELDS_END || &b[..8] != MAGIC {
             return Ok(None);
         }
         let mut c = b.to_vec();
@@ -121,6 +122,22 @@ pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
         (Some(_), Some(name)) => Err(format!("superblock file {name} is missing or has the wrong size")),
         _ => Ok(best),
     }
+}
+
+/// State of another engine or a later build that this one would ignore, and so must not serve over: its files
+/// beside the WAL, or superblock fields past the ones `Superblock` reads.
+pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
+    for n in ["ckpt", "history", "io_fence", "lease_authority", "links_generation", "node", "placement", "role"] {
+        match fs::symlink_metadata(dir.join(n)) {
+            Ok(_) => return Ok(Some(n.into())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("cannot check {n}: {e}")),
+        }
+    }
+    let (slots, _) = read_slots(dir)?;
+    let newest = slots.iter().flatten().flatten().max_by_key(|c| c.0.generation);
+    let unread = newest.is_some_and(|(_, b)| b[10..12].iter().chain(&b[FIELDS_END..]).any(|&x| x != 0));
+    Ok(unread.then(|| "superblock fields".into()))
 }
 
 /// Init: creates both files at full size and allocated, each synced, then the directory.
@@ -537,6 +554,26 @@ mod tests {
         b[12..16].copy_from_slice(&crc.to_le_bytes());
         fs::write(&p, b).unwrap();
         assert!(read(dir.path()).unwrap_err().contains("has format 1"));
+    }
+
+    #[test]
+    fn superblock_fields_this_engine_does_not_read_are_foreign() {
+        let (dir, sb) = space();
+        assert_eq!(foreign_state(dir.path()), Ok(None));
+        let at = ((sb.generation % 2) * SPACING) as usize;
+        for field in [10, 56, 72, 80] {
+            for name in FILES {
+                let p = dir.path().join(name);
+                let mut b = fs::read(&p).unwrap();
+                b[at..at + SLOT].copy_from_slice(&sb.encode());
+                b[at + field] = 1;
+                b[at + 12..at + 16].fill(0);
+                let crc = crc32c(&b[at..at + SLOT]);
+                b[at + 12..at + 16].copy_from_slice(&crc.to_le_bytes());
+                fs::write(&p, b).unwrap();
+            }
+            assert_eq!(foreign_state(dir.path()), Ok(Some("superblock fields".into())), "{field}");
+        }
     }
 
     #[test]

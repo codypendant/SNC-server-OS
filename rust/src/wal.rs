@@ -3,7 +3,7 @@
 //! O-FLOOR) would change what lives here and nothing above it.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -145,20 +145,45 @@ fn segment_path(dir: &Path, first_lsn: u64) -> PathBuf {
     stream_dir(dir).join(format!("{first_lsn:016x}.wal"))
 }
 
-/// First LSNs of the stream's segments, ascending. Other files (C++'s spare.tmp) are not segments.
+/// First LSNs of the stream's segments, ascending. Any other name is damage (`InvalidData`): a renamed segment
+/// would otherwise read as an empty log. So is a spare.tmp with a header, whose records recovery would miss.
 pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
+    let damage = |m: String| Err(io::Error::new(ErrorKind::InvalidData, m));
     let mut v = Vec::new();
     for e in fs::read_dir(stream_dir(dir))? {
-        let name = e?.file_name();
-        let Some(hex) = name.to_str().and_then(|n| n.strip_suffix(".wal")) else { continue };
-        if hex.len() == 16
-            && let Ok(lsn) = u64::from_str_radix(hex, 16)
-        {
-            v.push(lsn);
+        let e = e?;
+        let name = e.file_name();
+        if name == "spare.tmp" {
+            let mut head = Vec::new();
+            File::open(e.path())?.take(BLOCK as u64).read_to_end(&mut head)?;
+            if head.iter().any(|&b| b != 0) {
+                return damage(format!("{} is in use as a segment", e.path().display()));
+            }
+            continue;
+        }
+        let lsn = name.to_str().and_then(|n| n.strip_suffix(".wal")).and_then(|h| u64::from_str_radix(h, 16).ok());
+        match lsn {
+            Some(lsn) if e.path() == segment_path(dir, lsn) => v.push(lsn),
+            _ => return damage(format!("unknown entry in the WAL stream directory: {}", e.path().display())),
         }
     }
     v.sort_unstable();
     Ok(v)
+}
+
+/// This engine reads one stream. Another one holds records it would silently leave out.
+fn only_stream_0(dir: &Path) -> Result<(), OpenError> {
+    let ours = stream_dir(dir);
+    for e in fs::read_dir(dir.join("wal")).map_err(context("listing the WAL directory"))? {
+        let p = e?.path();
+        if p != ours {
+            return Err(OpenError::Unsupported(format!(
+                "{} in the WAL directory (one stream, s000, is read)",
+                p.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// What recovery read may still be only in the page cache after a process crash: it becomes
@@ -187,7 +212,11 @@ pub struct ScanEnd {
 /// A read error is an I/O error, never an end of log.
 pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
     let corrupt = |m: String| Err(OpenError::Corrupt(m));
-    let segs = segments(dir).map_err(context("listing WAL segments"))?;
+    only_stream_0(dir)?;
+    let segs = match segments(dir) {
+        Err(e) if e.kind() == ErrorKind::InvalidData => return corrupt(e.to_string()),
+        r => r.map_err(context("listing WAL segments"))?,
+    };
     let mut expected = 1;
     let mut torn_tails = 0;
     for (i, &first) in segs.iter().enumerate() {
