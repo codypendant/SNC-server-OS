@@ -1,0 +1,37 @@
+//! The Rust witness (`snc_rs_witness`): the C++ witness's protocol, state file and exit statuses.
+
+pub mod net;
+pub mod paxos;
+pub mod serve;
+
+/// One line of the witness text protocol: fields between ASCII whitespace, then possibly a body that is
+/// the rest of the line. Bodies are opaque bytes.
+pub struct Line<'a>(pub &'a [u8]);
+
+impl<'a> Line<'a> {
+    pub fn word(&mut self) -> Option<&'a [u8]> {
+        let space = |b: &u8| b.is_ascii_whitespace() || *b == 0x0b;
+        let s = &self.0[self.0.iter().position(|b| !space(b))?..];
+        let (word, rest) = s.split_at(s.iter().position(space).unwrap_or(s.len()));
+        self.0 = rest;
+        Some(word)
+    }
+
+    /// The next field as a plain decimal number.
+    pub fn number(&mut self) -> Option<u64> {
+        let w = self.word()?;
+        if !w.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        str::from_utf8(w).ok()?.parse().ok()
+    }
+
+    pub fn body(self) -> &'a [u8] {
+        &self.0[self.0.iter().take_while(|b| **b == b' ').count()..]
+    }
+}
+
+fn random_u64() -> u64 {
+    let r = crate::space::random_uuid().expect("/dev/urandom");
+    u64::from_le_bytes(r[..8].try_into().unwrap())
+}
