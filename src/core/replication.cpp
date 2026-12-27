@@ -80,15 +80,50 @@ u32 slot_map_crc(const SlotMap& m) {
 
 // ---- Sender -------------------------------------------------------------------
 
-Sender::Sender(const Config& cfg) : cfg_(cfg), next_expected_(cfg.start_lsn) {
-  std::memcpy(hello_.magic, kMagic, 8);
-  std::memcpy(hello_.space_uuid, cfg_.uuid.data(), 16);
-  hello_.shard = cfg_.shard;
-  hello_.n_shards = cfg_.n_shards;
-  hello_.slot_crc = cfg_.slot_crc;
-  hello_.term = cfg_.term;
-  std::memcpy(hello_.history, cfg_.history.data(), 16);
-  hello_.lease_authority = cfg_.lease_authority;
+namespace {
+Hello make_hello(const Sender::Config& cfg) {
+  Hello h{};
+  std::memcpy(h.magic, kMagic, 8);
+  std::memcpy(h.space_uuid, cfg.uuid.data(), 16);
+  h.shard = cfg.shard;
+  h.n_shards = cfg.n_shards;
+  h.slot_crc = cfg.slot_crc;
+  h.term = cfg.term;
+  std::memcpy(h.history, cfg.history.data(), 16);
+  h.lease_authority = cfg.lease_authority;
+  return h;
+}
+}  // namespace
+
+Sender::Sender(const Config& cfg) : cfg_(cfg), next_expected_(cfg.start_lsn), hello_(make_hello(cfg)) {}
+
+bool probe_standby(const Sender::Config& cfg, int ms, HelloAck& ack) {
+  addrinfo hints{}, *res = nullptr;
+  hints.ai_family = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+  const std::string port = std::to_string(cfg.port);
+  if (::getaddrinfo(cfg.host.c_str(), port.c_str(), &hints, &res) != 0 || res == nullptr) return false;
+  const bool dial = tls::may_dial(reinterpret_cast<sockaddr_in*>(res->ai_addr)->sin_addr.s_addr);
+  int fd = dial ? ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0) : -1;
+  timeval tv{ms / 1000, (ms % 1000) * 1000};
+  bool ok = fd >= 0 && ::setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) == 0 &&
+            ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) == 0 &&
+            ::connect(fd, res->ai_addr, res->ai_addrlen) == 0;
+  ::freeaddrinfo(res);
+  if (ok && tls::on()) ok = tls::handshake(fd, false, tls::Chan::REPL, 0, cfg.name, ms, nullptr, nullptr);
+  const Hello h = make_hello(cfg);
+  for (std::size_t off = 0; ok && off < sizeof(h);) {
+    const ssize_t w = tls::send(fd, reinterpret_cast<const u8*>(&h) + off, sizeof(h) - off);
+    ok = w > 0;
+    off += ok ? static_cast<std::size_t>(w) : 0;
+  }
+  for (std::size_t off = 0; ok && off < sizeof(ack);) {
+    const ssize_t r = tls::recv(fd, reinterpret_cast<u8*>(&ack) + off, sizeof(ack) - off);
+    ok = r > 0;
+    off += ok ? static_cast<std::size_t>(r) : 0;
+  }
+  if (fd >= 0) tls::close(fd);
+  return ok && std::memcmp(ack.magic, kMagic, 8) == 0;
 }
 
 Sender::~Sender() {

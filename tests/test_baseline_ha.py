@@ -117,11 +117,11 @@ class Group:
                            "--leases", f"127.0.0.1:{self.wit}", "--space-uuid", self.uuid] + self.common(self.shards))
         assert af.wait_port(self.s_adm), "standby never opened its admin port\n" + self.sb.text()
 
-    def start_primary(self, shards=None, wait=True):
+    def start_primary(self, shards=None, wait=True, extra=()):
         args = [f"{BUILD}/snc_server", "--port", str(self.p_cli), "--data-dir", f"{self.work}/p",
                 "--admin-port", str(self.p_adm), "--replica-of", f"127.0.0.1:{self.repl}",
                 "--replica-timeout-ms", "500", "--witness", f"127.0.0.1:{self.wit}",
-                "--report-ms", "0"] + self.common(shards or self.shards)
+                "--report-ms", "0"] + self.common(shards or self.shards) + list(extra)
         if self.checkpoint_s:
             args += ["--checkpoint-s", str(self.checkpoint_s)]
         self.prim = af.Proc(args)
@@ -286,7 +286,9 @@ def scenario_q3_runtime(work, trials=3):
             if bst == fc.OK:
                 g.prim.signal(signal.SIGKILL)
                 g.prim.p.wait(timeout=30)
-                g.start_primary()
+                # The standby is gone: a restart serves only on the
+                # operator's override (AFR-R-56 S3, Y1).
+                g.start_primary(extra=("--resume-single-copy", "0"))
                 t_end = time.time() + 30
                 while time.time() < t_end and bal_restart is None:
                     try:
@@ -353,7 +355,7 @@ def scenario_q3_restart(work):
         g.prim.signal(signal.SIGKILL)  # a crash, so the restart recovers
         g.prim.p.wait(timeout=30)
         t0 = time.time()
-        g.start_primary(shards=4, wait=False)
+        g.start_primary(shards=4, wait=False, extra=("--resume-single-copy", "0"))
         up = af.wait_port(g.p_adm, 20)
         out["admin_port_open_s"] = round(time.time() - t0, 2) if up else None
         cli = af.wait_port(g.p_cli, 1) if up else False

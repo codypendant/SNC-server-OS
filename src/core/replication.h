@@ -397,6 +397,11 @@ class Receiver {
 // crc32c of a slot map's owner table, to check both sides route alike.
 u32 slot_map_crc(const SlotMap& m);
 
+// The restart probe (Y1, docs/AFR_RESTART_YIELD_BUILD_PLAN.md S3): one
+// Hello to a standby shard and its HelloAck, then closed; nothing is
+// shipped and no proof is set. False if no HelloAck arrives within ms.
+bool probe_standby(const Sender::Config& cfg, int ms, HelloAck& ack);
+
 // Moves the calling thread onto `cpus` (empty: the main thread's CPUs).
 // False, with errno set, if it could not (the thread stays where it is).
 // For threads started from a pinned shard thread (docs/CPU_PLACEMENT_R1.md D1).

@@ -147,10 +147,8 @@ def b5(degrade=False):
             pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0])
             assert th.wait_port(pr.adm[0], proc=pr.nodes[0]), pr.nodes[0].text()
             # Node 1 restarted unproven, so it is not promoted while node 0 is
-            # away (AFR-R-56 S2). Node 0 comes back under its retained READY and
-            # proves node 1 before its admin port answers: the witnesses may then
-            # promote node 1 (safe, it holds what node 0 had). S3's NOT READY
-            # fence before serving closes that window; until then either ends.
+            # away (AFR-R-56 S2). Node 0 records NOT READY before it proves
+            # node 1 (S3), so the READY it left cannot promote node 1 meanwhile.
             t_end, last, since = time.time() + 60, None, time.time()
             while True:
                 st = pr.state()
@@ -166,7 +164,7 @@ def b5(degrade=False):
         finally:
             stop.set()
             t.join()
-        assert st[1] == p and (p == 0 or not degrade), (st, roles)
+        assert p == 0 and st[1] == 0, (st, roles, pr.nodes[0].text()[-2000:])
         assert not both and rounds[0] > 0, (len(both), rounds[0])
         got = {i: fc.balance(pr.cli[p], i)[1] for i in ids}
         assert got == want, (got, want)
