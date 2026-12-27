@@ -98,8 +98,7 @@ struct Lane<T> {
     stats: RingStats,
 }
 
-/// Dropped, it wakes nobody and loses what waits behind a full ring. A shard that stops flushes until `flush` returns
-/// false.
+/// Dropped, it wakes nobody and loses what waits behind a full ring.
 pub struct Outbox<T> {
     lanes: Vec<Option<Lane<T>>>,
     touched: Vec<usize>,

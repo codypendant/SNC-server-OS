@@ -1,8 +1,9 @@
 //! A bounded queue between one producer thread and one consumer thread.
 //!
-//! Invariant behind every `unsafe` here: indexes only grow, and `head <= tail <= head + slots`. The slots in
-//! `head..tail` hold a value and belong to the consumer, all others are empty and belong to the producer. A slot
-//! changes sides only by a Release store of the index, which the other side reads with Acquire.
+//! Invariant behind every `unsafe` here: indexes only grow, and `head <= tail <= head + slots`. The slots in the shared
+//! `head..tail` belong to the consumer, all others to the producer. A slot changes sides only by a Release store of
+//! the shared index, which the other side reads with Acquire. The slots that hold a value are those from the consumer's
+//! own `head` to the producer's own `tail`.
 #![allow(unsafe_code)]
 
 use super::sync::{Arc, AtomicUsize, Line, UnsafeCell};
