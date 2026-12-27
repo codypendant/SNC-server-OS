@@ -466,17 +466,18 @@ everything else above is automatic.
    Which copy holds the acknowledged writes is the operator's judgement:
    SNC only knows that they differ.
 4. **Restore from the standby's copy** (standby ahead, nobody promoted:
-   the record is degraded, or the standby was restarted and is unproven,
-   or it was stopped). FORCE does not help: it needs a record that already
-   names the standby at its term + 1. Conditions, from step 0's linear
+   the standby was restarted and is unproven, or it was stopped; a
+   degraded record is out of contract, below). FORCE does not help: it needs a record that already
+   names the standby at its term + 1. Prerequisite, from step 0's linear
    read: it names the original primary at exactly the term of the
-   standby's directory, and it is not degraded. A record that is not
-   degraded means no NOT READY or DEGRADE was chosen at that term, so the
-   primary acknowledged nothing alone and every acknowledged write is on
-   the standby (sync); its copy is complete even where other shards were
-   behind. If the record is degraded, or the read cannot be had, the
-   primary may have acknowledged writes alone on other shards, so neither
-   copy alone is known complete: keep both and stop; that case is out of
+   standby's directory, and it is not degraded. That is necessary, not
+   sufficient: the record shows current state, not its history at that
+   term, and a standby that restarted can have lost its newest flush while
+   the record stayed READY. So the operator also needs independent
+   evidence that the standby's copy covers every acknowledged write on
+   every shard (for example, client-side records of what was
+   acknowledged). If a behind shard or a conflicting history leaves that
+   unresolved, keep both directories and stop; that case is out of
    contract. After step 0, on the primary's
    node replace the whole data directory with a copy of the standby's,
    delete its `history` file (a new history, as in
@@ -484,9 +485,10 @@ everything else above is automatic.
    primary arguments and `--resume-single-copy <term>` (the record's
    term), then clear the standby's directory and seed it (`--seed-from`).
    FACT-RUN 3 of 3: `experiments/afr_restart_yield/restore_b.py`
-   (the standby ahead by one acknowledged deposit, the record READY at
-   term 0 naming the primary; every acknowledged write kept, READY again,
-   failover after).
+   (one account, the standby ahead by one acknowledged deposit, the record
+   READY at term 0 naming the primary; every acknowledged write kept, READY
+   again, failover after). A restore across shards where the copies differ
+   in direction is not run.
 5. **A decided promotion not executed** (after a cutover the standby is
    unproven in its new process; exit 7 on `--rejoin`). The record names
    the standby B at `T+1`. Start B with `--standby` and send its admin
