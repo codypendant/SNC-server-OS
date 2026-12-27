@@ -110,10 +110,10 @@ impl Board {
     }
 
     /// How long the shard has been at the same turn.
-    pub fn stall_ms(&self) -> u64 {
+    pub fn stall_ns(&self) -> u64 {
         match self.seen.load(Ordering::Relaxed) {
             0 => 0,
-            t => now_ns().saturating_sub(t) / 1_000_000,
+            t => now_ns().saturating_sub(t),
         }
     }
 
@@ -149,7 +149,7 @@ impl Board {
         }
         let flush_ms = match of("wal_flush_since_ns") {
             0 => 0,
-            t => now_ns().saturating_sub(t) / 1_000_000,
+            t => now_ns().saturating_sub(t),
         };
         // Without checkpoints a start replays the log from its first record.
         let start = of("wal_present");
