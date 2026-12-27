@@ -261,8 +261,12 @@ def g20():
         assert all(th.wait_port(p, 30) for p in pr.wit), pr.w[0].text()
         pr.nodes[1] = th.Proc(standby_args(pr))
         assert th.wait_port(pr.adm[1], 60, pr.nodes[1]), pr.nodes[1].text()
+        kept = pr.state()  # READY from before the stop: node 0 records NOT READY first, then its own
         pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0])
-        assert pr.wait_ready(60, term=top - 1), pr.nodes[0].text()
+        t_end = time.time() + 60
+        while not (pr.state()[0] > kept[0] and not pr.state()[3]):
+            assert time.time() < t_end, (kept, pr.state(), pr.nodes[0].text())
+            time.sleep(0.05)
         assert tp.wait_proven(pr, "1")
         assert fc.deposit(pr.cli[0], oid, 5) == fc.OK
         want = fc.balance(pr.cli[0], oid)
