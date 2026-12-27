@@ -827,8 +827,58 @@ def t11():
         pr.stop()
 
 
+class Raw:
+    """One connection that stays open."""
+    def __init__(self, port):
+        self.c = socket.create_connection(("127.0.0.1", port), 5)
+        self.c.settimeout(10)
+
+    def ask(self, kind, op, at, args=b"", s=None, seq=0):
+        """The status, or None if the node closed the connection."""
+        body = (s + struct.pack("<Q", seq) if s else b"") + args
+        try:
+            self.c.sendall(struct.pack("<IBBHIIQ16sQ", 48 + len(body), kind, 4 if s else 0, 0, op, 0, 1, at, 0) + body)
+            h = b""
+            while len(h) < 48 or len(h) < struct.unpack_from("<I", h)[0]:
+                d = self.c.recv(4096)
+                if not d:
+                    return None
+                h += d
+        except ConnectionError:
+            return None
+        return struct.unpack_from("<H", h, 6)[0]
+
+
+# AFR-R-62 (docs/AFR_LATE_COPY.md): the first copy of a request arrives after its resend was refused for load. The other
+# refusals, and net::Client, are in test_late_copy.
+def t12():
+    pr = th.Pair(proxied=True, extra=("--standby-reads", "500"))
+    try:
+        a, n = pr.cli
+        oid, _ = accounts(a)
+        at, cents, who = fc.oid_bytes(oid), struct.pack("<qQ", 1, 0), Session(a).id
+        first = Raw(a)
+        assert first.ask(1, fc.OP_GET_BALANCE, at) == fc.OK
+        cut_with_backlog(pr, pr.proxies[3:5])
+        for shard in (0, 1):
+            assert Raw(a + shard).ask(3, 0, bytes(16)) in (fc.E_NOT_FOUND, E_OVERLOADED)
+            assert Raw(n + shard).ask(3, 0, bytes(16)) == fc.E_STANDBY
+        second = Raw(a)
+        assert second.ask(1, fc.OP_DEPOSIT, at, cents, who, 1) == E_OVERLOADED
+        for p in pr.proxies[3:5]:
+            p.heal()
+        fc.wait(lambda: int(th.fields(th.ask(pr.adm[0], "GAUGES 0", 3)[0])["s0.emits_now"]) < 1024, "drained", 60)
+        assert first.ask(1, fc.OP_DEPOSIT, at, cents, who, 1) is None
+        assert fc.balance(a, oid) == (fc.OK, START)
+        assert second.ask(1, fc.OP_DEPOSIT, at, cents, who, 2) == fc.OK
+        assert fc.balance(a, oid) == (fc.OK, START + 1)
+        print("t12: refused for load, then its late first copy: not run, connection closed; standby shards say E_STANDBY to the probe")
+    finally:
+        pr.stop()
+
+
 TESTS = ("s1", "s2", "s5", "s6", "s7", "t1", "t2", "t3", "t4", "t5", "t6a", "t6b", "t7a", "t7b", "t7c", "t7c_ckpt", "t7d", "t7d_fewer",
-         "t8", "t9", "t10", "t11")
+         "t8", "t9", "t10", "t11", "t12")
 
 if __name__ == "__main__":
     for name in sys.argv[2:] or TESTS:
