@@ -156,3 +156,37 @@ pub fn interface_addresses() -> io::Result<Vec<Ipv4Addr>> {
     unsafe { freeifaddrs(list) };
     Ok(out)
 }
+
+unsafe extern "C" {
+    fn clock_gettime(clock: i32, out: *mut [i64; 2]) -> i32;
+}
+
+/// CLOCK_MONOTONIC in nanoseconds: one clock for every process on this host.
+pub fn monotonic_ns() -> u64 {
+    const CLOCK_MONOTONIC: i32 = 1;
+    let mut t = [0i64; 2];
+    // Fails only for a clock that does not exist.
+    unsafe { clock_gettime(CLOCK_MONOTONIC, &mut t) };
+    t[0] as u64 * 1_000_000_000 + t[1] as u64
+}
+
+unsafe extern "C" {
+    fn getrandom(out: *mut u64, len: usize, flags: u32) -> isize;
+    fn listen(fd: i32, backlog: i32) -> i32;
+}
+
+/// Needs no file descriptor, unlike /dev/urandom.
+pub fn random_u64() -> u64 {
+    let mut r = 0;
+    // Up to 256 bytes are never cut short; only a signal before the pool is ready interrupts it.
+    while unsafe { getrandom(&mut r, 8, 0) } != 8 {
+        let e = io::Error::last_os_error();
+        assert!(e.kind() == io::ErrorKind::Interrupted, "getrandom: {e}");
+    }
+    r
+}
+
+/// Changes how many connections wait unaccepted; std asks for 128.
+pub fn set_backlog(l: &std::net::TcpListener, n: i32) -> io::Result<()> {
+    if unsafe { listen(l.as_raw_fd(), n) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
