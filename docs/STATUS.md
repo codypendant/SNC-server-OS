@@ -624,7 +624,7 @@ Decided by cody on 2026-11-04.
   AFR-R-57 (a refused batch corrupted by its own completions) is fixed too. Cost in section 5 of the design.
 - **AFR-R-60, a returned node that can never take over:** open, design proposed. A failed primary that returns with plain
   `--standby` keeps its older term, so the pair is recorded READY but the standby is never promoted; without witnesses
-  both nodes can acknowledge writes at one term. Return a node with `--rejoin` or `--seed-from`
+  both nodes can acknowledge writes at one term. Return a failed node with `--rejoin`
   ([AFR_STANDBY_TERM.md](AFR_STANDBY_TERM.md), decisions ST-1 to ST-4).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in

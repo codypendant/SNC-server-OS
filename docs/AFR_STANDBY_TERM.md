@@ -1,6 +1,7 @@
 # A standby of an older term is reported READY but can never be promoted (AFR-R-60)
 
-Status: evidence and a **PROPOSED** design. Nothing is built, no contract is changed, no owner decision is recorded.
+Status: evidence and a **PROPOSED** design, revision 2 (after Codex's HOLD at `458d91e5`: promotion order, the highest
+term, a safer workaround). Nothing is built, no contract is changed, no owner decision is recorded.
 Found while attacking PR 721 (2026-12-27); that change does not cause it.
 
 Labels: FACT-RUN (ran it here), FACT-SRC (read in this repository), FACT-EXT (another project's primary source),
@@ -142,19 +143,32 @@ All three move the follower to the leader's term, before (Raft, Kudu) or with (V
    deadlock the node. So the shard leaves the Hello pending and a control thread commits under the lock order `snc.h`
    states; the primary redials if the wait outlasts the handshake deadline. A standby's checkpoint can therefore delay
    the link by its length (INF, to be measured in the slice).
-6. **Against a promotion.** `Engine::promote` computes its term from `sb_.term` under `control_mu_`, and the adoption
-   takes the same lock, so they run in one order or the other. A promotion decided for term `t` is refused if the node
-   has moved past `t - 1`.
+6. **Against a promotion.** The guard checks the term, the proof and the record first (`snc_server.cpp`, the SIGUSR1
+   handler) and only then calls `eng.promote()`, which takes `control_mu_` and computes `sb_.term + 1` itself. That is
+   harmless today, because nothing else changes a standby's term. With A1 an adoption could run in between, and the node
+   would execute a term nobody authorized. So:
+   - the authorized term `t` is passed into `promote`. Under `control_mu_`, before any side effect, it requires a node
+     that is still a standby at exactly `t - 1`, and refuses otherwise. `PROMOTE FORCE` takes the same check. Without
+     witnesses, `t` is the term the operator's request saw plus one;
+   - the proof is checked again there, since an adoption clears it (FORCE waives the proof, not the term);
+   - an adoption that gets the lock after a promotion is discarded, and every pending Hello is judged again against the
+     committed term.
 7. **A failed superblock write** stops the node, as every other one does.
+
+8. **The highest term.** `Shard::repl_summary` calls a shard proven when `proven_ == term + 1`, and `proven_` starts at
+   0. At term 2^64 - 1 the sum wraps to 0, so an empty proof counts as one, and the next promotion wraps to term 0
+   (FACT-SRC; not run). A seed can already copy such a term today; A1 would add a second way in. The rule: 2^64 - 1 is
+   not a valid term. A standby does not adopt it from a Hello or a seed (the link is refused, nothing is written), a
+   promotion into it is refused before any side effect, and a start on a superblock that holds it is refused.
 
 ### 6.2 What it touches
 
 | | |
 |---|---|
 | Wire format | No. `Hello.term` exists; the frames, sizes and `SNCREPL6` stay |
-| Replication protocol | **Yes, one receiver rule:** a standby takes on a newer term instead of ignoring it. An old primary sees nothing new. No cutover is needed (INF: each side's messages are unchanged) |
+| Replication protocol | **Yes, one receiver rule:** a standby takes on a newer term instead of ignoring it (and refuses the one invalid term). An old primary sees nothing new. No cutover is needed (INF: each side's messages are unchanged) |
 | Disk format | No. The superblock's `term` field exists; one more write per term change on a standby |
-| Flags, client API | No |
+| Flags, client API | No client or flag change. `Engine::promote` gains the authorized term as an argument |
 | Accepted contracts | None changed. It implements R4 for a standby. `SYNC_READINESS.md` 3 item 2 is corrected to say the standby adopts the term. P6a stays as written |
 | Rust | None (no replication) |
 
@@ -168,7 +182,8 @@ All three move the follower to the leader's term, before (Raft, Kudu) or with (V
 | `--rejoin`, restart yield, `--resume-single-copy` | They need the record to *name this node* as primary at its own term. A standby is not named, so a higher stored term opens none of them (FACT-SRC, `snc_server.cpp`, the `rec->primary != rec->slot` check) |
 | An old backup of the primary is put back | Its term is now older than the standby's, so it is fenced instead of followed. Intended by R4 |
 | Two primaries at the same term already exist | A1 prevents the state, it does not repair it |
-| **UNRESOLVED:** a primary whose term is wrong and high | A corrupted or hand-edited term would now spread to the standby. The link is authenticated and the space is checked, but nothing bounds the value. Checking it against the witnesses' record is possible and is not proposed |
+| A restarting primary's probe | It is a real Hello, sent before the restart decision (`engine.cpp`, `restart_check`), so it can raise the standby's term even if the primary then yields or holds. Under witnesses the record has already confirmed that term for this primary, or no record exists yet. A probe that times out while the commit waits ends in exit 11, and the supervisor's retry is answered |
+| **Trust assumption:** a primary whose term is wrong and high, below 2^64 - 1 | The standby believes the term of a primary that passes every identity check, as it already believes its records. A corrupted or hand-edited term therefore spreads. The superblock's checksum catches damage, not an edit. The result is a standby whose term is not the record's, so the witnesses do not promote it (availability, not safety); without witnesses nothing bounds it |
 
 ### 6.4 Tests for the slice
 
@@ -182,18 +197,45 @@ Each must fail before the fix, by the assertion named.
 5. A crash held between the commit and the answer: restart, then case 1's outcome.
 6. A checkpoint held open on the standby while the Hello arrives: no deadlock, and the link comes up after it.
 7. A link of the older term is dropped when another shard's Hello raises the term.
+8. Promotion against adoption, both orders, with a pause after the guard has authorized `t`: adoption first, the
+   promotion is refused with nothing changed; promotion first, the adoption is discarded and the pending Hello is judged
+   at the new term. Once by a witness, once by `FORCE`.
+9. The highest term: a Hello and a seed at 2^64 - 1 are refused with nothing written; a promotion from 2^64 - 2 is
+   refused; a start on a superblock at 2^64 - 1 is refused; `proven=0` at 2^64 - 2 with no proof received.
+10. A restart probe at a newer term, then the primary yields, holds or serves: the standby is at that term, unproven.
 
-Mutants to catch: no commit before the answer; adoption before the history check; proof kept across the term change.
+Mutants to catch: no commit before the answer; adoption before the history check; proof kept across the term change;
+`promote` computing its own term; the highest term accepted.
 
 ## 7. Until a fix is built
 
-FACT-RUN (`workaround`, 3 of 3). After a failover, compare the two nodes' STATUS. If the standby shows a lower `term`
-than the primary or stays at `proven=0`, stop it, clear its directory, and start it with `--standby --seed-from`. Do it while
-the primary is healthy. `--rejoin` does the same by itself. Once the primary is dead, the way back is to start it again
-on its own directory (FACT-RUN).
+**Prevent it.** Return a failed node with `--rejoin`, which reads the witnesses' record, moves the old directory aside
+instead of deleting it, and seeds.
 
-Proposed changes to `REPLICATION.md` (ST-3), not made here: the conflict-hold runbook always uses `--seed-from` once
-the term is above 0, and "Limits" says what `usual` does.
+**Notice it.** After a failover, compare the two nodes' STATUS. A standby with a lower `term` than its primary cannot be
+promoted. `proven=0` alone is not this defect: every standby reports it until its first proof.
+
+**Neither sign is a reason to clear a directory.** The primary can look healthy and still lack acknowledged data that
+only the standby holds (AFR-R-59, PR 732). Before anything is discarded:
+
+1. Read the witnesses' record linearly (`SLOT`) and both nodes' roles. The record must name the node that serves, at its
+   term. If a majority does not answer, stop here.
+2. Establish that the serving primary's copy covers every acknowledged write on every shard. If that is uncertain, stop:
+   keep both directories and change nothing.
+3. Stop the standby and **move** its directory aside; do not delete it.
+4. **The primary serves** (a verified, live seed source): start the standby on an empty directory with `--standby
+   --seed-from`. Keep the moved copy until the standby reports the primary's term and `proven=1`, and the data has been
+   checked. FACT-RUN for the mechanics (`workaround`, 3 of 3, there with a cleared directory).
+5. **The primary is on a conflict hold** (`ha-hold`, exit 10 or 8): it does not serve, so it cannot send a seed, and
+   `--seed-from` only waits. After runbook step 0 and an explicit decision to keep the primary's copy: leave the standby
+   stopped, remove `ha-hold`, start the primary with `--resume-single-copy <term>`, wait until it serves, and only then
+   start the emptied standby with `--seed-from`. Run once, on PR 721 at `1db7c92b` with a changed shard count; **not run
+   on main or above term 0**, so ST-3 must run it before the text is written.
+
+If the primary is already dead, start it again on its own directory (FACT-RUN: it served every acknowledged balance).
+
+ST-3 would put this into `REPLICATION.md`, and correct its "Conflict hold" step, which starts a cleared standby without
+`--seed-from` first, and its "Limits", which do not say what `usual` does.
 
 ## 8. Decisions for the owner
 
@@ -202,9 +244,9 @@ Codex and Duet give a recommendation on each first. This PR records none.
 | | Question | Recommendation |
 |---|---|---|
 | **ST-1** | Record AFR-R-60 as a DEFECT rather than a known limit? | Yes. Accepted rule R4 already requires the missing step |
-| **ST-2** | Fix it by adopting the primary's newer term at the handshake, durable before the answer (A1), with the restore-runbook wording of 6.3? | Yes |
-| **ST-3** | Change the runbook now to the workaround of section 7, as its own small docs PR? | Yes, it does not wait for the build |
-| **ST-4** | Build go for one C++ slice with the tests of 6.4? | Yes after ST-1 and ST-2, and after PR 721 (S3) merges, since both change the replication path |
+| **ST-2** | Fix it by adopting the primary's newer term at the handshake, durable before the answer (A1), with the promotion order and highest-term rules of 6.1 and the restore-runbook wording of 6.3? | Yes, once Codex and Duet approve this revision |
+| **ST-3** | Change the runbook now with section 7, as its own small docs PR, after running step 5 above term 0? | Yes, it does not wait for the build |
+| **ST-4** | Build go for one C++ slice with the tests of 6.4? | Not yet. Ask after ST-1 and ST-2, and after PR 721 (S3) merges |
 
 ## 9. Not run
 
