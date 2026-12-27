@@ -11,3 +11,7 @@ description = "Rust-native SNC engine core (slice 1: one shard, execute, WAL, re
 faults = []
 
 [dependencies]
+
+[lints.rust]
+# rust/loom compiles src/ring with this cfg.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }
