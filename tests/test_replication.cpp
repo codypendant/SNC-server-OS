@@ -454,10 +454,21 @@ void test_late(Late mode) {
     if (::write(ready[1], &b, 1) != 1) _exit(3);
     if (::read(go[0], &b, 1) != 1) _exit(3);  // the standby is up
     if (mode == Late::SLOW) {
-      // Pings go ahead of catch-up: the primary lease outlives its first 0.9 s.
-      std::this_thread::sleep_for(std::chrono::milliseconds(1400));
-      for (u16 s = 0; s < kShards; ++s) {
-        if (eng.stats(s).lease_ms_left == 0) _exit(15);
+      // Pings go between frames: once granted, each shard's lease holds until it has caught up.
+      bool leased[kShards] = {};
+      for (u16 left = kShards; left != 0; std::this_thread::sleep_for(std::chrono::milliseconds(1))) {
+        if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) _exit(16);
+        left = kShards;
+        for (u16 s = 0; s < kShards; ++s) {
+          const ShardStats st = eng.stats(s);
+          if (leased[s] && st.lease_ms_left == 0) {
+            std::fprintf(stderr, "shard %u: lease lapsed with %llu bytes sent from disk\n", s,
+                         (unsigned long long)st.repl_disk_bytes);
+            _exit(15);
+          }
+          leased[s] |= st.lease_ms_left != 0;
+          if (leased[s] && st.repl_acked_lsn >= st.wal_durable_lsn) --left;
+        }
       }
     }
     if (mode == Late::LOST) {

@@ -169,7 +169,10 @@ void Sender::start_disk(u64 from, u64 to, u32 verify_crc) {
   auto d = std::make_shared<DiskRead>();
   disk_ = d;
   disk_to_ = to;
-  std::thread([d, prev = stopping_, dir = cfg_.data_dir, shard = cfg_.shard, uuid = cfg_.uuid, from, to,
+  // A ping waits for the frame ahead of it: at the catch-up rate, at most one ping interval.
+  const u64 rate = cfg_.catchup_bytes_per_s;
+  const u64 frame = rate ? std::min<u64>(kDiskFrame, rate / (1'000'000'000 / kPingNs)) : kDiskFrame;
+  std::thread([d, frame, prev = stopping_, dir = cfg_.data_dir, shard = cfg_.shard, uuid = cfg_.uuid, from, to,
                verify_crc, cpus = cfg_.reader_cpus]() mutable {
     // Not on the shard's core, which this thread inherited, and behind
     // the shards wherever it runs: on the process's own CPUs, never on
@@ -235,7 +238,7 @@ void Sender::start_disk(u64 from, u64 to, u32 verify_crc) {
       // Cut frames only between atomic groups: the standby applies whole frames.
       u16 flags;
       std::memcpy(&flags, rec + offsetof(WalRecord, flags), 2);
-      if (f.size() >= kDiskFrame && !(flags & kRecGroupNext)) return push();
+      if (f.size() >= frame && !(flags & kRecGroupNext)) return push();
       return true;
     }, [&] {
       while (g_debug_stall_reads.load(std::memory_order_relaxed)) {  // a stalled read
@@ -706,7 +709,7 @@ bool Sender::poll(u64 now_ns) {
       if (ping) {
         h = {0, kFramePing, now_ns, 0};
         ping_sent_ = now_ns;
-        ping_at_ = now_ns + kLeaseNs / 4;
+        ping_at_ = now_ns + kPingNs;
       } else if (prove) {
         h = {0, kFrameProven, proven_lsn_, cfg_.term};
         proven_sent_ = true;
