@@ -5,13 +5,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use snc_core::testdir::TestDir;
-use snc_core::witness::net::ask;
+use snc_core::witness::net::{ask, read_line, write_line};
 
 #[path = "common/mod.rs"]
 mod common;
@@ -83,6 +83,10 @@ impl Drop for Proc {
 
 /// One group with a witness per binary, on loopback addresses no other test uses.
 fn group(dir: &TestDir, rng: &mut Rng, binaries: &[String]) -> Vec<Proc> {
+    group_with(dir, rng, binaries, &[])
+}
+
+fn group_with(dir: &TestDir, rng: &mut Rng, binaries: &[String], flags: &[&str]) -> Vec<Proc> {
     std::fs::create_dir_all(dir.path()).unwrap();
     let r = rng.next() ^ u64::from(std::process::id());
     let ip = Ipv4Addr::new(127, 1 + (r >> 8) as u8 % 200, (r >> 16) as u8, 1 + (r >> 24) as u8 % 200);
@@ -99,7 +103,8 @@ fn group(dir: &TestDir, rng: &mut Rng, binaries: &[String]) -> Vec<Proc> {
             ("--state", state.display().to_string()),
             ("--debug", "1".into()),
         ];
-        let args = args.into_iter().flat_map(|(k, v)| [k.to_string(), v]).collect();
+        let flags = flags.iter().map(|f| f.to_string());
+        let args = args.into_iter().flat_map(|(k, v)| [k.to_string(), v]).chain(flags).collect();
         Proc { binary: b.clone(), args, state, at: SocketAddrV4::new(ip, ports[i]), child: None }
     };
     let mut group: Vec<_> = binaries.iter().enumerate().map(one).collect();
@@ -394,4 +399,120 @@ fn mixed_witnesses_choose_one_value_per_version() {
     one_value_per_version([c.clone(), r.clone(), c.clone()], &mut rng);
     one_value_per_version([r.clone(), c, r.clone()], &mut rng);
     one_value_per_version([r.clone(), r.clone(), r], &mut rng);
+}
+
+/// Readiness and SLOT requests to one witness of each kind, from the same decisions: the same answers and
+/// the same decisions after.
+#[test]
+#[ignore]
+fn readiness_is_decided_alike() {
+    let mut rng = Rng(seed());
+    let (dc, dr) = (TestDir::new("wit-hc"), TestDir::new("wit-hr"));
+    // Nodes that do not exist, and no failover: only the requests decide.
+    let flags =
+        ["--group", "0=127.0.0.1:1,127.0.0.1:2", "--group", "3=127.0.0.1:3,127.0.0.1:4", "--failover-ms", "9999999"];
+    let both = [(&dc, cxx()), (&dr, RUST.to_string())].map(|(d, b)| group_with(d, &mut rng, &[b], &flags).remove(0));
+    let mut seen = HashMap::<String, u32>::new();
+    let mut versions = [0u64; 2];
+    for step in 0..4000 {
+        let mut pick = |from: &[&str]| from[rng.below(from.len() as u64) as usize].to_string();
+        let k = usize::from(pick(&["0", "3"]) == "3");
+        let g = [0, 3][k];
+        const SPACE: [&str; 6] = ["aa", "aa", "aa", "aa", "aa", "bb"];
+        if step % 4 == 0 {
+            let (s, t, d, p) = (pick(&SPACE), pick(&["4", "5", "5"]), pick(&["0", "1"]), pick(&["0", "1"]));
+            let learned = format!("{s} {t} {d} {p}");
+            let body = pick(&[&learned, &learned, &learned, &learned, &learned, &learned, "-", "- 0 0 0"]);
+            versions[k] += 1 + pick(&["0", "1"]).parse::<u64>().unwrap();
+            let line = format!("COMMIT ha/{g} {} {body}", versions[k]);
+            both.iter().for_each(|w| drop(w.ask(line.as_bytes()).unwrap()));
+        }
+        let (s, t) = (pick(&SPACE), pick(&["4", "5", "5", "5", "5", "5", "5", "x"]));
+        let named = format!(" {g}");
+        let at = pick(&["", &named, &named, &named, &named, &named, " 1", " -1", " z"]);
+        let after = pick(&["0", "1", "1", "1", "2"]).parse::<u64>().unwrap();
+        let after = format!(" after={}", (versions[k] + 1).saturating_sub(after));
+        let after = pick(&[&after, &after, &after, &after, &after, &after, "", " after=z"]);
+        let line = match pick(&["READY", "READY", "READY", "NOTREADY", "DEGRADE", "SYNCED", "SLOT", "SLOT"]).as_str() {
+            "SLOT" => {
+                let node = pick(&[
+                    "127.0.0.1:1",
+                    "127.0.0.1:2",
+                    "127.0.0.1:3",
+                    "127.0.0.1:4",
+                    "127.0.0.1:5",
+                    "127.0.0.1:02",
+                    "x",
+                ]);
+                format!("SLOT {s} {node}{}", if at.len() > 2 || at == " z" { "" } else { &at })
+            }
+            verb => format!("{verb} {s} {t}{at}{after}"),
+        };
+        let [c, r] = both.each_ref().map(|w| {
+            let text = |line: &str| String::from_utf8(w.ask(line.as_bytes()).unwrap()).unwrap();
+            [text(&line), text("READ ha/0"), text("READ ha/3")]
+        });
+        assert_eq!(c, r, "seed {:#x} step {step}: {line}", seed());
+        versions = [1, 2].map(|i: usize| c[i].split(' ').nth(1).unwrap().parse().unwrap());
+        let kind = c[0].split(|ch: char| ch.is_ascii_digit() || ch == '=').next().unwrap().trim();
+        *seen.entry(kind.to_string()).or_default() += 1;
+    }
+    for reply in [
+        "OK",
+        "OK v",
+        "SLOT",
+        "NO another space",
+        "NO term",
+        "NO ready since v",
+        "NO behind v",
+        "NO not ready since v",
+        "NO not learned yet",
+        "NO ambiguous identity",
+        "NO bad request",
+        "NO group",
+    ] {
+        assert!(seen.get(reply).is_some_and(|n| *n >= 5), "{reply} not exercised: {seen:?}");
+    }
+}
+
+/// No term is decided past the highest, 2^64 - 2 (AFR-R-60, ST-2), and no standby is promoted whose answer
+/// says both that it is proven and that it is not. C++ takes the last of the two (rust/README.md).
+#[test]
+#[ignore]
+fn promotion_refuses_the_highest_term_and_a_contradiction() {
+    let mut rng = Rng(seed());
+    let cases = [
+        (u64::MAX - 2, "proven=1", true),
+        (u64::MAX - 1, "proven=1", false),
+        (u64::MAX, "proven=1", false),
+        (4, "proven=1 proven=0", false),
+        (4, "proven=0 proven=1", false),
+    ];
+    let runs = cases.iter().flat_map(|c| [(c, RUST.to_string()), (c, cxx())]);
+    for (&(term, proven, promoted), binary) in runs {
+        let promoted = promoted || (binary != RUST && proven == "proven=0 proven=1");
+        let (silent, standby) = (TcpListener::bind("127.0.0.1:0").unwrap(), TcpListener::bind("127.0.0.1:0").unwrap());
+        let [p, s] = [&silent, &standby].map(|l| l.local_addr().unwrap().to_string());
+        let asked = Arc::new(AtomicU64::new(0));
+        let count = Arc::clone(&asked);
+        thread::spawn(move || {
+            for mut c in standby.incoming().map(Result::unwrap) {
+                let _ = read_line(&mut c, TIMEOUT);
+                let _ = write_line(&mut c, format!("role=s uuid=aa term={term} {proven}").as_bytes());
+                count.fetch_add(1, SeqCst);
+            }
+        });
+        let dir = TestDir::new("wit-t");
+        let pair = format!("0={p},{s}");
+        let flags = ["--group", &pair, "--failover-ms", "100", "--poll-ms", "20"];
+        let w = group_with(&dir, &mut rng, &[binary], &flags).remove(0);
+        w.ask(format!("COMMIT ha/0 7 aa {term} 0 0").as_bytes()).unwrap();
+        let end = Instant::now() + Duration::from_secs(20);
+        while asked.load(SeqCst) < 5 {
+            assert!(Instant::now() < end, "the standby is not asked");
+            thread::sleep(Duration::from_millis(10));
+        }
+        let expect = if promoted { format!("STATE 8 aa {} 1 1", term + 1) } else { format!("STATE 7 aa {term} 0 0") };
+        assert_eq!(String::from_utf8(w.ask(b"READ ha/0").unwrap()).unwrap(), expect);
+    }
 }

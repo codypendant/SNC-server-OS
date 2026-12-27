@@ -163,6 +163,7 @@ class Cluster:
             from test_health import Proxy
             watch1 = free_ports(1)[0]
             self.proxy = Proxy(watch1, self.admin[1])
+        self.watch1 = watch1
         for i, w in enumerate(self.wports):
             args = [f"{build}/snc_witness", "--port", str(w), "--state", f"{work}/w{i}", "--id", str(i),
                     "--peers", self.control, "--failover-ms", str(FAILOVER_MS), "--poll-ms", str(POLL_MS),
@@ -195,6 +196,8 @@ class Cluster:
                 "--replica-of", f"127.0.0.1:{self.repl[3 - i]}", "--replica-timeout-ms", "300"]
         if standby:
             args += ["--standby", str(self.repl[i])]
+        if i == 1 and self.proxy:
+            args += ["--admin-endpoint", f"127.0.0.1:{self.watch1}"]
         self.servers[i] = subprocess.Popen(args, stdout=open(f"{self.work}/n{i}.log", "w"),
                                            stderr=open(f"{self.work}/n{i}.trace", "w"), env=self.env)
         self.procs.append(self.servers[i])
