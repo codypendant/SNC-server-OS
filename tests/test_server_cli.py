@@ -11,11 +11,14 @@
      after the line are ignored; HEALTH answers while 300 connections send nothing
   c6 a frame with an impossible length closes its connection, the unsent answers before it included, and no other
   c7 without --data-dir: in memory, no space UUID, no copy on disk to report
+  c8 kept admin connections: one numbered request after another; what is not one request closes it; the least recently
+     used idle one makes room, more than twice that many are refused, a silent one closes after 30 s; --no-keep
 
 Usage: test_server_cli.py BUILD_DIR
 """
 import os
 import re
+import resource
 import shutil
 import signal
 import socket
@@ -38,8 +41,8 @@ STATUS = {"role": "n", "term": "0", "shards": "1", "live": "0", "degraded": "0",
 
 
 class Node:
-    def __init__(self, args, last="space uuid "):
-        self.p = subprocess.Popen([se.SERVER, *args], stdout=subprocess.PIPE, text=True)
+    def __init__(self, args, last="space uuid ", **popen):
+        self.p = subprocess.Popen([se.SERVER, *args], stdout=subprocess.PIPE, text=True, **popen)
         self.out = ""
         for line in self.p.stdout:
             self.out += line
@@ -102,6 +105,100 @@ def ask_raw(admin, data):
         except ConnectionResetError:  # closed with bytes unread
             pass
         return got, time.time() - t
+
+
+class Kept:
+    def __init__(self, admin, first=b"KEEP 1\n"):
+        self.s = socket.create_connection(("127.0.0.1", admin), 10)
+        self.s.sendall(first)
+        self.hello = self.line()
+
+    def line(self):
+        """The next line, or b"" once closed."""
+        got = b""
+        try:
+            while not got.endswith(b"\n") and (c := self.s.recv(1)):
+                got += c
+        except ConnectionResetError:  # closed with bytes unread
+            pass
+        return got
+
+    def ask(self, line):
+        self.s.sendall(line + b"\n")
+        return self.line()
+
+
+def c8(args, admin):
+    limits = lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (160, 160))  # noqa: E731
+    node = Node(args, last="snc_server shards=", preexec_fn=limits)  # so 160 / 16 idle connections are kept
+    try:
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        count = lambda: {k[4:]: int(v) for k, v in (x.split("=", 1) for x in fc.ask(admin, "HEALTH").split())  # noqa: E731
+                         if k.startswith("adm_ke") or k == "adm_timeouts"}
+        silent = Kept(admin)
+        assert silent.hello == b"OK keep\n", silent.hello
+        k = Kept(admin)
+        for seq, line, want in [(b"1", b"HEALTH", b"1 role=n "), (b"7", b"STATUS", b"7 role=n "),
+                                (b"007", b"NOPE", b"007 NO unknown request\n"), (b"0", b"", b"0 NO unknown request\n"),
+                                (b"9" * 20, b"KEEP 1", b"9" * 20 + b" NO unknown request\n")]:
+            got = k.ask(b"K " + seq + b" " + line)
+            assert got.startswith(want) and got.endswith(b"\n"), (line, got)
+        k.s.sendall(b"K 1")
+        time.sleep(0.2)
+        assert k.ask(b"2 PROMOTE") == b"12 NO not a standby\n"
+        assert count() == {"timeouts": 0, "kept": 2, "keep_ok": 2, "keep_full": 0, "kept_idle_closed": 0,
+                           "kept_evicted": 0, "kept_proto": 0}, count()
+        for wrong in [b"HEALTH\n", b"KK 1 HEALTH\n", b"K  HEALTH\n", b"K x HEALTH\n", b"K 1x HEALTH\n",
+                      b"K " + b"1" * 21, b"K -1 HEALTH\n", b"K 1 HEALTH\nK 2 HEALTH\n", b"K 1 " + b"x" * (65 << 10)]:
+            k = Kept(admin)
+            k.s.sendall(wrong)
+            assert k.line() == b"", wrong
+        assert Kept(admin, b"KEEP 1\nK 1 HEALTH\n").hello == b""
+        assert Kept(admin, b"KEEP 2\n").hello == b"NO unknown request\n"
+        k = Kept(admin)
+        assert fc.ask(admin, "DEBUG STALL 0 300") == "OK"
+        k.s.sendall(b"K 1 STATUS\n")  # waits for the shard
+        time.sleep(0.05)
+        assert k.ask(b"K 2 HEALTH") == b""
+        k = Kept(admin)
+        k.s.sendall(b"K 1 HEAL")
+        t = time.time()
+        assert k.line() == b"" and 0.4 < time.time() - t < 3
+        got = count()
+        assert (got["kept"], got["kept_proto"], got["timeouts"]) == (1, 11, 1), got
+
+        idle = [Kept(admin) for _ in range(9)]
+        assert silent.ask(b"K 1 HEALTH").startswith(b"1 role=n ")  # now the most recently used
+        time.sleep(0.05)
+        idle.append(Kept(admin))
+        assert idle[0].line() == b"" and count()["kept"] == 10 and count()["kept_evicted"] == 1
+        del idle[0]
+        for k in idle:
+            k.s.sendall(b"K 1 ")
+        time.sleep(0.05)
+        more = [Kept(admin) for _ in range(9)]
+        more[0].s.sendall(b"K 1 ")
+        time.sleep(0.05)
+        more.append(Kept(admin))
+        assert all(k.hello == b"OK keep\n" for k in more), [k.hello for k in more]
+        full = Kept(admin)
+        assert full.hello == b"NO keep full\n" and count()["keep_full"] == 1, (full.hello, count())
+        for k in idle + more[:1]:
+            assert k.ask(b"HEALTH").startswith(b"1 role=n ")
+        for k in [silent, *idle, *more, full]:
+            k.s.close()
+        silent, t = Kept(admin), time.time()
+        silent.s.settimeout(40)
+        assert silent.line() == b"" and 29 < time.time() - t < 33, time.time() - t
+        assert count()["kept_idle_closed"] == 1, count()
+        node.stop(signal.SIGTERM)
+
+        node = Node(args + ["--no-keep"], last="snc_server shards=")
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        assert Kept(admin).hello == b"NO unknown request\n" and count()["keep_ok"] == 0
+        node.stop(signal.SIGTERM)
+    finally:
+        node.kill()
 
 
 def main():
@@ -179,6 +276,9 @@ def main():
         assert {k: st[k] for k in want} == want, st
         node.stop(signal.SIGTERM)
         print("c7 in memory")
+
+        c8(["--shards", "1", "--debug-admin", "--port", str(port), "--admin-port", str(admin), *auth.args], admin)
+        print("c8 kept admin connections")
         print("test_server_cli: ok")
     finally:
         if node:

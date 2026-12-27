@@ -112,11 +112,12 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH`, `STATUS`, `RESOURCES`, `GAUGES` and `AUDIT` with C++'s keys
   in C++'s order, and its refusals. `HEALTH` and `GAUGES` read what each shard publishes (`gauges.rs`), so a stuck shard
   does not hold them up; the others ask the shards, one request at a time. `AUDIT NAME` writes only inside `--audit-dir`.
-  `--debug-admin` adds `DEBUG STALL`. SIGINT and SIGTERM stop the server with exit 0.
+  `--debug-admin` adds `DEBUG STALL`. After `KEEP 1` a
+  connection takes one numbered request after another, with C++'s limits (`--no-keep` refuses that). SIGINT and SIGTERM stop the server with exit 0.
 
 Where it still differs from `snc_server` started the same way:
 
-- `KEEP` is refused, as `snc_server --no-keep` does, and only `DEBUG STALL` of the debug verbs is there.
+- Only `DEBUG STALL` of the debug verbs is there.
 - Gauges of what is not built (`ckpt_*`, `intake_*`, `xnode_*`, `emits_*`) read 0, also those that show C++'s settings.
 - `main_ms` is always 0: the main thread only waits for the stop signal. `adm_half_hw` counts every connection, C++ only
   one whose line did not come at once. `waiter_bytes` includes a forwarded answer's small result.

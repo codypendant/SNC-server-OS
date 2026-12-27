@@ -70,6 +70,8 @@ pub struct Flags {
     pub audit_dir: Option<AuditDir>,
     /// Whether the admin port takes the DEBUG verbs.
     pub debug_admin: bool,
+    /// Whether the admin port keeps a connection that asks for it.
+    pub keep: bool,
     pub mint_local: bool,
     pub placement_unchecked: bool,
     pub space_uuid: bool,
@@ -106,6 +108,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         data_dir: None,
         audit_dir: None,
         debug_admin: false,
+        keep: true,
         mint_local: true,
         placement_unchecked: false,
         space_uuid: false,
@@ -156,8 +159,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             // Only sizes C++'s tables in advance.
             "--objects" => drop(val()),
             "--no-mint-local" => f.mint_local = false,
-            // This admin port keeps no connection yet, flag or not.
-            "--no-keep" => {}
+            "--no-keep" => f.keep = false,
             "--sb-placement" => {
                 if val() != "unchecked" {
                     refuse("--sb-placement takes unchecked");

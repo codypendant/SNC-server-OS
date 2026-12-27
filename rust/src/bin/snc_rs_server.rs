@@ -93,7 +93,8 @@ fn main() {
             exit(1)
         });
         let durable = dir.is_some();
-        admin::start(listener, admin::Node::new(uuid, leases, desks, durable, flags.audit_dir, flags.debug_admin));
+        let (audit, debug) = (flags.audit_dir, flags.debug_admin);
+        admin::start(listener, admin::Node::new(uuid, leases, desks, durable, audit, debug, flags.keep));
     }
     thread::scope(|t| {
         for ((s, w), conns) in (0..).zip(team).zip(conns) {

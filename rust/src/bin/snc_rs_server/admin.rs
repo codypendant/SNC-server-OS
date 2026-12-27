@@ -1,6 +1,6 @@
-//! The admin port of one node without replication (tools/admin_loop.h): one request line per connection. HEALTH and
-//! GAUGES read what the shards publish, so they answer while a shard is stuck; the others ask the shards, one request
-//! at a time.
+//! The admin port of one node without replication (tools/admin_loop.h): one request line per connection, or, after
+//! "KEEP 1", one "K <seq> <line>" after another. HEALTH and GAUGES read what the shards publish, so they answer while a
+//! shard is stuck; the others ask the shards, one request at a time.
 
 use std::collections::VecDeque;
 use std::fmt::Write as _;
@@ -23,6 +23,10 @@ const LINE_MAX: usize = 64 << 10;
 const HALF_MAX: usize = 256;
 /// Replies on their way.
 const OUT_MAX: usize = 64;
+/// How long a kept connection may be silent between requests.
+const IDLE: Duration = Duration::from_secs(30);
+/// The most kept connections without a request, whatever the descriptor limit.
+const IDLE_MAX: usize = 64;
 /// Requests waiting for the one that asks the shards.
 const QUEUE_MAX: u64 = 16;
 
@@ -65,6 +69,78 @@ impl Crowd {
     }
 }
 
+/// Kept connections, least recently used first.
+struct Kept {
+    /// None with --no-keep.
+    idle_max: Option<usize>,
+    all: Mutex<Vec<KeptConn>>,
+    ok: AtomicU64,
+    full: AtomicU64,
+    idle_closed: AtomicU64,
+    evicted: AtomicU64,
+    proto: AtomicU64,
+}
+
+struct KeptConn {
+    id: u64,
+    s: Arc<TcpStream>,
+    idle: bool,
+}
+
+impl Kept {
+    fn new(on: bool) -> Kept {
+        let limits = std::fs::read_to_string("/proc/self/limits").unwrap_or_default();
+        let files =
+            limits.lines().find_map(|l| l.strip_prefix("Max open files")?.split_whitespace().next()?.parse().ok());
+        let idle_max = files.map_or(IDLE_MAX, |n: usize| (n / 16).clamp(1, IDLE_MAX));
+        let zero = AtomicU64::default;
+        Kept {
+            idle_max: on.then_some(idle_max),
+            all: Mutex::default(),
+            ok: zero(),
+            full: zero(),
+            idle_closed: zero(),
+            evicted: zero(),
+            proto: zero(),
+        }
+    }
+
+    /// False if there are too many, busy ones included.
+    fn enter(&self, id: u64, s: &Arc<TcpStream>) -> bool {
+        let mut all = self.all.lock().unwrap();
+        let room = self.idle_max.is_some_and(|max| all.len() < 2 * max);
+        if room {
+            all.push(KeptConn { id, s: s.clone(), idle: false });
+        }
+        if room { &self.ok } else { &self.full }.fetch_add(1, Relaxed);
+        room
+    }
+
+    /// Too many idle ones close the least recently used.
+    fn idle(&self, id: u64) {
+        let mut all = self.all.lock().unwrap();
+        let Some(at) = all.iter().position(|c| c.id == id) else { return };
+        let mut c = all.remove(at);
+        c.idle = true;
+        all.push(c);
+        if all.iter().filter(|c| c.idle).count() > self.idle_max.unwrap_or(0) {
+            let at = all.iter().position(|c| c.idle).unwrap();
+            self.evicted.fetch_add(1, Relaxed);
+            let _ = all.remove(at).s.shutdown(Shutdown::Both);
+        }
+    }
+
+    /// False if it was closed for another.
+    fn busy(&self, id: u64) -> bool {
+        let mut all = self.all.lock().unwrap();
+        all.iter_mut().find(|c| c.id == id).map(|c| c.idle = false).is_some()
+    }
+
+    fn leave(&self, id: u64) {
+        self.all.lock().unwrap().retain(|c| c.id != id);
+    }
+}
+
 pub struct Node {
     uuid: String,
     leases: String,
@@ -74,6 +150,7 @@ pub struct Node {
     debug: bool,
     half: Crowd,
     out: Crowd,
+    kept: Kept,
     /// Held by the request that asks the shards.
     turn: Mutex<()>,
     queue: AtomicU64,
@@ -93,6 +170,7 @@ impl Node {
         durable: bool,
         audit_dir: Option<AuditDir>,
         debug: bool,
+        keep: bool,
     ) -> Node {
         let zero = AtomicU64::default;
         Node {
@@ -104,6 +182,7 @@ impl Node {
             debug,
             half: Crowd { max: HALF_MAX, ..Crowd::default() },
             out: Crowd { max: OUT_MAX, ..Crowd::default() },
+            kept: Kept::new(keep),
             turn: Mutex::default(),
             queue: zero(),
             queue_high: zero(),
@@ -138,7 +217,8 @@ fn serve(listener: &TcpListener, node: &Arc<Node>) {
 }
 
 enum Line {
-    Whole(Vec<u8>),
+    /// And whether bytes came after it.
+    Whole(Vec<u8>, bool),
     TooLong,
     Late,
     Gone,
@@ -159,7 +239,7 @@ fn read_line(s: &TcpStream) -> Line {
             Ok(n) => {
                 if let Some(nl) = buf[..n].iter().position(|&c| c == b'\n') {
                     line.extend_from_slice(&buf[..nl]);
-                    return Line::Whole(line);
+                    return Line::Whole(line, nl + 1 < n);
                 }
                 line.extend_from_slice(&buf[..n]);
                 if line.len() > LINE_MAX {
@@ -172,12 +252,64 @@ fn read_line(s: &TcpStream) -> Line {
     }
 }
 
+enum Ask {
+    More,
+    Wrong,
+    Whole { seq: String, line: String },
+}
+
+/// "K <seq> <line>\n" and nothing after it.
+fn kept_request(b: &[u8]) -> Ask {
+    if b[0] != b'K' || b.get(1).is_some_and(|&c| c != b' ') {
+        return Ask::Wrong;
+    }
+    let rest = b.get(2..).unwrap_or_default();
+    let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+    if digits > 20 {
+        return Ask::Wrong;
+    }
+    match rest.get(digits) {
+        None => return Ask::More,
+        Some(b' ') if digits > 0 => {}
+        Some(_) => return Ask::Wrong,
+    }
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    let line = &rest[digits + 1..];
+    match line.iter().position(|&c| c == b'\n') {
+        None if b.len() > LINE_MAX => Ask::Wrong,
+        None => Ask::More,
+        Some(nl) if nl + 1 < line.len() => Ask::Wrong,
+        Some(nl) => Ask::Whole { seq: text(&rest[..digits]), line: text(&line[..nl]) },
+    }
+}
+
+/// Whether the client sent more, or closed, without waiting for its answer.
+fn stray(s: &TcpStream) -> bool {
+    let _ = s.set_nonblocking(true);
+    let waiting = !matches!(s.peek(&mut [0]), Err(e) if e.kind() == ErrorKind::WouldBlock);
+    let _ = s.set_nonblocking(false);
+    waiting
+}
+
 impl Node {
     fn connection(&self, id: u64, s: &Arc<TcpStream>) {
         let line = read_line(s);
         let kept = self.half.leave(id);
         let reply = match line {
-            Line::Whole(line) => self.answer(&String::from_utf8_lossy(&line)),
+            Line::Whole(line, more) if line == b"KEEP 1" && self.kept.idle_max.is_some() => {
+                if more {
+                    self.kept.proto.fetch_add(1, Relaxed);
+                    return;
+                }
+                if self.kept.enter(id, s) {
+                    self.keep(id, s);
+                    self.kept.leave(id);
+                    let _ = s.shutdown(Shutdown::Both);
+                    return;
+                }
+                "NO keep full".into()
+            }
+            Line::Whole(line, _) => self.answer(&String::from_utf8_lossy(&line)),
             Line::TooLong => "NO line too long".into(),
             Line::Late => {
                 self.timeouts.fetch_add(u64::from(kept), Relaxed);
@@ -185,12 +317,68 @@ impl Node {
             }
             Line::Gone => return,
         };
+        self.send(id, s, reply);
+    }
+
+    /// False if the client did not take all of it.
+    fn send(&self, id: u64, s: &Arc<TcpStream>, reply: String) -> bool {
         self.out.enter(id, s);
         let _ = s.set_write_timeout(Some(WRITE));
         let sent = (&**s).write_all((reply + "\n").as_bytes());
+        let ok = sent.is_ok();
         if let (true, Err(e)) = (self.out.leave(id), sent) {
             let late = matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut);
             if late { &self.write_timeouts } else { &self.write_failed }.fetch_add(1, Relaxed);
+        }
+        ok
+    }
+
+    fn keep(&self, id: u64, s: &Arc<TcpStream>) {
+        let mut reply = "OK keep".to_string();
+        let mut buf = [0u8; 4096];
+        while self.send(id, s, reply) {
+            self.kept.idle(id);
+            let (mut got, mut end) = (Vec::new(), Instant::now() + IDLE);
+            let (seq, line) = loop {
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    let late = if got.is_empty() { &self.kept.idle_closed } else { &self.timeouts };
+                    late.fetch_add(u64::from(self.kept.busy(id)), Relaxed);
+                    return;
+                }
+                let _ = s.set_read_timeout(Some(left));
+                match (&**s).read(&mut buf) {
+                    Ok(0) => return,
+                    Ok(n) => {
+                        if got.is_empty() {
+                            end = Instant::now() + READ;
+                            if !self.kept.busy(id) {
+                                return;
+                            }
+                        }
+                        got.extend_from_slice(&buf[..n]);
+                    }
+                    Err(e)
+                        if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+                    {
+                        continue;
+                    }
+                    Err(_) => return,
+                }
+                match kept_request(&got) {
+                    Ask::More => {}
+                    Ask::Whole { seq, line } => break (seq, line),
+                    Ask::Wrong => {
+                        self.kept.proto.fetch_add(1, Relaxed);
+                        return;
+                    }
+                }
+            };
+            reply = format!("{seq} {}", self.answer(&line));
+            if stray(s) {
+                self.kept.proto.fetch_add(1, Relaxed);
+                return;
+            }
         }
     }
 
@@ -222,7 +410,7 @@ impl Node {
         reply
     }
 
-    /// What belongs to checkpoints and to kept connections reads as in a C++ node that never had one.
+    /// What belongs to checkpoints reads as in a C++ node that never had one.
     fn health(&self) -> String {
         let mut stall = (0, 0);
         for (i, d) in self.desks.iter().enumerate() {
@@ -237,8 +425,8 @@ impl Node {
              adm_busy={} adm_half={} adm_half_hw={} adm_evicted={} adm_timeouts={} ckpt=idle ckpt_age_ms=0 \
              ckpt_last_ms=0 ckpt_done=0 ckpt_state=ok ckpt_past_target=0 ckpt_catchup=0 ckpt_io=dsync \
              ckpt_sync_writes=0 ckpt_sync_k=0 ckpt_sync_active=0 ckpt_sync_waiting=0 ckpt_slow_sync=none adm_out={} \
-             adm_out_hw={} adm_write_timeouts={} adm_write_failed={} adm_write_evicted={} adm_accept_fail={} adm_kept=0 \
-             adm_keep_ok=0 adm_keep_full=0 adm_kept_idle_closed=0 adm_kept_evicted=0 adm_kept_proto=0",
+             adm_out_hw={} adm_write_timeouts={} adm_write_failed={} adm_write_evicted={} adm_accept_fail={} adm_kept={} \
+             adm_keep_ok={} adm_keep_full={} adm_kept_idle_closed={} adm_kept_evicted={} adm_kept_proto={}",
             self.uuid,
             self.leases,
             self.desks.len(),
@@ -257,6 +445,12 @@ impl Node {
             at(&self.write_failed),
             at(&self.out.evicted),
             at(&self.accept_fail),
+            self.kept.all.lock().unwrap().len(),
+            at(&self.kept.ok),
+            at(&self.kept.full),
+            at(&self.kept.idle_closed),
+            at(&self.kept.evicted),
+            at(&self.kept.proto),
         )
     }
 
