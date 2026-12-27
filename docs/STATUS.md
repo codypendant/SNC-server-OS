@@ -635,9 +635,11 @@ Decided by cody on 2026-11-04.
   one caller to one owner shard are executed in the order they were issued (AFR-G-19; design
   [AFR_REQUEST_ORDER_DESIGN.md](AFR_REQUEST_ORDER_DESIGN.md), [owner decision](handoff/AFR_R04_Owner_Decision.md)).
   AFR-R-57 (a refused batch corrupted by its own completions) is fixed too. Cost in section 5 of the design.
-- **AFR-R-59, a primary restarted on an empty directory hides acknowledged data:** OPEN, found 2026-12-27, design
-  PROPOSED ([AFR_EMPTY_PRIMARY.md](AFR_EMPTY_PRIMARY.md)). Under `--control` a primary whose disk is lost or not mounted
-  can start as a new, empty primary while its standby holds the data. Do not reseed that standby.
+- **AFR-R-59, a primary restarted on an empty directory hides acknowledged data:** fixed in C++ for groups with witnesses
+  ([design](AFR_EMPTY_PRIMARY.md), [owner decision](handoff/AFR_R59_Owner_Decision.md)). Under `--control`, a primary
+  whose directory has no superblock starts only if the witnesses have no primary on record for its group; otherwise it
+  exits 12 ([REPLICATION.md](REPLICATION.md), "Emptied primary"). Open: groups without witnesses, and a new group that
+  loses every witness before one records its primary (ED-7). Never reseed a standby because an empty primary asks.
 - **AFR-R-60, a returned node that can never take over:** fixed (#739, #748). A failed primary that returned with plain
   `--standby` kept its older term, so the pair was recorded READY but the standby was never promoted; without witnesses
   both nodes could acknowledge writes at one term. A standby now makes its primary's newer term durable before it
