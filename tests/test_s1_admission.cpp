@@ -355,6 +355,7 @@ void test_waiter_budget() {
   Engine eng(c);
   eng.start();
   auto own = accounts(eng, 8);
+  const ObjectID s77 = open_session(eng, 0);
   const ObjectID gone = empty_account(eng, 0);
   const ObjectID gone2 = empty_account(eng, 0);
   const ObjectID a = own[0][0];
@@ -402,11 +403,11 @@ void test_waiter_budget() {
   CHECK_EQ(del1.r.status, Status::OK);
   expect_causes(pre_del1, causes(eng, 0), WAITER, 0);
   CHECK_EQ(fresh(eng, 0)[G_WAITERS_NOW], 5u);  // 4 deposits + the tombstone
-  // A sequenced create (it runs here) waits too: refused, with no object or session.
+  // A sequenced create (it runs here) waits too: refused, with no object or session record.
   const u64 objects0 = eng.stats(0).objects;
   OneResult cr = one(eng, 0, [&](Completion cb, void* ctx) {
     ExecOptions so;
-    so.client_id = 77;
+    so.session = s77;
     so.seq = 1;
     CreateArgs ca = account_args();
     create(kTypeId, ByteView(&ca, sizeof(ca)), so, cb, ctx);
@@ -428,7 +429,7 @@ void test_waiter_budget() {
   // A4: the refused sequenced create runs once on retry (a new op, not a replay).
   OneResult cr2 = one(eng, 0, [&](Completion cb, void* ctx) {
     ExecOptions so;
-    so.client_id = 77;
+    so.session = s77;
     so.seq = 1;
     CreateArgs ca = account_args();
     create(kTypeId, ByteView(&ca, sizeof(ca)), so, cb, ctx);
@@ -454,6 +455,7 @@ void test_wal_budget() {
   Engine eng(c);
   eng.start();
   auto own = accounts(eng, 8);
+  const ObjectID s78 = open_session(eng, 0);
   const ObjectID a = own[0][0];
   const BalanceResult b0 = balance(eng, 0, a);
   const u64 v0 = version_of(eng, 0, a);
@@ -476,7 +478,7 @@ void test_wal_budget() {
     TransferArgs t{own[1][0], 1, 7};
     execute(a, kOpTransfer, ByteView(&t, sizeof(t)), {}, &Async::cb, &refused);
     ExecOptions sd;
-    sd.client_id = 78;
+    sd.session = s78;
     sd.seq = 1;
     deposit(a, 1000, sd, refused);
   });
@@ -495,11 +497,11 @@ void test_wal_budget() {
   CHECK(as.wait(4));
   CHECK_EQ(as.count(Status::OK), 4u);
 
-  // A4: the refused sequenced deposit (client 78, seq 1) has no session:
+  // A4: the refused sequenced deposit (seq 1) left no session record:
   // its retry runs once; a resend is replayed, not applied again.
   OneResult r1 = one(eng, 0, [&](Completion cb, void* ctx) {
     ExecOptions sd;
-    sd.client_id = 78;
+    sd.session = s78;
     sd.seq = 1;
     AmountArgs d{1000, 7};
     execute(a, kOpDeposit, ByteView(&d, sizeof(d)), sd, cb, ctx);
@@ -508,7 +510,7 @@ void test_wal_budget() {
   CHECK(!r1.r.replayed);
   OneResult r2 = one(eng, 0, [&](Completion cb, void* ctx) {
     ExecOptions sd;
-    sd.client_id = 78;
+    sd.session = s78;
     sd.seq = 1;
     AmountArgs d{1000, 7};
     execute(a, kOpDeposit, ByteView(&d, sizeof(d)), sd, cb, ctx);
@@ -516,7 +518,7 @@ void test_wal_budget() {
   CHECK_EQ(r2.r.status, Status::OK);
   CHECK(r2.r.replayed);
   CHECK_EQ(balance(eng, 0, a).balance_cents, b0.balance_cents + 40 + 1000);
-  CHECK_EQ(eng.stats(0).objects, objects0 + 1);  // client 78's session, made by the retry
+  CHECK_EQ(eng.stats(0).objects, objects0);
   eng.release_emits();
   CHECK(eng.wait_emits());
   eng.stop();
@@ -534,20 +536,21 @@ void test_wal_sizing() {
   Engine eng(c);
   eng.start();
   auto own = accounts(eng, 2);
+  const ObjectID s9 = open_session(eng, 0);
   Engine::debug_hold_wal(0, true);
   const u64 active0 = fresh(eng, 0)[G_WAL_ACTIVE_BYTES_NOW];
   const u64 lsn0 = fresh(eng, 0)[G_WAL_NEXT_LSN];
   Async as;
   on_shard(eng, 0, [&] {
     ExecOptions o;
-    o.client_id = 9;
+    o.session = s9;
     o.seq = 1;
     TransferArgs t{own[0][1], 5, 7};
     execute(own[0][0], kOpTransfer, ByteView(&t, sizeof(t)), o, &Async::cb, &as);
   });
   GaugeSnapshot g = fresh(eng, 0);
   const u64 appended = g[G_WAL_ACTIVE_BYTES_NOW] - active0;
-  // Peer (UPDATE), session (CREATE), object (UPDATE).
+  // Peer, session, object (all UPDATE).
   CHECK_EQ(g[G_WAL_NEXT_LSN] - lsn0, 3u);
   CHECK_EQ(appended, u64{kDepositRecord} + kDepositRecord + record_size(sizeof(SessionV1)));
   CHECK(appended <= mutation_wal_need(true));
@@ -703,10 +706,11 @@ void test_expiry_internal() {
   Engine eng(c);
   eng.start();
   auto own = accounts(eng, 4);
-  for (u64 client = 100; client < 104; ++client) {
+  for (int i = 0; i < 4; ++i) {
+    const ObjectID sess = open_session(eng, 0);
     OneResult r = one(eng, 0, [&](Completion cb, void* ctx) {
       ExecOptions o;
-      o.client_id = client;
+      o.session = sess;
       o.seq = 1;
       AmountArgs d{1, 7};
       execute(own[0][0], kOpDeposit, ByteView(&d, sizeof(d)), o, cb, ctx);
@@ -962,13 +966,14 @@ void test_create_boundary() {
   Engine::Config c = config(1, dir);
   Engine eng(c);
   eng.start();
+  const ObjectID sess = open_session(eng, 0);
   Engine::debug_hold_wal(0, true);
   // A sequenced create that grows to max_size in its apply: the object's
   // CREATE record and the session's.
   Async as;
   const Appended a = appended_by(eng, 0, [&] {
     ExecOptions o;
-    o.client_id = 31;
+    o.session = sess;
     o.seq = 1;
     blob::LenArgs x{blob::kMax};
     create(blob::kType, ByteView(&x, sizeof(x)), o, &Async::cb, &as);
@@ -1004,16 +1009,17 @@ void test_peer_session_boundary() {
   const ObjectID self = blob_create(eng, 0, 16), peer = blob_create(eng, 0, 16);
   CHECK_EQ(blob_op(eng, 0, peer, blob::kGrow, blob::kMax), Status::OK);  // near-max peer
   CHECK_EQ(blob_op(eng, 0, self, blob::kGrow, blob::kMax - 64), Status::OK);
+  const ObjectID sess = open_session(eng, 0);
   Engine::debug_hold_wal(0, true);
   Async as;
   const Appended a = appended_by(eng, 0, [&] {
     ExecOptions o;
-    o.client_id = 32;
+    o.session = sess;
     o.seq = 1;
     blob::LinkArgs x{peer, blob::kMax, 0};
     execute(self, blob::kLink, ByteView(&x, sizeof(x)), o, &Async::cb, &as);
   });
-  // Peer UPDATE, session CREATE, object UPDATE: every term of R2 at its maximum.
+  // Peer, session and object UPDATEs: every term of R2 at its maximum.
   CHECK_EQ(a.records, 3u);
   CHECK_EQ(a.bytes, 2 * record_size(blob::kMax) + record_size(sizeof(SessionV1)));
   CHECK_EQ(a.bytes, mutation_wal_need(true, blob::kType));  // the reservation is exact here
@@ -1200,9 +1206,9 @@ void test_internal_overshoot() {
 
 // ---- S1.2: replays take the waiter budget ----------------------------------------------
 
-void seq_deposit(const ObjectID& id, i64 amount, u64 client, u64 seq, Durability d, Async& a) {
+void seq_deposit(const ObjectID& id, i64 amount, const ObjectID& session, u64 seq, Durability d, Async& a) {
   ExecOptions o;
-  o.client_id = client;
+  o.session = session;
   o.seq = seq;
   o.durability = d;
   deposit(id, amount, o, a);
@@ -1216,10 +1222,10 @@ u32 count_replayed(Async& a, Status st) {
   return n;
 }
 constexpr u32 kReplayWaiter = 256;  // sizeof(Waiter) + an empty result
-OneResult resend(Engine& eng, u16 s, const ObjectID& a, u64 client, u64 seq) {
+OneResult resend(Engine& eng, u16 s, const ObjectID& a, const ObjectID& session, u64 seq) {
   return one(eng, s, [&](Completion cb, void* ctx) {
     ExecOptions o;
-    o.client_id = client;
+    o.session = session;
     o.seq = seq;
     AmountArgs d{10, 7};
     execute(a, kOpDeposit, ByteView(&d, sizeof(d)), o, cb, ctx);
@@ -1237,7 +1243,7 @@ void test_local_replay_bound() {
   eng.start();
   const ObjectID a = accounts(eng, 1)[0][0];
   const i64 b0 = balance(eng, 0, a).balance_cents;
-  constexpr u64 kClient = 0x5eed;
+  const ObjectID kClient = open_session(eng, 0);
   Engine::debug_hold_wal(0, true);
   Async orig;
   on_shard(eng, 0, [&] { seq_deposit(a, 10, kClient, 1, Durability::DURABLE, orig); });
@@ -1324,7 +1330,7 @@ void test_backlog_replay() {
   auto own = accounts(eng, 40);  // 39 sources x kMaxOutbox 64 > the gate
   const ObjectID a = own[0][0], dst = own[1][0];
   const i64 b0 = balance(eng, 0, a).balance_cents;
-  constexpr u64 kClient = 0xbac1;
+  const ObjectID kClient = open_session(eng, 0);
   Engine::debug_hold_wal(0, true);
   // Applied, its session undurable; no waiter (APPLIED).
   Async orig;
@@ -1408,11 +1414,12 @@ void test_no_sequenced_forwarding() {
   const ShardStats s1 = eng.stats(1);
   // A sequenced deposit and a sequenced create near an object shard 1
   // owns, sent to shard 0: refused there, never forwarded.
-  OneResult r = resend(eng, 0, remote, 0xf0, 1);
+  const ObjectID sess = open_session(eng, 0);
+  OneResult r = resend(eng, 0, remote, sess, 1);
   CHECK_EQ(r.r.status, Status::E_NOT_OWNER);
   OneResult cr = one(eng, 0, [&](Completion cb, void* ctx) {
     ExecOptions o;
-    o.client_id = 0xf0;
+    o.session = sess;
     o.seq = 2;
     CreateArgs ca = account_args();
     create_near(remote, kTypeId, ByteView(&ca, sizeof(ca)), o, cb, ctx);
@@ -1444,11 +1451,13 @@ void test_aggregate_replays() {
   const ObjectID a = accounts(eng, 1)[0][0];
   const i64 b0 = balance(eng, 0, a).balance_cents;
   constexpr u32 kClients = 64, kRounds = 3;
+  std::vector<ObjectID> sess(kClients);
+  for (ObjectID& x : sess) x = open_session(eng, 0);
   Engine::debug_hold_wal(0, true);
   // 64 clients each apply seq 1 (APPLIED: no waiter); every session is undurable.
   Async orig;
   on_shard(eng, 0, [&] {
-    for (u32 k = 0; k < kClients; ++k) seq_deposit(a, 10, 1000 + k, 1, Durability::APPLIED, orig);
+    for (u32 k = 0; k < kClients; ++k) seq_deposit(a, 10, sess[k], 1, Durability::APPLIED, orig);
   });
   CHECK(orig.wait(kClients));
   CHECK_EQ(orig.count(Status::OK), kClients);
@@ -1460,7 +1469,7 @@ void test_aggregate_replays() {
   u64 peak = 0;
   for (u32 round = 0; round < kRounds; ++round) {
     on_shard(eng, 0, [&] {
-      for (u32 k = 0; k < kClients; ++k) seq_deposit(a, 10, 1000 + k, 1, Durability::DURABLE, re);
+      for (u32 k = 0; k < kClients; ++k) seq_deposit(a, 10, sess[k], 1, Durability::DURABLE, re);
     });
     peak = std::max<u64>(peak, fresh(eng, 0)[G_WAITER_BYTES_NOW]);
   }
@@ -1481,7 +1490,7 @@ void test_aggregate_replays() {
   // Each client's resend now gets its answer at once.
   Async last;
   on_shard(eng, 0, [&] {
-    for (u32 k = 0; k < kClients; ++k) seq_deposit(a, 10, 1000 + k, 1, Durability::DURABLE, last);
+    for (u32 k = 0; k < kClients; ++k) seq_deposit(a, 10, sess[k], 1, Durability::DURABLE, last);
   });
   CHECK(last.wait(kClients));
   CHECK_EQ(count_replayed(last, Status::OK), kClients);
@@ -1516,7 +1525,6 @@ void test_client_replay_retry() {
   eng.start();
   const ObjectID a = accounts(eng, 1)[0][0];
   const i64 b0 = balance(eng, 0, a).balance_cents;
-  constexpr u64 kClient = 0xc11e;
   struct Answers {
     std::vector<wire::RespHeader> got;
     static void on(void* p, const wire::RespHeader& h, ByteView) {
@@ -1537,12 +1545,17 @@ void test_client_replay_retry() {
     net::Client first, second;
     CHECK(first.connect("127.0.0.1", port));
     CHECK(second.connect("127.0.0.1", port));
-    first.enable_session(kClient);
-    // The same session: its seq 1 is first's. A short request timeout, so a
-    // replay refused that long fails over (and is resent there).
-    second.enable_session(kClient, 30000, 300);
-    Engine::debug_hold_wal(0, true);
+    first.enable_session();
+    second.enable_session(30000, 300);
     Answers fa, sa;
+    send_deposit(first);  // opens first's session; seq 1
+    for (int i = 0; i < 2000 && fa.got.empty(); ++i) CHECK(first.poll(&Answers::on, &fa, 5) >= 0);
+    CHECK_EQ(fa.got.size(), 1u);
+    fa.got.clear();
+    // The same session: its seq 2 is first's. A short request timeout, so a
+    // replay refused that long fails over (and is resent there).
+    second.debug_use_session(0, first.session(0), 2);
+    Engine::debug_hold_wal(0, true);
     send_deposit(first);
     for (int i = 0; i < 20; ++i) CHECK(first.poll(&Answers::on, &fa, 5) >= 0);
     CHECK(fa.got.empty());  // applied, waiting for the WAL
@@ -1564,7 +1577,7 @@ void test_client_replay_retry() {
     CHECK(second.failovers() >= 1);
     CHECK(sa.got.empty());
     CHECK(eng.stats(0).refused_replay >= 3);
-    CHECK_EQ(balance(eng, 0, a, true).balance_cents, b0 + 10);
+    CHECK_EQ(balance(eng, 0, a, true).balance_cents, b0 + 20);
     Engine::debug_hold_wal(0, false);
     for (int i = 0; i < 2000 && (fa.got.empty() || sa.got.empty()); ++i) {
       CHECK(first.poll(&Answers::on, &fa, 5) >= 0);
@@ -1579,7 +1592,7 @@ void test_client_replay_retry() {
     CHECK(sa.got[0].flags & wire::kRespReplayed);
     CHECK(sa.got[0].flags & wire::kRespDurable);
     CHECK_EQ(sa.got[0].version, fa.got[0].version);
-    CHECK_EQ(balance(eng, 0, a).balance_cents, b0 + 10);
+    CHECK_EQ(balance(eng, 0, a).balance_cents, b0 + 20);
     retries = second.replay_retries();
     version = fa.got[0].version;
   }  // the clients disconnect before the engine stops

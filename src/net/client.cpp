@@ -112,8 +112,8 @@ void Client::add_endpoint(const std::string& host, u16 base_port) {
   endpoints_.push_back({host, base_port});
 }
 
-void Client::enable_session(u64 client_id, int failover_ms, int request_timeout_ms) {
-  client_id_ = client_id;
+void Client::enable_session(int failover_ms, int request_timeout_ms) {
+  sessions_ = true;
   failover_ms_ = failover_ms;
   request_timeout_ms_ = request_timeout_ms;
 }
@@ -123,7 +123,7 @@ bool Client::open(const std::string& host, u16 base_port) {
     error_ = std::string(what) + ": " + std::strerror(errno);
     return false;
   };
-  const int tmo = client_id_ != 0 ? request_timeout_ms_ : 0;
+  const int tmo = sessions_ ? request_timeout_ms_ : 0;
   std::string why;
   int fd0 = dial(host, base_port, tmo, &why);
   if (fd0 < 0) {
@@ -145,7 +145,7 @@ bool Client::open(const std::string& host, u16 base_port) {
     errno = EPROTO;
     return fail("topology");
   }
-  if (client_id_ != 0) {
+  if (sessions_) {
     // A standby answers ops with E_STANDBY: not the primary (yet).
     wire::ReqHeader p{};
     p.len = sizeof(p);
@@ -203,15 +203,28 @@ bool Client::open(const std::string& host, u16 base_port) {
   return true;
 }
 
+void Client::queue_open(Link& l) {
+  wire::ReqHeader q{};
+  q.len = sizeof(q);
+  q.kind = wire::Kind::OPEN;
+  q.req_id = kOpenReqId;
+  const auto* p = reinterpret_cast<const u8*>(&q);
+  l.out.insert(l.out.end(), p, p + sizeof(q));
+  l.opening = true;
+}
+
 void Client::send(u16 shard, const wire::ReqHeader& h, ByteView args) {
   Link& l = links_[shard];
   wire::ReqHeader q = h;
-  const bool seq = client_id_ != 0 && (h.kind == wire::Kind::EXEC || h.kind == wire::Kind::CREATE);
-  wire::SeqPrefix sp{client_id_, 0};
+  const bool seq = sessions_ && (h.kind == wire::Kind::EXEC || h.kind == wire::Kind::CREATE);
+  wire::SeqPrefix sp{l.session, 0};
   if (seq) {
     q.flags |= wire::kReqSequenced;
     sp.seq = l.next_seq++;
   }
+  // Until the shard's session is open, requests wait in order behind its OPEN.
+  const bool hold = sessions_ && (l.held > 0 || (seq && l.session.is_null()));
+  if (hold && !l.opening) queue_open(l);
   q.len = static_cast<u32>(sizeof(q) + (seq ? sizeof(sp) : 0)) + args.len;
   const std::size_t at = l.out.size();
   const auto* p = reinterpret_cast<const u8*>(&q);
@@ -221,16 +234,34 @@ void Client::send(u16 shard, const wire::ReqHeader& h, ByteView args) {
     l.out.insert(l.out.end(), x, x + sizeof(sp));
   }
   if (args.len) l.out.insert(l.out.end(), args.data, args.data + args.len);
-  if (client_id_ != 0) {
+  if (sessions_) {
     // Kept until answered, to resend after a failover.
     l.order[h.req_id] = l.base + l.unanswered.size();
     l.unanswered.emplace_back(l.out.begin() + static_cast<std::ptrdiff_t>(at), l.out.end());
     l.sent_ns.push_back(now_ns());
+    if (hold) {
+      l.out.resize(at);
+      ++l.held;
+    }
   }
 }
 
+void Client::opened(Link& l, const ObjectID& session) {
+  l.session = session;
+  l.opening = false;
+  opened_now_ = true;
+  for (std::size_t i = l.unanswered.size() - l.held; i < l.unanswered.size(); ++i) {
+    auto& req = l.unanswered[i];
+    wire::ReqHeader q;
+    std::memcpy(&q, req.data(), sizeof(q));
+    if (q.flags & wire::kReqSequenced) std::memcpy(req.data() + sizeof(q), &session, sizeof(session));
+    l.out.insert(l.out.end(), req.begin(), req.end());
+  }
+  l.held = 0;
+}
+
 bool Client::fail_over() {
-  if (client_id_ == 0 || endpoints_.empty()) return false;
+  if (!sessions_ || endpoints_.empty()) return false;
   ++failovers_;
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(failover_ms_);
   while (std::chrono::steady_clock::now() < deadline) {
@@ -242,7 +273,8 @@ bool Client::fail_over() {
       const i64 now = now_ns();
       for (Link& l : links_) {
         l.retry.clear();  // a refused replay is among the unanswered
-        for (std::size_t i = 0; i < l.unanswered.size(); ++i) {
+        if (l.opening) queue_open(l);
+        for (std::size_t i = 0; i < l.unanswered.size() - l.held; ++i) {
           const auto& req = l.unanswered[i];
           if (req.empty()) continue;
           l.out.insert(l.out.end(), req.begin(), req.end());
@@ -314,7 +346,20 @@ int Client::read_link(Link& l, OnResponse on, void* ctx) {
       return -1;
     }
     if (l.in_len - pos < h.len) break;
-    if (client_id_ != 0) {
+    if (sessions_ && h.req_id == kOpenReqId) {
+      const Status st = static_cast<Status>(h.status);
+      if (st == Status::OK) {
+        opened(l, h.id);
+      } else if (st == Status::E_OVERLOADED) {
+        queue_open(l);
+      } else {
+        error_ = std::string("open session: ") + status_name(st);
+        return -1;  // fail over; the open is sent again
+      }
+      pos += h.len;
+      continue;
+    }
+    if (sessions_) {
       // S1.2: a duplicate of a request the node already applied, refused
       // only for waiter room (E_OVERLOADED marked replayed). It is not an
       // answer: resent later with the same sequence, so the node answers it
@@ -347,7 +392,15 @@ int Client::read_link(Link& l, OnResponse on, void* ctx) {
       auto it = l.order.find(h.req_id);
       l.retry.erase(h.req_id);
       if (it != l.order.end()) {
-        l.unanswered[it->second - l.base].clear();
+        auto& req = l.unanswered[it->second - l.base];
+        // In doubt (docs/RETRIES.md): the session is gone, so this request may
+        // have run under it or not. New requests go to a new session.
+        if (static_cast<Status>(h.status) == Status::E_SESSION_EXPIRED &&
+            std::memcmp(req.data() + sizeof(wire::ReqHeader), &l.session, sizeof(ObjectID)) == 0) {
+          l.session = ObjectID{};
+          l.next_seq = 1;
+        }
+        req.clear();
         l.order.erase(it);
         while (!l.unanswered.empty() && l.unanswered.front().empty()) {
           l.unanswered.pop_front();
@@ -376,7 +429,7 @@ int Client::next_retry_ms() const {
 }
 
 int Client::poll(OnResponse on, void* ctx, int timeout_ms) {
-  if (client_id_ != 0) {
+  if (sessions_) {
     const i64 now = now_ns();
     for (Link& l : links_) {
       for (auto& [req_id, rt] : l.retry) {
@@ -406,18 +459,24 @@ int Client::poll(OnResponse on, void* ctx, int timeout_ms) {
     if (wake >= 0 && (timeout_ms < 0 || timeout_ms > wake)) timeout_ms = wake;
   }
   if (!flush_all()) return fail_over() ? 0 : -1;
-  const bool timed = client_id_ != 0 && request_timeout_ms_ > 0;
+  const bool timed = sessions_ && request_timeout_ms_ > 0;
   if (timed && timeout_ms > request_timeout_ms_) timeout_ms = request_timeout_ms_;
   epoll_event evs[64];
-  int n = ::epoll_wait(epfd_, evs, 64, timeout_ms);
-  int got = 0;
-  for (int i = 0; i < n; ++i) {
-    if (!(evs[i].events & (EPOLLIN | EPOLLERR | EPOLLHUP))) continue;
-    int r = read_link(links_[evs[i].data.u32], on, ctx);
-    if (r < 0) return fail_over() ? got : -1;
-    got += r;
-  }
-  if (n > 0 && !flush_all()) return fail_over() ? got : -1;
+  const i64 until = now_ns() + i64(timeout_ms) * 1000000;
+  int n = 0, got = 0;
+  // An OPEN's answer releases held requests: wait on for their answers.
+  do {
+    opened_now_ = false;
+    const int wait = timeout_ms < 0 ? -1 : static_cast<int>((std::max<i64>(0, until - now_ns()) + 999999) / 1000000);
+    n = ::epoll_wait(epfd_, evs, 64, wait);
+    for (int i = 0; i < n; ++i) {
+      if (!(evs[i].events & (EPOLLIN | EPOLLERR | EPOLLHUP))) continue;
+      int r = read_link(links_[evs[i].data.u32], on, ctx);
+      if (r < 0) return fail_over() ? got : -1;
+      got += r;
+    }
+    if (n > 0 && !flush_all()) return fail_over() ? got : -1;
+  } while (got == 0 && opened_now_ && (timeout_ms < 0 || now_ns() < until));
   if (timed) {
     const i64 now = now_ns();
     bool waiting = false;

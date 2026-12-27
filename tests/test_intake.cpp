@@ -1002,11 +1002,11 @@ i64 money(Engine& eng, u64* entries = nullptr) {
   return t;
 }
 
-OneResult transfer(Engine& eng, u16 s, const ObjectID& from, const ObjectID& to, i64 amount, u64 client = 0, u64 seq = 0) {
+OneResult transfer(Engine& eng, u16 s, const ObjectID& from, const ObjectID& to, i64 amount, ObjectID session = {}, u64 seq = 0) {
   return one(eng, s, [&](Completion cb, void* ctx) {
     account::TransferArgs t{to, amount, 7};
     ExecOptions o;
-    o.client_id = client;
+    o.session = session;
     o.seq = seq;
     o.durability = Durability::APPLIED;
     execute(from, account::kOpTransfer, ByteView(&t, sizeof(t)), o, cb, ctx);
@@ -1032,7 +1032,7 @@ void test_saturated_budget() {
   const ObjectID q_acc = make(eng, kQ, account::kTypeId);
   const i64 m0 = money(eng);
   // F14 setup: a sequenced transfer o -> p, applied before saturation.
-  constexpr u64 kClient = 0xC11E;
+  const ObjectID kClient = open_session(eng, kO);
   OneResult first = transfer(eng, kO, o_acc[0], p_acc[0], 5, kClient, 1);
   CHECK_EQ(first.r.status, Status::OK);
   CHECK(eng.wait_emits(30));

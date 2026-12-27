@@ -1,0 +1,101 @@
+diff --git a/src/core/shard.cpp b/src/core/shard.cpp
+index d1b7115a..f68ade61 100644
+--- a/src/core/shard.cpp
++++ b/src/core/shard.cpp
+@@ -34,6 +34,7 @@ std::atomic<u64> g_debug_hold_wal{0};
+ // index at or above this (0 = no limit), so a test can hold a checkpoint
+ // at a chosen walk position. Never set outside tests.
+ std::atomic<u64> g_debug_ckpt_walk_limit{0};
++static const int g_order = std::getenv("SNC_ORDER") ? std::atoi(std::getenv("SNC_ORDER")) : 1;
+ 
+ // Tests only (S3; Engine::debug_ckpt_hold_writes and friends). Hold: chunk
+ // write completions are kept by their shard; release adds tokens, each
+@@ -1404,6 +1405,9 @@ void Shard::index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompl
+     done(ctx, Status::E_BAD_ARGS, nullptr, 0);
+     return;
+   }
++  if (g_order != 0) {
++    for (u16 d = 0; d < slots_.n_shards; ++d) send_batch(d);
++  }
+   u32 slot;
+   if (free_gathers_.empty()) {
+     slot = static_cast<u32>(gathers_.size());
+@@ -1629,6 +1633,9 @@ void Shard::on_message(const Msg& m) {
+ 
+ void Shard::send_request(MsgKind kind, u16 dst, ObjectID target, u32 op_or_type, ByteView args,
+                          const ExecOptions& opts, Completion done, void* ctx) {
++  const bool batch = batch_remote_ && kind == MsgKind::EXEC_REQ && args.len <= kMsgInlineBytes &&
++                     opts.expected_version == 0;
++  if (!batch) order_direct(dst, target);
+   u32 slot;
+   if (free_pending_.empty()) {
+     slot = static_cast<u32>(pending_.size());
+@@ -1645,8 +1652,7 @@ void Shard::send_request(MsgKind kind, u16 dst, ObjectID target, u32 op_or_type,
+   ++p.gen;
+   if (pending_live() > stats_.pending_peak) stats_.pending_peak = pending_live();
+ 
+-  if (batch_remote_ && kind == MsgKind::EXEC_REQ && args.len <= kMsgInlineBytes &&
+-      opts.expected_version == 0) {
++  if (batch) {
+     if (out_batches_.size() <= dst) out_batches_.resize(slots_.n_shards);
+     OutBatch& b = out_batches_[dst];
+     if (b.recs == nullptr) {
+@@ -1708,12 +1714,29 @@ void Shard::send_request(MsgKind kind, u16 dst, ObjectID target, u32 op_or_type,
+ 
+ // ---- Batched requests (docs/CROSSCORE.md) --------------------------------------------
+ 
++void Shard::order_direct(u16 dst, const ObjectID& target) {
++  if (g_order == 0) return;
++  if (g_order == 2) {
++    if (dst >= out_batches_.size()) return;
++    const OutBatch& b = out_batches_[dst];
++    u32 i = 0;
++    while (i < b.n && !(b.recs[i].target == target)) ++i;
++    if (i == b.n) return;
++  }
++  send_batch(dst);
++}
++
+ void Shard::flush_batches() {
+   for (u16 dst : batch_dsts_) send_batch(dst);
+   batch_dsts_.clear();
++  // Only here do refusals reach the application: no send is half done, and what they issue waits for the next flush.
++  std::vector<u32> refused;
++  refused.swap(refused_);
++  for (u32 slot : refused) fail_pending(slot, pending_[slot].target, Status::E_OVERLOADED);
+ }
+ 
+ void Shard::send_batch(u16 dst) {
++  if (dst >= out_batches_.size()) return;
+   OutBatch& b = out_batches_[dst];
+   if (b.n == 0) return;
+   const u32 n = b.n;
+@@ -1723,7 +1746,7 @@ void Shard::send_batch(u16 dst) {
+     for (u32 i = 0; i < n; ++i) {
+       ++stats_.overloaded;
+       ++stats_.refused_ring;
+-      fail_pending(b.recs[i].slot, b.recs[i].target, Status::E_OVERLOADED);
++      refused_.push_back(b.recs[i].slot);
+     }
+     return;  // the buffer stays for the next batch
+   }
+diff --git a/src/core/shard.h b/src/core/shard.h
+index ddbdcef3..cbedbbc6 100644
+--- a/src/core/shard.h
++++ b/src/core/shard.h
+@@ -404,6 +404,7 @@ class Shard {
+     u32 n = 0;
+   };
+   void send_batch(u16 dst);
++  void order_direct(u16 dst, const ObjectID& target);
+   void serve_multi(const Msg& m);
+   void complete_multi(const Msg& m);
+ 
+@@ -668,6 +669,7 @@ class Shard {
+   bool batch_remote_ = true;
+   std::vector<OutBatch> out_batches_;  // per destination
+   std::vector<u16> batch_dsts_;        // destinations with a batch open
++  std::vector<u32> refused_;           // pending slots of refused batches, answered by flush_batches
+   ShardAllocator& alloc_;
+   ShardStats stats_;
+   std::vector<Pending> pending_;

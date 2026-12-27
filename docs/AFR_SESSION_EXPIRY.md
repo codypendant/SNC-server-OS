@@ -1,6 +1,6 @@
 # AFR-R-06: a resend runs twice after its session expired
 
-Status: **PROPOSED, rev 2** (Codex HOLD at `5cc81e9`, comment 8109426015: SE-4 on an elapsed clock, OPEN-only eligibility, regression oracle; section 12), docs only. No engine code until cody gives a build go. Nothing here changes a
+Status: **ACCEPTED 2026-12-27** (cody: "Yes to all 5.", `docs/handoff/AFR_R06_Owner_Decision.md`); built in PR #706. Was: **PROPOSED, rev 2** (Codex HOLD at `5cc81e9`, comment 8109426015: SE-4 on an elapsed clock, OPEN-only eligibility, regression oracle; section 12), docs only. No engine code until cody gives a build go. Nothing here changes a
 contract until cody decides SE-1 to SE-5 (section 0), after Codex's and Duet's recommendations.
 
 Labels: **FACT** (read in code at `797ce84`, or run), **EXT** (another system's documented

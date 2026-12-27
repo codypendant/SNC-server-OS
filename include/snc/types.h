@@ -47,6 +47,7 @@ enum class Status : u16 {
                     // not yet active); retry shortly. The result is a MovedResult (owner by this
                     // node's map, or the seal's destination)
   E_LINEAGE,        // slot moves: another lease lineage, none, or a counter-minted ID (N4, N4b)
+  E_SESSION_EXPIRED,  // sequenced: the session is not held here; nothing was run
 };
 
 const char* status_name(Status s);

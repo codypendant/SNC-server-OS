@@ -143,11 +143,14 @@ class Client {
 
   // Failover (docs/RETRIES.md). Other nodes serving the same space, tried
   // in turn when a connection fails, until one answers as primary (within
-  // failover_ms). With a session, every request not yet answered is then
+  // failover_ms). With sessions, every request not yet answered is then
   // resent in its original order: EXEC and CREATE requests carry a
-  // per-shard sequence, so the new primary answers one already applied from
-  // its session (kRespReplayed) instead of running it twice. Without a
-  // session, a failure still ends poll() with -1.
+  // sequence in a session the client opens on each shard (Kind::OPEN), so
+  // the new primary answers one already applied from its session
+  // (kRespReplayed) instead of running it twice. A request answered
+  // E_SESSION_EXPIRED is in doubt: it may have run once, and was not run
+  // now; later requests go to a new session. Without sessions, a failure
+  // still ends poll() with -1. req_id kOpenReqId is the client's own.
   //
   // request_timeout_ms (sessions only; 0 = off): a node that leaves a request
   // unanswered that long counts as failed, as a broken connection does. It
@@ -155,7 +158,8 @@ class Client {
   // nothing) or hung. It also bounds each step of reconnecting. A false
   // timeout costs a reconnect and a resend, never a double apply.
   void add_endpoint(const std::string& host, u16 base_port);
-  void enable_session(u64 client_id, int failover_ms = 30000, int request_timeout_ms = 5000);
+  static constexpr u64 kOpenReqId = ~u64{0};
+  void enable_session(int failover_ms = 30000, int request_timeout_ms = 5000);
   u64 timeouts() const { return timeouts_; }
   u64 failovers() const { return failovers_; }
   // Requests resent after failovers, and the oldest one's age when resent:
@@ -171,6 +175,14 @@ class Client {
   // then: poll() sends the resend.
   int next_retry_ms() const;
 
+  // The session on `shard` (null until opened). Tests only: send on
+  // `shard` in session `s` from sequence `next_seq`, as another client would.
+  ObjectID session(u16 shard) const { return links_[shard].session; }
+  void debug_use_session(u16 shard, const ObjectID& s, u64 next_seq) {
+    links_[shard].session = s;
+    links_[shard].next_seq = next_seq;
+  }
+
   u16 shard_count() const { return map_.n_shards; }
   const SlotMap& slot_map() const { return map_; }
   u16 owner_of(const ObjectID& id) const { return map_.owner_of(id); }
@@ -183,6 +195,8 @@ class Client {
   int poll(OnResponse on, void* ctx, int timeout_ms);
 
   u64 forwarded() const { return forwarded_; }
+  // The last poll() had a session OPEN answered (requests held for it went out).
+  bool opened_now() const { return opened_now_; }
   // Readable when a response may be waiting (for polling several clients).
   int wait_fd() const { return epfd_; }
 
@@ -194,7 +208,11 @@ class Client {
     bool want_out = false;  // registered for EPOLLOUT: the socket took less than was owed
     std::vector<u8> in;
     std::size_t in_len = 0;
-    // Session: unanswered requests in send order, to resend after a failover.
+    // Session: unanswered requests in send order, to resend after a failover;
+    // the last `held` wait for the session's OPEN to be answered.
+    ObjectID session;
+    bool opening = false;
+    std::size_t held = 0;
     u64 next_seq = 1;
     u64 base = 0;  // order of unanswered.front()
     std::deque<std::vector<u8>> unanswered;  // emptied once answered
@@ -217,13 +235,16 @@ class Client {
   bool open(const std::string& host, u16 base_port);
   void close_links();
   bool fail_over();
+  void queue_open(Link& l);
+  void opened(Link& l, const ObjectID& session);
   struct Endpoint {
     std::string host;
     u16 port;
   };
   std::vector<Endpoint> endpoints_;
   std::size_t current_ = 0;
-  u64 client_id_ = 0;
+  bool sessions_ = false;
+  bool opened_now_ = false;
   int failover_ms_ = 30000;
   int request_timeout_ms_ = 0;
   u64 failovers_ = 0;
@@ -254,9 +275,9 @@ class ClusterClient {
   ClusterClient(const ClusterClient&) = delete;
   ClusterClient& operator=(const ClusterClient&) = delete;
 
-  // Before connect: every group's Client gets a session (client_id), so
-  // it fails over to another member of its group and resends safely.
-  void enable_sessions(u64 client_id, int failover_ms = 30000, int request_timeout_ms = 5000);
+  // Before connect: every group's Client uses sessions, so it fails over
+  // to another member of its group and resends safely.
+  void enable_sessions(int failover_ms = 30000, int request_timeout_ms = 5000);
   // Asks host:base_port for the cluster map, then connects to every group.
   bool connect(const std::string& host, u16 base_port);
   const std::string& error() const { return error_; }
@@ -289,7 +310,7 @@ class ClusterClient {
   u64 refreshes_ = 0;
   u32 crc_ = 0;
   u64 epoch_ = 0;
-  u64 client_id_ = 0;
+  bool sessions_ = false;
   int failover_ms_ = 30000, request_timeout_ms_ = 5000;
   int epfd_ = -1;
   std::string error_;

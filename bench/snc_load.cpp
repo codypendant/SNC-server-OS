@@ -104,7 +104,7 @@ bool connect(net::ClusterClient& cc, const std::string& host, unsigned port, dou
 int cmd_create(const std::string& host, unsigned port, u64 n, u64 in_slot, i64 start, const std::string& ids_path,
                const ObjectID& near_id, bool unique_email) {
   net::ClusterClient cc;
-  cc.enable_sessions(std::random_device{}() | 1ull << 40, 30000, 5000);
+  cc.enable_sessions(30000, 5000);
   if (!connect(cc, host, port, 30)) die("connect: " + cc.error());
   CreateArgs a{};
   a.balance_cents = start;
@@ -299,7 +299,7 @@ struct Worker {
     net::ClusterClient client;
     cc = &client;
     std::mt19937_64 rng(std::random_device{}() * 1000003ull + static_cast<u64>(clk::now().time_since_epoch().count()));
-    client.enable_sessions(rng() | 1, 30000, 3000);
+    client.enable_sessions(30000, 3000);
     if (!connect(client, host, port, 30)) {
       error = "connect: " + client.error();
       return;

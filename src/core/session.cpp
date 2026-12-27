@@ -11,9 +11,12 @@ Status refuse(OpCtx&, const ObjectHeader&, ByteView) { return Status::E_UNKNOWN_
 
 bool check(const u8*, u32 len) { return len == sizeof(SessionV1); }
 
+// Only sessions from before OPEN carry a client_id; opened ones are found by ID.
 u32 extract(const u8* payload, u32 len, u8* key) {
-  if (len < sizeof(u64)) return 0;
-  std::memcpy(key, payload, sizeof(u64));  // client_id
+  u64 client_id = 0;
+  if (len >= sizeof(u64)) std::memcpy(&client_id, payload, sizeof(u64));
+  if (client_id == 0) return 0;
+  std::memcpy(key, &client_id, sizeof(u64));
   return sizeof(u64);
 }
 

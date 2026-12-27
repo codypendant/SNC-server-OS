@@ -587,10 +587,12 @@ class Shard {
                 RunOut& out, bool client = true);
   void run_create(ObjectID id, u32 type_id, ByteView args, const ExecOptions& opts, RunOut& out);
   // Client sessions (docs/RETRIES.md).
-  ObjectHeader* find_session(u64 client_id);
+  ObjectHeader* find_session(const ObjectID& session);
  public:
   // Deletes sessions untouched for ttl_s (primary, before a checkpoint).
   u64 expire_sessions(u32 now_s, u32 ttl_s);
+  // Kind::OPEN: a new session owned by this shard; done gets its ID once durable.
+  void open_session(Completion done, void* ctx);
  private:
   bool replay_if_seen(const ExecOptions& opts, RunOut& out);
   // Logs the op's session record, first in its atomic group; returns the

@@ -292,7 +292,9 @@ meaning; the "next action" column is [PROPOSED] as the client contract):
 As built (`shard.cpp:628-690`, `RETRIES.md`, EL1-EL3: `test_net`,
 `test_replication` 30K resends, `test_resend_refusals`, `test_cluster`):
 
-- **Scope.** A session is keyed by (`client_id`, owner shard). Its record
+- **Scope.** A session is keyed by its SessionID, opened on one owner
+  shard by `OPEN` (section 10, built for AFR-R-06; before, by
+  (`client_id`, owner shard)). Its record
   is an ordinary object (`System.Session`, 48 bytes), so it is in the
   WAL, replicated, checkpointed and recovered with the data it protects.
 - **Atomicity.** The session record is in the same WAL group as the
@@ -338,8 +340,9 @@ As built (`shard.cpp:628-690`, `RETRIES.md`, EL1-EL3: `test_net`,
   its session is ACTIVE (section 10), across crash, restart, failover
   (sync, healthy), checkpoint and recovery. Evidence today: EL3-EL4.
 - D-2. A server MUST NOT run a sequenced mutation whose session it
-  cannot prove ACTIVE. Today it runs it (session absent = new). This is
-  the R11 defect; section 10 is the fix.
+  cannot prove ACTIVE. **ACCEPTED 2026-12-27** (SE-1,
+  `docs/handoff/AFR_R06_Owner_Decision.md`); built in PR #706: a session
+  not held answers `E_SESSION_EXPIRED`.
 - D-3. Resend after a slot move: the request MUST be either deduplicated
   or refused as IN-DOUBT. **UNDECIDED** between moving sessions with the
   slots they touched, or refusing sequenced requests whose session the
@@ -347,9 +350,8 @@ As built (`shard.cpp:628-690`, `RETRIES.md`, EL1-EL3: `test_net`,
 - D-4. Every MUTATE that can be sequenced MUST be deduplicated, or the
   op registration MUST forbid sequencing it (today `unlogged` ops are
   silently not deduplicated).
-- D-5. Client identity: `client_id` MUST be server-issued once sessions
-  have incarnations (section 10). Until then, a reused or colliding
-  `client_id` is out of contract (FAILURE_MODEL).
+- D-5. Client identity is the server-issued SessionID (section 10).
+  **ACCEPTED 2026-12-27** (SE-2); built in PR #706.
 
 ## 8. Promotion eligibility (work order Part XV)
 
@@ -448,6 +450,17 @@ authorized):
    first); test that an old witness refuses to act on a new-format state.
 
 ## 10. R11: session incarnation (deliverable G)
+
+**Status (2026-12-27).** G-1 to G-5 ACCEPTED by the owner as SE-1, SE-2,
+SE-4 and SE-5 of `docs/AFR_SESSION_EXPIRY.md`
+(`docs/handoff/AFR_R06_Owner_Decision.md`) and built in PR #706, with two
+changes from the text below: a session not held is refused whatever its
+lease (no high-water mark test; G-3's expired/invalid split is not
+needed for safety), and expiry waits one TTL of `CLOCK_BOOTTIME` after a
+start or promotion (SE-4), armed when recovery ends, never during it. G-6
+(CLOSED) is not built. G-7 stays as
+written: a session is not moved with its slot, so a resend after a move is
+refused.
 
 **Problem (MEASURED, EL2).** `test_session_ttl`: a request was applied and
 answered `OK`; its session expired; a resend of the same sequence found

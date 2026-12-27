@@ -39,7 +39,7 @@ def client(port, standby_port, session, seconds=8, timeout_ms=1000):
             "--objects", "100000", "--seconds", str(seconds), "--route", "owner", "--reads", "0",
             "--depth", "256", "--verify"]
     if session:
-        args += ["--session", "1000", "--endpoint", f"127.0.0.1:{standby_port}",
+        args += ["--session", "--endpoint", f"127.0.0.1:{standby_port}",
                  "--request-timeout-ms", str(timeout_ms)]
     return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 

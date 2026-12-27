@@ -499,17 +499,18 @@ void test_resend_overloaded() {
   std::vector<ObjectID> mine, other;
   for (const ObjectID& id : ids) (map.owner_of(id) == 0 ? mine : other).push_back(id);
   CHECK(mine.size() >= 40 && !other.empty());
-  auto transfer = [&](const ObjectID& from, const ObjectID& to, u64 client, u64 seq) {
+  const ObjectID s77 = open_session(eng, 0);
+  auto transfer = [&](const ObjectID& from, const ObjectID& to, const ObjectID& session, u64 seq) {
     return one(eng, 0, [&](Completion cb, void* ctx) {
       ExecOptions o;
-      o.client_id = client;
+      o.session = session;
       o.seq = seq;
       TransferArgs t{to, 1, 7};
       execute(from, kOpTransfer, ByteView(&t, sizeof(t)), o, cb, ctx);
     });
   };
   std::map<ObjectID, i64> net;
-  OneResult first = transfer(mine[0], other[0], 77, 1);
+  OneResult first = transfer(mine[0], other[0], s77, 1);
   CHECK_EQ(first.r.status, Status::OK);
   CHECK(!first.r.replayed);
   net[mine[0]] -= 1;
@@ -518,7 +519,7 @@ void test_resend_overloaded() {
   u64 queued = 0;
   for (std::size_t i = 1; i < mine.size() && eng.stats(0).overloaded == 0; ++i) {
     for (int k = 0; k < 60 && eng.stats(0).overloaded == 0; ++k) {
-      OneResult r = transfer(mine[i], other[(i + k) % other.size()], 0, 0);
+      OneResult r = transfer(mine[i], other[(i + k) % other.size()], ObjectID{}, 0);
       if (r.r.status == Status::OK) {
         net[mine[i]] -= 1;
         net[other[(i + k) % other.size()]] += 1;
@@ -530,11 +531,11 @@ void test_resend_overloaded() {
   }
   CHECK(eng.stats(0).overloaded > 0);
   // The resend: answered from the session, not refused, not run again.
-  OneResult again = transfer(mine[0], other[0], 77, 1);
+  OneResult again = transfer(mine[0], other[0], s77, 1);
   CHECK_EQ(again.r.status, Status::OK);
   CHECK(again.r.replayed);
   // A new sequenced request is still refused while the backlog lasts.
-  CHECK_EQ(transfer(mine[0], other[0], 77, 2).r.status, Status::E_OVERLOADED);
+  CHECK_EQ(transfer(mine[0], other[0], s77, 2).r.status, Status::E_OVERLOADED);
   eng.release_emits();
   verify(eng, ids, net);
   eng.stop();
