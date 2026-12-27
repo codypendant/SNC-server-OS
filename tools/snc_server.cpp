@@ -1729,7 +1729,6 @@ int main(int argc, char** argv) {
   std::atomic<u64> promote_req{0};
   std::atomic<bool> promote_force{false};
   std::atomic<bool> promote_hold{false};  // DEBUG PROMOTE-HOLD (tests)
-  std::atomic<u64> term{eng.term()};
   // The mint lease block held (0-0 without blocks), for STATUS.
   std::atomic<u64> lease_lo{eng.lease_block().first}, lease_hi{eng.lease_block().second};
   // The main loop's last iteration (admin::mono_ns), for HEALTH's main_ms.
@@ -1790,7 +1789,7 @@ int main(int argc, char** argv) {
     // cuts a reply that would then still end in its newline (S4.1 review).
     char b[1536];
     int n = std::snprintf(b, sizeof(b), "role=%c term=%llu uuid=%s epoch=%llu leases=%llu-%llu shards=%u",
-                          role_now(false, 0), (unsigned long long)term.load(), uuid_hex.c_str(),
+                          role_now(false, 0), (unsigned long long)eng.term(), uuid_hex.c_str(),
                           (unsigned long long)eng.cluster().epoch, (unsigned long long)lease_lo.load(),
                           (unsigned long long)lease_hi.load(), n_shards);
     auto clamp = [&] { n = std::min(std::max(n, 0), static_cast<int>(sizeof(b)) - 1); };
@@ -2104,7 +2103,7 @@ int main(int argc, char** argv) {
         char b[448];
         std::snprintf(b, sizeof(b), "role=%c term=%llu uuid=%s shards=%u live=%u degraded=%u blocked=%u epoch=%llu leases=%llu-%llu unproven=%llu proven=%d "
                       "min_copies=%d achievable=%s writes_waiting=%llu reduced=%d",
-                      role, (unsigned long long)term.load(), uuid_hex.c_str(), st.shards, st.live,
+                      role, (unsigned long long)st.term, uuid_hex.c_str(), st.shards, st.live,
                       st.degraded, st.blocked, (unsigned long long)eng.cluster().epoch,
                       (unsigned long long)lease_lo.load(), (unsigned long long)lease_hi.load(),
                       (unsigned long long)unproven, proven, min_copies, achievable,
@@ -2158,7 +2157,7 @@ int main(int argc, char** argv) {
         if (!is_standby.load()) return "NO not a standby";
         if (witnesses.empty()) {
           if (line != "PROMOTE") return "NO unknown request";
-          promote_req.store(term.load() + 1);
+          promote_req.store(eng.term() + 1);
           ::kill(::getpid(), SIGUSR1);
           return "OK";
         }
@@ -2174,7 +2173,7 @@ int main(int argc, char** argv) {
           return "NO PROMOTE <term> <uuid>, or PROMOTE FORCE <term>";
         }
         const u64 t = std::strtoull(t_s.c_str(), nullptr, 10);
-        if (t != term.load() + 1) return "NO term " + t_s + " is not this node's term + 1";
+        if (t > kMaxTerm || t != eng.term() + 1) return "NO term " + t_s + " is not this node's term + 1";
         if (!force && b != uuid_hex) return "NO another space";
         if (!force && promote_hold.load()) return "NO held (DEBUG PROMOTE-HOLD)";
         if (!force) {
@@ -2388,7 +2387,6 @@ int main(int argc, char** argv) {
           owe_synced = true;  // the promotion recorded NOT READY for the new term
           ready_base = 0;     // at a version this process does not know: NOTREADY first
           not_ready_on_record.store(true);
-          term.store(eng.term());
           lease_lo.store(eng.lease_block().first);
           lease_hi.store(eng.lease_block().second);
           is_standby.store(false);
