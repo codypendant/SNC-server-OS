@@ -637,10 +637,11 @@ Decided by cody on 2026-11-04.
 - **AFR-R-59, a primary restarted on an empty directory hides acknowledged data:** OPEN, found 2026-12-27, design
   PROPOSED ([AFR_EMPTY_PRIMARY.md](AFR_EMPTY_PRIMARY.md)). Under `--control` a primary whose disk is lost or not mounted
   can start as a new, empty primary while its standby holds the data. Do not reseed that standby.
-- **AFR-R-60, a returned node that can never take over:** open, design proposed. A failed primary that returns with plain
-  `--standby` keeps its older term, so the pair is recorded READY but the standby is never promoted; without witnesses
-  both nodes can acknowledge writes at one term. Return a failed node with `--rejoin`
-  ([AFR_STANDBY_TERM.md](AFR_STANDBY_TERM.md), decisions ST-1 to ST-4).
+- **AFR-R-60, a returned node that can never take over:** fixed (#739, #748). A failed primary that returned with plain
+  `--standby` kept its older term, so the pair was recorded READY but the standby was never promoted; without witnesses
+  both nodes could acknowledge writes at one term. A standby now makes its primary's newer term durable before it
+  answers. Upgrade witnesses before nodes; on an older build return a failed node with `--rejoin`
+  ([AFR_STANDBY_TERM.md](AFR_STANDBY_TERM.md), [build go](handoff/AFR_R60_Build_Go.md)).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
