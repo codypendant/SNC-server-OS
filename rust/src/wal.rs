@@ -3,7 +3,7 @@
 //! O-FLOOR) would change what lives here and nothing above it.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
+use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
@@ -156,8 +156,8 @@ fn segment_path(dir: &Path, first_lsn: u64) -> PathBuf {
 }
 
 /// First LSNs of the stream's segments, ascending. Any other name is damage (`InvalidData`): a renamed segment
-/// would otherwise read as an empty log. So is a spare.tmp with data past its header block, whose records recovery
-/// would miss. A header alone is what a C++ crash can leave: it is written before the spare gets its name.
+/// would otherwise read as an empty log. So is a spare.tmp that holds anything: C++ takes one with a header for the
+/// segment it names, which this build does not do, and past its header there would be records.
 pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
     let damage = |m: String| Err(io::Error::new(ErrorKind::InvalidData, m));
     let mut v = Vec::new();
@@ -168,9 +168,7 @@ pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
             return damage(format!("not a regular file: {}", e.path().display()));
         }
         if name == "spare.tmp" {
-            let mut spare = File::open(e.path())?;
-            spare.seek(SeekFrom::Start(BLOCK as u64))?;
-            if !all_zero(spare)? {
+            if !all_zero(File::open(e.path())?)? {
                 return damage(format!("{} holds data", e.path().display()));
             }
             continue;
@@ -310,7 +308,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
             }
         };
         // An atomic group is acknowledged only whole: cut off before its last record, the one without GROUP_NEXT, it is
-        // a torn tail, as in C++.
+        // dropped, and its LSNs are not given out again, as in C++.
         let (mut at, mut lsn) = (end, expected);
         while let Some(len) = whole(&buf[at..]).filter(|_| le64(&buf[at + 8..]) == lsn) {
             if u16_at(&buf, at + 18) == GROUP_NEXT {
@@ -345,6 +343,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
         if buf[end..].iter().any(|&b| b != 0) {
             torn_tails += 1;
         }
+        expected = lsn;
     }
     Ok(ScanEnd { next_lsn: expected, torn_tails, max_lease })
 }
