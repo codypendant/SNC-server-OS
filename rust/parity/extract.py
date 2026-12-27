@@ -124,7 +124,7 @@ def extract():
             who = PROGRAMS.get(path, base)
             put(f"exit.{who}.{code.replace(' ', '')}.{slug(said)}", f"{who} exits {code} after: {said}", m.start())
 
-        for name, (pos, codes, times) in functions(text, path.endswith(".h")).items():
+        for name, (pos, codes, times) in functions(text).items():
             if codes:
                 put(f"status.{base}.{name}", f"{name} uses, in order: {' '.join(codes)}", pos)
             if times:
@@ -202,11 +202,11 @@ def extract():
     return out
 
 
-def functions(text, header):
+def functions(text):
     """For each function, the status, refusal and application codes and the durations in it, in order."""
     out, at = {}, ("declarations", 0)
-    head = r"^(?:  )?" if header else "^"
-    find = re.compile(head + r"(?![ #}]|using |return |static_assert)[^\n(;={]*?\b(\w+)\((?=[^;{]*\{)"
+    find = re.compile(r"^(?:  )?(?![ #}]|using |return |else |static_assert)[^\n(;={]*?\b(?!(?:if|for|while|switch|catch)\b)(\w+)"
+                      r"\((?=[^;{\[]*\)[^;{(\[]*(?::[^;\[]*?\)\s*)?\{)"
                       r"|\bStatus::(\w+)|\b(k(?:Refused|App[A-Z])\w+)\b(?! =)|\b((?:hours|minutes|seconds|milliseconds|microseconds)\([\d']+\))", re.M)
     for m in find.finditer(text):
         if m[1]:
@@ -357,6 +357,11 @@ def main():
             problems.append(f"{row['id']}: empty {', '.join(blank)}")
         elif row["stage"] not in STAGES or row["rust"] not in RUST:
             problems.append(f"{row['id']}: unknown stage {row['stage']!r} or Rust state {row['rust']!r}")
+    exits_of = {r["id"].split(".", 3)[-1]: r for r in table if r["id"].startswith("exit.")}
+    for row in table:
+        twin = exits_of.get(row["id"].split(".")[-1]) if row["id"].startswith("refuse.") else None
+        if twin and twin["cpp"].split(":")[0] == row["cpp"].split(":")[0] and [twin["stage"], twin["rust"]] != [row["stage"], row["rust"]]:
+            problems.append(f"{row['id']}: stage or Rust state differs from {twin['id']}")
     for p in problems[:60]:
         print(p)
     print(f"{len(table)} rows, {len(problems)} problems")

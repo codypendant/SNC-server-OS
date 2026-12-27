@@ -25,7 +25,7 @@ Two kinds of row:
   wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
   refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
   every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
-- **Hand rows** (337, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (348, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
@@ -46,8 +46,8 @@ it can still change behavior. The main things it does **not** see:
 
 - a changed condition behind an unchanged text or status, such as a flag that accepts a larger number, or a refusal
   that is never reached any more;
-- a number inside a call, a comparison or an expression, unless it is a wait such as `seconds(5)`, and a yes/no, 0 or 1
-  that a variable outside the settings starts with;
+- a number inside a call, a comparison or an expression, unless it is a wait written with its unit such as `seconds(5)`
+  (about 40 waits are plain milliseconds in a call), and a yes/no, 0 or 1 that a variable outside the settings starts with;
 - bytes that code writes one by one instead of copying a struct, such as the manifest and the checkpoint parts;
 - a new rule that has no text, value or anchor, and the code around an anchor line;
 - wording that only goes to the log, the trace or a `debug:` line, texts with fewer than three letters or digits (so
@@ -60,27 +60,27 @@ For all of these the list depends on step 3, the author and the reviewer.
 
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
-| 0 | 138 | 41 | 60 | 37 |
-| 1 | 300 | 70 | 41 | 189 |
-| 2 | 136 | 0 | 6 | 130 |
-| 3 | 437 | 0 | 2 | 435 |
-| 4 | 767 | 0 | 1 | 766 |
-| 5 | 441 | 0 | 1 | 440 |
-| No slice in the plan | 439 | 0 | 0 | 439 |
-| Exempt | 13 | 0 | 0 | 13 |
-| **Total** | **2,671** | **111** | **111** | **2,449** |
+| 0 | 134 | 41 | 61 | 32 |
+| 1 | 296 | 69 | 46 | 181 |
+| 2 | 135 | 0 | 6 | 129 |
+| 3 | 451 | 0 | 2 | 449 |
+| 4 | 758 | 0 | 2 | 756 |
+| 5 | 454 | 0 | 1 | 453 |
+| No slice in the plan | 438 | 0 | 0 | 438 |
+| Exempt | 16 | 0 | 0 | 16 |
+| **Total** | **2,682** | **110** | **118** | **2,454** |
 
 The stage of each row was assigned by rule and by eye.
 
 One `partial` to close early: `contract.engine.start.lock-first`. C++ locks the data directory itself and Rust locks a
-file named `lock` in it, so neither engine keeps the other out of the same directory.
+file named `lock` in it, so neither engine keeps the other out of the same directory. The row also names what C++ does before it holds the lock.
 
 ## What the plan does not place
 
 | Area | Rows |
 |---|---|
 | The slot-move driver in `tools/migrate.h`, which only `snc_ctl` runs | 114 |
-| Server and witness: test and debug hooks (the C++ process tests need them), prints, reports and small options | 95 |
+| Server and witness: test and debug hooks (the C++ process tests need them), prints, reports and small options | 94 |
 | In-process use: `Engine`, type registration, page and runtime options | 82 |
 | `snc_ctl`: its commands, output and exit statuses. The plan names only "`snc_ctl` support" | 101 |
 | The C++ client libraries | 47 |
