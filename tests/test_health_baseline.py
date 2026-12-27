@@ -240,6 +240,20 @@ class Cluster:
                 p.kill()
             p.wait()
 
+    def print_evidence(self):
+        """Why nothing was promoted: the HA state, both nodes' HEALTH and
+        the end of every log, its last SNC_TRACE lines apart."""
+        print(f"-- ha/0: {self.read('ha/0')}")
+        for i, port in self.admin.items():
+            print(f"-- node {i} HEALTH: {ask(port, 'HEALTH', 1)}")
+        for name in sorted(os.listdir(self.work)):
+            if name.endswith((".log", ".trace")):
+                with open(os.path.join(self.work, name), errors="replace") as f:
+                    lines = [x.rstrip("\n")[:300] for x in f if " ha_ask " not in x]
+                said = [x for x in lines if not x.startswith("T ")]
+                trace = [x for x in lines if x.startswith("T ")]
+                print("\n".join([f"-- {name}"] + said[-15:] + trace[-6:]), flush=True)
+
     def traces(self):
         """(process kind, caller, verb, conn) of every ha_ask line, and the
         CLOCK_MONOTONIC ns of every witness_suspect line."""
@@ -307,6 +321,11 @@ def run_failover(build, name, fault, after=None):
         check_oneshot(asks, name)
         check_bounds(name, detect_ms, promote_ms)
         return detect_ms, promote_ms, asks
+    except AssertionError:
+        if c:
+            print(f"baseline {name}: FAILED, evidence:")
+            c.print_evidence()
+        raise
     finally:
         if c:
             c.close()

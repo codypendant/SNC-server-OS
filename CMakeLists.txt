@@ -70,7 +70,7 @@ if(SNC_SEASTAR)
 endif()
 
 enable_testing()
-foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runtime test_execute test_persistence test_crash test_net test_transfer test_replication test_cluster test_migrate test_resend_refusals test_proof test_placement test_stage_chain test_gauges test_s1_admission test_s2_pacing test_s3_writeback test_lifecycle test_s4_sync_tokens test_admin_loop test_wal_capacity test_intake test_xnode test_io_yield test_create_ids test_lease_authority test_afr_r33 test_spare_take test_wal_write_cap test_u7 test_index_crash test_conn_set test_afr_r42 test_lease_wire test_tls test_ckpt_stale test_restart_classify test_request_order)
+foreach(t test_rate_schedule test_object_id test_local_map test_pages test_runtime test_execute test_persistence test_crash test_net test_transfer test_replication test_cluster test_migrate test_resend_refusals test_proof test_placement test_stage_chain test_gauges test_s1_admission test_s2_pacing test_s3_writeback test_lifecycle test_s4_sync_tokens test_admin_loop test_wal_capacity test_intake test_xnode test_io_yield test_create_ids test_lease_authority test_afr_r33 test_spare_take test_wal_write_cap test_u7 test_index_crash test_conn_set test_afr_r42 test_lease_wire test_tls test_ckpt_stale test_restart_classify test_request_order test_standby_term)
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE snc_core)
   add_test(NAME ${t} COMMAND ${t})
@@ -169,6 +169,8 @@ if(PYTHON3)
   add_test(NAME test_health COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_health.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_primary_lease COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_primary_lease.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_proven COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_proven.py ${CMAKE_BINARY_DIR})
+  add_test(NAME test_standby_term_pair COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_standby_term_pair.py
+           ${CMAKE_BINARY_DIR})
   add_test(NAME test_promote_guard COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_promote_guard.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_two_copy COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_two_copy.py ${CMAKE_BINARY_DIR})
   add_test(NAME test_restart_yield COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_restart_yield.py ${CMAKE_BINARY_DIR})
@@ -260,7 +262,7 @@ if(PYTHON3)
                test_listen_exposure test_startup_errors test_lease_blocks test_lease_growth test_fail_closed test_s1 test_baseline_retry test_sync_readiness
                test_baseline_move test_xnode_proc test_baseline_ha test_ready_order test_ckpt_failover test_paxos_ballots test_two_copy
                test_witness_hardening test_index_wire test_system_objects test_net_bench_rate
-               test_net_bench_verify APPEND PROPERTY LABELS tls_suite)
+               test_standby_term_pair test_net_bench_verify APPEND PROPERTY LABELS tls_suite)
 endif()
 
 add_executable(baseline_server bench/baseline_server.cpp)
