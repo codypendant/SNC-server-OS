@@ -637,6 +637,7 @@ class Shard {
   static bool apply_replicated(void* ctx, const u8* rec);
   bool poll_replication();
   bool sync_ready() const;  // docs/SYNC_READINESS.md 3, on a sync primary
+  bool paired() const;
   void start_serving();
   // Runs every object's resume hook; what they emit waits for `lsn`.
   void resume_all(u64 lsn);

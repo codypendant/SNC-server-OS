@@ -7,7 +7,8 @@ s2  witness pair at --replica-timeout-ms 0: a write after the standby's death is
 s3  failover: the promoted node runs alone and says so, until the old primary is its proven standby;
 s4  a primary with --witness and no --replica-of (no sender): two copies wanted, one achievable;
 s5  static pair, timeout 0 (waits) and with --accept-acked-write-loss (one copy is what it asks for);
-s6  one node, with and without --data-dir.
+s6  one node, with and without --data-dir;
+s7  link loss: never ha beside live=0.
 Usage: test_two_copy.py BUILD_DIR [TEST ...]"""
 import shutil
 import signal
@@ -207,7 +208,25 @@ def s6():
         c.stop()
 
 
+def s7():
+    pr = th.Pair(proxied=True, extra=("--shards", "1"))
+    try:
+        for _ in range(20):
+            until(pr.adm[0], ("2", "ha", "0", "0"), "pair up")
+            for p in pr.proxies[3:5]:
+                p.cut()
+            f = {}
+            while f.get("live") != "0":
+                f = th.fields(th.ask(pr.adm[0], "STATUS", 2)[0])
+            assert (f["achievable"], f["reduced"]) == ("wait", "1"), f
+            for p in pr.proxies[3:5]:
+                p.heal()
+        print("s7: link lost 20 times: the first STATUS with live=0 says wait, reduced")
+    finally:
+        pr.stop()
+
+
 if __name__ == "__main__":
-    for name in sys.argv[2:] or ("s1", "s2", "s3", "s4", "s5", "s6"):
+    for name in sys.argv[2:] or ("s1", "s2", "s3", "s4", "s5", "s6", "s7"):
         globals()[name]()
     print("test_two_copy: OK")
