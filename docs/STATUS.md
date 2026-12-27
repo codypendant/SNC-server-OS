@@ -642,6 +642,10 @@ Decided by cody on 2026-11-04.
   both nodes could acknowledge writes at one term. A standby now makes its primary's newer term durable before it
   answers. Upgrade witnesses before nodes; on an older build return a failed node with `--rejoin`
   ([AFR_STANDBY_TERM.md](AFR_STANDBY_TERM.md), [build go](handoff/AFR_R60_Build_Go.md)).
+- **AFR-R-61, a request applied twice after a failover:** open, design proposed. A primary cut off from its standby and the
+  witnesses, with over 1,024 follow-ups on a shard, answers "overloaded" where it should answer `E_STALE`; a client then
+  sends the request again as new although the new primary may have applied it
+  ([AFR_STALE_REFUSAL.md](AFR_STALE_REFUSAL.md), decisions RA-1 to RA-6).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).

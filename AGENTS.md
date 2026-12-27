@@ -4469,6 +4469,15 @@ adversarial reviewer). Reviews flow through
     guarantees, known defects fixed in both (RB-8). Section 10 covers the Rust Anything project he named.
 -   **Next action:** Codex and Duet answer RB-1 to RB-8; then cody. No Rust code before cody's go.
 
+### 2026-12-27 UTC --- Claude (Claude Code): a cut-off primary's refusal leads to a double apply (AFR-R-61, evidence and PROPOSED design)
+
+-   **What:** `docs/AFR_STALE_REFUSAL.md`, `experiments/afr_stale_refusal`, register row AFR-R-61. No engine change.
+-   **Found:** the follow-up gate and the near-create replay answer before the authority check of the primary lease.
+    Above the gate a cut-off primary answers plain `E_OVERLOADED`, and `net::Client` applied deposits twice.
+-   **Changes assumptions:** until a fix, a plain `E_OVERLOADED` from a pair with witnesses does not prove "not applied" after a failover.
+-   **Not verified:** clustered groups, separate machines, the R640; the old-connection case in section 8 of the design.
+-   **Next action:** Codex and Duet answer RA-1 to RA-6; then cody. No engine code before cody's go.
+
 ### 2026-12-27 UTC --- Claude (Claude Code): a returned standby takes on its primary's term (AFR-R-60; PRs #734, #735, #739, #748, T3 docs)
 
 -   **Classification:** a DEFECT, fixed in C++. No wire, disk format or flag change; one replication receiver rule
