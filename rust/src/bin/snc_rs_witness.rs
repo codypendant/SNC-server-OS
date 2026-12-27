@@ -1,5 +1,5 @@
 //! The Rust witness: `snc_witness`'s command line, port, state file and exit statuses. It serves the
-//! cluster's placement map; flags for what it does not do yet are refused by name.
+//! cluster's placement map and mint lease blocks; flags for what it does not do yet are refused by name.
 
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
@@ -70,7 +70,7 @@ fn main() {
     let _ = write!(
         std::io::stdout(),
         "snc_witness: port {}, {n} witness{}\nsnc_witness: listening on {}, loopback only (--host)\n\
-         snc_witness: no pair to watch: placement only\n",
+         snc_witness: no pair to watch: placement and leases only\n",
         a.port,
         if n == 1 { "" } else { "es" },
         a.host
