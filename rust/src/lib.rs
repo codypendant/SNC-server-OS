@@ -6,6 +6,7 @@
 pub mod account;
 mod crc32c;
 mod id;
+pub mod ring;
 mod shard;
 mod space;
 mod sys;

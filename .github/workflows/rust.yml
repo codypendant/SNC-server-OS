@@ -40,7 +40,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
           cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl xengine test_afr_r33
+          cmake --build build -j "$(nproc)" --target snc_server snc_witness snc_ctl xengine test_afr_r33 ring_script
       - name: Superblock placement on ext4, XFS and btrfs (both engines pass on ext4 and XFS before and after the first writes, judge the same files alike, and say UNCHECKED on btrfs)
         run: |
           sudo apt-get install -y -q xfsprogs btrfs-progs
@@ -61,12 +61,26 @@ jobs:
           done
       - name: Cross-engine file check (each engine reads the other's format-2 files)
         run: SNC_CXX_XENGINE="$GITHUB_WORKSPACE/build/xengine" cargo test --release --test cross_engine -- --ignored
+      - name: Ring calls answered as by the C++ ring
+        run: SNC_CXX_RING="$GITHUB_WORKSPACE/build/ring_script" cargo test --release --test ring -- --ignored
       - name: Differential test against the C++ engine (3 seeds)
         run: |
           for seed in 1 2 3; do
             SNC_SEED=$seed SNC_CXX_SERVER="$GITHUB_WORKSPACE/build/snc_server" \
               cargo test --release --test differential -- --ignored --nocapture
           done
+
+  ring-loom:
+    name: ring under every interleaving (loom, test only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Loom
+        working-directory: rust/loom
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo test --release --locked
 
   durability:
     name: rust shard under dm-log-writes

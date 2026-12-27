@@ -289,3 +289,5 @@ target_link_libraries(ckpt_writeback_char PRIVATE Threads::Threads)
 # The C++ side of the cross-engine file check (rust/tests/cross_engine.rs).
 add_executable(xengine tests/xengine.cpp)
 target_link_libraries(xengine PRIVATE snc_core)
+add_executable(ring_script tests/ring_script.cpp)  # C++ side of rust/tests/ring.rs
+target_link_libraries(ring_script PRIVATE snc_core)
