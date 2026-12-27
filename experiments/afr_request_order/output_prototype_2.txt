@@ -1,0 +1,29 @@
+== run 1: order_tcp
+pipelined to the other shard's port
+  deposit 100, transfer 100: first OK / second OK 100/100
+  withdraw all, delete: first OK / second OK 100/100
+  deposit 100, delete: first OK / second E_APP 100/100
+  withdraw 100 from Y, transfer 100 X to Y (Y near the maximum): first OK / second E_APP 100/100
+control: pipelined to the owner's port
+  deposit 100, transfer 100: first OK / second OK 100/100
+  withdraw all, delete: first OK / second OK 100/100
+  deposit 100, delete: first OK / second E_APP 100/100
+  withdraw 100 from Y, transfer 100 X to Y (Y near the maximum): first OK / second OK 100/100
+control: second sent after the first's answer
+  deposit 100, transfer 100: first OK / second OK 100/100
+  withdraw all, delete: first OK / second OK 100/100
+  deposit 100, delete: first OK / second E_APP 100/100
+  withdraw 100 from Y, transfer 100 X to Y (Y near the maximum): first OK / second OK 100/100
+== run 1: order_inproc
+small then large, from the other shard:        both acknowledged durable 100/100; after SIGKILL and restart the FIRST value stands 0/100
+control, batching off:                         both acknowledged durable 100/100; after SIGKILL and restart the FIRST value stands 0/100
+control, from the owner shard:                 both acknowledged durable 100/100; after SIGKILL and restart the FIRST value stands 0/100
+control, two small:                            both acknowledged durable 100/100; after SIGKILL and restart the FIRST value stands 0/100
+set then index lookup:                         lookup issued after the set misses it 0/100
+control, batching off:                         lookup issued after the set misses it 0/100
+refused flush, 0 new request(s) per refusal: 4 issued, 0 never answered 500 ms after the ring drained
+  after 28 more: 0 of the first 4 never answered, 0 answered E_OVERLOADED but applied
+refused flush, 1 new request(s) per refusal: 8 issued, 0 never answered 500 ms after the ring drained
+  after 28 more: 0 of the first 8 never answered, 0 answered E_OVERLOADED but applied
+refused flush, 2 new request(s) per refusal: 12 issued, 0 never answered 500 ms after the ring drained
+  after 28 more: 0 of the first 12 never answered, 0 answered E_OVERLOADED but applied
