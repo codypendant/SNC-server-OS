@@ -176,11 +176,11 @@ for this profile only under all of them):
 
 | Property | Contract |
 | --- | --- |
-| What OK means | **HA_DURABLE while the group is healthy**: durable on the primary and acknowledged durable by its standby. While the group is degraded (grant on record), or after a failover until a new standby is seeded and caught up, an OK is **LOCAL_DURABLE** and the run must record it as such (section 9: STATUS `degraded=1` or `role=n`). The group is promotable again only once its primary has said READY, naming the NOT READY its proof follows (SYNC_READINESS.md section 7; every witness of the group must run a binary with it) |
+| What OK means | **HA_DURABLE while the group is healthy**: durable on the primary and acknowledged durable by its standby. While the standby is away, or after a failover until a new standby is seeded and caught up, no write is answered OK and reads go on (AFR-R-58, 2026-12-27; before it an OK there was **LOCAL_DURABLE**). The run tags such an interval as unavailable for writes (section 9: STATUS `achievable=wait`). The group is promotable again only once its primary has said READY, naming the NOT READY its proof follows (SYNC_READINESS.md section 7; every witness of the group must run a binary with it) |
 | Process crash | Survives |
 | Loss of one member's host or disk | Survives while healthy: the other member holds every HA_DURABLE OK (`test_replication`, `test_witness.py`, Vultr P3: EL2-EL4). A second loss before re-seeding is not covered |
 | Replication | Synchronous; the standby is acked by LSN before the client's OK |
-| Failover | Automatic, by a witness majority, on silence of the primary's health path. Measured: about 0.5-1.5 s for a kill and about 8 s for a silent partition (EVIDENCE 5; the gap is not attributed). A shard stall alone never promotes (B-3). With a witness majority lost: no promotion, no DEGRADE grant (Q6) |
+| Failover | Automatic, by a witness majority, on silence of the primary's health path. Measured: about 0.5-1.5 s for a kill and about 8 s for a silent partition (EVIDENCE 5; the gap is not attributed). A shard stall alone never promotes (B-3). With a witness majority lost: no promotion, and no NOT READY recorded, so reads stop too once the lease ends (Q6) |
 | Retry | At most once for sequenced mutations resent within the retry horizon, across crash, restart and a single failover (EL3-EL4). A second failover during resends needs a test (Q5) |
 | Read consistency | As Profile A at HA_DURABLE, **except** that a cut-off old primary can answer default reads of already-durable objects until it learns the new term (Q7). Standby reads (`--standby-reads`) are excluded |
 | Migration | `snc_ctl move` with placement v2. A slot is never served from two groups, nor from a partial copy (MS-1..MS-4, D1/D7: `test_fail_closed`, `test_migrate`, `test_s1`). Acknowledged writes and follow-ups survive a move, including source or destination failover mid-move. Clients see `E_MIGRATING` for a window (S1: about 2.5-7 s at 100K objects on loopback) |
@@ -240,7 +240,7 @@ Matrix row numbers refer to [INTERACTION_MATRIX.md](INTERACTION_MATRIX.md).
 | Q9 | Wrong data directory, or control-plane startup with a stale directory (row 32, C5) | INFERRED | EXCLUSION | EXCLUSION | n/a | EXCLUSION | Fresh directories every run, scripted by the harness. Operator error is not under test |
 | Q10 | Checkpoint × migration (row 27) | INFERRED: slot state is an ordinary object | n/a | **TEST REQUIRED** | n/a | n/a | Workload B moves ownership with checkpoints on |
 | Q11 | Shard-count change × sessions (row 8) | INFERRED; only guard is the client refusing another shard count | EXCLUSION | EXCLUSION | EXCLUSION | EXCLUSION | No run changes `--shards` across a restart |
-| Q12 | Lost standby leaves the group acknowledging LOCAL_DURABLE silently (H-1; `role=n` after a failover) | MEASURED (STABILIZATION_REPORT D) | n/a | **NON-BLOCKING with a run rule** | n/a | n/a | STATUS shows `role=n` and `degraded=1`. The harness tags those intervals and reports them as LOCAL_DURABLE (section 9) |
+| Q12 | Lost standby leaves the group acknowledging LOCAL_DURABLE silently (H-1; `role=n` after a failover) | MEASURED (STABILIZATION_REPORT D) | n/a | **NON-BLOCKING with a run rule** | n/a | n/a | Closed by AFR-R-58 (2026-12-27): no OK in those intervals; STATUS shows `achievable=wait reduced=1`. The harness tags them as unavailable for writes (section 9) |
 | Q13 | Async cut-off primary keeps acknowledging until it learns the new term (C3 exception) | INFERRED | n/a | n/a (sync) | n/a | EXCLUSION (harness kills before promoting) | Profile D's promotion procedure |
 | Q14 | Other O(map) tasks still hold a shard for about 100 ms (HAVE, `INFO`, seal, export, activation, checkpoint snapshot, `rebuild_index`) (W1) | MEASURED (S1 evidence) | NON-BLOCKING | NON-BLOCKING | NON-BLOCKING | NON-BLOCKING | A tail-latency cost to report, not a correctness issue. Tails during moves and checkpoints are measured and reported |
 | Q15 | Network flap × failover, no hysteresis (row 15, N7) | INFERRED | n/a | NON-BLOCKING (named fault) | n/a | n/a | Each flap can fail over and leave a group without a replica (then Q12) |
@@ -299,8 +299,8 @@ needs it runs. None is authorized by this document.
 - **X4. Run tagging (required for Profile B):** the harness samples
   STATUS to tag every interval as one of:
   - healthy (HA_DURABLE);
-  - degraded or lost standby (`degraded=1`, `blocked=1` or `role=n`:
-    LOCAL_DURABLE);
+  - lost standby (`achievable=wait`: no write is answered; builds before
+    AFR-R-58 answered at LOCAL_DURABLE, `degraded=1` or `role=n`);
   - failover and recovery (from the fault injection until the group is
     healthy again).
 
@@ -319,8 +319,8 @@ separate reviewed slice, and the baseline waits for it.
 | --- | --- | --- | --- |
 | T-Q1 | R11 horizon | Instrument `net::Client` to report the age of each resent request at resend (first send → this resend). Run every campaign retry and failover path: primary kill, silent partition, one-way partition, flap, request timeout, and a failover that fails | The largest resend age is reported per path, and every one is below `failover_ms` + `request_timeout_ms` (35 s), far below the 3600 s TTL. A client whose failover fails reports an error and resends nothing later. **Any path that can keep or resend an in-doubt sequence near or past expiry makes R11 a BLOCKER** |
 | T-Q2 | Row 3 | Through `ClusterClient`: apply a sequenced transfer whose credit crosses groups, drop its answer, move the source slot, then resend | Applied once; the resend is answered from the source session (replayed OK); the final state at the destination is exact; no duplicate obligation (one follow-up settled, money conserved) |
-| T-Q3 | Rows 13, 19c | `test_witness.py` with `--checkpoint-s 1`; SIGKILL the standby mid-checkpoint under load; also a restart that forces a recovery checkpoint with the standby gone | The witness grants DEGRADE, writes resume, and `main_ms` returns to normal. **If checkpoint or recovery keeps the primary from obtaining DEGRADE because the same control path is blocked on durability, that is a Profile B BLOCKER:** evidence is kept and a fix proposed. Checkpoints are never disabled to benchmark around it |
-| T-Q4 | Row 14 | Standby SIGSTOP at full client load, with the grant as normal; then the same with the grant delayed (witness majority stopped for 10 s, then 60 s) | Reported as time series, not a yes/no: RSS delta and rate; pending client requests; held follow-ups; pipeline and backlog; must-deliver overflow; WAL and replication backlog, where available. **With the normal grant, growth must stop and drain.** With the delayed grant, the exhaustion risk is quantified (time to a stated memory limit at the measured rate). A plausible control-plane outage that could exhaust the process is a resource-safety defect |
+| T-Q3 | Rows 13, 19c | `test_witness.py` with `--checkpoint-s 1`; SIGKILL the standby mid-checkpoint under load; also a restart that forces a recovery checkpoint with the standby gone | NOT READY is recorded, reads go on, no write is answered until the standby is back (AFR-R-58; before it, writes resumed alone), and `main_ms` returns to normal. **If checkpoint or recovery keeps the primary from obtaining DEGRADE because the same control path is blocked on durability, that is a Profile B BLOCKER:** evidence is kept and a fix proposed. Checkpoints are never disabled to benchmark around it |
+| T-Q4 | Row 14 | Standby SIGSTOP at full client load, with the grant as normal; then the same with the grant delayed (witness majority stopped for 10 s, then 60 s) | Reported as time series, not a yes/no: RSS delta and rate; pending client requests; held follow-ups; pipeline and backlog; must-deliver overflow; WAL and replication backlog, where available. **Growth must stop once every client waits, and drain when the standby is back** (AFR-R-58; before it, at the grant). With the delayed grant, the exhaustion risk is quantified (time to a stated memory limit at the measured rate). A plausible control-plane outage that could exhaust the process is a resource-safety defect |
 | T-Q5 | Row 5 | `test_replication`: two consecutive primary kills (re-seeding between) during a resend storm | Each sequenced mutation is applied once, and money is conserved |
 | T-Q10 | Row 27 | `test_migrate`: `checkpoint()` between seal and activate, and between stage and commit, then restart each node | Single owner, every acknowledged write present, all settled |
 | T-H | Harness guards | One profile checker used by `lab.py` and the campaign scripts. It rejects automatically: async with witness HA; a `STATUS` witness; a reused data directory; a shard-count change across a restart within a profile; standby reads in Profile B; any deviation from the declared profile that is not named in the run's configuration | Each rejection is checked by a test, and a valid profile passes |
@@ -502,8 +502,7 @@ reported):
    B results are reported in three separately tagged classes (X4), and
    never pooled:
    - healthy (HA_DURABLE);
-   - degraded or lost standby (LOCAL_DURABLE: `degraded=1`, `blocked=1`
-     or `role=n`);
+   - lost standby (`achievable=wait`: writes unavailable);
    - failover and recovery.
 3. The manifests of every host are committed before the run, and named
    in the run's directory.

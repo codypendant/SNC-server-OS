@@ -121,7 +121,7 @@ Rules:
 | ACCEPTED | passed every check (role, session, serving, existence, type, args, version, `validate`); a refusal before this changes nothing | `run_exec` | the refusal status |
 | APPLIED | the object's new state in memory; later ops on this shard see it | `apply` | only with `allow_undurable` reads, or APPLIED-mode ack |
 | LOCALLY COMMITTED | the after-image (plus session record and `local()` peer) appended to the shard's WAL buffer as one atomic group | `kRecGroupNext` | no |
-| LOCAL_DURABLE | that group written with `RWF_DSYNC` on this node | `WalStream::flush_done` | DURABLE ack without a standby, or async, or degraded |
+| LOCAL_DURABLE | that group written with `RWF_DSYNC` on this node | `WalStream::flush_done` | DURABLE ack without a standby, async, or a sync pair without witnesses past its timeout |
 | REPLICATED | the standby has received the group | sender | no |
 | HA_DURABLE | the group is durable on every member a covered failover could promote: sync, not degraded → the standby's fsync ack | `Shard::durable()` with `repl_hold_` | DURABLE ack in sync mode |
 | ACKNOWLEDGED | the client got OK | `complete_local` after the mode's stage | yes |
@@ -152,10 +152,10 @@ Verified against the code and tests (work order Part III):
 
 | Claim | Verdict | Evidence |
 | --- | --- | --- |
-| sync replicated DURABLE OK → HA_DURABLE | **holds** while not degraded. While degraded the OK is LOCAL_DURABLE, and the witnesses refuse promotion until READY (SYNC_READINESS.md section 7), so no stale promotion happens | EL2-EL4 (`test_replication`, `test_witness.py`, Vultr P3); `Shard::durable` |
+| sync replicated DURABLE OK → HA_DURABLE | **holds** under witnesses: with the standby away no OK is given (AFR-R-58, 2026-12-27), and the witnesses refuse promotion until READY (SYNC_READINESS.md section 7). Without witnesses, a sync pair past a nonzero timeout answers at LOCAL_DURABLE (`--accept-acked-write-loss`) | EL2-EL4 (`test_replication`, `test_witness.py`, `test_two_copy.py`, Vultr P3); `Shard::durable` |
 | async replicated DURABLE OK → LOCAL_DURABLE, not necessarily HA_DURABLE | **holds, and is a KNOWN ISSUE**: the witness still auto-promotes, so the OK is not HA_DURABLE but is treated as if it were | `test_async_failover` (EL2) |
 | cross-group transfer OK → durable debit + durable obligation, not SETTLED | **holds** | `test_transfer`, `test_cluster`, P4 (26K unsettled during a cut, all settled after) |
-| a group whose standby was lost (fenced old primary, never rejoined) | every OK is LOCAL_DURABLE, with no fault reported (`role=n`) | MEASURED, STABILIZATION_REPORT D |
+| a group whose standby was lost (fenced old primary, never rejoined) | was: every OK LOCAL_DURABLE, with no fault reported (`role=n`). Since AFR-R-58, under witnesses: no OK, reads go on, STATUS `achievable=wait reduced=1` | MEASURED, STABILIZATION_REPORT D; `test_two_copy.py` t2 |
 
 [PROPOSED] Acknowledgement durability (the class an OK guarantees) and
 settlement (whether its obligations completed) MUST be reported
@@ -217,6 +217,9 @@ Cross-object reads:
 ## 6. Acknowledgement semantics (deliverable H)
 
 ### 6.1 The matrix
+
+**Under witnesses the "degraded" and "lost standby" columns no longer acknowledge** (AFR-R-58, 2026-12-27): the write
+is logged and applied on the primary and waits for HA_DURABLE. The two columns describe a pair without witnesses.
 
 One row per configured mode; the columns are the stages of section 3.
 "Ack" is the point the client gets `OK` for a `DURABLE` mutation (the

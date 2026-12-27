@@ -4443,3 +4443,15 @@ adversarial reviewer). Reviews flow through
 -   **Evidence:** PR #706 (suite 108/108, `experiments/afr_session_expiry/session_open.py` and `legacy_session.py`,
     five mutants caught).
 -   **Next action:** Codex and Duet review #706 and this docs PR; merge #706 first.
+
+### 2026-12-27 UTC --- Claude (Claude Code): two copies before OK under witnesses (AFR-R-58; PRs #717, #719, #721, S4 docs)
+
+-   **Classification:** a DEFECT against the accepted `m = 2` default (PR148 section 3), fixed. No wire, disk or
+    witness-format change.
+-   **Owner decisions:** cody, 2026-12-27: TC-1 to TC-5 accepted, TC-6 deferred
+    (`docs/handoff/TC_Two_Copy_Owner_Decision.md`); build go TB-1 (`docs/handoff/TC_Build_Go.md`).
+-   **Changes assumptions:** a primary under witnesses never acknowledges alone. After a failover no write is answered
+    until the failed node rejoins, so every script and test must bring it back before it writes. `--witness` needs
+    `--replica-of`, on a standby too. A waiting write is in the primary's log and is in doubt for its client.
+-   **Not verified:** `lab.py` p5 with a crash and `soak`; several machines; the R640.
+-   **Next action:** Codex and Duet review; merge in the order #713, #714, #717, #719, #721, then this one.
