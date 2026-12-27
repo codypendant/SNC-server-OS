@@ -4,6 +4,9 @@
   the contract: rules 1-5, P1-P7 with P6′, S1-S5 with S2′, and 4.2's rule that a restarted sole primary serves again
   only in a new witness-approved term. Excluded: P5's and 4.2's silent-loss guarantees (D-02), and TEXT ONLY clauses.
   Section 4.3 (standalone reservation) is not frozen. Not C++ conformance; no implementation or R640 runs authorized.
+- **AFR-R-56 text (2026-12-27, S4 of `docs/AFR_RESTART_YIELD_BUILD_PLAN.md`, build go BP-1):** P5's silent-loss
+  clause within one fault, P6a and R6.0a below fill clauses the freeze excluded or left as TEXT ONLY. Rules 1-5,
+  P1-P4, P7 and S1-S5 are unchanged. Built in C++ for the reference configuration (#689, #692, #696).
 - **Owner direction, 2026-11-17** (`docs/handoff/PR149_150_Owner_Direction.md`):
   - R2′ is the **preferred design candidate**, not frozen until the model evidence and independent QA are reviewed.
     The bounded validation in 2.4 is authorized: at most eight runs, two hours each, no R640. An unexplained safety
@@ -200,8 +203,9 @@ marked R2′ apply only if R2′ is adopted.
 | P2 | The record is READY at its current version (R2; READY recorded after the primary's R3 point and, under R2′, after every member of S′ is positioned or removed) | old E2 |
 | P3 | The promotion is a compare-and-set on the current version, to term `t+1`, chosen by a witness majority | old E3, E10 |
 | P4 | `j` belongs to this group: same space and group identity | old E4 |
-| P5 | `j ∈ S` at the chosen version. By I4, `j` then holds every acknowledged write, unless that copy was silently lost (G-14(b), D-02 on HOLD). It replaces old E5 and E6: the witness compares no LSNs | old E5, E6 |
+| P5 | `j ∈ S` at the chosen version. By I4, `j` then holds every acknowledged write. Within one fault, a copy that lost its newest flush is not promotable: a standby by P6a (it restarted, so it is unproven), a primary by R6.0a (it yields or holds). Two faults stay outside (`docs/AFR_RESTART_YIELD_DESIGN.md` 7). Not covered (INF): a standby that loses a write of its newest flush **without restarting** (FM-3, a lost write the device acknowledged) stays proven and can be promoted; the loss shows only at its next restart, when it is the sole copy. P6a detects restarts, not silent media loss on a running node. It replaces old E5 and E6: the witness compares no LSNs | old E5, E6; AFR-R-56 |
 | P6 | `j` attests, in the status it reports to the witnesses (as old E8's STATUS check), that its durable `incomplete` flag (R6.5) is clear, that it is not reseeding, and that it passed its recovery barrier, including G-14(a). The witnesses cannot check these local facts directly. A pending truncation intent does not make `j` ineligible; S2 handles it (P6′, `docs/AFR_001_PROMOTION_DURING_RECON.md` 2.1) | old E6, E8 |
+| P6a | For **witnessed standby promotion only** (a witness promoting a standby to `t+1`): `j` holds proof for every shard, from a primary of its current term, since its process started, and **`j` itself checks it where the promotion executes**, not only the witness at proposal. `PROMOTE FORCE` (operator) waives the proof and is logged as possible loss (G-35). P6a does not apply to 4.2's sole-copy re-promotion, which keeps P2-P7 | AFR-R-56 (R1) |
 | P7 | `j` attests that it read the group record at boot and that its durable highest term is ≤ `t` (R4, R7 boot read). Old E7's no-divergence condition is now covered by I4 and reconciliation (R6.2/R6.3) | new; replaces E7 |
 
 **After the promotion is chosen, before `j` serves:**
@@ -213,6 +217,12 @@ marked R2′ apply only if R2′ is adopted.
 | S3 | `j` reads placement linearizably and re-seals before serving slots (MS-3), and waits for any older-term source lease to expire (CD 5.2) | old E9; G-37 |
 | S4 | `j` obtains a fresh mint lease block | old E11 |
 | S5 | `j` acknowledges only once every member of A is positioned in `t+1` (R2′ rule 2) | new |
+
+**R6.0a (AFR-R-56, Y1).** How the reference configuration meets R6.0 when the standby may be ahead. A restarted
+primary under witnesses reads the record linearly and probes every shard's standby before NOT READY, any append, link
+or port. It yields if a standby is ahead, holds for the operator on a conflict, and never serves on an unanswered
+probe or without a witness majority. Restarts where every shard is behind or equal still resume the old term: the
+known R6.0 nonconformance, recorded and not changed here.
 
 **Operator promotion** carries the expected term and goes through the same compare-and-set (R7).
 - **Inside S:** P2 is waived. The barrier still applies.
