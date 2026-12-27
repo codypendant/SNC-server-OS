@@ -141,7 +141,7 @@ def node_args(bin_path, shards, objects, data_dir, control, node_id, admin, cpus
     lease_authority: the control members' ID (snc_ctl lease-authority), named
     by every replicated node (docs/AFR_LEASE_REUSE.md 7.8)."""
     args = [bin_path, "--shards", shards, "--objects", objects, "--data-dir", data_dir, "--control", control,
-            "--node-id", node_id, "--admin-port", admin, "--witness", control]
+            "--node-id", node_id, "--admin-port", admin]
     if lease_authority is not None:
         args += ["--lease-authority", lease_authority]
     if host is not None:
@@ -152,8 +152,8 @@ def node_args(bin_path, shards, objects, data_dir, control, node_id, admin, cpus
         args += ["--cpus", cpus]
     if standby_port is not None:
         args += ["--standby", standby_port]
-    elif replica_of:
-        args += ["--replica-of", replica_of, "--replica-timeout-ms", replica_timeout_ms]
+    if replica_of:
+        args += ["--witness", control, "--replica-of", replica_of, "--replica-timeout-ms", replica_timeout_ms]
     return args + list(profile_args)
 
 
@@ -346,11 +346,8 @@ class Lab:
         n = self.nodes[k]
         h = n["host"]
         g = n["group"]
-        members = [(kk, nn) for kk, nn in self.nodes.items() if nn["group"] == g]
-        replica_of = None
-        if n["member"] == 0 and len(members) > 1:
-            sk, sn = members[1]
-            replica_of = f"{sn['host'].addr}:{sn['repl']}"
+        peers = [nn for kk, nn in self.nodes.items() if nn["group"] == g and kk != k]
+        replica_of = f"{peers[0]['host'].addr}:{peers[0]['repl']}" if peers else None
         args = node_args(self.bin(h, "snc_server"), self.shards, objects, f"{self.run_dir}/n{k}", self.control(), k,
                          n["admin"], h.cpus, n["repl"] if n["member"] > 0 else None, replica_of, replica_timeout_ms,
                          profile_args(self.profile, self.cfg), host=h.addr, audit_dir=f"{self.run_dir}/audit",

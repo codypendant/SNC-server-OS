@@ -68,7 +68,7 @@ def main():
         admin = {i + 1: nodes[i][0] for i in range(4)}
         link = {i + 1: nodes[i][1] for i in range(4)}
         client = {i + 1: nodes[i][2] for i in range(4)}
-        repl = {g: nodes[2 * g + 1][3] for g in range(2)}  # the standby's replication listener
+        repl = {i + 1: nodes[i][3] for i in range(4)}  # a node's listener while standby
         # Group g: node 2g+1 starts as primary, node 2g+2 as its standby.
         groups = ",".join(
             f"2:{2 * g + 1}/{link[2 * g + 1]}/{client[2 * g + 1]}+{2 * g + 2}/{link[2 * g + 2]}/{client[2 * g + 2]}"
@@ -90,14 +90,13 @@ def main():
         servers = {}
 
         def start(i, standby):
-            g = (i - 1) // 2
+            peer = i - 1 if standby else i + 1
             args = [f"{build}/snc_server", "--shards", "2", "--objects", "10000", "--data-dir", f"{work}/n{i}",
                     "--control", control, "--node-id", str(i), "--admin-port", str(admin[i]),
-                    "--witness", control, "--lease-authority", authority]
+                    "--witness", control, "--lease-authority", authority,
+                    "--replica-of", f"127.0.0.1:{repl[peer]}", "--replica-timeout-ms", "300"]
             if standby:
-                args += ["--standby", str(repl[g])]
-            else:
-                args += ["--replica-of", f"127.0.0.1:{repl[g]}", "--replica-timeout-ms", "300"]
+                args += ["--standby", str(repl[i])]
             servers[i] = subprocess.Popen(args, stdout=open(f"{work}/n{i}.log", "w"), stderr=subprocess.STDOUT)
             procs.append(servers[i])
 

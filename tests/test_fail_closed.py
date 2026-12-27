@@ -340,7 +340,7 @@ class Cluster:
                 "--debug-admin"]
         if standby_of is not None:
             args += ["--standby", str(self.repl[k])]
-        else:
+        if standby_of is None or self.how == "ha":
             args += ["--replica-of", f"node-{self.peer(k)}@127.0.0.1:{self.repl[self.peer(k)]}", "--replica-timeout-ms", "300"]
             if self.async_replica:
                 args += ["--async-replica"]

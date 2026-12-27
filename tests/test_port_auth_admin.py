@@ -218,7 +218,7 @@ def b3_move(work):
         adm = {i + 1: nodes[i][0] for i in range(4)}
         link = {i + 1: nodes[i][1] for i in range(4)}
         cli = {i + 1: nodes[i][2] for i in range(4)}
-        repl = {g: nodes[2 * g + 1][3] for g in range(2)}
+        repl = {i + 1: nodes[i][3] for i in range(4)}
         groups = ",".join(f"2:{2 * g + 1}/{link[2 * g + 1]}/{cli[2 * g + 1]}+{2 * g + 2}/{link[2 * g + 2]}/"
                           f"{cli[2 * g + 2]}" for g in range(2))
         watch = []
@@ -234,11 +234,12 @@ def b3_move(work):
         auth = pa.authority(control, op)
 
         def start(i):
-            g, standby = (i - 1) // 2, i % 2 == 0
+            peer = i - 1 if i % 2 == 0 else i + 1
             args = [SERVER, "--shards", 2, "--objects", 10000, "--data-dir", f"{work}/n{i}", "--control", control,
-                    "--node-id", i, "--admin-port", adm[i], "--witness", control, "--lease-authority", auth]
-            args += (["--standby", repl[g]] if standby else
-                     ["--replica-of", f"node-{i + 1}@127.0.0.1:{repl[g]}", "--replica-timeout-ms", 300])
+                    "--node-id", i, "--admin-port", adm[i], "--witness", control, "--lease-authority", auth,
+                    "--replica-of", f"node-{peer}@127.0.0.1:{repl[peer]}", "--replica-timeout-ms", 300]
+            if i % 2 == 0:
+                args += ["--standby", repl[i]]
             pr.start(f"n{i}", args + pa.tls_args(ca.issue("member", f"node-{i}")))
 
         for i in (2, 4):

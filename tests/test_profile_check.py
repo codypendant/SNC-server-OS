@@ -27,7 +27,7 @@ def b_primary(d="/r/n1", shards=4, extra=()):
 def b_standby(d="/r/n2", shards=4, extra=()):
     return [SRV, "--shards", shards, "--objects", 1000000, "--data-dir", d, "--control", "h:1,h:2,h:3",
             "--node-id", 2, "--admin-port", 21180, "--witness", "h:1,h:2,h:3", "--standby", 21210,
-            "--checkpoint-s", 60] + list(extra)
+            "--replica-of", "h1:21170", "--replica-timeout-ms", 2000, "--checkpoint-s", 60] + list(extra)
 
 
 PEERS = "h1:21000,h2:21000,h3:21000"
@@ -211,7 +211,7 @@ def same_directory_two_nodes():
 def lenient_where_harmless():
     Guard("B", ["--standby-reads=0"]).server(b_standby(extra=["--standby-reads", 0]))  # lease off, declared
     Guard("B").server(setf(b_primary(), "--checkpoint-s", "060"))
-    refused("--replica-timeout-ms 500", Guard("B").server, b_standby(extra=["--replica-timeout-ms", 500]))
+    refused("--replica-timeout-ms 500", Guard("B").server, setf(b_standby(), "--replica-timeout-ms", 500))
     refused("placement is written as v2", Guard("B").ctl_init, [CTL, "--control", "h:1", "init", "--placement-v2"])
 
 
@@ -226,7 +226,7 @@ def lab_profile_b():
     for k in (2, 1):
         args = lab.node_args(bin_path=SRV, shards=4, objects=1000000, data_dir=f"/r/n{k}", control="h:1,h:2,h:3",
                              node_id=k, admin=nodes[k]["admin"], cpus=None, standby_port=nodes[k]["repl"]
-                             if nodes[k]["member"] else None, replica_of=None if nodes[k]["member"] else "h2:21210",
+                             if nodes[k]["member"] else None, replica_of="h1:21170" if nodes[k]["member"] else "h2:21210",
                              replica_timeout_ms=2000, profile_args=lab.profile_args("B", {}))
         g.server(args)
     g.witness(lab.witness_args(bin_path=WIT, port=21000, state="/r/w0.state", wid=0, control=PEERS,
