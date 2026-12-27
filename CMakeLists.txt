@@ -194,6 +194,8 @@ if(PYTHON3)
   # Startup refusals exit with their reason, never abort (docs/STARTUP_ERRORS_D4.md).
   add_test(NAME test_startup_errors COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_startup_errors.py
            ${CMAKE_BINARY_DIR})
+  # Command line, admin port and stop of one durable shard; tests/run_on_engine.py runs it on snc_rs_server too.
+  add_test(NAME test_server_cli COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_server_cli.py ${CMAKE_BINARY_DIR})
   # N1: a new primary's space UUID is generated or the --control map's (docs/AFR_SPACE_LINEAGE.md).
   add_test(NAME test_space_n1 COMMAND ${PYTHON3} ${CMAKE_SOURCE_DIR}/tests/test_space_n1.py ${CMAKE_BINARY_DIR})
   # LB-T2, T2b, T3, T6: every node mints from blocks of the lease authority it names

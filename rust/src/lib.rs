@@ -27,4 +27,6 @@ pub use shard::{
 pub use space::PLACEMENT_HOOK;
 #[doc(hidden)]
 pub use space::{Placement, check_placement};
+#[doc(hidden)]
+pub use sys::{block_stop_signals, wait_stop_signal};
 pub use types::Status;

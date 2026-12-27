@@ -12,20 +12,21 @@ use snc_core::{OpenError, Shard, init, recover};
 
 /// snc_rs_server's init, aborted at the given pass through the superblock copy write.
 fn killed_at_copy(dir: &Path, pass: u32) {
-    let out = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"))
-        .args(["--port", "0", "--data-dir"])
-        .arg(dir)
-        .env("SNC_FAULT", format!("sb-write:{pass}:kill"))
-        .output()
-        .unwrap();
+    let out = server(dir).env("SNC_FAULT", format!("sb-write:{pass}:kill")).output().unwrap();
     let log = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success() && log.contains(&format!("fault injected: sb-write pass {pass}")), "{log}");
 }
 
+fn server(dir: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
+    c.args(["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1", "--port", "0", "--data-dir"])
+        .arg(dir);
+    c
+}
+
 /// snc_rs_server must refuse to start on `dir`.
 fn server_refuses(dir: &Path) {
-    let mut c =
-        Command::new(env!("CARGO_BIN_EXE_snc_rs_server")).args(["--port", "0", "--data-dir"]).arg(dir).spawn().unwrap();
+    let mut c = server(dir).spawn().unwrap();
     let end = Instant::now() + Duration::from_secs(10);
     while c.try_wait().unwrap().is_none() {
         if Instant::now() > end {

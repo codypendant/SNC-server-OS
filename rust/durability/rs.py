@@ -13,9 +13,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 from snc import check_with, free_ports, read_all, spawn  # noqa: E402
 
 
+# The server needs a lease authority named (C++ too); it does not ask it for IDs yet.
+ARGS = ["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1"]
+
+
 def server(binary):
     port = free_ports(1)[0]
-    return spawn([binary, "--port", str(port), "--data-dir", os.path.join(os.environ["DLW_MNT"], "data")], [port],
+    data = os.path.join(os.environ["DLW_MNT"], "data")
+    return spawn([binary, *ARGS, "--port", str(port), "--data-dir", data], [port],
                  "snc_rs_server"), port
 
 
