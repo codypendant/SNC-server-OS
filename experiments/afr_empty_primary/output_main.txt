@@ -1,0 +1,411 @@
+# main b550718b, dev VM (4 cores), 2026-12-27T12:40Z; two scripts at a time
+both failover_ms=1000 run 1
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=None down
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.18s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+both failover_ms=1000 run 2
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=None down
+    +1.01s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.17s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+both failover_ms=1000 run 3
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=None down
+    +1.01s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.06s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.17s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+== both failover_ms=1000: not served, not served, not served
+
+degraded failover_ms=1000 run 1
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=None down
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.12s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+degraded failover_ms=1000 run 2
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=None down
+    +1.01s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.12s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+degraded failover_ms=1000 run 3
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=None down
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.12s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+== degraded failover_ms=1000: not served, not served, not served
+
+reseed failover_ms=1000 run 1
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=None down
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.17s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    +0.00s node1 role=None down | node2 role=p E_STALE
+    +0.05s node1 role=None down | node2 role=p E_NOT_FOUND
+    node 1 told the operator to reseed the standby: True
+    not served
+reseed failover_ms=1000 run 2
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=None down
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.18s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    +0.00s node1 role=None down | node2 role=p E_STALE
+    +0.05s node1 role=None down | node2 role=p E_NOT_FOUND
+    node 1 told the operator to reseed the standby: True
+    not served
+reseed failover_ms=1000 run 3
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=None down
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.17s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    +0.00s node1 role=None down | node2 role=p E_STALE
+    +0.10s node1 role=None down | node2 role=p E_NOT_FOUND
+    node 1 told the operator to reseed the standby: True
+    not served
+== reseed failover_ms=1000: not served, not served, not served
+
+restore failover_ms=1000 run 1
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    SLOT before the restart: ['SLOT', '3', '8d771079ea6d4615dbdd7e22756cc85b', '0', '0', '0']
+    +0.00s node1 role=None down | node2 role=None down
+    +0.22s node1 role=None down | node2 role=None E_STANDBY
+    +0.27s node1 role=None down | node2 role=s E_STANDBY
+    +0.00s node1 role=p 1000500 | node2 role=s E_STANDBY
+    node 1 told the operator to reseed the standby: False
+    served
+restore failover_ms=1000 run 2
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    SLOT before the restart: ['SLOT', '3', 'e7cbc40e41af7752212e4bb75df1461d', '0', '0', '0']
+    +0.00s node1 role=None down | node2 role=None down
+    +0.20s node1 role=None down | node2 role=None E_STANDBY
+    +0.25s node1 role=None down | node2 role=s E_STANDBY
+    +0.00s node1 role=p 1000500 | node2 role=s E_STANDBY
+    node 1 told the operator to reseed the standby: False
+    served
+restore failover_ms=1000 run 3
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    SLOT before the restart: ['SLOT', '3', 'a9bfc417c49ddcce03aad71a1caa761b', '0', '0', '0']
+    +0.00s node1 role=None down | node2 role=None down
+    +0.20s node1 role=None down | node2 role=None E_STANDBY
+    +0.25s node1 role=None down | node2 role=s E_STANDBY
+    +0.00s node1 role=p 1000500 | node2 role=s E_STANDBY
+    node 1 told the operator to reseed the standby: False
+    served
+== restore failover_ms=1000: served, served, served
+
+empty failover_ms=3000 run 1
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.17s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+empty failover_ms=3000 run 2
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.17s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+empty failover_ms=3000 run 3
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.17s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+== empty failover_ms=3000: not served, not served, not served
+
+rejoin failover_ms=3000 run 1
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.18s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+rejoin failover_ms=3000 run 2
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.03s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.08s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.19s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+rejoin failover_ms=3000 run 3
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.08s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.13s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.23s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+== rejoin failover_ms=3000: not served, not served, not served
+
+putback failover_ms=3000 run 1
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.17s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    old directory back: old account 1000500 | account acknowledged meanwhile E_NOT_FOUND | exit None
+    node 1 told the operator to reseed the standby: True
+    not served
+putback failover_ms=3000 run 2
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.17s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    old directory back: old account 1000500 | account acknowledged meanwhile E_NOT_FOUND | exit None
+    node 1 told the operator to reseed the standby: True
+    not served
+putback failover_ms=3000 run 3
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=s E_STANDBY
+    +1.17s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    old directory back: old account 1000500 | account acknowledged meanwhile E_NOT_FOUND | exit None
+    node 1 told the operator to reseed the standby: True
+    not served
+== putback failover_ms=3000: not served, not served, not served
+
+nowitness failover_ms=3000 run 1
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None E_NOT_FOUND | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+nowitness failover_ms=3000 run 2
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.01s node1 role=None E_NOT_FOUND | node2 role=s E_STANDBY
+    +1.06s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+nowitness failover_ms=3000 run 3
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None E_NOT_FOUND | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_NOT_FOUND | node2 role=s E_STANDBY
+    the empty node acknowledged a create; balance 1000000
+    node 1 told the operator to reseed the standby: True
+    not served
+== nowitness failover_ms=3000: not served, not served, not served
+
+static failover_ms=3000 run 1
+    every answer seen (node, status): [(0, 'E_STALE'), (1, 'E_STANDBY')] | record (3, 0, 0, False)
+    served
+static failover_ms=3000 run 2
+    every answer seen (node, status): [(0, 'E_STALE'), (1, 'E_STANDBY')] | record (3, 0, 0, False)
+    served
+static failover_ms=3000 run 3
+    every answer seen (node, status): [(0, 'E_STALE'), (1, 'E_STANDBY')] | record (3, 0, 0, False)
+    served
+== static failover_ms=3000: served, served, served
+
+intact failover_ms=3000 run 1
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None 1000500 | node2 role=s E_STANDBY
+    +1.08s node1 role=p 1000500 | node2 role=s E_STANDBY
+    node 1 told the operator to reseed the standby: False
+    served
+intact failover_ms=3000 run 2
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None 1000500 | node2 role=s E_STANDBY
+    +1.07s node1 role=p 1000500 | node2 role=s E_STANDBY
+    node 1 told the operator to reseed the standby: False
+    served
+intact failover_ms=3000 run 3
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.02s node1 role=None 1000500 | node2 role=s E_STANDBY
+    +1.07s node1 role=p 1000500 | node2 role=s E_STANDBY
+    node 1 told the operator to reseed the standby: False
+    served
+== intact failover_ms=3000: served, served, served
+
+rule failover_ms=3000 run 1
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    SLOT before the restart: ['SLOT', '3', '2ef44dbdd58d8d35f29bfad08fb76ed5', '0', '0', '0']
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +3.01s node1 role=None down | node2 role=p E_STALE
+    +3.06s node1 role=None down | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: False
+    served
+rule failover_ms=3000 run 2
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    SLOT before the restart: ['SLOT', '3', 'a99101d98906999804c76b66a040544c', '0', '0', '0']
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +3.01s node1 role=None down | node2 role=m E_STALE
+    +3.06s node1 role=None down | node2 role=p E_STALE
+    +3.11s node1 role=None down | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: False
+    served
+rule failover_ms=3000 run 3
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    SLOT before the restart: ['SLOT', '3', '6b406c81c122c8f22ed92dd555f2aaec', '0', '0', '0']
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +3.01s node1 role=None down | node2 role=p E_STALE
+    +3.06s node1 role=None down | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: False
+    served
+== rule failover_ms=3000: served, served, served
+
+empty failover_ms=1000 run 1
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.01s node1 role=None E_STANDBY | node2 role=p E_STALE
+    +1.06s node1 role=f E_STANDBY | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: False
+    served
+empty failover_ms=1000 run 2
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.01s node1 role=None E_STALE | node2 role=m E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=p E_STALE
+    +1.12s node1 role=f E_STANDBY | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: True
+    served
+empty failover_ms=1000 run 3
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.01s node1 role=None E_STALE | node2 role=m E_STANDBY
+    +1.07s node1 role=p E_STALE | node2 role=p E_STALE
+    +1.12s node1 role=f E_STANDBY | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: True
+    served
+empty failover_ms=1000 run 4
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.01s node1 role=None E_STANDBY | node2 role=p E_STALE
+    +1.06s node1 role=f E_STANDBY | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: False
+    served
+empty failover_ms=1000 run 5
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.01s node1 role=None E_STANDBY | node2 role=p E_STALE
+    +1.06s node1 role=f E_STANDBY | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: False
+    served
+empty failover_ms=1000 run 6
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.01s node1 role=None E_STANDBY | node2 role=p E_STALE
+    +1.07s node1 role=f E_STANDBY | node2 role=p E_STALE
+    +1.12s node1 role=f E_STANDBY | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: False
+    served
+empty failover_ms=1000 run 7
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.01s node1 role=None E_STALE | node2 role=s E_STANDBY
+    +1.07s node1 role=p E_STANDBY | node2 role=p E_STALE
+    +1.12s node1 role=f E_STANDBY | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: True
+    served
+empty failover_ms=1000 run 8
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.01s node1 role=None E_STANDBY | node2 role=p E_STALE
+    +1.06s node1 role=f E_STANDBY | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: False
+    served
+empty failover_ms=1000 run 9
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.01s node1 role=None E_STANDBY | node2 role=p E_STALE
+    +1.06s node1 role=f E_STANDBY | node2 role=p E_STALE
+    +1.12s node1 role=f E_STANDBY | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: False
+    served
+empty failover_ms=1000 run 10
+    SLOT before the first start: ['SLOT', '0', '-', '0', '0', '0']
+    acknowledged balance 1000500
+    +0.00s node1 role=None down | node2 role=s E_STANDBY
+    +1.01s node1 role=None E_STANDBY | node2 role=p E_STALE
+    +1.06s node1 role=f E_STANDBY | node2 role=p 1000500
+    node 1 told the operator to reseed the standby: False
+    served
+== empty failover_ms=1000: served, served, served, served, served, served, served, served, served, served
+
