@@ -4,11 +4,13 @@
 
 use std::io::{self, Write};
 use std::net::TcpListener;
+use std::path::Path;
 use std::process::exit;
 use std::thread;
 
 use snc_core::conn::{Conns, Waker};
 use snc_core::lease::Leases;
+use snc_core::wal::errno;
 use snc_core::{Config, OpenError, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover, wait_stop_signal};
 
 #[path = "snc_rs_server/admin.rs"]
@@ -55,9 +57,14 @@ fn main() {
         Some(dir) => Shard::start(dir, &leases, &cfg, flags.shards, pin, notify),
         None => Shard::in_memory(&leases, flags.shards),
     };
-    let shards = shards.unwrap_or_else(|e| die("open", e));
+    let shards = shards.unwrap_or_else(|e| refuse(e, dir));
     let ports: Vec<u16> = (0..flags.shards).map(|s| port.wrapping_add(s)).collect();
-    let listeners = ports.iter().map(|&p| TcpListener::bind((host, p)).unwrap_or_else(|e| die("bind", e)));
+    let listeners = ports.iter().map(|&p| {
+        TcpListener::bind((host, p)).unwrap_or_else(|e| {
+            eprintln!("bind {host}:{p}: {}", e.to_string().split(" (os error").next().unwrap());
+            exit(1)
+        })
+    });
     let conns: Vec<Conns> =
         listeners.zip(&wakers).map(|(l, w)| Conns::new(l, w.clone()).unwrap_or_else(|e| die("epoll", e))).collect();
     eprintln!(
@@ -115,6 +122,25 @@ fn main() {
 /// println! panics once the reader of stdout is gone.
 fn say(line: std::fmt::Arguments) {
     let _ = writeln!(io::stdout(), "{line}");
+}
+
+/// Says why it does not start as snc_server does, with its exit status.
+fn refuse(e: OpenError, dir: Option<&Path>) -> ! {
+    let dir = dir.unwrap_or(Path::new("")).display();
+    let why = match e {
+        OpenError::Io(e) => storage(&errno(&e)),
+        OpenError::Storage(m) => storage(&format!("{m} (errno 0)")),
+        OpenError::InUse => format!("data directory {dir} is in use by another engine (its lock is held)"),
+        OpenError::NotInitialized | OpenError::AlreadyInitialized => format!("no valid SNC superblock in {dir}"),
+        OpenError::Unsupported(m) | OpenError::Corrupt(m) | OpenError::Lease(m) | OpenError::Placement(m) => m,
+    };
+    eprintln!("snc_server: not started: {why}");
+    exit(1)
+}
+
+fn storage(m: &str) -> ! {
+    eprintln!("snc storage: {m}");
+    std::process::abort()
 }
 
 fn die(what: &str, e: impl std::fmt::Debug) -> ! {

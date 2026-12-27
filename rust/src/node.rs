@@ -9,20 +9,21 @@ use std::time::{Duration, Instant};
 
 use crate::crc32c::crc32c;
 use crate::shard::OpenError;
-use crate::wal::{stream_dir, streams, sync_dir};
+use crate::wal::{not_a, stream_dir, streams, sync_dir};
 
 const FENCE_MAGIC: &[u8; 8] = b"SNCIOF01";
 const PRIMARY: &[u8] = b"primary\n";
 
-fn not_plain(path: &Path) -> io::Error {
-    io::Error::new(ErrorKind::InvalidData, format!("not a regular file: {}", path.display()))
+fn damaged(path: &Path) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, format!("damaged {}", path.display()))
 }
 
 fn read(dir: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
     let path = dir.join(name);
     match fs::symlink_metadata(&path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Ok(m) if !m.is_file() => Err(not_plain(&path)),
+        Ok(m) if m.is_dir() => Err(damaged(&path)),
+        Ok(m) if !m.is_file() => Err(not_a("regular file", &path, m.file_type())),
         r => r.and_then(|_| fs::read(path)).map(Some),
     }
 }
@@ -47,7 +48,7 @@ fn files(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
                 for f in fs::read_dir(stream_dir(dir, s))? {
                     let f = f?;
                     if !f.file_type()?.is_file() {
-                        return Err(not_plain(&f.path()));
+                        return Err(not_a("regular file", &f.path(), f.file_type()?));
                     }
                     v.push(f.path());
                 }
@@ -67,11 +68,16 @@ pub fn fence_wait(dir: &Path, wait: Duration) -> Result<bool, OpenError> {
     match &fence {
         Some(b) => {
             if b.len() != 12 || &b[..8] != FENCE_MAGIC || b[8..] != crc32c(FENCE_MAGIC).to_le_bytes() {
-                return Err(OpenError::Corrupt("damaged io_fence".into()));
+                return Err(damaged(&dir.join("io_fence")).into());
             }
         }
         None if !files.is_empty() => {
-            return Err(OpenError::Unsupported("a WAL last written by a build without I/O fencing (AFR-R-49)".into()));
+            return Err(OpenError::Unsupported(
+                "this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with \
+                 --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran \
+                 (docs/AFR_R49_FIX_DESIGN.md, Rule Q)"
+                    .into(),
+            ));
         }
         None => {}
     }
@@ -83,7 +89,8 @@ pub fn fence_wait(dir: &Path, wait: Duration) -> Result<bool, OpenError> {
                 TryLockError::Error(e) if e.kind() != ErrorKind::Interrupted => return Err(e.into()),
                 _ if Instant::now() >= end => {
                     return Err(OpenError::Unsupported(format!(
-                        "{} is still locked: an earlier process's I/O has not finished (AFR-R-49)",
+                        "file still locked after {} ms: {}; an earlier process's I/O has not finished (AFR-R-49)",
+                        wait.as_millis(),
                         path.display()
                     )));
                 }

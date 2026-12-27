@@ -778,7 +778,7 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
     std::fs::create_dir_all(w.path()).unwrap();
     let auth = Authority::start(&cxx, &w.path().join("state"));
     init(d.path(), &auth.leases()).unwrap();
-    for (first, second, why) in [(&rust, &cxx, "is in use by another engine"), (&cxx, &rust, "InUse")] {
+    for (first, second) in [(&rust, &cxx), (&cxx, &rust)] {
         let mut running = Client::start(first, d.path(), &auth, 1);
         let before = snapshot(d.path());
         let log = std::fs::File::create(w.path().join("log")).unwrap();
@@ -797,7 +797,11 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
         let _ = c.kill();
         let _ = c.wait();
         let said = std::fs::read_to_string(w.path().join("log")).unwrap();
-        assert!(ended.is_some_and(|e| !e.success()) && said.contains(why), "{}: {ended:?} {said}", second.display());
+        assert!(
+            ended.is_some_and(|e| !e.success()) && said.contains("is in use by another engine"),
+            "{}: {ended:?} {said}",
+            second.display()
+        );
         // A running C++ server checkpoints on its own, so only the Rust one's directory stands still.
         assert!(first == &cxx || before == snapshot(d.path()), "a refused C++ start changed the directory");
         let r = running.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(5, 1, b"a@b", b"n"));

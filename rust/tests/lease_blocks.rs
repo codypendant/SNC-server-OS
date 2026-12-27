@@ -42,10 +42,10 @@ fn only_a_directory_whose_role_is_primary_is_served() {
     assert_eq!(fs::read(&role).unwrap(), b"primary\n");
     for other in [&b"standby\n"[..], b"primary", b""] {
         fs::write(&role, other).unwrap();
-        refused(&d, &leases(), "role is not");
+        refused(&d, &leases(), "may hold a standby's records");
     }
     fs::remove_file(&role).unwrap();
-    refused(&d, &leases(), "role is not");
+    refused(&d, &leases(), "may hold a standby's records");
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn a_wal_without_a_sound_io_fence_record_is_refused() {
     bad[9] ^= 1;
     for b in [&bad[..], &good[..11], b""] {
         fs::write(&fence, b).unwrap();
-        refused(&d, &leases(), "damaged io_fence");
+        refused(&d, &leases(), "damaged ");
     }
     fs::remove_file(&fence).unwrap();
     refused(&d, &leases(), "without I/O fencing");

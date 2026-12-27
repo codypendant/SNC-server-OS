@@ -68,7 +68,10 @@ pub enum OpenError {
     /// Another `Shard` holds the directory.
     InUse,
     Unsupported(String),
+    /// The superblock.
     Corrupt(String),
+    /// The WAL or a node file is damaged; C++ aborts here (`storage_fatal`).
+    Storage(String),
     /// No usable mint lease block, so nothing could be created.
     Lease(String),
     /// The superblock slots' device placement fails, or cannot be read and was not accepted.
@@ -77,7 +80,7 @@ pub enum OpenError {
 
 impl From<io::Error> for OpenError {
     fn from(e: io::Error) -> Self {
-        OpenError::Io(e)
+        if e.kind() == io::ErrorKind::InvalidData { OpenError::Storage(e.to_string()) } else { OpenError::Io(e) }
     }
 }
 
@@ -207,6 +210,9 @@ fn create(dir: &Path, leases: &Leases, shards: u16, allow_unchecked: bool) -> Re
 /// One engine per data directory: the C++ engine locks the directory itself too, so they exclude each other.
 fn lock(dir: &Path) -> Result<fs::File, OpenError> {
     let d = fs::File::open(dir)?;
+    if !d.metadata()?.is_dir() {
+        return Err(OpenError::Unsupported(format!("data directory {} is not a directory", dir.display())));
+    }
     match d.try_lock() {
         Ok(()) => Ok(d),
         Err(TryLockError::WouldBlock) => Err(OpenError::InUse),
@@ -245,7 +251,10 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
         stream.is_some() || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
     Ok(made_by_init
         && node::may_become_primary(dir)?
-        && only(dir, &["wal", "superblock.a", "superblock.b", "io_fence", "io_fence.tmp", "role", "role.tmp"])?
+        && only(
+            dir,
+            &["wal", "superblock.a", "superblock.b", "io_fence", "io_fence.tmp", "role", "role.tmp", "lost+found"],
+        )?
         && only(&dir.join("wal"), &["s000"])?
         && only(&wal::stream_dir(dir, 0), &[])?)
 }
@@ -261,7 +270,7 @@ fn recover_stream(dir: &Path, uuid: &[u8; 16], stream: u16, shards: Option<u16>)
         if bad.is_none() {
             bad = match shards {
                 Some(n) if owner(r.id, n) != stream => Some(other_shards(stream, n)),
-                _ => replay(&mut objects, r).err().map(OpenError::Corrupt),
+                _ => replay(&mut objects, r).err().map(OpenError::Storage),
             };
         }
     })?;
@@ -278,7 +287,12 @@ fn other_shards(stream: u16, shards: u16) -> OpenError {
 fn superblock(dir: &Path) -> Result<Superblock, OpenError> {
     let sb = match space::read(dir).map_err(OpenError::Corrupt)? {
         Some(sb) => sb,
-        None if !unfinished_init(dir)? => return Err(OpenError::Corrupt("no valid superblock copy".into())),
+        None if !unfinished_init(dir)? => {
+            return Err(OpenError::Corrupt(format!(
+                "no valid SNC superblock in {} (data present: refusing to initialize, spec C13)",
+                dir.display()
+            )));
+        }
         None => return Err(OpenError::NotInitialized),
     };
     if sb.active_ckpt != 0 {
@@ -287,20 +301,13 @@ fn superblock(dir: &Path) -> Result<Superblock, OpenError> {
     Ok(sb)
 }
 
-fn streams(dir: &Path) -> Result<Vec<u16>, OpenError> {
-    wal::streams(dir).map_err(|e| match e.kind() {
-        io::ErrorKind::InvalidData => OpenError::Corrupt(e.to_string()),
-        _ => e.into(),
-    })
-}
-
 /// Recovery of the whole space, read only: its objects, and the end of each stream.
 #[allow(clippy::type_complexity)]
 pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, Vec<wal::ScanEnd>, Superblock), OpenError> {
     let sb = superblock(dir)?;
     let mut objects = HashMap::new();
     let mut ends = Vec::new();
-    for s in streams(dir)? {
+    for s in wal::streams(dir)? {
         let (o, end) = recover_stream(dir, &sb.uuid, s, None)?;
         objects.extend(o);
         ends.push(end);
@@ -316,9 +323,9 @@ fn recover_shards(
     shards: u16,
     enter: impl Fn(u16) + Sync,
 ) -> Result<Vec<Recovered>, OpenError> {
-    let found = streams(dir)?;
+    let found = wal::streams(dir)?;
     if !found.contains(&0) {
-        return Err(OpenError::Corrupt("WAL stream s000 is missing: init makes it before the first superblock".into()));
+        return Err(OpenError::Storage("WAL stream s000 is missing: init makes it before the first superblock".into()));
     }
     let all = thread::scope(|t| {
         let started: Vec<_> = (0..shards)
@@ -445,7 +452,11 @@ impl Shard {
                 ));
             }
             if !node::is_primary(dir)? {
-                return Err(OpenError::Unsupported("role is not \"primary\": the records may be incomplete".into()));
+                return Err(OpenError::Unsupported(
+                    "this data directory may hold a standby's records and never verified its lease authority with a \
+                     primary: it does not start as a primary"
+                        .into(),
+                ));
             }
             fenced = node::fence_wait(dir, cfg.io_fence_wait)?;
         }
@@ -459,7 +470,7 @@ impl Shard {
         if !fenced {
             node::write_fence(dir)?;
         }
-        streams(dir)?.into_iter().for_each(|s| wal::sync_segments(dir, s));
+        wal::streams(dir)?.into_iter().for_each(|s| wal::sync_segments(dir, s));
         sb.hold(block);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;
