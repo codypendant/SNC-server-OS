@@ -46,6 +46,10 @@ fn requests(shards: usize, slots: usize, overflow: usize) -> (Requests<u32, Msg>
     (Requests::new(me.outbox), ports)
 }
 
+fn panics(f: impl FnOnce()) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err()
+}
+
 fn fill(out: &mut Outbox<Msg>, dst: usize) {
     while out.send(dst, Direct(u32::MAX)).is_ok() {}
 }
@@ -139,9 +143,9 @@ fn a_panicking_handler_loses_only_its_message() {
             }
             p[0].outbox.flush(|_| ());
             let inbox = &mut p[1].inbox;
-            let r =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| inbox.drain(32, |m| assert_ne!(m.0, bad))));
-            assert!(r.is_err());
+            assert!(panics(|| {
+                inbox.drain(32, |m| assert_ne!(m.0, bad));
+            }));
             if goes_on {
                 let mut rest = drained(&mut p[1], 32);
                 p[0].outbox.flush(|_| ());
@@ -158,6 +162,12 @@ fn a_panicking_handler_loses_only_its_message() {
 #[should_panic(expected = "no ring to itself")]
 fn sending_to_the_own_shard_panics() {
     let _ = mesh::<u32>(2, 4, 0)[0].outbox.send(0, 1);
+}
+
+#[test]
+#[should_panic(expected = "no ring to itself")]
+fn batching_to_the_own_shard_panics() {
+    requests(2, 4, 0).0.batch(0, 1);
 }
 
 #[test]
@@ -243,6 +253,48 @@ fn batches_travel_together() {
     q.outbox.flush(|_| ());
     let full: Vec<u32> = (0..BATCH_MAX as u32).collect();
     assert_eq!(drained(&mut p[0], 32), [One(7), Many(full), Many(vec![32, 33])]);
+}
+
+/// A panic while one shard's batch is sent leaves the others' batches to the next turn.
+#[test]
+fn a_panic_at_the_end_of_the_turn_strands_no_batch() {
+    struct Picky(u32);
+    impl From<u32> for Picky {
+        fn from(r: u32) -> Self {
+            assert_ne!(r, 0);
+            Picky(r)
+        }
+    }
+    impl From<Vec<u32>> for Picky {
+        fn from(_: Vec<u32>) -> Self {
+            unreachable!()
+        }
+    }
+    let mut p = mesh::<Picky>(3, 4, 0);
+    let mut c = p.pop().unwrap();
+    let mut q = Requests::new(p.remove(0).outbox);
+    q.batch(1, 0);
+    q.batch(2, 7);
+    assert!(panics(|| drop(q.end_turn())));
+    assert!(q.end_turn().is_empty());
+    q.outbox.flush(|_| ());
+    assert_eq!(drained(&mut c, 32).iter().map(|m| m.0).collect::<Vec<_>>(), [7]);
+}
+
+#[test]
+fn a_panicking_wake_is_repeated() {
+    let mut p = mesh::<u32>(3, 4, 0);
+    let mut a = p.remove(0);
+    for (dst, b) in (1..).zip(&p) {
+        assert!(b.inbox.going_to_sleep());
+        a.outbox.send(dst, 1).unwrap();
+    }
+    assert!(panics(|| {
+        a.outbox.flush(|_| panic!());
+    }));
+    let mut woken = Vec::new();
+    a.outbox.flush(|s| woken.push(s));
+    assert_eq!(woken, [1, 2]);
 }
 
 /// AFR-R-04: a direct request, or a lookup's query, does not overtake the waiting batch.

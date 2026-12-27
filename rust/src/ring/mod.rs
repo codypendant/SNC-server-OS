@@ -56,7 +56,7 @@ pub struct Inbox<T> {
 }
 
 impl<T> Inbox<T> {
-    /// Hands over up to `max` messages from each other shard, in the order that shard sent them. True if there were
+    /// Hands over up to `max` messages (at least 1) from each other shard, in the order that shard sent them. True if there were
     /// any.
     pub fn drain(&mut self, max: usize, mut f: impl FnMut(T)) -> bool {
         self.rings.iter_mut().fold(false, |did, r| r.drain(max, &mut f) | did)
@@ -98,6 +98,8 @@ struct Lane<T> {
     stats: RingStats,
 }
 
+/// Dropped, it wakes nobody and loses what waits behind a full ring. A shard that stops flushes until `flush` returns
+/// false.
 pub struct Outbox<T> {
     lanes: Vec<Option<Lane<T>>>,
     touched: Vec<usize>,
@@ -150,9 +152,10 @@ impl<T> Outbox<T> {
         }
         self.touched.retain(|&dst| {
             let l = lane(&mut self.lanes, dst);
-            if std::mem::take(&mut l.wake_due) && self.asleep[dst].0.load(Relaxed) {
+            if l.wake_due && self.asleep[dst].0.load(Relaxed) {
                 wake(dst);
             }
+            l.wake_due = false;
             l.touched = !l.overflow.is_empty();
             l.touched
         });
@@ -222,6 +225,7 @@ impl<R, M: From<R> + From<Vec<R>>> Requests<R, M> {
     pub fn batch(&mut self, dst: usize, r: R) {
         let b = &mut self.batches[dst];
         if b.is_empty() {
+            lane(&mut self.outbox.lanes, dst);
             b.reserve(BATCH_MAX);
             self.open.push(dst);
         }
@@ -240,11 +244,10 @@ impl<R, M: From<R> + From<Vec<R>>> Requests<R, M> {
     /// Sends every waiting batch, then returns the batched requests the rings refused this turn. They did not run.
     #[must_use]
     pub fn end_turn(&mut self) -> Vec<R> {
-        let mut open = std::mem::take(&mut self.open);
-        for dst in open.drain(..) {
-            self.send_batch(dst);
+        for i in 0..self.open.len() {
+            self.send_batch(self.open[i]);
         }
-        self.open = open;
+        self.open.clear();
         std::mem::take(&mut self.refused)
     }
 
