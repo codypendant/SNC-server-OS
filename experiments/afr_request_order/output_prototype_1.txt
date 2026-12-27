@@ -27,3 +27,11 @@ refused flush, 1 new request(s) per refusal: 8 issued, 0 never answered 500 ms a
   after 28 more: 0 of the first 8 never answered, 0 answered E_OVERLOADED but applied
 refused flush, 2 new request(s) per refusal: 12 issued, 0 never answered 500 ms after the ring drained
   after 28 more: 0 of the first 12 never answered, 0 answered E_OVERLOADED but applied
+B full, its refusal retries:
+  A answered while B is full: yes; B refused repeatedly, 0 of them a retry in the same turn; B answered after it drains: yes
+B full, its refusal retries and sends a direct request:
+  A answered while B is full: yes; B refused repeatedly, 0 of them a retry in the same turn; B answered after it drains: yes
+write issued by a refusal during index_lookup, B stays full:
+  request to B refused: 1; lookup status 9, finds the write issued after it: no
+write issued by a refusal during index_lookup, B drains meanwhile:
+  request to B refused: 1; lookup status 9, finds the write issued after it: no

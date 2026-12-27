@@ -8,3 +8,6 @@ Evidence for `docs/AFR_REQUEST_ORDER_DESIGN.md`, run at `f756aeb`.
   a direct send (the proposal), 2 flush only for the same target. The AFR-R-57 change is on in all three.
   Output of one run each: `output_prototype_1.txt`, `output_prototype_2.txt`.
 - `cost.sh PROTOTYPE_BUILD`: throughput of each rule. Output: `output_cost.txt`.
+
+The three-shard cases at the end of `order_inproc.cpp` answer the first review. The first revision of the prototype,
+which fails them, is `prototype.patch` at commit `d46956dc`; `output_prototype_rev1_cases.txt` is its output.

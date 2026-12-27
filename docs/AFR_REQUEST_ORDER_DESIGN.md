@@ -1,7 +1,8 @@
 # AFR-R-04: a request overtakes an earlier one from the same caller
 
 Status: **PROPOSED**, docs only. No engine code until cody gives a build go. Nothing here changes a contract until
-cody decides RO-1 to RO-5, after Codex's and Duet's recommendations.
+cody decides RO-1 to RO-5, after Codex's and Duet's recommendations. Rev 2: section 4 answers the holds of both
+reviewers at `d46956dc`.
 
 Labels: **FACT** (read in the code at `f756aeb`, or run there), **EXT** (another system's documented behaviour,
 cited), **INF** (inferred, not run), **UNRESOLVED**.
@@ -9,8 +10,8 @@ cited), **INF** (inferred, not run), **UNRESOLVED**.
 ## 0. Summary and owner decisions
 
 One caller sends two requests to the same object on another core. SNC can run the second one first. If both replace
-the same value, both are acknowledged as durable and the **older** value is the one kept: the caller's last
-acknowledged write is gone, with no fault, no error and no operator action. Reproduced 100 of 100, three runs, read
+the same value, both are acknowledged as durable and the **older** value is the one kept: the write the caller issued
+last is gone, with no fault, no error and no operator action. Reproduced 100 of 100, three runs, read
 back after a SIGKILL and restart (section 2).
 
 The cause is one missing step. Small requests wait in a per-destination batch until the end of the loop iteration;
@@ -18,9 +19,9 @@ other requests go straight to the destination's ring, past that batch. The fix i
 
 | # | Decision | Recommendation |
 |---|---|---|
-| RO-1 | **The ordering promise (AFR-D-04, AFR-G-19).** Requests from one caller to one owner shard run in the order they were issued. A caller is one shard thread's application code or one client connection. Alternatives: per object only, or no promise. | **Yes, per owner shard.** Per object is not enough: an op may change a second object (`OpCtx::local`), and a prototype of the per-object rule still reorders that case (section 4). "No promise" makes the README's and `wire.h`'s "routing is never a correctness requirement" false. |
-| RO-2 | **The fix.** Before a request that is not batched, send that destination's waiting batch. `index_lookup` does the same for every shard. | **Yes.** A few lines, no format, wire or configuration change. Cost: none measured without direct requests; about 11% on an all-forwarded load with 10% transfers (section 5). |
-| RO-3 | **Refused requests.** A refused request did not run, so it has no place in the order: a later request may run after an earlier one was refused `E_OVERLOADED`. A caller that needs the first waits for its answer. | **Yes, as contract text only.** It is today's behaviour on every refusal path. |
+| RO-1 | **The ordering promise (AFR-D-04, AFR-G-19).** Requests from one caller to one owner shard are **executed** in the order they were issued. Answers may come back in another order. A caller is one shard thread's application code or one client connection. Alternatives: per object only, or no promise. | **Yes, per owner shard.** Per object is not enough: an op may change a second object (`OpCtx::local`), and a prototype of the per-object rule still reorders that case (section 4). "No promise" makes the README's and `wire.h`'s "routing is never a correctness requirement" false. |
+| RO-2 | **The fix.** Before a request that is not batched, send that destination's waiting batch. `index_lookup` does the same for every shard. A batch's refusals are answered only at the end of the turn (section 4). | **Yes.** A few lines, no format, wire or configuration change. Cost: none measured without direct requests; about 10% on an all-forwarded load with 10% transfers (section 5). |
+| RO-3 | **Refused requests.** A request refused before it ran has no place in the order: a later request may run after an earlier one was refused `E_OVERLOADED` by the ring. This covers only refusals that prove the request never ran. A missing answer, or a status that leaves the outcome unknown, proves nothing. A caller that needs the first waits for its answer. | **Yes, as contract text only.** It is today's behaviour on every refusal path. |
 | RO-4 | **Record and fix AFR-R-57** (new, found here): when a batch is refused because the ring is full and a completion issues new requests, the batch is corrupted. Requests hang, or the process aborts (section 3). | **Yes, as its own PR, before RO-2,** which sends batches from more places. |
 | RO-5 | **Build go** for the two C++ slices of section 6. | **Yes.** |
 
@@ -106,13 +107,13 @@ default ring (256 slots plus an overflow of 256 per destination) fills only when
 
 ## 4. Fix
 
-**RO-2.** In `send_request`, before the request takes a pending slot: if it will not be batched,
-`send_batch(dst)`. In `index_lookup`, before the gather is allocated: `send_batch(d)` for every shard. Both come
-before any state of the new request exists, because a refused batch runs completions that may issue requests.
+**RO-2.** In `send_request`, before a request that will not be batched is sent: `send_batch(dst)`. In `index_lookup`,
+before its queries go out: `send_batch(d)` for every shard.
 
-**RO-4.** In `send_batch`, on refusal, take the buffer out of `out_batches_[dst]` before running completions. In
-`flush_batches`, pop each destination before sending it, and stop after the number present at entry, so requests
-issued by completions wait for the next turn and stay listed.
+**RO-4.** `send_batch` never calls the application. When the ring refuses a batch, it notes the refused pending slots
+in a list. `flush_batches`, at the end of the turn, sends every waiting batch, clears the list of destinations, takes
+the list of refusals and only then answers them `E_OVERLOADED`. What those completions issue waits for the next turn's
+flush.
 
 **What the result promises.** The ring is first in, first out per pair of shards, and the owner runs its messages in
 that order (FACT: one producer, one consumer, overflow drained before new entries). So with the batch sent first, the
@@ -121,10 +122,26 @@ order of arrival is the order of issue.
 **Trying to break it:**
 
 - *The batch is refused, then the direct request gets through.* Both claims happen on one thread with no drain
-  between them. While the overflow is at its limit, both are refused (FACT, `sri_claim`, `runtime.cpp:126`). A request
-  in a **later** turn can run although an earlier one was refused. That is RO-3.
-- *A completion issues requests during the flush.* They are issued after the caller's request began and are sent
-  after it. No order is broken.
+  between them. While the overflow is at its limit, both are refused (FACT, `sri_claim`, `runtime.cpp:126`; with a
+  limit of 0 the ring can drain in between). A request in a **later** turn can run although an earlier one was
+  refused. That is RO-3.
+- *A completion issues requests during the flush.* It cannot: no completion runs until every send of the turn is
+  done. Rev 1 answered refusals inside `send_batch`, and three things broke. Each was run with three shards, A
+  healthy and B standing still with a full ring (`order_inproc.cpp`):
+
+  | Case | Rev 1 prototype | Rev 2 prototype |
+  |---|---|---|
+  | B's refusal retries (Codex 1) | A's request **not sent** while B stays full: the retry goes back on the list and is taken again in the same turn, over a million times in 300 ms | A answered; one retry per turn; B answered once it drains |
+  | B's refusal issues a write to A during `index_lookup`, and B drains meanwhile (Codex 2) | the lookup **finds the write issued after it** | the write goes out after the lookup's queries; B, still full, refuses its query, so the lookup returns `E_OVERLOADED` with no IDs |
+  | B's refusal issues a small and a direct request to B (found here) | unbounded recursion, **SIGSEGV** | all answered |
+
+  In the second case the lookup is only answered OK because the test sets the overflow limit to 0. With a limit above
+  0, B still refuses the lookup's own query, and the lookup returns `E_OVERLOADED` with no IDs in both revisions.
+- *A direct request refused by the ring* is still answered inside `send_request`, as today. It is the last step
+  there, so nothing is half sent. A completion that retries it at once recurses, today and after the fix.
+- *Refusals answered later.* A small request's refusal arrives at the end of the turn, also when the batch reached 32
+  earlier. Code that issues until it is refused is stopped by `pending_budget` (131,072 by default) instead of by a
+  full batch.
 - *Two objects in one op.* The transfer from X to Y above changes Y through `OpCtx::local`. Checking only the target
   misses it: the per-object prototype still refuses the transfer 100/100 (`output_prototype_2.txt`). The per-shard
   rule passes.
@@ -133,15 +150,17 @@ order of arrival is the order of issue.
 
 **Prototype** (`prototype.patch`, throwaway, not proposed for merge): with RO-2 and RO-4 every case in section 2 is
 right in 100/100 and every case in section 3 is answered (`output_prototype_1.txt`). `test_execute`, `test_net`,
-`test_gauges`, `test_create_ids` and `test_transfer` pass. The full suite, ASan and TSan were not run.
+`test_gauges`, `test_create_ids`, `test_transfer`, `test_intake` and `test_s1_admission` pass. Duet saw `test_intake`
+fail once in 8 runs of the rev 1 prototype; 20 runs each of rev 2 and of main all passed. The full suite,
+ASan and TSan were not run.
 
 **Alternatives not chosen:**
 
 | Option | Why not |
 |---|---|
 | Flush only when the batch holds the same target | Wrong for ops that change two objects, and for index lookups |
-| Turn batching off | Correct with no code, but costs about 14% where every request is small |
-| Let the batch carry larger and conditional requests by pointer | Keeps the order without breaking batches, so it may win back the 11%. More code, in the memory hand-back path. Worth a look only if a real workload shows the cost |
+| Turn batching off | Correct with no code, but costs about 16% where every request is small |
+| Let the batch carry larger and conditional requests by pointer | Keeps the order without breaking batches, so it may win back the 10%. More code, in the memory hand-back path. Worth a look only if a real workload shows the cost |
 | Document "no order" | Every application must wait for each answer, or lose writes silently |
 
 ## 5. Cost
@@ -151,20 +170,21 @@ runs of 1.5 s per point, interleaved. Exploratory. Million ops/s, median (range)
 
 | | main | RO-2 | per object | batching off |
 |---|---|---|---|---|
-| no transfers | 12.22 (11.5-13.0) | 12.71 (11.9-13.0) | 12.52 (12.3-12.7) | 10.45 (10.0-11.2) |
-| 10% transfers | 9.21 (8.5-9.3) | 8.19 (8.1-8.3) | 9.00 (8.8-9.5) | 8.10 (7.9-8.5) |
+| no transfers | 12.44 (12.1-12.5) | 12.18 (11.8-12.5) | 12.27 (11.9-12.5) | 10.50 (10.2-10.7) |
+| 10% transfers | 9.41 (8.8-9.8) | 8.46 (8.1-8.7) | 9.26 (8.9-9.4) | 8.21 (7.9-9.1) |
 
 - Without direct requests the difference is inside the noise.
-- With 10% transfers RO-2 costs about 11%, nearly all of what batching gains at that mix.
+- With 10% transfers RO-2 costs about 10%, most of what batching gains at that mix.
 - Requests that reach their owner directly never take this path, so routed TCP traffic should not change (INF).
 
 Not measured: other mixes and depths, durable mode, more than 4 shards, the R640.
 
 ## 6. Build plan (only after RO-5)
 
-1. **PR 1, AFR-R-57:** the refused-batch fix, with a test for 0, 1 and 2 new requests per refusal.
+1. **PR 1, AFR-R-57:** the refused-batch fix, with these tests: 0, 1 and 2 new requests per refusal; and three
+   shards with B full and retrying, where A must be answered in that flush and B's retry must wait for the next turn.
 2. **PR 2, AFR-R-04:** flush before a direct send and before an index lookup. Tests: the four TCP pairs and the
-   in-process pairs of section 2, each failing with the flush removed. Contract text for G-19 and RO-3, the register,
+   in-process pairs of section 2, the lookup and recursion cases of section 4, each failing with the flush removed. Contract text for G-19 and RO-3, the register,
    `CROSSCORE.md`, and the section 5 benchmark repeated on the real change.
 
 Each needs Codex and Duet at the exact head, then cody's merge tap. No upgrade step: nothing on disk or on the wire
@@ -193,4 +213,5 @@ rule with the owner shard as the receiver.
 
 - The lost write over TCP is inferred, not run (section 2).
 - "Refused but applied" in AFR-R-57 is inferred (section 3).
-- Whether any real workload mixes direct and batched forwarded requests enough to feel the 11%.
+- Whether any real workload mixes direct and batched forwarded requests enough to feel the 10%.
+- The one `test_intake` failure Duet saw (section 4). Its output was not kept.

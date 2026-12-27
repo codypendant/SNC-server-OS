@@ -1,5 +1,5 @@
 diff --git a/src/core/shard.cpp b/src/core/shard.cpp
-index d1b7115a..ed7beaea 100644
+index d1b7115a..f68ade61 100644
 --- a/src/core/shard.cpp
 +++ b/src/core/shard.cpp
 @@ -34,6 +34,7 @@ std::atomic<u64> g_debug_hold_wal{0};
@@ -40,13 +40,14 @@ index d1b7115a..ed7beaea 100644
      if (out_batches_.size() <= dst) out_batches_.resize(slots_.n_shards);
      OutBatch& b = out_batches_[dst];
      if (b.recs == nullptr) {
-@@ -1708,24 +1714,43 @@ void Shard::send_request(MsgKind kind, u16 dst, ObjectID target, u32 op_or_type,
+@@ -1708,12 +1714,29 @@ void Shard::send_request(MsgKind kind, u16 dst, ObjectID target, u32 op_or_type,
  
  // ---- Batched requests (docs/CROSSCORE.md) --------------------------------------------
  
 +void Shard::order_direct(u16 dst, const ObjectID& target) {
-+  if (g_order == 0 || dst >= out_batches_.size()) return;
++  if (g_order == 0) return;
 +  if (g_order == 2) {
++    if (dst >= out_batches_.size()) return;
 +    const OutBatch& b = out_batches_[dst];
 +    u32 i = 0;
 +    while (i < b.n && !(b.recs[i].target == target)) ++i;
@@ -56,14 +57,12 @@ index d1b7115a..ed7beaea 100644
 +}
 +
  void Shard::flush_batches() {
--  for (u16 dst : batch_dsts_) send_batch(dst);
--  batch_dsts_.clear();
-+  // A refused request's completion may issue more: those wait for the next flush.
-+  for (std::size_t n = batch_dsts_.size(); n > 0 && !batch_dsts_.empty(); --n) {
-+    const u16 dst = batch_dsts_.back();
-+    batch_dsts_.pop_back();
-+    send_batch(dst);
-+  }
+   for (u16 dst : batch_dsts_) send_batch(dst);
+   batch_dsts_.clear();
++  // Only here do refusals reach the application: no send is half done, and what they issue waits for the next flush.
++  std::vector<u32> refused;
++  refused.swap(refused_);
++  for (u32 slot : refused) fail_pending(slot, pending_[slot].target, Status::E_OVERLOADED);
  }
  
  void Shard::send_batch(u16 dst) {
@@ -71,25 +70,17 @@ index d1b7115a..ed7beaea 100644
    OutBatch& b = out_batches_[dst];
    if (b.n == 0) return;
    const u32 n = b.n;
-   b.n = 0;
-   Msg* m = sri_claim(dst);
-   if (m == nullptr) {
-+    BatchReq* recs = b.recs;  // completions may start the next batch
-+    b.recs = nullptr;
+@@ -1723,7 +1746,7 @@ void Shard::send_batch(u16 dst) {
      for (u32 i = 0; i < n; ++i) {
        ++stats_.overloaded;
        ++stats_.refused_ring;
 -      fail_pending(b.recs[i].slot, b.recs[i].target, Status::E_OVERLOADED);
-+      fail_pending(recs[i].slot, recs[i].target, Status::E_OVERLOADED);
++      refused_.push_back(b.recs[i].slot);
      }
--    return;  // the buffer stays for the next batch
-+    alloc_.free(recs);
-+    return;
+     return;  // the buffer stays for the next batch
    }
-   zero_header(*m);
-   m->src_shard = id_;
 diff --git a/src/core/shard.h b/src/core/shard.h
-index ddbdcef3..ec6bbc3a 100644
+index ddbdcef3..cbedbbc6 100644
 --- a/src/core/shard.h
 +++ b/src/core/shard.h
 @@ -404,6 +404,7 @@ class Shard {
@@ -100,3 +91,11 @@ index ddbdcef3..ec6bbc3a 100644
    void serve_multi(const Msg& m);
    void complete_multi(const Msg& m);
  
+@@ -668,6 +669,7 @@ class Shard {
+   bool batch_remote_ = true;
+   std::vector<OutBatch> out_batches_;  // per destination
+   std::vector<u16> batch_dsts_;        // destinations with a batch open
++  std::vector<u32> refused_;           // pending slots of refused batches, answered by flush_batches
+   ShardAllocator& alloc_;
+   ShardStats stats_;
+   std::vector<Pending> pending_;
