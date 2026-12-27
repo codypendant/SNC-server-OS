@@ -204,6 +204,7 @@ availability, not safety.
 | Async pair, OPEN or a write lost at failover | the promoted node lacks the session: refused, in doubt; or holds an older `last_seq`: a lost write's resend runs once (correct, as today). Safe. |
 | Clock step forward, skewed promotion, long-idle client | refused `E_SESSION_EXPIRED`, in doubt. Safe. With SE-4 no session expires for one TTL of elapsed time after a start or promotion, whatever the wall clock does then, so failover resends dedupe as in the control run. INF, to be tested. |
 | Wall clock steps forward just after promotion (Codex item 1) | the grace is elapsed time, so the step does nothing until it ends; then the idle rule may expire sessions at once: refused, in doubt. Safe. |
+| Primary restarts or fails over more often than once per TTL (Duet D-2) | the grace restarts each time, so no session expires: liveness and memory only. Bounded: a new session needs an OPEN, which needs a serving primary, so growth is at most the sessions opened during the loop; the first run that lasts one TTL expires every idle one. Stated, not fixed: counting from the last READY would put witness state into expiry for little gain. |
 | Legacy session's ObjectID named after the upgrade (Codex item 2) | `client_id != 0`: not eligible, refused. |
 | `seq == 0` | refused `E_BAD_ARGS` before the session check. |
 | Clock step backward | sessions live longer. Liveness only. |
@@ -249,3 +250,7 @@ gap rules (G-61), Rust sessions, any change to the TTL default or to when checkp
   `client_id == 0` on every indexing path. Item 3: regression oracle on the new protocol, with a
   multi-request lost-answer case. Codex's owner recommendations: SE-1 yes, SE-2 yes, SE-3 yes,
   SE-4 no as written (yes to one TTL of elapsed grace), SE-5 yes.
+- rev 2 also states Duet's D-2 (`5cc81e90` review, commit `8be13ab`): a restart or failover loop shorter
+  than one TTL never expires sessions; bounded and accepted as liveness only. Duet's owner
+  recommendations: SE-1 yes, SE-2 yes with the OPEN-only marker, SE-3 yes, SE-4 not as written
+  (yes to an elapsed-clock grace set before any expiry pass, D-2 stated), SE-5 yes.
