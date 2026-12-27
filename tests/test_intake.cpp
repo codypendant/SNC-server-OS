@@ -1196,12 +1196,19 @@ void test_crash_recovery() {
     // Intake closed on d (its WAL held), exchanges in flight both ways.
     Engine::debug_hold_wal(kD, true);
     u64 ok = 0;
+    const auto fill_by = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     for (int i = 0; i < 2000; ++i) {
       // Mostly into d (its gate closes), some out of it and between others.
       const u16 s = static_cast<u16>(i % kN);
       const u16 t = s != kD && i % 5 != 0 ? kD : static_cast<u16>((s + 1 + i / kN % (kN - 1)) % kN);
       OneResult r = transfer(eng, s, acc[s][i % 10], acc[t][(i / 7) % 10], 1 + i % 5);
-      if (r.r.status == Status::OK) ++ok;
+      if (r.r.status == Status::OK) {
+        ++ok;
+      } else if (s != kD && eng.stats(kD).followups_gated == 0 && std::chrono::steady_clock::now() < fill_by) {
+        // The sender's own WAL buffer is full: a slow flush there must not use up the transfers meant to fill d.
+        ::usleep(1000);
+        --i;
+      }
     }
     if (eng.stats(kD).followups_gated == 0) std::_Exit(4);  // the gate never closed: not the case under test
     std::fprintf(stderr, "child: %llu transfers admitted, %llu follow-ups gated on d, %llu staged; killing\n", (unsigned long long)ok, (unsigned long long)eng.stats(kD).followups_gated, (unsigned long long)eng.stats(kD).followups_staged_now);
