@@ -19,6 +19,12 @@ mod flags;
 mod worker;
 
 fn main() {
+    // A shard that stops takes the process with it, as in C++: its objects must not just go quiet.
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        report(p);
+        std::process::abort()
+    }));
     let flags = flags::parse(std::env::args_os().skip(1));
     let (host, port, dir) = (flags.host, flags.port, &flags.data_dir);
     say(format_args!("snc_server: listening on {host}, loopback only (--host)"));
@@ -63,7 +69,7 @@ fn main() {
     say(format_args!(
         "snc_server shards={} ports {port}-{} durability=DURABLE (WAL, fdatasync) mint_local={}\nspace uuid {uuid}",
         shards.len(),
-        ports.last().unwrap(),
+        u32::from(port) + shards.len() as u32 - 1,
         u8::from(flags.mint_local)
     ));
     if flags.admin_port != 0 {

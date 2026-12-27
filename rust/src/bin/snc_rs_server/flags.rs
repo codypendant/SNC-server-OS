@@ -7,11 +7,11 @@ use std::path::PathBuf;
 use std::process::exit;
 use std::time::Duration;
 
+use snc_core::wal::MAX_SHARDS;
 use snc_core::{Admission, allowed_cpus};
 
 /// No snc_server exit status, so a missing capability never passes for one of its refusals.
 pub const NOT_BUILT: i32 = 3;
-const MAX_SHARDS: u64 = 256;
 
 /// Every other snc_server flag: whether it takes a value, and what has to be built first.
 #[rustfmt::skip]
@@ -118,7 +118,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         match k.as_str() {
             "--shards" => {
                 shards = leading_number(&val());
-                if !(0..=MAX_SHARDS as i64).contains(&shards) {
+                if !(0..=i64::from(MAX_SHARDS)).contains(&shards) {
                     refuse(&format!("--shards takes 1 to {MAX_SHARDS}"));
                 }
             }
@@ -183,7 +183,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     }
     if shards == 0 {
         shards = if f.cpus.is_empty() { default_shards() } else { f.cpus.len() as i64 };
-        if shards > MAX_SHARDS as i64 {
+        if shards > i64::from(MAX_SHARDS) {
             refuse(&format!(
                 "snc_server: {shards} CPUs would give {shards} shards; at most {MAX_SHARDS}, so pass --shards"
             ));

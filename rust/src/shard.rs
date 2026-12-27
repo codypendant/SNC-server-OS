@@ -165,7 +165,7 @@ fn create(dir: &Path, leases: &Leases, shards: u16, allow_unchecked: bool) -> Re
     }
     let mut sb = Superblock::new(space::random_uuid()?);
     let block = leases.take(shards.into(), &sb)?;
-    sb.hold(block);
+    sb.hold(block, shards);
     if leftover {
         space::remove_files(dir);
         let _ = fs::remove_dir(wal::stream_dir(dir, 0));
@@ -452,7 +452,7 @@ impl Shard {
             node::write_fence(dir)?;
         }
         streams(dir)?.into_iter().for_each(|s| wal::sync_segments(dir, s));
-        sb.hold(block);
+        sb.hold(block, shards);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;
         for s in 0..shards {
