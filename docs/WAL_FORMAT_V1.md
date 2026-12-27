@@ -1,5 +1,8 @@
 # WAL and superblock format, versions 1 and 2, in bytes
 
+**Format 3, which both engines write today, is specified in `docs/formats/`, with byte vectors in `tests/vectors/`.** This
+document stays as the record of formats 1 and 2.
+
 Status: **AS-BUILT**, written 2026-12-10 for the Rust core (`rust/`). It describes the bytes the C++ engine writes
 today (`include/snc/wal_format.h`, `src/core/storage.cpp`) and the subset the Rust core reads and writes, so that a
 second implementation does not depend on either language's struct layout (`docs/CORE_CONTRACTS.md` section 1,

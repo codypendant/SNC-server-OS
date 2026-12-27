@@ -1119,6 +1119,7 @@ void Engine::recover() {
     sb = new_superblock(given ? cfg_.init_uuid : random_uuid());
     recovery_.fresh = true;
   }
+  if (sb->term > kMaxTerm) throw std::runtime_error("the superblock's term is not a valid one");
   sb_ = *sb;
   list_streams(dir);  // a damaged wal/ is refused before anything is written (AFR-R-38)
   refuse_counter_history(sb_);
@@ -1685,7 +1686,7 @@ bool Engine::authority_established_() {
   return state_->authority.established;
 }
 
-double Engine::promote() {
+double Engine::promote(u64 term) {
   Op op(*this);
   if (!op) throw std::logic_error("promote: not a running standby");
   g_debug_promote_at_control.store(true);  // tests only (C1A): waiting for the lock until it clears
@@ -1695,6 +1696,10 @@ double Engine::promote() {
   g_debug_promote_at_control.store(false);
   if (!running_ || !standby_() || cfg_.data_dir.empty()) {
     throw std::logic_error("promote: not a running standby");
+  }
+  if (term > kMaxTerm || term != sb_.term + 1) {
+    throw std::runtime_error("promote: term " + std::to_string(term) + " is not the one after this node's, " +
+                             std::to_string(sb_.term));
   }
   refuse_counter_history(sb_);
   {
@@ -1727,10 +1732,8 @@ double Engine::promote() {
   if (barrier) update_placement(barrier->slots, barrier->epoch, &barrier->arrived);
   // 1. Take no more records, and wait until all installed are durable: the
   // follow-ups resumed below act on them.
-  // The listeners stay, refusing the old primary's term (sb_.term + 1 is
-  // the term this promotion starts, below).
-  const u64 new_term = sb_.term + 1;
-  run_on_all_([&](u16) { current_shard()->stop_standby(new_term); });
+  // The listeners stay, refusing the old primary's term.
+  run_on_all_([&](u16) { current_shard()->stop_standby(term); });
   while (true) {
     std::atomic<bool> settled{true};
     run_on_all_([&](u16) {
@@ -1775,7 +1778,7 @@ double Engine::promote() {
     sb_.lease_lo = block_lo;
     sb_.lease_hi = block_hi;
     sb_.next_lease = base + n;
-    ++sb_.term;
+    sb_.term = term;
     ++sb_.generation;
     commit_superblock_();
   }
