@@ -9,7 +9,7 @@ mod common;
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use common::{Rng, seed};
 use snc_core::account::*;
 use snc_core::lease::Leases;
-use snc_core::testdir::{TestDir, snapshot};
+use snc_core::testdir::{TestDir, free_ports, snapshot};
 use snc_core::wal::{self, Record};
 use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Reply, Shard, Status, init, replay};
 
@@ -48,7 +48,7 @@ struct Authority {
 
 impl Authority {
     fn start(bin: &Path, state: &Path) -> Authority {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = free_ports(1);
         let child = Command::new(bin.with_file_name("snc_witness"))
             .args(["--port", &port.to_string(), "--new-state", "1", "--state"])
             .arg(state)
@@ -88,7 +88,7 @@ impl Drop for Authority {
 
 impl Cxx {
     fn start(bin: &Path, dir: &Path, auth: &Authority) -> Cxx {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = free_ports(1);
         let child = Command::new(bin)
             .args(["--shards", "1", "--port", &port.to_string(), "--leases", &format!("127.0.0.1:{}", auth.port)])
             .args(["--lease-authority", &auth.id, "--data-dir"])
@@ -460,7 +460,7 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
         let mut running = Cxx::start(first, d.path(), &auth);
         let before = snapshot(d.path());
         let log = std::fs::File::create(w.path().join("log")).unwrap();
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = free_ports(1);
         let mut c = Command::new(second);
         c.args(["--shards", "1", "--port", &port.to_string(), "--leases", &format!("127.0.0.1:{}", auth.port)]);
         c.args(["--lease-authority", &auth.id, "--data-dir"]).arg(d.path());
