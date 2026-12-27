@@ -100,7 +100,9 @@ def grow(work, source, whost="127.0.0.1", stop_witness=False, rejoin=False, bind
         assert authority_id(BUILD, at) == ident
         # Under witnesses the standby first: a restarted primary serves only
         # after its standby answers (AFR-R-56 S3, BP-4).
-        back = ["--replica-of", f"pa@127.0.0.1:{a_sb}", "--seed-port", s_seed] if rejoin else []
+        back = ["--replica-of", f"pa@127.0.0.1:{a_sb}"] if source == "--witness" else []
+        if rejoin:
+            back += ["--seed-port", s_seed]
 
         def standby():
             b = start(node + ["--port", s_cli, "--admin-port", s_adm, "--data-dir", f"{work}/s", "--standby", repl,

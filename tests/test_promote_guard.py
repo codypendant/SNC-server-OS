@@ -297,7 +297,8 @@ def g19():
     work = tempfile.mkdtemp(prefix="snc-guard-")
     try:
         out = exits([f"{th.BUILD}/snc_server", "--host", "0.0.0.0", "--data-dir", f"{work}/n", "--admin-port", "1",
-                     "--witness", "127.0.0.1:1", "--lease-authority", "0123456789abcdef"], 2, 20)
+                     "--witness", "127.0.0.1:1", "--replica-of", "127.0.0.1:1", "--lease-authority",
+                     "0123456789abcdef"], 2, 20)
         assert "needs --admin-endpoint" in out, out
         print("g19: --host 0.0.0.0 with --witness and no --admin-endpoint refused (2)")
     finally:

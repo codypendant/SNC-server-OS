@@ -153,7 +153,7 @@ class Cluster:
         self.admin = {i + 1: nodes[i][0] for i in range(2)}
         link = {i + 1: nodes[i][1] for i in range(2)}
         client = {i + 1: nodes[i][2] for i in range(2)}
-        self.repl = nodes[1][3]
+        self.repl = {i + 1: nodes[i][3] for i in range(2)}
         env = dict(os.environ, SNC_TRACE="1")
         self.env = env
         # The witnesses' path to node 1's admin port: direct, or a proxy the
@@ -191,11 +191,10 @@ class Cluster:
     def start(self, i, standby):
         args = [f"{self.build}/snc_server", "--shards", "2", "--objects", "10000", "--data-dir",
                 f"{self.work}/n{i}", "--control", self.control, "--node-id", str(i), "--admin-port",
-                str(self.admin[i]), "--witness", self.control, "--debug-admin", "--lease-authority", self.authority]
+                str(self.admin[i]), "--witness", self.control, "--debug-admin", "--lease-authority", self.authority,
+                "--replica-of", f"127.0.0.1:{self.repl[3 - i]}", "--replica-timeout-ms", "300"]
         if standby:
-            args += ["--standby", str(self.repl)]
-        else:
-            args += ["--replica-of", f"127.0.0.1:{self.repl}", "--replica-timeout-ms", "300"]
+            args += ["--standby", str(self.repl[i])]
         self.servers[i] = subprocess.Popen(args, stdout=open(f"{self.work}/n{i}.log", "w"),
                                            stderr=open(f"{self.work}/n{i}.trace", "w"), env=self.env)
         self.procs.append(self.servers[i])
