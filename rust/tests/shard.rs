@@ -4,8 +4,8 @@ use std::fs;
 
 use common::{Rng, seed, state};
 use snc_core::account::*;
-use snc_core::testdir::TestDir;
-use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Shard, Status, init};
+use snc_core::testdir::{TestDir, snapshot};
+use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Shard, Status, init, recover};
 
 const SEG: u64 = 4 << 20;
 
@@ -288,4 +288,78 @@ fn a_damaged_newest_superblock_never_mints_a_used_lease_again() {
     let mut s = open(&d);
     let b = new_account(&mut s, 0);
     assert_ne!(a.hi, b.hi);
+}
+
+#[test]
+fn state_this_engine_would_ignore_is_refused_and_left_alone() {
+    let (d, s) = fresh("foreign");
+    drop(s);
+    for n in
+        ["ckpt", "ha-hold", "history", "io_fence", "lease_authority", "links_generation", "node", "placement", "role"]
+    {
+        let p = d.path().join(n);
+        std::fs::write(&p, b"standby").unwrap();
+        let before = snapshot(d.path());
+        let opened = Shard::open_with(d.path(), SEG);
+        assert!(before == snapshot(d.path()), "{n}: the refusal changed the directory");
+        match opened {
+            Err(OpenError::Unsupported(m)) => assert!(m.starts_with(n), "{m}"),
+            r => panic!("{n}: {:?}", r.map(|_| ())),
+        }
+        std::fs::remove_file(&p).unwrap();
+    }
+    assert!(Shard::open_with(d.path(), SEG).is_ok());
+}
+
+/// Fields a later build or C++ wrote, in every copy: byte 60 is C++'s HA term.
+#[test]
+fn superblock_fields_this_engine_would_ignore_are_refused_and_left_alone() {
+    let (d, s) = fresh("fields");
+    drop(s);
+    let crc32c = |b: &[u8]| {
+        !b.iter().fold(!0u32, |c, &x| {
+            (0..8).fold(c ^ u32::from(x), |c, _| if c & 1 != 0 { (c >> 1) ^ 0x82f6_3b78 } else { c >> 1 })
+        })
+    };
+    for n in ["superblock.a", "superblock.b"] {
+        let mut b = fs::read(d.path().join(n)).unwrap();
+        for slot in b.chunks_mut(8192 + (4 << 20)) {
+            slot[60] = 1;
+            slot[12..16].fill(0);
+            let crc = crc32c(&slot[..8192]);
+            slot[12..16].copy_from_slice(&crc.to_le_bytes());
+        }
+        fs::write(d.path().join(n), b).unwrap();
+    }
+    let before = snapshot(d.path());
+    match Shard::open_with(d.path(), SEG) {
+        Err(OpenError::Unsupported(m)) => assert!(m.starts_with("superblock fields"), "{m}"),
+        r => panic!("{:?}", r.map(|_| ())),
+    }
+    assert!(before == snapshot(d.path()));
+}
+
+/// C++ locks the directory itself, so that is the lock to take.
+#[test]
+fn the_lock_is_on_the_directory_itself() {
+    let (d, s) = fresh("dirlock");
+    let dir = fs::File::open(d.path()).unwrap();
+    assert!(dir.try_lock().is_err());
+    drop(s);
+    dir.try_lock().unwrap();
+    assert!(matches!(Shard::open_with(d.path(), SEG), Err(OpenError::InUse)));
+}
+
+#[test]
+fn a_relative_name_without_a_parent_is_a_directory_too() {
+    let d = TestDir::new("relative");
+    fs::create_dir(d.path()).unwrap();
+    // The port is taken, so the server ends once it has opened the directory.
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port().to_string();
+    let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
+    server.current_dir(d.path()).args(["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1"]);
+    server.args(["--port", &port, "--data-dir", "space"]);
+    assert!(!server.status().unwrap().success());
+    assert!(recover(&d.path().join("space")).is_ok());
 }

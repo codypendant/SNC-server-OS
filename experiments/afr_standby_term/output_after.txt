@@ -1,0 +1,93 @@
+== plain run 1
+plain: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+plain: promoted 1.0 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.144s
+plain: RESULT promoted
+== quick run 1
+   node 0 is back as a standby; witnesses (version, term, node, degraded) = (3, 0, 0, False)
+quick: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+quick: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.159s
+quick: RESULT promoted
+== usual run 1
+usual: witnesses READY at term 2; primary {'role': 'p', 'term': '2', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '2', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+usual: promoted 1.0 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 2 in 0.045s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.133s
+usual: RESULT promoted
+== cleared run 1
+cleared: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+cleared: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.132s
+cleared: RESULT promoted
+== no_witness run 1
+   node 0 {'role': 'p', 'term': '2', 'live': '0', 'proven': '0', 'achievable': 'local'}; node 1 {'role': 'f', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'wait'}; deposit answers (0 = OK) [0, 11]
+   node 0: snc: standby refused shard 0 (another space or shard count, or a copy from before the count changed: reseed it)
+   node 0: snc: standby refused shard 1 (another space or shard count, or a copy from before the count changed: reseed it)
+   node 1: snc: shard 0: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: shard 1: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: standby refused shard 0 (this primary's term is older: it was replaced)
+   node 1: snc: standby refused shard 1 (this primary's term is older: it was replaced)
+no_witness: RESULT one primary
+== plain run 2
+plain: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+plain: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.143s
+plain: RESULT promoted
+== quick run 2
+   node 0 is back as a standby; witnesses (version, term, node, degraded) = (3, 0, 0, False)
+quick: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+quick: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.139s
+quick: RESULT promoted
+== usual run 2
+usual: witnesses READY at term 2; primary {'role': 'p', 'term': '2', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '2', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+usual: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.152s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 2 in 0.143s
+usual: RESULT promoted
+== cleared run 2
+cleared: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+cleared: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.146s
+cleared: RESULT promoted
+== no_witness run 2
+   node 0 {'role': 'p', 'term': '2', 'live': '0', 'proven': '0', 'achievable': 'local'}; node 1 {'role': 'f', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'wait'}; deposit answers (0 = OK) [0, 11]
+   node 0: snc: standby refused shard 0 (another space or shard count, or a copy from before the count changed: reseed it)
+   node 0: snc: standby refused shard 1 (another space or shard count, or a copy from before the count changed: reseed it)
+   node 1: snc: shard 0: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: shard 1: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: standby refused shard 0 (this primary's term is older: it was replaced)
+   node 1: snc: standby refused shard 1 (this primary's term is older: it was replaced)
+no_witness: RESULT one primary
+== plain run 3
+plain: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+plain: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 1 in 0.142s
+plain: RESULT promoted
+== quick run 3
+   node 0 is back as a standby; witnesses (version, term, node, degraded) = (3, 0, 0, False)
+quick: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+quick: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.136s
+quick: RESULT promoted
+== usual run 3
+usual: witnesses READY at term 2; primary {'role': 'p', 'term': '2', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '2', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+usual: promoted 1.1 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.00s, standby promoted to term 2 in 0.144s
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.134s
+usual: RESULT promoted
+== cleared run 3
+cleared: witnesses READY at term 1; primary {'role': 'p', 'term': '1', 'live': '2', 'proven': '0', 'achievable': 'ha'}; standby {'role': 's', 'term': '1', 'live': '2', 'proven': '1', 'achievable': 'wait'}
+cleared: promoted 1.0 s after the kill, every acknowledged balance right
+   witness: group 0 failover: primary silent for 1.01s, standby promoted to term 1 in 0.163s
+cleared: RESULT promoted
+== no_witness run 3
+   node 0 {'role': 'p', 'term': '2', 'live': '0', 'proven': '0', 'achievable': 'local'}; node 1 {'role': 'f', 'term': '1', 'live': '0', 'proven': '0', 'achievable': 'wait'}; deposit answers (0 = OK) [0, 11]
+   node 0: snc: standby refused shard 0 (another space or shard count, or a copy from before the count changed: reseed it)
+   node 0: snc: standby refused shard 1 (another space or shard count, or a copy from before the count changed: reseed it)
+   node 1: snc: shard 0: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: shard 1: fenced (a newer primary exists), leaving the data plane
+   node 1: snc: standby refused shard 0 (this primary's term is older: it was replaced)
+   node 1: snc: standby refused shard 1 (this primary's term is older: it was replaced)
+no_witness: RESULT one primary

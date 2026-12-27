@@ -482,8 +482,9 @@ def a5_starts(work):
         assert os.listdir(kept) == ["marker"], os.listdir(kept)
         assert not [d for d in os.listdir(work) if d.startswith("kept.stale")], os.listdir(work)
     if os.path.exists(RS):
-        rc, out = lx.run_exit([RS, "--data-dir", f"{work}/rs", "--host", "0.0.0.0"])
-        assert rc == 2 and "not loopback" in out, out
+        rc, out = lx.run_exit([RS, "--shards", 1, "--data-dir", f"{work}/rs", "--host", "0.0.0.0", "--leases", "127.0.0.1:1",
+                               "--lease-authority", 1])
+        assert rc == 2 and "needs --tls-dir" in out, out
     print(f"  A5: {len(cases)} start refusals, 4 malformed --rejoin seeds with the data directory untouched"
           f"{' + snc_rs_server' if os.path.exists(RS) else ''}")
 

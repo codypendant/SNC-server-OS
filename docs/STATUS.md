@@ -20,9 +20,10 @@ ENOSPC) stop the server per C7 and lose nothing acknowledged (U-6, partly; gaps 
 measurements vs the C++ engine on two VMs: `bench/results/rust-slice2-20261210/`. Further Rust slices wait for the
 Rust/C++ comparison plan and cody's authorization (2026-12-10 05:22 UTC directive).
 
-**2026-12-27, PROPOSED:** [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) is the plan to finish the Rust engine: today's
-inventory, five stages with exit criteria, what happens to C++ meanwhile, and decisions RB-1 to RB-8. No Rust code is
-authorized until Codex and Duet have answered and cody has said go.
+**2026-12-27:** [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) is accepted
+([owner decision](handoff/RUST_Build_Owner_Decision.md)): Rust must match current C++ in every way, in stages with exit
+criteria. Stage 0 is under way. Rust now refuses an unknown name in its WAL instead of starting empty, and does not serve
+a directory with state it would ignore.
 
 ## Next milestone: experimental validation / falsification
 
@@ -634,13 +635,16 @@ Decided by cody on 2026-11-04.
   one caller to one owner shard are executed in the order they were issued (AFR-G-19; design
   [AFR_REQUEST_ORDER_DESIGN.md](AFR_REQUEST_ORDER_DESIGN.md), [owner decision](handoff/AFR_R04_Owner_Decision.md)).
   AFR-R-57 (a refused batch corrupted by its own completions) is fixed too. Cost in section 5 of the design.
-- **AFR-R-59, a primary restarted on an empty directory hides acknowledged data:** OPEN, found 2026-12-27, design
-  PROPOSED ([AFR_EMPTY_PRIMARY.md](AFR_EMPTY_PRIMARY.md)). Under `--control` a primary whose disk is lost or not mounted
-  can start as a new, empty primary while its standby holds the data. Do not reseed that standby.
-- **AFR-R-60, a returned node that can never take over:** open, design proposed. A failed primary that returns with plain
-  `--standby` keeps its older term, so the pair is recorded READY but the standby is never promoted; without witnesses
-  both nodes can acknowledge writes at one term. Return a failed node with `--rejoin`
-  ([AFR_STANDBY_TERM.md](AFR_STANDBY_TERM.md), decisions ST-1 to ST-4).
+- **AFR-R-59, a primary restarted on an empty directory hides acknowledged data:** fixed in C++ for groups with witnesses
+  ([design](AFR_EMPTY_PRIMARY.md), [owner decision](handoff/AFR_R59_Owner_Decision.md)). Under `--control`, a primary
+  whose directory has no superblock starts only if the witnesses have no primary on record for its group; otherwise it
+  exits 12 ([REPLICATION.md](REPLICATION.md), "Emptied primary"). Open: groups without witnesses, and a new group that
+  loses every witness before one records its primary (ED-7). Never reseed a standby because an empty primary asks.
+- **AFR-R-60, a returned node that can never take over:** fixed (#739, #748). A failed primary that returned with plain
+  `--standby` kept its older term, so the pair was recorded READY but the standby was never promoted; without witnesses
+  both nodes could acknowledge writes at one term. A standby now makes its primary's newer term durable before it
+  answers. Upgrade witnesses before nodes; on an older build return a failed node with `--rejoin`
+  ([AFR_STANDBY_TERM.md](AFR_STANDBY_TERM.md), [build go](handoff/AFR_R60_Build_Go.md)).
 - **AFR-R-61, a request applied twice after a failover:** fixed in C++ for pairs with witnesses. A primary cut off from its
   standby and the witnesses, with over 1,024 follow-ups on a shard, answered "overloaded"; it now answers `E_STALE`, and the
   client sends the same request to the new primary. Upgrade the standby, wait for READY, then the primary; the pair is

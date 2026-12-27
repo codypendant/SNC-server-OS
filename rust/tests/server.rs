@@ -14,6 +14,7 @@ impl Server {
     fn start(dir: &TestDir) -> Server {
         let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let child = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"))
+            .args(["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1"])
             .args(["--port", &port.to_string(), "--data-dir"])
             .arg(dir.path().join("data"))
             .stderr(Stdio::null())
