@@ -76,6 +76,7 @@ def c1(work, lease):
             (["--host", "localhost"], "snc_server: --host localhost is not an IPv4 address"),
             (["--host", "0.0.0.0"], "snc_server: binding 0.0.0.0 needs --tls-dir"),
             (["--leases", "192.0.2.77:1"], "snc_server: 192.0.2.77:1: not loopback, and without --tls-dir"),
+            (["--leases", "127.0.0.1:1,192.0.2.77:1"], "snc_server: 192.0.2.77:1: not loopback, and without --tls-dir"),
             (["--leases", "no.such.host.invalid:1"], "does not resolve to an IPv4 address")] + [
             (["--leases", x], "--leases takes [NAME@]HOST:PORT[,...]")
             for x in ("", ",", ":1", "h", "h:0", "h:65536", "h:+1", "h:1,", "B@h:1")] + [
