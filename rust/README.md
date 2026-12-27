@@ -8,8 +8,7 @@ The production engine in progress, under `docs/adr/SNC-ADR-RUST-001.md`, authori
 What it is: one shard that owns objects by 128-bit ObjectID; `create`, `execute(id, op)`, `delete` with the spec's
 two-phase handlers; a WAL whose acknowledgements follow durability; crash recovery; the Account type without
 transfers. No outside libraries; `unsafe` only in `src/sys.rs` (statfs, fallocate, FIEMAP for the superblock
-placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs` (the queue
-between two shards), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
+placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs` (the queue between two shards), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
 
 ## Design
 
@@ -23,7 +22,7 @@ between two shards), denied elsewhere. cody's principle (2026-12-24): "We just s
   other buffer meanwhile. A full buffer (2 MiB) waits for the flush in flight. `commit()` waits for everything.
 - **What waits for durability has C++'s budget** (S1, `docs/S1_ADMISSION.md`): 32 MiB of answers and tombstones
   (`--waiter-budget-bytes`). Beyond it a request answers `E_OVERLOADED`, with nothing done (M-U7, C16).
-- **WAL format** 3, the same bytes as C++, written down in `docs/WAL_FORMAT_V1.md`, behind `src/wal.rs`. The Rust
+- **WAL format** 3, the same bytes as C++, written down in `docs/formats/WAL.md`, behind `src/wal.rs`. The Rust
   reader decodes the C++ engine's WAL (tested).
 - **C4 is enforced.** A flush writes at most 2 MiB (`MAX_FLUSH`) and every open starts a new segment, so a torn flush
   can only leave bytes within 2 MiB after the end of the log. A valid record further on, a damaged older segment, or
@@ -32,9 +31,10 @@ between two shards), denied elsewhere. cody's principle (2026-12-24): "We just s
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
 - **Nothing in the WAL is skipped.** An unknown name there, a link or anything else that is not a plain file or directory, a
-  second stream, a spare with data past its header block, or a whole record of a type or with flags this build does not read
-  refuses recovery. An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does
-  not honour (a checkpoint, a standby role, an operator hold, later superblock fields) is not served and not written to.
+  second stream, a spare that holds data, or a whole record of a type or with flags this build does not read
+  refuses recovery. Only an atomic group cut off before its last record is dropped, and its LSNs stay unused, as in C++.
+  An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does not honour (a
+  checkpoint, a standby role, an operator hold, later superblock fields) is not served and not written to.
   Within a segment's header block only the 48-byte header is checked, as in C++.
 - **IDs come only from lease blocks** (`src/lease.rs`). Each open takes a block from the named authority, a C++
   `snc_witness`, and makes it durable before anything is served (C12). There is no local counter, and a directory that
@@ -113,8 +113,8 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
   exit 0.
 
 Where it still differs from `snc_server` started the same way: `HEALTH` ends at `shards=`, without the loop timing and
-checkpoint fields C++ adds; `STATUS` has no `writes_waiting`;
-`RESOURCES`, `GAUGES` and `AUDIT` answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does.
+checkpoint fields C++ adds; `STATUS` has no `writes_waiting`; `RESOURCES`, `GAUGES` and `AUDIT`
+answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does.
 
 ## Rings between shards
 
@@ -135,19 +135,22 @@ sits on top and holds the order rules of `docs/AFR_REQUEST_ORDER_DESIGN.md`.
   67-68% with one request in flight, 78-91% with 32 or 128, and the same with 8. A lock also lets a descheduled shard
   stall its peer (INF, not measured).
 - **Tests:** `tests/ring.rs` (rules, drops, a 4-shard stress run whose sleeps have no timeout, and 60 random scripts run on
-  the C++ ring code too, `SNC_CXX_RING=build/ring_script`). `rust/loom` runs the same source under
-  [loom](https://github.com/tokio-rs/loom), which tries every interleaving and every stale read. It is a separate
-  package with its own lock file: a test tool, never shipped, removable with its CI job.
+  the C++ ring code too, `SNC_CXX_RING=build/ring_script`; the check before a sleep is rewritten there, not C++'s own).
+  `rust/loom` runs the same source under [loom](https://github.com/tokio-rs/loom), which tries every interleaving of
+  four small runs, stale reads included. Limits: loom does not explore load buffering, and the run with two senders stops
+  at three preemptions. It is a separate package with its own lock file: a test tool, never shipped, removable with its
+  CI job.
 
 ## Witness
 
 `snc_rs_witness` (`src/bin/snc_rs_witness.rs`, `src/witness/`) takes `snc_witness`'s command line and keeps its port,
 messages, state file and exit statuses, so either binary can be any member of a group and can take over the other's
 state file. Built: ballots and acceptor state (`docs/PAXOS_BALLOTS.md`), first-start and peer-list refusals, the
-placement map, the `--debug 1` hooks those need. Not built, and refused by name: lease blocks (`LEASES`), watched pairs
-(`--primary`, `--standby`, `--group` and their timing flags), TLS (`--tls-dir`), so it is loopback only. `SNC_TRACE`
-lines are not written. The C++ witness's limits stay: a state file restored from an older copy is unsafe and not
-detected (AFR-R-19), and a linear read costs a write round (AFR-R-31).
+placement map, mint lease blocks and the authority's identity (`docs/AFR_LEASE_REUSE.md` 7.7), the `--debug 1` hooks
+those need. Not built, and refused by name: watched pairs (`--primary`, `--standby`, `--group` and their timing
+flags), TLS (`--tls-dir`), so it is loopback only. `SNC_TRACE` lines are not written. The C++ witness's limits stay: a
+state file restored from an older copy is unsafe and not detected (AFR-R-19), and a linear read costs a write round
+(AFR-R-31).
 
 Differences from the C++ witness, none in a message between correct processes:
 
@@ -155,15 +158,18 @@ Differences from the C++ witness, none in a message between correct processes:
   only address literals (FACT-RUN: alone with `--peers localhost:P` it answers every request `NO no quorum`).
 - Numbers in a request are plain decimal. C++ also reads `5x` as 5 and `-1` as 2^64 - 1.
 - A value learned from a `PREPARE` answered `NO behind` is saved; C++ keeps it in memory until its next save.
+- A `leases` body whose identity cannot be read is refused (`bad state`). C++ gives the authority a new identity then.
+  Neither witness writes such a body.
 - A state file that disappears between the start-up check and the read stops the start; C++ would run on empty state.
 
-Tests: `tests/witness.rs` (`SNC_CXX_WITNESS=.../snc_witness cargo test --release --test witness -- --ignored`) gives a C++
-and a Rust acceptor one random schedule with restarts and compares every reply and the state files; puts C++ and Rust
-proposers among acceptors in the same random states and compares what they decide; and changes the placement through
-mixed groups while witnesses are killed and announcements lost, checking for one value per version and no stale read.
-`tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the existing process tests;
-`.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7 stop the witness at each
-step of a save.
+Tests: `tests/witness.rs` (`SNC_CXX_WITNESS=.../snc_witness cargo test --release --test witness -- --ignored`) gives a
+C++ and a Rust acceptor one random schedule with restarts and compares every reply and the state files; puts C++ and
+Rust proposers among acceptors in the same random states and compares what they decide; and changes the placement
+through mixed groups while witnesses are killed and announcements lost, checking for one value per version and no
+stale read. For leases: the same answers from the same states, and in mixed groups under kills no lease granted twice
+and one identity. `tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the
+existing process tests; `.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7
+stop the witness at each step of a save.
 
 ## Tests
 
@@ -175,9 +181,10 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
 
 - `tests/run_on_engine.py` runs the Python process tests, unchanged, with this server in place of `snc_server`.
   `tests/rust_tests.txt` lists every test that can start `snc_server` and the capabilities it waits for. A listed pass
-  that fails is a failure; `--all` also runs the waiting ones and fails when one passes or meets a refusal its row
-  does not name; it says so when a waiting test met no refusal or timed out, which can also be a broken server. A
-  slice that builds a capability moves its rows.
+  that fails is a failure. `--all` also runs the waiting tests: one fails if it passes, meets a refusal its row does
+  not name, or fails for another reason than a named refusal or the text its row gives. Most tests stop at the first
+  refusal, so the rest of a row's capabilities come from reading the test. A slice that builds a capability moves its
+  rows.
 - `../tests/test_server_cli.py`: the command line, start, `HEALTH`, `STATUS`, admin port limits and stop, on both
   engines. `tests/cli.rs`: every flag and variable in the C++ source is taken or refused by name.
 
@@ -234,10 +241,11 @@ lost nothing acknowledged.
 
 - U-1. Damage to the newest flush reads as a torn tail and drops the acknowledged records in it (pinned by
   `damage_inside_the_last_flush_window_reads_as_a_torn_tail`), as in C++. An older lost flush is refused by its frames.
-  Neither engine notices that the newest segments are gone: deleted, moved out of `wal/`, or cut to their header block
-  or less. It starts with what the older ones hold, or empty if there were none, and gives the lost LSNs out again.
-  Run on both real servers: with the newest of 3 segments gone, both start with 40 of 60 acknowledged objects. A renamed
-  one is refused. The rest needs a second copy or a durable watermark (AFR-D-02 residual).
+  Neither engine notices that the newest segments were deleted or moved out of `wal/`, or that the newest one was cut to
+  exactly its header block or to nothing (C++ does if a spare names a later segment). It starts with what the older ones
+  hold, or empty if there were none, and gives the lost LSNs out again. Run on both real servers: with the newest of 3
+  segments gone, both start with 40 of 60 acknowledged objects. A renamed one is refused. The rest needs a second copy or
+  a durable watermark (AFR-D-02 residual).
 - U-2. Closed on a VM loop device only (above). Still open: a real device's write cache and power-loss protection.
 - U-3. Exploratory measurements only (`bench/results/rust-slice2-20261210/`, not counted, not a language property):
   disk-bound rows are within noise; where the sync is not the limit the C++ engine did 3-19% more ops/s (its WAL
