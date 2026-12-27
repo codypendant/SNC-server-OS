@@ -19,5 +19,8 @@ builds it.
   second missed the wrong-shard create Codex found. None is a proposed diff.
 - `wrong_shard.cpp`: near-create and deposit on a clustered engine without and with authority. Build it like the tests, against
   `libsnc_core.a` of the engine to check, with `include/`, `src/` and `tests/` on the include path.
+- `late_copy.py`, output `late_copy.txt`: AFR-R-62, on the built fix. An earlier copy of a deposit arrives after its resend was
+  refused by a primary with authority. `python3 late_copy.py <checkout with build/> [same|standby|order]`; it needs the
+  `tests/test_two_copy.py` of that checkout.
 - Not kept: the earlier runs reported to the coordinator
   (3 of 11 plain cuts with extra deposits). They are not in the table.

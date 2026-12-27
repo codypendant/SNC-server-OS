@@ -7,7 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 
-use crate::sys::{EPOLLERR, EPOLLHUP, EPOLLIN, EPOLLOUT, Epoll, listen_backlog};
+use crate::sys::{EPOLLERR, EPOLLHUP, EPOLLIN, EPOLLOUT, Epoll, set_backlog};
 
 pub const OUT_SOFT: usize = 1 << 20;
 pub const OUT_HARD: usize = 8 << 20;
@@ -72,7 +72,7 @@ pub struct Conns {
 impl Conns {
     pub fn new(listener: TcpListener) -> io::Result<Conns> {
         listener.set_nonblocking(true)?;
-        listen_backlog(&listener, BACKLOG)?;
+        set_backlog(&listener, BACKLOG)?;
         let epoll = Epoll::new()?;
         epoll.add(listener.as_raw_fd(), EPOLLIN, LISTENER)?;
         Ok(Conns {

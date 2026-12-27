@@ -6,7 +6,7 @@
 use std::ffi::CString;
 use std::fs::File;
 use std::io;
-use std::net::{Ipv4Addr, TcpListener};
+use std::net::Ipv4Addr;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -23,7 +23,6 @@ unsafe extern "C" {
     fn epoll_create1(flags: i32) -> i32;
     fn epoll_ctl(epfd: i32, op: i32, fd: i32, event: *mut EpollEvent) -> i32;
     fn epoll_wait(epfd: i32, events: *mut EpollEvent, max: i32, timeout_ms: i32) -> i32;
-    fn listen(fd: i32, backlog: i32) -> i32;
     fn sched_getaffinity(pid: i32, size: usize, mask: *mut u64) -> i32;
     fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
 }
@@ -114,11 +113,6 @@ impl Epoll {
             Err(e) => Err(e),
         }
     }
-}
-
-/// std listens with its own backlog; a second listen(2) replaces it.
-pub fn listen_backlog(l: &TcpListener, backlog: i32) -> io::Result<()> {
-    check(unsafe { listen(l.as_raw_fd(), backlog) }).map(drop)
 }
 
 type CpuSet = [u64; 16];
@@ -242,4 +236,38 @@ pub fn interface_addresses() -> io::Result<Vec<Ipv4Addr>> {
     }
     unsafe { freeifaddrs(list) };
     Ok(out)
+}
+
+unsafe extern "C" {
+    fn clock_gettime(clock: i32, out: *mut [i64; 2]) -> i32;
+}
+
+/// CLOCK_MONOTONIC in nanoseconds: one clock for every process on this host.
+pub fn monotonic_ns() -> u64 {
+    const CLOCK_MONOTONIC: i32 = 1;
+    let mut t = [0i64; 2];
+    // Fails only for a clock that does not exist.
+    unsafe { clock_gettime(CLOCK_MONOTONIC, &mut t) };
+    t[0] as u64 * 1_000_000_000 + t[1] as u64
+}
+
+unsafe extern "C" {
+    fn getrandom(out: *mut u64, len: usize, flags: u32) -> isize;
+    fn listen(fd: i32, backlog: i32) -> i32;
+}
+
+/// Needs no file descriptor, unlike /dev/urandom.
+pub fn random_u64() -> u64 {
+    let mut r = 0;
+    // Up to 256 bytes are never cut short; only a signal before the pool is ready interrupts it.
+    while unsafe { getrandom(&mut r, 8, 0) } != 8 {
+        let e = io::Error::last_os_error();
+        assert!(e.kind() == io::ErrorKind::Interrupted, "getrandom: {e}");
+    }
+    r
+}
+
+/// Changes how many connections wait unaccepted; std asks for 128.
+pub fn set_backlog(l: &std::net::TcpListener, n: i32) -> io::Result<()> {
+    if unsafe { listen(l.as_raw_fd(), n) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }

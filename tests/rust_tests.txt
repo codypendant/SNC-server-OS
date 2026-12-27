@@ -50,6 +50,7 @@ test_baseline_retry.py : needs replication, witnesses, failover, several shards,
 
 test_cluster_shards.py : needs clusters, replication, several shards
 test_control.py : needs clusters, replication, witnesses, failover, several shards
+test_empty_primary.py : needs clusters, replication, witnesses, failover, several shards, debug hooks
 test_health_baseline.py : needs clusters, replication, witnesses, failover, several shards, debug hooks, trace lines
 test_fail_closed.py : needs clusters, replication, transfers, several shards, debug hooks
 test_lineage_move.py : needs clusters, replication, transfers, several shards, debug hooks

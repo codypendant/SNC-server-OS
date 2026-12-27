@@ -4491,3 +4491,12 @@ adversarial reviewer). Reviews flow through
     witnesses one primary, 3 of 3.
 -   **Not verified:** old and new witnesses mixed; several machines; the R640.
 -   **Next action:** Codex and Duet review the T3 docs; then the ST-3 runbook PR.
+
+### 2026-12-27 UTC --- Claude (Claude Code): AFR-R-61 fixed in C++; AFR-R-62 found
+
+-   **What:** RA-1 to RA-4 accepted, RA-6 build go (`docs/handoff/RA_Stale_Refusal_Owner_Decision.md`). Three conditions in
+    `src/core/shard.cpp`; `test_two_copy` `t11`, `test_resend_refusals`; `RETRIES.md` and `CORE_CONTRACTS.md` corrected.
+-   **Found:** AFR-R-62, open: a late first copy of a request runs after its resend was refused as overloaded, by a primary
+    with authority and without a failover (`experiments/afr_stale_refusal/late_copy.py`).
+-   **Not verified:** clustered groups with real processes, separate machines, the R640; AFR-R-62 with `net::Client`.
+-   **Next action:** Codex and Duet review; a design for AFR-R-62.
