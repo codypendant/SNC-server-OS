@@ -1,0 +1,153 @@
+# C++ behaviors the Rust engine must match
+
+The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, made at main
+`07c3c2e2`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+its rows runs on both engines with the same result, or cody has exempted it by name.
+
+## Reading a row
+
+| Column | Meaning |
+|---|---|
+| `id` | A stable name. The part before the first dot is the kind |
+| `behavior` | What a caller, an operator or a disk can observe |
+| `cpp` | Where the C++ does it |
+| `contract` | The accepted contract, or `none` |
+| `test` | A test file that names or covers the area, or `none`. It is **not** proof that the test checks this row |
+| `rust` | `yes`, `partial` or `no`: a first reading of the Rust source, not a test result |
+| `stage` | Plan stage 0 to 5, `none` (no slice in the plan places it) or `exempt` |
+| `gap` | Open ledger row on the same behavior |
+| `anchor` | For hand rows: C++ text that must still exist |
+
+Two kinds of row:
+
+- **Script rows** (2,330) come from the source: flags and what each program starts with, the engine's settings with their
+  defaults, each exit with its status and the text before it, the status codes and the waits in each function in order,
+  wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
+  refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
+  every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
+- **Hand rows** (350, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+  Each is tied to a piece of C++ text.
+
+A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
+
+## Keeping it true
+
+CI runs `python3 rust/parity/extract.py`. **For now it only reports**: the job prints the rows that need work and
+passes, so that the C++ PRs already in review keep their approvals. It becomes blocking once those are merged and
+listed. The script itself exits 1 when the C++ gains or loses a behavior, when a value or a text
+changes, when the anchor line of a hand row changes, or when a row has empty columns. After a C++ change:
+
+1. Run `rust/parity/extract.py --update`. It refreshes text and line numbers and adds new rows.
+2. Fill the empty columns of the new rows, and remove rows whose behavior is gone.
+3. If the change adds a rule that has no text of its own, add a `contract.*` row with an anchor.
+
+The check only compares texts, values and names in the source. It does not follow logic, so a C++ change that passes
+it can still change behavior. The main things it does **not** see:
+
+- a changed condition behind an unchanged text or status, such as a flag that accepts a larger number, or a refusal
+  that is never reached any more;
+- a plain number assigned to a field (such as a seed answer's `h.status = 3`), or inside a call, a comparison or an
+  expression, unless it is a wait written with its unit such as `seconds(5)`
+  (about 40 waits are plain milliseconds in a call), and a yes/no, 0 or 1 that a variable outside the settings starts with;
+- bytes that code writes one by one instead of copying a struct, such as the manifest and the checkpoint parts;
+- a new rule that has no text, value or anchor, and the code around an anchor line;
+- wording that only goes to the log, the trace or a `debug:` line, texts with fewer than three letters or digits (so
+  also the separators in the placement map and in replies), and the names in `INTERNAL` in the script, which never
+  leave the process. These are left out on purpose.
+
+For all of these the list depends on step 3, the author and the reviewer.
+
+## Count
+
+| Stage | Rows | Rust yes | Partial | No |
+|---|---|---|---|---|
+| 0 | 134 | 40 | 62 | 32 |
+| 1 | 296 | 66 | 49 | 181 |
+| 2 | 135 | 0 | 6 | 129 |
+| 3 | 449 | 0 | 2 | 447 |
+| 4 | 760 | 0 | 2 | 758 |
+| 5 | 454 | 0 | 1 | 453 |
+| No slice in the plan | 436 | 0 | 0 | 436 |
+| Exempt | 16 | 0 | 0 | 16 |
+| **Total** | **2,680** | **106** | **122** | **2,452** |
+
+The stage of each row was assigned by rule and by eye.
+
+One `partial` to close early: `contract.engine.start.lock-first`. C++ locks the data directory itself and Rust locks a
+file named `lock` in it, so neither engine keeps the other out of the same directory. The row also names what C++ does before it holds the lock.
+
+## What the plan does not place
+
+| Area | Rows |
+|---|---|
+| The slot-move driver in `tools/migrate.h`, which only `snc_ctl` runs | 114 |
+| Server and witness: test and debug hooks (the C++ process tests need them), prints, reports and small options | 92 |
+| In-process use: `Engine`, type registration, page and runtime options | 82 |
+| `snc_ctl`: its commands, output and exit statuses. The plan names only "`snc_ctl` support" | 101 |
+| The C++ client libraries | 47 |
+
+The exempt rows are the `legacy` switches of RB-4: `--admission`, `--ckpt-io` and `SNC_CKPT_IO`, with their
+settings, value texts and refusals. Seastar has no rows.
+
+These could be exempted, but **nothing here is exempt until cody names it**: `snc_ctl` and its move driver (the C++
+program could keep serving a Rust node, since the admin text is the same), the in-process C++ API, the C++ client
+libraries, and the periodic report prints.
+
+## Known C++ defect, not to be matched
+
+`contract.runtime.stop.known-defect`: a clean stop can hang, because a shard may stop while requests from another shard
+are still on their way to it, and the other shard then waits forever. `test_request_order` hung this way in the coverage
+build, and once in 122 runs of a normal build at the same place.
+
+Candidate, read in the code and not confirmed: `--rejoin` renames the data directory, and `--control` writes the node and
+placement files, before the server holds the directory lock. A process that still runs on that directory would not be
+protected from it.
+
+Candidate, read in the code and not run: a resent create placed near an object of the same shard, and any resend during
+a long backlog of follow-ups, is answered from its record before the check for authority (`Shard::create`,
+`Shard::execute` and `followups_refuse` in `src/core/shard.cpp`). `AFR_PRIMARY_LEASE_DESIGN.md` 5.1 puts that check first.
+
+## C++ code that no test reaches
+
+Measured at `bc512a9`: the whole ctest suite with the TLS variants, 143 runs, on a clang source-coverage build. Clang was
+used instead of gcov because many tests kill the programs, and gcov loses the counts of a killed process.
+
+"By any test" counts everything. "Through the programs" counts only what ran inside `snc_server`, `snc_witness` and
+`snc_ctl`. **The difference, 1,928 lines, is code that only in-process C++ tests reach.** Those tests cannot run on Rust,
+so it needs tests that both engines can run. 535 of these lines are the C++ client libraries.
+
+| Area | Lines | Not reached by any test | Not reached through the programs | Branches | Not taken by any test | Not taken through the programs |
+|---|---|---|---|---|---|---|
+| Client protocol | 439 | 6 | 57 | 236 | 31 | 55 |
+| Client libraries | 601 | 66 | 601 | 416 | 101 | 416 |
+| Execution, sessions, index | 4,153 | 201 | 686 | 2,870 | 410 | 816 |
+| Account type | 346 | 2 | 35 | 122 | 33 | 52 |
+| Storage and recovery | 1,445 | 84 | 218 | 982 | 172 | 346 |
+| Engine start, checkpoint, promotion | 2,266 | 89 | 301 | 1,508 | 235 | 409 |
+| Runtime and memory | 737 | 53 | 125 | 422 | 79 | 154 |
+| Replication and seeding | 1,225 | 105 | 164 | 808 | 168 | 230 |
+| Node links and cluster map | 1,239 | 78 | 218 | 856 | 156 | 262 |
+| TLS | 703 | 29 | 35 | 466 | 77 | 96 |
+| Server program and admin port | 2,720 | 327 | 405 | 2,234 | 451 | 533 |
+| Witness | 1,353 | 112 | 112 | 1,028 | 174 | 174 |
+| Slot-move driver and control plane client | 1,092 | 128 | 208 | 772 | 195 | 253 |
+| `snc_ctl` | 358 | 21 | 21 | 346 | 63 | 63 |
+| Other headers | 595 | 37 | 80 | 444 | 92 | 141 |
+| **Total** | **19,272** | **1,338 (7%)** | **3,266 (17%)** | **13,510** | **2,437 (18%)** | **4,000 (30%)** |
+
+Of the 943 refusal, fatal error, reply, print and hand rows that the list had at `bc512a9`, 154 were never triggered.
+The rows added since, mostly texts and defaults, were not measured. The 154 are listed in
+[`rust/parity/never_triggered.tsv`](../rust/parity/never_triggered.tsv). The largest groups are in the
+server program (44), the witness (18), `shard.cpp` (16) and `storage.cpp` (15). For these the C++ gives no test to share, so each needs a new one or an exemption by name.
+
+Limits of the measurement:
+
+- The coverage build is slower, so some timed tests fail on it. `test_s1`, `test_baseline_move`,
+  `test_port_auth_admin` and `test_restart_yield` failed there, also when rerun, and passed on a normal build. For
+  `test_restart_yield` the cases after the failed one were run separately, so they are counted.
+- `test_lab_witness_guard` failed on both builds in this container (its load did not finish in time); the cause is not
+  known. `test_pilot` needs the full git history, which this checkout lacks. It runs no engine code.
+- `test_request_order` hung at its last case (the defect above), so that case is not counted.
+- The jobs outside ctest are not counted: the power-loss jobs, the benchmarks and the R640 runs.
+- Reached is not checked: a line can run without any test looking at its result.
+- `never_triggered.tsv` is a snapshot. CI does not keep it current.
