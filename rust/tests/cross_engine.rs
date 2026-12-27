@@ -3,12 +3,15 @@
 //!
 //! Needs the C++ helper (tests/xengine.cpp): SNC_CXX_XENGINE=/path/to/xengine cargo test -- --ignored
 
+mod common;
+
 use std::fs::{self, OpenOptions};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, PoisonError};
 
+use common::crc32c;
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases};
 use snc_core::wal::{self, BLOCK};
@@ -113,6 +116,43 @@ fn cxx_reads_a_rust_space_and_refuses_its_lost_middle_flush() {
 
     lose_flush_at(d.path(), 100);
     refused_by_both(d.path());
+}
+
+/// Both drop the group and leave its LSNs unused, or the other would find a gap.
+#[test]
+#[ignore]
+fn cxx_reads_what_rust_logs_after_a_group_cut_off() {
+    let d = TestDir::new("xe-group");
+    init(d.path(), &leases()).unwrap();
+    let mut s = unforked(|| Shard::open(d.path(), &leases())).unwrap();
+    let create = |s: &mut Shard, n| {
+        for i in 0..n {
+            let _ = s.create(TYPE_ID, &create_args(i, 1, b"a@b", b"n"));
+        }
+        s.commit();
+    };
+    create(&mut s, 5);
+    drop(s);
+    let seg = segment(d.path());
+    let mut b = fs::read(&seg).unwrap();
+    let mut at = (BLOCK..).step_by(8).find(|&at| wal::decode(&b[at..]).is_some()).unwrap();
+    for lsn in 1..=5 {
+        let len = wal::decode(&b[at..]).unwrap().1;
+        if lsn > 2 {
+            b[at + 18] = 1; // more of the group follows
+            let crc = crc32c(&b[at + 4..at + len]);
+            b[at..at + 4].copy_from_slice(&crc.to_le_bytes());
+        }
+        at += len;
+    }
+    fs::write(&seg, b).unwrap();
+
+    for (live, lsn) in [(2, 6), (3, 7), (4, 8)] {
+        let (objects, end, _) = recover(d.path()).unwrap();
+        assert_eq!((objects.len(), end[0].next_lsn), (live, lsn));
+        assert_eq!(xengine("read", d.path()), (true, rust_view(d.path())));
+        create(&mut unforked(|| Shard::open(d.path(), &leases())).unwrap(), 1);
+    }
 }
 
 #[test]
