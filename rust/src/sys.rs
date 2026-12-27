@@ -1,6 +1,6 @@
-//! The Linux calls std does not offer. For the superblock placement check: statfs (file system type),
-//! fallocate, and the FIEMAP ioctl. For a clean stop: the signal mask and sigwait. For the witness: getifaddrs.
-//! The only unsafe code in the crate.
+//! The Linux calls std does not offer: statfs (file system type), fallocate and the FIEMAP ioctl for the
+//! superblock placement check, getifaddrs for the witness, the signal mask and sigwait for the server's clean stop.
+//! The crate's only direct system calls.
 #![allow(unsafe_code)]
 
 use std::ffi::CString;

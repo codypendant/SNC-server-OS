@@ -1,12 +1,12 @@
 //! The witness's ballot code against the C++ witness's: `SNC_CXX_WITNESS=.../snc_witness cargo test
 //! --release --test witness -- --ignored`. Seeds: SNC_SEED.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,8 @@ mod common;
 use common::{Rng, seed};
 
 const RUST: &str = env!("CARGO_BIN_EXE_snc_rs_witness");
+
+const TIMEOUT: Duration = Duration::from_secs(4);
 
 fn cxx() -> String {
     std::env::var("SNC_CXX_WITNESS").expect("SNC_CXX_WITNESS: path of the C++ snc_witness")
@@ -213,15 +215,38 @@ fn proposers_decide_alike() {
     assert!(adopted >= 40, "only {adopted} cases adopted an accepted value");
 }
 
+/// Runs `client` on four threads until 8 seconds of killing and restarting one witness after another end.
+fn under_kills(group: Vec<Proc>, rng: &mut Rng, client: impl Fn(u64, Rng, &AtomicBool) + Sync) {
+    let mut group = group;
+    let stop = AtomicBool::new(false);
+    let mut kills = 0;
+    thread::scope(|s| {
+        for c in 0..4 {
+            let (rng, client, stop) = (Rng(rng.next()), &client, &stop);
+            s.spawn(move || client(c, rng, stop));
+        }
+        let end = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < end {
+            thread::sleep(Duration::from_millis(rng.below(150)));
+            let p = &mut group[rng.below(3) as usize];
+            p.kill();
+            thread::sleep(Duration::from_millis(rng.below(100)));
+            p.start();
+            kills += 1;
+        }
+        stop.store(true, SeqCst);
+    });
+    assert!(kills >= 20, "{kills} kills");
+}
+
 /// Clients change the placement through mixed witnesses while one after another is killed and restarted
 /// and announcements are lost: no version ever has two values, and a read never misses an answered change.
 fn one_value_per_version(binaries: [String; 3], rng: &mut Rng) {
     let dir = TestDir::new("wit-mix");
-    let group: Arc<Vec<Mutex<Proc>>> = Arc::new(group(&dir, rng, &binaries).into_iter().map(Mutex::new).collect());
-    let at: Vec<_> = group.iter().map(|p| p.lock().unwrap().at).collect();
+    let group = group(&dir, rng, &binaries);
+    let at: Vec<_> = group.iter().map(|p| p.at).collect();
     let values = Mutex::new(BTreeMap::<u64, Vec<u8>>::new());
-    let (newest_ok, changes, kills, stop) =
-        (AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicBool::new(false));
+    let (newest_ok, changes) = (AtomicU64::new(0), AtomicU64::new(0));
     let saw = |version: u64, body: &[u8]| {
         let mut v = values.lock().unwrap();
         let first = v.entry(version).or_insert_with(|| body.to_vec());
@@ -236,56 +261,129 @@ fn one_value_per_version(binaries: [String; 3], rng: &mut Rng) {
         let sp = r.iter().position(|b| *b == b' ')?;
         Some((str::from_utf8(&r[..sp]).ok()?.parse::<u64>().ok()?, r[sp + 1..].to_vec()))
     };
-    let timeout = Duration::from_secs(4);
-    let first = ask(at[0], b"PLACEMENT INIT first", timeout).unwrap();
-    assert_eq!(first, b"OK");
-    thread::scope(|s| {
-        for c in 0..4 {
-            let mut rng = Rng(rng.next());
-            let (at, saw, newest_ok, changes, stop) = (&at, &saw, &newest_ok, &changes, &stop);
-            s.spawn(move || {
-                for n in 0.. {
-                    if stop.load(SeqCst) {
-                        break;
-                    }
-                    let floor = newest_ok.load(SeqCst);
-                    let Ok(r) = ask(at[rng.below(3) as usize], b"PLACEMENT SYNC", timeout) else { continue };
-                    let Some((version, body)) = value(&r) else { continue };
-                    assert!(version >= floor, "read version {version} after version {floor} was answered");
-                    saw(version, &body);
-                    let mine = format!("client {c} change {n}");
-                    let cas = format!("PLACEMENT CAS {version} {mine}");
-                    let w = at[rng.below(3) as usize];
-                    if rng.chance(20) {
-                        let _ = ask(w, b"DEBUG SKIP-COMMIT 1", timeout);
-                    }
-                    if ask(w, cas.as_bytes(), timeout).is_ok_and(|r| r == b"OK") {
-                        saw(version + 1, mine.as_bytes());
-                        newest_ok.fetch_max(version + 1, SeqCst);
-                        changes.fetch_add(1, SeqCst);
-                    }
-                    for w in at {
-                        if let Some((v, b)) = ask(*w, b"READ placement", timeout).ok().and_then(|r| value(&r)) {
-                            saw(v, &b);
-                        }
-                    }
+    assert_eq!(ask(at[0], b"PLACEMENT INIT first", TIMEOUT).unwrap(), b"OK");
+    under_kills(group, rng, |c, mut rng, stop| {
+        for n in 0.. {
+            if stop.load(SeqCst) {
+                break;
+            }
+            let floor = newest_ok.load(SeqCst);
+            let Ok(r) = ask(at[rng.below(3) as usize], b"PLACEMENT SYNC", TIMEOUT) else { continue };
+            let Some((version, body)) = value(&r) else { continue };
+            assert!(version >= floor, "read version {version} after version {floor} was answered");
+            saw(version, &body);
+            let mine = format!("client {c} change {n}");
+            let w = at[rng.below(3) as usize];
+            if rng.chance(20) {
+                let _ = ask(w, b"DEBUG SKIP-COMMIT 1", TIMEOUT);
+            }
+            if ask(w, format!("PLACEMENT CAS {version} {mine}").as_bytes(), TIMEOUT).is_ok_and(|r| r == b"OK") {
+                saw(version + 1, mine.as_bytes());
+                newest_ok.fetch_max(version + 1, SeqCst);
+                changes.fetch_add(1, SeqCst);
+            }
+            for w in &at {
+                if let Some((v, b)) = ask(*w, b"READ placement", TIMEOUT).ok().and_then(|r| value(&r)) {
+                    saw(v, &b);
                 }
-            });
+            }
         }
-        let end = Instant::now() + Duration::from_secs(8);
-        while Instant::now() < end {
-            thread::sleep(Duration::from_millis(rng.below(150)));
-            let mut p = group[rng.below(3) as usize].lock().unwrap();
-            p.kill();
-            thread::sleep(Duration::from_millis(rng.below(100)));
-            p.start();
-            kills.fetch_add(1, SeqCst);
-        }
-        stop.store(true, SeqCst);
     });
-    let (changes, kills) = (changes.into_inner(), kills.into_inner());
-    println!("{changes} changes answered, {} versions seen, {kills} kills", values.lock().unwrap().len());
-    assert!(changes >= 20 && kills >= 20, "{changes} changes, {kills} kills");
+    let changes = changes.into_inner();
+    println!("{changes} changes answered, {} versions seen", values.lock().unwrap().len());
+    assert!(changes >= 20, "{changes} changes");
+}
+
+/// The same with lease blocks: no lease is granted twice, and the authority keeps one identity.
+fn blocks_disjoint(binaries: [String; 3], rng: &mut Rng) {
+    let dir = TestDir::new("wit-lease");
+    let group = group(&dir, rng, &binaries);
+    let at: Vec<_> = group.iter().map(|p| p.at).collect();
+    let grants = Mutex::new(Vec::new());
+    under_kills(group, rng, |_, mut rng, stop| {
+        while !stop.load(SeqCst) {
+            let w = at[rng.below(3) as usize];
+            if rng.chance(20) {
+                let _ = ask(w, b"DEBUG SKIP-COMMIT 1", TIMEOUT);
+            }
+            let count = 1 + rng.below(3);
+            let line = if rng.chance(20) { "LEASES ID".into() } else { format!("LEASES TAKE {count}") };
+            let Ok(r) = ask(w, line.as_bytes(), TIMEOUT) else { continue };
+            let r = String::from_utf8(r).unwrap();
+            match r.split(' ').collect::<Vec<_>>()[..] {
+                ["BLOCK", lo, hi, id] => {
+                    let (lo, hi) = (lo.parse::<u64>().unwrap(), hi.parse::<u64>().unwrap());
+                    assert_eq!(hi, lo + count);
+                    grants.lock().unwrap().push((lo, hi, id.to_string()));
+                }
+                ["ID", id] => grants.lock().unwrap().push((0, 0, id.to_string())),
+                _ => assert_eq!(r, "NO no quorum"),
+            }
+        }
+    });
+    let mut grants = grants.into_inner().unwrap();
+    println!("{} grants answered", grants.len());
+    grants.sort();
+    assert!(grants.len() >= 20);
+    assert!(grants.iter().all(|g| g.2 == grants[0].2), "two identities");
+    grants.retain(|g| g.1 != 0);
+    assert!(grants[0].0 >= 1 << 32);
+    assert!(grants.windows(2).all(|g| g[0].1 <= g[1].0), "a lease was granted twice: {grants:?}");
+}
+
+#[test]
+#[ignore]
+fn mixed_witnesses_grant_no_lease_twice() {
+    let mut rng = Rng(seed());
+    let (c, r) = (cxx(), RUST.to_string());
+    blocks_disjoint([c.clone(), r.clone(), c.clone()], &mut rng);
+    blocks_disjoint([r.clone(), c, r.clone()], &mut rng);
+}
+
+/// The same answer from the same lease state, also from states only an older or a broken writer leaves.
+#[test]
+#[ignore]
+fn lease_blocks_continue_any_state_alike() {
+    let mut rng = Rng(seed());
+    let (dc, dr) = (TestDir::new("wit-lc"), TestDir::new("wit-lr"));
+    let both = [group(&dc, &mut rng, &[cxx()]).remove(0), group(&dr, &mut rng, &[RUST.into()]).remove(0)];
+    let limit = (1u64 << 56) - 1;
+    let known = "id 00000000000000ab";
+    let states = [
+        "-".to_string(),
+        "next 5000000000".into(),
+        "next 5000000000 by 77".into(),
+        "next 5000000000 id 0000000000000000 by 77".into(),
+        format!("next 5000000000 {known} by 77"),
+        format!("next 5000000000 {known}"),
+        format!("next {} {known} by 77", limit - 10),
+        format!("next {} {known} by 77", limit - 9),
+        format!("next {} {known} by 77", limit + 1),
+        "last 5000000000".into(),
+        "next x".into(),
+    ];
+    let mut tags = HashSet::new();
+    let asks = ["TAKE 10", "ID", "TAKE 0", "TAKE 4294967296", "TAKE 4294967297", "TAKE", "TAKE x", "GIVE 1", ""];
+    for (i, (state, what)) in states.iter().flat_map(|s| asks.iter().map(move |a| (s, a))).enumerate() {
+        let version = 10 * (i + 1);
+        let [c, r] = both.each_ref().map(|w| {
+            w.ask(format!("COMMIT leases {version} {state}").as_bytes()).unwrap();
+            let text = |r| String::from_utf8(r).unwrap();
+            let reply = text(w.ask(format!("LEASES {what}").as_bytes()).unwrap());
+            let after = text(w.ask(b"READ leases").unwrap());
+            let id = reply.rsplit(' ').next().filter(|id| id.len() == 16).map(str::to_string);
+            let (after, tag) = after.split_once(" by ").unwrap_or((&after, ""));
+            if !reply.starts_with("NO") {
+                assert!(tags.insert(tag.to_string()), "two rounds proposed one body: each could count as chosen");
+            }
+            // An identity chosen here is random.
+            match id.filter(|id| !known.ends_with(id.as_str())) {
+                Some(id) => (reply.replace(&id, "NEW"), after.replace(&id, "NEW")),
+                None => (reply, after.to_string()),
+            }
+        });
+        assert_eq!(c, r, "LEASES {what} from {state}");
+    }
 }
 
 #[test]

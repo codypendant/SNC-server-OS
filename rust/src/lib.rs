@@ -8,6 +8,7 @@ mod crc32c;
 mod id;
 pub mod lease;
 mod node;
+pub mod ring;
 mod shard;
 mod space;
 mod sys;
