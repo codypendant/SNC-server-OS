@@ -1,5 +1,5 @@
 # Every Python test that can start snc_server, and whether it passes with snc_rs_server in its place
-# (tests/run_on_engine.py). TEST [CASE] : pass | needs CAPABILITY, ... | starts no server
+# (tests/run_on_engine.py). TEST [CASE] : pass | needs CAPABILITY, ...[; seen TEXT] | starts no server
 # A capability is named as the server's refusal names it (rust/src/bin/snc_rs_server/flags.rs); "sessions" is also
 # the OPEN request, "in-memory mode" no --data-dir, "failover" everything the sync pair under witnesses does.
 
@@ -8,18 +8,18 @@ test_server_cli.py : pass
 test_lease_blocks.py t2 : pass
 test_lease_blocks.py t3 : needs in-memory mode, lease blocks
 test_lease_blocks.py t2b : needs in-memory mode, lease blocks
-test_lease_blocks.py t2b_dir : needs lease blocks
-test_lease_blocks.py t6 : needs lease blocks
+test_lease_blocks.py t2b_dir : needs lease blocks; seen timed out after 60 seconds
+test_lease_blocks.py t6 : needs lease blocks; seen timed out after 60 seconds
 test_startup_errors.py : needs clusters, several shards, checkpoints, transfers, replication, witnesses
 test_default_shards.py : needs in-memory mode, several shards, pinned loop
 test_ckpt_cli.py : needs in-memory mode, checkpoints
 test_listen_exposure.py l1_defaults : needs replication, clusters, in-memory mode
 test_listen_exposure.py l2_explicit : needs TLS, replication
-test_listen_exposure.py l3_audit : needs AUDIT
+test_listen_exposure.py l3_audit : needs AUDIT; seen NO AUDIT is not built yet
 test_listen_exposure.py l4_refusals : needs AUDIT, clusters, replication, witnesses, in-memory mode
 test_listen_exposure.py l5_control : needs clusters
 test_space_n1.py : needs clusters, replication
-test_system_objects.py session : needs sessions
+test_system_objects.py session : needs sessions; seen AssertionError: 4
 test_system_objects.py slot : needs clusters
 test_system_objects.py failover : needs clusters, failover
 test_system_objects.py sealed : needs clusters

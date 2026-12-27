@@ -91,8 +91,35 @@ snc_rs_server --shards 1 --data-dir DIR --leases HOST:PORT --lease-authority ID 
   exit 0.
 
 Where it still differs from `snc_server` started the same way: `HEALTH` ends at `shards=`, without the loop timing and
-checkpoint fields C++ adds; `STATUS` has no `writes_waiting`; `leases=` is `0-0`;
-`RESOURCES`, `GAUGES` and `AUDIT` answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does.
+checkpoint fields C++ adds; `STATUS` has no `writes_waiting`; `leases=` is `0-0`; `RESOURCES`, `GAUGES` and `AUDIT`
+answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does. A new directory must be empty
+(C13); C++ also starts in one that holds other files.
+
+## Witness
+
+`snc_rs_witness` (`src/bin/snc_rs_witness.rs`, `src/witness/`) takes `snc_witness`'s command line and keeps its port,
+messages, state file and exit statuses, so either binary can be any member of a group and can take over the other's
+state file. Built: ballots and acceptor state (`docs/PAXOS_BALLOTS.md`), first-start and peer-list refusals, the
+placement map, the `--debug 1` hooks those need. Not built, and refused by name: lease blocks (`LEASES`), watched pairs
+(`--primary`, `--standby`, `--group` and their timing flags), TLS (`--tls-dir`), so it is loopback only. `SNC_TRACE`
+lines are not written. The C++ witness's limits stay: a state file restored from an older copy is unsafe and not
+detected (AFR-R-19), and a linear read costs a write round (AFR-R-31).
+
+Differences from the C++ witness, none in a message between correct processes:
+
+- A host name in `--peers` works. C++ accepts it at start and then never reaches that peer, because `ha::ask` dials
+  only address literals (FACT-RUN: alone with `--peers localhost:P` it answers every request `NO no quorum`).
+- Numbers in a request are plain decimal. C++ also reads `5x` as 5 and `-1` as 2^64 - 1.
+- A value learned from a `PREPARE` answered `NO behind` is saved; C++ keeps it in memory until its next save.
+- A state file that disappears between the start-up check and the read stops the start; C++ would run on empty state.
+
+Tests: `tests/witness.rs` (`SNC_CXX_WITNESS=.../snc_witness cargo test --release --test witness -- --ignored`) gives a C++
+and a Rust acceptor one random schedule with restarts and compares every reply and the state files; puts C++ and Rust
+proposers among acceptors in the same random states and compares what they decide; and changes the placement through
+mixed groups while witnesses are killed and announcements lost, checking for one value per version and no stale read.
+`tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the existing process tests;
+`.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7 stop the witness at each
+step of a save.
 
 ## Tests
 
@@ -104,9 +131,10 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
 
 - `tests/run_on_engine.py` runs the Python process tests, unchanged, with this server in place of `snc_server`.
   `tests/rust_tests.txt` lists every test that can start `snc_server` and the capabilities it waits for. A listed pass
-  that fails is a failure; `--all` also runs the waiting ones and fails when one passes or meets a refusal its row
-  does not name; it says so when a waiting test met no refusal or timed out, which can also be a broken server. A
-  slice that builds a capability moves its rows.
+  that fails is a failure. `--all` also runs the waiting tests: one fails if it passes, meets a refusal its row does
+  not name, or fails for another reason than a named refusal or the text its row gives. Most tests stop at the first
+  refusal, so the rest of a row's capabilities come from reading the test. A slice that builds a capability moves its
+  rows.
 - `../tests/test_server_cli.py`: the command line, start, `HEALTH`, `STATUS`, admin port limits and stop, on both
   engines. `tests/cli.rs`: every flag and variable in the C++ source is taken or refused by name.
 

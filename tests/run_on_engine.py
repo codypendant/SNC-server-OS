@@ -7,7 +7,8 @@ waits for on Rust; every test that names snc_server, or imports a module that do
 
 Prints one line per row: pass, fail, "not yet: needs ...", or "starts no server". A row that should pass and does not
 is a failure. With --all the waiting rows run too: one that passes, or whose server refused for a capability the row
-does not name, is a failure, so the list cannot go stale. A waiting row that met no refusal or timed out says so.
+does not name, is a failure, so the list cannot go stale. A waiting row must meet a refusal it names, or, with "; seen
+TEXT", print TEXT: any other reason to fail, a broken server above all, is a failure too.
 
 Usage: run_on_engine.py BUILD ENGINE [--all] [TEST...]
 """
@@ -21,7 +22,6 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REFUSAL = re.compile(r"^snc_rs_server: .* is not built yet: needs (.*)$", re.M)
-TIMED_OUT = "\nrun_on_engine: timed out"
 TIMEOUT = {"cxx": 2400, "pass": 600, "waiting": 180}
 
 
@@ -71,7 +71,7 @@ def run(cmd, build, timeout):
         return p.returncode == 0, out
     except subprocess.TimeoutExpired:
         os.killpg(p.pid, signal.SIGKILL)
-        return False, p.communicate()[0] + TIMED_OUT
+        return False, p.communicate()[0] + f"\nrun_on_engine: timed out after {timeout} s"
     finally:
         try:
             os.killpg(p.pid, signal.SIGKILL)
@@ -85,21 +85,22 @@ def verdict(cmd, state, build, engine, run_all):
         return ("pass" if ok else "fail"), out
     waiting = state.startswith("needs ")
     if state == "starts no server" or waiting and not run_all:
-        return (f"not yet: {state}" if waiting else state), ""
+        return (f"not yet: {state.partition('; seen ')[0]}" if waiting else state), ""
     with tempfile.TemporaryDirectory(prefix="snc-engine-") as work:
         ok, out = run(cmd, build_dir(work, build, engine, waiting), TIMEOUT["waiting" if waiting else "pass"])
         logs = [open(f, errors="replace").read() for f in glob.glob(f"{work}/stderr.*")]
         refused = {c for text in logs for c in REFUSAL.findall(text)}
-        started = len(logs)
     if not waiting:
         return ("pass" if ok else "fail"), out
     if ok:
         return "fail: passes now, so its row in rust_tests.txt is out of date", out
-    unnamed = refused - set(state[len("needs "):].split(", "))
+    needs, _, seen = state.partition("; seen ")
+    unnamed = refused - set(needs[len("needs "):].split(", "))
     if unnamed:
         return f"fail: the server also refused for {', '.join(sorted(unnamed))}, which its row does not name", out
-    met = "" if refused else f" ({'timed out' if TIMED_OUT in out else 'met no refusal'}, {started} servers started)"
-    return f"not yet: {state}{met}", ""
+    if seen not in out if seen else not refused:
+        return f"fail: not for what its row says ({seen or 'a refusal by name'})", out
+    return f"not yet: {needs}", ""
 
 
 def main():
