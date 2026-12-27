@@ -84,7 +84,7 @@ struct State {
     shard: Shard,
     mint_local: bool,
     requests: Requests<Request, Msg>,
-    /// Answers waiting for the WAL: at most those of the flush in flight and of the next.
+    /// Answers waiting for the WAL; admission bounds them.
     waiting: Vec<(Asker, Pending)>,
     /// Answers to send to each shard at the end of the turn.
     answers: Vec<Vec<(ConnId, Vec<u8>)>>,
