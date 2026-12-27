@@ -1,22 +1,26 @@
-//! The Rust witness: `snc_witness`'s command line, port, state file and exit statuses. It serves the
-//! cluster's placement map and mint lease blocks; flags for what it does not do yet are refused by name.
+//! The Rust witness: `snc_witness`'s command line, port, state file and exit statuses. It has
+//! no TLS, so every channel is loopback only.
 
-use std::io::Write;
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
+use std::collections::BTreeMap;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::process::exit;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
+use std::time::{Duration, Instant};
 
-use snc_core::witness::net::{host_port, is_this_machine, resolve};
+use snc_core::witness::ha::{Holds, Watching};
+use snc_core::witness::net::{Endpoint, host_port, is_this_machine, listen, resolve};
 use snc_core::witness::paxos::{Node, create_state};
 use snc_core::witness::serve::Witness;
+use snc_core::witness::{complain, say};
 
-const USAGE: &str =
-    "usage: snc_rs_witness --port P --state FILE [--id I --peers H:P,...] [--new-state 1] [--host ADDR]";
+const USAGE: &str = "usage: snc_rs_witness --port P [--primary HOST:ADMIN --standby HOST:ADMIN] [--group G=PHOST:ADMIN,SHOST:ADMIN ...] \
+     --state FILE [--failover-ms N] [--health-verb health|status] [--poll-ms N] [--id I --peers H:P,...] \
+     [--new-state 1] [--host ADDR]";
 
 fn refuse(why: impl AsRef<str>) -> ! {
-    eprintln!("{}", why.as_ref());
+    complain(format_args!("{}", why.as_ref()));
     exit(2)
 }
 
@@ -29,9 +33,11 @@ struct Args {
     new_state: bool,
     debug: bool,
     clock_offset_ms: i64,
+    watching: Watching,
 }
 
 fn main() {
+    let start = Instant::now();
     // A thread that dies holding the state's lock would leave a witness that answers nothing.
     let report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
@@ -62,25 +68,34 @@ fn main() {
         refuse(format!("paxos: state file {}: {why}; not starting (docs/PAXOS_BALLOTS.md 9)", a.state.display()))
     });
     paxos.debug.clock_offset_ms.store(a.clock_offset_ms, Relaxed);
-    let listener = TcpListener::bind((a.host, a.port)).unwrap_or_else(|e| {
-        eprintln!("snc_witness: cannot listen on {}:{}: {e}", a.host, a.port);
+    let listener = listen((a.host, a.port)).unwrap_or_else(|e| {
+        complain(format_args!("snc_witness: cannot listen on {}:{}: {e}", a.host, a.port));
         exit(1)
     });
-    // Unlike println!, a closed stdout is no reason to stop.
-    let _ = write!(
-        std::io::stdout(),
-        "snc_witness: port {}, {n} witness{}\nsnc_witness: listening on {}, loopback only (--host)\n\
-         snc_witness: no pair to watch: placement and leases only\n",
-        a.port,
-        if n == 1 { "" } else { "es" },
-        a.host
-    );
-    Arc::new(Witness { paxos, debug: a.debug }).serve(listener)
+    say(format_args!("snc_witness: port {}, {n} witness{}", a.port, if n == 1 { "" } else { "es" }));
+    say(format_args!("snc_witness: listening on {}, loopback only (--host)", a.host));
+    let w = Arc::new(Witness { paxos, watching: a.watching, debug: a.debug, holds: Holds::default(), start });
+    for (&g, pair) in &w.watching.pairs {
+        say(format_args!("snc_witness: {}", w.describe(g)));
+        let (w, pair) = (Arc::clone(&w), pair.clone());
+        std::thread::spawn(move || w.watch(g, &pair));
+    }
+    say(format_args!(
+        "snc_witness: {}",
+        match (w.watching.pairs.is_empty(), w.watching.health) {
+            (true, _) => "no pair to watch: placement and leases only",
+            (false, true) => "liveness polled with HEALTH (STATUS for nodes without it)",
+            (false, false) => "liveness polled with STATUS (--health-verb status)",
+        }
+    ));
+    w.serve(listener)
 }
 
 fn parse(mut args: impl Iterator<Item = String>) -> Args {
     let (mut port, mut state, mut host) = (0u16, None, "127.0.0.1".to_string());
     let (mut id, mut peers, mut new_state, mut debug, mut clock_offset_ms) = (0usize, None, false, false, 0i64);
+    let (mut primary, mut standby, mut pairs) = (None, None, BTreeMap::new());
+    let (mut failover, mut poll, mut health) = (1000, 100, true);
     while let Some(k) = args.next() {
         let v = args.next().unwrap_or_else(|| refuse(format!("missing value for {k}")));
         let bad = format!("bad flag {k} {v}");
@@ -94,12 +109,26 @@ fn parse(mut args: impl Iterator<Item = String>) -> Args {
             "--new-state" if v == "0" || v == "1" => new_state = v == "1",
             "--debug" => debug = v == "1",
             "--debug-clock-offset-ms" => clock_offset_ms = v.parse().unwrap_or_else(|_| refuse(&bad)),
-            "--tls-dir" | "--cluster-name" | "--primary" | "--standby" | "--group" | "--failover-ms" | "--poll-ms"
-            | "--health-verb" => refuse(format!("snc_rs_witness: {k} is not built yet: use snc_witness")),
+            "--primary" => primary = Some(node(&v).unwrap_or_else(|| refuse(format!("{k} takes [NAME@]HOST:ADMIN")))),
+            "--standby" => standby = Some(node(&v).unwrap_or_else(|| refuse(format!("{k} takes [NAME@]HOST:ADMIN")))),
+            "--group" => {
+                let (g, pair) = group(&v)
+                    .unwrap_or_else(|| refuse("--group takes G=[NAME@]PRIMARY_HOST:ADMIN,[NAME@]STANDBY_HOST:ADMIN"));
+                pairs.insert(g, pair);
+            }
+            "--failover-ms" => failover = v.parse().unwrap_or_else(|_| refuse(&bad)),
+            "--poll-ms" => poll = v.parse().unwrap_or_else(|_| refuse(&bad)),
+            "--health-verb" if v == "health" || v == "status" => health = v == "health",
+            "--tls-dir" | "--cluster-name" => refuse(format!("snc_rs_witness: {k} is not built yet: use snc_witness")),
             _ => refuse(&bad),
         }
     }
     let Some(state) = state.filter(|s| port != 0 && !s.as_os_str().is_empty()) else { refuse(USAGE) };
+    match (primary, standby) {
+        (None, None) => {}
+        (Some(p), Some(s)) if !pairs.contains_key(&0) => drop(pairs.insert(0, [p, s])),
+        _ => refuse(USAGE),
+    }
     let host: Ipv4Addr = host.parse().unwrap_or_else(|_| {
         refuse(format!("snc_witness: --host {host} is not an IPv4 address (0.0.0.0 is every interface)"))
     });
@@ -112,7 +141,42 @@ fn parse(mut args: impl Iterator<Item = String>) -> Args {
              (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)"
         ));
     }
-    Args { port, host, id, peers, state, new_state, debug, clock_offset_ms }
+    let pairs = pairs.into_iter().map(|(g, pair)| (g, pair.map(|n| dialable(g, n, host)))).collect();
+    let watching =
+        Watching { pairs, failover: Duration::from_millis(failover), poll: Duration::from_millis(poll), health };
+    Args { port, host, id, peers, state, new_state, debug, clock_offset_ms, watching }
+}
+
+/// [NAME@]HOST:PORT without the name, which only TLS uses.
+fn node(v: &str) -> Option<String> {
+    let at = v.split_once('@').map_or(v, |(_, at)| at);
+    host_port(at).map(|_| at.to_string())
+}
+
+fn group(v: &str) -> Option<(u32, [String; 2])> {
+    let (g, pair) = v.split_once('=')?;
+    let (p, s) = pair.split_once(',')?;
+    Some((g.parse().ok()?, [node(p)?, node(s)?]))
+}
+
+fn dialable(group: u32, name: String, listen: Ipv4Addr) -> Endpoint {
+    let (host, port) = host_port(&name).unwrap();
+    let Some(ip) = resolve(host) else {
+        refuse(format!("snc_witness: group {group}'s node {name}: cannot resolve its host"))
+    };
+    if !is_this_machine(ip) {
+        refuse(format!(
+            "snc_witness: group {group}'s node {host} is on another machine and dials this witness, but it would \
+             listen on {listen} only. Pass --host with this machine's address (or --host 0.0.0.0) \
+             (docs/LISTENER_EXPOSURE.md)"
+        ));
+    }
+    if !ip.is_loopback() {
+        refuse(format!(
+            "snc_witness: group {group}'s node {name} is not loopback: without --tls-dir every channel is loopback only"
+        ));
+    }
+    Endpoint { addr: SocketAddrV4::new(ip, port), name: format!("{host}:{port}") }
 }
 
 /// One acceptor, one place in the quorum (docs/PAXOS_BALLOTS.md 9): every entry names a distinct endpoint,

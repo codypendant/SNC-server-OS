@@ -2,6 +2,7 @@
 //! the segment writer, and the stream scan. The open durability contract (D-02, D-06, R-23,
 //! O-FLOOR) would change what lives here and nothing above it.
 
+use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
@@ -23,9 +24,9 @@ const FILE_HEADER: usize = 48;
 pub const RECORD_HEADER: usize = 56;
 const FRAME: usize = 72;
 pub const MAX_PAYLOAD: usize = 1 << 20;
-/// A buffer's first size, which fits the largest record. It doubles as needed, up to `BUFFER_MAX`.
-const BUFFER: usize = 2 << 20;
-const BUFFER_MAX: usize = 1 << 30;
+/// Most bytes one flush writes before its sync, its two frames included. Recovery uses it as the
+/// torn-tail window (C4).
+pub const MAX_FLUSH: usize = 2 << 20;
 /// Records enough to flush without waiting for more.
 const FLUSH_BYTES: usize = 64 << 10;
 
@@ -296,8 +297,8 @@ impl ScanEnd {
 }
 
 /// Delivers the stream's records in LSN order. A segment ends at its first record that is invalid,
-/// out of sequence, or a zero block (spec "End of log"). A frame past that end whose flush starts above it proves
-/// that acknowledged records are missing, which is refused as corruption (C4); a gap between segments too.
+/// out of sequence, or a zero block (spec "End of log"). Anything valid more than one flush past
+/// that end cannot be a torn tail and is refused as corruption (C4); a gap between segments too.
 /// A read error is an I/O error, never an end of log.
 pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
     let corrupt = |m: String| Err(OpenError::Storage(m));
@@ -373,6 +374,12 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
                 path.display()
             ));
         }
+        if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH) {
+            return corrupt(format!(
+                "{}: valid record at offset {at} after the log ended at {end} (LSN {expected})",
+                path.display()
+            ));
+        }
         if buf[end..].iter().any(|&b| b != 0) {
             torn_tails += 1;
         }
@@ -411,6 +418,14 @@ fn encode_frame(f: &Frame, out: &mut [u8]) {
     out[..4].copy_from_slice(&crc.to_le_bytes());
 }
 
+fn valid_record_after(buf: &[u8], from: usize) -> Option<usize> {
+    let from = (from + 7) & !7;
+    if buf.get(from..).is_none_or(|rest| rest.iter().all(|&b| b == 0)) {
+        return None;
+    }
+    (from..buf.len()).step_by(8).find(|&at| decode(&buf[at..]).is_some())
+}
+
 /// Some filesystems (tmpfs) refuse O_DIRECT; the writer then falls back to buffered writes,
 /// which the durability contract places outside every guarantee, and says so through `direct()`.
 #[cfg(target_arch = "x86_64")]
@@ -418,7 +433,7 @@ const O_DIRECT: i32 = 0o40000;
 #[cfg(target_arch = "aarch64")]
 const O_DIRECT: i32 = 0o200000;
 
-/// Records on their way to one flush, in a block-aligned buffer with room for both frames and the padding.
+/// Records on their way to one flush, in a block-aligned buffer.
 struct Batch {
     raw: Vec<u8>,
     start: usize,
@@ -428,29 +443,11 @@ struct Batch {
 }
 
 impl Batch {
-    fn new(size: usize) -> Batch {
-        let raw = vec![0u8; size + BLOCK];
+    fn new() -> Batch {
+        let raw = vec![0u8; MAX_FLUSH + 2 * BLOCK];
         let start = raw.as_ptr().align_offset(BLOCK);
         assert!(start < BLOCK);
         Batch { raw, start, len: 0, first: 0, last: 0 }
-    }
-
-    /// Returns by how much it grew.
-    fn reserve(&mut self, more: usize) -> usize {
-        let size = self.raw.len() - BLOCK;
-        let need = 2 * FRAME + self.len + more;
-        if need <= size {
-            return 0;
-        }
-        if need > BUFFER_MAX {
-            fatal("WAL buffer", io::Error::new(ErrorKind::OutOfMemory, "more than 1 GiB waits for the disk"));
-        }
-        let grown = need.next_power_of_two();
-        let mut b = Batch::new(grown);
-        let used = FRAME + self.len;
-        b.raw[b.start..][..used].copy_from_slice(&self.raw[self.start..][..used]);
-        *self = Batch { len: self.len, first: self.first, last: self.last, ..b };
-        grown - size
     }
 }
 
@@ -472,7 +469,7 @@ impl Segments {
     fn flush(&mut self, b: &mut Batch) {
         let used = FRAME + b.len + FRAME;
         let padded = used.div_ceil(BLOCK) * BLOCK;
-        if self.off > BLOCK as u64 && self.off + padded as u64 > self.bytes {
+        if self.off + padded as u64 > self.bytes {
             match new_segment(&self.dir, self.stream, &self.uuid, b.first, self.bytes) {
                 Ok((file, direct, nonce)) => {
                     (self.file, self.off, self.nonce) = (file, BLOCK as u64, nonce);
@@ -502,7 +499,7 @@ pub type Notify = Box<dyn Fn() + Send>;
 #[derive(Clone, Copy, Default)]
 pub struct Stats {
     pub active_bytes_peak: usize,
-    /// Of both buffers.
+    /// Of every buffer.
     pub capacity: usize,
     pub flushes: u64,
     /// From handing a flush over to taking it in, as in C++: the mean moves an eighth of the way each time.
@@ -516,9 +513,13 @@ pub struct Writer {
     uuid: [u8; 16],
     direct: Arc<AtomicBool>,
     active: Batch,
+    /// Filled buffers that wait for the flush in flight, oldest first.
+    full: VecDeque<Batch>,
+    /// Record bytes in `full`.
+    full_bytes: usize,
     /// When the first record of `active` was logged.
     since: Instant,
-    /// The other buffer; None while its flush is in flight.
+    /// An empty buffer for reuse.
     spare: Option<Batch>,
     next_lsn: u64,
     durable_lsn: u64,
@@ -532,7 +533,7 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Starts a new segment at `next_lsn`. A flush larger than `segment_bytes` gets a longer segment of its own.
+    /// Starts a new segment at `next_lsn`. `segment_bytes` must leave room for one flush.
     pub fn open(
         dir: &Path,
         stream: u16,
@@ -541,7 +542,7 @@ impl Writer {
         segment_bytes: u64,
         notify: Option<Notify>,
     ) -> io::Result<Writer> {
-        assert!(segment_bytes >= 2 * BLOCK as u64 && segment_bytes.is_multiple_of(BLOCK as u64));
+        assert!(segment_bytes >= (MAX_FLUSH + BLOCK) as u64 && segment_bytes.is_multiple_of(BLOCK as u64));
         let (file, direct, nonce) = new_segment(dir, stream, &uuid, next_lsn, segment_bytes)?;
         let direct = Arc::new(AtomicBool::new(direct));
         let mut segments = Segments {
@@ -568,11 +569,13 @@ impl Writer {
         Ok(Writer {
             uuid,
             direct,
-            active: Batch::new(BUFFER),
+            active: Batch::new(),
+            full: VecDeque::new(),
+            full_bytes: 0,
             since: Instant::now(),
-            spare: Some(Batch::new(BUFFER)),
+            spare: None,
             flushing: None,
-            stats: Stats { capacity: 2 * BUFFER, ..Stats::default() },
+            stats: Stats::default(),
             next_lsn,
             durable_lsn: next_lsn - 1,
             to_sync: Some(to_sync),
@@ -594,7 +597,8 @@ impl Writer {
     }
 
     pub fn stats(&self) -> Stats {
-        self.stats
+        let buffers = 1 + self.full.len() + usize::from(self.spare.is_some()) + usize::from(self.flushing.is_some());
+        Stats { capacity: buffers * MAX_FLUSH, ..self.stats }
     }
 
     pub fn uuid(&self) -> [u8; 16] {
@@ -607,10 +611,10 @@ impl Writer {
 
     /// Record bytes no flush has taken yet.
     pub fn active_bytes(&self) -> usize {
-        self.active.len
+        self.full_bytes + self.active.len
     }
 
-    /// Buffers a record with the next LSN and returns it. Admission (`Shard`) bounds the buffer, not this.
+    /// Buffers a record with the next LSN and returns it. Admission (`Shard`) bounds what waits, not this.
     pub fn append(
         &mut self,
         rec_type: RecType,
@@ -620,7 +624,13 @@ impl Writer {
         schema_ver: u16,
         payload: &[u8],
     ) -> u64 {
-        self.stats.capacity += self.active.reserve(record_size(payload.len()));
+        let size = record_size(payload.len());
+        assert!(size <= MAX_FLUSH - 2 * FRAME);
+        if self.active.len + size > MAX_FLUSH - 2 * FRAME {
+            let full = self.fresh();
+            self.full_bytes += full.len;
+            self.full.push_back(full);
+        }
         let lsn = self.next_lsn;
         let b = &mut self.active;
         if b.len == 0 {
@@ -630,14 +640,21 @@ impl Writer {
         let r = Record { lsn, rec_type, type_id, id, version, schema_ver, payload };
         b.len += encode(&r, &mut b.raw[b.start + FRAME + b.len..]);
         b.last = lsn;
-        self.stats.active_bytes_peak = self.stats.active_bytes_peak.max(b.len);
+        self.stats.active_bytes_peak = self.stats.active_bytes_peak.max(self.full_bytes + b.len);
         self.next_lsn += 1;
         lsn
     }
 
-    /// Hands the buffered records to the sync thread. No flush may be in flight.
+    /// Takes the active buffer and leaves an empty one.
+    fn fresh(&mut self) -> Batch {
+        let empty = self.spare.take().unwrap_or_else(Batch::new);
+        std::mem::replace(&mut self.active, empty)
+    }
+
+    /// Hands the oldest buffer to the sync thread. No flush may be in flight.
     fn start(&mut self) {
-        let b = std::mem::replace(&mut self.active, self.spare.take().expect("one flush at a time"));
+        assert!(self.flushing.is_none(), "one flush at a time");
+        let b = self.full.pop_front().inspect(|b| self.full_bytes -= b.len).unwrap_or_else(|| self.fresh());
         self.flushing = Some(Instant::now());
         self.to_sync.as_ref().unwrap().send(b).expect("the WAL sync thread");
     }
@@ -655,7 +672,7 @@ impl Writer {
 
     /// Waits for the flush in flight, if there is one.
     fn finish(&mut self) {
-        if self.spare.is_none() {
+        if self.flushing.is_some() {
             let b = self.synced.recv().expect("the WAL sync thread");
             self.finished(b);
         }
@@ -667,20 +684,20 @@ impl Writer {
         if let Ok(b) = self.synced.try_recv() {
             self.finished(b);
         }
-        if self.gathering() && (self.active.len >= FLUSH_BYTES || self.since.elapsed() >= group) {
+        if self.gathering() && (self.active_bytes() >= FLUSH_BYTES || self.since.elapsed() >= group) {
             self.start();
         }
     }
 
     /// Records wait for `poll` to start their flush, not for one in flight to end.
     pub fn gathering(&self) -> bool {
-        self.active.len > 0 && self.spare.is_some()
+        self.active_bytes() > 0 && self.flushing.is_none()
     }
 
     /// Makes every buffered record durable before it returns.
     pub fn flush(&mut self) {
         self.finish();
-        if self.active.len > 0 {
+        while self.active_bytes() > 0 {
             self.start();
             self.finish();
         }

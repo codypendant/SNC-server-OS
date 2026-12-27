@@ -12,7 +12,7 @@ use crate::crc32c::crc32c;
 use crate::id::le64;
 use crate::lease::Block;
 use crate::sys::{self, Extent};
-use crate::wal::{BLOCK, FORMAT, sync_dir};
+use crate::wal::{BLOCK, FORMAT, MAX_FLUSH, sync_dir};
 
 const MAGIC: &[u8; 8] = b"SNCSUPR1";
 const SLOT: usize = 8192;
@@ -23,6 +23,7 @@ const FILES: [&str; 2] = ["superblock.a", "superblock.b"];
 const FIELDS_END: usize = 88;
 /// The data directory keeps `role`.
 const ROLE_TRACKED: u16 = 1;
+const _: () = assert!(SPACING >= (SLOT + MAX_FLUSH) as u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Superblock {

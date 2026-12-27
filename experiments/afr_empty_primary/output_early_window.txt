@@ -1,0 +1,10 @@
+# AFR-R-59 fix on main dd58f270 (two-copy rule in), dev VM
+run 1: write acknowledged with no witness up: True
+   record before the restart: STATE 0 -
+   node 1 on an empty directory: exit None answers ['down', 'E_STALE', 'E_NOT_FOUND']
+run 2: write acknowledged with no witness up: True
+   record before the restart: STATE 0 -
+   node 1 on an empty directory: exit None answers ['down', 'E_STALE', 'E_NOT_FOUND']
+run 3: write acknowledged with no witness up: True
+   record before the restart: STATE 0 -
+   node 1 on an empty directory: exit None answers ['down', 'E_STALE', 'E_NOT_FOUND']
