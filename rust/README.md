@@ -17,8 +17,9 @@ placement check; the stop signals; epoll and CPU pinning), denied elsewhere. cod
   an answer early by mistake (C1).
 - **Handlers say what they may touch.** `validate` gets the payload by shared borrow, a read op's apply too (`Apply::Read`),
   so neither can change the object; the C++ engine checks this with a debug-build checksum.
-- **Group commit is explicit.** `commit()` writes every buffered record in one block-padded write and syncs it. A run
-  loop decides when to call it (later slice); tests call it per batch.
+- **The shard works while the WAL syncs.** One sync thread owns the segment files. The shard hands it a batch once the
+  oldest record is `--group-commit-us` (50) old or 64 KiB wait, as in C++, one flush at a time, and logs into the
+  other buffer meanwhile. A full buffer (2 MiB) waits for the flush in flight. `commit()` waits for everything.
 - **WAL format** 3, the same bytes as C++, written down in `docs/WAL_FORMAT_V1.md`, behind `src/wal.rs`. The Rust
   reader decodes the C++ engine's WAL (tested).
 - **C4 is enforced.** A flush writes at most 2 MiB (`MAX_FLUSH`) and every open starts a new segment, so a torn flush
@@ -68,7 +69,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-4 | Refusal of a valid record past the last flush window, and the sync of recovered segments at open | unresolved | both engines refuse a lost older flush by its frames (AFR-D-02); these two checks are Rust only. The behavior list of Stage 0 decides them |
 | D-5 | No transfers, index, checkpoints, sessions, multiple shards | accepted behavioral difference | later slices |
 | D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
-| D-7 | `APPLIED` and `allow_undurable` replies leave with their batch, after its commit | accepted behavioral difference | costs latency only |
+| D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
 | D-9 | A listener that cannot accept for want of descriptors rests 100 ms; C++ polls it without pause | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
@@ -78,11 +79,11 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 
 `snc_rs_server` (`src/bin/snc_rs_server.rs`) serves one shard on wire protocol
 v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY` (map epoch 1, one shard), `CLUSTER`. An empty or
-missing directory is initialized first. One thread does everything: it reads what is ready, executes
-it, commits once, then answers. Only `Shard::wait` turns a `Pending` into a reply, so nothing is answered before its
-commit. No client can block it (`src/conn.rs`): past 1 MiB of unread answers it runs no more of that client's
-requests, past 8 MiB it closes the client. It is pinned to the first CPU it may use, or to `--cpus`, and sleeps after
-50 µs with nothing to do unless `--spin` is given.
+missing directory is initialized first. One thread reads what is ready, executes it and answers what is durable;
+another syncs the WAL. Only `Shard::ready` turns a `Pending` into a reply, so nothing is answered before its commit.
+No client can block the shard (`src/conn.rs`): past 1 MiB of unread answers it runs no more of that client's requests,
+past 8 MiB it closes the client. The shard thread is pinned to the first CPU it may use, or to `--cpus`, and sleeps
+after 50 µs with nothing to do unless `--spin` is given.
 
 It takes `snc_server`'s command line (`src/bin/snc_rs_server/flags.rs`), for one durable shard:
 

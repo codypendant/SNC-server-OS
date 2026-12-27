@@ -8,11 +8,11 @@ use std::process::exit;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use snc_core::conn::{ConnId, Conns, HEADER};
+use snc_core::conn::{ConnId, Conns, HEADER, Waker};
 use snc_core::lease::Leases;
 use snc_core::{
-    Config, Durability, ExecOptions, ObjectId, OpenError, Shard, Status, allowed_cpus, block_stop_signals, pin_to_cpu,
-    recover, wait_stop_signal,
+    Config, Durability, ExecOptions, ObjectId, OpenError, Pending, Shard, Status, allowed_cpus, block_stop_signals,
+    pin_to_cpu, recover, wait_stop_signal,
 };
 
 #[path = "snc_rs_server/admin.rs"]
@@ -49,8 +49,10 @@ fn main() {
         exit(1);
     }
     let leases = Leases::from_witnesses(flags.lease_authority, flags.leases);
-    let shard = Shard::start(dir, &leases, &Config { allow_unchecked: flags.placement_unchecked, ..Config::default() })
-        .unwrap_or_else(|e| die("open", e));
+    let waker = Waker::new().unwrap_or_else(|e| die("eventfd", e));
+    let synced = waker.clone();
+    let cfg = Config { allow_unchecked: flags.placement_unchecked, ..Config::default() };
+    let shard = Shard::start(dir, &leases, &cfg, Box::new(move || synced.wake())).unwrap_or_else(|e| die("open", e));
     let listener = TcpListener::bind((host, port)).unwrap_or_else(|e| die("bind", e));
     eprintln!(
         "snc_rs_server: port {port} objects {} durable_lsn {} torn_tails {} direct_io {}",
@@ -64,7 +66,7 @@ fn main() {
         "snc_server shards=1 ports {port}-{port} durability=DURABLE (WAL, fdatasync) mint_local={}\nspace uuid {uuid}",
         u8::from(flags.mint_local)
     ));
-    let conns = Conns::new(listener).unwrap_or_else(|e| die("epoll", e));
+    let conns = Conns::new(listener, waker).unwrap_or_else(|e| die("epoll", e));
     if flags.admin_port != 0 {
         let at = flags.admin_port as u16;
         let listener = TcpListener::bind((host, at)).unwrap_or_else(|e| {
@@ -79,7 +81,7 @@ fn main() {
     });
     // Last, so the threads started above stay off the shard's CPU.
     pin(&flags.cpus);
-    if let Err(e) = run(shard, conns, flags.spin) {
+    if let Err(e) = run(shard, conns, flags.group_commit, flags.spin) {
         die("epoll", e);
     }
 }
@@ -102,40 +104,45 @@ fn pin(cpus: &[i64]) {
     }
 }
 
-/// Runs what the clients sent, commits once, then answers. Idle, it polls for `IDLE_SPIN` before it sleeps.
-fn run(mut shard: Shard, mut conns: Conns, spin: bool) -> io::Result<()> {
-    let mut pending = Vec::new();
+/// Runs what the clients sent and answers what is durable; the WAL is synced on its own thread meanwhile. Idle, it
+/// polls for `IDLE_SPIN` before it sleeps.
+fn run(mut shard: Shard, mut conns: Conns, group: Duration, spin: bool) -> io::Result<()> {
+    // Answers waiting for the WAL: at most those of the flush in flight and of the next.
+    let mut waiting: Vec<(ConnId, u64, Pending)> = Vec::new();
     let mut idle: Option<Instant> = None;
+    let mut answered = shard.durable_lsn();
     loop {
-        // The flush below can run requests it had held back.
-        let sleep = !spin && pending.is_empty() && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN);
+        let sleep = !spin && !shard.gathering() && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN);
         let wait = if sleep { None } else { Some(Duration::ZERO) };
-        let handle = |c: ConnId, f: &[u8], shard: &mut Shard, pending: &mut Vec<_>| match handle(shard, f) {
+        let handle = |c: ConnId, f: &[u8], shard: &mut Shard, waiting: &mut Vec<_>| match handle(shard, f) {
             Answer::Now(reply) => Some(reply),
             Answer::Later(req_id, p) => {
-                pending.push((c, req_id, p));
-                None
+                shard.ready(p).map_err(|p| waiting.push((c, req_id, p))).ok().map(|r| resp(req_id, &r))
             }
         };
-        if conns.poll(wait, |c, f| handle(c, f, &mut shard, &mut pending))? {
+        if conns.poll(wait, |c, f| handle(c, f, &mut shard, &mut waiting))? {
             idle = None;
         } else {
             idle.get_or_insert_with(Instant::now);
             std::hint::spin_loop();
         }
-        if !pending.is_empty() {
-            shard.commit();
+        shard.poll_commit(group);
+        if shard.durable_lsn() != answered {
+            answered = shard.durable_lsn();
+            for (c, req_id, p) in std::mem::take(&mut waiting) {
+                match shard.ready(p) {
+                    Ok(r) => conns.respond(c, &resp(req_id, &r)),
+                    Err(p) => waiting.push((c, req_id, p)),
+                }
+            }
         }
-        for (c, req_id, p) in pending.drain(..) {
-            conns.respond(c, &resp(req_id, &shard.wait(p)));
-        }
-        conns.flush(|c, f| handle(c, f, &mut shard, &mut pending));
+        conns.flush(|c, f| handle(c, f, &mut shard, &mut waiting));
     }
 }
 
 enum Answer {
     Now(Vec<u8>),
-    Later(u64, snc_core::Pending),
+    Later(u64, Pending),
 }
 
 fn u32_at(f: &[u8], at: usize) -> u32 {

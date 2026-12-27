@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -9,7 +9,7 @@ use crate::lease::{Block, Leases};
 use crate::node;
 use crate::space::{self, Superblock};
 use crate::types::{Apply, Reject, Status, op_desc, type_desc};
-use crate::wal::{self, RecType, Record, Writer};
+use crate::wal::{self, Notify, RecType, Record, Writer};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Durability {
@@ -81,13 +81,14 @@ pub const DEFAULT_SEGMENT_BYTES: u64 = 64 << 20;
 
 /// One shard: the single owner of its objects, its WAL stream and its mint lease.
 pub struct Shard {
-    _lock: fs::File,
     objects: HashMap<ObjectId, Object>,
-    tombstones: Vec<(ObjectId, u64)>,
+    tombstones: VecDeque<(ObjectId, u64)>,
     minter: Minter,
     block: Block,
     wal: Writer,
     torn_tails: u64,
+    /// After `wal`: dropping that waits for the write in flight.
+    _lock: fs::File,
 }
 
 /// How a directory is opened, beyond the authority it mints from.
@@ -252,18 +253,19 @@ impl Shard {
     }
 
     pub fn open_with(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
-        Self::recovered(lock(dir)?, dir, leases, cfg, None)
+        Self::recovered(lock(dir)?, dir, leases, cfg, None, None)
     }
 
     /// A server's start: opens the space in `dir`, creating it first if there is none. Either way it takes one block.
-    pub fn start(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
+    /// `notify` is called, on another thread, whenever a commit made progress that `poll_commit` can take in.
+    pub fn start(dir: &Path, leases: &Leases, cfg: &Config, notify: Notify) -> Result<Shard, OpenError> {
         fs::create_dir_all(dir)?;
         let lock = lock(dir)?;
         let block = match create(dir, leases, cfg.allow_unchecked) {
             Err(OpenError::AlreadyInitialized) => None,
             r => Some(r?),
         };
-        Self::recovered(lock, dir, leases, cfg, block)
+        Self::recovered(lock, dir, leases, cfg, block, Some(notify))
     }
 
     /// `block`: the one a space just created holds, else a fresh one is taken.
@@ -273,6 +275,7 @@ impl Shard {
         leases: &Leases,
         cfg: &Config,
         block: Option<Block>,
+        notify: Option<Notify>,
     ) -> Result<Shard, OpenError> {
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
@@ -300,15 +303,15 @@ impl Shard {
         sb.hold(block);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;
-        let wal = Writer::open(dir, sb.uuid, end.next_lsn, cfg.segment_bytes)?;
+        let wal = Writer::open(dir, sb.uuid, end.next_lsn, cfg.segment_bytes, notify)?;
         Ok(Shard {
-            _lock: lock,
             objects,
-            tombstones: Vec::new(),
+            tombstones: VecDeque::new(),
             minter: Minter::new(block.lo),
             block,
             wal,
             torn_tails: end.torn_tails,
+            _lock: lock,
         })
     }
 
@@ -339,22 +342,33 @@ impl Shard {
         self.objects.iter().filter(|(_, o)| !o.deleted)
     }
 
-    /// Group commit: every record logged so far becomes durable; tombstones whose delete is
-    /// durable are dropped.
+    /// Every record logged so far becomes durable before this returns.
     pub fn commit(&mut self) -> u64 {
         self.wal.flush();
-        let durable = self.wal.durable_lsn();
-        let objects = &mut self.objects;
-        self.tombstones.retain(|&(id, lsn)| {
-            if lsn > durable {
-                return true;
-            }
-            if objects.get(&id).is_some_and(|o| o.deleted && o.last_lsn == lsn) {
-                objects.remove(&id);
-            }
-            false
-        });
-        durable
+        self.drop_tombstones();
+        self.wal.durable_lsn()
+    }
+
+    /// Group commit without waiting: takes in the flush that finished and starts the next when it is due, once the
+    /// oldest record is `group` old.
+    pub fn poll_commit(&mut self, group: Duration) {
+        self.wal.poll(group);
+        self.drop_tombstones();
+    }
+
+    /// `poll_commit` has a flush to start, and `notify` will not say when.
+    pub fn gathering(&self) -> bool {
+        self.wal.gathering()
+    }
+
+    /// Drops the tombstones whose delete is durable.
+    fn drop_tombstones(&mut self) {
+        while let Some(&(id, lsn)) = self.tombstones.front()
+            && lsn <= self.wal.durable_lsn()
+        {
+            self.objects.remove(&id);
+            self.tombstones.pop_front();
+        }
     }
 
     pub fn ready(&self, p: Pending) -> Result<Reply, Pending> {
@@ -498,7 +512,7 @@ impl Shard {
         obj.payload = Vec::new();
         let version = obj.version;
         let lsn = self.log(RecType::Delete, id);
-        self.tombstones.push((id, lsn));
+        self.tombstones.push_back((id, lsn));
         let wait = if opts.durability == Durability::Durable { lsn } else { 0 };
         self.reply(Status::Ok, id, version, wait)
     }

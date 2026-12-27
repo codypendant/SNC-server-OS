@@ -281,3 +281,15 @@ fn requests_held_back_are_committed_without_another_event() {
         assert_eq!(created, 9);
     }
 }
+
+#[test]
+fn a_write_waits_for_the_group_commit_time() {
+    for (us, waits) in [("300000", true), ("0", false)] {
+        let dir = TestDir::new("groupflag");
+        let srv = Server::start_with(&dir, "unlimited", &["--shards", "1", "--group-commit-us", us]);
+        let mut s = srv.connect();
+        let t = Instant::now();
+        call(&mut s, frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(1, 1, b"a@b", b"n")));
+        assert_eq!(t.elapsed() >= Duration::from_millis(300), waits, "{us}: {:?}", t.elapsed());
+    }
+}

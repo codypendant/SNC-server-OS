@@ -23,6 +23,7 @@ unsafe extern "C" {
     fn epoll_create1(flags: i32) -> i32;
     fn epoll_ctl(epfd: i32, op: i32, fd: i32, event: *mut EpollEvent) -> i32;
     fn epoll_wait(epfd: i32, events: *mut EpollEvent, max: i32, timeout_ms: i32) -> i32;
+    fn eventfd(init: u32, flags: i32) -> i32;
     fn listen(fd: i32, backlog: i32) -> i32;
     fn sched_getaffinity(pid: i32, size: usize, mask: *mut u64) -> i32;
     fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
@@ -62,6 +63,7 @@ pub const EPOLLOUT: u32 = 0x4;
 pub const EPOLLERR: u32 = 0x8;
 pub const EPOLLHUP: u32 = 0x10;
 const EPOLL_CLOEXEC: i32 = 0o2_000_000;
+const EFD_CLOEXEC_NONBLOCK: i32 = 0o2_004_000;
 const EPOLL_CTL_ADD: i32 = 1;
 const EPOLL_CTL_DEL: i32 = 2;
 const EPOLL_CTL_MOD: i32 = 3;
@@ -114,6 +116,12 @@ impl Epoll {
             Err(e) => Err(e),
         }
     }
+}
+
+/// An eventfd: any write makes it readable, a read clears it.
+pub fn event() -> io::Result<File> {
+    let fd = check(unsafe { eventfd(0, EFD_CLOEXEC_NONBLOCK) })?;
+    Ok(unsafe { File::from_raw_fd(fd) })
 }
 
 /// std listens with its own backlog; a second listen(2) replaces it.

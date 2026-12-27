@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::exit;
+use std::time::Duration;
 
 use snc_core::allowed_cpus;
 
@@ -16,7 +17,6 @@ const MAX_SHARDS: u64 = 256;
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
-    ("--group-commit-us", true, "pipelined commit"),
     ("--admission", true, "admission"), ("--waiter-budget-bytes", true, "admission"),
     ("--wal-buffer-budget-bytes", true, "admission"), ("--pending-budget", true, "admission"),
     ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
@@ -69,6 +69,8 @@ pub struct Flags {
     pub space_uuid: bool,
     /// One CPU per shard, reused when there are more shards. Empty or negative: the allowed CPUs in turn.
     pub cpus: Vec<i64>,
+    /// How long a record waits for others before its flush.
+    pub group_commit: Duration,
     /// Never sleep.
     pub spin: bool,
     pub leases: Vec<SocketAddr>,
@@ -96,6 +98,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         placement_unchecked: false,
         space_uuid: false,
         cpus: Vec::new(),
+        group_commit: Duration::from_micros(50),
         spin: false,
         leases: Vec::new(),
         lease_authority: 0,
@@ -116,6 +119,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
                 }
             }
             "--cpus" => f.cpus = val().split_terminator(',').map(leading_number).collect(),
+            "--group-commit-us" => f.group_commit = Duration::from_micros((leading_number(&val()) as u32).into()),
             "--spin" => f.spin = true,
             "--host" => host = val(),
             "--port" => f.port = leading_number(&val()) as u16,
