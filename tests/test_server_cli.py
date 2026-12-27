@@ -9,7 +9,8 @@
   c4 a second node on the same directory, or on an admin port in use, exits 1
   c5 the admin port: no answer to half a line, which is closed after 500 ms; a line over 64 KiB is refused; bytes
      after the line are ignored; HEALTH answers while 300 connections send nothing
-  c6 without --data-dir: in memory, no space UUID, no copy on disk to report
+  c6 a frame with an impossible length closes its connection, the unsent answers before it included, and no other
+  c7 without --data-dir: in memory, no space UUID, no copy on disk to report
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -18,6 +19,7 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -148,6 +150,19 @@ def main():
             s.close()
         print("c5 admin port: half a line, a long line, bytes after the line, 300 silent connections")
 
+        good = struct.pack("<IBBHIIQ16sQ", 48, 1, 0, 0, 1, 0, 1, bytes(16), 0)  # no such object: answered at once
+        with socket.create_connection(("127.0.0.1", port), 10) as other:
+            for size in (0, 47, 48 + (64 << 10) + 1, 0xffffffff):
+                with socket.create_connection(("127.0.0.1", port), 10) as c:
+                    c.sendall(good)
+                    assert len(c.recv(48, socket.MSG_WAITALL)) == 48
+                    c.sendall(good * 3 + struct.pack("<I", size))
+                    got = c.recv(4096)
+                    assert got == b"", (size, len(got))
+            other.sendall(good)
+            assert len(other.recv(48, socket.MSG_WAITALL)) == 48
+        print("c6 a frame with an impossible length: closed without the answers before it")
+
         node.stop(signal.SIGINT)
         node = Node(args + ["--space-uuid", uuid])
         assert node.uuid == uuid and fc.balance(port, acct) == (fc.OK, 1000000)
@@ -163,7 +178,7 @@ def main():
         want = STATUS | {"uuid": "0" * 32, "shards": "2", "min_copies": "0", "achievable": "none"}
         assert {k: st[k] for k in want} == want, st
         node.stop(signal.SIGTERM)
-        print("c6 in memory")
+        print("c7 in memory")
         print("test_server_cli: ok")
     finally:
         if node:
