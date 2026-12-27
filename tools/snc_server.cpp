@@ -2173,7 +2173,7 @@ int main(int argc, char** argv) {
           return "NO PROMOTE <term> <uuid>, or PROMOTE FORCE <term>";
         }
         const u64 t = std::strtoull(t_s.c_str(), nullptr, 10);
-        if (t != eng.term() + 1) return "NO term " + t_s + " is not this node's term + 1";
+        if (t > kMaxTerm || t != eng.term() + 1) return "NO term " + t_s + " is not this node's term + 1";
         if (!force && b != uuid_hex) return "NO another space";
         if (!force && promote_hold.load()) return "NO held (DEBUG PROMOTE-HOLD)";
         if (!force) {

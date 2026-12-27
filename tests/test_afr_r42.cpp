@@ -107,7 +107,10 @@ struct Rig {
   void poll(int times = 3) {
     for (int i = 0; i < times; ++i) {
       rx.poll(1, durable, 0, now);
-      term.now = std::max(term.now.load(), term.wanted.load());  // the engine's part
+      if (term.wanted.load() > term.now.load()) {  // the engine's part
+        rx.adopt(term.wanted.load());
+        term.now = term.wanted.load();
+      }
     }
   }
   // A primary that connects and is answered.

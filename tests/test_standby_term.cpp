@@ -136,6 +136,15 @@ struct Link {
       return r == 0 || (r < 0 && errno != EAGAIN);
     });
   }
+  void ping(u64 ts) const {
+    RecordsHeader h{0, kFramePing, ts, 0};
+    (void)::send(fd, &h, sizeof(h), MSG_NOSIGNAL);
+  }
+  // The ping the standby's next Ack names; 0 once the link has ended.
+  u64 acked_ping() const {
+    Ack k{};
+    return ::recv(fd, &k, sizeof(k), MSG_WAITALL) == static_cast<ssize_t>(sizeof(k)) ? k.ping_ts : 0;
+  }
   void prove(u64 term) const {
     RecordsHeader h{0, kFrameProven, 0, term};
     CHECK_EQ(::send(fd, &h, sizeof(h), MSG_NOSIGNAL), static_cast<ssize_t>(sizeof(h)));
@@ -192,6 +201,7 @@ void durable_before_answer() {
   Engine::debug_hold_adoption(2);
   CHECK(held(2));
   CHECK_EQ(disk(n.dir).term, 3u);
+  CHECK(old1.closed());  // shard 1 saw no newer Hello
   CHECK(p.silent());
   CHECK_EQ(n.eng.replication_status().term, 0u);
   // A crash here: the copy starts at the new term.
@@ -213,7 +223,6 @@ void durable_before_answer() {
   CHECK_EQ(st.term, 3u);
   CHECK_EQ(st.proven, 0u);
 
-  CHECK(old1.closed());  // shard 1 saw no newer Hello
   CHECK_EQ(answer(n, 0, 3), 0u);
   CHECK_EQ(answer(n, 1, 0), kRefusedTerm);
   Link q0(n, 0, 3), q1(n, 1, 3);
@@ -232,6 +241,27 @@ void durable_before_answer() {
   CHECK_EQ(answer(again, 0, 3), 0u);
   again.eng.stop();
   std::printf("the term is durable before the answer; older links end; no proof crosses it\n");
+}
+
+// No shard answers the new primary while another may still serve the old one.
+void one_cutover() {
+  Node n;
+  Link old1(n, 1, 0);
+  CHECK_EQ(old1.status(), 0u);
+  old1.ping(1);
+  CHECK_EQ(old1.acked_ping(), 1u);
+  ShardHold hold;
+  hold.take(n.eng);
+  Link p(n, 0, 3);
+  CHECK(becomes([&] { return disk(n.dir).term == 3; }));
+  CHECK(!becomes([&] { return !p.silent(); }, 300));
+  CHECK_EQ(n.eng.term(), 0u);
+  hold.release();
+  CHECK_EQ(answer(n, 0, 3), 0u);
+  old1.ping(2);  // the link has ended: neither read nor acknowledged
+  CHECK_EQ(old1.acked_ping(), 0u);
+  n.eng.stop();
+  std::printf("no shard answers the new primary before all have left the old one\n");
 }
 
 // A Hello refused for any reason changes nothing, whatever term it names.
@@ -370,6 +400,7 @@ void against_stop() {
 
 int main() {
   durable_before_answer();
+  one_cutover();
   refused_changes_nothing();
   against_checkpoint();
   against_promotion();

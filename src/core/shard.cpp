@@ -2340,6 +2340,10 @@ void Shard::stop_standby(u64 new_term) {
   if (wal_) wal_->poll(sri_now_ns(), /*force=*/true);
 }
 
+void Shard::adopt_term(u64 term) {
+  if (receiver_) receiver_->adopt(term);
+}
+
 bool Shard::standby_settled() const {
   return !wal_ || (wal_->idle() && wal_->durable_lsn() + 1 >= wal_->next_lsn());
 }

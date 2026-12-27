@@ -819,6 +819,11 @@ void Receiver::fence(u64 new_term) {
   fencing_ = true;
 }
 
+void Receiver::adopt(u64 term) {
+  drop();
+  cfg_.term = term;
+}
+
 bool Receiver::same_history(const u8* id) {
   if (cfg_.history == nullptr) return true;
   NodeHistory& h = *cfg_.history;
@@ -846,7 +851,7 @@ bool Receiver::same_authority(u64 id) {
   return true;
 }
 
-// admit()'s answer while the primary's newer term is not durable here yet.
+// admit()'s answer while the primary's newer term is not this node's yet.
 constexpr u32 kAdopting = ~u32{0};
 
 u32 Receiver::admit(const Hello& h) {
@@ -865,7 +870,7 @@ u32 Receiver::admit(const Hello& h) {
     status = kRefusedAuthority;
   } else if (!same_history(h.history)) {
     status = kRefusedHistory;
-  } else if (h.term > cfg_.term) {
+  } else if (h.term > cfg_.node_term->now.load()) {
     cfg_.node_term->want(h.term);
     return kAdopting;
   } else {
@@ -962,10 +967,6 @@ bool Receiver::serve_pending(u64 next_lsn, u32 tail_crc, u64 now_ns) {
 }
 
 bool Receiver::poll(u64 next_lsn, u64 durable_lsn, u32 tail_crc, u64 now_ns) {
-  if (const u64 t = cfg_.node_term->now.load(); t > cfg_.term) {
-    drop();
-    cfg_.term = t;
-  }
   bool did = serve_pending(next_lsn, tail_crc, now_ns);
   sockaddr_in peer{};
   socklen_t peer_len = sizeof(peer);
