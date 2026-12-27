@@ -62,6 +62,7 @@ impl Server {
 
     /// The CPUs a shard thread may run on.
     fn cpus(&self, shard: u16) -> String {
+        balance(&mut self.connect_to(shard), ObjectId::NULL); // it answers once it is named and pinned
         let tasks = std::fs::read_dir(format!("/proc/{}/task", self.0.id())).unwrap();
         let of = |name: &str| {
             let t = tasks.map(|t| t.unwrap().path());
