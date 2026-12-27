@@ -24,6 +24,7 @@ Rust/C++ comparison plan and cody's authorization (2026-12-10 05:22 UTC directiv
 ([owner decision](handoff/RUST_Build_Owner_Decision.md)): Rust must match current C++ in every way, in stages with exit
 criteria. Stage 0 is under way. Rust now refuses an unknown name in its WAL instead of starting empty, and does not serve
 a directory with state it would ignore.
+Every Rust ObjectID now comes from a lease block of the C++ witness, and C++ can go on from a Rust directory.
 
 ## Next milestone: experimental validation / falsification
 

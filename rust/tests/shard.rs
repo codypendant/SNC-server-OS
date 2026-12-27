@@ -4,18 +4,18 @@ use std::fs;
 
 use common::{Rng, seed, state};
 use snc_core::account::*;
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, leases, seg};
 use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Shard, Status, init};
 
 const SEG: u64 = 4 << 20;
 
 fn open(dir: &TestDir) -> Shard {
-    Shard::open_with(dir.path(), SEG).unwrap()
+    Shard::open_with(dir.path(), &leases(), &seg(SEG)).unwrap()
 }
 
 fn fresh(tag: &str) -> (TestDir, Shard) {
     let d = TestDir::new(tag);
-    init(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
     let s = open(&d);
     (d, s)
 }
@@ -182,10 +182,10 @@ fn unacknowledged_tail_is_lost_and_acknowledged_state_is_kept() {
 fn init_refuses_an_existing_directory_and_open_refuses_an_empty_one() {
     let (d, s) = fresh("init");
     drop(s);
-    assert!(matches!(init(d.path()), Err(OpenError::AlreadyInitialized)));
+    assert!(matches!(init(d.path(), &leases()), Err(OpenError::AlreadyInitialized)));
     let e = TestDir::new("empty");
     fs::create_dir_all(e.path()).unwrap();
-    assert!(matches!(Shard::open(e.path()), Err(OpenError::NotInitialized)));
+    assert!(matches!(Shard::open(e.path(), &leases()), Err(OpenError::NotInitialized)));
 }
 
 #[test]
@@ -233,9 +233,9 @@ fn reports_whether_the_wal_uses_direct_io() {
 #[test]
 fn a_directory_has_one_owner_at_a_time() {
     let (d, s) = fresh("lock");
-    assert!(matches!(Shard::open_with(d.path(), SEG), Err(OpenError::InUse)));
+    assert!(matches!(Shard::open_with(d.path(), &leases(), &seg(SEG)), Err(OpenError::InUse)));
     drop(s);
-    assert!(Shard::open_with(d.path(), SEG).is_ok());
+    assert!(Shard::open_with(d.path(), &leases(), &seg(SEG)).is_ok());
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn a_space_with_both_superblocks_damaged_is_corrupt_not_new() {
     for n in ["superblock.a", "superblock.b"] {
         fs::write(d.path().join(n), vec![0u8; 4096]).unwrap();
     }
-    assert!(matches!(Shard::open_with(d.path(), SEG), Err(OpenError::Corrupt(_))));
+    assert!(matches!(Shard::open_with(d.path(), &leases(), &seg(SEG)), Err(OpenError::Corrupt(_))));
 }
 
 /// Opening restores a newest generation that one file lost (design rule 4) before its own write,
@@ -296,15 +296,15 @@ fn state_this_engine_would_ignore_is_refused_and_left_alone() {
     drop(s);
     let sb = |f: &str| std::fs::read(d.path().join(f)).unwrap();
     let before = (sb("superblock.a"), sb("superblock.b"));
-    for n in ["ckpt", "history", "io_fence", "lease_authority", "links_generation", "node", "placement", "role"] {
+    for n in ["ckpt", "history", "lease_authority", "links_generation", "node", "placement"] {
         let p = d.path().join(n);
         std::fs::write(&p, b"standby").unwrap();
-        match Shard::open_with(d.path(), SEG) {
+        match Shard::open_with(d.path(), &leases(), &seg(SEG)) {
             Err(OpenError::Unsupported(m)) => assert!(m.starts_with(n), "{m}"),
             r => panic!("{n}: {:?}", r.map(|_| ())),
         }
         std::fs::remove_file(&p).unwrap();
     }
     assert_eq!(before, (sb("superblock.a"), sb("superblock.b")));
-    assert!(Shard::open_with(d.path(), SEG).is_ok());
+    assert!(Shard::open_with(d.path(), &leases(), &seg(SEG)).is_ok());
 }

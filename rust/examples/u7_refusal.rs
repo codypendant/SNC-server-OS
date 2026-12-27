@@ -4,13 +4,13 @@
 //! Usage: cargo run --release --example u7_refusal
 
 use snc_core::account::{self, APP_INSUFFICIENT_FUNDS, OP_DEPOSIT, OP_GET_BALANCE, OP_WITHDRAW, TYPE_ID};
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, leases};
 use snc_core::{ExecOptions, ObjectId, Shard, Status, init};
 
 fn main() {
     let dir = TestDir::new("u7");
-    init(dir.path()).unwrap();
-    let mut s = Shard::open(dir.path()).unwrap();
+    init(dir.path(), &leases()).unwrap();
+    let mut s = Shard::open(dir.path(), &leases()).unwrap();
     let c = s.create(TYPE_ID, &account::create_args(100, 1, b"e", b"n"));
     let id = s.wait(c).id;
     println!("created, balance 100, durable_lsn {}", s.durable_lsn());
@@ -42,7 +42,7 @@ fn main() {
     drop((w, r3, h));
     drop(s); // crash: the buffered withdraw was never written
 
-    let s = Shard::open(dir.path()).unwrap();
+    let s = Shard::open(dir.path(), &leases()).unwrap();
     let o = s.objects().find(|(k, _)| **k == id).unwrap().1;
     let balance = account::balance(&o.payload).0;
     println!("recovered: balance {balance}, version {}", o.version);

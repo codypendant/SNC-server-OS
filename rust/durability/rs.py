@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """bench/durability/snc.py's load and check against the Rust shard (rust/src/bin/snc_rs_server.rs): one shard, no
-checkpoints, so net_bench runs with --transfer 0.
+checkpoints, so net_bench runs with --transfer 0. SNC_SERVER_ARGS: the lease flags (tools/ci_lease_authority.sh).
 
 Usage: rs.py load SERVER NET_BENCH ACKS NET_BENCH_ARG...
        rs.py check SERVER ACKS START_BALANCE
@@ -13,8 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 from snc import check_with, free_ports, read_all, spawn  # noqa: E402
 
 
-# The server needs a lease authority named (C++ too); it does not ask it for IDs yet.
-ARGS = ["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1"]
+ARGS = ["--shards", "1", *os.environ["SNC_SERVER_ARGS"].split()]
 
 
 def server(binary):

@@ -4477,3 +4477,12 @@ adversarial reviewer). Reviews flow through
 -   **Evidence:** 12 deliberate bugs, each caught by one of the two.
 -   **Found, not fixed:** `snc_server` aborts (SIGABRT) when its client port is in use, against D4.
 -   **Next action:** a slice that builds a capability moves its rows in `tests/rust_tests.txt`.
+
+### 2026-12-27 --- Rust Stage 1, first slice: lease blocks
+
+-   **Changed:** every Rust ObjectID comes from a block of the named authority (the C++ `snc_witness`); the local counter
+    is removed and a directory that used it is refused. Rust writes and checks `role`, `io_fence` and the superblock
+    lease fields in the C++ bytes. `snc_rs_server` takes one block per start, and `leases=` shows it.
+-   **Tested:** a real `snc_server` opens a Rust directory with data and mints on without repeating an ID; ten
+    deliberately broken builds are each caught (`rust/tests/lease_blocks.rs`).
+-   **Not built yet:** `--rebind-authority` (Stage 3), standby entry (Stage 4).

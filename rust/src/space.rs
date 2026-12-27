@@ -10,6 +10,7 @@ use std::path::Path;
 
 use crate::crc32c::crc32c;
 use crate::id::le64;
+use crate::lease::Block;
 use crate::sys::{self, Extent};
 use crate::wal::{BLOCK, FORMAT, MAX_FLUSH, sync_dir};
 
@@ -19,26 +20,58 @@ const SLOT: usize = 8192;
 const SPACING: u64 = SLOT as u64 + (4 << 20);
 const FILE_BYTES: u64 = 2 * SPACING;
 const FILES: [&str; 2] = ["superblock.a", "superblock.b"];
-const FIELDS_END: usize = 56;
+const FIELDS_END: usize = 88;
+/// The data directory keeps `role`.
+const ROLE_TRACKED: u16 = 1;
 const _: () = assert!(SPACING >= (SLOT + MAX_FLUSH) as u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Superblock {
+    pub flags: u16,
     pub generation: u64,
     pub uuid: [u8; 16],
     pub next_lease: u64,
     pub active_ckpt: u64,
+    pub term: u64,
+    /// The last lease block, [lease_lo, lease_hi), and who gave it.
+    pub lease_lo: u64,
+    pub lease_hi: u64,
+    pub lease_authority: u64,
 }
 
 impl Superblock {
+    pub(crate) fn new(uuid: [u8; 16]) -> Superblock {
+        Superblock {
+            flags: ROLE_TRACKED,
+            generation: 0,
+            uuid,
+            next_lease: 1,
+            active_ckpt: 0,
+            term: 0,
+            lease_lo: 0,
+            lease_hi: 0,
+            lease_authority: 0,
+        }
+    }
+
+    pub(crate) fn hold(&mut self, b: Block) {
+        (self.lease_lo, self.lease_hi, self.lease_authority) = (b.lo, b.hi, b.authority);
+        self.next_lease = b.lo + 1;
+    }
+
     fn encode(&self) -> Vec<u8> {
         let mut b = vec![0u8; SLOT];
         b[..8].copy_from_slice(MAGIC);
         b[8..10].copy_from_slice(&FORMAT.to_le_bytes());
+        b[10..12].copy_from_slice(&self.flags.to_le_bytes());
         b[16..24].copy_from_slice(&self.generation.to_le_bytes());
         b[24..40].copy_from_slice(&self.uuid);
         b[40..48].copy_from_slice(&self.next_lease.to_le_bytes());
         b[48..56].copy_from_slice(&self.active_ckpt.to_le_bytes());
+        b[56..64].copy_from_slice(&self.term.to_le_bytes());
+        b[64..72].copy_from_slice(&self.lease_lo.to_le_bytes());
+        b[72..80].copy_from_slice(&self.lease_hi.to_le_bytes());
+        b[80..88].copy_from_slice(&self.lease_authority.to_le_bytes());
         let crc = crc32c(&b);
         b[12..16].copy_from_slice(&crc.to_le_bytes());
         b
@@ -59,10 +92,15 @@ impl Superblock {
             return Err(format!("superblock copy {name} has format {v}; this build reads only {FORMAT}"));
         }
         Ok(Some(Superblock {
+            flags: u16::from_le_bytes(b[10..12].try_into().unwrap()),
             generation: le64(&b[16..]),
             uuid: b[24..40].try_into().unwrap(),
             next_lease: le64(&b[40..]),
             active_ckpt: le64(&b[48..]),
+            term: le64(&b[56..]),
+            lease_lo: le64(&b[64..]),
+            lease_hi: le64(&b[72..]),
+            lease_authority: le64(&b[80..]),
         }))
     }
 }
@@ -127,7 +165,7 @@ pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
 /// State of another engine or a later build that this one would ignore, and so must not serve over: its files
 /// beside the WAL, or superblock fields past the ones `Superblock` reads.
 pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
-    for n in ["ckpt", "history", "io_fence", "lease_authority", "links_generation", "node", "placement", "role"] {
+    for n in ["ckpt", "history", "lease_authority", "links_generation", "node", "placement"] {
         match fs::symlink_metadata(dir.join(n)) {
             Ok(_) => return Ok(Some(n.into())),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -136,7 +174,7 @@ pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
     }
     let (slots, _) = read_slots(dir)?;
     let newest = slots.iter().flatten().flatten().max_by_key(|c| c.0.generation);
-    let unread = newest.is_some_and(|(_, b)| b[10..12].iter().chain(&b[FIELDS_END..]).any(|&x| x != 0));
+    let unread = newest.is_some_and(|(s, b)| s.flags & !ROLE_TRACKED != 0 || b[FIELDS_END..].iter().any(|&x| x != 0));
     Ok(unread.then(|| "superblock fields".into()))
 }
 
@@ -351,7 +389,7 @@ mod tests {
     fn space() -> (crate::testdir::TestDir, Superblock) {
         let dir = crate::testdir::TestDir::new("sb");
         fs::create_dir_all(dir.path()).unwrap();
-        let mut sb = Superblock { generation: 0, uuid: [7; 16], next_lease: 1, active_ckpt: 0 };
+        let mut sb = Superblock::new([7; 16]);
         create_files(dir.path()).unwrap();
         write(dir.path(), &mut sb).unwrap();
         sb.next_lease = 2;
@@ -421,7 +459,7 @@ mod tests {
         create_files(dir.path()).unwrap();
         match check_placement(dir.path()).unwrap() {
             Placement::Pass(before) => {
-                let mut sb = Superblock { generation: 0, uuid: [7; 16], next_lease: 1, active_ckpt: 0 };
+                let mut sb = Superblock::new([7; 16]);
                 write(dir.path(), &mut sb).unwrap();
                 write(dir.path(), &mut sb).unwrap();
                 assert_eq!(check_placement(dir.path()).unwrap(), Placement::Pass(before));
@@ -446,7 +484,7 @@ mod tests {
     #[test]
     fn init_fills_all_four_slots() {
         let dir = crate::testdir::TestDir::new("sb-init");
-        crate::init(dir.path()).unwrap();
+        crate::init(dir.path(), &crate::testdir::leases()).unwrap();
         let (slots, bad) = read_slots(dir.path()).unwrap();
         assert_eq!(bad, None);
         let gens: Vec<_> = slots.iter().flatten().map(|s| s.as_ref().map(|c| c.0.generation)).collect();
@@ -561,7 +599,7 @@ mod tests {
         let (dir, sb) = space();
         assert_eq!(foreign_state(dir.path()), Ok(None));
         let at = ((sb.generation % 2) * SPACING) as usize;
-        for field in [10, 56, 72, 80] {
+        for field in [11, FIELDS_END, SLOT - 1] {
             for name in FILES {
                 let p = dir.path().join(name);
                 let mut b = fs::read(&p).unwrap();

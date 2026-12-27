@@ -7,18 +7,20 @@
 
 mod common;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use common::{Rng, seed};
 use snc_core::account::*;
+use snc_core::lease::Leases;
 use snc_core::testdir::TestDir;
 use snc_core::wal::{self, Record};
-use snc_core::{Durability, ExecOptions, ObjectId, Reply, Shard, Status, init, replay};
+use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Reply, Shard, Status, init, replay};
 
 const EXEC: u8 = 1;
 const CREATE: u8 = 2;
@@ -26,6 +28,9 @@ const DELETE: u8 = 3;
 const ALLOW_UNDURABLE: u8 = 1;
 const APPLIED: u8 = 2;
 const RESP_DURABLE: u8 = 1;
+
+/// A server being started briefly holds copies of this process's descriptors, a shard's lock included.
+static ONE: Mutex<()> = Mutex::new(());
 
 struct Cxx {
     child: Child,
@@ -67,6 +72,10 @@ impl Authority {
             std::thread::sleep(Duration::from_millis(50));
         };
         Authority { child, port, id }
+    }
+
+    fn leases(&self) -> Leases {
+        Leases::from_witnesses(u64::from_str_radix(&self.id, 16).unwrap(), vec![([127, 0, 0, 1], self.port).into()])
     }
 }
 
@@ -284,16 +293,17 @@ fn get_all(cxx: &mut Cxx, rs: &mut Shard, handles: &[(ObjectId, ObjectId)]) -> V
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
 fn same_operations_same_answers_as_the_cxx_engine() {
+    let _one = ONE.lock();
     let bin = cxx_bin();
     let steps: usize = std::env::var("SNC_DIFF_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(3000);
     let (cd, rd) = (TestDir::new("diff-cxx"), TestDir::new("diff-rs"));
     std::fs::create_dir_all(cd.path()).unwrap();
-    init(rd.path()).unwrap();
     let wd = TestDir::new("diff-witness");
     std::fs::create_dir_all(wd.path()).unwrap();
     let auth = Authority::start(&bin, &wd.path().join("state"));
+    init(rd.path(), &auth.leases()).unwrap();
     let mut cxx = Cxx::start(&bin, cd.path(), &auth);
-    let mut rs = Shard::open(rd.path()).unwrap();
+    let mut rs = Shard::open(rd.path(), &auth.leases()).unwrap();
     let mut rng = Rng(seed());
     let mut handles: Vec<(ObjectId, ObjectId)> = Vec::new();
     let mut versions: Vec<u64> = Vec::new();
@@ -358,7 +368,7 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     let copy = TestDir::new("diff-cxx-copy");
     assert!(Command::new("cp").arg("-a").arg(cd.path()).arg(copy.path()).status().unwrap().success());
     let mut cxx = Cxx::start(&bin, cd.path(), &auth);
-    let mut rs = Shard::open(rd.path()).unwrap();
+    let mut rs = Shard::open(rd.path(), &auth.leases()).unwrap();
     let after = get_all(&mut cxx, &mut rs, &handles);
     for (i, ((a0, b0), (a1, b1))) in before.into_iter().zip(after).enumerate() {
         let a0 = norm(a0, true);
@@ -396,4 +406,42 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     assert_eq!(objects.len(), live, "the C++ WAL holds objects the C++ engine does not report");
     eprintln!("cross-read: {live} live objects decoded from the C++ WAL");
     cxx.kill();
+}
+
+/// A Rust directory with data goes on under C++ with the same witness, and no ID repeats.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn cxx_serves_a_rust_directory_and_repeats_no_id() {
+    let _one = ONE.lock();
+    let bin = cxx_bin();
+    let (w, d) = (TestDir::new("handover-w"), TestDir::new("handover"));
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&bin, &w.path().join("state"));
+    init(d.path(), &auth.leases()).unwrap();
+    let mut ids = HashSet::new();
+    for _ in 0..2 {
+        let mut s = Shard::open(d.path(), &auth.leases()).unwrap();
+        for i in 0..50 {
+            let p = s.create(TYPE_ID, &create_args(i, 1, b"a@b", b"n"));
+            assert!(ids.insert(s.wait(p).id));
+        }
+    }
+    // Another authority, as after a witness lost its state: refused, and by name.
+    let other = Authority::start(&bin, &w.path().join("other"));
+    match Shard::open(d.path(), &other.leases()) {
+        Err(OpenError::Lease(m)) => assert!(m.contains("took blocks from"), "{m}"),
+        r => panic!("{:?}", r.map(|_| ())),
+    }
+    let rust_ids = ids.clone();
+    for _ in 0..2 {
+        let mut c = Cxx::start(&bin, d.path(), &auth);
+        for &id in &rust_ids {
+            assert_eq!(c.call(EXEC, 0, OP_GET, id, 0, &[]).status, Status::Ok, "{id} is gone");
+        }
+        for i in 0..50 {
+            let r = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i, 1, b"a@b", b"n"));
+            assert_eq!(r.status, Status::Ok);
+            assert!(ids.insert(r.id), "{} was minted twice", r.id);
+        }
+    }
 }

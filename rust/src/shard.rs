@@ -2,8 +2,11 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use crate::id::{Minter, ObjectId};
+use crate::lease::{Block, Leases};
+use crate::node;
 use crate::space::{self, Superblock};
 use crate::types::{Apply, Reject, Status, op_desc, type_desc};
 use crate::wal::{self, RecType, Record, Writer};
@@ -62,6 +65,8 @@ pub enum OpenError {
     InUse,
     Unsupported(String),
     Corrupt(String),
+    /// No usable mint lease block, so nothing could be created.
+    Lease(String),
     /// The superblock slots' device placement fails, or cannot be read and was not accepted.
     Placement(String),
 }
@@ -80,19 +85,40 @@ pub struct Shard {
     objects: HashMap<ObjectId, Object>,
     tombstones: Vec<(ObjectId, u64)>,
     minter: Minter,
+    block: Block,
     wal: Writer,
     torn_tails: u64,
 }
 
-/// Creates an empty object space in `dir`, which must be missing or empty (C13).
-pub fn init(dir: &Path) -> Result<(), OpenError> {
-    init_with(dir, false)
+/// How a directory is opened, beyond the authority it mints from.
+pub struct Config {
+    pub segment_bytes: u64,
+    /// Accept superblock placement that cannot be read (--sb-placement unchecked).
+    pub allow_unchecked: bool,
+    /// How long a start waits for an earlier process's I/O on the WAL.
+    pub io_fence_wait: Duration,
 }
 
-/// `init`; `allow_unchecked` accepts superblock placement that cannot be read (--sb-placement unchecked).
-pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
+impl Default for Config {
+    fn default() -> Config {
+        Config { segment_bytes: DEFAULT_SEGMENT_BYTES, allow_unchecked: false, io_fence_wait: Duration::from_secs(120) }
+    }
+}
+
+/// Creates an empty object space in `dir`, which must be missing or empty (C13).
+pub fn init(dir: &Path, leases: &Leases) -> Result<(), OpenError> {
+    init_with(dir, leases, false)
+}
+
+/// `init`; `allow_unchecked` as in `Config`.
+pub fn init_with(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<(), OpenError> {
     fs::create_dir_all(dir)?;
     let _lock = lock(dir)?;
+    create(dir, leases, allow_unchecked).map(drop)
+}
+
+/// The new space holds the block returned. The caller holds the directory's lock.
+fn create(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<Block, OpenError> {
     if fs::read_dir(dir)?.next().is_some() {
         if !matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)? {
             return Err(OpenError::AlreadyInitialized);
@@ -101,6 +127,11 @@ pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
         let _ = fs::remove_dir(wal::stream_dir(dir));
         let _ = fs::remove_dir(dir.join("wal"));
     }
+    let mut sb = Superblock::new(space::random_uuid()?);
+    let block = leases.take(1, &sb)?;
+    sb.hold(block);
+    node::fence_start(dir, Duration::ZERO)?;
+    node::write_primary(dir)?;
     fs::create_dir(dir.join("wal"))?;
     fs::create_dir(wal::stream_dir(dir))?;
     wal::sync_dir(&dir.join("wal"))?;
@@ -108,12 +139,12 @@ pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
     if let Some(parent) = dir.parent() {
         wal::sync_dir(parent)?;
     }
-    let mut sb = Superblock { generation: 0, uuid: space::random_uuid()?, next_lease: 1, active_ckpt: 0 };
     let made = space::create_files(dir).map_err(OpenError::Io);
     if let Err(e) = made.and_then(|_| space::require_placement(dir, allow_unchecked).map_err(OpenError::Placement)) {
         // Undo only what this attempt made; anything else stays, and a retry then refuses.
         if !matches!(e, OpenError::Io(_)) {
             space::remove_files(dir);
+            node::remove(dir);
         }
         let _ = fs::remove_dir(wal::stream_dir(dir));
         let _ = fs::remove_dir(dir.join("wal"));
@@ -121,7 +152,7 @@ pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
     }
     space::write(dir, &mut sb)?;
     space::write(dir, &mut sb)?; // all four slots hold a copy from init on
-    Ok(())
+    Ok(block)
 }
 
 /// One engine per data directory: the C++ engine locks the directory itself too, so they exclude each other.
@@ -153,14 +184,15 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
     let made_by_init = wal::stream_dir(dir).is_dir()
         || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
     Ok(made_by_init
-        && only(dir, &["wal", "superblock.a", "superblock.b"])?
+        && node::may_become_primary(dir)?
+        && only(dir, &["wal", "superblock.a", "superblock.b", "io_fence", "io_fence.tmp", "role", "role.tmp"])?
         && only(&dir.join("wal"), &["s000"])?
         && only(&wal::stream_dir(dir), &[])?)
 }
 
 /// Recovery, read only: the objects the space's WAL holds, by the version rule (section 12).
 pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, Superblock), OpenError> {
-    let mut sb = match space::read(dir).map_err(OpenError::Corrupt)? {
+    let sb = match space::read(dir).map_err(OpenError::Corrupt)? {
         Some(sb) => sb,
         None if !unfinished_init(dir)? => return Err(OpenError::Corrupt("no valid superblock copy".into())),
         None => return Err(OpenError::NotInitialized),
@@ -170,9 +202,7 @@ pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, S
     }
     let mut objects = HashMap::new();
     let mut bad = None;
-    let mut max_lease = 0;
     let end = wal::scan(dir, &sb.uuid, |r| {
-        max_lease = max_lease.max(r.id.lease());
         if bad.is_none() {
             bad = replay(&mut objects, r).err();
         }
@@ -180,8 +210,6 @@ pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, S
     if let Some(b) = bad {
         return Err(OpenError::Corrupt(b));
     }
-    // A superblock that fell back to an older copy must not hand out a lease the log already used.
-    sb.next_lease = sb.next_lease.max(max_lease + 1);
     Ok((objects, end, sb))
 }
 
@@ -217,38 +245,68 @@ pub fn replay(objects: &mut HashMap<ObjectId, Object>, r: &Record) -> Result<(),
 }
 
 impl Shard {
-    /// Recovers the space in `dir`, reserves a fresh mint lease (C12), and starts a new WAL
+    /// Recovers the space in `dir`, takes a fresh mint lease block (C12), and starts a new WAL
     /// segment. Nothing is served before this returns.
-    pub fn open(dir: &Path) -> Result<Shard, OpenError> {
-        Self::open_with(dir, DEFAULT_SEGMENT_BYTES)
+    pub fn open(dir: &Path, leases: &Leases) -> Result<Shard, OpenError> {
+        Self::open_with(dir, leases, &Config::default())
     }
 
-    pub fn open_with(dir: &Path, segment_bytes: u64) -> Result<Shard, OpenError> {
-        Self::open_checked(dir, segment_bytes, false)
+    pub fn open_with(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
+        Self::recovered(lock(dir)?, dir, leases, cfg, None)
     }
 
-    /// `open_with`; `allow_unchecked` as for `init_with`.
-    pub fn open_checked(dir: &Path, segment_bytes: u64, allow_unchecked: bool) -> Result<Shard, OpenError> {
+    /// A server's start: opens the space in `dir`, creating it first if there is none. Either way it takes one block.
+    pub fn start(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
+        fs::create_dir_all(dir)?;
         let lock = lock(dir)?;
+        let block = match create(dir, leases, cfg.allow_unchecked) {
+            Err(OpenError::AlreadyInitialized) => None,
+            r => Some(r?),
+        };
+        Self::recovered(lock, dir, leases, cfg, block)
+    }
+
+    /// `block`: the one a space just created holds, else a fresh one is taken.
+    fn recovered(
+        lock: fs::File,
+        dir: &Path,
+        leases: &Leases,
+        cfg: &Config,
+        block: Option<Block>,
+    ) -> Result<Shard, OpenError> {
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
         }
-        let (objects, end, mut sb) = recover(dir)?;
-        space::require_placement(dir, allow_unchecked).map_err(OpenError::Placement)?;
-        wal::sync_segments(dir);
-        let lease = sb.next_lease;
-        if lease >= 1 << 56 {
-            return Err(OpenError::Unsupported("mint leases exhausted".into()));
+        if let Some(sb) = space::read(dir).map_err(OpenError::Corrupt)? {
+            if sb.lease_hi == 0 || sb.lease_authority == 0 {
+                return Err(OpenError::Lease(
+                    "this directory holds no lease block of a known authority, so its IDs may repeat another's \
+                     (AD-1, N2): start a new directory"
+                        .into(),
+                ));
+            }
+            if !node::is_primary(dir)? {
+                return Err(OpenError::Unsupported("role is not \"primary\": the records may be incomplete".into()));
+            }
+            node::fence_start(dir, cfg.io_fence_wait)?;
         }
-        sb.next_lease += 1;
+        let (objects, end, mut sb) = recover(dir)?;
+        space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?;
+        let block = block.map_or_else(|| leases.take(1, &sb), Ok)?;
+        if end.max_lease >= block.lo {
+            return Err(OpenError::Lease("an ID in this directory is in the fresh lease block".into()));
+        }
+        wal::sync_segments(dir);
+        sb.hold(block);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;
-        let wal = Writer::open(dir, sb.uuid, end.next_lsn, segment_bytes)?;
+        let wal = Writer::open(dir, sb.uuid, end.next_lsn, cfg.segment_bytes)?;
         Ok(Shard {
             _lock: lock,
             objects,
             tombstones: Vec::new(),
-            minter: Minter::new(lease),
+            minter: Minter::new(block.lo),
+            block,
             wal,
             torn_tails: end.torn_tails,
         })
@@ -256,6 +314,11 @@ impl Shard {
 
     pub fn durable_lsn(&self) -> u64 {
         self.wal.durable_lsn()
+    }
+
+    /// The leases this shard mints from, [lo, hi).
+    pub fn lease_block(&self) -> (u64, u64) {
+        (self.block.lo, self.block.hi)
     }
 
     pub fn space_uuid(&self) -> [u8; 16] {
@@ -438,5 +501,25 @@ impl Shard {
         self.tombstones.push((id, lsn));
         let wait = if opts.durability == Durability::Durable { lsn } else { 0 };
         self.reply(Status::Ok, id, version, wait)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdir::{TestDir, leases};
+
+    /// AD-1 and N2: IDs from a local counter, or from a block of an unknown authority, end the directory's use.
+    #[test]
+    fn a_directory_without_a_known_authority_is_refused_untouched() {
+        for (next_lease, lease_hi) in [(1, 0), (2, 0), (1 << 32, 0), (1 << 33, 1 << 34)] {
+            let d = TestDir::new("counter");
+            init(d.path(), &leases()).unwrap();
+            let mut sb = space::read(d.path()).unwrap().unwrap();
+            (sb.next_lease, sb.lease_lo, sb.lease_hi, sb.lease_authority) = (next_lease, 0, lease_hi, 0);
+            space::write(d.path(), &mut sb).unwrap();
+            assert!(matches!(Shard::open(d.path(), &leases()), Err(OpenError::Lease(_))));
+            assert_eq!(space::read(d.path()), Ok(Some(sb)));
+        }
     }
 }

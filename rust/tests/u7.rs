@@ -4,7 +4,7 @@
 //! `Shard` dropped without a commit: its buffered records are never written.
 
 use snc_core::account::*;
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, leases};
 use snc_core::{Durability, ExecOptions, ObjectId, Pending, Reply, Shard, Status, init};
 
 const DEFAULT: ExecOptions =
@@ -14,8 +14,8 @@ const APPLIED: ExecOptions = ExecOptions { durability: Durability::Applied, ..DE
 
 fn fresh(tag: &str) -> (TestDir, Shard) {
     let d = TestDir::new(tag);
-    init(d.path()).unwrap();
-    let s = Shard::open(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
+    let s = Shard::open(d.path(), &leases()).unwrap();
     (d, s)
 }
 
@@ -60,7 +60,7 @@ fn refusals_from_undurable_state_wait_and_a_crash_leaves_nothing_released() {
     drop((w, p1, p2, p3, p5, dep, p6));
     drop(s);
 
-    let s = Shard::open(d.path()).unwrap();
+    let s = Shard::open(d.path(), &leases()).unwrap();
     let (_, o) = s.objects().find(|(k, _)| **k == id).unwrap();
     assert_eq!((balance(&o.payload).0, o.version), (100, 1), "the crash lost the withdraw");
     let (_, o) = s.objects().find(|(k, _)| **k == empty).unwrap();
@@ -110,7 +110,7 @@ fn errors_after_the_lookup_do_not_reveal_an_undurable_create() {
     drop((h, e1, e2, e3));
     drop(s);
 
-    let s = Shard::open(d.path()).unwrap();
+    let s = Shard::open(d.path(), &leases()).unwrap();
     assert!(s.objects().all(|(k, _)| *k != hid), "the crash lost H");
 }
 

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, lease_flags, leases};
 use snc_core::{OpenError, Shard, init, recover};
 
 /// snc_rs_server's init, aborted at the given pass through the superblock copy write.
@@ -19,8 +19,7 @@ fn killed_at_copy(dir: &Path, pass: u32) {
 
 fn server(dir: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
-    c.args(["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1", "--port", "0", "--data-dir"])
-        .arg(dir);
+    c.args(["--shards", "1", "--port", "0", "--data-dir"]).arg(dir).args(lease_flags());
     c
 }
 
@@ -39,7 +38,7 @@ fn server_refuses(dir: &Path) {
 }
 
 fn refused(dir: &Path) {
-    assert!(matches!(init(dir), Err(OpenError::AlreadyInitialized)));
+    assert!(matches!(init(dir, &leases()), Err(OpenError::AlreadyInitialized)));
     match recover(dir).err() {
         Some(OpenError::Corrupt(m)) => assert_eq!(m, "no valid superblock copy"),
         other => panic!("{other:?}"),
@@ -52,20 +51,20 @@ fn a_kill_before_the_first_copy_leaves_init_to_run_again() {
     let d = TestDir::new("initkill");
     killed_at_copy(d.path(), 1);
     assert!(matches!(recover(d.path()).err(), Some(OpenError::NotInitialized)));
-    init(d.path()).unwrap();
-    let mut s = Shard::open(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
+    let mut s = Shard::open(d.path(), &leases()).unwrap();
     let p = s.create(snc_core::account::TYPE_ID, &snc_core::account::create_args(5, 1, b"a@b", b"n"));
     assert_eq!(s.wait(p).status, snc_core::Status::Ok);
     drop(s);
-    assert!(matches!(init(d.path()), Err(OpenError::AlreadyInitialized)));
+    assert!(matches!(init(d.path(), &leases()), Err(OpenError::AlreadyInitialized)));
 
     // Files cut short or missing as a crash inside create_files leaves them: still unfinished.
     let d = TestDir::new("initkill-files");
     killed_at_copy(d.path(), 1);
     fs::remove_file(d.path().join("superblock.b")).unwrap();
     fs::OpenOptions::new().write(true).open(d.path().join("superblock.a")).unwrap().set_len(100).unwrap();
-    init(d.path()).unwrap();
-    drop(Shard::open(d.path()).unwrap());
+    init(d.path(), &leases()).unwrap();
+    drop(Shard::open(d.path(), &leases()).unwrap());
 
     // Init's wal tree without superblock files (a crash before create_files, or inside its undo): init runs.
     let d = TestDir::new("initkill-walonly");
@@ -73,14 +72,14 @@ fn a_kill_before_the_first_copy_leaves_init_to_run_again() {
     fs::remove_file(d.path().join("superblock.a")).unwrap();
     fs::remove_file(d.path().join("superblock.b")).unwrap();
     fs::remove_dir(d.path().join("wal/s000")).unwrap();
-    init(d.path()).unwrap();
-    drop(Shard::open(d.path()).unwrap());
+    init(d.path(), &leases()).unwrap();
+    drop(Shard::open(d.path(), &leases()).unwrap());
 
     // A superblock file init did not make (no wal/s000 beside it) is refused and kept, by init and the server.
     let d = TestDir::new("initkill-theirs");
     fs::create_dir_all(d.path()).unwrap();
     fs::write(d.path().join("superblock.b"), b"theirs").unwrap();
-    assert!(matches!(init(d.path()), Err(OpenError::AlreadyInitialized)));
+    assert!(matches!(init(d.path(), &leases()), Err(OpenError::AlreadyInitialized)));
     assert!(recover(d.path()).is_err());
     server_refuses(d.path());
     assert_eq!(fs::read(d.path().join("superblock.b")).unwrap(), b"theirs");
@@ -104,7 +103,7 @@ fn a_kill_before_the_first_copy_leaves_init_to_run_again() {
     let d = TestDir::new("initkill-copy");
     killed_at_copy(d.path(), 2);
     let a = fs::read(d.path().join("superblock.a")).unwrap();
-    assert!(matches!(init(d.path()), Err(OpenError::AlreadyInitialized)));
+    assert!(matches!(init(d.path(), &leases()), Err(OpenError::AlreadyInitialized)));
     assert_eq!(fs::read(d.path().join("superblock.a")).unwrap(), a);
-    drop(Shard::open(d.path()).unwrap());
+    drop(Shard::open(d.path(), &leases()).unwrap());
 }

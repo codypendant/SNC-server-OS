@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use common::{Rng, seed};
 use snc_core::account::*;
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, leases, seg};
 use snc_core::wal::{self, BLOCK, MAX_FLUSH, Record};
 use snc_core::{ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, replay};
 
@@ -44,8 +44,8 @@ fn replay_prefix(recs: &[(Record<'static>, Vec<u8>)]) -> State {
 /// Runs random batches of Account ops, committing each batch; returns the segment bytes after
 /// each commit.
 fn run(dir: &Path, rng: &mut Rng, commits: usize, segment_bytes: u64) -> Vec<Vec<u8>> {
-    init(dir).unwrap();
-    let mut s = Shard::open_with(dir, segment_bytes).unwrap();
+    init(dir, &leases()).unwrap();
+    let mut s = Shard::open_with(dir, &leases(), &seg(segment_bytes)).unwrap();
     let mut ids = Vec::new();
     let mut snaps = Vec::new();
     for _ in 0..commits {
@@ -300,8 +300,8 @@ fn replay_is_idempotent() {
 fn an_opening_frame_the_walk_stepped_over_still_refuses() {
     let d = TestDir::new("stepped");
     let mut rng = Rng(seed());
-    init(d.path()).unwrap();
-    let mut s = Shard::open_with(d.path(), 8 << 20).unwrap();
+    init(d.path(), &leases()).unwrap();
+    let mut s = Shard::open_with(d.path(), &leases(), &seg(8 << 20)).unwrap();
     let _ = s.create(TYPE_ID, &create_args(5, rng.next(), b"a@b", b"n"));
     s.commit();
     let id = *s.objects().next().unwrap().0;
@@ -332,8 +332,8 @@ fn an_opening_frame_the_walk_stepped_over_still_refuses() {
 #[test]
 fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
     let d = TestDir::new("names");
-    init(d.path()).unwrap();
-    let mut s = Shard::open(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
+    let mut s = Shard::open(d.path(), &leases()).unwrap();
     let _ = s.create(TYPE_ID, &create_args(5, 1, b"a@b", b"n"));
     s.commit();
     drop(s);
@@ -351,7 +351,7 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
         let to = stream.join(name);
         fs::rename(&seg, &to).unwrap();
         assert!(refuses(d.path()), "{name}");
-        assert!(Shard::open(d.path()).is_err(), "{name}");
+        assert!(Shard::open(d.path(), &leases()).is_err(), "{name}");
         fs::rename(&to, &seg).unwrap();
     }
     fs::write(stream.join("spare.tmp"), vec![0u8; 2 * BLOCK]).unwrap(); // a C++ spare not taken yet
@@ -362,5 +362,5 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
         assert!(matches!(recover(d.path()), Err(OpenError::Unsupported(_))), "{name}");
         fs::remove_dir(&other).unwrap();
     }
-    assert_eq!(Shard::open(d.path()).unwrap().objects().count(), 1);
+    assert_eq!(Shard::open(d.path(), &leases()).unwrap().objects().count(), 1);
 }

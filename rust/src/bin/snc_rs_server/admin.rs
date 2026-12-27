@@ -16,11 +16,17 @@ const HALF_MAX: usize = 256;
 /// Connections whose line is incomplete, oldest first.
 type Half = Mutex<VecDeque<(u64, Arc<TcpStream>)>>;
 
-pub fn start(listener: TcpListener, uuid: String) {
-    thread::spawn(move || serve(&listener, &uuid.into()));
+struct Node {
+    uuid: String,
+    leases: String,
 }
 
-fn serve(listener: &TcpListener, uuid: &Arc<str>) {
+pub fn start(listener: TcpListener, uuid: String, (lo, hi): (u64, u64)) {
+    let node = Node { uuid, leases: format!("{lo}-{hi}") };
+    thread::spawn(move || serve(&listener, &Arc::new(node)));
+}
+
+fn serve(listener: &TcpListener, node: &Arc<Node>) {
     let half = Arc::new(Half::default());
     let evict = |half: &mut VecDeque<(u64, Arc<TcpStream>)>| {
         if let Some((_, s)) = half.pop_front() {
@@ -41,12 +47,12 @@ fn serve(listener: &TcpListener, uuid: &Arc<str>) {
             }
             half.push_back((id, s.clone()));
         }
-        let (all, uuid) = (half.clone(), uuid.clone());
+        let (all, node) = (half.clone(), node.clone());
         let spawned = thread::Builder::new().spawn(move || {
             let line = read_line(&s);
             all.lock().unwrap().retain(|h| h.0 != id);
             if let Some(line) = line {
-                let reply = line.map_or("NO line too long".into(), |l| answer(&l, &uuid));
+                let reply = line.map_or("NO line too long".into(), |l| answer(&l, &node));
                 let _ = s.set_write_timeout(Some(WRITE));
                 let _ = (&*s).write_all((reply + "\n").as_bytes());
             }
@@ -83,12 +89,12 @@ fn read_line(s: &TcpStream) -> Option<Option<Vec<u8>>> {
     }
 }
 
-fn answer(line: &[u8], uuid: &str) -> String {
+fn answer(line: &[u8], Node { uuid, leases }: &Node) -> String {
     let verb = line.split(|&c| c == b' ').next().unwrap_or_default();
     match (line, verb) {
-        (b"HEALTH", _) => format!("role=n term=0 uuid={uuid} epoch=1 leases=0-0 shards=1"),
+        (b"HEALTH", _) => format!("role=n term=0 uuid={uuid} epoch=1 leases={leases} shards=1"),
         (b"STATUS", _) => format!(
-            "role=n term=0 uuid={uuid} shards=1 live=0 degraded=0 blocked=0 epoch=1 leases=0-0 unproven=0 proven=0 \
+            "role=n term=0 uuid={uuid} shards=1 live=0 degraded=0 blocked=0 epoch=1 leases={leases} unproven=0 proven=0 \
              min_copies=1 achievable=local reduced=0"
         ),
         (b"RESOURCES", _) | (_, b"GAUGES" | b"AUDIT") => {

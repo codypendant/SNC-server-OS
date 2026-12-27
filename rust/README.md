@@ -28,9 +28,13 @@ placement check; the stop signals), denied elsewhere. cody's principle (2026-12-
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
 - **Nothing on disk is skipped.** An unknown name in the WAL, a second stream, or a spare that took a header refuses
-  recovery. A directory with state this build does not honour (a checkpoint, a role, C++ superblock fields) is not
+  recovery. A directory with state this build does not honour (a checkpoint, a standby role, later superblock fields) is not
   served and not written to.
-- A new mint lease per open is durable before anything is served (C12). `init` refuses a non-empty directory (C13).
+- **IDs come only from lease blocks** (`src/lease.rs`). Each open takes a block from the named authority, a C++
+  `snc_witness`, and makes it durable before anything is served (C12). There is no local counter, and a directory that
+  minted from one is refused, as in C++ (AD-1). C++ opens a Rust directory and goes on from the same authority.
+- `io_fence` and `role` are written and checked as in C++ (`src/node.rs`); only a primary's directory is served.
+  `init` refuses a non-empty directory (C13).
 
 Prior art consulted (FACT = primary source read; INF = our inference):
 - FACT: RocksDB's WAL recovery modes ([wiki](https://github.com/facebook/rocksdb/wiki/WAL-Recovery-Modes)) choose
@@ -88,12 +92,11 @@ snc_rs_server --shards 1 --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
   status): `snc_rs_server: --witness is not built yet: needs witnesses`. So are the defaults that need more than is
   built: no `--data-dir` (in-memory mode) and no `--shards` on a machine with several CPUs.
-- `--leases` and `--lease-authority` are required and checked, but the authority is not asked yet: IDs come from the
-  directory's own counter, and the server says so on stderr.
+- `--leases` and `--lease-authority` are required, as in C++. Every start takes one block and `leases=` shows it.
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH` and `STATUS` in C++'s format, `PROMOTE` answers `NO not a
   standby`, a verb C++ does not know answers `NO unknown request`. SIGINT and SIGTERM stop it with exit 0.
 
-Where it still differs from `snc_server` started the same way: `STATUS` has no `writes_waiting`; `leases=` is `0-0`;
+Where it still differs from `snc_server` started the same way: `STATUS` has no `writes_waiting`;
 `RESOURCES`, `GAUGES` and `AUDIT` answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does.
 
 ## Tests
@@ -172,11 +175,9 @@ lost nothing acknowledged.
   wait for the Rust/C++ comparison plan.
 - U-4. Each open makes a new 64 MiB (sparse) segment; zero-filled segments commit 1.4-3x faster at 4 KiB on both VMs
   but cost 32-164 ms each to prepare (not adopted); without checkpoints nothing is ever deleted.
-- U-5. Open takes a lease above every lease in the WAL as well as the superblock's `next_lease`, so a superblock that
-  falls back to an older copy (one damaged copy, or a rollback of both, R-23) no longer mints a used lease again.
-  A lease whose only creates were refused leaves no record and can be minted again, but since M1 a refused create
-  answers the null ID, so no ID a client saw is reissued (`tests/lease_reuse.rs`; `docs/AFR_LEASE_REUSE.md`,
-  AFR-R-34). Replication, when it comes, needs L1 (section 7.4 there).
+- U-5. Settled by lease blocks: every open takes a new block above everything the directory used, and refuses one that
+  holds an ID already in the log (`tests/lease_blocks.rs`, `tests/lease_reuse.rs`). What is left is the authority's own
+  limit: a witness majority restored from old state can give a block twice (AFR-R-19).
 - U-6. The R-0 cases above reach their C7 paths with a fault: sync after a successful write, the six segment-creation
   steps at rollover and open, the sync of recovered segments, and a recovery read. The segment-creation steps are reached by
   failpoints, not by device faults. A flush whose write failed part way can leave records that recovery then finds
