@@ -358,7 +358,8 @@ fn a_relative_name_without_a_parent_is_a_directory_too() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port().to_string();
     let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
-    server.current_dir(d.path()).args(["--port", &port, "--data-dir", "space"]);
+    server.current_dir(d.path()).args(["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1"]);
+    server.args(["--port", &port, "--data-dir", "space"]);
     assert!(!server.status().unwrap().success());
     assert!(recover(&d.path().join("space")).is_ok());
 }

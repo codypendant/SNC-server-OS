@@ -96,8 +96,8 @@ snc_rs_server --shards 1 --data-dir DIR --leases HOST:PORT --lease-authority ID 
   answers `NO not a standby`, a verb C++ does not know answers `NO unknown request`. SIGINT and SIGTERM stop it with
   exit 0.
 
-Where it still differs from `snc_server` started the same way: `HEALTH` ends at `shards=`, without the loop timing and
-checkpoint fields C++ adds; `STATUS` has no `writes_waiting`; `leases=` is `0-0`; `RESOURCES`, `GAUGES` and `AUDIT`
+Where it still differs from `snc_server` started the same way: `HEALTH` ends at `shards=`, without C++'s loop
+timing, admin-port and checkpoint fields; `STATUS` has no `writes_waiting`; `leases=` is `0-0`; `RESOURCES`, `GAUGES` and `AUDIT`
 answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does. A new directory must be empty
 (C13); C++ also starts in one that holds other files.
 
