@@ -624,6 +624,9 @@ Decided by cody on 2026-11-04.
 `--resume-single-copy <term>` and `PROMOTE FORCE` are explicit exceptions that accept possible loss. Wire SNCREPL6:
   upgrading is a cutover. Operator runbook and exit statuses: [REPLICATION.md](REPLICATION.md), "Restart yield and
   promotion proof". `case3.py` and `reverse.py` now lose nothing (3 of 3 each).
+- **AFR-R-04, a request overtakes an earlier one from the same caller:** open. Reproduced at `f756aeb`; design
+  [AFR_REQUEST_ORDER_DESIGN.md](AFR_REQUEST_ORDER_DESIGN.md) is PROPOSED (RO-1 to RO-5), nothing built. It also
+  records AFR-R-57 (a refused batch corrupted by its own completions), open.
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
