@@ -640,10 +640,11 @@ Decided by cody on 2026-11-04.
   whose directory has no superblock starts only if the witnesses have no primary on record for its group; otherwise it
   exits 12 ([REPLICATION.md](REPLICATION.md), "Emptied primary"). Open: groups without witnesses, and a new group that
   loses every witness before one records its primary (ED-7). Never reseed a standby because an empty primary asks.
-- **AFR-R-60, a returned node that can never take over:** open, design proposed. A failed primary that returns with plain
-  `--standby` keeps its older term, so the pair is recorded READY but the standby is never promoted; without witnesses
-  both nodes can acknowledge writes at one term. Return a failed node with `--rejoin`
-  ([AFR_STANDBY_TERM.md](AFR_STANDBY_TERM.md), decisions ST-1 to ST-4).
+- **AFR-R-60, a returned node that can never take over:** fixed (#739, #748). A failed primary that returned with plain
+  `--standby` kept its older term, so the pair was recorded READY but the standby was never promoted; without witnesses
+  both nodes could acknowledge writes at one term. A standby now makes its primary's newer term durable before it
+  answers. Upgrade witnesses before nodes; on an older build return a failed node with `--rejoin`
+  ([AFR_STANDBY_TERM.md](AFR_STANDBY_TERM.md), [build go](handoff/AFR_R60_Build_Go.md)).
 - **AFR-R-61, a request applied twice after a failover:** open, design proposed. A primary cut off from its standby and the
   witnesses, with over 1,024 follow-ups on a shard, answers "overloaded" where it should answer `E_STALE`; a client then
   sends the request again as new although the new primary may have applied it
