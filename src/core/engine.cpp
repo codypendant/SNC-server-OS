@@ -850,9 +850,11 @@ bool Engine::adopt_term(u64 term) {
     sb_.term = term;
     ++sb_.generation;
     write_superblock(cfg_.data_dir, sb_);
-    debug_hold_adoption_at(2);
-    publish_sb_();
   }
+  // Every shard has left the older primary before any answers the new one.
+  run_on_all_([&](u16) { current_shard()->adopt_term(term); });
+  debug_hold_adoption_at(2);
+  publish_sb_();
   std::fprintf(stderr, "snc: standby: adopted its primary's term %llu (was %llu)\n", (unsigned long long)term,
                (unsigned long long)old);
   return true;

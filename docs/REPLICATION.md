@@ -313,6 +313,12 @@ Limits of this version:
   a session moves itself and resends safely (docs/RETRIES.md).
 - Reads that skip the durability wait can still be served by a fenced
   primary.
+- **A term is believed, not checked** (AFR-R-60). A standby takes on the
+  term of any primary that names its space, slot map, history and lease
+  authority, however high it is. Two primaries that already are at one
+  term are not repaired. Without witnesses, do not start a standby's
+  directory as a primary while its partner may still serve: at the same
+  term neither fences the other.
 
 ## Primary lease (AFR-R-09)
 

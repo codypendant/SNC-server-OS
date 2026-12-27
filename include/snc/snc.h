@@ -795,7 +795,8 @@ class Engine {
   // durable-control lock (cleared once it holds it).
   static void debug_park_promote(bool on);
   // Adoption hold (AFR-R-60): 1 before the durable-control lock, 2 once the
-  // new term is on disk and nothing answers with it yet; 0 releases.
+  // new term is on disk and every older link has ended, with nothing
+  // answered at it yet; 0 releases.
   static void debug_hold_adoption(int at);
   static int debug_adoption_held();  // where it is held now, 0: nowhere
   static bool debug_promote_parked();

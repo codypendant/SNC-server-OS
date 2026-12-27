@@ -279,7 +279,10 @@ void test_highest_term() {
     send_all(p, &h, sizeof(h));
     s.poll(1);
     CHECK_EQ(s.term.wanted.load(), valid ? kMaxTerm : 0u);
-    s.term.now = std::max(s.term.now.load(), s.term.wanted.load());
+    if (valid) {
+      s.rx.adopt(kMaxTerm);
+      s.term.now = kMaxTerm;
+    }
     s.poll(1);
     HelloAck a{};
     CHECK_EQ(read_n(p, &a, sizeof(a)), sizeof(a));
@@ -307,6 +310,9 @@ void test_proof_frames() {
   s.poll(1);
   CHECK_EQ(s.term.wanted.load(), 2u);
   CHECK(!s.rx.connected());
+  s.rx.adopt(2);
+  s.poll(1);
+  CHECK(!s.rx.connected());  // other shards may still serve the older primary
   s.term.now = 2;
   s.poll(1);
   CHECK_EQ(read_n(p, &a, sizeof(a)), sizeof(a));
