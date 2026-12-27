@@ -106,7 +106,7 @@ pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
     wal::sync_dir(&dir.join("wal"))?;
     wal::sync_dir(dir)?;
     if let Some(parent) = dir.parent() {
-        wal::sync_dir(parent)?;
+        wal::sync_dir(if parent.as_os_str().is_empty() { Path::new(".") } else { parent })?;
     }
     let mut sb = Superblock { generation: 0, uuid: space::random_uuid()?, next_lease: 1, active_ckpt: 0 };
     let made = space::create_files(dir).map_err(OpenError::Io);
@@ -267,6 +267,10 @@ impl Shard {
 
     pub fn durable_lsn(&self) -> u64 {
         self.wal.durable_lsn()
+    }
+
+    pub fn space_uuid(&self) -> [u8; 16] {
+        self.wal.uuid()
     }
 
     /// False when the filesystem refused O_DIRECT (outside the durability contract).

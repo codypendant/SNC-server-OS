@@ -39,6 +39,8 @@ import sys
 import threading
 import time
 
+import rs
+
 ABRT = -signal.SIGABRT
 CASES = {
     "eio": ("run", ABRT, "WAL write failed"),
@@ -265,7 +267,7 @@ def case(server, work, name, armed):
             st = os.statvfs(mnt)
             # 6 MiB left for the WAL once init has allocated both superblock files in full.
             sh("fallocate", "-l", str(st.f_bfree * st.f_frsize - (6 << 20) - 2 * 8404992), filler)
-        cmd = [server, "--data-dir", data]
+        cmd = [server, *rs.ARGS, "--data-dir", data]
         traced = ["strace", "-f", "-qq", "-yy", "-s", "0", "--seccomp-bpf", "-o", trace,
                   "-e", f"trace={STRACE.get(name, '')}"] + cmd
         env = None
