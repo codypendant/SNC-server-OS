@@ -347,8 +347,19 @@ void test_proof_sender() {
 
 }  // namespace
 
+// A changed shard count shows in the Hello's slot check, however often it
+// changed; a map that never changed keeps the value older builds send.
+void test_slot_check() {
+  const SlotMap first = SlotMap::make_default(4, 1);
+  CHECK_EQ(repl::slot_map_crc(first), crc32c(first.owner.data(), first.owner.size() * sizeof(first.owner[0]), 4));
+  for (u32 epoch : {2u, 3u, 65537u, 1u << 31, UINT32_MAX}) {
+    CHECK(repl::slot_map_crc(SlotMap::make_default(4, epoch)) != repl::slot_map_crc(first));
+  }
+}
+
 int main() {
   g_port = snc::test::free_ports(20000, 32000, 1);
+  test_slot_check();
   test_standby();
   test_sender();
   test_lagging(false);

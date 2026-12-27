@@ -1262,6 +1262,7 @@ void Engine::recover() {
   if (m && m->n_shards == n) {
     slots_ = m->slots;
   } else {
+    if (m && m->slots.epoch == UINT32_MAX) throw std::runtime_error("the shard count of " + dir + " changed too often");
     slots_ = SlotMap::make_default(n, m ? m->slots.epoch + 1 : 1);
     recovery_.remapped = m.has_value();
   }

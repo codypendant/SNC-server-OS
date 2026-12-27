@@ -75,7 +75,7 @@ void watch(int epfd, int fd) {
 }  // namespace
 
 u32 slot_map_crc(const SlotMap& m) {
-  return crc32c(m.owner.data(), m.owner.size() * sizeof(m.owner[0]), m.n_shards + ((m.epoch - 1) << 16));
+  return crc32c(m.owner.data(), m.owner.size() * sizeof(m.owner[0]), m.n_shards + (m.epoch - 1));
 }
 
 // ---- Sender -------------------------------------------------------------------
