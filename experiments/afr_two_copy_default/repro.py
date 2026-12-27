@@ -3,11 +3,15 @@
 
 Usage: [SNC_BUILD=build] repro.py CASE TIMEOUT
   CASE     standby    witness HA pair: SIGKILL the standby, then write to the primary
+           resume     the same, then SIGKILL the primary too and restart it with --resume-single-copy
            failover   witness HA pair: SIGKILL the primary, then write to the promoted standby
            failover-n the same, the standby started without --replica-of
            static     --replica-of without --witness: start, SIGKILL the standby, write
            static-opt static with --accept-acked-write-loss
-  TIMEOUT  default (no --replica-timeout-ms on any command line) or a value in ms
+  TIMEOUT  default (no --replica-timeout-ms on the command line) or a value in ms; A/B sets node 0 / node 1
+
+Each deposit is one request on one connection, kept open to the end of the run (across the rejoin); only a request
+refused with E_STALE is sent again. The final balance must be the start plus one per OK.
 """
 import os
 import shutil
@@ -15,6 +19,7 @@ import signal
 import struct
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,8 +47,10 @@ class Proc(th.Proc):
     def __init__(self, args):
         if args[0].endswith("snc_server"):
             args = cut_flag(list(args), "--replica-timeout-ms")
-            if TIMEOUT != "default":
-                args += ["--replica-timeout-ms", TIMEOUT]
+            per_node = (TIMEOUT.split("/") * 2)[:2]
+            timeout = per_node[args[args.index("--cpus") + 1] not in ("0,1",)]
+            if timeout != "default":
+                args += ["--replica-timeout-ms", timeout]
             if CASE == "failover-n" and "--standby" in args:
                 args = cut_flag(args, "--replica-of")
         super().__init__(args)
@@ -55,7 +62,7 @@ th.Proc, real_proc = Proc, th.Proc
 def send(port, op, oid, args=b"", timeout=1.0):
     try:
         return lib.call(port, lib.frame(lib.EXEC, op, args, target=oid), timeout)
-    except OSError:
+    except (OSError, EOFError):
         return {"status": None}
 
 
@@ -63,18 +70,34 @@ def name(status):
     return STATUS_NAMES.get(status, status)
 
 
-def write_until_ok(port, oid, window):
-    """Sends one deposit; on E_STALE or no answer within 1 s sends another,
-    until one answers OK. Returns (seconds to the OK or None, reply, statuses seen)."""
-    t0, seen = time.time(), []
-    while time.time() - t0 < window:
-        r = send(port, lib.DEPOSIT, oid, struct.pack("<qQ", 1, 0))
-        if not seen or seen[-1] != name(r["status"]):
-            seen.append(name(r["status"]))
-        if r["status"] == 0:
-            return time.time() - t0, r, seen
-        time.sleep(0.05)
-    return None, r, seen
+class Deposit:
+    """One deposit of 1, on its own connection until it is answered; sent again only after E_STALE (not applied)."""
+
+    def __init__(self, port, oid):
+        self.port, self.oid, self.stale, self.reply, self.took = port, oid, 0, None, None
+        self.t0 = time.time()
+        self.done = threading.Event()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        while time.time() - self.t0 < 120:
+            r = send(self.port, lib.DEPOSIT, self.oid, struct.pack("<qQ", 1, 0), timeout=120)
+            if r["status"] != 12:
+                self.reply, self.took = r, time.time() - self.t0
+                self.done.set()
+                return
+            self.stale += 1
+            time.sleep(0.05)
+
+    def ok(self, timeout):
+        return self.done.wait(timeout) and self.reply["status"] == 0
+
+    def show(self, what):
+        stale = f" ({self.stale} E_STALE first)" if self.stale else ""
+        if not self.done.is_set():
+            print(f"{what}: no OK in {time.time() - self.t0:.0f} s{stale}, still open")
+        else:
+            print(f"{what}: {name(self.reply['status'])} after {self.took:.1f} s{stale}")
 
 
 def show_reply(tag, r):
@@ -87,15 +110,18 @@ def surfaces(tag, adm):
 
 
 def measure(port, adm, oid, other, what):
-    t, r, seen = write_until_ok(port, oid, WINDOW_S)
-    if t is None:
-        print(f"WRITE after {what}: NOT acknowledged in {WINDOW_S} s; answers seen: {seen}")
-    else:
-        print(f"WRITE after {what}: ACKNOWLEDGED on one copy after {t:.1f} s; answers seen: {seen}")
-        show_reply("reply on one copy", r)
+    first = Deposit(port, oid)
+    first.done.wait(WINDOW_S)
+    first.show(f"write sent at {what}")
+    if first.done.is_set():
+        show_reply("reply on one copy", first.reply)
+    late = Deposit(port, oid)
+    late.done.wait(2)
+    late.show("write sent later")
+    print("read of the object just written:", name(send(port, lib.GET_BALANCE, oid)["status"]))
     print("read of an object with no write since:", name(send(port, lib.GET_BALANCE, other)["status"]))
     surfaces("one copy", adm)
-    return t
+    return [first, late]
 
 
 def create(port):
@@ -109,9 +135,9 @@ def create(port):
 
 
 def healthy(port, adm, oid):
-    t, r, _ = write_until_ok(port, oid, WINDOW_S)
-    assert t is not None
-    show_reply("reply on two copies", r)
+    d = Deposit(port, oid)
+    assert d.ok(WINDOW_S)
+    show_reply("reply on two copies", d.reply)
     surfaces("two copies", adm)
 
 
@@ -120,13 +146,20 @@ def ha():
     try:
         oid, other = create(pr.cli[0]), create(pr.cli[0])
         healthy(pr.cli[0], pr.adm[0], oid)
-        dead, alive = (1, 0) if CASE == "standby" else (0, 1)
+        dead, alive = (1, 0) if CASE in ("standby", "resume") else (0, 1)
         pr.nodes[dead].signal(signal.SIGKILL)
         pr.nodes[dead].p.wait()
-        if CASE != "standby":
+        if CASE == "resume":
+            pr.nodes[0].signal(signal.SIGKILL)
+            pr.nodes[0].p.wait()
+            pr.nodes[0] = Proc([f"{th.BUILD}/snc_server"] + pr.args[0] + ["--resume-single-copy", "0"])
+            assert th.wait_port(pr.adm[0], 30, pr.nodes[0]), pr.nodes[0].text()
+            print("primary restarted with --resume-single-copy 0")
+        elif CASE != "standby":
             assert pr.wait_promoted(20), pr.nodes[1].text()
             print("promoted: node 1")
-        measure(pr.cli[alive], pr.adm[alive], oid, other, "the standby's death" if dead else "the failover")
+        writes = measure(pr.cli[alive], pr.adm[alive], oid, other,
+                         {"standby": "the standby's death", "resume": "the restart"}.get(CASE, "the failover"))
         print("witness record (version, term, primary, NOT READY):", pr.state())
         for l in pr.nodes[alive].lines:
             if "without" in l:
@@ -137,8 +170,16 @@ def ha():
         if dead:
             args = cut_flag(args, "--rejoin")
         pr.nodes[dead] = Proc([f"{th.BUILD}/snc_server"] + args)
-        t, _, _ = write_until_ok(pr.cli[alive], oid, 30)
-        print("the other node is back: write acknowledged", t is not None, "| READY again:", pr.wait_ready(30) is not None)
+        waited = [d for d in writes if not d.done.is_set()]
+        ok = [d.ok(30) for d in writes]
+        for d in waited:
+            d.show("the other node is back; the write held open")
+        print("READY again:", pr.wait_ready(30) is not None)
+        end = time.time() + 10
+        while (bal := lib.balance(pr.cli[alive], oid)) is None and time.time() < end:
+            time.sleep(0.05)
+        print("balance", bal, "expected", 1001 + sum(ok))
+        assert bal == 1001 + sum(ok)
     finally:
         pr.stop()
 

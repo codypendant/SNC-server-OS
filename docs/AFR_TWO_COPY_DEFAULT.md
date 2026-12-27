@@ -3,6 +3,11 @@
 Status: PROPOSED, docs only. No engine code, default, wire or format change. Nothing here is accepted until cody says
 so. Evidence: `experiments/afr_two_copy_default`, main `f756aeb`, 2026-12-27.
 
+Rev 2 answers the HOLDs of Codex (#713 comment 8112941448) and Duet (`6127f64d`) at `a18ee040`; both confirm the
+finding. Changed: TC-3 (the opt-in belongs to the group, not to each node), the read and write wording, and new runs:
+one request held open across the rejoin, reads of changed and unchanged objects, different settings per node, and
+`--resume-single-copy`.
+
 ## 1. Finding
 
 **Under witness HA, a group started with default flags acknowledges writes that are on one copy.** That departs from
@@ -38,14 +43,24 @@ writes. They are lost if that one machine's data is lost.
 
 ## 3. Evidence
 
-FACT-RUN, real processes, SIGKILL, 3 of 3 each:
+FACT-RUN, real processes, SIGKILL, 3 of 3 each. Every write is one request on one connection, kept open to the end;
+the final balance always equals the start plus one per OK.
 
 | Case | default | `--replica-timeout-ms 0` (control) |
 |---|---|---|
-| Witness pair, standby killed | OK after 2.0-2.1 s | no OK in 12 s; OK once the standby is back |
-| Witness pair, primary killed | OK 2.0 s after the promotion | no OK in 12 s; OK once the old primary has rejoined |
+| Witness pair, standby killed | OK after 2.0 s | no OK in 12 s; the same request answers OK once the standby is back |
+| Witness pair, primary killed | OK 2.0 s after the promotion | no OK in 12 s; the same request answers OK once the old primary has rejoined |
 | The same, standby without `--replica-of` | OK at once | **OK at once** |
+| Both killed, primary restarted with `--resume-single-copy` | OK after 2.0 s | no OK in 12 s; OK once the standby is back |
 | Static pair | exit 2 | no OK in 12 s |
+
+**Waiting is not refusing.** The waiting write is already applied and logged on the primary; only its OK is withheld.
+Until then it is in doubt: a client that gives up must resend it in a session, or it can apply twice. A primary
+without authority answers `E_STALE` instead, before applying anything.
+
+**A setting on each node does not bind the group** (one node at the default, the other at 0): whichever node is primary
+follows its own flag. With node 0 at the default and node 1 at 0, node 0 acknowledges alone when it loses node 1, and
+node 1 waits after a failover. Reversed, node 0 waits and node 1 acknowledges alone. 3 of 3 for all four.
 
 **What a client is told: nothing.** The OK has the same status, flags and size on one copy as on two.
 
@@ -64,33 +79,50 @@ without it". Without `--replica-of`, `STATUS` shows `degraded=0`; `role=n` is th
 ## 5. Why not just set the default to 0
 
 1. It does not cover the third case above.
-2. Reads stop too: after a standby loss the primary's lease ends and it answers `E_STALE` (3 of 3), because it never
+2. All reads stop after a standby loss: the primary's lease ends and it answers `E_STALE` (3 of 3), because it never
    records NOT READY.
 3. The same value is the timeout that declares a silent standby down (`src/core/engine.cpp:976`,
    `src/core/replication.cpp:692`); at 0 a hung link is never dropped [FACT-SRC, not run].
 
-**Alternative:** keep the timeout and the witness request; open the acknowledgement gate only with an explicit opt-in.
-A scratch build with that change (one line at `allow_degrade(true)`, plus a start-up refusal of `--witness` without
-`--replica-of`) was run once per case, exploratory: writes wait, reads keep answering, `STATUS` shows `blocked=2`,
-and writes complete once the other node is back.
+**Alternative:** keep the timeout and the witness request, and keep the acknowledgement gate closed (nothing calls
+`allow_degrade(true)`). A scratch build with that change, plus a start-up refusal of `--witness` without `--replica-of`,
+gave 3 of 3 (exploratory, `output_prototype.txt`):
+- after a standby loss, a failover, or a `--resume-single-copy` restart, no write got an OK in 12 s; the same request
+  answered OK once the other node was back;
+- a read of an object whose last write is on two copies answered; a read of the object just written waited, as reads
+  wait for the durability of what they return (`src/core/shard.cpp:663-666`, `shard.h:576-579`);
+- `STATUS` showed `blocked=2`.
 
 ## 6. Cost
 
-A two-node group stops accepting writes whenever either node is down: a crash, a restart, or after every failover
-until the old primary rejoins in sync. Reads continue. That is the trade PR148 chose; PR155 leaves its
-failover-availability cost "still to be revisited". Two copies and write availability together need a third data copy,
-which the current design does not have.
+**A two-node group acknowledges no durable write while either node is down**: a crash, a restart, or after every
+failover until the old primary is back in sync. Failover then protects acknowledged writes and most reads, not write
+availability. An object with a waiting write cannot be read normally either. That is the trade PR148 chose; PR155
+leaves its failover-availability cost "still to be revisited". Two copies and write availability together need a third
+data copy, which the current design does not have.
 
 ## 7. Owner decisions
 
-| # | Question | Recommendation |
-|---|---|---|
-| TC-1 | Record the default as a DEFECT against `m = 2` (new register row, section 8)? | **Yes** |
-| TC-2 | Under witness HA, should writes wait by default while fewer than two copies are available, with reads continuing? | **Yes**: it is the November decision applied |
-| TC-3 | Allow one-copy writes only with a new explicit flag, given on both nodes of the group (name proposed: `--allow-one-copy`)? | **Yes.** Not `--accept-acked-write-loss`, which accepts a different loss. Keep the timeout's meaning. A setting held in the witness record would be a format change: not now |
-| TC-4 | Refuse to start with `--witness` and no `--replica-of` unless that flag is given? | **Yes**: otherwise a failover bypasses TC-2 |
-| TC-5 | Report one-copy operation in `STATUS`, also for a node without `--replica-of`? | **Yes**, status only (AFR-R-28). Telling the client in the answer stays with AFR-D-14 |
-| TC-6 | Build it now? | **Not yet**: Codex and Duet review this first, then a separate build go |
+| # | Question | Recommendation | Codex, Duet on rev 1 |
+|---|---|---|---|
+| TC-1 | Record the admission default as a DEFECT against `m = 2`, separate from AFR-R-28 (section 8)? | **Yes** | yes, yes |
+| TC-2 | Under witness HA, withhold the OK of a durable write until it is on two copies, at the cost in section 6? Reads keep answering when the primary has authority and what they return is on two copies | **Yes**: it is the November decision applied | yes with narrower read wording (now used), yes with the cost stated |
+| TC-3 | Ship that strict default with no one-copy option at all, and design `m = 1` separately as a setting of the group (section 7.1)? | **Yes** (changed: rev 1 proposed a flag on each node) | no to rev 1's flag; Codex asked for this |
+| TC-4 | Refuse to start a data node with `--witness` and no `--replica-of`, would-be standbys included, with no local flag to override it? | **Yes**: otherwise a failover bypasses TC-2 | yes, yes |
+| TC-5 | Have `STATUS` report the configured minimum, the durability achievable now, blocked writes, and reduced redundancy, also on a node with no replication sender? | **Yes**, status only. Telling the client in the answer stays with AFR-D-14 | yes, yes |
+| TC-6 | Build it now? | **Not yet**: a separate build go after TC-1 to TC-5 | defer, defer |
+
+### 7.1 Where `m = 1` would live (direction only, not part of a yes to TC-3)
+
+- `docs/AFR_001_CORE_DECISIONS.md` 3.2 already proposes a minimum set size "recorded in the group record", which the
+  witnesses hold. A primary would then open its gate only on a grant that says the group's minimum is 1.
+- The setting would survive restart, promotion and rejoin, because each primary gets it from the record with its grant,
+  never from its own command line.
+- A missing, unreadable or unknown value means 2.
+- It changes the witnesses' stored state and a reply, so it needs its own design, review and owner decision.
+
+`--resume-single-copy` does not change the minimum. It lets a primary start without its standby's answer; its writes
+still wait for a second copy.
 
 ## 8. Proposed register row
 
@@ -99,28 +131,28 @@ For `docs/SNC_GUARANTEES.md`, not edited here because PR #707 changes that file.
 > AFR-R-(next) | Default sync group under witnesses admits writes on one copy without an opt-in | known in part (G-12
 > VIOLATED, R-28) | G-11, G-12 | standby lost past `replica_timeout_ms`; every failover; a promoted node without
 > `--replica-of` | E (`experiments/afr_two_copy_default`, 3 of 3) | **DEFECT** (proposed) | silent weakening, high |
-> admission default | `docs/AFR_TWO_COPY_DEFAULT.md` TC-2..TC-5
+> admission default | `docs/AFR_TWO_COPY_DEFAULT.md` TC-2 to TC-5
 
 ## 9. What a default change would touch
 
 Measured, exploratory: the 45 scripted tests that start servers or witnesses, once, on the scratch build of section 5.
-26 pass and 19 fail; the same 19 pass on the unchanged build (`test_fail_closed` on a rerun alone; its first
-run, beside two others, hit a port already in use). Several stop at their first failure, so more cases inside them may
-need the flag.
+26 pass and 19 fail; the same 19 pass on the unchanged build (`test_fail_closed` on a rerun alone; its first run, beside
+two others, hit a port already in use). Several stop at their first failure, so they may hold more affected cases.
 
-- **Fail because the primary now waits (TC-2):** `test_async_failover`, `test_backup_restore` (the
-  witness case), `test_baseline_ha`, `test_baseline_retry`, `test_ckpt_failover`, `test_port_auth_client`, `test_primary_lease`, `test_ready_order`,
-  `test_restart_yield`, `test_sync_readiness`.
-- **Fail because a standby has no `--replica-of` (TC-4):** `test_baseline_move`, `test_control`,
-  `test_fail_closed`, `test_health_baseline`, `test_lab_witness_guard`, `test_lease_growth`, `test_port_auth_admin`,
-  `test_promote_guard`, `test_xnode_proc`.
-- **By reading, not run:** the `tls_suite` runs of these tests; `bench/run_failover.py` (kill, degraded, partition and
-  rearm all write to a lone node), `bench/run_retries.py`; `bench/lab/lab.py` (standbys need `--replica-of`; its
-  failover steps need a rejoin or the flag); `bench/profile_check.py` (Profile B must say which mode it runs);
-  `docs/REPLICATION.md`, `docs/CLUSTER.md` and `docs/EXPERIMENTAL_BASELINE.md` where they say a promoted node runs
-  alone.
+- **Fail because the primary now waits (TC-2), 10:** `test_async_failover`, `test_backup_restore` (the witness case),
+  `test_baseline_ha`, `test_baseline_retry`, `test_ckpt_failover`, `test_port_auth_client`, `test_primary_lease`,
+  `test_ready_order`, `test_restart_yield`, `test_sync_readiness`.
+- **Fail because a standby has no `--replica-of` (TC-4), 9:** `test_baseline_move`, `test_control`, `test_fail_closed`,
+  `test_health_baseline`, `test_lab_witness_guard`, `test_lease_growth`, `test_port_auth_admin`, `test_promote_guard`,
+  `test_xnode_proc`.
+- **By reading, not run:** the `tls_suite` runs of these tests; `bench/run_failover.py` and `bench/run_retries.py`
+  (they write to a lone promoted node); `bench/lab/lab.py` (standbys need `--replica-of`, its failover steps a
+  rejoin); `bench/profile_check.py` (Profile B); `docs/REPLICATION.md`, `docs/CLUSTER.md` and
+  `docs/EXPERIMENTAL_BASELINE.md` where they say a promoted node runs alone.
 - **Not affected:** the C++ engine tests, which set `replica_sync`, `replica_timeout_ms` and `allow_degrade` themselves.
 
-Most of these tests want a lone primary on purpose; they would pass the flag. New tests: default waits after a standby
-loss and after a failover, reads continue, writes complete after the rejoin, the flag restores today's behaviour, and
-the refusal of TC-4.
+With no one-copy option (TC-3), tests that write to a lone primary on purpose must bring the other node back first or
+expect the wait. The build plan decides each one; no assertion is dropped to get green.
+
+New tests a build needs: section 3's cases as regressions, both kinds of read, one request held across the rejoin, the
+`--resume-single-copy` case, the TC-4 refusal, and the TC-5 fields with and without a sender.

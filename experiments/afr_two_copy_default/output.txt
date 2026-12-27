@@ -1,165 +1,13 @@
 -- run 1
-== case standby, --replica-timeout-ms default
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: ACKNOWLEDGED on one copy after 2.1 s; answers seen: ['no answer', 'E_STALE', 'OK']
-reply on one copy: status=OK flags=1 body_bytes=16
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (4, 0, 0, True)
-log: witness: granted, continuing without the standby
-log: snc: shard 1: standby unreachable, continuing without it
-log: snc: shard 0: standby unreachable, continuing without it
-the other node is back: write acknowledged True | READY again: True
--- run 1
-== case standby, --replica-timeout-ms 0
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: NOT acknowledged in 12 s; answers seen: ['no answer', 'E_STALE']
-read of an object with no write since: E_STALE
-one copy HEALTH role: p
-one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (3, 0, 0, False)
-the other node is back: write acknowledged True | READY again: True
--- run 1
-== case failover, --replica-timeout-ms default
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-promoted: node 1
-WRITE after the failover: ACKNOWLEDGED on one copy after 2.0 s; answers seen: ['E_STALE', 'no answer', 'OK']
-reply on one copy: status=OK flags=1 body_bytes=16
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (6, 1, 1, True)
-log: witness: granted, continuing without the standby
-log: snc: shard 0: standby unreachable, continuing without it
-log: snc: shard 1: standby unreachable, continuing without it
-the other node is back: write acknowledged True | READY again: True
--- run 1
-== case failover, --replica-timeout-ms 0
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-promoted: node 1
-WRITE after the failover: NOT acknowledged in 12 s; answers seen: ['E_STALE', 'no answer']
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (5, 1, 1, True)
-the other node is back: write acknowledged True | READY again: True
--- run 1
-== case failover-n, --replica-timeout-ms default
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-promoted: node 1
-WRITE after the failover: ACKNOWLEDGED on one copy after 0.0 s; answers seen: ['OK']
-reply on one copy: status=OK flags=1 body_bytes=16
-read of an object with no write since: OK
-one copy HEALTH role: n
-one copy STATUS: role=n term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (4, 1, 1, True)
--- run 1
 == case failover-n, --replica-timeout-ms 0
 reply on two copies: status=OK flags=1 body_bytes=16
 two copies HEALTH role: p
 two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
 promoted: node 1
-WRITE after the failover: ACKNOWLEDGED on one copy after 0.0 s; answers seen: ['OK']
+write sent at the failover: OK after 0.0 s
 reply on one copy: status=OK flags=1 body_bytes=16
-read of an object with no write since: OK
-one copy HEALTH role: n
-one copy STATUS: role=n term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (4, 1, 1, True)
--- run 1
-== case static, --replica-timeout-ms default
-primary start: exit 2 | snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or --accept-acked-write-loss
--- run 1
-== case static-opt, --replica-timeout-ms default
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: ACKNOWLEDGED on one copy after 2.0 s; answers seen: ['no answer', 'OK']
-reply on one copy: status=OK flags=1 body_bytes=16
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
--- run 1
-== case static, --replica-timeout-ms 0
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: NOT acknowledged in 12 s; answers seen: ['no answer']
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
--- run 2
-== case standby, --replica-timeout-ms default
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: ACKNOWLEDGED on one copy after 2.0 s; answers seen: ['no answer', 'E_STALE', 'OK']
-reply on one copy: status=OK flags=1 body_bytes=16
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (4, 0, 0, True)
-log: witness: granted, continuing without the standby
-log: snc: shard 0: standby unreachable, continuing without it
-log: snc: shard 1: standby unreachable, continuing without it
-the other node is back: write acknowledged True | READY again: True
--- run 2
-== case standby, --replica-timeout-ms 0
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: NOT acknowledged in 12 s; answers seen: ['no answer', 'E_STALE']
-read of an object with no write since: E_STALE
-one copy HEALTH role: p
-one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (3, 0, 0, False)
-the other node is back: write acknowledged True | READY again: True
--- run 2
-== case failover, --replica-timeout-ms default
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-promoted: node 1
-WRITE after the failover: ACKNOWLEDGED on one copy after 2.0 s; answers seen: ['E_STALE', 'no answer', 'OK']
-reply on one copy: status=OK flags=1 body_bytes=16
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (6, 1, 1, True)
-log: witness: granted, continuing without the standby
-log: snc: shard 0: standby unreachable, continuing without it
-log: snc: shard 1: standby unreachable, continuing without it
-the other node is back: write acknowledged True | READY again: True
--- run 2
-== case failover, --replica-timeout-ms 0
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-promoted: node 1
-WRITE after the failover: NOT acknowledged in 12 s; answers seen: ['E_STALE', 'no answer']
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (5, 1, 1, True)
-the other node is back: write acknowledged True | READY again: True
--- run 2
-== case failover-n, --replica-timeout-ms default
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-promoted: node 1
-WRITE after the failover: ACKNOWLEDGED on one copy after 0.0 s; answers seen: ['OK']
-reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
 read of an object with no write since: OK
 one copy HEALTH role: n
 one copy STATUS: role=n term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
@@ -170,96 +18,10 @@ reply on two copies: status=OK flags=1 body_bytes=16
 two copies HEALTH role: p
 two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
 promoted: node 1
-WRITE after the failover: ACKNOWLEDGED on one copy after 0.0 s; answers seen: ['OK']
+write sent at the failover: OK after 0.0 s
 reply on one copy: status=OK flags=1 body_bytes=16
-read of an object with no write since: OK
-one copy HEALTH role: n
-one copy STATUS: role=n term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (4, 1, 1, True)
--- run 2
-== case static, --replica-timeout-ms default
-primary start: exit 2 | snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or --accept-acked-write-loss
--- run 2
-== case static-opt, --replica-timeout-ms default
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: ACKNOWLEDGED on one copy after 2.0 s; answers seen: ['no answer', 'OK']
-reply on one copy: status=OK flags=1 body_bytes=16
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
--- run 2
-== case static, --replica-timeout-ms 0
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: NOT acknowledged in 12 s; answers seen: ['no answer']
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
--- run 3
-== case standby, --replica-timeout-ms default
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: ACKNOWLEDGED on one copy after 2.1 s; answers seen: ['no answer', 'E_STALE', 'OK']
-reply on one copy: status=OK flags=1 body_bytes=16
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (4, 0, 0, True)
-log: witness: granted, continuing without the standby
-log: snc: shard 1: standby unreachable, continuing without it
-log: snc: shard 0: standby unreachable, continuing without it
-the other node is back: write acknowledged True | READY again: True
--- run 3
-== case standby, --replica-timeout-ms 0
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: NOT acknowledged in 12 s; answers seen: ['no answer', 'E_STALE']
-read of an object with no write since: E_STALE
-one copy HEALTH role: p
-one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (3, 0, 0, False)
-the other node is back: write acknowledged True | READY again: True
--- run 3
-== case failover, --replica-timeout-ms default
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-promoted: node 1
-WRITE after the failover: ACKNOWLEDGED on one copy after 2.0 s; answers seen: ['E_STALE', 'no answer', 'OK']
-reply on one copy: status=OK flags=1 body_bytes=16
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (6, 1, 1, True)
-log: witness: granted, continuing without the standby
-log: snc: shard 0: standby unreachable, continuing without it
-log: snc: shard 1: standby unreachable, continuing without it
-the other node is back: write acknowledged True | READY again: True
--- run 3
-== case failover, --replica-timeout-ms 0
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-promoted: node 1
-WRITE after the failover: NOT acknowledged in 12 s; answers seen: ['E_STALE', 'no answer']
-read of an object with no write since: OK
-one copy HEALTH role: p
-one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
-witness record (version, term, primary, NOT READY): (5, 1, 1, True)
-the other node is back: write acknowledged True | READY again: True
--- run 3
-== case failover-n, --replica-timeout-ms default
-reply on two copies: status=OK flags=1 body_bytes=16
-two copies HEALTH role: p
-two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-promoted: node 1
-WRITE after the failover: ACKNOWLEDGED on one copy after 0.0 s; answers seen: ['OK']
-reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
 read of an object with no write since: OK
 one copy HEALTH role: n
 one copy STATUS: role=n term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
@@ -270,31 +32,659 @@ reply on two copies: status=OK flags=1 body_bytes=16
 two copies HEALTH role: p
 two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
 promoted: node 1
-WRITE after the failover: ACKNOWLEDGED on one copy after 0.0 s; answers seen: ['OK']
+write sent at the failover: OK after 0.0 s
 reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: n
+one copy STATUS: role=n term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (4, 1, 1, True)
+-- run 1
+== case failover-n, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: OK after 0.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: n
+one copy STATUS: role=n term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (5, 1, 1, True)
+-- run 2
+== case failover-n, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: OK after 0.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
 read of an object with no write since: OK
 one copy HEALTH role: n
 one copy STATUS: role=n term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
 witness record (version, term, primary, NOT READY): (4, 1, 1, True)
 -- run 3
-== case static, --replica-timeout-ms default
-primary start: exit 2 | snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or --accept-acked-write-loss
+== case failover-n, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: OK after 0.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: n
+one copy STATUS: role=n term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (4, 1, 1, True)
+-- run 1
+== case failover, --replica-timeout-ms 0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: no OK in 12 s (1 E_STALE first), still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (5, 1, 1, True)
+the other node is back; the write held open: OK after 15.1 s (1 E_STALE first)
+the other node is back; the write held open: OK after 3.1 s
+READY again: True
+balance 1003 expected 1003
+-- run 2
+== case failover, --replica-timeout-ms 0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: no OK in 12 s (1 E_STALE first), still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (5, 1, 1, True)
+the other node is back; the write held open: OK after 15.1 s (1 E_STALE first)
+the other node is back; the write held open: OK after 3.1 s
+READY again: True
+balance 1003 expected 1003
+-- run 3
+== case failover, --replica-timeout-ms 0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: no OK in 12 s (1 E_STALE first), still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (5, 1, 1, True)
+the other node is back; the write held open: OK after 15.1 s (1 E_STALE first)
+the other node is back; the write held open: OK after 3.1 s
+READY again: True
+balance 1003 expected 1003
+-- run 1
+== case failover, --replica-timeout-ms 0/default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: OK after 2.0 s (1 E_STALE first)
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (6, 1, 1, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 1: standby unreachable, continuing without it
+log: snc: shard 0: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 2
+== case failover, --replica-timeout-ms 0/default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: OK after 2.0 s (1 E_STALE first)
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (6, 1, 1, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 0: standby unreachable, continuing without it
+log: snc: shard 1: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 3
+== case failover, --replica-timeout-ms 0/default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: OK after 2.0 s (1 E_STALE first)
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (6, 1, 1, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 1: standby unreachable, continuing without it
+log: snc: shard 0: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 1
+== case failover, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: OK after 2.0 s (1 E_STALE first)
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (6, 1, 1, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 1: standby unreachable, continuing without it
+log: snc: shard 0: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 2
+== case failover, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: OK after 2.0 s (1 E_STALE first)
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (6, 1, 1, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 1: standby unreachable, continuing without it
+log: snc: shard 0: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 3
+== case failover, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: OK after 2.0 s (1 E_STALE first)
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (6, 1, 1, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 0: standby unreachable, continuing without it
+log: snc: shard 1: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 1
+== case failover, --replica-timeout-ms default/0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: no OK in 12 s (1 E_STALE first), still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (5, 1, 1, True)
+the other node is back; the write held open: OK after 15.1 s (1 E_STALE first)
+the other node is back; the write held open: OK after 3.1 s
+READY again: True
+balance 1003 expected 1003
+-- run 2
+== case failover, --replica-timeout-ms default/0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: no OK in 12 s (1 E_STALE first), still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (5, 1, 1, True)
+the other node is back; the write held open: OK after 15.1 s (1 E_STALE first)
+the other node is back; the write held open: OK after 3.1 s
+READY again: True
+balance 1003 expected 1003
+-- run 3
+== case failover, --replica-timeout-ms default/0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+promoted: node 1
+write sent at the failover: no OK in 12 s (1 E_STALE first), still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (5, 1, 1, True)
+the other node is back; the write held open: OK after 15.1 s (1 E_STALE first)
+the other node is back; the write held open: OK after 3.1 s
+READY again: True
+balance 1003 expected 1003
+-- run 1
+== case resume, --replica-timeout-ms 0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+primary restarted with --resume-single-copy 0
+write sent at the restart: no OK in 12 s, still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (4, 0, 0, True)
+the other node is back; the write held open: OK after 15.4 s
+the other node is back; the write held open: OK after 3.4 s
+READY again: True
+balance 1003 expected 1003
+-- run 2
+== case resume, --replica-timeout-ms 0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+primary restarted with --resume-single-copy 0
+write sent at the restart: no OK in 12 s, still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (4, 0, 0, True)
+the other node is back; the write held open: OK after 15.4 s
+the other node is back; the write held open: OK after 3.4 s
+READY again: True
+balance 1003 expected 1003
+-- run 3
+== case resume, --replica-timeout-ms 0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+primary restarted with --resume-single-copy 0
+write sent at the restart: no OK in 12 s, still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (4, 0, 0, True)
+the other node is back; the write held open: OK after 15.4 s
+the other node is back; the write held open: OK after 3.4 s
+READY again: True
+balance 1003 expected 1003
+-- run 1
+== case resume, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+primary restarted with --resume-single-copy 0
+write sent at the restart: OK after 2.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (5, 0, 0, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 1: standby unreachable, continuing without it
+log: snc: shard 0: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 2
+== case resume, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+primary restarted with --resume-single-copy 0
+write sent at the restart: OK after 2.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (5, 0, 0, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 0: standby unreachable, continuing without it
+log: snc: shard 1: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 3
+== case resume, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+primary restarted with --resume-single-copy 0
+write sent at the restart: OK after 2.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (5, 0, 0, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 1: standby unreachable, continuing without it
+log: snc: shard 0: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 1
+== case standby, --replica-timeout-ms 0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: no OK in 12 s, still open
+write sent later: no OK in 2 s (40 E_STALE first), still open
+read of the object just written: E_STALE
+read of an object with no write since: E_STALE
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (3, 0, 0, False)
+the other node is back; the write held open: OK after 14.4 s
+the other node is back; the write held open: OK after 2.4 s (46 E_STALE first)
+READY again: True
+balance 1003 expected 1003
+-- run 2
+== case standby, --replica-timeout-ms 0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: no OK in 12 s, still open
+write sent later: no OK in 2 s (40 E_STALE first), still open
+read of the object just written: E_STALE
+read of an object with no write since: E_STALE
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (3, 0, 0, False)
+the other node is back; the write held open: OK after 14.3 s
+the other node is back; the write held open: OK after 2.3 s (45 E_STALE first)
+READY again: True
+balance 1003 expected 1003
+-- run 3
+== case standby, --replica-timeout-ms 0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: no OK in 12 s, still open
+write sent later: no OK in 2 s (40 E_STALE first), still open
+read of the object just written: E_STALE
+read of an object with no write since: E_STALE
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (3, 0, 0, False)
+the other node is back; the write held open: OK after 14.3 s
+the other node is back; the write held open: OK after 2.3 s (45 E_STALE first)
+READY again: True
+balance 1003 expected 1003
+-- run 1
+== case standby, --replica-timeout-ms 0/default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: no OK in 12 s, still open
+write sent later: no OK in 2 s (40 E_STALE first), still open
+read of the object just written: E_STALE
+read of an object with no write since: E_STALE
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (3, 0, 0, False)
+the other node is back; the write held open: OK after 14.3 s
+the other node is back; the write held open: OK after 2.3 s (45 E_STALE first)
+READY again: True
+balance 1003 expected 1003
+-- run 2
+== case standby, --replica-timeout-ms 0/default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: no OK in 12 s, still open
+write sent later: no OK in 2 s (40 E_STALE first), still open
+read of the object just written: E_STALE
+read of an object with no write since: E_STALE
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (3, 0, 0, False)
+the other node is back; the write held open: OK after 14.4 s
+the other node is back; the write held open: OK after 2.4 s (46 E_STALE first)
+READY again: True
+balance 1003 expected 1003
+-- run 3
+== case standby, --replica-timeout-ms 0/default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: no OK in 12 s, still open
+write sent later: no OK in 2 s (40 E_STALE first), still open
+read of the object just written: E_STALE
+read of an object with no write since: E_STALE
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (3, 0, 0, False)
+the other node is back; the write held open: OK after 14.4 s
+the other node is back; the write held open: OK after 2.4 s (46 E_STALE first)
+READY again: True
+balance 1003 expected 1003
+-- run 1
+== case standby, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: OK after 2.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (4, 0, 0, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 0: standby unreachable, continuing without it
+log: snc: shard 1: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 2
+== case standby, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: OK after 2.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (4, 0, 0, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 0: standby unreachable, continuing without it
+log: snc: shard 1: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 3
+== case standby, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: OK after 2.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (4, 0, 0, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 0: standby unreachable, continuing without it
+log: snc: shard 1: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 1
+== case standby, --replica-timeout-ms default/0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: OK after 2.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (4, 0, 0, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 1: standby unreachable, continuing without it
+log: snc: shard 0: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 2
+== case standby, --replica-timeout-ms default/0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: OK after 2.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (4, 0, 0, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 0: standby unreachable, continuing without it
+log: snc: shard 1: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 3
+== case standby, --replica-timeout-ms default/0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: OK after 2.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+witness record (version, term, primary, NOT READY): (4, 0, 0, True)
+log: witness: granted, continuing without the standby
+log: snc: shard 0: standby unreachable, continuing without it
+log: snc: shard 1: standby unreachable, continuing without it
+READY again: True
+balance 1003 expected 1003
+-- run 1
+== case static-opt, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: OK after 2.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+-- run 2
+== case static-opt, --replica-timeout-ms default
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: OK after 2.0 s
+reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
 -- run 3
 == case static-opt, --replica-timeout-ms default
 reply on two copies: status=OK flags=1 body_bytes=16
 two copies HEALTH role: p
 two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: ACKNOWLEDGED on one copy after 2.0 s; answers seen: ['no answer', 'OK']
+write sent at the standby's death: OK after 2.0 s
 reply on one copy: status=OK flags=1 body_bytes=16
+write sent later: OK after 0.0 s
+read of the object just written: OK
 read of an object with no write since: OK
 one copy HEALTH role: p
 one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=2 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+-- run 1
+== case static, --replica-timeout-ms 0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: no OK in 12 s, still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+-- run 2
+== case static, --replica-timeout-ms 0
+reply on two copies: status=OK flags=1 body_bytes=16
+two copies HEALTH role: p
+two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+write sent at the standby's death: no OK in 12 s, still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
 -- run 3
 == case static, --replica-timeout-ms 0
 reply on two copies: status=OK flags=1 body_bytes=16
 two copies HEALTH role: p
 two copies STATUS: role=p term=0 uuid=X shards=2 live=2 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
-WRITE after the standby's death: NOT acknowledged in 12 s; answers seen: ['no answer']
+write sent at the standby's death: no OK in 12 s, still open
+write sent later: no OK in 2 s, still open
+read of the object just written: no answer
 read of an object with no write since: OK
 one copy HEALTH role: p
 one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=0 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+-- run 1
+== case static, --replica-timeout-ms default
+primary start: exit 2 | snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or --accept-acked-write-loss
+-- run 2
+== case static, --replica-timeout-ms default
+primary start: exit 2 | snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or --accept-acked-write-loss
+-- run 3
+== case static, --replica-timeout-ms default
+primary start: exit 2 | snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or --accept-acked-write-loss
