@@ -125,6 +125,10 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
                  &PerShard::on_index, r);
     return;
   }
+  if (h.kind == wire::Kind::OPEN && (h.flags != 0 || args.len != 0)) {
+    ps->cs.respond(c, resp_header(h.req_id, Status::E_BAD_ARGS, kNullId, 0), {});
+    return;
+  }
   ExecOptions opts;
   opts.expected_version = h.expected_version;
   opts.allow_undurable = h.flags & wire::kReqAllowUndurable;

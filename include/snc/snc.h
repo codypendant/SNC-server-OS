@@ -786,6 +786,7 @@ class Engine {
   // is granted, before the park point (nullptr: none). Set it only while
   // no operation can run.
   static void debug_op_hook(void (*fn)(const Engine&));
+  static void debug_boot_clock(u64 (*fn)());
   // Promote hold (S3.3): promote() parks right after its superblock write
   // (the new term durable, nothing served yet), until turned off.
   // at_control: promote() has passed its permit and waits for the
@@ -991,9 +992,9 @@ class Engine {
   // superblock and the role, so they run one at a time and linearize.
   // Lock order: permit, then control_mu_, then seed_->mu, then sb_view_mu_.
   std::mutex control_mu_;
-  // Boot-clock seconds when this engine began serving (start, promotion):
-  // no session expires within one TTL of it, whatever the wall clock does.
-  u64 serving_since_s_ = 0;
+  // CLOCK_BOOTTIME (ns) when this engine began serving (after recovery, at
+  // promotion); 0 before. No session expires until one TTL after it.
+  u64 serving_since_ns_ = 0;
   // The runtime role: from cfg_.standby at construction, changed only by
   // promote() under control_mu_. cfg_ is not changed after construction.
   enum class Role : u8 { PRIMARY, STANDBY };

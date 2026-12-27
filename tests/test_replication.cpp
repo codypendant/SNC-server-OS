@@ -1642,6 +1642,88 @@ void test_session_ttl() {
   rm_rf(d);
 }
 
+// SE-4: no expiry until one TTL of CLOCK_BOOTTIME after serving began:
+// none during recovery, however long it takes, and none a nanosecond early.
+std::atomic<u64> g_boot{0};
+u64 fake_boot() { return g_boot.load(); }
+u64 stepping_boot() { return g_boot.fetch_add(10'000'000'000ull); }
+
+void test_session_grace() {
+  std::string d = temp_dir("g");
+  pid_t pid = fork_child();
+  if (pid == 0) {
+    Engine::Config c = config(d, true);
+    c.session_ttl_s = 1;
+    Engine eng(c);
+    eng.start();
+    ObjectID acc = create_accounts(eng, 1)[0];
+    u16 own = test_owner(acc);
+    ObjectID sess = open_session(eng, own);
+    ExecOptions o;
+    o.session = sess;
+    o.seq = 1;
+    AmountArgs a{1, 0};
+    if (one(eng, own, [&](Completion cb, void* ctx) { execute(acc, kOpDeposit, ByteView(&a, sizeof(a)), o, cb, ctx); })
+            .r.status != Status::OK)
+      _exit(90);
+    eng.stop();
+    _exit(0);
+  }
+  wait_ok(pid);
+  std::this_thread::sleep_for(std::chrono::milliseconds(2100));  // idle by wall time
+  pid = fork_child();
+  if (pid == 0) {
+    Engine::debug_boot_clock(stepping_boot);  // 10 s pass at every read
+    Engine::Config c = config(d, false);
+    c.runtime.n_shards = kShards + 1;  // a remap: recovery checkpoints before serving
+    c.session_ttl_s = 1;
+    Engine eng(c);
+    eng.start();
+    u64 expired = 0;
+    for (u16 s = 0; s < kShards + 1; ++s) expired += eng.stats(s).sessions_expired;
+    if (!eng.recovery().remapped || expired != 0) _exit(91);
+    eng.stop();
+    _exit(0);
+  }
+  wait_ok(pid);
+  rm_rf(d);
+
+  d = temp_dir("g");
+  pid = fork_child();
+  if (pid == 0) {
+    Engine::debug_boot_clock(fake_boot);
+    g_boot = 10'990'000'000ull;
+    Engine::Config c = config(d, true);
+    c.session_ttl_s = 1;
+    Engine eng(c);
+    eng.start();
+    ObjectID acc = create_accounts(eng, 1)[0];
+    u16 own = test_owner(acc);
+    ObjectID sess = open_session(eng, own);
+    ExecOptions o;
+    o.session = sess;
+    o.seq = 1;
+    AmountArgs a{1, 0};
+    auto dep = [&] {
+      return one(eng, own, [&](Completion cb, void* ctx) { execute(acc, kOpDeposit, ByteView(&a, sizeof(a)), o, cb, ctx); });
+    };
+    if (dep().r.status != Status::OK) _exit(92);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2100));
+    g_boot = 11'989'999'999ull;
+    eng.checkpoint();
+    if (eng.stats(own).sessions_expired != 0) _exit(93);
+    g_boot = 11'990'000'000ull;
+    eng.checkpoint();
+    if (eng.stats(own).sessions_expired != 1 || dep().r.status != Status::E_SESSION_EXPIRED) _exit(94);
+    std::printf("session grace: none expired by a recovery checkpoint; kept 1 ns before the deadline, "
+                "expired at it\n");
+    eng.stop();
+    _exit(0);
+  }
+  wait_ok(pid);
+  rm_rf(d);
+}
+
 // 13. Safe retries across a failover: a sync primary runs sequenced
 // deposits, pipelined, and is SIGKILLed; its standby is promoted and the
 // client resends every request it sent, with the same sequences. Each
@@ -1854,6 +1936,7 @@ int main() {
   test_promotion_wait();
   test_retries_local();
   test_session_ttl();
+  test_session_grace();
   test_retries_failover();
   test_degrade(0);
   test_degrade(200);

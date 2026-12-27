@@ -713,12 +713,17 @@ Engine::~Engine() {
 }
 
 namespace {
-u64 boot_s() {
+std::atomic<u64 (*)()> g_debug_boot_clock{nullptr};
+
+u64 boot_ns() {
+  if (auto* f = g_debug_boot_clock.load(std::memory_order_relaxed)) return f();  // tests only
   timespec t{};
   ::clock_gettime(CLOCK_BOOTTIME, &t);
-  return static_cast<u64>(t.tv_sec);
+  return static_cast<u64>(t.tv_sec) * 1'000'000'000ull + static_cast<u64>(t.tv_nsec);
 }
 }  // namespace
+
+void Engine::debug_boot_clock(u64 (*fn)()) { g_debug_boot_clock.store(fn); }
 
 void Engine::start() {
   {
@@ -741,9 +746,9 @@ void Engine::start() {
   // The starting thread owns the engine until RUNNING: its internal calls
   // (recovery's checkpoint, stats, release_emits) pass as nested.
   OwnerScope own(*this);
-  serving_since_s_ = boot_s();
   try {
     start_();
+    serving_since_ns_ = boot_ns();
   } catch (...) {
     // A failed start: FAILED admits no operation (the engine may be half
     // up: recovered shards with follow-ups held, not serving) and no
@@ -1772,7 +1777,7 @@ double Engine::promote() {
   }
   // 3. Serve. Follow-ups wait until every shard is a primary (as after
   // recovery): one sent to a shard still a standby would run outside its log.
-  serving_since_s_ = boot_s();
+  serving_since_ns_ = boot_ns();
   role_.store(Role::PRIMARY);  // under control_mu_: no checkpoint sees a mix
   run_on_all_([&](u16 s) {
     Shard* sh = current_shard();
@@ -1812,7 +1817,8 @@ CheckpointReport Engine::checkpoint() {
 
   // Expired client sessions go first (a standby gets the deletes from its
   // primary).
-  if (cfg_.session_ttl_s != 0 && !standby_() && boot_s() >= serving_since_s_ + cfg_.session_ttl_s) {
+  if (cfg_.session_ttl_s != 0 && !standby_() && serving_since_ns_ != 0 &&
+      boot_ns() >= serving_since_ns_ + cfg_.session_ttl_s * 1'000'000'000ull) {
     const u32 now_s = static_cast<u32>(::time(nullptr));
     run_on_all_([&](u16) { current_shard()->expire_sessions(now_s, cfg_.session_ttl_s); });
   }
