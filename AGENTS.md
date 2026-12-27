@@ -4455,3 +4455,12 @@ adversarial reviewer). Reviews flow through
 -   **Requirement added (cody, 13:27 UTC):** Rust "must match current C++ in every way"; read as same behavior and
     guarantees, known defects fixed in both (RB-8). Section 10 covers the Rust Anything project he named.
 -   **Next action:** Codex and Duet answer RB-1 to RB-8; then cody. No Rust code before cody's go.
+
+### 2026-12-27 --- Rust Stage 0a: nothing on disk is skipped
+
+-   **Changed:** the Rust engine refuses an unknown or renamed file in its WAL (it started empty before), a second
+    stream, and a directory with C++ state it would ignore. It locks the directory itself, as C++ does.
+-   **Decided:** cody's go for the Rust build, `docs/handoff/RUST_Build_Owner_Decision.md`. The plan is ACCEPTED.
+-   **Plan correction:** the C++ to Rust directory check moved from Stage 1 to Stage 2 (C++ checkpoints every new
+    directory at its first start). Agreed by the coordinator.
+-   **Limit:** a directory whose WAL files were all deleted still starts empty in both engines (INF, not reproduced).
