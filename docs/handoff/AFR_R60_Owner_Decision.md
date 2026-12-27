@@ -24,4 +24,4 @@ once the two-copy rule (721) is merged." It ended: "I recommend yes to ST-1, ST-
 | ST-1: AFR-R-60 is a defect, not a known limit | ACCEPTED |
 | ST-2: a returning node makes the new primary's term durable before it answers, and neither nodes nor witnesses go past the highest valid term | ACCEPTED as design direction; no code |
 | ST-3: correct the operator runbook in one small docs PR, after the conflict-hold case is run above term 0 | Authorized |
-| ST-4: build the fix | **Not decided.** The build plan is `docs/AFR_STANDBY_TERM_BUILD_PLAN.md` |
+| ST-4: build the fix | **Not decided** by this yes. Given later the same day: `docs/handoff/AFR_R60_Build_Go.md` |
