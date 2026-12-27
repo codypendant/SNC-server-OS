@@ -14,10 +14,16 @@ use crate::wal::{stream_dir, sync_dir};
 const FENCE_MAGIC: &[u8; 8] = b"SNCIOF01";
 const PRIMARY: &[u8] = b"primary\n";
 
+fn not_plain(path: &Path) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, format!("not a regular file: {}", path.display()))
+}
+
 fn read(dir: &Path, name: &str) -> io::Result<Option<Vec<u8>>> {
-    match fs::read(dir.join(name)) {
+    let path = dir.join(name);
+    match fs::symlink_metadata(&path) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        r => r.map(Some),
+        Ok(m) if !m.is_file() => Err(not_plain(&path)),
+        r => r.and_then(|_| fs::read(path)).map(Some),
     }
 }
 
@@ -32,18 +38,21 @@ fn put(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn files(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
+    let file = |e: fs::DirEntry| if e.file_type()?.is_file() { Ok(e.path()) } else { Err(not_plain(&e.path())) };
     match fs::read_dir(stream_dir(dir)) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
-        r => r?.map(|e| e.map(|e| e.path())).collect(),
+        r => r?.map(|e| e.and_then(file)).collect(),
     }
 }
 
 /// Waits until no earlier process has I/O in flight on a WAL file: C++ locks each file for its ring, and the kernel
 /// keeps the lock until that I/O ends, even after the process died. Rust writes with plain system calls, which cannot
 /// outlive the process, so the directory lock already covers its own files.
-pub fn fence_start(dir: &Path, wait: Duration) -> Result<(), OpenError> {
+/// Whether the record is there; without one there is no WAL file either.
+pub fn fence_wait(dir: &Path, wait: Duration) -> Result<bool, OpenError> {
     let files = files(dir)?;
-    match read(dir, "io_fence")? {
+    let fence = read(dir, "io_fence")?;
+    match &fence {
         Some(b) => {
             if b.len() != 12 || &b[..8] != FENCE_MAGIC || b[8..] != crc32c(FENCE_MAGIC).to_le_bytes() {
                 return Err(OpenError::Corrupt("damaged io_fence".into()));
@@ -52,7 +61,7 @@ pub fn fence_start(dir: &Path, wait: Duration) -> Result<(), OpenError> {
         None if !files.is_empty() => {
             return Err(OpenError::Unsupported("a WAL last written by a build without I/O fencing (AFR-R-49)".into()));
         }
-        None => put(dir, "io_fence", &[&FENCE_MAGIC[..], &crc32c(FENCE_MAGIC).to_le_bytes()].concat())?,
+        None => {}
     }
     let end = Instant::now() + wait;
     for path in files {
@@ -70,7 +79,11 @@ pub fn fence_start(dir: &Path, wait: Duration) -> Result<(), OpenError> {
             }
         }
     }
-    Ok(())
+    Ok(fence.is_some())
+}
+
+pub fn write_fence(dir: &Path) -> io::Result<()> {
+    put(dir, "io_fence", &[&FENCE_MAGIC[..], &crc32c(FENCE_MAGIC).to_le_bytes()].concat())
 }
 
 pub fn write_primary(dir: &Path) -> io::Result<()> {

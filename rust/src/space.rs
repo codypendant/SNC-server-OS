@@ -165,7 +165,7 @@ pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
 /// State of another engine or a later build that this one would ignore, and so must not serve over: its files
 /// beside the WAL, or superblock fields past the ones `Superblock` reads.
 pub fn foreign_state(dir: &Path) -> Result<Option<String>, String> {
-    for n in ["ckpt", "history", "lease_authority", "links_generation", "node", "placement"] {
+    for n in ["ckpt", "ha-hold", "history", "lease_authority", "links_generation", "node", "placement"] {
         match fs::symlink_metadata(dir.join(n)) {
             Ok(_) => return Ok(Some(n.into())),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
