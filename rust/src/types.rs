@@ -33,6 +33,7 @@ pub enum Apply {
 pub struct OpDesc {
     pub op_id: u32,
     pub max_args: usize,
+    pub max_result: usize,
     pub validate: fn(payload: &[u8], args: &[u8]) -> Result<(), Reject>,
     pub apply: Apply,
 }
