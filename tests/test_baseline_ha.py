@@ -154,8 +154,9 @@ class Group:
         self.start_standby()
         self.wait_witness()
         # Until NOT READY is on record a primary that has no lease answers E_STALE,
-        # which net_bench takes for a failover.
-        assert self.prim.wait_for(r"witness: recorded NOT READY", 15), self.prim.text()
+        # which net_bench takes for a failover. The second text: on a slow start
+        # its writes already waited for the standby when it was recorded.
+        assert self.prim.wait_for(r"witness: (recorded NOT READY|NOT READY recorded)", 15), self.prim.text()
 
     def stop(self):
         for p in (self.prim, self.sb, self.w):
@@ -254,11 +255,11 @@ def scenario_q3_runtime(work, trials=3):
                     break
                 time.sleep(0.002)
             assert ckpt_at_kill, "no checkpoint in flight to kill the standby under"
-            t_kill = time.time()
+            t_kill, said = time.time(), len(g.prim.lines)
             g.sb.signal(signal.SIGKILL)
             writes = []
             probe_writes(g.p_cli, probe_id, t_kill + 15, writes)
-            granted = g.prim.wait_for(r"witness: NOT READY recorded", 0.1)
+            granted = g.prim.wait_for(r"witness: NOT READY recorded", 0.1, since=said)
             # main_ms is how long ago the main loop last turned. Before
             # docs/CHECKPOINT_FAILOVER.md it also turned slowly while it cut a
             # checkpoint (Engine::checkpoint ran on the main loop, every 1 s
@@ -624,14 +625,14 @@ def scenario_q4(work, delay):
         sampler = Sampler(g.p_adm, t0)
         load = Load(g.p_cli, ids, 100000, hold + 30, depth=64, threads=4)
         time.sleep(3.0)
-        t_stop = time.time() - t0
+        t_stop, said = time.time() - t0, len(g.prim.lines)
         if delay:
             g.w.signal(signal.SIGSTOP)
         g.sb.signal(signal.SIGSTOP)
         if delay:
             time.sleep(delay)
             g.w.signal(signal.SIGCONT)
-        granted = g.prim.wait_for(r"witness: NOT READY recorded", 30)
+        granted = g.prim.wait_for(r"witness: NOT READY recorded", 30, since=said)
         t_grant = None
         if granted:
             t_grant = time.time() - t0
