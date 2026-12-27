@@ -176,6 +176,19 @@ runs of 1.5 s per point, interleaved. Exploratory. Million ops/s, median (range)
 - With 10% transfers RO-2 costs about 10%, most of what batching gains at that mix.
 - Requests that reach their owner directly never take this path, so routed TCP traffic should not change (INF).
 
+**The fix as built** (`cost.py`, against slice 1, 7 runs a point, same VM, `output_cost_fix.txt`), million ops/s, median:
+
+| | slice 1 | slice 2 | |
+|---|---|---|---|
+| in process, own shard only, no transfers (24 runs) | 22.46 | 22.43 | inside the noise |
+| in process, own shard only, 10% transfers | 12.82 | 13.42 | inside the noise |
+| in process, all forwarded, no transfers | 12.85 | 12.43 | inside the noise |
+| in process, all forwarded, 10% transfers | 8.84 | 8.06 | about -9% |
+| TCP, sent to the owner, 10% transfers | 3.41 | 3.51 | inside the noise |
+| TCP, sent to any shard, 10% transfers | 2.15 | 2.12 | inside the noise |
+
+So routed traffic does not change (FACT-RUN here, INF above).
+
 Not measured: other mixes and depths, durable mode, more than 4 shards, the R640.
 
 ## 6. Build plan (only after RO-5)

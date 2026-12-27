@@ -45,7 +45,9 @@ completes the ops and frees it. A batch of one is sent as an ordinary
 request. An op that must wait for durability, or whose result is over 16
 bytes, is answered with its own `RESP` and marked in the batch as
 answered apart. Requests with a version condition or larger args are not
-batched. `Engine::Config::batch_remote` (on by default; `snc_bench
+batched; they, and an index lookup's queries, first send the batch waiting
+for that shard, so one caller's requests to a shard run in the order it
+issued them (AFR-G-19). `Engine::Config::batch_remote` (on by default; `snc_bench
 --no-batch`) turns it off.
 
 Messages per remote op fall from 2.0 to about 0.5. What that buys depends
