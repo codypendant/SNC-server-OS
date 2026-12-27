@@ -25,7 +25,7 @@ Two kinds of row:
   wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
   refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
   every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
-- **Hand rows** (348, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (350, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
@@ -61,14 +61,14 @@ For all of these the list depends on step 3, the author and the reviewer.
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
 | 0 | 134 | 41 | 61 | 32 |
-| 1 | 296 | 69 | 46 | 181 |
+| 1 | 296 | 67 | 48 | 181 |
 | 2 | 135 | 0 | 6 | 129 |
 | 3 | 451 | 0 | 2 | 449 |
-| 4 | 758 | 0 | 2 | 756 |
+| 4 | 760 | 0 | 2 | 758 |
 | 5 | 454 | 0 | 1 | 453 |
 | No slice in the plan | 438 | 0 | 0 | 438 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,682** | **110** | **118** | **2,454** |
+| **Total** | **2,684** | **108** | **120** | **2,456** |
 
 The stage of each row was assigned by rule and by eye.
 
@@ -97,6 +97,10 @@ libraries, and the periodic report prints.
 `contract.runtime.stop.known-defect`: a clean stop can hang, because a shard may stop while requests from another shard
 are still on their way to it, and the other shard then waits forever. `test_request_order` hung this way in the coverage
 build, and once in 122 runs of a normal build at the same place.
+
+Candidate, read in the code and not confirmed: `--rejoin` renames the data directory, and `--control` writes the node and
+placement files, before the server holds the directory lock. A process that still runs on that directory would not be
+protected from it.
 
 ## C++ code that no test reaches
 
