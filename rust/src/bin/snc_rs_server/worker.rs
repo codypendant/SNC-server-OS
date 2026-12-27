@@ -12,8 +12,9 @@ use snc_core::{Durability, ExecOptions, ObjectId, Pending, SLOTS, Shard, Status,
 
 use crate::gauges::{self, Board, Live};
 
-/// C++'s NativeRuntime defaults.
-const RING: usize = 256;
+/// `snc_server`'s: slots of a ring, and as many messages behind it. A turn takes `TURN` of each ring.
+const RING: usize = 1024;
+const TURN: usize = 32;
 const IDLE_SPIN: Duration = Duration::from_micros(50);
 const SPARE: usize = 16;
 const MAP_EPOCH: u32 = 1;
@@ -212,7 +213,7 @@ impl Worker<'_> {
                 task(&s);
                 did = true;
             }
-            did |= inbox.drain(RING, |m| match m {
+            did |= inbox.drain(TURN, |m| match m {
                 Msg::Run(mut all) => {
                     let from = usize::from(all[0].0.shard);
                     s.shard.prefetch(all.iter().map(|(_, c)| c.id));
