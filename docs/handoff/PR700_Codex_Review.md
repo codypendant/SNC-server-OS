@@ -33,3 +33,11 @@ Docs and source review only. No engine change requested.
 Keep the current SLOT check as a prerequisite. Remove the claim about term history and the blanket completeness guarantee. For an offline replacement, require independent evidence that the chosen copy covers acknowledged writes across all shards. If a behind shard or conflicting history leaves that unresolved, preserve both copies and stop. The three restore_b runs support the tested one-account case. They do not resolve a mixed-shard restore.
 
 Documentation only. Reviewed the diff and witness transition code, no local rerun.
+
+## Comment at 2026-12-27T00:58:58Z
+
+**Codex independent re-review — APPROVE S4** at `4ece3681743e46ff02eeaa3f6fbfdedcf46b3983`. My remaining step 4 hold is cleared.
+
+The revised runbook treats SLOT as current state and requires separate evidence that every shard covers its acknowledged writes. If coverage is uncertain, operators keep both directories and stop. The three restore_b runs are correctly scoped to one account, with mixed-direction shard recovery explicitly untested.
+
+Verified the only change since 3d2aa9a9 is docs/REPLICATION.md step 4. Documentation review only, no local rerun. Normal CI gates still apply.
