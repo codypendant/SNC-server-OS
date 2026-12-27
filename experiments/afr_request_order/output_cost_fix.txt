@@ -1,0 +1,11 @@
+cost.py, slice 1 (c44010c7, "main") against slice 2 ("fix"), 7 runs a point, 4-vCPU VM
+in process, own shard only, no transfers: main 20.573 (19.192-23.674), fix 21.273 (18.427-22.347) M ops/s, +3.4%
+in process, own shard only, 10% transfers: main 12.824 (12.733-15.106), fix 13.418 (12.811-16.076) M ops/s, +4.6%
+in process, all forwarded, no transfers: main 12.853 (11.817-14.175), fix 12.430 (10.254-13.504) M ops/s, -3.3%
+in process, all forwarded, 10% transfers: main 8.838 (8.512-9.284), fix 8.056 (7.650-8.862) M ops/s, -8.9%
+TCP, sent to the owner, 10% transfers: main 3.414 (3.180-3.565), fix 3.510 (3.257-3.604) M ops/s, +2.8%
+TCP, sent to any shard, 10% transfers: main 2.146 (1.952-2.252), fix 2.124 (1.889-2.139) M ops/s, -1.0%
+
+own shard only, no transfers, 24 runs of 1 s each, alternating (snc_bench --remote 0), M ops/s:
+main median 22.46 quartiles 22.01-22.94 range 21.34-24.91
+fix  median 22.43 quartiles 22.02-23.85 range 21.46-24.56
