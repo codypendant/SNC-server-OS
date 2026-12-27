@@ -193,7 +193,7 @@ void Shard::execute(ObjectID target, OpID op, ByteView args, const ExecOptions& 
   const OpDescriptor* desc = registry().op(op);
   const bool local_read =
       !adm_.legacy && desc != nullptr && desc->kind == OpKind::READ && slots_.owner[h >> 52] == id_;
-  if (in_flight > kEmitBacklog && !local_read) {
+  if (in_flight > kEmitBacklog && !local_read && authorized()) {
     // A resent sequenced mutation already applied here gets its answer,
     // not the follow-up refusal: a client told plain E_OVERLOADED sends it
     // again as a new request, which would apply it twice. Promotion leaves
@@ -363,11 +363,13 @@ void Shard::create(u32 type_id, ByteView args, const ExecOptions& opts, Completi
   // in a given slot.
   if (near != nullptr) {
     const u16 slot = slot_of(*near);
-    if (!opts.session.is_null() && owner_of(*near) == id_) {
+    if (!opts.session.is_null()) {
       // A resend of a create applied here before the slot moved gets its
       // answer, not E_MOVED (see execute).
       RunOut out;
-      if (replay_if_seen(opts, out)) {
+      const bool stale = !authorized();
+      if (stale) out.r.status = Status::E_STALE;
+      if (stale || (owner_of(*near) == id_ && replay_if_seen(opts, out))) {
         (void)admit_answer_wait(out);
         out.create = true;
         return complete_local(out, done, ctx);
@@ -427,7 +429,7 @@ bool Shard::followups_refuse(const ExecOptions& opts, ObjectID target, bool repl
                              Completion done, void* ctx) {
   const u64 in_flight = emits_in_flight();
   if (in_flight > emits_peak_) emits_peak_ = in_flight;
-  if (in_flight <= kEmitBacklog) return false;
+  if (in_flight <= kEmitBacklog || !authorized()) return false;
   if (replay && !opts.session.is_null()) {
     RunOut out;
     if (replay_if_seen(opts, out)) {

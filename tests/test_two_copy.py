@@ -18,7 +18,9 @@ t7   the primary dies with a write waiting: a after NOT READY, no promotion; b b
      restarted alone: the resend of the write it recovered waits; d the same with more shards, the session on a new one;
 t8   timeouts and resends of one waiting write in a session;
 t9   checkpoints and a seed finish while a write waits, and the waiting writes reach the standby from disk;
-t10  two groups: one waits, the other answers; transfers both ways and a slot move finish after the rejoin.
+t10  two groups: one waits, the other answers; transfers both ways and a slot move finish after the rejoin;
+t11  a primary cut off with more than 1,024 follow-ups on a shard answers every request E_STALE, never a refusal that
+     has a client send it as a new one; asked of the new primary, each is applied once (docs/AFR_STALE_REFUSAL.md).
 Usage: test_two_copy.py BUILD_DIR [TEST ...]"""
 import os
 import shutil
@@ -705,8 +707,119 @@ def s7():
         pr.stop()
 
 
+def sent(port, kind, op, oid, args=b"", s=None, seq=0, timeout=1.0):
+    """(status, replayed, id) of one request, sequenced if a session is given; None if unanswered."""
+    body = (s + struct.pack("<Q", seq) if s else b"") + args
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout) as c:
+            c.settimeout(timeout)
+            c.sendall(struct.pack("<IBBHIIQ16sQ", 48 + len(body), kind, 4 if s else 0, 0, op, 0, 1, oid, 0) + body)
+            h = b""
+            while len(h) < 48:
+                d = c.recv(4096)
+                if not d:
+                    return None
+                h += d
+    except OSError:
+        return None
+    _, _, flags, status = struct.unpack_from("<IBBH", h, 0)
+    return status, bool(flags & 4), h[24:40]
+
+
+def cut_with_backlog(pr, links=None):
+    """Cuts node 0 off (or only `links`) with over 1,024 follow-ups on shard 0. A shard starts at most 1,024 exchanges,
+    so it takes the other shard's too: transfers both ways, and shard 0's standby link lost just before the rest."""
+    ports = (pr.cli[0], pr.cli[0] + 1)
+    mine = [[fc.create_here(p) for _ in range(30)] for p in ports]
+    stop = threading.Event()
+
+    def load(port, froms, to):
+        with socket.create_connection(("127.0.0.1", port), 2) as c:
+            c.settimeout(0.02)
+            args = fc.oid_bytes(to) + struct.pack("<qQ", 1, 1)
+            burst = b"".join(struct.pack("<IBBHIIQ16sQ", 48 + len(args), 1, 0, 0, fc.OP_TRANSFER, 0, 1, fc.oid_bytes(i), 0) +
+                             args for i in froms for _ in range(10))
+            while not stop.is_set():
+                try:
+                    c.sendall(burst)
+                    while c.recv(1 << 20):
+                        pass
+                except OSError:
+                    pass
+
+    loads = [threading.Thread(target=load, args=a) for a in ((ports[0], mine[0][:3], mine[1][0]),
+                                                             (ports[1], mine[1], mine[0][0]))]
+    for x in loads:
+        x.start()
+    time.sleep(0.5)
+    pr.proxies[3].cut()
+    time.sleep(0.2)
+    for p in links or pr.proxies:
+        p.cut()
+    time.sleep(1.5)
+    stop.set()
+    for x in loads:
+        x.join()
+
+
+def t11():
+    pr = th.Pair(proxied=True)
+    try:
+        a, n = pr.cli
+        oid, victim = accounts(a)
+        at = fc.oid_bytes(oid)
+        s, maker = Session(a).id, Session(a).id
+        cents = struct.pack("<qQ", 1, 0)
+        account = struct.pack("<qQBB6s64s96s", 0, 1, 1, 1, b"", b"e", b"n")
+        deposit = lambda port, seq, who=s, **k: sent(port, 1, fc.OP_DEPOSIT, at, cents, who, seq, **k)
+        near = lambda port, seq, who=maker, **k: sent(port, 2, fc.ACCOUNT, at, account, who, seq, **k)
+        assert deposit(a, 1, timeout=5)[0] == fc.OK
+        first = near(a, 1, timeout=5)
+        assert first[0] == fc.OK
+        cut_with_backlog(pr)
+
+        def refused():
+            backlog = int(th.fields(th.ask(pr.adm[0], "GAUGES 0", 3)[0])["s0.emits_now"])
+            assert backlog > 1024, backlog
+            got = {"probe": sent(a, 1, 0, bytes(16)),  # net::Client: is this the primary?
+                   "read": sent(a, 1, fc.OP_GET_BALANCE, at),
+                   "resend": deposit(a, 1), "new deposit": deposit(a, 2),
+                   "session not held": deposit(a, 1, b"x" * 16), "unsequenced": sent(a, 1, fc.OP_DEPOSIT, at, cents),
+                   "create": sent(a, 2, fc.ACCOUNT, bytes(16), account, maker, 2),
+                   "near-create": near(a, 2), "near-create resend": near(a, 1),
+                   "near-create, session not held": near(a, 1, b"x" * 16),
+                   "delete": sent(a, 3, 0, fc.oid_bytes(victim))}
+            wrong = {k: v for k, v in got.items() if v is None or v[0] != fc.E_STALE}
+            assert not wrong, wrong
+            return backlog
+        backlog = refused()
+        assert pr.wait_promoted(20), pr.nodes[1].text()
+        deposit(n, 2), near(n, 2)
+        refused()
+        kill(pr.nodes[0])
+        for p in pr.proxies:
+            p.heal()
+        pr.rejoin(0)
+
+        def answer(ask):
+            end = time.time() + 60
+            while (r := ask()) is None or r[0] in (E_OVERLOADED, fc.E_STALE):  # the same sequence, until it is decided
+                assert time.time() < end, r
+                time.sleep(0.05)
+            return r
+        assert answer(lambda: deposit(n, 2))[0] == fc.OK
+        made = answer(lambda: near(n, 2))
+        assert made[0] == fc.OK and made[2] != first[2]
+        assert answer(lambda: near(n, 2)) == (fc.OK, True, made[2])
+        assert fc.balance(n, oid) == (fc.OK, START + 2)
+        assert fc.balance(n, victim) == (fc.OK, START)
+        print(f"t11: cut off with {backlog} follow-ups: only E_STALE; on the new primary each request applied once")
+    finally:
+        pr.stop()
+
+
 TESTS = ("s1", "s2", "s5", "s6", "s7", "t1", "t2", "t3", "t4", "t5", "t6a", "t6b", "t7a", "t7b", "t7c", "t7c_ckpt", "t7d", "t7d_fewer",
-         "t8", "t9", "t10")
+         "t8", "t9", "t10", "t11")
 
 if __name__ == "__main__":
     for name in sys.argv[2:] or TESTS:

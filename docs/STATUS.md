@@ -641,10 +641,13 @@ Decided by cody on 2026-11-04.
   `--standby` keeps its older term, so the pair is recorded READY but the standby is never promoted; without witnesses
   both nodes can acknowledge writes at one term. Return a failed node with `--rejoin`
   ([AFR_STANDBY_TERM.md](AFR_STANDBY_TERM.md), decisions ST-1 to ST-4).
-- **AFR-R-61, a request applied twice after a failover:** open, design proposed. A primary cut off from its standby and the
-  witnesses, with over 1,024 follow-ups on a shard, answers "overloaded" where it should answer `E_STALE`; a client then
-  sends the request again as new although the new primary may have applied it
-  ([AFR_STALE_REFUSAL.md](AFR_STALE_REFUSAL.md), decisions RA-1 to RA-6).
+- **AFR-R-61, a request applied twice after a failover:** fixed in C++ for pairs with witnesses. A primary cut off from its
+  standby and the witnesses, with over 1,024 follow-ups on a shard, answered "overloaded"; it now answers `E_STALE`, and the
+  client sends the same request to the new primary. Upgrade the standby, wait for READY, then the primary; the pair is
+  covered once both run it ([AFR_STALE_REFUSAL.md](AFR_STALE_REFUSAL.md)).
+- **AFR-R-62, a late copy of a refused request:** open, no design yet. A request refused as "overloaded" can still run
+  if an earlier, unanswered copy of it arrives later, and then once more when the client sends it as new
+  ([AFR_STALE_REFUSAL.md](AFR_STALE_REFUSAL.md) section 8).
 - **Agent runtime, the focused first product (decided 2026-11-21, limited):**
   cody accepted OD-P1 to OD-P7 with one "yes" to the limited forms, per the reading recorded in
   [handoff/PR183_Owner_Decisions.md](handoff/PR183_Owner_Decisions.md).
