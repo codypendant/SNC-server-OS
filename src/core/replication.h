@@ -137,6 +137,7 @@ class Sender {
     // memory are read back from here (catch-up from disk).
     std::string data_dir;
     u64 start_lsn = 1;       // the WAL stream's next LSN when the Sender starts
+    u64 remap_lsn = 0;       // records below it were routed by another shard count
     // Catch-up from disk sends at most this many bytes a second (0: no
     // limit), so a joining standby costs this shard's clients less.
     u64 catchup_bytes_per_s = 0;
