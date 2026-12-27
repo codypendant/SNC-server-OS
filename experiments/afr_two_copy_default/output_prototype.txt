@@ -1,0 +1,14 @@
+== case standby, --replica-timeout-ms default
+WRITE after the standby's death: NOT acknowledged in 12 s; answers seen: ['no answer', 'E_STALE', 'no answer']
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=0 uuid=X shards=2 live=0 degraded=0 blocked=2 epoch=1 leases=4294967296-4295032832 unproven=0 proven=0
+the other node is back: write acknowledged True | READY again: True
+== case failover, --replica-timeout-ms default
+WRITE after the failover: NOT acknowledged in 12 s; answers seen: ['E_STALE', 'no answer']
+read of an object with no write since: OK
+one copy HEALTH role: p
+one copy STATUS: role=p term=1 uuid=X shards=2 live=0 degraded=0 blocked=2 epoch=1 leases=4295032832-4295098368 unproven=0 proven=0
+the other node is back: write acknowledged True | READY again: True
+== case failover-n, --replica-timeout-ms default
+PROTO: --witness without --replica-of refused

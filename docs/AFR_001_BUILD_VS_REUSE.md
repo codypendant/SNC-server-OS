@@ -104,7 +104,7 @@ shards.
 
 | Layout (per group) | Durable copies at ack | Writes after one data-node loss | Automatic failover | Protocol |
 |---|---|---|---|---|
-| Today: 2 data + 3 witnesses, `m = 2` | 2 | **refused or wait** until a new replica catches up (G-12) [FACT] | yes, data and reads | custom (AFR-001) |
+| Today: 2 data + 3 witnesses, `m = 2` | 2 by contract; **1 as built** after a standby loss or a failover | by contract (G-12 [ACCEPTED]) **refused or wait** until a new replica catches up; **as built, by default, acknowledged on one copy after about 2 s** [FACT-RUN 2026-12-27, `docs/AFR_TWO_COPY_DEFAULT.md`; corrected, this cell said "refused or wait" as FACT] | yes, data and reads | custom (AFR-001) |
 | Custom, 3 data + 3 witnesses, `m = 2` (A ⊇ S allows it) | 3, or 2 after a shrink | yes | yes | custom (AFR-001), with 3 copies and still the custom protocol |
 | 2 data + 3 witnesses, `m = 1` opt-in | 1 after degrade (LOCAL_DURABLE) | yes | yes | custom |
 | Raft, 3 full voters, quorum 2 | ≥ 2 (each voter persists before acknowledging, 4.2) [EXT-SRC] | **yes**, still 2 copies | yes | Raft |
