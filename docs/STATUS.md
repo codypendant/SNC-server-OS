@@ -25,6 +25,7 @@ Rust/C++ comparison plan and cody's authorization (2026-12-10 05:22 UTC directiv
 criteria. Stage 0 is under way. Rust now refuses an unknown name in its WAL instead of starting empty, and does not serve
 a directory with state it would ignore.
 Every Rust ObjectID now comes from a lease block of the C++ witness, and C++ can go on from a Rust directory.
+One pinned thread now serves every Rust client without blocking on any (D-8), with C++'s output bounds.
 
 ## Next milestone: experimental validation / falsification
 

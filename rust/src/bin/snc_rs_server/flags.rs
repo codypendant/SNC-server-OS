@@ -6,6 +6,8 @@ use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::exit;
 
+use snc_core::allowed_cpus;
+
 /// No snc_server exit status, so a missing capability never passes for one of its refusals.
 pub const NOT_BUILT: i32 = 3;
 const MAX_SHARDS: u64 = 256;
@@ -13,7 +15,7 @@ const MAX_SHARDS: u64 = 256;
 /// Every other snc_server flag: whether it takes a value, and what has to be built first.
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
-    ("--cpus", true, "pinned loop"), ("--spin", false, "pinned loop"), ("--pages", true, "huge pages"),
+    ("--pages", true, "huge pages"),
     ("--group-commit-us", true, "pipelined commit"),
     ("--admission", true, "admission"), ("--waiter-budget-bytes", true, "admission"),
     ("--wal-buffer-budget-bytes", true, "admission"), ("--pending-budget", true, "admission"),
@@ -65,6 +67,10 @@ pub struct Flags {
     pub mint_local: bool,
     pub placement_unchecked: bool,
     pub space_uuid: bool,
+    /// One CPU per shard, reused when there are more shards. Empty or negative: the allowed CPUs in turn.
+    pub cpus: Vec<i64>,
+    /// Never sleep.
+    pub spin: bool,
     pub leases: Vec<SocketAddr>,
     pub lease_authority: u64,
 }
@@ -89,6 +95,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         mint_local: true,
         placement_unchecked: false,
         space_uuid: false,
+        cpus: Vec::new(),
+        spin: false,
         leases: Vec::new(),
         lease_authority: 0,
     };
@@ -107,6 +115,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
                     refuse(&format!("--shards takes 1 to {MAX_SHARDS}"));
                 }
             }
+            "--cpus" => f.cpus = val().split_terminator(',').map(leading_number).collect(),
+            "--spin" => f.spin = true,
             "--host" => host = val(),
             "--port" => f.port = leading_number(&val()) as u16,
             "--admin-port" => f.admin_port = leading_number(&val()) as u32,
@@ -164,10 +174,15 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         );
     }
     if shards == 0 {
-        shards = allowed_cpus();
+        shards = if f.cpus.is_empty() { default_shards() } else { f.cpus.len() as i64 };
+        if shards > MAX_SHARDS as i64 {
+            refuse(&format!(
+                "snc_server: {shards} CPUs would give {shards} shards; at most {MAX_SHARDS}, so pass --shards"
+            ));
+        }
     }
     if shards != 1 {
-        not_built(&format!("a server of {shards} shards (--shards, by default one per CPU)"), "several shards");
+        not_built(&format!("a server of {shards} shards (--shards, --cpus, by default one per CPU)"), "several shards");
     }
     f.host = host.parse().unwrap_or_else(|_| {
         refuse(&format!("snc_server: --host {host} is not an IPv4 address (0.0.0.0 is every interface)"))
@@ -237,10 +252,12 @@ fn dialed(host: &str, port: u16) -> SocketAddr {
 }
 
 /// The CPUs this process may run on. Not `available_parallelism`, which a CPU quota also narrows.
-fn allowed_cpus() -> i64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let mask = status.lines().find_map(|l| l.strip_prefix("Cpus_allowed:")).unwrap_or("");
-    mask.chars().filter_map(|c| c.to_digit(16)).map(|d| i64::from(d.count_ones())).sum()
+fn default_shards() -> i64 {
+    allowed_cpus().map(|c| c.len() as i64).unwrap_or_else(|e| {
+        let n = std::thread::available_parallelism().map_or(1, |n| n.get());
+        eprintln!("snc_server: cannot read this process's CPUs ({e}); {n} shards, one per online CPU");
+        n as i64
+    })
 }
 
 fn valid_name(n: &str) -> bool {
