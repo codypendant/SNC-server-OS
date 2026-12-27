@@ -374,7 +374,7 @@ few places every connection passes, so it also covers destinations learned at ru
 | C++ clients: `net::Client`, `ClusterClient`, `snc_load`, `net_bench` | none | client ports | disabled in TLS mode | disabled in TLS mode | TLS |
 | `bench/lab/lab.py`, Python tests and harnesses | none (they launch processes) | admin, witness, client ports | plaintext mode (loopback) as today; the S1 TLS tests below | + admin over TLS (stdlib `ssl`) | + client |
 | `tools/migrate.h` `AdminServer` (test only) | loopback admin | none | loopback only, as today | unchanged | unchanged |
-| `snc_rs_server` (Rust, `rust/README.md`) | one client port, `--host` | none | **refuses any non-loopback `--host`** (no TLS); outside every secure deployment until the Rust lane adds rustls | same | same |
+| `snc_rs_server` (Rust, `rust/README.md`) | client and admin port, `--host` | none | **refuses any non-loopback `--host`** (no TLS); outside every secure deployment until the Rust lane adds rustls | same | same |
 | Competitor baselines under `bench/` (PostgreSQL, Restate, Garnet) | their own | their own | out of scope: not SNC channels | | |
 
 Witness channels are in S1, not S2 as revision 4 had it, because S1 would not start otherwise: FACT, a replicated
