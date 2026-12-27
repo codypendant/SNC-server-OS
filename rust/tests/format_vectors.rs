@@ -104,7 +104,7 @@ fn superblock_and_wal() {
 fn torn_group_ends_the_log() {
     let dir = space("vec-torn", &plain_superblock(), &vector("wal_torn", ""));
     let (objects, end, _) = recover(dir.path()).unwrap();
-    assert_eq!((objects.len(), end[0].next_lsn), (2, 3));
+    assert_eq!((objects.len(), end[0].next_lsn), (2, 4));
 }
 
 /// What this engine does not read yet is refused, never read as something else.

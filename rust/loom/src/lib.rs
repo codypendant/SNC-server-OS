@@ -1,6 +1,9 @@
-//! Runs the ring of `rust/src/ring` under loom, which tries every interleaving and every value a load may return
-//! under Rust's memory model. Run it in this folder: `cargo test --release`.
+//! Runs the ring of `rust/src/ring` under loom, which tries every interleaving, stale reads included, but not the
+//! reordering of a load after a later store (load buffering). Run it in this folder: `cargo test --release`.
 #![cfg(test)]
+
+#[cfg(not(loom))]
+compile_error!("run cargo in rust/loom, whose .cargo/config.toml sets --cfg loom");
 
 #[allow(dead_code)]
 #[path = "../../src/ring/mod.rs"]
