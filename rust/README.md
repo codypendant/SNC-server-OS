@@ -7,7 +7,7 @@ Slice 1 of the production engine under `docs/adr/SNC-ADR-RUST-001.md`, authorize
 What it is: one shard that owns objects by 128-bit ObjectID; `create`, `execute(id, op)`, `delete` with the spec's
 two-phase handlers; a WAL whose acknowledgements follow durability; crash recovery; the Account type without
 transfers. No outside libraries; `unsafe` only in `src/sys.rs` (statfs, fallocate, FIEMAP for the superblock
-placement check), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
+placement check; the stop signals), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
 
 ## Design
 
@@ -67,18 +67,45 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 
 ## Server
 
-`snc_rs_server --data-dir DIR [--port P] [--host H]` (`src/bin/snc_rs_server.rs`) serves one shard on wire protocol
+`snc_rs_server` (`src/bin/snc_rs_server.rs`) serves one shard on wire protocol
 v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY` (map epoch 1, one shard), `CLUSTER`. An empty or
 missing directory is initialized first. A thread per connection reads frames; the shard thread takes up to 4,096
 requests, executes them, commits once, then answers each connection in request order. Only `Shard::wait` turns a
 `Pending` into a reply, so nothing is answered before its commit.
+
+It takes `snc_server`'s command line (`src/bin/snc_rs_server/flags.rs`), for one durable shard:
+
+```sh
+snc_rs_server --shards 1 --data-dir DIR --leases HOST:PORT --lease-authority ID [--port P] [--host H] [--admin-port P]
+```
+
+- What both servers have is checked alike: same messages, exit 2, nothing written. `--objects`, `--no-mint-local`,
+  `--no-keep`, `--sb-placement` and `--space-uuid` are taken too.
+- Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
+  status): `snc_rs_server: --witness is not built yet: needs witnesses`. So are the defaults that need more than is
+  built: no `--data-dir` (in-memory mode) and no `--shards` on a machine with several CPUs.
+- `--leases` and `--lease-authority` are required and checked, but the authority is not asked yet: IDs come from the
+  directory's own counter, and the server says so on stderr.
+- Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH` and `STATUS` in C++'s format, `PROMOTE` answers `NO not a
+  standby`, a verb C++ does not know answers `NO unknown request`. SIGINT and SIGTERM stop it with exit 0.
+
+Where it still differs from `snc_server` started the same way: `STATUS` has no `writes_waiting`; `leases=` is `0-0`;
+`RESOURCES`, `GAUGES` and `AUDIT` answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does.
 
 ## Tests
 
 ```sh
 cargo test --release                       # unit, shard, recovery, crash tests
 SNC_CXX_SERVER=/path/to/snc_server cargo test --release --test differential -- --ignored
+python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the Python process tests; or cxx
 ```
+
+- `tests/run_on_engine.py` runs the Python process tests, unchanged, with this server in place of `snc_server`.
+  `tests/rust_tests.txt` lists every test that names `snc_server` and the capabilities it waits for. A listed pass
+  that fails is a failure; `--all` also runs the waiting ones and fails when one passes or meets a refusal its row
+  does not name. A slice that builds a capability moves its rows.
+- `../tests/test_server_cli.py`: the command line, start, `HEALTH`, `STATUS`, admin port limits and stop, on both
+  engines. `tests/cli.rs`: every flag and variable in the C++ source is taken or refused by name.
 
 - `tests/shard.rs`: acknowledgement rules, every refusal against the C++ engine's statuses, delete and tombstones,
   restart, leases, segment rollover, directory lock.

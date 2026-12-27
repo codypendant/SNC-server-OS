@@ -250,6 +250,10 @@ impl Shard {
         self.wal.durable_lsn()
     }
 
+    pub fn space_uuid(&self) -> [u8; 16] {
+        self.wal.uuid()
+    }
+
     /// False when the filesystem refused O_DIRECT (outside the durability contract).
     pub fn direct_io(&self) -> bool {
         self.wal.direct()

@@ -1,0 +1,245 @@
+//! snc_server's command line (tools/snc_server.cpp main). What is built is checked with C++'s messages and exit
+//! status 2; a flag, default or SNC_ variable for something not built is refused by name with status NOT_BUILT.
+
+use std::ffi::OsString;
+use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
+use std::path::PathBuf;
+use std::process::exit;
+
+/// No snc_server exit status, so a missing capability never passes for one of its refusals.
+pub const NOT_BUILT: i32 = 3;
+const MAX_SHARDS: u64 = 256;
+
+/// Every other snc_server flag: whether it takes a value, and what has to be built first.
+#[rustfmt::skip]
+const WAITING: &[(&str, bool, &str)] = &[
+    ("--cpus", true, "pinned loop"), ("--spin", false, "pinned loop"), ("--pages", true, "huge pages"),
+    ("--group-commit-us", true, "pipelined commit"),
+    ("--admission", true, "admission"), ("--waiter-budget-bytes", true, "admission"),
+    ("--wal-buffer-budget-bytes", true, "admission"), ("--pending-budget", true, "admission"),
+    ("--rebind-authority", true, "lease blocks"), ("--adopt-role", true, "role record"),
+    ("--io-fence-adopt", false, "io_fence record"),
+    ("--checkpoint-s", true, "checkpoints"), ("--ckpt-pacing", true, "checkpoints"),
+    ("--ckpt-target-ms", true, "checkpoints"), ("--ckpt-max-age-ms", true, "checkpoints"),
+    ("--ckpt-walk-batch", true, "checkpoints"), ("--ckpt-walk-min-us", true, "checkpoints"),
+    ("--ckpt-walk-max-us", true, "checkpoints"), ("--ckpt-walk-ceiling-us", true, "checkpoints"),
+    ("--ckpt-walk-step-us", true, "checkpoints"), ("--ckpt-io", true, "checkpoints"),
+    ("--ckpt-window", true, "checkpoints"), ("--ckpt-sync-tokens", true, "checkpoints"),
+    ("--session-ttl-s", true, "sessions"), ("--audit-dir", true, "AUDIT"), ("--debug-admin", false, "debug hooks"),
+    ("--debug-barrier", true, "debug hooks"),
+    ("--replica-of", true, "replication"), ("--async-replica", false, "replication"),
+    ("--accept-acked-write-loss", false, "replication"), ("--replica-timeout-ms", true, "replication"),
+    ("--replica-retain-mib", true, "replication"), ("--catchup-mib-s", true, "replication"),
+    ("--report-ms", true, "replication"), ("--standby", true, "replication"),
+    ("--standby-host", true, "replication"), ("--standby-reads", true, "replication"),
+    ("--seed-port", true, "replication"), ("--seed-from", true, "replication"), ("--rejoin", true, "replication"),
+    ("--witness", true, "witnesses"), ("--admin-endpoint", true, "witnesses"),
+    ("--resume-single-copy", true, "witnesses"),
+    ("--cluster", true, "clusters"), ("--group", true, "clusters"), ("--member", true, "clusters"),
+    ("--control", true, "clusters"), ("--node-id", true, "clusters"),
+    ("--links-generation-file", true, "clusters"), ("--links-generation-min", true, "clusters"),
+    ("--xnode-hb-ms", true, "clusters"), ("--xnode-dead-ms", true, "clusters"),
+    ("--xnode-release-ms", true, "clusters"), ("--xnode-block-ms", true, "clusters"),
+    ("--move-units", true, "clusters"), ("--move-unit-us", true, "clusters"),
+    ("--move-unit-bytes", true, "clusters"), ("--move-window-bytes", true, "clusters"),
+    ("--tls-dir", true, "TLS"), ("--cluster-name", true, "TLS"), ("--versions", false, "TLS"),
+];
+
+/// The environment snc_server reads outside debug mode.
+const WAITING_ENV: &[(&str, &str)] = &[
+    ("SNC_CKPT_IO", "checkpoints"),
+    ("SNC_CKPT_SYNC_TOKENS", "checkpoints"),
+    ("SNC_FOLLOWUP_INTAKE", "transfers"),
+    ("SNC_FOLLOWUP_WINDOW", "transfers"),
+    ("SNC_EXCHANGE_BUDGET", "transfers"),
+    ("SNC_LINK_HOLD_MAX", "clusters"),
+    ("SNC_XNODE_ACCOUNTING", "clusters"),
+];
+
+pub struct Flags {
+    pub host: Ipv4Addr,
+    pub port: u16,
+    /// 0: no admin port.
+    pub admin_port: u32,
+    pub data_dir: PathBuf,
+    pub mint_local: bool,
+    pub placement_unchecked: bool,
+    pub space_uuid: bool,
+}
+
+fn refuse(why: &str) -> ! {
+    eprintln!("{why}");
+    exit(2)
+}
+
+fn not_built(what: &str, needs: &str) -> ! {
+    eprintln!("snc_rs_server: {what} is not built yet: needs {needs}");
+    exit(NOT_BUILT)
+}
+
+pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
+    let mut host = "127.0.0.1".to_string();
+    let mut f = Flags {
+        host: Ipv4Addr::LOCALHOST,
+        port: 7000,
+        admin_port: 0,
+        data_dir: PathBuf::new(),
+        mint_local: true,
+        placement_unchecked: false,
+        space_uuid: false,
+    };
+    let mut shards = 0;
+    let mut leases = Vec::new();
+    let mut authority = 0;
+    let mut waiting = None;
+    let mut args = args;
+    while let Some(k) = args.next() {
+        let k = k.to_string_lossy().into_owned();
+        let mut raw = || args.next().unwrap_or_else(|| refuse(&format!("missing value for {k}")));
+        let mut val = || raw().to_string_lossy().into_owned();
+        match k.as_str() {
+            "--shards" => {
+                shards = leading_number(&val());
+                if !(0..=MAX_SHARDS as i64).contains(&shards) {
+                    refuse(&format!("--shards takes 1 to {MAX_SHARDS}"));
+                }
+            }
+            "--host" => host = val(),
+            "--port" => f.port = leading_number(&val()) as u16,
+            "--admin-port" => f.admin_port = leading_number(&val()) as u32,
+            "--data-dir" => f.data_dir = raw().into(),
+            // Only sizes C++'s tables in advance.
+            "--objects" => drop(val()),
+            // With one shard, every ID is minted on its entry shard either way.
+            "--no-mint-local" => f.mint_local = false,
+            // This admin port keeps no connection yet, flag or not.
+            "--no-keep" => {}
+            "--sb-placement" => {
+                if val() != "unchecked" {
+                    refuse("--sb-placement takes unchecked");
+                }
+                f.placement_unchecked = true;
+            }
+            "--space-uuid" => {
+                if !valid_uuid(&val()) {
+                    refuse("--space-uuid takes 32 hex digits, not all zero");
+                }
+                f.space_uuid = true;
+            }
+            "--leases" => {
+                leases = members(&val()).unwrap_or_else(|| refuse("--leases takes [NAME@]HOST:PORT[,...]"));
+            }
+            "--lease-authority" => {
+                let v = val();
+                let hex = v.len() <= 16 && v.bytes().all(|c| c.is_ascii_hexdigit());
+                authority = u64::from_str_radix(&v, 16).ok().filter(|_| hex).unwrap_or(0);
+                if authority == 0 {
+                    refuse("--lease-authority takes the authority's ID (hex)");
+                }
+            }
+            _ => {
+                let Some(&(flag, takes_value, needs)) = WAITING.iter().find(|w| w.0 == k) else {
+                    refuse(&format!("unknown flag {k}"));
+                };
+                if takes_value {
+                    val();
+                }
+                waiting = waiting.or(Some((flag, needs)));
+            }
+        }
+    }
+    if let Some((flag, needs)) = waiting {
+        not_built(flag, needs);
+    }
+    for (host, port) in &leases {
+        check_dial(host, *port);
+    }
+    if leases.is_empty() || authority == 0 {
+        refuse(
+            "snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and \
+             --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)",
+        );
+    }
+    if shards == 0 {
+        shards = allowed_cpus();
+    }
+    if shards != 1 {
+        not_built(&format!("a server of {shards} shards (--shards, by default one per CPU)"), "several shards");
+    }
+    f.host = host.parse().unwrap_or_else(|_| {
+        refuse(&format!("snc_server: --host {host} is not an IPv4 address (0.0.0.0 is every interface)"))
+    });
+    if !f.host.is_loopback() {
+        refuse(&format!(
+            "snc_server: binding {host} needs --tls-dir: without it every listener is loopback only \
+             (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)"
+        ));
+    }
+    for (var, needs) in WAITING_ENV {
+        if std::env::var_os(var).is_some_and(|v| !v.is_empty()) {
+            not_built(var, needs);
+        }
+    }
+    if std::env::var_os("SNC_TRACE").is_some_and(|v| v.as_encoded_bytes().starts_with(b"1")) {
+        not_built("SNC_TRACE", "trace lines");
+    }
+    if f.data_dir.as_os_str().is_empty() {
+        not_built("a server without --data-dir", "in-memory mode");
+    }
+    f
+}
+
+/// strtoll's reading, as snc_server reads --shards and the ports: leading blanks, a sign, digits; else 0.
+fn leading_number(v: &str) -> i64 {
+    let v = v.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    let (neg, digits) = match v.strip_prefix('-') {
+        Some(d) => (true, d),
+        None => (false, v.strip_prefix('+').unwrap_or(v)),
+    };
+    let n = digits.bytes().take_while(u8::is_ascii_digit);
+    let n = n.fold(0i64, |n, d| n.saturating_mul(10).saturating_add(i64::from(d - b'0')));
+    if neg { -n } else { n }
+}
+
+fn valid_uuid(v: &str) -> bool {
+    let h: Vec<u8> = v.bytes().filter(|&c| c != b'-').collect();
+    h.len() == 32 && h.iter().all(u8::is_ascii_hexdigit) && h.iter().any(|&c| c != b'0')
+}
+
+fn members(list: &str) -> Option<Vec<(String, u16)>> {
+    list.split(',')
+        .map(|entry| {
+            let (name, at) = entry.split_once('@').unwrap_or(("", entry));
+            let (host, port) = at.rsplit_once(':')?;
+            let digits = (1..=5).contains(&port.len()) && port.bytes().all(|c| c.is_ascii_digit());
+            let port = port.parse().ok().filter(|&p| digits && p != 0)?;
+            (!host.is_empty() && (name.is_empty() || valid_name(name))).then(|| (host.to_string(), port))
+        })
+        .collect()
+}
+
+fn check_dial(host: &str, port: u16) {
+    let ip = (host, port).to_socket_addrs().ok().and_then(|mut a| {
+        a.find_map(|a| match a {
+            SocketAddr::V4(a) => Some(*a.ip()),
+            SocketAddr::V6(_) => None,
+        })
+    });
+    let why = match ip {
+        None => "does not resolve to an IPv4 address",
+        Some(ip) if !ip.is_loopback() => "not loopback, and without --tls-dir every channel is loopback only",
+        Some(_) => return,
+    };
+    refuse(&format!("snc_server: {host}:{port}: {why}"));
+}
+
+/// The CPUs this process may run on. Not `available_parallelism`, which a CPU quota also narrows.
+fn allowed_cpus() -> i64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let mask = status.lines().find_map(|l| l.strip_prefix("Cpus_allowed:")).unwrap_or("");
+    mask.chars().filter_map(|c| c.to_digit(16)).map(|d| i64::from(d.count_ones())).sum()
+}
+
+fn valid_name(n: &str) -> bool {
+    n.len() <= 63 && n.bytes().all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_'))
+}
