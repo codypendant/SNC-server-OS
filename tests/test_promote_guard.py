@@ -27,6 +27,8 @@ g17  --rejoin under a learned record: self-named at its own nonzero term
      directory intact;
 g18  witnesses configured (A, B) and (A, C): --rejoin refused (5);
 g19  --host 0.0.0.0 with --witness and no --admin-endpoint refused (2);
+g20  a group one below the highest term fails over into it; from there a
+     proven standby is not proposed and the record is unchanged (AFR-R-60);
 g12  after a failover, the old primary's --rejoin with the new primary down
      refuses with status 6 and never starts as primary (T12);
 g14  --rejoin with no witness answering refuses with status 5 (T14);
@@ -39,6 +41,7 @@ import glob
 import os
 import signal
 import shutil
+import struct
 import tempfile
 import time
 
@@ -212,6 +215,85 @@ def g16():
         pr.stop()
 
 
+def crc32c(b):
+    c = 0xFFFFFFFF
+    for x in b:
+        c ^= x
+        for _ in range(8):
+            c = (c >> 1) ^ (0x82F63B78 if c & 1 else 0)
+    return c ^ 0xFFFFFFFF
+
+
+def set_term(pr, term):
+    """The stopped group at another term: every superblock slot of both nodes, every witness's record."""
+    for path in glob.glob(f"{pr.work}/n?/superblock.*"):
+        with open(path, "r+b") as f:
+            b = bytearray(f.read())
+            for at in range(0, len(b), 4096):  # a slot is 8 KiB
+                if b[at:at + 8] == b"SNCSUPR1":
+                    b[at + 56:at + 64] = struct.pack("<Q", term)
+                    b[at + 12:at + 16] = bytes(4)
+                    b[at + 12:at + 16] = struct.pack("<I", crc32c(b[at:at + 8192]))
+            f.seek(0)
+            f.write(b)
+    for i in range(3):
+        path = f"{pr.work}/w{i}.state"
+        text = open(path).read()
+        assert f" {pr.uuid} 0 " in text, text
+        with open(path, "w") as f:
+            f.write(text.replace(f" {pr.uuid} 0 ", f" {pr.uuid} {term} "))
+
+
+def g20():
+    top = 2 ** 64 - 2
+    pr = th.Pair(extra=TIMEOUT0)
+    try:
+        tp.writes(pr)
+        oid = fc.create_here(pr.cli[0])
+        for p in pr.nodes + pr.w:
+            p.signal(signal.SIGKILL)
+            p.p.wait()
+        set_term(pr, top - 1)
+        for i, w in enumerate(pr.w):
+            a = w.p.args
+            at = a.index("--new-state")
+            pr.w[i] = th.Proc(a[:at] + a[at + 2:])
+        assert all(th.wait_port(p, 30) for p in pr.wit), pr.w[0].text()
+        pr.nodes[1] = th.Proc(standby_args(pr))
+        assert th.wait_port(pr.adm[1], 60, pr.nodes[1]), pr.nodes[1].text()
+        kept = pr.state()  # READY from before the stop: node 0 records NOT READY first, then its own
+        pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0])
+        t_end = time.time() + 60
+        while not (pr.state()[0] > kept[0] and not pr.state()[3]):
+            assert time.time() < t_end, (kept, pr.state(), pr.nodes[0].text())
+            time.sleep(0.05)
+        assert tp.wait_proven(pr, "1")
+        assert fc.deposit(pr.cli[0], oid, 5) == fc.OK
+        want = fc.balance(pr.cli[0], oid)
+        pr.nodes[0].signal(signal.SIGKILL)
+        pr.nodes[0].p.wait()
+        t_end = time.time() + 30
+        while not (pr.state()[1:3] == (top, 1) and role(pr.adm[1]) in ("p", "n")):
+            assert time.time() < t_end, (pr.state(), pr.nodes[1].text()[-2000:])
+            time.sleep(0.1)
+        assert fc.balance(pr.cli[1], oid) == want
+        pr.nodes[0] = th.Proc([f"{th.BUILD}/snc_server"] + pr.args[0])
+        assert pr.wait_ready(60, term=top), pr.nodes[0].text()
+        t_end = time.time() + 30
+        while th.fields(th.ask(pr.adm[0], "STATUS", 2)[0] or "").get("proven") != "1":
+            assert time.time() < t_end, pr.nodes[0].text()
+            time.sleep(0.1)
+        before = pr.state()
+        pr.nodes[1].signal(signal.SIGKILL)
+        pr.nodes[1].p.wait()
+        time.sleep(th.FAILOVER_MS / 1000 + 4)
+        assert pr.state() == before and before[1:3] == (top, 1), (before, pr.state())
+        assert role(pr.adm[0]) == "s"
+        print("g20: failover into the highest term; from there none is decided and the record keeps its primary")
+    finally:
+        pr.stop()
+
+
 def rejoin_args(pr, k, peer_adm):
     """Node k's command line with --rejoin naming peer_adm as the other node's admin port."""
     a = [f"{th.BUILD}/snc_server"] + [x for x in pr.args[k]]
@@ -380,6 +462,6 @@ def g15():
         pr.stop()
 
 
-TESTS = {"g1": g1, "g6": g6, "g7": g7, "g8": g8, "g11": g11, "g12": g12, "g14": g14, "g15": g15, "g16": g16, "g17": g17, "g18": g18, "g19": g19}
+TESTS = {"g1": g1, "g6": g6, "g7": g7, "g8": g8, "g11": g11, "g12": g12, "g14": g14, "g15": g15, "g16": g16, "g17": g17, "g18": g18, "g19": g19, "g20": g20}
 for name in th.ONLY or TESTS:
     TESTS[name]()

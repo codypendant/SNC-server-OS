@@ -2158,6 +2158,7 @@ int main(int argc, char** argv) {
         if (!is_standby.load()) return "NO not a standby";
         if (witnesses.empty()) {
           if (line != "PROMOTE") return "NO unknown request";
+          promote_req.store(term.load() + 1);
           ::kill(::getpid(), SIGUSR1);
           return "OK";
         }
@@ -2168,11 +2169,11 @@ int main(int argc, char** argv) {
         in >> a >> b >> extra;
         const bool force = a == "FORCE";
         const std::string& t_s = force ? b : a;
-        if (t_s.empty() || t_s.size() > 19 || t_s.find_first_not_of("0123456789") != std::string::npos ||
+        if (t_s.empty() || t_s.size() > 20 || t_s.find_first_not_of("0123456789") != std::string::npos ||
             b.empty() || !extra.empty()) {
           return "NO PROMOTE <term> <uuid>, or PROMOTE FORCE <term>";
         }
-        const u64 t = std::stoull(t_s);
+        const u64 t = std::strtoull(t_s.c_str(), nullptr, 10);
         if (t != term.load() + 1) return "NO term " + t_s + " is not this node's term + 1";
         if (!force && b != uuid_hex) return "NO another space";
         if (!force && promote_hold.load()) return "NO held (DEBUG PROMOTE-HOLD)";
@@ -2333,11 +2334,11 @@ int main(int argc, char** argv) {
       auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::max(wake - now, clock::duration::zero())).count();
       timespec ts{static_cast<time_t>(ns / 1000000000), static_cast<long>(ns % 1000000000)};
       if ((sig = sigtimedwait(&set, nullptr, &ts)) == SIGUSR1) {
+        u64 t = promote_req.exchange(0);
         if (cfg.standby && !witnesses.empty()) {
           // The guard where the promotion executes (S2): an accepted
           // request, this term + 1, proof (unless FORCE), and the record
           // naming this node's slot at that term.
-          const u64 t = promote_req.exchange(0);
           const bool force = promote_force.load();
           std::string why;
           if (t == 0) {
@@ -2369,11 +2370,12 @@ int main(int argc, char** argv) {
           }
         }
         if (cfg.standby) {
+          if (t == 0) t = eng.term() + 1;  // SIGUSR1 without witnesses names no term
           double s = 0;
           promoting.store(true);
           try {
             const ha::Caller::Adopt promote_tag("promote");
-            s = eng.promote();
+            s = eng.promote(t);
           } catch (const std::exception& e) {
             // Nothing changed (no placement read or no lease block): still
             // a standby; the witnesses ask again.
