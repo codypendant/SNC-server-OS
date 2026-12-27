@@ -56,6 +56,7 @@ const WAITING_ENV: &[(&str, &str)] = &[
     ("SNC_EXCHANGE_BUDGET", "transfers"),
     ("SNC_LINK_HOLD_MAX", "clusters"),
     ("SNC_XNODE_ACCOUNTING", "clusters"),
+    ("SNC_HA_KEEP", "clusters"),
 ];
 
 pub struct Flags {
