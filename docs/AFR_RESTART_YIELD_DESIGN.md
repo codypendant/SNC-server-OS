@@ -1,7 +1,9 @@
 # AFR-R-56: a restarted primary discards its standby's newer copy (evidence and design)
 
-- **Status: PROPOSED.** Evidence and design only. No engine code. Nothing here is built until cody says yes to the
-  owner decisions in section 8, after Codex and Duet give a recommendation on each.
+- **Status: BUILT in C++ (2026-12-27)** for the reference configuration: owner decisions accepted
+  (`docs/handoff/AFR_R56_Owner_Decision.md`), build go BP-1..BP-4 (`docs/handoff/AFR_R56_Build_Go.md`), slices S1-S3
+  (#689, #692, #696). As built and operator steps: `docs/REPLICATION.md`, "Restart yield and promotion proof". The
+  text below is the design as reviewed.
 - **Baseline:** main at `ce9e440` (2026-12-26). File and line citations are to that commit.
 - **Labels:** FACT-RUN (run here, output committed), FACT-CODE (read in the code at the baseline), EXT (outside
   source, quoted or paraphrased as marked), INF (inference), HYP (hypothesis, not checked).

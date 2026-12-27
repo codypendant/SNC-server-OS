@@ -317,7 +317,9 @@ are held, and `net::Client` fails over as for `E_STANDBY`
   `--accept-acked-write-loss` accepts that a failover can lose
   acknowledged writes. Only `snc_server` checks this: Engine API callers
   set `replica_sync` and `replica_degrade_gated` themselves.
-- **Not covered:** an unguarded admin `PROMOTE` (AFR-R-13). And witnesses
+- **Not covered:** without `--witness`, an unguarded admin `PROMOTE`
+  (AFR-R-13; under witnesses it is guarded, see "Restart yield and
+  promotion proof" below). And witnesses
   that recorded READY for a pair in an earlier run with `--witness` still
   promote its standby after the pair restarts without `--witness` (with
   `--accept-acked-write-loss`); what the primary acknowledged while its
@@ -355,6 +357,163 @@ ungated old primary serving while the new standby is promoted. So:
    while the primary was gone past `failover_ms`), that is a normal
    failover between new-build nodes: bring the other directory back as
    its standby (`--rejoin`) and follow the witnesses' term and roles.
+
+## Restart yield and promotion proof (AFR-R-56)
+
+A sync pair with witnesses no longer loses an acknowledged write when one
+node loses its newest flush and restarts: a restarted standby is not
+promoted without proof, and a restarted primary checks its standby before
+it serves (S1-S3: #689, #692, #696; design
+[AFR_RESTART_YIELD_DESIGN.md](AFR_RESTART_YIELD_DESIGN.md), plan
+[AFR_RESTART_YIELD_BUILD_PLAN.md](AFR_RESTART_YIELD_BUILD_PLAN.md), owner
+decisions in `docs/handoff/AFR_R56_Owner_Decision.md` and
+`AFR_R56_Build_Go.md`). Without `--witness` nothing here applies.
+
+- **Proof (R1).** While a shard's sync readiness holds, its primary sends
+  a `proven` frame (SNCREPL6). The standby keeps it in memory only: lost at
+  process start, kept across link loss. STATUS says `proven=1` when every
+  shard holds one at the standby's term.
+- **Promotion guard.** The witnesses propose only a standby that reports
+  `proven=1`, and send `PROMOTE <term> <uuid>` on every attempt. The node
+  checks term + 1, its space and the proof where the promotion executes,
+  then reads the record (`SLOT`, a linear read that also names the asker's
+  slot by its endpoint) and needs it to name this node at that term.
+  SIGUSR1 alone and bare `PROMOTE` promote nothing. `--admin-endpoint`
+  says how the witnesses dial a node behind a proxy or NAT.
+- **`--rejoin` (rule RJ).** The record decides: no witness majority, exit
+  5; the record names the other node and it is not primary, exit 6; the
+  record names this node at a term this directory never reached, exit 7
+  (see the exit table).
+- **Restart yield (Y1).** A primary restarting with a standby, inside
+  `Engine::start` after recovery and before new WAL segments, links,
+  follow-ups or any port, probes each shard's standby (a replication
+  Hello) and compares positions and tail CRCs. Before that a start has
+  taken a lease block and committed its superblock (term unchanged); a
+  refused start keeps those two writes; a conflict also leaves `ha-hold`
+  (see below).
+- **NOT READY fence.** `DEGRADE` and `NOTREADY` carry `after=N`, the last
+  version the node was answered; a witness refuses one older than a READY
+  (`NO ready since v=M`).
+
+**Start-up exit statuses** (`snc_server` under `--witness`):
+
+| Exit | Meaning | What the operator does |
+|---|---|---|
+| 1 | The superblock could not be read, one appeared after the first read found none, or the `ha-hold` write failed | Fix the disk or directory, then start again |
+| 2 | `--resume-single-copy` refused: not a whole decimal term, no record naming this node primary at that term (a fresh group has none), the other node is primary, or used where it does not apply | Use the record's term, or start the standby |
+| 5 | No witness majority answered, or the witnesses do not dial this node's endpoint | Bring witnesses back; check `--admin-endpoint` |
+| 6 | The record names the other node, or another term | Start this node with `--rejoin` (standby) |
+| 7 | `--rejoin`: the record names this node at a term this directory never reached | Step 5 |
+| 8 | `DIR/ha-hold` exists | See "Conflict hold" |
+| 9 | A standby shard is ahead: yield to it | Find out whether the witnesses promoted the standby (step 0). If they did and it serves, `--rejoin` this node. If not (the standby is unproven, stopped, or the group degraded), step 4 |
+| 10 | Conflict with the standby: `ha-hold` is written durably, which is certain. NOT READY is then asked of the witnesses in turn until one answers; after a timeout the decision is unknown (it may have been chosen with its reply lost), and under a fresh group nothing is asked. The standby may have been promoted | Step 3 |
+| 11 | A standby shard did not answer: never serves on a timeout | Start or repair the standby; see "Standby gone" |
+
+**Runbook.** `--resume-single-copy` and `PROMOTE FORCE` are explicit
+operator exceptions that accept possible loss of acknowledged writes;
+everything else above is automatic.
+
+0. **Before any destructive step**, in this order:
+   - disable automatic restarts of both nodes;
+   - record each node's role while it still answers (admin `HEALTH`);
+   - stop both nodes and wait for each process to exit
+     ([BACKUP_RESTORE.md](BACKUP_RESTORE.md), "Backup" step 2);
+   - copy both data directories aside, whole, and keep the copies until
+     the group is READY again;
+   - read the witnesses' current decision linearly (`SLOT <uuid> <admin
+     endpoint> [group]` on a witness), and read it again just before any
+     step that clears or replaces a directory.
+
+   If the record names the standby at a newer term than its directory
+   (a promotion decided, serving or not), go to step 5 and clear nothing.
+   If the decision cannot be established (no majority answers), keep both
+   directories and stop.
+1. **Standby down, primary restarting (exit 11).** Start the standby, or
+   find why it does not answer; the supervisor's retry then serves. Only
+   if the standby is gone for good: start the primary once with
+   `--resume-single-copy <term>`, where `<term>` is the term the record
+   names this node primary at (this directory's term). It is refused under
+   a fresh group and on `ha-hold` (exit 8). A shard that answers ahead
+   still yields (exit 9), and one that answers in conflict still writes
+   `ha-hold` (exit 10), override or not. It logs possible loss of
+   acknowledged writes (G-35). Then clear the standby's directory and seed
+   it (`--seed-from`). Do not start a blank replacement standby instead:
+   it answers as behind even if the missing standby held the only copy of
+   an acknowledged flush, which skips that explicit acceptance.
+2. **Growing one node into a pair under witnesses** (initial growth only:
+   the node never had a standby). Start the standby first (`--standby`
+   with `--space-uuid`), then the primary. No override is needed or
+   accepted under a fresh group.
+3. **Conflict hold (exit 10, then 8).** `ha-hold` names the reason. Only
+   "differs from the standby's" is proven divergence (both copies hold the
+   record, with different CRCs). "standby refused this primary", "unknown
+   crc" and "is not here to compare" say only that the copies could not be
+   matched; none alone establishes which copy to discard. The primary's
+   node never serves while `ha-hold` exists; the standby may have been
+   promoted meanwhile. Do step 0 first: a decided promotion goes to step 5,
+   and a promoted standby that serves is a failover (clear the held node's
+   directory and seed it as the standby). Otherwise, with the record still
+   naming the primary at its directory's term, keep one copy:
+   - keep the primary's: clearing the standby is the operator's decision
+     to discard its copy. Clear its directory and start it empty
+     (`--standby`, `--space-uuid`), remove `DIR/ha-hold`, start the
+     primary, then the standby seeds (`--seed-from` if it is refused);
+   - keep the standby's: step 4, if its conditions hold.
+
+   Removing `ha-hold` without changing a copy only repeats the conflict
+   (`tests/test_restart_yield.py` y17). The keep-the-primary path is not
+   run here; Duet ran it 2 of 2 at #700 with every acknowledged write kept.
+   Which copy holds the acknowledged writes is the operator's judgement:
+   SNC only knows that they differ.
+4. **Restore from the standby's copy** (standby ahead, nobody promoted:
+   the standby was restarted and is unproven, or it was stopped; a
+   degraded record is out of contract, below). FORCE does not help: it needs a record that already
+   names the standby at its term + 1. Prerequisite, from step 0's linear
+   read: it names the original primary at exactly the term of the
+   standby's directory, and it is not degraded. That is necessary, not
+   sufficient: the record shows current state, not its history at that
+   term, and a standby that restarted can have lost its newest flush while
+   the record stayed READY. So the operator also needs independent
+   evidence that the standby's copy covers every acknowledged write on
+   every shard (for example, client-side records of what was
+   acknowledged). If a behind shard or a conflicting history leaves that
+   unresolved, keep both directories and stop; that case is out of
+   contract. After step 0, on the primary's
+   node replace the whole data directory with a copy of the standby's,
+   delete its `history` file (a new history, as in
+   [AFR_BACKUP_RESTORE.md](AFR_BACKUP_RESTORE.md)), start it with its usual
+   primary arguments and `--resume-single-copy <term>` (the record's
+   term), then clear the standby's directory and seed it (`--seed-from`).
+   FACT-RUN 3 of 3: `experiments/afr_restart_yield/restore_b.py`
+   (one account, the standby ahead by one acknowledged deposit, the record
+   READY at term 0 naming the primary; every acknowledged write kept, READY
+   again, failover after). A restore across shards where the copies differ
+   in direction is not run.
+5. **A decided promotion not executed** (after a cutover the standby is
+   unproven in its new process; exit 7 on `--rejoin`). The record names
+   the standby B at `T+1`. Start B with `--standby` and send its admin
+   `PROMOTE FORCE <T+1>`; it is accepted only on the node the record names,
+   only when `T+1` is exactly B's directory term + 1, and it logs possible
+   loss of acknowledged writes. If the terms differ by more than one,
+   there is no supported path: keep both directories. Step 4 does not
+   apply here (the record names B at a newer term, so neither node can
+   resume).
+6. **A restored backup** (AFR_BACKUP_RESTORE.md, H1) starts with
+   `--resume-single-copy <term>`, since its standby is cleared. A backup
+   from before a failover exits 6 (H2).
+
+**Not covered.**
+- A standby that loses a write of its newest flush without restarting
+  (FM-3) stays proven and can be promoted (INF; R2′ P5).
+- Restarts where every shard is behind or equal resume the old term (the
+  recorded R6.0 nonconformance).
+- Two faults (both copies lose their newest flush) stay outside.
+- Not run: a lost reply to the hold's NOT READY, and a promotion decided
+  concurrently with the restart (plan T17 variants); `--resume-single-copy`
+  and FORCE outside the cases tested in `tests/test_restart_yield.py` and
+  `tests/test_promote_guard.py`.
+- Engine API callers that set `restart_check` themselves are on their own:
+  only `snc_server` makes the decision.
 
 ## Reads on the standby
 

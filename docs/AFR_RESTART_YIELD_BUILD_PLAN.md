@@ -1,8 +1,8 @@
 # AFR-R-56 build plan: restart yield (Y1) with promotion proof (R1)
 
-- **Status: PROPOSED.** This is a plan for the combined review that `docs/handoff/AFR_R56_Owner_Decision.md`
-  (decision 6) asks for before any build go. Nothing here is built. The build go goes back to cody after Codex and
-  Duet have reviewed this plan.
+- **Status: BUILT (2026-12-27).** Build go BP-1..BP-4 (`docs/handoff/AFR_R56_Build_Go.md`). S1 #689, S2 #692,
+  S3 #696, S4 (records) this PR. The plan text below is as reviewed; where the build differs, `docs/REPLICATION.md`
+  ("Restart yield and promotion proof") is the as-built record.
 - **Design:** `docs/AFR_RESTART_YIELD_DESIGN.md` rev 3 (#674). Citations are to main at `af274223`.
 - **Rev 2** answers Codex's HOLD at `a67fb345` (#683 comment 8086087974): a stale NOT READY is fenced (3.1), the
   record's node identity is defined (4.1), the cutover and the S2-before-S3 window are bounded (5), and P6a is scoped

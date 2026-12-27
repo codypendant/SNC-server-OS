@@ -20,8 +20,9 @@ histories (section 2, R2b). Every primary start already takes a fresh lease bloc
 mints an ID again **provided the lease authority is current** (not lost or rolled back) or, if it was, refound ran with
 evidence covering every grant (section 4.2 step 1); otherwise the RF-2 limit applies and no promise is made. Nothing needs building; the procedure, the contract rows and one acceptance test are the work.
 Scope is a standalone node or a static pair. A witness-HA pair restores the same way only if no failover happened
-since the copy; after one, the restored node is fenced by the witnesses and serves nothing (fails closed, section 2,
-H2), so witness-HA restore stays out of contract for now. Copies of a running directory, restores without the fork,
+since the copy; after one, the restored node refuses to start and serves nothing (fails closed, section 2,
+H2), so witness-HA restore stays out of contract for now. Since AFR-R-56 (#696) the H1 start also needs
+`--resume-single-copy <term>`, because its standby is cleared (step 5). Copies of a running directory, restores without the fork,
 and restoring one group of a multi-group cluster stay out of contract. Detecting an undeclared put-back stays open
 (BR-4).
 
@@ -69,6 +70,10 @@ shards, three witnesses that are also the lease authority; 3 runs, identical, `o
   0) put back the same way starts, is answered "term 0 was replaced by 1", withdraws (role `f`, clients get
   `E_STANDBY`), and the witnesses' record is unchanged. **Fails closed.** No operator path back was found without
   changing witness state, which the procedure must not do (T5).
+- **Since AFR-R-56 (#696, `tests/test_backup_restore.py`):** H1's restart with n1 cleared needs
+  `--resume-single-copy <term>` (the record names n0 primary at that term), since a restarted primary does not serve
+  while its standby does not answer. H2's copy no longer starts fenced: the linear record read names n1 primary at
+  term 1, so n0 refuses with exit 6 before it serves. The witnesses' record is unchanged, as before.
 
 ## 3. How others solved it (prior art)
 
@@ -142,8 +147,9 @@ does, reseed from it instead (no rollback at all).
 4. **Delete `DIR/history`.** This is the declaration: the next start forks a new history ID (T2).
 5. Start that node as the group's primary. From a standby's copy, start without `--standby` (offline promotion, R3;
    under `--control` it runs the barrier of `MIGRATION_FAIL_CLOSED.md` 5a and needs the control plane). Under witness
-   HA this works only if no failover happened since the copy (H1); otherwise the node is fenced and serves nothing
-   (H2), which is why witness HA is outside BR-3 for now.
+   HA this works only if no failover happened since the copy (H1), and the start then needs
+   `--resume-single-copy <term>` with the record's term, since step 6 clears the standby. Otherwise the node refuses
+   to start (exit 6) and serves nothing (H2), which is why witness HA is outside BR-3 for now.
 6. Every other member: clear its directory and start it with `--seed-from` (they would be refused anyway: R2c).
 
 What the operator accepts: every write acknowledged after the copy is gone; objects created after it are gone and

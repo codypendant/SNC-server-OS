@@ -11,8 +11,8 @@ acknowledged write lives only on the primary. Running the pair with `--accept-ac
 going but is outside the supported procedure: losing the primary in that window loses what it acknowledged, and
 witnesses that recorded READY for the pair before still promote its standby (`docs/REPLICATION.md`, "Primary lease").
 A witness-HA group and one group of a
-multi-group `--control` cluster are out of contract: a restored witness-HA node is fenced if any failover happened
-since the copy (H2, an expected refusal), and groups have no common recovery point.
+multi-group `--control` cluster are out of contract: a restored witness-HA node refuses to start (exit 6) if any
+failover happened since the copy (H2, an expected refusal), and groups have no common recovery point.
 
 **Every other copy or put-back is out of contract and SNC does not detect it**: a copy of a running directory, a
 partial copy, a file-system, volume or VM snapshot (FS-3), or a directory put back any other way. Such a put-back can

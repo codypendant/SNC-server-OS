@@ -1,0 +1,18 @@
+== run 1
+node 0 restart: exit 9: restart: standby ahead on shard 0 at LSN 9 (standby 9): yielding to it
+record after node 1 stopped (version, term, primary, degraded): (3, 0, 0, False)
+node 0 from node 1's copy: balance 1000008 (acknowledged 1000008)
+node 1 reseeded, READY, node 0 killed, node 1 promoted: balance 1000009 (acknowledged 1000009)
+RESULT: restore from the ahead standby's copy kept every acknowledged write
+== run 2
+node 0 restart: exit 9: restart: standby ahead on shard 0 at LSN 9 (standby 9): yielding to it
+record after node 1 stopped (version, term, primary, degraded): (3, 0, 0, False)
+node 0 from node 1's copy: balance 1000008 (acknowledged 1000008)
+node 1 reseeded, READY, node 0 killed, node 1 promoted: balance 1000009 (acknowledged 1000009)
+RESULT: restore from the ahead standby's copy kept every acknowledged write
+== run 3
+node 0 restart: exit 9: restart: standby ahead on shard 0 at LSN 9 (standby 9): yielding to it
+record after node 1 stopped (version, term, primary, degraded): (3, 0, 0, False)
+node 0 from node 1's copy: balance 1000008 (acknowledged 1000008)
+node 1 reseeded, READY, node 0 killed, node 1 promoted: balance 1000009 (acknowledged 1000009)
+RESULT: restore from the ahead standby's copy kept every acknowledged write

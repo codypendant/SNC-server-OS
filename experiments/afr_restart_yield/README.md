@@ -14,6 +14,16 @@ durable, three replicated witnesses, lease authority).
 
 Outputs: `output_case3.txt`, `output_reverse.txt`, `output_b16.txt` (temporary paths masked).
 
+**After the fix (main `797ce844`, 2026-12-27, S1-S3 merged; `output_after_s3.txt`):**
+
+| Script | Result |
+|---|---|
+| `case3.py 1` | 3 of 3: the restarted primary exits 9 ("standby ahead on shard 0 at LSN 9 ... yielding to it") and serves nothing. The script then stops at its own wait for a port; the standby's promotion with the deposit is `tests/test_restart_yield.py` y16 |
+| `case3.py 0` | 1 of 1: balance 1009, READY kept |
+| `reverse.py 1` | 3 of 3: not promoted, record unchanged (term 0) |
+| `reverse.py 0` | 1 of 1: not promoted either. Any restarted standby is unproven until a primary of its term proves it (P6a), damaged or not |
+| `restore_b.py` | 3 of 3 (`output_restore_b.txt`): the operator restore of `docs/REPLICATION.md` ("Restart yield and promotion proof", runbook) keeps every acknowledged write when the standby is ahead and nobody is promoted |
+
 Run from the repository root after building `build/` (README); each run takes about 30-60 s:
 
     python3 experiments/afr_restart_yield/case3.py 1      # or 0 for the control
