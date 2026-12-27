@@ -408,7 +408,8 @@ SE-4 and SE-5 of `docs/AFR_SESSION_EXPIRY.md`
 changes from the text below: a session not held is refused whatever its
 lease (no high-water mark test; G-3's expired/invalid split is not
 needed for safety), and expiry waits one TTL of `CLOCK_BOOTTIME` after a
-start or promotion (SE-4). G-6 (CLOSED) is not built. G-7 stays as
+start or promotion (SE-4), armed when recovery ends, never during it. G-6
+(CLOSED) is not built. G-7 stays as
 written: a session is not moved with its slot, so a resend after a move is
 refused.
 

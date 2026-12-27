@@ -28,9 +28,15 @@ shards.
   owner shard with an `OPEN` request; the shard answers with a SessionID,
   the ObjectID of a new session object, once it is durable (AFR-R-06,
   docs/AFR_SESSION_EXPIRY.md; before that the client chose a `client_id`).
-  It numbers its mutating requests to that shard 1, 2, 3 and so on
+  It gives its requests to that shard increasing sequence numbers
   (`ExecOptions::session`, `seq`), in the order it sends them on that
-  shard's connection. Reads carry no sequence.
+  shard's connection. `net::Client` numbers every request on a session,
+  reads included, so the sequences of its mutations can have gaps (a
+  mutation, a read and a mutation are 1, 2 and 3). The owner records only
+  mutations: a read with a prefix is run again on a resend, never
+  answered from the session. Deletes are not sequenced: a sequenced
+  delete ignores its prefix (IDs are never reused, so a resent delete
+  cannot remove anything new; it can answer `E_NOT_FOUND`).
 - **The owner remembers the last sequence.** Each shard keeps a session
   per client: `{last_seq, last_status, last_version}`. It is
   stored as a small system object of a `Session` type, found by its
@@ -117,8 +123,9 @@ apply this status exists to stop.
   `snc_server --session-ttl-s`). A primary deletes sessions untouched that
   long just before each checkpoint; the deletes replicate like any other.
   Wall time stays the idle policy, but no pass runs until one TTL of
-  `CLOCK_BOOTTIME` has passed since the node started serving as primary
-  (start or promotion), so a clock ahead on a promoted standby does not
+  `CLOCK_BOOTTIME` has passed since the node started serving as primary:
+  armed when recovery ends and rearmed at promotion, so recovery itself
+  expires nothing however long it takes, and compared in nanoseconds, so a clock ahead on a promoted standby does not
   expire the sessions a failover's resends need. Expiry is liveness only:
   a resend after it is refused, never run. Tested with a 1 s TTL, and with
   real processes under a clock step and a skewed promotion
