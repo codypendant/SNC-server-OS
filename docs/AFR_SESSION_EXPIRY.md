@@ -1,6 +1,6 @@
 # AFR-R-06: a resend runs twice after its session expired
 
-Status: **PROPOSED**, docs only. No engine code until cody gives a build go. Nothing here changes a
+Status: **PROPOSED, rev 2** (Codex HOLD at `5cc81e9`, comment 8109426015: SE-4 on an elapsed clock, OPEN-only eligibility, regression oracle; section 12), docs only. No engine code until cody gives a build go. Nothing here changes a
 contract until cody decides SE-1 to SE-5 (section 0), after Codex's and Duet's recommendations.
 
 Labels: **FACT** (read in code at `797ce84`, or run), **EXT** (another system's documented
@@ -27,7 +27,7 @@ smallest change that closes R-06.
 | SE-1 | A sequenced request whose session the owner shard does not hold is refused `E_SESSION_EXPIRED` and never run (G-3, D-2). Every unanswered request of that session is then in doubt. | **Yes.** It is the only rule that makes expiry safe; everything else only moves the window. |
 | SE-2 | Sessions are opened by a new request kind `OPEN` and named by a server-issued SessionID (the session object's ObjectID). The sequenced prefix becomes `{SessionID (16 bytes), seq (8)}`; the client-chosen `client_id` goes away (AFR-D-05 option a, D-5). | **Yes.** A client-chosen ID cannot tell "new" from "expired" (section 6, option D); ObjectIDs are never reused by construction. |
 | SE-3 | Upgrade is a cutover: servers and clients together; sessions in existing data directories stay until they expire and are never matched again; requests in flight at the cutover are in doubt. No durable format changes. | **Yes.** Same cutover rule as the primary lease (#620). |
-| SE-4 | Expiry keeps the wall clock as a liveness policy, with one guard: a node expires no session for one TTL after it starts serving as primary (process start or promotion). | **Yes.** Without it, the skewed failover of section 3 turns every resend into `E_SESSION_EXPIRED`; safe after SE-1, but it throws away the dedupe the failover needed. One field and one `max`. |
+| SE-4 | Expiry keeps the wall clock as its idle policy, behind one grace gate on an elapsed clock: a node runs no expiry pass until one TTL of `CLOCK_BOOTTIME` has passed since it started serving as primary (set before recovery, reset at promotion). | **Yes.** Without it, the skewed failover of section 3 turns every resend into `E_SESSION_EXPIRED`; safe after SE-1, but it throws away the dedupe the failover needed. An elapsed clock, so no wall-clock step can shorten the grace (rev 1 used wall time; Codex item 1). |
 | SE-5 | `net::Client` and `ClusterClient` open sessions lazily per owner shard; on `E_SESSION_EXPIRED` they report each unanswered sequenced request of that session to the caller as in doubt, open a new session for new requests, and never resend an in-doubt request on the new session (G-5). | **Yes.** An automatic resend on a new session is the same double apply one level up. |
 
 ## 1. The gap, still open
@@ -143,15 +143,24 @@ F is recommended (SE-1, SE-2).
    `open_session(shard)`.
 2. **Sequenced requests** carry `{SessionID, seq}` (`wire::SeqPrefix`, 24 bytes);
    `ExecOptions::client_id` becomes `ExecOptions::session` (an ObjectID). The shard finds the session
-   by `map_.find(session)`, type `kSessionTypeId`, not deleted.
+   by `map_.find(session)`: type `kSessionTypeId`, not deleted, and `client_id == 0`. Only OPEN
+   writes `client_id = 0`; every legacy session has a nonzero `client_id` (0 was refused,
+   AFR-R-44), so a legacy session's ObjectID is never eligible, whoever learns it. A sequenced
+   request with `seq == 0` is refused `E_BAD_ARGS` before the session check, since OPEN starts at
+   `last_seq = 0` and seq 0 would otherwise replay OPEN's record.
 3. **Not held means refused.** Where `replay_if_seen` runs today (before every refusal that invites a
    resend, INV 18), a session not held answers `E_SESSION_EXPIRED` (new status, value 20, after
    `E_LINEAGE`). Nothing is logged. `record_session` no longer creates; it only updates a held
    session.
-4. **Expiry** unchanged except SE-4: `expire_sessions` deletes a session when
-   `max(touched_s, serving_since_s) + ttl < now_s`, where `serving_since_s` is the node's wall
-   clock when it last started serving as primary (in memory, set at start and at promotion).
-5. **Client** (SE-5): `enable_session()` takes no ID; the library opens a session per owner shard
+4. **Index.** `System.Session`'s key extractor (`src/core/session.cpp`) returns no key when
+   `client_id == 0`. Every path that indexes (live create, WAL recovery, checkpoint load,
+   replication install, seed) goes through that extractor, so new sessions are indexed nowhere and
+   legacy ones stay indexed as before until they expire. One line, no format change.
+5. **Expiry** (SE-4): the engine records `serving_since` from `CLOCK_BOOTTIME` when it starts,
+   before recovery (so recovery checkpoints are covered), and again at promotion; in memory only.
+   `Engine::checkpoint` runs no expiry pass while less than one TTL of that clock has passed.
+   After that, the idle rule is unchanged (`touched_s + ttl < now_s`, wall clock).
+6. **Client** (SE-5): `enable_session()` takes no ID; the library opens a session per owner shard
    the first time it sends a sequenced request there, keeps the SessionID per shard (per group and
    shard in `ClusterClient`), resends unanswered requests with the same SessionID and seq after a
    failover exactly as today, and on `E_SESSION_EXPIRED` hands each unanswered request of that
@@ -176,7 +185,7 @@ availability, not safety.
   (they have no OPEN-issued ID in any client) and are deleted by expiry like any idle session; with
   `session_ttl_s = 0` they stay, a bounded one-time leak.
 - **Files:** `include/snc/wire.h`, `include/snc/types.h` (+ `status_name`), `include/snc/snc.h`
-  (`ExecOptions`, `Engine::open_session`), `include/snc/net.h`, `src/core/session.h`,
+  (`ExecOptions`, `Engine::open_session`), `include/snc/net.h`, `src/core/session.{h,cpp}` (extractor),
   `src/core/shard.{h,cpp}` (`find_session`, `replay_if_seen`, `record_session`, `open_session`,
   `expire_sessions`), `src/core/engine.cpp` (OPEN dispatch, `serving_since_s`),
   `src/net/server.cpp` (OPEN, prefix), `src/net/client.cpp`, `src/net/cluster_client.cpp`,
@@ -193,11 +202,14 @@ availability, not safety.
 | OPEN's answer lost; client opens again | a second session; the first is unused and expires. No sequenced request was sent under it. Safe. |
 | OPEN acknowledged, primary dies (sync) | the session is on the standby (ack point is HA durable). Safe. |
 | Async pair, OPEN or a write lost at failover | the promoted node lacks the session: refused, in doubt; or holds an older `last_seq`: a lost write's resend runs once (correct, as today). Safe. |
-| Clock step forward, skewed promotion, long-idle client | refused `E_SESSION_EXPIRED`, in doubt. Safe. With SE-4 the skewed promotion keeps every session for one TTL, so the failover resends dedupe as in the control run. INF, to be tested. |
+| Clock step forward, skewed promotion, long-idle client | refused `E_SESSION_EXPIRED`, in doubt. Safe. With SE-4 no session expires for one TTL of elapsed time after a start or promotion, whatever the wall clock does then, so failover resends dedupe as in the control run. INF, to be tested. |
+| Wall clock steps forward just after promotion (Codex item 1) | the grace is elapsed time, so the step does nothing until it ends; then the idle rule may expire sessions at once: refused, in doubt. Safe. |
+| Legacy session's ObjectID named after the upgrade (Codex item 2) | `client_id != 0`: not eligible, refused. |
+| `seq == 0` | refused `E_BAD_ARGS` before the session check. |
 | Clock step backward | sessions live longer. Liveness only. |
 | Guessed or forged SessionID | not held: refused. Held (IDs are sequential within a lease, so guessable): the attacker can advance or read replays of another client's session. **UNRESOLVED**, and not new in kind: any client on the port can already run any op on any object, and today's `client_id` is not bound to anyone either. Binding a session to a principal is AFR-D-07's, not this fix's. |
 | A client reuses a SessionID after `E_SESSION_EXPIRED` | refused again; it cannot revive it, since the ID is never reissued. |
-| Expiry while a request of that session waits for durability | it touched the session at apply, so `touched_s` is now; not expired. INF. |
+| Expiry while a request of that session waits for durability | can happen (a forward step after the grace). The applied request still answers once it is durable; a later resend of it is refused, in doubt. Safe under SE-1; no claim that touching at apply prevents it. |
 | Request with a valid session to the wrong shard | `E_NOT_OWNER` as today (target ownership checked first, unchanged order). |
 | Mixed versions during upgrade | old client's 16-byte prefix read as a 24-byte one by a new server: refused unless its bytes happen to name a held session. INF: needs `client_id`'s top byte to be the ObjectID format byte and a matching lease and sequence. Not ruled out, hence cutover only (SE-3). |
 | Restore from backup | an older directory lacks later sessions (refused) or holds an older `last_seq` (a resend of a write lost by the restore runs again). The second is restore's declared history fork (#645), not this gap. |
@@ -205,19 +217,35 @@ availability, not safety.
 
 ## 10. Tests that would prove it
 
-1. `session_expiry.py step 7200 3 once` and `skew 7200 3 once` pass (today they fail); controls
-   unchanged.
+1. `session_expiry.py` ported to the new protocol (Codex item 3): OPEN, the 24-byte prefix, the
+   same SessionID for every retry. It asserts the first answer OK, the early resend replayed, the
+   late resend `E_SESSION_EXPIRED` (step) or replayed (skew, inside SE-4's grace), and exactly one
+   balance change. Plus a lost-answer case with several requests pending on one session: the
+   connection drops, each request is resolved exactly once (replayed, applied or reported in
+   doubt), and none is resent on a replacement session.
 2. `test_session_ttl` inverted: after expiry the resend is `E_SESSION_EXPIRED`, balance moves once.
 3. A request naming a never-opened ID, a deleted session's ID, or a non-session object's ID:
    refused, nothing logged.
 4. OPEN then restart, then failover (sync): the session is held and dedupes.
-5. SE-4: skewed promotion resends dedupe; an idle session still expires after `serving_since + ttl`.
+5. SE-4: skewed promotion resends dedupe; a wall-clock step right after promotion expires nothing
+   until the elapsed grace ends; after it, idle sessions expire; recovery checkpoints expire nothing.
+5b. A known legacy session's ObjectID after the upgrade is refused; a new session survives
+   recovery and replication and is absent from the `client_id` index; `seq == 0` is refused.
 6. `net::Client`: an expired session reports in doubt and does not resend on the new session.
 7. Existing dedupe suites pass with the new API.
-8. Mutants: remove the refusal (create on absent again); drop SE-4's `max`; let `record_session`
-   create; resend in-doubt requests on the new session. Each must fail a test above.
+8. Mutants: remove the refusal (create on absent again); gate SE-4 on wall time; accept
+   `client_id != 0`; index `client_id == 0`; accept seq 0; let `record_session` create; resend in-doubt requests on the new session. Each must fail a test above.
 
 ## 11. Not in scope
 
 R-05 request fingerprints, AFR-D-07 session-to-principal binding, moving sessions with slots (D-3),
 gap rules (G-61), Rust sessions, any change to the TTL default or to when checkpoints run.
+
+## 12. Revision history
+
+- rev 2: Codex HOLD at `5cc81e9` (PR comment 8109426015). Item 1: SE-4 grace on `CLOCK_BOOTTIME`,
+  set before recovery, separate from the wall-clock idle rule; the durability-wait claim removed.
+  Item 2: eligibility requires `client_id == 0`, `seq == 0` refused, extractor skips
+  `client_id == 0` on every indexing path. Item 3: regression oracle on the new protocol, with a
+  multi-request lost-answer case. Codex's owner recommendations: SE-1 yes, SE-2 yes, SE-3 yes,
+  SE-4 no as written (yes to one TTL of elapsed grace), SE-5 yes.
