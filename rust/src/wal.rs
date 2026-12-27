@@ -74,6 +74,9 @@ pub fn encode(r: &Record, out: &mut [u8]) -> usize {
     total
 }
 
+/// The next record belongs to the same atomic group (`kRecGroupNext`).
+const GROUP_NEXT: u16 = 1;
+
 /// The size of the self-validating record (C3) at the front of `b`, of any type and flags.
 fn whole(b: &[u8]) -> Option<usize> {
     if b.len() < RECORD_HEADER {
@@ -288,9 +291,16 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
                 }
             }
         };
-        if whole(&buf[end..]).is_some() && le64(&buf[end + 8..]) == expected {
+        // An atomic group is acknowledged only whole: cut off before its last record, the one without GROUP_NEXT, it is
+        // a torn tail, as in C++.
+        let (mut at, mut lsn) = (end, expected);
+        while let Some(len) = whole(&buf[at..]).filter(|_| le64(&buf[at + 8..]) == lsn) {
+            if u16_at(&buf, at + 18) == GROUP_NEXT {
+                (at, lsn) = (at + len, lsn + 1);
+                continue;
+            }
             return Err(OpenError::Unsupported(format!(
-                "{}: the record for LSN {expected} at offset {end} has a type or flags this build does not read",
+                "{}: the record for LSN {expected} at offset {end} belongs to a group or has a type or flags this build does not read",
                 path.display()
             )));
         }

@@ -439,11 +439,19 @@ fn a_whole_record_this_build_cannot_read_is_refused_not_dropped() {
     let img = fs::read(&seg).unwrap();
     let at = (BLOCK..).step_by(8).find(|&at| wal::decode(&img[at..]).is_some()).unwrap();
     let len = wal::decode(&img[at..]).unwrap().1;
-    for (field, v) in [(18, 1u8), (16, 9)] {
-        let mut b = img.clone();
+    let set = |b: &mut [u8], at: usize, field: usize, v: u8| {
         b[at + field] = v;
         let crc = crc32c(&b[at + 4..at + len]);
         b[at..at + 4].copy_from_slice(&crc.to_le_bytes());
+    };
+    let mut cut = img.clone(); // a group without its last record: the log ends before it
+    set(&mut cut, at, 18, 1);
+    set(&mut cut, at + len, 18, 1);
+    fs::write(&seg, cut).unwrap();
+    assert_eq!(recover(d.path()).unwrap().1.next_lsn, 1);
+    for (field, v) in [(18, 1u8), (18, 3), (16, 9)] {
+        let mut b = img.clone();
+        set(&mut b, at, field, v);
         fs::write(&seg, b).unwrap();
         let before = snapshot(d.path());
         assert!(matches!(Shard::open(d.path()), Err(OpenError::Unsupported(_))), "byte {field}");
