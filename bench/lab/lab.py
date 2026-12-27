@@ -238,7 +238,7 @@ class Lab:
 
     def node_ports(self, k):
         b = self.base + NODE_BASE + NODE_STRIDE * k
-        return {"admin": b, "link": b + 10, "client": b + 20, "repl": b + 30}
+        return {"admin": b, "link": b + 10, "client": b + 20, "repl": b + 30, "seed": b + 1}
 
     def control(self):
         return ",".join(f"{h.addr}:{self.witness_port(i)}" for i, h in enumerate(self.witness_hosts))
@@ -287,7 +287,7 @@ class Lab:
 
     def up(self, failover_ms=1000, poll_ms=100, replica_timeout_ms=2000, objects=None):
         """Witnesses, the placement, then every group's standby and primary."""
-        objects = objects or int(self.cfg.get("objects", 1000000))
+        objects = self.objects = objects or int(self.cfg.get("objects", 1000000))
         control = self.control()
         k = 0
         for g, members in enumerate(self.groups):
@@ -342,15 +342,31 @@ class Lab:
                     self.spawn(h, f"cpu-{h.name}", f"python3 {REPO}/bench/lab/cpu_sample.py {self.run_dir}/cpu-{h.name}.trace")
         self.note("cluster up", groups=len(self.groups), nodes=len(self.nodes))
 
+    def rejoin(self, k):
+        """Failed node k comes back as its peer's standby, seeded from it, its old directory moved aside: the
+        promoted peer answers no write until two copies hold it (TC-2)."""
+        n = self.nodes[k]
+        h, d = n["host"], shlex.quote(f"{self.run_dir}/n{k}")
+        h.signal(n["pid"], "KILL")
+        wait(lambda: status(h.addr, n["admin"]) is None, f"node {k} gone")
+        h.sh(f"mv {d} {d}.failed-$(date +%s)")
+        self.start_node(k, objects=self.objects, rejoin=True)
+        self.note("rejoined", node=k)
+
     def start_node(self, k, objects, replica_timeout_ms=2000, rejoin=False):
         n = self.nodes[k]
         h = n["host"]
         g = n["group"]
         peers = [nn for kk, nn in self.nodes.items() if nn["group"] == g and kk != k]
         replica_of = f"{peers[0]['host'].addr}:{peers[0]['repl']}" if peers else None
+        extra = profile_args(self.profile, self.cfg)
+        if peers:
+            extra += ["--seed-port", n["seed"]]
+        if rejoin:
+            extra += ["--seed-from", f"{peers[0]['host'].addr}:{peers[0]['seed']}"]
         args = node_args(self.bin(h, "snc_server"), self.shards, objects, f"{self.run_dir}/n{k}", self.control(), k,
-                         n["admin"], h.cpus, n["repl"] if n["member"] > 0 else None, replica_of, replica_timeout_ms,
-                         profile_args(self.profile, self.cfg), host=h.addr, audit_dir=f"{self.run_dir}/audit",
+                         n["admin"], h.cpus, n["repl"] if n["member"] > 0 or rejoin else None, replica_of,
+                         replica_timeout_ms, extra, host=h.addr, audit_dir=f"{self.run_dir}/audit",
                          lease_authority=self.lease_authority)
         # A directory of its own: AUDIT NAME may replace any file in it, and
         # run_dir holds witness state and logs (QA 2).
@@ -700,6 +716,7 @@ def p3(lab, args):
             lab.note("old primary withdrew", seconds=round(withdraw_s, 3))
         except RuntimeError as e:
             lab.note("old primary did not withdraw", why=str(e))
+    lab.rejoin(k)
     summary = lab.wait_load("load", pid, args.seconds + 120)
     stop()
     lab.settle()
@@ -779,6 +796,7 @@ def p5(lab, args):
             wait(lambda: (lambda s: s and s["role"] in ("p", "n"))(status(lab.nodes[sk]["host"].addr, lab.nodes[sk]["admin"])),
                  "standby promoted", timeout=60)
             lab.note("promoted", node=sk)
+            lab.rejoin(k)
     r = c.sh(f"{ctl} {chunk} {slot} {dest}", check=False, timeout=900)
     steps["move_s"] = round(time.time() - t, 3)
     steps["move"] = r.stdout.strip()
@@ -860,9 +878,8 @@ class Probe:
 
 def soak(lab, args):
     """Mixed load in rounds; each round kills or stops one group's primary
-    (while the group still has a standby) or moves the slot. A failed
-    primary is not restarted (rejoin inside a cluster is not automated), so
-    each group fails over at most once per member."""
+    or moves the slot. The failed primary rejoins as the standby; each
+    group fails over at most once."""
     lab.up()
     lab.create(args.accounts, in_slot=1000)
     slot = created_slot(lab)
@@ -892,6 +909,7 @@ def soak(lab, args):
             wait(lambda: (lambda s: s and s["role"] in ("p", "n"))(status(lab.nodes[sk]["host"].addr, lab.nodes[sk]["admin"])),
                  "promoted", timeout=60)
             lab.heal()
+            lab.rejoin(k)
             dead.add(k)
         lab.wait_load(name, pid, 400)
         n += 1

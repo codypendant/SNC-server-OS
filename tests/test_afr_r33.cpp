@@ -733,10 +733,14 @@ void t6b_regrown_stream() {
   CHECK(h1.forked_through.size() == 2 && h1.forked_through[1] == 1);
   run(1, false);
   run(2, false);
-  CHECK(history_of(dir).id == h1.id);
+  const History h2 = history_of(dir);
+  CHECK(h2.id != h1.id);  // a changed shard count is a new history itself
+  CHECK_EQ(h2.forked_through[1], 0u);
+  run(2, false);
+  CHECK(history_of(dir).id == h2.id);
   cut_group_at_1();
   run(2, false);
-  CHECK(history_of(dir).id != h1.id);
+  CHECK(history_of(dir).id != h2.id);
   rm_rf(dir);
   std::printf("T6b: a stream added back after a shard-count change forks again at LSN 1\n");
 }

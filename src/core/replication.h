@@ -45,7 +45,7 @@ struct Hello {
   u8 space_uuid[16];
   u16 shard;
   u16 n_shards;
-  u32 slot_crc;     // crc32c of the slot map's owner table
+  u32 slot_crc;     // slot_map_crc
   u64 term;         // the primary's term: a standby refuses an older one
   u8 history[16];   // the primary's history (DIR/history): a standby refuses another
   u64 lease_authority;  // the authority the primary names: a standby refuses another (L1-E)
@@ -395,7 +395,8 @@ class Receiver {
   Stats stats_;
 };
 
-// crc32c of a slot map's owner table, to check both sides route alike.
+// To check both sides route alike and changed their shard count as often: a
+// cleared directory must not pass for a copy of one that changed it.
 u32 slot_map_crc(const SlotMap& m);
 
 // The restart probe (Y1, docs/AFR_RESTART_YIELD_BUILD_PLAN.md S3): one

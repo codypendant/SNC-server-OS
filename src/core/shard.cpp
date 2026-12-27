@@ -1257,8 +1257,16 @@ bool Shard::replay_if_seen(const ExecOptions& opts, RunOut& out) {
   } else {
     out.r.status = Status::E_REPLAYED_OLD;
   }
-  out.r.durable = durable(s->last_lsn);
-  out.wait_lsn = s->last_lsn;
+  out.wait_lsn = s->last_lsn != 0 ? s->last_lsn : recovered_lsn_;
+  if (out.wait_lsn == 0 && repl_hold_ && *repl_cfg_.unproven != 0) {
+    // Recovered from another shard's log (a changed shard count): no position here to wait for.
+    out.r = ExecResult{};
+    out.r.status = Status::E_OVERLOADED;
+    out.r.replayed = true;
+    ++stats_.refused_replay;
+    return true;
+  }
+  out.r.durable = durable(out.wait_lsn);
   // S1.2: no waiter is reserved here (waiter_reserved stays false). Every
   // caller passes the answer through admit_answer_wait, which takes the
   // waiter budget if the session record is not yet durable, or refuses
@@ -2063,7 +2071,10 @@ void Shard::finish_recovery(const WalConfig& wal_cfg, u64 next_lsn) {
 
 // Follow-ups the objects' resume hooks re-emit. The state must be durable:
 // what they emit is ready at once.
-void Shard::start_serving() { resume_all(0); }
+void Shard::start_serving() {
+  if (wal_ != nullptr) recovered_lsn_ = wal_->next_lsn() - 1;
+  resume_all(0);
+}
 
 // D.1 (docs/FOLLOWUP_INTAKE_DESIGN.md 3.9.2): a request for a resume
 // pass, run by resume_step in pages under the exchange budget.
@@ -2460,6 +2471,10 @@ bool Shard::poll_replication() {
   const bool proven = repl_cfg_.sync && sync_ready();
   sender_->set_proven(proven, proven ? wal_->durable_lsn() : 0);
   repl_paired_ = proven || paired();
+  if (proven && !repl_counted_) {
+    repl_counted_ = true;
+    --*repl_cfg_.unproven;
+  }
   if (sender_->poll(now)) {
     busy = true;
     if (repl_hold_) release_waiters();

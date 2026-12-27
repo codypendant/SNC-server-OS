@@ -6,25 +6,26 @@ Primary snc_server on cores 0-1 (sync, --replica-timeout-ms 500,
 50); one net_bench thread on core 3. Four cases, each checked:
 
   kill:      the primary is SIGKILLed after a loaded run. Measures the time
-             from the kill to the witness's promotion and checks that the
-             promoted node serves.
-  degraded:  the standby is stopped (SIGSTOP) under load; the primary asks
-             the witness and continues without it. The standby is resumed
-             and catches up (the primary tells the witness), then stopped
-             again (a second grant). Then the primary is killed and the
-             standby resumed: the witness must not promote it, since it
-             lacks acknowledged writes.
+             from the kill to the witness's promotion, restarts the old
+             primary (--rejoin: it moves its data aside and rejoins as the
+             new primary's standby, seeded from it) and checks that the
+             promoted node then acknowledges writes.
+  degraded:  the standby is stopped (SIGSTOP) under load; the primary
+             records NOT READY and its writes wait. The standby is resumed
+             and catches up (the primary tells the witness) and the load
+             finishes, then it is stopped again (a second NOT READY). Then
+             the primary is killed and the standby resumed: the witness
+             must not promote it.
   partition: the primary is stopped (SIGSTOP), as if cut off; the witness
              promotes the standby. The old primary is resumed: it must
              acknowledge no write (its standby refuses its term and the
-             witness refuses to let it continue alone).
+             witness refuses it). Restarted, it rejoins and the promoted
+             node acknowledges writes.
   rearm:     two failovers in a row. The primary is killed and the standby
-             promoted; it runs alone under a grant and creates accounts.
-             The old primary is restarted with its original command line
-             (--rejoin): it moves its data aside and rejoins as the new
-             primary's standby, seeded from it. Once it is back in sync the
-             new primary is killed, the witnesses promote the old one again,
-             and every account created in between must be there.
+             promoted; the old primary rejoins and accounts are created.
+             Then the new primary is killed, the witnesses promote the old
+             one again, and once the other node has rejoined every account
+             must be there.
 
 --witnesses 3 runs three replicated witnesses (Paxos among them) instead of
 one; --down 1 also kills that many of them (witness 0 first, which the
@@ -77,10 +78,10 @@ class Proc:
         for line in self.p.stdout:
             self.lines.append((time.time(), line.rstrip()))
 
-    def wait_for(self, pattern, timeout):
+    def wait_for(self, pattern, timeout, since=0):
         t_end = time.time() + timeout
         while True:
-            for t, l in list(self.lines):
+            for t, l in list(self.lines)[since:]:
                 if re.search(pattern, l):
                     return t, l
             if time.time() >= t_end:
@@ -142,11 +143,10 @@ def witness_list(port):
     return ",".join(f"127.0.0.1:{port + 30 + i}" for i in range(WITNESSES))
 
 
-def node_args(port, node, rearm):
+def node_args(port, node):
     """snc_server flags for node 0 (starts as primary) or 1 (starts as
-    standby). With rearm, each is also configured for the other role: it
-    replicates to the other node once promoted, under the witnesses, and
-    serves seeds."""
+    standby). Each is configured for both roles: once promoted it
+    replicates to the other node, under the witnesses, and serves seeds."""
     cli, adm, repl, seed = ((port, port + 40, port + 60, port + 70) if node == 0 else
                             (port + 10, port + 50, port + 20, port + 80))
     o_repl = port + 20 if node == 0 else port + 60
@@ -154,19 +154,12 @@ def node_args(port, node, rearm):
          "--admin-port", str(adm), "--objects", "200000", "--lease-authority", AUTHORITY]
     if node == 1:
         a += ["--space-uuid", SPACE]
-    if node == 0 or rearm:
-        a += ["--replica-of", f"127.0.0.1:{o_repl}", "--replica-timeout-ms", "500",
-              "--witness", witness_list(port)]
-    if rearm:
-        a += ["--seed-port", str(seed)]
-        if node == 0:
-            # Restarted with this same command line, it rejoins as node 1's
-            # standby if node 1 has been promoted.
-            a += ["--rejoin", f"{repl},127.0.0.1:{port + 50},127.0.0.1:{port + 80}"]
+    a += ["--replica-of", f"127.0.0.1:{o_repl}", "--replica-timeout-ms", "500",
+          "--witness", witness_list(port), "--seed-port", str(seed)]
     return a, repl, adm
 
 
-def start(port, rearm=False):
+def start(port):
     global AUTHORITY, SPACE
     shutil.rmtree(WORK, ignore_errors=True)
     os.makedirs(WORK)
@@ -185,18 +178,15 @@ def start(port, rearm=False):
             break
         time.sleep(0.1)
     AUTHORITY = r.stdout.strip()
-    # Node 0 founds the space (its first start, without --rejoin); node 1 joins with its UUID.
-    a, _, _ = node_args(port, 0, rearm)
-    if "--rejoin" in a:
-        i = a.index("--rejoin")
-        a = a[:i] + a[i + 2:]
+    # Node 0 founds the space; node 1 joins with its UUID.
+    a, _, _ = node_args(port, 0)
     prim = Proc([f"{BUILD}/snc_server", "--cpus", "0,1"] + a)
     wait_port(p_adm, proc=prim)
     t, line = prim.wait_for(r"^space uuid ", 30)
     if line is None:
         sys.exit("node 0 printed no space\n" + prim.text())
     SPACE = line.split()[2]
-    a, repl, _ = node_args(port, 1, rearm)
+    a, repl, _ = node_args(port, 1)
     sb = Proc([f"{BUILD}/snc_server", "--cpus", "2,2", "--standby", str(repl)] + a)
     wait_port(s_adm, proc=sb)
     if prim.wait_for(r"witness: standby back in sync", 30)[0] is None:  # promotable, as before N1
@@ -206,6 +196,21 @@ def start(port, rearm=False):
     for i in range(DOWN):
         w.procs[i].kill()
     return prim, sb, w, p_cli, s_cli
+
+
+def rejoin(port, node, other):
+    """Restarts dead node `node` as the standby of the promoted `other`;
+    returns it and when the pair was back in sync."""
+    a, repl, adm = node_args(port, node)
+    o_adm, o_seed = (port + 50, port + 80) if node == 0 else (port + 40, port + 70)
+    seen = len(other.lines)
+    p = Proc([f"{BUILD}/snc_server", "--cpus", "0,1" if node == 0 else "2,2"] + a +
+             ["--rejoin", f"{repl},127.0.0.1:{o_adm},127.0.0.1:{o_seed}"])
+    wait_port(adm, proc=p)
+    assert p.wait_for(r"rejoin: starting as its standby", 5)[0] is not None, f"node {node} did not rejoin\n" + p.text()
+    t, _ = other.wait_for(r"witness: standby back in sync", 60, seen)
+    assert t is not None, f"node {node} never back in sync\n" + other.text() + p.text()
+    return p, t
 
 
 def stop_all(*procs):
@@ -222,9 +227,11 @@ def case_kill(port):
     t, line = w.wait_for(r"failover:", 15)
     assert t is not None, "no failover\n" + w.text()
     promote_s = float(re.search(r"in ([\d.]+)s", line)[1])
+    prim.wait(60)
+    prim, _ = rejoin(port, 0, sb)
     after = net_bench(s_cli, 4000, 2)
     assert after and after > 0, "the promoted node does not serve"
-    stop_all(sb, w)
+    stop_all(prim, sb, w)
     return dict(case="kill", ok=1, before_ops_s=round(before), kill_to_promoted_s=round(t - t_kill, 3),
                 promote_s=promote_s, after_ops_s=round(after))
 
@@ -237,28 +244,31 @@ def case_degraded(port):
     time.sleep(4.5)  # about 3 s of loading, then the run
     t_stop = time.time()
     sb.kill(signal.SIGSTOP)
-    t, _ = prim.wait_for(r"witness: granted", 10)
-    assert t is not None, "the primary was not granted\n" + prim.text() + w.text()
+    t, _ = prim.wait_for(r"witness: NOT READY recorded", 10)
+    assert t is not None, "NOT READY was not recorded\n" + prim.text() + w.text()
+    time.sleep(3)
+    assert th.is_alive(), "the load finished on one copy"
+    # Back in sync: the primary tells the witness, which may fail over again.
+    seen = len(prim.lines)
+    sb.kill(signal.SIGCONT)
+    assert prim.wait_for(r"witness: standby back in sync", 10, seen)[0] is not None, \
+        "never back in sync\n" + prim.text()
     th.join()
     assert res.get("ops"), "the clients stalled for good"
-    # Back in sync: the primary tells the witness, which may fail over again.
-    sb.kill(signal.SIGCONT)
-    assert prim.wait_for(r"back in sync", 10)[0] is not None, "never back in sync\n" + prim.text()
-    assert w.wait_for(r"SYNCED", 5)[0] is not None
-    # Stopped again, under a little load: a second grant.
+    # Stopped again, under a little load: a second NOT READY.
     th = threading.Thread(target=lambda: net_bench(p_cli, 2000, 3))
     th.start()
     time.sleep(0.5)
     sb.kill(signal.SIGSTOP)
     deadline = time.time() + 10
-    while time.time() < deadline and len(re.findall(r"witness: granted", prim.text())) < 2:
+    while time.time() < deadline and len(re.findall(r"witness: NOT READY recorded", prim.text())) < 2:
         time.sleep(0.01)
-    assert len(re.findall(r"witness: granted", prim.text())) == 2, "no second grant\n" + prim.text()
-    th.join()
+    assert len(re.findall(r"witness: NOT READY recorded", prim.text())) == 2, "no second NOT READY\n" + prim.text()
     prim.kill()
+    th.join()
     sb.kill(signal.SIGCONT)
     t2, _ = w.wait_for(r"failover:", 3)
-    assert t2 is None, "promoted a standby that lacks acknowledged writes\n" + w.text()
+    assert t2 is None, "promoted a standby recorded NOT READY\n" + w.text()
     stop_all(sb, w)
     return dict(case="degraded", ok=1, before_ops_s=round(res["ops"]),
                 stall_to_grant_s=round(t - t_stop, 3))
@@ -277,6 +287,8 @@ def case_partition(port):
     assert old is None, f"the old primary acknowledged writes ({old} ops/s)"
     t_ref, _ = prim.wait_for(r"witness: refused", 5)
     assert t_ref is not None, "the old primary was not refused\n" + prim.text()
+    stop_all(prim)
+    prim, _ = rejoin(port, 0, sb)
     after = net_bench(s_cli, 4000, 2)
     assert after and after > 0, "the promoted node does not serve"
     stop_all(prim, sb, w)
@@ -298,41 +310,29 @@ def bench_ids(port, ids, objects, seconds):
 
 
 def case_rearm(port):
-    """Two failovers in a row. The primary (node 0) is killed and node 1
-    promoted; node 1 runs alone (granted) and creates accounts. Node 0 is
-    restarted with its original command line: it finds node 1 primary,
-    moves its data aside and rejoins as node 1's standby, seeded from it.
-    Once it is back in sync, node 1 is killed: the witnesses promote node 0
-    again, and every account node 1 created is there."""
-    prim, sb, w, p_cli, s_cli = start(port, rearm=True)
+    """Two failovers in a row (the docstring at the top)."""
+    prim, sb, w, p_cli, s_cli = start(port)
     net_bench(p_cli, 20000, 1)
     prim.kill()
     prim.wait(60)
     t1, _ = w.wait_for(r"failover:.*term 1 ", 15)
     assert t1 is not None, "no first failover\n" + w.text()
+    t_join = time.time()
+    prim, t_sync = rejoin(port, 0, sb)
+    assert any(d.startswith("p.stale-") for d in os.listdir(WORK)), "old data not kept aside"
     ids = f"{WORK}/ids"
     ops, err = bench_ids(s_cli, ids, 20000, 2)
-    assert ops and err == 0, f"node 1 alone: {ops} ops/s, {err} errors\n" + sb.text()
-    assert sb.wait_for(r"witness: granted", 1)[0] is not None, "node 1 ran without a grant"
-    # Node 0 restarts as it first started, and rejoins as a standby.
-    a, _, adm = node_args(port, 0, True)
-    t_join = time.time()
-    prim = Proc([f"{BUILD}/snc_server", "--cpus", "0,1"] + a)
-    wait_port(adm, proc=prim)
-    assert prim.wait_for(r"rejoin: starting as its standby", 5)[0] is not None, \
-        "node 0 did not rejoin\n" + prim.text()
-    assert any(d.startswith("p.stale-") for d in os.listdir(WORK)), "old data not kept aside"
-    t_sync, _ = sb.wait_for(r"witness: standby back in sync", 60)
-    assert t_sync is not None, "node 0 never back in sync\n" + sb.text() + prim.text()
+    assert ops and err == 0, f"node 1 after the rejoin: {ops} ops/s, {err} errors\n" + sb.text()
     # The second failover.
     t_kill = time.time()
     sb.kill()
     sb.wait(60)
     t2, line = w.wait_for(r"failover:.*term 2 ", 15)
     assert t2 is not None, "no second failover\n" + w.text()
+    sb, _ = rejoin(port, 1, prim)
     ops2, err2 = bench_ids(p_cli, ids, 20000, 2)
     assert ops2 and err2 == 0, f"node 0 after the second failover: {ops2} ops/s, {err2} errors"
-    stop_all(prim, w)
+    stop_all(prim, sb, w)
     return dict(case="rearm", ok=1, rejoin_to_sync_s=round(t_sync - t_join, 3),
                 kill_to_promoted_s=round(t2 - t_kill, 3), after_ops_s=round(ops2))
 
