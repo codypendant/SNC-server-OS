@@ -123,7 +123,7 @@ class Group:
 
     def start_primary(self, shards=None, wait=True, extra=()):
         args = [f"{BUILD}/snc_server", "--port", str(self.p_cli), "--data-dir", f"{self.work}/p",
-                "--admin-port", str(self.p_adm), "--replica-of", f"127.0.0.1:{self.repl}",
+                "--admin-port", str(self.p_adm), "--replica-of", f"sb@127.0.0.1:{self.repl}",
                 "--replica-timeout-ms", "500", "--witness", f"127.0.0.1:{self.wit}",
                 "--report-ms", "0"] + self.common(shards or self.shards) + list(extra)
         if self.checkpoint_s:
@@ -134,7 +134,7 @@ class Group:
 
     def start_witness(self, wait=True):
         self.w = af.Proc([f"{BUILD}/snc_witness", "--port", str(self.wit), "--primary", f"127.0.0.1:{self.p_adm}",
-                          "--standby", f"127.0.0.1:{self.s_adm}", "--state", f"{self.work}/witness.state",
+                          "--standby", f"sb@127.0.0.1:{self.s_adm}", "--state", f"{self.work}/witness.state",
                           "--failover-ms", "500", "--poll-ms", "50"] +
                          ([] if os.path.exists(f"{self.work}/witness.state") else ["--new-state", "1"]))
         self.authority = authority_id(BUILD, self.wit)

@@ -456,7 +456,8 @@ def t9():
             fc.wait(lambda: int(shown(pr.adm[0])[2]) >= n, "the writes held")
             time.sleep(0.05)
         pr.nodes[1].signal(signal.SIGCONT)
-        fc.wait(lambda: live(pr) == "2", "the seeded standby links")
+        fc.wait(lambda: live(pr) == "2" or pr.nodes[1].p.poll() is not None, "the seeded standby links")
+        assert pr.nodes[1].p.poll() is None, pr.nodes[1].text()
         end = time.time() + 3
         while time.time() < end:
             assert all(d.status is None for d in late) and shown(pr.adm[0])[1] == "wait", shown(pr.adm[0])
