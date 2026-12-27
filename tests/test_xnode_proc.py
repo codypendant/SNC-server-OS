@@ -215,6 +215,13 @@ def x6(work):
         c.stop()
 
 
+def print_failover_evidence(c):
+    print(f"group 1 (version, term, degraded, primary): {fc.ha_state(c, 1)}")
+    for name in ("n3", "n4", "w0", "w1", "w2"):
+        with open(f"{c.work}/{name}.log") as f:
+            print(f"-- {name}\n" + "".join(f.readlines()[-25:]), flush=True)
+
+
 def x7(work, stop_not_kill=False):
     c = XCluster(work, ha=True)
     res = {}
@@ -267,7 +274,12 @@ def x7(work, stop_not_kill=False):
         ok = counts_zero(c, res, debt_zero=False) and ok
         res["end_owed_frozen"] = e0 == {k: res["xnode"][k]["xnode_end_owed"] for k in res["xnode"]}
         res["pass"] = ok and res["end_owed_frozen"] and s["rc"] == 0
+        if not res["pass"]:
+            print_failover_evidence(c)
         return res
+    except Exception:
+        print_failover_evidence(c)
+        raise
     finally:
         if load:
             load.stop()
