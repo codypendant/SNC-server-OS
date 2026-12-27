@@ -472,7 +472,7 @@ impl Witness {
             if r.get("uuid") != Some(&st.space) || r.term() != Some(st.term) {
                 return Err("the standby is not the primary's".into());
             }
-            let term = st.term.checked_add(1).filter(|t| *t < u64::MAX).ok_or("no term after this one")?;
+            let term = st.term.checked_add(1).filter(|t| *t < u64::MAX).ok_or("no term is left after this one")?;
             ours = true;
             Ok(State { space: st.space.clone(), term, degraded: true, primary: standby.node }.body())
         };

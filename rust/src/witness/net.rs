@@ -39,7 +39,7 @@ pub fn is_this_machine(ip: Ipv4Addr) -> bool {
     ip.is_loopback() || ip.is_unspecified() || interface_addresses().is_ok_and(|a| a.contains(&ip))
 }
 
-/// Listens as C++ does: idle connections beyond 16 wait in the kernel, not on this process's descriptors.
+/// Listens with C++'s queue of 16: with std's 128 a flood of idle connections takes every descriptor.
 pub fn listen(at: (Ipv4Addr, u16)) -> io::Result<TcpListener> {
     let l = TcpListener::bind(at)?;
     set_backlog(&l, 16)?;

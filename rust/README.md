@@ -88,13 +88,14 @@ Differences from the C++ witness, none in a message between correct processes:
 
 - A host name in `--peers` works. C++ accepts it at start and then never reaches that peer, because `ha::ask` dials
   only address literals (FACT-RUN: alone with `--peers localhost:P` it answers every request `NO no quorum`).
-- Numbers in a request are plain decimal. C++ also reads `5x` as 5, `+5` as 5 and `-1` as 2^64 - 1. An `ACCEPT` at
-  ballot 0, which no proposer sends, is a bad request; C++ answers `LATE`.
-- `--port 70000` and `--port 7100x` stop the start.
+- Numbers in a request are plain decimal. C++ also reads `5x` as 5, `+5` as 5 and `-1` as 2^64 - 1. An `ACCEPT` for
+  version 0, which no proposer sends, is a bad request; C++ answers `LATE`.
+- `--port 70000`, `--port 7100x` and a negative `--poll-ms` or `--failover-ms` stop the start. A `SLOT` whose group is
+  no number is a bad request; C++ looks the pair up as if none was given.
 - A value learned from a `PREPARE` answered `NO behind` is saved; C++ keeps it in memory until its next save.
 - The state file has no lines for a machine that holds nothing; C++ writes them for one that a bad request named. Each
   reads the other's file.
-- A `leases` body that is not exactly what a witness writes is refused (`bad state`): C++ reads what it can of the
+- A `leases` body whose number or identity cannot be read is refused (`bad state`): C++ reads what it can of the
   number, and gives the authority a new identity when it finds none. A `next` near 2^64 is `lease space exhausted`; in
   C++ the sum wraps and it grants the block. Neither witness writes such a body.
 - A node of a pair is resolved at start, and one that cannot be is refused. C++ accepts a host name there and never
@@ -103,7 +104,7 @@ Differences from the C++ witness, none in a message between correct processes:
   witness built here does not have it.
 - A node's report without a readable term is no report; C++ reads it as term 0. A field given twice counts as missing;
   C++ takes the last one.
-- An `ha/N` body that cannot be read is refused (`bad state`), and a negative `--failover-ms` stops the start.
+- An `ha/N` body that cannot be read is refused (`bad state`).
 - A state file that disappears between the start-up check and the read stops the start; C++ would run on empty state.
 
 Tests: `tests/witness.rs` (`SNC_CXX_WITNESS=.../snc_witness cargo test --release --test witness -- --ignored`) gives a
