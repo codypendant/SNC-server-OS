@@ -4430,3 +4430,16 @@ adversarial reviewer). Reviews flow through
     (0.68x, 4.1x p99): open limit for cody. All-TLS suite moves to a stacked PR.
 -   **Next action:** Codex and Duet review the exact head; cody decides on the flood limit (kTLS, R640, or revised
     acceptance each need his yes).
+
+### 2026-12-27 UTC --- Claude (Claude Code): AFR-R-06 sessions opened by OPEN (S1 PR #706, S2 docs)
+
+-   **Classification:** REFINE of the retry contract (CORE_CONTRACTS 7 and 10). The wire changes (OPEN kind 7, 24-byte
+    sequenced prefix, `E_SESSION_EXPIRED` = 20); the durable format does not.
+-   **Owner decision:** cody "Yes to all 5." (SE-1..SE-5), 2026-12-27 02:10 UTC,
+    `docs/handoff/AFR_R06_Owner_Decision.md`.
+-   **Changes assumptions:** a client no longer picks `client_id`; `enable_session()` takes no ID; `net_bench
+    --session` is a switch. A sequenced request whose session is not held is refused, never run; the client reports it
+    in doubt. Expiry waits one TTL of `CLOCK_BOOTTIME` after a start or promotion. Upgrade is a cutover.
+-   **Evidence:** PR #706 (suite 108/108, `experiments/afr_session_expiry/session_open.py` and `legacy_session.py`,
+    five mutants caught).
+-   **Next action:** Codex and Duet review #706 and this docs PR; merge #706 first.
