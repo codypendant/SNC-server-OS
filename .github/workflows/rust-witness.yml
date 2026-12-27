@@ -37,16 +37,16 @@ jobs:
         run: |
           for seed in 1 2 3; do
             SNC_SEED=$seed SNC_CXX_WITNESS="$PWD/build/snc_witness" \
-              cargo test --release --manifest-path rust/Cargo.toml --test witness -- --ignored --nocapture
+              rust/tests/own_net.sh cargo test --release --manifest-path rust/Cargo.toml --test witness -- --ignored --nocapture
           done
       - name: Ballots and state file, one, two and three Rust witnesses
         run: |
           for b in build-one build-two build-rs; do
-            python3 tests/test_paxos_ballots.py $b
-            python3 tests/test_witness_hardening.py $b
+            rust/tests/own_net.sh python3 tests/test_paxos_ballots.py $b
+            rust/tests/own_net.sh python3 tests/test_witness_hardening.py $b
           done
       - name: Placement and slot moves with mixed witnesses
         run: |
-          build-one/test_cluster
-          build-two/test_cluster
-          build-two/test_migrate
+          rust/tests/own_net.sh build-one/test_cluster
+          rust/tests/own_net.sh build-two/test_cluster
+          rust/tests/own_net.sh build-two/test_migrate
