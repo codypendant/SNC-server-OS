@@ -3019,7 +3019,8 @@ Shard::ReplSummary Shard::repl_summary() const {
             false, ha, wait};
   }
   if (receiver_) {
-    return {2, receiver_->connected(), false, false, false, false, proven_ == repl_cfg_.receiver.term + 1, false, true};
+    return {2, receiver_->connected(), false, false, false, false,
+            proven_ == repl_cfg_.receiver.node_term->now.load() + 1, false, true};
   }
   return {0, false, false, false, false, false, false, false, wait};
 }

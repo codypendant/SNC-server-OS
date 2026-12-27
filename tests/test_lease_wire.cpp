@@ -16,6 +16,7 @@
 //      LSN; a Sender sends one each time readiness starts to hold on a link.
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -46,6 +47,8 @@ int dial() {
   CHECK_EQ(::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof(a)), 0);
   timeval tv{5, 0};
   ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+  const int on = 1;  // as Sender's: a frame is not held back for the last one's ack
+  ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof(on));
   return fd;
 }
 
@@ -65,10 +68,11 @@ void send_all(int fd, const void* p, std::size_t n) {
 
 struct Standby {
   NodeAuthority authority;
+  NodeTerm term{1};
   u64 grant = 0, proven = 0;
   Receiver rx;
-  Standby() : rx(cfg(authority, grant, proven), [](void*, const u8*) { return true; }, nullptr) {}
-  static Receiver::Config cfg(NodeAuthority& a, u64& grant, u64& proven) {
+  Standby() : rx(cfg(authority, term, grant, proven), [](void*, const u8*) { return true; }, nullptr) {}
+  static Receiver::Config cfg(NodeAuthority& a, NodeTerm& t, u64& grant, u64& proven) {
     a.id = kAuthority;
     a.establish = [] {};
     Receiver::Config c;
@@ -76,6 +80,7 @@ struct Standby {
     c.uuid = kUuid;
     c.n_shards = 1;
     c.term = 1;
+    c.node_term = &t;
     c.authority = &a;
     c.grant_until = &grant;
     c.proven = &proven;
@@ -273,6 +278,9 @@ void test_highest_term() {
     h.term = valid ? kMaxTerm : kMaxTerm + 1;
     send_all(p, &h, sizeof(h));
     s.poll(1);
+    CHECK_EQ(s.term.wanted.load(), valid ? kMaxTerm : 0u);
+    s.term.now = std::max(s.term.now.load(), s.term.wanted.load());
+    s.poll(1);
     HelloAck a{};
     CHECK_EQ(read_n(p, &a, sizeof(a)), sizeof(a));
     CHECK_EQ(a.status, valid ? 0u : kRefusedSpace);
@@ -290,30 +298,37 @@ void test_proof_frames() {
     ::usleep(10'000);
     for (int i = 0; i < 3; ++i) s.rx.poll(durable + 1, durable, 0, 1);
   };
-  // A primary at a newer term is admitted, but its proof is not this standby's.
+  // A primary at a newer term is answered once that term is durable here,
+  // and only then is its proof this standby's.
   int p = dial();
   Hello h = hello(kMagic);
   h.term = 2;
   send_all(p, &h, sizeof(h));
   s.poll(1);
+  CHECK_EQ(s.term.wanted.load(), 2u);
+  CHECK(!s.rx.connected());
+  s.term.now = 2;
+  s.poll(1);
   CHECK_EQ(read_n(p, &a, sizeof(a)), sizeof(a));
   CHECK_EQ(a.status, 0u);
-  prove(p, 0, 2, 0);
+  prove(p, 0, 1, 0);  // the older term's
   CHECK_EQ(s.proven, 0u);
+  prove(p, 0, 2, 0);
+  CHECK_EQ(s.proven, 3u);  // term + 1
   ::close(p);
+  s.proven = 0;
   p = dial();
-  h = hello(kMagic);
   send_all(p, &h, sizeof(h));
   s.poll(1);
   CHECK_EQ(read_n(p, &a, sizeof(a)), sizeof(a));
   CHECK_EQ(a.status, 0u);
-  prove(p, 5, 1, 4);  // ahead of what is durable here
+  prove(p, 5, 2, 4);  // ahead of what is durable here
   CHECK_EQ(s.proven, 0u);
-  prove(p, 4, 1, 4);
-  CHECK_EQ(s.proven, 2u);  // term + 1
+  prove(p, 4, 2, 4);
+  CHECK_EQ(s.proven, 3u);
   ::close(p);
   s.poll(1);
-  CHECK_EQ(s.proven, 2u);  // kept across link loss
+  CHECK_EQ(s.proven, 3u);  // kept across link loss
 }
 
 void test_proof_sender() {

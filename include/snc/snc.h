@@ -794,6 +794,10 @@ class Engine {
   // at_control: promote() has passed its permit and waits for the
   // durable-control lock (cleared once it holds it).
   static void debug_park_promote(bool on);
+  // Adoption hold (AFR-R-60): 1 before the durable-control lock, 2 once the
+  // new term is on disk and nothing answers with it yet; 0 releases.
+  static void debug_hold_adoption(int at);
+  static int debug_adoption_held();  // where it is held now, 0: nowhere
   static bool debug_promote_parked();
   static bool debug_promote_at_control();
   // True while a debug_stage_stop() is armed and not yet reached (its hold
@@ -858,6 +862,7 @@ class Engine {
 
   // Replication state summed over shards, cheap enough to poll.
   struct ReplStatus {
+    u64 term = 0;          // the node's term the shards were asked at
     u8 role = 0;           // 0 none, 1 primary, 2 standby
     u16 live = 0;          // shards whose link is up
     u16 degraded = 0;      // primary: shards continuing without the standby
@@ -1011,7 +1016,7 @@ class Engine {
   // What term() and lease_block() read: copied from sb_ after each
   // superblock write (commit_superblock_).
   struct SbView {
-    u64 term = 0, lease_lo = 0, lease_hi = 0, authority = 0;
+    u64 lease_lo = 0, lease_hi = 0, authority = 0;
   };
   mutable std::mutex sb_view_mu_;
   SbView sb_view_;
@@ -1046,6 +1051,8 @@ class Engine {
   std::mutex map_mu_;
   std::thread watcher_;
   std::atomic<bool> watcher_stop_{false};
+  bool adopt_term(u64 term);
+  std::thread adopter_;  // a standby's
   void watch_placement();
   Status wait_lsn(u16 shard, u64 lsn, double timeout_s);
   template <class F>
