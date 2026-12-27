@@ -18,7 +18,7 @@ late_client.py, engine of 9953f316, and the same with newest.patch. First the tw
 # fix TLS
 == late: 1161 follow-ups; refused after 1 resends; answered 0, refused 1 times; bytes held back [110, 0]; 2 deposits made, in the balance: 2
 
-late_refused.py
+late_refused.py same, with the first version of the script (it had this case only)
 # current engine (9953f316), run 1
 resend of the withdrawal, on the second connection: 6 (6 is E_APP: not enough money)
 the first copy arrives: 0
@@ -35,3 +35,35 @@ balance: 5 ; without the refused withdrawal: 1000010
 resend of the withdrawal, on the second connection: 6 (6 is E_APP: not enough money)
 the first copy arrives: connection closed
 balance: 1000010 ; without the refused withdrawal: 1000010
+
+late_refused.py same and standby
+# current engine, run 1
+== same
+resend of the withdrawal, on the second connection: 6 (6 is E_APP: not enough money)
+the first copy arrives: 0
+balance: 5 ; without the refused withdrawal: 1000010
+== standby
+on the connection to the standby: TOPOLOGY 0 | the primary probe 11 (11 is E_STANDBY)
+resend of the withdrawal, at the primary: 6 (6 is E_APP: not enough money)
+node 1 promoted; the first copy arrives there: 0
+balance: 5 ; without the refused withdrawal: 1000010
+# current engine, run 2
+== same
+resend of the withdrawal, on the second connection: 6 (6 is E_APP: not enough money)
+the first copy arrives: 0
+balance: 5 ; without the refused withdrawal: 1000010
+== standby
+on the connection to the standby: TOPOLOGY 0 | the primary probe 11 (11 is E_STANDBY)
+resend of the withdrawal, at the primary: 6 (6 is E_APP: not enough money)
+node 1 promoted; the first copy arrives there: 0
+balance: 5 ; without the refused withdrawal: 1000010
+
+probe.py, current engine
+group 0 primary shard 0: EXEC op 0 E_MOVED | DELETE E_MOVED
+group 0 primary shard 1: EXEC op 0 E_MOVED | DELETE E_MOVED
+group 0 standby shard 0: EXEC op 0 E_MOVED | DELETE E_STANDBY
+group 0 standby shard 1: EXEC op 0 E_MOVED | DELETE E_STANDBY
+group 1 primary shard 0: EXEC op 0 E_NOT_FOUND | DELETE E_NOT_FOUND
+group 1 primary shard 1: EXEC op 0 E_NOT_FOUND | DELETE E_NOT_FOUND
+group 1 standby shard 0: EXEC op 0 E_STANDBY | DELETE E_STANDBY
+group 1 standby shard 1: EXEC op 0 E_STANDBY | DELETE E_STANDBY

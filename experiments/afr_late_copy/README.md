@@ -5,7 +5,8 @@ Design: `docs/AFR_LATE_COPY.md`. Real processes on one machine, 2026-12-27, C++ 
 
     python3 late_client.py <checkout with build/> [late|control]                            # net::Client, a load refusal
     bash <checkout>/tests/tls_suite.sh python3 late_client.py <checkout> late               # TLS
-    python3 late_refused.py <checkout>                                                      # raw requests, a business refusal
+    python3 late_refused.py <checkout> [same|standby]                                                # raw requests, a business refusal
+    python3 probe.py <checkout>                                                             # which answers show a primary
 
 `output.txt` holds every run made with these versions. `../afr_stale_refusal/late_copy.py` is the first reproduction, with raw
 requests; its relay opens the node's connection only when it delivers, so `newest.patch` does not cover it (design section 5).
