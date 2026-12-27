@@ -440,7 +440,7 @@ fn a_whole_record_this_build_cannot_read_is_refused_not_dropped() {
     set(&mut cut, at, 18, 1);
     set(&mut cut, at + len, 18, 1);
     fs::write(&seg, cut).unwrap();
-    assert_eq!(recover(d.path()).unwrap().1.next_lsn, 1);
+    assert_eq!(recover(d.path()).unwrap().1[0].next_lsn, 1);
     for (field, v) in [(18, 1u8), (18, 3), (16, 9)] {
         let mut b = img.clone();
         set(&mut b, at, field, v);
