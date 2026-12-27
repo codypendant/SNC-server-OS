@@ -174,6 +174,19 @@ def keep_logs(name, pr, bench):
             f.write(f"==== earlier node process {i} ====\n" + "\n".join(p.lines) + "\n")
 
 
+def print_failure_evidence(name, pr):
+    """The HA state and the end of every process's output, its last
+    SNC_TRACE lines apart."""
+    print(f"FAIL-EVIDENCE {name} ha/0 (version, term, primary, degraded): {pr.state()}")
+    procs = [(f"node {i}", p) for i, p in enumerate(pr.nodes)] + [(f"witness {i}", w) for i, w in enumerate(pr.w)]
+    for who, p in procs:
+        if p:
+            lines = [x[:300] for x in p.lines if " ha_ask " not in x]
+            said = [x for x in lines if not x.startswith("T ")]
+            trace = [x for x in lines if x.startswith("T ")]
+            print("\n".join([f"-- {who}"] + said[-15:] + trace[-6:]), flush=True)
+
+
 def run(name, body, **pair_args):
     pr = th.Pair(**pair_args)
     pr.old_nodes = []
@@ -188,6 +201,7 @@ def run(name, body, **pair_args):
             bench.stop()
         if res is None or not res.get("pass"):
             keep_logs(name, pr, bench)
+            print_failure_evidence(name, pr)
         pr.stop()
 
 
