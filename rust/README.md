@@ -120,6 +120,7 @@ Where it still differs from `snc_server` started the same way:
 - Gauges of what is not built (`ckpt_*`, `intake_*`, `xnode_*`, `emits_*`) read 0, also those that show C++'s settings.
 - `main_ms` is always 0: the main thread only waits for the stop signal. `adm_half_hw` counts every connection, C++ only
   one whose line did not come at once. `waiter_bytes` includes a forwarded answer's small result.
+- A new directory must be empty (C13); C++ also starts in one that holds other files.
 
 ## Rings between shards
 
