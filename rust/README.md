@@ -28,7 +28,7 @@ placement check), denied elsewhere. cody's principle (2026-12-24): "We just said
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
 - **Nothing in the WAL is skipped.** An unknown name there, a link or anything else that is not a plain file or directory, a
-  second stream, a spare with any data in it, or a whole record of a type or with flags this build does not read
+  second stream, a spare with data past its header block, or a whole record of a type or with flags this build does not read
   refuses recovery. An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does
   not honour (a checkpoint, a role, an operator hold, C++ superblock fields) is not served and not written to.
 - A new mint lease per open is durable before anything is served (C12). `init` refuses a non-empty directory (C13).
@@ -164,7 +164,10 @@ lost nothing acknowledged.
 
 - U-1. Damage to the newest flush reads as a torn tail and drops the acknowledged records in it (pinned by
   `damage_inside_the_last_flush_window_reads_as_a_torn_tail`), as in C++. An older lost flush is refused by its frames.
-  The rest needs a second copy or a durable watermark (AFR-D-02 residual).
+  Neither engine notices that the newest segments are gone: deleted, moved out of `wal/`, or cut to their header block
+  or less. It starts with what the older ones hold, or empty if there were none, and gives the lost LSNs out again.
+  Run on both real servers: with the newest of 3 segments gone, both start with 40 of 60 acknowledged objects. A renamed
+  one is refused. The rest needs a second copy or a durable watermark (AFR-D-02 residual).
 - U-2. Closed on a VM loop device only (above). Still open: a real device's write cache and power-loss protection.
 - U-3. Exploratory measurements only (`bench/results/rust-slice2-20261210/`, not counted, not a language property):
   disk-bound rows are within noise; where the sync is not the limit the C++ engine did 3-19% more ops/s (its WAL
@@ -183,6 +186,7 @@ lost nothing acknowledged.
   (seen with ENOSPC: 103 unacknowledged deposits recovered, and 1 after a failed sync). They were never acknowledged,
   so this is within C7, but a client cannot tell them from lost ones.
 - U-8 (fixed, PR 654). A crash in the middle of `init` leaves init to run again (`tests/init_crash.rs`).
+  Builds before PR 743 made a `lock` file first; a directory with only that is now refused. Delete it.
 - U-9. `snc_rs_server`'s accept loop retries at once on a persistent accept error (EMFILE), spinning a core.
 - U-7 (fixed in Rust). Refusals and request errors were answered at once from state that may not be durable yet.
   Example: balance 100 durable, `withdraw 100` logged but not durable, `withdraw 50` refused for insufficient
