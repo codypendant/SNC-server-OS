@@ -153,8 +153,16 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
         }
     }
     // Init makes wal/s000 before either superblock file, so a superblock file without it is not init's.
-    let made_by_init = wal::stream_dir(dir).is_dir()
-        || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
+    let real = |p: &Path| match wal::is_real_dir(p) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        r => r.map(Some),
+    };
+    let (wal, stream) = (real(&dir.join("wal"))?, real(&wal::stream_dir(dir))?);
+    if wal == Some(false) || stream == Some(false) {
+        return Ok(false);
+    }
+    let made_by_init =
+        stream.is_some() || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
     Ok(made_by_init
         && only(dir, &["wal", "superblock.a", "superblock.b"])?
         && only(&dir.join("wal"), &["s000"])?

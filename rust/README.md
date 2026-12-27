@@ -27,9 +27,10 @@ placement check), denied elsewhere. cody's principle (2026-12-24): "We just said
 - **Recovered bytes are synced at open** before they count as acknowledged state: after a process crash they may sit
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
-- **Nothing in the WAL is skipped.** An unknown name there, a second stream, or a spare with any data in it refuses
-  recovery. An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does not honour (a checkpoint, a role, C++ superblock fields) is not
-  served and not written to.
+- **Nothing in the WAL is skipped.** An unknown name there, a link or anything else that is not a plain file or directory, a
+  second stream, a spare with any data in it, or a whole record of a type or with flags this build does not read
+  refuses recovery. An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does
+  not honour (a checkpoint, a role, an operator hold, C++ superblock fields) is not served and not written to.
 - A new mint lease per open is durable before anything is served (C12). `init` refuses a non-empty directory (C13).
 
 Prior art consulted (FACT = primary source read; INF = our inference):
