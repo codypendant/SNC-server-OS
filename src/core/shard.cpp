@@ -3247,13 +3247,15 @@ void Shard::queue_emits(u64 lsn) {
 
 // 3.1: per item, immediately before it runs (no yield before its append).
 // The empty-buffer clause is S1's progress rule: one item always fits.
-// A sync primary with witnesses answers only while no other primary can
-// (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.1): under its lease, or while the
-// witnesses hold NOT READY at its term.
+// A sync primary with witnesses answers nothing until they have recorded it at
+// its term: a group without a record has never acknowledged a write
+// (docs/AFR_EMPTY_PRIMARY.md 6.1). Then it answers only while no other primary
+// can (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.1): under its lease, or while they
+// hold NOT READY.
 bool Shard::authorized() const {
-  if (!repl_cfg_.alone || !repl_cfg_.sync || !sender_) return true;
-  if (repl::lease_now() < sender_->auth_until_ns()) return true;
-  return repl_cfg_.alone->load(std::memory_order_acquire) == repl_cfg_.sender.term + 1;
+  if (!repl_cfg_.record || !repl_cfg_.sync || !sender_) return true;
+  if (repl_cfg_.record->term.load(std::memory_order_acquire) != repl_cfg_.sender.term + 1) return false;
+  return repl_cfg_.record->alone.load(std::memory_order_acquire) || repl::lease_now() < sender_->auth_until_ns();
 }
 
 bool Shard::followup_gate_open() const {

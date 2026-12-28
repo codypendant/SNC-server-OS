@@ -641,8 +641,9 @@ Decided by cody on 2026-11-04.
 - **AFR-R-59, a primary restarted on an empty directory hides acknowledged data:** fixed in C++ for groups with witnesses
   ([design](AFR_EMPTY_PRIMARY.md), [owner decision](handoff/AFR_R59_Owner_Decision.md)). Under `--control`, a primary
   whose directory has no superblock starts only if the witnesses have no primary on record for its group; otherwise it
-  exits 12 ([REPLICATION.md](REPLICATION.md), "Emptied primary"). Open: groups without witnesses, and a new group that
-  loses every witness before one records its primary (ED-7). Never reseed a standby because an empty primary asks.
+  exits 12 ([REPLICATION.md](REPLICATION.md), "Emptied primary"). A new
+  group's primary answers no client until a witness majority has recorded it (ED-7). Open: groups without witnesses.
+  Never reseed a standby because an empty primary asks.
 - **AFR-R-60, a returned node that can never take over:** fixed (#739, #748). A failed primary that returned with plain
   `--standby` kept its older term, so the pair was recorded READY but the standby was never promoted; without witnesses
   both nodes could acknowledge writes at one term. A standby now makes its primary's newer term durable before it
