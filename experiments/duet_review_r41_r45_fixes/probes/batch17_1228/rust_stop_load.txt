@@ -1,0 +1,49 @@
+== RUST --gc 200000 --seed 2
+run 0: exit 0 in 0.007s {'sent': 15296, 'answered': 15095, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 9, 'ConnectionResetError': 3}
+run 1: exit 0 in 0.007s {'sent': 18477, 'answered': 18439, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 11, 'ConnectionResetError': 1}
+run 2: exit 0 in 0.034s {'sent': 4767, 'answered': 3999, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 12}
+run 3: exit 0 in 0.018s {'sent': 6401, 'answered': 5633, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 12}
+run 4: exit 0 in 0.003s {'sent': 9885, 'answered': 9870, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 10, 'ConnectionResetError': 2}
+run 5: exit 0 in 0.009s {'sent': 4819, 'answered': 4751, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 9, 'ConnectionResetError': 3}
+== RUST --sig INT --gc 200000 --seed 3
+run 0: exit 0 in 0.008s {'sent': 10007, 'answered': 9995, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 11, 'ConnectionResetError': 1}
+run 1: exit 0 in 0.005s {'sent': 10919, 'answered': 10907, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 11, 'ConnectionResetError': 1}
+run 2: exit 0 in 0.015s {'sent': 13290, 'answered': 13264, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 3, 'EOF': 9}
+run 3: exit 0 in 0.004s {'sent': 11954, 'answered': 11914, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 11, 'ConnectionResetError': 1}
+run 4: exit 0 in 0.002s {'sent': 4478, 'answered': 4465, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 1, 'EOF': 11}
+run 5: exit 0 in 0.004s {'sent': 4965, 'answered': 4953, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 12}
+== RUST --gc 0 --seed 4
+run 0: exit 0 in 0.002s {'sent': 9851, 'answered': 9833, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 9, 'ConnectionResetError': 3}
+run 1: exit 0 in 0.002s {'sent': 18806, 'answered': 18785, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 9, 'ConnectionResetError': 3}
+run 2: exit 0 in 0.003s {'sent': 7684, 'answered': 7671, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 10, 'ConnectionResetError': 2}
+run 3: exit 0 in 0.002s {'sent': 6106, 'answered': 6092, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 8, 'ConnectionResetError': 4}
+run 4: exit 0 in 0.002s {'sent': 17244, 'answered': 17230, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 9, 'ConnectionResetError': 3}
+run 5: exit 0 in 0.004s {'sent': 17133, 'answered': 17114, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 9, 'ConnectionResetError': 3}
+== RUST --slow fsync --gc 0 --seed 5
+run 0: exit 0 in 0.164s {'sent': 12392, 'answered': 11624, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 12}
+run 1: exit 0 in 0.176s {'sent': 10014, 'answered': 9813, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'ConnectionResetError': 6}
+run 2: exit 0 in 0.164s {'sent': 10983, 'answered': 10215, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 12}
+run 3: exit 0 in 0.115s {'sent': 5966, 'answered': 5200, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 2, 'ConnectionResetError': 10}
+run 4: exit 0 in 0.168s {'sent': 4760, 'answered': 4212, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 5, 'ConnectionResetError': 7}
+run 5: exit 0 in 0.167s {'sent': 9788, 'answered': 9113, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 8, 'EOF': 4}
+== RUST --slow write --gc 0 --seed 6
+run 0: exit 0 in 0.115s {'sent': 17290, 'answered': 16754, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 5, 'ConnectionResetError': 7}
+run 1: exit 0 in 0.122s {'sent': 4751, 'answered': 4119, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 5, 'ConnectionResetError': 7}
+run 2: exit 0 in 0.115s {'sent': 6939, 'answered': 6225, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 6, 'EOF': 6}
+run 3: exit 0 in 0.114s {'sent': 16751, 'answered': 16131, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 8, 'EOF': 4}
+run 4: exit 0 in 0.064s {'sent': 16612, 'answered': 16431, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 12}
+run 5: exit 0 in 0.118s {'sent': 10822, 'answered': 10100, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 10, 'EOF': 2}
+== RUST --second --gc 200000 --seed 7
+run 0: exit 0 in 0.027s {'sent': 3962, 'answered': 3940, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 10, 'ConnectionResetError': 2}
+run 1: exit 0 in 0.046s {'sent': 6249, 'answered': 6229, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 12}
+run 2: exit 0 in 0.011s {'sent': 12719, 'answered': 12685, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 9, 'ConnectionResetError': 3}
+run 3: exit 0 in 0.015s {'sent': 10183, 'answered': 10148, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 2, 'EOF': 10}
+run 4: exit 0 in 0.023s {'sent': 10017, 'answered': 9979, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 11, 'ConnectionResetError': 1}
+run 5: exit 0 in 0.022s {'sent': 12460, 'answered': 12446, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 10, 'ConnectionResetError': 2}
+== RUST --stuck --gc 200000 --seed 8
+run 0: exit 0 in 0.006s {'sent': 9139, 'answered': 9127, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 12}
+run 1: exit 0 in 0.003s {'sent': 8473, 'answered': 8459, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 1, 'EOF': 11}
+run 2: exit 0 in 0.004s {'sent': 3668, 'answered': 3648, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 9, 'ConnectionResetError': 3}
+run 3: exit 0 in 0.004s {'sent': 5033, 'answered': 5007, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 3, 'EOF': 9}
+run 4: exit 0 in 0.004s {'sent': 4188, 'answered': 4152, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 9, 'ConnectionResetError': 3}
+run 5: exit 0 in 0.004s {'sent': 9217, 'answered': 9193, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 11, 'ConnectionResetError': 1}

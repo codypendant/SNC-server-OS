@@ -1,0 +1,30 @@
+=== M1:  1 file changed, 1 deletion(-)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 9.93s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.04s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.46s
+c11 refused system calls
+    assert [a - b for a, b in zip(after, before)] == [sent + (s in last) for s in range(4)], (before, after)
+AssertionError: ([1000102, 1000101, 1000101, 1000101], [1000102, 1000101, 1000101, 1000101])
+run 0: exit 0 in 0.004s {'sent': 5948, 'answered': 5936, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends 
+run 1: exit 0 in 0.004s {'sent': 13825, 'answered': 13797, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client end
+run 2: exit 0 in 0.004s {'sent': 7244, 'answered': 7227, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends 
+=== M2:  1 file changed, 1 insertion(+), 2 deletions(-)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.53s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.79s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.83s
+c11 refused system calls
+    assert [a - b for a, b in zip(after, before)] == [sent + (s in last) for s in range(4)], (before, after)
+AssertionError: ([1000051, 1000051, 1000051, 1000051], [1000102, 1000051, 1000051, 1000051])
+run 0: exit 0 in 0.176s {'sent': 13417, 'answered': 12723, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client end
+run 1: exit 0 in 0.214s {'sent': 17233, 'answered': 16622, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client end
+run 2: exit 0 in 0.114s {'sent': 8111, 'answered': 7516, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends 
+=== M3:  1 file changed, 1 insertion(+), 1 deletion(-)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.33s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.24s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.47s
+c11 refused system calls
+    assert len(head) == 48, "closed without an answer"
+AssertionError: closed without an answer
+run 0: exit 0 in 0.003s {'sent': 5665, 'answered': 5653, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends 
+run 1: exit 0 in 0.004s {'sent': 8793, 'answered': 8780, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends 
+run 2: exit 0 in 0.009s {'sent': 7868, 'answered': 7856, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends 

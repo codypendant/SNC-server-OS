@@ -1,0 +1,40 @@
+=== M4:  1 file changed, 1 insertion(+), 1 deletion(-)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 12.36s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 8.09s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 9.69s
+c11 refused system calls
+c12 a stop with work under way
+test_server_cli: ok
+run 0: exit 0 in 0.004s {'sent': 13772, 'answered': 13758, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client end
+run 1: exit 0 in 0.002s {'sent': 6026, 'answered': 6010, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends 
+run 2: exit 0 in 0.008s {'sent': 8409, 'answered': 8397, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends 
+=== M5:  1 file changed, 1 insertion(+)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.31s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.82s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 11.07s
+c1 refused command lines: exit 2, nothing written
+    assert not os.path.exists(d)
+AssertionError
+run 0: exit 0 in 0.004s {'sent': 5349, 'answered': 5337, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends 
+run 1: exit 0 in 0.004s {'sent': 10156, 'answered': 10079, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client end
+run 2: exit 0 in 0.005s {'sent': 14926, 'answered': 14888, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client end
+=== M6:  1 file changed, 1 deletion(-)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.52s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 11.09s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.55s
+c11 refused system calls
+    assert len(head) == 48, "closed without an answer"
+AssertionError: closed without an answer
+run 0: exit 0 in 0.004s {'sent': 5181, 'answered': 4525, 'ran_unans': 0, 'lost_acked': 423, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client end
+run 1: exit 0 in 0.002s {'sent': 4430, 'answered': 3796, 'ran_unans': 0, 'lost_acked': 372, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client end
+run 2: exit 0 in 0.002s {'sent': 10402, 'answered': 10193, 'ran_unans': 0, 'lost_acked': 130, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client e
+=== M7:  1 file changed, 1 insertion(+), 1 deletion(-)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 11.06s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 10.97s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 11.06s
+c11 refused system calls
+c12 a stop with work under way
+test_server_cli: ok
+run 0: exit 0 in 0.005s {'sent': 7506, 'answered': 7494, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends 
+run 1: exit 0 in 0.002s {'sent': 3881, 'answered': 3852, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends 
+run 2: exit 0 in 0.004s {'sent': 11945, 'answered': 11912, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client end

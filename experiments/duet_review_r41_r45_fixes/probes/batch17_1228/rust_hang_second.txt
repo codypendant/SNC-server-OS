@@ -1,0 +1,3 @@
+run 0: exit HUNG>30s in 30.032s {'sent': 2057, 'answered': 1289, 'ran_unans': 3, 'lost_acked': 533, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'TimeoutError': 12}
+run 1: exit HUNG>30s in 30.036s {'sent': 1997, 'answered': 1229, 'ran_unans': 3, 'lost_acked': 517, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'TimeoutError': 12}
+WORK /tmp/duet814/run-24041

@@ -1,0 +1,286 @@
+diff --git a/docs/RUST_BUILD_PLAN.md b/docs/RUST_BUILD_PLAN.md
+index 27b3cbca..9d57a317 100644
+--- a/docs/RUST_BUILD_PLAN.md
++++ b/docs/RUST_BUILD_PLAN.md
+@@ -166,7 +166,7 @@ marked with the Rust stage it belongs to. A stage cannot close with an open row.
+ | Stage | Contract and design | C++ fixes to meet | Gaps still open in C++ that Rust must not copy |
+ |---|---|---|---|
+ | 0 | [WAL format](WAL_FORMAT_V1.md), [end-of-log design](AFR_D02_END_OF_LOG_DESIGN.md), AFR-G-49 | Stream names #353; size limits #360; read errors #367; segment names #382; placement #640 | No refusal of a file system without direct I/O (AFR-R-54, needs its own go); damage in the newest flush is not detectable on one copy (AFR-D-02 residual); missing newest WAL segments, or an emptied newest one, start silently with fewer objects, or none, and their LSNs are given out again (run on both servers, 2026-12-27). Known gap for one lost newest segment: [end-of-log design](AFR_D02_END_OF_LOG_DESIGN.md) lines 81, 442 and 471 (open under D02-2 and D02-3; reuse is AFR-R-03). Several lost at once are outside the fault model: [durability contract](AFR_001_DURABILITY_CONTRACT.md) line 95, FM-7. Texts older than the code (read, PR 741): superblock and manifest in execution spec section 12, format number in CORE_CONTRACTS section 1, and the superblock and `FileHeader.seq` comments in `wal_format.h` |
+-| 1 | [U-7](U7_REFUSAL_DURABILITY.md), [request order](AFR_REQUEST_ORDER_DESIGN.md), [CROSSCORE](CROSSCORE.md) | U-7 #268; output limits #297; refused batch #726; order #729 | A request that ran but could not report answers `E_NO_MEMORY`, which reads as "did not run" (AFR-R-25); `snc_server` aborts (SIGABRT) when its client port is taken, against D4, where Rust exits 1 (found by running, PR 742, not fixed); out of descriptors, `snc_server` retries accept without pause and uses a whole CPU (2.98 s of 3 s, one run; also with idle clients), where Rust rests its listener 100 ms; `Engine::stop` can hang for ever: a shard waits for an answer from another that the runtime has already ended (`src/native/runtime.cpp`; `test_request_order` hung over 30 minutes and a small program 4 of 4 on the coverage build, no data loss seen; `snc_server` on SIGTERM not shown either way). Rust exits without waiting, and `rust/tests/server.rs` stops it under cross-shard load |
++| 1 | [U-7](U7_REFUSAL_DURABILITY.md), [request order](AFR_REQUEST_ORDER_DESIGN.md), [CROSSCORE](CROSSCORE.md) | U-7 #268; output limits #297; refused batch #726; order #729 | A request that ran but could not report answers `E_NO_MEMORY`, which reads as "did not run" (AFR-R-25); `snc_server` aborts (SIGABRT) when its client port is taken, against D4, where Rust exits 1 (found by running, PR 742, not fixed); out of descriptors, `snc_server` retries accept without pause and uses a whole CPU (2.98 s of 3 s, one run; also with idle clients), where Rust rests its listener 100 ms; `Engine::stop` can hang for ever: a shard waits for an answer from another that the runtime has already ended (`src/native/runtime.cpp`; `test_request_order` hung over 30 minutes and a small program 4 of 4 on the coverage build, no data loss seen; `snc_server` on SIGTERM not shown either way). In Rust no shard ends before every shard has its answers, and `rust/tests/server.rs` stops it under cross-shard load |
+ | 2 | [CORE_CONTRACTS](CORE_CONTRACTS.md) 13A, [backpressure](CHECKPOINT_BACKPRESSURE_DESIGN.md), [stale image](AFR_CKPT_STALE_IMAGE.md), [atomic groups](AFR_R33_DISPOSITION.md) | Reclaim checks #415; spares #565, #572; checkpoint digest #647; history ID #266 | Remap writes before its checkpoint record (X-8); checkpoint `max_lsn` too low for later truncation (X-7). Read in source, to be reproduced before any fix (PR 741): `scan_stream` does not check that the first segment it reads starts at the LSN its header and name give. A C++ crash can leave a `spare.tmp` with a valid header: C++ takes it for the segment it names and refuses it if that shows a gap, Rust refuses it until this stage |
+ | 3, clients | [Session expiry](AFR_SESSION_EXPIRY.md), [RETRIES](RETRIES.md), [index](AFR_R36_INDEX_DESIGN.md) | System objects #286; short prefix #293; index durability #309; sessions #706 | A retry is not checked against the original request (AFR-R-05) |
+ | 3, transfers | [TRANSFERS](TRANSFERS.md), [intake](FOLLOWUP_INTAKE_DESIGN.md) | Atomic groups #266 | Undurable delete seen by a follow-up (X-21) |
+diff --git a/rust/src/bin/snc_rs_server.rs b/rust/src/bin/snc_rs_server.rs
+index d4ed5902..f01e757c 100644
+--- a/rust/src/bin/snc_rs_server.rs
++++ b/rust/src/bin/snc_rs_server.rs
+@@ -108,7 +108,8 @@ fn main() {
+         spin: flags.spin,
+         pending_budget: flags.pending_budget,
+     };
+-    let (team, desks) = worker::team(shards, &wakers, cfg);
++    let stop = worker::Stop::new(flags.shards);
++    let (team, desks) = worker::team(shards, &wakers, &stop, cfg);
+     if flags.admin_port != 0 {
+         let at = flags.admin_port as u16;
+         let listener =
+@@ -132,6 +133,7 @@ fn main() {
+             started.unwrap_or_else(|e| die("shard thread", e));
+         }
+         wait_stop_signal();
++        stop.stop(&wakers);
+         exit(0)
+     });
+ }
+diff --git a/rust/src/bin/snc_rs_server/worker.rs b/rust/src/bin/snc_rs_server/worker.rs
+index 6e788b04..67f202df 100644
+--- a/rust/src/bin/snc_rs_server/worker.rs
++++ b/rust/src/bin/snc_rs_server/worker.rs
+@@ -2,8 +2,11 @@
+ 
+ use std::collections::VecDeque;
+ use std::mem::{replace, take};
+-use std::sync::Arc;
++use std::sync::atomic::Ordering::{AcqRel, Acquire, Release};
++use std::sync::atomic::{AtomicBool, AtomicU16};
+ use std::sync::mpsc::{Receiver, Sender, channel};
++use std::sync::{Arc, Barrier};
++use std::thread;
+ use std::time::{Duration, Instant};
+ 
+ use snc_core::conn::{ConnId, Conns, Failed, Frames, HEADER, Handler, Waker};
+@@ -17,6 +20,8 @@ const RING: usize = 1024;
+ const TURN: usize = 32;
+ const IDLE_SPIN: Duration = Duration::from_micros(50);
+ const SPARE: usize = 16;
++/// Turns after a stop in which requests that already arrived are still read.
++const STOP_TURNS: u32 = 64;
+ const MAP_EPOCH: u32 = 1;
+ 
+ const EXEC: u8 = 1;
+@@ -116,12 +121,34 @@ impl Desk {
+     }
+ }
+ 
++/// How the shards end together.
++pub struct Stop {
++    asked: AtomicBool,
++    /// Shards that take no more requests and have every answer they asked another shard for.
++    settled: AtomicU16,
++    over: Barrier,
++}
++
++impl Stop {
++    pub fn new(shards: u16) -> Stop {
++        Stop { asked: AtomicBool::new(false), settled: AtomicU16::new(0), over: Barrier::new(usize::from(shards) + 1) }
++    }
++
++    /// Returns once every request taken in is answered and every record is durable.
++    pub fn stop(&self, wakers: &[Waker]) {
++        self.asked.store(true, Release);
++        wakers.iter().for_each(Waker::wake);
++        self.over.wait();
++    }
++}
++
+ pub struct Worker<'a> {
+     inbox: Inbox<Msg>,
+     tasks: Receiver<Task>,
+     board: Arc<Board>,
+     state: State,
+     wakers: &'a [Waker],
++    stop: &'a Stop,
+     cfg: Config,
+ }
+ 
+@@ -144,7 +171,7 @@ pub struct State {
+     spare: Vec<Answers>,
+ }
+ 
+-pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> (Vec<Worker<'_>>, Vec<Desk>) {
++pub fn team<'a>(shards: Vec<Shard>, wakers: &'a [Waker], stop: &'a Stop, cfg: Config) -> (Vec<Worker<'a>>, Vec<Desk>) {
+     let n = shards.len();
+     let one = |((port, shard), id): ((Port<Msg>, Shard), u16)| {
+         let (tx, tasks) = channel();
+@@ -170,6 +197,7 @@ pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> (Vec<Worker<'_
+                 spare: Vec::new(),
+             },
+             wakers,
++            stop,
+             cfg,
+         };
+         (worker, desk)
+@@ -179,14 +207,15 @@ pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> (Vec<Worker<'_
+ 
+ impl Worker<'_> {
+     /// Runs what arrived and answers what is durable; the WAL is synced on its own thread meanwhile. Idle, it polls
+-    /// for `IDLE_SPIN` before it sleeps.
++    /// for `IDLE_SPIN` before it sleeps. After a stop the thread stays, so that the admin port finds its desk.
+     pub fn serve(self, mut conns: Conns) -> Result<(), Failed> {
+-        let Worker { mut inbox, tasks, board, state: mut s, wakers, cfg } = self;
++        let Worker { mut inbox, tasks, board, state: mut s, wakers, stop, cfg } = self;
+         let mut published = Instant::now();
+         board.publish(&s.live(published));
+         let mut idle: Option<Instant> = None;
+         let mut queued = false;
+         let mut answered = s.shard.durable_lsn();
++        let (mut stopping, mut closed, mut settled) = (0, false, false);
+         loop {
+             let sleep = !cfg.spin
+                 && !queued
+@@ -205,6 +234,13 @@ impl Worker<'_> {
+                 Some(Duration::ZERO)
+             };
+             let mut did = conns.poll(wait, &mut s)?;
++            if stop.asked.load(Acquire) {
++                stopping = STOP_TURNS.min(stopping + 1);
++                if !closed && (!did || stopping == STOP_TURNS) {
++                    closed = true;
++                    conns.close_to_requests();
++                }
++            }
+             if sleep {
+                 inbox.woke();
+                 board.awake(gauges::now_ns());
+@@ -231,7 +267,7 @@ impl Worker<'_> {
+                     s.reuse(all);
+                 }
+             });
+-            s.shard.poll_commit(cfg.group_commit);
++            s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
+             if s.shard.durable_lsn() != answered {
+                 answered = s.shard.durable_lsn();
+                 did = true;
+@@ -253,6 +289,20 @@ impl Worker<'_> {
+             queued = s.requests.outbox.flush(|dst| wakers[dst].wake());
+             // After the rings: the other shards work while this one is in the kernel.
+             did |= conns.flush(&mut s);
++            if closed {
++                if !settled && s.pending == 0 {
++                    settled = true;
++                    stop.settled.fetch_add(1, AcqRel);
++                    wakers.iter().for_each(Waker::wake);
++                }
++                if stop.settled.load(Acquire) == s.shards && s.waiting.is_empty() {
++                    s.shard.commit();
++                    stop.over.wait();
++                    loop {
++                        thread::park();
++                    }
++                }
++            }
+             if did {
+                 idle = None;
+             } else {
+@@ -491,7 +541,8 @@ mod tests {
+             let id = shards[0].wait(made).id;
+             let wakers: &'static [Waker] = vec![Waker::new().unwrap(), Waker::new().unwrap()].leak();
+             let cfg = Config { mint_local: true, group_commit: Duration::ZERO, spin: false, pending_budget };
+-            let (mut both, _desks) = team(shards, wakers, cfg);
++            let stop = Box::leak(Box::new(Stop::new(2)));
++            let (mut both, _desks) = team(shards, wakers, stop, cfg);
+             let other = both.pop().unwrap();
+             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+             let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+diff --git a/rust/src/conn.rs b/rust/src/conn.rs
+index af29d00f..28c6921a 100644
+--- a/rust/src/conn.rs
++++ b/rust/src/conn.rs
+@@ -113,6 +113,8 @@ pub struct Conns {
+     generation: u32,
+     dirty: Vec<ConnId>,
+     scratch: Vec<u8>,
++    /// No new request is taken.
++    closing: bool,
+ }
+ 
+ impl Conns {
+@@ -132,9 +134,15 @@ impl Conns {
+             generation: 0,
+             dirty: Vec::new(),
+             scratch: vec![0; READ_CHUNK],
++            closing: false,
+         })
+     }
+ 
++    /// From now on only sends answers.
++    pub fn close_to_requests(&mut self) {
++        self.closing = true;
++    }
++
+     /// Accepts, reads and runs whole frames, waiting up to `wait` for something to do (None: until there is). `run`
+     /// gets a frame and appends its answer, or returns false when `respond` will bring it. False if nothing was ready.
+     pub fn poll(&mut self, wait: Option<Duration>, run: &mut impl Handler) -> Result<bool, Failed> {
+@@ -145,7 +153,9 @@ impl Conns {
+         let events = self.epoll.wait(wait).map_err(|e| ("epoll_wait", e))?;
+         for &(token, ready) in &events {
+             if token == LISTENER {
+-                self.accept()?;
++                if !self.closing {
++                    self.accept()?;
++                }
+                 continue;
+             }
+             if token == WAKE {
+@@ -164,7 +174,7 @@ impl Conns {
+                 self.get(id).unwrap().blocked = false;
+                 self.mark_dirty(id);
+             }
+-            if ready & EPOLLIN != 0 {
++            if ready & EPOLLIN != 0 && !self.closing {
+                 self.read(id, run);
+             }
+         }
+@@ -183,6 +193,7 @@ impl Conns {
+     /// One send per connection with answers waiting; what a socket will not take waits until it has room. A connection
+     /// that drained under `OUT_SOFT` runs the requests it held back. False if there was nothing to do.
+     pub fn flush(&mut self, run: &mut impl Handler) -> bool {
++        let closing = self.closing;
+         let mut at = 0;
+         while at < self.dirty.len() {
+             let id = self.dirty[at];
+@@ -204,7 +215,7 @@ impl Conns {
+                     c.sent = 0;
+                 }
+             }
+-            if !c.input.is_empty() {
++            if !c.input.is_empty() && !closing {
+                 let input = std::mem::take(&mut c.input);
+                 self.run_frames(id, input, run);
+             }
+diff --git a/rust/tests/server.rs b/rust/tests/server.rs
+index 55fe9842..861edb0d 100644
+--- a/rust/tests/server.rs
++++ b/rust/tests/server.rs
+@@ -446,10 +446,10 @@ fn the_admission_flags_reach_the_shard() {
+     }
+ }
+ 
+-/// Requests between shards are on their way when it is told to stop: it neither waits for them (C++'s Engine::stop
+-/// can, for ever) nor loses an acknowledged write.
++/// Requests between shards are on their way when it is told to stop: it ends, as C++'s Engine::stop may not, and
++/// loses no acknowledged write.
+ #[test]
+-fn it_stops_at_once_with_requests_between_shards_on_their_way() {
++fn it_stops_with_requests_between_shards_on_their_way() {
+     let dir = TestDir::new("stop");
+     let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
+     let mut ids: Vec<ObjectId> = Vec::new();
+diff --git a/tests/fail_calls.cpp b/tests/fail_calls.cpp
+index 057c9553..560e5df8 100644
+--- a/tests/fail_calls.cpp
++++ b/tests/fail_calls.cpp
+@@ -50,6 +50,12 @@ int setsockopt(int fd, int level, int name, const void* value, socklen_t size) n
+     (void)!write(2, "TCP_NODELAY\n", 12);
+   return next(&setsockopt, "setsockopt")(fd, level, name, value, size);
+ }
++// "slowwrite": a disk that takes 50 ms for each positioned write, as snc_rs_server writes its log.
++ssize_t pwrite64(int fd, const void* data, size_t size, off64_t at) {
++  const char* f = std::getenv("FAIL");
++  if (f && !std::strcmp(f, "slowwrite")) usleep(50000);
++  return next(&pwrite64, "pwrite64")(fd, data, size, at);
++}
+ // "statfs:1" names a file system that is neither ext4 nor XFS, and does so for every call.
+ int statfs(const char* path, struct statfs* st) noexcept {
+   const int r = next(&statfs, "statfs")(path, st);

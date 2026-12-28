@@ -1,0 +1,67 @@
+c1 refused command lines: exit 2, nothing written
+c4 a directory or a port in use: refused; for a client port nothing is made
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 122006020096 and 115697786880, slot 1 at 122010222592 and 115701989376
+snc_rs_server: port 29040 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 118849798144 and 122414960640, slot 1 at 118854000640 and 122419163136
+snc_rs_server: port 29040 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+snc_rs_server: port 29040 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 7400 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 65535 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c7 in memory
+snc_rs_server: port 29040 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 29040 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 118858203136 and 122423365632, slot 1 at 118862405632 and 122427568128
+snc_rs_server: port 29040 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 118858203136 and 122423365632, slot 1 at 118862405632 and 122427568128
+snc_rs_server: port 29040 objects 5 durable_lsn 5 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 118858203136 and 122423365632, slot 1 at 118862405632 and 122427568128
+snc_rs_server: port 29040 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 118816243712 and 122054246400, slot 1 at 118820446208 and 122058448896
+snc_rs_server: port 29040 objects 15 durable_lsn 15 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 122054246400 and 118816243712, slot 1 at 122058448896 and 118820446208
+snc_rs_server: port 29040 objects 15 durable_lsn 15 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 118816243712 and 122054246400, slot 1 at 118820446208 and 122058448896
+snc_rs_server: port 29040 objects 15 durable_lsn 15 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 122045882368 and 115712483328, slot 1 at 122050084864 and 115716685824
+snc_rs_server: port 29040 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 115720847360 and 118816243712, slot 1 at 115725049856 and 118820446208
+snc_rs_server: port 29040 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 122549174272 and 115720847360, slot 1 at 122553376768 and 115725049856
+snc_rs_server: port 29040 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+c9 damaged directories
+snc: superblock placement PASS: slot 0 at 115729235968 and 118919012352, slot 1 at 115733438464 and 118923214848
+snc_rs_server: port 29040 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 115729235968 and 118919012352, slot 1 at 115733438464 and 118923214848
+snc_rs_server: port 29040 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 115729235968 and 118919012352, slot 1 at 115733438464 and 118923214848
+snc_rs_server: port 29040 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 122683400192 and 122104578048, slot 1 at 122687602688 and 122108780544
+snc_rs_server: port 29040 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 115737640960 and 118933688320, slot 1 at 115741843456 and 118937890816
+snc_rs_server: port 29040 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c10 answers of a lease authority that must not be used
+c11 refused system calls
+snc: superblock placement PASS: slot 0 at 115796344832 and 118992420864, slot 1 at 115800547328 and 118996623360
+snc_rs_server: port 29120 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 115796344832 and 118992420864, slot 1 at 115800547328 and 118996623360
+snc_rs_server: port 29120 objects 4 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 115796344832 and 118992420864, slot 1 at 115800547328 and 118996623360
+snc_rs_server: port 29120 objects 4 durable_lsn 52 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 115796344832 and 118992420864, slot 1 at 115800547328 and 118996623360
+snc_rs_server: port 29120 objects 4 durable_lsn 52 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 115796344832 and 118992420864, slot 1 at 115800547328 and 118996623360
+snc_rs_server: port 29120 objects 4 durable_lsn 103 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 115796344832 and 118992420864, slot 1 at 115800547328 and 118996623360
+snc_rs_server: port 29120 objects 4 durable_lsn 103 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 115796344832 and 118992420864, slot 1 at 115800547328 and 118996623360
+snc_rs_server: port 29120 objects 4 durable_lsn 153 torn_tails 0 direct_io true
+c12 a stop with work under way
+test_server_cli: ok
+
+real	0m59.664s
+user	0m19.612s
+sys	0m12.337s

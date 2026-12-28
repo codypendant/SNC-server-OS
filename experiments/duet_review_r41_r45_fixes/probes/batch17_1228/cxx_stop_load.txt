@@ -1,0 +1,29 @@
+== CXX --gc 200000 --seed 2
+run 0: exit HUNG>30s in 30.009s {'sent': 189461, 'answered': 188693, 'ran_unans': 0, 'lost_acked': 230, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'TimeoutError': 6}
+run 1: exit HUNG>30s in 30.009s {'sent': 185771, 'answered': 185003, 'ran_unans': 0, 'lost_acked': 188, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 3, 'TimeoutError': 6, 'EOF': 3}
+run 2: exit HUNG>30s in 30.009s {'sent': 205477, 'answered': 204709, 'ran_unans': 0, 'lost_acked': 236, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'TimeoutError': 6}
+run 3: exit HUNG>30s in 30.004s {'sent': 197346, 'answered': 196578, 'ran_unans': 0, 'lost_acked': 249, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'TimeoutError': 6}
+run 4: exit HUNG>30s in 30.004s {'sent': 203691, 'answered': 202923, 'ran_unans': 0, 'lost_acked': 245, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'TimeoutError': 6}
+run 5: exit HUNG>30s in 30.005s {'sent': 200038, 'answered': 199270, 'ran_unans': 0, 'lost_acked': 219, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'TimeoutError': 6}
+== CXX --sig INT --gc 200000 --seed 3
+run 0: exit HUNG>30s in 30.010s {'sent': 199256, 'answered': 198488, 'ran_unans': 0, 'lost_acked': 211, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 3, 'TimeoutError': 6, 'ConnectionResetError': 3}
+run 1: exit HUNG>30s in 30.018s {'sent': 206868, 'answered': 206100, 'ran_unans': 0, 'lost_acked': 251, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'TimeoutError': 6}
+run 2: exit HUNG>30s in 30.009s {'sent': 198949, 'answered': 198181, 'ran_unans': 0, 'lost_acked': 235, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'TimeoutError': 6}
+run 3: exit HUNG>30s in 30.004s {'sent': 211099, 'answered': 210331, 'ran_unans': 0, 'lost_acked': 240, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'TimeoutError': 6}
+run 4: exit HUNG>30s in 30.004s {'sent': 205732, 'answered': 204964, 'ran_unans': 0, 'lost_acked': 242, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'TimeoutError': 6}
+run 5: exit HUNG>30s in 30.006s {'sent': 181047, 'answered': 180279, 'ran_unans': 0, 'lost_acked': 233, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'TimeoutError': 6}
+== CXX --gc 0 --seed 4
+run 0: exit HUNG>30s in 30.010s {'sent': 1219432, 'answered': 1218784, 'ran_unans': 1, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 3, 'TimeoutError': 6, 'ConnectionResetError': 3}
+run 1: exit HUNG>30s in 30.006s {'sent': 722724, 'answered': 721956, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'TimeoutError': 9, 'ConnectionResetError': 3}
+run 2: exit HUNG>30s in 30.003s {'sent': 711929, 'answered': 711214, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'TimeoutError': 9, 'EOF': 2, 'ConnectionResetError': 1}
+run 3: exit HUNG>30s in 30.004s {'sent': 704822, 'answered': 704129, 'ran_unans': 0, 'lost_acked': 8, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'TimeoutError': 9, 'EOF': 1, 'ConnectionResetError': 2}
+run 4: exit 0 in 0.012s {'sent': 18048, 'answered': 17923, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 8, 'EOF': 4}
+run 5: exit HUNG>30s in 30.006s {'sent': 600366, 'answered': 599598, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 3, 'TimeoutError': 9}
+== CXX --slow fsync --gc 0 --seed 5
+run 0: exit HUNG>30s in 30.012s {'sent': 588076, 'answered': 587308, 'ran_unans': 3, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'ConnectionResetError': 3, 'TimeoutError': 9}
+run 1: exit 0 in 0.008s {'sent': 22245, 'answered': 22160, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'ConnectionResetError': 6}
+run 2: exit 0 in 0.008s {'sent': 27107, 'answered': 27061, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 6, 'ConnectionResetError': 6}
+run 3: exit 0 in 0.008s {'sent': 15169, 'answered': 15085, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 7, 'ConnectionResetError': 5}
+run 4: exit 0 in 0.011s {'sent': 16125, 'answered': 16098, 'ran_unans': 0, 'lost_acked': 0, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 7, 'ConnectionResetError': 5}
+run 5: exit HUNG>30s in 30.002s {'sent': 598221, 'answered': 597604, 'ran_unans': 3, 'lost_acked': 4, 'lost_durable': 0, 'sent_after': 0, 'notok': 0} client ends {'EOF': 3, 'TimeoutError': 9}
+== CXX --slow write --gc 0 --seed 6
