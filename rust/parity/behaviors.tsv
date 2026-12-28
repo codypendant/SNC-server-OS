@@ -5,7 +5,7 @@ config.Runtime.batch_in	Runtime::Config u32 batch_in = 32	include/snc/native_run
 config.Runtime.cpus	Runtime::Config std::vector<int> cpus	include/snc/native_runtime.h:17	none	test_migrate.cpp	yes	1		
 config.Runtime.heap_limit_bytes	Runtime::Config u64 heap_limit_bytes = 0	include/snc/native_runtime.h:23	none	none	no	none		
 config.Runtime.heap_reserve_bytes	Runtime::Config u64 heap_reserve_bytes = 0	include/snc/native_runtime.h:28	none	none	no	none		
-config.Runtime.idle_spin_us	Runtime::Config u32 idle_spin_us = 50	include/snc/native_runtime.h:21	none	none	yes	none		
+config.Runtime.idle_spin_us	Runtime::Config u32 idle_spin_us = 50	include/snc/native_runtime.h:21	none	none	partial	none		
 config.Runtime.io_block_after_us	Runtime::Config u32 io_block_after_us = 1000	include/snc/native_runtime.h:36	none	test_io_yield.cpp	no	none		
 config.Runtime.io_worker_cpus	Runtime::Config std::vector<int> io_worker_cpus	include/snc/native_runtime.h:38	none	none	no	none		
 config.Runtime.io_yield_us	Runtime::Config u32 io_yield_us = 50	include/snc/native_runtime.h:32	none	test_io_yield.cpp	no	none		
@@ -253,7 +253,7 @@ contract.conn_set.half-close	A client that shuts its sending side still gets eve
 contract.conn_set.nodelay	Accepted connections send small answers at once (TCP_NODELAY)	src/net/conn_set.cpp:104	ROUTING	test_conn_set.cpp	yes	0		::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 contract.conn_set.output-hard-limit	A connection whose unsent answers would pass 8 MiB is closed and counted	src/net/conn_set.cpp:255	ROUTING	test_conn_set.cpp conn.rs	yes	1		if (c->queued() + sizeof(h) + body.len > kOutHard) {
 contract.conn_set.output-soft-limit	A connection with more than 1 MiB of unsent answers is not read and its requests are not run until it drains	src/net/conn_set.cpp:136	ROUTING	test_conn_set.cpp conn.rs	partial	1		if (!c->eof && c->queued() <= kOutSoft) want |= EPOLLIN;
-contract.conn_set.pipelined-batch	Every whole request already read is run in one pass before the shard flushes, so the log flush covers a pipelined batch together	src/net/conn_set.cpp:181	ROUTING	test_conn_set.cpp	yes	1		if (!batch_.empty()) on_batch_(user_, batch_.data(), static_cast<u32>(batch_.size()));
+contract.conn_set.pipelined-batch	Every whole request already read is run in one pass before the shard flushes, so the log flush covers a pipelined batch together	src/net/conn_set.cpp:181	ROUTING	test_conn_set.cpp	partial	1		if (!batch_.empty()) on_batch_(user_, batch_.data(), static_cast<u32>(batch_.size()));
 contract.control.fetch.newest-kept	A running node ignores a map of another cluster and stores only a newer map than the one on disk	tools/control.h:310	CONTROL_PLANE	test_control.py	no	5		if (get(ms, p, why) != Got::MAP || p.cluster_id != cluster) return false;
 contract.control.get.first-answer	Control members are asked in turn for 2 s each, and the first usable answer decides; a malformed map moves on to the next member	tools/control.h:84	CONTROL_PLANE	test_control.py	no	5		if (reply == "NONE") return Got::NONE;
 contract.control.leases.block-size	A node asks for at least 65,536 leases at a time, trying the members in turn for up to 5 s	tools/control.h:153	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	yes	1		const u64 count = std::max(want, kLeaseBlock);
@@ -602,8 +602,8 @@ default.server.cfg.expected_objects	snc_server starts with cfg.expected_objects 
 default.server.cfg.init	snc_server starts with cfg.init = true	tools/snc_server.cpp:478	none	none	no	0		
 default.server.cfg.mint_local	snc_server starts with cfg.mint_local = true	tools/snc_server.cpp:477	none	none	yes	1		
 default.server.cfg.runtime.n_shards	snc_server starts with cfg.runtime.n_shards = 0	tools/snc_server.cpp:473	none	none	yes	1		
-default.server.cfg.runtime.overflow_limit	snc_server starts with cfg.runtime.overflow_limit = 1024	tools/snc_server.cpp:475	none	none	yes	1		
-default.server.cfg.runtime.ring_slots	snc_server starts with cfg.runtime.ring_slots = 1024	tools/snc_server.cpp:474	none	none	yes	1		
+default.server.cfg.runtime.overflow_limit	snc_server starts with cfg.runtime.overflow_limit = 1024	tools/snc_server.cpp:475	none	none	partial	1		
+default.server.cfg.runtime.ring_slots	snc_server starts with cfg.runtime.ring_slots = 1024	tools/snc_server.cpp:474	none	none	partial	1		
 default.server.checkpoint_s	snc_server starts with checkpoint_s = 0	tools/snc_server.cpp:489	none	none	no	2		
 default.server.client_port	snc_server starts with client_port = false	tools/snc_server.cpp:500	none	none	no	5		
 default.server.debug_admin	snc_server starts with debug_admin = false	tools/snc_server.cpp:497	none	none	yes	none		
@@ -1623,7 +1623,7 @@ refuse.control.control-no-linearizable-placement-read-fff3	control: no lineariza
 refuse.control.control-the-control-plane-serves-another-21a9	control: the control plane serves another cluster	tools/control.h:328	CONTROL_PLANE	none	no	5		
 refuse.engine.a-new-primary-s-space-uuid-4bfd	a new primary's space UUID is generated, or comes from the --control placement map, never supplied (N1): start it without one, then start its standby with the UUID it reports	src/core/engine.cpp:1065	CONTROL_PLANE	test_lease_authority.cpp	no	5		
 refuse.engine.a-superblock-appeared-after-the-restart-7ebf	a superblock appeared after the restart checks found none; not checked against the standby	src/core/engine.cpp:1138	WAL_FORMAT_V1	test_restart_yield.py	no	4		
-refuse.engine.a-superblock-copy-in-is-missing-4091	a superblock copy in … is missing or damaged, and a first lease block needs both (AD-2): if it is a standby whose role file reads 'standby', restart it once as one to rewrite it; otherwise reseed it	src/core/engine.cpp:289	WAL_FORMAT_V1	none	no	4		
+refuse.engine.a-superblock-copy-in-is-missing-4091	a superblock copy in … is missing or damaged, and a first lease block needs both (AD-2): if it is a standby whose role file reads 'standby', restart it once as one to rewrite it; otherwise reseed it	src/core/engine.cpp:289	WAL_FORMAT_V1	none	no	2		
 refuse.engine.adopt-role-data-directory-already-has-98c2	--adopt-role …: data directory … already has role … (a recorded role is never overridden)	src/core/engine.cpp:1104	LEGACY_ROLE	none	no	4		
 refuse.engine.adopt-role-has-no-superblock-nothing-3bd3	--adopt-role: … has no superblock (nothing to adopt)	src/core/engine.cpp:1101	WAL_FORMAT_V1	none	no	4		
 refuse.engine.adopt-role-primary-contradicts-standby-0ae4	--adopt-role primary contradicts --standby	src/core/engine.cpp:1095	LEGACY_ROLE	none	no	4		

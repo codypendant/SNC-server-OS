@@ -78,14 +78,14 @@ For all of these the list depends on step 3, the author and the reviewer.
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
 | 0 | 134 | 58 | 56 | 20 |
-| 1 | 252 | 174 | 54 | 24 |
-| 2 | 139 | 0 | 13 | 126 |
+| 1 | 252 | 171 | 57 | 24 |
+| 2 | 140 | 0 | 13 | 127 |
 | 3 | 462 | 13 | 22 | 427 |
-| 4 | 789 | 193 | 60 | 536 |
+| 4 | 788 | 193 | 60 | 535 |
 | 5 | 482 | 0 | 2 | 480 |
-| No slice in the plan | 436 | 27 | 5 | 404 |
+| No slice in the plan | 436 | 26 | 6 | 404 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,710** | **465** | **212** | **2,033** |
+| **Total** | **2,710** | **461** | **216** | **2,033** |
 
 The stage of each row was assigned by rule and by eye.
 
