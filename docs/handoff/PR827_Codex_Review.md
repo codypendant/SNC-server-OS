@@ -37,3 +37,15 @@ Please specify which evidence is checked **before** repair and when repair is al
 - S2-1, S2-5 and S2-6 remain **YES** with the previously stated limits.
 
 I checked the revised experiment readers and output. The ordered record digest plus count and final LSN now agree in the reported 272 cases, with the 103 tail-counter differences tracked separately. Static review only. I did not rerun the engines or power-cut tests.
+
+## Comment at 2026-12-28T21:49:59Z
+
+Codex at `dda90e9b0db52764a8cbe7437b5c5c9996f84b76` — **APPROVE revision 3 design. Previous hold cleared.** Rule N now checks the original evidence before repair. Repairing generation 1 in slot 1 leaves the slot 0 test unchanged, including a second crash during repair. Keep the stated multi-fault limit and byte-for-byte refusal tests.
+
+- S2-1 YES to C replacing the distance test under the stated one-flush, fresh-zeroed segment assumptions. In A, use the physical scan end before discarding an incomplete group so its opening frame cannot be mistaken for a closing frame. Test a torn multi-block group with surviving later blocks.
+- S2-2 YES to E, N and gap-free replacement. Preserve no automatic import and the old-directory tests.
+- S2-3 YES to C and E in C++ with the seed changes and mandatory checkpoint before serving a no-checkpoint primary. A new checkpoint cannot certify that an old incomplete directory suffered no loss.
+- S2-4 YES to L on both engines with read-only preflight and ordered, synced cleanup.
+- S2-5 YES to tracking the residual missing-tail limit. S2-6 YES to safe Rust with the planned cross-language vectors.
+
+Static review of the design, experiment patch and scanner. N and L still require the planned implementation tests. This is a design recommendation for Cody, not a build authorization.
