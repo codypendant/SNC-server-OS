@@ -11,6 +11,8 @@ CASES = [
     (f"if (q) {ONE} else {TWO} return false;", 2),
     (f"if (q) {{ {ONE} }} else if (q > 1 &&\n q < 5) {{ {TWO} }} return 2;", 2),
     (f"if (q) {{ {ONE} }} else if (int r = f({{}}); r < 0) {{ {TWO} }} return 2;", 2),
+    (f"if (q) {{ {ONE} }} else if (q.orelse) [[unlikely]] {{ {TWO} }} return 2;", 2),
+    (f"if (q) {{ {ONE} }} else if (a) for (int i : q) {{ {TWO} }} return 2;", 2),
     *((f"if (q) {{ {ONE} }} else {{ {TWO} }} {leave};", 2) for leave in (
         "return false", "return nullptr", "std::exit(2)", "::_exit(2)", "std::abort()", "throw StartExit{2}", "usage()")),
     *((f"if (q) {{ {ONE} {leave}; }}", 1) for leave in (

@@ -251,14 +251,14 @@ def members(body):
 
 def branch(text, at):
     """The offset of the first statement of the branch whose `else` ends at `at`."""
-    if m := re.compile(r"\s*if\s*(?:constexpr\s*)?\(").match(text, at):
+    while m := re.compile(r"\s*(?:if|for|while)\s*(?:constexpr\s*)?\(").match(text, at):
         at = end_of(text, m.end(), ")") + 1
-    return re.compile(r"\s*\{?\s*").match(text, at).end()
+    return re.compile(r"\s*(?:\[\[\w+\]\]\s*)?\{?\s*").match(text, at).end()
 
 
 def messages(text, path, base, put):
     """Rows for what is thrown, printed or returned. Gives the spans it read, logs included."""
-    taken = []
+    taken, after_else = [], {branch(text, m.end()) for m in re.finditer(r"\belse\b", text)}
     calls = (r"throw std::\w+(\()|\b(?:storage_fatal|fatal|die|refused|contract_violation)(\()"
              r"|std::(?:fprintf\(stderr|printf(?=\())([,(])")
     for m in re.finditer(calls, text):
@@ -273,7 +273,7 @@ def messages(text, path, base, put):
             kind = "fatal"
         else:
             # An if and its else can print one text each and share the return after them.
-            tail, shared = end, branch(text, text.rfind("else", 0, m.start()) + 4) == m.start()
+            tail, shared = end, m.start() in after_else
             while other := re.compile(r"\);\s*\}?\s*else\b").match(text, tail):
                 at = branch(text, other.end())
                 if not text.startswith("std::fprintf(stderr,", at):

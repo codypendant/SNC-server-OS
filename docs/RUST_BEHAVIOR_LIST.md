@@ -61,7 +61,7 @@ it can still change behavior. The main things it does **not** see:
   dropped;
 - a constant of a library, such as an OpenSSL error code;
 - scripts: `tools/snc_certs.sh`, which makes the certificates, has no rows and works the same for either engine;
-- a refusal's text when other statements stand between it and the return: it counts as log wording. Where a program's
+- a refusal's text when other statements, or a branch that prints nothing, stand between it and the return: it counts as log wording. Where a program's
   main function or an `exit` call ends the process, the last such text is still in an `exit` row;
 - an exit status given by name, such as `return EXIT_FAILURE`;
 - wording that only goes to the log, the trace or a `debug:` line, and the names in `INTERNAL` in the script, which
@@ -78,14 +78,14 @@ For all of these the list depends on step 3, the author and the reviewer.
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
 | 0 | 134 | 58 | 56 | 20 |
-| 1 | 252 | 174 | 54 | 24 |
+| 1 | 252 | 170 | 58 | 24 |
 | 2 | 140 | 0 | 13 | 127 |
 | 3 | 462 | 13 | 22 | 427 |
 | 4 | 788 | 215 | 38 | 535 |
 | 5 | 482 | 0 | 2 | 480 |
 | No slice in the plan | 436 | 26 | 6 | 404 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,710** | **486** | **191** | **2,033** |
+| **Total** | **2,710** | **482** | **195** | **2,033** |
 
 The stage of each row was assigned by rule and by eye.
 
