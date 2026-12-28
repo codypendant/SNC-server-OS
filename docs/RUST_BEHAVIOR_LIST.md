@@ -1,7 +1,7 @@
 # C++ behaviors the Rust engine must match
 
 The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, brought
-up to date at main `74b8506d`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+up to date at main `6a18d59f`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
 its rows runs on both engines with the same result, or cody has exempted it by name.
 
 ## Reading a row
@@ -13,33 +13,37 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 | `cpp` | Where the C++ does it |
 | `contract` | The accepted contract, or `none` |
 | `test` | A test file that names or covers the area, or `none`. It is **not** proof that the test checks this row |
-| `rust` | `yes`, `partial` or `no`: a first reading of the Rust source, not a test result. For the witness (PRs 740 and 756) and the server's command line and admin port (PR 742) both programs also got the same starts and requests |
+| `rust` | `yes`, `partial` or `no`. Rows from before PR 744 are a first reading of the Rust source, not a test result. For the witness (PRs 740 and 756), the server's command line and admin port (PR 742) and its connections, lease blocks and commit (PRs 744, 747 and 749) both programs also got the same starts and requests. For PRs 744 and later, a new `yes` needs a test that shows the row; a number that was only read in both sources is `partial`. That includes one that `rust/tests/numbers.rs` finds in both |
 | `stage` | Plan stage 0 to 5, `none` (no slice in the plan places it) or `exempt` |
 | `gap` | Open ledger row on the same behavior |
 | `anchor` | For hand rows: C++ text that must still exist |
 
 Two kinds of row:
 
-- **Script rows** (2,340) come from the source: flags and what each program starts with, the engine's settings with their
+- **Script rows** (2,347) come from the source: flags and what each program starts with, the engine's settings with their
   defaults, each exit with its status and the text before it, the status codes and the waits in each function in order,
   wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
   refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
   every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
-- **Hand rows** (362, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (363, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
 
 ## Keeping it true
 
-CI runs `python3 rust/parity/extract.py`. **For now it only reports**: the job prints the rows that need work and
-passes, so that the C++ PRs already in review keep their approvals. It becomes blocking once those are merged and
-listed. The script itself exits 1 when the C++ gains or loses a behavior, when a value or a text
-changes, when the anchor line of a hand row changes, or when a row has empty columns. After a C++ change:
+CI runs `python3 rust/parity/extract.py`, and the job "behavior list" fails when the C++ gains or loses a behavior, when a
+value or a text changes, when the anchor line of a hand row changes, or when a row has empty columns. The job prints
+each row that needs work. The PR that changes the C++ also changes the table:
 
-1. Run `rust/parity/extract.py --update`. It refreshes text and line numbers and adds new rows.
-2. Fill the empty columns of the new rows, and remove rows whose behavior is gone.
-3. If the change adds a rule that has no text of its own, add a `contract.*` row with an anchor.
+1. Run `rust/parity/extract.py --update`. It refreshes text and line numbers, adds new rows, and empties `rust` in each row
+   whose text changed. The job stays red until the empty columns are filled.
+2. Fill the empty columns as [Reading a row](#reading-a-row) says, with `no` in `rust` until Rust has the change, and
+   remove rows whose behavior is gone.
+3. If the change adds a rule that has no text of its own, add a `contract.*` row with an anchor. If it changes a rule,
+   correct its row: the check sees only the anchor line.
+4. Run `extract.py` again. Correct the counts on this page with `extract.py --count`, or leave them to the next PR of the
+   list; the check does not read them.
 
 Open Rust PRs do not edit the table. Each names the rows it completes and the test for each; the `rust` column is set
 after they merge, once each claim was checked.
@@ -57,8 +61,15 @@ it can still change behavior. The main things it does **not** see:
   dropped;
 - a constant of a library, such as an OpenSSL error code;
 - scripts: `tools/snc_certs.sh`, which makes the certificates, has no rows and works the same for either engine;
+- a refusal's text when other statements, or a branch that prints nothing, stand between it and the return: it counts as
+  log wording. Where a program's main function or an `exit` call ends the process, the last such text is still in an
+  `exit` row;
+- two refusals of an `if` and its `else` that share a `return` of anything but a number from 1, `false` or `nullptr`;
+- an exit status given by name, such as `return EXIT_FAILURE`;
+- a guarantee's status, evidence and contract columns: only its text is compared;
 - wording that only goes to the log, the trace or a `debug:` line, and the names in `INTERNAL` in the script, which
   never leave the process. These are left out on purpose;
+- spaces and line ends inside a text: any run of them counts as one space, and none at its end;
 - texts with fewer than three letters or digits, such as the separators in the placement map and in replies. The
   one-letter roles are held by hand rows where the server writes them, not where another program or `--adopt-role`
   reads them.
@@ -69,20 +80,17 @@ For all of these the list depends on step 3, the author and the reviewer.
 
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
-| 0 | 134 | 40 | 73 | 21 |
-| 1 | 298 | 79 | 57 | 162 |
-| 2 | 135 | 0 | 13 | 122 |
-| 3 | 450 | 4 | 23 | 423 |
-| 4 | 779 | 163 | 84 | 532 |
-| 5 | 454 | 0 | 2 | 452 |
-| No slice in the plan | 436 | 16 | 10 | 410 |
+| 0 | 134 | 54 | 60 | 20 |
+| 1 | 249 | 150 | 74 | 25 |
+| 2 | 140 | 0 | 13 | 127 |
+| 3 | 465 | 10 | 25 | 430 |
+| 4 | 788 | 204 | 49 | 535 |
+| 5 | 482 | 0 | 2 | 480 |
+| No slice in the plan | 436 | 26 | 6 | 404 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,702** | **302** | **262** | **2,138** |
+| **Total** | **2,710** | **444** | **229** | **2,037** |
 
 The stage of each row was assigned by rule and by eye.
-
-One `partial` to close early: `contract.engine.start.lock-first`. C++ locks the data directory itself and Rust locks a
-file named `lock` in it, so neither engine keeps the other out of the same directory. The row also names what C++ does before it holds the lock.
 
 ## What the plan does not place
 

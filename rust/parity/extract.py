@@ -193,8 +193,8 @@ def extract():
     with open(os.path.join(ROOT, GUARANTEES)) as f:
         text = f.read()
     for m in re.finditer(r"^\| (AFR-G-\d+) \| (.+?) \| ", text, re.M):
-        plain = re.sub(r"[*`]|\[[^]]*\]", "", m[2])
-        add(f"guarantee.{m[1]}", " ".join(plain.split())[:200], GUARANTEES, text, m.start())
+        plain = re.sub(r"[*`]", "", m[2])
+        add(f"guarantee.{m[1]}", " ".join(plain.split()), GUARANTEES, text, m.start())
     out = {}
     for key, (said, cpp) in rows.items():
         many = places[key] > 1
@@ -249,9 +249,16 @@ def members(body):
     return "; ".join(out)
 
 
+def branch(text, at):
+    """The offset of the first statement of the branch whose `else` ends at `at`."""
+    while m := re.compile(r"\s*(?:if|for|while)\s*(?:constexpr\s*)?\(").match(text, at):
+        at = end_of(text, m.end(), ")") + 1
+    return re.compile(r"\s*(?:\[\[\w+\]\]\s*)?\{?\s*").match(text, at).end()
+
+
 def messages(text, path, base, put):
     """Rows for what is thrown, printed or returned. Gives the spans it read, logs included."""
-    taken = []
+    taken, after_else = [], {branch(text, m.end()) for m in re.finditer(r"\belse\b", text)}
     calls = (r"throw std::\w+(\()|\b(?:storage_fatal|fatal|die|refused|contract_violation)(\()"
              r"|std::(?:fprintf\(stderr|printf(?=\())([,(])")
     for m in re.finditer(calls, text):
@@ -265,7 +272,16 @@ def messages(text, path, base, put):
         elif m[2]:
             kind = "fatal"
         else:
-            after = re.match(r"\);\s*(?:std::fflush\(\w+\);\s*)?(return\b|std::_?exit|::_?exit|std::abort|throw|usage)", text[end:])
+            # An if and its else can print one text each and share the return after them.
+            tail, shared = end, m.start() in after_else
+            while other := re.compile(r"\);\s*\}?\s*else\b").match(text, tail):
+                at = branch(text, other.end())
+                if not text.startswith("std::fprintf(stderr,", at):
+                    break
+                tail, shared = end_of(text, at + 20, ")"), True
+            leaves = r"return\b|" + (r"\}\s*return (?:[1-9]|false|nullptr)|" if shared else "") + \
+                r"\}?\s*(?:std::_?exit|::_?exit|std::abort|throw|usage)"
+            after = re.compile(r"\);\s*(?:std::fflush\(\w+\);\s*)?(?:" + leaves + ")").match(text, tail)
             kind = "refuse" if after else "log" if "stderr" in m[0] else "print"
         if kind == "log" or "debug:" in said:  # log wording may differ
             continue
@@ -332,7 +348,8 @@ def main():
     if "--update" in sys.argv:
         for row in table:
             if row["id"] in found:
-                row["behavior"], row["cpp"] = found[row["id"]]
+                behavior, cpp = found[row["id"]]
+                row |= {"behavior": behavior, "cpp": cpp} | ({} if row["behavior"] == behavior else {"rust": ""})
             elif row["anchor"] and (lines := anchored(row, texts)):
                 row["cpp"] = f"{row['cpp'].split(':')[0]}:{lines[0]}"
         for key, (behavior, cpp) in found.items():
@@ -363,11 +380,11 @@ def main():
         twin = exits_of.get(row["id"].split(".")[-1]) if row["id"].startswith("refuse.") else None
         if twin and twin["cpp"].split(":")[0] == row["cpp"].split(":")[0] and [twin["stage"], twin["rust"]] != [row["stage"], row["rust"]]:
             problems.append(f"{row['id']}: stage or Rust state differs from {twin['id']}")
-    for p in problems[:60]:
+    for p in problems:
         print(p)
     print(f"{len(table)} rows, {len(problems)} problems")
     if problems:
-        print("After a C++ change: run rust/parity/extract.py --update, then fill the empty columns by hand.")
+        print('After a C++ change, correct the table: docs/RUST_BEHAVIOR_LIST.md, "Keeping it true"')
     return 1 if problems else 0
 
 
