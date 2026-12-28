@@ -54,9 +54,9 @@ impl Superblock {
         }
     }
 
-    pub(crate) fn hold(&mut self, b: Block) {
+    pub(crate) fn hold(&mut self, b: Block, shards: u16) {
         (self.lease_lo, self.lease_hi, self.lease_authority) = (b.lo, b.hi, b.authority);
-        self.next_lease = b.lo + 1;
+        self.next_lease = b.lo + u64::from(shards);
     }
 
     fn encode(&self) -> Vec<u8> {
@@ -78,7 +78,7 @@ impl Superblock {
     }
 
     /// A valid copy, or nothing; a valid copy of another format is an error (R-32).
-    fn decode(b: &[u8], name: &str) -> Result<Option<Superblock>, String> {
+    fn decode(b: &[u8], path: &Path) -> Result<Option<Superblock>, String> {
         if b.len() < FIELDS_END || &b[..8] != MAGIC {
             return Ok(None);
         }
@@ -89,7 +89,10 @@ impl Superblock {
         }
         let v = u16::from_le_bytes(b[8..10].try_into().unwrap());
         if v != FORMAT {
-            return Err(format!("superblock copy {name} has format {v}; this build reads only {FORMAT}"));
+            return Err(format!(
+                "superblock copy {} has format {v}; this build reads only format {FORMAT}",
+                path.display()
+            ));
         }
         Ok(Some(Superblock {
             flags: u16::from_le_bytes(b[10..12].try_into().unwrap()),
@@ -112,22 +115,28 @@ fn read_slots(dir: &Path) -> Result<(Slots, Option<&'static str>), String> {
     let mut slots: Slots = Default::default();
     let mut bad = None;
     for (f, name) in FILES.iter().enumerate() {
-        let file = match File::open(dir.join(name)) {
+        let path = dir.join(name);
+        let shown = path.display();
+        let unread = |e: io::Error| {
+            let e = e.to_string();
+            format!("cannot read superblock copy {shown}: {}", e.split(" (os error").next().unwrap())
+        };
+        let file = match File::open(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 bad = Some(*name);
                 continue;
             }
-            Err(e) => return Err(format!("cannot read superblock copy {name}: {e}")),
+            Err(e) => return Err(unread(e)),
         };
-        let len = file.metadata().map_err(|e| format!("cannot read superblock copy {name}: {e}"))?.len();
+        let len = file.metadata().map_err(unread)?.len();
         let read = |at: u64, n: usize| {
             let mut b = vec![0u8; n];
-            file.read_exact_at(&mut b, at).map(|_| b).map_err(|e| format!("cannot read superblock copy {name}: {e}"))
+            file.read_exact_at(&mut b, at).map(|_| b).map_err(unread)
         };
-        if len == BLOCK as u64 && Superblock::decode(&read(0, BLOCK)?, name)?.is_some() {
+        if len == BLOCK as u64 && Superblock::decode(&read(0, BLOCK)?, &path)?.is_some() {
             return Err(format!(
-                "superblock copy {name} has the one-copy layout of a format-2 build before the four-slot \
+                "superblock copy {shown} has the one-copy layout of a format-2 build before the four-slot \
                  superblock; this build reads only the four-slot layout"
             ));
         }
@@ -139,7 +148,7 @@ fn read_slots(dir: &Path) -> Result<(Slots, Option<&'static str>), String> {
                 break;
             }
             let b = read(at, SLOT)?;
-            slots[f][k] = Superblock::decode(&b, name)?.map(|sb| (sb, b));
+            slots[f][k] = Superblock::decode(&b, &path)?.map(|sb| (sb, b));
         }
     }
     Ok((slots, bad))
@@ -152,12 +161,18 @@ pub fn read(dir: &Path) -> Result<Option<Superblock>, String> {
     let copies: Vec<_> = slots.iter().flatten().flatten().collect();
     for a in &copies {
         if copies.iter().any(|b| a.0.generation == b.0.generation && a.1 != b.1) {
-            return Err(format!("two superblock copies hold generation {} with different contents", a.0.generation));
+            return Err(format!(
+                "two superblock copies in {} hold generation {} with different contents",
+                dir.display(),
+                a.0.generation
+            ));
         }
     }
     let best = copies.iter().map(|c| c.0).max_by_key(|s| s.generation);
     match (best, bad) {
-        (Some(_), Some(name)) => Err(format!("superblock file {name} is missing or has the wrong size")),
+        (Some(_), Some(name)) => {
+            Err(format!("superblock file {} is missing or has the wrong size", dir.join(name).display()))
+        }
         _ => Ok(best),
     }
 }

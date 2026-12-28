@@ -7,26 +7,26 @@ use std::path::PathBuf;
 use std::process::exit;
 use std::time::Duration;
 
+use snc_core::wal::MAX_SHARDS;
 use snc_core::{Admission, allowed_cpus};
+
+use crate::audit::AuditDir;
 
 /// No snc_server exit status, so a missing capability never passes for one of its refusals.
 pub const NOT_BUILT: i32 = 3;
-const MAX_SHARDS: u64 = 256;
 
 /// Every other snc_server flag: whether it takes a value, and what has to be built first.
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
-    ("--admission", true, "admission"), ("--wal-buffer-budget-bytes", true, "admission"), ("--pending-budget", true, "admission"),
     ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
-    ("--io-fence-adopt", false, "legacy directories"),
     ("--checkpoint-s", true, "checkpoints"), ("--ckpt-pacing", true, "checkpoints"),
     ("--ckpt-target-ms", true, "checkpoints"), ("--ckpt-max-age-ms", true, "checkpoints"),
     ("--ckpt-walk-batch", true, "checkpoints"), ("--ckpt-walk-min-us", true, "checkpoints"),
     ("--ckpt-walk-max-us", true, "checkpoints"), ("--ckpt-walk-ceiling-us", true, "checkpoints"),
     ("--ckpt-walk-step-us", true, "checkpoints"), ("--ckpt-io", true, "checkpoints"),
     ("--ckpt-window", true, "checkpoints"), ("--ckpt-sync-tokens", true, "checkpoints"),
-    ("--session-ttl-s", true, "sessions"), ("--audit-dir", true, "AUDIT"), ("--debug-admin", false, "debug hooks"),
+    ("--session-ttl-s", true, "sessions"),
     ("--debug-barrier", true, "debug hooks"),
     ("--replica-of", true, "replication"), ("--async-replica", false, "replication"),
     ("--accept-acked-write-loss", false, "replication"), ("--replica-timeout-ms", true, "replication"),
@@ -59,13 +59,22 @@ const WAITING_ENV: &[(&str, &str)] = &[
 ];
 
 pub struct Flags {
+    pub shards: u16,
     pub host: Ipv4Addr,
     pub port: u16,
     /// 0: no admin port.
     pub admin_port: u32,
-    pub data_dir: PathBuf,
+    /// None: in memory.
+    pub data_dir: Option<PathBuf>,
+    /// Where AUDIT NAME writes.
+    pub audit_dir: Option<AuditDir>,
+    /// Whether the admin port takes the DEBUG verbs.
+    pub debug_admin: bool,
+    /// Whether the admin port keeps a connection that asks for it.
+    pub keep: bool,
     pub mint_local: bool,
     pub placement_unchecked: bool,
+    pub io_fence_adopt: bool,
     pub space_uuid: bool,
     /// One CPU per shard, reused when there are more shards. Empty or negative: the allowed CPUs in turn.
     pub cpus: Vec<i64>,
@@ -74,6 +83,8 @@ pub struct Flags {
     /// Never sleep.
     pub spin: bool,
     pub admission: Admission,
+    /// How many requests a shard may have at other shards.
+    pub pending_budget: u64,
     pub leases: Vec<SocketAddr>,
     pub lease_authority: u64,
 }
@@ -91,23 +102,30 @@ fn not_built(what: &str, needs: &str) -> ! {
 pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     let mut host = "127.0.0.1".to_string();
     let mut f = Flags {
+        shards: 0,
         host: Ipv4Addr::LOCALHOST,
         port: 7000,
         admin_port: 0,
-        data_dir: PathBuf::new(),
+        data_dir: None,
+        audit_dir: None,
+        debug_admin: false,
+        keep: true,
         mint_local: true,
         placement_unchecked: false,
+        io_fence_adopt: false,
         space_uuid: false,
         cpus: Vec::new(),
         group_commit: Duration::from_micros(50),
         spin: false,
         admission: Admission::default(),
+        pending_budget: 131_072,
         leases: Vec::new(),
         lease_authority: 0,
     };
     let mut shards = 0;
     let mut leases = Vec::new();
     let mut waiting = None;
+    let mut audit_dir = PathBuf::new();
     let mut args = args;
     while let Some(k) = args.next() {
         let k = k.to_string_lossy().into_owned();
@@ -116,24 +134,35 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         match k.as_str() {
             "--shards" => {
                 shards = leading_number(&val());
-                if !(0..=MAX_SHARDS as i64).contains(&shards) {
+                if !(0..=i64::from(MAX_SHARDS)).contains(&shards) {
                     refuse(&format!("--shards takes 1 to {MAX_SHARDS}"));
                 }
             }
             "--cpus" => f.cpus = val().split_terminator(',').map(leading_number).collect(),
             "--group-commit-us" => f.group_commit = Duration::from_micros((leading_number(&val()) as u32).into()),
             "--spin" => f.spin = true,
+            "--admission" => match val().as_str() {
+                "s1" => {}
+                "legacy" => {
+                    eprintln!("snc_rs_server: --admission legacy is not offered, only s1");
+                    exit(NOT_BUILT)
+                }
+                _ => refuse("--admission takes s1 or legacy"),
+            },
+            "--wal-buffer-budget-bytes" => f.admission.wal_buffer_bytes = positive(&k, &val()),
             "--waiter-budget-bytes" => f.admission.waiter_bytes = positive(&k, &val()),
+            "--pending-budget" => f.pending_budget = positive(&k, &val()),
             "--host" => host = val(),
             "--port" => f.port = leading_number(&val()) as u16,
             "--admin-port" => f.admin_port = leading_number(&val()) as u32,
-            "--data-dir" => f.data_dir = raw().into(),
+            "--data-dir" => f.data_dir = Some(raw().into()).filter(|d: &PathBuf| !d.as_os_str().is_empty()),
+            "--audit-dir" => audit_dir = raw().into(),
+            "--debug-admin" => f.debug_admin = true,
             // Only sizes C++'s tables in advance.
             "--objects" => drop(val()),
-            // With one shard, every ID is minted on its entry shard either way.
             "--no-mint-local" => f.mint_local = false,
-            // This admin port keeps no connection yet, flag or not.
-            "--no-keep" => {}
+            "--no-keep" => f.keep = false,
+            "--io-fence-adopt" => f.io_fence_adopt = true,
             "--sb-placement" => {
                 if val() != "unchecked" {
                     refuse("--sb-placement takes unchecked");
@@ -182,15 +211,13 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     }
     if shards == 0 {
         shards = if f.cpus.is_empty() { default_shards() } else { f.cpus.len() as i64 };
-        if shards > MAX_SHARDS as i64 {
+        if shards > i64::from(MAX_SHARDS) {
             refuse(&format!(
                 "snc_server: {shards} CPUs would give {shards} shards; at most {MAX_SHARDS}, so pass --shards"
             ));
         }
     }
-    if shards != 1 {
-        not_built(&format!("a server of {shards} shards (--shards, --cpus, by default one per CPU)"), "several shards");
-    }
+    f.shards = shards as u16;
     f.host = host.parse().unwrap_or_else(|_| {
         refuse(&format!("snc_server: --host {host} is not an IPv4 address (0.0.0.0 is every interface)"))
     });
@@ -200,6 +227,10 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
              (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)"
         ));
     }
+    if !audit_dir.as_os_str().is_empty() {
+        let opened = AuditDir::open(&audit_dir, f.data_dir.as_deref());
+        f.audit_dir = Some(opened.unwrap_or_else(|why| refuse(&why)));
+    }
     for (var, needs) in WAITING_ENV {
         if std::env::var_os(var).is_some_and(|v| !v.is_empty()) {
             not_built(var, needs);
@@ -207,9 +238,6 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     }
     if std::env::var_os("SNC_TRACE").is_some_and(|v| v.as_encoded_bytes().starts_with(b"1")) {
         not_built("SNC_TRACE", "trace lines");
-    }
-    if f.data_dir.as_os_str().is_empty() {
-        not_built("a server without --data-dir", "in-memory mode");
     }
     f
 }

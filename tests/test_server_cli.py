@@ -11,11 +11,19 @@
   c5 the admin port: no answer to half a line, which is closed after 500 ms; a line over 64 KiB is refused; bytes
      after the line are ignored; HEALTH answers while 300 connections send nothing
   c6 a frame with an impossible length closes its connection, the unsent answers before it included, and no other
+  c7 without --data-dir: in memory, no space UUID, no copy on disk to report
+  c8 kept admin connections: one numbered request after another; what is not one request closes it; the least recently
+     used idle one makes room, more than twice that many are refused, a silent one closes after 30 s; --no-keep
+  c9 a damaged directory: the same reason and exit status, and the refused start changes no file but, on snc_server, the
+     superblock, whose fresh lease block it records before it reads the log
+  c10 a lease block that must not be used (not the named authority's, no identity, one used before) or a
+     directory whose leases came from none: refused
 
 Usage: test_server_cli.py BUILD_DIR
 """
 import os
 import re
+import resource
 import shutil
 import signal
 import socket
@@ -23,6 +31,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -38,12 +47,12 @@ STATUS = {"role": "n", "term": "0", "shards": "1", "live": "0", "degraded": "0",
 
 
 class Node:
-    def __init__(self, args, cwd=None):
-        self.p = subprocess.Popen([os.path.abspath(se.SERVER), *args], stdout=subprocess.PIPE, text=True, cwd=cwd)
+    def __init__(self, args, last="space uuid ", **popen):
+        self.p = subprocess.Popen([os.path.abspath(se.SERVER), *args], stdout=subprocess.PIPE, text=True, **popen)
         self.out = ""
         for line in self.p.stdout:
             self.out += line
-            if line.startswith("space uuid "):
+            if line.startswith(last):
                 self.uuid = line.split()[2]
                 return
         raise AssertionError(f"{args}: exited {self.p.wait()}\n{self.out}")
@@ -81,6 +90,14 @@ def c1(work, lease):
     for some in ([], lease[:2], lease[2:]):
         se.refused(base + some, "needs a lease authority")
         assert not os.path.exists(d), some
+    os.makedirs(f"{work}/node/sub")
+    os.symlink(f"{work}/node/sub", f"{work}/link")
+    open(f"{work}/file", "w").close()
+    for audit, why in [("node", "is the data directory"), ("node/sub", "is the data directory"),
+                       ("link", "or inside it: AUDIT NAME could replace the node's own files"),
+                       ("none", "No such file or directory"), ("file", "Not a directory")]:
+        se.refused(["--shards", "1", "--data-dir", f"{work}/node", "--audit-dir", f"{work}/{audit}", *lease], why)
+    assert os.listdir(f"{work}/node") == ["sub"]
 
 
 def ask_raw(admin, data, host="127.0.0.1"):
@@ -95,6 +112,270 @@ def ask_raw(admin, data, host="127.0.0.1"):
         except ConnectionResetError:  # closed with bytes unread
             pass
         return got, time.time() - t
+
+
+class Kept:
+    def __init__(self, admin, first=b"KEEP 1\n"):
+        self.s = socket.create_connection(("127.0.0.1", admin), 10)
+        self.s.sendall(first)
+        self.hello = self.line()
+
+    def line(self):
+        """The next line, or b"" once closed."""
+        got = b""
+        try:
+            while not got.endswith(b"\n") and (c := self.s.recv(1)):
+                got += c
+        except ConnectionResetError:  # closed with bytes unread
+            pass
+        return got
+
+    def ask(self, line):
+        self.s.sendall(line + b"\n")
+        return self.line()
+
+
+def c8(args, admin):
+    limits = lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (160, 160))  # noqa: E731
+    node = Node(args, last="snc_server shards=", preexec_fn=limits)  # so 160 / 16 idle connections are kept
+    try:
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        count = lambda: {k[4:]: int(v) for k, v in (x.split("=", 1) for x in fc.ask(admin, "HEALTH").split())  # noqa: E731
+                         if k.startswith("adm_ke") or k == "adm_timeouts"}
+        silent = Kept(admin)
+        assert silent.hello == b"OK keep\n", silent.hello
+        k = Kept(admin)
+        for seq, line, want in [(b"1", b"HEALTH", b"1 role=n "), (b"7", b"STATUS", b"7 role=n "),
+                                (b"007", b"NOPE", b"007 NO unknown request\n"), (b"0", b"", b"0 NO unknown request\n"),
+                                (b"9" * 20, b"KEEP 1", b"9" * 20 + b" NO unknown request\n")]:
+            got = k.ask(b"K " + seq + b" " + line)
+            assert got.startswith(want) and got.endswith(b"\n"), (line, got)
+        k.s.sendall(b"K 1")
+        time.sleep(0.2)
+        assert k.ask(b"2 PROMOTE") == b"12 NO not a standby\n"
+        assert count() == {"timeouts": 0, "kept": 2, "keep_ok": 2, "keep_full": 0, "kept_idle_closed": 0,
+                           "kept_evicted": 0, "kept_proto": 0}, count()
+        for wrong in [b"HEALTH\n", b"KK 1 HEALTH\n", b"K  HEALTH\n", b"K x HEALTH\n", b"K 1x HEALTH\n",
+                      b"K " + b"1" * 21, b"K -1 HEALTH\n", b"K 1 HEALTH\nK 2 HEALTH\n", b"K 1 " + b"x" * (65 << 10)]:
+            k = Kept(admin)
+            k.s.sendall(wrong)
+            assert k.line() == b"", wrong
+        assert Kept(admin, b"KEEP 1\nK 1 HEALTH\n").hello == b""
+        assert Kept(admin, b"KEEP 2\n").hello == b"NO unknown request\n"
+        k = Kept(admin)
+        assert fc.ask(admin, "DEBUG STALL 0 300") == "OK"
+        k.s.sendall(b"K 1 STATUS\n")  # waits for the shard
+        time.sleep(0.05)
+        assert k.ask(b"K 2 HEALTH") == b""
+        k = Kept(admin)
+        k.s.sendall(b"K 1 HEAL")
+        t = time.time()
+        assert k.line() == b"" and 0.4 < time.time() - t < 3
+        got = count()
+        assert (got["kept"], got["kept_proto"], got["timeouts"]) == (1, 11, 1), got
+
+        idle = [Kept(admin) for _ in range(9)]
+        assert silent.ask(b"K 1 HEALTH").startswith(b"1 role=n ")  # now the most recently used
+        time.sleep(0.05)
+        idle.append(Kept(admin))
+        assert idle[0].line() == b"" and count()["kept"] == 10 and count()["kept_evicted"] == 1
+        del idle[0]
+        for k in idle:
+            k.s.sendall(b"K 1 ")
+        time.sleep(0.05)
+        more = [Kept(admin) for _ in range(9)]
+        more[0].s.sendall(b"K 1 ")
+        time.sleep(0.05)
+        more.append(Kept(admin))
+        assert all(k.hello == b"OK keep\n" for k in more), [k.hello for k in more]
+        full = Kept(admin)
+        assert full.hello == b"NO keep full\n" and count()["keep_full"] == 1, (full.hello, count())
+        for k in idle + more[:1]:
+            assert k.ask(b"HEALTH").startswith(b"1 role=n ")
+        for k in [silent, *idle, *more, full]:
+            k.s.close()
+        silent, t = Kept(admin), time.time()
+        silent.s.settimeout(40)
+        assert silent.line() == b"" and 29 < time.time() - t < 33, time.time() - t
+        assert count()["kept_idle_closed"] == 1, count()
+        node.stop(signal.SIGTERM)
+
+        node = Node(args + ["--no-keep"], last="snc_server shards=")
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        assert Kept(admin).hello == b"NO unknown request\n" and count()["keep_ok"] == 0
+        node.stop(signal.SIGTERM)
+    finally:
+        node.kill()
+
+
+def overwrite(path, at, data):
+    with open(path, "r+b") as f:
+        f.seek(at)
+        f.write(data)
+
+
+def c9(work, args, port):
+    base = f"{work}/base"
+    for _ in range(3):
+        node = Node([*args, "--data-dir", base])
+        for _ in range(5):
+            fc.create_here(port)
+        node.kill()
+    stream = "wal/s000"
+    first, middle, last = sorted(n for n in os.listdir(f"{base}/{stream}") if n.endswith(".wal"))
+    first, middle, last = (f"{stream}/{n}" for n in (first, middle, last))
+    d = f"{work}/damaged"
+    at = lambda name: f"{d}/{name}"  # noqa: E731
+
+    def zero_superblocks():
+        for c in "ab":
+            overwrite(at(f"superblock.{c}"), 0, bytes(os.path.getsize(at(f"superblock.{c}"))))
+
+    def link(name):
+        os.rename(at(name), at("elsewhere"))
+        os.symlink(at("elsewhere"), at(name))
+
+    def as_dir(name):
+        os.unlink(at(name))
+        os.mkdir(at(name))
+
+    refusal, fatal = "snc_server: not started: ", "snc storage: "
+
+    def stops(want, *flags):
+        got = subprocess.run([se.SERVER, *args, "--data-dir", d, *flags], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.PIPE, text=True, timeout=30)
+        assert got.returncode == (1 if want.startswith(refusal) else -signal.SIGABRT), (want, got)
+        assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+
+    for damage, want in [
+            (lambda: os.unlink(at("superblock.a")), f"{refusal}superblock file {d}/superblock.a is missing or has the "
+                                                    "wrong size"),
+            (lambda: os.truncate(at("superblock.b"), 4096), f"{refusal}superblock file {d}/superblock.b is missing or "
+                                                            "has the wrong size"),
+            (lambda: as_dir("superblock.a"), f"{refusal}cannot read superblock copy {d}/superblock.a: Is a directory"),
+            (zero_superblocks, f"{refusal}no valid SNC superblock in {d} (data present: refusing to initialize, spec "
+                               "C13)"),
+            (lambda: os.unlink(at("io_fence")), f"{refusal}this data directory was last written by a binary without "
+                                                "I/O fencing (AFR-R-49)"),
+            (lambda: (zero_superblocks(), os.unlink(at("io_fence"))), f"{refusal}this data directory was last written "
+                                                                      "by a binary without I/O fencing (AFR-R-49)"),
+            (lambda: overwrite(at("io_fence"), 3, b"\xff"), f"{fatal}damaged {d}/io_fence"),
+            (lambda: as_dir("io_fence"), f"{fatal}damaged {d}/io_fence"),
+            (lambda: overwrite(at("role"), 0, b"standby\n"), f"{refusal}this data directory may hold a standby's "
+                                                             "records"),
+            (lambda: os.unlink(at("role")), f"{refusal}this data directory may hold a standby's records"),
+            (lambda: as_dir("role"), f"{refusal}this data directory may hold a standby's records"),
+            (lambda: os.mkdir(at("wal/s256")), f"{fatal}unknown entry in WAL directory: s256"),
+            (lambda: os.mkdir(at("wal/x")), f"{fatal}unknown entry in WAL directory: x"),
+            (lambda: open(at("wal/x"), "w").close(), f"{fatal}not a directory: {d}/wal/x"),
+            (lambda: os.rename(at(first), at("wal/s000/x")), f"{fatal}unknown entry in WAL stream directory "
+                                                             f"{d}/wal/s000: x"),
+            (lambda: as_dir(middle), f"{fatal}not a regular file: {d}/{middle}"),
+            (lambda: link(middle), f"{fatal}not a regular file or directory: {d}/{middle}"),
+            (lambda: os.unlink(at(first)), f"{fatal}WAL missing records before {d}/{middle}"),
+            (lambda: os.unlink(at(middle)), f"{fatal}WAL gap before segment (spec C4): {d}/{last}"),
+            (lambda: overwrite(at(last), 2, b"\xff"), f"{fatal}bad WAL segment header: {d}/{last}"),
+            (lambda: os.truncate(at(middle), 0), f"{fatal}bad WAL segment header: {d}/{middle}"),
+            (lambda: overwrite(at(last), 4096 + 200, b"\xff"), f"{fatal}acknowledged WAL records missing from LSN 11 "
+                                                               f"(frame for LSN 12 at offset 8192): {d}/{last}")]:
+        shutil.copytree(base, d)
+        damage()
+        others = lambda: [f for f in se.listing(d) if not f[0].startswith("superblock.")]  # noqa: E731
+        before = others()
+        stops(want)
+        assert others() == before, want
+        shutil.rmtree(d)
+    shutil.copytree(base, d)
+    link("role")
+    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    os.unlink(at("elsewhere"))
+    shutil.rmtree(d)
+    shutil.copytree(base, d)
+    os.unlink(at("io_fence"))
+    log = f"{work}/adopt.log"
+    with open(log, "w") as f:
+        Node([*args, "--data-dir", d, "--io-fence-adopt"], stderr=f).stop(signal.SIGTERM)
+    assert f"snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of {d}\n" in (
+        open(log).read())
+    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    overwrite(at("io_fence"), 3, b"\xff")  # the flag adopts a missing record, not a damaged one
+    stops(f"{fatal}damaged {d}/io_fence", "--io-fence-adopt")
+    shutil.rmtree(d)
+    os.makedirs(d)
+    open(at("io_fence"), "w").close()
+    stops(f"{fatal}damaged {d}/io_fence")
+    assert os.listdir(d) == ["io_fence"]
+    shutil.rmtree(d)
+    os.makedirs(f"{d}/lost+found")  # the root of a new file system
+    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    for size in 0, 1 << 20:  # a crash while the newest segment was created
+        shutil.rmtree(d)
+        shutil.copytree(base, d)
+        os.truncate(at(last), 0)
+        os.truncate(at(last), size)
+        Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+
+
+def c10(work, args, port):
+    said = []
+    lone = socket.create_server(("127.0.0.1", 0))
+
+    def authority():
+        while True:
+            try:
+                c, _ = lone.accept()
+            except OSError:
+                return
+            with c:
+                assert c.recv(100) == b"LEASES TAKE 65536\n"
+                c.sendall((said.pop(0) if len(said) > 1 else said[0]).encode())
+
+    threading.Thread(target=authority, daemon=True).start()
+    d = f"{work}/leases"
+    args = [*args, "--data-dir", d, "--leases", f"127.0.0.1:{lone.getsockname()[1]}", "--lease-authority"]
+    block = lambda n, by="abc": f"BLOCK {(1 << 32) + (n << 16)} {(1 << 32) + (n + 1 << 16)} {by}\n"  # noqa: E731
+
+    def start(*answers, named="abc"):
+        said[:] = answers
+        return Node([*args, named])
+
+    def refused(answer, why, named="abc"):
+        said[:] = [answer]
+        se.refused([*args, named], f"snc_server: not started: {why}", code=1)
+
+    # Too short: asks again. Shorter than asked for, but enough: takes it.
+    start("BLOCK 4294967296 4294967296 abc\n", "BLOCK 4295032832 4295032840 abc\n").kill()
+    old = {n: open(f"{d}/superblock.{n}", "rb").read() for n in "ab"}
+    node = start(block(2))
+    fc.create_here(port)
+    node.kill()
+    refused("BLOCK 5 65541 abc\n", "no mint lease block from the lease authority")
+    refused(block(3).replace(" abc", " 0"), "the lease authority has no identity")
+    refused(block(3, "def"), "the lease authority is not the one this cluster names")
+    refused(block(3, "def"), "the lease authority is not the one this directory took blocks from", named="def")
+    refused(block(2), "the lease authority gave a block below one this directory used")
+    for n, sb in old.items():
+        overwrite(f"{d}/superblock.{n}", 0, sb)
+    refused(block(2), "an ID in this directory is in the fresh lease block")
+    start(block(3)).kill()
+    for leases, why in [((9, 0, 0, 0), "this data directory minted IDs from its own counter (no lease blocks)"),
+                        ((1 << 33, 1 << 32, 1 << 33, 0), "this data directory has no lease authority on record but held "
+                                                         "a lease block (N2)")]:
+        for path in (f"{d}/superblock.{n}" for n in "ab"):
+            whole = bytearray(open(path, "rb").read())
+            for slot in (0, len(whole) // 2):
+                sb = whole[slot:slot + 8192]
+                assert sb[:8] == b"SNCSUPR1"
+                sb[12:16] = bytes(4)
+                sb[40:48], sb[64:88] = struct.pack("<Q", leases[0]), struct.pack("<3Q", *leases[1:])
+                sb[12:16] = struct.pack("<I", fc.crc32c(bytes(sb)))
+                overwrite(path, slot, sb)
+        refused(block(4), why)
+    # One ID for two shards: asks again.
+    said[:] = ["BLOCK 4295032832 4295032833 abc\n", "BLOCK 4295032832 4295032834 abc\n"]
+    Node([*args, "abc", "--shards", "2", "--data-dir", f"{work}/two"]).kill()
+    assert len(said) == 1
+    lone.close()
 
 
 def reachable(host, port):
@@ -113,7 +394,7 @@ def main():
         c1(work, auth.args)
         print("c1 refused command lines: exit 2, nothing written")
 
-        port, admin, port2 = free_ports(3)
+        (port,), (admin,), (port2,) = free_ports(1, 2), free_ports(1), free_ports(1)
         d = f"{work}/d"
         args = ["--shards", "1", "--objects", "1000", "--data-dir", d, "--port", str(port), "--admin-port", str(admin),
                 *auth.args]
@@ -183,6 +464,24 @@ def main():
         assert not reachable("127.0.0.1", port) and not reachable("127.0.0.1", admin)
         node.stop(signal.SIGTERM)
         print("c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM")
+
+        node = Node(["--shards", "2", "--space-uuid", "4e" * 16, "--port", str(port), "--admin-port", str(admin),
+                     *auth.args], last="snc_server shards=")
+        assert re.search(rf"^snc_server shards=2 ports {port}-{port + 1} durability=none \(in memory\) mint_local=1$",
+                         node.out, re.M), node.out
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        st = dict(x.split("=", 1) for x in fc.ask(admin, "STATUS").split())
+        want = STATUS | {"uuid": "0" * 32, "shards": "2", "min_copies": "0", "achievable": "none"}
+        assert {k: st[k] for k in want} == want, st
+        node.stop(signal.SIGTERM)
+        print("c7 in memory")
+
+        c8(["--shards", "1", "--debug-admin", "--port", str(port), "--admin-port", str(admin), *auth.args], admin)
+        print("c8 kept admin connections")
+        c9(work, ["--shards", "1", "--port", str(port), *auth.args], port)
+        print("c9 damaged directories")
+        c10(work, ["--shards", "1", "--port", str(port)], port)
+        print("c10 answers of a lease authority that must not be used")
         print("test_server_cli: ok")
     finally:
         if node:

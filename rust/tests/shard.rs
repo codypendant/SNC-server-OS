@@ -214,7 +214,7 @@ fn segments_roll_over_and_recover_across_them() {
     }
     s.commit();
     drop(s);
-    let n = fs::read_dir(snc_core::wal::stream_dir(d.path())).unwrap().count();
+    let n = fs::read_dir(snc_core::wal::stream_dir(d.path(), 0)).unwrap().count();
     assert!(n >= 3, "{n} segments");
     let s = open(&d);
     let o = &state(&s)[&id];

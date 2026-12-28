@@ -34,7 +34,7 @@ jobs:
       - name: Tests
         run: |
           SNC_REQUIRE_DIRECT=1 cargo test --release
-          cargo test --release --features faults --test placement --test init_crash
+          cargo test --release --features faults --test placement --test init_crash --test server
       - name: Build the C++ reference server
         working-directory: .
         run: |

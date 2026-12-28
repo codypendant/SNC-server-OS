@@ -1,106 +1,581 @@
-//! The admin port of one node without replication (tools/admin_loop.h): one request line per connection, answered
-//! from facts fixed at start, so nothing here waits for the shard.
+//! The admin port of one node without replication (tools/admin_loop.h): one request line per connection, or, after
+//! "KEEP 1", one "K <seq> <line>" after another. HEALTH and GAUGES read what the shards publish, so they answer while a
+//! shard is stuck; the others ask the shards, one request at a time.
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use snc_core::account::{self, balance};
+
+use crate::audit::{self, AuditDir};
+use crate::worker::Desk;
+
 const READ: Duration = Duration::from_millis(500);
 const WRITE: Duration = Duration::from_secs(5);
 const LINE_MAX: usize = 64 << 10;
+/// Connections whose line is incomplete.
 const HALF_MAX: usize = 256;
+/// Replies on their way.
+const OUT_MAX: usize = 64;
+/// How long a kept connection may be silent between requests.
+const IDLE: Duration = Duration::from_secs(30);
+/// The most kept connections without a request, whatever the descriptor limit.
+const IDLE_MAX: usize = 64;
+/// Requests waiting for the one that asks the shards.
+const QUEUE_MAX: u64 = 16;
 
-/// Connections whose line is incomplete, oldest first.
-type Half = Mutex<VecDeque<(u64, Arc<TcpStream>)>>;
+/// `snc_server`'s other DEBUG verbs: what they act on is still to come.
+const NOT_BUILT: &[&str] =
+    &["ACCEPT-HOLD", "REPL-PAUSE", "PROMOTE-HOLD", "CATCHUP-STALL", "DROP-ANSWERS", "CKPT-HOLD", "MOVE-STOP"];
 
-struct Node {
-    uuid: String,
-    leases: String,
+/// At most `max` connections, oldest first: one more closes the oldest.
+#[derive(Default)]
+struct Crowd {
+    max: usize,
+    all: Mutex<VecDeque<(u64, Arc<TcpStream>)>>,
+    high: AtomicU64,
+    evicted: AtomicU64,
 }
 
-pub fn start(listener: TcpListener, uuid: String, (lo, hi): (u64, u64)) {
-    let node = Node { uuid, leases: format!("{lo}-{hi}") };
+impl Crowd {
+    fn enter(&self, id: u64, s: &Arc<TcpStream>) {
+        let mut all = self.all.lock().unwrap();
+        if all.len() >= self.max {
+            self.evict(&mut all);
+        }
+        all.push_back((id, s.clone()));
+        self.high.fetch_max(all.len() as u64, Relaxed);
+    }
+
+    fn evict(&self, all: &mut VecDeque<(u64, Arc<TcpStream>)>) {
+        if let Some((_, s)) = all.pop_front() {
+            let _ = s.shutdown(Shutdown::Both);
+            self.evicted.fetch_add(1, Relaxed);
+        }
+    }
+
+    /// False if it was closed for another.
+    fn leave(&self, id: u64) -> bool {
+        let mut all = self.all.lock().unwrap();
+        let was = all.len();
+        all.retain(|c| c.0 != id);
+        all.len() != was
+    }
+
+    fn len(&self) -> usize {
+        self.all.lock().unwrap().len()
+    }
+}
+
+/// Kept connections, least recently used first.
+struct Kept {
+    /// None with --no-keep.
+    idle_max: Option<usize>,
+    all: Mutex<Vec<KeptConn>>,
+    ok: AtomicU64,
+    full: AtomicU64,
+    idle_closed: AtomicU64,
+    evicted: AtomicU64,
+    proto: AtomicU64,
+}
+
+struct KeptConn {
+    id: u64,
+    s: Arc<TcpStream>,
+    idle: bool,
+}
+
+impl Kept {
+    fn new(on: bool) -> Kept {
+        let limits = std::fs::read_to_string("/proc/self/limits").unwrap_or_default();
+        let files =
+            limits.lines().find_map(|l| l.strip_prefix("Max open files")?.split_whitespace().next()?.parse().ok());
+        let idle_max = files.map_or(IDLE_MAX, |n: usize| (n / 16).clamp(1, IDLE_MAX));
+        let zero = AtomicU64::default;
+        Kept {
+            idle_max: on.then_some(idle_max),
+            all: Mutex::default(),
+            ok: zero(),
+            full: zero(),
+            idle_closed: zero(),
+            evicted: zero(),
+            proto: zero(),
+        }
+    }
+
+    /// False if there are too many, busy ones included.
+    fn enter(&self, id: u64, s: &Arc<TcpStream>) -> bool {
+        let mut all = self.all.lock().unwrap();
+        let room = self.idle_max.is_some_and(|max| all.len() < 2 * max);
+        if room {
+            all.push(KeptConn { id, s: s.clone(), idle: false });
+        }
+        if room { &self.ok } else { &self.full }.fetch_add(1, Relaxed);
+        room
+    }
+
+    /// Too many idle ones close the least recently used.
+    fn idle(&self, id: u64) {
+        let mut all = self.all.lock().unwrap();
+        let Some(at) = all.iter().position(|c| c.id == id) else { return };
+        let mut c = all.remove(at);
+        c.idle = true;
+        all.push(c);
+        if all.iter().filter(|c| c.idle).count() > self.idle_max.unwrap_or(0) {
+            let at = all.iter().position(|c| c.idle).unwrap();
+            self.evicted.fetch_add(1, Relaxed);
+            let _ = all.remove(at).s.shutdown(Shutdown::Both);
+        }
+    }
+
+    /// False if it was closed for another.
+    fn busy(&self, id: u64) -> bool {
+        let mut all = self.all.lock().unwrap();
+        all.iter_mut().find(|c| c.id == id).map(|c| c.idle = false).is_some()
+    }
+
+    fn leave(&self, id: u64) {
+        self.all.lock().unwrap().retain(|c| c.id != id);
+    }
+}
+
+pub struct Node {
+    uuid: String,
+    leases: String,
+    desks: Vec<Desk>,
+    durable: bool,
+    audit_dir: Option<AuditDir>,
+    debug: bool,
+    half: Crowd,
+    out: Crowd,
+    kept: Kept,
+    /// Held by the request that asks the shards.
+    turn: Mutex<()>,
+    queue: AtomicU64,
+    queue_high: AtomicU64,
+    busy: AtomicU64,
+    timeouts: AtomicU64,
+    write_timeouts: AtomicU64,
+    write_failed: AtomicU64,
+    accept_fail: AtomicU64,
+}
+
+impl Node {
+    pub fn new(
+        uuid: String,
+        (lo, hi): (u64, u64),
+        desks: Vec<Desk>,
+        durable: bool,
+        audit_dir: Option<AuditDir>,
+        debug: bool,
+        keep: bool,
+    ) -> Node {
+        let zero = AtomicU64::default;
+        Node {
+            uuid,
+            leases: format!("{lo}-{hi}"),
+            desks,
+            durable,
+            audit_dir,
+            debug,
+            half: Crowd { max: HALF_MAX, ..Crowd::default() },
+            out: Crowd { max: OUT_MAX, ..Crowd::default() },
+            kept: Kept::new(keep),
+            turn: Mutex::default(),
+            queue: zero(),
+            queue_high: zero(),
+            busy: zero(),
+            timeouts: zero(),
+            write_timeouts: zero(),
+            write_failed: zero(),
+            accept_fail: zero(),
+        }
+    }
+}
+
+pub fn start(listener: TcpListener, node: Node) {
     thread::spawn(move || serve(&listener, &Arc::new(node)));
 }
 
 fn serve(listener: &TcpListener, node: &Arc<Node>) {
-    let half = Arc::new(Half::default());
-    let evict = |half: &mut VecDeque<(u64, Arc<TcpStream>)>| {
-        if let Some((_, s)) = half.pop_front() {
-            let _ = s.shutdown(Shutdown::Both);
-        }
-    };
     for (id, s) in (0u64..).zip(listener.incoming()) {
         let Ok(s) = s else {
-            evict(&mut half.lock().unwrap());
+            node.accept_fail.fetch_add(1, Relaxed);
+            node.half.evict(&mut node.half.all.lock().unwrap());
             thread::sleep(Duration::from_millis(10));
             continue;
         };
         let s = Arc::new(s);
-        {
-            let mut half = half.lock().unwrap();
-            if half.len() >= HALF_MAX {
-                evict(&mut half);
-            }
-            half.push_back((id, s.clone()));
-        }
-        let (all, node) = (half.clone(), node.clone());
-        let spawned = thread::Builder::new().spawn(move || {
-            let line = read_line(&s);
-            all.lock().unwrap().retain(|h| h.0 != id);
-            if let Some(line) = line {
-                let reply = line.map_or("NO line too long".into(), |l| answer(&l, &node));
-                let _ = s.set_write_timeout(Some(WRITE));
-                let _ = (&*s).write_all((reply + "\n").as_bytes());
-            }
-        });
-        if spawned.is_err() {
-            half.lock().unwrap().retain(|h| h.0 != id);
+        node.half.enter(id, &s);
+        let of = node.clone();
+        if thread::Builder::new().spawn(move || of.connection(id, &s)).is_err() {
+            node.half.leave(id);
         }
     }
 }
 
-/// The request line; None when it is not whole within READ, Some(None) when it is too long.
-fn read_line(s: &TcpStream) -> Option<Option<Vec<u8>>> {
+enum Line {
+    /// And whether bytes came after it.
+    Whole(Vec<u8>, bool),
+    TooLong,
+    Late,
+    Gone,
+}
+
+fn read_line(s: &TcpStream) -> Line {
     let end = Instant::now() + READ;
     let mut line = Vec::new();
     let mut buf = [0u8; 4096];
     loop {
-        let left = end.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())?;
-        s.set_read_timeout(Some(left)).ok()?;
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Line::Late;
+        }
+        let _ = s.set_read_timeout(Some(left));
         match (&*s).read(&mut buf) {
-            Ok(0) => return None,
+            Ok(0) => return Line::Gone,
             Ok(n) => {
                 if let Some(nl) = buf[..n].iter().position(|&c| c == b'\n') {
                     line.extend_from_slice(&buf[..nl]);
-                    return Some(Some(line));
+                    return Line::Whole(line, nl + 1 < n);
                 }
                 line.extend_from_slice(&buf[..n]);
                 if line.len() > LINE_MAX {
-                    return Some(None);
+                    return Line::TooLong;
                 }
             }
-            Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(_) => return None,
+            Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(_) => return Line::Gone,
         }
     }
 }
 
-fn answer(line: &[u8], Node { uuid, leases }: &Node) -> String {
-    let verb = line.split(|&c| c == b' ').next().unwrap_or_default();
-    match (line, verb) {
-        (b"HEALTH", _) => format!("role=n term=0 uuid={uuid} epoch=1 leases={leases} shards=1"),
-        (b"STATUS", _) => format!(
-            "role=n term=0 uuid={uuid} shards=1 live=0 degraded=0 blocked=0 epoch=1 leases={leases} unproven=0 proven=0 \
-             min_copies=1 achievable=local reduced=0"
-        ),
-        (b"RESOURCES", _) | (_, b"GAUGES" | b"AUDIT") => {
-            format!("NO {} is not built yet: needs the Stage 1 shard loop", String::from_utf8_lossy(verb))
+enum Ask {
+    More,
+    Wrong,
+    Whole { seq: String, line: String },
+}
+
+/// "K <seq> <line>\n" and nothing after it.
+fn kept_request(b: &[u8]) -> Ask {
+    if b[0] != b'K' || b.get(1).is_some_and(|&c| c != b' ') {
+        return Ask::Wrong;
+    }
+    let rest = b.get(2..).unwrap_or_default();
+    let digits = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+    if digits > 20 {
+        return Ask::Wrong;
+    }
+    match rest.get(digits) {
+        None => return Ask::More,
+        Some(b' ') if digits > 0 => {}
+        Some(_) => return Ask::Wrong,
+    }
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    let line = &rest[digits + 1..];
+    match line.iter().position(|&c| c == b'\n') {
+        None if b.len() > LINE_MAX => Ask::Wrong,
+        None => Ask::More,
+        Some(nl) if nl + 1 < line.len() => Ask::Wrong,
+        Some(nl) => Ask::Whole { seq: text(&rest[..digits]), line: text(&line[..nl]) },
+    }
+}
+
+/// Whether the client sent more, or closed, without waiting for its answer.
+fn stray(s: &TcpStream) -> bool {
+    let _ = s.set_nonblocking(true);
+    let waiting = !matches!(s.peek(&mut [0]), Err(e) if e.kind() == ErrorKind::WouldBlock);
+    let _ = s.set_nonblocking(false);
+    waiting
+}
+
+impl Node {
+    fn connection(&self, id: u64, s: &Arc<TcpStream>) {
+        let line = read_line(s);
+        let kept = self.half.leave(id);
+        let reply = match line {
+            Line::Whole(line, more) if line == b"KEEP 1" && self.kept.idle_max.is_some() => {
+                if more {
+                    self.kept.proto.fetch_add(1, Relaxed);
+                    return;
+                }
+                if self.kept.enter(id, s) {
+                    self.keep(id, s);
+                    self.kept.leave(id);
+                    let _ = s.shutdown(Shutdown::Both);
+                    return;
+                }
+                "NO keep full".into()
+            }
+            Line::Whole(line, _) => self.answer(&String::from_utf8_lossy(&line)),
+            Line::TooLong => "NO line too long".into(),
+            Line::Late => {
+                self.timeouts.fetch_add(u64::from(kept), Relaxed);
+                return;
+            }
+            Line::Gone => return,
+        };
+        self.send(id, s, reply);
+    }
+
+    /// False if the client did not take all of it.
+    fn send(&self, id: u64, s: &Arc<TcpStream>, reply: String) -> bool {
+        self.out.enter(id, s);
+        let _ = s.set_write_timeout(Some(WRITE));
+        let sent = (&**s).write_all((reply + "\n").as_bytes());
+        let ok = sent.is_ok();
+        if let (true, Err(e)) = (self.out.leave(id), sent) {
+            let late = matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut);
+            if late { &self.write_timeouts } else { &self.write_failed }.fetch_add(1, Relaxed);
         }
-        (_, b"PROMOTE") => "NO not a standby".into(),
-        _ => "NO unknown request".into(),
+        ok
+    }
+
+    fn keep(&self, id: u64, s: &Arc<TcpStream>) {
+        let mut reply = "OK keep".to_string();
+        let mut buf = [0u8; 4096];
+        while self.send(id, s, reply) {
+            self.kept.idle(id);
+            let (mut got, mut end) = (Vec::new(), Instant::now() + IDLE);
+            let (seq, line) = loop {
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    let late = if got.is_empty() { &self.kept.idle_closed } else { &self.timeouts };
+                    late.fetch_add(u64::from(self.kept.busy(id)), Relaxed);
+                    return;
+                }
+                let _ = s.set_read_timeout(Some(left));
+                match (&**s).read(&mut buf) {
+                    Ok(0) => return,
+                    Ok(n) => {
+                        if got.is_empty() {
+                            end = Instant::now() + READ;
+                            if !self.kept.busy(id) {
+                                return;
+                            }
+                        }
+                        got.extend_from_slice(&buf[..n]);
+                    }
+                    Err(e)
+                        if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+                    {
+                        continue;
+                    }
+                    Err(_) => return,
+                }
+                match kept_request(&got) {
+                    Ask::More => {}
+                    Ask::Whole { seq, line } => break (seq, line),
+                    Ask::Wrong => {
+                        self.kept.proto.fetch_add(1, Relaxed);
+                        return;
+                    }
+                }
+            };
+            reply = format!("{seq} {}", self.answer(&line));
+            if stray(s) {
+                self.kept.proto.fetch_add(1, Relaxed);
+                return;
+            }
+        }
+    }
+
+    fn answer(&self, line: &str) -> String {
+        let (verb, arg) = line.split_once(' ').map_or((line, None), |(v, a)| (v, Some(a)));
+        match (verb, arg) {
+            ("HEALTH", None) => return self.health(),
+            ("GAUGES", _) => return self.gauges(arg.unwrap_or_default()),
+            ("DEBUG", Some(a)) if self.debug => return self.debug(a),
+            _ => {}
+        }
+        // One place is kept for the request that has its turn.
+        let before = self.queue.fetch_add(1, Relaxed);
+        let reply = if before > QUEUE_MAX {
+            self.busy.fetch_add(1, Relaxed);
+            "NO busy".into()
+        } else {
+            self.queue_high.fetch_max(before.max(1), Relaxed);
+            let _turn = self.turn.lock().unwrap();
+            match (verb, arg) {
+                ("STATUS", None) => self.status(),
+                ("RESOURCES", None) => self.resources(),
+                ("AUDIT", _) => self.audit(arg.unwrap_or_default()),
+                ("PROMOTE", _) => "NO not a standby".into(),
+                _ => "NO unknown request".into(),
+            }
+        };
+        self.queue.fetch_sub(1, Relaxed);
+        reply
+    }
+
+    /// What belongs to checkpoints reads as in a C++ node that never had one.
+    fn health(&self) -> String {
+        let mut stall = (0, 0);
+        for (i, d) in self.desks.iter().enumerate() {
+            let ns = d.board.stall_ns();
+            if ns > stall.0 {
+                stall = (ns, i);
+            }
+        }
+        let at = |a: &AtomicU64| a.load(Relaxed);
+        format!(
+            "role=n term=0 uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
+             adm_busy={} adm_half={} adm_half_hw={} adm_evicted={} adm_timeouts={} ckpt=idle ckpt_age_ms=0 \
+             ckpt_last_ms=0 ckpt_done=0 ckpt_state=ok ckpt_past_target=0 ckpt_catchup=0 ckpt_io=dsync \
+             ckpt_sync_writes=0 ckpt_sync_k=0 ckpt_sync_active=0 ckpt_sync_waiting=0 ckpt_slow_sync=none adm_out={} \
+             adm_out_hw={} adm_write_timeouts={} adm_write_failed={} adm_write_evicted={} adm_accept_fail={} adm_kept={} \
+             adm_keep_ok={} adm_keep_full={} adm_kept_idle_closed={} adm_kept_evicted={} adm_kept_proto={}",
+            self.uuid,
+            self.leases,
+            self.desks.len(),
+            stall.0 / 1_000_000,
+            stall.1,
+            at(&self.queue).saturating_sub(1),
+            at(&self.queue_high),
+            at(&self.busy),
+            self.half.len(),
+            at(&self.half.high),
+            at(&self.half.evicted),
+            at(&self.timeouts),
+            self.out.len(),
+            at(&self.out.high),
+            at(&self.write_timeouts),
+            at(&self.write_failed),
+            at(&self.out.evicted),
+            at(&self.accept_fail),
+            self.kept.all.lock().unwrap().len(),
+            at(&self.kept.ok),
+            at(&self.kept.full),
+            at(&self.kept.idle_closed),
+            at(&self.kept.evicted),
+            at(&self.kept.proto),
+        )
+    }
+
+    fn gauges(&self, arg: &str) -> String {
+        let n = self.desks.len();
+        let shards = if arg.is_empty() {
+            if n > 8 {
+                return format!("NO GAUGES <shard> needed above 8 shards, shard < {n}");
+            }
+            0..n
+        } else {
+            let digits = arg.trim_start_matches([' ', '\t', '\x0b', '\x0c', '\r']);
+            match digits.parse::<usize>() {
+                Ok(s) if s < n => s..s + 1,
+                _ => return format!("NO GAUGES [shard], shard < {n}"),
+            }
+        };
+        let mut out = format!(
+            "shards={n} ckpt=idle ckpt_seq=0 ckpt_age_ms=0 ckpt_last_ms=0 ckpt_last_shards_ms=0 ckpt_last_commit_ms=0 \
+             ckpt_last_reclaim_ms=0 ckpt_done=0 sync_tokens_k=0 sync_tokens_requests=0 sync_tokens_grants=0 \
+             sync_tokens_releases=0 sync_tokens_active=0 sync_tokens_waiting=0 sync_tokens_active_peak=0 \
+             sync_tokens_waiting_peak=0 sync_tokens_wait_max_us=0 syncs_inflight=0 syncs_inflight_peak=0"
+        );
+        for s in shards {
+            self.desks[s].board.print(s, &mut out);
+        }
+        out
+    }
+
+    fn status(&self) -> String {
+        let waiting: u64 = self.desks.iter().map(|d| d.ask(|s| s.shard.stats().waiters)).sum();
+        let (copies, achievable) = if self.durable { (1, "local") } else { (0, "none") };
+        format!(
+            "role=n term=0 uuid={} shards={} live=0 degraded=0 blocked=0 epoch=1 leases={} unproven=0 proven=0 \
+             min_copies={copies} achievable={achievable} writes_waiting={waiting} reduced=0",
+            self.uuid,
+            self.desks.len(),
+            self.leases,
+        )
+    }
+
+    fn resources(&self) -> String {
+        let (mut heap, mut waiters, mut overflow, mut undurable) = (0, 0, 0, 0);
+        for d in &self.desks {
+            let one = d.ask(|s| {
+                let log = s.shard.wal().map_or(0, |w| w.next_lsn() - 1 - w.durable_lsn());
+                (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log)
+            });
+            heap += one.0;
+            waiters += one.1;
+            overflow += one.2;
+            undurable += one.3;
+        }
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let kb = |key| -> i64 {
+            let line = status.lines().find_map(|l| l.strip_prefix(key));
+            line.and_then(|l| l.split_whitespace().next()?.parse().ok()).unwrap_or(-1)
+        };
+        format!(
+            "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight=0 emits_held=0 \
+             repl_retained=0 wal_unacked=0 wal_undurable={undurable} blocked=0 degraded=0 disk_readers=0 disk_queued=0 \
+             disk_queued_hwm=0 disk_started=0 disk_stopped_on_cancel=0 ckpt_running=0 ckpts=0",
+            kb("VmRSS:"),
+            kb("VmHWM:"),
+        )
+    }
+
+    /// The accounts served: how many and their total; with a name, each one's balance too, in that file.
+    fn audit(&self, name: &str) -> String {
+        let to = match (&self.audit_dir, name) {
+            (_, "") => None,
+            (None, _) => return "NO AUDIT NAME needs --audit-dir on this node".into(),
+            (_, n) if !audit::name_ok(n) => {
+                return "NO AUDIT NAME is a file name in --audit-dir: 1-128 of A-Z a-z 0-9 . _ - and no leading '.'"
+                    .into();
+            }
+            (dir, _) => dir.as_ref(),
+        };
+        let list = to.is_some();
+        let (mut accounts, mut total, mut text) = (0u64, 0i64, String::new());
+        for d in &self.desks {
+            let (n, sum, some) = d.ask(move |s| {
+                let (mut n, mut sum, mut text) = (0u64, 0i64, String::new());
+                for (id, o) in s.shard.objects().filter(|(_, o)| o.type_id == account::TYPE_ID) {
+                    let cents = balance(&o.payload).0;
+                    n += 1;
+                    sum = sum.wrapping_add(cents);
+                    if list {
+                        let _ = writeln!(text, "{id} {cents}");
+                    }
+                }
+                (n, sum, text)
+            });
+            accounts += n;
+            total = total.wrapping_add(sum);
+            text += &some;
+        }
+        match to.map_or(Ok(()), |dir| dir.write(name, &text)) {
+            Ok(()) => format!("AUDIT {accounts} {total} 0 1 0 0"),
+            Err(no) => no,
+        }
+    }
+
+    fn debug(&self, what: &str) -> String {
+        let Some(stall) = what.strip_prefix("STALL ") else {
+            let known = what.split_once(' ').is_some_and(|(verb, _)| NOT_BUILT.contains(&verb));
+            return if known { format!("NO DEBUG {what} is not built yet") } else { "NO unknown request".into() };
+        };
+        let mut n = stall.split_whitespace().map(|n| n.parse::<usize>().ok());
+        match (n.next().flatten(), n.next().flatten()) {
+            (Some(shard), Some(ms)) if shard < self.desks.len() && ms <= 600_000 => {
+                self.desks[shard].post(move |_| {
+                    let end = Instant::now() + Duration::from_millis(ms as u64);
+                    while Instant::now() < end {
+                        std::hint::spin_loop();
+                    }
+                });
+                crate::say(format_args!("debug: stalling shard {shard} for {ms} ms"));
+                "OK".into()
+            }
+            _ => "NO DEBUG STALL <shard> <ms>".into(),
+        }
     }
 }

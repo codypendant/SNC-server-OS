@@ -2,6 +2,7 @@
 //! the segment writer, and the stream scan. The open durability contract (D-02, D-06, R-23,
 //! O-FLOOR) would change what lives here and nothing above it.
 
+use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
@@ -18,6 +19,7 @@ use crate::shard::OpenError;
 
 pub const BLOCK: usize = 4096;
 pub const FORMAT: u16 = 3;
+pub const MAX_SHARDS: u16 = 256;
 const MAGIC: &[u8; 8] = b"SNCWAL01";
 const FILE_HEADER: usize = 48;
 pub const RECORD_HEADER: usize = 56;
@@ -123,11 +125,11 @@ pub fn decode(b: &[u8]) -> Option<(Record<'_>, usize)> {
     Some((r, total))
 }
 
-fn file_header(first_lsn: u64, uuid: &[u8; 16], nonce: u64) -> [u8; FILE_HEADER] {
+fn file_header(stream: u16, first_lsn: u64, uuid: &[u8; 16], nonce: u64) -> [u8; FILE_HEADER] {
     let mut h = [0u8; FILE_HEADER];
     h[..8].copy_from_slice(MAGIC);
     h[8..10].copy_from_slice(&FORMAT.to_le_bytes());
-    // stream 0 at [10..12]
+    h[10..12].copy_from_slice(&stream.to_le_bytes());
     h[16..24].copy_from_slice(&nonce.to_le_bytes());
     h[24..32].copy_from_slice(&first_lsn.to_le_bytes());
     h[32..48].copy_from_slice(uuid);
@@ -137,12 +139,15 @@ fn file_header(first_lsn: u64, uuid: &[u8; 16], nonce: u64) -> [u8; FILE_HEADER]
 }
 
 /// (first LSN, nonce) of a valid header.
-fn header_ok(b: &[u8], uuid: &[u8; 16]) -> Option<(u64, u64)> {
+fn header_ok(b: &[u8], stream: u16, uuid: &[u8; 16]) -> Option<(u64, u64)> {
     let mut h: [u8; FILE_HEADER] = b.get(..FILE_HEADER)?.try_into().ok()?;
     let crc = u32_at(&h, 12);
     h[12..16].fill(0);
-    let ok =
-        &h[..8] == MAGIC && u16_at(&h, 8) == FORMAT && u16_at(&h, 10) == 0 && &h[32..48] == uuid && crc32c(&h) == crc;
+    let ok = &h[..8] == MAGIC
+        && u16_at(&h, 8) == FORMAT
+        && u16_at(&h, 10) == stream
+        && &h[32..48] == uuid
+        && crc32c(&h) == crc;
     ok.then(|| (le64(&h[24..]), le64(&h[16..])))
 }
 
@@ -154,36 +159,38 @@ fn other_format(b: &[u8]) -> Option<u16> {
     (&h[..8] == MAGIC && crc32c(&h) == crc && u16_at(&h, 8) != FORMAT).then(|| u16_at(&h, 8))
 }
 
-pub fn stream_dir(dir: &Path) -> PathBuf {
-    dir.join("wal").join("s000")
+pub fn stream_dir(dir: &Path, stream: u16) -> PathBuf {
+    dir.join("wal").join(format!("s{stream:03}"))
 }
 
-fn segment_path(dir: &Path, first_lsn: u64) -> PathBuf {
-    stream_dir(dir).join(format!("{first_lsn:016x}.wal"))
+fn segment_path(dir: &Path, stream: u16, first_lsn: u64) -> PathBuf {
+    stream_dir(dir, stream).join(format!("{first_lsn:016x}.wal"))
 }
 
 /// First LSNs of the stream's segments, ascending. Any other name is damage (`InvalidData`): a renamed segment
 /// would otherwise read as an empty log. So is a spare.tmp that holds anything: C++ takes one with a header for the
 /// segment it names, which this build does not do, and past its header there would be records.
-pub fn segments(dir: &Path) -> io::Result<Vec<u64>> {
-    let damage = |m: String| Err(io::Error::new(ErrorKind::InvalidData, m));
+pub fn segments(dir: &Path, stream: u16) -> io::Result<Vec<u64>> {
     let mut v = Vec::new();
-    for e in fs::read_dir(stream_dir(dir))? {
+    for e in fs::read_dir(stream_dir(dir, stream))? {
         let e = e?;
         let name = e.file_name();
         if !e.file_type()?.is_file() {
-            return damage(format!("not a regular file: {}", e.path().display()));
+            return Err(not_a("regular file", &e.path(), e.file_type()?));
         }
         if name == "spare.tmp" {
             if !all_zero(File::open(e.path())?)? {
-                return damage(format!("{} holds data", e.path().display()));
+                return Err(damage(format!("{} holds data", e.path().display())));
             }
             continue;
         }
         let lsn = name.to_str().and_then(|n| n.strip_suffix(".wal")).and_then(|h| u64::from_str_radix(h, 16).ok());
         match lsn {
-            Some(lsn) if e.path() == segment_path(dir, lsn) => v.push(lsn),
-            _ => return damage(format!("unknown entry in the WAL stream directory: {}", e.path().display())),
+            Some(lsn) if e.path() == segment_path(dir, stream, lsn) => v.push(lsn),
+            _ => {
+                let (dir, name) = (stream_dir(dir, stream), name.display());
+                return Err(damage(format!("unknown entry in WAL stream directory {}: {name}", dir.display())));
+            }
         }
     }
     v.sort_unstable();
@@ -207,31 +214,51 @@ pub fn is_real_dir(path: &Path) -> io::Result<bool> {
     Ok(fs::symlink_metadata(path)?.is_dir())
 }
 
-/// This engine reads one stream. Another one holds records it would silently leave out.
-fn only_stream_0(dir: &Path) -> Result<(), OpenError> {
-    let ours = stream_dir(dir);
-    for p in [&dir.join("wal"), &ours] {
-        if !is_real_dir(p).map_err(context(&format!("checking {}", p.display())))? {
-            return Err(OpenError::Corrupt(format!("not a directory: {}", p.display())));
+/// The streams `dir` has, ascending. Another name could be a renamed one, whose records recovery would miss.
+pub fn streams(dir: &Path) -> io::Result<Vec<u16>> {
+    let real = |p: &Path| match fs::symlink_metadata(p) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Err(damage(format!("missing: {}", p.display()))),
+        m => {
+            let is = m?.file_type();
+            if is.is_dir() { Ok(()) } else { Err(not_a("directory", p, is)) }
         }
-    }
-    for e in fs::read_dir(dir.join("wal")).map_err(context("listing the WAL directory"))? {
+    };
+    let mut v = Vec::new();
+    real(&dir.join("wal"))?;
+    for e in fs::read_dir(dir.join("wal"))? {
         let p = e?.path();
-        if p != ours {
-            return Err(OpenError::Unsupported(format!(
-                "{} in the WAL directory (one stream, s000, is read)",
-                p.display()
-            )));
+        let id = p.file_name().and_then(|n| n.to_str()?.strip_prefix('s')?.parse().ok());
+        match id {
+            Some(id) if id < MAX_SHARDS && p == stream_dir(dir, id) => {
+                real(&p)?;
+                v.push(id);
+            }
+            _ => {
+                real(&p)?;
+                return Err(damage(format!("unknown entry in WAL directory: {}", p.file_name().unwrap().display())));
+            }
         }
     }
-    Ok(())
+    v.sort_unstable();
+    Ok(v)
+}
+
+/// As C++ says that `path` is of the wrong kind.
+pub(crate) fn not_a(want: &str, path: &Path, is: fs::FileType) -> io::Error {
+    let or_dir = if is.is_file() || is.is_dir() { "" } else { " or directory" };
+    let want = if or_dir.is_empty() { want } else { "regular file" };
+    damage(format!("not a {want}{or_dir}: {}", path.display()))
+}
+
+fn damage(m: String) -> io::Error {
+    io::Error::new(ErrorKind::InvalidData, m)
 }
 
 /// What recovery read may still be only in the page cache after a process crash: it becomes
 /// durable here before it counts as acknowledged state. A failure stops the process (C7).
-pub fn sync_segments(dir: &Path) {
-    let all = segments(dir)
-        .and_then(|segs| segs.iter().try_for_each(|&first| File::open(segment_path(dir, first))?.sync_all()));
+pub fn sync_segments(dir: &Path, stream: u16) {
+    let all = segments(dir, stream)
+        .and_then(|segs| segs.iter().try_for_each(|&first| File::open(segment_path(dir, stream, first))?.sync_all()));
     if let Err(e) = all {
         fatal("syncing recovered WAL segments", e);
     }
@@ -264,34 +291,41 @@ pub struct ScanEnd {
     pub max_lease: u64,
 }
 
+impl ScanEnd {
+    pub fn empty() -> ScanEnd {
+        ScanEnd { next_lsn: 1, torn_tails: 0, max_lease: 0 }
+    }
+}
+
 /// Delivers the stream's records in LSN order. A segment ends at its first record that is invalid,
 /// out of sequence, or a zero block (spec "End of log"). Anything valid more than one flush past
 /// that end cannot be a torn tail and is refused as corruption (C4); a gap between segments too.
 /// A read error is an I/O error, never an end of log.
-pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
-    let corrupt = |m: String| Err(OpenError::Corrupt(m));
-    only_stream_0(dir)?;
-    let segs = match segments(dir) {
-        Err(e) if e.kind() == ErrorKind::InvalidData => return corrupt(e.to_string()),
-        r => r.map_err(context("listing WAL segments"))?,
-    };
+pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
+    let corrupt = |m: String| Err(OpenError::Storage(m));
+    let segs = segments(dir, stream)?;
     let mut expected = 1;
     let mut torn_tails = 0;
     let mut max_lease = 0;
     for (i, &first) in segs.iter().enumerate() {
-        let path = segment_path(dir, first);
-        let buf = fs::read(&path).map_err(context(&format!("reading {}", path.display())))?;
-        let Some((first_lsn, nonce)) = header_ok(&buf, uuid).filter(|&(l, _)| l == first && buf.len() >= BLOCK) else {
+        let path = segment_path(dir, stream, first);
+        let buf = fs::read(&path).map_err(context(&format!("cannot read WAL segment {}", path.display())))?;
+        let Some((first_lsn, nonce)) = header_ok(&buf, stream, uuid).filter(|&(l, _)| l == first && buf.len() >= BLOCK)
+        else {
             if i + 1 == segs.len() && first == expected && buf.iter().all(|&b| b == 0) {
                 break; // the newest segment's creation was cut short
             }
             if let Some(v) = other_format(&buf) {
-                return corrupt(format!("{}: format {v}, this build reads only {FORMAT}", path.display()));
+                return corrupt(format!(
+                    "WAL segment has format {v}, this build reads only {FORMAT}: {}",
+                    path.display()
+                ));
             }
-            return corrupt(format!("{}: bad segment header", path.display()));
+            return corrupt(format!("bad WAL segment header: {}", path.display()));
         };
         if first_lsn != expected {
-            return corrupt(format!("{}: starts at LSN {first_lsn}, stream is at {expected}", path.display()));
+            let what = if i == 0 { "WAL missing records before" } else { "WAL gap before segment (spec C4):" };
+            return corrupt(format!("{what} {}", path.display()));
         }
         let mut off = BLOCK;
         let end = loop {
@@ -337,7 +371,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
         });
         if let Some((at, f)) = lost {
             return corrupt(format!(
-                "{}: acknowledged WAL records missing from LSN {expected} (frame for LSN {f} at offset {at})",
+                "acknowledged WAL records missing from LSN {expected} (frame for LSN {f} at offset {at}): {}",
                 path.display()
             ));
         }
@@ -421,6 +455,7 @@ impl Batch {
 /// The stream's files. After `open` only the sync thread uses them.
 struct Segments {
     dir: PathBuf,
+    stream: u16,
     uuid: [u8; 16],
     bytes: u64,
     file: File,
@@ -436,7 +471,7 @@ impl Segments {
         let used = FRAME + b.len + FRAME;
         let padded = used.div_ceil(BLOCK) * BLOCK;
         if self.off + padded as u64 > self.bytes {
-            match new_segment(&self.dir, &self.uuid, b.first, self.bytes) {
+            match new_segment(&self.dir, self.stream, &self.uuid, b.first, self.bytes) {
                 Ok((file, direct, nonce)) => {
                     (self.file, self.off, self.nonce) = (file, BLOCK as u64, nonce);
                     self.direct.store(direct, Ordering::Relaxed);
@@ -462,18 +497,36 @@ impl Segments {
 /// Called on the sync thread after every flush.
 pub type Notify = Box<dyn Fn() + Send>;
 
+#[derive(Clone, Copy, Default)]
+pub struct Stats {
+    pub active_bytes_peak: usize,
+    /// Of every buffer.
+    pub capacity: usize,
+    pub flushes: u64,
+    /// From handing a flush over to taking it in, as in C++: the mean moves an eighth of the way each time.
+    pub flush_ewma_us: f64,
+    pub flush_max_us: u64,
+}
+
 /// One stream's appender. Records are buffered; a flush hands them to the sync thread, one flush at a time, so
 /// durability is a prefix (C2) and a crash tears at most one flush (C4).
 pub struct Writer {
     uuid: [u8; 16],
     direct: Arc<AtomicBool>,
     active: Batch,
+    /// Filled buffers that wait for the flush in flight, oldest first.
+    full: VecDeque<Batch>,
+    /// Record bytes in `full`.
+    full_bytes: usize,
     /// When the first record of `active` was logged.
     since: Instant,
-    /// The other buffer; None while its flush is in flight.
+    /// An empty buffer for reuse.
     spare: Option<Batch>,
     next_lsn: u64,
     durable_lsn: u64,
+    /// The start of the flush in flight.
+    flushing: Option<Instant>,
+    stats: Stats,
     /// None only while dropping.
     to_sync: Option<Sender<Batch>>,
     synced: Receiver<Batch>,
@@ -484,16 +537,18 @@ impl Writer {
     /// Starts a new segment at `next_lsn`. `segment_bytes` must leave room for one flush.
     pub fn open(
         dir: &Path,
+        stream: u16,
         uuid: [u8; 16],
         next_lsn: u64,
         segment_bytes: u64,
         notify: Option<Notify>,
     ) -> io::Result<Writer> {
         assert!(segment_bytes >= (MAX_FLUSH + BLOCK) as u64 && segment_bytes.is_multiple_of(BLOCK as u64));
-        let (file, direct, nonce) = new_segment(dir, &uuid, next_lsn, segment_bytes)?;
+        let (file, direct, nonce) = new_segment(dir, stream, &uuid, next_lsn, segment_bytes)?;
         let direct = Arc::new(AtomicBool::new(direct));
         let mut segments = Segments {
             dir: dir.to_owned(),
+            stream,
             uuid,
             bytes: segment_bytes,
             file,
@@ -516,8 +571,12 @@ impl Writer {
             uuid,
             direct,
             active: Batch::new(),
+            full: VecDeque::new(),
+            full_bytes: 0,
             since: Instant::now(),
             spare: Some(Batch::new()),
+            flushing: None,
+            stats: Stats::default(),
             next_lsn,
             durable_lsn: next_lsn - 1,
             to_sync: Some(to_sync),
@@ -530,6 +589,19 @@ impl Writer {
         self.durable_lsn
     }
 
+    pub fn next_lsn(&self) -> u64 {
+        self.next_lsn
+    }
+
+    pub fn flushing(&self) -> Option<Instant> {
+        self.flushing
+    }
+
+    pub fn stats(&self) -> Stats {
+        let buffers = 1 + self.full.len() + usize::from(self.spare.is_some()) + usize::from(self.flushing.is_some());
+        Stats { capacity: buffers * MAX_FLUSH, ..self.stats }
+    }
+
     pub fn uuid(&self) -> [u8; 16] {
         self.uuid
     }
@@ -538,8 +610,12 @@ impl Writer {
         self.direct.load(Ordering::Relaxed)
     }
 
-    /// Buffers a record with the next LSN and returns it. When it would not fit, the buffer is flushed first, which
-    /// waits for the flush in flight.
+    /// Record bytes no flush has taken yet.
+    pub fn active_bytes(&self) -> usize {
+        self.full_bytes + self.active.len
+    }
+
+    /// Buffers a record with the next LSN and returns it. Admission (`Shard`) bounds what waits, not this.
     pub fn append(
         &mut self,
         rec_type: RecType,
@@ -552,8 +628,9 @@ impl Writer {
         let size = record_size(payload.len());
         assert!(size <= MAX_FLUSH - 2 * FRAME);
         if self.active.len + size > MAX_FLUSH - 2 * FRAME {
-            self.finish();
-            self.start();
+            let full = self.fresh();
+            self.full_bytes += full.len;
+            self.full.push_back(full);
         }
         let lsn = self.next_lsn;
         let b = &mut self.active;
@@ -564,25 +641,39 @@ impl Writer {
         let r = Record { lsn, rec_type, type_id, id, version, schema_ver, payload };
         b.len += encode(&r, &mut b.raw[b.start + FRAME + b.len..]);
         b.last = lsn;
+        self.stats.active_bytes_peak = self.stats.active_bytes_peak.max(self.full_bytes + b.len);
         self.next_lsn += 1;
         lsn
     }
 
-    /// Hands the buffered records to the sync thread. No flush may be in flight.
+    /// Takes the active buffer and leaves an empty one.
+    fn fresh(&mut self) -> Batch {
+        let empty = self.spare.take().unwrap_or_else(Batch::new);
+        std::mem::replace(&mut self.active, empty)
+    }
+
+    /// Hands the oldest buffer to the sync thread. No flush may be in flight.
     fn start(&mut self) {
-        let b = std::mem::replace(&mut self.active, self.spare.take().expect("one flush at a time"));
+        assert!(self.flushing.is_none(), "one flush at a time");
+        let b = self.full.pop_front().inspect(|b| self.full_bytes -= b.len).unwrap_or_else(|| self.fresh());
+        self.flushing = Some(Instant::now());
         self.to_sync.as_ref().unwrap().send(b).expect("the WAL sync thread");
     }
 
     fn finished(&mut self, mut b: Batch) {
         self.durable_lsn = b.last;
+        let us = self.flushing.take().map_or(0, |t| t.elapsed().as_micros() as u64);
+        let s = &mut self.stats;
+        s.flush_ewma_us += (us as f64 - s.flush_ewma_us) / if s.flushes == 0 { 1.0 } else { 8.0 };
+        s.flush_max_us = s.flush_max_us.max(us);
+        s.flushes += 1;
         b.len = 0;
         self.spare = Some(b);
     }
 
     /// Waits for the flush in flight, if there is one.
     fn finish(&mut self) {
-        if self.spare.is_none() {
+        if self.flushing.is_some() {
             let b = self.synced.recv().expect("the WAL sync thread");
             self.finished(b);
         }
@@ -594,20 +685,20 @@ impl Writer {
         if let Ok(b) = self.synced.try_recv() {
             self.finished(b);
         }
-        if self.gathering() && (self.active.len >= FLUSH_BYTES || self.since.elapsed() >= group) {
+        if self.gathering() && (self.active_bytes() >= FLUSH_BYTES || self.since.elapsed() >= group) {
             self.start();
         }
     }
 
     /// Records wait for `poll` to start their flush, not for one in flight to end.
     pub fn gathering(&self) -> bool {
-        self.active.len > 0 && self.spare.is_some()
+        self.active_bytes() > 0 && self.flushing.is_none()
     }
 
     /// Makes every buffered record durable before it returns.
     pub fn flush(&mut self) {
         self.finish();
-        if self.active.len > 0 {
+        while self.active_bytes() > 0 {
             self.start();
             self.finish();
         }
@@ -627,9 +718,9 @@ impl Drop for Writer {
 /// Creates a segment: sized, header written and synced, directory synced (C8), before any
 /// record goes in. A leftover segment of the same name holds no valid record (the scan ended
 /// at its start), so it is replaced.
-fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::Result<(File, bool, u64)> {
-    let path = segment_path(dir, first_lsn);
-    let sdir = stream_dir(dir);
+fn new_segment(dir: &Path, stream: u16, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::Result<(File, bool, u64)> {
+    let path = segment_path(dir, stream, first_lsn);
+    let sdir = stream_dir(dir, stream);
     if path.exists() {
         fault("leftover-remove").and_then(|_| fs::remove_file(&path)).map_err(context("leftover segment removal"))?;
         fault("leftover-sync").and_then(|_| sync_dir(&sdir)).map_err(context("leftover segment directory sync"))?;
@@ -644,7 +735,7 @@ fn new_segment(dir: &Path, uuid: &[u8; 16], first_lsn: u64, bytes: u64) -> io::R
     let mut block = vec![0u8; 2 * BLOCK];
     let at = block.as_ptr().align_offset(BLOCK);
     let nonce = new_nonce()?;
-    block[at..at + FILE_HEADER].copy_from_slice(&file_header(first_lsn, uuid, nonce));
+    block[at..at + FILE_HEADER].copy_from_slice(&file_header(stream, first_lsn, uuid, nonce));
     fault("header-write")
         .and_then(|_| file.write_all_at(&block[at..at + BLOCK], 0))
         .map_err(context("segment header write"))?;
@@ -690,8 +781,14 @@ pub(crate) fn fault(_: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// An error as C++ prints it: with its number, or 0.
+pub fn errno(e: &io::Error) -> String {
+    let m = e.to_string();
+    if m.contains("(os error ") { m.replace("(os error ", "(errno ") } else { m + " (errno 0)" }
+}
+
 pub fn fatal(what: &str, e: io::Error) -> ! {
-    eprintln!("snc: {what} failed: {e}; stopping (spec C7)");
+    eprintln!("snc storage: {what} failed: {} (spec C7: fail-stop)", errno(&e));
     std::process::abort()
 }
 
@@ -751,6 +848,20 @@ mod tests {
         encode(&rec(&payload), &mut buf);
         for n in 0..buf.len() {
             assert!(decode(&buf[..n]).is_none(), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_buffer_on_its_way_to_the_disk_counts() {
+        let d = crate::testdir::TestDir::new("buffers");
+        std::fs::create_dir_all(stream_dir(d.path(), 0)).unwrap();
+        let mut w = Writer::open(d.path(), 0, [1; 16], 1, 4 << 20, None).unwrap();
+        for _ in 0..3 {
+            assert_eq!(w.stats().capacity, 2 * MAX_FLUSH);
+            w.append(RecType::Update, 256, ObjectId::new(1, 2), 1, 1, &[0; 8]);
+            w.start();
+            assert_eq!(w.stats().capacity, 2 * MAX_FLUSH);
+            w.finish();
         }
     }
 }
