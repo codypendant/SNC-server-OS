@@ -18,13 +18,22 @@
   c9 a damaged directory: the same reason and exit status, and the refused start changes no file but, on snc_server, the
      superblock, whose fresh lease block it records before it reads the log
   c10 a lease block that must not be used (not the named authority's, no identity, one used before) or a
-     directory whose leases came from none: refused
+     directory whose leases came from none: refused; members of a group asked in turn
+  c11 a call the system refuses, at the start or on a live connection: the reason, and the server ends;
+      small answers are sent at once (TCP_NODELAY); a file system without a placement check: only with
+      --sb-placement unchecked
+  c12 a stop with records not yet flushed: requests that arrived are answered, and a restart has every one answered;
+      the running admin request is answered, those behind it are refused
+  c13 limits as they act: 16 admin requests wait behind the running one, 2,048 requests on their way to a stalled shard,
+      one flush for requests sent together, and an idle shard that soon sleeps
 
 Usage: test_server_cli.py BUILD_DIR
 """
+import fcntl
 import os
 import re
 import resource
+import select
 import shutil
 import signal
 import socket
@@ -77,7 +86,7 @@ def c1(work, lease):
             (["--space-uuid", "4e"], "--space-uuid takes 32 hex digits, not all zero"),
             (["--space-uuid", "0" * 32], "--space-uuid takes 32 hex digits, not all zero"),
             (["--space-uuid", "+1" * 16], "--space-uuid takes 32 hex digits, not all zero"),
-            (["--host", "localhost"], "snc_server: --host localhost is not an IPv4 address"),
+            (["--host", "localhost"], "snc_server: --host localhost is not an IPv4 address (0.0.0.0 is every interface)"),
             (["--host", "0.0.0.0"], "snc_server: binding 0.0.0.0 needs --tls-dir"),
             (["--leases", "192.0.2.77:1"], "snc_server: 192.0.2.77:1: not loopback, and without --tls-dir"),
             (["--leases", "127.0.0.1:1,192.0.2.77:1"], "snc_server: 192.0.2.77:1: not loopback, and without --tls-dir"),
@@ -254,6 +263,9 @@ def c9(work, args, port):
         os.mkdir(at(name))
 
     refusal, fatal = "snc_server: not started: ", "snc storage: "
+    unfenced = (f"{refusal}this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once "
+                "with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran "
+                "(docs/AFR_R49_FIX_DESIGN.md, Rule Q)")
 
     def stops(want, *flags):
         got = subprocess.run([se.SERVER, *args, "--data-dir", d, *flags], stdout=subprocess.DEVNULL,
@@ -270,10 +282,8 @@ def c9(work, args, port):
             (zero_superblocks, f"{refusal}no valid SNC superblock in {d} (data present: refusing to initialize, spec "
                                "C13)"),
             (lambda: set_term(2**64 - 1), f"{refusal}the superblock's term is not a valid one"),
-            (lambda: os.unlink(at("io_fence")), f"{refusal}this data directory was last written by a binary without "
-                                                "I/O fencing (AFR-R-49)"),
-            (lambda: (zero_superblocks(), os.unlink(at("io_fence"))), f"{refusal}this data directory was last written "
-                                                                      "by a binary without I/O fencing (AFR-R-49)"),
+            (lambda: os.unlink(at("io_fence")), unfenced),
+            (lambda: (zero_superblocks(), os.unlink(at("io_fence"))), unfenced),
             (lambda: overwrite(at("io_fence"), 3, b"\xff"), f"{fatal}damaged {d}/io_fence"),
             (lambda: as_dir("io_fence"), f"{fatal}damaged {d}/io_fence"),
             (lambda: overwrite(at("role"), 0, b"standby\n"), f"{refusal}this data directory may hold a standby's "
@@ -286,6 +296,7 @@ def c9(work, args, port):
             (lambda: (set_term(2**64 - 1), os.mkdir(at("wal/x"))), f"{refusal}the superblock's term is not a valid one"),
             (lambda: (zero_superblocks(), os.mkdir(at("wal/x"))), f"{fatal}unknown entry in WAL directory: x"),
             (lambda: (os.unlink(at("role")), os.mkdir(at("wal/x"))), f"{fatal}unknown entry in WAL directory: x"),
+            (lambda: (shutil.rmtree(at("wal")), open(at("wal"), "w").close()), f"{fatal}not a directory: {d}/wal"),
             (lambda: open(at("wal/x"), "w").close(), f"{fatal}not a directory: {d}/wal/x"),
             (lambda: os.rename(at(first), at("wal/s000/x")), f"{fatal}unknown entry in WAL stream directory "
                                                              f"{d}/wal/s000: x"),
@@ -331,6 +342,24 @@ def c9(work, args, port):
     stops(f"{fatal}damaged {d}/io_fence")
     assert os.listdir(d) == ["io_fence"]
     shutil.rmtree(d)
+    shutil.copytree(base, d)
+    with open(at(last), "rb") as held:  # an earlier process's write still under way
+        fcntl.flock(held, fcntl.LOCK_EX)
+        good = held.read(4096)
+        overwrite(at(last), 0, bytes([0xff]) * 4096)
+        p = subprocess.Popen([os.path.abspath(se.SERVER), *args, "--data-dir", d], stdout=subprocess.PIPE, text=True)
+        try:
+            time.sleep(1)
+            assert p.poll() is None  # the log is not judged yet
+            overwrite(at(last), 0, good)
+            fcntl.flock(held, fcntl.LOCK_UN)
+            assert any(x.startswith("space uuid ") for x in p.stdout)
+            p.send_signal(signal.SIGTERM)
+            assert p.wait(30) == 0
+        finally:
+            p.kill()
+            p.wait()
+    shutil.rmtree(d)
     os.makedirs(f"{d}/lost+found")  # the root of a new file system
     Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
     for size in 0, 1 << 20:  # a crash while the newest segment was created
@@ -342,20 +371,22 @@ def c9(work, args, port):
 
 
 def c10(work, args, port):
-    said = []
-    lone = socket.create_server(("127.0.0.1", 0))
+    said, asked = [], []
+    lone, no = (socket.create_server(("127.0.0.1", 0)) for _ in range(2))
 
-    def authority():
+    def authority(member, said):
         while True:
             try:
-                c, _ = lone.accept()
+                c, _ = member.accept()
             except OSError:
                 return
             with c:
                 assert c.recv(100) == b"LEASES TAKE 65536\n"
+                asked.append(member)
                 c.sendall((said.pop(0) if len(said) > 1 else said[0]).encode())
 
-    threading.Thread(target=authority, daemon=True).start()
+    threading.Thread(target=authority, args=(lone, said), daemon=True).start()
+    threading.Thread(target=authority, args=(no, ["NO\n"]), daemon=True).start()
     d = f"{work}/leases"
     args = [*args, "--data-dir", d, "--leases", f"127.0.0.1:{lone.getsockname()[1]}", "--lease-authority"]
     block = lambda n, by="abc": f"BLOCK {(1 << 32) + (n << 16)} {(1 << 32) + (n + 1 << 16)} {by}\n"  # noqa: E731
@@ -374,7 +405,8 @@ def c10(work, args, port):
     node = start(block(2))
     fc.create_here(port)
     node.kill()
-    refused("BLOCK 5 65541 abc\n", "no mint lease block from the lease authority")
+    for lo in 5, (1 << 32) - 1:
+        refused(f"BLOCK {lo} {lo + 65536} abc\n", "no mint lease block from the lease authority")
     refused(block(3).replace(" abc", " 0"), "the lease authority has no identity")
     refused(block(3, "def"), "the lease authority is not the one this cluster names")
     refused(block(3, "def"), "the lease authority is not the one this directory took blocks from", named="def")
@@ -383,9 +415,12 @@ def c10(work, args, port):
         overwrite(f"{d}/superblock.{n}", 0, sb)
     refused(block(2), "an ID in this directory is in the fresh lease block")
     start(block(3)).kill()
-    for leases, why in [((9, 0, 0, 0), "this data directory minted IDs from its own counter (no lease blocks)"),
+    for leases, why in [((9, 0, 0, 0), "this data directory minted IDs from its own counter (no lease blocks), so it "
+                                       "never joins a lease authority, a replicated pair or a cluster (AD-1): start a "
+                                       "new directory with lease blocks"),
                         ((1 << 33, 1 << 32, 1 << 33, 0), "this data directory has no lease authority on record but held "
-                                                         "a lease block (N2)")]:
+                                                         "a lease block (N2): it never adopts one; reseed it from a "
+                                                         "verified peer")]:
         for path in (f"{d}/superblock.{n}" for n in "ab"):
             whole = bytearray(open(path, "rb").read())
             for slot in (0, len(whole) // 2):
@@ -396,11 +431,101 @@ def c10(work, args, port):
                 sb[12:16] = struct.pack("<I", fc.crc32c(bytes(sb)))
                 overwrite(path, slot, sb)
         refused(block(4), why)
+    os.unlink(f"{d}/role")  # judged before N2
+    refused(block(4), "this data directory may hold a standby's records and never verified its lease authority with a "
+                      "primary: it does not start as a primary")
     # One ID for two shards: asks again.
     said[:] = ["BLOCK 4295032832 4295032833 abc\n", "BLOCK 4295032832 4295032834 abc\n"]
     Node([*args, "abc", "--shards", "2", "--data-dir", f"{work}/two"]).kill()
     assert len(said) == 1
+    # A group: the members are tried in turn, past one that is gone and one that says NO.
+    with socket.socket() as gone:
+        gone.bind(("127.0.0.1", 0))
+        said[:], asked[:] = [block(2)], []
+        group = ",".join(f"127.0.0.1:{s.getsockname()[1]}" for s in (gone, no, lone))
+        Node([*args, "abc", "--data-dir", f"{work}/group", "--leases", group]).kill()
+        assert asked == [no, lone]
     lone.close()
+    no.close()
+
+
+def c11(work, lease, port):
+    lib = f"{work}/fail_calls.so"
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fail_calls.cpp")
+    subprocess.run(["c++", "-std=c++20", "-shared", "-fPIC", "-o", lib, src, "-ldl"], check=True)
+    memory = ["--shards", "1", "--port", str(port), "--admin-port", "0", *lease]
+    topology = struct.pack("<IBBHIIQ16sQ", 48, 4, 0, 0, 0, 0, 1, bytes(16), 0)
+
+    log = f"{work}/nodelay.log"
+    with open(log, "w") as f:
+        node = Node(memory, last="snc_server shards=", stderr=f,
+                    env=os.environ | {"LD_PRELOAD": lib, "FAIL": "nodelay"})
+    asked = lambda: open(log).read().count("TCP_NODELAY 1\n")  # noqa: E731  # also when asking for leases
+    try:
+        before = asked()
+        with socket.create_connection(("127.0.0.1", port), 10) as c:
+            c.sendall(topology)
+            assert c.recv(48) and asked() == before + 1 and "TCP_NODELAY 0" not in open(log).read()
+        node.stop(signal.SIGTERM)
+    finally:
+        node.kill()
+    rust = "snc_rs_server: " in open(log).read()
+
+    # snc_server aborts, against D4 (docs/RUST_BUILD_PLAN.md 5).
+    def ended(fail, said, load=None, status=1 if rust else -signal.SIGABRT, args=memory):
+        log = f"{work}/{fail}.log"
+        with open(log, "w") as f:
+            p = subprocess.Popen([os.path.abspath(se.SERVER), *args], stdout=f, stderr=f,
+                                 env=os.environ | {"LD_PRELOAD": lib, "FAIL": fail})
+        try:
+            if load:
+                fc.wait(lambda: "snc_server shards=" in open(log).read(), "a start")
+                load()
+            assert p.wait(30) == status, (fail, p.returncode)
+        finally:
+            p.kill()
+            p.wait()
+        got = open(log).read()
+        assert re.search(said, got, re.M), (fail, got)
+
+    def ask():
+        with socket.create_connection(("127.0.0.1", port), 10) as c:
+            try:
+                c.sendall(topology)
+                assert c.recv(48) == b""
+            except ConnectionError:
+                pass
+
+    def ask_and_not_read():
+        with socket.create_connection(("127.0.0.1", port), 10) as c:
+            try:
+                c.sendall(topology * 200000)
+            except OSError:
+                return
+            raise AssertionError("a client that reads nothing was never held back")
+
+    ended("socket:1", "^socket: Too many open files$")
+    if rust:  # std's own listen, which it does not tell from the bind
+        ended("listen:1", f"^bind 127.0.0.1:{port}: Address already in use$")
+    ended(f"listen:{1 + rust}", "^listen: Address already in use$")
+    (admin,) = free_ports(1)
+    for n in (3, 4) if rust else (2,):
+        ended(f"listen:{n}", f"^cannot listen on admin port 127.0.0.1:{admin}: Address already in use$", status=1,
+              args=[*memory, "--admin-port", str(admin)])
+    ended("epoll_create1:1", "^epoll_create1: Too many open files$")
+    ended("add:1", "^epoll_ctl: No space left on device$")
+    # The listener, then in snc_rs_server the waker, then the client.
+    ended(f"add:{2 + rust}", "^epoll_ctl: No space left on device$", ask)
+    ended("mod:1", "(?s)epoll_ctl: .*Cannot allocate memory", ask_and_not_read, status=-signal.SIGABRT)
+
+    env = os.environ | {"LD_PRELOAD": lib, "FAIL": "statfs:1"}
+    d = [*memory, "--data-dir", f"{work}/btrfs"]
+    got = subprocess.run([se.SERVER, *d], env=env, capture_output=True, text=True, timeout=30)
+    assert got.returncode == 1 and "cannot be checked (file system type 0x9123683e is" in got.stderr, got
+    with open(f"{work}/unchecked.log", "w") as f:
+        node = Node([*d, "--sb-placement", "unchecked"], env=env, stderr=f)
+    node.stop(signal.SIGTERM)
+    assert "placement UNCHECKED (file system type 0x9123683e" in open(f"{work}/unchecked.log").read()
 
 
 def reachable(host, port):
@@ -409,6 +534,153 @@ def reachable(host, port):
         return True
     except OSError:
         return False
+
+
+def c12(work, lease):
+    base = free_ports(4)[0]
+    args = ["--shards", "4", "--port", str(base), "--data-dir", f"{work}/stop", *lease]
+    node = Node(args)
+    ids = [fc.create_here(base + s) for s in range(4)]
+    node.stop(signal.SIGTERM)
+    applied, sent = 2, 50
+    slow = {"LD_PRELOAD": f"{work}/fail_calls.so", "FAIL": "slowwrite"}
+
+    def deposit(s, flags):
+        return struct.pack("<IBBHIIQ16sQ", 64, 1, flags, 0, fc.OP_DEPOSIT, 0, s, fc.oid_bytes(ids[s]), 0) + \
+            struct.pack("<qQ", 1, 1)
+
+    before = [1000000] * 4
+    try:
+        for last in (range(4), range(1), ()):  # requests of these shards, still unanswered at the stop
+            node = Node([*args, "--group-commit-us", "400000"], env=os.environ | slow)
+            with socket.create_connection(("127.0.0.1", base), 10) as c, c.makefile("rb") as answers:
+                def answer():
+                    head = answers.read(48)
+                    assert len(head) == 48, "closed without an answer"
+                    length, _, _, status = struct.unpack_from("<IBBH", head)
+                    assert status == fc.OK and len(answers.read(length - 48)) == length - 48, status
+
+                c.sendall(b"".join(deposit(s, applied) for s in range(4)) * sent)
+                for _ in range(4 * sent):
+                    answer()
+                c.sendall(b"".join(deposit(s, 0) for s in last))
+                time.sleep(0.05)
+                node.p.send_signal(signal.SIGTERM)
+                for _ in last:
+                    answer()
+                assert node.p.wait(30) == 0, node.p.returncode
+            node = Node(args)
+            after = [fc.balance(base, i)[1] for i in ids]
+            assert [a - b for a, b in zip(after, before)] == [sent + (s in last) for s in range(4)], (before, after)
+            before = after
+            node.stop(signal.SIGTERM)
+
+        many = 1000  # more than one read of the connection
+        (admin,) = free_ports(1)
+        node = Node([*args, "--admin-port", str(admin), "--debug-admin"])
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        kept, idle = Kept(admin), Kept(admin)
+        with socket.create_connection(("127.0.0.1", base), 10) as c, \
+                socket.create_connection(("127.0.0.1", admin), 10) as running, \
+                socket.create_connection(("127.0.0.1", admin), 10) as queued:
+            assert fc.ask(admin, "DEBUG STALL 0 1500") == "OK"
+            time.sleep(0.1)
+            running.sendall(b"STATUS\n")
+            time.sleep(0.1)
+            queued.sendall(b"AUDIT\n")
+            kept.s.sendall(b"K 5 RESOURCES\n")
+            c.sendall(b"".join(deposit(s, 0) for s in range(4)) * many)  # not read before the stop
+            time.sleep(0.1)
+            node.p.send_signal(signal.SIGTERM)
+            got = [s.makefile("rb").read() for s in (running, queued, kept.s, idle.s)]
+            assert got[0].startswith(b"role=n ") and got[0].endswith(b" reduced=0\n"), got
+            assert got[1:] == [b"NO stopping\n", b"5 NO stopping\n", b""], got
+            answers = c.makefile("rb").read()
+            at = done = 0
+            while at < len(answers):
+                length, _, _, status = struct.unpack_from("<IBBH", answers, at)
+                assert status == fc.OK and 48 <= length <= len(answers) - at, (status, length)
+                at, done = at + length, done + 1
+            assert done == 4 * many, done
+            assert node.p.wait(30) == 0, node.p.returncode
+        node = Node(args)
+        assert [fc.balance(base, i)[1] for i in ids] == [n + many for n in before]
+        node.stop(signal.SIGTERM)
+    finally:
+        node.kill()
+
+
+def c13(work, lease):
+    base, (admin,) = free_ports(2)[0], free_ports(1)
+    node = Node(["--shards", "2", "--port", str(base), "--data-dir", f"{work}/limits", "--admin-port", str(admin),
+                 "--debug-admin", *lease])
+
+    def frame(kind, op, req_id, target=bytes(16), args=b""):
+        return struct.pack("<IBBHIIQ16sQ", 48 + len(args), kind, 0, 0, op, 0, req_id, target, 0) + args
+
+    try:
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        assert fc.ask(admin, "DEBUG STALL 0 1500") == "OK"
+        asked = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(20)]
+        for i, s in enumerate(asked):
+            s.sendall(b"RESOURCES\n")
+            time.sleep(0.1 if i == 0 else 0.005)
+        health = fc.ask(admin, "HEALTH")
+        assert " adm_q=16 adm_q_hw=16 adm_busy=3 " in health, health
+        got = sorted(s.makefile().read().split("=")[0] for s in asked)
+        assert got == ["NO busy\n"] * 3 + ["rss_kb"] * 17, got
+
+        own, other = (fc.oid_bytes(fc.create_here(base + s)) for s in range(2))
+        with socket.create_connection(("127.0.0.1", base), 10) as c, c.makefile("rb") as answers:
+            c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+            def answer():
+                head = answers.read(48)
+                length, _, _, status, _, _, req_id = struct.unpack_from("<IBBHIIQ", head)
+                answers.read(length - 48)
+                return req_id, status
+
+            def gauge(name):
+                return int(re.search(rf" s0\.{name}=(\d+)", fc.ask(admin, "GAUGES 0"))[1])
+
+            settled = lambda: gauge("wal_durable_lsn") + 1 == gauge("wal_next_lsn")  # noqa: E731
+            fc.wait(settled, "a flush")
+            flushes = gauge("wal_flushes")
+            c.sendall(b"".join(frame(1, fc.OP_DEPOSIT, i, own, struct.pack("<qQ", 1, 1)) for i in range(64)))
+            assert sorted(answer() for _ in range(64)) == [(i, fc.OK) for i in range(64)]
+            fc.wait(lambda: gauge("wal_flushes") > flushes, "the count")
+            assert gauge("wal_flushes") == flushes + 1
+
+            topology = frame(4, 0, 0)
+
+            def cpu():  # of the busiest thread, in ns
+                tasks = f"/proc/{node.p.pid}/task"
+                return {t: int(open(f"{tasks}/{t}/schedstat").read().split()[0]) for t in os.listdir(tasks)}
+
+            for _ in range(50):
+                before = cpu()
+                for _ in range(20):
+                    c.sendall(topology)
+                    answer()
+                    time.sleep(0.005)
+                after = cpu()
+                wake = max(after[t] - before[t] for t in after) // 20
+                if wake < 1_000_000:  # 50 us of them awake for nothing; snc_server does more in between
+                    break
+            else:
+                raise AssertionError(f"{wake} ns for each request")
+
+            assert fc.ask(admin, "DEBUG STALL 1 3000") == "OK"
+            time.sleep(0.05)
+            sent, answered = 0, None
+            while not answered:  # each in a message of its own, as the topology is answered in between
+                sent += 1
+                c.sendall(frame(1, fc.OP_GET_BALANCE, sent, other) + topology)
+                answered, status = answer()
+                assert sent <= 4096, sent
+            assert (answered, status) == (2049, 9), (sent, answered, status)  # E_OVERLOADED
+    finally:
+        node.kill()
 
 
 def main():
@@ -424,7 +696,7 @@ def main():
         args = ["--shards", "1", "--objects", "1000", "--data-dir", d, "--port", str(port), "--admin-port", str(admin),
                 *auth.args]
         se.refused(args + ["--space-uuid", "4e" * 16], "never supplied (N1)", code=1)
-        assert not os.path.exists(d) or not os.listdir(d), os.listdir(d)
+        assert not os.path.exists(d)
 
         log = f"{work}/first.log"
         with open(log, "w") as f:
@@ -459,11 +731,23 @@ def main():
         assert got == b"" and 0.4 < took < 3, (got, took)
         assert ask_raw(admin, b"x" * ((64 << 10) + 1))[0] == b"NO line too long\n"
         assert ask_raw(admin, b"STATUS\nHEALTH\n")[0].count(b"\n") == 1
-        idle = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(300)]
-        t = time.time()
-        assert fc.ask(admin, "HEALTH").startswith("role=n ") and time.time() - t < 1
-        for s in idle:
-            s.close()
+        for _ in range(20):  # again where 300 connections take the 0.5 s that each may wait
+            evicted = int(re.search(r" adm_evicted=(\d+)", fc.ask(admin, "HEALTH"))[1])
+            t = time.time()
+            idle = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(300)]
+            health = fc.ask(admin, "HEALTH")
+            assert health.startswith("role=n "), health
+            enough = time.time() - t < 0.4
+            if enough:  # with HEALTH's own, 301 connections for 256 places: the 45 oldest went, and no other
+                gone, _, _ = select.select(idle, [], [], 0)
+                assert gone == idle[:45], [idle.index(s) for s in gone]
+                assert int(re.search(r" adm_evicted=(\d+)", health)[1]) - evicted == 45, health
+            for s in idle:
+                s.close()
+            if enough:
+                break
+        else:
+            raise AssertionError(health)
         print("c5 admin port: half a line, a long line, bytes after the line, 300 silent connections")
 
         good = struct.pack("<IBBHIIQ16sQ", 48, 1, 0, 0, 1, 0, 1, bytes(16), 0)  # no such object: answered at once
@@ -511,6 +795,9 @@ def main():
         node = Node(["--shards", "1", "--host", "127.0.0.3", *auth.args], last="snc_server shards=")  # without --port
         assert " ports 7400-7400 " in node.out, node.out
         node.stop(signal.SIGTERM)
+        node = Node(["--shards", "2", "--port", "65535", "--host", "127.0.0.4", *auth.args], last="snc_server shards=")
+        assert " ports 65535-65536 " in node.out, node.out  # the second wraps to 0: any free port
+        node.stop(signal.SIGTERM)
         print("c7 in memory")
 
         c8(["--shards", "1", "--debug-admin", "--port", str(port), "--admin-port", str(admin), *auth.args], admin)
@@ -519,6 +806,12 @@ def main():
         print("c9 damaged directories")
         c10(work, ["--shards", "1", "--port", str(port)], port)
         print("c10 answers of a lease authority that must not be used")
+        c11(work, auth.args, port)
+        print("c11 refused system calls")
+        c12(work, auth.args)
+        print("c12 a stop with work under way")
+        c13(work, auth.args)
+        print("c13 limits")
         print("test_server_cli: ok")
     finally:
         if node:

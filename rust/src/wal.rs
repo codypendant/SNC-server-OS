@@ -781,12 +781,12 @@ pub(crate) fn fault(_: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// An error as C++ prints it: with its number, or 0.
 /// The system's words alone.
 pub fn strerror(e: &io::Error) -> String {
     e.to_string().split(" (os error").next().unwrap().into()
 }
 
+/// An error as C++ prints it: with its number, or 0.
 pub fn errno(e: &io::Error) -> String {
     let m = e.to_string();
     if m.contains("(os error ") { m.replace("(os error ", "(errno ") } else { m + " (errno 0)" }
