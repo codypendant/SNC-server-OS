@@ -75,7 +75,7 @@ fn a_wal_without_a_sound_io_fence_record_is_refused() {
 #[test]
 fn a_start_waits_for_an_earlier_processs_io() {
     let d = space("fence-wait", &leases());
-    let seg = wal::stream_dir(d.path()).join(format!("{:016x}.wal", wal::segments(d.path()).unwrap()[0]));
+    let seg = wal::stream_dir(d.path(), 0).join(format!("{:016x}.wal", wal::segments(d.path(), 0).unwrap()[0]));
     let held = File::open(seg).unwrap();
     held.lock().unwrap();
     refused(&d, &leases(), "still locked");
@@ -101,13 +101,14 @@ fn without_a_block_nothing_is_made_and_nothing_is_served() {
 #[test]
 fn without_a_block_an_interrupted_init_is_left_as_it_is() {
     let (d, none) = (TestDir::new("noblock-init"), Leases::new(7, |_| None));
-    fs::create_dir_all(wal::stream_dir(d.path())).unwrap();
+    fs::create_dir_all(wal::stream_dir(d.path(), 0)).unwrap();
     for n in ["superblock.a", "superblock.b"] {
         fs::write(d.path().join(n), vec![0; 8192]).unwrap();
     }
     let before = snapshot(d.path());
     assert!(matches!(init(d.path(), &none), Err(OpenError::Lease(_))));
-    assert!(matches!(Shard::start(d.path(), &none, &Config::default(), Box::new(|| ())), Err(OpenError::Lease(_))));
+    let started = Shard::start(d.path(), &none, &Config::default(), 2, |_| {}, |_| Box::new(|| {}));
+    assert!(matches!(started, Err(OpenError::Lease(_))));
     assert!(before == snapshot(d.path()));
     init(d.path(), &leases()).unwrap();
 }
@@ -121,7 +122,7 @@ fn a_missing_io_fence_is_written_only_once_the_start_is_let_in() {
     let other = |want| Some(Block { lo: FIRST_BLOCK_LEASE + 10, hi: FIRST_BLOCK_LEASE + 10 + want, authority: 8 });
     refused(&d, &Leases::new(8, other), "authority");
     refused(&d, &fixed(FIRST_BLOCK_LEASE), "below one this directory used");
-    let stream = wal::stream_dir(d.path());
+    let stream = wal::stream_dir(d.path(), 0);
     fs::remove_dir(&stream).unwrap();
     refused(&d, &fixed(FIRST_BLOCK_LEASE + 10), "s000");
     fs::create_dir(&stream).unwrap();

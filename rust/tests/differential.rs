@@ -20,21 +20,27 @@ use snc_core::account::*;
 use snc_core::lease::Leases;
 use snc_core::testdir::{TestDir, free_ports, snapshot};
 use snc_core::wal::{self, Record};
-use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Reply, Shard, Status, init, replay};
+use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Reply, Shard, Status, init, owner, replay};
 
 const EXEC: u8 = 1;
 const CREATE: u8 = 2;
 const DELETE: u8 = 3;
+const TOPOLOGY: u8 = 4;
+const CLUSTER: u8 = 5;
 const ALLOW_UNDURABLE: u8 = 1;
 const APPLIED: u8 = 2;
 const RESP_DURABLE: u8 = 1;
+const RESP_FORWARDED: u8 = 2;
 
 /// A server being started briefly holds copies of this process's descriptors, a shard's lock included.
 static ONE: Mutex<()> = Mutex::new(());
 
-struct Cxx {
+/// A server of either engine, and one connection to each of its shards.
+struct Client {
     child: Child,
-    conn: TcpStream,
+    conns: Vec<TcpStream>,
+    /// The shard asked.
+    entry: usize,
     next_req: u64,
 }
 
@@ -86,11 +92,18 @@ impl Drop for Authority {
     }
 }
 
-impl Cxx {
-    fn start(bin: &Path, dir: &Path, auth: &Authority) -> Cxx {
-        let port = free_ports(1);
+impl Client {
+    fn start(bin: &Path, dir: &Path, auth: &Authority, shards: u16) -> Client {
+        let port = free_ports(shards);
         let child = Command::new(bin)
-            .args(["--shards", "1", "--port", &port.to_string(), "--leases", &format!("127.0.0.1:{}", auth.port)])
+            .args([
+                "--shards",
+                &shards.to_string(),
+                "--port",
+                &port.to_string(),
+                "--leases",
+                &format!("127.0.0.1:{}", auth.port),
+            ])
             .args(["--lease-authority", &auth.id, "--data-dir"])
             .arg(dir)
             .stdout(Stdio::null())
@@ -98,15 +111,19 @@ impl Cxx {
             .spawn()
             .unwrap();
         let start = Instant::now();
-        let conn = loop {
+        let connect = |port| loop {
             match TcpStream::connect(("127.0.0.1", port)) {
-                Ok(c) => break c,
+                Ok(c) => {
+                    c.set_nodelay(true).unwrap();
+                    c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+                    break c;
+                }
                 Err(_) if start.elapsed() < Duration::from_secs(20) => std::thread::sleep(Duration::from_millis(50)),
-                Err(e) => panic!("snc_server did not listen on {port}: {e}"),
+                Err(e) => panic!("{} did not listen on {port}: {e}", bin.display()),
             }
         };
-        conn.set_nodelay(true).unwrap();
-        Cxx { child, conn, next_req: 1 }
+        let conns = (port..port + shards).map(connect).collect();
+        Client { child, conns, entry: 0, next_req: 1 }
     }
 
     fn call(&mut self, kind: u8, flags: u8, op: u32, target: ObjectId, expected_version: u64, args: &[u8]) -> Reply {
@@ -119,14 +136,21 @@ impl Cxx {
         f.extend_from_slice(&target.to_bytes());
         f.extend_from_slice(&expected_version.to_le_bytes());
         f.extend_from_slice(args);
-        self.conn.write_all(&f).unwrap();
+        let conn = &mut self.conns[self.entry];
+        conn.write_all(&f).unwrap();
         let mut h = [0u8; 48];
-        self.conn.read_exact(&mut h).unwrap();
+        conn.read_exact(&mut h).unwrap();
         let len = u32::from_le_bytes(h[0..4].try_into().unwrap()) as usize;
         assert_eq!(u64::from_le_bytes(h[16..24].try_into().unwrap()), self.next_req);
         self.next_req += 1;
         let mut result = vec![0u8; len - 48];
-        self.conn.read_exact(&mut result).unwrap();
+        conn.read_exact(&mut result).unwrap();
+        let (id, shards) = (ObjectId::from_bytes(&h[24..40]), self.conns.len() as u16);
+        assert_eq!(u16::from_le_bytes(h[10..12].try_into().unwrap()), owner(id, shards));
+        let foreign = !matches!(kind, TOPOLOGY | CLUSTER)
+            && (kind != CREATE || !target.is_null())
+            && usize::from(owner(target, shards)) != self.entry;
+        assert_eq!(h[5] & RESP_FORWARDED != 0, foreign, "kind {kind} for {target} at shard {}", self.entry);
         let status = match u16::from_le_bytes(h[6..8].try_into().unwrap()) {
             0 => Status::Ok,
             1 => Status::NotFound,
@@ -142,7 +166,7 @@ impl Cxx {
             app_code: u16::from_le_bytes(h[8..10].try_into().unwrap()),
             version: u64::from_le_bytes(h[40..48].try_into().unwrap()),
             durable: h[5] & RESP_DURABLE != 0,
-            id: ObjectId::from_bytes(&h[24..40]),
+            id,
             result,
         }
     }
@@ -150,7 +174,7 @@ impl Cxx {
     fn kill(self) {}
 }
 
-impl Drop for Cxx {
+impl Drop for Client {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -279,7 +303,7 @@ fn cxx_bin() -> PathBuf {
     std::env::var_os("SNC_CXX_SERVER").expect("set SNC_CXX_SERVER to a built snc_server").into()
 }
 
-fn get_all(cxx: &mut Cxx, rs: &mut Shard, handles: &[(ObjectId, ObjectId)]) -> Vec<(Reply, Reply)> {
+fn get_all(cxx: &mut Client, rs: &mut Shard, handles: &[(ObjectId, ObjectId)]) -> Vec<(Reply, Reply)> {
     handles
         .iter()
         .map(|&(c, r)| {
@@ -302,7 +326,7 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     std::fs::create_dir_all(wd.path()).unwrap();
     let auth = Authority::start(&bin, &wd.path().join("state"));
     init(rd.path(), &auth.leases()).unwrap();
-    let mut cxx = Cxx::start(&bin, cd.path(), &auth);
+    let mut cxx = Client::start(&bin, cd.path(), &auth, 1);
     let mut rs = Shard::open(rd.path(), &auth.leases()).unwrap();
     let mut rng = Rng(seed());
     let mut handles: Vec<(ObjectId, ObjectId)> = Vec::new();
@@ -367,7 +391,7 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     drop(rs);
     let copy = TestDir::new("diff-cxx-copy");
     assert!(Command::new("cp").arg("-a").arg(cd.path()).arg(copy.path()).status().unwrap().success());
-    let mut cxx = Cxx::start(&bin, cd.path(), &auth);
+    let mut cxx = Client::start(&bin, cd.path(), &auth, 1);
     let mut rs = Shard::open(rd.path(), &auth.leases()).unwrap();
     let after = get_all(&mut cxx, &mut rs, &handles);
     for (i, ((a0, b0), (a1, b1))) in before.into_iter().zip(after).enumerate() {
@@ -385,7 +409,7 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     let uuid: [u8; 16] = sb[24..40].try_into().unwrap();
     let mut objects = HashMap::new();
     let mut bad = None;
-    wal::scan(copy.path(), &uuid, |r: &Record| {
+    wal::scan(copy.path(), 0, &uuid, |r: &Record| {
         if let Err(e) = replay(&mut objects, r) {
             bad.get_or_insert(e);
         }
@@ -434,7 +458,7 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
     }
     let rust_ids = ids.clone();
     for _ in 0..2 {
-        let mut c = Cxx::start(&bin, d.path(), &auth);
+        let mut c = Client::start(&bin, d.path(), &auth, 1);
         for &id in &rust_ids {
             assert_eq!(c.call(EXEC, 0, OP_GET, id, 0, &[]).status, Status::Ok, "{id} is gone");
         }
@@ -442,6 +466,90 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
             let r = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i, 1, b"a@b", b"n"));
             assert_eq!(r.status, Status::Ok);
             assert!(ids.insert(r.id), "{} was minted twice", r.id);
+        }
+    }
+}
+
+/// Both servers with several shards, asked through any shard's port. Then each engine restarts on its own directory,
+/// and C++ goes on from Rust's, also with another number of shards.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn several_shards_answer_as_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let rust = Path::new(env!("CARGO_BIN_EXE_snc_rs_server"));
+    let mut rng = Rng(seed());
+    for shards in [2, 3, 4] {
+        let (w, cd, rd) = (TestDir::new("shards-w"), TestDir::new("shards-cxx"), TestDir::new("shards-rs"));
+        std::fs::create_dir_all(w.path()).unwrap();
+        let auth = Authority::start(&cxx, &w.path().join("state"));
+        let mut c = Client::start(&cxx, cd.path(), &auth, shards);
+        let mut r = Client::start(rust, rd.path(), &auth, shards);
+        for s in 0..shards.into() {
+            (c.entry, r.entry) = (s, s);
+            for kind in [TOPOLOGY, CLUSTER] {
+                let ask = |e: &mut Client| e.call(kind, 0, 0, ObjectId::NULL, 0, &[]).result;
+                assert!(ask(&mut c) == ask(&mut r), "kind {kind} at shard {s} of {shards}");
+            }
+        }
+        let mut handles: Vec<(ObjectId, ObjectId)> = Vec::new();
+        let mut versions: Vec<u64> = Vec::new();
+        let missing = (ObjectId::new(0xdead, 1), ObjectId::new(0xdead, 1));
+        for step in 0..3000 {
+            let q = generate(&mut rng, handles.len(), &versions);
+            let near = q.kind == CREATE && !handles.is_empty() && rng.chance(20);
+            let (ct, rt) = match q.handle {
+                Some(h) => handles[h],
+                None if near => handles[rng.below(handles.len() as u64) as usize],
+                None if q.kind == CREATE => (ObjectId::NULL, ObjectId::NULL),
+                None => missing,
+            };
+            (c.entry, r.entry) = (rng.below(shards.into()) as usize, rng.below(shards.into()) as usize);
+            let a = c.call(q.kind, flags(&q.opts), q.op, ct, q.expected_version, &q.args);
+            let b = r.call(q.kind, flags(&q.opts), q.op, rt, q.expected_version, &q.args);
+            let ids = (a.id, b.id);
+            let created = q.kind == CREATE && a.status == Status::Ok;
+            let wait = a.status == Status::Ok && waited(&q);
+            let (a, b) = (norm(a, wait), norm(b, wait));
+            assert_eq!(a, b, "{shards} shards, step {step}: kind {} op {}, {:?}", q.kind, q.op, q.opts);
+            if created {
+                if near {
+                    assert_eq!((ids.0.slot(), ids.1.slot()), (ct.slot(), rt.slot()));
+                } else {
+                    assert_eq!(usize::from(owner(ids.1, shards)), r.entry); // minted where it was asked for
+                }
+                handles.push(ids);
+                versions.push(1);
+            } else if let Some(h) = q.handle
+                && (a.0 == Status::Ok || a.0 == Status::VersionConflict)
+            {
+                versions[h] = a.2;
+            }
+        }
+        // Every shard writes once more, so nothing applied-only remains that one engine could keep (C2).
+        for s in 0..shards.into() {
+            (c.entry, r.entry) = (s, s);
+            let new = |e: &mut Client| e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b"")).id;
+            handles.push((new(&mut c), new(&mut r)));
+        }
+        let all = |e: &mut Client, ids: &[ObjectId]| -> Vec<_> {
+            ids.iter().map(|&id| norm(e.call(EXEC, 0, OP_GET, id, 0, &[]), true)).collect()
+        };
+        let (cids, rids): (Vec<_>, Vec<_>) = handles.into_iter().unzip();
+        let want = all(&mut c, &cids);
+        assert_eq!(all(&mut r, &rids), want);
+        drop((c, r));
+        assert_eq!(all(&mut Client::start(&cxx, cd.path(), &auth, shards), &cids), want);
+        assert_eq!(all(&mut Client::start(rust, rd.path(), &auth, shards), &rids), want);
+        let mut seen: HashSet<ObjectId> = rids.iter().copied().collect();
+        for shards in [shards, 1, 4, 2] {
+            let mut c = Client::start(&cxx, rd.path(), &auth, shards);
+            assert_eq!(all(&mut c, &rids), want, "C++ with {shards} shards on Rust's directory");
+            for i in 0..50 {
+                c.entry = i % usize::from(shards);
+                let id = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b"")).id;
+                assert!(seen.insert(id), "{id} was minted twice");
+            }
         }
     }
 }
@@ -457,8 +565,9 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
     let auth = Authority::start(&cxx, &w.path().join("state"));
     init(d.path(), &auth.leases()).unwrap();
     for (first, second, why) in [(&rust, &cxx, "is in use by another engine"), (&cxx, &rust, "InUse")] {
-        let mut running = Cxx::start(first, d.path(), &auth);
-        let before = snapshot(d.path());
+        let mut running = Client::start(first, d.path(), &auth, 1);
+        // A running C++ server checkpoints on its own, so only the Rust one's directory stands still.
+        let before = (first == &rust).then(|| snapshot(d.path()));
         let log = std::fs::File::create(w.path().join("log")).unwrap();
         let port = free_ports(1);
         let mut c = Command::new(second);
@@ -476,8 +585,7 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
         let _ = c.wait();
         let said = std::fs::read_to_string(w.path().join("log")).unwrap();
         assert!(ended.is_some_and(|e| !e.success()) && said.contains(why), "{}: {ended:?} {said}", second.display());
-        // A running C++ server checkpoints on its own, so only the Rust one's directory stands still.
-        assert!(first == &cxx || before == snapshot(d.path()), "a refused C++ start changed the directory");
+        assert!(before.is_none_or(|b| b == snapshot(d.path())), "a refused C++ start changed the directory");
         let r = running.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(5, 1, b"a@b", b"n"));
         assert_eq!(r.status, Status::Ok);
     }

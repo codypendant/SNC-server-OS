@@ -7,11 +7,11 @@ use std::path::PathBuf;
 use std::process::exit;
 use std::time::Duration;
 
+use snc_core::wal::MAX_SHARDS;
 use snc_core::{Admission, allowed_cpus};
 
 /// No snc_server exit status, so a missing capability never passes for one of its refusals.
 pub const NOT_BUILT: i32 = 3;
-const MAX_SHARDS: u64 = 256;
 
 /// Every other snc_server flag: whether it takes a value, and what has to be built first.
 #[rustfmt::skip]
@@ -59,6 +59,7 @@ const WAITING_ENV: &[(&str, &str)] = &[
 ];
 
 pub struct Flags {
+    pub shards: u16,
     pub host: Ipv4Addr,
     pub port: u16,
     /// 0: no admin port.
@@ -91,6 +92,7 @@ fn not_built(what: &str, needs: &str) -> ! {
 pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     let mut host = "127.0.0.1".to_string();
     let mut f = Flags {
+        shards: 0,
         host: Ipv4Addr::LOCALHOST,
         port: 7000,
         admin_port: 0,
@@ -116,7 +118,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         match k.as_str() {
             "--shards" => {
                 shards = leading_number(&val());
-                if !(0..=MAX_SHARDS as i64).contains(&shards) {
+                if !(0..=i64::from(MAX_SHARDS)).contains(&shards) {
                     refuse(&format!("--shards takes 1 to {MAX_SHARDS}"));
                 }
             }
@@ -130,7 +132,6 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--data-dir" => f.data_dir = raw().into(),
             // Only sizes C++'s tables in advance.
             "--objects" => drop(val()),
-            // With one shard, every ID is minted on its entry shard either way.
             "--no-mint-local" => f.mint_local = false,
             // This admin port keeps no connection yet, flag or not.
             "--no-keep" => {}
@@ -182,15 +183,13 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     }
     if shards == 0 {
         shards = if f.cpus.is_empty() { default_shards() } else { f.cpus.len() as i64 };
-        if shards > MAX_SHARDS as i64 {
+        if shards > i64::from(MAX_SHARDS) {
             refuse(&format!(
                 "snc_server: {shards} CPUs would give {shards} shards; at most {MAX_SHARDS}, so pass --shards"
             ));
         }
     }
-    if shards != 1 {
-        not_built(&format!("a server of {shards} shards (--shards, --cpus, by default one per CPU)"), "several shards");
-    }
+    f.shards = shards as u16;
     f.host = host.parse().unwrap_or_else(|_| {
         refuse(&format!("snc_server: --host {host} is not an IPv4 address (0.0.0.0 is every interface)"))
     });

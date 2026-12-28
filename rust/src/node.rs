@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crate::crc32c::crc32c;
 use crate::shard::OpenError;
-use crate::wal::{stream_dir, sync_dir};
+use crate::wal::{stream_dir, streams, sync_dir};
 
 const FENCE_MAGIC: &[u8; 8] = b"SNCIOF01";
 const PRIMARY: &[u8] = b"primary\n";
@@ -38,11 +38,23 @@ fn put(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn files(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
-    let file = |e: fs::DirEntry| if e.file_type()?.is_file() { Ok(e.path()) } else { Err(not_plain(&e.path())) };
-    match fs::read_dir(stream_dir(dir)) {
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
-        r => r?.map(|e| e.and_then(file)).collect(),
+    let mut v = Vec::new();
+    match fs::symlink_metadata(dir.join("wal")) {
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        m => {
+            m?;
+            for s in streams(dir)? {
+                for f in fs::read_dir(stream_dir(dir, s))? {
+                    let f = f?;
+                    if !f.file_type()?.is_file() {
+                        return Err(not_plain(&f.path()));
+                    }
+                    v.push(f.path());
+                }
+            }
+        }
     }
+    Ok(v)
 }
 
 /// Waits until no earlier process has I/O in flight on a WAL file: C++ locks each file for its ring, and the kernel

@@ -19,10 +19,11 @@ type Half = Mutex<VecDeque<(u64, Arc<TcpStream>)>>;
 struct Node {
     uuid: String,
     leases: String,
+    shards: usize,
 }
 
-pub fn start(listener: TcpListener, uuid: String, (lo, hi): (u64, u64)) {
-    let node = Node { uuid, leases: format!("{lo}-{hi}") };
+pub fn start(listener: TcpListener, uuid: String, (lo, hi): (u64, u64), shards: usize) {
+    let node = Node { uuid, shards, leases: format!("{lo}-{hi}") };
     thread::spawn(move || serve(&listener, &Arc::new(node)));
 }
 
@@ -89,12 +90,12 @@ fn read_line(s: &TcpStream) -> Option<Option<Vec<u8>>> {
     }
 }
 
-fn answer(line: &[u8], Node { uuid, leases }: &Node) -> String {
+fn answer(line: &[u8], Node { uuid, leases, shards }: &Node) -> String {
     let verb = line.split(|&c| c == b' ').next().unwrap_or_default();
     match (line, verb) {
-        (b"HEALTH", _) => format!("role=n term=0 uuid={uuid} epoch=1 leases={leases} shards=1"),
+        (b"HEALTH", _) => format!("role=n term=0 uuid={uuid} epoch=1 leases={leases} shards={shards}"),
         (b"STATUS", _) => format!(
-            "role=n term=0 uuid={uuid} shards=1 live=0 degraded=0 blocked=0 epoch=1 leases={leases} unproven=0 proven=0 \
+            "role=n term=0 uuid={uuid} shards={shards} live=0 degraded=0 blocked=0 epoch=1 leases={leases} unproven=0 proven=0 \
              min_copies=1 achievable=local reduced=0"
         ),
         (b"RESOURCES", _) | (_, b"GAUGES" | b"AUDIT") => {

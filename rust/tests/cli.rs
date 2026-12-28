@@ -107,12 +107,6 @@ fn defaults_that_need_more_are_refused_by_name() {
     let started = |more: &[&str]| run(&[&base[..], more].concat(), None);
     let (code, err) = started(&["--shards", "1"]);
     assert!(code == Some(3) && err.contains("without --data-dir is not built yet: needs in-memory mode"), "{err}");
-    let (code, err) = started(&["--shards", "2", "--data-dir", "d"]);
-    assert!(code == Some(3) && err.contains("of 2 shards") && err.contains("needs several shards"), "{err}");
-    if std::thread::available_parallelism().unwrap().get() > 1 {
-        let (code, err) = started(&["--data-dir", "d"]);
-        assert!(code == Some(3) && err.contains("needs several shards"), "{err}");
-    }
 }
 
 #[test]
