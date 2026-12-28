@@ -39,16 +39,8 @@ jobs:
         run: tools/ci_lease_authority.sh build >> "$GITHUB_ENV"
       - name: The same server without the WAL sync
         run: |
-          python3 - <<'P'
-          p = "rust/src/wal.rs"
-          s = open(p).read()
-          cut = """        if let Err(e) = self.file.sync_data() {
-                      fatal("WAL sync", e);
-                  }
-          """.replace("\n          ", "\n")
-          assert s.count(cut) == 1
-          open(p, "w").write(s.replace(cut, ""))
-          P
+          sed -i '/if let Err(e) = self.file.sync_data() {/,/^        }$/d' rust/src/wal.rs
+          git diff --stat -- rust/src/wal.rs | grep '3 deletions'
           git diff
           cargo build --release --manifest-path rust/Cargo.toml --bin snc_rs_server --target-dir rust/target/nosync
           git checkout rust/src/wal.rs
