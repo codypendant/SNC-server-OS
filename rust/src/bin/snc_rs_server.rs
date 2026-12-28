@@ -41,10 +41,16 @@ fn main() {
     // The ports come before the directory: a start that cannot have them makes nothing.
     let wakers: Vec<Waker> = (0..flags.shards).map(|_| Waker::new().unwrap_or_else(|e| die("eventfd", e))).collect();
     let ports: Vec<u16> = (0..flags.shards).map(|s| port.wrapping_add(s)).collect();
-    let listeners =
-        ports.iter().map(|&p| TcpListener::bind((host, p)).unwrap_or_else(|e| die(&format!("bind {host}:{p}"), e)));
-    let conns: Vec<Conns> =
-        listeners.zip(&wakers).map(|(l, w)| Conns::new(l, w.clone()).unwrap_or_else(|e| die("epoll", e))).collect();
+    let listeners = ports.iter().map(|&p| {
+        TcpListener::bind((host, p)).unwrap_or_else(|e| match e.raw_os_error() {
+            Some(23 | 24) => die("socket", e), // ENFILE, EMFILE: only the socket call says so
+            _ => die(&format!("bind {host}:{p}"), e),
+        })
+    });
+    let conns: Vec<Conns> = listeners
+        .zip(&wakers)
+        .map(|(l, w)| Conns::new(l, w.clone()).unwrap_or_else(|(call, e)| die(call, e)))
+        .collect();
     if flags.space_uuid && dir.is_some_and(|d| matches!(recover(d), Err(OpenError::NotInitialized))) {
         eprintln!(
             "snc_server: not started: a new primary's space UUID is generated, or comes from the --control \
@@ -119,8 +125,8 @@ fn main() {
             let named = thread::Builder::new().name(format!("shard-{s}"));
             let started = named.spawn_scoped(t, move || {
                 pin(s);
-                if let Err(e) = w.serve(conns) {
-                    die("epoll", e);
+                if let Err((call, e)) = w.serve(conns) {
+                    die(call, e);
                 }
             });
             started.unwrap_or_else(|e| die("shard thread", e));
