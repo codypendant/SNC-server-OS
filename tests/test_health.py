@@ -103,7 +103,8 @@ class Proc:
         self.args = args
         self.p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.lines = []
-        threading.Thread(target=self._read, daemon=True).start()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
 
     def _read(self):
         for line in self.p.stdout:
@@ -119,6 +120,8 @@ class Proc:
         return None
 
     def text(self):
+        if self.p.poll() is not None:
+            self.reader.join(5)  # the last lines can still be in the pipe
         return "\n".join(self.lines[-60:])
 
     def signal(self, sig):
@@ -601,12 +604,12 @@ def t3():
     res, pr, samples = stall_scenario("T3", ("health",) * 3, 6000, False)
     pr.stop()
     check_no_failover(res, 6000)
-    # stall_ms keeps rising through the stall.
-    seq = [int(fields(s[1]).get("stall_ms", 0)) for s in samples if s[1]]
-    first = next(i for i, x in enumerate(seq) if x > 0)
-    peak = seq.index(max(seq))
-    assert all(b >= a for a, b in zip(seq[first:peak], seq[first + 1:peak + 1])), seq
-    assert seq[peak] >= 5500, seq
+    # stall_ms keeps rising from the start of the stall to its end. A slow disk write can hold the shards just before it.
+    seq = [(end - took, end, int(fields(r).get("stall_ms", 0))) for end, r, took in samples if r]
+    _, end, peak = max(seq, key=lambda s: s[2])
+    seen = [ms for asked, at, ms in seq if asked >= end - peak / 1000 and at <= end]
+    assert seen == sorted(seen), seq
+    assert peak >= 5500, seq
 
 
 def failover_scenario(name, action):
