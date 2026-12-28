@@ -113,6 +113,8 @@ pub struct Shard {
     tombstones: VecDeque<(ObjectId, u64)>,
     minter: Minter,
     block: Block,
+    /// The superblock's; 0 in memory.
+    term: u64,
     /// None in memory: what is applied counts as durable at once.
     wal: Option<Writer>,
     admission: Admission,
@@ -310,6 +312,9 @@ fn superblock(dir: &Path) -> Result<Superblock, OpenError> {
     let sb = match space::read(dir).map_err(OpenError::Corrupt)? {
         Some(sb) => sb,
         None if !unfinished_init(dir)? => {
+            if fs::symlink_metadata(dir.join("wal")).is_ok() {
+                wal::streams(dir)?; // says more exactly what is wrong
+            }
             return Err(OpenError::Corrupt(format!(
                 "no valid SNC superblock in {} (data present: refusing to initialize, spec C13)",
                 dir.display()
@@ -467,18 +472,15 @@ impl Shard {
         }
         let fenced = node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // before anything else is judged, as in C++
         if let Some(sb) = space::read(dir).map_err(OpenError::Corrupt)? {
-            if sb.lease_hi == 0 || sb.lease_authority == 0 {
-                let counted = sb.lease_hi == 0 && (2..=FIRST_BLOCK_LEASE).contains(&sb.next_lease);
+            if sb.term == u64::MAX {
+                return Err(OpenError::Corrupt("the superblock's term is not a valid one".into()));
+            }
+            wal::streams(dir)?;
+            if sb.lease_hi == 0 && (2..=FIRST_BLOCK_LEASE).contains(&sb.next_lease) {
                 return Err(OpenError::Lease(
-                    if counted {
-                        "this data directory minted IDs from its own counter (no lease blocks), so it never joins a \
-                         lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease \
-                         blocks"
-                    } else {
-                        "this data directory has no lease authority on record but held a lease block (N2): it never \
-                         adopts one; reseed it from a verified peer"
-                    }
-                    .into(),
+                    "this data directory minted IDs from its own counter (no lease blocks), so it never joins a \
+                     lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks"
+                        .into(),
                 ));
             }
             if !node::is_primary(dir) {
@@ -488,10 +490,19 @@ impl Shard {
                         .into(),
                 ));
             }
+            if sb.lease_hi == 0 || sb.lease_authority == 0 {
+                return Err(OpenError::Lease(
+                    "this data directory has no lease authority on record but held a lease block (N2): it never \
+                     adopts one; reseed it from a verified peer"
+                        .into(),
+                ));
+            }
         }
         let mut sb = superblock(dir)?;
         let recovered = recover_shards(dir, &sb.uuid, shards, enter)?;
-        space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?;
+        if block.is_none() {
+            space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?; // else by create
+        }
         let block = block.map_or_else(|| leases.take(shards.into(), &sb), Ok)?;
         if recovered.iter().any(|(_, end)| end.max_lease >= block.lo) {
             return Err(OpenError::Lease("an ID in this directory is in the fresh lease block".into()));
@@ -517,6 +528,7 @@ impl Shard {
                 tombstones: VecDeque::new(),
                 minter: Minter::new(block.lo + u64::from(s)),
                 block,
+                term: sb.term,
                 wal: Some(Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?),
                 admission: cfg.admission,
                 stats: Stats { payload_bytes, ..Stats::default() },
@@ -537,6 +549,7 @@ impl Shard {
             tombstones: VecDeque::new(),
             minter: Minter::new(block.lo + u64::from(id)),
             block,
+            term: 0,
             wal: None,
             admission: Admission::default(), // nothing ever waits
             stats: Stats::default(),
@@ -553,6 +566,10 @@ impl Shard {
 
     fn durable(&self, lsn: u64) -> bool {
         self.wal.as_ref().is_none_or(|w| lsn <= w.durable_lsn())
+    }
+
+    pub fn term(&self) -> u64 {
+        self.term
     }
 
     /// The leases this shard mints from, [lo, hi).

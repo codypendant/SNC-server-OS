@@ -12,7 +12,7 @@ use crate::crc32c::crc32c;
 use crate::id::le64;
 use crate::lease::Block;
 use crate::sys::{self, Extent};
-use crate::wal::{BLOCK, FORMAT, MAX_FLUSH, sync_dir};
+use crate::wal::{BLOCK, FORMAT, MAX_FLUSH, strerror, sync_dir};
 
 const MAGIC: &[u8; 8] = b"SNCSUPR1";
 const SLOT: usize = 8192;
@@ -117,10 +117,7 @@ fn read_slots(dir: &Path) -> Result<(Slots, Option<&'static str>), String> {
     for (f, name) in FILES.iter().enumerate() {
         let path = dir.join(name);
         let shown = path.display();
-        let unread = |e: io::Error| {
-            let e = e.to_string();
-            format!("cannot read superblock copy {shown}: {}", e.split(" (os error").next().unwrap())
-        };
+        let unread = |e: io::Error| format!("cannot read superblock copy {shown}: {}", strerror(&e));
         let file = match File::open(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {

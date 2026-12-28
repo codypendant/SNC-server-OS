@@ -7,11 +7,12 @@
   c3 a node starts, prints its startup and space lines, answers HEALTH and STATUS, and refuses what it is not;
      SIGINT and SIGTERM end it with status 0; its space and an acknowledged object outlive a restart
   c3 also: a bare relative --data-dir, both ports on --host alone, SIGUSR1 ignored
-  c4 a second node on the same directory, or on an admin port in use, exits 1
+  c4 a second node on the same directory, or on an admin port in use, exits 1; on a client port in use it
+     makes nothing
   c5 the admin port: no answer to half a line, which is closed after 500 ms; a line over 64 KiB is refused; bytes
      after the line are ignored; HEALTH answers while 300 connections send nothing
   c6 a frame with an impossible length closes its connection, the unsent answers before it included, and no other
-  c7 without --data-dir: in memory, no space UUID, no copy on disk to report
+  c7 without --data-dir: in memory, no space UUID, no copy on disk to report; without --port: port 7400
   c8 kept admin connections: one numbered request after another; what is not one request closes it; the least recently
      used idle one makes room, more than twice that many are refused, a silent one closes after 30 s; --no-keep
   c9 a damaged directory: the same reason and exit status, and the refused start changes no file but, on snc_server, the
@@ -90,6 +91,8 @@ def c1(work, lease):
     for some in ([], lease[:2], lease[2:]):
         se.refused(base + some, "needs a lease authority")
         assert not os.path.exists(d), some
+    se.refused(["--data-dir", d, "--cpus", ",".join(["0"] * 257), *lease],
+               "snc_server: 257 CPUs would give 257 shards; at most 256, so pass --shards")
     os.makedirs(f"{work}/node/sub")
     os.symlink(f"{work}/node/sub", f"{work}/link")
     open(f"{work}/file", "w").close()
@@ -231,6 +234,17 @@ def c9(work, args, port):
         for c in "ab":
             overwrite(at(f"superblock.{c}"), 0, bytes(os.path.getsize(at(f"superblock.{c}"))))
 
+    def set_term(term):
+        for path in at("superblock.a"), at("superblock.b"):
+            for slot in 0, fc.SB_SPACING:
+                with open(path, "rb") as f:
+                    f.seek(slot)
+                    b = bytearray(f.read(fc.SB_SLOT))
+                b[56:64] = struct.pack("<Q", term)
+                b[12:16] = bytes(4)
+                b[12:16] = struct.pack("<I", fc.crc32c(b))
+                overwrite(path, slot, b)
+
     def link(name):
         os.rename(at(name), at("elsewhere"))
         os.symlink(at("elsewhere"), at(name))
@@ -255,6 +269,7 @@ def c9(work, args, port):
             (lambda: as_dir("superblock.a"), f"{refusal}cannot read superblock copy {d}/superblock.a: Is a directory"),
             (zero_superblocks, f"{refusal}no valid SNC superblock in {d} (data present: refusing to initialize, spec "
                                "C13)"),
+            (lambda: set_term(2**64 - 1), f"{refusal}the superblock's term is not a valid one"),
             (lambda: os.unlink(at("io_fence")), f"{refusal}this data directory was last written by a binary without "
                                                 "I/O fencing (AFR-R-49)"),
             (lambda: (zero_superblocks(), os.unlink(at("io_fence"))), f"{refusal}this data directory was last written "
@@ -267,6 +282,10 @@ def c9(work, args, port):
             (lambda: as_dir("role"), f"{refusal}this data directory may hold a standby's records"),
             (lambda: os.mkdir(at("wal/s256")), f"{fatal}unknown entry in WAL directory: s256"),
             (lambda: os.mkdir(at("wal/x")), f"{fatal}unknown entry in WAL directory: x"),
+            # Two at once: which one is named.
+            (lambda: (set_term(2**64 - 1), os.mkdir(at("wal/x"))), f"{refusal}the superblock's term is not a valid one"),
+            (lambda: (zero_superblocks(), os.mkdir(at("wal/x"))), f"{fatal}unknown entry in WAL directory: x"),
+            (lambda: (os.unlink(at("role")), os.mkdir(at("wal/x"))), f"{fatal}unknown entry in WAL directory: x"),
             (lambda: open(at("wal/x"), "w").close(), f"{fatal}not a directory: {d}/wal/x"),
             (lambda: os.rename(at(first), at("wal/s000/x")), f"{fatal}unknown entry in WAL stream directory "
                                                              f"{d}/wal/s000: x"),
@@ -286,8 +305,14 @@ def c9(work, args, port):
         assert others() == before, want
         shutil.rmtree(d)
     shutil.copytree(base, d)
+    set_term(2**64 - 2)
     link("role")
-    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    (admin,) = free_ports(1)
+    node = Node([*args, "--data-dir", d, "--admin-port", str(admin)])
+    fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+    said = [fc.ask(admin, verb) for verb in ("HEALTH", "STATUS")]
+    node.stop(signal.SIGTERM)
+    assert all(x.startswith(f"role=n term={2**64 - 2} ") for x in said), said
     os.unlink(at("elsewhere"))
     shutil.rmtree(d)
     shutil.copytree(base, d)
@@ -401,7 +426,10 @@ def main():
         se.refused(args + ["--space-uuid", "4e" * 16], "never supplied (N1)", code=1)
         assert not os.path.exists(d) or not os.listdir(d), os.listdir(d)
 
-        node = Node(args)
+        log = f"{work}/first.log"
+        with open(log, "w") as f:
+            node = Node(args, stderr=f)
+        assert open(log).read().count("snc: superblock placement ") == 1, open(log).read()
         uuid = node.uuid
         assert re.search(rf"^snc_server shards=1 ports {port}-{port} durability=DURABLE .* mint_local=1$", node.out,
                          re.M), node.out
@@ -418,8 +446,14 @@ def main():
         acct = fc.create_here(port)
 
         assert se.run(args + ["--port", str(port2), "--admin-port", "0"], want_line=False)[0] == 1  # directory in use
-        assert se.run(args + ["--port", str(port2), "--data-dir", f"{work}/other"], want_line=False)[0] == 1
-        print("c4 a directory or an admin port in use: exit 1")
+        rc, said = se.run(args + ["--port", str(port2), "--data-dir", f"{work}/other"], want_line=False)
+        assert rc == 1 and f"cannot listen on admin port 127.0.0.1:{admin}: Address already in use\n" in said, said
+        got = subprocess.run([se.SERVER, *args, "--admin-port", "0", "--data-dir", f"{work}/none"], capture_output=True,
+                             text=True, timeout=30)
+        assert got.returncode in (1, -signal.SIGABRT), got  # snc_server aborts, against D4 (docs/RUST_BUILD_PLAN.md 5)
+        assert got.stderr == f"bind 127.0.0.1:{port}: Address already in use\n", got
+        assert not os.path.exists(f"{work}/none")
+        print("c4 a directory or a port in use: refused; for a client port nothing is made")
 
         got, took = ask_raw(admin, b"HEALT")
         assert got == b"" and 0.4 < took < 3, (got, took)
@@ -473,6 +507,9 @@ def main():
         st = dict(x.split("=", 1) for x in fc.ask(admin, "STATUS").split())
         want = STATUS | {"uuid": "0" * 32, "shards": "2", "min_copies": "0", "achievable": "none"}
         assert {k: st[k] for k in want} == want, st
+        node.stop(signal.SIGTERM)
+        node = Node(["--shards", "1", "--host", "127.0.0.3", *auth.args], last="snc_server shards=")  # without --port
+        assert " ports 7400-7400 " in node.out, node.out
         node.stop(signal.SIGTERM)
         print("c7 in memory")
 
