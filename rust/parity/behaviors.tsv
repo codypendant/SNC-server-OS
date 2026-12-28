@@ -1596,19 +1596,19 @@ print.snc_server.witness-refused-durable-writes-wait-4ff6	witness: refused (%s);
 print.snc_server.witness-standby-back-in-sync-ready-36f9	witness: standby back in sync (READY after v=%llu)	tools/snc_server.cpp:2507	CONTROL_PLANE	test_ready_order.py	no	4		
 print.snc_server.witness-this-primary-is-not-on-532b	witness: this primary is not on record yet (%s); no client is answered until it is …no answer	tools/snc_server.cpp:2482	AFR_EMPTY_PRIMARY	none	no	4		
 print.snc_server.witness-this-primary-s-term-was-03a3	witness: this primary's term was replaced; withdrawn (2 places)	tools/snc_server.cpp:2448	CONTROL_PLANE	none	no	4		
-print.snc_witness.snc-witness-group-state-version-term-307d	snc_witness: group %u: state version %llu, term %llu, primary node %u%s …, running without its standby…	tools/snc_witness.cpp:985	CONTROL_PLANE	none	yes	4		
+print.snc_witness.snc-witness-group-state-version-term-307d	snc_witness: group %u: state version %llu, term %llu, primary node %u%s …, running without its standby…	tools/snc_witness.cpp:985	CONTROL_PLANE	none	partial	4		
 print.snc_witness.snc-witness-listening-on-host-loopback-3b7e	snc_witness: listening on %s%s (--host) …, loopback only…0.0.0.0…, every interface…	tools/snc_witness.cpp:981	CONTROL_PLANE	none	partial	4		
 print.snc_witness.snc-witness-liveness-polled-with-health-c2cc	snc_witness: liveness polled with %s …HEALTH (STATUS for nodes without it)…STATUS (--health-verb status)	tools/snc_witness.cpp:989	HEALTH_DECOUPLING	none	partial	4		
 print.snc_witness.snc-witness-no-pair-to-watch-3c91	snc_witness: no pair to watch: placement and leases only	tools/snc_witness.cpp:988	AFR_LEASE_BLOCKS_FIRST_START	none	partial	4		
 print.snc_witness.snc-witness-port-witness-es-e271	snc_witness: port %u, %zu witness%s ……es	tools/snc_witness.cpp:980	CONTROL_PLANE	none	partial	4		
 print.snc_witness.snc-witness-tls-as-in-cluster-c98e	snc_witness: TLS as %s in cluster %s (%s), certificate expires in %ld days	tools/snc_witness.cpp:995	PORT_AUTHENTICATION_DESIGN	none	no	4		
 print.snc_witness.t-group-decided-promotion-refused-by-8198	t=%.2f group %u decided promotion refused by node %u at term %llu: %s	tools/snc_witness.cpp:1155	CONTROL_PLANE	test_promote_guard.py	yes	4		
-print.snc_witness.t-group-failover-learned-node-serves-7b90	t=%.2f group %u failover learned: node %u serves as primary, term %llu	tools/snc_witness.cpp:1133	CONTROL_PLANE	test_control.py	yes	4		
+print.snc_witness.t-group-failover-learned-node-serves-7b90	t=%.2f group %u failover learned: node %u serves as primary, term %llu	tools/snc_witness.cpp:1133	CONTROL_PLANE	test_control.py	partial	4		
 print.snc_witness.t-group-failover-primary-silent-for-3db7	t=%.2f group %u failover: primary silent for %.2fs, standby promoted to term %llu in %.3fs	tools/snc_witness.cpp:1128	CONTROL_PLANE	none	partial	4		
-print.snc_witness.t-group-node-answers-health-polled-c1bd	t=%.2f group %u node %u answers HEALTH: polled with HEALTH again	tools/snc_witness.cpp:1061	HEALTH_DECOUPLING	none	yes	4		
-print.snc_witness.t-group-node-does-not-know-c2c8	t=%.2f group %u node %u does not know HEALTH: polled with STATUS (a busy shard there still reads as silence)	tools/snc_witness.cpp:1067	HEALTH_DECOUPLING	none	yes	4		
+print.snc_witness.t-group-node-answers-health-polled-c1bd	t=%.2f group %u node %u answers HEALTH: polled with HEALTH again	tools/snc_witness.cpp:1061	HEALTH_DECOUPLING	none	partial	4		
+print.snc_witness.t-group-node-does-not-know-c2c8	t=%.2f group %u node %u does not know HEALTH: polled with STATUS (a busy shard there still reads as silence)	tools/snc_witness.cpp:1067	HEALTH_DECOUPLING	none	partial	4		
 print.snc_witness.t-group-primary-term-degrade-continues-7371	t=%.2f group %u %s: primary term %llu %s: %s …DEGRADE…continues without its standby…NOT READY…READY…READY after=…SYNCED (no causal base)	tools/snc_witness.cpp:564	CONTROL_PLANE	none	partial	4		
-print.snc_witness.t-group-primary-up-term-3b5b	t=%.2f group %u primary up: term %llu	tools/snc_witness.cpp:1107	CONTROL_PLANE	none	yes	4		
+print.snc_witness.t-group-primary-up-term-3b5b	t=%.2f group %u primary up: term %llu	tools/snc_witness.cpp:1107	CONTROL_PLANE	none	partial	4		
 print.snc_witness.t-group-primary-up-term-learned-7be4	t=%.2f group %u primary up: term %llu (learned from a peer)	tools/snc_witness.cpp:1139	CONTROL_PLANE	none	partial	4		
 print.snc_witness.t-group-promotion-gated-after-the-7895	t=%.2f group %u promotion gated after the standby's STATUS	tools/snc_witness.cpp:1180	CONTROL_PLANE	test_promote_guard.py	yes	4		
 refuse.cluster.cluster-1-to-255-groups-3b73	cluster: 1 to 255 groups	src/core/cluster.cpp:10	CLUSTER	none	no	5		
@@ -2056,7 +2056,7 @@ reply.snc_witness.no-another-space-5606	NO another space	tools/snc_witness.cpp:6
 reply.snc_witness.no-bad-request-e817	NO bad request (17 places)	tools/snc_witness.cpp:222	CONTROL_PLANE	test_lineage_move.py test_tls_keep.cpp +1	partial	4		
 reply.snc_witness.no-group-is-not-watched-here-42f6	NO group … is not watched here (2 places)	tools/snc_witness.cpp:513	CONTROL_PLANE	none	yes	4		
 reply.snc_witness.no-no-quorum-9742	NO no quorum (4 places)	tools/snc_witness.cpp:208	CONTROL_PLANE	none	yes	4		
-reply.snc_witness.no-term-is-left-after-this-4c25	no term is left after this one	tools/snc_witness.cpp:1194	AFR_R60_Owner_Decision	test_promote_guard.py	yes	4		
+reply.snc_witness.no-term-is-left-after-this-4c25	no term is left after this one	tools/snc_witness.cpp:1194	AFR_R60_Owner_Decision	test_promote_guard.py	partial	4		
 reply.snc_witness.no-unknown-request-e8df	NO unknown request (2 places)	tools/snc_witness.cpp:375	CONTROL_PLANE	test_admin_loop.cpp test_health.py +2	yes	4		
 reply.snc_witness.none-map-aa3e	NONE…MAP	tools/snc_witness.cpp:209	CONTROL_PLANE	none	yes	4		
 reply.snc_witness.not-learned-yet-34d2	not learned yet	tools/snc_witness.cpp:532	CONTROL_PLANE	none	yes	4		
@@ -2535,8 +2535,8 @@ text.snc_witness.rename-04a2	rename	tools/snc_witness.cpp:425	none	none	yes	none
 text.snc_witness.role-8dca	role	tools/snc_witness.cpp:1058	CONTROL_PLANE	none	yes	4		
 text.snc_witness.role-bb03	role=	tools/snc_witness.cpp:1046	CONTROL_PLANE	test_async_failover.py test_health.py +5	yes	4		
 text.snc_witness.role-c66b	role…	tools/snc_witness.cpp:1046	CONTROL_PLANE	none	yes	4		
-text.snc_witness.role-p-role-n-t-group-8b97	role…p…role…n…t=%.2f group %u failover: primary silent for %.2fs, standby promoted to term %llu in %.3fs	tools/snc_witness.cpp:1125	CONTROL_PLANE	none	yes	4		
-text.snc_witness.role-p-role-n-uuid-term-f63d	role…p…role…n…uuid…term	tools/snc_witness.cpp:1094	CONTROL_PLANE	none	yes	4		
+text.snc_witness.role-p-role-n-t-group-8b97	role…p…role…n…t=%.2f group %u failover: primary silent for %.2fs, standby promoted to term %llu in %.3fs	tools/snc_witness.cpp:1125	CONTROL_PLANE	none	partial	4		
+text.snc_witness.role-p-role-n-uuid-term-f63d	role…p…role…n…uuid…term	tools/snc_witness.cpp:1094	CONTROL_PLANE	none	partial	4		
 text.snc_witness.role-s-proven-1-48d4	role…s…proven…1	tools/snc_witness.cpp:1176	CONTROL_PLANE	none	yes	4		
 text.snc_witness.role-s-uuid-988e	role…s…uuid	tools/snc_witness.cpp:1145	CONTROL_PLANE	none	yes	4		
 text.snc_witness.status-7168	STATUS	tools/snc_witness.cpp:1176	CONTROL_PLANE	test_admin_loop.cpp test_afr_r33.py +21	yes	4		

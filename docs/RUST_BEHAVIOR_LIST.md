@@ -64,7 +64,9 @@ it can still change behavior. The main things it does **not** see:
 - a refusal's text when other statements, or a branch that prints nothing, stand between it and the return: it counts as
   log wording. Where a program's main function or an `exit` call ends the process, the last such text is still in an
   `exit` row;
+- two refusals of an `if` and its `else` that share a `return` of anything but a number from 1, `false` or `nullptr`;
 - an exit status given by name, such as `return EXIT_FAILURE`;
+- a guarantee's status, evidence and contract columns: only its text is compared;
 - wording that only goes to the log, the trace or a `debug:` line, and the names in `INTERNAL` in the script, which
   never leave the process. These are left out on purpose;
 - spaces and line ends inside a text: any run of them counts as one space, and none at its end;
@@ -82,11 +84,11 @@ For all of these the list depends on step 3, the author and the reviewer.
 | 1 | 249 | 157 | 67 | 25 |
 | 2 | 140 | 0 | 13 | 127 |
 | 3 | 465 | 13 | 22 | 430 |
-| 4 | 788 | 215 | 38 | 535 |
+| 4 | 788 | 207 | 46 | 535 |
 | 5 | 482 | 0 | 2 | 480 |
 | No slice in the plan | 436 | 26 | 6 | 404 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,710** | **469** | **204** | **2,037** |
+| **Total** | **2,710** | **461** | **212** | **2,037** |
 
 The stage of each row was assigned by rule and by eye.
 
