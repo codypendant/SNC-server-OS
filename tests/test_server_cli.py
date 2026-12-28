@@ -397,6 +397,9 @@ def c10(work, args, port):
                 sb[12:16] = struct.pack("<I", fc.crc32c(bytes(sb)))
                 overwrite(path, slot, sb)
         refused(block(4), why)
+    os.unlink(f"{d}/role")  # judged before N2
+    refused(block(4), "this data directory may hold a standby's records and never verified its lease authority with a "
+                      "primary: it does not start as a primary")
     # One ID for two shards: asks again.
     said[:] = ["BLOCK 4295032832 4295032833 abc\n", "BLOCK 4295032832 4295032834 abc\n"]
     Node([*args, "abc", "--shards", "2", "--data-dir", f"{work}/two"]).kill()
@@ -518,6 +521,9 @@ def main():
         node.stop(signal.SIGTERM)
         node = Node(["--shards", "1", "--host", "127.0.0.3", *auth.args], last="snc_server shards=")  # without --port
         assert " ports 7400-7400 " in node.out, node.out
+        node.stop(signal.SIGTERM)
+        node = Node(["--shards", "2", "--port", "65535", "--host", "127.0.0.4", *auth.args], last="snc_server shards=")
+        assert " ports 65535-65536 " in node.out, node.out  # the second wraps to 0: any free port
         node.stop(signal.SIGTERM)
         print("c7 in memory")
 
