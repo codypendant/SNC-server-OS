@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use common::{Rng, seed};
 use snc_core::account::*;
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, leases, seg};
 use snc_core::{ExecOptions, ObjectId, Shard, Status, init, recover};
 
 const CHILD_ENV: &str = "SNC_CRASH_CHILD";
@@ -21,7 +21,7 @@ const CHILD_ENV: &str = "SNC_CRASH_CHILD";
 #[test]
 fn crash_child() {
     let Ok(dir) = std::env::var(CHILD_ENV) else { return };
-    let mut s = Shard::open_with(dir.as_ref(), 4 << 20).unwrap();
+    let mut s = Shard::open_with(dir.as_ref(), &leases(), &seg(4 << 20)).unwrap();
     let mut rng = Rng(seed());
     let mut ids: Vec<ObjectId> = s.objects().map(|(id, _)| *id).collect();
     let out = std::io::stderr();
@@ -77,7 +77,7 @@ struct Known {
 #[test]
 fn sigkill_never_loses_an_acknowledged_write() {
     let d = TestDir::new("crash");
-    init(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
     let rounds: u64 = std::env::var("SNC_CRASH_ROUNDS").ok().and_then(|s| s.parse().ok()).unwrap_or(12);
     let mut rng = Rng(seed());
     let mut model: HashMap<ObjectId, Known> = HashMap::new();

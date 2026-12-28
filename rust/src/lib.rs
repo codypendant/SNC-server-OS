@@ -6,6 +6,8 @@
 pub mod account;
 mod crc32c;
 mod id;
+pub mod lease;
+mod node;
 pub mod ring;
 mod shard;
 mod space;
@@ -19,8 +21,8 @@ pub mod testdir;
 
 pub use id::ObjectId;
 pub use shard::{
-    DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, init, init_with, recover,
-    replay,
+    Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, init, init_with,
+    recover, replay,
 };
 #[cfg(feature = "faults")]
 #[doc(hidden)]

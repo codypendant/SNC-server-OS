@@ -8,7 +8,7 @@ use std::process::{Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, lease_flags};
 
 const CPP: [(&str, &str); 4] = [
     ("snc_server.cpp", include_str!("../../tools/snc_server.cpp")),
@@ -121,10 +121,11 @@ fn a_started_server_says_what_it_lacks() {
     drop((a, b));
     let mut c = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"))
         .current_dir(dir.path())
-        .args(["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1", "--data-dir", "d"])
+        .args(["--shards", "1", "--data-dir", "a/b/."])
+        .args(lease_flags())
         .args(["--port", &port.to_string(), "--admin-port", &admin.to_string()])
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
         .unwrap();
     let mut answers = Vec::new();
@@ -141,8 +142,8 @@ fn a_started_server_says_what_it_lacks() {
         answers.push((verb, answer));
     }
     c.kill().unwrap();
-    let err = String::from_utf8(c.wait_with_output().unwrap().stderr).unwrap();
-    assert!(err.contains("lease blocks are not built yet"), "{err}");
+    c.wait().unwrap();
+    assert!(dir.path().join("a/b/superblock.b").is_file());
     for (verb, answer) in answers {
         let name = verb.split(' ').next().unwrap();
         assert!(answer.starts_with(&format!("NO {name} is not built yet: needs ")), "{verb}: {answer}");

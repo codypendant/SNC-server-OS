@@ -17,8 +17,8 @@ const WAITING: &[(&str, bool, &str)] = &[
     ("--group-commit-us", true, "pipelined commit"),
     ("--admission", true, "admission"), ("--waiter-budget-bytes", true, "admission"),
     ("--wal-buffer-budget-bytes", true, "admission"), ("--pending-budget", true, "admission"),
-    ("--rebind-authority", true, "lease blocks"), ("--adopt-role", true, "role record"),
-    ("--io-fence-adopt", false, "io_fence record"),
+    ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
+    ("--io-fence-adopt", false, "legacy directories"),
     ("--checkpoint-s", true, "checkpoints"), ("--ckpt-pacing", true, "checkpoints"),
     ("--ckpt-target-ms", true, "checkpoints"), ("--ckpt-max-age-ms", true, "checkpoints"),
     ("--ckpt-walk-batch", true, "checkpoints"), ("--ckpt-walk-min-us", true, "checkpoints"),
@@ -66,6 +66,8 @@ pub struct Flags {
     pub mint_local: bool,
     pub placement_unchecked: bool,
     pub space_uuid: bool,
+    pub leases: Vec<SocketAddr>,
+    pub lease_authority: u64,
 }
 
 fn refuse(why: &str) -> ! {
@@ -88,10 +90,11 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         mint_local: true,
         placement_unchecked: false,
         space_uuid: false,
+        leases: Vec::new(),
+        lease_authority: 0,
     };
     let mut shards = 0;
     let mut leases = Vec::new();
-    let mut authority = 0;
     let mut waiting = None;
     let mut args = args;
     while let Some(k) = args.next() {
@@ -133,8 +136,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--lease-authority" => {
                 let v = val();
                 let hex = v.len() <= 16 && v.bytes().all(|c| c.is_ascii_hexdigit());
-                authority = u64::from_str_radix(&v, 16).ok().filter(|_| hex).unwrap_or(0);
-                if authority == 0 {
+                f.lease_authority = u64::from_str_radix(&v, 16).ok().filter(|_| hex).unwrap_or(0);
+                if f.lease_authority == 0 {
                     refuse("--lease-authority takes the authority's ID (hex)");
                 }
             }
@@ -153,9 +156,9 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         not_built(flag, needs);
     }
     for (host, port) in &leases {
-        check_dial(host, *port);
+        f.leases.push(dialed(host, *port));
     }
-    if leases.is_empty() || authority == 0 {
+    if f.leases.is_empty() || f.lease_authority == 0 {
         refuse(
             "snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and \
              --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)",
@@ -219,7 +222,7 @@ fn members(list: &str) -> Option<Vec<(String, u16)>> {
         .collect()
 }
 
-fn check_dial(host: &str, port: u16) {
+fn dialed(host: &str, port: u16) -> SocketAddr {
     let ip = (host, port).to_socket_addrs().ok().and_then(|mut a| {
         a.find_map(|a| match a {
             SocketAddr::V4(a) => Some(*a.ip()),
@@ -229,7 +232,7 @@ fn check_dial(host: &str, port: u16) {
     let why = match ip {
         None => "does not resolve to an IPv4 address",
         Some(ip) if !ip.is_loopback() => "not loopback, and without --tls-dir every channel is loopback only",
-        Some(_) => return,
+        Some(ip) => return (ip, port).into(),
     };
     refuse(&format!("snc_server: {host}:{port}: {why}"));
 }

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use common::{Rng, crc32c, seed};
 use snc_core::account::*;
-use snc_core::testdir::{TestDir, snapshot};
+use snc_core::testdir::{TestDir, leases, seg, snapshot};
 use snc_core::wal::{self, BLOCK, MAX_FLUSH, Record};
 use snc_core::{ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, replay};
 
@@ -44,8 +44,8 @@ fn replay_prefix(recs: &[(Record<'static>, Vec<u8>)]) -> State {
 /// Runs random batches of Account ops, committing each batch; returns the segment bytes after
 /// each commit.
 fn run(dir: &Path, rng: &mut Rng, commits: usize, segment_bytes: u64) -> Vec<Vec<u8>> {
-    init(dir).unwrap();
-    let mut s = Shard::open_with(dir, segment_bytes).unwrap();
+    init(dir, &leases()).unwrap();
+    let mut s = Shard::open_with(dir, &leases(), &seg(segment_bytes)).unwrap();
     let mut ids = Vec::new();
     let mut snaps = Vec::new();
     for _ in 0..commits {
@@ -289,8 +289,8 @@ fn replay_is_idempotent() {
 fn an_opening_frame_the_walk_stepped_over_still_refuses() {
     let d = TestDir::new("stepped");
     let mut rng = Rng(seed());
-    init(d.path()).unwrap();
-    let mut s = Shard::open_with(d.path(), 8 << 20).unwrap();
+    init(d.path(), &leases()).unwrap();
+    let mut s = Shard::open_with(d.path(), &leases(), &seg(8 << 20)).unwrap();
     let _ = s.create(TYPE_ID, &create_args(5, rng.next(), b"a@b", b"n"));
     s.commit();
     let id = *s.objects().next().unwrap().0;
@@ -321,8 +321,8 @@ fn an_opening_frame_the_walk_stepped_over_still_refuses() {
 #[test]
 fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
     let d = TestDir::new("names");
-    init(d.path()).unwrap();
-    let mut s = Shard::open(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
+    let mut s = Shard::open(d.path(), &leases()).unwrap();
     let _ = s.create(TYPE_ID, &create_args(5, 1, b"a@b", b"n"));
     s.commit();
     drop(s);
@@ -340,7 +340,7 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
         let to = stream.join(name);
         fs::rename(&seg, &to).unwrap();
         assert!(refuses(d.path()), "{name}");
-        assert!(Shard::open(d.path()).is_err(), "{name}");
+        assert!(Shard::open(d.path(), &leases()).is_err(), "{name}");
         fs::rename(&to, &seg).unwrap();
     }
     // Its name lost and its header too: the records behind it are still there.
@@ -350,7 +350,7 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
     fs::remove_file(&seg).unwrap();
     fs::write(stream.join("spare.tmp"), headless).unwrap();
     assert!(refuses(d.path()));
-    assert!(Shard::open(d.path()).is_err());
+    assert!(Shard::open(d.path(), &leases()).is_err());
     fs::remove_file(stream.join("spare.tmp")).unwrap();
     fs::create_dir(stream.join("spare.tmp")).unwrap();
     assert!(refuses(d.path()));
@@ -373,15 +373,15 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
         assert!(matches!(recover(d.path()), Err(OpenError::Unsupported(_))), "{name}");
         fs::remove_dir(&other).unwrap();
     }
-    assert_eq!(Shard::open(d.path()).unwrap().objects().count(), 1);
+    assert_eq!(Shard::open(d.path(), &leases()).unwrap().objects().count(), 1);
 }
 
 /// As C++ does (test_io_fence.cpp): a link would lead to a log another engine may hold the lock of.
 #[test]
 fn a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused() {
     let d = TestDir::new("links");
-    init(d.path()).unwrap();
-    let mut s = Shard::open(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
+    let mut s = Shard::open(d.path(), &leases()).unwrap();
     let _ = s.create(TYPE_ID, &create_args(5, 1, b"a@b", b"n"));
     s.commit();
     drop(s);
@@ -392,7 +392,7 @@ fn a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused() {
         std::os::unix::fs::symlink(away.path(), p).unwrap();
         let before = snapshot(d.path());
         assert!(refuses(d.path()), "{}", p.display());
-        assert!(Shard::open(d.path()).is_err(), "{}", p.display());
+        assert!(Shard::open(d.path(), &leases()).is_err(), "{}", p.display());
         assert!(before == snapshot(d.path()), "{}", p.display());
         fs::remove_file(p).unwrap();
         fs::rename(away.path(), p).unwrap();
@@ -400,26 +400,29 @@ fn a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused() {
     let fifo = stream.join("00000000000000ff.wal");
     assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
     assert!(refuses(d.path()));
+    assert!(Shard::open(d.path(), &leases()).is_err());
     fs::remove_file(fifo).unwrap();
     assert_eq!(recover(d.path()).unwrap().0.len(), 1);
 }
 
 #[test]
 fn an_unfinished_init_never_reaches_through_a_link() {
-    let (d, away) = (TestDir::new("init-link"), TestDir::new("init-away"));
-    fs::create_dir(d.path()).unwrap();
-    fs::create_dir_all(away.path().join("s000")).unwrap();
-    std::os::unix::fs::symlink(away.path(), d.path().join("wal")).unwrap();
-    assert!(matches!(init(d.path()), Err(OpenError::AlreadyInitialized)));
-    assert!(away.path().join("s000").is_dir());
+    for (link, below) in [("wal", "s000"), ("wal/s000", "")] {
+        let (d, away) = (TestDir::new("init-link"), TestDir::new("init-away"));
+        fs::create_dir_all(away.path().join(below)).unwrap();
+        fs::create_dir_all(d.path().join(link).parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(away.path(), d.path().join(link)).unwrap();
+        assert!(matches!(init(d.path(), &leases()), Err(OpenError::AlreadyInitialized)), "{link}");
+        assert!(away.path().join(below).is_dir(), "{link}");
+    }
 }
 
 /// C++ sets a flag on every record of an atomic group but the last.
 #[test]
 fn a_whole_record_this_build_cannot_read_is_refused_not_dropped() {
     let d = TestDir::new("flags");
-    init(d.path()).unwrap();
-    let mut s = Shard::open(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
+    let mut s = Shard::open(d.path(), &leases()).unwrap();
     for i in 0..2 {
         let _ = s.create(TYPE_ID, &create_args(5, 1, format!("{i}@b").as_bytes(), b"n"));
     }
@@ -447,7 +450,7 @@ fn a_whole_record_this_build_cannot_read_is_refused_not_dropped() {
         }
         fs::write(&seg, b).unwrap();
         let before = snapshot(d.path());
-        assert!(matches!(Shard::open(d.path()), Err(OpenError::Unsupported(_))), "byte {field}");
+        assert!(matches!(Shard::open(d.path(), &leases()), Err(OpenError::Unsupported(_))), "byte {field}");
         assert!(before == snapshot(d.path()));
     }
 }

@@ -235,10 +235,26 @@ pub fn sync_dir(path: &Path) -> io::Result<()> {
     File::open(if path.as_os_str().is_empty() { Path::new(".") } else { path })?.sync_all()
 }
 
+/// Each directory made is durable in its parent before the next one.
+pub fn make_dirs(dir: &Path) -> io::Result<()> {
+    let mut at = PathBuf::new();
+    for name in dir.components() {
+        at.push(name);
+        match fs::create_dir(&at) {
+            Ok(()) => sync_dir(at.parent().unwrap_or(Path::new("/")))?,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 pub struct ScanEnd {
     /// The LSN the stream continues with.
     pub next_lsn: u64,
     pub torn_tails: u64,
+    /// The highest mint lease of any record's ID.
+    pub max_lease: u64,
 }
 
 /// Delivers the stream's records in LSN order. A segment ends at its first record that is invalid,
@@ -254,6 +270,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
     };
     let mut expected = 1;
     let mut torn_tails = 0;
+    let mut max_lease = 0;
     for (i, &first) in segs.iter().enumerate() {
         let path = segment_path(dir, first);
         let buf = fs::read(&path).map_err(context(&format!("reading {}", path.display())))?;
@@ -274,6 +291,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
             match decode(&buf[off..]) {
                 Some((r, len)) if r.lsn == expected => {
                     f(&r);
+                    max_lease = max_lease.max(r.id.lease());
                     expected += 1;
                     off += len;
                 }
@@ -327,7 +345,7 @@ pub fn scan(dir: &Path, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<S
         }
         expected = lsn;
     }
-    Ok(ScanEnd { next_lsn: expected, torn_tails })
+    Ok(ScanEnd { next_lsn: expected, torn_tails, max_lease })
 }
 
 /// A flush frame (docs/AFR_D02_END_OF_LOG_DESIGN.md 5.1): opens and closes every flush; takes no
