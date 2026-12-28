@@ -18,7 +18,7 @@
   c9 a damaged directory: the same reason and exit status, and the refused start changes no file but, on snc_server, the
      superblock, whose fresh lease block it records before it reads the log
   c10 a lease block that must not be used (not the named authority's, no identity, one used before) or a
-     directory whose leases came from none: refused
+     directory whose leases came from none: refused; members of a group asked in turn
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -343,19 +343,20 @@ def c9(work, args, port):
 
 def c10(work, args, port):
     said = []
-    lone = socket.create_server(("127.0.0.1", 0))
+    lone, no = (socket.create_server(("127.0.0.1", 0)) for _ in range(2))
 
-    def authority():
+    def authority(member, said):
         while True:
             try:
-                c, _ = lone.accept()
+                c, _ = member.accept()
             except OSError:
                 return
             with c:
                 assert c.recv(100) == b"LEASES TAKE 65536\n"
                 c.sendall((said.pop(0) if len(said) > 1 else said[0]).encode())
 
-    threading.Thread(target=authority, daemon=True).start()
+    threading.Thread(target=authority, args=(lone, said), daemon=True).start()
+    threading.Thread(target=authority, args=(no, ["NO\n"]), daemon=True).start()
     d = f"{work}/leases"
     args = [*args, "--data-dir", d, "--leases", f"127.0.0.1:{lone.getsockname()[1]}", "--lease-authority"]
     block = lambda n, by="abc": f"BLOCK {(1 << 32) + (n << 16)} {(1 << 32) + (n + 1 << 16)} {by}\n"  # noqa: E731
@@ -400,7 +401,14 @@ def c10(work, args, port):
     said[:] = ["BLOCK 4295032832 4295032833 abc\n", "BLOCK 4295032832 4295032834 abc\n"]
     Node([*args, "abc", "--shards", "2", "--data-dir", f"{work}/two"]).kill()
     assert len(said) == 1
+    # A group: the members are tried in turn, past one that is gone and one that says NO.
+    with socket.socket() as gone:
+        gone.bind(("127.0.0.1", 0))
+        said[:] = [block(2)]
+        group = ",".join(f"127.0.0.1:{s.getsockname()[1]}" for s in (gone, no, lone))
+        Node([*args, "abc", "--data-dir", f"{work}/group", "--leases", group]).kill()
     lone.close()
+    no.close()
 
 
 def reachable(host, port):
