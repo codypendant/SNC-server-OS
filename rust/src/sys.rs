@@ -1,13 +1,14 @@
 //! The Linux calls std does not offer: statfs (file system type), fallocate and the FIEMAP ioctl for the
-//! superblock placement check, getifaddrs for the witness, the signal mask and sigwait for the server's clean stop,
-//! epoll, the listen backlog and CPU affinity for the shard loop. The crate's only direct system calls.
+//! superblock placement check, getifaddrs, clock_gettime, getrandom, close and _exit for the witness, the signal mask and
+//! sigwait for the server's clean stop, epoll, the listen backlog and CPU affinity for the shard loop. The
+//! crate's only direct system calls.
 #![allow(unsafe_code)]
 
 use std::ffi::CString;
 use std::fs::File;
 use std::io;
 use std::net::Ipv4Addr;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::Duration;
@@ -262,6 +263,19 @@ pub fn monotonic_ns() -> u64 {
 unsafe extern "C" {
     fn getrandom(out: *mut u64, len: usize, flags: u32) -> isize;
     fn listen(fd: i32, backlog: i32) -> i32;
+    #[link_name = "close"]
+    fn close_fd(fd: i32) -> i32;
+    fn _exit(status: i32) -> !;
+}
+
+/// std drops a file without looking at the error.
+pub fn close(f: File) -> io::Result<()> {
+    if unsafe { close_fd(f.into_raw_fd()) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+}
+
+/// Ends the process at once: no exit handler runs beside the other threads.
+pub fn exit_now(status: i32) -> ! {
+    unsafe { _exit(status) }
 }
 
 /// Needs no file descriptor, unlike /dev/urandom.
