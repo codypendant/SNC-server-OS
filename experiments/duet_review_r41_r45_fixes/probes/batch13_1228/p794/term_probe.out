@@ -1,0 +1,84 @@
+[dir by C] term0  DIFFER
+  C: ('started', 0, 'role=n term=0', ['snc: superblock placement PASS: slot 0 at 65842184192 and 65850572800, slot 1 at 65846386688 and 65854775296'], 'after: newest term=0')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by C] term1  DIFFER
+  C: ('started', 0, 'role=n term=1', ['snc: superblock placement PASS: slot 0 at 65842184192 and 65850572800, slot 1 at 65846386688 and 65854775296'], 'after: newest term=1')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by C] termMAX-2  DIFFER
+  C: ('started', 0, 'role=n term=18446744073709551613', ['snc: superblock placement PASS: slot 0 at 65842184192 and 65850572800, slot 1 at 65846386688 and 65854775296'], 'after: newest term=18446744073709551613')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by C] termMAX-1(kMaxTerm)  DIFFER
+  C: ('started', 0, 'role=n term=18446744073709551614', ['snc: superblock placement PASS: slot 0 at 65842184192 and 65850572800, slot 1 at 65846386688 and 65854775296'], 'after: newest term=18446744073709551614')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by C] termMAX(2^64-1)  DIFFER
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by C] 2^63  DIFFER
+  C: ('started', 0, 'role=n term=9223372036854775808', ['snc: superblock placement PASS: slot 0 at 65842184192 and 65850572800, slot 1 at 65846386688 and 65854775296'], 'after: newest term=9223372036854775808')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by C] newest slot only MAX  DIFFER
+  C: ('refused', 1, 'snc_server: not started: two superblock copies in /tmp/duet794/p794-b7746gwa/d hold generation 2 with different contents', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by C] newest slot MAX but crc broken  DIFFER
+  C: ('started', 0, 'role=n term=0', ['snc: superblock placement PASS: slot 0 at 65842184192 and 65850572800, slot 1 at 65846386688 and 65854775296'], 'after: newest term=0')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by C] older slots MAX, newest 5  DIFFER
+  C: ('refused', 1, 'snc_server: not started: two superblock copies in /tmp/duet794/p794-b7746gwa/d hold generation 2 with different contents', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by C] MAX + lease_hi=0  DIFFER
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by C] MAX + role standby  DIFFER
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by C] MAX + io_fence missing  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)", 'changed=[]')
+[dir by C] MAX + wal/x  DIFFER
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+[dir by C] MAX + superblock.b missing  DIFFER
+  C: ('refused', 1, 'snc_server: not started: superblock file /tmp/duet794/p794-b7746gwa/d/superblock.b is missing or has the wrong size', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: ckpt written by another engine or a later build', 'changed=[]')
+[dir by R] term0  DIFFER
+  C: ('started', 0, 'role=n term=0', ['snc: no history file: new history; its standbys must be reseeded (AFR-R-33)'], 'after: newest term=0')
+  R: ('started', 0, 'role=n term=0', ['snc_rs_server: port 31504 objects 0 durable_lsn 0 torn_tails 0 direct_io true'], 'after: newest term=0')
+[dir by R] term1  DIFFER
+  C: ('started', 0, 'role=n term=1', ['snc: no history file: new history; its standbys must be reseeded (AFR-R-33)'], 'after: newest term=1')
+  R: ('started', 0, 'role=n term=0', ['snc_rs_server: port 31568 objects 0 durable_lsn 0 torn_tails 0 direct_io true'], 'after: newest term=1')
+[dir by R] termMAX-2  DIFFER
+  C: ('started', 0, 'role=n term=18446744073709551613', ['snc: no history file: new history; its standbys must be reseeded (AFR-R-33)'], 'after: newest term=18446744073709551613')
+  R: ('started', 0, 'role=n term=0', ['snc_rs_server: port 31632 objects 0 durable_lsn 0 torn_tails 0 direct_io true'], 'after: newest term=18446744073709551613')
+[dir by R] termMAX-1(kMaxTerm)  DIFFER
+  C: ('started', 0, 'role=n term=18446744073709551614', ['snc: no history file: new history; its standbys must be reseeded (AFR-R-33)'], 'after: newest term=18446744073709551614')
+  R: ('started', 0, 'role=n term=0', ['snc_rs_server: port 31696 objects 0 durable_lsn 0 torn_tails 0 direct_io true'], 'after: newest term=18446744073709551614')
+[dir by R] termMAX(2^64-1)  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+[dir by R] 2^63  DIFFER
+  C: ('started', 0, 'role=n term=9223372036854775808', ['snc: no history file: new history; its standbys must be reseeded (AFR-R-33)'], 'after: newest term=9223372036854775808')
+  R: ('started', 0, 'role=n term=0', ['snc_rs_server: port 31824 objects 0 durable_lsn 0 torn_tails 0 direct_io true'], 'after: newest term=9223372036854775808')
+[dir by R] newest slot only MAX  SAME
+  C: ('refused', 1, 'snc_server: not started: two superblock copies in /tmp/duet794/p794-b7746gwa/d hold generation 3 with different contents', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: two superblock copies in /tmp/duet794/p794-b7746gwa/d hold generation 3 with different contents', 'changed=[]')
+[dir by R] newest slot MAX but crc broken  DIFFER
+  C: ('started', 0, 'role=n term=0', ['snc: no history file: new history; its standbys must be reseeded (AFR-R-33)'], 'after: newest term=0')
+  R: ('started', 0, 'role=n term=0', ['snc_rs_server: port 31952 objects 0 durable_lsn 0 torn_tails 0 direct_io true'], 'after: newest term=0')
+[dir by R] older slots MAX, newest 5  SAME
+  C: ('refused', 1, 'snc_server: not started: two superblock copies in /tmp/duet794/p794-b7746gwa/d hold generation 3 with different contents', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: two superblock copies in /tmp/duet794/p794-b7746gwa/d hold generation 3 with different contents', 'changed=[]')
+[dir by R] MAX + lease_hi=0  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+[dir by R] MAX + role standby  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+[dir by R] MAX + io_fence missing  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)", 'changed=[]')
+[dir by R] MAX + wal/x  DIFFER
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+[dir by R] MAX + superblock.b missing  SAME
+  C: ('refused', 1, 'snc_server: not started: superblock file /tmp/duet794/p794-b7746gwa/d/superblock.b is missing or has the wrong size', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: superblock file /tmp/duet794/p794-b7746gwa/d/superblock.b is missing or has the wrong size', 'changed=[]')

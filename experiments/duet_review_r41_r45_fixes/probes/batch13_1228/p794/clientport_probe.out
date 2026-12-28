@@ -1,0 +1,12 @@
+== client port taken, C: rc=-6
+   stderr: ['bind 127.0.0.1:<TAKEN>: Address already in use']
+   files: no dir
+== client port taken, R: rc=1
+   stderr: ['snc: superblock placement PASS: slot 0 at 103282647040 and 66372771840, slot 1 at 103286849536 and 66376974336', 'bind 127.0.0.1:<TAKEN>: Address already in use']
+   files: ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal']
+== admin port taken, C: rc=1
+   stderr: ['snc: superblock placement PASS: slot 0 at 66104336384 and 103291052032, slot 1 at 66108538880 and 103295254528', 'cannot listen on admin port 127.0.0.1:<TAKEN>: Address already in use']
+   files: ['ckpt', 'history', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal']
+== admin port taken, R: rc=1
+   stderr: ['snc: superblock placement PASS: slot 0 at 67178078208 and 104362676224, slot 1 at 67182280704 and 104366878720', 'snc_rs_server: port 22608 objects 0 durable_lsn 0 torn_tails 0 direct_io true', 'cannot listen on admin port 127.0.0.1:<TAKEN>: Address already in use']
+   files: ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal']

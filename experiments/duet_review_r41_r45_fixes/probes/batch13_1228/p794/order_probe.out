@@ -1,0 +1,12 @@
+[dir by R] lease_hi=0 + wal/x (term 0)  SAME
+  C: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+[dir by R] role standby + wal/x  SAME
+  C: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+[dir by R] MAX + wal/x  DIFFER
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+[dir by R] MAX + wal/s000 segment header damaged  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')

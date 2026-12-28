@@ -1,0 +1,108 @@
+== shards=1 durable first start: DIFFER (rc C=0 R=0)
+  stdout diff (- C, + R):
+    -recovery: checkpoint before serving in 0.00s
+    -snc_server shards=1 ports <P+0>-<P+0> durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+    -ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+    +snc_server shards=1 ports <P+0>-<P+0> durability=DURABLE (WAL, fdatasync) mint_local=1
+    -shard 0: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -total: requests 0 forwarded 0.0% frames/recv 0.0 frames/send 0.0 ring msgs/request 0.00
+  stderr diff (- C, + R):
+    +snc_rs_server: port <P+0> objects 0 durable_lsn 0 torn_tails 0 direct_io true
+== shards=1 durable restart: DIFFER (rc C=0 R=0)
+  stdout diff (- C, + R):
+    -snc_server shards=1 ports <P+0>-<P+0> durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+    -ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+    +snc_server shards=1 ports <P+0>-<P+0> durability=DURABLE (WAL, fdatasync) mint_local=1
+    -shard 0: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -total: requests 0 forwarded 0.0% frames/recv 0.0 frames/send 0.0 ring msgs/request 0.00
+  stderr diff (- C, + R):
+    +snc_rs_server: port <P+0> objects 0 durable_lsn 0 torn_tails 0 direct_io true
+== shards=1 in memory: DIFFER (rc C=0 R=0)
+  stdout diff (- C, + R):
+    -shard 0: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -total: requests 0 forwarded 0.0% frames/recv 0.0 frames/send 0.0 ring msgs/request 0.00
+  stderr diff (- C, + R):
+    +snc_rs_server: port <P+0> objects 0 durable_lsn 0 torn_tails 0 direct_io false
+== shards=2 durable first start: DIFFER (rc C=0 R=0)
+  stdout diff (- C, + R):
+    -recovery: checkpoint before serving in 0.00s
+    -snc_server shards=2 ports <P+0>-<P+1> durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+    -ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+    +snc_server shards=2 ports <P+0>-<P+1> durability=DURABLE (WAL, fdatasync) mint_local=1
+    -shard 0: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 1: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -total: requests 0 forwarded 0.0% frames/recv 0.0 frames/send 0.0 ring msgs/request 0.00
+  stderr diff (- C, + R):
+    +snc_rs_server: port <P+0> objects 0 durable_lsn 0 torn_tails 0 direct_io true
+== shards=2 durable restart: DIFFER (rc C=0 R=0)
+  stdout diff (- C, + R):
+    -snc_server shards=2 ports <P+0>-<P+1> durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+    -ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+    +snc_server shards=2 ports <P+0>-<P+1> durability=DURABLE (WAL, fdatasync) mint_local=1
+    -shard 0: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 1: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -total: requests 0 forwarded 0.0% frames/recv 0.0 frames/send 0.0 ring msgs/request 0.00
+  stderr diff (- C, + R):
+    +snc_rs_server: port <P+0> objects 0 durable_lsn 0 torn_tails 0 direct_io true
+== shards=2 in memory: DIFFER (rc C=0 R=0)
+  stdout diff (- C, + R):
+    -shard 0: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 1: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -total: requests 0 forwarded 0.0% frames/recv 0.0 frames/send 0.0 ring msgs/request 0.00
+  stderr diff (- C, + R):
+    +snc_rs_server: port <P+0> objects 0 durable_lsn 0 torn_tails 0 direct_io false
+== shards=4 durable first start: DIFFER (rc C=0 R=0)
+  stdout diff (- C, + R):
+    -recovery: checkpoint before serving in 0.00s
+    -snc_server shards=4 ports <P+0>-<P+3> durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+    -ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+    +snc_server shards=4 ports <P+0>-<P+3> durability=DURABLE (WAL, fdatasync) mint_local=1
+    -shard 0: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 1: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 2: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 3: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -total: requests 0 forwarded 0.0% frames/recv 0.0 frames/send 0.0 ring msgs/request 0.00
+  stderr diff (- C, + R):
+    +snc_rs_server: port <P+0> objects 0 durable_lsn 0 torn_tails 0 direct_io true
+== shards=4 durable restart: DIFFER (rc C=0 R=0)
+  stdout diff (- C, + R):
+    -snc_server shards=4 ports <P+0>-<P+3> durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+    -ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+    +snc_server shards=4 ports <P+0>-<P+3> durability=DURABLE (WAL, fdatasync) mint_local=1
+    -shard 0: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 1: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 2: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 3: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -total: requests 0 forwarded 0.0% frames/recv 0.0 frames/send 0.0 ring msgs/request 0.00
+  stderr diff (- C, + R):
+    +snc_rs_server: port <P+0> objects 0 durable_lsn 0 torn_tails 0 direct_io true
+== shards=4 in memory: DIFFER (rc C=0 R=0)
+  stdout diff (- C, + R):
+    -shard 0: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 1: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 2: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -shard 3: requests 0 forwarded 0.0% ops_local 0 ops_remote 0 served 0 index parts 0 held 0
+    -total: requests 0 forwarded 0.0% frames/recv 0.0 frames/send 0.0 ring msgs/request 0.00
+  stderr diff (- C, + R):
+    +snc_rs_server: port <P+0> objects 0 durable_lsn 0 torn_tails 0 direct_io false
+== admin port taken: DIFFER (rc C=1 R=1)
+  stdout diff (- C, + R):
+    -recovery: checkpoint before serving in 0.00s
+    -snc_server shards=1 ports <P+0>-<P+0> durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+    -ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+    +snc_server shards=1 ports <P+0>-<P+0> durability=DURABLE (WAL, fdatasync) mint_local=1
+  stderr diff (- C, + R):
+    +snc_rs_server: port <P+0> objects 0 durable_lsn 0 torn_tails 0 direct_io true
+== client port taken (known: C aborts): DIFFER (rc C=-6 R=1)
+  stderr diff (- C, + R):
+    +snc: superblock placement PASS: slot 0 at N and N, slot 1 at N and N
+== --host 192.0.2.1 (not local) with --tls-dir: DIFFER (rc C=2 R=3)
+  stderr diff (- C, + R):
+    -snc_server: --tls-dir and --cluster-name go together
+    +snc_rs_server: --tls-dir is not built yet: needs TLS
+== no --port C: rc=0 first line: snc_server: listening on 127.0.0.3, loopback only (--host)
+== no --port R: rc=0 first line: snc_server: listening on 127.0.0.3, loopback only (--host)
+== --cpus x257 C: rc=2 'snc_server: 257 CPUs would give 257 shards; at most 256, so pass --shards' dir_exists=False
+== --cpus x257 R: rc=2 'snc_server: 257 CPUs would give 257 shards; at most 256, so pass --shards' dir_exists=False
+== --cpus x256 C: rc=-6 'ASS: slot 0 at 70145544192 and 70942461952, slot 1 at 70149746688 and 70946664448\nsnc storage: mkdir failed: /tmp/duet794/s794-15n7l8mr/cpus/wal/s199 (errno 28)'
+== --cpus x256 R: rc=1 'snc_server: not started: history written by another engine or a later build'

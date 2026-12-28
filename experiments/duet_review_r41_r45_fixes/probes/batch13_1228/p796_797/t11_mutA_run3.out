@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/tmp/duet796/w797/tests/test_two_copy.py", line 899, in <module>
+    globals()[name]()
+    ~~~~~~~~~~~~~~~^^
+  File "/tmp/duet796/w797/tests/test_two_copy.py", line 818, in t11
+    held = refused()
+  File "/tmp/duet796/w797/tests/test_two_copy.py", line 816, in refused
+    assert not wrong, wrong
+           ^^^^^^^^^
+AssertionError: {'probe': (9, False, b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'), 'resend': (0, True, b'\x00\x00\x00\x00\x01\x00\x00\x01\x03\x00\x00\x00\x00\x00\x00\x00'), 'new deposit': (9, False, b'\x00\x00\x00\x00\x01\x00\x00\x01\x03\x00\x00\x00\x00\x00\x00\x00'), 'session not held': (20, False, b'\x00\x00\x00\x00\x01\x00\x00\x01\x03\x00\x00\x00\x00\x00\x00\x00'), 'unsequenced': (9, False, b'\x00\x00\x00\x00\x01\x00\x00\x01\x03\x00\x00\x00\x00\x00\x00\x00')}

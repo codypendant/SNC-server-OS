@@ -1,0 +1,8 @@
+run 1 rc=0 9s t11: cut off with 1241 follow-ups
+run 2 rc=0 9s t11: cut off with 1174 follow-ups
+run 3 rc=0 9s t11: cut off with 1163 follow-ups
+run 4 rc=0 9s t11: cut off with 1025 follow-ups
+run 5 rc=0 9s t11: cut off with 1163 follow-ups
+run 6 rc=0 10s t11: cut off with 1144 follow-ups
+run 7 rc=0 9s t11: cut off with 1204 follow-ups
+run 8 rc=0 9s t11: cut off with 1174 follow-ups

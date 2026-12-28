@@ -1,0 +1,4 @@
+t12 plain 1 rc=0
+t11 tls 1 rc=0 cut off with 1041 0
+t12 plain 2 rc=0
+t11 tls 2 rc=0 cut off with 1174 0

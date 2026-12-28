@@ -1,0 +1,9 @@
+C shards=1 new dir: placement lines=1 rc=0
+C shards=4 new dir: placement lines=1 rc=0
+R791 shards=1 new dir: placement lines=2 rc=0
+R791 shards=4 new dir: placement lines=2 rc=0
+R794 shards=1 new dir: placement lines=1 rc=0
+R794 shards=4 new dir: placement lines=1 rc=0
+C client port taken: rc=-6 last='bind 127.0.0.1:<T>: Address already in use' dir=none
+R791 client port taken: rc=1 last='bind 127.0.0.1:<T>: Address already in use' dir=made
+R794 client port taken: rc=1 last='bind 127.0.0.1:<T>: Address already in use' dir=made

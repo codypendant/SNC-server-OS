@@ -1,0 +1,2 @@
+t12: refused for load, then its late first copy: not run, connection closed; standby shards say E_STANDBY to the probe
+test_two_copy: OK

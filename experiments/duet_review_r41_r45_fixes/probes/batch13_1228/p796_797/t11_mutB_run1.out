@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/tmp/duet796/w797/tests/test_two_copy.py", line 899, in <module>
+    globals()[name]()
+    ~~~~~~~~~~~~~~~^^
+  File "/tmp/duet796/w797/tests/test_two_copy.py", line 818, in t11
+    held = refused()
+  File "/tmp/duet796/w797/tests/test_two_copy.py", line 816, in refused
+    assert not wrong, wrong
+           ^^^^^^^^^
+AssertionError: {'create': (9, False, b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'), 'near-create': (9, False, b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'), 'near-create resend': (0, True, b'\x00\x00\x00\x00\x01\x00\x00\x01\xde\x08\x00\x00\x00\x00\x00\x00'), 'near-create, session not held': (20, False, b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'), 'delete': (9, False, b'\x00\x00\x00\x00\x01\x00\x00\x01\x04\x00\x00\x00\x00\x00\x00\x00')}

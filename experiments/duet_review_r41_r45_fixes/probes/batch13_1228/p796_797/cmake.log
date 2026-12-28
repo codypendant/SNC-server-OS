@@ -1,0 +1,71 @@
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Found OpenSSL: /home/user/openssl-3.5.10/lib/libcrypto.a (found suitable version "3.5.10", minimum required is "3.5")  
+-- Configuring done (0.5s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/duet796/build
+[  5%] Building CXX object CMakeFiles/snc_tls.dir/src/net/tls.cpp.o
+[ 11%] Linking CXX static library libsnc_tls.a
+[ 11%] Built target snc_tls
+[ 16%] Building CXX object CMakeFiles/snc_core.dir/src/core/object_id.cpp.o
+[ 22%] Building CXX object CMakeFiles/snc_core.dir/src/core/allocator.cpp.o
+[ 22%] Building CXX object CMakeFiles/snc_core.dir/src/core/pages.cpp.o
+[ 27%] Building CXX object CMakeFiles/snc_core.dir/src/core/registry.cpp.o
+[ 33%] Building CXX object CMakeFiles/snc_core.dir/src/core/shard.cpp.o
+[ 33%] Building CXX object CMakeFiles/snc_core.dir/src/core/engine.cpp.o
+In file included from /usr/include/string.h:548,
+                 from /usr/include/c++/13/cstring:42,
+                 from /tmp/duet796/w796/include/snc/types.h:6,
+                 from /tmp/duet796/w796/src/core/ckpt_pacer.h:14,
+                 from /tmp/duet796/w796/src/core/shard.h:18,
+                 from /tmp/duet796/w796/src/core/shard.cpp:1:
+In function 'void* memcpy(void*, const void*, size_t)',
+    inlined from 'snc::ObjectHeader* snc::Shard::record_session(const snc::ExecOptions&, const snc::ObjectID&, snc::u64)' at /tmp/duet796/w796/src/core/shard.cpp:1285:14:
+/usr/include/x86_64-linux-gnu/bits/string_fortified.h:29:33: warning: 'void* __builtin_memcpy(void*, const void*, long unsigned int)' offset [0, 47] is out of the bounds [0, 0] [-Warray-bounds=]
+   29 |   return __builtin___memcpy_chk (__dest, __src, __len,
+      |          ~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~
+   30 |                                  __glibc_objsize0 (__dest));
+      |                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 38%] Building CXX object CMakeFiles/snc_core.dir/src/core/storage.cpp.o
+[ 38%] Building CXX object CMakeFiles/snc_core.dir/src/core/replication.cpp.o
+[ 44%] Building CXX object CMakeFiles/snc_core.dir/src/core/seed.cpp.o
+[ 50%] Building CXX object CMakeFiles/snc_core.dir/src/core/session.cpp.o
+[ 50%] Building CXX object CMakeFiles/snc_core.dir/src/core/slot_state.cpp.o
+[ 55%] Building CXX object CMakeFiles/snc_core.dir/src/core/cluster.cpp.o
+[ 61%] Building CXX object CMakeFiles/snc_core.dir/src/core/placement.cpp.o
+[ 61%] Building CXX object CMakeFiles/snc_core.dir/src/core/links_generation.cpp.o
+[ 66%] Building CXX object CMakeFiles/snc_core.dir/src/core/node_link.cpp.o
+[ 72%] Building CXX object CMakeFiles/snc_core.dir/src/core/wal_format.cpp.o
+[ 72%] Building CXX object CMakeFiles/snc_core.dir/src/net/conn_set.cpp.o
+[ 77%] Building CXX object CMakeFiles/snc_core.dir/src/net/server.cpp.o
+[ 83%] Building CXX object CMakeFiles/snc_core.dir/src/net/client.cpp.o
+[ 83%] Building CXX object CMakeFiles/snc_core.dir/src/net/cluster_client.cpp.o
+[ 88%] Building CXX object CMakeFiles/snc_core.dir/src/types/account.cpp.o
+[ 94%] Building CXX object CMakeFiles/snc_core.dir/src/native/runtime.cpp.o
+[ 94%] Linking CXX static library libsnc_core.a
+[ 94%] Built target snc_core
+[100%] Building CXX object CMakeFiles/snc_server.dir/tools/snc_server.cpp.o
+[100%] Linking CXX executable snc_server
+[100%] Built target snc_server
+[ 11%] Built target snc_tls
+[ 94%] Built target snc_core
+[ 94%] Building CXX object CMakeFiles/net_bench.dir/bench/net_bench.cpp.o
+[100%] Linking CXX executable net_bench
+[100%] Built target net_bench
+[ 66%] Built target snc_tls
+[ 66%] Building CXX object CMakeFiles/snc_witness.dir/tools/snc_witness.cpp.o
+[100%] Linking CXX executable snc_witness
+[100%] Built target snc_witness
+[ 10%] Built target snc_tls
+[ 89%] Built target snc_core
+[ 94%] Building CXX object CMakeFiles/snc_ctl.dir/tools/snc_ctl.cpp.o
+[100%] Linking CXX executable snc_ctl
+[100%] Built target snc_ctl
+BUILD_DONE 0

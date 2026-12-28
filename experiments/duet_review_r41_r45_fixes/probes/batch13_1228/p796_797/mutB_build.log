@@ -1,0 +1,19 @@
+[ 11%] Built target snc_tls
+[ 16%] Building CXX object CMakeFiles/snc_core.dir/src/core/shard.cpp.o
+In file included from /usr/include/string.h:548,
+                 from /usr/include/c++/13/cstring:42,
+                 from /tmp/duet796/wmut/include/snc/types.h:6,
+                 from /tmp/duet796/wmut/src/core/ckpt_pacer.h:14,
+                 from /tmp/duet796/wmut/src/core/shard.h:18,
+                 from /tmp/duet796/wmut/src/core/shard.cpp:1:
+In function 'void* memcpy(void*, const void*, size_t)',
+    inlined from 'snc::ObjectHeader* snc::Shard::record_session(const snc::ExecOptions&, const snc::ObjectID&, snc::u64)' at /tmp/duet796/wmut/src/core/shard.cpp:1285:14:
+/usr/include/x86_64-linux-gnu/bits/string_fortified.h:29:33: warning: 'void* __builtin_memcpy(void*, const void*, long unsigned int)' offset [0, 47] is out of the bounds [0, 0] [-Warray-bounds=]
+   29 |   return __builtin___memcpy_chk (__dest, __src, __len,
+      |          ~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~
+   30 |                                  __glibc_objsize0 (__dest));
+      |                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 16%] Linking CXX static library libsnc_core.a
+[ 94%] Built target snc_core
+[ 94%] Linking CXX executable snc_server
+[100%] Built target snc_server
