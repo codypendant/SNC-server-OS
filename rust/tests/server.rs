@@ -446,10 +446,10 @@ fn the_admission_flags_reach_the_shard() {
     }
 }
 
-/// Requests between shards are on their way when it is told to stop: it neither waits for them (C++'s Engine::stop
-/// can, for ever) nor loses an acknowledged write.
+/// Requests between shards are on their way when it is told to stop: it ends, as C++'s Engine::stop may not, and
+/// loses no acknowledged write.
 #[test]
-fn it_stops_at_once_with_requests_between_shards_on_their_way() {
+fn it_stops_with_requests_between_shards_on_their_way() {
     let dir = TestDir::new("stop");
     let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
     let mut ids: Vec<ObjectId> = Vec::new();
@@ -504,6 +504,31 @@ fn it_stops_at_once_with_requests_between_shards_on_their_way() {
             let r = call(&mut srv.connect(), frame(1, 0, OP_GET_BALANCE, 1, *id, 0, &[]));
             assert!(a > 1 && r.version >= a, "{} < {a}", r.version);
         }
+    }
+}
+
+/// Clients that never pause cannot hold up a stop.
+#[test]
+fn it_stops_under_requests_that_never_end() {
+    let dir = TestDir::new("blast");
+    let mut srv = Server::start_with(&dir, "unlimited", &["--shards", "4"]);
+    let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
+    for c in 0..16 {
+        let mut s = srv.connect_to(c % 4);
+        let reads = frame(1, 0, OP_GET_BALANCE, 1, call(&mut s, create.clone()).id, 0, &[]).repeat(512);
+        let mut answers = s.try_clone().unwrap();
+        std::thread::spawn(move || std::io::copy(&mut answers, &mut std::io::sink()));
+        std::thread::spawn(move || while s.write_all(&reads).is_ok() {});
+    }
+    sleep(Duration::from_millis(500));
+    assert!(Command::new("kill").arg(srv.0.id().to_string()).status().unwrap().success());
+    let told = Instant::now();
+    while srv.0.try_wait().unwrap().is_none_or(|st| {
+        assert_eq!(st.code(), Some(0));
+        false
+    }) {
+        assert!(told.elapsed() < Duration::from_secs(5), "it did not stop");
+        sleep(Duration::from_millis(1));
     }
 }
 

@@ -46,9 +46,15 @@ int epoll_ctl(int ep, int op, int fd, struct epoll_event* ev) noexcept {
 // "nodelay" fails nothing: it says on stderr when a socket is told to send small answers at once.
 int setsockopt(int fd, int level, int name, const void* value, socklen_t size) noexcept {
   const char* f = std::getenv("FAIL");
-  if (level == IPPROTO_TCP && name == TCP_NODELAY && *static_cast<const int*>(value) && f && !std::strcmp(f, "nodelay"))
-    (void)!write(2, "TCP_NODELAY\n", 12);
+  if (level == IPPROTO_TCP && name == TCP_NODELAY && f && !std::strcmp(f, "nodelay"))
+    (void)!write(2, *static_cast<const int*>(value) ? "TCP_NODELAY 1\n" : "TCP_NODELAY 0\n", 14);
   return next(&setsockopt, "setsockopt")(fd, level, name, value, size);
+}
+// "slowwrite": a disk that takes 50 ms for each positioned write, as snc_rs_server writes its log.
+ssize_t pwrite64(int fd, const void* data, size_t size, off64_t at) {
+  const char* f = std::getenv("FAIL");
+  if (f && !std::strcmp(f, "slowwrite")) usleep(50000);
+  return next(&pwrite64, "pwrite64")(fd, data, size, at);
 }
 // "statfs:1" names a file system that is neither ext4 nor XFS, and does so for every call.
 int statfs(const char* path, struct statfs* st) noexcept {
