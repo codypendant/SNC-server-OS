@@ -61,6 +61,9 @@ it can still change behavior. The main things it does **not** see:
   dropped;
 - a constant of a library, such as an OpenSSL error code;
 - scripts: `tools/snc_certs.sh`, which makes the certificates, has no rows and works the same for either engine;
+- a refusal's text when other statements stand between it and the return: it counts as log wording. Where a program's
+  main function or an `exit` call ends the process, the last such text is still in an `exit` row;
+- an exit status given by name, such as `return EXIT_FAILURE`;
 - wording that only goes to the log, the trace or a `debug:` line, and the names in `INTERNAL` in the script, which
   never leave the process. These are left out on purpose;
 - spaces and line ends inside a text: any run of them counts as one space, and none at its end;
