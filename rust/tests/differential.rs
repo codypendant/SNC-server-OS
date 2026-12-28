@@ -518,6 +518,7 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
         }
         s.commit();
         *large.entry(id).or_insert(0) += 24_000;
+        std::fs::create_dir_all(d.path().join("wal/s001")).unwrap(); // stops neither engine from starting
     }
     // Another authority, as after a witness lost its state: refused, and by name.
     let other = Authority::start(&bin, &w.path().join("other"));
