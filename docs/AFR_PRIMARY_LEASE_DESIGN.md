@@ -150,6 +150,8 @@ the request runs:
 - **(A2) NOT READY on record:** the node's flag `alone_ok` is set (5.4): the witnesses answered OK to a NOT READY or
   DEGRADE request at this node's current term, and the node has asked no READY since.
 
+Since ED-7 (`AFR_EMPTY_PRIMARY.md` 6.1) neither counts until the witnesses have recorded this node primary at its term.
+
 Without authority the shard answers `E_STALE` (an existing status: "no current lease", `include/snc/types.h:39`). It
 changes nothing and reveals nothing about the object. An `INDEX` part refused this way answers `E_STALE` where it
 answers `E_FENCED` for a withdrawn shard today (`src/core/shard.cpp:1546`).
