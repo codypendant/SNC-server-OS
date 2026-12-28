@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
+use snc_core::wal::strerror;
 use snc_core::witness::ha::{Holds, Watching};
 use snc_core::witness::net::{Endpoint, host_port, is_this_machine, listen, resolve};
 use snc_core::witness::paxos::{Node, create_state};
@@ -69,7 +70,7 @@ fn main() {
     });
     paxos.debug.clock_offset_ms.store(a.clock_offset_ms, Relaxed);
     let listener = listen((a.host, a.port)).unwrap_or_else(|e| {
-        complain(format_args!("snc_witness: cannot listen on {}:{}: {e}", a.host, a.port));
+        complain(format_args!("snc_witness: cannot listen on {}:{}: {}", a.host, a.port, strerror(&e)));
         exit(1)
     });
     say(format_args!("snc_witness: port {}, {n} witness{}", a.port, if n == 1 { "" } else { "es" }));
@@ -256,7 +257,7 @@ fn check_state(path: &Path, new_state: bool) {
         Ok(m) if !m.is_file() => refuse(format!("snc_witness: state file {at} is not a regular file")),
         Ok(_) => true,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-        Err(e) => refuse(format!("snc_witness: state file {at}: {e}")),
+        Err(e) => refuse(format!("snc_witness: state file {at}: {}", strerror(&e))),
     };
     if exists && new_state {
         refuse(format!(

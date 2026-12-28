@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::net::SocketAddrV4;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 use super::net::ask;
 use super::trace::Caller;
 use super::{Line, complain, random_u64};
+use crate::wal::strerror;
 
 const ROUND: Duration = Duration::from_millis(300);
 const DEADLINE: Duration = Duration::from_secs(3);
@@ -107,21 +108,17 @@ impl Store {
         let mut tmp = self.path.clone().into_os_string();
         tmp.push(".tmp");
         let tmp = PathBuf::from(tmp);
-        let check =
-            |step, r: io::Result<()>| if failing == Some(step) { Err(io::Error::from_raw_os_error(5)) } else { r };
+        let hit = |step| if failing == Some(step) { Err(io::Error::from_raw_os_error(5)) } else { Ok(()) };
         let write = || {
-            check(0, Ok(()))?;
-            let mut f = OpenOptions::new().write(true).create(true).truncate(true).mode(0o644).open(&tmp)?;
-            check(1, f.write_all(&self.encode()))?;
-            check(2, f.sync_all())?;
-            check(3, Ok(()))?;
-            fs::rename(&tmp, &self.path)?;
-            check(4, Ok(()))?;
-            check(5, sync_dir(&self.path))
+            let mut open = OpenOptions::new();
+            open.write(true).create(true).truncate(true).mode(0o644);
+            let mut f = step("open", &tmp, hit(0).and_then(|()| open.open(&tmp)))?;
+            step("write", &tmp, f.write_all(&self.encode()).and(hit(1)))?;
+            step("fsync", &tmp, f.sync_all().and(hit(2)))?;
+            step("rename to", &self.path, hit(3).and_then(|()| fs::rename(&tmp, &self.path)))?;
+            sync_dir(&self.path, hit)
         };
-        if let Err(e) = write() {
-            cannot_save(&self.path, &e);
-        }
+        write().unwrap_or_else(|failed| cannot_save(failed));
     }
 
     fn encode(&self) -> Vec<u8> {
@@ -188,15 +185,23 @@ impl Store {
     }
 }
 
-fn sync_dir(path: &Path) -> io::Result<()> {
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    File::open(dir)?.sync_all()
+/// What a save was doing when it failed, in C++'s words.
+type Failed = (String, io::Error);
+
+fn step<T>(what: &str, path: &Path, r: io::Result<T>) -> Result<T, Failed> {
+    r.map_err(|e| (format!("{what} {}", path.display()), e))
 }
 
-fn cannot_save(path: &Path, e: &io::Error) -> ! {
+fn sync_dir(path: &Path, hit: impl Fn(usize) -> io::Result<()>) -> Result<(), Failed> {
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let d = step("open directory", dir, hit(4).and_then(|()| File::open(dir)))?;
+    step("fsync directory", dir, d.sync_all().and(hit(5)))
+}
+
+fn cannot_save((what, e): Failed) -> ! {
     complain(format_args!(
-        "paxos: cannot save state: {}: {e}; stopping before any reply that depends on it",
-        path.display()
+        "paxos: cannot save state: {what}: {}; stopping before any reply that depends on it",
+        strerror(&e)
     ));
     std::process::exit(3)
 }
@@ -207,14 +212,25 @@ pub fn create_state(path: &Path) {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".new.{}", std::process::id()));
     let tmp = PathBuf::from(tmp);
-    let made = OpenOptions::new().write(true).create_new(true).mode(0o644).open(&tmp).and_then(|f| {
-        let linked = f.sync_all().and_then(|()| fs::hard_link(&tmp, path));
+    let make = || {
+        let f = step("open", &tmp, OpenOptions::new().write(true).create_new(true).mode(0o644).open(&tmp))?;
+        let linked = step("fsync", &tmp, f.sync_all()).and_then(|()| {
+            fs::hard_link(&tmp, path).map_err(|e| {
+                let at = path.display();
+                let appeared = e.kind() == io::ErrorKind::AlreadyExists;
+                let what = if appeared {
+                    format!("create {at} (it appeared after this witness looked: refusing to replace it)")
+                } else {
+                    format!("link to {at}")
+                };
+                (what, e)
+            })
+        });
         let _ = fs::remove_file(&tmp);
-        linked
-    });
-    if let Err(e) = made.and_then(|()| sync_dir(path)) {
-        cannot_save(path, &e);
-    }
+        linked?;
+        sync_dir(path, |_| Ok(()))
+    };
+    make().unwrap_or_else(|failed| cannot_save(failed));
 }
 
 /// Test hooks (`snc_rs_witness --debug 1`).
@@ -245,7 +261,9 @@ pub struct Node {
 impl Node {
     /// This process is `peers[id]`; `path` must exist.
     pub fn open(path: PathBuf, peers: Vec<SocketAddrV4>, id: usize, legacy: &str) -> Result<Node, String> {
-        let text = fs::read(&path).map_err(|e| format!("cannot open: {e}"))?;
+        let mut f = File::open(&path).map_err(|e| format!("cannot open: {}", strerror(&e)))?;
+        let mut text = Vec::new();
+        f.read_to_end(&mut text).map_err(|_| "read error")?;
         let machines = Store::decode(&text, legacy.as_bytes())?;
         let store = Mutex::new(Store { path, machines, counter: 0, fail: None });
         Ok(Node { peers, id, store, proposing: Mutex::new(()), debug: Debug::default() })
