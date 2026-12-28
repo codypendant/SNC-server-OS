@@ -1,6 +1,13 @@
 use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::UNIX_EPOCH;
+
+use crate::Config;
+use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 
 /// A scratch directory under the system temp dir, removed on drop.
 pub struct TestDir(PathBuf);
@@ -43,4 +50,39 @@ impl Drop for TestDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+const ID: u64 = 0x7e57_a07e;
+
+/// A stand-in lease authority. Blocks follow the clock, so they also rise across the processes of one test.
+pub fn leases() -> Leases {
+    static NEXT: Mutex<u64> = Mutex::new(0);
+    Leases::new(ID, |want| {
+        let now = FIRST_BLOCK_LEASE + UNIX_EPOCH.elapsed().unwrap().as_micros() as u64;
+        let mut next = NEXT.lock().unwrap();
+        let lo = now.max(*next);
+        *next = lo + want;
+        Some(Block { lo, hi: lo + want, authority: ID })
+    })
+}
+
+pub fn seg(segment_bytes: u64) -> Config {
+    Config { segment_bytes, ..Config::default() }
+}
+
+/// `leases` behind the witness's line protocol, until this process ends: the server flags that name it.
+pub fn lease_flags() -> [String; 4] {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for mut s in l.incoming().map(Result::unwrap) {
+            let mut line = String::new();
+            let _ = BufReader::new(&s).read_line(&mut line);
+            let want =
+                line.trim().strip_prefix("LEASES TAKE ").and_then(|n| n.parse().ok()).expect("a LEASES TAKE line");
+            let b = leases().ask(want).unwrap();
+            let _ = writeln!(s, "BLOCK {} {} {:016x}", b.lo, b.hi, b.authority);
+        }
+    });
+    ["--leases".into(), at, "--lease-authority".into(), format!("{ID:x}")]
 }

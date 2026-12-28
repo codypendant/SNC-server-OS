@@ -9,9 +9,9 @@ use std::process::exit;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::thread;
 
+use snc_core::lease::Leases;
 use snc_core::{
-    DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, ObjectId, OpenError, Shard, Status, block_stop_signals, init_with,
-    recover, wait_stop_signal,
+    Config, Durability, ExecOptions, ObjectId, OpenError, Shard, Status, block_stop_signals, recover, wait_stop_signal,
 };
 
 #[path = "snc_rs_server/admin.rs"]
@@ -55,12 +55,9 @@ fn main() {
         );
         exit(1);
     }
-    match init_with(dir, flags.placement_unchecked) {
-        Ok(()) | Err(OpenError::AlreadyInitialized) => {}
-        Err(e) => die("init", e),
-    }
-    let shard =
-        Shard::open_checked(dir, DEFAULT_SEGMENT_BYTES, flags.placement_unchecked).unwrap_or_else(|e| die("open", e));
+    let leases = Leases::from_witnesses(flags.lease_authority, flags.leases);
+    let shard = Shard::start(dir, &leases, &Config { allow_unchecked: flags.placement_unchecked, ..Config::default() })
+        .unwrap_or_else(|e| die("open", e));
     let listener = TcpListener::bind((host, port)).unwrap_or_else(|e| die("bind", e));
     eprintln!(
         "snc_rs_server: port {port} objects {} durable_lsn {} torn_tails {} direct_io {}",
@@ -69,7 +66,6 @@ fn main() {
         shard.torn_tails(),
         shard.direct_io()
     );
-    eprintln!("snc_rs_server: lease blocks are not built yet: IDs come from this directory's counter, not --leases");
     let uuid: String = shard.space_uuid().iter().map(|b| format!("{b:02x}")).collect();
     say(format_args!(
         "snc_server shards=1 ports {port}-{port} durability=DURABLE (WAL, fdatasync) mint_local={}\nspace uuid {uuid}",
@@ -83,7 +79,7 @@ fn main() {
             eprintln!("cannot listen on admin port {host}:{at}: {e}");
             exit(1)
         });
-        admin::start(listener, uuid);
+        admin::start(listener, uuid, shard.lease_block());
     }
     thread::spawn(|| {
         wait_stop_signal();

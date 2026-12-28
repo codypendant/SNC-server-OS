@@ -1,5 +1,7 @@
 //! The shared byte vectors (docs/formats/, tests/vectors/), for what this engine reads today.
 
+mod common;
+
 use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
@@ -9,7 +11,8 @@ use std::process::{Command, Stdio};
 use std::thread::sleep;
 use std::time::Duration;
 
-use snc_core::testdir::TestDir;
+use common::crc32c;
+use snc_core::testdir::{TestDir, lease_flags, leases};
 use snc_core::wal::{self, BLOCK, RecType};
 use snc_core::{ObjectId, OpenError, init_with, recover};
 
@@ -135,13 +138,23 @@ fn any_damaged_byte_is_noticed() {
 #[test]
 fn client_answers() {
     let dir = TestDir::new("vec-client");
-    init_with(dir.path(), true).unwrap(); // superblock files with their blocks allocated
-    fill(&dir, &plain_superblock(), &vector("wal_plain", ""));
+    init_with(dir.path(), &leases(), true).unwrap(); // superblock files with their blocks allocated
+    let flags = lease_flags();
+    // The vector minted from a counter, which AD-1 refuses: give it the lease block [2^32, 2^32 + 1) of this authority.
+    let mut sb = plain_superblock();
+    let authority = u64::from_str_radix(&flags[3], 16).unwrap();
+    for (at, v) in [(40, 1u64 << 32), (64, 1 << 32), (72, (1 << 32) + 1), (80, authority)] {
+        sb[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    }
+    sb[12..16].fill(0);
+    let crc = crc32c(&sb);
+    sb[12..16].copy_from_slice(&crc.to_le_bytes());
+    fill(&dir, &sb, &vector("wal_plain", ""));
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut server = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"))
-        .args(["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1"])
-        .args(["--port", &port.to_string(), "--sb-placement", "unchecked", "--data-dir"])
+        .args(["--shards", "1", "--port", &port.to_string(), "--sb-placement", "unchecked", "--data-dir"])
         .arg(dir.path())
+        .args(flags)
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
