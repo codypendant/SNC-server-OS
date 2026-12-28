@@ -11,7 +11,9 @@ use std::thread;
 use snc_core::conn::{Conns, Waker};
 use snc_core::lease::Leases;
 use snc_core::wal::{errno, strerror};
-use snc_core::{Config, OpenError, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover, wait_stop_signal};
+use snc_core::{
+    Config, OpenError, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover, set_backlog, wait_stop_signal,
+};
 
 #[path = "snc_rs_server/admin.rs"]
 mod admin;
@@ -39,10 +41,16 @@ fn main() {
     // The ports come before the directory: a start that cannot have them makes nothing.
     let wakers: Vec<Waker> = (0..flags.shards).map(|_| Waker::new().unwrap_or_else(|e| die("eventfd", e))).collect();
     let ports: Vec<u16> = (0..flags.shards).map(|s| port.wrapping_add(s)).collect();
-    let listeners =
-        ports.iter().map(|&p| TcpListener::bind((host, p)).unwrap_or_else(|e| die(&format!("bind {host}:{p}"), e)));
-    let conns: Vec<Conns> =
-        listeners.zip(&wakers).map(|(l, w)| Conns::new(l, w.clone()).unwrap_or_else(|e| die("epoll", e))).collect();
+    let listeners = ports.iter().map(|&p| {
+        TcpListener::bind((host, p)).unwrap_or_else(|e| match e.raw_os_error() {
+            Some(23 | 24 | 105) => die("socket", e), // ENFILE, EMFILE, ENOBUFS: only the socket call says so
+            _ => die(&format!("bind {host}:{p}"), e),
+        })
+    });
+    let conns: Vec<Conns> = listeners
+        .zip(&wakers)
+        .map(|(l, w)| Conns::new(l, w.clone()).unwrap_or_else(|(call, e)| die(call, e)))
+        .collect();
     if flags.space_uuid && dir.is_some_and(|d| matches!(recover(d), Err(OpenError::NotInitialized))) {
         eprintln!(
             "snc_server: not started: a new primary's space UUID is generated, or comes from the --control \
@@ -103,10 +111,11 @@ fn main() {
     let (team, desks) = worker::team(shards, &wakers, cfg);
     if flags.admin_port != 0 {
         let at = flags.admin_port as u16;
-        let listener = TcpListener::bind((host, at)).unwrap_or_else(|e| {
-            eprintln!("cannot listen on admin port {host}:{at}: {}", strerror(&e));
-            exit(1)
-        });
+        let listener =
+            TcpListener::bind((host, at)).and_then(|l| set_backlog(&l, 256).map(|()| l)).unwrap_or_else(|e| {
+                eprintln!("cannot listen on admin port {host}:{at}: {}", strerror(&e));
+                exit(1)
+            });
         let durable = dir.is_some();
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
         admin::start(listener, admin::Node::new((uuid, term), leases, desks, durable, audit, debug, flags.keep));
@@ -116,8 +125,8 @@ fn main() {
             let named = thread::Builder::new().name(format!("shard-{s}"));
             let started = named.spawn_scoped(t, move || {
                 pin(s);
-                if let Err(e) = w.serve(conns) {
-                    die("epoll", e);
+                if let Err((call, e)) = w.serve(conns) {
+                    die(call, e);
                 }
             });
             started.unwrap_or_else(|e| die("shard thread", e));

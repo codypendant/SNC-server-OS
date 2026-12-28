@@ -120,13 +120,19 @@ impl Kept {
         room
     }
 
+    /// The most recently used, from before its answer leaves: what the client does next comes after it.
+    fn used(&self, id: u64) {
+        let mut all = self.all.lock().unwrap();
+        if let Some(at) = all.iter().position(|c| c.id == id) {
+            all[at..].rotate_left(1);
+        }
+    }
+
     /// Too many idle ones close the least recently used.
     fn idle(&self, id: u64) {
         let mut all = self.all.lock().unwrap();
-        let Some(at) = all.iter().position(|c| c.id == id) else { return };
-        let mut c = all.remove(at);
+        let Some(c) = all.iter_mut().find(|c| c.id == id) else { return };
         c.idle = true;
-        all.push(c);
         if all.iter().filter(|c| c.idle).count() > self.idle_max.unwrap_or(0) {
             let at = all.iter().position(|c| c.idle).unwrap();
             self.evicted.fetch_add(1, Relaxed);
@@ -342,7 +348,11 @@ impl Node {
     fn keep(&self, id: u64, s: &Arc<TcpStream>) {
         let mut reply = "OK keep".to_string();
         let mut buf = [0u8; 4096];
-        while self.send(id, s, reply) {
+        loop {
+            self.kept.used(id);
+            if !self.send(id, s, reply) {
+                return;
+            }
             self.kept.idle(id);
             let (mut got, mut end) = (Vec::new(), Instant::now() + IDLE);
             let (seq, line) = loop {
