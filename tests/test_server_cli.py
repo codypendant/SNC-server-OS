@@ -240,6 +240,13 @@ def c9(work, args, port):
         os.mkdir(at(name))
 
     refusal, fatal = "snc_server: not started: ", "snc storage: "
+
+    def stops(want, *flags):
+        got = subprocess.run([se.SERVER, *args, "--data-dir", d, *flags], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.PIPE, text=True, timeout=30)
+        assert got.returncode == (1 if want.startswith(refusal) else -signal.SIGABRT), (want, got)
+        assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+
     for damage, want in [
             (lambda: os.unlink(at("superblock.a")), f"{refusal}superblock file {d}/superblock.a is missing or has the "
                                                     "wrong size"),
@@ -275,16 +282,24 @@ def c9(work, args, port):
         damage()
         others = lambda: [f for f in se.listing(d) if not f[0].startswith("superblock.")]  # noqa: E731
         before = others()
-        got = subprocess.run([se.SERVER, *args, "--data-dir", d], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                             text=True, timeout=30)
-        assert got.returncode == (1 if want.startswith(refusal) else -signal.SIGABRT), (want, got)
-        assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+        stops(want)
         assert others() == before, want
         shutil.rmtree(d)
     shutil.copytree(base, d)
     link("role")
     Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
     os.unlink(at("elsewhere"))
+    shutil.rmtree(d)
+    shutil.copytree(base, d)
+    os.unlink(at("io_fence"))
+    log = f"{work}/adopt.log"
+    with open(log, "w") as f:
+        Node([*args, "--data-dir", d, "--io-fence-adopt"], stderr=f).stop(signal.SIGTERM)
+    assert f"snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of {d}\n" in (
+        open(log).read())
+    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    overwrite(at("io_fence"), 3, b"\xff")  # the flag adopts a missing record, not a damaged one
+    stops(f"{fatal}damaged {d}/io_fence", "--io-fence-adopt")
     shutil.rmtree(d)
     os.makedirs(f"{d}/lost+found")  # the root of a new file system
     Node([*args, "--data-dir", d]).stop(signal.SIGTERM)

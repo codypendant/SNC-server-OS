@@ -54,7 +54,12 @@ fn main() {
         }
     };
     let wakers: Vec<Waker> = (0..flags.shards).map(|_| Waker::new().unwrap_or_else(|e| die("eventfd", e))).collect();
-    let cfg = Config { allow_unchecked: flags.placement_unchecked, admission: flags.admission, ..Config::default() };
+    let cfg = Config {
+        allow_unchecked: flags.placement_unchecked,
+        io_fence_adopt: flags.io_fence_adopt,
+        admission: flags.admission,
+        ..Config::default()
+    };
     let notify = |s: u16| {
         let waker = wakers[usize::from(s)].clone();
         Box::new(move || waker.wake()) as Box<dyn Fn() + Send>

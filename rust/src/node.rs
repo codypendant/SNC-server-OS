@@ -61,8 +61,9 @@ fn files(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
 /// Waits until no earlier process has I/O in flight on a WAL file: C++ locks each file for its ring, and the kernel
 /// keeps the lock until that I/O ends, even after the process died. Rust writes with plain system calls, which cannot
 /// outlive the process, so the directory lock already covers its own files.
-/// Whether the record is there; without one there is no WAL file either.
-pub fn fence_wait(dir: &Path, wait: Duration) -> Result<bool, OpenError> {
+/// Whether the record is there; without one there is no WAL file either, unless `adopt`: the operator says that the
+/// kernel rebooted since whoever wrote them (Rule Q).
+pub fn fence_wait(dir: &Path, wait: Duration, adopt: bool) -> Result<bool, OpenError> {
     let files = files(dir)?;
     let fence = fence(dir)?;
     match &fence {
@@ -71,7 +72,7 @@ pub fn fence_wait(dir: &Path, wait: Duration) -> Result<bool, OpenError> {
                 return Err(damaged(&dir.join("io_fence")).into());
             }
         }
-        None if !files.is_empty() => {
+        None if !files.is_empty() && !adopt => {
             return Err(OpenError::Unsupported(
                 "this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with \
                  --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran \
@@ -101,7 +102,13 @@ pub fn fence_wait(dir: &Path, wait: Duration) -> Result<bool, OpenError> {
     Ok(fence.is_some())
 }
 
-pub fn write_fence(dir: &Path) -> io::Result<()> {
+pub fn write_fence(dir: &Path, adopt: bool) -> io::Result<()> {
+    if adopt {
+        eprintln!(
+            "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of {}",
+            dir.display()
+        );
+    }
     put(dir, "io_fence", &[&FENCE_MAGIC[..], &crc32c(FENCE_MAGIC).to_le_bytes()].concat())
 }
 

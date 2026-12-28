@@ -15,7 +15,7 @@ const CPP: [(&str, &str); 4] = [
     ("trace.h", include_str!("../../include/snc/trace.h")),
 ];
 /// Flags built here, with a value each accepts.
-const BUILT: [(&str, Option<&str>); 21] = [
+const BUILT: [(&str, Option<&str>); 22] = [
     ("--shards", Some("1")),
     ("--cpus", Some("0")),
     ("--group-commit-us", Some("50")),
@@ -33,6 +33,7 @@ const BUILT: [(&str, Option<&str>); 21] = [
     ("--objects", Some("1000")),
     ("--no-mint-local", None),
     ("--no-keep", None),
+    ("--io-fence-adopt", None),
     ("--sb-placement", Some("unchecked")),
     ("--space-uuid", Some("4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e")),
     ("--leases", Some("127.0.0.1:1")),

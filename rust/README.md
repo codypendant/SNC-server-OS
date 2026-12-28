@@ -125,7 +125,8 @@ Where it still differs from `snc_server` started the same way:
 - A refused start: Rust reads the log before it takes a lease block, so it leaves the superblock as it was; C++ records a
   fresh block first. Rust also refuses what C++ starts with: a missing `wal/` or `wal/s000` (C++ starts empty), a new
   directory that holds anything but `lost+found`, `ha-hold`, another number of shards, and a `spare.tmp` that holds
-  data, which may be a renamed segment. A taken client port ends it
+  data, which may be a renamed segment. With `--io-fence-adopt`, C++ writes `io_fence` before it looks at the rest, so after a
+  start that it refuses the flag is not needed again; Rust writes it once nothing stands in the way. A taken client port ends it
   with exit 1, where C++ aborts. A `--data-dir` that is a file is said to be one; C++ says it is in use. A directory
   without `io_fence` and with an unknown entry in `wal/` is refused for the entry, in C++ for the record.
 - Rust starts what C++ refuses: a new directory with only an empty `wal/s000`, as a crash in its own init leaves it, or

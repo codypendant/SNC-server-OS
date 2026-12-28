@@ -122,6 +122,8 @@ pub struct Config {
     pub allow_unchecked: bool,
     /// How long a start waits for an earlier process's I/O on the WAL.
     pub io_fence_wait: Duration,
+    /// Accept WAL files without an `io_fence` record: the kernel rebooted since they were written.
+    pub io_fence_adopt: bool,
     pub admission: Admission,
 }
 
@@ -162,6 +164,7 @@ impl Default for Config {
             segment_bytes: DEFAULT_SEGMENT_BYTES,
             allow_unchecked: false,
             io_fence_wait: Duration::from_secs(120),
+            io_fence_adopt: false,
             admission: Admission::default(),
         }
     }
@@ -176,11 +179,11 @@ pub fn init(dir: &Path, leases: &Leases) -> Result<(), OpenError> {
 pub fn init_with(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<(), OpenError> {
     wal::make_dirs(dir)?;
     let _lock = lock(dir)?;
-    create(dir, leases, 1, allow_unchecked).map(drop)
+    create(dir, leases, 1, &Config { allow_unchecked, ..Config::default() }).map(drop)
 }
 
 /// The new space holds the block returned. The caller holds the directory's lock.
-fn create(dir: &Path, leases: &Leases, shards: u16, allow_unchecked: bool) -> Result<Block, OpenError> {
+fn create(dir: &Path, leases: &Leases, shards: u16, cfg: &Config) -> Result<Block, OpenError> {
     let leftover = fs::read_dir(dir)?.next().is_some();
     if leftover && (!matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)?) {
         return Err(OpenError::AlreadyInitialized);
@@ -193,7 +196,7 @@ fn create(dir: &Path, leases: &Leases, shards: u16, allow_unchecked: bool) -> Re
         let _ = fs::remove_dir(wal::stream_dir(dir, 0));
         let _ = fs::remove_dir(dir.join("wal"));
     }
-    node::write_fence(dir)?;
+    node::write_fence(dir, cfg.io_fence_adopt)?;
     node::write_primary(dir)?;
     fs::create_dir(dir.join("wal"))?;
     fs::create_dir(wal::stream_dir(dir, 0))?;
@@ -203,7 +206,8 @@ fn create(dir: &Path, leases: &Leases, shards: u16, allow_unchecked: bool) -> Re
         wal::sync_dir(parent)?;
     }
     let made = space::create_files(dir).map_err(OpenError::Io);
-    if let Err(e) = made.and_then(|_| space::require_placement(dir, allow_unchecked).map_err(OpenError::Placement)) {
+    if let Err(e) = made.and_then(|_| space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement))
+    {
         // Undo only what this attempt made; anything else stays, and a retry then refuses.
         if !matches!(e, OpenError::Io(_)) {
             space::remove_files(dir);
@@ -431,7 +435,7 @@ impl Shard {
     ) -> Result<Vec<Shard>, OpenError> {
         wal::make_dirs(dir)?;
         let lock = lock(dir)?;
-        let block = match create(dir, leases, shards, cfg.allow_unchecked) {
+        let block = match create(dir, leases, shards, cfg) {
             Err(OpenError::AlreadyInitialized) => None,
             r => Some(r?),
         };
@@ -453,7 +457,7 @@ impl Shard {
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
         }
-        let fenced = node::fence_wait(dir, cfg.io_fence_wait)?; // before anything else is judged, as in C++
+        let fenced = node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // before anything else is judged, as in C++
         if let Some(sb) = space::read(dir).map_err(OpenError::Corrupt)? {
             if sb.lease_hi == 0 || sb.lease_authority == 0 {
                 let counted = sb.lease_hi == 0 && (2..=FIRST_BLOCK_LEASE).contains(&sb.next_lease);
@@ -485,7 +489,7 @@ impl Shard {
             return Err(OpenError::Lease("an ID in this directory is in the fresh lease block".into()));
         }
         if !fenced {
-            node::write_fence(dir)?;
+            node::write_fence(dir, cfg.io_fence_adopt)?;
         }
         wal::streams(dir)?.into_iter().for_each(|s| wal::sync_segments(dir, s));
         sb.hold(block, shards);
