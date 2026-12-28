@@ -4,7 +4,10 @@ use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases};
 use snc_core::{Admission, Config, Durability, ExecOptions, ObjectId, Pending, Shard, Status, init};
 
+const DEPOSIT_RECORD: u64 = 256;
 const DEPOSIT_WAITER: u64 = 256 + 16;
+/// Worst case: the account at its largest, and another one of the shard.
+const DEPOSIT_WAL: u64 = 2 * 33024;
 
 fn shard(d: &TestDir, admission: Admission) -> Shard {
     init(d.path(), &leases()).unwrap();
@@ -36,7 +39,7 @@ fn applied() -> ExecOptions {
 #[test]
 fn answers_wait_within_their_budget() {
     let d = TestDir::new("waiters");
-    let mut s = shard(&d, Admission { waiter_bytes: 4 * DEPOSIT_WAITER + 256 });
+    let mut s = shard(&d, Admission { waiter_bytes: 4 * DEPOSIT_WAITER + 256, ..Default::default() });
     let (a, b, c) = (account(&mut s), account(&mut s), account(&mut s));
     let held: Vec<Pending> = (0..4)
         .map(|_| {
@@ -55,7 +58,7 @@ fn answers_wait_within_their_budget() {
     refused(&mut s, read, a);
     let delete = s.delete(b, ExecOptions::default()); // two waiters
     refused(&mut s, delete, b);
-    assert_eq!(s.stats().refused_waiter, 4);
+    assert_eq!((s.stats().refused_waiter, s.stats().refused_wal_buffer), (4, 0));
 
     let peek = s.execute(a, OP_GET_BALANCE, &[], ExecOptions { allow_undurable: true, ..Default::default() });
     assert_eq!(s.ready(peek).unwrap().version, 5);
@@ -78,9 +81,55 @@ fn answers_wait_within_their_budget() {
 }
 
 #[test]
+fn records_wait_within_their_budget() {
+    let d = TestDir::new("walbudget");
+    let mut s = shard(&d, Admission { wal_buffer_bytes: DEPOSIT_WAL + 3 * DEPOSIT_RECORD, ..Default::default() });
+    let (a, b) = (account(&mut s), account(&mut s));
+    for _ in 0..4 {
+        let p = deposit(&mut s, a);
+        let _ = waits(&mut s, p);
+    }
+    for _ in 0..2 {
+        let p = s.execute(a, OP_DEPOSIT, &amount_args(1, 1), applied());
+        refused(&mut s, p, a);
+    }
+    assert_eq!((s.stats().refused_wal_buffer, s.stats().refused_waiter), (2, 0));
+    // These need less.
+    let p = s.create(TYPE_ID, &create_args(1, 1, b"", b""));
+    let _ = waits(&mut s, p);
+    let p = s.delete(b, ExecOptions::default());
+    let _ = waits(&mut s, p);
+    s.commit();
+    let p = deposit(&mut s, a);
+    assert_eq!(s.wait(p).version, 6);
+}
+
+/// The budget counts every buffer that waits, not only the last, and is free again once they are on disk.
+#[test]
+fn records_of_many_flushes_wait_within_one_budget() {
+    let d = TestDir::new("manyflushes");
+    let budget = 5 << 20;
+    let mut s = shard(&d, Admission { wal_buffer_bytes: budget, ..Default::default() });
+    let a = account(&mut s);
+    for _ in 0..2 {
+        let mut n = 0;
+        loop {
+            let p = s.execute(a, OP_DEPOSIT, &amount_args(1, 1), applied());
+            if s.ready(p).unwrap().status != Status::Ok {
+                break;
+            }
+            n += 1;
+            assert!(n * DEPOSIT_RECORD < 2 * budget, "no limit");
+        }
+        assert_eq!(n, (budget - DEPOSIT_WAL) / DEPOSIT_RECORD + 1);
+        s.commit();
+    }
+}
+
+#[test]
 fn a_request_over_the_whole_budget_still_runs_alone() {
     let d = TestDir::new("alone");
-    let mut s = shard(&d, Admission { waiter_bytes: 1 });
+    let mut s = shard(&d, Admission { wal_buffer_bytes: 1, waiter_bytes: 1 });
     let a = account(&mut s);
     for version in 2..5 {
         let p = deposit(&mut s, a);
@@ -93,7 +142,7 @@ fn a_request_over_the_whole_budget_still_runs_alone() {
         refused(&mut s, next, a);
         assert_eq!(s.wait(p).version, version);
     }
-    assert_eq!(s.stats().refused_waiter, 9);
+    assert_eq!((s.stats().refused_wal_buffer, s.stats().refused_waiter), (9, 0));
     let empty = account(&mut s);
     let p = s.delete(empty, ExecOptions::default());
     assert_eq!(s.wait(p).status, Status::Ok);

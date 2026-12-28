@@ -2,13 +2,11 @@
 //! checked, or refused by name. One that C++ gains later fails here until Rust answers for it.
 
 use std::collections::BTreeSet;
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use snc_core::testdir::{TestDir, lease_flags};
+use snc_core::testdir::{TestDir, free_ports, lease_flags};
 
 const CPP: [(&str, &str); 4] = [
     ("snc_server.cpp", include_str!("../../tools/snc_server.cpp")),
@@ -17,7 +15,7 @@ const CPP: [(&str, &str); 4] = [
     ("trace.h", include_str!("../../include/snc/trace.h")),
 ];
 /// Flags built here, with a value each accepts.
-const BUILT: [(&str, Option<&str>); 16] = [
+const BUILT: [(&str, Option<&str>); 22] = [
     ("--shards", Some("1")),
     ("--cpus", Some("0")),
     ("--group-commit-us", Some("50")),
@@ -26,10 +24,16 @@ const BUILT: [(&str, Option<&str>); 16] = [
     ("--port", Some("0")),
     ("--admin-port", Some("0")),
     ("--data-dir", Some("d")),
+    ("--audit-dir", Some(".")),
+    ("--debug-admin", None),
+    ("--admission", Some("s1")),
     ("--waiter-budget-bytes", Some("1")),
+    ("--wal-buffer-budget-bytes", Some("1")),
+    ("--pending-budget", Some("1")),
     ("--objects", Some("1000")),
     ("--no-mint-local", None),
     ("--no-keep", None),
+    ("--io-fence-adopt", None),
     ("--sb-placement", Some("unchecked")),
     ("--space-uuid", Some("4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e")),
     ("--leases", Some("127.0.0.1:1")),
@@ -102,54 +106,22 @@ fn every_cxx_variable_is_refused_by_name() {
 }
 
 #[test]
-fn defaults_that_need_more_are_refused_by_name() {
-    let base = ["--port", "0", "--leases", "127.0.0.1:1", "--lease-authority", "1"];
-    let started = |more: &[&str]| run(&[&base[..], more].concat(), None);
-    let (code, err) = started(&["--shards", "1"]);
-    assert!(code == Some(3) && err.contains("without --data-dir is not built yet: needs in-memory mode"), "{err}");
-    let (code, err) = started(&["--shards", "2", "--data-dir", "d"]);
-    assert!(code == Some(3) && err.contains("of 2 shards") && err.contains("needs several shards"), "{err}");
-    if std::thread::available_parallelism().unwrap().get() > 1 {
-        let (code, err) = started(&["--data-dir", "d"]);
-        assert!(code == Some(3) && err.contains("needs several shards"), "{err}");
-    }
-}
-
-#[test]
-fn a_started_server_says_what_it_lacks() {
+fn a_data_dir_ending_in_a_dot_starts() {
     let dir = TestDir::new("cli-start");
     std::fs::create_dir(dir.path()).unwrap();
-    let free = || TcpListener::bind("127.0.0.1:0").unwrap();
-    let (a, b) = (free(), free());
-    let [port, admin] = [&a, &b].map(|l| l.local_addr().unwrap().port());
-    drop((a, b));
     let mut c = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"))
         .current_dir(dir.path())
-        .args(["--shards", "1", "--data-dir", "a/b/."])
+        .args(["--shards", "1", "--data-dir", "a/b/.", "--port", &free_ports(1).to_string()])
         .args(lease_flags())
-        .args(["--port", &port.to_string(), "--admin-port", &admin.to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let mut answers = Vec::new();
-    for verb in ["RESOURCES", "GAUGES", "AUDIT x"] {
-        let s = (0..200).find_map(|_| {
-            sleep(Duration::from_millis(25));
-            TcpStream::connect(("127.0.0.1", admin)).ok()
-        });
-        let mut answer = String::new();
-        if let Some(mut s) = s {
-            s.write_all(format!("{verb}\n").as_bytes()).unwrap();
-            s.read_to_string(&mut answer).unwrap();
-        }
-        answers.push((verb, answer));
-    }
+    let made = (0..200).any(|_| {
+        sleep(Duration::from_millis(25));
+        dir.path().join("a/b/superblock.b").is_file()
+    });
     c.kill().unwrap();
     c.wait().unwrap();
-    assert!(dir.path().join("a/b/superblock.b").is_file());
-    for (verb, answer) in answers {
-        let name = verb.split(' ').next().unwrap();
-        assert!(answer.starts_with(&format!("NO {name} is not built yet: needs ")), "{verb}: {answer}");
-    }
+    assert!(made);
 }
