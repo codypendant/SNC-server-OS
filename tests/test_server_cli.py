@@ -11,7 +11,8 @@
      makes nothing
   c5 the admin port: no answer to half a line, which is closed after 500 ms; a line over 64 KiB is refused; bytes
      after the line are ignored; HEALTH answers while 300 connections send nothing
-  c6 a frame with an impossible length closes its connection, the unsent answers before it included, and no other
+  c6 a frame with an impossible length closes its connection, the unsent answers before it included, and no other; the
+     requests before it take effect
   c7 without --data-dir: in memory, no space UUID, no copy on disk to report; without --port: port 7400
   c8 kept admin connections: one numbered request after another; what is not one request closes it; the least recently
      used idle one makes room, more than twice that many are refused, a silent one closes after 30 s; --no-keep
@@ -28,9 +29,13 @@
       one flush for requests sent together, and an idle shard that soon sleeps
   c14 a refused create leaves nothing; a write completes though its client has gone; --cpus pins each shard to its own;
       two spaces have two UUIDs; an authority that does not answer is asked for 5 s
+  c15 limits as they act: a log segment of 64 MiB, no more requests from a client that leaves 1 MiB of answers unread,
+      131,072 requests of a shard that wait for others
 
 Usage: test_server_cli.py BUILD_DIR
 """
+import collections
+import contextlib
 import fcntl
 import os
 import re
@@ -739,10 +744,63 @@ def c14(work, lease):
 
     (nobody,) = free_ports(1)
     t = time.time()
-    got = subprocess.run([se.SERVER, "--shards", "1", "--data-dir", f"{work}/unleased", "--leases", f"127.0.0.1:{nobody}",
-                          *lease[2:]], capture_output=True, timeout=60)
+    got = subprocess.run([se.SERVER, "--shards", "1", "--port", str(base), "--data-dir", f"{work}/unleased", "--leases",
+                          f"127.0.0.1:{nobody}", *lease[2:]], capture_output=True, timeout=60)
     took = time.time() - t
     assert got.returncode != 0 and 5 <= took < 10, (took, got)
+
+
+def c15(work, lease):
+    base = free_ports(4)[0]
+    (admin,) = free_ports(1)
+    node = Node(["--shards", "4", "--port", str(base), "--data-dir", f"{work}/defaults", "--admin-port", str(admin),
+                 "--debug-admin", *lease])
+
+    def balance_of(oid):
+        return struct.pack("<IBBHIIQ16sQ", 48, 1, 0, 0, fc.OP_GET_BALANCE, 0, 0, oid, 0)
+
+    def unread(a, b):  # bytes sent from port a to port b that no program has read
+        n = 0
+        for line in open("/proc/net/tcp").read().splitlines()[1:]:
+            _, local, remote, _, queues, *_ = line.split()
+            ends = int(local[-4:], 16), int(remote[-4:], 16)
+            tx, rx = (int(q, 16) for q in queues.split(":"))
+            n += tx if ends == (a, b) else rx if ends == (b, a) else 0
+        return n
+
+    try:
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        sizes = [os.path.getsize(os.path.join(d, f)) for d, _, files in os.walk(f"{work}/defaults") for f in files
+                 if f.endswith(".wal")]
+        assert sizes == [64 << 20] * 4, sizes
+
+        ids = [fc.oid_bytes(fc.create_here(base + s)) for s in range(4)]
+        with socket.create_connection(("127.0.0.1", base), 10) as c:
+            c.settimeout(1)
+            many, sent = balance_of(ids[0]) * 4096, 0
+            with contextlib.suppress(TimeoutError):
+                while sent < 64 << 20:
+                    sent += c.send(many[sent % 48:])
+            me = c.getsockname()[1]
+            size = struct.unpack("<I", c.recv(4, socket.MSG_PEEK))[0]
+            held = (sent - unread(me, base)) // 48 * size - unread(base, me)
+            assert 1 << 20 <= held < 5 << 18, (sent, held)  # with the requests read and not yet run
+
+        for shard in 1, 2, 3:
+            assert fc.ask(admin, f"DEBUG STALL {shard} 4000") == "OK"
+        time.sleep(0.05)
+        with socket.create_connection(("127.0.0.1", base), 30) as c, c.makefile("rb") as answers:
+            sender = threading.Thread(target=c.sendall, args=(b"".join(map(balance_of, ids[1:])) * 50000,))
+            sender.start()
+            got = collections.Counter()
+            for _ in range(150000):
+                length, _, _, status = struct.unpack_from("<IBBH", answers.read(48))
+                answers.read(length - 48)
+                got[status] += 1
+            sender.join()
+        assert got == {fc.OK: 131072, 9: 150000 - 131072}, got  # E_OVERLOADED
+    finally:
+        node.kill()
 
 
 def main():
@@ -813,16 +871,20 @@ def main():
         print("c5 admin port: half a line, a long line, bytes after the line, 300 silent connections")
 
         good = struct.pack("<IBBHIIQ16sQ", 48, 1, 0, 0, 1, 0, 1, bytes(16), 0)  # no such object: answered at once
+        paid = fc.create_here(port)
+        had = fc.balance(port, paid)[1]
+        deposit = struct.pack("<IBBHIIQ16sQqQ", 64, 1, 0, 0, fc.OP_DEPOSIT, 0, 1, fc.oid_bytes(paid), 0, 1, 1)
         with socket.create_connection(("127.0.0.1", port), 10) as other:
             for size in (0, 47, 48 + (64 << 10) + 1, 0xffffffff):
                 with socket.create_connection(("127.0.0.1", port), 10) as c:
                     c.sendall(good)
                     assert len(c.recv(48, socket.MSG_WAITALL)) == 48
-                    c.sendall(good * 3 + struct.pack("<I", size))
+                    c.sendall(good + deposit * 2 + struct.pack("<I", size))
                     got = c.recv(4096)
                     assert got == b"", (size, len(got))
             other.sendall(good)
             assert len(other.recv(48, socket.MSG_WAITALL)) == 48
+        assert fc.balance(port, paid) == (fc.OK, had + 4 * 2)
         print("c6 a frame with an impossible length: closed without the answers before it")
 
         node.stop(signal.SIGINT)
@@ -876,6 +938,8 @@ def main():
         print("c13 limits")
         c14(work, auth.args)
         print("c14 a refused create, a client gone, CPUs, waiting for a block")
+        c15(work, auth.args)
+        print("c15 limits by default")
         print("test_server_cli: ok")
     finally:
         if node:
