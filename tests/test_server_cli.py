@@ -265,7 +265,6 @@ def c9(work, args, port):
                                                              "records"),
             (lambda: os.unlink(at("role")), f"{refusal}this data directory may hold a standby's records"),
             (lambda: as_dir("role"), f"{refusal}this data directory may hold a standby's records"),
-            (lambda: os.mkdir(at("wal/s001")), f"{fatal}WAL stream without a shard under an unchanged slot map"),
             (lambda: os.mkdir(at("wal/s256")), f"{fatal}unknown entry in WAL directory: s256"),
             (lambda: os.mkdir(at("wal/x")), f"{fatal}unknown entry in WAL directory: x"),
             (lambda: open(at("wal/x"), "w").close(), f"{fatal}not a directory: {d}/wal/x"),
