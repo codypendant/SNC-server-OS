@@ -64,7 +64,8 @@ pub struct Flags {
     pub port: u16,
     /// 0: no admin port.
     pub admin_port: u32,
-    pub data_dir: PathBuf,
+    /// None: in memory.
+    pub data_dir: Option<PathBuf>,
     pub mint_local: bool,
     pub placement_unchecked: bool,
     pub space_uuid: bool,
@@ -96,7 +97,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         host: Ipv4Addr::LOCALHOST,
         port: 7000,
         admin_port: 0,
-        data_dir: PathBuf::new(),
+        data_dir: None,
         mint_local: true,
         placement_unchecked: false,
         space_uuid: false,
@@ -129,7 +130,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--host" => host = val(),
             "--port" => f.port = leading_number(&val()) as u16,
             "--admin-port" => f.admin_port = leading_number(&val()) as u32,
-            "--data-dir" => f.data_dir = raw().into(),
+            "--data-dir" => f.data_dir = Some(raw().into()).filter(|d: &PathBuf| !d.as_os_str().is_empty()),
             // Only sizes C++'s tables in advance.
             "--objects" => drop(val()),
             "--no-mint-local" => f.mint_local = false,
@@ -206,9 +207,6 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     }
     if std::env::var_os("SNC_TRACE").is_some_and(|v| v.as_encoded_bytes().starts_with(b"1")) {
         not_built("SNC_TRACE", "trace lines");
-    }
-    if f.data_dir.as_os_str().is_empty() {
-        not_built("a server without --data-dir", "in-memory mode");
     }
     f
 }

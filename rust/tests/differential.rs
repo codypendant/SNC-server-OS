@@ -292,7 +292,9 @@ fn mutates(r: &Req) -> bool {
     r.kind == DELETE || (r.kind == EXEC && matches!(r.op, OP_DEPOSIT | OP_WITHDRAW | OP_SET_EMAIL))
 }
 
-fn norm(mut r: Reply, waited: bool) -> (Status, u16, u64, Option<bool>, Vec<u8>, bool) {
+type Answer = (Status, u16, u64, Option<bool>, Vec<u8>, bool);
+
+fn norm(mut r: Reply, waited: bool) -> Answer {
     if r.status != Status::Ok {
         r.result.clear();
     }
@@ -470,6 +472,72 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
     }
 }
 
+/// The same requests to both, each through any shard's port, and then every object. In `memory` the durable flag never
+/// depends on timing. Returns the IDs C++ and Rust gave the objects, and what a read of each answers.
+fn compare(
+    c: &mut Client,
+    r: &mut Client,
+    shards: u16,
+    memory: bool,
+    rng: &mut Rng,
+) -> (Vec<ObjectId>, Vec<ObjectId>, Vec<Answer>) {
+    for s in 0..shards.into() {
+        (c.entry, r.entry) = (s, s);
+        for kind in [TOPOLOGY, CLUSTER] {
+            let ask = |e: &mut Client| e.call(kind, 0, 0, ObjectId::NULL, 0, &[]).result;
+            assert!(ask(c) == ask(r), "kind {kind} at shard {s} of {shards}");
+        }
+    }
+    let mut handles: Vec<(ObjectId, ObjectId)> = Vec::new();
+    let mut versions: Vec<u64> = Vec::new();
+    let missing = (ObjectId::new(0xdead, 1), ObjectId::new(0xdead, 1));
+    for step in 0..3000 {
+        let q = generate(rng, handles.len(), &versions);
+        let near = q.kind == CREATE && !handles.is_empty() && rng.chance(20);
+        let (ct, rt) = match q.handle {
+            Some(h) => handles[h],
+            None if near => handles[rng.below(handles.len() as u64) as usize],
+            None if q.kind == CREATE => (ObjectId::NULL, ObjectId::NULL),
+            None => missing,
+        };
+        (c.entry, r.entry) = (rng.below(shards.into()) as usize, rng.below(shards.into()) as usize);
+        let a = c.call(q.kind, flags(&q.opts), q.op, ct, q.expected_version, &q.args);
+        let b = r.call(q.kind, flags(&q.opts), q.op, rt, q.expected_version, &q.args);
+        let ids = (a.id, b.id);
+        let created = q.kind == CREATE && a.status == Status::Ok;
+        let wait = memory || a.status == Status::Ok && waited(&q);
+        let (a, b) = (norm(a, wait), norm(b, wait));
+        assert_eq!(a, b, "{shards} shards, step {step}: kind {} op {}, {:?}", q.kind, q.op, q.opts);
+        if created {
+            if near {
+                assert_eq!((ids.0.slot(), ids.1.slot()), (ct.slot(), rt.slot()));
+            } else {
+                assert_eq!(usize::from(owner(ids.1, shards)), r.entry); // minted where it was asked for
+            }
+            handles.push(ids);
+            versions.push(1);
+        } else if let Some(h) = q.handle
+            && (a.0 == Status::Ok || a.0 == Status::VersionConflict)
+        {
+            versions[h] = a.2;
+        }
+    }
+    // Every shard writes once more, so nothing applied-only remains that one engine could keep (C2).
+    for s in 0..shards.into() {
+        (c.entry, r.entry) = (s, s);
+        let new = |e: &mut Client| e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b"")).id;
+        handles.push((new(c), new(r)));
+    }
+    let (cids, rids): (Vec<_>, Vec<_>) = handles.into_iter().unzip();
+    let want = all(c, &cids);
+    assert_eq!(all(r, &rids), want);
+    (cids, rids, want)
+}
+
+fn all(e: &mut Client, ids: &[ObjectId]) -> Vec<Answer> {
+    ids.iter().map(|&id| norm(e.call(EXEC, 0, OP_GET, id, 0, &[]), true)).collect()
+}
+
 /// Both servers with several shards, asked through any shard's port. Then each engine restarts on its own directory,
 /// and C++ goes on from Rust's, also with another number of shards.
 #[test]
@@ -485,59 +553,7 @@ fn several_shards_answer_as_the_cxx_engine() {
         let auth = Authority::start(&cxx, &w.path().join("state"));
         let mut c = Client::start(&cxx, cd.path(), &auth, shards);
         let mut r = Client::start(rust, rd.path(), &auth, shards);
-        for s in 0..shards.into() {
-            (c.entry, r.entry) = (s, s);
-            for kind in [TOPOLOGY, CLUSTER] {
-                let ask = |e: &mut Client| e.call(kind, 0, 0, ObjectId::NULL, 0, &[]).result;
-                assert!(ask(&mut c) == ask(&mut r), "kind {kind} at shard {s} of {shards}");
-            }
-        }
-        let mut handles: Vec<(ObjectId, ObjectId)> = Vec::new();
-        let mut versions: Vec<u64> = Vec::new();
-        let missing = (ObjectId::new(0xdead, 1), ObjectId::new(0xdead, 1));
-        for step in 0..3000 {
-            let q = generate(&mut rng, handles.len(), &versions);
-            let near = q.kind == CREATE && !handles.is_empty() && rng.chance(20);
-            let (ct, rt) = match q.handle {
-                Some(h) => handles[h],
-                None if near => handles[rng.below(handles.len() as u64) as usize],
-                None if q.kind == CREATE => (ObjectId::NULL, ObjectId::NULL),
-                None => missing,
-            };
-            (c.entry, r.entry) = (rng.below(shards.into()) as usize, rng.below(shards.into()) as usize);
-            let a = c.call(q.kind, flags(&q.opts), q.op, ct, q.expected_version, &q.args);
-            let b = r.call(q.kind, flags(&q.opts), q.op, rt, q.expected_version, &q.args);
-            let ids = (a.id, b.id);
-            let created = q.kind == CREATE && a.status == Status::Ok;
-            let wait = a.status == Status::Ok && waited(&q);
-            let (a, b) = (norm(a, wait), norm(b, wait));
-            assert_eq!(a, b, "{shards} shards, step {step}: kind {} op {}, {:?}", q.kind, q.op, q.opts);
-            if created {
-                if near {
-                    assert_eq!((ids.0.slot(), ids.1.slot()), (ct.slot(), rt.slot()));
-                } else {
-                    assert_eq!(usize::from(owner(ids.1, shards)), r.entry); // minted where it was asked for
-                }
-                handles.push(ids);
-                versions.push(1);
-            } else if let Some(h) = q.handle
-                && (a.0 == Status::Ok || a.0 == Status::VersionConflict)
-            {
-                versions[h] = a.2;
-            }
-        }
-        // Every shard writes once more, so nothing applied-only remains that one engine could keep (C2).
-        for s in 0..shards.into() {
-            (c.entry, r.entry) = (s, s);
-            let new = |e: &mut Client| e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b"")).id;
-            handles.push((new(&mut c), new(&mut r)));
-        }
-        let all = |e: &mut Client, ids: &[ObjectId]| -> Vec<_> {
-            ids.iter().map(|&id| norm(e.call(EXEC, 0, OP_GET, id, 0, &[]), true)).collect()
-        };
-        let (cids, rids): (Vec<_>, Vec<_>) = handles.into_iter().unzip();
-        let want = all(&mut c, &cids);
-        assert_eq!(all(&mut r, &rids), want);
+        let (cids, rids, want) = compare(&mut c, &mut r, shards, false, &mut rng);
         drop((c, r));
         assert_eq!(all(&mut Client::start(&cxx, cd.path(), &auth, shards), &cids), want);
         assert_eq!(all(&mut Client::start(rust, rd.path(), &auth, shards), &rids), want);
@@ -550,6 +566,31 @@ fn several_shards_answer_as_the_cxx_engine() {
                 let id = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b"")).id;
                 assert!(seen.insert(id), "{id} was minted twice");
             }
+        }
+    }
+}
+
+/// Without --data-dir: also the durable flag of every answer, refusals included.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn in_memory_it_answers_as_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let rust = Path::new(env!("CARGO_BIN_EXE_snc_rs_server"));
+    let w = TestDir::new("memory-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let none = Path::new("");
+    let mut seen = HashSet::new();
+    for shards in [1, 3] {
+        let mut c = Client::start(&cxx, none, &auth, shards);
+        let mut r = Client::start(rust, none, &auth, shards);
+        let (cids, rids, _) = compare(&mut c, &mut r, shards, true, &mut Rng(seed()));
+        assert!(cids.iter().chain(&rids).all(|id| seen.insert(*id)), "an ID was minted twice");
+        drop((c, r));
+        for (bin, ids) in [(&*cxx, cids), (rust, rids)] {
+            let mut e = Client::start(bin, none, &auth, shards);
+            assert!(all(&mut e, &ids).iter().all(|a| a.0 == Status::NotFound));
         }
     }
 }

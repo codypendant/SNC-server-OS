@@ -102,14 +102,6 @@ fn every_cxx_variable_is_refused_by_name() {
 }
 
 #[test]
-fn defaults_that_need_more_are_refused_by_name() {
-    let base = ["--port", "0", "--leases", "127.0.0.1:1", "--lease-authority", "1"];
-    let started = |more: &[&str]| run(&[&base[..], more].concat(), None);
-    let (code, err) = started(&["--shards", "1"]);
-    assert!(code == Some(3) && err.contains("without --data-dir is not built yet: needs in-memory mode"), "{err}");
-}
-
-#[test]
 fn a_started_server_says_what_it_lacks() {
     let dir = TestDir::new("cli-start");
     std::fs::create_dir(dir.path()).unwrap();
