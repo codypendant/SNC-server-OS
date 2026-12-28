@@ -22,7 +22,8 @@
   c11 a call the system refuses, at the start or on a live connection: the reason, and the server ends;
       small answers are sent at once (TCP_NODELAY); a file system without a placement check: only with
       --sb-placement unchecked
-  c12 a stop with records not yet flushed: requests taken in are answered, and a restart has every one answered
+  c12 a stop with records not yet flushed: requests that arrived are answered, and a restart has every one answered;
+      the running admin request is answered, those behind it are refused
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -568,6 +569,38 @@ def c12(work, lease):
             assert [a - b for a, b in zip(after, before)] == [sent + (s in last) for s in range(4)], (before, after)
             before = after
             node.stop(signal.SIGTERM)
+
+        many = 1000  # more than one read of the connection
+        (admin,) = free_ports(1)
+        node = Node([*args, "--admin-port", str(admin), "--debug-admin"])
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        kept, idle = Kept(admin), Kept(admin)
+        with socket.create_connection(("127.0.0.1", base), 10) as c, \
+                socket.create_connection(("127.0.0.1", admin), 10) as running, \
+                socket.create_connection(("127.0.0.1", admin), 10) as queued:
+            assert fc.ask(admin, "DEBUG STALL 0 1500") == "OK"
+            time.sleep(0.1)
+            running.sendall(b"STATUS\n")
+            time.sleep(0.1)
+            queued.sendall(b"AUDIT\n")
+            kept.s.sendall(b"K 5 RESOURCES\n")
+            c.sendall(b"".join(deposit(s, 0) for s in range(4)) * many)  # not read before the stop
+            time.sleep(0.1)
+            node.p.send_signal(signal.SIGTERM)
+            got = [s.makefile("rb").read() for s in (running, queued, kept.s, idle.s)]
+            assert got[0].startswith(b"role=n ") and got[0].endswith(b" reduced=0\n"), got
+            assert got[1:] == [b"NO stopping\n", b"5 NO stopping\n", b""], got
+            answers = c.makefile("rb").read()
+            at = done = 0
+            while at < len(answers):
+                length, _, _, status = struct.unpack_from("<IBBH", answers, at)
+                assert status == fc.OK, status
+                at, done = at + length, done + 1
+            assert done == 4 * many, done
+            assert node.p.wait(30) == 0, node.p.returncode
+        node = Node(args)
+        assert [fc.balance(base, i)[1] for i in ids] == [n + many for n in before]
+        node.stop(signal.SIGTERM)
     finally:
         node.kill()
 

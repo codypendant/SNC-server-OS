@@ -233,8 +233,9 @@ impl Worker<'_> {
             } else {
                 Some(Duration::ZERO)
             };
+            let asked = stop.asked.load(Acquire);
             let mut did = conns.poll(wait, &mut s)?;
-            if stop.asked.load(Acquire) {
+            if asked {
                 stopping = STOP_TURNS.min(stopping + 1);
                 if !closed && (!did || stopping == STOP_TURNS) {
                     closed = true;

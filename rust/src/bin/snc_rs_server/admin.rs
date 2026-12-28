@@ -6,8 +6,8 @@ use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,8 @@ const IDLE: Duration = Duration::from_secs(30);
 const IDLE_MAX: usize = 64;
 /// Requests waiting for the one that asks the shards.
 const QUEUE_MAX: u64 = 16;
+
+const STOPPING: &str = "NO stopping";
 
 /// `snc_server`'s other DEBUG verbs: what they act on is still to come.
 const NOT_BUILT: &[&str] =
@@ -164,6 +166,9 @@ pub struct Node {
     kept: Kept,
     /// Held by the request that asks the shards.
     turn: Mutex<()>,
+    /// Read-held from a request to the end of its answer.
+    serving: RwLock<()>,
+    stopping: AtomicBool,
     queue: AtomicU64,
     queue_high: AtomicU64,
     busy: AtomicU64,
@@ -196,6 +201,8 @@ impl Node {
             out: Crowd { max: OUT_MAX, ..Crowd::default() },
             kept: Kept::new(keep),
             turn: Mutex::default(),
+            serving: RwLock::default(),
+            stopping: AtomicBool::new(false),
             queue: zero(),
             queue_high: zero(),
             busy: zero(),
@@ -205,10 +212,19 @@ impl Node {
             accept_fail: zero(),
         }
     }
+
+    /// Returns once the running request is answered and the waiting ones are refused, as are later ones.
+    pub fn stop(&self) {
+        self.stopping.store(true, Relaxed);
+        std::mem::forget(self.serving.write());
+    }
 }
 
-pub fn start(listener: TcpListener, node: Node) {
-    thread::spawn(move || serve(&listener, &Arc::new(node)));
+pub fn start(listener: TcpListener, node: Node) -> Arc<Node> {
+    let node = Arc::new(node);
+    let of = node.clone();
+    thread::spawn(move || serve(&listener, &of));
+    node
 }
 
 fn serve(listener: &TcpListener, node: &Arc<Node>) {
@@ -307,6 +323,7 @@ impl Node {
     fn connection(&self, id: u64, s: &Arc<TcpStream>) {
         let line = read_line(s);
         let kept = self.half.leave(id);
+        let _serving;
         let reply = match line {
             Line::Whole(line, more) if line == b"KEEP 1" && self.kept.idle_max.is_some() => {
                 if more {
@@ -321,7 +338,10 @@ impl Node {
                 }
                 "NO keep full".into()
             }
-            Line::Whole(line, _) => self.answer(&String::from_utf8_lossy(&line)),
+            Line::Whole(line, _) => {
+                _serving = self.serving.try_read();
+                if _serving.is_ok() { self.answer(&String::from_utf8_lossy(&line)) } else { STOPPING.into() }
+            }
             Line::TooLong => "NO line too long".into(),
             Line::Late => {
                 self.timeouts.fetch_add(u64::from(kept), Relaxed);
@@ -347,12 +367,14 @@ impl Node {
 
     fn keep(&self, id: u64, s: &Arc<TcpStream>) {
         let mut reply = "OK keep".to_string();
+        let mut serving = None;
         let mut buf = [0u8; 4096];
         loop {
             self.kept.used(id);
             if !self.send(id, s, reply) {
                 return;
             }
+            drop(serving);
             self.kept.idle(id);
             let (mut got, mut end) = (Vec::new(), Instant::now() + IDLE);
             let (seq, line) = loop {
@@ -390,7 +412,8 @@ impl Node {
                     }
                 }
             };
-            reply = format!("{seq} {}", self.answer(&line));
+            serving = self.serving.try_read().ok();
+            reply = format!("{seq} {}", if serving.is_some() { self.answer(&line) } else { STOPPING.into() });
             if stray(s) {
                 self.kept.proto.fetch_add(1, Relaxed);
                 return;
@@ -415,6 +438,7 @@ impl Node {
             self.queue_high.fetch_max(before.max(1), Relaxed);
             let _turn = self.turn.lock().unwrap();
             match (verb, arg) {
+                _ if self.stopping.load(Relaxed) => STOPPING.into(),
                 ("STATUS", None) => self.status(),
                 ("RESOURCES", None) => self.resources(),
                 ("AUDIT", _) => self.audit(arg.unwrap_or_default()),

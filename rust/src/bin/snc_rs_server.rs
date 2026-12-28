@@ -110,7 +110,7 @@ fn main() {
     };
     let stop = worker::Stop::new(flags.shards);
     let (team, desks) = worker::team(shards, &wakers, &stop, cfg);
-    if flags.admin_port != 0 {
+    let admin = (flags.admin_port != 0).then(|| {
         let at = flags.admin_port as u16;
         let listener =
             TcpListener::bind((host, at)).and_then(|l| set_backlog(&l, 256).map(|()| l)).unwrap_or_else(|e| {
@@ -119,8 +119,8 @@ fn main() {
             });
         let durable = dir.is_some();
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
-        admin::start(listener, admin::Node::new((uuid, term), leases, desks, durable, audit, debug, flags.keep));
-    }
+        admin::start(listener, admin::Node::new((uuid, term), leases, desks, durable, audit, debug, flags.keep))
+    });
     thread::scope(|t| {
         for ((s, w), conns) in (0..).zip(team).zip(conns) {
             let named = thread::Builder::new().name(format!("shard-{s}"));
@@ -133,6 +133,9 @@ fn main() {
             started.unwrap_or_else(|e| die("shard thread", e));
         }
         wait_stop_signal();
+        if let Some(node) = admin {
+            node.stop();
+        }
         stop.stop(&wakers);
         exit(0)
     });
