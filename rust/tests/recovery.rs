@@ -11,7 +11,7 @@ use common::{Rng, crc32c, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases, seg, snapshot};
 use snc_core::wal::{self, BLOCK, MAX_FLUSH, Record};
-use snc_core::{ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, replay};
+use snc_core::{Durability, ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, replay};
 
 type State = HashMap<ObjectId, Object>;
 
@@ -106,6 +106,60 @@ fn a_torn_last_flush_recovers_a_prefix_and_never_refuses() {
     assert!(trials > 400);
 }
 
+/// 5.9 MiB of records that wait for one commit; the object and how many.
+fn backlog(dir: &Path) -> (ObjectId, u64) {
+    init(dir, &leases()).unwrap();
+    let mut s = Shard::open_with(dir, &leases(), &seg(16 << 20)).unwrap();
+    let made = s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n"));
+    let id = s.wait(made).id;
+    let applied = ExecOptions { durability: Durability::Applied, ..Default::default() };
+    let n = 24_000;
+    for i in 0..n {
+        let p = s.execute(id, OP_DEPOSIT, &amount_args(1, 1), applied);
+        assert_eq!(s.ready(p).unwrap().version, i + 2);
+    }
+    s.commit();
+    (id, n)
+}
+
+/// Requests that do not wait can pile up more than one flush may hold: it takes several, each within the window.
+#[test]
+fn a_large_backlog_is_flushed_in_parts() {
+    let d = TestDir::new("backlog");
+    let (id, n) = backlog(d.path());
+    assert_eq!(recover(d.path()).unwrap().0[&id].version, n + 1);
+
+    let path = last_segment(d.path());
+    let whole = fs::read(&path).unwrap();
+    let used = whole.iter().rposition(|&b| b != 0).unwrap();
+    let last = frame_before(&whole, frame_before(&whole, used) - 8) / BLOCK * BLOCK;
+    assert!(last > 4 << 20 && used - last < MAX_FLUSH, "the last flush: {last} to {used}");
+    for torn in [last, last + BLOCK, used / BLOCK * BLOCK] {
+        let mut b = whole.clone();
+        b[torn..torn + BLOCK].fill(0);
+        fs::write(&path, &b).unwrap();
+        let (got, end, _) = recover(d.path()).unwrap_or_else(|e| panic!("torn at {torn}: {e:?}"));
+        assert_eq!(got[&id].version, end[0].next_lsn - 1);
+    }
+}
+
+/// With every frame damaged no frame says that records are missing. The records themselves do,
+/// further on than one flush reaches.
+#[test]
+fn records_beyond_the_window_are_refused_without_a_frame() {
+    let d = TestDir::new("window");
+    backlog(d.path());
+    let path = last_segment(d.path());
+    let mut b = fs::read(&path).unwrap();
+    let frames: Vec<_> = (0..b.len() - 72).step_by(8).filter(|&at| is_frame(&b, at)).collect();
+    assert!(frames.len() > 4, "several flushes: {frames:?}");
+    for at in frames {
+        b[at + 40] ^= 1;
+    }
+    fs::write(&path, &b).unwrap();
+    assert!(refuses(d.path()));
+}
+
 fn refuses(dir: &Path) -> bool {
     matches!(recover(dir), Err(OpenError::Corrupt(_)))
 }
@@ -138,13 +192,44 @@ fn damage_before_the_last_flush_window_is_refused() {
     assert!(recover(d.path()).is_ok());
 }
 
-/// Offset of the last flush frame (type 6, 72 bytes) at or before `before`.
+#[test]
+fn damage_before_the_last_flush_is_refused() {
+    let d = TestDir::new("c4");
+    let mut rng = Rng(seed());
+    let snaps = run(d.path(), &mut rng, 140, 8 << 20);
+    let img = snaps.last().unwrap();
+    let used = img.iter().rposition(|&b| b != 0).unwrap();
+    // The last flush proves what came before it, up to the closing frame of the flush before.
+    let last = (0..2).fold(frame_before(img, used), |at, _| frame_before(img, at - 8));
+    assert!(last > 64 * BLOCK, "log too short for the test: {used}");
+    let seg = last_segment(d.path());
+    for _ in 0..30 {
+        let mut bad = img.clone();
+        let at = BLOCK + rng.below((last - BLOCK) as u64) as usize;
+        if rng.chance(50) {
+            bad[at] ^= 1 << rng.below(8);
+        } else {
+            let b = at / BLOCK * BLOCK;
+            bad[b..b + BLOCK].fill(0); // a latent sector error read back as zeros
+        }
+        if bad == *img {
+            continue;
+        }
+        fs::write(&seg, &bad).unwrap();
+        assert!(refuses(d.path()), "damage at {at} not refused");
+    }
+    fs::write(&seg, img).unwrap();
+    assert!(recover(d.path()).is_ok());
+}
+
+/// A flush frame: type 6, 72 bytes.
+fn is_frame(b: &[u8], at: usize) -> bool {
+    b[at + 4..at + 8] == 72u32.to_le_bytes() && b[at + 16..at + 18] == 6u16.to_le_bytes()
+}
+
+/// Offset of the last flush frame at or before `before`.
 fn frame_before(b: &[u8], before: usize) -> usize {
-    (0..=before & !7)
-        .rev()
-        .step_by(8)
-        .find(|&at| b[at + 4..at + 8] == 72u32.to_le_bytes() && b[at + 16..at + 18] == 6u16.to_le_bytes())
-        .unwrap()
+    (0..=before & !7).rev().step_by(8).find(|&at| is_frame(b, at)).unwrap()
 }
 
 /// Damage inside an earlier flush of the window is refused: a later flush's frames show its

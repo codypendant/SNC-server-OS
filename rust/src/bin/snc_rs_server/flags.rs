@@ -17,7 +17,6 @@ pub const NOT_BUILT: i32 = 3;
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
     ("--pages", true, "huge pages"),
-    ("--admission", true, "admission"), ("--wal-buffer-budget-bytes", true, "admission"), ("--pending-budget", true, "admission"),
     ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
     ("--io-fence-adopt", false, "legacy directories"),
     ("--checkpoint-s", true, "checkpoints"), ("--ckpt-pacing", true, "checkpoints"),
@@ -76,6 +75,8 @@ pub struct Flags {
     /// Never sleep.
     pub spin: bool,
     pub admission: Admission,
+    /// How many requests a shard may have at other shards.
+    pub pending_budget: u64,
     pub leases: Vec<SocketAddr>,
     pub lease_authority: u64,
 }
@@ -105,6 +106,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         group_commit: Duration::from_micros(50),
         spin: false,
         admission: Admission::default(),
+        pending_budget: 131_072,
         leases: Vec::new(),
         lease_authority: 0,
     };
@@ -126,7 +128,17 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--cpus" => f.cpus = val().split_terminator(',').map(leading_number).collect(),
             "--group-commit-us" => f.group_commit = Duration::from_micros((leading_number(&val()) as u32).into()),
             "--spin" => f.spin = true,
+            "--admission" => match val().as_str() {
+                "s1" => {}
+                "legacy" => {
+                    eprintln!("snc_rs_server: --admission legacy is not offered, only s1");
+                    exit(NOT_BUILT)
+                }
+                _ => refuse("--admission takes s1 or legacy"),
+            },
+            "--wal-buffer-budget-bytes" => f.admission.wal_buffer_bytes = positive(&k, &val()),
             "--waiter-budget-bytes" => f.admission.waiter_bytes = positive(&k, &val()),
+            "--pending-budget" => f.pending_budget = positive(&k, &val()),
             "--host" => host = val(),
             "--port" => f.port = leading_number(&val()) as u16,
             "--admin-port" => f.admin_port = leading_number(&val()) as u32,

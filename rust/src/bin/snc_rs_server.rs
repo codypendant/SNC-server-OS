@@ -88,7 +88,12 @@ fn main() {
         });
         admin::start(listener, uuid, shards[0].lease_block(), shards.len(), dir.is_some());
     }
-    let cfg = worker::Config { mint_local: flags.mint_local, group_commit: flags.group_commit, spin: flags.spin };
+    let cfg = worker::Config {
+        mint_local: flags.mint_local,
+        group_commit: flags.group_commit,
+        spin: flags.spin,
+        pending_budget: flags.pending_budget,
+    };
     thread::scope(|t| {
         for ((s, w), conns) in (0..).zip(worker::team(shards, &wakers, cfg)).zip(conns) {
             let named = thread::Builder::new().name(format!("shard-{s}"));

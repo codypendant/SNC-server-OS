@@ -19,9 +19,10 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   so neither can change the object; the C++ engine checks this with a debug-build checksum.
 - **The shard works while the WAL syncs.** One sync thread owns the segment files. The shard hands it a batch once the
   oldest record is `--group-commit-us` (50) old or 64 KiB wait, as in C++, one flush at a time, and logs into the
-  other buffer meanwhile. A full buffer (2 MiB) waits for the flush in flight. `commit()` waits for everything.
-- **What waits for durability has C++'s budget** (S1, `docs/S1_ADMISSION.md`): 32 MiB of answers and tombstones
-  (`--waiter-budget-bytes`). Beyond it a request answers `E_OVERLOADED`, with nothing done (M-U7, C16).
+  other buffer meanwhile. Logging never waits: full buffers (2 MiB) queue, and admission bounds them. `commit()` waits for everything.
+- **Work that may pile up has C++'s budgets** (S1, `docs/S1_ADMISSION.md`), with its defaults, flags and units: 30 MiB
+  of unflushed records, 32 MiB of answers waiting for durability, 131,072 requests at other shards. Beyond one, the
+  request answers `E_OVERLOADED`, before the lookup, with nothing done (M-U7, C16).
 - **WAL format** 3, the same bytes as C++, written down in `docs/formats/WAL.md`, behind `src/wal.rs`. The Rust
   reader decodes the C++ engine's WAL (tested).
 - **C4 is enforced.** A flush writes at most 2 MiB (`MAX_FLUSH`) and every open starts a new segment, so a torn flush
@@ -107,6 +108,7 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
   status): `snc_rs_server: --witness is not built yet: needs witnesses`.
 - Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
 - A directory with records opens only with the number of shards that wrote them, and with every stream present.
+- `--admission legacy` (exit 3) is not offered (RB-4); `s1` is the only mode.
 - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH` and `STATUS` in C++'s format as far as they go, `PROMOTE`
   answers `NO not a standby`, a verb C++ does not know answers `NO unknown request`. SIGINT and SIGTERM stop it with

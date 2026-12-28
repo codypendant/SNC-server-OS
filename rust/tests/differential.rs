@@ -445,12 +445,21 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
     let auth = Authority::start(&bin, &w.path().join("state"));
     init(d.path(), &auth.leases()).unwrap();
     let mut ids = HashSet::new();
+    let mut large = std::collections::HashMap::new();
+    let applied = ExecOptions { durability: Durability::Applied, ..Default::default() };
     for _ in 0..2 {
         let mut s = Shard::open(d.path(), &auth.leases()).unwrap();
         for i in 0..50 {
             let p = s.create(TYPE_ID, &create_args(i, 1, b"a@b", b"n"));
             assert!(ids.insert(s.wait(p).id));
         }
+        // 5.9 MiB that wait together.
+        let id = *ids.iter().next().unwrap();
+        for _ in 0..24_000 {
+            let _ = s.execute(id, OP_DEPOSIT, &amount_args(1, 1), applied);
+        }
+        s.commit();
+        *large.entry(id).or_insert(0) += 24_000;
     }
     // Another authority, as after a witness lost its state: refused, and by name.
     let other = Authority::start(&bin, &w.path().join("other"));
@@ -462,7 +471,8 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
     for _ in 0..2 {
         let mut c = Client::start(&bin, d.path(), &auth, 1);
         for &id in &rust_ids {
-            assert_eq!(c.call(EXEC, 0, OP_GET, id, 0, &[]).status, Status::Ok, "{id} is gone");
+            let r = c.call(EXEC, 0, OP_GET, id, 0, &[]);
+            assert_eq!((r.status, r.version), (Status::Ok, 1 + large.get(&id).unwrap_or(&0)), "{id}");
         }
         for i in 0..50 {
             let r = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i, 1, b"a@b", b"n"));

@@ -21,6 +21,8 @@ pub const CREATE_ARGS_LEN: usize = 184;
 pub const AMOUNT_ARGS_LEN: usize = 16;
 pub const SET_EMAIL_ARGS_LEN: usize = 80;
 const BALANCE_RESULT_LEN: usize = 16;
+/// Transfers under way that an account can hold (they are not built yet).
+const MAX_ENTRIES: usize = 1024;
 const EMAIL_CAP: usize = 64;
 const NAME_CAP: usize = 96;
 
@@ -40,6 +42,7 @@ pub static TYPE: TypeDesc = TypeDesc {
     type_id: TYPE_ID,
     schema_ver: 1,
     initial_size: PAYLOAD_LEN,
+    max_size: PAYLOAD_LEN + MAX_ENTRIES * 32,
     check,
     create_op: OP_CREATE,
     delete_op: Some(OP_DELETE),

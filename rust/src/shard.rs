@@ -10,7 +10,7 @@ use crate::id::{Minter, ObjectId};
 use crate::lease::{Block, Leases};
 use crate::node;
 use crate::space::{self, Superblock};
-use crate::types::{Apply, OpDesc, Reject, Status, TypeDesc, op_desc, type_desc};
+use crate::types::{Apply, OpDesc, Reject, Status, TypeDesc, largest_record, op_desc, type_desc};
 use crate::wal::{self, Notify, RecType, Record, Writer};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -115,13 +115,15 @@ pub struct Config {
 /// waiting is admitted, so one request may pass a budget.
 #[derive(Clone, Copy)]
 pub struct Admission {
+    /// Record bytes no flush has taken yet.
+    pub wal_buffer_bytes: u64,
     /// Answers and tombstones waiting for their record.
     pub waiter_bytes: u64,
 }
 
 impl Default for Admission {
     fn default() -> Admission {
-        Admission { waiter_bytes: 32 << 20 }
+        Admission { wal_buffer_bytes: 30 << 20, waiter_bytes: 32 << 20 }
     }
 }
 
@@ -130,6 +132,7 @@ const WAITER: u64 = 256;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Stats {
+    pub refused_wal_buffer: u64,
     pub refused_waiter: u64,
     pub waiters: u64,
     pub waiter_bytes: u64,
@@ -604,9 +607,15 @@ impl Shard {
         self.stats.waiter_bytes -= bytes;
     }
 
-    /// Whether a request that may hold back `waiter` bytes may run. Asked before it changes anything, and before the
-    /// lookup, so a refusal tells nothing about the object (M-U7).
-    fn admit(&mut self, waiter: u64) -> bool {
+    /// Whether a request that may log `wal` bytes and hold back `waiter` bytes may run. Asked before it changes
+    /// anything, and before the lookup, so a refusal tells nothing about the object (M-U7).
+    fn admit(&mut self, wal: usize, waiter: u64) -> bool {
+        let Some(w) = &self.wal else { return true };
+        let active = w.active_bytes() as u64;
+        if wal != 0 && active != 0 && active + wal as u64 > self.admission.wal_buffer_bytes {
+            self.stats.refused_wal_buffer += 1;
+            return false;
+        }
         if waiter != 0 && self.stats.waiters != 0 && self.stats.waiter_bytes + waiter > self.admission.waiter_bytes {
             self.stats.refused_waiter += 1;
             return false;
@@ -689,7 +698,7 @@ impl Shard {
         if args.len() > op.max_args {
             return self.reply(Status::BadArgs, ObjectId::NULL, 0, 0);
         }
-        if !self.admit(WAITER + op.max_result as u64) {
+        if !self.admit(wal::record_size(t.max_size), WAITER + op.max_result as u64) {
             return self.reply(Status::Overloaded, ObjectId::NULL, 0, 0);
         }
         let mut payload = vec![0u8; t.initial_size];
@@ -709,19 +718,23 @@ impl Shard {
             let p = self.run(id, desc, args, opts, opts.allow_undurable);
             // It changed nothing, so it can still be refused.
             let waits = !self.durable(p.wait_lsn);
-            if waits && !self.admit(WAITER + p.reply.result.len() as u64) {
+            if waits && !self.admit(0, WAITER + p.reply.result.len() as u64) {
                 return self.reply(Status::Overloaded, id, 0, 0);
             }
             return p;
         }
         let mutation = desc.filter(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
         let lazy = opts.allow_undurable || (mutation.is_some() && opts.durability == Durability::Applied);
-        let waiter = match mutation {
-            Some((_, op)) if opts.durability == Durability::Durable => WAITER + op.max_result as u64,
-            None if !lazy => WAITER,
-            _ => 0,
+        let (wal, waiter) = match mutation {
+            // Its own record and that of a second object of this shard, which a transfer writes too.
+            Some((t, op)) => {
+                let waits = opts.durability == Durability::Durable;
+                let waiter = if waits { WAITER + op.max_result as u64 } else { 0 };
+                (wal::record_size(t.max_size) + largest_record(), waiter)
+            }
+            None => (0, if lazy { 0 } else { WAITER }),
         };
-        if !self.admit(waiter) {
+        if !self.admit(wal, waiter) {
             return self.reply(Status::Overloaded, id, 0, 0);
         }
         self.run(id, desc, args, opts, lazy)
@@ -783,7 +796,7 @@ impl Shard {
         let lazy = opts.allow_undurable || opts.durability == Durability::Applied;
         // The tombstone waits, and the answer unless it is to come at once.
         let waiters = if opts.durability == Durability::Durable { 2 } else { 1 };
-        if !self.admit(waiters * WAITER) {
+        if !self.admit(wal::record_size(0), waiters * WAITER) {
             return self.reply(Status::Overloaded, id, 0, 0);
         }
         let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {

@@ -2,6 +2,7 @@
 //! the segment writer, and the stream scan. The open durability contract (D-02, D-06, R-23,
 //! O-FLOOR) would change what lives here and nothing above it.
 
+use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
@@ -484,10 +485,15 @@ pub struct Writer {
     uuid: [u8; 16],
     direct: Arc<AtomicBool>,
     active: Batch,
+    /// Filled buffers that wait for the flush in flight, oldest first.
+    full: VecDeque<Batch>,
+    /// Record bytes in `full`.
+    full_bytes: usize,
     /// When the first record of `active` was logged.
     since: Instant,
-    /// The other buffer; None while its flush is in flight.
+    /// An empty buffer for reuse.
     spare: Option<Batch>,
+    in_flight: bool,
     next_lsn: u64,
     durable_lsn: u64,
     /// None only while dropping.
@@ -534,8 +540,11 @@ impl Writer {
             uuid,
             direct,
             active: Batch::new(),
+            full: VecDeque::new(),
+            full_bytes: 0,
             since: Instant::now(),
-            spare: Some(Batch::new()),
+            spare: None,
+            in_flight: false,
             next_lsn,
             durable_lsn: next_lsn - 1,
             to_sync: Some(to_sync),
@@ -556,8 +565,12 @@ impl Writer {
         self.direct.load(Ordering::Relaxed)
     }
 
-    /// Buffers a record with the next LSN and returns it. When it would not fit, the buffer is flushed first, which
-    /// waits for the flush in flight.
+    /// Record bytes no flush has taken yet.
+    pub fn active_bytes(&self) -> usize {
+        self.full_bytes + self.active.len
+    }
+
+    /// Buffers a record with the next LSN and returns it. Admission (`Shard`) bounds what waits, not this.
     pub fn append(
         &mut self,
         rec_type: RecType,
@@ -570,8 +583,9 @@ impl Writer {
         let size = record_size(payload.len());
         assert!(size <= MAX_FLUSH - 2 * FRAME);
         if self.active.len + size > MAX_FLUSH - 2 * FRAME {
-            self.finish();
-            self.start();
+            let full = self.fresh();
+            self.full_bytes += full.len;
+            self.full.push_back(full);
         }
         let lsn = self.next_lsn;
         let b = &mut self.active;
@@ -586,21 +600,30 @@ impl Writer {
         lsn
     }
 
-    /// Hands the buffered records to the sync thread. No flush may be in flight.
+    /// Takes the active buffer and leaves an empty one.
+    fn fresh(&mut self) -> Batch {
+        let empty = self.spare.take().unwrap_or_else(Batch::new);
+        std::mem::replace(&mut self.active, empty)
+    }
+
+    /// Hands the oldest buffer to the sync thread. No flush may be in flight.
     fn start(&mut self) {
-        let b = std::mem::replace(&mut self.active, self.spare.take().expect("one flush at a time"));
+        assert!(!self.in_flight, "one flush at a time");
+        let b = self.full.pop_front().inspect(|b| self.full_bytes -= b.len).unwrap_or_else(|| self.fresh());
         self.to_sync.as_ref().unwrap().send(b).expect("the WAL sync thread");
+        self.in_flight = true;
     }
 
     fn finished(&mut self, mut b: Batch) {
         self.durable_lsn = b.last;
         b.len = 0;
         self.spare = Some(b);
+        self.in_flight = false;
     }
 
     /// Waits for the flush in flight, if there is one.
     fn finish(&mut self) {
-        if self.spare.is_none() {
+        if self.in_flight {
             let b = self.synced.recv().expect("the WAL sync thread");
             self.finished(b);
         }
@@ -612,20 +635,20 @@ impl Writer {
         if let Ok(b) = self.synced.try_recv() {
             self.finished(b);
         }
-        if self.gathering() && (self.active.len >= FLUSH_BYTES || self.since.elapsed() >= group) {
+        if self.gathering() && (self.active_bytes() >= FLUSH_BYTES || self.since.elapsed() >= group) {
             self.start();
         }
     }
 
     /// Records wait for `poll` to start their flush, not for one in flight to end.
     pub fn gathering(&self) -> bool {
-        self.active.len > 0 && self.spare.is_some()
+        self.active_bytes() > 0 && !self.in_flight
     }
 
     /// Makes every buffered record durable before it returns.
     pub fn flush(&mut self) {
         self.finish();
-        if self.active.len > 0 {
+        while self.active_bytes() > 0 {
             self.start();
             self.finish();
         }
