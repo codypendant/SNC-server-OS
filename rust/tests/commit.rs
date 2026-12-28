@@ -1,6 +1,7 @@
 //! Commit on the sync thread: the shard keeps working, and nothing is answered as durable before its flush ended.
 //! `notify` runs on that thread, so a notify that blocks holds the next flush.
 
+use std::cell::Cell;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{sleep, spawn};
@@ -21,6 +22,12 @@ struct Held {
     ended: Receiver<()>,
 }
 
+fn start(dir: &Path, notify: impl Fn() + Send + 'static) -> Shard {
+    let notify = Cell::new(Some(Box::new(notify) as Box<dyn Fn() + Send>));
+    let one = Shard::start(dir, &leases(), &Config::default(), 1, |_| {}, |_| notify.take().unwrap());
+    one.unwrap().pop().unwrap()
+}
+
 impl Held {
     fn start(dir: &Path) -> Held {
         let (tell, ended) = channel();
@@ -29,7 +36,7 @@ impl Held {
             let _ = tell.send(());
             let _ = wait.recv();
         };
-        Held { shard: Shard::start(dir, &leases(), &Config::default(), Box::new(notify)).unwrap(), ended, go }
+        Held { shard: start(dir, notify), ended, go }
     }
 
     fn create(&mut self) -> Pending {
