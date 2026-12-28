@@ -8,3 +8,8 @@ run 2: write acknowledged with no witness up: True
 run 3: write acknowledged with no witness up: True
    record before the restart: STATE 0 -
    node 1 on an empty directory: exit None answers ['down', 'E_STALE', 'E_NOT_FOUND']
+
+# With ED-7 (a primary answers nothing until the witnesses have recorded it), on main 8014f9fa, dev VM
+run 1: write acknowledged with no witness up: False
+run 2: write acknowledged with no witness up: False
+run 3: write acknowledged with no witness up: False

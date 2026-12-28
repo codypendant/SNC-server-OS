@@ -24,6 +24,9 @@ Rust/C++ comparison plan and cody's authorization (2026-12-10 05:22 UTC directiv
 ([owner decision](handoff/RUST_Build_Owner_Decision.md)): Rust must match current C++ in every way, in stages with exit
 criteria. Stage 0 is under way. Rust now refuses an unknown name in its WAL instead of starting empty, and does not serve
 a directory with state it would ignore.
+Every Rust ObjectID now comes from a lease block of the C++ witness, and C++ can go on from a Rust directory.
+One pinned thread now serves every Rust client without blocking on any (D-8), with C++'s output bounds.
+It goes on working while a second thread syncs the WAL, with C++'s group-commit rule.
 
 ## Next milestone: experimental validation / falsification
 
@@ -638,8 +641,9 @@ Decided by cody on 2026-11-04.
 - **AFR-R-59, a primary restarted on an empty directory hides acknowledged data:** fixed in C++ for groups with witnesses
   ([design](AFR_EMPTY_PRIMARY.md), [owner decision](handoff/AFR_R59_Owner_Decision.md)). Under `--control`, a primary
   whose directory has no superblock starts only if the witnesses have no primary on record for its group; otherwise it
-  exits 12 ([REPLICATION.md](REPLICATION.md), "Emptied primary"). Open: groups without witnesses, and a new group that
-  loses every witness before one records its primary (ED-7). Never reseed a standby because an empty primary asks.
+  exits 12 ([REPLICATION.md](REPLICATION.md), "Emptied primary"). A new
+  group's primary answers no client until a witness majority has recorded it (ED-7). Open: groups without witnesses.
+  Never reseed a standby because an empty primary asks.
 - **AFR-R-60, a returned node that can never take over:** fixed (#739, #748). A failed primary that returned with plain
   `--standby` kept its older term, so the pair was recorded READY but the standby was never promoted; without witnesses
   both nodes could acknowledge writes at one term. A standby now makes its primary's newer term durable before it

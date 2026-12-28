@@ -1,15 +1,16 @@
 //! The Linux calls std does not offer: statfs (file system type), fallocate and the FIEMAP ioctl for the
-//! superblock placement check, getifaddrs for the witness, the signal mask and sigwait for the server's clean stop.
-//! The crate's only direct system calls.
+//! superblock placement check, getifaddrs for the witness, the signal mask and sigwait for the server's clean stop,
+//! epoll, the listen backlog and CPU affinity for the shard loop. The crate's only direct system calls.
 #![allow(unsafe_code)]
 
 use std::ffi::CString;
 use std::fs::File;
 use std::io;
 use std::net::Ipv4Addr;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::time::Duration;
 
 unsafe extern "C" {
     fn statfs(path: *const std::ffi::c_char, buf: *mut u64) -> i32;
@@ -19,6 +20,12 @@ unsafe extern "C" {
     fn sigaddset(set: *mut SigSet, sig: i32) -> i32;
     fn pthread_sigmask(how: i32, set: *const SigSet, old: *mut SigSet) -> i32;
     fn sigwait(set: *const SigSet, sig: *mut i32) -> i32;
+    fn epoll_create1(flags: i32) -> i32;
+    fn epoll_ctl(epfd: i32, op: i32, fd: i32, event: *mut EpollEvent) -> i32;
+    fn epoll_wait(epfd: i32, events: *mut EpollEvent, max: i32, timeout_ms: i32) -> i32;
+    fn eventfd(init: u32, flags: i32) -> i32;
+    fn sched_getaffinity(pid: i32, size: usize, mask: *mut u64) -> i32;
+    fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
 }
 
 /// glibc's sigset_t: 1,024 bits.
@@ -48,6 +55,88 @@ pub fn block_stop_signals() {
 pub fn wait_stop_signal() {
     let mut sig = 0;
     assert_eq!(unsafe { sigwait(&signals(&[SIGINT, SIGTERM]), &mut sig) }, 0);
+}
+
+pub const EPOLLIN: u32 = 0x1;
+pub const EPOLLOUT: u32 = 0x4;
+pub const EPOLLERR: u32 = 0x8;
+pub const EPOLLHUP: u32 = 0x10;
+const EPOLL_CLOEXEC: i32 = 0o2_000_000;
+const EFD_CLOEXEC_NONBLOCK: i32 = 0o2_004_000;
+const EPOLL_CTL_ADD: i32 = 1;
+const EPOLL_CTL_DEL: i32 = 2;
+const EPOLL_CTL_MOD: i32 = 3;
+
+#[repr(C)]
+#[cfg_attr(target_arch = "x86_64", repr(packed))]
+#[derive(Clone, Copy)]
+struct EpollEvent {
+    events: u32,
+    token: u64,
+}
+
+fn check(r: i32) -> io::Result<i32> {
+    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(r) }
+}
+
+/// A level-triggered epoll set.
+pub struct Epoll(OwnedFd);
+
+impl Epoll {
+    pub fn new() -> io::Result<Epoll> {
+        let fd = check(unsafe { epoll_create1(EPOLL_CLOEXEC) })?;
+        Ok(Epoll(unsafe { OwnedFd::from_raw_fd(fd) }))
+    }
+
+    fn ctl(&self, op: i32, fd: i32, events: u32, token: u64) -> io::Result<()> {
+        let mut e = EpollEvent { events, token };
+        check(unsafe { epoll_ctl(self.0.as_raw_fd(), op, fd, &mut e) }).map(drop)
+    }
+
+    pub fn add(&self, fd: i32, events: u32, token: u64) -> io::Result<()> {
+        self.ctl(EPOLL_CTL_ADD, fd, events, token)
+    }
+
+    pub fn modify(&self, fd: i32, events: u32, token: u64) -> io::Result<()> {
+        self.ctl(EPOLL_CTL_MOD, fd, events, token)
+    }
+
+    pub fn delete(&self, fd: i32) -> io::Result<()> {
+        self.ctl(EPOLL_CTL_DEL, fd, 0, 0)
+    }
+
+    /// Up to 64 ready (token, events), after at most `wait` (rounded up to a millisecond; None: no limit).
+    pub fn wait(&self, wait: Option<Duration>) -> io::Result<Vec<(u64, u32)>> {
+        let ms = wait.map_or(-1, |w| i32::try_from(w.as_nanos().div_ceil(1_000_000)).unwrap_or(i32::MAX));
+        let mut e = [EpollEvent { events: 0, token: 0 }; 64];
+        match check(unsafe { epoll_wait(self.0.as_raw_fd(), e.as_mut_ptr(), e.len() as i32, ms) }) {
+            Ok(n) => Ok(e[..n as usize].iter().map(|e| (e.token, e.events)).collect()),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// An eventfd: any write makes it readable, a read clears it.
+pub fn event() -> io::Result<File> {
+    let fd = check(unsafe { eventfd(0, EFD_CLOEXEC_NONBLOCK) })?;
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+type CpuSet = [u64; 16];
+
+/// The CPUs this thread may run on. A CPU quota does not narrow it.
+pub fn allowed_cpus() -> io::Result<Vec<usize>> {
+    let mut set: CpuSet = [0; 16];
+    check(unsafe { sched_getaffinity(0, size_of::<CpuSet>(), set.as_mut_ptr()) })?;
+    Ok((0..1024).filter(|c| set[c / 64] >> (c % 64) & 1 == 1).collect())
+}
+
+/// Keeps this thread, and those it starts from now on, on one CPU.
+pub fn pin_to_cpu(cpu: usize) -> io::Result<()> {
+    let mut set: CpuSet = [0; 16];
+    *set.get_mut(cpu / 64).ok_or(io::ErrorKind::InvalidInput)? |= 1 << (cpu % 64);
+    check(unsafe { sched_setaffinity(0, size_of::<CpuSet>(), set.as_ptr()) }).map(drop)
 }
 
 const FS_IOC_FIEMAP: u64 = 0xC020_660B;

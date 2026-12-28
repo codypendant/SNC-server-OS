@@ -364,6 +364,12 @@ enum class Lifecycle : u8 { CONSTRUCTED, STARTING, RUNNING, STOPPING, STOPPED, F
 const char* lifecycle_name(Lifecycle l);
 
 // Wires the SNC core into a backend. One Engine per process.
+// What the witnesses hold for a primary (Engine::set_recorded, set_alone).
+struct WitnessRecord {
+  std::atomic<u64> term{0};  // the term they recorded it at, + 1 (0: none)
+  std::atomic<bool> alone{false};  // NOT READY at that term
+};
+
 class Engine {
  public:
   struct Config {
@@ -725,10 +731,18 @@ class Engine {
   // standby (true), or stop letting them (false; a shard already degraded
   // stays so until its standby catches up).
   void allow_degrade(bool on) { degrade_ok_.store(on); }
-  // With replica_degrade_gated: the witnesses hold NOT READY for this node
-  // at `term`; clear_alone before asking READY.
-  void set_alone(u64 term) { alone_term_.store(term + 1, std::memory_order_release); }
-  void clear_alone() { alone_term_.store(0, std::memory_order_release); }
+  // With replica_degrade_gated: the witnesses' record names this node primary
+  // at `term` (without that it answers no client), and set_alone: holds NOT
+  // READY for it too. clear_alone before asking READY.
+  void set_recorded(u64 term) { record_.term.store(term + 1, std::memory_order_release); }
+  void set_alone(u64 term) {
+    set_recorded(term);
+    record_.alone.store(true, std::memory_order_release);
+  }
+  void clear_alone() { record_.alone.store(false, std::memory_order_release); }
+  bool recorded() const {
+    return !cfg_.replica_degrade_gated || record_.term.load(std::memory_order_acquire) == term() + 1;
+  }
   // A primary that learns a newer primary of its group exists withdraws
   // from the data plane for good (docs/CLUSTER.md): node links closed,
   // follow-ups stopped, clients answered E_STANDBY. It happens by itself
@@ -1039,7 +1053,7 @@ class Engine {
   std::unique_ptr<Seeding> seed_;
   void start_();
   std::atomic<bool> degrade_ok_{false};
-  std::atomic<u64> alone_term_{0};  // term + 1 (0: none)
+  WitnessRecord record_;
   u64 start_ns_ = 0;          // lease clock, when start began
   void seed_fetch();
   void serve_seed();

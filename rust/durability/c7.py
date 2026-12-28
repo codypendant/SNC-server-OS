@@ -25,7 +25,7 @@ unarmed as a control, which must keep serving. Then the storage is restored, the
 account must hold its start balance plus between its acknowledged and its sent deposits.
 Prints one line per run and appends it to WORKDIR/c7.jsonl as it finishes; a failed run keeps its image. Exit 0 iff every run holds.
 
-Usage: c7.py SERVER WORKDIR [CASE...]
+Usage: SNC_SERVER_ARGS=... c7.py SERVER WORKDIR [CASE...]   (the lease flags from tools/ci_lease_authority.sh)
 """
 import hashlib
 import json
