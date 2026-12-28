@@ -339,7 +339,8 @@ def c10(work, args, port):
         said[:] = [answer]
         se.refused([*args, named], f"snc_server: not started: {why}", code=1)
 
-    start("BLOCK 4294967296 4294967296 abc\n", block(1)).kill()  # too short: asks again
+    # Too short: asks again. Shorter than asked for, but enough: takes it.
+    start("BLOCK 4294967296 4294967296 abc\n", "BLOCK 4295032832 4295032840 abc\n").kill()
     old = {n: open(f"{d}/superblock.{n}", "rb").read() for n in "ab"}
     node = start(block(2))
     fc.create_here(port)
