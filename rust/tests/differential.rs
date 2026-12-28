@@ -793,6 +793,10 @@ fn refusals_are_counted_as_the_cxx_engine_counts_them() {
     let w = TestDir::new("refused");
     std::fs::create_dir_all(w.path()).unwrap();
     let auth = Authority::start(&cxx, &w.path().join("state"));
+    let new = [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")]
+        .map(|(bin, name)| (Client::start(bin, &w.path().join(name), &auth, 2), ()));
+    std::thread::sleep(Duration::from_millis(20)); // the first values are published
+    same_gauges(&new, "GAUGES", "");
     for (budget, bytes, counter) in [
         ("--waiter-budget-bytes", "1000", "refused_waiter"),
         ("--wal-buffer-budget-bytes", "1000", "refused_wal_buffer"),
@@ -817,6 +821,108 @@ fn refusals_are_counted_as_the_cxx_engine_counts_them() {
         assert!(facts.iter().any(|(k, v)| k.ends_with(counter) && v != "0"), "{counter}");
         // C++ does not count the small result of a forwarded answer.
         same_gauges(&both, "GAUGES", "waiter_bytes_peak");
+    }
+}
+
+fn exec(op: u32, target: ObjectId, args: &[u8]) -> Vec<u8> {
+    let mut f = ((48 + args.len()) as u32).to_le_bytes().to_vec();
+    f.extend_from_slice(&[EXEC, 0, 0, 0]);
+    f.extend_from_slice(&op.to_le_bytes());
+    f.resize(24, 0);
+    f.extend_from_slice(&target.to_bytes());
+    f.resize(48, 0);
+    f.extend_from_slice(args);
+    f
+}
+
+/// Answers that wait leave in log order: a read of an object goes with its last write, ahead of a later write.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn waiting_answers_leave_in_log_order_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("order");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for (bin, name) in [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")] {
+        let mut e = Client::start_with(bin, &w.path().join(name), &auth, 2, &["--group-commit-us", "200000"]);
+        for (home, entry) in [(0, 0), (1, 0)] {
+            e.entry = home;
+            let [a, b] =
+                [0, 1].map(|_| e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"a@b", b"n")).id);
+            let write = |id| exec(OP_DEPOSIT, id, &amount_args(1, 1));
+            let mut all = [write(b), write(a), exec(OP_GET_BALANCE, b, &[]), write(b), exec(OP_GET_BALANCE, a, &[])];
+            (1..).zip(&mut all).for_each(|(i, f)| f[16] = i);
+            let conn = &mut e.conns[entry];
+            conn.write_all(&all.concat()).unwrap();
+            let mut got = vec![0; 5 * 64];
+            conn.read_exact(&mut got).unwrap();
+            let order: Vec<u8> = got.chunks(64).map(|f| f[16]).collect();
+            assert_eq!(order, [1, 3, 2, 5, 4], "{name}, home {home}");
+        }
+    }
+}
+
+/// A client that reads late gets every answer, one with more than 8 MiB of answers waiting is closed, one that goes
+/// away is forgotten, and a stalled shard's full queue refuses what it cannot hold.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn clients_that_misbehave_are_treated_as_by_the_cxx_engine() {
+    const READS: usize = 50_000;
+    const WRITES: usize = 90_000;
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("clients");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for (bin, name) in [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")] {
+        let mut e =
+            Client::start_with(bin, &w.path().join(name), &auth, 2, &["--group-commit-us", "1000000", "--debug-admin"]);
+        let ids = [0, 1].map(|s| {
+            e.entry = s;
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"a@b", b"n")).id
+        });
+        let answer = 48 + e.call(EXEC, 0, OP_GET, ids[1], 0, &[]).result.len();
+        let reads = exec(OP_GET, ids[0], &[]).repeat(READS);
+        // The bytes that come back for `first` and the reads, asked for after `wait` ms.
+        let late = |first: &[u8], wait: u64| {
+            let mut c = TcpStream::connect(e.conns[0].peer_addr().unwrap()).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            let mut out = c.try_clone().unwrap();
+            let all = [first, &reads].concat();
+            let writer = std::thread::spawn(move || out.write_all(&all).is_ok());
+            std::thread::sleep(Duration::from_millis(wait));
+            let (mut got, mut buf) = (0, vec![0; 1 << 20]);
+            while got < READS * answer {
+                match c.read(&mut buf) {
+                    Ok(n @ 1..) => got += n,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        panic!("{name}: neither answers nor closes")
+                    }
+                    _ => break,
+                }
+            }
+            drop(c);
+            writer.join().unwrap();
+            got
+        };
+        assert_eq!(late(&[], 500), READS * answer, "{name}");
+        // Behind a deposit the reads wait for its commit, which releases them all.
+        let released = late(&exec(OP_DEPOSIT, ids[0], &amount_args(1, 1)), 1500);
+        assert!(released < READS * answer, "{name}: {released}");
+        for _ in 0..20 {
+            let mut c = TcpStream::connect(e.conns[0].peer_addr().unwrap()).unwrap();
+            c.write_all(&reads[..48 * 5000]).unwrap();
+            c.read_exact(&mut [0]).unwrap();
+        }
+        e.entry = 0;
+        assert_eq!(e.call(EXEC, 0, OP_GET, ids[0], 0, &[]).status, Status::Ok, "{name}");
+        assert!(e.admin("DEBUG STALL 1 300").starts_with("OK"));
+        let burst = e.burst(&vec![ids[1]; WRITES]);
+        assert!(burst.iter().map(|a| a.0).eq(0..WRITES as u64), "{name}");
+        let refused = burst.iter().filter(|a| a.1 == 9).count() as u64;
+        assert!(refused > 0 && refused < WRITES as u64, "{name}: {refused}");
+        assert_eq!(e.fact("GAUGES", "s0.refused_ring"), refused, "{name}");
     }
 }
 

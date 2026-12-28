@@ -301,6 +301,11 @@ def c9(work, args, port):
     overwrite(at("io_fence"), 3, b"\xff")  # the flag adopts a missing record, not a damaged one
     stops(f"{fatal}damaged {d}/io_fence", "--io-fence-adopt")
     shutil.rmtree(d)
+    os.makedirs(d)
+    open(at("io_fence"), "w").close()
+    stops(f"{fatal}damaged {d}/io_fence")
+    assert os.listdir(d) == ["io_fence"]
+    shutil.rmtree(d)
     os.makedirs(f"{d}/lost+found")  # the root of a new file system
     Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
     for size in 0, 1 << 20:  # a crash while the newest segment was created
@@ -366,6 +371,10 @@ def c10(work, args, port):
                 sb[12:16] = struct.pack("<I", fc.crc32c(bytes(sb)))
                 overwrite(path, slot, sb)
         refused(block(4), why)
+    # One ID for two shards: asks again.
+    said[:] = ["BLOCK 4295032832 4295032833 abc\n", "BLOCK 4295032832 4295032834 abc\n"]
+    Node([*args, "abc", "--shards", "2", "--data-dir", f"{work}/two"]).kill()
+    assert len(said) == 1
     lone.close()
 
 

@@ -51,6 +51,13 @@ pub struct Pending {
     held: bool,
 }
 
+impl Pending {
+    /// The record whose commit it waits for; 0 for none.
+    pub fn wait_lsn(&self) -> u64 {
+        self.wait_lsn
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Object {
     pub type_id: u32,
@@ -435,6 +442,7 @@ impl Shard {
     ) -> Result<Vec<Shard>, OpenError> {
         wal::make_dirs(dir)?;
         let lock = lock(dir)?;
+        node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // a damaged record stops a new directory too
         let block = match create(dir, leases, shards, cfg) {
             Err(OpenError::AlreadyInitialized) => None,
             r => Some(r?),
