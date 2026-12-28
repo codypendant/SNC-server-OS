@@ -2,7 +2,7 @@
 
 use std::fs;
 
-const SAME: [(&str, &str, &str, &str); 14] = [
+const SAME: [(&str, &str, &str, &str); 15] = [
     ("src/net/conn_set.cpp", "kOutSoft = 1u << 20;", "src/conn.rs", "OUT_SOFT: usize = 1 << 20;"),
     ("src/net/conn_set.cpp", "kOutHard = 8u << 20;", "src/conn.rs", "OUT_HARD: usize = 8 << 20;"),
     ("include/snc/types.h", "kMaxPayload = 1u << 20;", "src/wal.rs", "MAX_PAYLOAD: usize = 1 << 20;"),
@@ -24,6 +24,12 @@ const SAME: [(&str, &str, &str, &str); 14] = [
         "std::chrono::milliseconds(100));\n  } while (",
         "src/lease.rs",
         "sleep(Duration::from_millis(100));",
+    ),
+    (
+        "tools/control.h",
+        "authority, int wait_ms = 5000",
+        "src/lease.rs",
+        "let end = Instant::now() + Duration::from_secs(5);",
     ),
     ("tools/admin_loop.h", "kHalfMax = 256;", "src/bin/snc_rs_server/admin.rs", "HALF_MAX: usize = 256;"),
     (
