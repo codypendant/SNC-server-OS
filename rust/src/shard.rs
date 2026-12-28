@@ -925,4 +925,17 @@ mod tests {
             assert_eq!(space::read(d.path()), Ok(Some(sb)));
         }
     }
+
+    #[test]
+    #[should_panic(expected = "ObjectID minted twice")]
+    fn an_id_given_out_twice_ends_the_shard() {
+        let d = TestDir::new("twice");
+        init(d.path(), &leases()).unwrap();
+        let mut s = Shard::open(d.path(), &leases()).unwrap();
+        let args = crate::account::create_args(0, 1, b"", b"");
+        let id = s.mint(Shard::owns);
+        for _ in 0..2 {
+            let _ = s.create_as(id, crate::account::TYPE_ID, &args);
+        }
+    }
 }
