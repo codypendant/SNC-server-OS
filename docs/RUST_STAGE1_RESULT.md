@@ -18,7 +18,7 @@ tests found while the list was judged: 802, 810, 814, 816, 820 and 822. The witn
 
 | Criterion | State |
 |---|---|
-| Every behavior of the list has a test on both engines, or an exemption | **not yet**: 249 rows, 150 yes. Every other row is named in section 3 with what it waits for. 45 need cody's exemption (S1-1, S1-2, S1-8) and one an accepted test on Rust alone (S1-7) |
+| Every behavior of the list has a test on both engines, or an exemption | **not yet**: 249 rows, 150 yes. Every other row is named in section 3 with what it waits for. 47 need cody's exemption (S1-1, S1-2, S1-8) and one an accepted test on Rust alone (S1-7) |
 | Coverage shows no unexplained C++ code in the stage's area | RUN on C++ of `2654c61a`, every remainder explained (section 4). C++ changed since then in PR 783 only, in the witness gate of Stage 4 |
 | Differential test extended, in CI on fixed and random seeds | yes: 10 tests |
 | C++ process tests of the capability pass with Rust | `tests/rust_tests.txt`: 8 cases pass; every other one waits for a named later capability |
@@ -65,17 +65,18 @@ come from that file, and a script compared the IDs below with it: every row that
 | Rows | What closes them |
 |---|---|
 | 42 | a later stage, named below |
-| 4 | tested by PR 822 on both servers after the list was judged; the list's next batch reads it: `config.pending_budget`, `config.wal_segment_bytes`, `const.conn_set.kOutSoft`, `contract.conn_set.output-soft-limit` |
-| 20 | cody's answer to S1-8, named below |
+| 2 | measured on both servers by PR 822, after the list was judged: `config.pending_budget`, `config.wal_segment_bytes`. PR 826 turns them to `yes` (152 yes, 72 partial) |
+| 22 | cody's answer to S1-8, named below |
 | 5 | the refused system calls: `fatal.conn_set.bind-6bdd`, `fatal.conn_set.socket-897d`, `fatal.conn_set.listen-2147`, `fatal.conn_set.epoll-create1-56e0`, `fatal.conn_set.epoll-ctl-835d`. Tested on both servers; the exit status differs (S1-4, table below) |
 | 2 | `status.shard.run_create`, `status.shard.send_request`: only `E_NO_MEMORY` is missing (S1-1) |
 | 1 | `refuse.shard.snc-objectid-minted-twice-dcef` (S1-7) |
 
-**The 20 rows of S1-8.** The behavior is built. What no test on both servers shows is a number:
+**The 22 rows of S1-8.** The behavior is built. What no test on both servers shows exactly is a number:
 
 | Row | What is shown, and what is not |
 |---|---|
 | `config.group_commit_us` (50 us), `config.io_fence_wait_ms` (120 s), `config.wal_buffer_budget_bytes` (30 MiB), `const.conn_set.kOutHard` (8 MiB), `time.storage.io_fence_start` (10 ms), `time.control.take_leases` (100 ms) | the limit or wait acts, in tests that set another value or run on Rust alone. The number itself is only compared in the two sources (`rust/tests/numbers.rs`) |
+| `const.conn_set.kOutSoft`, `contract.conn_set.output-soft-limit` | both servers stop reading from a client that leaves between 1 and 1.25 MiB unread (c15). Exactly 1 MiB is compared in the sources |
 | `default.control.wait_ms`, `contract.control.leases.block-size` | a start gives up after 5 to 10 s without an authority on both servers (c14). The number 5 s is compared in the sources; a Rust with 9 s would pass c14 |
 | `default.server.cfg.runtime.ring_slots`, `default.server.cfg.runtime.overflow_limit` | their sum, 2,048, is exact on both servers (c13). 1,024 each is compared in the sources |
 | `const.object_id.kLeaseMask` | 2^56 is compared in the sources |
@@ -196,7 +197,7 @@ Each question asks for yes, no or defer. The answers of Codex and Duet are those
 | **S1-5** | Go for Stage 2 (atomic groups, checkpoints, reclaim, change of shard count; 4 slices)? | **Yes**, with the two entry questions below settled first | defer until this revision and the answers are in; supports the content | defer |
 | **S1-6** | Accept the ten broken builds of section 2 that no test catches? | **Yes.** Each costs time only, needs a power cut or a race that a test cannot force, or concerns code since replaced | asked now | asked now |
 | **S1-7** | Accept a test on Rust alone for `refuse.shard.snc-objectid-minted-twice-dcef`, the check that no ID is given out twice? | **Yes.** Rust's check is tested with a doctored shard (PR 820). C++ holds the same check with the same words (READ). Inside a checked lease block an ID cannot repeat, so no request makes either server reach it | asked now | asked now |
-| **S1-8** | Exempt the 20 rows of 3.1 whose behavior is built and whose number no test on both servers shows? | **Yes.** `numbers.rs` fails when one of the two sources changes a compared number. Measuring the rest from outside needs waits of minutes, a slowed disk, or numbers that never leave the process | asked now | asked now |
+| **S1-8** | Exempt the 22 rows of 3.1 whose behavior is built and whose number no test on both servers shows exactly? | **Yes.** `numbers.rs` fails when one of the two sources changes a compared number. Measuring them exactly from outside needs waits of minutes, a slowed disk, or numbers that never leave the process | asked now | asked now |
 
 **Entry questions of Stage 2,** to settle before its code:
 
