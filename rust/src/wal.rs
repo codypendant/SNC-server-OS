@@ -176,7 +176,7 @@ pub fn segments(dir: &Path, stream: u16) -> io::Result<Vec<u64>> {
         let e = e?;
         let name = e.file_name();
         if !e.file_type()?.is_file() {
-            return Err(damage(format!("not a regular file: {}", e.path().display())));
+            return Err(not_a("regular file", &e.path(), e.file_type()?));
         }
         if name == "spare.tmp" {
             if !all_zero(File::open(e.path())?)? {
@@ -187,7 +187,10 @@ pub fn segments(dir: &Path, stream: u16) -> io::Result<Vec<u64>> {
         let lsn = name.to_str().and_then(|n| n.strip_suffix(".wal")).and_then(|h| u64::from_str_radix(h, 16).ok());
         match lsn {
             Some(lsn) if e.path() == segment_path(dir, stream, lsn) => v.push(lsn),
-            _ => return Err(damage(format!("unknown entry in the WAL stream directory: {}", e.path().display()))),
+            _ => {
+                let (dir, name) = (stream_dir(dir, stream), name.display());
+                return Err(damage(format!("unknown entry in WAL stream directory {}: {name}", dir.display())));
+            }
         }
     }
     v.sort_unstable();
@@ -213,8 +216,12 @@ pub fn is_real_dir(path: &Path) -> io::Result<bool> {
 
 /// The streams `dir` has, ascending. Another name could be a renamed one, whose records recovery would miss.
 pub fn streams(dir: &Path) -> io::Result<Vec<u16>> {
-    let real = |p: &Path| {
-        if is_real_dir(p)? { Ok(()) } else { Err(damage(format!("not a directory: {}", p.display()))) }
+    let real = |p: &Path| match fs::symlink_metadata(p) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Err(damage(format!("missing: {}", p.display()))),
+        m => {
+            let is = m?.file_type();
+            if is.is_dir() { Ok(()) } else { Err(not_a("directory", p, is)) }
+        }
     };
     let mut v = Vec::new();
     real(&dir.join("wal"))?;
@@ -226,11 +233,21 @@ pub fn streams(dir: &Path) -> io::Result<Vec<u16>> {
                 real(&p)?;
                 v.push(id);
             }
-            _ => return Err(damage(format!("unknown entry in the WAL directory: {}", p.display()))),
+            _ => {
+                real(&p)?;
+                return Err(damage(format!("unknown entry in WAL directory: {}", p.file_name().unwrap().display())));
+            }
         }
     }
     v.sort_unstable();
     Ok(v)
+}
+
+/// As C++ says that `path` is of the wrong kind.
+pub(crate) fn not_a(want: &str, path: &Path, is: fs::FileType) -> io::Error {
+    let or_dir = if is.is_file() || is.is_dir() { "" } else { " or directory" };
+    let want = if or_dir.is_empty() { want } else { "regular file" };
+    damage(format!("not a {want}{or_dir}: {}", path.display()))
 }
 
 fn damage(m: String) -> io::Error {
@@ -285,29 +302,30 @@ impl ScanEnd {
 /// that end cannot be a torn tail and is refused as corruption (C4); a gap between segments too.
 /// A read error is an I/O error, never an end of log.
 pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)) -> Result<ScanEnd, OpenError> {
-    let corrupt = |m: String| Err(OpenError::Corrupt(m));
-    let segs = match segments(dir, stream) {
-        Err(e) if e.kind() == ErrorKind::InvalidData => return corrupt(e.to_string()),
-        r => r.map_err(context("listing WAL segments"))?,
-    };
+    let corrupt = |m: String| Err(OpenError::Storage(m));
+    let segs = segments(dir, stream)?;
     let mut expected = 1;
     let mut torn_tails = 0;
     let mut max_lease = 0;
     for (i, &first) in segs.iter().enumerate() {
         let path = segment_path(dir, stream, first);
-        let buf = fs::read(&path).map_err(context(&format!("reading {}", path.display())))?;
+        let buf = fs::read(&path).map_err(context(&format!("cannot read WAL segment {}", path.display())))?;
         let Some((first_lsn, nonce)) = header_ok(&buf, stream, uuid).filter(|&(l, _)| l == first && buf.len() >= BLOCK)
         else {
             if i + 1 == segs.len() && first == expected && buf.iter().all(|&b| b == 0) {
                 break; // the newest segment's creation was cut short
             }
             if let Some(v) = other_format(&buf) {
-                return corrupt(format!("{}: format {v}, this build reads only {FORMAT}", path.display()));
+                return corrupt(format!(
+                    "WAL segment has format {v}, this build reads only {FORMAT}: {}",
+                    path.display()
+                ));
             }
-            return corrupt(format!("{}: bad segment header", path.display()));
+            return corrupt(format!("bad WAL segment header: {}", path.display()));
         };
         if first_lsn != expected {
-            return corrupt(format!("{}: starts at LSN {first_lsn}, stream is at {expected}", path.display()));
+            let what = if i == 0 { "WAL missing records before" } else { "WAL gap before segment (spec C4):" };
+            return corrupt(format!("{what} {}", path.display()));
         }
         let mut off = BLOCK;
         let end = loop {
@@ -353,7 +371,7 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
         });
         if let Some((at, f)) = lost {
             return corrupt(format!(
-                "{}: acknowledged WAL records missing from LSN {expected} (frame for LSN {f} at offset {at})",
+                "acknowledged WAL records missing from LSN {expected} (frame for LSN {f} at offset {at}): {}",
                 path.display()
             ));
         }
@@ -763,8 +781,14 @@ pub(crate) fn fault(_: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// An error as C++ prints it: with its number, or 0.
+pub fn errno(e: &io::Error) -> String {
+    let m = e.to_string();
+    if m.contains("(os error ") { m.replace("(os error ", "(errno ") } else { m + " (errno 0)" }
+}
+
 pub fn fatal(what: &str, e: io::Error) -> ! {
-    eprintln!("snc: {what} failed: {e}; stopping (spec C7)");
+    eprintln!("snc storage: {what} failed: {} (spec C7: fail-stop)", errno(&e));
     std::process::abort()
 }
 

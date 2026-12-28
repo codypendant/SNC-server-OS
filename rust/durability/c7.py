@@ -50,15 +50,15 @@ CASES = {
     "header-write-run": ("run", ABRT, "WAL segment rollover failed: segment header write"),
     "header-sync-run": ("run", ABRT, "WAL segment rollover failed: segment header sync"),
     "dir-sync-run": ("run", ABRT, "WAL segment rollover failed: segment directory sync"),
-    "header-write-open": ("open", 1, "error: \"segment header write"),
-    "header-sync-open": ("open", 1, "error: \"segment header sync"),
-    "dir-sync-open": ("open", 1, "error: \"segment directory sync"),
+    "header-write-open": ("open", ABRT, "snc storage: segment header write"),
+    "header-sync-open": ("open", ABRT, "snc storage: segment header sync"),
+    "dir-sync-open": ("open", ABRT, "snc storage: segment directory sync"),
     "set-len-run": ("run", ABRT, "WAL segment rollover failed: segment sizing"),
-    "set-len-open": ("open", 1, "error: \"segment sizing"),
-    "leftover-remove-open": ("open", 1, "error: \"leftover segment removal"),
-    "leftover-sync-open": ("open", 1, "error: \"leftover segment directory sync"),
+    "set-len-open": ("open", ABRT, "snc storage: segment sizing"),
+    "leftover-remove-open": ("open", ABRT, "snc storage: leftover segment removal"),
+    "leftover-sync-open": ("open", ABRT, "snc storage: leftover segment directory sync"),
     "recovered-sync": ("open", ABRT, "syncing recovered WAL segments failed"),
-    "read": ("open", 1, "error: \"reading "),
+    "read": ("open", ABRT, "snc storage: cannot read WAL segment"),
 }
 DM_CASES = {"eio", "sync", "recovered-sync", "read"}
 STRACE = {"sync": "pwrite64,fdatasync", "recovered-sync": "fsync,fdatasync", "read": "read"}
@@ -328,7 +328,7 @@ def case(server, work, name, armed):
             if name.startswith("leftover-"):
                 left, served = launch(cmd, free_port(), log, dict(os.environ, SNC_FAULT="header-write:1"))
                 stop(left) if served else left.wait()
-                rec["leftover"] = left.returncode == 1 and len(segments(data)) == rec["segments"] + 1
+                rec["leftover"] = left.returncode == ABRT and len(segments(data)) == rec["segments"] + 1
             fenv = dict(os.environ, SNC_FAULT=env["SNC_FAULT"]) if env else None
             port = free_port()
             proc, up = launch(traced if name in STRACE and armed else cmd, port, log, fenv)

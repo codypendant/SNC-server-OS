@@ -115,7 +115,7 @@ fn a_lost_or_swapped_stream_is_refused() {
     fs::rename(&s0, &away).unwrap();
     fs::rename(&s1, &s0).unwrap();
     fs::rename(&away, &s1).unwrap();
-    assert!(matches!(start(dir.path(), 2), Err(OpenError::Corrupt(_))));
+    assert!(matches!(start(dir.path(), 2), Err(OpenError::Storage(_))));
 }
 
 /// As `a_block_holding_an_id_already_in_the_log_is_refused`, with that ID in the last shard's log.

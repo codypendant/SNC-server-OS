@@ -518,6 +518,7 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
         }
         s.commit();
         *large.entry(id).or_insert(0) += 24_000;
+        std::fs::create_dir_all(d.path().join("wal/s001")).unwrap(); // stops neither engine from starting
     }
     // Another authority, as after a witness lost its state: refused, and by name.
     let other = Authority::start(&bin, &w.path().join("other"));
@@ -659,6 +660,91 @@ fn in_memory_it_answers_as_the_cxx_engine() {
         for (bin, ids) in [(&*cxx, cids), (rust, rids)] {
             let mut e = Client::start(bin, none, &auth, shards);
             assert!(all(&mut e, &ids).iter().all(|a| a.0 == Status::NotFound));
+        }
+    }
+}
+
+/// The raw answer to one frame on a connection of its own, the ID given as what it is; empty once closed.
+fn raw(e: &Client, entry: usize, frame: &[u8]) -> Vec<u8> {
+    let mut c = TcpStream::connect(e.conns[entry].peer_addr().unwrap()).unwrap();
+    c.write_all(frame).unwrap();
+    c.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut got = Vec::new();
+    let _ = c.read_to_end(&mut got);
+    if got.len() >= 48 {
+        let id = &got[24..40];
+        let what = if id == [0; 16] { b'0' } else { 1 + u8::from(id == &frame[24..40]) };
+        got[24..40].fill(what);
+    }
+    got
+}
+
+/// Every kind, flag and operation in turn, for an object of the shard asked, one of another shard, one that is not
+/// there and the null ID, with arguments that fit, too few and too many: the same bytes come back, 2,800 times.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn every_frame_is_answered_as_by_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let (w, none) = (TestDir::new("frames-w"), Path::new(""));
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let engines = [&*cxx, Path::new(env!("CARGO_BIN_EXE_snc_rs_server"))].map(|bin| {
+        let mut e = Client::start(bin, none, &auth, 2);
+        let ids = [0, 1].map(|s| {
+            e.entry = s;
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1000, 1, b"", b"")).id
+        });
+        (e, [ids[0], ids[1], ObjectId::new(5, 5), ObjectId::NULL])
+    });
+    let create = create_args(9, 9, b"a", b"b");
+    let amount = amount_args(3, 3);
+    let args: [&[u8]; 5] = [&[], &[7], &amount, &create, &[7; 65536]];
+    // Not compared: transfers (1008 to 1013), OPEN (7), sequenced requests (flag 4) and the types 1 and 2 of sessions and slots.
+    let ops = [0, 1, 255, 256, 257, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1099];
+    let same = |entry: usize, target: usize, kind: u8, flags: u8, op: u32, expected: u64, args: &[u8]| {
+        let answers = engines.each_ref().map(|(e, ids)| {
+            let mut f = ((48 + args.len()) as u32).to_le_bytes().to_vec();
+            f.extend_from_slice(&[kind, flags, 9, 9]); // the reserved fields are not looked at
+            f.extend_from_slice(&op.to_le_bytes());
+            f.extend_from_slice(&[9; 4]);
+            f.extend_from_slice(&77u64.to_le_bytes());
+            f.extend_from_slice(&ids[target].to_bytes());
+            f.extend_from_slice(&expected.to_le_bytes());
+            f.extend_from_slice(args);
+            raw(e, entry, &f)
+        });
+        assert_eq!(
+            answers[0],
+            answers[1],
+            "kind {kind} flags {flags} op {op} expected {expected} at shard {entry}, \
+                                            target {target}, {} bytes",
+            args.len()
+        );
+    };
+    for entry in [0, 1] {
+        for target in 0..4 {
+            for a in args {
+                for op in ops {
+                    if op != 1 {
+                        same(entry, target, CREATE, 0, op, 0, a);
+                    }
+                    same(entry, target, EXEC, 0, op, 0, a);
+                }
+                for flag in [0, 1, 3, 4, 5, 6, 7] {
+                    same(entry, target, EXEC, 1 << flag, OP_DEPOSIT, 0, a);
+                    same(entry, target, EXEC, 1 << flag, OP_GET, 0, a);
+                    same(entry, target, CREATE, 1 << flag, TYPE_ID, 0, a);
+                    same(entry, target, DELETE, 1 << flag, 0, 0, a);
+                }
+                for expected in [1, 1 << 40, u64::MAX] {
+                    same(entry, target, EXEC, 0, OP_GET_BALANCE, expected, a);
+                    same(entry, target, DELETE, 0, 0, expected, a);
+                }
+                for kind in [0, 4, 5, 6, 8, 9, 16, 17, 127, 128, 255] {
+                    same(entry, target, kind, 0, 3, 0, a);
+                }
+            }
         }
     }
 }
@@ -873,7 +959,7 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
     std::fs::create_dir_all(w.path()).unwrap();
     let auth = Authority::start(&cxx, &w.path().join("state"));
     init(d.path(), &auth.leases()).unwrap();
-    for (first, second, why) in [(&rust, &cxx, "is in use by another engine"), (&cxx, &rust, "InUse")] {
+    for (first, second) in [(&rust, &cxx), (&cxx, &rust)] {
         let mut running = Client::start(first, d.path(), &auth, 1);
         // A running C++ server checkpoints on its own, so only the Rust one's directory stands still.
         let before = (first == &rust).then(|| snapshot(d.path()));
@@ -893,7 +979,11 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
         let _ = c.kill();
         let _ = c.wait();
         let said = std::fs::read_to_string(w.path().join("log")).unwrap();
-        assert!(ended.is_some_and(|e| !e.success()) && said.contains(why), "{}: {ended:?} {said}", second.display());
+        assert!(
+            ended.is_some_and(|e| !e.success()) && said.contains("is in use by another engine"),
+            "{}: {ended:?} {said}",
+            second.display()
+        );
         assert!(before.is_none_or(|b| b == snapshot(d.path())), "a refused C++ start changed the directory");
         let r = running.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(5, 1, b"a@b", b"n"));
         assert_eq!(r.status, Status::Ok);

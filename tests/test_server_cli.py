@@ -14,6 +14,10 @@
   c7 without --data-dir: in memory, no space UUID, no copy on disk to report
   c8 kept admin connections: one numbered request after another; what is not one request closes it; the least recently
      used idle one makes room, more than twice that many are refused, a silent one closes after 30 s; --no-keep
+  c9 a damaged directory: the same reason and exit status, and the refused start changes no file but, on snc_server, the
+     superblock, whose fresh lease block it records before it reads the log
+  c10 a lease block that must not be used (not the named authority's, no identity, one used before) or a
+     directory whose leases came from none: refused
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -27,6 +31,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -203,6 +208,151 @@ def c8(args, admin):
         node.kill()
 
 
+def overwrite(path, at, data):
+    with open(path, "r+b") as f:
+        f.seek(at)
+        f.write(data)
+
+
+def c9(work, args, port):
+    base = f"{work}/base"
+    for _ in range(3):
+        node = Node([*args, "--data-dir", base])
+        for _ in range(5):
+            fc.create_here(port)
+        node.kill()
+    stream = "wal/s000"
+    first, middle, last = sorted(n for n in os.listdir(f"{base}/{stream}") if n.endswith(".wal"))
+    first, middle, last = (f"{stream}/{n}" for n in (first, middle, last))
+    d = f"{work}/damaged"
+    at = lambda name: f"{d}/{name}"  # noqa: E731
+
+    def zero_superblocks():
+        for c in "ab":
+            overwrite(at(f"superblock.{c}"), 0, bytes(os.path.getsize(at(f"superblock.{c}"))))
+
+    def link(name):
+        os.rename(at(name), at("elsewhere"))
+        os.symlink(at("elsewhere"), at(name))
+
+    def as_dir(name):
+        os.unlink(at(name))
+        os.mkdir(at(name))
+
+    refusal, fatal = "snc_server: not started: ", "snc storage: "
+    for damage, want in [
+            (lambda: os.unlink(at("superblock.a")), f"{refusal}superblock file {d}/superblock.a is missing or has the "
+                                                    "wrong size"),
+            (lambda: os.truncate(at("superblock.b"), 4096), f"{refusal}superblock file {d}/superblock.b is missing or "
+                                                            "has the wrong size"),
+            (lambda: as_dir("superblock.a"), f"{refusal}cannot read superblock copy {d}/superblock.a: Is a directory"),
+            (zero_superblocks, f"{refusal}no valid SNC superblock in {d} (data present: refusing to initialize, spec "
+                               "C13)"),
+            (lambda: os.unlink(at("io_fence")), f"{refusal}this data directory was last written by a binary without "
+                                                "I/O fencing (AFR-R-49)"),
+            (lambda: (zero_superblocks(), os.unlink(at("io_fence"))), f"{refusal}this data directory was last written "
+                                                                      "by a binary without I/O fencing (AFR-R-49)"),
+            (lambda: overwrite(at("io_fence"), 3, b"\xff"), f"{fatal}damaged {d}/io_fence"),
+            (lambda: as_dir("io_fence"), f"{fatal}damaged {d}/io_fence"),
+            (lambda: overwrite(at("role"), 0, b"standby\n"), f"{refusal}this data directory may hold a standby's "
+                                                             "records"),
+            (lambda: os.unlink(at("role")), f"{refusal}this data directory may hold a standby's records"),
+            (lambda: as_dir("role"), f"{refusal}this data directory may hold a standby's records"),
+            (lambda: os.mkdir(at("wal/s256")), f"{fatal}unknown entry in WAL directory: s256"),
+            (lambda: os.mkdir(at("wal/x")), f"{fatal}unknown entry in WAL directory: x"),
+            (lambda: open(at("wal/x"), "w").close(), f"{fatal}not a directory: {d}/wal/x"),
+            (lambda: os.rename(at(first), at("wal/s000/x")), f"{fatal}unknown entry in WAL stream directory "
+                                                             f"{d}/wal/s000: x"),
+            (lambda: as_dir(middle), f"{fatal}not a regular file: {d}/{middle}"),
+            (lambda: link(middle), f"{fatal}not a regular file or directory: {d}/{middle}"),
+            (lambda: os.unlink(at(first)), f"{fatal}WAL missing records before {d}/{middle}"),
+            (lambda: os.unlink(at(middle)), f"{fatal}WAL gap before segment (spec C4): {d}/{last}"),
+            (lambda: overwrite(at(last), 2, b"\xff"), f"{fatal}bad WAL segment header: {d}/{last}"),
+            (lambda: os.truncate(at(middle), 0), f"{fatal}bad WAL segment header: {d}/{middle}"),
+            (lambda: overwrite(at(last), 4096 + 200, b"\xff"), f"{fatal}acknowledged WAL records missing from LSN 11 "
+                                                               f"(frame for LSN 12 at offset 8192): {d}/{last}")]:
+        shutil.copytree(base, d)
+        damage()
+        others = lambda: [f for f in se.listing(d) if not f[0].startswith("superblock.")]  # noqa: E731
+        before = others()
+        got = subprocess.run([se.SERVER, *args, "--data-dir", d], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             text=True, timeout=30)
+        assert got.returncode == (1 if want.startswith(refusal) else -signal.SIGABRT), (want, got)
+        assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+        assert others() == before, want
+        shutil.rmtree(d)
+    shutil.copytree(base, d)
+    link("role")
+    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    os.unlink(at("elsewhere"))
+    shutil.rmtree(d)
+    os.makedirs(f"{d}/lost+found")  # the root of a new file system
+    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    for size in 0, 1 << 20:  # a crash while the newest segment was created
+        shutil.rmtree(d)
+        shutil.copytree(base, d)
+        os.truncate(at(last), 0)
+        os.truncate(at(last), size)
+        Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+
+
+def c10(work, args, port):
+    said = []
+    lone = socket.create_server(("127.0.0.1", 0))
+
+    def authority():
+        while True:
+            try:
+                c, _ = lone.accept()
+            except OSError:
+                return
+            with c:
+                assert c.recv(100) == b"LEASES TAKE 65536\n"
+                c.sendall(said[0].encode())
+
+    threading.Thread(target=authority, daemon=True).start()
+    d = f"{work}/leases"
+    args = [*args, "--data-dir", d, "--leases", f"127.0.0.1:{lone.getsockname()[1]}", "--lease-authority"]
+    block = lambda n, by="abc": f"BLOCK {(1 << 32) + (n << 16)} {(1 << 32) + (n + 1 << 16)} {by}\n"  # noqa: E731
+
+    def start(answer, named="abc"):
+        said[:] = [answer]
+        return Node([*args, named])
+
+    def refused(answer, why, named="abc"):
+        said[:] = [answer]
+        se.refused([*args, named], f"snc_server: not started: {why}", code=1)
+
+    start(block(1)).kill()
+    old = {n: open(f"{d}/superblock.{n}", "rb").read() for n in "ab"}
+    node = start(block(2))
+    fc.create_here(port)
+    node.kill()
+    refused("BLOCK 5 65541 abc\n", "no mint lease block from the lease authority")
+    refused(block(3).replace(" abc", " 0"), "the lease authority has no identity")
+    refused(block(3, "def"), "the lease authority is not the one this cluster names")
+    refused(block(3, "def"), "the lease authority is not the one this directory took blocks from", named="def")
+    refused(block(2), "the lease authority gave a block below one this directory used")
+    for n, sb in old.items():
+        overwrite(f"{d}/superblock.{n}", 0, sb)
+    refused(block(2), "an ID in this directory is in the fresh lease block")
+    start(block(3)).kill()
+    for leases, why in [((9, 0, 0, 0), "this data directory minted IDs from its own counter (no lease blocks)"),
+                        ((1 << 33, 1 << 32, 1 << 33, 0), "this data directory has no lease authority on record but held "
+                                                         "a lease block (N2)")]:
+        for path in (f"{d}/superblock.{n}" for n in "ab"):
+            whole = bytearray(open(path, "rb").read())
+            for slot in (0, len(whole) // 2):
+                sb = whole[slot:slot + 8192]
+                assert sb[:8] == b"SNCSUPR1"
+                sb[12:16] = bytes(4)
+                sb[40:48], sb[64:88] = struct.pack("<Q", leases[0]), struct.pack("<3Q", *leases[1:])
+                sb[12:16] = struct.pack("<I", fc.crc32c(bytes(sb)))
+                overwrite(path, slot, sb)
+        refused(block(4), why)
+    lone.close()
+
+
 def reachable(host, port):
     try:
         socket.create_connection((host, port), 1).close()
@@ -303,6 +453,10 @@ def main():
 
         c8(["--shards", "1", "--debug-admin", "--port", str(port), "--admin-port", str(admin), *auth.args], admin)
         print("c8 kept admin connections")
+        c9(work, ["--shards", "1", "--port", str(port), *auth.args], port)
+        print("c9 damaged directories")
+        c10(work, ["--shards", "1", "--port", str(port)], port)
+        print("c10 answers of a lease authority that must not be used")
         print("test_server_cli: ok")
     finally:
         if node:

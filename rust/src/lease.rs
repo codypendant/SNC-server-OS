@@ -49,13 +49,19 @@ impl Leases {
     pub(crate) fn take(&self, want: u64, sb: &Superblock) -> Result<Block, OpenError> {
         let refuse = |m: &str| Err(OpenError::Lease(m.into()));
         if self.authority == 0 {
-            return refuse("no named lease authority");
+            return refuse(
+                "no named lease authority: an SNC node mints only from lease blocks of the lease authority it names \
+                 (--lease-authority)",
+            );
         }
         let Some(b) = self.ask(want) else {
             return refuse("no mint lease block from the lease authority");
         };
         if b.lo < FIRST_BLOCK_LEASE || b.hi > LEASE_END || b.hi < b.lo || b.hi - b.lo < want {
-            return refuse("the lease authority gave a block out of range");
+            return refuse("no mint lease block from the lease authority");
+        }
+        if b.authority == 0 {
+            return refuse("the lease authority has no identity");
         }
         if b.authority != self.authority {
             return refuse("the lease authority is not the one this cluster names");
@@ -147,10 +153,10 @@ mod tests {
         assert_eq!(take(ID, Some(b), &sb(LO, LO, ID)), Ok(b));
         refused(take(0, Some(b), &fresh), "no named");
         refused(take(ID, None, &fresh), "no mint lease block");
-        refused(take(ID, Some(Block { lo: FIRST_BLOCK_LEASE - 1, ..b }), &fresh), "out of range");
-        refused(take(ID, Some(Block { hi: LO + 3, ..b }), &fresh), "out of range");
-        refused(take(ID, Some(Block { hi: LO - 1, ..b }), &fresh), "out of range");
-        refused(take(ID, Some(Block { hi: LEASE_END + 1, ..b }), &fresh), "out of range");
+        refused(take(ID, Some(Block { lo: FIRST_BLOCK_LEASE - 1, ..b }), &fresh), "no mint lease block");
+        refused(take(ID, Some(Block { hi: LO + 3, ..b }), &fresh), "no mint lease block");
+        refused(take(ID, Some(Block { hi: LO - 1, ..b }), &fresh), "no mint lease block");
+        refused(take(ID, Some(Block { hi: LEASE_END + 1, ..b }), &fresh), "no mint lease block");
         refused(take(ID + 1, Some(b), &fresh), "this cluster names");
         refused(take(ID, Some(b), &sb(LO, LO, ID + 1)), "took blocks from");
         refused(take(ID, Some(b), &sb(1, LO + 1, ID)), "below one");

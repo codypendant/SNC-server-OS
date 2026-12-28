@@ -116,13 +116,24 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
   `--debug-admin` adds `DEBUG STALL`. After `KEEP 1` a
   connection takes one numbered request after another, with C++'s limits (`--no-keep` refuses that). SIGINT and SIGTERM stop the server with exit 0.
 
+- A refused start says what C++ says, with its exit status: 1 after `snc_server: not started:`, an abort after
+  `snc storage:` (a damaged log or node file, an I/O error). `test_server_cli.py` c9 checks
+  22 damaged directories on both. The `(errno N)` that ends an abort is whatever each engine's last call left there.
+
 Where it still differs from `snc_server` started the same way:
 
+- A refused start: Rust reads the log before it takes a lease block, so it leaves the superblock as it was; C++ records a
+  fresh block first. Rust also refuses what C++ starts with: a missing `wal/` or `wal/s000` (C++ starts empty), a new
+  directory that holds anything but `lost+found`, `ha-hold`, another number of shards, and a `spare.tmp` that holds
+  data, which may be a renamed segment. A taken client port ends it
+  with exit 1, where C++ aborts. A `--data-dir` that is a file is said to be one; C++ says it is in use. A directory
+  without `io_fence` and with an unknown entry in `wal/` is refused for the entry, in C++ for the record.
+- Rust starts what C++ refuses: a new directory with only an empty `wal/s000`, as a crash in its own init leaves it, or
+  with only a damaged `io_fence`; and one that has checkpoints in C++ and an empty stream more than it has shards.
 - Only `DEBUG STALL` of the debug verbs is there.
 - Gauges of what is not built (`ckpt_*`, `intake_*`, `xnode_*`, `emits_*`) read 0, also those that show C++'s settings.
 - `main_ms` is always 0: the main thread only waits for the stop signal. `adm_half_hw` counts every connection, C++ only
   one whose line did not come at once. `waiter_bytes` includes a forwarded answer's small result.
-- A new directory must be empty (C13); C++ also starts in one that holds other files.
 
 ## Rings between shards
 
