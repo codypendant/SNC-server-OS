@@ -1341,7 +1341,19 @@ u64 Shard::expire_sessions(u32 now_s, u32 ttl_s) {
     n += out.r.status == Status::OK;
   }
   stats_.sessions_expired += n;
+  std::erase_if(session_conn_, [&](const auto& e) { return find_session(e.first) == nullptr; });
   return n;
+}
+
+bool Shard::newest_connection(const ObjectID& session, u64 conn) {
+  auto it = session_conn_.find(session);
+  if (it == session_conn_.end()) {
+    if (!repl_cfg_.standby && find_session(session) != nullptr) session_conn_.emplace(session, conn);
+    return true;
+  }
+  if (conn < it->second) return false;
+  it->second = conn;
+  return true;
 }
 
 // ---- Index partition (spec section 11) ----------------------------------------------
@@ -3036,6 +3048,7 @@ ShardStats Shard::stats() const {
   s.objects = 0;
   map_.for_each([&](const ObjectHeader* o) { s.objects += !o->deleted(); });
   s.emits_in_flight = emits_in_flight();
+  s.session_marks = session_conn_.size();
   s.emits_held_now = emit_held_.size();
   {
     u64 elsewhere = 0, outstanding = 0;
@@ -4623,6 +4636,7 @@ void remove(ObjectID target, const ExecOptions& opts, Completion done, void* ctx
 }
 
 void open_session(Completion done, void* ctx) { tl_shard->open_session(done, ctx); }
+bool newest_connection(const ObjectID& session, u64 conn) { return tl_shard->newest_connection(session, conn); }
 
 void index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompletion done, void* ctx) {
   tl_shard->index_lookup(index_id, key, max_results, done, ctx);
