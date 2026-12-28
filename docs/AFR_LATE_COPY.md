@@ -170,10 +170,10 @@ node with an old client already covers every connection to the same node on whic
 | Check | Result (FACT-RUN) |
 |---|---|
 | Section 6, tests 1 to 6 | `tests/test_late_copy.cpp` (in one process; the refusal `E_OVERLOADED` and the standby of a real pair, plain and TLS, in `test_two_copy` `t12`) |
-| Mutants, test 7 | 12 of 12 caught: no comparison; mark never raised; marks for unknown sessions; no sweep; an answer instead of a close; probe on shard 0 only; answers not awaited; `TOPOLOGY`; `EXEC` op 0; body unread; frame unchecked; other statuses accepted |
+| Mutants, test 7 | 13 of 13 caught: no comparison; mark never raised; mark raised only for accepted requests; marks for unknown sessions; no sweep; an answer instead of a close; probe on shard 0 only; answers not awaited; `TOPOLOGY`; `EXEC` op 0; body unread; frame unchecked; other statuses accepted |
 | Cost, test 8 (`cost.py`: one shard in memory, 2 clients, 6 pairs of 3 s runs) | median new/old 0.998 for deposits, 1.007 for reads; single runs vary by about 15%, so a cost of a few percent would not show |
 
-**Differences from section 6.** The mutant "raised only for accepted requests" was run as "never raised". Late delivery to a promoted standby (test 5's
-second half) is not run with `net::Client`, because it sends nothing sequenced there; `late_refused.py standby` still shows what a client
-without the probe gets.
+**Differences from section 6.** Late delivery to a promoted standby (test 5's second half) is not run with `net::Client`, because it
+sends nothing sequenced there: `test_late_copy` shows that it refuses a clustered standby with reads on. `late_refused.py standby`
+still shows what a client without the probe gets.
 **Not measured.** The cost with many sessions per shard, where the lookup leaves the cache.
