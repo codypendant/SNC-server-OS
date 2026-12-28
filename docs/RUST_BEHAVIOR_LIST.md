@@ -1,7 +1,7 @@
 # C++ behaviors the Rust engine must match
 
 The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, brought
-up to date at main `1d64ba9b`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+up to date at main `6a18d59f`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
 its rows runs on both engines with the same result, or cody has exempted it by name.
 
 ## Reading a row
@@ -13,7 +13,7 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 | `cpp` | Where the C++ does it |
 | `contract` | The accepted contract, or `none` |
 | `test` | A test file that names or covers the area, or `none`. It is **not** proof that the test checks this row |
-| `rust` | `yes`, `partial` or `no`. Rows from before PR 744 are a first reading of the Rust source, not a test result. For the witness (PRs 740 and 756), the server's command line and admin port (PR 742) and its connections, lease blocks and commit (PRs 744, 747 and 749) both programs also got the same starts and requests. For PRs 744 and later, a new `yes` needs a test that shows the row; a number that was only read in both sources is `partial`. Some numbers are `yes` because `rust/tests/numbers.rs` finds the same value in both sources: that notices a changed number, not Rust code that does not use it |
+| `rust` | `yes`, `partial` or `no`. Rows from before PR 744 are a first reading of the Rust source, not a test result. For the witness (PRs 740 and 756), the server's command line and admin port (PR 742) and its connections, lease blocks and commit (PRs 744, 747 and 749) both programs also got the same starts and requests. For PRs 744 and later, a new `yes` needs a test that shows the row; a number that was only read in both sources is `partial`. That includes one that `rust/tests/numbers.rs` finds in both |
 | `stage` | Plan stage 0 to 5, `none` (no slice in the plan places it) or `exempt` |
 | `gap` | Open ledger row on the same behavior |
 | `anchor` | For hand rows: C++ text that must still exist |
@@ -80,15 +80,15 @@ For all of these the list depends on step 3, the author and the reviewer.
 
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
-| 0 | 134 | 58 | 56 | 20 |
-| 1 | 249 | 157 | 67 | 25 |
+| 0 | 134 | 55 | 59 | 20 |
+| 1 | 249 | 154 | 70 | 25 |
 | 2 | 140 | 0 | 13 | 127 |
-| 3 | 465 | 13 | 22 | 430 |
+| 3 | 465 | 10 | 25 | 430 |
 | 4 | 788 | 207 | 46 | 535 |
 | 5 | 482 | 0 | 2 | 480 |
 | No slice in the plan | 436 | 26 | 6 | 404 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,710** | **461** | **212** | **2,037** |
+| **Total** | **2,710** | **452** | **221** | **2,037** |
 
 The stage of each row was assigned by rule and by eye.
 

@@ -2,7 +2,7 @@ id	behavior	cpp	contract	test	rust	stage	gap	anchor
 config.NetServer.base_port	NetServer::Config u16 base_port = 7400	include/snc/net.h:105	ROUTING	test_cluster.cpp test_migrate.cpp +3	yes	1		
 config.NetServer.host	NetServer::Config std::string host = "127.0.0.1"	include/snc/net.h:104	ROUTING	b1_rehearse.py test_b1.py +4	yes	1		
 config.Runtime.batch_in	Runtime::Config u32 batch_in = 32	include/snc/native_runtime.h:20	none	none	no	none		
-config.Runtime.cpus	Runtime::Config std::vector<int> cpus	include/snc/native_runtime.h:17	none	test_migrate.cpp	partial	1		
+config.Runtime.cpus	Runtime::Config std::vector<int> cpus	include/snc/native_runtime.h:17	none	test_migrate.cpp	yes	1		
 config.Runtime.heap_limit_bytes	Runtime::Config u64 heap_limit_bytes = 0	include/snc/native_runtime.h:23	none	none	no	none		
 config.Runtime.heap_reserve_bytes	Runtime::Config u64 heap_reserve_bytes = 0	include/snc/native_runtime.h:28	none	none	no	none		
 config.Runtime.idle_spin_us	Runtime::Config u32 idle_spin_us = 50	include/snc/native_runtime.h:21	none	none	partial	none		
@@ -48,14 +48,14 @@ config.expected_objects	Engine::Config u64 expected_objects = 0	include/snc/snc.
 config.followup_wal_cap_bytes	Engine::Config u64 followup_wal_cap_bytes = 0	include/snc/snc.h:635	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
 config.followup_wal_gate	Engine::Config bool followup_wal_gate = true	include/snc/snc.h:634	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	no	3		
 config.followup_window	Engine::Config u32 followup_window = 64	include/snc/snc.h:639	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	no	3		
-config.group_commit_us	Engine::Config u32 group_commit_us = 50	include/snc/snc.h:395	none	none	yes	1		
+config.group_commit_us	Engine::Config u32 group_commit_us = 50	include/snc/snc.h:395	none	none	partial	1		
 config.group_id	Engine::Config u16 group_id = 0	include/snc/snc.h:470	CLUSTER	test_cluster.cpp test_index_crash.cpp +7	no	5		
 config.hold_emits	Engine::Config bool hold_emits = false	include/snc/snc.h:575	FOLLOWUP_INTAKE_DESIGN	test_create_ids.cpp test_gauges.cpp +6	no	none		
 config.init	Engine::Config bool init = false	include/snc/snc.h:393	ENGINE_LIFECYCLE	test_afr_r33.cpp test_ckpt_stale.cpp +24	partial	0		
 config.init_uuid	Engine::Config Uuid init_uuid{}	include/snc/snc.h:403	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_cluster.cpp +4	yes	1		
 config.init_uuid_from_map	Engine::Config bool init_uuid_from_map = false	include/snc/snc.h:404	AFR_LEASE_BLOCKS_FIRST_START	test_lease_authority.cpp	no	5		
 config.io_fence_adopt	Engine::Config bool io_fence_adopt = false	include/snc/snc.h:510	none	test_io_fence.cpp test_lease_authority.cpp	yes	1		
-config.io_fence_wait_ms	Engine::Config u32 io_fence_wait_ms = 120'000	include/snc/snc.h:514	AFR_R49_FIX_DESIGN	test_io_fence.cpp	yes	1		
+config.io_fence_wait_ms	Engine::Config u32 io_fence_wait_ms = 120'000	include/snc/snc.h:514	AFR_R49_FIX_DESIGN	test_io_fence.cpp	partial	1		
 config.lease_authority	Engine::Config u64 lease_authority = 0	include/snc/snc.h:489	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_afr_r33.py +37	yes	1		
 config.link_hold_max	Engine::Config u32 link_hold_max = 1024	include/snc/snc.h:652	none	test_intake.cpp test_xnode.cpp	no	5		
 config.links_generation_file	Engine::Config std::string links_generation_file	include/snc/snc.h:675	CROSS_NODE_EXCHANGE_DESIGN	test_lease_authority.cpp	no	5		
@@ -69,7 +69,7 @@ config.move_unit_us	Engine::Config u32 move_unit_us = 1000	include/snc/snc.h:569
 config.move_units	Engine::Config bool move_units = true	include/snc/snc.h:568	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.move_window_bytes	Engine::Config u64 move_window_bytes = 8u << 20	include/snc/snc.h:571	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.owner_followup_gate	Engine::Config bool owner_followup_gate = true	include/snc/snc.h:648	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
-config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:586	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp	yes	1		
+config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:586	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp	partial	1		
 config.placement_poll_ms	Engine::Config u32 placement_poll_ms = 1000	include/snc/snc.h:542	CONTROL_PLANE	test_migrate.cpp	no	5		
 config.prefetch	Engine::Config bool prefetch = true	include/snc/snc.h:386	none	none	no	none		
 config.rebind_old	Engine::Config u64 rebind_old = 0, rebind_new = 0, rebind_floor = 0	include/snc/snc.h:493	AFR_AUTHORITY_REFOUND	test_lease_authority.cpp	no	3		
@@ -93,9 +93,9 @@ config.standby_host	Engine::Config std::string standby_host = "127.0.0.1"	includ
 config.standby_port	Engine::Config u16 standby_port = 0	include/snc/snc.h:429	REPLICATION	none	no	4		
 config.standby_read_lease_ms	Engine::Config u32 standby_read_lease_ms = 0	include/snc/snc.h:455	REPLICATION	test_replication.cpp	no	4		
 config.waiter_budget_bytes	Engine::Config u64 waiter_budget_bytes = 32ull << 20	include/snc/snc.h:584	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp +1	yes	1		
-config.wal_buffer_budget_bytes	Engine::Config u64 wal_buffer_budget_bytes = 30ull << 20	include/snc/snc.h:585	S1_ADMISSION	test_intake.cpp test_s1_admission.cpp +1	yes	1		
+config.wal_buffer_budget_bytes	Engine::Config u64 wal_buffer_budget_bytes = 30ull << 20	include/snc/snc.h:585	S1_ADMISSION	test_intake.cpp test_s1_admission.cpp +1	partial	1		
 config.wal_direct	Engine::Config bool wal_direct = true	include/snc/snc.h:397	none	test_gauges.cpp test_gauges_admin.py +1	yes	1	AFR-R-54	
-config.wal_segment_bytes	Engine::Config u64 wal_segment_bytes = 64ull << 20	include/snc/snc.h:394	none	test_afr_r33.cpp test_ckpt_stale.cpp +19	yes	1		
+config.wal_segment_bytes	Engine::Config u64 wal_segment_bytes = 64ull << 20	include/snc/snc.h:394	none	test_afr_r33.cpp test_ckpt_stale.cpp +19	partial	1		
 config.wal_sync	Engine::Config bool wal_sync = true	include/snc/snc.h:396	none	test_afr_r33.cpp	no	none		
 config.xnode_accounting	Engine::Config bool xnode_accounting = true	include/snc/snc.h:657	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode.cpp	no	5		
 config.xnode_block_ms	Engine::Config u32 xnode_block_ms = 2000	include/snc/snc.h:666	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
@@ -113,12 +113,12 @@ const.admin_loop.kKeptPerPeer	kKeptPerPeer = 8	tools/admin_loop.h:93	HEALTH_DECO
 const.admin_loop.kLineMax	kLineMax = 64 * 1024	tools/admin_loop.h:88	HEALTH_DECOUPLING	none	partial	3		
 const.admin_loop.kOutMax	kOutMax = 64	tools/admin_loop.h:90	HEALTH_DECOUPLING	test_admin_loop.cpp	no	3		
 const.admin_loop.kQueueMax	kQueueMax = 16	tools/admin_loop.h:85	HEALTH_DECOUPLING	test_admin_loop.cpp	no	3		
-const.admin_loop.kReadMs	kReadMs = 500	tools/admin_loop.h:87	HEALTH_DECOUPLING	test_admin_loop.cpp test_port_auth_admin.py	yes	3		
+const.admin_loop.kReadMs	kReadMs = 500	tools/admin_loop.h:87	HEALTH_DECOUPLING	test_admin_loop.cpp test_port_auth_admin.py	partial	3		
 const.admin_loop.kWriteMs	kWriteMs = 5000	tools/admin_loop.h:89	HEALTH_DECOUPLING	none	partial	3		
 const.ckpt_pacer.kMaxIntervalNs	kMaxIntervalNs = 60'000'000'000ull	src/core/ckpt_pacer.h:58	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
 const.cluster.kMaxGroups	kMaxGroups = 255	include/snc/cluster.h:19	CLUSTER	none	no	5		
-const.conn_set.kOutHard	kOutHard = 8u << 20	src/net/conn_set.cpp:24	none	test_conn_set.cpp conn.rs	yes	1		
-const.conn_set.kOutSoft	kOutSoft = 1u << 20	src/net/conn_set.cpp:23	none	test_conn_set.cpp conn.rs	yes	1		
+const.conn_set.kOutHard	kOutHard = 8u << 20	src/net/conn_set.cpp:24	none	test_conn_set.cpp conn.rs	partial	1		
+const.conn_set.kOutSoft	kOutSoft = 1u << 20	src/net/conn_set.cpp:23	none	test_conn_set.cpp conn.rs	partial	1		
 const.control.kLeaseBlock	kLeaseBlock = u64{1} << 16	tools/control.h:150	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
 const.engine.kMaxCkptWriteWindow	kMaxCkptWriteWindow = 64	src/core/engine.cpp:40	CORE_CONTRACTS 13A	none	no	2		
 const.gauges.kPublishNs	kPublishNs = 50'000	include/snc/gauges.h:396	none	none	no	3		
@@ -186,7 +186,7 @@ const.storage.kFenceMagic	kFenceMagic = {'S', 'N', 'C', 'I', 'O', 'F', '0', '1'}
 const.storage.kHistoryMagic	kHistoryMagic = {'S', 'N', 'C', 'H', 'I', 'S', 'T', '1'}	src/core/storage.cpp:352	WAL_FORMAT_V1	none	no	0		
 const.storage.kLargestDeviceWrite	kLargestDeviceWrite = 4ull << 20	include/snc/storage.h:66	WAL_FORMAT_V1	none	yes	0		
 const.storage.kManifestMagic	kManifestMagic = {'S', 'N', 'C', 'M', 'A', 'N', 'I', '1'}	src/core/storage.cpp:36	WAL_FORMAT_V1	none	no	0		
-const.storage.kMaxWalWrite	kMaxWalWrite = 2u << 20	include/snc/storage.h:234	WAL_FORMAT_V1	test_wal_write_cap.cpp	yes	0		
+const.storage.kMaxWalWrite	kMaxWalWrite = 2u << 20	include/snc/storage.h:234	WAL_FORMAT_V1	test_wal_write_cap.cpp	partial	0		
 const.storage.kSbFileBytes	kSbFileBytes = 2 * kSbSpacing	include/snc/storage.h:68	WAL_FORMAT_V1	test_afr_r33.cpp	yes	0		
 const.storage.kSbSlot	kSbSlot = 8192	include/snc/storage.h:65	WAL_FORMAT_V1	test_afr_r33.cpp	yes	0		
 const.storage.kSbSpacing	kSbSpacing = kSbSlot + kLargestDeviceWrite	include/snc/storage.h:67	WAL_FORMAT_V1	test_afr_r33.cpp test_fail_closed.py +1	yes	0		
@@ -231,7 +231,7 @@ contract.account.transfer.refused-refund	A credit the destination refuses is ref
 contract.account.transfer.same-shard	A transfer between two accounts of one shard changes both in one atomic step and can be refused for overflow there	src/types/account.cpp:227	TRANSFERS	test_transfer.cpp	no	3		if (acct(*to)->balance_cents > std::numeric_limits<i64>::max() - t.amount) {
 contract.account.transfer.settle-source-checked	An answer about a transfer counts only from its recorded destination	src/types/account.cpp:294	TRANSFERS	test_transfer.cpp	no	3		if (i >= 0 && !(outbox(a)[i].to == c.source())) return;
 contract.account.withdraw.insufficient	A withdrawal above the balance answers E_APP with the insufficient-funds code	src/types/account.cpp:92	ROUTING	test_execute.cpp	yes	1		if (acct(h)->balance_cents < a.amount_cents) return c.reject(kAppInsufficientFunds);
-contract.admin_loop.health-while-busy	HEALTH, GAUGES and the like are answered while a slow admin request runs	tools/admin_loop.h:192	HEALTH_DECOUPLING	test_health.py	yes	3		std::function<bool(const std::string& line, std::string& reply)> inline_verb;
+contract.admin_loop.health-while-busy	HEALTH, GAUGES and the like are answered while a slow admin request runs	tools/admin_loop.h:192	HEALTH_DECOUPLING	test_health.py	partial	3		std::function<bool(const std::string& line, std::string& reply)> inline_verb;
 contract.admin_loop.reply-not-truncated	At most 64 answers wait for slow readers; the oldest is closed first	tools/admin_loop.h:338	HEALTH_DECOUPLING	test_admin_loop.cpp	no	3		if (out_.size() >= out_max_) {
 contract.admin_loop.request-size-bound	A MOVE request of 256 MiB or more is refused. Any other line over 64 KiB answers NO line too long on a one-shot connection, and closes a kept connection without an answer	tools/admin_loop.h:148	MIGRATION	test_admin_loop.cpp	partial	5		if (got.size() >= (std::size_t{1} << 28)) return false;
 contract.admin_loop.strict-kept-lines	On a kept connection bytes after the request line close it	tools/admin_loop.h:161	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp	no	4		if (strict && nl + 1 != got.size()) return false;
@@ -247,8 +247,8 @@ contract.cluster_client.primary-search	The client finds each group's primary amo
 contract.cluster_client.unclustered	The cluster client also works with a node without a cluster map	src/net/cluster_client.cpp:86	CLUSTER	test_cluster.cpp	no	none		if (b.n_groups == 0) {
 contract.conn_set.accept-bound	At most 16 connections are accepted per poll, so a connect flood does not stall a shard	src/net/conn_set.cpp:98	ROUTING	test_conn_set.cpp	yes	1		for (int i = 0; i < 16; ++i) {
 contract.conn_set.answer-order-by-completion	Answers go out in completion order, matched by req_id; a slow request does not hold back others on its connection	src/net/conn_set.cpp:264	ROUTING	test_conn_set.cpp	yes	1		if (!c->blocked) mark_dirty(c);
-contract.conn_set.answers-after-close-dropped	An operation whose connection closed still completes; its answer is dropped	src/net/conn_set.cpp:254	ROUTING	test_conn_set.cpp	partial	1		if (c->closed) return; if (c->queued() + sizeof(h) + body.len > kOutHard) {
-contract.conn_set.bad-frame-closes	A frame shorter than the header or above the maximum closes the connection at once. The good frames read before it are run, but answers not yet sent are lost, so the caller cannot tell whether they ran	src/net/conn_set.cpp:189	ROUTING	test_conn_set.cpp	yes	0		if (len < sizeof(wire::ReqHeader) || len > wire::kMaxFrame) { close_conn(c);
+contract.conn_set.answers-after-close-dropped	An operation whose connection closed still completes; its answer is dropped	src/net/conn_set.cpp:254	ROUTING	test_conn_set.cpp	yes	1		if (c->closed) return; if (c->queued() + sizeof(h) + body.len > kOutHard) {
+contract.conn_set.bad-frame-closes	A frame shorter than the header or above the maximum closes the connection at once. The good frames read before it are run, but answers not yet sent are lost, so the caller cannot tell whether they ran	src/net/conn_set.cpp:189	ROUTING	test_conn_set.cpp	partial	0		if (len < sizeof(wire::ReqHeader) || len > wire::kMaxFrame) { close_conn(c);
 contract.conn_set.half-close	A client that shuts its sending side still gets every answer it is owed, then the connection closes	src/net/conn_set.cpp:212	ROUTING	test_conn_set.cpp	yes	0		if (c->eof && c->idle()) {
 contract.conn_set.nodelay	Accepted connections send small answers at once (TCP_NODELAY)	src/net/conn_set.cpp:104	ROUTING	test_conn_set.cpp	yes	0		::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 contract.conn_set.output-hard-limit	A connection whose unsent answers would pass 8 MiB is closed and counted	src/net/conn_set.cpp:255	ROUTING	test_conn_set.cpp conn.rs	partial	1		if (c->queued() + sizeof(h) + body.len > kOutHard) {
@@ -256,7 +256,7 @@ contract.conn_set.output-soft-limit	A connection with more than 1 MiB of unsent 
 contract.conn_set.pipelined-batch	Every whole request already read is run in one pass before the shard flushes, so the log flush covers a pipelined batch together	src/net/conn_set.cpp:181	ROUTING	test_conn_set.cpp	yes	1		if (!batch_.empty()) on_batch_(user_, batch_.data(), static_cast<u32>(batch_.size()));
 contract.control.fetch.newest-kept	A running node ignores a map of another cluster and stores only a newer map than the one on disk	tools/control.h:310	CONTROL_PLANE	test_control.py	no	5		if (get(ms, p, why) != Got::MAP || p.cluster_id != cluster) return false;
 contract.control.get.first-answer	Control members are asked in turn for 2 s each, and the first usable answer decides; a malformed map moves on to the next member	tools/control.h:84	CONTROL_PLANE	test_control.py	no	5		if (reply == "NONE") return Got::NONE;
-contract.control.leases.block-size	A node asks for at least 65,536 leases at a time, trying the members in turn for up to 5 s	tools/control.h:153	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	partial	1		const u64 count = std::max(want, kLeaseBlock);
+contract.control.leases.block-size	A node asks for at least 65,536 leases at a time, trying the members in turn for up to 5 s	tools/control.h:153	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	yes	1		const u64 count = std::max(want, kLeaseBlock);
 contract.control.leases.short-block	A block smaller than the caller needs, or an answer without an authority identity, is not used. A block smaller than the 65,536 asked for is used if it covers the need	tools/control.h:160	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	yes	1		if (std::sscanf(reply.c_str(), "BLOCK %llu %llu %llx", &a, &b, &id) == 3 && b >= a + want) {
 contract.control.members.name-once	In TLS mode a member name given twice is refused	tools/control.h:54	PORT_AUTHENTICATION_DESIGN	test_port_auth.py	no	5		if (names[j] == name) return "the member name " + name + " is given twice";
 contract.control.members.trailing-comma	A member list with a trailing comma, a bad port or a bad name is refused whole	tools/control.h:39	CONTROL_PLANE	test_control.py	no	5		if (!text.empty() && text.back() == ',') return false;
@@ -306,7 +306,7 @@ contract.engine.start.seed-only-empty	A standby is seeded only into a directory 
 contract.engine.start.standby-needs-history	A standby with data but no valid history file is refused	src/core/engine.cpp:1320	AFR_R33_DISPOSITION	test_afr_r33.py	no	4		if (standby_() && history_read != HistoryRead::OK) {
 contract.engine.start.standby-ports-before-write	A standby that is not being seeded takes its replication ports before it writes its superblock, so a port in use changes nothing on disk. A seed writes the role and the superblock before the ports are taken	src/core/engine.cpp:1359	REPLICATION	test_startup_errors.py	no	4		const int fd = repl::listen_on(cfg_.standby_host, static_cast<u16>(base + s));
 contract.engine.start.type-catalog	A checkpoint whose types this program does not know exactly refuses the start	src/core/engine.cpp:1297	CORE_CONTRACTS 13A	test_persistence.cpp	no	2		if (reg == nullptr || reg->schema_ver != t.schema_ver || t.name != reg->name) {
-contract.engine.start.uuid-not-supplied	A new primary makes its own space UUID; one given on the command line is refused before the directory is made	src/core/engine.cpp:1069	AFR_SPACE_LINEAGE	test_space_n1.py	partial	1		if (supplied && !read_superblock(dir)) refuse_supplied();
+contract.engine.start.uuid-not-supplied	A new primary makes its own space UUID; one given on the command line is refused before the directory is made	src/core/engine.cpp:1069	AFR_SPACE_LINEAGE	test_space_n1.py	yes	1		if (supplied && !read_superblock(dir)) refuse_supplied();
 contract.engine.start.wait-old-grant	A restarted member of a pair waits out the longest grant it may have given or held before it serves	src/core/engine.cpp:1600	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		if (!standby_()) wait_for_lease(start_ns_ + repl::kLeaseNs);
 contract.engine.start.wrong-shard-record	A record in another shard's log stops the start	src/core/engine.cpp:1421	CORE_CONTRACTS 13A	test_persistence.cpp	yes	1		if (slots_.owner_of(r.id) != s) storage_fatal("record in the wrong shard's stream");
 contract.engine.stats.stopped	Statistics of a stopped engine are the values at the stop; while it starts or stops they are zero	src/core/engine.cpp:2565	ENGINE_LIFECYCLE	test_lifecycle.cpp	no	none		if (lifecycle() == Lifecycle::STOPPED) return state_->final_stats.at(shard);
@@ -427,7 +427,7 @@ contract.shard.ckpt.waits-for-log	A checkpoint part is synced only once the log 
 contract.shard.ckpt.window	At most the configured number of checkpoint writes are in flight per shard	src/core/shard.cpp:2652	CHECKPOINT_BACKPRESSURE_DESIGN	test_s3_writeback.cpp	no	2		if (ckpt_io_.dsync && c.writes_inflight >= ckpt_io_.window) return false;
 contract.shard.create.always-durable	A create is answered only once durable, whatever durability the request asked for	src/core/shard.cpp:809	ROUTING	test_execute.cpp	yes	1		++stats_.creates;
 contract.shard.create.failed-validate-leaves-nothing	A refused create leaves no object, no index entry and no record	src/core/shard.cpp:791	ROUTING	test_execute.cpp	partial	1		map_.erase(id); alloc_.free(obj); out.r.status = s;
-contract.shard.create.id-collision-aborts	A minted ID that already exists stops the process	src/core/shard.cpp:760	AFR_LEASE_REUSE	test_create_ids.cpp	partial	1		if (map_.find(id) != nullptr) {
+contract.shard.create.id-collision-aborts	A minted ID that already exists stops the process	src/core/shard.cpp:760	AFR_LEASE_REUSE	test_create_ids.cpp	yes	1		if (map_.find(id) != nullptr) {
 contract.shard.create.minted-to-served-slot	A create without a place gets an ID in a slot this node serves; a sequenced one gets a slot of the connection's shard	src/core/shard.cpp:383	CLUSTER	test_cluster.cpp	no	5		while (((mint_local_ || !opts.session.is_null()) && owner_of(id) != id_) || !serving(slot_of(id))) id = minter_.next();
 contract.shard.create.near-remote-sequenced	A sequenced create near an object of another shard answers E_NOT_OWNER. E_STALE without authority, E_OVERLOADED for a long backlog of follow-ups and E_MOVED for a slot of another group come first	src/core/shard.cpp:388	RETRIES	test_net.cpp	no	3		r.status = Status::E_NOT_OWNER; done(ctx, r);
 contract.shard.create.refused-null-id	Every create that is not OK carries the null ID, so a client cannot learn an ID that may be used again	src/core/shard.cpp:467	AFR_LEASE_REUSE	test_create_ids.cpp	yes	1		if (out.create && out.r.status != Status::OK) out.r.id = ObjectID{};
@@ -625,7 +625,7 @@ default.snc.timeout_s	timeout_s = 30 | timeout_s = 10 | timeout_s = 10 | timeout
 default.snc_ctl.deadline_ms	deadline_ms = 60000 (2 places)	tools/snc_ctl.cpp:389	MIGRATION_FAIL_CLOSED	none	no	none		
 default.snc_server.timeout_ms	timeout_ms = 4000	tools/snc_server.cpp:411	none	none	no	4		
 default.storage.flush_bytes	flush_bytes = 64u << 10	include/snc/storage.h:242	WAL_FORMAT_V1	none	yes	0		
-default.storage.segment_bytes	segment_bytes = 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	none	yes	0		
+default.storage.segment_bytes	segment_bytes = 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	none	partial	0		
 default.tls.timeout	timeout = 1000	src/net/tls.cpp:417	PORT_AUTHENTICATION_DESIGN	none	no	4		
 default.witness.failover_ms	snc_witness starts with failover_ms = 1000	tools/snc_witness.cpp:705	CONTROL_PLANE	none	partial	4		
 default.witness.listen_host	snc_witness starts with listen_host = ha::kDefaultListenHost	tools/snc_witness.cpp:702	CONTROL_PLANE	none	yes	4		
@@ -1142,7 +1142,7 @@ field.snc_server.STATUS.achievable	STATUS field achievable=%s	tools/snc_server.c
 field.snc_server.STATUS.blocked	STATUS field blocked=%u	tools/snc_server.cpp:2115	none	test_baseline_ha.py test_baseline_retry.py +7	no	4		
 field.snc_server.STATUS.degraded	STATUS field degraded=%u	tools/snc_server.cpp:2115	none	test_afr_r33.py test_backup_restore.py +15	no	4		
 field.snc_server.STATUS.epoch	STATUS field epoch=%llu	tools/snc_server.cpp:2115	none	test_baseline_move.py test_cluster.cpp +14	no	5		
-field.snc_server.STATUS.leases	STATUS field leases=%llu	tools/snc_server.cpp:2115	AFR_LEASE_BLOCKS_FIRST_START	test_cluster.cpp test_control.py +14	yes	3		
+field.snc_server.STATUS.leases	STATUS field leases=%llu	tools/snc_server.cpp:2115	AFR_LEASE_BLOCKS_FIRST_START	test_cluster.cpp test_control.py +14	partial	3		
 field.snc_server.STATUS.live	STATUS field live=%u	tools/snc_server.cpp:2115	none	test_afr_r33.cpp test_afr_r33.py +25	no	4		
 field.snc_server.STATUS.min_copies	STATUS field min_copies=%d	tools/snc_server.cpp:2115	AFR_TWO_COPY_DEFAULT	test_two_copy.py	no	4		
 field.snc_server.STATUS.proven	STATUS field proven=%d	tools/snc_server.cpp:2115	none	test_ckpt_failover.py test_fail_closed.py +11	no	4		
@@ -1214,7 +1214,7 @@ flag.server.--ckpt-window	snc_server --ckpt-window	tools/snc_server.cpp:722	CORE
 flag.server.--cluster	snc_server --cluster	tools/snc_server.cpp:567	CLUSTER	test_cluster_shards.py test_lease_witness.py +6	no	5		
 flag.server.--cluster-name	snc_server --cluster-name	tools/snc_server.cpp:529	CLUSTER	test_listen_exposure.py test_port_auth.py +1	no	4		
 flag.server.--control	snc_server --control	tools/snc_server.cpp:598	CONTROL_PLANE	test_backup_restore.py test_cluster_shards.py +12	no	5		
-flag.server.--cpus	snc_server --cpus	tools/snc_server.cpp:522	CPU_PLACEMENT_R1	test_cluster_shards.py test_default_shards.py +4	partial	1		
+flag.server.--cpus	snc_server --cpus	tools/snc_server.cpp:522	CPU_PLACEMENT_R1	test_cluster_shards.py test_default_shards.py +4	yes	1		
 flag.server.--data-dir	snc_server --data-dir	tools/snc_server.cpp:535	none	test_afr_r33.py test_async_failover.py +27	yes	0		
 flag.server.--debug-admin	snc_server --debug-admin	tools/snc_server.cpp:622	none	test_afr_r33.py test_fail_closed.py +6	yes	none		
 flag.server.--debug-barrier	snc_server --debug-barrier	tools/snc_server.cpp:765	none	test_fail_closed.py	no	none		
@@ -2611,7 +2611,7 @@ text.tls.uri-name-is-not-snc-f927	URI name … is not snc://	src/net/tls.cpp:136
 time.admin_loop.run	run waits or counts, in order: milliseconds(10), milliseconds(10)	tools/admin_loop.h:494	HEALTH_DECOUPLING	none	no	3		
 time.client.fail_over	fail_over waits or counts, in order: milliseconds(20)	src/net/client.cpp:273	RETRIES	none	no	none		
 time.control.resolve	resolve waits or counts, in order: milliseconds(100)	tools/control.h:225	CONTROL_PLANE	none	no	5		
-time.control.take_leases	take_leases waits or counts, in order: milliseconds(100)	tools/control.h:152	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
+time.control.take_leases	take_leases waits or counts, in order: milliseconds(100)	tools/control.h:152	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 time.engine.Op	Op waits or counts, in order: milliseconds(1)	src/core/engine.cpp:409	none	none	no	none		
 time.engine.checkpoint	checkpoint waits or counts, in order: milliseconds(1), milliseconds(1)	src/core/engine.cpp:1856	CORE_CONTRACTS 13A	none	no	2		
 time.engine.debug_hold_adoption_at	debug_hold_adoption_at waits or counts, in order: milliseconds(1)	src/core/engine.cpp:485	none	test_standby_term.cpp	no	none		
@@ -2631,7 +2631,7 @@ time.seed.serve_seed	serve_seed waits or counts, in order: hours(1)	src/core/see
 time.snc_server.main	main waits or counts, in order: milliseconds(10), milliseconds(100), milliseconds(20), milliseconds(50)	tools/snc_server.cpp:465	ENGINE_LIFECYCLE	none	no	4		
 time.snc_witness.main	main waits or counts, in order: hours(1)	tools/snc_witness.cpp:697	CONTROL_PLANE	none	no	4		
 time.snc_witness.watch	watch waits or counts, in order: seconds(10), seconds(1), milliseconds(50)	tools/snc_witness.cpp:1025	CONTROL_PLANE	none	partial	4		
-time.storage.io_fence_start	io_fence_start waits or counts, in order: milliseconds(10)	src/core/storage.cpp:253	none	none	yes	1		
+time.storage.io_fence_start	io_fence_start waits or counts, in order: milliseconds(10)	src/core/storage.cpp:253	none	none	partial	1		
 time.tls.init	init waits or counts, in order: hours(24)	src/net/tls.cpp:475	PORT_AUTHENTICATION_DESIGN	none	no	4		
 time.tls.log_refusal	log_refusal waits or counts, in order: minutes(1)	src/net/tls.cpp:768	PORT_AUTHENTICATION_DESIGN	none	no	4		
 verb.admin_loop.MOVE	admin_loop: request MOVE	tools/admin_loop.h:817	HEALTH_DECOUPLING	test_admin_loop.cpp test_fail_closed.py +6	no	3		
