@@ -1,7 +1,7 @@
 # C++ behaviors the Rust engine must match
 
 The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, brought
-up to date at main `74b8506d`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+up to date at main `b225c6f0`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
 its rows runs on both engines with the same result, or cody has exempted it by name.
 
 ## Reading a row
@@ -13,19 +13,19 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 | `cpp` | Where the C++ does it |
 | `contract` | The accepted contract, or `none` |
 | `test` | A test file that names or covers the area, or `none`. It is **not** proof that the test checks this row |
-| `rust` | `yes`, `partial` or `no`: a first reading of the Rust source, not a test result. For the witness (PRs 740 and 756) and the server's command line and admin port (PR 742) both programs also got the same starts and requests |
+| `rust` | `yes`, `partial` or `no`: a first reading of the Rust source, not a test result. For the witness (PRs 740 and 756), the server's command line and admin port (PR 742) and its connections, lease blocks and commit (PRs 744, 747 and 749) both programs also got the same starts and requests |
 | `stage` | Plan stage 0 to 5, `none` (no slice in the plan places it) or `exempt` |
 | `gap` | Open ledger row on the same behavior |
 | `anchor` | For hand rows: C++ text that must still exist |
 
 Two kinds of row:
 
-- **Script rows** (2,340) come from the source: flags and what each program starts with, the engine's settings with their
+- **Script rows** (2,344) come from the source: flags and what each program starts with, the engine's settings with their
   defaults, each exit with its status and the text before it, the status codes and the waits in each function in order,
   wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
   refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
   every other text in the source (`text.*`), so that a reply written in a new way still gets a row.
-- **Hand rows** (362, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
+- **Hand rows** (363, `contract.*`) are rules that no script can see, such as order, timing and what survives a crash.
   Each is tied to a piece of C++ text.
 
 A row is not a unit of work. Many are one text or one default, and one rule can have both a text row and a hand row.
@@ -72,20 +72,20 @@ For all of these the list depends on step 3, the author and the reviewer.
 
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
-| 0 | 134 | 40 | 73 | 21 |
-| 1 | 298 | 79 | 57 | 162 |
+| 0 | 134 | 44 | 70 | 20 |
+| 1 | 298 | 111 | 70 | 117 |
 | 2 | 135 | 0 | 13 | 122 |
-| 3 | 450 | 4 | 23 | 423 |
-| 4 | 779 | 163 | 84 | 532 |
-| 5 | 454 | 0 | 2 | 452 |
-| No slice in the plan | 436 | 16 | 10 | 410 |
+| 3 | 450 | 6 | 21 | 423 |
+| 4 | 783 | 163 | 85 | 535 |
+| 5 | 455 | 0 | 2 | 453 |
+| No slice in the plan | 436 | 19 | 10 | 407 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,702** | **302** | **262** | **2,138** |
+| **Total** | **2,707** | **343** | **271** | **2,093** |
 
 The stage of each row was assigned by rule and by eye.
 
-One `partial` to close early: `contract.engine.start.lock-first`. C++ locks the data directory itself and Rust locks a
-file named `lock` in it, so neither engine keeps the other out of the same directory. The row also names what C++ does before it holds the lock.
+One `partial` to close in Stage 1: `contract.shard.waiters.lsn-order`. C++ releases waiting answers in log order and Rust
+in arrival order, so a read of an older write is answered later in Rust than in C++.
 
 ## What the plan does not place
 
