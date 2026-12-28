@@ -103,7 +103,8 @@ class Proc:
         self.args = args
         self.p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.lines = []
-        threading.Thread(target=self._read, daemon=True).start()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
 
     def _read(self):
         for line in self.p.stdout:
@@ -119,6 +120,8 @@ class Proc:
         return None
 
     def text(self):
+        if self.p.poll() is not None:
+            self.reader.join(5)  # the last lines can still be in the pipe
         return "\n".join(self.lines[-60:])
 
     def signal(self, sig):
