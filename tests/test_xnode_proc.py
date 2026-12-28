@@ -25,6 +25,8 @@ live, held for peers, END owed) with no underflow.
        off from everything), promoted past, then SIGCONTinued: an old
        primary alive next to the new one. Both entries coexist at node 1;
        no underflow; node 3 withdraws; settles.
+       A NOT READY chosen as node 3 is stopped rules out the promotion:
+       node 3 is resumed and stopped again once READY (3 tries).
   x9   mixed version: group 0 runs the v1 build (--old DIR, a build of the
        last D.1 commit), group 1 this one. Both sides refuse the links,
        with a message and a gauge on the new side; clients are served
@@ -222,6 +224,10 @@ def print_failover_evidence(c):
             print(f"-- {name}\n" + "".join(f.readlines()[-25:]), flush=True)
 
 
+GRANTED = "witness: NOT READY recorded; writes wait for the standby"
+SETUP_TRIES = 3
+
+
 def x7(work, stop_not_kill=False):
     c = XCluster(work, ha=True)
     res = {}
@@ -235,16 +241,29 @@ def x7(work, stop_not_kill=False):
             fc.wait(lambda: (fc.ha_state(c, g) or (0, 0, True))[2] is False, f"group {g} READY", timeout=60)
         load = Load(c, ids, 15)
         time.sleep(3)
-        g1 = gauges(c, 1)
-        q0 = g_sum(g1, "xnode_quarantines")
-        # A standby that stalls under the load is granted away (NOT READY), and a primary
-        # lost while NOT READY is correctly not replaced: fail over a READY one.
-        fc.wait(lambda: (fc.ha_state(c, 1) or (0, 0, True))[2] is False, "group 1 READY", timeout=60)
-        if stop_not_kill:
+        for _ in range(SETUP_TRIES):
+            # A standby that stalls under the load is granted away (NOT READY), and a primary
+            # lost while NOT READY is correctly not replaced: fail over a READY one.
+            ready = fc.wait(lambda: (st := fc.ha_state(c, 1)) and st[2] is False and st, "group 1 READY", timeout=60)
+            q0 = g_sum(gauges(c, 1), "xnode_quarantines")
+            if not stop_not_kill:
+                c.kill(3)
+                fc.wait(lambda: c.role(4) in ("p", "n"), "the witnesses promoted node 4", timeout=60)
+                break
             c.server[3].send_signal(signal.SIGSTOP)
+            # A NOT READY that node 3 asked for before the stop can still be chosen after the READY read.
+            late = lambda: (st := fc.ha_state(c, 1)) and st[0] > ready[0] and st[1:] == (ready[1], True, ready[3])
+            fc.wait(lambda: c.role(4) in ("p", "n") or late(), "the witnesses promoted node 4", timeout=60)
+            if not late():
+                break
+            res.setdefault("not_ready_at_stop", []).append(fc.ha_state(c, 1))
+            c.server[3].send_signal(signal.SIGCONT)
+            fc.wait(lambda: (fc.ha_state(c, 1) or (0, 0, True))[2] is False, "group 1 READY again", timeout=60)
+            said = [l.strip() for l in open(f"{c.work}/n3.log") if l.startswith("witness: ")]
+            synced = next(i for i, l in enumerate(said) if "back in sync" in l)
+            assert all(l == GRANTED or "back in sync" in l for l in said[synced:]), f"node 3 said {said}"
         else:
-            c.kill(3)
-        fc.wait(lambda: c.role(4) in ("p", "n"), "the witnesses promoted node 4", timeout=60)
+            raise AssertionError(f"node 3 NOT READY at each of {SETUP_TRIES} stops: {res['not_ready_at_stop']}")
         if stop_not_kill:
             # Both entries at node 1 while node 3 is still frozen: node 4's
             # (bound) and node 3's (quarantined, its In side down).
