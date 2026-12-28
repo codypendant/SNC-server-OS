@@ -95,6 +95,19 @@ fn the_shard_works_on_while_a_flush_is_in_flight() {
     assert_eq!((h.ready(write).version, h.ready(after).version), (2, 2));
 }
 
+/// Not with `cp`: until its exec a child holds copies of our descriptors, so another test's lock looks taken (InUse).
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap().map(Result::unwrap) {
+        let to = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &to);
+        } else {
+            std::fs::copy(e.path(), to).unwrap();
+        }
+    }
+}
+
 #[test]
 fn what_is_answered_as_durable_is_on_disk() {
     let dir = TestDir::new("ondisk");
@@ -109,7 +122,6 @@ fn what_is_answered_as_durable_is_on_disk() {
         }
         h.shard.poll_commit(NOW);
         let copy = TestDir::new("copy");
-        std::fs::create_dir_all(copy.path()).unwrap();
         let ready: Vec<Reply>;
         (ready, waiting) = {
             let (mut r, mut w) = (Vec::new(), Vec::new());
@@ -121,9 +133,8 @@ fn what_is_answered_as_durable_is_on_disk() {
             }
             (r, w)
         };
-        let from = dir.path().join("d");
-        assert!(std::process::Command::new("cp").arg("-r").arg(from).arg(copy.path()).status().unwrap().success());
-        let (objects, ..) = recover(&copy.path().join("d")).unwrap();
+        copy_dir(&dir.path().join("d"), copy.path());
+        let (objects, ..) = recover(copy.path()).unwrap();
         for r in ready {
             assert!(r.durable && objects.contains_key(&r.id));
         }

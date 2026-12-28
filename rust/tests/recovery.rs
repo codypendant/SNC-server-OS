@@ -490,11 +490,14 @@ fn a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused() {
         fs::remove_file(p).unwrap();
         fs::rename(away.path(), p).unwrap();
     }
-    let fifo = stream.join("00000000000000ff.wal");
-    assert!(std::process::Command::new("mkfifo").arg(&fifo).status().unwrap().success());
-    assert!(refuses(d.path()));
-    assert!(Shard::open(d.path(), &leases()).is_err());
-    fs::remove_file(fifo).unwrap();
+    let socket = stream.join("00000000000000ff.wal");
+    let _listener = std::os::unix::net::UnixListener::bind(away.path()).unwrap();
+    fs::rename(away.path(), &socket).unwrap();
+    for e in [recover(d.path()).err(), Shard::open(d.path(), &leases()).err()] {
+        let e = format!("{e:?}"); // named, not just opened in vain
+        assert!(e.contains("not a regular file"), "{e}");
+    }
+    fs::remove_file(socket).unwrap();
     assert_eq!(recover(d.path()).unwrap().0.len(), 1);
 }
 
