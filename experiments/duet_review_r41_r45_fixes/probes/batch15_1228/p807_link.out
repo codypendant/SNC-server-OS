@@ -1,0 +1,6 @@
+errno 17 snc_witness 3 'paxos: cannot save state: create DIR/st (it appeared after this witness looked: refusing to replace it): File exists; stopping before any reply that depends on it' []
+errno 17 snc_rs_witness 3 'paxos: cannot save state: create DIR/st (it appeared after this witness looked: refusing to replace it): File exists; stopping before any reply that depends on it' []
+errno 1 snc_witness 3 'paxos: cannot save state: link to DIR/st: Operation not permitted; stopping before any reply that depends on it' []
+errno 1 snc_rs_witness 3 'paxos: cannot save state: link to DIR/st: Operation not permitted; stopping before any reply that depends on it' []
+errno 28 snc_witness 3 'paxos: cannot save state: link to DIR/st: No space left on device; stopping before any reply that depends on it' []
+errno 28 snc_rs_witness 3 'paxos: cannot save state: link to DIR/st: No space left on device; stopping before any reply that depends on it' []

@@ -1,0 +1,8 @@
+/proc/self/mem snc_witness 2 'paxos: state file /proc/self/mem: read error; not starting (docs/PAXOS_BALLOTS.md 9)'
+/proc/self/mem snc_rs_witness 2 'paxos: state file /proc/self/mem: read error; not starting (docs/PAXOS_BALLOTS.md 9)'
+/proc/sysrq-trigger missing
+/proc/sysrq-trigger missing
+/sys/bus/pci/rescan snc_witness 2 'paxos: state file /sys/bus/pci/rescan: cannot open: Permission denied; not starting (docs/PAXOS_BALLOTS.md 9)'
+/sys/bus/pci/rescan snc_rs_witness 2 'paxos: state file /sys/bus/pci/rescan: cannot open: Permission denied; not starting (docs/PAXOS_BALLOTS.md 9)'
+/proc/self/clear_refs snc_witness 2 'paxos: state file /proc/self/clear_refs: read error; not starting (docs/PAXOS_BALLOTS.md 9)'
+/proc/self/clear_refs snc_rs_witness 2 'paxos: state file /proc/self/clear_refs: read error; not starting (docs/PAXOS_BALLOTS.md 9)'

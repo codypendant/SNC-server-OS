@@ -1,0 +1,14 @@
+== /tmp/duet807/build/snc_server
+  burst1200 #0: slow(>0.9s)=0 max=0.026
+  burst1200 #1: slow(>0.9s)=0 max=0.010
+  burst1200 #2: slow(>0.9s)=0 max=0.009
+  status #0: answered=17 busy=13 order=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+  status #1: answered=17 busy=13 order=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+  status #2: answered=17 busy=13 order=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+== /tmp/duet807/t808/release/snc_rs_server
+  burst1200 #0: slow(>0.9s)=32 max=1.023
+  burst1200 #1: slow(>0.9s)=13 max=1.013
+  burst1200 #2: slow(>0.9s)=13 max=1.034
+  status #0: answered=17 busy=13 order=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 10, 14, 15, 16]
+  status #1: answered=17 busy=13 order=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+  status #2: answered=17 busy=13 order=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]

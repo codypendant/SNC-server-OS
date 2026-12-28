@@ -1,0 +1,60 @@
+=== A1_half_off_by_one
+-        if all.len() >= self.max {
++        if all.len() > self.max {
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+  burst300: {'opened': 300, 'connect_max_s': 0.029, 'connect_p99_s': 0.026, 'over_0_9s': 0, 'health_s': 0.002, 'evicted': 44}
+  stalled_status: {'answered': 17, 'busy': 13, 'busy_ids': [17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29], 'answer_order_is_send_order': True, 'answer_order': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 'heal
+  half_lines: {'health': 'role=n term=', 'health_s': 0.004, 'half': '256', 'half_hw': '257'}
+=== A2_evict_newest
+-        if let Some((_, s)) = all.pop_front() {
++        if let Some((_, s)) = all.pop_back() {
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+  burst300: {'opened': 300, 'connect_max_s': 0.019, 'connect_p99_s': 0.018, 'over_0_9s': 0, 'health_s': 0.011, 'evicted': 45}
+  stalled_status: {'answered': 17, 'busy': 13, 'busy_ids': [17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29], 'answer_order_is_send_order': False, 'answer_order': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 15], 'hea
+  half_lines: {'health': 'role=n term=', 'health_s': 0.007, 'half': '255', 'half_hw': '256'}
+=== A3_queue_off_by_one
+-        let reply = if before > QUEUE_MAX {
++        let reply = if before >= QUEUE_MAX {
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+  burst300: {'opened': 300, 'connect_max_s': 0.019, 'connect_p99_s': 0.018, 'over_0_9s': 0, 'health_s': 0.0, 'evicted': 45}
+  stalled_status: {'answered': 16, 'busy': 14, 'busy_ids': [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29], 'answer_order_is_send_order': False, 'answer_order': [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 9, 11, 12, 13, 14, 15], 'hea
+  half_lines: {'health': 'role=n term=', 'health_s': 0.01, 'half': '255', 'half_hw': '256'}
+=== A4_failed_mod_ignored
+-            self.epoll.modify(fd, want, id.0).expect("epoll_ctl");
++            self.epoll.modify(fd, want, id.0).ok();
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    assert p.wait(30) in (1, -signal.SIGABRT), (fail, p.returncode)
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail
+  burst300: {'opened': 300, 'connect_max_s': 0.015, 'connect_p99_s': 0.015, 'over_0_9s': 0, 'health_s': 0.014, 'evicted': 45}
+  stalled_status: {'answered': 17, 'busy': 13, 'busy_ids': [17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29], 'answer_order_is_send_order': True, 'answer_order': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 'heal
+  half_lines: {'health': 'role=n term=', 'health_s': 0.005, 'half': '255', 'half_hw': '256'}
+=== A5_failed_add_ignored
+-        self.epoll.add(s.as_raw_fd(), EPOLLIN, id.0)?;
++        let _ = self.epoll.add(s.as_raw_fd(), EPOLLIN, id.0);
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    assert c.recv(48) == b""
+TimeoutError: timed out
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail
+  burst300: {'opened': 300, 'connect_max_s': 0.023, 'connect_p99_s': 0.019, 'over_0_9s': 0, 'health_s': 0.003, 'evicted': 45}
+  stalled_status: {'answered': 17, 'busy': 13, 'busy_ids': [17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29], 'answer_order_is_send_order': True, 'answer_order': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 'heal
+  half_lines: {'health': 'role=n term=', 'health_s': 0.004, 'half': '255', 'half_hw': '256'}
+=== A6_backlog_128_text_kept
+-            TcpListener::bind((host, at)).and_then(|l| set_backlog(&l, 256).map(|()| l)).unwrap_or_else(|e| {
++            TcpListener::bind((host, at)).and_then(|l| set_backlog(&l, 256).and_then(|()| set_backlog(&l, 128)).map(|()| l)).unwrap_or_else(|e| {
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+    raise AssertionError(health)
+AssertionError: role=n term=0 uuid=7a1fd91c3e73ab9ae804fd5ed8bc31b8 epoch=1 leases=4294967296-4295032832 shards=1 stall_ms=0 stall_shard=0 main_ms=0 adm_q=0 adm_q_hw=1 adm_busy=0 adm_half=170 adm_half_hw=171 adm_evicted=0 adm_timeouts=671 ckpt=idle ckpt_age_ms=0 ckpt_last_ms=0 ckpt_done=0 ckpt_state=ok ckpt_past_target=0 ckpt_catchup=0 ckpt_io=dsync ckpt_sync_writes=0 ckpt_sync_k=0 ckpt_sync_active=0 ckpt_sync_waiting=0 ckpt_slow_sync=none adm_out=0 adm_out_hw=1 adm_write_timeouts=0 adm_write_failed=0 adm_write_evicted=0 adm_accept_fail=0 adm_kept=0 adm_keep_ok=0 adm_keep_full=0 adm_kept_idle_closed=0 adm_kept_evicted=0 adm_kept_proto=0
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail
+  burst300: {'opened': 300, 'connect_max_s': 0.024, 'connect_p99_s': 0.022, 'over_0_9s': 0, 'health_s': 0.002, 'evicted': 45}
+  stalled_status: {'answered': 17, 'busy': 13, 'busy_ids': [17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29], 'answer_order_is_send_order': False, 'answer_order': [0, 1, 2, 3, 4, 5, 7, 8, 6, 9, 10, 11, 12, 13, 14, 15, 16], 'hea
+  half_lines: {'health': 'role=n term=', 'health_s': 0.003, 'half': '255', 'half_hw': '256'}
+MUTDONE

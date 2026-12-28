@@ -1,0 +1,75 @@
+debug-tmp-open snc_witness: exit=3 acks=20/21 saved=(121, 120) durability_violations=0 [] files=['st']
+    stderr: 'paxos: cannot save state: open DIR/st.tmp: Input/output error; stopping before any reply that depends on it'
+debug-tmp-open snc_rs_witness: exit=3 acks=20/26 saved=(126, 126) durability_violations=0 [] files=['st']
+    stderr: 'paxos: cannot save state: open DIR/st.tmp: Input/output error; stopping before any reply that depends on it'
+  => SAME exit+text
+
+debug-tmp-write snc_witness: exit=3 acks=20/23 saved=(123, 122) durability_violations=0 [] files=['st', 'st.tmp']
+    stderr: 'paxos: cannot save state: write DIR/st.tmp: Input/output error; stopping before any reply that depends on it'
+debug-tmp-write snc_rs_witness: exit=3 acks=20/23 saved=(123, 122) durability_violations=0 [] files=['st', 'st.tmp']
+    stderr: 'paxos: cannot save state: write DIR/st.tmp: Input/output error; stopping before any reply that depends on it'
+  => SAME exit+text
+
+debug-tmp-fsync snc_witness: exit=3 acks=20/23 saved=(123, 122) durability_violations=0 [] files=['st', 'st.tmp']
+    stderr: 'paxos: cannot save state: fsync DIR/st.tmp: Input/output error; stopping before any reply that depends on it'
+debug-tmp-fsync snc_rs_witness: exit=3 acks=20/30 saved=(130, 130) durability_violations=0 [] files=['st', 'st.tmp']
+    stderr: 'paxos: cannot save state: fsync DIR/st.tmp: Input/output error; stopping before any reply that depends on it'
+  => SAME exit+text
+
+debug-rename snc_witness: exit=3 acks=20/21 saved=(121, 120) durability_violations=0 [] files=['st', 'st.tmp']
+    stderr: 'paxos: cannot save state: rename to DIR/st: Input/output error; stopping before any reply that depends on it'
+debug-rename snc_rs_witness: exit=3 acks=20/21 saved=(121, 120) durability_violations=0 [] files=['st', 'st.tmp']
+    stderr: 'paxos: cannot save state: rename to DIR/st: Input/output error; stopping before any reply that depends on it'
+  => SAME exit+text
+
+debug-dir-open snc_witness: exit=3 acks=20/26 saved=(127, 126) durability_violations=0 [] files=['st']
+    stderr: 'paxos: cannot save state: open directory DIR: Input/output error; stopping before any reply that depends on it'
+debug-dir-open snc_rs_witness: exit=3 acks=20/20 saved=(121, 120) durability_violations=0 [] files=['st']
+    stderr: 'paxos: cannot save state: open directory DIR: Input/output error; stopping before any reply that depends on it'
+  => SAME exit+text
+
+debug-dir-fsync snc_witness: exit=3 acks=20/22 saved=(123, 122) durability_violations=0 [] files=['st']
+    stderr: 'paxos: cannot save state: fsync directory DIR: Input/output error; stopping before any reply that depends on it'
+debug-dir-fsync snc_rs_witness: exit=3 acks=20/30 saved=(131, 130) durability_violations=0 [] files=['st']
+    stderr: 'paxos: cannot save state: fsync directory DIR: Input/output error; stopping before any reply that depends on it'
+  => SAME exit+text
+
+readonly-remount snc_witness: exit=3 acks=31/53 saved=(154, 154) durability_violations=0 [] files=['st']
+    stderr: 'paxos: cannot save state: open DIR/st.tmp: Read-only file system; stopping before any reply that depends on it'
+readonly-remount snc_rs_witness: exit=3 acks=29/55 saved=(156, 156) durability_violations=0 [] files=['st']
+    stderr: 'paxos: cannot save state: open DIR/st.tmp: Read-only file system; stopping before any reply that depends on it'
+  => SAME exit+text
+
+disk-full snc_witness: exit=3 acks=28/48 saved=(148, 148) durability_violations=0 [] files=['filler', 'st', 'st.tmp']
+    stderr: 'paxos: cannot save state: write DIR/st.tmp: No space left on device; stopping before any reply that depends on it'
+disk-full snc_rs_witness: exit=3 acks=31/56 saved=(156, 156) durability_violations=0 [] files=['filler', 'st', 'st.tmp']
+    stderr: 'paxos: cannot save state: write DIR/st.tmp: No space left on device; stopping before any reply that depends on it'
+  => SAME exit+text
+
+state-is-nonempty-dir snc_witness: exit=3 acks=27/30 saved=None durability_violations=112 sta files=['st', 'st.tmp', 'st.was']
+    stderr: 'paxos: cannot save state: rename to DIR/st: Is a directory; stopping before any reply that depends on it'
+state-is-nonempty-dir snc_rs_witness: exit=3 acks=33/35 saved=None durability_violations=115 sta files=['st', 'st.tmp', 'st.was']
+    stderr: 'paxos: cannot save state: rename to DIR/st: Is a directory; stopping before any reply that depends on it'
+  => SAME exit+text
+
+state-is-empty-dir snc_witness: exit=3 acks=35/36 saved=None durability_violations=109 sta files=['st', 'st.tmp', 'st.was']
+    stderr: 'paxos: cannot save state: rename to DIR/st: Is a directory; stopping before any reply that depends on it'
+state-is-empty-dir snc_rs_witness: exit=3 acks=30/37 saved=None durability_violations=112 sta files=['st', 'st.tmp', 'st.was']
+    stderr: 'paxos: cannot save state: rename to DIR/st: Is a directory; stopping before any reply that depends on it'
+  => SAME exit+text
+
+Traceback (most recent call last):
+  File "/tmp/duet807/out/probes/p807_saves.py", line 116, in <module>
+    r = run(name, b, setup, inject, at, brk)
+  File "/tmp/duet807/out/probes/p807_saves.py", line 55, in run
+    acked = hammer(port, brk_at, (lambda: brk(sdir)) if brk else None)
+  File "/tmp/duet807/out/probes/p807_saves.py", line 28, in hammer
+    brk()
+    ~~~^^
+  File "/tmp/duet807/out/probes/p807_saves.py", line 55, in <lambda>
+    acked = hammer(port, brk_at, (lambda: brk(sdir)) if brk else None)
+                                          ~~~^^^^^^
+  File "/tmp/duet807/out/probes/p807_saves.py", line 97, in tmp_dir
+    os.mkdir(f"{sdir}/st.tmp")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^
+FileExistsError: [Errno 17] File exists: '/tmp/duet807/probe_run/saves/tmp-is-dir-snc_witness/st.tmp'

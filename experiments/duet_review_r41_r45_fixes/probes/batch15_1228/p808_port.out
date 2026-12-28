@@ -1,0 +1,2 @@
+snc_server ['snc_server shards=2 ports 65535-65536 durability=none (in memory) mint_local=1\n'] listening: [42319, 65535]
+snc_rs_server ['snc_server shards=2 ports 65535-65536 durability=none (in memory) mint_local=1\n'] listening: [65535, 38685]

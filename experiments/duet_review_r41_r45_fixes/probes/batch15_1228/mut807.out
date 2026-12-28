@@ -1,0 +1,41 @@
+=== M1_wrong_message:  1 file changed, 1 insertion(+), 1 deletion(-)
+-            step("rename to", &self.path, hit(3).and_then(|()| fs::rename(&tmp, &self.path)))?;
++            step("rename", &self.path, hit(3).and_then(|()| fs::rename(&tmp, &self.path)))?;
+test a_failed_save_stops_alike ... FAILED
+test the_same_starts_are_refused ... ok
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.23s
+debug-rename snc_rs_witness: exit=3 acks=20/23 saved=(123, 122) durability_violations=0 [] files=['st', 'st.tmp']
+debug-dir-fsync snc_rs_witness: exit=3 acks=20/23 saved=(124, 124) durability_violations=0 [] files=['st']
+=== M2_swallow_failed_save:  1 file changed, 1 insertion(+), 1 deletion(-)
+-        write().unwrap_or_else(|failed| cannot_save(failed));
++        let _ = write();
+test a_failed_save_stops_alike ... FAILED
+test the_same_starts_are_refused ... ok
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.28s
+debug-rename snc_rs_witness: exit=HUNG acks=44274/63952 saved=(122, 122) durability_violations=44254 ['PROMISE 123 > saved promised 122', 'ACCEPTED 124 > saved promised 122/accepted 122', 'PROMISE 125 > saved promised 122'] files=['st', 'st.tmp']
+debug-dir-fsync snc_rs_witness: exit=HUNG acks=26560/30312 saved=(30412, 30412) durability_violations=0 [] files=['st']
+=== M3_os_error_number:  1 file changed, 1 insertion(+), 1 deletion(-)
+-        strerror(&e)
++        e
+test a_failed_save_stops_alike ... FAILED
+test the_same_starts_are_refused ... FAILED
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.24s
+debug-rename snc_rs_witness: exit=3 acks=20/26 saved=(126, 126) durability_violations=0 [] files=['st', 'st.tmp']
+debug-dir-fsync snc_rs_witness: exit=3 acks=20/24 saved=(125, 124) durability_violations=0 [] files=['st']
+=== M4_continue_after_dir_fsync:  1 file changed, 1 insertion(+), 1 deletion(-)
+-            sync_dir(&self.path, hit)
++            { let _ = sync_dir(&self.path, hit); Ok(()) }
+test a_failed_save_stops_alike ... FAILED
+test the_same_starts_are_refused ... ok
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.23s
+debug-rename snc_rs_witness: exit=3 acks=20/29 saved=(129, 128) durability_violations=0 [] files=['st', 'st.tmp']
+debug-dir-fsync snc_rs_witness: exit=HUNG acks=27805/31349 saved=(31449, 31448) durability_violations=0 [] files=['st']
+=== M5_link_create_swapped:  1 file changed, 1 insertion(+), 1 deletion(-)
+-                let appeared = e.kind() == io::ErrorKind::AlreadyExists;
++                let appeared = e.kind() != io::ErrorKind::AlreadyExists;
+test a_failed_save_stops_alike ... ok
+test the_same_starts_are_refused ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.23s
+debug-rename snc_rs_witness: exit=3 acks=20/23 saved=(123, 122) durability_violations=0 [] files=['st', 'st.tmp']
+debug-dir-fsync snc_rs_witness: exit=3 acks=20/29 saved=(130, 130) durability_violations=0 [] files=['st']
+MUTDONE

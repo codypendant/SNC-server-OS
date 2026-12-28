@@ -1,0 +1,36 @@
+state-is-nonempty-dir snc_witness: exit=3 acks=40/40 saved=(140, 140) durability_violations=0 [] files=['st', 'st.tmp', 'st.was']
+    stderr: 'paxos: cannot save state: rename to DIR/st: Is a directory; stopping before any reply that depends on it'
+state-is-nonempty-dir snc_rs_witness: exit=3 acks=27/45 saved=(145, 144) durability_violations=0 [] files=['st', 'st.tmp', 'st.was']
+    stderr: 'paxos: cannot save state: rename to DIR/st: Is a directory; stopping before any reply that depends on it'
+  => SAME exit+text
+
+state-is-empty-dir snc_witness: exit=3 acks=22/36 saved=(136, 136) durability_violations=0 [] files=['st', 'st.tmp', 'st.was']
+    stderr: 'paxos: cannot save state: rename to DIR/st: Is a directory; stopping before any reply that depends on it'
+state-is-empty-dir snc_rs_witness: exit=3 acks=37/38 saved=(138, 138) durability_violations=0 [] files=['st', 'st.tmp', 'st.was']
+    stderr: 'paxos: cannot save state: rename to DIR/st: Is a directory; stopping before any reply that depends on it'
+  => SAME exit+text
+
+tmp-is-dir snc_witness: exit=3 acks=35/37 saved=(137, 136) durability_violations=0 [] files=['st', 'st.tmp']
+    stderr: 'paxos: cannot save state: open DIR/st.tmp: Is a directory; stopping before any reply that depends on it'
+tmp-is-dir snc_rs_witness: exit=3 acks=35/36 saved=(136, 136) durability_violations=0 [] files=['st', 'st.tmp']
+    stderr: 'paxos: cannot save state: open DIR/st.tmp: Is a directory; stopping before any reply that depends on it'
+  => SAME exit+text
+
+fsync-file-EIO snc_witness: exit=3 acks=23/26 saved=(126, 126) durability_violations=0 [] files=['st', 'st.tmp']
+    stderr: 'paxos: cannot save state: fsync DIR/st.tmp: Input/output error; stopping before any reply that depends on it'
+fsync-file-EIO snc_rs_witness: exit=3 acks=23/25 saved=(125, 124) durability_violations=0 [] files=['st', 'st.tmp']
+    stderr: 'paxos: cannot save state: fsync DIR/st.tmp: Input/output error; stopping before any reply that depends on it'
+  => SAME exit+text
+
+fsync-dir-EIO snc_witness: exit=3 acks=23/30 saved=(133, 130) durability_violations=0 [] files=['st']
+    stderr: 'paxos: cannot save state: fsync directory DIR: Input/output error; stopping before any reply that depends on it'
+fsync-dir-EIO snc_rs_witness: exit=3 acks=23/27 saved=(128, 128) durability_violations=0 [] files=['st']
+    stderr: 'paxos: cannot save state: fsync directory DIR: Input/output error; stopping before any reply that depends on it'
+  => SAME exit+text
+
+close-tmp-EIO snc_witness: exit=3 acks=0/0 saved=(0, 0) durability_violations=0 [] files=['st', 'st.tmp']
+    stderr: 'paxos: cannot save state: close DIR/st.tmp: Input/output error; stopping before any reply that depends on it'
+close-tmp-EIO snc_rs_witness: exit=HUNG acks=29969/32899 saved=(32999, 32998) durability_violations=0 [] files=['st']
+    stderr: ''
+  => DIFFERENT exit+text
+

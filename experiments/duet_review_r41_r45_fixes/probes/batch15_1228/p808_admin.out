@@ -1,0 +1,21 @@
+== snc_server
+  burst300: {'opened': 300, 'connect_max_s': 0.027, 'connect_p99_s': 0.025, 'over_0_9s': 0, 'health_s': 0.0, 'evicted': 45}
+  burst600: {'opened': 600, 'connect_max_s': 0.021, 'connect_p99_s': 0.017, 'over_0_9s': 0, 'health_s': 0.0, 'evicted': 345}
+  burst1200: {'opened': 1200, 'connect_max_s': 0.024, 'connect_p99_s': 0.019, 'over_0_9s': 0, 'health_s': 0.0, 'evicted': 945}
+  stalled_status: {'answered': 17, 'busy': 13, 'busy_ids': [17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29], 'answer_order_is_send_order': True, 'answer_order': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 'health_during_stall_s': [0.001, 0.0, 0.0], 'first': ('role=n', 3.0)}
+  never_read: {'gauges_bytes': 9193, 'health_s': 0.006, 'now': {'adm_out': '0', 'adm_out_hw': '0', 'adm_write_evicted': '0', 'adm_write_timeouts': '0'}, 'after6s': {'adm_out': '0', 'adm_write_evicted': '0', 'adm_write_timeouts': '0', 'adm_write_failed': '0'}}
+  half_lines: {'health': 'role=n term=', 'health_s': 0.0, 'half': '255', 'half_hw': '256'}
+== snc_rs_server
+  burst300: {'opened': 300, 'connect_max_s': 0.007, 'connect_p99_s': 0.006, 'over_0_9s': 0, 'health_s': 0.03, 'evicted': 45}
+  burst600: {'opened': 600, 'connect_max_s': 0.01, 'connect_p99_s': 0.007, 'over_0_9s': 0, 'health_s': 0.011, 'evicted': 345}
+  burst1200: {'opened': 1200, 'connect_max_s': 1.026, 'connect_p99_s': 1.016, 'over_0_9s': 15, 'health_s': 0.014, 'evicted': 689}
+  stalled_status: {'answered': 17, 'busy': 13, 'busy_ids': [17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29], 'answer_order_is_send_order': True, 'answer_order': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 'health_during_stall_s': [0.001, 0.0, 0.0], 'first': ('role=n', 3.0)}
+  never_read: {'gauges_bytes': 9111, 'health_s': 0.006, 'now': {'adm_out': '1', 'adm_out_hw': '4', 'adm_write_evicted': '0', 'adm_write_timeouts': '0'}, 'after6s': {'adm_out': '0', 'adm_write_evicted': '0', 'adm_write_timeouts': '0', 'adm_write_failed': '0'}}
+  half_lines: {'health': 'role=n term=', 'health_s': 0.005, 'half': '255', 'half_hw': '256'}
+== snc_rs_server
+  burst300: {'opened': 300, 'connect_max_s': 1.031, 'connect_p99_s': 1.007, 'over_0_9s': 8, 'health_s': 0.0, 'evicted': 0}
+  burst600: {'opened': 600, 'connect_max_s': 1.021, 'connect_p99_s': 1.019, 'over_0_9s': 19, 'health_s': 0.002, 'evicted': 119}
+  burst1200: {'opened': 1200, 'connect_max_s': 1.019, 'connect_p99_s': 1.015, 'over_0_9s': 27, 'health_s': 0.001, 'evicted': 433}
+  stalled_status: {'answered': 17, 'busy': 13, 'busy_ids': [17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29], 'answer_order_is_send_order': True, 'answer_order': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], 'health_during_stall_s': [0.0, 0.0, 0.0], 'first': ('role=n', 3.0)}
+  never_read: {'gauges_bytes': 9111, 'health_s': 0.005, 'now': {'adm_out': '0', 'adm_out_hw': '3', 'adm_write_evicted': '0', 'adm_write_timeouts': '0'}, 'after6s': {'adm_out': '0', 'adm_write_evicted': '0', 'adm_write_timeouts': '0', 'adm_write_failed': '0'}}
+  half_lines: {'health': 'role=n term=', 'health_s': 0.0, 'half': '28', 'half_hw': '256'}
