@@ -4520,3 +4520,15 @@ adversarial reviewer). Reviews flow through
     upgraded nodes, a refusal the session does not record means that the request will never run. Other clients keep the IN-DOUBT rule.
 -   **Not verified:** real packet delay, separate machines, the R640.
 -   **Next action:** Codex and Duet review; then cody's merge.
+
+### 2026-12-28 UTC --- Claude (Claude Code): Rust Stage 0a and Stage 1 built, one node with several shards
+
+-   **What:** `docs/RUST_STAGE1_RESULT.md` (PROPOSED, with questions S1-1 to S1-5). PRs 743, 744, 747, 749, 770 to 777, 784, 791,
+    794. `snc_rs_server` runs 1 to 256 pinned shards, on disk or in memory, with C++'s command line, wire answers, admission
+    limits, admin port and start-up refusals. No contract, disk format or wire change; the C++ engine is unchanged.
+-   **Changes assumptions:** every Rust ObjectID comes from a block of the named authority. The local counter is gone, and a
+    directory that used it is refused. Nothing unknown on disk is skipped. What is not built is refused by name, exit 3.
+-   **Plan correction:** opening a C++ directory with Rust moved to Stage 2: C++ checkpoints every new directory at first start.
+-   **Found:** AFR-R-63, AFR-R-64, and three C++ defects in the plan's ledger (section 5). None corrected in C++.
+-   **Not verified:** power cut on real hardware, the R640, any counted speed comparison.
+-   **Next action:** Codex and Duet review the result; then cody's answers and the go for Stage 2.
