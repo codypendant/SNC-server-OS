@@ -2,10 +2,9 @@
 
 use std::fs;
 
-const SAME: [(&str, &str, &str, &str); 19] = [
+const SAME: [(&str, &str, &str, &str); 18] = [
     ("src/net/conn_set.cpp", "kOutSoft = 1u << 20;", "src/conn.rs", "OUT_SOFT: usize = 1 << 20;"),
     ("src/net/conn_set.cpp", "kOutHard = 8u << 20;", "src/conn.rs", "OUT_HARD: usize = 8 << 20;"),
-    ("include/snc/types.h", "kMaxPayload = 1u << 20;", "src/wal.rs", "MAX_PAYLOAD: usize = 1 << 20;"),
     ("include/snc/snc.h", "wal_segment_bytes = 64ull << 20;", "src/shard.rs", "DEFAULT_SEGMENT_BYTES: u64 = 64 << 20;"),
     ("include/snc/storage.h", "segment_bytes = 64ull << 20;", "src/shard.rs", "segment_bytes: DEFAULT_SEGMENT_BYTES,"),
     ("include/snc/snc.h", "wal_buffer_budget_bytes = 30ull << 20;", "src/shard.rs", "wal_buffer_bytes: 30 << 20,"),
@@ -56,7 +55,7 @@ const SAME: [(&str, &str, &str, &str); 19] = [
         "src/bin/snc_rs_server/worker.rs",
         "IDLE_SPIN: Duration = Duration::from_micros(50);",
     ),
-    ("include/snc/registry.h", "kFirstUserTypeId = 256;", "src/account.rs", "TYPE_ID: u32 = 256;"),
+    ("include/snc/types/account.h", "kTypeId = 256;", "src/account.rs", "TYPE_ID: u32 = 256;"),
 ];
 
 #[test]

@@ -98,6 +98,10 @@ impl Waker {
     }
 }
 
+/// The system call that failed, as snc_server names it, and why.
+pub type Failed = (&'static str, io::Error);
+const CTL: fn(io::Error) -> Failed = |e| ("epoll_ctl", e);
+
 pub struct Conns {
     listener: TcpListener,
     waker: Waker,
@@ -109,15 +113,17 @@ pub struct Conns {
     generation: u32,
     dirty: Vec<ConnId>,
     scratch: Vec<u8>,
+    /// No new request is taken.
+    closing: bool,
 }
 
 impl Conns {
-    pub fn new(listener: TcpListener, waker: Waker) -> io::Result<Conns> {
-        listener.set_nonblocking(true)?;
-        set_backlog(&listener, BACKLOG)?;
-        let epoll = Epoll::new()?;
-        epoll.add(listener.as_raw_fd(), EPOLLIN, LISTENER)?;
-        epoll.add(waker.0.as_raw_fd(), EPOLLIN, WAKE)?;
+    pub fn new(listener: TcpListener, waker: Waker) -> Result<Conns, Failed> {
+        listener.set_nonblocking(true).map_err(|e| ("fcntl", e))?;
+        set_backlog(&listener, BACKLOG).map_err(|e| ("listen", e))?;
+        let epoll = Epoll::new().map_err(|e| ("epoll_create1", e))?;
+        epoll.add(listener.as_raw_fd(), EPOLLIN, LISTENER).map_err(CTL)?;
+        epoll.add(waker.0.as_raw_fd(), EPOLLIN, WAKE).map_err(CTL)?;
         Ok(Conns {
             listener,
             waker,
@@ -128,20 +134,28 @@ impl Conns {
             generation: 0,
             dirty: Vec::new(),
             scratch: vec![0; READ_CHUNK],
+            closing: false,
         })
+    }
+
+    /// From now on only sends answers.
+    pub fn close_to_requests(&mut self) {
+        self.closing = true;
     }
 
     /// Accepts, reads and runs whole frames, waiting up to `wait` for something to do (None: until there is). `run`
     /// gets a frame and appends its answer, or returns false when `respond` will bring it. False if nothing was ready.
-    pub fn poll(&mut self, wait: Option<Duration>, run: &mut impl Handler) -> io::Result<bool> {
+    pub fn poll(&mut self, wait: Option<Duration>, run: &mut impl Handler) -> Result<bool, Failed> {
         if self.resting.is_some_and(|t| t.elapsed() >= ACCEPT_REST) {
             self.listen_again()?;
         }
         let wait = if self.resting.is_some() { Some(wait.map_or(ACCEPT_REST, |w| w.min(ACCEPT_REST))) } else { wait };
-        let events = self.epoll.wait(wait)?;
+        let events = self.epoll.wait(wait).map_err(|e| ("epoll_wait", e))?;
         for &(token, ready) in &events {
             if token == LISTENER {
-                self.accept()?;
+                if !self.closing {
+                    self.accept()?;
+                }
                 continue;
             }
             if token == WAKE {
@@ -160,7 +174,7 @@ impl Conns {
                 self.get(id).unwrap().blocked = false;
                 self.mark_dirty(id);
             }
-            if ready & EPOLLIN != 0 {
+            if ready & EPOLLIN != 0 && !self.closing {
                 self.read(id, run);
             }
         }
@@ -179,6 +193,7 @@ impl Conns {
     /// One send per connection with answers waiting; what a socket will not take waits until it has room. A connection
     /// that drained under `OUT_SOFT` runs the requests it held back. False if there was nothing to do.
     pub fn flush(&mut self, run: &mut impl Handler) -> bool {
+        let closing = self.closing;
         let mut at = 0;
         while at < self.dirty.len() {
             let id = self.dirty[at];
@@ -200,7 +215,7 @@ impl Conns {
                     c.sent = 0;
                 }
             }
-            if !c.input.is_empty() {
+            if !c.input.is_empty() && !closing {
                 let input = std::mem::take(&mut c.input);
                 self.run_frames(id, input, run);
             }
@@ -222,7 +237,7 @@ impl Conns {
         self.slots[id.slot()].as_mut().filter(|c| c.id == id)
     }
 
-    fn accept(&mut self) -> io::Result<()> {
+    fn accept(&mut self) -> Result<(), Failed> {
         for _ in 0..ACCEPTS {
             match self.listener.accept() {
                 Ok((s, _)) => self.add(s)?,
@@ -230,7 +245,7 @@ impl Conns {
                 Err(e) if matches!(e.kind(), ErrorKind::ConnectionAborted | ErrorKind::Interrupted) => {}
                 Err(_) => {
                     // The listener stays readable, so the loop would wake for it without end.
-                    self.epoll.delete(self.listener.as_raw_fd())?;
+                    self.epoll.delete(self.listener.as_raw_fd()).map_err(CTL)?;
                     self.resting = Some(Instant::now());
                     break;
                 }
@@ -239,13 +254,13 @@ impl Conns {
         Ok(())
     }
 
-    fn listen_again(&mut self) -> io::Result<()> {
+    fn listen_again(&mut self) -> Result<(), Failed> {
         self.resting = None;
-        self.epoll.add(self.listener.as_raw_fd(), EPOLLIN, LISTENER)
+        self.epoll.add(self.listener.as_raw_fd(), EPOLLIN, LISTENER).map_err(CTL)
     }
 
-    fn add(&mut self, s: TcpStream) -> io::Result<()> {
-        s.set_nonblocking(true)?;
+    fn add(&mut self, s: TcpStream) -> Result<(), Failed> {
+        s.set_nonblocking(true).map_err(|e| ("fcntl", e))?;
         let _ = s.set_nodelay(true);
         let slot = self.free.pop().unwrap_or_else(|| {
             self.slots.push(None);
@@ -253,7 +268,7 @@ impl Conns {
         });
         self.generation = self.generation.wrapping_add(1) & (u32::MAX >> 1); // never LISTENER or WAKE
         let id = ConnId::new(slot, self.generation);
-        self.epoll.add(s.as_raw_fd(), EPOLLIN, id.0)?;
+        self.epoll.add(s.as_raw_fd(), EPOLLIN, id.0).map_err(CTL)?;
         self.slots[slot] = Some(Conn {
             s,
             id,

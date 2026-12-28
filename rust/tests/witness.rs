@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, free_ports};
 use snc_core::witness::net::{ask, read_line, write_line};
 
 #[path = "common/mod.rs"]
@@ -92,8 +92,9 @@ fn group_with(dir: &TestDir, binaries: &[String], flags: &[&str]) -> Vec<Proc> {
     static GROUPS: AtomicU64 = AtomicU64::new(0);
     let pid = std::process::id();
     let ip = Ipv4Addr::new(127, 1 + (pid >> 8) as u8 % 200, pid as u8, 1 + GROUPS.fetch_add(1, SeqCst) as u8 % 200);
-    let free: Vec<_> = binaries.iter().map(|_| TcpListener::bind((ip, 0)).unwrap()).collect();
-    let ports: Vec<_> = free.iter().map(|l| l.local_addr().unwrap().port()).collect();
+    let n = binaries.len() as u16;
+    let first = free_ports(n);
+    let ports: Vec<_> = (first..first + n).collect();
     let peers = ports.iter().map(|p| format!("{ip}:{p}")).collect::<Vec<_>>().join(",");
     let one = |(i, b): (usize, &String)| {
         let state = dir.path().join(format!("w{i}"));
@@ -110,7 +111,6 @@ fn group_with(dir: &TestDir, binaries: &[String], flags: &[&str]) -> Vec<Proc> {
         Proc { binary: b.clone(), args, state, at: SocketAddrV4::new(ip, ports[i]), child: None }
     };
     let mut group: Vec<_> = binaries.iter().enumerate().map(one).collect();
-    drop(free);
     group.iter_mut().for_each(Proc::start);
     group
 }
