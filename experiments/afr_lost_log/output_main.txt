@@ -1,0 +1,19 @@
+$ python3 experiments/afr_lost_log/lost_log.py BUILD 3    # snc_server built from the C++ of main 15938d75
+
+no checkpoint after the writes: 80 accounts answered OK (DURABLE), then SIGKILL. s001 holds 2 segments
+  control: nothing lost: starts (role=n), 0 of 80 answer E_NOT_FOUND (of the first half: 0), after one more start 0; says about it: nothing
+  control: s001's oldest segment: refuses: snc storage: WAL missing records before DIR/wal/s001/0000000000000015.wal (errno 0)
+  s001's newest segment: starts (role=n), 20 of 80 answer E_NOT_FOUND (of the first half: 0), after one more start 20; says about it: nothing
+  s001's newest segment, only its name (.bak): starts (role=n), 20 of 80 answer E_NOT_FOUND (of the first half: 0), after one more start 20; says about it: nothing
+  all segments of s001: starts (role=n), 40 of 80 answer E_NOT_FOUND (of the first half: 20), after one more start 40; says about it: nothing
+  the directory wal/s001: starts (role=n), 40 of 80 answer E_NOT_FOUND (of the first half: 20), after one more start 40; says about it: nothing
+  the directory wal: starts (role=n), 80 of 80 answer E_NOT_FOUND (of the first half: 40), after one more start 80; says about it: nothing
+
+a checkpoint after the first half of the writes: 80 accounts answered OK (DURABLE), then SIGKILL. s001 holds 2 segments
+  control: nothing lost: starts (role=n), 0 of 80 answer E_NOT_FOUND (of the first half: 0), after one more start 0; says about it: nothing
+  control: s001's oldest segment: starts (role=n), 0 of 80 answer E_NOT_FOUND (of the first half: 0), after one more start 0; says about it: nothing
+  s001's newest segment: starts (role=n), 20 of 80 answer E_NOT_FOUND (of the first half: 0), after one more start 20; says about it: nothing
+  s001's newest segment, only its name (.bak): starts (role=n), 20 of 80 answer E_NOT_FOUND (of the first half: 0), after one more start 20; says about it: nothing
+  all segments of s001: starts (role=n), 20 of 80 answer E_NOT_FOUND (of the first half: 0), after one more start 20; says about it: nothing
+  the directory wal/s001: starts (role=n), 20 of 80 answer E_NOT_FOUND (of the first half: 0), after one more start 20; says about it: nothing
+  the directory wal: starts (role=n), 40 of 80 answer E_NOT_FOUND (of the first half: 0), after one more start 40; says about it: nothing
