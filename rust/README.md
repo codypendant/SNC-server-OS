@@ -177,10 +177,12 @@ Differences from the C++ witness, none in a message between correct processes:
 - A host name in `--peers` works. C++ accepts it at start and then never reaches that peer, because `ha::ask` dials
   only address literals (FACT-RUN: alone with `--peers localhost:P` it answers every request `NO no quorum`).
 - Numbers in a request are plain decimal. C++ also reads `5x` as 5, `+5` as 5 and `-1` as 2^64 - 1. An `ACCEPT` for
-  version 0, which no proposer sends, is a bad request; C++ answers `LATE`.
-- `--port 70000`, `--port 7100x` and a negative `--poll-ms` or `--failover-ms` stop the start. A `SLOT` whose group is
-  no number is a bad request; C++ looks the pair up as if none was given.
+  version 0, which no proposer sends, is a bad request; C++ answers `LATE`. So is `DEBUG SKIP-COMMIT`
+  without a number, which C++ reads as 0.
+- `--port 70000`, any other flag's number that is not one, and a negative `--poll-ms` or `--failover-ms` stop the
+  start. A `SLOT` whose group is no number is a bad request; C++ looks the pair up as if none was given.
 - A value learned from a `PREPARE` answered `NO behind` is saved; C++ keeps it in memory until its next save.
+- After a `COMMIT` of version 2^64 - 1, which no proposer reaches, the open version stays there; in C++ it wraps to 1.
 - The state file has no lines for a machine that holds nothing; C++ writes them for one that a bad request named. Each
   reads the other's file.
 - A `leases` body whose number or identity cannot be read is refused (`bad state`): C++ reads what it can of the
@@ -188,8 +190,11 @@ Differences from the C++ witness, none in a message between correct processes:
   C++ the sum wraps and it grants the block. Neither witness writes such a body.
 - A node of a pair is resolved at start, and one that cannot be is refused. C++ accepts a host name there and never
   reaches it, for the reason above.
-- A node's report without a readable term is no report; C++ reads it as term 0. A field given twice counts as missing;
+- A node's report without a readable term is no report; C++ reads it as term 0. Nor does Rust learn a primary whose
+  report has no `uuid`; C++ records one with an empty space. A field given twice counts as missing;
   C++ takes the last one.
+- A message about a system error adds its number, one about a failed save does not name the step, and one about a host
+  that cannot be used has other words. The exit statuses are the same.
 - An `ha/N` body that cannot be read is refused (`bad state`).
 - A state file that disappears between the start-up check and the read stops the start; C++ would run on empty state.
 
@@ -199,7 +204,7 @@ Rust proposers among acceptors in the same random states and compares what they 
 through mixed groups while witnesses are killed and announcements lost, checking for one value per version and no
 stale read. For leases: the same answers from the same states, and in mixed groups under kills no lease granted twice
 and one identity. For pairs: readiness and `SLOT` requests decided alike from the same random decisions, and the
-highest term. `tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the
+highest term. Command lines and state files refused with the same text and status, and the placement requests. `tests/witness_build.sh` makes a build directory in which chosen witnesses are Rust, for the
 existing process tests; `.github/workflows/rust-witness.yml` runs them that way. `test_witness_hardening.py` h6 and h7
 stop the witness at each step of a save.
 
