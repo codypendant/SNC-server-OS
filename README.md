@@ -48,6 +48,8 @@ systems; they support no general performance claim.
 - no timers, cancellation, external-effect executor, backup/restore or
   multi-object snapshots.
 
+[SNC project vision](docs/PROJECT_VISION.md) proposes three applications for testing the platform and describes how to judge them. It leaves the existing direction decisions in effect.
+
 **Where the project is now.** The direction question (full OS, agent runtime,
 SDK or a hybrid) was tested against evidence
 ([plan](docs/DIRECTION_COMPARISON_PLAN.md)). No direction is supported yet, and
