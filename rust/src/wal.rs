@@ -6,6 +6,11 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use crate::crc32c::crc32c;
 use crate::id::{ObjectId, le64};
@@ -21,6 +26,8 @@ pub const MAX_PAYLOAD: usize = 1 << 20;
 /// Most bytes one flush writes before its sync, its two frames included. Recovery uses it as the
 /// torn-tail window (C4).
 pub const MAX_FLUSH: usize = 2 << 20;
+/// Records enough to flush without waiting for more.
+const FLUSH_BYTES: usize = 64 << 10;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u16)]
@@ -393,46 +400,129 @@ const O_DIRECT: i32 = 0o40000;
 #[cfg(target_arch = "aarch64")]
 const O_DIRECT: i32 = 0o200000;
 
-/// One stream's appender. Records are buffered; `flush` writes them block-padded at a block
-/// boundary and syncs before advancing `durable_lsn`, so durability is a prefix (C2).
-pub struct Writer {
-    dir: PathBuf,
-    uuid: [u8; 16],
-    segment_bytes: u64,
-    file: File,
-    direct: bool,
-    seg_off: u64,
-    nonce: u64,
+/// Records on their way to one flush, in a block-aligned buffer.
+struct Batch {
     raw: Vec<u8>,
     start: usize,
     len: usize,
-    first_lsn: u64,
+    first: u64,
+    last: u64,
+}
+
+impl Batch {
+    fn new() -> Batch {
+        let raw = vec![0u8; MAX_FLUSH + 2 * BLOCK];
+        let start = raw.as_ptr().align_offset(BLOCK);
+        assert!(start < BLOCK);
+        Batch { raw, start, len: 0, first: 0, last: 0 }
+    }
+}
+
+/// The stream's files. After `open` only the sync thread uses them.
+struct Segments {
+    dir: PathBuf,
+    uuid: [u8; 16],
+    bytes: u64,
+    file: File,
+    direct: Arc<AtomicBool>,
+    off: u64,
+    nonce: u64,
+}
+
+impl Segments {
+    /// Writes the batch block-padded at a block boundary and syncs it. Any write or sync error stops the process
+    /// (C7): after a failed sync the state of the page cache is unknowable.
+    fn flush(&mut self, b: &mut Batch) {
+        let used = FRAME + b.len + FRAME;
+        let padded = used.div_ceil(BLOCK) * BLOCK;
+        if self.off + padded as u64 > self.bytes {
+            match new_segment(&self.dir, &self.uuid, b.first, self.bytes) {
+                Ok((file, direct, nonce)) => {
+                    (self.file, self.off, self.nonce) = (file, BLOCK as u64, nonce);
+                    self.direct.store(direct, Ordering::Relaxed);
+                }
+                Err(e) => fatal("WAL segment rollover", e),
+            }
+        }
+        let f = Frame { first: b.first, last: b.last, nonce: self.nonce };
+        let buf = &mut b.raw[b.start..b.start + padded];
+        encode_frame(&f, buf);
+        encode_frame(&f, &mut buf[FRAME + b.len..]);
+        buf[used..].fill(0);
+        if let Err(e) = self.file.write_all_at(buf, self.off) {
+            fatal("WAL write", e);
+        }
+        if let Err(e) = self.file.sync_data() {
+            fatal("WAL sync", e);
+        }
+        self.off += padded as u64;
+    }
+}
+
+/// Called on the sync thread after every flush.
+pub type Notify = Box<dyn Fn() + Send>;
+
+/// One stream's appender. Records are buffered; a flush hands them to the sync thread, one flush at a time, so
+/// durability is a prefix (C2) and a crash tears at most one flush (C4).
+pub struct Writer {
+    uuid: [u8; 16],
+    direct: Arc<AtomicBool>,
+    active: Batch,
+    /// When the first record of `active` was logged.
+    since: Instant,
+    /// The other buffer; None while its flush is in flight.
+    spare: Option<Batch>,
     next_lsn: u64,
     durable_lsn: u64,
+    /// None only while dropping.
+    to_sync: Option<Sender<Batch>>,
+    synced: Receiver<Batch>,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl Writer {
     /// Starts a new segment at `next_lsn`. `segment_bytes` must leave room for one flush.
-    pub fn open(dir: &Path, uuid: [u8; 16], next_lsn: u64, segment_bytes: u64) -> io::Result<Writer> {
+    pub fn open(
+        dir: &Path,
+        uuid: [u8; 16],
+        next_lsn: u64,
+        segment_bytes: u64,
+        notify: Option<Notify>,
+    ) -> io::Result<Writer> {
         assert!(segment_bytes >= (MAX_FLUSH + BLOCK) as u64 && segment_bytes.is_multiple_of(BLOCK as u64));
-        let raw = vec![0u8; MAX_FLUSH + 2 * BLOCK];
-        let start = raw.as_ptr().align_offset(BLOCK);
-        assert!(start < BLOCK);
         let (file, direct, nonce) = new_segment(dir, &uuid, next_lsn, segment_bytes)?;
-        Ok(Writer {
+        let direct = Arc::new(AtomicBool::new(direct));
+        let mut segments = Segments {
             dir: dir.to_owned(),
             uuid,
-            segment_bytes,
+            bytes: segment_bytes,
             file,
-            direct,
-            seg_off: BLOCK as u64,
+            direct: direct.clone(),
+            off: BLOCK as u64,
             nonce,
-            raw,
-            start,
-            len: 0,
-            first_lsn: next_lsn,
+        };
+        let (to_sync, batches) = channel::<Batch>();
+        let (done, synced) = channel();
+        let thread = thread::Builder::new().name("wal-sync".into()).spawn(move || {
+            for mut b in batches {
+                segments.flush(&mut b);
+                let _ = done.send(b);
+                if let Some(notify) = &notify {
+                    notify();
+                }
+            }
+        })?;
+        Ok(Writer {
+            uuid,
+            direct,
+            active: Batch::new(),
+            since: Instant::now(),
+            spare: Some(Batch::new()),
             next_lsn,
             durable_lsn: next_lsn - 1,
+            to_sync: Some(to_sync),
+            synced,
+            thread: Some(thread),
         })
     }
 
@@ -445,10 +535,11 @@ impl Writer {
     }
 
     pub fn direct(&self) -> bool {
-        self.direct
+        self.direct.load(Ordering::Relaxed)
     }
 
-    /// Buffers a record with the next LSN and returns it. Flushes first when it would not fit.
+    /// Buffers a record with the next LSN and returns it. When it would not fit, the buffer is flushed first, which
+    /// waits for the flush in flight.
     pub fn append(
         &mut self,
         rec_type: RecType,
@@ -460,50 +551,76 @@ impl Writer {
     ) -> u64 {
         let size = record_size(payload.len());
         assert!(size <= MAX_FLUSH - 2 * FRAME);
-        if self.len + size > MAX_FLUSH - 2 * FRAME {
-            self.flush();
-        }
-        if self.len == 0 {
-            self.first_lsn = self.next_lsn;
+        if self.active.len + size > MAX_FLUSH - 2 * FRAME {
+            self.finish();
+            self.start();
         }
         let lsn = self.next_lsn;
+        let b = &mut self.active;
+        if b.len == 0 {
+            b.first = lsn;
+            self.since = Instant::now();
+        }
         let r = Record { lsn, rec_type, type_id, id, version, schema_ver, payload };
-        let at = self.start + FRAME + self.len;
-        self.len += encode(&r, &mut self.raw[at..]);
+        b.len += encode(&r, &mut b.raw[b.start + FRAME + b.len..]);
+        b.last = lsn;
         self.next_lsn += 1;
         lsn
     }
 
-    /// Group commit: makes every buffered record durable. Any write or sync error stops the
-    /// process (C7): after a failed sync the state of the page cache is unknowable.
+    /// Hands the buffered records to the sync thread. No flush may be in flight.
+    fn start(&mut self) {
+        let b = std::mem::replace(&mut self.active, self.spare.take().expect("one flush at a time"));
+        self.to_sync.as_ref().unwrap().send(b).expect("the WAL sync thread");
+    }
+
+    fn finished(&mut self, mut b: Batch) {
+        self.durable_lsn = b.last;
+        b.len = 0;
+        self.spare = Some(b);
+    }
+
+    /// Waits for the flush in flight, if there is one.
+    fn finish(&mut self) {
+        if self.spare.is_none() {
+            let b = self.synced.recv().expect("the WAL sync thread");
+            self.finished(b);
+        }
+    }
+
+    /// Takes in a finished flush, then starts the next once the oldest buffered record is `group` old or there is
+    /// `FLUSH_BYTES` of them.
+    pub fn poll(&mut self, group: Duration) {
+        if let Ok(b) = self.synced.try_recv() {
+            self.finished(b);
+        }
+        if self.gathering() && (self.active.len >= FLUSH_BYTES || self.since.elapsed() >= group) {
+            self.start();
+        }
+    }
+
+    /// Records wait for `poll` to start their flush, not for one in flight to end.
+    pub fn gathering(&self) -> bool {
+        self.active.len > 0 && self.spare.is_some()
+    }
+
+    /// Makes every buffered record durable before it returns.
     pub fn flush(&mut self) {
-        if self.len == 0 {
-            return;
+        self.finish();
+        if self.active.len > 0 {
+            self.start();
+            self.finish();
         }
-        let used = FRAME + self.len + FRAME;
-        let padded = used.div_ceil(BLOCK) * BLOCK;
-        if self.seg_off + padded as u64 > self.segment_bytes {
-            match new_segment(&self.dir, &self.uuid, self.first_lsn, self.segment_bytes) {
-                Ok((file, direct, nonce)) => {
-                    (self.file, self.direct, self.seg_off, self.nonce) = (file, direct, BLOCK as u64, nonce)
-                }
-                Err(e) => fatal("WAL segment rollover", e),
-            }
+    }
+}
+
+impl Drop for Writer {
+    /// Whoever holds the directory's lock must hold it until the last write has ended.
+    fn drop(&mut self) {
+        self.to_sync = None;
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
         }
-        let f = Frame { first: self.first_lsn, last: self.next_lsn - 1, nonce: self.nonce };
-        let buf = &mut self.raw[self.start..self.start + padded];
-        encode_frame(&f, buf);
-        encode_frame(&f, &mut buf[FRAME + self.len..]);
-        buf[used..].fill(0);
-        if let Err(e) = self.file.write_all_at(buf, self.seg_off) {
-            fatal("WAL write", e);
-        }
-        if let Err(e) = self.file.sync_data() {
-            fatal("WAL sync", e);
-        }
-        self.seg_off += padded as u64;
-        self.len = 0;
-        self.durable_lsn = self.next_lsn - 1;
     }
 }
 
@@ -553,7 +670,7 @@ fn context(what: &str) -> impl FnOnce(io::Error) -> io::Error + '_ {
 /// POINT:N:kill aborts the process there instead.
 #[cfg(feature = "faults")]
 pub(crate) fn fault(point: &str) -> io::Result<()> {
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::AtomicU64;
     static PASSES: AtomicU64 = AtomicU64::new(0);
     let spec = std::env::var("SNC_FAULT").unwrap_or_default();
     let Some((p, n)) = spec.split_once(':').filter(|(p, _)| *p == point) else { return Ok(()) };

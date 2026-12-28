@@ -11,7 +11,7 @@ test_lease_blocks.py t2b : needs in-memory mode
 test_lease_blocks.py t2b_dir : pass
 test_lease_blocks.py t6 : needs in-memory mode
 test_startup_errors.py : needs clusters, several shards, checkpoints, transfers, replication, witnesses
-test_default_shards.py : needs in-memory mode, several shards, pinned loop
+test_default_shards.py : needs in-memory mode, several shards
 test_ckpt_cli.py : needs in-memory mode, checkpoints
 test_listen_exposure.py l1_defaults : needs replication, clusters, in-memory mode
 test_listen_exposure.py l2_explicit : needs TLS, replication
@@ -35,20 +35,20 @@ test_refound_state.py : needs replication, clusters, in-memory mode, several sha
 test_backup_restore.py : needs replication, witnesses, failover
 test_afr_r33.py : needs transfers, checkpoints, replication, debug hooks
 test_async_failover.py : needs replication, witnesses, failover, several shards
-test_two_copy.py : needs replication, witnesses, failover, in-memory mode, several shards, pinned loop, debug hooks
-test_primary_lease.py : needs replication, witnesses, failover, several shards, pinned loop, debug hooks
-test_proven.py : needs replication, witnesses, failover, several shards, pinned loop, debug hooks
-test_standby_term_pair.py : needs replication, witnesses, failover, several shards, pinned loop, checkpoints, debug hooks
-test_promote_guard.py : needs replication, witnesses, failover, several shards, pinned loop, debug hooks
-test_restart_yield.py : needs replication, witnesses, failover, several shards, pinned loop, debug hooks
-test_ready_order.py : needs replication, witnesses, failover, several shards, pinned loop, sessions, debug hooks
-test_sync_readiness.py : needs replication, witnesses, failover, several shards, pinned loop, sessions, checkpoints, debug hooks
-test_health.py : needs replication, witnesses, failover, several shards, pinned loop, debug hooks
-test_ckpt_failover.py : needs replication, witnesses, failover, several shards, pinned loop, checkpoints, debug hooks
+test_two_copy.py : needs replication, witnesses, failover, in-memory mode, several shards, debug hooks
+test_primary_lease.py : needs replication, witnesses, failover, several shards, debug hooks
+test_proven.py : needs replication, witnesses, failover, several shards, debug hooks
+test_standby_term_pair.py : needs replication, witnesses, failover, several shards, checkpoints, debug hooks
+test_promote_guard.py : needs replication, witnesses, failover, several shards, debug hooks
+test_restart_yield.py : needs replication, witnesses, failover, several shards, debug hooks
+test_ready_order.py : needs replication, witnesses, failover, several shards, sessions, debug hooks
+test_sync_readiness.py : needs replication, witnesses, failover, several shards, sessions, checkpoints, debug hooks
+test_health.py : needs replication, witnesses, failover, several shards, debug hooks
+test_ckpt_failover.py : needs replication, witnesses, failover, several shards, checkpoints, debug hooks
 test_baseline_ha.py : needs replication, witnesses, failover, several shards, checkpoints
-test_baseline_retry.py : needs replication, witnesses, failover, several shards, pinned loop, sessions, debug hooks
+test_baseline_retry.py : needs replication, witnesses, failover, several shards, sessions, debug hooks
 
-test_cluster_shards.py : needs clusters, replication, several shards, pinned loop
+test_cluster_shards.py : needs clusters, replication, several shards
 test_control.py : needs clusters, replication, witnesses, failover, several shards
 test_empty_primary.py : needs clusters, replication, witnesses, failover, several shards, debug hooks
 test_health_baseline.py : needs clusters, replication, witnesses, failover, several shards, debug hooks, trace lines

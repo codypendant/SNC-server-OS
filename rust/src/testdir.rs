@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -50,6 +50,21 @@ impl Drop for TestDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// The first of `n` consecutive free ports. Below the ephemeral range, where a client's own port could take one before
+/// the server binds it, and never the same one twice. Asked by connecting: a listener bound to try the port would live on
+/// for a moment in a process another test is starting, and take that test's first connection.
+pub fn free_ports(n: u16) -> u16 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    const BLOCK: u16 = 16;
+    const BLOCKS: u64 = 750;
+    assert!(n <= BLOCK);
+    let start = u64::from(std::process::id()) * 7919;
+    (0..BLOCKS)
+        .map(|_| 20_000 + BLOCK * ((start + NEXT.fetch_add(1, Ordering::Relaxed)) % BLOCKS) as u16)
+        .find(|&p| (p..p + n).all(|p| TcpStream::connect(("127.0.0.1", p)).is_err()))
+        .expect("no free ports")
 }
 
 const ID: u64 = 0x7e57_a07e;

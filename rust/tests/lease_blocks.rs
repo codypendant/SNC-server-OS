@@ -107,7 +107,7 @@ fn without_a_block_an_interrupted_init_is_left_as_it_is() {
     }
     let before = snapshot(d.path());
     assert!(matches!(init(d.path(), &none), Err(OpenError::Lease(_))));
-    assert!(matches!(Shard::start(d.path(), &none, &Config::default()), Err(OpenError::Lease(_))));
+    assert!(matches!(Shard::start(d.path(), &none, &Config::default(), Box::new(|| ())), Err(OpenError::Lease(_))));
     assert!(before == snapshot(d.path()));
     init(d.path(), &leases()).unwrap();
 }

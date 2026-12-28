@@ -4,6 +4,7 @@
 #![deny(unsafe_code)]
 
 pub mod account;
+pub mod conn;
 mod crc32c;
 mod id;
 pub mod lease;
@@ -21,8 +22,8 @@ pub mod testdir;
 
 pub use id::ObjectId;
 pub use shard::{
-    Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, init, init_with,
-    recover, replay,
+    Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, Stats,
+    init, init_with, recover, replay,
 };
 #[cfg(feature = "faults")]
 #[doc(hidden)]
@@ -30,5 +31,5 @@ pub use space::PLACEMENT_HOOK;
 #[doc(hidden)]
 pub use space::{Placement, check_placement};
 #[doc(hidden)]
-pub use sys::{block_stop_signals, wait_stop_signal};
+pub use sys::{allowed_cpus, block_stop_signals, pin_to_cpu, wait_stop_signal};
 pub use types::Status;
