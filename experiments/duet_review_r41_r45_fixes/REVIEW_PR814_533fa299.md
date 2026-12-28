@@ -12,3 +12,10 @@ Verdict: HOLD, small, for tests only: the 64-turn limit (Duet's earlier point) a
 The engine behaviour itself held on every run (see REVIEW_PR814_a207c078.md, 42 stops).
 #807 at a9641c74: merging it into main now conflicts (rust/tests/numbers.rs, tests/test_server_cli.py), because it carries an
 older copy of #810; it needs main merged in, keeping main's side of those files. Scope HOLD stands until then.
+
+## Update at b8f27f19 (~12:50 UTC): APPROVE
+b8f27f19 adds rust/tests/server.rs `it_stops_under_requests_that_never_end` (16 clients that never pause, 4 shards) and stops
+HEALTH/GAUGES from holding the admin stop. Ran: the new test 3/3 pass; with STOP_TURNS set to u32::MAX (no limit) it fails 2/2
+(tests/server.rs:530, after 5.6 s); Rust suite 152 passed, 0 failed. Not rerun at this head: test_server_cli.py (one line
+changed since the 3/3 runs on both engines at 533fa299). Still untested and named in the PR: not waiting for a running admin
+answer (M1). Duet's hold is answered: APPROVE b8f27f19.
