@@ -11,7 +11,7 @@
   c5 the admin port: no answer to half a line, which is closed after 500 ms; a line over 64 KiB is refused; bytes
      after the line are ignored; HEALTH answers while 300 connections send nothing
   c6 a frame with an impossible length closes its connection, the unsent answers before it included, and no other
-  c7 without --data-dir: in memory, no space UUID, no copy on disk to report
+  c7 without --data-dir: in memory, no space UUID, no copy on disk to report; without --port: port 7400
   c8 kept admin connections: one numbered request after another; what is not one request closes it; the least recently
      used idle one makes room, more than twice that many are refused, a silent one closes after 30 s; --no-keep
   c9 a damaged directory: the same reason and exit status, and the refused start changes no file but, on snc_server, the
@@ -489,6 +489,9 @@ def main():
         st = dict(x.split("=", 1) for x in fc.ask(admin, "STATUS").split())
         want = STATUS | {"uuid": "0" * 32, "shards": "2", "min_copies": "0", "achievable": "none"}
         assert {k: st[k] for k in want} == want, st
+        node.stop(signal.SIGTERM)
+        node = Node(["--shards", "1", "--host", "127.0.0.3", *auth.args], last="snc_server shards=")  # without --port
+        assert " ports 7400-7400 " in node.out, node.out
         node.stop(signal.SIGTERM)
         print("c7 in memory")
 
