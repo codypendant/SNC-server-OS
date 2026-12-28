@@ -17,4 +17,3 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 rust/parity/extract.py
-        continue-on-error: true  # report only until the C++ PRs open on 2026-12-27 are merged and listed

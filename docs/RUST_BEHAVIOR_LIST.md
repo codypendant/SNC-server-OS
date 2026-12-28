@@ -32,14 +32,17 @@ A row is not a unit of work. Many are one text or one default, and one rule can 
 
 ## Keeping it true
 
-CI runs `python3 rust/parity/extract.py`. **For now it only reports**: the job prints the rows that need work and
-passes, so that the C++ PRs already in review keep their approvals. It becomes blocking once those are merged and
-listed. The script itself exits 1 when the C++ gains or loses a behavior, when a value or a text
-changes, when the anchor line of a hand row changes, or when a row has empty columns. After a C++ change:
+CI runs `python3 rust/parity/extract.py`, and the job "behavior list" fails when the C++ gains or loses a behavior, when a
+value or a text changes, when the anchor line of a hand row changes, or when a row has empty columns. The job prints
+each row that needs work. The PR that changes the C++ also changes the table:
 
 1. Run `rust/parity/extract.py --update`. It refreshes text and line numbers and adds new rows.
-2. Fill the empty columns of the new rows, and remove rows whose behavior is gone.
-3. If the change adds a rule that has no text of its own, add a `contract.*` row with an anchor.
+2. Fill the empty columns of the new rows as [Reading a row](#reading-a-row) says, with `no` in `rust`, and remove rows
+   whose behavior is gone. If a row was reworded because its C++ text changed, set `rust` to `no` until Rust has the change.
+3. If the change adds a rule that has no text of its own, add a `contract.*` row with an anchor. If it changes a rule,
+   correct its row: the check sees only the anchor line.
+4. Run `extract.py` again. Correct the counts on this page with `extract.py --count`, or leave them to the next PR of the
+   list; the check does not read them.
 
 Open Rust PRs do not edit the table. Each names the rows it completes and the test for each; the `rust` column is set
 after they merge, once each claim was checked.

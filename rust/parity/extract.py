@@ -367,7 +367,7 @@ def main():
         print(p)
     print(f"{len(table)} rows, {len(problems)} problems")
     if problems:
-        print("After a C++ change: run rust/parity/extract.py --update, then fill the empty columns by hand.")
+        print('After a C++ change, correct the table: docs/RUST_BEHAVIOR_LIST.md, "Keeping it true"')
     return 1 if problems else 0
 
 
