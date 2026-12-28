@@ -2,7 +2,7 @@ id	behavior	cpp	contract	test	rust	stage	gap	anchor
 config.NetServer.base_port	NetServer::Config u16 base_port = 7400	include/snc/net.h:105	ROUTING	test_cluster.cpp test_migrate.cpp +3	yes	1		
 config.NetServer.host	NetServer::Config std::string host = "127.0.0.1"	include/snc/net.h:104	ROUTING	b1_rehearse.py test_b1.py +4	yes	1		
 config.Runtime.batch_in	Runtime::Config u32 batch_in = 32	include/snc/native_runtime.h:20	none	none	no	none		
-config.Runtime.cpus	Runtime::Config std::vector<int> cpus	include/snc/native_runtime.h:17	none	test_migrate.cpp	yes	1		
+config.Runtime.cpus	Runtime::Config std::vector<int> cpus	include/snc/native_runtime.h:17	none	test_migrate.cpp	partial	1		
 config.Runtime.heap_limit_bytes	Runtime::Config u64 heap_limit_bytes = 0	include/snc/native_runtime.h:23	none	none	no	none		
 config.Runtime.heap_reserve_bytes	Runtime::Config u64 heap_reserve_bytes = 0	include/snc/native_runtime.h:28	none	none	no	none		
 config.Runtime.idle_spin_us	Runtime::Config u32 idle_spin_us = 50	include/snc/native_runtime.h:21	none	none	partial	none		
@@ -63,7 +63,7 @@ config.links_generation_min	Engine::Config u64 links_generation_min = 0	include/
 config.links_generation_test	Engine::Config bool links_generation_test = false	include/snc/snc.h:677	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
 config.listen_host	Engine::Config std::string listen_host = "127.0.0.1"	include/snc/snc.h:439	REPLICATION	none	no	4		
 config.member	Engine::Config u16 member = 0	include/snc/snc.h:471	CLUSTER	link_proxy.h test_cluster.cpp +2	no	5		
-config.mint_local	Engine::Config bool mint_local = false	include/snc/snc.h:384	none	test_net.cpp test_request_order.cpp +2	yes	1		
+config.mint_local	Engine::Config bool mint_local = false	include/snc/snc.h:384	none	test_net.cpp test_request_order.cpp +2	no	1		
 config.move_unit_bytes	Engine::Config u64 move_unit_bytes = 1u << 20	include/snc/snc.h:570	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.move_unit_us	Engine::Config u32 move_unit_us = 1000	include/snc/snc.h:569	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.move_units	Engine::Config bool move_units = true	include/snc/snc.h:568	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
@@ -138,7 +138,7 @@ const.node_link.kMagicV1	kMagicV1 = 0x4c434e53	src/core/node_link.cpp:48	CROSS_N
 const.node_link.kOutCap	kOutCap = 1u << 20	src/core/node_link.cpp:55	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
 const.node_link.kRetryNs	kRetryNs = 100'000'000	src/core/node_link.cpp:53	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 const.node_link.kVersion	kVersion = 2	src/core/node_link.cpp:51	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
-const.object_id.kLeaseMask	kLeaseMask = (u64{1} << 56) - 1	include/snc/object_id.h:15	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
+const.object_id.kLeaseMask	kLeaseMask = (u64{1} << 56) - 1	include/snc/object_id.h:15	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 const.object_id.kObjectIdFormat	kObjectIdFormat = 0x01	include/snc/object_id.h:14	none	test_object_id.cpp	yes	1		
 const.registry.kFirstUserTypeId	kFirstUserTypeId = 256	include/snc/registry.h:79	none	none	partial	1		
 const.registry.kMaxOpId	kMaxOpId = 1u << 16	src/core/registry.cpp:13	none	none	no	none		
@@ -681,10 +681,10 @@ enum.placement.State.NONE	State value NONE = 0	include/snc/placement.h:57	CONTRO
 enum.placement.State.PREPARED	State value PREPARED = 1	include/snc/placement.h:57	CONTROL_PLANE	test_fail_closed.py test_lineage_move.py +1	no	5		
 enum.placement.State.SEALED	State value SEALED = 2	include/snc/placement.h:57	CONTROL_PLANE	test_fail_closed.py test_lineage_move.py +2	no	5		
 enum.placement.State.STAGED	State value STAGED = 3	include/snc/placement.h:57	CONTROL_PLANE	test_fail_closed.py test_migrate.cpp +4	no	5		
-enum.registry.OpKind.CREATE	OpKind value CREATE = 2	include/snc/registry.h:13	none	test_afr_r33.cpp test_fail_closed.py +12	yes	1		
-enum.registry.OpKind.DELETE	OpKind value DELETE = 3	include/snc/registry.h:13	none	test_index_crash.cpp test_lease_authority.cpp +5	yes	1		
-enum.registry.OpKind.MUTATE	OpKind value MUTATE = 1	include/snc/registry.h:13	none	test_intake.cpp test_request_order.cpp +2	yes	1		
-enum.registry.OpKind.READ	OpKind value READ = 0	include/snc/registry.h:13	none	test_baseline_retry.py test_cluster.cpp +18	yes	1		
+enum.registry.OpKind.CREATE	OpKind value CREATE = 2	include/snc/registry.h:13	none	test_afr_r33.cpp test_fail_closed.py +12	partial	1		
+enum.registry.OpKind.DELETE	OpKind value DELETE = 3	include/snc/registry.h:13	none	test_index_crash.cpp test_lease_authority.cpp +5	partial	1		
+enum.registry.OpKind.MUTATE	OpKind value MUTATE = 1	include/snc/registry.h:13	none	test_intake.cpp test_request_order.cpp +2	partial	1		
+enum.registry.OpKind.READ	OpKind value READ = 0	include/snc/registry.h:13	none	test_baseline_retry.py test_cluster.cpp +18	partial	1		
 enum.restart_classify.Kind.AHEAD	Kind value AHEAD = 2	tools/restart_classify.h:14	AFR_RESTART_YIELD_DESIGN	test_restart_classify.cpp	no	4		
 enum.restart_classify.Kind.CONFLICT	Kind value CONFLICT = 1	tools/restart_classify.h:14	AFR_RESTART_YIELD_DESIGN	test_restart_classify.cpp	no	4		
 enum.restart_classify.Kind.SERVE	Kind value SERVE = 0	tools/restart_classify.h:14	AFR_RESTART_YIELD_DESIGN	test_restart_classify.cpp	no	4		
@@ -693,8 +693,8 @@ enum.slot_state.SlotPhase.ACTIVE	SlotPhase value ACTIVE = 1	src/core/slot_state.
 enum.slot_state.SlotPhase.NONE	SlotPhase value NONE = 0	src/core/slot_state.h:19	MIGRATION_FAIL_CLOSED	test_cluster.cpp test_fail_closed.py +3	no	5		
 enum.slot_state.SlotPhase.SEALED	SlotPhase value SEALED = 2	src/core/slot_state.h:21	MIGRATION_FAIL_CLOSED	test_fail_closed.py test_lineage_move.py +2	no	5		
 enum.slot_state.SlotPhase.STAGED	SlotPhase value STAGED = 3	src/core/slot_state.h:22	MIGRATION_FAIL_CLOSED	test_fail_closed.py test_migrate.cpp +4	no	5		
-enum.snc.Durability.APPLIED	Durability value APPLIED = 1	include/snc/snc.h:24	none	test_create_ids.cpp test_intake.cpp +6	yes	1		
-enum.snc.Durability.DURABLE	Durability value DURABLE = 0	include/snc/snc.h:24	none	test_crash.cpp test_create_ids.cpp +6	yes	1		
+enum.snc.Durability.APPLIED	Durability value APPLIED = 1	include/snc/snc.h:24	none	test_create_ids.cpp test_intake.cpp +6	partial	1		
+enum.snc.Durability.DURABLE	Durability value DURABLE = 0	include/snc/snc.h:24	none	test_crash.cpp test_create_ids.cpp +6	partial	1		
 enum.snc.Lifecycle.CONSTRUCTED	Lifecycle value CONSTRUCTED = 0	include/snc/snc.h:363	ENGINE_LIFECYCLE	test_lifecycle.cpp	no	none		
 enum.snc.Lifecycle.FAILED	Lifecycle value FAILED = 5	include/snc/snc.h:363	ENGINE_LIFECYCLE	test_b2.py test_baseline_ha.py +15	no	none		
 enum.snc.Lifecycle.RUNNING	Lifecycle value RUNNING = 2	include/snc/snc.h:363	ENGINE_LIFECYCLE	test_lifecycle.cpp test_tls.cpp	no	none		
@@ -1214,7 +1214,7 @@ flag.server.--ckpt-window	snc_server --ckpt-window	tools/snc_server.cpp:722	CORE
 flag.server.--cluster	snc_server --cluster	tools/snc_server.cpp:567	CLUSTER	test_cluster_shards.py test_lease_witness.py +6	no	5		
 flag.server.--cluster-name	snc_server --cluster-name	tools/snc_server.cpp:529	CLUSTER	test_listen_exposure.py test_port_auth.py +1	no	4		
 flag.server.--control	snc_server --control	tools/snc_server.cpp:598	CONTROL_PLANE	test_backup_restore.py test_cluster_shards.py +12	no	5		
-flag.server.--cpus	snc_server --cpus	tools/snc_server.cpp:522	CPU_PLACEMENT_R1	test_cluster_shards.py test_default_shards.py +4	yes	1		
+flag.server.--cpus	snc_server --cpus	tools/snc_server.cpp:522	CPU_PLACEMENT_R1	test_cluster_shards.py test_default_shards.py +4	partial	1		
 flag.server.--data-dir	snc_server --data-dir	tools/snc_server.cpp:535	none	test_afr_r33.py test_async_failover.py +27	yes	0		
 flag.server.--debug-admin	snc_server --debug-admin	tools/snc_server.cpp:622	none	test_afr_r33.py test_fail_closed.py +6	yes	none		
 flag.server.--debug-barrier	snc_server --debug-barrier	tools/snc_server.cpp:765	none	test_fail_closed.py	no	none		
@@ -2128,7 +2128,7 @@ status.shard.record_session	record_session uses, in order: OK	src/core/shard.cpp
 status.shard.refuse_moved	refuse_moved uses, in order: E_MOVED	src/core/shard.cpp:141	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.refuse_standby	refuse_standby uses, in order: E_STANDBY	src/core/shard.cpp:133	REPLICATION	none	no	4		
 status.shard.refuse_unserved	refuse_unserved uses, in order: E_MOVED E_MIGRATING	src/core/shard.cpp:154	MIGRATION_FAIL_CLOSED	none	no	5		
-status.shard.release_waiters	release_waiters uses, in order: OK	src/core/shard.cpp:925	ROUTING	none	yes	1		
+status.shard.release_waiters	release_waiters uses, in order: OK	src/core/shard.cpp:925	ROUTING	none	no	3		
 status.shard.replay_if_seen	replay_if_seen uses, in order: E_BAD_ARGS E_SESSION_EXPIRED E_REPLAYED_OLD E_OVERLOADED	src/core/shard.cpp:1240	RETRIES	none	no	3		
 status.shard.reseal_slot	reseal_slot uses, in order: E_STANDBY OK OK	src/core/shard.cpp:4248	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.reserve	reserve uses, in order: E_TOO_LARGE E_NO_MEMORY OK	src/core/shard.cpp:3112	S1_ADMISSION	none	no	1		
@@ -2138,9 +2138,9 @@ status.shard.run_delete	run_delete uses, in order: E_NOT_FOUND E_UNKNOWN_OP E_VE
 status.shard.run_exec	run_exec uses, in order: E_STANDBY E_STALE E_STANDBY E_STALE E_NOT_FOUND E_UNKNOWN_OP E_TYPE_MISMATCH E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS E_VERSION_CONFLICT OK E_OVERLOADED	src/core/shard.cpp:551	ROUTING	none	partial	1		
 status.shard.seal_slot	seal_slot uses, in order: E_STANDBY E_MIGRATING E_MIGRATING OK E_MIGRATING E_MOVED E_MIGRATING OK	src/core/shard.cpp:4206	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.send_request	send_request uses, in order: E_NO_MEMORY E_OVERLOADED	src/core/shard.cpp:1677	ROUTING	none	partial	1		
-status.shard.serve	serve uses, in order: E_OVERLOADED	src/core/shard.cpp:1939	ROUTING	none	yes	1		
+status.shard.serve	serve uses, in order: E_OVERLOADED	src/core/shard.cpp:1939	ROUTING	none	no	3		
 status.shard.serve_index	serve_index uses, in order: E_FENCED E_STALE E_NO_MEMORY OK	src/core/shard.cpp:1589	AFR_R36_INDEX_DESIGN	none	no	3		
-status.shard.serve_multi	serve_multi uses, in order: E_OVERLOADED	src/core/shard.cpp:1805	ROUTING	none	yes	1		
+status.shard.serve_multi	serve_multi uses, in order: E_OVERLOADED	src/core/shard.cpp:1805	ROUTING	none	no	3		
 status.shard.stage_admit	stage_admit uses, in order: E_STANDBY E_MIGRATING E_MIGRATING E_VERSION_CONFLICT OK E_MOVED E_OVERLOADED OK	src/core/shard.cpp:4407	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.stage_unit	stage_unit uses, in order: E_STANDBY E_FENCED E_MIGRATING E_MOVED E_VERSION_CONFLICT OK OK E_BAD_ARGS E_VERSION_CONFLICT E_BAD_ARGS E_VERSION_CONFLICT E_NO_MEMORY E_VERSION_CONFLICT	src/core/shard.cpp:4452	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.unseal_slot	unseal_slot uses, in order: E_STANDBY OK E_MIGRATING OK	src/core/shard.cpp:4280	MIGRATION_FAIL_CLOSED	none	no	5		
