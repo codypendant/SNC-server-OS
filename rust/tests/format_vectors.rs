@@ -14,7 +14,7 @@ use std::time::Duration;
 use common::crc32c;
 use snc_core::testdir::{TestDir, lease_flags, leases};
 use snc_core::wal::{self, BLOCK, RecType};
-use snc_core::{ObjectId, OpenError, init_with, recover};
+use snc_core::{ObjectId, OpenError, init_with, open_history, recover};
 
 const SLOT_1: u64 = 4_202_496;
 const FILE: u64 = 2 * SLOT_1;
@@ -112,8 +112,48 @@ fn torn_group_ends_the_log() {
 fn unsupported_is_refused() {
     let dir = space("vec-ckpt", &vector("superblock", "slot 1 (offset"), &vector("wal_plain", ""));
     assert!(matches!(recover(dir.path()), Err(OpenError::Unsupported(_))));
-    let grouped = vector("wal", "wal/s000");
-    assert!(wal::decode(&grouped[BLOCK + 72..]).is_none());
+}
+
+/// The first two records of the first flush are a group, the third is not.
+#[test]
+fn a_group() {
+    let wal = vector("wal", "wal/s000");
+    let mut at = BLOCK + 72;
+    for (lsn, group_next) in [(5, true), (6, false), (7, false)] {
+        let (r, len) = wal::decode(&wal[at..]).unwrap();
+        assert_eq!((r.lsn, r.group_next), (lsn, group_next));
+        let mut again = vec![0; len];
+        wal::encode(&r, &mut again);
+        assert_eq!(again, wal[at..at + len]);
+        at += len;
+    }
+}
+
+/// Kept as it is while it answers for every dropped group, else written again as C++ writes it.
+#[test]
+fn history() {
+    let (dir, bytes) = (TestDir::new("vec-history"), vector("small_files", "history"));
+    fs::create_dir(dir.path()).unwrap();
+    let file = dir.path().join("history");
+    fs::write(&file, &bytes).unwrap();
+    open_history(dir.path(), false, &[(4, 5), (0, 1)]).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    let forked =
+        || fs::read(&file).unwrap()[32..48].as_chunks().0.iter().map(|l| u64::from_le_bytes(*l)).collect::<Vec<_>>();
+    open_history(dir.path(), false, &[(0, 9), (7, 8)]).unwrap(); // the first log no longer goes back to LSN 4
+    assert_eq!(forked(), [4, 7]);
+    open_history(dir.path(), false, &[(0, 4), (7, 8)]).unwrap(); // or gives it out again
+    assert_eq!(forked(), [0, 7]);
+    fs::write(&file, &bytes).unwrap();
+    open_history(dir.path(), false, &[(5, 6), (0, 1)]).unwrap();
+    let mut new = fs::read(&file).unwrap();
+    assert_ne!(new[8..24], bytes[8..24]);
+    let crc = crc32c(&new[..new.len() - 4]).to_le_bytes();
+    assert_eq!(new[new.len() - 4..], crc);
+    new[8..24].copy_from_slice(&bytes[8..24]);
+    assert_eq!(new[32], 5);
+    new[32] = 4;
+    assert_eq!(new[..new.len() - 4], bytes[..bytes.len() - 4]);
 }
 
 #[test]

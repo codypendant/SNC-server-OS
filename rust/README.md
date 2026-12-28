@@ -25,22 +25,24 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   request answers `E_OVERLOADED`, before the lookup, with nothing done (M-U7, C16).
 - **WAL format** 3, the same bytes as C++, written down in `docs/formats/WAL.md`, behind `src/wal.rs`. The Rust
   reader decodes the C++ engine's WAL (tested).
-- **C4 is enforced.** A flush writes at most 2 MiB (`MAX_FLUSH`) and every open starts a new segment, so a torn flush
-  can only leave bytes within 2 MiB after the end of the log. A valid record further on, a damaged older segment, or
-  a gap between segments refuses recovery. The C++ engine does not check this.
+- **C4 is enforced.** One flush is in flight, so nothing can follow the flush in which the log ends. Recovery refuses a
+  frame of a later flush, as C++ does, and any byte that is not zero behind the block of the closing frame (rule C of
+  `docs/RUST_STAGE2_DESIGN.md`; C++ does not check this yet). A damaged older segment or a gap between segments refuses too.
+- **Atomic groups** are flushed and read whole. One cut off at the end of the log is dropped, its LSNs stay unused, and
+  the directory takes a new history (`history`, AFR-R-33), as in C++. No operation logs a group yet.
 - **Recovered bytes are synced at open** before they count as acknowledged state: after a process crash they may sit
   only in the page cache.
 - One engine per data directory: `flock` on the directory itself, as C++ does, so the two exclude each other.
 - **Nothing in the WAL is skipped.** An unknown name there, a link or anything else that is not a plain file or directory, a
   second stream, a spare that holds data, or a whole record of a type or with flags this build does not read
-  refuses recovery. Only an atomic group cut off before its last record is dropped, and its LSNs stay unused, as in C++.
+  refuses recovery.
   An unknown name beside the WAL is not looked at, as in C++. A directory with state this build does not honour (a
   checkpoint, a standby role, an operator hold, later superblock fields) is not served and not written to.
   Within a segment's header block only the 48-byte header is checked, as in C++.
 - **IDs come only from lease blocks** (`src/lease.rs`). Each open takes a block from the named authority, a C++
   `snc_witness`, and makes it durable before anything is served (C12). There is no local counter, and a directory that
   minted from one is refused, as in C++ (AD-1). C++ opens a Rust directory and goes on from the same authority.
-- `io_fence` and `role` are written and checked as in C++ (`src/node.rs`); only a primary's directory is served.
+- `io_fence`, `role` and `history` are written and checked as in C++ (`src/node.rs`); only a primary's directory is served.
   `init` refuses a non-empty directory (C13).
 - **A refused start changes nothing.** The lease block is taken before the first write, a leftover of an interrupted
   init included. (A missing directory is created, empty; init that finds the superblock placement bad undoes itself.)

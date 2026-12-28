@@ -130,7 +130,8 @@ Starting it once with C++ cures that, and S2-3 removes the case.
 **Limits.** Only the newest segments gone, while an older one still covers `start_lsn`: one copy holds nothing that
 shows it. This stays open under D02-2 and D02-3, and a test states it (S2-5). Damage inside a preallocated segment that
 is caught or missed by frames is unchanged. Stage 2 never writes into a used segment again, so Codex's caveat on
-pre-written segments does not arise. A later design that reuses them must repeat the no-sync control.
+pre-written segments does not arise. A later design that reuses them must repeat the no-sync control, and
+replace rule C: it refuses a torn log if the segment holds old bytes behind it.
 
 ### No checkpoint at all: rule N
 

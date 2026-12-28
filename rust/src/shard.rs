@@ -72,7 +72,7 @@ impl Object {
     /// The record's LSN; 1 in memory.
     fn log(&mut self, wal: &mut Option<Writer>, rec_type: RecType, id: ObjectId) -> u64 {
         let append =
-            |w: &mut Writer| w.append(rec_type, self.type_id, id, self.version, self.schema_ver, &self.payload);
+            |w: &mut Writer| w.append(rec_type, self.type_id, id, self.version, self.schema_ver, &self.payload, 0);
         self.last_lsn = wal.as_mut().map_or(1, append);
         self.last_lsn
     }
@@ -503,6 +503,7 @@ impl Shard {
         if block.is_none() {
             space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?; // else by create
         }
+        let fresh = block.is_some();
         let block = block.map_or_else(|| leases.take(shards.into(), &sb), Ok)?;
         if recovered.iter().any(|(_, end)| end.max_lease >= block.lo) {
             return Err(OpenError::Lease("an ID in this directory is in the fresh lease block".into()));
@@ -511,6 +512,8 @@ impl Shard {
             node::write_fence(dir, cfg.io_fence_adopt)?;
         }
         wal::streams(dir)?.into_iter().for_each(|s| wal::sync_segments(dir, s));
+        let ends: Vec<_> = recovered.iter().map(|(_, end)| (end.hole, end.next_lsn)).collect();
+        node::open_history(dir, fresh, &ends)?;
         sb.hold(block, shards);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;

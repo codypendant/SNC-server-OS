@@ -1,8 +1,10 @@
 // Cross-engine file check (AFR-D-02): the C++ side of rust/tests/cross_engine.rs.
-//   xengine read DIR    prints the superblock and every record the C++ reader recovers;
-//                       a refusal exits nonzero with the reason on stderr.
+//   xengine read DIR    prints the superblock, the history file if there is one, every record the
+//                       C++ reader recovers, and the end of the log: last LSN, torn tails, last
+//                       LSN of a dropped group; a refusal exits nonzero with the reason on stderr.
 //   xengine write DIR   writes a space the C++ way: both superblock files, two generations,
-//                       and a WAL of Account creates and deposits in several flushes.
+//                       and a WAL of Account creates and deposits in several flushes, most of them
+//                       in atomic groups.
 //   xengine placement DIR  prints the superblock placement verdict, as rust/tests/cross_engine.rs does.
 #include <atomic>
 #include <chrono>
@@ -44,13 +46,22 @@ int read_dir(const std::string& dir) {
               (unsigned long long)sb->active_ckpt);
   for (u8 b : uuid) std::printf("%02x", b);
   std::printf("\n");
-  scan_stream(dir, 0, 1, uuid, [](const WalRecord& r, const u8* payload) {
-    std::printf("rec %llu %u %u %llu %llu %llu %u ", (unsigned long long)r.lsn, unsigned(r.rec_type), r.type_id,
+  History h;
+  if (read_history(dir, h) == HistoryRead::OK) {
+    std::printf("history ");
+    for (u8 b : h.id) std::printf("%02x", b);
+    for (u64 l : h.forked_through) std::printf(" %llu", (unsigned long long)l);
+    std::printf("\n");
+  }
+  const StreamScan end = scan_stream(dir, 0, 1, uuid, [](const WalRecord& r, const u8* payload) {
+    std::printf("rec %llu %u %u %u %llu %llu %llu %u ", (unsigned long long)r.lsn, unsigned(r.rec_type), unsigned(r.flags), r.type_id,
                 (unsigned long long)r.id.hi, (unsigned long long)r.id.lo, (unsigned long long)r.version,
                 unsigned(r.schema_ver));
     for (u32 i = 0; i < r.payload_len; ++i) std::printf("%02x", payload[i]);
     std::printf("\n");
   });
+  std::printf("end %llu %u %llu\n", (unsigned long long)end.last_lsn, unsigned(end.torn_tails),
+              (unsigned long long)(end.holes.empty() ? 0 : end.holes.back()));
   return 0;
 }
 
@@ -87,7 +98,8 @@ int write_dir(const std::string& dir) {
         a.updated_ns = 1 + f;
         a.op_count = f;
         g_wal->append(f == 0 ? RecType::CREATE : RecType::UPDATE, account::kTypeId, ObjectID{1, i + 1},
-                      static_cast<u64>(f + 1), 1, reinterpret_cast<const u8*>(&a), sizeof(a));
+                      static_cast<u64>(f + 1), 1, reinterpret_cast<const u8*>(&a), sizeof(a),
+                      i % 3 != 0 && i + 1 < kAccounts ? kRecGroupNext : 0);
       }
       g_wal->poll(sri_now_ns(), /*force=*/true);
     });

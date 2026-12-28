@@ -1,5 +1,5 @@
-//! The node files beside the superblock, as C++ writes them: `io_fence` (AFR-R-49) and `role`
-//! (docs/MIGRATION_FAIL_CLOSED.md 4.3).
+//! The node files beside the superblock, as C++ writes them: `io_fence` (AFR-R-49), `role`
+//! (docs/MIGRATION_FAIL_CLOSED.md 4.3) and `history` (AFR-R-33).
 
 use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind, Write};
@@ -8,10 +8,14 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use crate::crc32c::crc32c;
+use crate::id::le64;
 use crate::shard::OpenError;
+use crate::space::random_uuid;
 use crate::wal::{not_a, sync_dir};
 
 const FENCE_MAGIC: &[u8; 8] = b"SNCIOF01";
+const HISTORY_MAGIC: &[u8; 8] = b"SNCHIST1";
+const HISTORY_HEAD: usize = 32;
 const PRIMARY: &[u8] = b"primary\n";
 
 fn damaged(path: &Path) -> io::Error {
@@ -141,4 +145,66 @@ pub fn remove(dir: &Path) {
     for n in ["role", "io_fence"] {
         let _ = fs::remove_file(dir.join(n));
     }
+}
+
+/// Which line of WAL a directory continues: its random ID, and for each stream the last LSN of a dropped group that
+/// ID already answers for (docs/formats/SMALL_FILES.md).
+type History = ([u8; 16], Vec<u64>);
+
+fn read_history(dir: &Path) -> Result<History, &'static str> {
+    let b =
+        fs::read(dir.join("history")).map_err(|e| if e.kind() == ErrorKind::NotFound { "no" } else { "a damaged" })?;
+    let (body, crc) = b.split_last_chunk::<4>().ok_or("a damaged")?;
+    let n = body.get(24..28).map_or(0, |n| u32::from_le_bytes(n.try_into().unwrap()) as usize);
+    let ok = body.len() == HISTORY_HEAD + 8 * n
+        && n <= 65536
+        && &body[..8] == HISTORY_MAGIC
+        && *crc == crc32c(body).to_le_bytes();
+    if !ok {
+        return Err("a damaged");
+    }
+    Ok((body[8..24].try_into().unwrap(), body[HISTORY_HEAD..].as_chunks::<8>().0.iter().map(|l| le64(l)).collect()))
+}
+
+fn write_history(dir: &Path, (id, forked): &History) -> io::Result<()> {
+    let mut b = [&HISTORY_MAGIC[..], id, &(forked.len() as u32).to_le_bytes(), &[0; 4]].concat();
+    b.extend(forked.iter().flat_map(|l| l.to_le_bytes()));
+    b.extend(crc32c(&b).to_le_bytes());
+    put(dir, "history", &b)
+}
+
+/// A primary's history, durable before its first WAL write. A standby may hold what recovery dropped here, so a group
+/// dropped and not yet answered for takes a new ID, as does a missing or damaged file. `ends`: each stream's last hole
+/// and next LSN.
+pub fn open_history(dir: &Path, fresh: bool, ends: &[(u64, u64)]) -> io::Result<()> {
+    let found = read_history(dir);
+    let lost = found.as_ref().err().copied();
+    let (mut id, mut forked) = found.unwrap_or_default();
+    // A stream that starts over gives these LSNs out again.
+    let mut changed = false;
+    for (s, through) in forked.iter_mut().enumerate() {
+        if *through != 0 && *through >= ends.get(s).map_or(1, |e| e.1) {
+            (*through, changed) = (0, true);
+        }
+    }
+    let dropped = (0..ends.len()).rfind(|&s| ends[s].0 > forked.get(s).copied().unwrap_or(0));
+    if lost.is_some() || dropped.is_some() {
+        id = random_uuid()?;
+        forked.resize(forked.len().max(ends.iter().rposition(|e| e.0 != 0).map_or(0, |s| s + 1)), 0);
+        forked.iter_mut().zip(ends).for_each(|(through, e)| *through = e.0.max(*through));
+        changed = true;
+    }
+    if changed {
+        write_history(dir, &(id, forked))?;
+    }
+    if let Some(s) = dropped {
+        eprintln!(
+            "snc: recovery dropped an incomplete atomic group (stream {s}, LSN {}): new history; its standbys must be \
+             reseeded (AFR-R-33)",
+            ends[s].0
+        );
+    } else if let Some(what) = lost.filter(|_| !fresh) {
+        eprintln!("snc: {what} history file: new history; its standbys must be reseeded (AFR-R-33)");
+    }
+    Ok(())
 }

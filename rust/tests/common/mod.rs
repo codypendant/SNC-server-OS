@@ -1,7 +1,11 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
+use std::ops::Range;
 
+use snc_core::account::{TYPE_ID, create_args};
+use snc_core::testdir::leases;
+use snc_core::wal::{BLOCK, RecType, Record, encode, record_size};
 use snc_core::{ObjectId, Shard};
 
 /// splitmix64: deterministic, seedable, no dependency.
@@ -47,4 +51,167 @@ pub fn crc32c(b: &[u8]) -> u32 {
         }
     }
     !c
+}
+
+/// Bytes of a record of `account_records`.
+pub const RECORD: usize = 256;
+pub const FRAME: usize = 72;
+
+/// One record for each LSN, whole and encoded: an account's create, then its updates. `forged`: its e-mail address is
+/// a valid log record with a far higher LSN, as a client may send. `grouped`: whether the next record belongs to it.
+pub fn account_records(lsns: Range<u64>, forged: bool, grouped: impl Fn(u64) -> bool) -> Vec<Vec<u8>> {
+    let record = |lsn, rec_type, version, group_next, payload: &[u8]| {
+        let id = ObjectId::new(1, 1);
+        let r = Record { lsn, rec_type, type_id: TYPE_ID, id, version, schema_ver: 1, group_next, payload };
+        let mut out = vec![0; record_size(payload.len())];
+        encode(&r, &mut out);
+        out
+    };
+    let email = if forged { record(1 << 30, RecType::Delete, 1, false, &[]) } else { b"a@b".to_vec() };
+    let mut s = Shard::in_memory(&leases(), 1).unwrap().remove(0);
+    let _ = s.create(TYPE_ID, &create_args(0, 1, &email, b"n"));
+    let mut payload = s.objects().next().unwrap().1.payload.clone();
+    let of = |lsn: u64| {
+        payload[..8].copy_from_slice(&lsn.to_le_bytes()); // the balance
+        let r = record(lsn, if lsn == 1 { RecType::Create } else { RecType::Update }, lsn, grouped(lsn), &payload);
+        assert_eq!(r.len(), RECORD);
+        r
+    };
+    lsns.map(of).collect()
+}
+
+fn frame(first: u64, last: u64, nonce: &[u8]) -> Vec<u8> {
+    let mut f = vec![0; FRAME];
+    f[4..8].copy_from_slice(&(FRAME as u32).to_le_bytes());
+    f[8..16].copy_from_slice(&first.to_le_bytes());
+    f[16] = 6;
+    f[52] = 16;
+    f[56..64].copy_from_slice(&last.to_le_bytes());
+    f[64..].copy_from_slice(nonce);
+    let crc = crc32c(&f[4..]);
+    f[..4].copy_from_slice(&crc.to_le_bytes());
+    f
+}
+
+/// A segment: `head`, its first block, then one flush for each entry, and a MiB not yet written.
+pub fn log(head: &[u8], flushes: &[&[Vec<u8>]]) -> Vec<u8> {
+    let mut b = head.to_vec();
+    let lsn = |r: &Vec<u8>| u64::from_le_bytes(r[8..16].try_into().unwrap());
+    for f in flushes {
+        let mark = frame(lsn(&f[0]), lsn(f.last().unwrap()), &head[16..24]);
+        b.extend(&mark);
+        f.iter().for_each(|r| b.extend(r));
+        b.extend(&mark);
+        b.resize(b.len().next_multiple_of(BLOCK), 0);
+    }
+    b.resize(b.len() + (1 << 20), 0);
+    b
+}
+
+/// What recovery must make of a log: refuse it, or read at least these many records, and exactly that many if so said.
+#[derive(Clone, Copy, Debug)]
+pub enum Expect {
+    AtLeast(u64),
+    Exactly(u64),
+    Refuse,
+}
+
+/// Records of the first flush, acknowledged.
+const FIRST: u64 = 40;
+
+/// Logs of two flushes, the first acknowledged, and what a crash during the second, larger than any limit of Rust's
+/// own, can leave of it; and logs that no crash can leave.
+pub fn images(head: &[u8], rng: &mut Rng) -> Vec<(String, Vec<u8>, Expect)> {
+    use Expect::*;
+    let mut out = Vec::new();
+    for (forged, grouped) in [(false, false), (true, false), (true, true)] {
+        // Grouped: the second flush is one group.
+        let last = if grouped { FIRST + 200 } else { FIRST + 9000 };
+        let first = account_records(1..FIRST + 1, forged, |_| false);
+        let second = account_records(FIRST + 1..last + 1, forged, |lsn| grouped && lsn < last);
+        let whole = log(head, &[&first, &second]);
+        let start = log(head, &[&first]).len() - (1 << 20);
+        let end = whole.len() - (1 << 20);
+        let blocks: Vec<usize> = (start / BLOCK..end / BLOCK).collect();
+        assert!(grouped || end - start > 2 << 20);
+        let n = blocks.len();
+        let mut add = |what: &str, gone: &[usize], expect| {
+            let mut b = whole.clone();
+            gone.iter().for_each(|&g| b[g * BLOCK..][..BLOCK].fill(0));
+            out.push((format!("{what}, forged {forged}, grouped {grouped}, without {gone:?}"), b, expect));
+        };
+        let some = |rng: &mut Rng, blocks: &[usize]| -> Vec<usize> {
+            let keep = rng.below(100);
+            blocks.iter().copied().filter(|_| !rng.chance(keep)).collect()
+        };
+        add("whole", &[], Exactly(last));
+        // A group is there whole or not at all.
+        let torn = if grouped { Exactly(FIRST) } else { AtLeast(FIRST) };
+        for i in 0..12 {
+            let at = if i == 0 { n - 1 } else { rng.below(n as u64) as usize };
+            add("one block missing", &[blocks[at]], torn);
+            add("cut off", &blocks[at..], torn);
+            if at > 0 {
+                add("only the end", &blocks[..at], torn);
+            }
+            let gone = [some(rng, &blocks), vec![blocks[at]]].concat();
+            add("random blocks", &gone, torn);
+        }
+        // Damage in the first flush. A frame of the second shows it, or anything else of it as long as the closing
+        // frame of the first is there. One copy without either tells nothing (D02-2, D02-3).
+        let middle = &blocks[1..n - 1];
+        for _ in 0..6 {
+            let gone = [vec![1], some(rng, middle)].concat();
+            add("first flush damaged", &gone, Refuse);
+            let gone = [vec![1, blocks[0], blocks[n - 1]], some(rng, &middle[1..])].concat();
+            add("and no frame of the second", &gone, Refuse);
+        }
+        add("and no closing frame of the first", &[1, blocks[0] - 1, blocks[0], blocks[n - 1]], Exactly(0));
+        // A crash leaves nothing behind the flush it cut off. A segment used before would, so none ever is.
+        let mut b = whole.clone();
+        b[middle[0] * BLOCK..][..BLOCK].fill(0);
+        b[end + BLOCK - 1] = 1;
+        out.push(("a byte behind a torn flush".into(), b.clone(), Refuse));
+        let other = [&head[..16], &[9; 8], &head[24..]].concat();
+        let used = log(&other, &[&first, &second]);
+        b[end..][..3 * BLOCK].copy_from_slice(&used[BLOCK..][..3 * BLOCK]);
+        out.push(("a segment used before".into(), b, Refuse));
+        // Only the last record is bad.
+        let mut b = whole.clone();
+        let at = b.len() - (1 << 20);
+        let at = (0..at).rev().step_by(8).map(|at| at / 8 * 8).find(|&at| b[at..].starts_with(second.last().unwrap()));
+        b[at.unwrap()] ^= 1;
+        out.push(("the last record".into(), b.clone(), if grouped { torn } else { Exactly(last - 1) }));
+        b[end] = 1;
+        out.push(("the last record, and a byte behind".into(), b, Refuse));
+    }
+    let first = account_records(1..FIRST + 1, false, |_| false);
+    let start = log(head, &[&first]).len() - (1 << 20);
+    // The closing frame of the second lies in two blocks.
+    let mut second = account_records(FIRST + 1..FIRST + 16, false, |_| false);
+    for lsn in FIRST + 16..FIRST + 19 {
+        let id = ObjectId::new(1, 3);
+        let r = Record {
+            lsn,
+            rec_type: RecType::Delete,
+            type_id: TYPE_ID,
+            id,
+            version: 1,
+            schema_ver: 1,
+            group_next: false,
+            payload: &[],
+        };
+        let mut b = vec![0; record_size(0)];
+        encode(&r, &mut b);
+        second.push(b);
+    }
+    let mut b = log(head, &[&first, &second]);
+    assert_eq!((b.len() - start - (1 << 20)) / BLOCK, 2);
+    b[start..][..512].fill(0);
+    out.push(("a closing frame over a block's end".into(), b.clone(), Exactly(FIRST)));
+    b[start + 2 * BLOCK] = 1;
+    out.push(("and a byte behind".into(), b, Refuse));
+    second.remove(2);
+    out.push(("a record out of sequence".into(), log(head, &[&first, &second]), Exactly(FIRST + 2)));
+    out
 }
