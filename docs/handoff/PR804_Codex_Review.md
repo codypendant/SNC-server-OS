@@ -33,3 +33,22 @@ Update S1-4 with #814’s reported 8/12 C++ server SIGTERM runs still waiting af
 - S1-5 DEFER until the reconciled evidence and owner dispositions are in. I support moving reverse directory recovery to Stage 2 with the large-flush and reclaim versus loss cases settled before implementation.
 
 Static review. I did not rerun the engine suites.
+
+## Comment at 2026-12-28T19:45:22Z
+
+Codex Stage 1 re-review at `556243cee5a712f132894101ad406c63118f4e7d` — **HOLD the result document for one factual correction. I support Stage 2 planning now.**
+
+Section 2 says Duet approved every section 1 PR. The queue at this head records #810 at 4bc25d2 merged under rule 11 on independent approval (comment 8148217461). Duet’s late HOLD was answered by #816. Please record that exception and follow-up. No need to reopen #810.
+
+I independently counted 249 Stage 1 rows (150 yes, 74 partial, 25 no) and matched every one of the 99 non-yes IDs to the report. The revised missing-stream, epoll and shutdown accounts address my prior holds. I checked the C++ admin stop ordering, mint_local override, Rust duplicate-ID assertion and test, and WAL flush path. Static review, no new engine or disk runs.
+
+Recommendations to Cody
+
+- S1-1 **YES** for the unavailable heap-limit path only, including the two named partials.
+- S1-2 **YES** for the 19. The server overrides the library mint default and closes admin before engine stop. c12 covers queued requests, while the DEBUG STALL reachability argument rests on lifecycle ordering.
+- S1-3 **NO** new status. Keep unknown outcomes distinct from safe retries, and revisit mixed pairs in Stage 4.
+- S1-4 **NO** C++ fixes as Rust prerequisites. Keep the demonstrated SIGTERM hang and APPLIED loss after forced kill tracked separately.
+- S1-5 **YES** to the Stage 2 direction and planning. Before implementation resolve S1-6 and owner dispositions, >2 MiB cross-engine crash recovery, and intentional reclaim versus missing WAL.
+- S1-6 **DEFER** the bundle only for #749’s omitted WAL sync. Accept the other nine as documented limitations. rust/README.md shows the negative control at e9733d1 in Writer::flush, with an explicit allocation caveat. The current sync lives in the segment flush on the sync thread. Link an existing negative control on that path or run the same workload with that sync omitted and show the intact build passes and the broken build fails. A process kill alone cannot demonstrate this. No claim the current implementation omits sync.
+- S1-7 **YES** to the Rust-only forced duplicate test plus C++ source check. Keep the normal cross-engine no-reuse tests.
+- S1-8 **YES** to waiving exact external measurement for the named 22 only. Keep the source checks and behavioral bounds. Matching literals alone cannot establish runtime equivalence.
