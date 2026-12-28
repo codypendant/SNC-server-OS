@@ -32,6 +32,7 @@ constexpr int kMaxEvents = 64;
 
 struct ConnSet::Conn {
   int fd = -1;
+  u64 number = 0;
   u32 refs = 1;  // the open connection holds one
   u32 events = 0;
   bool closed = false;
@@ -85,6 +86,7 @@ ConnSet::~ConnSet() {
 }
 
 void ConnSet::hold(Conn* c) { ++c->refs; }
+u64 ConnSet::number(const Conn* c) { return c->number; }
 
 void ConnSet::release(Conn* c) {
   if (--c->refs == 0) delete c;
@@ -114,7 +116,7 @@ void ConnSet::add_conn(int fd) {
   ev.data.ptr = c;
   if (::epoll_ctl(epfd_, EPOLL_CTL_ADD, fd, &ev) != 0) die("epoll_ctl");
   conns_.push_back(c);
-  ++stats_.accepted;
+  c->number = ++stats_.accepted;
 }
 
 void ConnSet::close_conn(Conn* c) {
