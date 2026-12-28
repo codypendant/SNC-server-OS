@@ -108,7 +108,8 @@ fn main() {
         spin: flags.spin,
         pending_budget: flags.pending_budget,
     };
-    let (team, desks) = worker::team(shards, &wakers, cfg);
+    let stop = worker::Stop::new(flags.shards);
+    let (team, desks) = worker::team(shards, &wakers, &stop, cfg);
     if flags.admin_port != 0 {
         let at = flags.admin_port as u16;
         let listener =
@@ -132,6 +133,7 @@ fn main() {
             started.unwrap_or_else(|e| die("shard thread", e));
         }
         wait_stop_signal();
+        stop.stop(&wakers);
         exit(0)
     });
 }

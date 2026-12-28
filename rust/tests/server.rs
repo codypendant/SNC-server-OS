@@ -446,10 +446,10 @@ fn the_admission_flags_reach_the_shard() {
     }
 }
 
-/// Requests between shards are on their way when it is told to stop: it neither waits for them (C++'s Engine::stop
-/// can, for ever) nor loses an acknowledged write.
+/// Requests between shards are on their way when it is told to stop: it ends, as C++'s Engine::stop may not, and
+/// loses no acknowledged write.
 #[test]
-fn it_stops_at_once_with_requests_between_shards_on_their_way() {
+fn it_stops_with_requests_between_shards_on_their_way() {
     let dir = TestDir::new("stop");
     let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
     let mut ids: Vec<ObjectId> = Vec::new();

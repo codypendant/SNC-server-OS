@@ -113,6 +113,8 @@ pub struct Conns {
     generation: u32,
     dirty: Vec<ConnId>,
     scratch: Vec<u8>,
+    /// No new request is taken.
+    closing: bool,
 }
 
 impl Conns {
@@ -132,7 +134,13 @@ impl Conns {
             generation: 0,
             dirty: Vec::new(),
             scratch: vec![0; READ_CHUNK],
+            closing: false,
         })
+    }
+
+    /// From now on only sends answers.
+    pub fn close_to_requests(&mut self) {
+        self.closing = true;
     }
 
     /// Accepts, reads and runs whole frames, waiting up to `wait` for something to do (None: until there is). `run`
@@ -145,7 +153,9 @@ impl Conns {
         let events = self.epoll.wait(wait).map_err(|e| ("epoll_wait", e))?;
         for &(token, ready) in &events {
             if token == LISTENER {
-                self.accept()?;
+                if !self.closing {
+                    self.accept()?;
+                }
                 continue;
             }
             if token == WAKE {
@@ -164,7 +174,7 @@ impl Conns {
                 self.get(id).unwrap().blocked = false;
                 self.mark_dirty(id);
             }
-            if ready & EPOLLIN != 0 {
+            if ready & EPOLLIN != 0 && !self.closing {
                 self.read(id, run);
             }
         }
@@ -183,6 +193,7 @@ impl Conns {
     /// One send per connection with answers waiting; what a socket will not take waits until it has room. A connection
     /// that drained under `OUT_SOFT` runs the requests it held back. False if there was nothing to do.
     pub fn flush(&mut self, run: &mut impl Handler) -> bool {
+        let closing = self.closing;
         let mut at = 0;
         while at < self.dirty.len() {
             let id = self.dirty[at];
@@ -204,7 +215,7 @@ impl Conns {
                     c.sent = 0;
                 }
             }
-            if !c.input.is_empty() {
+            if !c.input.is_empty() && !closing {
                 let input = std::mem::take(&mut c.input);
                 self.run_frames(id, input, run);
             }

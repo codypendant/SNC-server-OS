@@ -2,8 +2,11 @@
 
 use std::collections::VecDeque;
 use std::mem::{replace, take};
-use std::sync::Arc;
+use std::sync::atomic::Ordering::{AcqRel, Acquire, Release};
+use std::sync::atomic::{AtomicBool, AtomicU16};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Barrier};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use snc_core::conn::{ConnId, Conns, Failed, Frames, HEADER, Handler, Waker};
@@ -17,6 +20,8 @@ const RING: usize = 1024;
 const TURN: usize = 32;
 const IDLE_SPIN: Duration = Duration::from_micros(50);
 const SPARE: usize = 16;
+/// Turns after a stop in which requests that already arrived are still read.
+const STOP_TURNS: u32 = 64;
 const MAP_EPOCH: u32 = 1;
 
 const EXEC: u8 = 1;
@@ -116,12 +121,34 @@ impl Desk {
     }
 }
 
+/// How the shards end together.
+pub struct Stop {
+    asked: AtomicBool,
+    /// Shards that take no more requests and have every answer they asked another shard for.
+    settled: AtomicU16,
+    over: Barrier,
+}
+
+impl Stop {
+    pub fn new(shards: u16) -> Stop {
+        Stop { asked: AtomicBool::new(false), settled: AtomicU16::new(0), over: Barrier::new(usize::from(shards) + 1) }
+    }
+
+    /// Returns once every request taken in is answered and every record is durable.
+    pub fn stop(&self, wakers: &[Waker]) {
+        self.asked.store(true, Release);
+        wakers.iter().for_each(Waker::wake);
+        self.over.wait();
+    }
+}
+
 pub struct Worker<'a> {
     inbox: Inbox<Msg>,
     tasks: Receiver<Task>,
     board: Arc<Board>,
     state: State,
     wakers: &'a [Waker],
+    stop: &'a Stop,
     cfg: Config,
 }
 
@@ -144,7 +171,7 @@ pub struct State {
     spare: Vec<Answers>,
 }
 
-pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> (Vec<Worker<'_>>, Vec<Desk>) {
+pub fn team<'a>(shards: Vec<Shard>, wakers: &'a [Waker], stop: &'a Stop, cfg: Config) -> (Vec<Worker<'a>>, Vec<Desk>) {
     let n = shards.len();
     let one = |((port, shard), id): ((Port<Msg>, Shard), u16)| {
         let (tx, tasks) = channel();
@@ -170,6 +197,7 @@ pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> (Vec<Worker<'_
                 spare: Vec::new(),
             },
             wakers,
+            stop,
             cfg,
         };
         (worker, desk)
@@ -179,14 +207,15 @@ pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> (Vec<Worker<'_
 
 impl Worker<'_> {
     /// Runs what arrived and answers what is durable; the WAL is synced on its own thread meanwhile. Idle, it polls
-    /// for `IDLE_SPIN` before it sleeps.
+    /// for `IDLE_SPIN` before it sleeps. After a stop the thread stays, so that the admin port finds its desk.
     pub fn serve(self, mut conns: Conns) -> Result<(), Failed> {
-        let Worker { mut inbox, tasks, board, state: mut s, wakers, cfg } = self;
+        let Worker { mut inbox, tasks, board, state: mut s, wakers, stop, cfg } = self;
         let mut published = Instant::now();
         board.publish(&s.live(published));
         let mut idle: Option<Instant> = None;
         let mut queued = false;
         let mut answered = s.shard.durable_lsn();
+        let (mut stopping, mut closed, mut settled) = (0, false, false);
         loop {
             let sleep = !cfg.spin
                 && !queued
@@ -205,6 +234,13 @@ impl Worker<'_> {
                 Some(Duration::ZERO)
             };
             let mut did = conns.poll(wait, &mut s)?;
+            if stop.asked.load(Acquire) {
+                stopping = STOP_TURNS.min(stopping + 1);
+                if !closed && (!did || stopping == STOP_TURNS) {
+                    closed = true;
+                    conns.close_to_requests();
+                }
+            }
             if sleep {
                 inbox.woke();
                 board.awake(gauges::now_ns());
@@ -231,7 +267,7 @@ impl Worker<'_> {
                     s.reuse(all);
                 }
             });
-            s.shard.poll_commit(cfg.group_commit);
+            s.shard.poll_commit(if stopping == 0 { cfg.group_commit } else { Duration::ZERO });
             if s.shard.durable_lsn() != answered {
                 answered = s.shard.durable_lsn();
                 did = true;
@@ -253,6 +289,20 @@ impl Worker<'_> {
             queued = s.requests.outbox.flush(|dst| wakers[dst].wake());
             // After the rings: the other shards work while this one is in the kernel.
             did |= conns.flush(&mut s);
+            if closed {
+                if !settled && s.pending == 0 {
+                    settled = true;
+                    stop.settled.fetch_add(1, AcqRel);
+                    wakers.iter().for_each(Waker::wake);
+                }
+                if stop.settled.load(Acquire) == s.shards && s.waiting.is_empty() {
+                    s.shard.commit();
+                    stop.over.wait();
+                    loop {
+                        thread::park();
+                    }
+                }
+            }
             if did {
                 idle = None;
             } else {
@@ -491,7 +541,8 @@ mod tests {
             let id = shards[0].wait(made).id;
             let wakers: &'static [Waker] = vec![Waker::new().unwrap(), Waker::new().unwrap()].leak();
             let cfg = Config { mint_local: true, group_commit: Duration::ZERO, spin: false, pending_budget };
-            let (mut both, _desks) = team(shards, wakers, cfg);
+            let stop = Box::leak(Box::new(Stop::new(2)));
+            let (mut both, _desks) = team(shards, wakers, stop, cfg);
             let other = both.pop().unwrap();
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();

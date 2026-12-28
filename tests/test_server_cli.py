@@ -22,6 +22,7 @@
   c11 a call the system refuses, at the start or on a live connection: the reason, and the server ends;
       small answers are sent at once (TCP_NODELAY); a file system without a placement check: only with
       --sb-placement unchecked
+  c12 a stop with records not yet flushed: requests taken in are answered, and a restart has every one answered
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -529,6 +530,48 @@ def reachable(host, port):
         return False
 
 
+def c12(work, lease):
+    base = free_ports(4)[0]
+    args = ["--shards", "4", "--port", str(base), "--data-dir", f"{work}/stop", *lease]
+    node = Node(args)
+    ids = [fc.create_here(base + s) for s in range(4)]
+    node.stop(signal.SIGTERM)
+    applied, sent = 2, 50
+    slow = {"LD_PRELOAD": f"{work}/fail_calls.so", "FAIL": "slowwrite"}
+
+    def deposit(s, flags):
+        return struct.pack("<IBBHIIQ16sQ", 64, 1, flags, 0, fc.OP_DEPOSIT, 0, s, fc.oid_bytes(ids[s]), 0) + \
+            struct.pack("<qQ", 1, 1)
+
+    before = [1000000] * 4
+    try:
+        for last in (range(4), range(1), ()):  # requests of these shards, still unanswered at the stop
+            node = Node([*args, "--group-commit-us", "400000"], env=os.environ | slow)
+            with socket.create_connection(("127.0.0.1", base), 10) as c, c.makefile("rb") as answers:
+                def answer():
+                    head = answers.read(48)
+                    assert len(head) == 48, "closed without an answer"
+                    length, _, _, status = struct.unpack_from("<IBBH", head)
+                    assert status == fc.OK and len(answers.read(length - 48)) == length - 48, status
+
+                c.sendall(b"".join(deposit(s, applied) for s in range(4)) * sent)
+                for _ in range(4 * sent):
+                    answer()
+                c.sendall(b"".join(deposit(s, 0) for s in last))
+                time.sleep(0.05)
+                node.p.send_signal(signal.SIGTERM)
+                for _ in last:
+                    answer()
+                assert node.p.wait(30) == 0, node.p.returncode
+            node = Node(args)
+            after = [fc.balance(base, i)[1] for i in ids]
+            assert [a - b for a, b in zip(after, before)] == [sent + (s in last) for s in range(4)], (before, after)
+            before = after
+            node.stop(signal.SIGTERM)
+    finally:
+        node.kill()
+
+
 def main():
     work = tempfile.mkdtemp(prefix="snc-cli-")
     auth = witness_state.Authority(BUILD, work)
@@ -653,6 +696,8 @@ def main():
         print("c10 answers of a lease authority that must not be used")
         c11(work, auth.args, port)
         print("c11 refused system calls")
+        c12(work, auth.args)
+        print("c12 a stop with work under way")
         print("test_server_cli: ok")
     finally:
         if node:
