@@ -17,7 +17,7 @@ Pull requests: 743, 744, 746, 747, 749, 770 to 777, 784, 791, 794. The witness (
 
 | Criterion | State |
 |---|---|
-| Every behavior of the list has a test on both engines, or an exemption | **not yet**: 251 rows, 166 yes. Every other row is named in section 3 with what it waits for. 24 need cody's exemption (S1-1, S1-2) |
+| Every behavior of the list has a test on both engines, or an exemption | **not yet**: 251 rows, 161 yes. Every other row is named in section 3 with what it waits for. 24 need cody's exemption (S1-1, S1-2) |
 | Coverage shows no unexplained C++ code in the stage's area | RUN on C++ of `2654c61a`, every remainder explained (section 4). C++ changed since then in PR 783 only, in the witness gate of Stage 4 |
 | Differential test extended, in CI on fixed and random seeds | yes: 10 tests |
 | C++ process tests of the capability pass with Rust | `tests/rust_tests.txt`: 8 cases pass; every other one waits for a named later capability |
@@ -47,26 +47,30 @@ and the eviction of silent admin connections.
 
 ## 3. The behavior list, 251 rows
 
-The list is `rust/parity/behaviors.tsv` of **PR 805 at `b16d24a8`**. The counts below come from that file. It gave Stage 1
-298 rows at first. 47 moved to the stage that builds them (2: 4, 3: 12, 4: 6, 5: 25); PR 805 names each. They are
+The list is `rust/parity/behaviors.tsv` of **PR 805 at `a94f6110`**. The counts below come from that file. It gave Stage 1
+298 rows at first. 47 moved to the stage that builds them (2: 3, 3: 12, 4: 7, 5: 25); PR 805 names each. They are
 names that only the tools and slot moves print, a standby's files, transfers, the index, and one row that needs a pair.
 
-| Rust column | At `b16d24a8` | With PR 808 | What they are |
+| Rust column | At `a94f6110` | With PR 808 | What they are |
 |---|---|---|---|
-| `yes` | 166 | 180 | a named test shows it. Revision 1 said 178: rows whose number was only read in both sources no longer count |
-| `partial` | 57 | 47 | 3.1 |
+| `yes` | 161 | 176 | a named test shows it. Revision 1 said 178. Rows whose number was only read in both sources no longer count, nor do rows where an independent reviewer of PR 805 changed the Rust value and every test still passed |
+| `partial` | 62 | 51 | 3.1 |
 | `no` | 28 | 24 | 3.2 |
 
 PR 808 is open. Its column holds once it is merged and the list's own thread has judged the rows.
 
-### 3.1 The 57 `partial` rows
+### 3.1 The 62 `partial` rows
 
-**14 get their missing test in PR 808.** `contract.control.leases.block-size` (a lease group asked member by member), and
-13 rows whose number PR 808 compares in both sources: `const.conn_set.kOutSoft`, `const.conn_set.kOutHard`,
+**15 get their missing test in PR 808.** `contract.control.leases.block-size` (a lease group asked member by member), and
+14 rows whose number PR 808 compares in both sources: `const.conn_set.kOutSoft`, `const.conn_set.kOutHard`,
 `contract.conn_set.output-soft-limit`, `contract.conn_set.output-hard-limit`, `const.types.kMaxPayload`,
 `config.group_commit_us`, `config.io_fence_wait_ms`, `config.pending_budget`, `config.wal_buffer_budget_bytes`,
-`config.wal_segment_bytes`, `time.control.take_leases`, `time.storage.io_fence_start`,
+`config.wal_segment_bytes`, `default.control.wait_ms`, `time.control.take_leases`, `time.storage.io_fence_start`,
 `refuse.storage.file-still-locked-after-ms-an-ff03`.
+
+**3 get theirs in the test PR after it,** which is written and passes on both servers: the two ring sizes
+`default.server.cfg.runtime.ring_slots` and `default.server.cfg.runtime.overflow_limit`, and
+`const.registry.kFirstUserTypeId`.
 
 **4 wait for no later stage.**
 
@@ -76,7 +80,7 @@ PR 808 is open. Its column holds once it is merged and the list's own thread has
 | `fatal.conn_set.bind-6bdd` | the words are equal; C++ then aborts (S1-4) |
 | `refuse.shard.snc-objectid-minted-twice-dcef` | READ: the same check and words. An ID cannot repeat inside a checked block, so no test reaches it. Proposed waiver |
 
-**39 wait for a later stage.** Stage 1's part is built and tested. The stage named last must turn the row to `yes`; a
+**40 wait for a later stage.** Stage 1's part is built and tested. The stage named last must turn the row to `yes`; a
 stage does not close while a row that names it lacks that stage's part.
 
 | Row | Stage | What that stage adds |
@@ -86,6 +90,7 @@ stage does not close while a row that names it lacks that stage's part.
 | `contract.server.forwarded-flag`, `status.server.on_request` | 3 | OPEN and INDEX |
 | `refuse.shard.snc-handler-contract-violated-op-5022` | 3 | operation names |
 | `contract.server.topology.any-connection` | 4 | a standby, a fenced node |
+| `refuse.engine.the-lease-authority-is-not-the-3d43` | 4 | two of its three places: the `lease_authority` file and a standby |
 | `contract.snc_server.default-shards` | 5 | the group's number from the map |
 | `status.shard.execute`, `status.shard.run_exec` | 4, 5 | E_STANDBY and E_STALE, then E_MOVED |
 | `flag.server.--leases`, `refuse.engine.no-named-lease-authority-an-snc-781e`, `exit.server.2.snc-server-needs-a-lease-authority-0ccf`, `refuse.snc_server.snc-server-needs-a-lease-authority-0ccf` | 4, 5 | `--witness`, then `--control`, as sources of blocks |
