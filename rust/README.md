@@ -194,6 +194,8 @@ Differences from the C++ witness, none in a message between correct processes:
   report has no `uuid`; C++ records one with an empty space. A field given twice counts as missing;
   C++ takes the last one.
 - A message about a host that cannot be used has other words. The exit status is the same.
+- An interrupted write or fsync of the state file is done again, where C++ stops. On a full disk the message names the
+  error, where C++ can print `Success`.
 - An `ha/N` body that cannot be read is refused (`bad state`).
 - A state file that disappears between the start-up check and the read stops the start; C++ would run on empty state.
 

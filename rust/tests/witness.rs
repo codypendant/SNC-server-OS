@@ -1,7 +1,7 @@
 //! The witness's ballot code against the C++ witness's: `SNC_CXX_WITNESS=.../snc_witness cargo test
 //! --release --test witness -- --ignored`. Seeds: SNC_SEED.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -597,6 +597,8 @@ fn the_same_starts_are_refused() {
         "--state DIR/negative".into(),
         "--state DIR/unknown".into(),
         "--state DIR/empty".into(),
+        "--state /proc/self/mem".into(),
+        "--state /proc/sys/vm/compact_memory".into(), // nobody may read it
         "--state DIR/good".into(),
     ];
     let mut wrong = Vec::new();
@@ -654,6 +656,57 @@ fn a_failed_save_stops_alike() {
         println!("{step}: {:?} {}", c.0, c.1);
         assert_eq!(c, r, "{step}");
         assert!(c.0 == Some(3) && c.1.contains("Input/output error; stopping before any reply"), "{c:?}");
+    }
+}
+
+/// Each fsync of a first start and of a save is made, and an error of it, of closing the file or of the link
+/// ends the witness with the same words.
+#[test]
+#[ignore]
+fn a_failed_call_of_a_save_stops_alike() {
+    let lib = TestDir::new("wit-lib");
+    std::fs::create_dir_all(lib.path()).unwrap();
+    let so = lib.path().join("fail_saves.so");
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fail_saves.c");
+    assert!(Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&so).arg(source).status().unwrap().success());
+    let appeared = "create DIR//w0 (it appeared after this witness looked: refusing to replace it): File exists";
+    for (fail, said) in [
+        ("fsync:1", "fsync DIR//w0.new.PID: Input/output error"),
+        ("fsync:2", "fsync directory DIR/: Input/output error"),
+        ("fsync:3", "fsync DIR//w0.tmp: Input/output error"),
+        ("fsync:4", "fsync directory DIR/: Input/output error"),
+        ("close:1", "close DIR//w0.new.PID: Input/output error"),
+        ("close:3", "close DIR//w0.tmp: Input/output error"),
+        ("link:1", "link to DIR//w0: Operation not permitted"),
+        ("link:17", appeared),
+    ] {
+        let [c, r] = [cxx(), RUST.to_string()].map(|binary| {
+            let dir = TestDir::new("wit-calls");
+            let mut w = group(&dir, &[binary]).remove(0);
+            w.kill();
+            std::fs::remove_file(&w.state).unwrap();
+            let state = format!("{}//w0", dir.path().display()); // named as given, not tidied
+            let args = w.args.iter().map(|a| if *a == w.state.display().to_string() { &state } else { a });
+            let mut start = Command::new(&w.binary);
+            start.args(args).args(["--new-state", "1"]).env("LD_PRELOAD", &so).env("FAIL", fail);
+            w.child = Some(start.stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap());
+            let pid = w.child.as_ref().unwrap().id();
+            let end = Instant::now() + Duration::from_secs(10);
+            while w.child.as_mut().unwrap().try_wait().unwrap().is_none() {
+                assert!(Instant::now() < end, "{} goes on after {fail}", w.binary);
+                assert_eq!(w.ask(b"COMMIT debug/a 1 a").filter(|r| !r.is_empty()), None, "{fail}");
+                thread::sleep(Duration::from_millis(5));
+            }
+            let out = w.child.take().unwrap().wait_with_output().unwrap();
+            let plain =
+                |s: String| s.replace(dir.path().to_str().unwrap(), "DIR").replace(&format!(".new.{pid}"), ".new.PID");
+            let files = std::fs::read_dir(dir.path()).unwrap();
+            let left: BTreeSet<_> = files.map(|f| plain(f.unwrap().file_name().into_string().unwrap())).collect();
+            (out.status.code(), plain(String::from_utf8(out.stderr).unwrap()), left)
+        });
+        assert_eq!(c, r, "{fail}");
+        let said = format!("paxos: cannot save state: {said}; stopping before any reply that depends on it\n");
+        assert_eq!((c.0, c.1), (Some(3), said), "{fail}");
     }
 }
 

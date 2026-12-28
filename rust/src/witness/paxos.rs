@@ -2,9 +2,11 @@
 //! version (docs/PAXOS_BALLOTS.md). The messages and the state file are those of tools/paxos.h.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::net::SocketAddrV4;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -15,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 use super::net::ask;
 use super::trace::Caller;
 use super::{Line, complain, random_u64};
+use crate::sys;
 use crate::wal::strerror;
 
 const ROUND: Duration = Duration::from_millis(300);
@@ -115,6 +118,7 @@ impl Store {
             let mut f = step("open", &tmp, hit(0).and_then(|()| open.open(&tmp)))?;
             step("write", &tmp, f.write_all(&self.encode()).and(hit(1)))?;
             step("fsync", &tmp, f.sync_all().and(hit(2)))?;
+            step("close", &tmp, sys::close(f))?;
             step("rename to", &self.path, hit(3).and_then(|()| fs::rename(&tmp, &self.path)))?;
             sync_dir(&self.path, hit)
         };
@@ -193,7 +197,12 @@ fn step<T>(what: &str, path: &Path, r: io::Result<T>) -> Result<T, Failed> {
 }
 
 fn sync_dir(path: &Path, hit: impl Fn(usize) -> io::Result<()>) -> Result<(), Failed> {
-    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let at = path.as_os_str().as_bytes();
+    let dir = match at.iter().rposition(|b| *b == b'/') {
+        None => Path::new("."),
+        Some(0) => Path::new("/"),
+        Some(slash) => Path::new(OsStr::from_bytes(&at[..slash])),
+    };
     let d = step("open directory", dir, hit(4).and_then(|()| File::open(dir)))?;
     step("fsync directory", dir, d.sync_all().and(hit(5)))
 }
@@ -203,7 +212,7 @@ fn cannot_save((what, e): Failed) -> ! {
         "paxos: cannot save state: {what}: {}; stopping before any reply that depends on it",
         strerror(&e)
     ));
-    std::process::exit(3)
+    sys::exit_now(3)
 }
 
 /// Creates an empty state file durably. It is linked into place, so a file that appeared meanwhile
@@ -214,17 +223,16 @@ pub fn create_state(path: &Path) {
     let tmp = PathBuf::from(tmp);
     let make = || {
         let f = step("open", &tmp, OpenOptions::new().write(true).create_new(true).mode(0o644).open(&tmp))?;
-        let linked = step("fsync", &tmp, f.sync_all()).and_then(|()| {
-            fs::hard_link(&tmp, path).map_err(|e| {
-                let at = path.display();
-                let appeared = e.kind() == io::ErrorKind::AlreadyExists;
-                let what = if appeared {
-                    format!("create {at} (it appeared after this witness looked: refusing to replace it)")
-                } else {
-                    format!("link to {at}")
-                };
-                (what, e)
-            })
+        step("fsync", &tmp, f.sync_all())?;
+        step("close", &tmp, sys::close(f))?;
+        let linked = fs::hard_link(&tmp, path).map_err(|e| {
+            let at = path.display();
+            let what = if e.kind() == io::ErrorKind::AlreadyExists {
+                format!("create {at} (it appeared after this witness looked: refusing to replace it)")
+            } else {
+                format!("link to {at}")
+            };
+            (what, e)
         });
         let _ = fs::remove_file(&tmp);
         linked?;
