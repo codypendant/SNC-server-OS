@@ -249,6 +249,13 @@ def members(body):
     return "; ".join(out)
 
 
+def branch(text, at):
+    """The offset of the first statement of the branch whose `else` ends at `at`."""
+    if m := re.compile(r"\s*if\s*(?:constexpr\s*)?\(").match(text, at):
+        at = end_of(text, m.end(), ")") + 1
+    return re.compile(r"\s*\{?\s*").match(text, at).end()
+
+
 def messages(text, path, base, put):
     """Rows for what is thrown, printed or returned. Gives the spans it read, logs included."""
     taken = []
@@ -266,11 +273,15 @@ def messages(text, path, base, put):
             kind = "fatal"
         else:
             # An if and its else can print one text each and share the return after them.
-            tail, shared = end, re.search(r"\belse\s*(?:if [^;{}]*\)\s*)?\{?\s*$", text[:m.start()])
-            while other := re.compile(r"\);\s*\}?\s*else\s*(?:if [^;{}]*?\)\s*)?\{?\s*std::fprintf\(stderr,").match(text, tail):
-                tail, shared = end_of(text, other.end(), ")"), True
-            leaves = r"(return\b|" + (r"\}\s*return (?:[1-9]|false|nullptr)|" if shared else "")
-            after = re.compile(r"\);\s*(?:std::fflush\(\w+\);\s*)?" + leaves + r"\}?\s*std::_?exit|\}?\s*::_?exit|std::abort|throw|usage)").match(text, tail)
+            tail, shared = end, branch(text, text.rfind("else", 0, m.start()) + 4) == m.start()
+            while other := re.compile(r"\);\s*\}?\s*else\b").match(text, tail):
+                at = branch(text, other.end())
+                if not text.startswith("std::fprintf(stderr,", at):
+                    break
+                tail, shared = end_of(text, at + 20, ")"), True
+            leaves = r"return\b|" + (r"\}\s*return (?:[1-9]|false|nullptr)|" if shared else "") + \
+                r"\}?\s*(?:std::_?exit|::_?exit|std::abort|throw|usage)"
+            after = re.compile(r"\);\s*(?:std::fflush\(\w+\);\s*)?(?:" + leaves + ")").match(text, tail)
             kind = "refuse" if after else "log" if "stderr" in m[0] else "print"
         if kind == "log" or "debug:" in said:  # log wording may differ
             continue

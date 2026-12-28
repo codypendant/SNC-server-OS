@@ -13,7 +13,7 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 | `cpp` | Where the C++ does it |
 | `contract` | The accepted contract, or `none` |
 | `test` | A test file that names or covers the area, or `none`. It is **not** proof that the test checks this row |
-| `rust` | `yes`, `partial` or `no`: a first reading of the Rust source, not a test result. For the witness (PRs 740 and 756), the server's command line and admin port (PR 742) and its connections, lease blocks and commit (PRs 744, 747 and 749) both programs also got the same starts and requests. For PRs 744 and later, a new `yes` needs a test that shows the row; a number that was only read in both sources is `partial` |
+| `rust` | `yes`, `partial` or `no`. Rows from before PR 744 are a first reading of the Rust source, not a test result. For the witness (PRs 740 and 756), the server's command line and admin port (PR 742) and its connections, lease blocks and commit (PRs 744, 747 and 749) both programs also got the same starts and requests. For PRs 744 and later, a new `yes` needs a test that shows the row; a number that was only read in both sources is `partial`. Some numbers are `yes` because `rust/tests/numbers.rs` finds the same value in both sources: that notices a changed number, not Rust code that does not use it |
 | `stage` | Plan stage 0 to 5, `none` (no slice in the plan places it) or `exempt` |
 | `gap` | Open ledger row on the same behavior |
 | `anchor` | For hand rows: C++ text that must still exist |
@@ -78,14 +78,14 @@ For all of these the list depends on step 3, the author and the reviewer.
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
 | 0 | 134 | 58 | 56 | 20 |
-| 1 | 252 | 176 | 52 | 24 |
+| 1 | 252 | 174 | 54 | 24 |
 | 2 | 140 | 0 | 13 | 127 |
 | 3 | 462 | 13 | 22 | 427 |
 | 4 | 788 | 215 | 38 | 535 |
 | 5 | 482 | 0 | 2 | 480 |
 | No slice in the plan | 436 | 26 | 6 | 404 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,710** | **488** | **189** | **2,033** |
+| **Total** | **2,710** | **486** | **191** | **2,033** |
 
 The stage of each row was assigned by rule and by eye.
 
