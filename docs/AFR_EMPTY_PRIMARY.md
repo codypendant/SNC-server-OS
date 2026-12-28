@@ -185,7 +185,8 @@ before.
 
 **ED-7 (Duet's suggestion, cody's yes 2026-12-27 22:33 UTC), built.** A sync primary with witnesses answers no client,
 reads included, until the witnesses' record names this node primary of this space and group at its term. Until then
-every request gets `E_STALE`, the existing answer of a primary without authority, and follow-ups are held. So under
+no client data operation succeeds: requests get `E_STALE`, the existing answer of a primary without authority (or
+`E_NOT_OWNER` and `E_MOVED`, where a request is at the wrong shard or group), and follow-ups are held. So under
 the rule of section 4, `-` means that nothing was acknowledged.
 
 - **How.** `Shard::authorized()` already decides whether a primary may answer (`AFR_PRIMARY_LEASE_DESIGN.md` 5.1). It
@@ -200,6 +201,8 @@ the rule of section 4, `-` means that nothing was acknowledged.
   1.01 s to 1.07 s (medians of two sets of 7 each, poll 50 ms, dev VM). If no majority answers, or the witnesses
   cannot reach the primary, the group serves nobody until that is repaired. `STATUS` shows `achievable=wait`, and the
   log says that the primary is not on record. After that the check is one atomic load per request.
+- **Old witnesses.** If every witness is an older build without `NOTREADY`, a new group never serves (INF). A restart was
+  already refused there.
 - **Unchanged.** Wire protocols, disk formats, flags, the witness.
 - **Not covered.** A node that acknowledged writes before it had witnesses (runbook step 2, growing one node into a
   pair) and is lost before they first record it. Groups without witnesses stay with ED-5.
@@ -227,7 +230,7 @@ For ED-7, with node 1's admin port hidden from the witnesses by a cut proxy, so 
 8. `twice`: both nodes found the group. The node the record does not name answers no client.
 9. `tests/test_replication.cpp`: a lease without a record, or with one at another term, answers `E_STALE`.
 
-Caught mutations: no record needed, the record taken as given after a restart, no `SLOT` read after NOT READY, and no
+Caught mutations: no record needed, the group marked as recorded after any restart, no `SLOT` read after NOT READY, and no
 check in `MOVE STAGE`. For ED-2 and ED-3, four mutations of the check are caught: no witness read for an empty directory, no majority read as `-`, exit 7 kept
 under `--rejoin`, and exit 6 instead of 12.
 

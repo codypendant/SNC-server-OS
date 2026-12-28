@@ -479,7 +479,7 @@ unexpectedly empty asks for it.** Stop the service first, so that a supervisor d
 - the witnesses promoted the standby (step 0): start this node with `--rejoin`;
 - nobody was promoted: step 4, if its conditions hold.
 
-**New group.** With witnesses, a new group's primary answers every client `E_STALE`, and takes no slot, until
+**New group.** With witnesses, a new group's primary runs no client operation (`E_STALE`) and takes no slot until
 a majority of the witnesses has recorded it as primary (AFR-R-59, ED-7). That takes one poll. If it lasts, the log says
 `this primary is not on record yet` with the reason, and `STATUS` says `achievable=wait`: check that a majority of the
 witnesses runs and can reach the primary at its `--admin-endpoint`.
