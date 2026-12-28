@@ -160,6 +160,11 @@ impl Store {
             let read = (|| {
                 let key = l.word()?;
                 let machine = if unnamed { legacy } else { l.word()? };
+                // As in C++: a longer number is damage, zeros in front or not.
+                let mut numbers = Line(l.0);
+                if (0..if key == b"accepted" { 2 } else { 1 }).any(|_| numbers.word().is_none_or(|n| n.len() > 20)) {
+                    return None;
+                }
                 let a = machines.entry(machine.to_vec()).or_default();
                 match key {
                     b"chosen" => a.chosen = Value::parse(l)?,

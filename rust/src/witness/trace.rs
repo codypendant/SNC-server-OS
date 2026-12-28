@@ -65,3 +65,25 @@ pub fn asked(line: &[u8], port: u16, ok: bool) {
         emit(format_args!("ha_ask caller={caller} verb={verb} port={port} conn=oneshot ok={ok}"));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::verb;
+
+    #[test]
+    fn a_verb_is_cut_as_in_cxx() {
+        let long = "A".repeat(41);
+        for (line, expect) in [
+            ("", ""),
+            ("READ ha/0", "READ ha/0"),
+            ("READ 123456789012 x", "READ 123456789012"),
+            ("READ 1234567890123 x", "READ"),
+            ("A  b", "A "),
+            ("A\rB", "A B"),
+            (&long, &long[..40]),
+            (&format!("{} b", &long[..39]), &format!("{} ", &long[..39])),
+        ] {
+            assert_eq!(verb(line.as_bytes()), expect, "{line}");
+        }
+    }
+}
