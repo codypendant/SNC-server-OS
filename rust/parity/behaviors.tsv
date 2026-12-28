@@ -69,7 +69,7 @@ config.move_unit_us	Engine::Config u32 move_unit_us = 1000	include/snc/snc.h:569
 config.move_units	Engine::Config bool move_units = true	include/snc/snc.h:568	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.move_window_bytes	Engine::Config u64 move_window_bytes = 8u << 20	include/snc/snc.h:571	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.owner_followup_gate	Engine::Config bool owner_followup_gate = true	include/snc/snc.h:648	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
-config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:586	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp	partial	1		
+config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:586	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp	yes	1		
 config.placement_poll_ms	Engine::Config u32 placement_poll_ms = 1000	include/snc/snc.h:542	CONTROL_PLANE	test_migrate.cpp	no	5		
 config.prefetch	Engine::Config bool prefetch = true	include/snc/snc.h:386	none	none	no	none		
 config.rebind_old	Engine::Config u64 rebind_old = 0, rebind_new = 0, rebind_floor = 0	include/snc/snc.h:493	AFR_AUTHORITY_REFOUND	test_lease_authority.cpp	no	3		
@@ -95,7 +95,7 @@ config.standby_read_lease_ms	Engine::Config u32 standby_read_lease_ms = 0	includ
 config.waiter_budget_bytes	Engine::Config u64 waiter_budget_bytes = 32ull << 20	include/snc/snc.h:584	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp +1	yes	1		
 config.wal_buffer_budget_bytes	Engine::Config u64 wal_buffer_budget_bytes = 30ull << 20	include/snc/snc.h:585	S1_ADMISSION	test_intake.cpp test_s1_admission.cpp +1	partial	1		
 config.wal_direct	Engine::Config bool wal_direct = true	include/snc/snc.h:397	none	test_gauges.cpp test_gauges_admin.py +1	yes	1	AFR-R-54	
-config.wal_segment_bytes	Engine::Config u64 wal_segment_bytes = 64ull << 20	include/snc/snc.h:394	none	test_afr_r33.cpp test_ckpt_stale.cpp +19	partial	1		
+config.wal_segment_bytes	Engine::Config u64 wal_segment_bytes = 64ull << 20	include/snc/snc.h:394	none	test_afr_r33.cpp test_ckpt_stale.cpp +19	yes	1		
 config.wal_sync	Engine::Config bool wal_sync = true	include/snc/snc.h:396	none	test_afr_r33.cpp	no	none		
 config.xnode_accounting	Engine::Config bool xnode_accounting = true	include/snc/snc.h:657	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode.cpp	no	5		
 config.xnode_block_ms	Engine::Config u32 xnode_block_ms = 2000	include/snc/snc.h:666	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
@@ -248,7 +248,7 @@ contract.cluster_client.unclustered	The cluster client also works with a node wi
 contract.conn_set.accept-bound	At most 16 connections are accepted per poll, so a connect flood does not stall a shard	src/net/conn_set.cpp:98	ROUTING	test_conn_set.cpp	yes	1		for (int i = 0; i < 16; ++i) {
 contract.conn_set.answer-order-by-completion	Answers go out in completion order, matched by req_id; a slow request does not hold back others on its connection	src/net/conn_set.cpp:264	ROUTING	test_conn_set.cpp	yes	1		if (!c->blocked) mark_dirty(c);
 contract.conn_set.answers-after-close-dropped	An operation whose connection closed still completes; its answer is dropped	src/net/conn_set.cpp:254	ROUTING	test_conn_set.cpp	yes	1		if (c->closed) return; if (c->queued() + sizeof(h) + body.len > kOutHard) {
-contract.conn_set.bad-frame-closes	A frame shorter than the header or above the maximum closes the connection at once. The good frames read before it are run, but answers not yet sent are lost, so the caller cannot tell whether they ran	src/net/conn_set.cpp:189	ROUTING	test_conn_set.cpp	partial	0		if (len < sizeof(wire::ReqHeader) || len > wire::kMaxFrame) { close_conn(c);
+contract.conn_set.bad-frame-closes	A frame shorter than the header or above the maximum closes the connection at once. The good frames read before it are run, but answers not yet sent are lost, so the caller cannot tell whether they ran	src/net/conn_set.cpp:189	ROUTING	test_conn_set.cpp	yes	0		if (len < sizeof(wire::ReqHeader) || len > wire::kMaxFrame) { close_conn(c);
 contract.conn_set.half-close	A client that shuts its sending side still gets every answer it is owed, then the connection closes	src/net/conn_set.cpp:212	ROUTING	test_conn_set.cpp	yes	0		if (c->eof && c->idle()) {
 contract.conn_set.nodelay	Accepted connections send small answers at once (TCP_NODELAY)	src/net/conn_set.cpp:104	ROUTING	test_conn_set.cpp	yes	0		::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 contract.conn_set.output-hard-limit	A connection whose unsent answers would pass 8 MiB is closed and counted	src/net/conn_set.cpp:255	ROUTING	test_conn_set.cpp conn.rs	partial	1		if (c->queued() + sizeof(h) + body.len > kOutHard) {
@@ -625,7 +625,7 @@ default.snc.timeout_s	timeout_s = 30 | timeout_s = 10 | timeout_s = 10 | timeout
 default.snc_ctl.deadline_ms	deadline_ms = 60000 (2 places)	tools/snc_ctl.cpp:389	MIGRATION_FAIL_CLOSED	none	no	none		
 default.snc_server.timeout_ms	timeout_ms = 4000	tools/snc_server.cpp:411	none	none	no	4		
 default.storage.flush_bytes	flush_bytes = 64u << 10	include/snc/storage.h:242	WAL_FORMAT_V1	none	yes	0		
-default.storage.segment_bytes	segment_bytes = 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	none	partial	0		
+default.storage.segment_bytes	segment_bytes = 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	none	yes	0		
 default.tls.timeout	timeout = 1000	src/net/tls.cpp:417	PORT_AUTHENTICATION_DESIGN	none	no	4		
 default.witness.failover_ms	snc_witness starts with failover_ms = 1000	tools/snc_witness.cpp:705	CONTROL_PLANE	none	partial	4		
 default.witness.listen_host	snc_witness starts with listen_host = ha::kDefaultListenHost	tools/snc_witness.cpp:702	CONTROL_PLANE	none	yes	4		
