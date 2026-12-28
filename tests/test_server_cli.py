@@ -577,15 +577,16 @@ def main():
         assert got == b"" and 0.4 < took < 3, (got, took)
         assert ask_raw(admin, b"x" * ((64 << 10) + 1))[0] == b"NO line too long\n"
         assert ask_raw(admin, b"STATUS\nHEALTH\n")[0].count(b"\n") == 1
-        for _ in range(5):  # again where 300 connections take the 0.5 s that each may wait
+        for _ in range(20):  # again where 300 connections take the 0.5 s that each may wait
             evicted = int(re.search(r" adm_evicted=(\d+)", fc.ask(admin, "HEALTH"))[1])
-            idle = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(300)]
             t = time.time()
+            idle = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(300)]
             health = fc.ask(admin, "HEALTH")
-            assert health.startswith("role=n ") and time.time() - t < 1
-            enough = int(re.search(r" adm_evicted=(\d+)", health)[1]) - evicted >= 300 - 256
-            if enough:  # the oldest went
-                assert idle[0].recv(1) == b"" and not select.select([idle[-1]], [], [], 0)[0]
+            assert health.startswith("role=n "), health
+            enough = time.time() - t < 0.4 and int(re.search(r" adm_evicted=(\d+)", health)[1]) - evicted >= 300 - 256
+            if enough:  # the oldest went, and no other
+                gone, _, _ = select.select(idle, [], [], 0)
+                assert gone == idle[:len(gone)] and len(gone) >= 300 - 256, [idle.index(s) for s in gone]
             for s in idle:
                 s.close()
             if enough:

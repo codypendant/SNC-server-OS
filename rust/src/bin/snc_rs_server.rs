@@ -43,7 +43,7 @@ fn main() {
     let ports: Vec<u16> = (0..flags.shards).map(|s| port.wrapping_add(s)).collect();
     let listeners = ports.iter().map(|&p| {
         TcpListener::bind((host, p)).unwrap_or_else(|e| match e.raw_os_error() {
-            Some(23 | 24) => die("socket", e), // ENFILE, EMFILE: only the socket call says so
+            Some(23 | 24 | 105) => die("socket", e), // ENFILE, EMFILE, ENOBUFS: only the socket call says so
             _ => die(&format!("bind {host}:{p}"), e),
         })
     });

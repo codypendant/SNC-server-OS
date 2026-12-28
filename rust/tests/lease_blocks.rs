@@ -76,9 +76,13 @@ fn a_wal_without_a_sound_io_fence_record_is_refused() {
 fn a_start_waits_for_an_earlier_processs_io() {
     let d = space("fence-wait", &leases());
     let seg = wal::stream_dir(d.path(), 0).join(format!("{:016x}.wal", wal::segments(d.path(), 0).unwrap()[0]));
-    let held = File::open(seg).unwrap();
+    let held = File::open(&seg).unwrap();
     held.lock().unwrap();
-    refused(&d, &leases(), "still locked");
+    let why = format!(
+        "file still locked after 50 ms: {}; an earlier process's I/O has not finished (AFR-R-49)",
+        seg.display()
+    );
+    refused(&d, &leases(), &why);
     let release = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(200));
         drop(held);
