@@ -81,7 +81,7 @@ fn ask_members(members: &[SocketAddr], want: u64) -> Option<Block> {
     loop {
         for m in members {
             let reply = ask(m, &format!("LEASES TAKE {}\n", want.max(BLOCK_LEASES)), Duration::from_secs(4));
-            if let Some(b) = reply.ok().and_then(|r| parse_block(&r)) {
+            if let Some(b) = reply.ok().and_then(|r| parse_block(&r)).filter(|b| b.hi.saturating_sub(b.lo) >= want) {
                 return Some(b);
             }
         }
