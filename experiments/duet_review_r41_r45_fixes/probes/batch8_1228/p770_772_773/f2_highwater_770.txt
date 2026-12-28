@@ -1,0 +1,33 @@
+authority 3cfb90c168a34859
+  exit 0
+cxx N=1 first:   authority superblock=3cfb90c168a34859 file=missing lease_lo=4294967296 lease_hi=4295032832 next_lease=4294967297 high_water=4295032832 
+  exit 0
+cxx N=1 restart: authority superblock=3cfb90c168a34859 file=missing lease_lo=4295032832 lease_hi=4295098368 next_lease=4295032833 high_water=4295098368 
+  exit 0
+rs N=1 first:   authority superblock=3cfb90c168a34859 file=missing lease_lo=4295098368 lease_hi=4295163904 next_lease=4295098369 high_water=4295163904 
+  exit 0
+rs N=1 restart: authority superblock=3cfb90c168a34859 file=missing lease_lo=4295163904 lease_hi=4295229440 next_lease=4295163905 high_water=4295229440 
+  exit 0
+cxx N=2 first:   authority superblock=3cfb90c168a34859 file=missing lease_lo=4295229440 lease_hi=4295294976 next_lease=4295229442 high_water=4295294976 
+  exit 0
+cxx N=2 restart: authority superblock=3cfb90c168a34859 file=missing lease_lo=4295294976 lease_hi=4295360512 next_lease=4295294978 high_water=4295360512 
+  exit 0
+rs N=2 first:   authority superblock=3cfb90c168a34859 file=missing lease_lo=4295360512 lease_hi=4295426048 next_lease=4295360514 high_water=4295426048 
+  exit 0
+rs N=2 restart: authority superblock=3cfb90c168a34859 file=missing lease_lo=4295426048 lease_hi=4295491584 next_lease=4295426050 high_water=4295491584 
+  exit 0
+cxx N=3 first:   authority superblock=3cfb90c168a34859 file=missing lease_lo=4295491584 lease_hi=4295557120 next_lease=4295491587 high_water=4295557120 
+  exit 0
+cxx N=3 restart: authority superblock=3cfb90c168a34859 file=missing lease_lo=4295557120 lease_hi=4295622656 next_lease=4295557123 high_water=4295622656 
+  exit 0
+rs N=3 first:   authority superblock=3cfb90c168a34859 file=missing lease_lo=4295622656 lease_hi=4295688192 next_lease=4295622659 high_water=4295688192 
+  exit 0
+rs N=3 restart: authority superblock=3cfb90c168a34859 file=missing lease_lo=4295688192 lease_hi=4295753728 next_lease=4295688195 high_water=4295753728 
+  exit 0
+cxx N=4 first:   authority superblock=3cfb90c168a34859 file=missing lease_lo=4295753728 lease_hi=4295819264 next_lease=4295753732 high_water=4295819264 
+  exit 0
+cxx N=4 restart: authority superblock=3cfb90c168a34859 file=missing lease_lo=4295819264 lease_hi=4295884800 next_lease=4295819268 high_water=4295884800 
+  exit 0
+rs N=4 first:   authority superblock=3cfb90c168a34859 file=missing lease_lo=4295884800 lease_hi=4295950336 next_lease=4295884804 high_water=4295950336 
+  exit 0
+rs N=4 restart: authority superblock=3cfb90c168a34859 file=missing lease_lo=4295950336 lease_hi=4296015872 next_lease=4295950340 high_water=4296015872 

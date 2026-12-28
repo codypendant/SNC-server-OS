@@ -1,0 +1,25 @@
+same(both start)  adopt-unfenced-cxxdir                  start
+same(both start)  adopt-unfenced-rsdir                   start
+same              noadopt-unfenced-cxxdir                1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): s
+same(both start)  adopt-fenced                           start
+same              adopt-damaged-fence                    -6: snc storage: damaged D/io_fence (errno 0)
+same              adopt-fence-dir                        -6: snc storage: damaged D/io_fence (errno 0)
+same(both start)  adopt-fresh-dir                        start
+same              adopt-unfenced-role-missing            1: snc_server: not started: this data directory may hold a standby's records and never verified its lease auth
+same              adopt-unfenced-role-standby            1: snc_server: not started: this data directory may hold a standby's records and never verified its lease auth
+same              adopt-unfenced-bad-seg-header          -6: snc storage: bad WAL segment header: D/wal/s000/000000000000000b.wal (errno 0)
+same              adopt-unfenced-gap                     -6: snc storage: WAL gap before segment (spec C4): D/wal/s000/000000000000000b.wal (errno 0)
+same(both start)  adopt-unfenced-tmp-left                start
+same              noadopt-unfenced-tmp-left              1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): s
+same(both start)  adopt-unfenced-no-segments             start
+DIFF              noadopt-unfenced-no-segments           C++ 1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only af | Rust start
+same              adopt-unfenced-no-superblocks          1: snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)
+same              noadopt-unfenced-no-superblocks        1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): s
+same(both start)  adopt-unfenced-other-authority         start
+DIFF              adopt-unfenced-shards2                 C++ start | Rust 1: snc_server: not started: WAL stream s000 holds objects that belong elsewhere with 2 shards: start with the number that wrote them (changing it needs c
+DIFF              adopt-unfenced-ckpt-files              C++ start | Rust 1: snc_server: not started: ckpt written by another engine or a later build
+DIFF              noadopt-unfenced-ckpt-files            C++ 1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only af | Rust 1: snc_server: not started: ckpt written by another engine or a later build
+    INMEM-ADOPT cxx ('HUNG', '')
+    INMEM-ADOPT rs ('HUNG', 'snc_rs_server: port 26784 objects 0 durable_lsn 0 torn_tails 0 direct_io false\n')
+    TWICE cxx HUNG HUNG HUNG adopt-msg-on-3rd: False
+    TWICE rs HUNG HUNG HUNG adopt-msg-on-3rd: False

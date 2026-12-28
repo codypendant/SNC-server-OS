@@ -1,0 +1,13 @@
+diff --git a/rust/src/node.rs b/rust/src/node.rs
+index d6116c1c..5a8d5ff0 100644
+--- a/rust/src/node.rs
++++ b/rust/src/node.rs
+@@ -103,7 +103,7 @@ pub fn fence_wait(dir: &Path, wait: Duration, adopt: bool) -> Result<bool, OpenE
+ }
+ 
+ pub fn write_fence(dir: &Path, adopt: bool) -> io::Result<()> {
+-    if adopt {
++    if false {
+         eprintln!(
+             "snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of {}",
+             dir.display()

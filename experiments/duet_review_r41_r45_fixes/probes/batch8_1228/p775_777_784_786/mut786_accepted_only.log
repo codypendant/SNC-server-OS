@@ -1,0 +1,2 @@
+snc: superblock placement PASS: slot 0 at 111805472768 and 33425477632, slot 1 at 111809675264 and 33429680128
+/tmp/duet775b/w786/tests/test_late_copy.cpp:515: CHECK failed: (balance(other, id)) == (kStart + 20)

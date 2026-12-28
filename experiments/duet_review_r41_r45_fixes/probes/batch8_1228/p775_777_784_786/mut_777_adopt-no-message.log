@@ -1,0 +1,43 @@
+c1 refused command lines: exit 2, nothing written
+snc: superblock placement PASS: slot 0 at 118247923712 and 104963686400, slot 1 at 118252126208 and 104967888896
+snc: superblock placement PASS: slot 0 at 118247923712 and 104963686400, slot 1 at 118252126208 and 104967888896
+snc_rs_server: port 21360 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c4 a directory or an admin port in use: exit 1
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 118247923712 and 104963686400, slot 1 at 118252126208 and 104967888896
+snc_rs_server: port 21360 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 117717340160 and 118262599680, slot 1 at 117721542656 and 118266802176
+snc: superblock placement PASS: slot 0 at 117717340160 and 118262599680, slot 1 at 117721542656 and 118266802176
+snc_rs_server: port 21360 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+snc_rs_server: port 21360 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c7 in memory
+snc_rs_server: port 21360 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 21360 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 116920426496 and 117725745152, slot 1 at 116924628992 and 117729947648
+snc: superblock placement PASS: slot 0 at 116920426496 and 117725745152, slot 1 at 116924628992 and 117729947648
+snc_rs_server: port 21360 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 116920426496 and 117725745152, slot 1 at 116924628992 and 117729947648
+snc_rs_server: port 21360 objects 5 durable_lsn 5 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 116920426496 and 117725745152, slot 1 at 116924628992 and 117729947648
+snc_rs_server: port 21360 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 105000206336 and 117750890496, slot 1 at 105004408832 and 117755092992
+snc_rs_server: port 21360 objects 15 durable_lsn 15 torn_tails 0 direct_io true
+Traceback (most recent call last):
+  File "/tmp/duet775b/w777/tests/test_server_cli.py", line 485, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet775b/w777/tests/test_server_cli.py", line 472, in main
+    c9(work, ["--shards", "1", "--port", str(port), *auth.args], port)
+    ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet775b/w777/tests/test_server_cli.py", line 299, in c9
+    assert f"snc: --io-fence-adopt: operator confirmed a kernel reboot since the last unfenced writer of {d}\n" in (
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        open(log).read())
+        ^^^^^^^^^^^^^^^^^
+AssertionError
+
+test_server_cli.py: fail
+run_on_engine rsmut: 1 fail

@@ -1,0 +1,7 @@
+[ 11%] Built target snc_tls
+[ 16%] Building CXX object CMakeFiles/snc_core.dir/src/net/client.cpp.o
+[ 16%] Linking CXX static library libsnc_core.a
+[ 94%] Built target snc_core
+[100%] Building CXX object CMakeFiles/test_late_copy.dir/tests/test_late_copy.cpp.o
+[100%] Linking CXX executable test_late_copy
+[100%] Built target test_late_copy

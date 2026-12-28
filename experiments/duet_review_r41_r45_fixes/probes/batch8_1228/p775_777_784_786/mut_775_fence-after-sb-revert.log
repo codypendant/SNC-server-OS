@@ -1,0 +1,39 @@
+c1 refused command lines: exit 2, nothing written
+snc: superblock placement PASS: slot 0 at 113281867776 and 114655494144, slot 1 at 113286070272 and 114659696640
+snc: superblock placement PASS: slot 0 at 113281867776 and 114655494144, slot 1 at 113286070272 and 114659696640
+snc_rs_server: port 21552 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c4 a directory or an admin port in use: exit 1
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 113281867776 and 114655494144, slot 1 at 113286070272 and 114659696640
+snc_rs_server: port 21552 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 114638721024 and 114840047616, slot 1 at 114642923520 and 114844250112
+snc: superblock placement PASS: slot 0 at 114638721024 and 114840047616, slot 1 at 114642923520 and 114844250112
+snc_rs_server: port 21552 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+snc_rs_server: port 21552 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c7 in memory
+snc_rs_server: port 21552 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 21552 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 114789715968 and 128854441984, slot 1 at 114793918464 and 128858644480
+snc: superblock placement PASS: slot 0 at 114789715968 and 128854441984, slot 1 at 114793918464 and 128858644480
+snc_rs_server: port 21552 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 114789715968 and 128854441984, slot 1 at 114793918464 and 128858644480
+snc_rs_server: port 21552 objects 5 durable_lsn 5 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 114789715968 and 128854441984, slot 1 at 114793918464 and 128858644480
+snc_rs_server: port 21552 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+Traceback (most recent call last):
+  File "/tmp/duet775b/w775/tests/test_server_cli.py", line 470, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet775b/w775/tests/test_server_cli.py", line 457, in main
+    c9(work, ["--shards", "1", "--port", str(port), *auth.args], port)
+    ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet775b/w775/tests/test_server_cli.py", line 282, in c9
+    assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+AssertionError: ('snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49)', CompletedProcess(args=['/tmp/duet775b/tmp/snc-engine-xczav7ge/build/snc_server', '--shards', '1', '--port', '21552', '--leases', '127.0.0.1:21536', '--lease-authority', '37975210e416a673', '--data-dir', '/tmp/duet775b/tmp/snc-cli-g3ncsyg_/damaged'], returncode=1, stderr='snc_server: not started: no valid SNC superblock in /tmp/duet775b/tmp/snc-cli-g3ncsyg_/damaged (data present: refusing to initialize, spec C13)\n'))
+
+test_server_cli.py: fail
+run_on_engine rsmut: 1 fail

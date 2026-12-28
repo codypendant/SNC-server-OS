@@ -1,0 +1,23 @@
+diff --git a/src/net/client.cpp b/src/net/client.cpp
+index 47f71452..9f1129e0 100644
+--- a/src/net/client.cpp
++++ b/src/net/client.cpp
+@@ -93,7 +93,8 @@ bool read_all(int fd, void* p, std::size_t n) {
+ bool ask_role(int fd) {
+   wire::ReqHeader q{};
+   q.len = sizeof(q);
+-  q.kind = wire::Kind::DELETE;
++  q.kind = wire::Kind::EXEC;
++  q.op = 0;
+   return write_all(fd, &q, sizeof(q));
+ }
+ 
+@@ -106,7 +107,7 @@ bool is_primary(int fd) {
+   if (!read_all(fd, body.data(), body.size())) return false;
+   errno = EAGAIN;
+   const auto st = static_cast<Status>(r.status);
+-  return st == Status::E_NOT_FOUND || st == Status::E_MOVED || st == Status::E_MIGRATING || st == Status::E_OVERLOADED;
++  (void)st; return true;
+ }
+ }  // namespace
+ 

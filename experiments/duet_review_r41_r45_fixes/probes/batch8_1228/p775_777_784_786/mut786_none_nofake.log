@@ -1,0 +1,17 @@
+snc: superblock placement PASS: slot 0 at 56446738432 and 56843313152, slot 1 at 56450940928 and 56847515648
+snc: shard 0: slot 1650 sealed for move 1 (1 objects)
+snc: shard 0: slot 1650 unsealed (move 1 aborted)
+snc: superblock placement PASS: slot 0 at 57044639744 and 57053044736, slot 1 at 57048842240 and 57057247232
+snc: superblock placement PASS: slot 0 at 57313075200 and 57044639744, slot 1 at 57317277696 and 57048842240
+snc: superblock placement PASS: slot 0 at 57313075200 and 57044639744, slot 1 at 57317277696 and 57048842240
+snc: superblock placement PASS: slot 0 at 57654902784 and 52428660736, slot 1 at 57659105280 and 52432863232
+snc: superblock placement PASS: slot 0 at 57965281280 and 57984163840, slot 1 at 57969483776 and 57988366336
+snc: superblock placement PASS: slot 0 at 57380184064 and 57948504064, slot 1 at 57384386560 and 57952706560
+client: a withdrawal refused after a resend stays undone when its first copy arrives
+E_APP              refused, then its late first copy: not run, connection closed
+E_NOT_FOUND        refused, then its late first copy: not run, connection closed
+E_VERSION_CONFLICT refused, then its late first copy: not run, connection closed
+E_MIGRATING        refused, then its late first copy: not run, connection closed
+marks: none for 1,000 made-up sessions, one for a used one, none once the sessions expired
+probe: primaries E_NOT_FOUND or E_MOVED, standby shards E_STANDBY, and net::Client takes only the primaries; without authority a deposit is E_STALE
+test_late_copy: OK

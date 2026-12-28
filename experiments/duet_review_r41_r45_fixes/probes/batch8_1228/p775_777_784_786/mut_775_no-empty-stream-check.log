@@ -1,0 +1,52 @@
+c1 refused command lines: exit 2, nothing written
+snc: superblock placement PASS: slot 0 at 113281867776 and 114489827328, slot 1 at 113286070272 and 114494029824
+snc: superblock placement PASS: slot 0 at 113281867776 and 114489827328, slot 1 at 113286070272 and 114494029824
+snc_rs_server: port 30736 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c4 a directory or an admin port in use: exit 1
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 113281867776 and 114489827328, slot 1 at 113286070272 and 114494029824
+snc_rs_server: port 30736 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 113296543744 and 114504503296, slot 1 at 113300746240 and 114508705792
+snc: superblock placement PASS: slot 0 at 113296543744 and 114504503296, slot 1 at 113300746240 and 114508705792
+snc_rs_server: port 30736 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+snc_rs_server: port 30736 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c7 in memory
+snc_rs_server: port 30736 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 30736 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 114789715968 and 128728629248, slot 1 at 114793918464 and 128732831744
+snc: superblock placement PASS: slot 0 at 114789715968 and 128728629248, slot 1 at 114793918464 and 128732831744
+snc_rs_server: port 30736 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 114789715968 and 128728629248, slot 1 at 114793918464 and 128732831744
+snc_rs_server: port 30736 objects 5 durable_lsn 5 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 114789715968 and 128728629248, slot 1 at 114793918464 and 128732831744
+snc_rs_server: port 30736 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+Traceback (most recent call last):
+  File "/tmp/duet775b/w775/tests/test_server_cli.py", line 470, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet775b/w775/tests/test_server_cli.py", line 457, in main
+    c9(work, ["--shards", "1", "--port", str(port), *auth.args], port)
+    ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet775b/w775/tests/test_server_cli.py", line 279, in c9
+    got = subprocess.run([se.SERVER, *args, "--data-dir", d], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                         text=True, timeout=30)
+  File "/usr/lib/python3.13/subprocess.py", line 557, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/subprocess.py", line 1223, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/subprocess.py", line 2156, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/subprocess.py", line 1270, in _check_timeout
+    raise TimeoutExpired(
+    ...<2 lines>...
+            stderr=b''.join(stderr_seq) if stderr_seq else None)
+subprocess.TimeoutExpired: Command '['/tmp/duet775b/tmp/snc-engine-39d4kxa1/build/snc_server', '--shards', '1', '--port', '30736', '--leases', '127.0.0.1:30720', '--lease-authority', 'df8e73c06bb48b97', '--data-dir', '/tmp/duet775b/tmp/snc-cli-gntj6cp6/damaged']' timed out after 30 seconds
+
+test_server_cli.py: fail
+run_on_engine rsmut: 1 fail

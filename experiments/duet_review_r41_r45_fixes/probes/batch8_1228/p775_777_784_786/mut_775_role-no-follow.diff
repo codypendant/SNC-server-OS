@@ -1,0 +1,12 @@
+diff --git a/rust/src/node.rs b/rust/src/node.rs
+index f8068cc2..9588e7fb 100644
+--- a/rust/src/node.rs
++++ b/rust/src/node.rs
+@@ -111,6 +111,7 @@ pub fn write_primary(dir: &Path) -> io::Result<()> {
+ 
+ /// Through a link too, as in C++. What cannot be read is empty.
+ fn role(dir: &Path) -> Option<Vec<u8>> {
++    if fs::symlink_metadata(dir.join("role")).is_ok_and(|m| m.file_type().is_symlink()) { return Some(Vec::new()); }
+     match fs::read(dir.join("role")) {
+         Err(e) if e.kind() == ErrorKind::NotFound => None,
+         r => Some(r.unwrap_or_default()),

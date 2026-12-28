@@ -1,0 +1,4 @@
+test_server_cli.py: pass
+run_on_engine rs777: 1 pass
+test_server_cli.py: pass
+run_on_engine cxx: 1 pass

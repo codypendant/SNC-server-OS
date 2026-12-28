@@ -1,0 +1,44 @@
+c1 refused command lines: exit 2, nothing written
+snc: superblock placement PASS: slot 0 at 113281867776 and 114489827328, slot 1 at 113286070272 and 114494029824
+snc: superblock placement PASS: slot 0 at 113281867776 and 114489827328, slot 1 at 113286070272 and 114494029824
+snc_rs_server: port 25984 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c4 a directory or an admin port in use: exit 1
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 113281867776 and 114489827328, slot 1 at 113286070272 and 114494029824
+snc_rs_server: port 25984 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 128723193856 and 113296543744, slot 1 at 128727396352 and 113300746240
+snc: superblock placement PASS: slot 0 at 128723193856 and 113296543744, slot 1 at 128727396352 and 113300746240
+snc_rs_server: port 25984 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+snc_rs_server: port 25984 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c7 in memory
+snc_rs_server: port 25984 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 25984 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 114766667776 and 128781910016, slot 1 at 114770870272 and 128786112512
+snc: superblock placement PASS: slot 0 at 114766667776 and 128781910016, slot 1 at 114770870272 and 128786112512
+snc_rs_server: port 25984 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 114766667776 and 128781910016, slot 1 at 114770870272 and 128786112512
+snc_rs_server: port 25984 objects 5 durable_lsn 5 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 114766667776 and 128781910016, slot 1 at 114770870272 and 128786112512
+snc_rs_server: port 25984 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary
+Traceback (most recent call last):
+  File "/tmp/duet775b/w775/tests/test_server_cli.py", line 470, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet775b/w775/tests/test_server_cli.py", line 457, in main
+    c9(work, ["--shards", "1", "--port", str(port), *auth.args], port)
+    ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet775b/w775/tests/test_server_cli.py", line 287, in c9
+    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet775b/w775/tests/test_server_cli.py", line 58, in __init__
+    raise AssertionError(f"{args}: exited {self.p.wait()}\n{self.out}")
+AssertionError: ['--shards', '1', '--port', '25984', '--leases', '127.0.0.1:25968', '--lease-authority', '0bf14a8fda0be90d', '--data-dir', '/tmp/duet775b/tmp/snc-cli-1bypii71/damaged']: exited 1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+
+
+test_server_cli.py: fail
+run_on_engine rsmut: 1 fail

@@ -1,0 +1,51 @@
+warning: value assigned to `told` is never read
+   --> tests/duet_crash.rs:96:20
+    |
+ 96 |     let mut told = Instant::now();
+    |                    ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+100 |         told = Instant::now();
+    |         --------------------- `told` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `snc-core` (test "duet_crash") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running tests/duet_crash.rs (/tmp/duet770b/tM/release/deps/duet_crash-4b0f4324d70b69b4)
+
+running 3 tests
+test duet_shard_panic_direct_3 ... trigger tries 1
+shards=3 via=1 trigger_answer=Err(Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }) exit=Some(ExitStatus(unix_wait_status(6))) signal=Some(6) after=7.986461ms alive_ports=[]
+  client port 0 -> obj of shard 1: 182648 answers, ended Some(UnexpectedEof) after 510.476639ms
+  client port 0 -> obj of shard 2: 143496 answers, ended Some(UnexpectedEof) after 508.391954ms
+  client port 1 -> obj of shard 0: 133624 answers, ended Some(ConnectionReset) after 508.264476ms
+  client port 1 -> obj of shard 2: 139144 answers, ended Some(UnexpectedEof) after 509.944473ms
+  client port 2 -> obj of shard 0: 173864 answers, ended Some(ConnectionReset) after 508.327212ms
+  client port 2 -> obj of shard 1: 178536 answers, ended Some(ConnectionReset) after 507.844426ms
+  stderr tail: note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace | duet probe panic on shard 1 | thread 'shard-1' (28156) panicked at src/bin/snc_rs_server/worker.rs:219:13:
+ok
+test duet_shard_panic_forwarded_2 ... trigger tries 1
+shards=2 via=0 trigger_answer=Err(Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }) exit=Some(ExitStatus(unix_wait_status(6))) signal=Some(6) after=16.177401ms alive_ports=[]
+  client port 0 -> obj of shard 1: 332328 answers, ended Some(UnexpectedEof) after 516.009822ms
+  client port 1 -> obj of shard 0: 797128 answers, ended Some(UnexpectedEof) after 516.133116ms
+  stderr tail: note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace | duet probe panic on shard 1 | thread 'shard-1' (28178) panicked at src/bin/snc_rs_server/worker.rs:219:13:
+ok
+test duet_shard_panic_forwarded_4 ... trigger tries 1
+shards=4 via=3 trigger_answer=Err(Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }) exit=Some(ExitStatus(unix_wait_status(6))) signal=Some(6) after=215.1524ms alive_ports=[]
+  client port 0 -> obj of shard 1: 109480 answers, ended Some(ConnectionReset) after 710.426846ms
+  client port 0 -> obj of shard 2: 120568 answers, ended Some(ConnectionReset) after 710.250727ms
+  client port 0 -> obj of shard 3: 79816 answers, ended Some(UnexpectedEof) after 710.221824ms
+  client port 1 -> obj of shard 0: 133720 answers, ended Some(ConnectionReset) after 709.529616ms
+  client port 1 -> obj of shard 2: 133560 answers, ended Some(ConnectionReset) after 709.659274ms
+  client port 1 -> obj of shard 3: 111752 answers, ended Some(ConnectionReset) after 709.360582ms
+  client port 2 -> obj of shard 0: 144120 answers, ended Some(ConnectionReset) after 709.769612ms
+  client port 2 -> obj of shard 1: 130888 answers, ended Some(UnexpectedEof) after 707.564491ms
+  client port 2 -> obj of shard 3: 90616 answers, ended Some(UnexpectedEof) after 709.559698ms
+  client port 3 -> obj of shard 0: 213432 answers, ended Some(ConnectionReset) after 707.091633ms
+  client port 3 -> obj of shard 1: 212408 answers, ended Some(ConnectionReset) after 709.09324ms
+  client port 3 -> obj of shard 2: 213784 answers, ended Some(ConnectionReset) after 706.869694ms
+  stderr tail: note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace | duet probe panic on shard 1 | thread 'shard-1' (28195) panicked at src/bin/snc_rs_server/worker.rs:219:13:
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.00s
+

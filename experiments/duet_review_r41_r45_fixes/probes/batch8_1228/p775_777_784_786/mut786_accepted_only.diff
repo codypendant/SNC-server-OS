@@ -1,0 +1,77 @@
+diff --git a/include/snc/snc.h b/include/snc/snc.h
+index fbe846d8..b6075798 100644
+--- a/include/snc/snc.h
++++ b/include/snc/snc.h
+@@ -60,6 +60,7 @@ void open_session(Completion done, void* ctx);
+ // A sequenced request arrived in `session` on client connection `conn` (this shard's, numbered in the order it took them).
+ // False: a newer one has used the session, so its client gave this one up and the request must not run (AFR-R-62).
+ bool newest_connection(const ObjectID& session, u64 conn);
++bool raise_mark(const ObjectID& session, u64 conn);
+ // A system object (type_id < 256) is the runtime's: E_UNKNOWN_OP.
+ void remove(ObjectID target, const ExecOptions& opts, Completion done, void* ctx);
+ 
+diff --git a/src/core/shard.cpp b/src/core/shard.cpp
+index a5a922a2..f7dfc3a6 100644
+--- a/src/core/shard.cpp
++++ b/src/core/shard.cpp
+@@ -1346,6 +1346,10 @@ u64 Shard::expire_sessions(u32 now_s, u32 ttl_s) {
+ }
+ 
+ bool Shard::newest_connection(const ObjectID& session, u64 conn) {
++  auto it = session_conn_.find(session);
++  return it == session_conn_.end() || conn >= it->second;
++}
++bool Shard::raise_mark(const ObjectID& session, u64 conn) {
+   auto it = session_conn_.find(session);
+   if (it == session_conn_.end()) {
+     if (!repl_cfg_.standby && find_session(session) != nullptr) session_conn_.emplace(session, conn);
+@@ -4635,6 +4639,7 @@ void remove(ObjectID target, const ExecOptions& opts, Completion done, void* ctx
+ 
+ void open_session(Completion done, void* ctx) { tl_shard->open_session(done, ctx); }
+ bool newest_connection(const ObjectID& session, u64 conn) { return tl_shard->newest_connection(session, conn); }
++bool raise_mark(const ObjectID& session, u64 conn) { return tl_shard->raise_mark(session, conn); }
+ 
+ void index_lookup(u32 index_id, ByteView key, u32 max_results, IndexCompletion done, void* ctx) {
+   tl_shard->index_lookup(index_id, key, max_results, done, ctx);
+diff --git a/src/core/shard.h b/src/core/shard.h
+index 45e64e32..0faf7fd0 100644
+--- a/src/core/shard.h
++++ b/src/core/shard.h
+@@ -597,6 +597,7 @@ class Shard {
+   // Deletes sessions untouched for ttl_s (primary, before a checkpoint).
+   u64 expire_sessions(u32 now_s, u32 ttl_s);
+   bool newest_connection(const ObjectID& session, u64 conn);
++  bool raise_mark(const ObjectID& session, u64 conn);
+   // Kind::OPEN: a new session owned by this shard; done gets its ID once durable.
+   void open_session(Completion done, void* ctx);
+  private:
+diff --git a/src/net/server.cpp b/src/net/server.cpp
+index 19f4dff7..7ef0d58b 100644
+--- a/src/net/server.cpp
++++ b/src/net/server.cpp
+@@ -23,6 +23,8 @@ struct NetServer::PerShard {
+     u64 req_id;
+     bool forwarded;
+     bool sequenced;
++    ObjectID session;
++    u64 connno;
+   };
+ 
+   static void on_request(void* user, ConnSet::Conn* c, const wire::ReqHeader& h, ByteView args);
+@@ -151,6 +153,8 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
+   r->conn = c;
+   r->req_id = h.req_id;
+   r->sequenced = !opts.session.is_null();
++  r->session = opts.session;
++  r->connno = ConnSet::number(c);
+   r->forwarded = h.kind != wire::Kind::OPEN && (h.kind != wire::Kind::CREATE || !h.target.is_null()) &&
+                  owner_of(h.target) != sri_shard_id();
+   ps->forwarded += r->forwarded;
+@@ -178,6 +182,7 @@ void NetServer::PerShard::on_request(void* user, ConnSet::Conn* c, const wire::R
+ void NetServer::PerShard::on_done(void* ctx, const ExecResult& r) {
+   auto* q = static_cast<Req*>(ctx);
+   PerShard* ps = q->ps;
++  if (q->sequenced && r.status == Status::OK) raise_mark(q->session, q->connno);
+   wire::RespHeader h = resp_header(q->req_id, r.status, r.id, r.result.len);
+   h.app_code = r.app_code;
+   h.version = r.version;

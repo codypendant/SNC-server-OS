@@ -1,0 +1,10 @@
+snc: superblock placement PASS: slot 0 at 40457207808 and 55767465984, slot 1 at 40461410304 and 55771668480
+snc: shard 0: slot 1650 sealed for move 1 (1 objects)
+snc: shard 0: slot 1650 unsealed (move 1 aborted)
+/tmp/duet775b/w786/tests/test_late_copy.cpp:417: CHECK failed: c.connect("127.0.0.1", at)
+client: a withdrawal refused after a resend stays undone when its first copy arrives
+E_APP              refused, then its late first copy: not run, connection closed
+E_NOT_FOUND        refused, then its late first copy: not run, connection closed
+E_VERSION_CONFLICT refused, then its late first copy: not run, connection closed
+E_MIGRATING        refused, then its late first copy: not run, connection closed
+marks: none for 1,000 made-up sessions, one for a used one, none once the sessions expired

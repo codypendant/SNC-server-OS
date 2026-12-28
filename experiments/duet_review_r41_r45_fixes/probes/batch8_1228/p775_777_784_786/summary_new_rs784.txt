@@ -1,0 +1,16 @@
+same(both start)  role-symlink-outside                   start
+same              role-dangling-symlink                  1: snc_server: not started: this data directory may hold a standby's records and never verified its lease auth
+same              role-primary-plus-junk                 1: snc_server: not started: this data directory may hold a standby's records and never verified its lease auth
+same              role-primary-pad-after-32              1: snc_server: not started: this data directory may hold a standby's records and never verified its lease auth
+DIFF              rsbase-wal-s001-extra-empty            C++ start | Rust -6: snc storage: WAL stream without a shard under an unchanged slot map (errno 0)
+DIFF              rsbase-wal-s001-spare-only             C++ start | Rust -6: snc storage: WAL stream without a shard under an unchanged slot map (errno 0)
+DIFF              rsbase-wal-s003-extra-empty            C++ start | Rust -6: snc storage: WAL stream without a shard under an unchanged slot map (errno 0)
+same              rsbase-io_fence-missing-sb-missing     1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): s
+same              fence-missing-role-dir                 1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): s
+DIFF              fence-missing-wal-junk                 C++ 1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only af | Rust -6: snc storage: unknown entry in WAL directory: x (errno 0)
+same              fence-damaged-sb-missing               -6: snc storage: damaged D/io_fence (errno 0)
+same              fence-missing-subdir-in-s000           -6: snc storage: not a regular file: D/wal/s000/sub (errno 0)
+DIFF              fresh-dir-with-damaged-fence           C++ -6: snc storage: damaged D/io_fence (errno 2) | Rust start
+same(both start)  fresh-dir-with-good-fence-only         start
+DIFF              fresh-wal-s000-empty-no-fence          C++ 1: snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13) | Rust start
+same              fresh-wal-s000-spare-no-fence          1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): s

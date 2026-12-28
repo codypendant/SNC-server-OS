@@ -1,0 +1,13 @@
+diff --git a/rust/src/node.rs b/rust/src/node.rs
+index d6116c1c..b68c9f97 100644
+--- a/rust/src/node.rs
++++ b/rust/src/node.rs
+@@ -68,7 +68,7 @@ pub fn fence_wait(dir: &Path, wait: Duration, adopt: bool) -> Result<bool, OpenE
+     let fence = fence(dir)?;
+     match &fence {
+         Some(b) => {
+-            if b.len() != 12 || &b[..8] != FENCE_MAGIC || b[8..] != crc32c(FENCE_MAGIC).to_le_bytes() {
++            if !adopt && b.len() != 12 || !adopt && &b[..8] != FENCE_MAGIC || b[8..] != crc32c(FENCE_MAGIC).to_le_bytes() {
+                 return Err(damaged(&dir.join("io_fence")).into());
+             }
+         }

@@ -1,0 +1,2 @@
+cxx exit 1 snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary
+rs exit 1 snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary

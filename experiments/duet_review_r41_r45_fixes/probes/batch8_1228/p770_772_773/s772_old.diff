@@ -1,0 +1,973 @@
+diff --git a/rust/README.md b/rust/README.md
+index fe24d304..6e866644 100644
+--- a/rust/README.md
++++ b/rust/README.md
+@@ -19,9 +19,10 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
+   so neither can change the object; the C++ engine checks this with a debug-build checksum.
+ - **The shard works while the WAL syncs.** One sync thread owns the segment files. The shard hands it a batch once the
+   oldest record is `--group-commit-us` (50) old or 64 KiB wait, as in C++, one flush at a time, and logs into the
+-  other buffer meanwhile. A full buffer (2 MiB) waits for the flush in flight. `commit()` waits for everything.
+-- **What waits for durability has C++'s budget** (S1, `docs/S1_ADMISSION.md`): 32 MiB of answers and tombstones
+-  (`--waiter-budget-bytes`). Beyond it a request answers `E_OVERLOADED`, with nothing done (M-U7, C16).
++  other buffer meanwhile. Logging never waits: full buffers (2 MiB) queue, and admission bounds them. `commit()` waits for everything.
++- **Work that may pile up has C++'s budgets** (S1, `docs/S1_ADMISSION.md`), with its defaults, flags and units: 30 MiB
++  of unflushed records, 32 MiB of answers waiting for durability, 131,072 requests at other shards. Beyond one, the
++  request answers `E_OVERLOADED`, before the lookup, with nothing done (M-U7, C16).
+ - **WAL format** 3, the same bytes as C++, written down in `docs/formats/WAL.md`, behind `src/wal.rs`. The Rust
+   reader decodes the C++ engine's WAL (tested).
+ - **C4 is enforced.** A flush writes at most 2 MiB (`MAX_FLUSH`) and every open starts a new segment, so a torn flush
+@@ -107,6 +108,7 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID
+   status): `snc_rs_server: --witness is not built yet: needs witnesses`.
+ - Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
+ - A directory with records opens only with the number of shards that wrote them, and with every stream present.
++- `--admission legacy` (exit 3) is not offered (RB-4); `s1` is the only mode.
+ - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
+ - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH` and `STATUS` in C++'s format as far as they go, `PROMOTE`
+   answers `NO not a standby`, a verb C++ does not know answers `NO unknown request`. SIGINT and SIGTERM stop it with
+diff --git a/rust/src/account.rs b/rust/src/account.rs
+index 508a4c40..b1d567c5 100644
+--- a/rust/src/account.rs
++++ b/rust/src/account.rs
+@@ -21,6 +21,8 @@ pub const CREATE_ARGS_LEN: usize = 184;
+ pub const AMOUNT_ARGS_LEN: usize = 16;
+ pub const SET_EMAIL_ARGS_LEN: usize = 80;
+ const BALANCE_RESULT_LEN: usize = 16;
++/// Transfers under way that an account can hold (they are not built yet).
++const MAX_ENTRIES: usize = 1024;
+ const EMAIL_CAP: usize = 64;
+ const NAME_CAP: usize = 96;
+ 
+@@ -40,6 +42,7 @@ pub static TYPE: TypeDesc = TypeDesc {
+     type_id: TYPE_ID,
+     schema_ver: 1,
+     initial_size: PAYLOAD_LEN,
++    max_size: PAYLOAD_LEN + MAX_ENTRIES * 32,
+     check,
+     create_op: OP_CREATE,
+     delete_op: Some(OP_DELETE),
+diff --git a/rust/src/bin/snc_rs_server.rs b/rust/src/bin/snc_rs_server.rs
+index 7c8b06c2..a0d51e35 100644
+--- a/rust/src/bin/snc_rs_server.rs
++++ b/rust/src/bin/snc_rs_server.rs
+@@ -82,7 +82,12 @@ fn main() {
+         });
+         admin::start(listener, uuid, shards[0].lease_block(), shards.len(), dir.is_some());
+     }
+-    let cfg = worker::Config { mint_local: flags.mint_local, group_commit: flags.group_commit, spin: flags.spin };
++    let cfg = worker::Config {
++        mint_local: flags.mint_local,
++        group_commit: flags.group_commit,
++        spin: flags.spin,
++        pending_budget: flags.pending_budget,
++    };
+     thread::scope(|t| {
+         for ((s, w), conns) in (0..).zip(worker::team(shards, &wakers, cfg)).zip(conns) {
+             let named = thread::Builder::new().name(format!("shard-{s}"));
+diff --git a/rust/src/bin/snc_rs_server/flags.rs b/rust/src/bin/snc_rs_server/flags.rs
+index 5e4b7a6a..a62c66a8 100644
+--- a/rust/src/bin/snc_rs_server/flags.rs
++++ b/rust/src/bin/snc_rs_server/flags.rs
+@@ -17,7 +17,6 @@ const MAX_SHARDS: u64 = 256;
+ #[rustfmt::skip]
+ const WAITING: &[(&str, bool, &str)] = &[
+     ("--pages", true, "huge pages"),
+-    ("--admission", true, "admission"), ("--wal-buffer-budget-bytes", true, "admission"), ("--pending-budget", true, "admission"),
+     ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
+     ("--io-fence-adopt", false, "legacy directories"),
+     ("--checkpoint-s", true, "checkpoints"), ("--ckpt-pacing", true, "checkpoints"),
+@@ -76,6 +75,8 @@ pub struct Flags {
+     /// Never sleep.
+     pub spin: bool,
+     pub admission: Admission,
++    /// How many requests a shard may have at other shards.
++    pub pending_budget: u64,
+     pub leases: Vec<SocketAddr>,
+     pub lease_authority: u64,
+ }
+@@ -105,6 +106,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
+         group_commit: Duration::from_micros(50),
+         spin: false,
+         admission: Admission::default(),
++        pending_budget: 131_072,
+         leases: Vec::new(),
+         lease_authority: 0,
+     };
+@@ -126,7 +128,17 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
+             "--cpus" => f.cpus = val().split_terminator(',').map(leading_number).collect(),
+             "--group-commit-us" => f.group_commit = Duration::from_micros((leading_number(&val()) as u32).into()),
+             "--spin" => f.spin = true,
++            "--admission" => match val().as_str() {
++                "s1" => {}
++                "legacy" => {
++                    eprintln!("snc_rs_server: --admission legacy is not offered, only s1");
++                    exit(NOT_BUILT)
++                }
++                _ => refuse("--admission takes s1 or legacy"),
++            },
++            "--wal-buffer-budget-bytes" => f.admission.wal_buffer_bytes = positive(&k, &val()),
+             "--waiter-budget-bytes" => f.admission.waiter_bytes = positive(&k, &val()),
++            "--pending-budget" => f.pending_budget = positive(&k, &val()),
+             "--host" => host = val(),
+             "--port" => f.port = leading_number(&val()) as u16,
+             "--admin-port" => f.admin_port = leading_number(&val()) as u32,
+diff --git a/rust/src/bin/snc_rs_server/worker.rs b/rust/src/bin/snc_rs_server/worker.rs
+index f1b22757..3d0228fb 100644
+--- a/rust/src/bin/snc_rs_server/worker.rs
++++ b/rust/src/bin/snc_rs_server/worker.rs
+@@ -70,6 +70,8 @@ pub struct Config {
+     pub mint_local: bool,
+     pub group_commit: Duration,
+     pub spin: bool,
++    /// How many requests may be at other shards at once.
++    pub pending_budget: u64,
+ }
+ 
+ pub struct Worker<'a> {
+@@ -84,6 +86,9 @@ struct State {
+     shards: u16,
+     shard: Shard,
+     mint_local: bool,
++    pending_budget: u64,
++    /// Requests at other shards.
++    pending: u64,
+     requests: Requests<Request, Msg>,
+     /// Answers waiting for the WAL; admission bounds them.
+     waiting: Vec<(Asker, Pending)>,
+@@ -100,6 +105,8 @@ pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> impl Iterator<
+             shards: n as u16,
+             shard,
+             mint_local: cfg.mint_local,
++            pending_budget: cfg.pending_budget,
++            pending: 0,
+             requests: Requests::new(port.outbox),
+             waiting: Vec::new(),
+             answers: (0..n).map(|_| Vec::new()).collect(),
+@@ -136,7 +143,10 @@ impl Worker<'_> {
+                         }
+                     }
+                 }
+-                Msg::Answers(all) => all.iter().for_each(|(c, f)| conns.respond(*c, f)),
++                Msg::Answers(all) => {
++                    s.pending -= all.len() as u64;
++                    all.iter().for_each(|(c, f)| conns.respond(*c, f));
++                }
+             });
+             s.shard.poll_commit(cfg.group_commit);
+             if s.shard.durable_lsn() != answered {
+@@ -152,8 +162,8 @@ impl Worker<'_> {
+             }
+             did |= conns.flush(|c, f| s.frame(c, f));
+             for (to, call) in s.requests.end_turn() {
+-                let id = if call.kind == CREATE { ObjectId::NULL } else { call.id };
+-                conns.respond(to.conn, &s.refusal(to, Status::Overloaded, id));
++                s.pending -= 1;
++                conns.respond(to.conn, &s.overloaded(to, call.kind, call.id));
+                 did = true;
+             }
+             for (dst, all) in s.answers.iter_mut().enumerate().filter(|(_, all)| !all.is_empty()) {
+@@ -208,6 +218,10 @@ impl State {
+         if self.shard.owns(id) {
+             return self.run(to, &call);
+         }
++        if self.pending >= self.pending_budget {
++            return Some(self.overloaded(to, kind, id));
++        }
++        self.pending += 1;
+         let call = Call { kind, id, op: call.op, opts, args: call.args.to_vec() };
+         self.requests.batch(self.shard.owner(id).into(), (to, call));
+         None
+@@ -248,6 +262,10 @@ impl State {
+         b
+     }
+ 
++    fn overloaded(&self, to: Asker, kind: u8, id: ObjectId) -> Vec<u8> {
++        self.refusal(to, Status::Overloaded, if kind == CREATE { ObjectId::NULL } else { id })
++    }
++
+     fn refusal(&self, to: Asker, status: Status, id: ObjectId) -> Vec<u8> {
+         self.header(to, 0, status, 0, id, 0, 0)
+     }
+@@ -294,43 +312,61 @@ mod tests {
+ 
+     use super::*;
+ 
+-    /// Plays shard 1, which stops reading until shard 0 has more answers for it than the ring holds and nothing else
+-    /// to do. Taking them in tells shard 0 nothing, so it must not have gone to sleep on the rest.
+-    #[test]
+-    fn answers_that_found_the_ring_full_still_arrive() {
+-        let dir = TestDir::new("ringfull");
+-        let mut shards =
+-            Shard::start(dir.path(), &leases(), &Default::default(), 2, |_| {}, |_| Box::new(|| {})).unwrap();
+-        let made = shards[0].create(TYPE_ID, &create_args(7, 1, b"a@b", b"n"));
+-        let id = shards[0].wait(made).id;
+-        let wakers: &'static [Waker] = vec![Waker::new().unwrap(), Waker::new().unwrap()].leak();
+-        let cfg = Config { mint_local: true, group_commit: Duration::ZERO, spin: false };
+-        let mut both: Vec<Worker> = team(shards, wakers, cfg).collect();
+-        let mut other = both.pop().unwrap();
+-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+-        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+-        let conns = Conns::new(listener, wakers[0].clone()).unwrap();
+-        let shard_0 = both.pop().unwrap();
+-        thread::spawn(move || shard_0.serve(conns));
+-
+-        // One answered after another: shard 0 finished a turn in between.
+-        let mut topology = [0u8; HEADER];
+-        topology[0] = HEADER as u8;
+-        topology[4] = TOPOLOGY;
+-        let mut turn = || {
++    /// Shard 0 serves a client; the test plays shard 1.
++    struct Two {
++        _dir: TestDir,
++        id: ObjectId,
++        client: TcpStream,
++        other: Worker<'static>,
++        wakers: &'static [Waker],
++    }
++
++    impl Two {
++        fn start(tag: &str, pending_budget: u64) -> Two {
++            let dir = TestDir::new(tag);
++            let mut shards =
++                Shard::start(dir.path(), &leases(), &Default::default(), 2, |_| {}, |_| Box::new(|| {})).unwrap();
++            let made = shards[0].create(TYPE_ID, &create_args(7, 1, b"a@b", b"n"));
++            let id = shards[0].wait(made).id;
++            let wakers: &'static [Waker] = vec![Waker::new().unwrap(), Waker::new().unwrap()].leak();
++            let cfg = Config { mint_local: true, group_commit: Duration::ZERO, spin: false, pending_budget };
++            let mut both: Vec<Worker> = team(shards, wakers, cfg).collect();
++            let other = both.pop().unwrap();
++            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
++            let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
++            client.set_nodelay(true).unwrap();
++            let conns = Conns::new(listener, wakers[0].clone()).unwrap();
++            let shard_0 = both.pop().unwrap();
++            thread::spawn(move || shard_0.serve(conns));
++            Two { _dir: dir, id, client, other, wakers }
++        }
++
++        /// One answered after another: shard 0 finished a turn in between.
++        fn turn(&mut self) {
++            let mut topology = [0u8; HEADER];
++            topology[0] = HEADER as u8;
++            topology[4] = TOPOLOGY;
+             for _ in 0..2 {
+-                client.write_all(&topology).unwrap();
+-                client.read_exact(&mut [0; HEADER + 8 + 2 * SLOTS]).unwrap();
++                self.client.write_all(&topology).unwrap();
++                self.client.read_exact(&mut [0; HEADER + 8 + 2 * SLOTS]).unwrap();
+             }
+-        };
++        }
++    }
++
++    /// Shard 1 stops reading until shard 0 has more answers for it than the ring holds and nothing else to do. Taking
++    /// them in tells shard 0 nothing, so it must not have gone to sleep on the rest.
++    #[test]
++    fn answers_that_found_the_ring_full_still_arrive() {
++        let mut two = Two::start("ringfull", 1 << 20);
+         let sent = RING + 10;
+         for req_id in 0..sent as u64 {
+             let to = Asker { shard: 1, conn: ConnId::default(), req_id, forwarded: true };
+-            let call = Call { kind: EXEC, id, op: OP_GET_BALANCE, opts: ExecOptions::default(), args: Vec::new() };
+-            let outbox = &mut other.state.requests.outbox;
++            let call =
++                Call { kind: EXEC, id: two.id, op: OP_GET_BALANCE, opts: ExecOptions::default(), args: Vec::new() };
++            let outbox = &mut two.other.state.requests.outbox;
+             outbox.deliver(0, Msg::Run(vec![(to, call)]));
+-            assert!(!outbox.flush(|dst| wakers[dst].wake()));
+-            turn();
++            assert!(!outbox.flush(|dst| two.wakers[dst].wake()));
++            two.turn();
+         }
+         thread::sleep(Duration::from_millis(50));
+ 
+@@ -338,7 +374,7 @@ mod tests {
+         let start = Instant::now();
+         while got.len() < sent {
+             assert!(start.elapsed() < Duration::from_secs(5), "{} of {sent} answers", got.len());
+-            other.inbox.drain(RING, |m| {
++            two.other.inbox.drain(RING, |m| {
+                 let Msg::Answers(all) = m else { panic!("a request") };
+                 assert_eq!(all.len(), 1, "answers of two turns in one message");
+                 got.extend(all.iter().map(|(_, f)| u64_at(f, 16)));
+@@ -346,4 +382,49 @@ mod tests {
+         }
+         assert!(got.into_iter().eq(0..sent as u64));
+     }
++
++    /// Requests refused because ring and overflow are full are not at the other shard, so they must not go on
++    /// counting against the pending budget.
++    #[test]
++    fn requests_the_ring_refused_are_not_pending() {
++        let held = 2 * RING;
++        let mut two = Two::start("notpending", held as u64 + 1);
++        let id = (0..).map(|n| ObjectId::new(1, n)).find(|&id| owner(id, 2) == 1).unwrap();
++        let mut get = vec![0u8; HEADER];
++        get[0] = HEADER as u8;
++        get[4] = EXEC;
++        get[8..12].copy_from_slice(&OP_GET_BALANCE.to_le_bytes());
++        get[24..40].copy_from_slice(&id.to_bytes());
++        let status = |c: &mut TcpStream| {
++            let mut b = [0u8; HEADER];
++            c.read_exact(&mut b).unwrap();
++            u16::from_le_bytes([b[6], b[7]])
++        };
++        let overloaded = Status::Overloaded as u16;
++        for _ in 0..held {
++            two.client.write_all(&get).unwrap();
++            two.turn();
++        }
++        for _ in 0..10 {
++            two.client.write_all(&get).unwrap();
++            assert_eq!(status(&mut two.client), overloaded);
++        }
++        let answer = |two: &mut Two, n: usize| {
++            let (mut left, mut queued) = (n, false);
++            while left > 0 || queued {
++                let Two { other: Worker { inbox, state, .. }, wakers, .. } = two;
++                inbox.drain(RING, |m| {
++                    let Msg::Run(all) = m else { panic!("an answer") };
++                    left -= all.len();
++                    let all = all.iter().map(|(to, c)| (to.conn, state.refusal(*to, Status::NotFound, c.id))).collect();
++                    state.requests.outbox.deliver(0, Msg::Answers(all));
++                });
++                queued = state.requests.outbox.flush(|dst| wakers[dst].wake());
++            }
++            (0..n).filter(|_| status(&mut two.client) != overloaded).count()
++        };
++        assert_eq!(answer(&mut two, held), held);
++        two.client.write_all(&get.repeat(held + 1)).unwrap();
++        assert_eq!(answer(&mut two, held + 1), held + 1);
++    }
+ }
+diff --git a/rust/src/shard.rs b/rust/src/shard.rs
+index b96b2c20..92e85173 100644
+--- a/rust/src/shard.rs
++++ b/rust/src/shard.rs
+@@ -10,7 +10,7 @@ use crate::id::{Minter, ObjectId};
+ use crate::lease::{Block, Leases};
+ use crate::node;
+ use crate::space::{self, Superblock};
+-use crate::types::{Apply, OpDesc, Reject, Status, TypeDesc, op_desc, type_desc};
++use crate::types::{Apply, OpDesc, Reject, Status, TypeDesc, largest_record, op_desc, type_desc};
+ use crate::wal::{self, Notify, RecType, Record, Writer};
+ 
+ #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+@@ -115,13 +115,15 @@ pub struct Config {
+ /// waiting is admitted, so one request may pass a budget.
+ #[derive(Clone, Copy)]
+ pub struct Admission {
++    /// Record bytes no flush has taken yet.
++    pub wal_buffer_bytes: u64,
+     /// Answers and tombstones waiting for their record.
+     pub waiter_bytes: u64,
+ }
+ 
+ impl Default for Admission {
+     fn default() -> Admission {
+-        Admission { waiter_bytes: 32 << 20 }
++        Admission { wal_buffer_bytes: 30 << 20, waiter_bytes: 32 << 20 }
+     }
+ }
+ 
+@@ -130,6 +132,7 @@ const WAITER: u64 = 256;
+ 
+ #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+ pub struct Stats {
++    pub refused_wal_buffer: u64,
+     pub refused_waiter: u64,
+     pub waiters: u64,
+     pub waiter_bytes: u64,
+@@ -604,9 +607,15 @@ impl Shard {
+         self.stats.waiter_bytes -= bytes;
+     }
+ 
+-    /// Whether a request that may hold back `waiter` bytes may run. Asked before it changes anything, and before the
+-    /// lookup, so a refusal tells nothing about the object (M-U7).
+-    fn admit(&mut self, waiter: u64) -> bool {
++    /// Whether a request that may log `wal` bytes and hold back `waiter` bytes may run. Asked before it changes
++    /// anything, and before the lookup, so a refusal tells nothing about the object (M-U7).
++    fn admit(&mut self, wal: usize, waiter: u64) -> bool {
++        let Some(w) = &self.wal else { return true };
++        let active = w.active_bytes() as u64;
++        if wal != 0 && active != 0 && active + wal as u64 > self.admission.wal_buffer_bytes {
++            self.stats.refused_wal_buffer += 1;
++            return false;
++        }
+         if waiter != 0 && self.stats.waiters != 0 && self.stats.waiter_bytes + waiter > self.admission.waiter_bytes {
+             self.stats.refused_waiter += 1;
+             return false;
+@@ -689,7 +698,7 @@ impl Shard {
+         if args.len() > op.max_args {
+             return self.reply(Status::BadArgs, ObjectId::NULL, 0, 0);
+         }
+-        if !self.admit(WAITER + op.max_result as u64) {
++        if !self.admit(wal::record_size(t.max_size), WAITER + op.max_result as u64) {
+             return self.reply(Status::Overloaded, ObjectId::NULL, 0, 0);
+         }
+         let mut payload = vec![0u8; t.initial_size];
+@@ -709,19 +718,23 @@ impl Shard {
+             let p = self.run(id, desc, args, opts, opts.allow_undurable);
+             // It changed nothing, so it can still be refused.
+             let waits = !self.durable(p.wait_lsn);
+-            if waits && !self.admit(WAITER + p.reply.result.len() as u64) {
++            if waits && !self.admit(0, WAITER + p.reply.result.len() as u64) {
+                 return self.reply(Status::Overloaded, id, 0, 0);
+             }
+             return p;
+         }
+         let mutation = desc.filter(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
+         let lazy = opts.allow_undurable || (mutation.is_some() && opts.durability == Durability::Applied);
+-        let waiter = match mutation {
+-            Some((_, op)) if opts.durability == Durability::Durable => WAITER + op.max_result as u64,
+-            None if !lazy => WAITER,
+-            _ => 0,
++        let (wal, waiter) = match mutation {
++            // Its own record and that of a second object of this shard, which a transfer writes too.
++            Some((t, op)) => {
++                let waits = opts.durability == Durability::Durable;
++                let waiter = if waits { WAITER + op.max_result as u64 } else { 0 };
++                (wal::record_size(t.max_size) + largest_record(), waiter)
++            }
++            None => (0, if lazy { 0 } else { WAITER }),
+         };
+-        if !self.admit(waiter) {
++        if !self.admit(wal, waiter) {
+             return self.reply(Status::Overloaded, id, 0, 0);
+         }
+         self.run(id, desc, args, opts, lazy)
+@@ -783,7 +796,7 @@ impl Shard {
+         let lazy = opts.allow_undurable || opts.durability == Durability::Applied;
+         // The tombstone waits, and the answer unless it is to come at once.
+         let waiters = if opts.durability == Durability::Durable { 2 } else { 1 };
+-        if !self.admit(waiters * WAITER) {
++        if !self.admit(wal::record_size(0), waiters * WAITER) {
+             return self.reply(Status::Overloaded, id, 0, 0);
+         }
+         let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {
+diff --git a/rust/src/types.rs b/rust/src/types.rs
+index 25c8f191..a481c631 100644
+--- a/rust/src/types.rs
++++ b/rust/src/types.rs
+@@ -42,6 +42,8 @@ pub struct TypeDesc {
+     pub type_id: u32,
+     pub schema_ver: u16,
+     pub initial_size: usize,
++    /// Largest payload.
++    pub max_size: usize,
+     pub check: fn(payload: &[u8]) -> bool,
+     pub create_op: u32,
+     pub delete_op: Option<u32>,
+@@ -56,6 +58,11 @@ impl TypeDesc {
+ 
+ static TYPES: &[&TypeDesc] = &[&account::TYPE];
+ 
++/// The largest record any type can have.
++pub fn largest_record() -> usize {
++    TYPES.iter().map(|t| crate::wal::record_size(t.max_size)).max().unwrap()
++}
++
+ pub fn type_desc(type_id: u32) -> Option<&'static TypeDesc> {
+     TYPES.iter().copied().find(|t| t.type_id == type_id)
+ }
+diff --git a/rust/src/wal.rs b/rust/src/wal.rs
+index 02794b4f..0570fad8 100644
+--- a/rust/src/wal.rs
++++ b/rust/src/wal.rs
+@@ -2,6 +2,7 @@
+ //! the segment writer, and the stream scan. The open durability contract (D-02, D-06, R-23,
+ //! O-FLOOR) would change what lives here and nothing above it.
+ 
++use std::collections::VecDeque;
+ use std::fs::{self, File, OpenOptions};
+ use std::io::{self, ErrorKind, Read};
+ use std::os::unix::fs::{FileExt, OpenOptionsExt};
+@@ -483,10 +484,15 @@ pub struct Writer {
+     uuid: [u8; 16],
+     direct: Arc<AtomicBool>,
+     active: Batch,
++    /// Filled buffers that wait for the flush in flight, oldest first.
++    full: VecDeque<Batch>,
++    /// Record bytes in `full`.
++    full_bytes: usize,
+     /// When the first record of `active` was logged.
+     since: Instant,
+-    /// The other buffer; None while its flush is in flight.
++    /// An empty buffer for reuse.
+     spare: Option<Batch>,
++    in_flight: bool,
+     next_lsn: u64,
+     durable_lsn: u64,
+     /// None only while dropping.
+@@ -533,8 +539,11 @@ impl Writer {
+             uuid,
+             direct,
+             active: Batch::new(),
++            full: VecDeque::new(),
++            full_bytes: 0,
+             since: Instant::now(),
+-            spare: Some(Batch::new()),
++            spare: None,
++            in_flight: false,
+             next_lsn,
+             durable_lsn: next_lsn - 1,
+             to_sync: Some(to_sync),
+@@ -555,8 +564,12 @@ impl Writer {
+         self.direct.load(Ordering::Relaxed)
+     }
+ 
+-    /// Buffers a record with the next LSN and returns it. When it would not fit, the buffer is flushed first, which
+-    /// waits for the flush in flight.
++    /// Record bytes no flush has taken yet.
++    pub fn active_bytes(&self) -> usize {
++        self.full_bytes + self.active.len
++    }
++
++    /// Buffers a record with the next LSN and returns it. Admission (`Shard`) bounds what waits, not this.
+     pub fn append(
+         &mut self,
+         rec_type: RecType,
+@@ -569,8 +582,9 @@ impl Writer {
+         let size = record_size(payload.len());
+         assert!(size <= MAX_FLUSH - 2 * FRAME);
+         if self.active.len + size > MAX_FLUSH - 2 * FRAME {
+-            self.finish();
+-            self.start();
++            let full = self.fresh();
++            self.full_bytes += full.len;
++            self.full.push_back(full);
+         }
+         let lsn = self.next_lsn;
+         let b = &mut self.active;
+@@ -585,21 +599,30 @@ impl Writer {
+         lsn
+     }
+ 
+-    /// Hands the buffered records to the sync thread. No flush may be in flight.
++    /// Takes the active buffer and leaves an empty one.
++    fn fresh(&mut self) -> Batch {
++        let empty = self.spare.take().unwrap_or_else(Batch::new);
++        std::mem::replace(&mut self.active, empty)
++    }
++
++    /// Hands the oldest buffer to the sync thread. No flush may be in flight.
+     fn start(&mut self) {
+-        let b = std::mem::replace(&mut self.active, self.spare.take().expect("one flush at a time"));
++        assert!(!self.in_flight, "one flush at a time");
++        let b = self.full.pop_front().inspect(|b| self.full_bytes -= b.len).unwrap_or_else(|| self.fresh());
+         self.to_sync.as_ref().unwrap().send(b).expect("the WAL sync thread");
++        self.in_flight = true;
+     }
+ 
+     fn finished(&mut self, mut b: Batch) {
+         self.durable_lsn = b.last;
+         b.len = 0;
+         self.spare = Some(b);
++        self.in_flight = false;
+     }
+ 
+     /// Waits for the flush in flight, if there is one.
+     fn finish(&mut self) {
+-        if self.spare.is_none() {
++        if self.in_flight {
+             let b = self.synced.recv().expect("the WAL sync thread");
+             self.finished(b);
+         }
+@@ -611,20 +634,20 @@ impl Writer {
+         if let Ok(b) = self.synced.try_recv() {
+             self.finished(b);
+         }
+-        if self.gathering() && (self.active.len >= FLUSH_BYTES || self.since.elapsed() >= group) {
++        if self.gathering() && (self.active_bytes() >= FLUSH_BYTES || self.since.elapsed() >= group) {
+             self.start();
+         }
+     }
+ 
+     /// Records wait for `poll` to start their flush, not for one in flight to end.
+     pub fn gathering(&self) -> bool {
+-        self.active.len > 0 && self.spare.is_some()
++        self.active_bytes() > 0 && !self.in_flight
+     }
+ 
+     /// Makes every buffered record durable before it returns.
+     pub fn flush(&mut self) {
+         self.finish();
+-        if self.active.len > 0 {
++        while self.active_bytes() > 0 {
+             self.start();
+             self.finish();
+         }
+diff --git a/rust/tests/admission.rs b/rust/tests/admission.rs
+index 66098014..0e0be2d6 100644
+--- a/rust/tests/admission.rs
++++ b/rust/tests/admission.rs
+@@ -4,7 +4,10 @@ use snc_core::account::*;
+ use snc_core::testdir::{TestDir, leases};
+ use snc_core::{Admission, Config, Durability, ExecOptions, ObjectId, Pending, Shard, Status, init};
+ 
++const DEPOSIT_RECORD: u64 = 256;
+ const DEPOSIT_WAITER: u64 = 256 + 16;
++/// Worst case: the account at its largest, and another one of the shard.
++const DEPOSIT_WAL: u64 = 2 * 33024;
+ 
+ fn shard(d: &TestDir, admission: Admission) -> Shard {
+     init(d.path(), &leases()).unwrap();
+@@ -36,7 +39,7 @@ fn applied() -> ExecOptions {
+ #[test]
+ fn answers_wait_within_their_budget() {
+     let d = TestDir::new("waiters");
+-    let mut s = shard(&d, Admission { waiter_bytes: 4 * DEPOSIT_WAITER + 256 });
++    let mut s = shard(&d, Admission { waiter_bytes: 4 * DEPOSIT_WAITER + 256, ..Default::default() });
+     let (a, b, c) = (account(&mut s), account(&mut s), account(&mut s));
+     let held: Vec<Pending> = (0..4)
+         .map(|_| {
+@@ -55,7 +58,7 @@ fn answers_wait_within_their_budget() {
+     refused(&mut s, read, a);
+     let delete = s.delete(b, ExecOptions::default()); // two waiters
+     refused(&mut s, delete, b);
+-    assert_eq!(s.stats().refused_waiter, 4);
++    assert_eq!((s.stats().refused_waiter, s.stats().refused_wal_buffer), (4, 0));
+ 
+     let peek = s.execute(a, OP_GET_BALANCE, &[], ExecOptions { allow_undurable: true, ..Default::default() });
+     assert_eq!(s.ready(peek).unwrap().version, 5);
+@@ -77,10 +80,56 @@ fn answers_wait_within_their_budget() {
+     assert_eq!(s.wait(p).version, 6);
+ }
+ 
++#[test]
++fn records_wait_within_their_budget() {
++    let d = TestDir::new("walbudget");
++    let mut s = shard(&d, Admission { wal_buffer_bytes: DEPOSIT_WAL + 3 * DEPOSIT_RECORD, ..Default::default() });
++    let (a, b) = (account(&mut s), account(&mut s));
++    for _ in 0..4 {
++        let p = deposit(&mut s, a);
++        let _ = waits(&mut s, p);
++    }
++    for _ in 0..2 {
++        let p = s.execute(a, OP_DEPOSIT, &amount_args(1, 1), applied());
++        refused(&mut s, p, a);
++    }
++    assert_eq!((s.stats().refused_wal_buffer, s.stats().refused_waiter), (2, 0));
++    // These need less.
++    let p = s.create(TYPE_ID, &create_args(1, 1, b"", b""));
++    let _ = waits(&mut s, p);
++    let p = s.delete(b, ExecOptions::default());
++    let _ = waits(&mut s, p);
++    s.commit();
++    let p = deposit(&mut s, a);
++    assert_eq!(s.wait(p).version, 6);
++}
++
++/// The budget counts every buffer that waits, not only the last, and is free again once they are on disk.
++#[test]
++fn records_of_many_flushes_wait_within_one_budget() {
++    let d = TestDir::new("manyflushes");
++    let budget = 5 << 20;
++    let mut s = shard(&d, Admission { wal_buffer_bytes: budget, ..Default::default() });
++    let a = account(&mut s);
++    for _ in 0..2 {
++        let mut n = 0;
++        loop {
++            let p = s.execute(a, OP_DEPOSIT, &amount_args(1, 1), applied());
++            if s.ready(p).unwrap().status != Status::Ok {
++                break;
++            }
++            n += 1;
++            assert!(n * DEPOSIT_RECORD < 2 * budget, "no limit");
++        }
++        assert_eq!(n, (budget - DEPOSIT_WAL) / DEPOSIT_RECORD + 1);
++        s.commit();
++    }
++}
++
+ #[test]
+ fn a_request_over_the_whole_budget_still_runs_alone() {
+     let d = TestDir::new("alone");
+-    let mut s = shard(&d, Admission { waiter_bytes: 1 });
++    let mut s = shard(&d, Admission { wal_buffer_bytes: 1, waiter_bytes: 1 });
+     let a = account(&mut s);
+     for version in 2..5 {
+         let p = deposit(&mut s, a);
+@@ -93,7 +142,7 @@ fn a_request_over_the_whole_budget_still_runs_alone() {
+         refused(&mut s, next, a);
+         assert_eq!(s.wait(p).version, version);
+     }
+-    assert_eq!(s.stats().refused_waiter, 9);
++    assert_eq!((s.stats().refused_wal_buffer, s.stats().refused_waiter), (9, 0));
+     let empty = account(&mut s);
+     let p = s.delete(empty, ExecOptions::default());
+     assert_eq!(s.wait(p).status, Status::Ok);
+diff --git a/rust/tests/cli.rs b/rust/tests/cli.rs
+index a4e4a70a..1d73ab69 100644
+--- a/rust/tests/cli.rs
++++ b/rust/tests/cli.rs
+@@ -17,7 +17,7 @@ const CPP: [(&str, &str); 4] = [
+     ("trace.h", include_str!("../../include/snc/trace.h")),
+ ];
+ /// Flags built here, with a value each accepts.
+-const BUILT: [(&str, Option<&str>); 16] = [
++const BUILT: [(&str, Option<&str>); 19] = [
+     ("--shards", Some("1")),
+     ("--cpus", Some("0")),
+     ("--group-commit-us", Some("50")),
+@@ -26,7 +26,10 @@ const BUILT: [(&str, Option<&str>); 16] = [
+     ("--port", Some("0")),
+     ("--admin-port", Some("0")),
+     ("--data-dir", Some("d")),
++    ("--admission", Some("s1")),
+     ("--waiter-budget-bytes", Some("1")),
++    ("--wal-buffer-budget-bytes", Some("1")),
++    ("--pending-budget", Some("1")),
+     ("--objects", Some("1000")),
+     ("--no-mint-local", None),
+     ("--no-keep", None),
+diff --git a/rust/tests/differential.rs b/rust/tests/differential.rs
+index 59c10069..29ab3309 100644
+--- a/rust/tests/differential.rs
++++ b/rust/tests/differential.rs
+@@ -444,12 +444,21 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
+     let auth = Authority::start(&bin, &w.path().join("state"));
+     init(d.path(), &auth.leases()).unwrap();
+     let mut ids = HashSet::new();
++    let mut large = std::collections::HashMap::new();
++    let applied = ExecOptions { durability: Durability::Applied, ..Default::default() };
+     for _ in 0..2 {
+         let mut s = Shard::open(d.path(), &auth.leases()).unwrap();
+         for i in 0..50 {
+             let p = s.create(TYPE_ID, &create_args(i, 1, b"a@b", b"n"));
+             assert!(ids.insert(s.wait(p).id));
+         }
++        // 5.9 MiB that wait together.
++        let id = *ids.iter().next().unwrap();
++        for _ in 0..24_000 {
++            let _ = s.execute(id, OP_DEPOSIT, &amount_args(1, 1), applied);
++        }
++        s.commit();
++        *large.entry(id).or_insert(0) += 24_000;
+     }
+     // Another authority, as after a witness lost its state: refused, and by name.
+     let other = Authority::start(&bin, &w.path().join("other"));
+@@ -461,7 +470,8 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
+     for _ in 0..2 {
+         let mut c = Client::start(&bin, d.path(), &auth, 1);
+         for &id in &rust_ids {
+-            assert_eq!(c.call(EXEC, 0, OP_GET, id, 0, &[]).status, Status::Ok, "{id} is gone");
++            let r = c.call(EXEC, 0, OP_GET, id, 0, &[]);
++            assert_eq!((r.status, r.version), (Status::Ok, 1 + large.get(&id).unwrap_or(&0)), "{id}");
+         }
+         for i in 0..50 {
+             let r = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i, 1, b"a@b", b"n"));
+diff --git a/rust/tests/recovery.rs b/rust/tests/recovery.rs
+index 17912799..bc9398ec 100644
+--- a/rust/tests/recovery.rs
++++ b/rust/tests/recovery.rs
+@@ -11,7 +11,7 @@ use common::{Rng, crc32c, seed};
+ use snc_core::account::*;
+ use snc_core::testdir::{TestDir, leases, seg, snapshot};
+ use snc_core::wal::{self, BLOCK, MAX_FLUSH, Record};
+-use snc_core::{ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, replay};
++use snc_core::{Durability, ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, replay};
+ 
+ type State = HashMap<ObjectId, Object>;
+ 
+@@ -106,6 +106,60 @@ fn a_torn_last_flush_recovers_a_prefix_and_never_refuses() {
+     assert!(trials > 400);
+ }
+ 
++/// 5.9 MiB of records that wait for one commit; the object and how many.
++fn backlog(dir: &Path) -> (ObjectId, u64) {
++    init(dir, &leases()).unwrap();
++    let mut s = Shard::open_with(dir, &leases(), &seg(16 << 20)).unwrap();
++    let made = s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n"));
++    let id = s.wait(made).id;
++    let applied = ExecOptions { durability: Durability::Applied, ..Default::default() };
++    let n = 24_000;
++    for i in 0..n {
++        let p = s.execute(id, OP_DEPOSIT, &amount_args(1, 1), applied);
++        assert_eq!(s.ready(p).unwrap().version, i + 2);
++    }
++    s.commit();
++    (id, n)
++}
++
++/// Requests that do not wait can pile up more than one flush may hold: it takes several, each within the window.
++#[test]
++fn a_large_backlog_is_flushed_in_parts() {
++    let d = TestDir::new("backlog");
++    let (id, n) = backlog(d.path());
++    assert_eq!(recover(d.path()).unwrap().0[&id].version, n + 1);
++
++    let path = last_segment(d.path());
++    let whole = fs::read(&path).unwrap();
++    let used = whole.iter().rposition(|&b| b != 0).unwrap();
++    let last = frame_before(&whole, frame_before(&whole, used) - 8) / BLOCK * BLOCK;
++    assert!(last > 4 << 20 && used - last < MAX_FLUSH, "the last flush: {last} to {used}");
++    for torn in [last, last + BLOCK, used / BLOCK * BLOCK] {
++        let mut b = whole.clone();
++        b[torn..torn + BLOCK].fill(0);
++        fs::write(&path, &b).unwrap();
++        let (got, end, _) = recover(d.path()).unwrap_or_else(|e| panic!("torn at {torn}: {e:?}"));
++        assert_eq!(got[&id].version, end[0].next_lsn - 1);
++    }
++}
++
++/// With every frame damaged no frame says that records are missing. The records themselves do,
++/// further on than one flush reaches.
++#[test]
++fn records_beyond_the_window_are_refused_without_a_frame() {
++    let d = TestDir::new("window");
++    backlog(d.path());
++    let path = last_segment(d.path());
++    let mut b = fs::read(&path).unwrap();
++    let frames: Vec<_> = (0..b.len() - 72).step_by(8).filter(|&at| is_frame(&b, at)).collect();
++    assert!(frames.len() > 4, "several flushes: {frames:?}");
++    for at in frames {
++        b[at + 40] ^= 1;
++    }
++    fs::write(&path, &b).unwrap();
++    assert!(refuses(d.path()));
++}
++
+ fn refuses(dir: &Path) -> bool {
+     matches!(recover(dir), Err(OpenError::Corrupt(_)))
+ }
+@@ -138,13 +192,44 @@ fn damage_before_the_last_flush_window_is_refused() {
+     assert!(recover(d.path()).is_ok());
+ }
+ 
+-/// Offset of the last flush frame (type 6, 72 bytes) at or before `before`.
++#[test]
++fn damage_before_the_last_flush_is_refused() {
++    let d = TestDir::new("c4");
++    let mut rng = Rng(seed());
++    let snaps = run(d.path(), &mut rng, 140, 8 << 20);
++    let img = snaps.last().unwrap();
++    let used = img.iter().rposition(|&b| b != 0).unwrap();
++    // The last flush proves what came before it, up to the closing frame of the flush before.
++    let last = (0..2).fold(frame_before(img, used), |at, _| frame_before(img, at - 8));
++    assert!(last > 64 * BLOCK, "log too short for the test: {used}");
++    let seg = last_segment(d.path());
++    for _ in 0..30 {
++        let mut bad = img.clone();
++        let at = BLOCK + rng.below((last - BLOCK) as u64) as usize;
++        if rng.chance(50) {
++            bad[at] ^= 1 << rng.below(8);
++        } else {
++            let b = at / BLOCK * BLOCK;
++            bad[b..b + BLOCK].fill(0); // a latent sector error read back as zeros
++        }
++        if bad == *img {
++            continue;
++        }
++        fs::write(&seg, &bad).unwrap();
++        assert!(refuses(d.path()), "damage at {at} not refused");
++    }
++    fs::write(&seg, img).unwrap();
++    assert!(recover(d.path()).is_ok());
++}
++
++/// A flush frame: type 6, 72 bytes.
++fn is_frame(b: &[u8], at: usize) -> bool {
++    b[at + 4..at + 8] == 72u32.to_le_bytes() && b[at + 16..at + 18] == 6u16.to_le_bytes()
++}
++
++/// Offset of the last flush frame at or before `before`.
+ fn frame_before(b: &[u8], before: usize) -> usize {
+-    (0..=before & !7)
+-        .rev()
+-        .step_by(8)
+-        .find(|&at| b[at + 4..at + 8] == 72u32.to_le_bytes() && b[at + 16..at + 18] == 6u16.to_le_bytes())
+-        .unwrap()
++    (0..=before & !7).rev().step_by(8).find(|&at| is_frame(b, at)).unwrap()
+ }
+ 
+ /// Damage inside an earlier flush of the window is refused: a later flush's frames show its
+diff --git a/rust/tests/server.rs b/rust/tests/server.rs
+index 550d37a0..fad5b497 100644
+--- a/rust/tests/server.rs
++++ b/rust/tests/server.rs
+@@ -43,7 +43,14 @@ impl Server {
+     }
+ 
+     fn connect_to(&self, shard: u16) -> TcpStream {
+-        let s = TcpStream::connect(("127.0.0.1", self.1 + shard)).unwrap();
++        // `start_with` waited for the first port only.
++        let start = Instant::now();
++        let s = loop {
++            match TcpStream::connect(("127.0.0.1", self.1 + shard)) {
++                Err(_) if start.elapsed() < Duration::from_secs(5) => sleep(Duration::from_millis(1)),
++                s => break s.unwrap(),
++            }
++        };
+         s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+         s
+     }
+@@ -252,7 +259,7 @@ fn the_shard_is_pinned_and_sleeps_when_idle_unless_told_to_spin() {
+         call(&mut s, frame(4, 0, 0, 7, ObjectId::NULL, 0, &[]));
+         assert_eq!(&srv.cpus(0), cpu, "{flags:?}");
+         let busy = srv.busy();
+-        assert!(if spins { busy > 0.3 } else { busy < 0.1 }, "{flags:?}: {busy}");
++        assert_eq!(busy > 0.1, spins, "{flags:?}: {busy}");
+         call(&mut s, frame(4, 0, 0, 8, ObjectId::NULL, 0, &[]));
+     }
+     let dir = TestDir::new("pinned");
+@@ -399,6 +406,42 @@ fn a_server_of_four_shards_keeps_everything_across_a_kill() {
+     assert!((0..4).all(|s| ids.iter().skip(s).step_by(4).any(|id| usize::from(owner(*id, 4)) != s)));
+ }
+ 
++#[test]
++fn only_so_many_requests_are_at_other_shards() {
++    let dir = TestDir::new("pending");
++    let srv = Server::start_with(&dir, "unlimited", &["--shards", "2", "--pending-budget", "2"]);
++    let create = |near| frame(2, 0, TYPE_ID, 1, near, 0, &account::create_args(0, 1, b"a@b", b"n"));
++    let ids = [0, 1].map(|s| call(&mut srv.connect_to(s), create(ObjectId::NULL)).id);
++    let mut s = srv.connect();
++    for _ in 0..20 {
++        // One write, so all are read in one turn.
++        let get = |i: u64, id| frame(1, 0, OP_GET_BALANCE, i, id, 0, &[]);
++        let all = [get(0, ids[1]), get(1, ids[1]), get(2, ids[1]), get(3, ids[0]), create(ids[1])];
++        s.write_all(&all.concat()).unwrap();
++        let mut got: Vec<Resp> = all.iter().map(|_| read_resp(&mut s)).collect();
++        got.sort_by_key(|r| (r.req_id, r.id != ObjectId::NULL));
++        let short: Vec<_> = got.iter().map(|r| (r.req_id, r.status, r.flags & 2, r.id)).collect();
++        let null = ObjectId::NULL;
++        assert_eq!(
++            short,
++            [(0, 0, 2, ids[1]), (1, 9, 2, null), (1, 0, 2, ids[1]), (2, 9, 2, ids[1]), (3, 0, 0, ids[0])]
++        );
++    }
++}
++
++#[test]
++fn the_admission_flags_reach_the_shard() {
++    for budget in ["--waiter-budget-bytes", "--wal-buffer-budget-bytes"] {
++        let dir = TestDir::new("budget");
++        let srv = Server::start_with(&dir, "unlimited", &[budget, "1"]);
++        let mut s = srv.connect();
++        let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
++        // Two in one write are run in one turn, before the first is durable.
++        s.write_all(&[create.clone(), create].concat()).unwrap();
++        assert_eq!([read_resp(&mut s).status, read_resp(&mut s).status], [9, 0], "{budget}");
++    }
++}
++
+ /// Requests between shards are on their way when it is told to stop: it neither waits for them (C++'s Engine::stop
+ /// can, for ever) nor loses an acknowledged write.
+ #[test]
+@@ -460,17 +503,6 @@ fn it_stops_at_once_with_requests_between_shards_on_their_way() {
+     }
+ }
+ 
+-#[test]
+-fn the_waiter_budget_flag_reaches_the_shard() {
+-    let dir = TestDir::new("budget");
+-    let srv = Server::start_with(&dir, "unlimited", &["--shards", "1", "--waiter-budget-bytes", "1"]);
+-    let mut s = srv.connect();
+-    let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
+-    // Two in one write are run in one turn, before the first is durable.
+-    s.write_all(&[create.clone(), create].concat()).unwrap();
+-    assert_eq!([read_resp(&mut s).status, read_resp(&mut s).status], [9, 0]);
+-}
+-
+ /// Reads behind a slow commit log nothing, so only the budget keeps their answers from piling up without end.
+ #[test]
+ fn reads_behind_a_slow_commit_are_refused_past_the_waiter_budget() {

@@ -1,0 +1,64 @@
+warning: value assigned to `told` is never read
+   --> tests/duet_crash.rs:96:20
+    |
+ 96 |     let mut told = Instant::now();
+    |                    ^^^^^^^^^^^^^^ this value is reassigned later and never used
+...
+100 |         told = Instant::now();
+    |         --------------------- `told` is overwritten here before the previous value is read
+    |
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `snc-core` (test "duet_crash") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running tests/duet_crash.rs (/tmp/duet770b/tN/release/deps/duet_crash-4b0f4324d70b69b4)
+
+running 3 tests
+test duet_shard_panic_direct_3 ... trigger tries 1
+shards=3 via=1 trigger_answer=Err(Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }) exit=None signal=None after=10.000253207s alive_ports=[0, 2]
+  client port 0 -> obj of shard 1: 6129608 answers, ended Some(UnexpectedEof) after 10.510590942s
+  client port 0 -> obj of shard 2: 6045128 answers, ended Some(UnexpectedEof) after 10.510157869s
+  client port 1 -> obj of shard 0: 157728 answers, ended Some(UnexpectedEof) after 511.366243ms
+  client port 1 -> obj of shard 2: 117176 answers, ended Some(UnexpectedEof) after 508.564483ms
+  client port 2 -> obj of shard 0: 10272107 answers, ended Some(ConnectionReset) after 10.504882131s
+  client port 2 -> obj of shard 1: 10549864 answers, ended Some(ConnectionReset) after 10.505312004s
+  stderr tail: note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace | duet probe panic on shard 1 | thread 'shard-1' (29290) panicked at src/bin/snc_rs_server/worker.rs:219:13:
+
+thread 'duet_shard_panic_direct_3' (29280) panicked at tests/duet_crash.rs:135:21:
+the server was still running 10 s after a shard panicked
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test duet_shard_panic_forwarded_2 ... trigger tries 1
+shards=2 via=0 trigger_answer=Err(Os { code: 11, kind: WouldBlock, message: "Resource temporarily unavailable" }) exit=None signal=None after=61.484305965s alive_ports=[0]
+  client port 0 -> obj of shard 1: 207275596 answers, ended Some(UnexpectedEof) after 61.988014138s
+  client port 1 -> obj of shard 0: 476562 answers, ended Some(UnexpectedEof) after 515.00307ms
+  stderr tail: note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace | duet probe panic on shard 1 | thread 'shard-1' (29719) panicked at src/bin/snc_rs_server/worker.rs:219:13:
+
+thread 'duet_shard_panic_forwarded_2' (29711) panicked at tests/duet_crash.rs:135:21:
+the server was still running 10 s after a shard panicked
+FAILED
+test duet_shard_panic_forwarded_4 ... trigger tries 1
+shards=4 via=3 trigger_answer=Err(Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }) exit=Some(ExitStatus(unix_wait_status(6))) signal=Some(6) after=45.882368364s alive_ports=[]
+  client port 0 -> obj of shard 1: 11025272 answers, ended Some(ConnectionReset) after 46.382345176s
+  client port 0 -> obj of shard 2: 10882616 answers, ended Some(UnexpectedEof) after 46.382024291s
+  client port 0 -> obj of shard 3: 11002024 answers, ended Some(UnexpectedEof) after 46.381908342s
+  client port 1 -> obj of shard 0: 120088 answers, ended Some(UnexpectedEof) after 773.046655ms
+  client port 1 -> obj of shard 2: 122664 answers, ended Some(ConnectionReset) after 774.712143ms
+  client port 1 -> obj of shard 3: 103512 answers, ended Some(ConnectionReset) after 775.812599ms
+  client port 2 -> obj of shard 0: 11169464 answers, ended Some(ConnectionReset) after 46.381569935s
+  client port 2 -> obj of shard 1: 11237800 answers, ended Some(ConnectionReset) after 46.382209996s
+  client port 2 -> obj of shard 3: 11124856 answers, ended Some(ConnectionReset) after 46.382091567s
+  client port 3 -> obj of shard 0: 14291848 answers, ended Some(ConnectionReset) after 46.381736558s
+  client port 3 -> obj of shard 1: 14319368 answers, ended Some(ConnectionReset) after 46.381652036s
+  client port 3 -> obj of shard 2: 14287400 answers, ended Some(FAILED
+
+failures:
+
+failures:
+    duet_shard_panic_direct_3
+    duet_shard_panic_forwarded_2
+    duet_shard_panic_forwarded_4
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 122.91s
+
+error: test failed, to rerun pass `--test duet_crash`

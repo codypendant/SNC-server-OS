@@ -1,0 +1,13 @@
+diff --git a/rust/src/node.rs b/rust/src/node.rs
+index d6116c1c..95e2392c 100644
+--- a/rust/src/node.rs
++++ b/rust/src/node.rs
+@@ -72,7 +72,7 @@ pub fn fence_wait(dir: &Path, wait: Duration, adopt: bool) -> Result<bool, OpenE
+                 return Err(damaged(&dir.join("io_fence")).into());
+             }
+         }
+-        None if !files.is_empty() && !adopt => {
++        None if !files.is_empty() => {
+             return Err(OpenError::Unsupported(
+                 "this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with \
+                  --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran \

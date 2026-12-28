@@ -1,0 +1,7 @@
+rs 4: RAN (exit 0) wal: s000 s001 s002 s003 
+rs 2: RAN (exit 0) wal: s000 s001 s002 s003 
+cxx 2: RAN (exit 0) wal: s000 s001 s002 s003 
+rs 4: RAN (exit 0) wal: s000 s001 s002 s003 
+cxx 2: RAN (exit 0) wal: s000 s001 s002 s003 
+rs 2: RAN (exit 0) wal: s000 s001 
++s002 cxx 2: RAN (exit 0) wal: s000 s001 s002 

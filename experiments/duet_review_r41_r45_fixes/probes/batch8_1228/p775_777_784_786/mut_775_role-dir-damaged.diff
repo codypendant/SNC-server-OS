@@ -1,0 +1,13 @@
+diff --git a/rust/src/node.rs b/rust/src/node.rs
+index f8068cc2..8fba2514 100644
+--- a/rust/src/node.rs
++++ b/rust/src/node.rs
+@@ -113,7 +113,7 @@ pub fn write_primary(dir: &Path) -> io::Result<()> {
+ fn role(dir: &Path) -> Option<Vec<u8>> {
+     match fs::read(dir.join("role")) {
+         Err(e) if e.kind() == ErrorKind::NotFound => None,
+-        r => Some(r.unwrap_or_default()),
++        r => Some(r.expect("damaged role")),
+     }
+ }
+ 

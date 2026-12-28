@@ -1,0 +1,39 @@
+DIFF              datadir-is-file                        C++ 1: snc_server: not started: data directory D is in use by another engine (its lock is held) | Rust 1: snc_server: not started: data directory D is not a directory
+same(both start)  datadir-is-symlink-to-valid            start
+same(both start)  parent-missing                         start
+same              role-is-dir                            1: snc_server: not started: this data directory may hold a standby's records and never verified its lease auth
+same(both start)  role-is-symlink                        start
+same              role-no-newline                        1: snc_server: not started: this data directory may hold a standby's records and never verified its lease auth
+same              role-non-utf8                          1: snc_server: not started: this data directory may hold a standby's records and never verified its lease auth
+same              role-empty                             1: snc_server: not started: this data directory may hold a standby's records and never verified its lease auth
+same              io_fence-is-dir                        -6: snc storage: damaged D/io_fence (errno 0)
+same              io_fence-is-symlink                    -6: snc storage: not a regular file or directory: D/io_fence (errno 0)
+same              io_fence-short                         -6: snc storage: damaged D/io_fence (errno 0)
+same(both start)  junk-in-root                           start
+same(both start)  junkdir-in-root                        start
+DIFF              wal-is-symlink                         C++ -6: snc storage: not a regular file or directory: D/wal (errno 17) | Rust -6: snc storage: not a regular file or directory: D/wal (errno 0)
+same              s000-is-symlink                        -6: snc storage: not a regular file or directory: D/wal/s000 (errno 0)
+DIFF              wal-s001-extra-empty                   C++ -6: snc storage: WAL stream without a shard under an unchanged slot map (errno 2) | Rust -6: snc storage: WAL stream without a shard under an unchanged slot map (errno 0)
+same              wal-s1-name                            -6: snc storage: unknown entry in WAL directory: s1 (errno 0)
+same              wal-s0000-name                         -6: snc storage: unknown entry in WAL directory: s0000 (errno 0)
+DIFF              shards-2-on-1-shard-dir                C++ start | Rust 1: snc_server: not started: WAL stream s000 holds objects that belong elsewhere with 2 shards: start with the number that wrote them (changing it needs c
+DIFF              spare-nonzero                          C++ start | Rust -6: snc storage: D/wal/s000/spare.tmp holds data (errno 0)
+same(both start)  spare-zero                             start
+same              seg-upper-hex                          -6: snc storage: unknown entry in WAL stream directory D/wal/s000: 0000000000000001.WAL (errno 0)
+same              subdir-in-s000                         -6: snc storage: not a regular file: D/wal/s000/sub (errno 0)
+DIFF              wal-is-file                            C++ -6: snc storage: not a directory: D/wal (errno 17) | Rust -6: snc storage: not a directory: D/wal (errno 0)
+DIFF              wal-missing                            C++ start | Rust -6: snc storage: missing: D/wal (errno 0)
+same              both-superblocks-missing               1: snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)
+same(both start)  superblock-a-symlink                   start
+DIFF              lost+found-and-junk                    C++ start | Rust 1: snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)
+same(both start)  lost+found-is-file                     start
+same(both start)  lost+found-nonempty                    start
+same(both start)  torn-tail-last-seg                     start
+same              last-seg-header-zero-rest-data         -6: snc storage: bad WAL segment header: D/wal/s000/000000000000000b.wal (errno 0)
+same              rs-base-role-standby                   1: snc_server: not started: this data directory may hold a standby's records and never verified its lease auth
+same              rs-base-io_fence-missing               1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): s
+same              bad-flag                               2: unknown flag --bogus
+same(both start)  shards-0                               start
+same(both start)  shards-x                               start
+same(both start)  port-70000                             start
+same              dup-data-dir-missing-value             2: missing value for --data-dir

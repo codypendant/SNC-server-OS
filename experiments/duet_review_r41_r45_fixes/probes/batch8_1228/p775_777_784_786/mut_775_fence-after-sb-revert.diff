@@ -1,0 +1,15 @@
+diff --git a/rust/src/shard.rs b/rust/src/shard.rs
+index 4f05bd89..853df606 100644
+--- a/rust/src/shard.rs
++++ b/rust/src/shard.rs
+@@ -446,8 +446,9 @@ impl Shard {
+         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
+             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
+         }
+-        let fenced = node::fence_wait(dir, cfg.io_fence_wait)?; // before anything else is judged, as in C++
++        let mut fenced = true;
+         if let Some(sb) = space::read(dir).map_err(OpenError::Corrupt)? {
++            fenced = node::fence_wait(dir, cfg.io_fence_wait)?;
+             if sb.lease_hi == 0 || sb.lease_authority == 0 {
+                 let counted = sb.lease_hi == 0 && (2..=FIRST_BLOCK_LEASE).contains(&sb.next_lease);
+                 return Err(OpenError::Lease(

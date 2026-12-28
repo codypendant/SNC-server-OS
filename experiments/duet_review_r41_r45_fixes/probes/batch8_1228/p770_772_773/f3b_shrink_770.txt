@@ -1,0 +1,8 @@
+cxx 2 shards + empty wal/s002: REFUSED exit 134 : snc storage: WAL stream without a shard under an unchanged slot map (errno 2)
+cxx start 4: RAN (exit 0) wal: s000 s001 s002 s003 
+cxx then 2: RAN (exit 0) wal: s000 s001 
+cxx then 3: RAN (exit 0) wal: s000 s001 s002 
+rs 2 shards + empty wal/s002: RAN (exit 0) wal: s000 s001 s002 
+rs start 4: RAN (exit 0) wal: s000 s001 s002 s003 
+rs then 2: RAN (exit 0) wal: s000 s001 s002 s003 
+rs then 3: RAN (exit 0) wal: s000 s001 s002 s003 

@@ -1,0 +1,58 @@
+c1 refused command lines: exit 2, nothing written
+snc: superblock placement PASS: slot 0 at 116918321152 and 118247923712, slot 1 at 116922523648 and 118252126208
+snc: superblock placement PASS: slot 0 at 116918321152 and 118247923712, slot 1 at 116922523648 and 118252126208
+snc_rs_server: port 29856 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c4 a directory or an admin port in use: exit 1
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 116918321152 and 118247923712, slot 1 at 116922523648 and 118252126208
+snc_rs_server: port 29856 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 116970749952 and 118321332224, slot 1 at 116974952448 and 118325534720
+snc: superblock placement PASS: slot 0 at 116970749952 and 118321332224, slot 1 at 116974952448 and 118325534720
+snc_rs_server: port 29856 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+snc_rs_server: port 29856 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c7 in memory
+snc_rs_server: port 29856 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 29856 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 116979154944 and 118270988288, slot 1 at 116983357440 and 118275190784
+snc: superblock placement PASS: slot 0 at 116979154944 and 118270988288, slot 1 at 116983357440 and 118275190784
+snc_rs_server: port 29856 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 116979154944 and 118270988288, slot 1 at 116983357440 and 118275190784
+snc_rs_server: port 29856 objects 5 durable_lsn 5 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 116979154944 and 118270988288, slot 1 at 116983357440 and 118275190784
+snc_rs_server: port 29856 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 104983429120 and 118296150016, slot 1 at 104987631616 and 118300352512
+snc_rs_server: port 29856 objects 15 durable_lsn 15 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 104983429120 and 118388424704, slot 1 at 104987631616 and 118392627200
+snc_rs_server: port 29856 objects 15 durable_lsn 15 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 104975065088 and 116995940352, slot 1 at 104979267584 and 117000142848
+snc: superblock placement PASS: slot 0 at 104975065088 and 116995940352, slot 1 at 104979267584 and 117000142848
+snc_rs_server: port 29856 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 104983429120 and 118388424704, slot 1 at 104987631616 and 118392627200
+snc_rs_server: port 29856 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 104983429120 and 118388424704, slot 1 at 104987631616 and 118392627200
+snc_rs_server: port 29856 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+c9 damaged directories
+snc_server: not started: no mint lease block from the lease authority
+Traceback (most recent call last):
+  File "/tmp/duet775b/w784/tests/test_server_cli.py", line 485, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet775b/w784/tests/test_server_cli.py", line 474, in main
+    c10(work, ["--shards", "1", "--port", str(port)], port)
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet775b/w784/tests/test_server_cli.py", line 342, in c10
+    start("BLOCK 4294967296 4294967296 abc\n", block(1)).kill()  # too short: asks again
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet775b/w784/tests/test_server_cli.py", line 336, in start
+    return Node([*args, named])
+  File "/tmp/duet775b/w784/tests/test_server_cli.py", line 58, in __init__
+    raise AssertionError(f"{args}: exited {self.p.wait()}\n{self.out}")
+AssertionError: ['--shards', '1', '--port', '29856', '--data-dir', '/tmp/duet775b/tmp/snc-cli-yn1_4fkw/leases', '--leases', '127.0.0.1:45691', '--lease-authority', 'abc']: exited 1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+
+
+test_server_cli.py: fail
+run_on_engine rsmut: 1 fail
