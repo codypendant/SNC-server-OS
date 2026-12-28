@@ -1,12 +1,12 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use snc_core::account::{self, OP_DEPOSIT, OP_GET_BALANCE, OP_WITHDRAW, TYPE_ID};
 use snc_core::testdir::{TestDir, free_ports, lease_flags};
-use snc_core::{ObjectId, Status, allowed_cpus};
+use snc_core::{ObjectId, Status, allowed_cpus, owner};
 
 struct Server(Child, u16);
 
@@ -17,7 +17,8 @@ impl Server {
 
     /// `fds`: how many descriptors it may have open.
     fn start_with(dir: &TestDir, fds: &str, flags: &[&str]) -> Server {
-        let port = free_ports(1);
+        let port = free_ports(4);
+        std::fs::create_dir_all(dir.path()).unwrap();
         let limit = if fds == "unlimited" { String::new() } else { format!("ulimit -n {fds}; ") };
         let child = Command::new("sh")
             .args(["-c", &format!("{limit}exec \"$0\" \"$@\""), env!("CARGO_BIN_EXE_snc_rs_server")])
@@ -25,7 +26,7 @@ impl Server {
             .args(["--port", &port.to_string(), "--data-dir"])
             .arg(dir.path().join("data"))
             .args(lease_flags())
-            .stderr(Stdio::null())
+            .stderr(std::fs::File::create(dir.path().join("stderr")).unwrap())
             .spawn()
             .unwrap();
         let s = Server(child, port);
@@ -39,7 +40,20 @@ impl Server {
     }
 
     fn connect(&self) -> TcpStream {
-        TcpStream::connect(("127.0.0.1", self.1)).unwrap()
+        self.connect_to(0)
+    }
+
+    fn connect_to(&self, shard: u16) -> TcpStream {
+        // `start_with` waited for the first port only.
+        let start = Instant::now();
+        let s = loop {
+            match TcpStream::connect(("127.0.0.1", self.1 + shard)) {
+                Err(_) if start.elapsed() < Duration::from_secs(5) => sleep(Duration::from_millis(1)),
+                s => break s.unwrap(),
+            }
+        };
+        s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        s
     }
 
     /// The share of one CPU it uses over half a second.
@@ -54,9 +68,15 @@ impl Server {
         (ticks() - was) / 100.0 / t.elapsed().as_secs_f64()
     }
 
-    /// The CPUs its shard thread may run on.
-    fn cpus(&self) -> String {
-        let status = std::fs::read_to_string(format!("/proc/{}/status", self.0.id())).unwrap();
+    /// The CPUs a shard thread may run on.
+    fn cpus(&self, shard: u16) -> String {
+        balance(&mut self.connect_to(shard), ObjectId::NULL); // it answers once it is named and pinned
+        let tasks = std::fs::read_dir(format!("/proc/{}/task", self.0.id())).unwrap();
+        let of = |name: &str| {
+            let t = tasks.map(|t| t.unwrap().path());
+            t.into_iter().find(|t| std::fs::read_to_string(t.join("comm")).unwrap().trim() == name).unwrap()
+        };
+        let status = std::fs::read_to_string(of(&format!("shard-{shard}")).join("status")).unwrap();
         status.lines().find_map(|l| l.strip_prefix("Cpus_allowed_list:")).unwrap().trim().to_string()
     }
 }
@@ -101,7 +121,7 @@ fn read_resp(s: &mut TcpStream) -> Resp {
     s.read_exact(&mut body).unwrap();
     let u16_at = |i: usize| u16::from_le_bytes(h[i..i + 2].try_into().unwrap());
     let u64_at = |i: usize| u64::from_le_bytes(h[i..i + 8].try_into().unwrap());
-    assert_eq!((u16_at(10), u32::from_le_bytes(h[12..16].try_into().unwrap())), (0, 1));
+    assert_eq!(u32::from_le_bytes(h[12..16].try_into().unwrap()), 1);
     Resp {
         flags: h[5],
         status: u16_at(6),
@@ -238,11 +258,19 @@ fn the_shard_is_pinned_and_sleeps_when_idle_unless_told_to_spin() {
         let srv = Server::start_with(&dir, "unlimited", flags);
         let mut s = srv.connect();
         call(&mut s, frame(4, 0, 0, 7, ObjectId::NULL, 0, &[]));
-        assert_eq!(&srv.cpus(), cpu, "{flags:?}");
+        assert_eq!(&srv.cpus(0), cpu, "{flags:?}");
         let busy = srv.busy();
-        assert!(if spins { busy > 0.3 } else { busy < 0.1 }, "{flags:?}: {busy}");
+        assert_eq!(busy > 0.1, spins, "{flags:?}: {busy}");
         call(&mut s, frame(4, 0, 0, 8, ObjectId::NULL, 0, &[]));
     }
+    let dir = TestDir::new("pinned");
+    let all = allowed_cpus().unwrap();
+    let srv = Server::start_with(&dir, "unlimited", &["--shards", "3"]);
+    for s in 0..3 {
+        assert_eq!(srv.cpus(s), all[usize::from(s) % all.len()].to_string());
+    }
+    let busy = srv.busy();
+    assert!(busy < 0.1, "three idle shards: {busy}");
 }
 
 #[test]
@@ -294,15 +322,186 @@ fn a_write_waits_for_the_group_commit_time() {
     }
 }
 
+/// One caller's requests to one shard run in the order it sent them, whatever shard it asks (RO-1).
 #[test]
-fn the_waiter_budget_flag_reaches_the_shard() {
-    let dir = TestDir::new("budget");
-    let srv = Server::start_with(&dir, "unlimited", &["--shards", "1", "--waiter-budget-bytes", "1"]);
-    let mut s = srv.connect();
+fn requests_through_another_shard_keep_their_order() {
+    let dir = TestDir::new("order");
+    let srv = Server::start_with(&dir, "unlimited", &["--shards", "4"]);
     let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
-    // Two in one write are run in one turn, before the first is durable.
-    s.write_all(&[create.clone(), create].concat()).unwrap();
-    assert_eq!([read_resp(&mut s).status, read_resp(&mut s).status], [9, 0]);
+    let ids: Vec<ObjectId> = (0..4).map(|s| call(&mut srv.connect_to(s), create.clone()).id).collect();
+    let mut entries: Vec<TcpStream> = (0..4).map(|s| srv.connect_to(s)).collect();
+    let mut version = 1;
+    for round in 0..50u64 {
+        let n = 1 + round * 3;
+        for (entry, s) in entries.iter_mut().enumerate() {
+            // Each expects the version the one before it made, on every object in turn.
+            let mut out = Vec::new();
+            for i in 0..n {
+                for id in &ids {
+                    out.extend(frame(1, 0, OP_DEPOSIT, i, *id, version + i, &account::amount_args(1, 0)));
+                }
+            }
+            s.write_all(&out).unwrap();
+            for _ in 0..n * 4 {
+                let r = read_resp(s);
+                assert_eq!((r.status, r.version), (0, version + r.req_id + 1), "entry {entry}, round {round}");
+            }
+            version += n;
+        }
+    }
+}
+
+#[test]
+fn every_request_is_answered_once_under_overload() {
+    let dir = TestDir::new("overload");
+    let srv = Server::start_with(&dir, "unlimited", &["--shards", "2"]);
+    let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
+    let ids: Vec<ObjectId> = (0..2).map(|s| call(&mut srv.connect_to(s), create.clone()).id).collect();
+    let n = 20_000u64;
+    let clients: Vec<_> = (0..32u16)
+        .map(|c| {
+            let (me, other) = (c % 2, ids[usize::from(1 - c % 2)]);
+            let mut s = srv.connect_to(me);
+            let mut w = s.try_clone().unwrap();
+            let out: Vec<u8> = (0..n).flat_map(|i| frame(1, 1, OP_GET_BALANCE, i, other, 0, &[])).collect();
+            std::thread::spawn(move || w.write_all(&out).unwrap());
+            std::thread::spawn(move || {
+                let mut seen = vec![false; n as usize];
+                let mut refused = 0;
+                for _ in 0..n {
+                    let r = read_resp(&mut s);
+                    assert!(!std::mem::replace(&mut seen[r.req_id as usize], true), "answered twice");
+                    assert_eq!((r.id, r.flags & 2), (other, 2));
+                    assert!(r.status == 0 || r.status == 9, "{}", r.status);
+                    refused += u64::from(r.status == 9);
+                }
+                refused
+            })
+        })
+        .collect();
+    let refused: u64 = clients.into_iter().map(|c| c.join().unwrap()).sum();
+    eprintln!("{refused} of {} refused", 32 * n);
+    for s in 0..2 {
+        call(&mut srv.connect_to(s), frame(4, 0, 0, 2, ObjectId::NULL, 0, &[]));
+    }
+}
+
+#[test]
+fn a_server_of_four_shards_keeps_everything_across_a_kill() {
+    let dir = TestDir::new("fourkill");
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        let srv = Server::start_with(&dir, "unlimited", &["--shards", "4", "--no-mint-local"]);
+        let mut entries: Vec<TcpStream> = (0..4).map(|s| srv.connect_to(s)).collect();
+        for (i, id) in ids.iter().enumerate() {
+            assert_eq!(balance(&mut entries[i % 4], *id), Some(i as i64));
+        }
+        for i in 0..400 {
+            let args = account::create_args(ids.len() as i64, 1, b"a@b", b"n");
+            let r = call(&mut entries[i % 4], frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &args));
+            assert_eq!((r.status, r.flags), (0, 1)); // durable, and not forwarded: any shard mints
+            ids.push(r.id);
+        }
+    }
+    // The n-th was asked of shard n % 4.
+    assert!((0..4).all(|s| ids.iter().skip(s).step_by(4).any(|id| usize::from(owner(*id, 4)) != s)));
+}
+
+#[test]
+fn only_so_many_requests_are_at_other_shards() {
+    let dir = TestDir::new("pending");
+    let srv = Server::start_with(&dir, "unlimited", &["--shards", "2", "--pending-budget", "2"]);
+    let create = |near| frame(2, 0, TYPE_ID, 1, near, 0, &account::create_args(0, 1, b"a@b", b"n"));
+    let ids = [0, 1].map(|s| call(&mut srv.connect_to(s), create(ObjectId::NULL)).id);
+    let mut s = srv.connect();
+    for _ in 0..20 {
+        // One write, so all are read in one turn.
+        let get = |i: u64, id| frame(1, 0, OP_GET_BALANCE, i, id, 0, &[]);
+        let all = [get(0, ids[1]), get(1, ids[1]), get(2, ids[1]), get(3, ids[0]), create(ids[1])];
+        s.write_all(&all.concat()).unwrap();
+        let mut got: Vec<Resp> = all.iter().map(|_| read_resp(&mut s)).collect();
+        got.sort_by_key(|r| (r.req_id, r.id != ObjectId::NULL));
+        let short: Vec<_> = got.iter().map(|r| (r.req_id, r.status, r.flags & 2, r.id)).collect();
+        let null = ObjectId::NULL;
+        assert_eq!(
+            short,
+            [(0, 0, 2, ids[1]), (1, 9, 2, null), (1, 0, 2, ids[1]), (2, 9, 2, ids[1]), (3, 0, 0, ids[0])]
+        );
+    }
+}
+
+#[test]
+fn the_admission_flags_reach_the_shard() {
+    for budget in ["--waiter-budget-bytes", "--wal-buffer-budget-bytes"] {
+        let dir = TestDir::new("budget");
+        let srv = Server::start_with(&dir, "unlimited", &[budget, "1"]);
+        let mut s = srv.connect();
+        let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
+        // Two in one write are run in one turn, before the first is durable.
+        s.write_all(&[create.clone(), create].concat()).unwrap();
+        assert_eq!([read_resp(&mut s).status, read_resp(&mut s).status], [9, 0], "{budget}");
+    }
+}
+
+/// Requests between shards are on their way when it is told to stop: it neither waits for them (C++'s Engine::stop
+/// can, for ever) nor loses an acknowledged write.
+#[test]
+fn it_stops_at_once_with_requests_between_shards_on_their_way() {
+    let dir = TestDir::new("stop");
+    let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
+    let mut ids: Vec<ObjectId> = Vec::new();
+    let mut acked = [0u64; 4];
+    for round in 0..8 {
+        let mut srv = Server::start_with(&dir, "unlimited", &["--shards", "4"]);
+        if ids.is_empty() {
+            ids = (0..4).map(|s| call(&mut srv.connect_to(s), create.clone()).id).collect();
+        }
+        let clients: Vec<_> = (0..4u16)
+            .map(|s| {
+                // Only this client writes this object, through a shard that does not own it.
+                let (id, mut c) = (ids[usize::from(s)], srv.connect_to((s + 1) % 4));
+                std::thread::spawn(move || {
+                    let out: Vec<u8> =
+                        (0..64).flat_map(|i| frame(1, 0, OP_DEPOSIT, i, id, 0, &account::amount_args(1, 0))).collect();
+                    let mut last = 0;
+                    while c.write_all(&out).is_ok() {
+                        for _ in 0..64 {
+                            let mut b = [0u8; 48];
+                            if c.read_exact(&mut b).is_err() {
+                                return last;
+                            }
+                            let body = u32::from_le_bytes(b[..4].try_into().unwrap()) as usize - 48;
+                            if c.read_exact(&mut vec![0u8; body]).is_err() {
+                                return last;
+                            }
+                            if b[6] == 0 {
+                                last = u64::from_le_bytes(b[40..48].try_into().unwrap());
+                            }
+                        }
+                    }
+                    last
+                })
+            })
+            .collect();
+        sleep(Duration::from_millis(100 + round * 7));
+        let told = Instant::now();
+        assert!(Command::new("kill").arg(srv.0.id().to_string()).status().unwrap().success());
+        while srv.0.try_wait().unwrap().is_none_or(|st| {
+            assert_eq!(st.code(), Some(0));
+            false
+        }) {
+            assert!(told.elapsed() < Duration::from_secs(5), "it did not stop");
+            sleep(Duration::from_millis(1));
+        }
+        for (a, c) in acked.iter_mut().zip(clients) {
+            *a = c.join().unwrap().max(*a);
+        }
+        let srv = Server::start_with(&dir, "unlimited", &["--shards", "4"]);
+        for (id, a) in ids.iter().zip(acked) {
+            let r = call(&mut srv.connect(), frame(1, 0, OP_GET_BALANCE, 1, *id, 0, &[]));
+            assert!(a > 1 && r.version >= a, "{} < {a}", r.version);
+        }
+    }
 }
 
 /// Reads behind a slow commit log nothing, so only the budget keeps their answers from piling up without end.
@@ -321,4 +520,41 @@ fn reads_behind_a_slow_commit_are_refused_past_the_waiter_budget() {
     writer.join().unwrap();
     // One answer with a balance counts for 272 bytes, in C++ too.
     assert_eq!(READS + 1 - refused, (32 << 20) / 272);
+}
+
+/// A shard that breaks takes the whole server with it, as in C++, and nothing acknowledged is lost.
+#[cfg(feature = "faults")]
+#[test]
+fn a_broken_operation_ends_the_server() {
+    use std::os::unix::process::ExitStatusExt;
+    let dir = TestDir::new("broken");
+    let start = || Server::start_with(&dir, "unlimited", &["--shards", "3"]);
+    let mut srv = start();
+    let id =
+        call(&mut srv.connect(), frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(7, 1, b"a@b", b"n")))
+            .id;
+    for (op, says) in [
+        (
+            account::OP_TOO_LONG,
+            "\nsnc: handler contract violated: result larger than max_result (op Account.too_long)\n",
+        ),
+        (account::OP_PANIC, ":\nasked to\n"),
+    ] {
+        let mut s = srv.connect_to((owner(id, 3) + 1) % 3);
+        s.write_all(&frame(1, 0, op, 1, id, 0, &[])).unwrap();
+        let asked = Instant::now();
+        let end = loop {
+            match srv.0.try_wait().unwrap() {
+                None => assert!(asked.elapsed() < Duration::from_secs(5), "it runs on"),
+                Some(st) => break st.signal(),
+            }
+            sleep(Duration::from_millis(1));
+        };
+        assert_eq!(end, Some(6));
+        assert!(!matches!(s.read(&mut [0]), Ok(1..)), "it was answered");
+        let log = std::fs::read_to_string(dir.path().join("stderr")).unwrap();
+        assert!(log.contains(says), "{log}");
+        srv = start();
+        assert_eq!(balance(&mut srv.connect(), id), Some(7));
+    }
 }

@@ -40,7 +40,7 @@ fn server_refuses(dir: &Path) {
 fn refused(dir: &Path) {
     assert!(matches!(init(dir, &leases()), Err(OpenError::AlreadyInitialized)));
     match recover(dir).err() {
-        Some(OpenError::Corrupt(m)) => assert_eq!(m, "no valid superblock copy"),
+        Some(OpenError::Corrupt(m)) => assert!(m.starts_with("no valid SNC superblock in "), "{m}"),
         other => panic!("{other:?}"),
     }
 }

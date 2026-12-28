@@ -41,7 +41,7 @@ fn vector(file: &str, label: &str) -> Vec<u8> {
 /// A one-shard space without a checkpoint whose only segment is `segment`.
 fn space(tag: &str, superblock: &[u8], segment: &[u8]) -> TestDir {
     let dir = TestDir::new(tag);
-    fs::create_dir_all(wal::stream_dir(dir.path())).unwrap();
+    fs::create_dir_all(wal::stream_dir(dir.path(), 0)).unwrap();
     fill(&dir, superblock, segment);
     dir
 }
@@ -53,7 +53,7 @@ fn fill(dir: &TestDir, superblock: &[u8], segment: &[u8]) {
         f.write_all_at(&[0; 8192], 0).unwrap();
         f.write_all_at(superblock, SLOT_1).unwrap();
     }
-    fs::write(wal::stream_dir(dir.path()).join("0000000000000001.wal"), segment).unwrap();
+    fs::write(wal::stream_dir(dir.path(), 0).join("0000000000000001.wal"), segment).unwrap();
 }
 
 fn plain_superblock() -> Vec<u8> {
@@ -76,13 +76,13 @@ fn object_ids() {
 fn superblock_and_wal() {
     let dir = space("vec-plain", &plain_superblock(), &vector("wal_plain", ""));
     let (objects, end, sb) = recover(dir.path()).unwrap();
-    assert_eq!((end.next_lsn, end.torn_tails), (5, 0));
+    assert_eq!((end[0].next_lsn, end[0].torn_tails), (5, 0));
     assert_eq!((sb.generation, sb.next_lease, sb.active_ckpt), (1, 2, 0));
     assert_eq!(sb.uuid, std::array::from_fn(|i| 0x10 + i as u8));
 
     let mut seen = Vec::new();
     let mut last = HashMap::new();
-    wal::scan(dir.path(), &sb.uuid, |r| {
+    wal::scan(dir.path(), 0, &sb.uuid, |r| {
         seen.push((r.lsn, r.rec_type, r.version));
         last.insert(r.id, r.payload.to_vec());
         let mut again = vec![0; wal::record_size(r.payload.len())];
@@ -104,7 +104,7 @@ fn superblock_and_wal() {
 fn torn_group_ends_the_log() {
     let dir = space("vec-torn", &plain_superblock(), &vector("wal_torn", ""));
     let (objects, end, _) = recover(dir.path()).unwrap();
-    assert_eq!((objects.len(), end.next_lsn), (2, 4));
+    assert_eq!((objects.len(), end[0].next_lsn), (2, 4));
 }
 
 /// What this engine does not read yet is refused, never read as something else.
