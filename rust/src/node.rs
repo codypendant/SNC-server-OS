@@ -3,13 +3,13 @@
 
 use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use crate::crc32c::crc32c;
 use crate::shard::OpenError;
-use crate::wal::{not_a, stream_dir, streams, sync_dir};
+use crate::wal::{not_a, sync_dir};
 
 const FENCE_MAGIC: &[u8; 8] = b"SNCIOF01";
 const PRIMARY: &[u8] = b"primary\n";
@@ -38,21 +38,23 @@ fn put(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     sync_dir(dir)
 }
 
-fn files(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
+/// Every file two levels below, whatever its name: recovery judges the names, after the superblock.
+fn files(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let list = |d: &Path| -> io::Result<Vec<PathBuf>> {
+        match fs::symlink_metadata(d) {
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+            Ok(m) if !m.is_dir() => Err(not_a("directory", d, m.file_type())),
+            m => m.and_then(|_| fs::read_dir(d)?.map(|e| Ok(e?.path())).collect()),
+        }
+    };
     let mut v = Vec::new();
-    match fs::symlink_metadata(dir.join("wal")) {
-        Err(e) if e.kind() == ErrorKind::NotFound => {}
-        m => {
-            m?;
-            for s in streams(dir)? {
-                for f in fs::read_dir(stream_dir(dir, s))? {
-                    let f = f?;
-                    if !f.file_type()?.is_file() {
-                        return Err(not_a("regular file", &f.path(), f.file_type()?));
-                    }
-                    v.push(f.path());
-                }
+    for s in list(&dir.join("wal"))? {
+        for f in list(&s)? {
+            let is = fs::symlink_metadata(&f)?.file_type();
+            if !is.is_file() {
+                return Err(not_a("regular file", &f, is));
             }
+            v.push(f);
         }
     }
     Ok(v)

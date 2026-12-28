@@ -104,7 +104,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
     let mut f = Flags {
         shards: 0,
         host: Ipv4Addr::LOCALHOST,
-        port: 7000,
+        port: 7400,
         admin_port: 0,
         data_dir: None,
         audit_dir: None,
