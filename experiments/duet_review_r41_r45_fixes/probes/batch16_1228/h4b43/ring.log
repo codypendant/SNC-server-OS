@@ -1,0 +1,8 @@
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running tests/ring.rs (/tmp/duet810/target/release/deps/ring-e4be1ba156c90a9c)
+
+running 1 test
+test differential_against_cxx ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 2.59s
+

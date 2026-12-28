@@ -1,0 +1,6 @@
+snc_rs_server: port 29568 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+burst 0: 0.06s evicted+=45 gone=45 first=[0, 1, 2] hw=256
+burst 1: 0.01s evicted+=45 gone=45 first=[0, 1, 2] hw=256
+burst 2: 0.01s evicted+=45 gone=45 first=[0, 1, 2] hw=256
+burst 3: 0.01s evicted+=45 gone=45 first=[0, 1, 2] hw=256
+burst 4: 0.01s evicted+=45 gone=45 first=[0, 1, 2] hw=256

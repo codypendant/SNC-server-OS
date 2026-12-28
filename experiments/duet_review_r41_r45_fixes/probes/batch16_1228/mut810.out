@@ -1,0 +1,109 @@
+=== R1_nodelay_dropped
+-        let _ = s.set_nodelay(true);
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=1
+    assert c.recv(48) and asked() == before + 1
+AssertionError
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail
+=== R2_ring_512_text
+thread 'both_engines_use_the_same_numbers' (19295) panicked at tests/numbers.rs:67:13:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+=== R3_ring_slots_half_at_call
+-    mesh(n, RING, RING).into_iter().zip(shards).zip(0..).map(one).unzip()
++    mesh(n, RING / 2, RING).into_iter().zip(shards).zip(0..).map(one).unzip()
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=1
+    assert health.startswith("role=n ") and time.time() - t < 1
+AssertionError
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail
+=== R4_overflow_x4_at_call
+-    mesh(n, RING, RING).into_iter().zip(shards).zip(0..).map(one).unzip()
++    mesh(n, RING, 4 * RING).into_iter().zip(shards).zip(0..).map(one).unzip()
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+=== R5_idle_spin_x100
+-                && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN)
++                && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN * 100)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+=== R6_wal_file_treated_empty
+-    real(&dir.join("wal"))?;
++    if !dir.join("wal").is_dir() { return Ok(Vec::new()); }
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+=== R7_type_id_plus1
+-    type_id: TYPE_ID,
++    type_id: TYPE_ID + 1,
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=1
+    assert st == OK, st
+AssertionError: 2
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail
+=== A1_half_off_by_one
+-        if all.len() >= self.max {
++        if all.len() > self.max {
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+=== A2_evict_newest
+-        if let Some((_, s)) = all.pop_front() {
++        if let Some((_, s)) = all.pop_back() {
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+=== A3_queue_off_by_one
+-        let reply = if before > QUEUE_MAX {
++        let reply = if before >= QUEUE_MAX {
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+=== C1_nodelay_dropped
+-    ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=1
+    assert c.recv(48) and asked() == before + 1
+AssertionError
+=== C2_ring_slots_half_at_use
+-    if (s != w.id) w.inbound[s] = new Ring(cfg.ring_slots);
++    if (s != w.id) w.inbound[s] = new Ring(cfg.ring_slots / 2);
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+=== C3_overflow_x4_at_use
+-  if (!must_deliver && ov.size() >= tl_rt->cfg.overflow_limit) {
++  if (!must_deliver && ov.size() >= 4 * tl_rt->cfg.overflow_limit) {
+-    if (!must_deliver && ov.size() >= tl_rt->cfg.overflow_limit) {
++    if (!must_deliver && ov.size() >= 4 * tl_rt->cfg.overflow_limit) {
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+=== C4_idle_spin_x100
+-    if (now - idle_since < u64{cfg.idle_spin_us} * 1000) {
++    if (now - idle_since < u64{cfg.idle_spin_us} * 100000) {
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+=== C5_wal_file_treated_missing
+-  if (kind(dir) != 'd') storage_fatal("not a directory: " + dir);
++  if (kind(dir) != 'd') return;
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=1
+    assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+AssertionError: ('snc storage: not a directory: /tmp/snc-cli-9loaw5kj/damaged/wal', CompletedProcess(args=['/tmp/duet810/build/snc_server', '--shards', '1', '--port', '23312', '--leases', '127.0.0.1:23296', '--lease-authority', '988ec9d4ba83185f', '--data-dir', '/tmp/snc-cli-9loaw5kj/damaged'], returncode=-6, stderr='snc: superblock placement PASS: slot 0 at 104371060736 and 105033760768, slot 1 at 104375263232 and 105037963264\nsnc storage: cannot list /tmp/snc-cli-9loaw5kj/damaged/wal (errno 20)\n'))
+=== C6_ring_1024_text_overridden
++  cfg.runtime.ring_slots = 512;
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+MUTDONE

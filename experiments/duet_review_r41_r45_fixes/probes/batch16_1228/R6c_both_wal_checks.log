@@ -1,0 +1,39 @@
+c1 refused command lines: exit 2, nothing written
+c4 a directory or a port in use: refused; for a client port nothing is made
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 109121118208 and 108315811840, slot 1 at 109125320704 and 108320014336
+snc_rs_server: port 23312 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 108324216832 and 107441291264, slot 1 at 108328419328 and 107445493760
+snc_rs_server: port 23312 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+snc_rs_server: port 23312 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 7400 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 65535 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c7 in memory
+snc_rs_server: port 23312 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 23312 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 109137928192 and 108332621824, slot 1 at 109142130688 and 108336824320
+snc_rs_server: port 23312 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 109137928192 and 108332621824, slot 1 at 109142130688 and 108336824320
+snc_rs_server: port 23312 objects 5 durable_lsn 5 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 109137928192 and 108332621824, slot 1 at 109142130688 and 108336824320
+snc_rs_server: port 23312 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+Traceback (most recent call last):
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 628, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 613, in main
+    c9(work, ["--shards", "1", "--port", str(port), *auth.args], port)
+    ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 308, in c9
+    stops(want)
+    ~~~~~^^^^^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 265, in stops
+    assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+AssertionError: ('snc storage: not a directory: /tmp/snc-cli-wwqqsb35/damaged/wal', CompletedProcess(args=['/tmp/snc-engine-_x9af3ae/build/snc_server', '--shards', '1', '--port', '23312', '--leases', '127.0.0.1:23296', '--lease-authority', '55b3f81c3c14ebe7', '--data-dir', '/tmp/snc-cli-wwqqsb35/damaged'], returncode=-6, stderr='snc storage: WAL stream s000 is missing: init makes it before the first superblock (errno 0)\n'))
+
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail

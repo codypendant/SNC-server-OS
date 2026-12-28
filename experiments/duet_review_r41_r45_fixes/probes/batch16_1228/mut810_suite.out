@@ -1,0 +1,16 @@
+=== R3
+-    mesh(n, RING, RING).into_iter().zip(shards).zip(0..).map(one).unzip()
++    mesh(n, RING / 2, RING).into_iter().zip(shards).zip(0..).map(one).unzip()
+suite passed 28 failed 1
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 36.33s
+=== R4
+-    mesh(n, RING, RING).into_iter().zip(shards).zip(0..).map(one).unzip()
++    mesh(n, RING, 4 * RING).into_iter().zip(shards).zip(0..).map(one).unzip()
+suite passed 25 failed 0
+test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 32.76s
+=== R5
+-                && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN)
++                && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN * 100)
+suite passed 151 failed 0
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 45.02s
+MUTDONE

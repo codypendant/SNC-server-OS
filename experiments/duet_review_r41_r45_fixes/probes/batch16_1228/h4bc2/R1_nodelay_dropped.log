@@ -1,0 +1,60 @@
+c1 refused command lines: exit 2, nothing written
+c4 a directory or a port in use: refused; for a client port nothing is made
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 104691933184 and 112141017088, slot 1 at 104696135680 and 112145219584
+snc_rs_server: port 23520 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 107927834624 and 107986567168, slot 1 at 107932037120 and 107990769664
+snc_rs_server: port 23520 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+snc_rs_server: port 23520 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 7400 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 65535 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c7 in memory
+snc_rs_server: port 23520 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 23520 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 107994972160 and 108003377152, slot 1 at 107999174656 and 108007579648
+snc_rs_server: port 23520 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 107994972160 and 108003377152, slot 1 at 107999174656 and 108007579648
+snc_rs_server: port 23520 objects 5 durable_lsn 5 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 107994972160 and 108003377152, slot 1 at 107999174656 and 108007579648
+snc_rs_server: port 23520 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 108020105216 and 108028493824, slot 1 at 108024307712 and 108032696320
+snc_rs_server: port 23520 objects 15 durable_lsn 15 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 108020105216 and 112231186432, slot 1 at 108024307712 and 112235388928
+snc_rs_server: port 23520 objects 15 durable_lsn 15 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 112751280128 and 112759668736, slot 1 at 112755482624 and 112763871232
+snc_rs_server: port 23520 objects 15 durable_lsn 15 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 108189999104 and 104740184064, slot 1 at 108194201600 and 104744386560
+snc_rs_server: port 23520 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 108196265984 and 104748548096, slot 1 at 108200468480 and 104752750592
+snc_rs_server: port 23520 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 108196265984 and 108204654592, slot 1 at 108200468480 and 108208857088
+snc_rs_server: port 23520 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+c9 damaged directories
+snc: superblock placement PASS: slot 0 at 108120772608 and 108213043200, slot 1 at 108124975104 and 108217245696
+snc_rs_server: port 23520 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 108120772608 and 108213043200, slot 1 at 108124975104 and 108217245696
+snc_rs_server: port 23520 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 108120772608 and 108213043200, slot 1 at 108124975104 and 108217245696
+snc_rs_server: port 23520 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 108137549824 and 108221448192, slot 1 at 108141752320 and 108225650688
+snc_rs_server: port 23520 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 108154327040 and 108229853184, slot 1 at 108158529536 and 108234055680
+snc_rs_server: port 23520 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c10 answers of a lease authority that must not be used
+Traceback (most recent call last):
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 665, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 654, in main
+    c11(work, auth.args, port)
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 463, in c11
+    assert c.recv(48) and asked() == before + 1
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail

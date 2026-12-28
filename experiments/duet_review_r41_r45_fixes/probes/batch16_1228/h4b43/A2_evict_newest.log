@@ -1,0 +1,13 @@
+c1 refused command lines: exit 2, nothing written
+c4 a directory or a port in use: refused; for a client port nothing is made
+Traceback (most recent call last):
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 664, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 588, in main
+    assert idle[0].recv(1) == b"" and not select.select([idle[-1]], [], [], 0)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail

@@ -1,0 +1,27 @@
+c1 refused command lines: exit 2, nothing written
+c4 a directory or a port in use: refused; for a client port nothing is made
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 107510505472 and 110743887872, slot 1 at 107514707968 and 110748090368
+snc: superblock placement PASS: slot 0 at 108785573888 and 108315811840, slot 1 at 108789776384 and 108320014336
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+c7 in memory
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 108347269120 and 107443396608, slot 1 at 108351471616 and 107447599104
+snc: superblock placement PASS: slot 0 at 108347269120 and 107443396608, slot 1 at 108351471616 and 107447599104
+snc: superblock placement PASS: slot 0 at 108347269120 and 107443396608, slot 1 at 108351471616 and 107447599104
+snc: superblock placement PASS: slot 0 at 103288930304 and 104773713920, slot 1 at 103293132800 and 104777916416
+snc: superblock placement PASS: slot 0 at 104773713920 and 104782102528, slot 1 at 104777916416 and 104786305024
+snc: superblock placement PASS: slot 0 at 105503522816 and 105100869632, slot 1 at 105507725312 and 105105072128
+snc: superblock placement PASS: slot 0 at 105899892736 and 104356388864, slot 1 at 105904095232 and 104360591360
+snc: superblock placement PASS: slot 0 at 105906176000 and 105914564608, slot 1 at 105910378496 and 105918767104
+snc: superblock placement PASS: slot 0 at 104362672128 and 105771958272, slot 1 at 104366874624 and 105776160768
+c9 damaged directories
+snc: superblock placement PASS: slot 0 at 104371060736 and 106034110464, slot 1 at 104375263232 and 106038312960
+snc: superblock placement PASS: slot 0 at 104371060736 and 106034110464, slot 1 at 104375263232 and 106038312960
+snc: superblock placement PASS: slot 0 at 104371060736 and 106034110464, slot 1 at 104375263232 and 106038312960
+snc: superblock placement PASS: slot 0 at 106369654784 and 106109624320, slot 1 at 106373857280 and 106113826816
+snc: superblock placement PASS: slot 0 at 105847455744 and 106118029312, slot 1 at 105851658240 and 106122231808
+c10 answers of a lease authority that must not be used
+c11 refused system calls
+test_server_cli: ok

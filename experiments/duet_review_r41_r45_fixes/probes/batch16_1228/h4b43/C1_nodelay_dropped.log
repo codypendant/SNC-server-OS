@@ -1,0 +1,36 @@
+c1 refused command lines: exit 2, nothing written
+c4 a directory or a port in use: refused; for a client port nothing is made
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 109795344384 and 19008585728, slot 1 at 109799546880 and 19012788224
+snc: superblock placement PASS: slot 0 at 105903661056 and 105912066048, slot 1 at 105907863552 and 105916268544
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+c7 in memory
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 108785573888 and 106235437056, slot 1 at 108789776384 and 106239639552
+snc: superblock placement PASS: slot 0 at 108785573888 and 106235437056, slot 1 at 108789776384 and 106239639552
+snc: superblock placement PASS: slot 0 at 108785573888 and 106235437056, slot 1 at 108789776384 and 106239639552
+snc: superblock placement PASS: slot 0 at 105167978496 and 105847455744, slot 1 at 105172180992 and 105851658240
+snc: superblock placement PASS: slot 0 at 105167978496 and 106308829184, slot 1 at 105172180992 and 106313031680
+snc: superblock placement PASS: slot 0 at 105167978496 and 106308829184, slot 1 at 105172180992 and 106313031680
+snc: superblock placement PASS: slot 0 at 108189999104 and 105161695232, slot 1 at 108194201600 and 105165897728
+snc: superblock placement PASS: slot 0 at 105167978496 and 105176367104, slot 1 at 105172180992 and 105180569600
+snc: superblock placement PASS: slot 0 at 106308829184 and 106317217792, slot 1 at 106313031680 and 106321420288
+c9 damaged directories
+snc: superblock placement PASS: slot 0 at 106367549440 and 105161695232, slot 1 at 106371751936 and 105165897728
+snc: superblock placement PASS: slot 0 at 106367549440 and 105161695232, slot 1 at 106371751936 and 105165897728
+snc: superblock placement PASS: slot 0 at 106367549440 and 105161695232, slot 1 at 106371751936 and 105165897728
+snc: superblock placement PASS: slot 0 at 110664622080 and 108257107968, slot 1 at 110668824576 and 108261310464
+snc: superblock placement PASS: slot 0 at 108414377984 and 107055423488, slot 1 at 108418580480 and 107059625984
+c10 answers of a lease authority that must not be used
+Traceback (most recent call last):
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 664, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 653, in main
+    c11(work, auth.args, port)
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 463, in c11
+    assert c.recv(48) and asked() == before + 1
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

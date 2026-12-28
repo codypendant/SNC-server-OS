@@ -1,0 +1,2 @@
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass

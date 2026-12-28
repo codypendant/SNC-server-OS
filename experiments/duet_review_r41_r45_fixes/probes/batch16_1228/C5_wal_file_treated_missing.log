@@ -1,0 +1,26 @@
+c1 refused command lines: exit 2, nothing written
+c4 a directory or a port in use: refused; for a client port nothing is made
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 106988314624 and 108315811840, slot 1 at 106992517120 and 108320014336
+snc: superblock placement PASS: slot 0 at 107577614336 and 109188227072, slot 1 at 107581816832 and 109192429568
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+c7 in memory
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 107586019328 and 107038638080, slot 1 at 107590221824 and 107042840576
+snc: superblock placement PASS: slot 0 at 107586019328 and 107038638080, slot 1 at 107590221824 and 107042840576
+snc: superblock placement PASS: slot 0 at 107586019328 and 107038638080, slot 1 at 107590221824 and 107042840576
+Traceback (most recent call last):
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 628, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 613, in main
+    c9(work, ["--shards", "1", "--port", str(port), *auth.args], port)
+    ~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 308, in c9
+    stops(want)
+    ~~~~~^^^^^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 265, in stops
+    assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+AssertionError: ('snc storage: not a directory: /tmp/snc-cli-9loaw5kj/damaged/wal', CompletedProcess(args=['/tmp/duet810/build/snc_server', '--shards', '1', '--port', '23312', '--leases', '127.0.0.1:23296', '--lease-authority', '988ec9d4ba83185f', '--data-dir', '/tmp/snc-cli-9loaw5kj/damaged'], returncode=-6, stderr='snc: superblock placement PASS: slot 0 at 104371060736 and 105033760768, slot 1 at 104375263232 and 105037963264\nsnc storage: cannot list /tmp/snc-cli-9loaw5kj/damaged/wal (errno 20)\n'))

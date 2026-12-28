@@ -1,0 +1,58 @@
+c1 refused command lines: exit 2, nothing written
+c4 a directory or a port in use: refused; for a client port nothing is made
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 32352006144 and 38019268608, slot 1 at 32356208640 and 38023471104
+snc_rs_server: port 21472 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 38738624512 and 16424239104, slot 1 at 38742827008 and 16428441600
+snc_rs_server: port 21472 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+snc_rs_server: port 21472 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 7400 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 65535 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c7 in memory
+snc_rs_server: port 21472 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+snc_rs_server: port 21472 objects 0 durable_lsn 0 torn_tails 0 direct_io false
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 38684065792 and 16475226112, slot 1 at 38688268288 and 16479428608
+snc_rs_server: port 21472 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 38684065792 and 16475226112, slot 1 at 38688268288 and 16479428608
+snc_rs_server: port 21472 objects 5 durable_lsn 5 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 38684065792 and 16475226112, slot 1 at 38688268288 and 16479428608
+snc_rs_server: port 21472 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 32388415488 and 32396804096, slot 1 at 32392617984 and 32401006592
+snc_rs_server: port 21472 objects 15 durable_lsn 15 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 32757514240 and 38109446144, slot 1 at 32761716736 and 38113648640
+snc_rs_server: port 21472 objects 15 durable_lsn 15 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 38994444288 and 38861905920, slot 1 at 38998646784 and 38866108416
+snc_rs_server: port 21472 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 16399728640 and 38939918336, slot 1 at 16403931136 and 38944120832
+snc_rs_server: port 21472 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 38864420864 and 33327939584, slot 1 at 38868623360 and 33332142080
+snc_rs_server: port 21472 objects 10 durable_lsn 10 torn_tails 0 direct_io true
+c9 damaged directories
+snc: superblock placement PASS: slot 0 at 38994444288 and 38872809472, slot 1 at 38998646784 and 38877011968
+snc_rs_server: port 21472 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 38994444288 and 38872809472, slot 1 at 38998646784 and 38877011968
+snc_rs_server: port 21472 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 38994444288 and 38872809472, slot 1 at 38998646784 and 38877011968
+snc_rs_server: port 21472 objects 1 durable_lsn 1 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 41037070336 and 38889594880, slot 1 at 41041272832 and 38893797376
+snc_rs_server: port 21472 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 41045475328 and 41020297216, slot 1 at 41049677824 and 41024499712
+snc_rs_server: port 21472 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+c10 answers of a lease authority that must not be used
+Traceback (most recent call last):
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 628, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 617, in main
+    c11(work, auth.args, port)
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 478, in c11
+    assert c.recv(48) and asked() == before + 1
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail

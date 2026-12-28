@@ -1,0 +1,35 @@
+c1 refused command lines: exit 2, nothing written
+c4 a directory or a port in use: refused; for a client port nothing is made
+c5 admin port: half a line, a long line, bytes after the line, 300 silent connections
+c6 a frame with an impossible length: closed without the answers before it
+snc: superblock placement PASS: slot 0 at 32637976576 and 42101751808, slot 1 at 32642179072 and 42105954304
+snc: superblock placement PASS: slot 0 at 38742368256 and 45972123648, slot 1 at 38746570752 and 45976326144
+c2, c3 startup, HEALTH, STATUS, refused verbs, restart, exit 0 on SIGINT and SIGTERM
+c7 in memory
+c8 kept admin connections
+snc: superblock placement PASS: slot 0 at 34099691520 and 39800365056, slot 1 at 34103894016 and 39804567552
+snc: superblock placement PASS: slot 0 at 34099691520 and 39800365056, slot 1 at 34103894016 and 39804567552
+snc: superblock placement PASS: slot 0 at 34099691520 and 39800365056, slot 1 at 34103894016 and 39804567552
+snc: superblock placement PASS: slot 0 at 37790679040 and 37807456256, slot 1 at 37794881536 and 37811658752
+snc: superblock placement PASS: slot 0 at 37874565120 and 45986349056, slot 1 at 37878767616 and 45990551552
+snc: superblock placement PASS: slot 0 at 47099101184 and 47047921664, slot 1 at 47103303680 and 47052124160
+snc: superblock placement PASS: slot 0 at 46984593408 and 47051702272, slot 1 at 46988795904 and 47055904768
+snc: superblock placement PASS: slot 0 at 48209330176 and 48217718784, slot 1 at 48213532672 and 48221921280
+c9 damaged directories
+snc: superblock placement PASS: slot 0 at 37941673984 and 102492020736, slot 1 at 37945876480 and 102496223232
+snc: superblock placement PASS: slot 0 at 37941673984 and 102492020736, slot 1 at 37945876480 and 102496223232
+snc: superblock placement PASS: slot 0 at 37941673984 and 102492020736, slot 1 at 37945876480 and 102496223232
+snc: superblock placement PASS: slot 0 at 48658120704 and 102500425728, slot 1 at 48662323200 and 102504628224
+snc: superblock placement PASS: slot 0 at 102508830720 and 50667192320, slot 1 at 102513033216 and 50671394816
+c10 answers of a lease authority that must not be used
+Traceback (most recent call last):
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 628, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 617, in main
+    c11(work, auth.args, port)
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet810/wt/tests/test_server_cli.py", line 478, in c11
+    assert c.recv(48) and asked() == before + 1
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

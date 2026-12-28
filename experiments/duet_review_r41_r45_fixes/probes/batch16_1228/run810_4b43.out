@@ -1,0 +1,65 @@
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+=== baseline
+cxx cli rc=0
+rs cli rc=0
+=== R1_nodelay_dropped
+-        let _ = s.set_nodelay(true);
+rs cli rc=1
+    assert c.recv(48) and asked() == before + 1
+AssertionError
+=== R8_nodelay_then_off
+-        let _ = s.set_nodelay(true);
++        let _ = s.set_nodelay(true); let _ = s.set_nodelay(false);
+rs cli rc=0
+=== R5_idle_spin_x100
+-                && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN)
++                && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN * 100)
+rs cli rc=0
+=== R6c_both_wal_checks
+-            Ok(m) if !m.is_dir() => Err(not_a("directory", d, m.file_type())),
++            Ok(m) if !m.is_dir() => Ok(Vec::new()),
+-    real(&dir.join("wal"))?;
++    if !dir.join("wal").is_dir() { return Ok(Vec::new()); }
+rs cli rc=1
+    assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+AssertionError: ('snc storage: not a directory: /tmp/snc-cli-y_stnq6r/damaged/wal', CompletedProcess(args=['/tmp/snc-engine-n81grbwh/build/snc_server', '--shards', '1', '--port', '22448', '--leases', '127.0.0.1:22432', '--lease-authority', 'a0b0da0b6ac893f1', '--data-dir', '/tmp/snc-cli-y_stnq6r/damaged'], returncode=-6, stderr='snc storage: WAL stream s000 is missing: init makes it before the first superblock (errno 0)\n'))
+=== A1_half_off_by_one
+-        if all.len() >= self.max {
++        if all.len() > self.max {
+rs cli rc=0
+=== A2_evict_newest
+-        if let Some((_, s)) = all.pop_front() {
++        if let Some((_, s)) = all.pop_back() {
+rs cli rc=1
+    assert idle[0].recv(1) == b"" and not select.select([idle[-1]], [], [], 0)[0]
+AssertionError
+=== A3_queue_off_by_one
+-        let reply = if before > QUEUE_MAX {
++        let reply = if before >= QUEUE_MAX {
+rs cli rc=0
+=== C1_nodelay_dropped
+-    ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+cxx cli rc=1
+    assert c.recv(48) and asked() == before + 1
+AssertionError
+(killed leftover server)
+=== C4_idle_spin_x100
+-    if (now - idle_since < u64{cfg.idle_spin_us} * 1000) {
++    if (now - idle_since < u64{cfg.idle_spin_us} * 100000) {
+cxx cli rc=0
+=== rust CI suite at head
+suite rc=0
+passed 151 failed 0 ignored 26
+faults rc=0
+passed 17 failed 0
+xengine rc=0
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.75s
+ring rc=0
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 2.59s
+diff seed 1 rc=0
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.74s
+diff seed 2 rc=0
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.93s
+diff seed 3 rc=0
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.13s
+ALLDONE

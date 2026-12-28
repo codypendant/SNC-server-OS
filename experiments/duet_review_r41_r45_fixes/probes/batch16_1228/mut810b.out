@@ -1,0 +1,33 @@
+=== R6b_node_wal_file_empty
+-            Ok(m) if !m.is_dir() => Err(not_a("directory", d, m.file_type())),
++            Ok(m) if !m.is_dir() => Ok(Vec::new()),
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+=== R6c_both_wal_checks
+-            Ok(m) if !m.is_dir() => Err(not_a("directory", d, m.file_type())),
++            Ok(m) if !m.is_dir() => Ok(Vec::new()),
+-    real(&dir.join("wal"))?;
++    if !dir.join("wal").is_dir() { return Ok(Vec::new()); }
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=1
+    assert got.stderr.splitlines()[-1].startswith(want), (want, got)
+AssertionError: ('snc storage: not a directory: /tmp/snc-cli-wwqqsb35/damaged/wal', CompletedProcess(args=['/tmp/snc-engine-_x9af3ae/build/snc_server', '--shards', '1', '--port', '23312', '--leases', '127.0.0.1:23296', '--lease-authority', '55b3f81c3c14ebe7', '--data-dir', '/tmp/snc-cli-wwqqsb35/damaged'], returncode=-6, stderr='snc storage: WAL stream s000 is missing: init makes it before the first superblock (errno 0)\n'))
+test_server_cli.py: fail
+run_on_engine snc_rs_server: 1 fail
+=== R8_nodelay_then_off
+-        let _ = s.set_nodelay(true);
++        let _ = s.set_nodelay(true); let _ = s.set_nodelay(false);
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+=== R3_ring_slots_half_at_call
+-    mesh(n, RING, RING).into_iter().zip(shards).zip(0..).map(one).unzip()
++    mesh(n, RING / 2, RING).into_iter().zip(shards).zip(0..).map(one).unzip()
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+cli rc=0
+test_server_cli.py: pass
+run_on_engine snc_rs_server: 1 pass
+MUTDONE
