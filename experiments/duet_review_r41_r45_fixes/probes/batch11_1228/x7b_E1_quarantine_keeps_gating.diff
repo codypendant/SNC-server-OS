@@ -1,0 +1,17 @@
+diff --git a/src/core/node_link.cpp b/src/core/node_link.cpp
+index faaf3436..7fbd49ba 100644
+--- a/src/core/node_link.cpp
++++ b/src/core/node_link.cpp
+@@ -488,11 +488,7 @@ void NodeLinks::quarantine(u32 l, u16 m, u64 now_ns, const char* why) {
+     ++ctr_.quarantine_out_resets;
+   }
+   e.state = EntryState::QUARANTINED;
+-  if (e.gates) {
+-    e.gates = false;
+-    xnode_live_ -= e.count;
+-  }
+-  ++ctr_.quarantines;
++  ++ctr_.quarantines;  // DUET MUTANT E1: a quarantined entry keeps gating
+   std::fprintf(stderr, "snc: node link: link %u member %u incarnation %llu quarantined (%s for T_release), debt %llu\n",
+                l, m, (unsigned long long)e.inc, why, (unsigned long long)e.count);
+ }

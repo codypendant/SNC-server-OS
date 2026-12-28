@@ -1,0 +1,103 @@
+group 1 (version, term, degraded, primary): (7, 1, False, 1)
+-- n3
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 22032-22033 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+cluster: group 1 of 2 (member 0), slots 2048-4095, node links on ports 22016-22017 while primary (map crc d5fcc27c, placement epoch 1)
+space uuid d70c2ea40fba9a7d5efbd64ff2214cf6  replicating to 127.0.0.1:22112 (sync)
+witness: recorded NOT READY (this primary started) at v=2
+witness: standby back in sync (READY after v=2)
+snc: standby refused shard 1 (this primary's term is older: it was replaced)
+snc: shard 1: fenced (a newer primary exists), leaving the data plane
+snc: standby refused shard 0 (this primary's term is older: it was replaced)
+snc: shard 0: fenced (a newer primary exists), leaving the data plane
+witness: refused (NO term 0 was replaced by 1); durable writes wait
+control: node 3, group 1 member 0, placement epoch 1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc: superblock placement PASS: slot 0 at 45986349056 and 45994754048, slot 1 at 45990551552 and 45998956544
+recovery: checkpoint before serving in 0.01s
+snc_server shards=2 ports 22032-22033 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+cluster: group 1 of 2 (member 0), slots 2048-4095, node links on ports 22016-22017 while primary (map crc d5fcc27c, placement epoch 1)
+space uuid d70c2ea40fba9a7d5efbd64ff2214cf6  standby, listening on 22048-22049
+snc: standby with no WAL adopted its primary's history
+snc: standby: adopted its primary's term 1 (was 0)
+snc: lease authority verified with a peer
+snc: standby shard 1: replication link from 127.0.0.1
+snc: standby shard 0: replication link from 127.0.0.1
+
+-- n4
+control: node 4, group 1 member 1, placement epoch 1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc: superblock placement PASS: slot 0 at 34195476480 and 41180852224, slot 1 at 34199678976 and 41185054720
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 22096-22097 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+cluster: group 1 of 2 (member 1), slots 2048-4095, node links on ports 22080-22081 while primary (map crc d5fcc27c, placement epoch 1)
+space uuid d70c2ea40fba9a7d5efbd64ff2214cf6  standby, listening on 22112-22113
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: standby shard 1: replication link from 127.0.0.1
+snc: standby shard 0: replication link from 127.0.0.1
+snc: start barrier done: serving as a primary
+promoted to primary: term 1, in 0.400s
+witness: recorded NOT READY (this primary was promoted) at v=5
+witness: NOT READY recorded; writes wait for the standby
+snc: shard 1: blocked for T_block (no standby acknowledging), leaving the node links
+snc: shard 0: blocked for T_block (no standby acknowledging), leaving the node links
+snc: shard 1: unblocked, rejoining the node links as a new instance
+snc: shard 0: unblocked, rejoining the node links as a new instance
+witness: standby back in sync (READY after v=6)
+
+-- w0
+t=11.33 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.39 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.44 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.49 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.54 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.59 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.65 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.70 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.76 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.81 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.86 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.91 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=11.97 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=12.02 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=12.07 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=12.13 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=12.18 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=12.23 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=12.28 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=12.33 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=12.38 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=12.43 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=12.49 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=12.54 group 1 NOTREADY: primary term 0 NOT READY: NO term 0 was replaced by 1
+t=13.09 group 1 READY: primary term 1 READY after=6: OK v=7
+
+-- w1
+snc_witness: port 21824, 3 witnesses
+snc_witness: listening on 127.0.0.1, loopback only (--host)
+snc_witness: group 0: state version 0, term 0, primary node 0
+snc_witness: group 1: state version 0, term 0, primary node 0
+snc_witness: liveness polled with HEALTH (STATUS for nodes without it)
+t=1.46 group 0 primary up: term 0
+t=2.56 group 1 primary up: term 0
+t=6.18 group 1 decided promotion refused by node 1 at term 1: NO unproven: no primary of this term proved this standby in this process
+t=6.59 group 1 failover learned: node 1 serves as primary, term 1
+
+-- w2
+snc_witness: port 21840, 3 witnesses
+snc_witness: listening on 127.0.0.1, loopback only (--host)
+snc_witness: group 0: state version 0, term 0, primary node 0
+snc_witness: group 1: state version 0, term 0, primary node 0
+snc_witness: liveness polled with HEALTH (STATUS for nodes without it)
+t=1.46 group 0 primary up: term 0
+t=2.56 group 1 primary up: term 0
+t=6.18 group 1 decided promotion refused by node 1 at term 1: NO unproven: no primary of this term proved this standby in this process
+t=6.59 group 1 failover learned: node 1 serves as primary, term 1
+
+{"entries_both": 8, "node3_role": "f", "load": {"rc": 0, "acked": "103003", "unknown": "12", "failovers": "8", "resends": "32", "error": "-"}, "pending_at_end": {"1": 0, "4": 0}, "check": ["OK: 64 accounts each served once; balances = acknowledged transfers + 12 of 12 in doubt"], "xnode": {"1": {"xnode_remote_live": 90, "xnode_held_for_peers": 0, "xnode_end_owed": 0, "xnode_end_underflow": 0, "xnode_held_underflow": 0, "xnode_debt_increases": 0, "xnode_uncounted": 0, "xnode_drops_to_resume": 0, "xnode_handoff_drops": 0, "xnode_debt": 0, "xnode_entries": 8, "xnode_entry_slots": 8, "xnode_retirements": 4, "xnode_quarantines": 8, "xnode_bindings": 8, "link_version_refusals": 0, "intake_exchanges_live": 90}, "4": {"xnode_remote_live": 0, "xnode_held_for_peers": 0, "xnode_end_owed": 0, "xnode_end_underflow": 0, "xnode_held_underflow": 0, "xnode_debt_increases": 0, "xnode_uncounted": 0, "xnode_drops_to_resume": 0, "xnode_handoff_drops": 0, "xnode_debt": 0, "xnode_entries": 4, "xnode_entry_slots": 8, "xnode_retirements": 0, "xnode_quarantines": 0, "xnode_bindings": 8, "link_version_refusals": 0, "intake_exchanges_live": 0}}, "end_owed_frozen": true, "pass": false, "scenario": "x7b", "s": 80.9}
+  (kept /tmp/duet791/tmp/snc-xproc-l3wsh261)
+test_xnode_proc: FAILED x7b

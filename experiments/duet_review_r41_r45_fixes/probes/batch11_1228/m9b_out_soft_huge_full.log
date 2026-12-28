@@ -1,0 +1,152 @@
+diff --git a/rust/src/conn.rs b/rust/src/conn.rs
+index 11d23d8f..56c40ea8 100644
+--- a/rust/src/conn.rs
++++ b/rust/src/conn.rs
+@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
+ 
+ use crate::sys::{EPOLLERR, EPOLLHUP, EPOLLIN, EPOLLOUT, Epoll, event, set_backlog};
+ 
+-pub const OUT_SOFT: usize = 1 << 20;
++pub const OUT_SOFT: usize = 1 << 40;
+ pub const OUT_HARD: usize = 8 << 20;
+ pub const HEADER: usize = 48;
+ const MAX_FRAME: usize = HEADER + (64 << 10);
+
+$ cargo build --release --all-targets
+   Compiling snc-core v0.1.0 (/tmp/duet791/w791/rust)
+    Finished `release` profile [optimized] target(s) in 22.33s
+
+$ cargo test --release
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running unittests src/lib.rs (/tmp/duet791/tm/release/deps/snc_core-cedd01da5b76439f)
+
+running 24 tests
+test crc32c::tests::known_vectors ... ok
+test id::tests::the_hash_is_xxh3 ... ok
+test id::tests::text_form_round_trips_and_rejects_other_forms ... ok
+test id::tests::bytes_are_little_endian_hi_then_lo ... ok
+test lease::tests::a_block_is_taken_only_from_the_named_authority_and_above_what_was_used ... ok
+test lease::tests::a_block_line_is_read_whole_or_not_at_all ... ok
+test space::tests::a_copy_of_another_format_is_refused_by_name ... ok
+test shard::tests::a_directory_without_a_known_authority_is_refused_untouched ... ok
+test space::tests::create_files_removes_only_what_it_made ... ok
+test space::tests::a_generation_is_lost_only_with_both_copies ... ok
+test space::tests::a_misdirected_4_mib_write_touches_at_most_one_slot ... ok
+test space::tests::files_cut_short_with_valid_slots_are_refused_not_reinitialized ... ok
+test space::tests::init_allocates_and_the_first_writes_move_no_slot ... ok
+test space::tests::placement_is_judged_per_generation_pair ... ok
+test space::tests::differing_copies_and_a_missing_file_are_refused ... ok
+test space::tests::init_fills_all_four_slots ... ok
+test space::tests::the_interim_one_copy_layout_is_refused_by_name ... ok
+test space::tests::restore_copies_a_one_file_generation_to_the_other ... ok
+test wal::tests::header_layout_matches_the_cxx_struct ... ok
+test wal::tests::record_round_trips_and_every_single_bit_flip_is_rejected ... ok
+test wal::tests::truncated_records_are_rejected ... ok
+test wal::tests::a_buffer_on_its_way_to_the_disk_counts ... ok
+test space::tests::a_write_refuses_a_file_missing_or_of_the_wrong_size ... ok
+test space::tests::superblock_fields_this_engine_does_not_read_are_foreign ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running unittests src/bin/snc_rs_server.rs (/tmp/duet791/tm/release/deps/snc_rs_server-c941a81c74548d84)
+
+running 4 tests
+test gauges::tests::the_live_gauges_are_among_the_names ... ok
+test gauges::tests::a_reader_gets_one_whole_generation ... ok
+test worker::tests::answers_that_found_the_ring_full_still_arrive ... ok
+test worker::tests::requests_the_ring_refused_are_not_pending ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running unittests src/bin/snc_rs_witness.rs (/tmp/duet791/tm/release/deps/snc_rs_witness-ea4fee464f4244af)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/admission.rs (/tmp/duet791/tm/release/deps/admission-5b81bd0359f7cb3a)
+
+running 4 tests
+test records_wait_within_their_budget ... ok
+test answers_wait_within_their_budget ... ok
+test a_request_over_the_whole_budget_still_runs_alone ... ok
+test records_of_many_flushes_wait_within_one_budget ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/cli.rs (/tmp/duet791/tm/release/deps/cli-dc13ac18f87bbce1)
+
+running 3 tests
+test every_cxx_variable_is_refused_by_name ... ok
+test a_data_dir_ending_in_a_dot_starts ... ok
+test every_cxx_flag_is_built_or_refused_by_name ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/commit.rs (/tmp/duet791/tm/release/deps/commit-1eaaed352b7dbd68)
+
+running 6 tests
+test a_delete_shows_only_once_it_is_durable ... ok
+test the_shard_works_on_while_a_flush_is_in_flight ... ok
+test a_flush_waits_for_the_group_time_or_64_kib ... ok
+test the_directory_stays_locked_until_the_last_flush_ended ... ok
+test a_full_buffer_waits_for_the_flush_in_flight ... ok
+test what_is_answered_as_durable_is_on_disk ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.15s
+
+     Running tests/conn.rs (/tmp/duet791/tm/release/deps/conn-69625e11ec613579)
+
+running 9 tests
+test a_bad_length_closes_the_client ... ok
+test a_client_that_shut_its_side_unread_gets_every_answer ... FAILED
+test a_poll_accepts_sixteen_and_leaves_the_rest_to_the_next ... ok
+test answers_after_the_client_shut_its_side_reach_it ... ok
+test a_client_that_does_not_read_is_held_back ... FAILED
+test answers_owed_past_the_hard_bound_close_the_client ... ok
+test answers_go_out_in_the_order_they_are_ready ... ok
+test a_frame_in_pieces_runs_once_whole ... ok
+test an_answer_for_a_closed_client_reaches_nobody ... ok
+
+failures:
+
+---- a_client_that_shut_its_side_unread_gets_every_answer stdout ----
+
+thread 'a_client_that_shut_its_side_unread_gets_every_answer' (2527) panicked at tests/conn.rs:150:40:
+called `Result::unwrap()` on an `Err` value: Os { code: 107, kind: NotConnected, message: "Transport endpoint is not connected" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_client_that_does_not_read_is_held_back stdout ----
+
+thread 'a_client_that_does_not_read_is_held_back' (2526) panicked at tests/conn.rs:154:5:
+assertion `left == right` failed
+  left: 0
+ right: 1
+
+
+failures:
+    a_client_that_does_not_read_is_held_back
+    a_client_that_shut_its_side_unread_gets_every_answer
+
+test result: FAILED. 7 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+error: test failed, to rerun pass `--test conn`
+
+$ cargo test --release --test differential -- --ignored
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running tests/differential.rs (/tmp/duet791/tm/release/deps/differential-f0701cf9c6d18341)
+
+running 10 tests
+test a_rust_and_a_cxx_server_never_share_a_directory ... ok
+test clients_that_misbehave_are_treated_as_by_the_cxx_engine ... ok
+test cxx_serves_a_rust_directory_and_repeats_no_id ... ok
+test every_frame_is_answered_as_by_the_cxx_engine ... ok
+test in_memory_it_answers_as_the_cxx_engine ... ok
+test refusals_are_counted_as_the_cxx_engine_counts_them ... ok
+test same_operations_same_answers_as_the_cxx_engine ... ok
+test several_shards_answer_as_the_cxx_engine ... ok
+test the_admin_port_answers_as_the_cxx_engine ... ok
+test waiting_answers_leave_in_log_order_as_in_the_cxx_engine ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 29.59s
+

@@ -1,0 +1,966 @@
+{
+ "empty_io_fence": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 20960 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "empty_io_fence+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 21056 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "one_byte": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     1
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     1
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 21152 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "one_byte+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     1
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     1
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 21248 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "zeros12": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 21344 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "zeros12+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 21440 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "good_plus_byte": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 27)",
+   "files": [
+    [
+     "io_fence",
+     13
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     13
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 21536 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "good_plus_byte+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 27)",
+   "files": [
+    [
+     "io_fence",
+     13
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     13
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 21632 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "good_bad_crc": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 21728 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "good_bad_crc+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 21824 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "good_bad_magic": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 21920 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "good_bad_magic+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 22016 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "io_fence_dir": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence/",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence/",
+     0
+    ]
+   ]
+  },
+  "rs784": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: Is a directory (errno 21)",
+   "files": [
+    [
+     "io_fence.tmp",
+     12
+    ],
+    [
+     "io_fence/",
+     0
+    ]
+   ]
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "io_fence_dir+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence/",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence/",
+     0
+    ]
+   ]
+  },
+  "rs784": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: Is a directory (errno 21)",
+   "files": [
+    [
+     "io_fence.tmp",
+     12
+    ],
+    [
+     "io_fence/",
+     0
+    ]
+   ]
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "io_fence_dangling_link": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: not a regular file or directory: D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     -1
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: not a regular file or directory: D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     -1
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 22304 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "io_fence_dangling_link+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: not a regular file or directory: D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     -1
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: not a regular file or directory: D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     -1
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 22400 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "good_io_fence_only": {
+  "cxx": {
+   "started": true,
+   "rc": 0,
+   "last": "snc: superblock placement PASS: slot 0 at 37784395776 and 52951003136, slot 1 at 37788598272 and 52955205632",
+   "files": "started"
+  },
+  "rs791": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 22464 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 22496 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "good_io_fence_only+adopt": {
+  "cxx": {
+   "started": true,
+   "rc": 0,
+   "last": "snc: superblock placement PASS: slot 0 at 37784395776 and 53018107904, slot 1 at 37788598272 and 53022310400",
+   "files": "started"
+  },
+  "rs791": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 22560 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 22592 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "empty_io_fence_and_lostfound": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "lost+found/",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "lost+found/",
+     0
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 22688 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "empty_io_fence_and_lostfound+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "lost+found/",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "lost+found/",
+     0
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 22784 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "empty_io_fence_unreadable": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     1
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     1
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 22912 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "empty_io_fence_unreadable+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     1
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     1
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 23008 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "empty_io_fence_empty_wal": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "wal/",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "wal/",
+     0
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 23104 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "empty_io_fence_empty_wal+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "wal/",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "wal/",
+     0
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 23248 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "empty_io_fence_empty_s000": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "wal/",
+     0
+    ],
+    [
+     "wal/s000/",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "wal/",
+     0
+    ],
+    [
+     "wal/s000/",
+     0
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 23344 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "empty_io_fence_empty_s000+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 2)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "wal/",
+     0
+    ],
+    [
+     "wal/s000/",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": false,
+   "rc": -6,
+   "last": "snc storage: damaged D/io_fence (errno 0)",
+   "files": [
+    [
+     "io_fence",
+     0
+    ],
+    [
+     "wal/",
+     0
+    ],
+    [
+     "wal/s000/",
+     0
+    ]
+   ]
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 23440 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "good_io_fence_empty_s000": {
+  "cxx": {
+   "started": false,
+   "rc": 1,
+   "last": "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ],
+    [
+     "wal/",
+     0
+    ],
+    [
+     "wal/s000/",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 23504 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 23536 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ },
+ "good_io_fence_empty_s000+adopt": {
+  "cxx": {
+   "started": false,
+   "rc": 1,
+   "last": "snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)",
+   "files": [
+    [
+     "io_fence",
+     12
+    ],
+    [
+     "wal/",
+     0
+    ],
+    [
+     "wal/s000/",
+     0
+    ]
+   ]
+  },
+  "rs791": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 23600 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs784": {
+   "started": true,
+   "rc": 0,
+   "last": "snc_rs_server: port 23632 objects 0 durable_lsn 0 torn_tails 0 direct_io true",
+   "files": "started"
+  },
+  "rs791_same": false,
+  "rs784_same": false
+ }
+}

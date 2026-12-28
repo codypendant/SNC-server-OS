@@ -1,0 +1,42 @@
+diff --git a/rust/src/bin/snc_rs_server/worker.rs b/rust/src/bin/snc_rs_server/worker.rs
+index 678dd903..cdfc0f7e 100644
+--- a/rust/src/bin/snc_rs_server/worker.rs
++++ b/rust/src/bin/snc_rs_server/worker.rs
+@@ -244,7 +244,7 @@ impl Worker<'_> {
+             }
+             for (to, call) in s.requests.end_turn() {
+                 s.pending -= 1;
+-                s.refused_ring += 1;
++                s.refused_ring += 0;
+                 let mut f = Vec::new();
+                 s.overloaded(to, call.kind, call.id, &mut f);
+                 conns.respond(to.conn, &f);
+
+$ cargo build --release --all-targets
+   Compiling snc-core v0.1.0 (/tmp/duet791/w791/rust)
+    Finished `release` profile [optimized] target(s) in 22.41s
+
+$ cargo test --release --test differential clients_that_misbehave_are_treated_as_by_the_cxx_engine -- --ignored --exact
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running tests/differential.rs (/tmp/duet791/tm/release/deps/differential-f0701cf9c6d18341)
+
+running 1 test
+test clients_that_misbehave_are_treated_as_by_the_cxx_engine ... FAILED
+
+failures:
+
+---- clients_that_misbehave_are_treated_as_by_the_cxx_engine stdout ----
+
+thread 'clients_that_misbehave_are_treated_as_by_the_cxx_engine' (29616) panicked at tests/differential.rs:925:9:
+assertion `left == right` failed: r
+  left: 0
+ right: 24722
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    clients_that_misbehave_are_treated_as_by_the_cxx_engine
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 8.85s
+
+error: test failed, to rerun pass `--test differential`

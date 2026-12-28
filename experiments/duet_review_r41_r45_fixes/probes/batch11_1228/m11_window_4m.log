@@ -1,0 +1,59 @@
+diff --git a/rust/src/wal.rs b/rust/src/wal.rs
+index 6552e1d7..f3b02c59 100644
+--- a/rust/src/wal.rs
++++ b/rust/src/wal.rs
+@@ -375,7 +375,7 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
+                 path.display()
+             ));
+         }
+-        if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH) {
++        if let Some(at) = valid_record_after(&buf, end + 2 * MAX_FLUSH) {
+             return corrupt(format!(
+                 "{}: valid record at offset {at} after the log ended at {end} (LSN {expected})",
+                 path.display()
+
+$ cargo build --release --all-targets
+   Compiling snc-core v0.1.0 (/tmp/duet791/w791/rust)
+    Finished `release` profile [optimized] target(s) in 22.12s
+
+$ cargo test --release --test recovery
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running tests/recovery.rs (/tmp/duet791/tm/release/deps/recovery-74a8215d701343a0)
+
+running 16 tests
+test a_segment_of_another_format_is_refused_by_name ... ok
+test a_frame_with_last_below_first_is_ignored ... ok
+test a_large_backlog_is_flushed_in_parts ... ok
+test an_opening_frame_the_walk_stepped_over_still_refuses ... ok
+test an_unfinished_init_never_reaches_through_a_link ... ok
+test a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused ... ok
+test an_unknown_name_in_the_wal_is_refused_not_skipped ... ok
+test a_whole_record_this_build_cannot_read_is_refused_not_dropped ... ok
+test damage_before_the_last_flush_is_refused ... ok
+test damage_before_the_last_flush_window_is_refused ... ok
+test damage_inside_the_last_flush_window_reads_as_a_torn_tail ... ok
+test frames_of_another_nonce_are_ignored ... ok
+test records_beyond_the_window_are_refused_without_a_frame ... FAILED
+test replay_is_idempotent ... ok
+test damage_in_an_older_segment_is_refused_even_in_its_tail ... ok
+test a_torn_last_flush_recovers_a_prefix_and_never_refuses ... ok
+
+failures:
+
+---- records_beyond_the_window_are_refused_without_a_frame stdout ----
+snc: superblock placement PASS: slot 0 at 57239683072 and 53018107904, slot 1 at 57243885568 and 53022310400
+snc: superblock placement PASS: slot 0 at 57239683072 and 53018107904, slot 1 at 57243885568 and 53022310400
+
+thread 'records_beyond_the_window_are_refused_without_a_frame' (338) panicked at tests/recovery.rs:167:9:
+assertion `left == right` failed: 2101248
+  left: false
+ right: true
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    records_beyond_the_window_are_refused_without_a_frame
+
+test result: FAILED. 15 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.80s
+
+error: test failed, to rerun pass `--test recovery`

@@ -1,0 +1,86 @@
+group 1 (version, term, degraded, primary): (9, 0, False, 0)
+-- n3
+control: node 3, group 1 member 0, placement epoch 1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc: superblock placement PASS: slot 0 at 37936930816 and 39797714944, slot 1 at 37941133312 and 39801917440
+snc: lease authority verified with a peer
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 27552-27553 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+cluster: group 1 of 2 (member 0), slots 2048-4095, node links on ports 27536-27537 while primary (map crc d5fcc27c, placement epoch 1)
+space uuid 6ade557efad471aa993972e3b6f4bc46  replicating to 127.0.0.1:27632 (sync)
+witness: recorded NOT READY (this primary started) at v=2
+witness: standby back in sync (READY after v=2)
+snc: standby shard 0 stopped acking: treating it as down
+witness: NOT READY recorded; writes wait for the standby
+snc: standby shard 1 stopped acking: treating it as down
+witness: standby back in sync (READY after v=4)
+snc: standby shard 0 stopped acking: treating it as down
+witness: NOT READY recorded; writes wait for the standby
+snc: standby shard 1 stopped acking: treating it as down
+witness: standby back in sync (READY after v=6)
+snc: standby shard 0 stopped acking: treating it as down
+witness: NOT READY recorded; writes wait for the standby
+snc: standby shard 1 stopped acking: treating it as down
+witness: standby back in sync (READY after v=8)
+
+-- n4
+control: node 4, group 1 member 1, placement epoch 1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc: superblock placement PASS: slot 0 at 57663307776 and 56843313152, slot 1 at 57667510272 and 56847515648
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 27616-27617 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+cluster: group 1 of 2 (member 1), slots 2048-4095, node links on ports 27600-27601 while primary (map crc d5fcc27c, placement epoch 1)
+space uuid 6ade557efad471aa993972e3b6f4bc46  standby, listening on 27632-27633
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: standby shard 1: replication link from 127.0.0.1
+snc: standby shard 0: replication link from 127.0.0.1
+snc: standby shard 1: replication link from 127.0.0.1
+snc: standby shard 0: replication link from 127.0.0.1
+snc: standby shard 0: replication link from 127.0.0.1
+snc: standby shard 1: replication link from 127.0.0.1
+snc: standby shard 1: replication link from 127.0.0.1
+snc: standby shard 0: replication link from 127.0.0.1
+
+-- w0
+snc_witness: port 27152, 3 witnesses
+snc_witness: listening on 127.0.0.1, loopback only (--host)
+snc_witness: group 0: state version 0, term 0, primary node 0
+snc_witness: group 1: state version 0, term 0, primary node 0
+snc_witness: liveness polled with HEALTH (STATUS for nodes without it)
+t=1.46 group 0 primary up: term 0
+t=1.48 group 0 NOTREADY: primary term 0 NOT READY: OK v=2
+t=1.49 group 0 READY: primary term 0 READY after=2: OK v=3
+t=2.56 group 1 primary up: term 0
+t=2.59 group 1 NOTREADY: primary term 0 NOT READY: OK v=2
+t=2.59 group 1 READY: primary term 0 READY after=2: OK v=3
+t=5.96 group 1 NOTREADY: primary term 0 NOT READY: OK v=4
+t=11.92 group 1 READY: primary term 0 READY after=4: OK v=5
+t=12.27 group 1 NOTREADY: primary term 0 NOT READY: OK v=6
+t=13.24 group 1 READY: primary term 0 READY after=6: OK v=7
+t=13.59 group 1 NOTREADY: primary term 0 NOT READY: OK v=8
+t=14.55 group 1 READY: primary term 0 READY after=8: OK v=9
+
+-- w1
+snc_witness: port 27168, 3 witnesses
+snc_witness: listening on 127.0.0.1, loopback only (--host)
+snc_witness: group 0: state version 0, term 0, primary node 0
+snc_witness: group 1: state version 0, term 0, primary node 0
+snc_witness: liveness polled with HEALTH (STATUS for nodes without it)
+t=1.46 group 0 primary up: term 0
+t=2.56 group 1 primary up: term 0
+
+-- w2
+snc_witness: port 27184, 3 witnesses
+snc_witness: listening on 127.0.0.1, loopback only (--host)
+snc_witness: group 0: state version 0, term 0, primary node 0
+snc_witness: group 1: state version 0, term 0, primary node 0
+snc_witness: liveness polled with HEALTH (STATUS for nodes without it)
+t=1.46 group 0 primary up: term 0
+t=2.56 group 1 primary up: term 0
+
+{"pass": false, "error": "AssertionError('node 3 NOT READY at each of 3 stops: [(4, 0, True, 0), (6, 0, True, 0), (8, 0, True, 0)]')", "scenario": "x7b", "s": 14.6}
+  (kept /tmp/duet791/tmp/snc-xproc-vouupp0g)
+test_xnode_proc: FAILED x7b

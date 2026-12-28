@@ -1,0 +1,77 @@
+diff --git a/rust/src/wal.rs b/rust/src/wal.rs
+index 6552e1d7..182b7db6 100644
+--- a/rust/src/wal.rs
++++ b/rust/src/wal.rs
+@@ -574,7 +574,7 @@ impl Writer {
+             full: VecDeque::new(),
+             full_bytes: 0,
+             since: Instant::now(),
+-            spare: Some(Batch::new()),
++            spare: None,
+             flushing: None,
+             stats: Stats::default(),
+             next_lsn,
+
+$ cargo build --release --all-targets
+   Compiling snc-core v0.1.0 (/tmp/duet791/w791/rust)
+    Finished `release` profile [optimized] target(s) in 22.64s
+
+$ cargo test --release --lib a_buffer_on_its_way
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running unittests src/lib.rs (/tmp/duet791/tm/release/deps/snc_core-cedd01da5b76439f)
+
+running 1 test
+test wal::tests::a_buffer_on_its_way_to_the_disk_counts ... FAILED
+
+failures:
+
+---- wal::tests::a_buffer_on_its_way_to_the_disk_counts stdout ----
+
+thread 'wal::tests::a_buffer_on_its_way_to_the_disk_counts' (21217) panicked at src/wal.rs:860:13:
+assertion `left == right` failed
+  left: 2097152
+ right: 4194304
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    wal::tests::a_buffer_on_its_way_to_the_disk_counts
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+
+$ cargo test --release --test differential refusals_are_counted_as_the_cxx_engine_counts_them -- --ignored --exact
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running tests/differential.rs (/tmp/duet791/tm/release/deps/differential-f0701cf9c6d18341)
+
+running 1 test
+test refusals_are_counted_as_the_cxx_engine_counts_them ... FAILED
+
+failures:
+
+---- refusals_are_counted_as_the_cxx_engine_counts_them stdout ----
+
+thread 'refusals_are_counted_as_the_cxx_engine_counts_them' (21227) panicked at tests/differential.rs:782:13:
+assertion `left == right` failed: GAUGES
+  left: ("s0.wal_buffer_cap_bytes", "4194304")
+ right: ("s0.wal_buffer_cap_bytes", "2097152")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    refusals_are_counted_as_the_cxx_engine_counts_them
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.19s
+
+error: test failed, to rerun pass `--test differential`
+
+$ cargo test --release --test differential the_admin_port_answers_as_the_cxx_engine -- --ignored --exact
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running tests/differential.rs (/tmp/duet791/tm/release/deps/differential-f0701cf9c6d18341)
+
+running 1 test
+test the_admin_port_answers_as_the_cxx_engine ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 4.65s
+
