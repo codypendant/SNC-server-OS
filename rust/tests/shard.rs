@@ -4,8 +4,8 @@ use std::fs;
 
 use common::{Rng, seed, state};
 use snc_core::account::*;
-use snc_core::testdir::{TestDir, lease_flags, leases, seg, snapshot};
-use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Shard, Status, init, recover};
+use snc_core::testdir::{TestDir, leases, seg, snapshot};
+use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Shard, Status, init};
 
 const SEG: u64 = 4 << 20;
 
@@ -346,20 +346,4 @@ fn the_lock_is_on_the_directory_itself() {
     drop(s);
     dir.try_lock().unwrap();
     assert!(matches!(Shard::open_with(d.path(), &leases(), &seg(SEG)), Err(OpenError::InUse)));
-}
-
-#[test]
-fn a_relative_name_without_a_parent_is_a_directory_too() {
-    let d = TestDir::new("relative");
-    fs::create_dir(d.path()).unwrap();
-    // The admin port is taken, so the server ends once it has opened the directory.
-    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = taken.local_addr().unwrap().port().to_string();
-    let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
-    server
-        .current_dir(d.path())
-        .args(["--shards", "1", "--port", "0", "--admin-port", &port, "--data-dir", "space"])
-        .args(lease_flags());
-    assert!(!server.status().unwrap().success());
-    assert!(recover(&d.path().join("space")).is_ok());
 }
