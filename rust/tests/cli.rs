@@ -6,6 +6,7 @@ use std::process::{Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use snc_core::recover;
 use snc_core::testdir::{TestDir, free_ports, lease_flags};
 
 const CPP: [(&str, &str); 4] = [
@@ -124,4 +125,20 @@ fn a_data_dir_ending_in_a_dot_starts() {
     c.kill().unwrap();
     c.wait().unwrap();
     assert!(made);
+}
+
+#[test]
+fn a_relative_name_without_a_parent_is_a_directory_too() {
+    let d = TestDir::new("relative");
+    std::fs::create_dir(d.path()).unwrap();
+    // The admin port is taken, so the server ends once it has opened the directory.
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port().to_string();
+    let mut server = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
+    server
+        .current_dir(d.path())
+        .args(["--shards", "1", "--port", "0", "--admin-port", &port, "--data-dir", "space"])
+        .args(lease_flags());
+    assert!(!server.status().unwrap().success());
+    assert!(recover(&d.path().join("space")).is_ok());
 }
