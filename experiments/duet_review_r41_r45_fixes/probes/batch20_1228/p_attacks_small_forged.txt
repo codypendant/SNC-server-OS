@@ -1,0 +1,34 @@
+== big_flush log (small_forged): T [12288,5136384) 4.89 MiB, P [4096,12288), acked 20
+H sweep: cut off from block                                            C++:accept 1251  RustC:accept 1251  pyC:accept 313  pyK:accept 313
+H sweep: one block missing                                             C++:accept 1251  RustC:accept 1251  pyC:accept 313  pyK:accept 1  pyK:refuse!UNEXPECTED 312
+H sweep: only the end (blocks before b missing)                        C++:accept 1251  RustC:accept 1251  pyC:accept 312  pyK:refuse!UNEXPECTED 312
+H sectors near T's closing frame: cut at                               C++:accept 24  RustC:accept 24  pyC:accept 24  pyK:accept 24
+H sectors near T's closing frame: one sector missing                   C++:accept 24  RustC:accept 24  pyC:accept 24  pyK:accept 9  pyK:refuse!UNEXPECTED 15
+H sectors near T's opening frame: cut at                               C++:accept 16  RustC:accept 16  pyC:accept 16  pyK:accept 16
+H sectors near T's opening frame: start missing up to                  C++:accept 16  RustC:accept 16  pyC:accept 16  pyK:refuse!UNEXPECTED 16
+R record lsn = T.last, inside the hole (before T's closing frame)      C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:refuse 1
+R record lsn = T.last, behind T's closing block                        C++:accept 1  RustC:refuse 1  pyC:refuse 1  pyK:refuse 1
+R record lsn = T.last+1, inside the hole (before T's closing frame)    C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:refuse 1
+R record lsn = T.last+1, behind T's closing block                      C++:accept 1  RustC:refuse 1  pyC:refuse 1  pyK:refuse 1
+R record lsn = e (end), inside the hole (before T's closing frame)     C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:refuse 1
+R record lsn = e (end), behind T's closing block                       C++:accept 1  RustC:refuse 1  pyC:refuse 1  pyK:refuse 1
+R record lsn = e+1, inside the hole (before T's closing frame)         C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:refuse 1
+R record lsn = e+1, behind T's closing block                           C++:accept 1  RustC:refuse 1  pyC:refuse 1  pyK:refuse 1
+R record lsn = 2^30, inside the hole (before T's closing frame)        C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:refuse 1
+R record lsn = 2^30, behind T's closing block                          C++:accept 1  RustC:refuse 1  pyC:refuse 1  pyK:refuse 1
+D P sector damaged, T whole                                            C++:refuse 1  RustC:refuse 1  pyC:refuse 1  pyK:refuse 1
+D P sector damaged, T's frames zeroed, T records intact                C++:accept-SHORT!UNEXPECTED 1  RustC:refuse 1  pyC:refuse 1  pyK:refuse 1
+D P's last block (tail records + closing frame) zeroed, T whole        C++:refuse 1  RustC:refuse 1  pyC:refuse 1  pyK:refuse 1
+D P's last block zeroed AND T's frames zeroed, T records intact        C++:accept-SHORT!UNEXPECTED 1  RustC:accept-SHORT!UNEXPECTED 1  pyC:accept-SHORT!UNEXPECTED 1  pyK:refuse 1
+D P's closing frame only zeroed (records intact) + T frames zeroed     C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:accept 1
+D P sector damaged, T = only a 32-byte fragment                        C++:accept-SHORT!UNEXPECTED 1  RustC:refuse 1  pyC:refuse 1  pyK:refuse 1
+D P sector damaged, nothing of T (stated limit)                        C++:accept-SHORT!UNEXPECTED 1  RustC:accept-SHORT!UNEXPECTED 1  pyC:accept-SHORT!UNEXPECTED 1  pyK:refuse 1
+Z healthy, T complete, rest of segment zero                            C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:accept 1
+Z file truncated right behind T (then T zeroed from its middle)        C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:accept 1
+Z file truncated inside T, past its middle (then T zeroed from its middle) C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:refuse!UNEXPECTED 1
+Z file truncated right behind T's closing frame bytes (then T zeroed from its middle) C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:accept 1
+S spare.tmp all zero, T torn mid                                       C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:refuse!UNEXPECTED 1
+S spare.tmp with a header for the next LSN, T torn mid                 C++:accept 1  RustC:refuse 1  pyC:accept 1  pyK:refuse 1
+S spare.tmp holding T's bytes, no header (data)                        C++:accept 1  RustC:refuse 1  pyC:accept 1  pyK:refuse 1
+U reused segment: old bytes behind T, T torn mid                       C++:accept 1  RustC:refuse 1  pyC:refuse 1  pyK:refuse 1
+U reused segment: old bytes behind T, T whole                          C++:accept 1  RustC:accept 1  pyC:accept 1  pyK:accept 1

@@ -1,0 +1,40 @@
+write, second flush: 1251 blocks, 4.89 MiB
+whole                         C++: ok 1  RustC: ok 1  pyC: ok 1  pyK: ok 1  pyToday: ok 1
+none of it                    C++: ok 1  RustC: ok 1  pyC: ok 1  pyK: ok 1  pyToday: ok 1
+one block missing             C++: ok 60  RustC: ok 60  pyC: ok 60  pyK: ok 60  pyToday: ok 27  pyToday: refused 33
+cut off                       C++: ok 60  RustC: ok 60  pyC: ok 60  pyK: ok 60  pyToday: ok 60
+only the end                  C++: ok 60  RustC: ok 60  pyC: ok 60  pyK: ok 60  pyToday: refused 60
+random blocks                 C++: ok 60  RustC: ok 60  pyC: ok 60  pyK: ok 60  pyToday: refused 60
+lost: first flush damaged     C++: ok 6  C++: refused 24  RustC: refused 30  pyC: refused 30  pyK: refused 30  pyToday: refused 30
+lost: and no later frame      C++: ok 30  RustC: refused 30  pyC: refused 30  pyK: refused 30  pyToday: refused 30
+different from C++
+  C++, log: 0
+  C++, count of torn tails only: 0
+  RustC, log: 36
+  RustC, count of torn tails only: 97
+  pyC, log: 278
+  pyC, count of torn tails only: 0
+  pyK, log: 278
+  pyK, count of torn tails only: 0
+  pyToday, log: 278
+  pyToday, count of torn tails only: 0
+write-forged, second flush: 1251 blocks, 4.89 MiB
+whole                         C++: ok 1  RustC: ok 1  pyC: ok 1  pyK: ok 1  pyToday: ok 1
+none of it                    C++: ok 1  RustC: ok 1  pyC: ok 1  pyK: ok 1  pyToday: ok 1
+one block missing             C++: ok 60  RustC: ok 60  pyC: ok 60  pyK: refused 60  pyToday: ok 27  pyToday: refused 33
+cut off                       C++: ok 60  RustC: ok 60  pyC: ok 60  pyK: ok 60  pyToday: ok 60
+only the end                  C++: ok 60  RustC: ok 60  pyC: ok 60  pyK: refused 60  pyToday: refused 60
+random blocks                 C++: ok 60  RustC: ok 60  pyC: ok 60  pyK: ok 22  pyK: refused 38  pyToday: refused 60
+lost: first flush damaged     C++: ok 6  C++: refused 24  RustC: refused 30  pyC: refused 30  pyK: refused 30  pyToday: refused 30
+lost: and no later frame      C++: ok 30  RustC: refused 30  pyC: refused 30  pyK: refused 30  pyToday: refused 30
+different from C++
+  C++, log: 0
+  C++, count of torn tails only: 0
+  RustC, log: 36
+  RustC, count of torn tails only: 97
+  pyC, log: 278
+  pyC, count of torn tails only: 0
+  pyK, log: 278
+  pyK, count of torn tails only: 0
+  pyToday, log: 278
+  pyToday, count of torn tails only: 0

@@ -1,0 +1,15 @@
+cut before write-open #1 of superblock.b: exit 99; wal: []; ckpt: False
+    superblock.a[0]: ZERO
+    superblock.a[1]: ZERO
+    superblock.b[0]: missing
+    superblock.b[1]: missing
+cut before write-open #2 of superblock.b: exit 99; wal: []; ckpt: False
+    superblock.a[0]: valid gen 0 ckpt 0 lease [4294967296,4295032832)
+    superblock.a[1]: ZERO
+    superblock.b[0]: ZERO
+    superblock.b[1]: ZERO
+cut before write-open #3 of superblock.b: exit 99; wal: []; ckpt: False
+    superblock.a[0]: valid gen 0 ckpt 0 lease [4294967296,4295032832)
+    superblock.a[1]: valid gen 1 ckpt 0 lease [4294967296,4295032832)
+    superblock.b[0]: valid gen 0 ckpt 0 lease [4294967296,4295032832)
+    superblock.b[1]: ZERO

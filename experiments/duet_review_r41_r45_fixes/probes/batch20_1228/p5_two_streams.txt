@@ -1,0 +1,7 @@
+as killed, stream s000                                  C:accept 6
+H last flush cut at a 512-byte sector                   C:accept 240
+H last flush, one sector missing                        C:accept 240
+D previous flush sector zeroed, last flush whole        C:refuse 12
+D same, last flush's frames zeroed                      C:refuse 12
+sizes: last flush MiB                                   s000:0.07 3  s000:0.21 3  s001:0.07 3  s001:0.21 3
+as killed, stream s001                                  C:accept 6
