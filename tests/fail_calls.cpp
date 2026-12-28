@@ -50,6 +50,12 @@ int setsockopt(int fd, int level, int name, const void* value, socklen_t size) n
     (void)!write(2, "TCP_NODELAY\n", 12);
   return next(&setsockopt, "setsockopt")(fd, level, name, value, size);
 }
+// "slowwrite": a disk that takes 50 ms for each positioned write, as snc_rs_server writes its log.
+ssize_t pwrite64(int fd, const void* data, size_t size, off64_t at) {
+  const char* f = std::getenv("FAIL");
+  if (f && !std::strcmp(f, "slowwrite")) usleep(50000);
+  return next(&pwrite64, "pwrite64")(fd, data, size, at);
+}
 // "statfs:1" names a file system that is neither ext4 nor XFS, and does so for every call.
 int statfs(const char* path, struct statfs* st) noexcept {
   const int r = next(&statfs, "statfs")(path, st);

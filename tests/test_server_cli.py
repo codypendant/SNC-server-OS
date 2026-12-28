@@ -22,6 +22,8 @@
   c11 a call the system refuses, at the start or on a live connection: the reason, and the server ends;
       small answers are sent at once (TCP_NODELAY); a file system without a placement check: only with
       --sb-placement unchecked
+  c12 a stop with records not yet flushed: requests that arrived are answered, and a restart has every one answered;
+      the running admin request is answered, those behind it are refused
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -529,6 +531,80 @@ def reachable(host, port):
         return False
 
 
+def c12(work, lease):
+    base = free_ports(4)[0]
+    args = ["--shards", "4", "--port", str(base), "--data-dir", f"{work}/stop", *lease]
+    node = Node(args)
+    ids = [fc.create_here(base + s) for s in range(4)]
+    node.stop(signal.SIGTERM)
+    applied, sent = 2, 50
+    slow = {"LD_PRELOAD": f"{work}/fail_calls.so", "FAIL": "slowwrite"}
+
+    def deposit(s, flags):
+        return struct.pack("<IBBHIIQ16sQ", 64, 1, flags, 0, fc.OP_DEPOSIT, 0, s, fc.oid_bytes(ids[s]), 0) + \
+            struct.pack("<qQ", 1, 1)
+
+    before = [1000000] * 4
+    try:
+        for last in (range(4), range(1), ()):  # requests of these shards, still unanswered at the stop
+            node = Node([*args, "--group-commit-us", "400000"], env=os.environ | slow)
+            with socket.create_connection(("127.0.0.1", base), 10) as c, c.makefile("rb") as answers:
+                def answer():
+                    head = answers.read(48)
+                    assert len(head) == 48, "closed without an answer"
+                    length, _, _, status = struct.unpack_from("<IBBH", head)
+                    assert status == fc.OK and len(answers.read(length - 48)) == length - 48, status
+
+                c.sendall(b"".join(deposit(s, applied) for s in range(4)) * sent)
+                for _ in range(4 * sent):
+                    answer()
+                c.sendall(b"".join(deposit(s, 0) for s in last))
+                time.sleep(0.05)
+                node.p.send_signal(signal.SIGTERM)
+                for _ in last:
+                    answer()
+                assert node.p.wait(30) == 0, node.p.returncode
+            node = Node(args)
+            after = [fc.balance(base, i)[1] for i in ids]
+            assert [a - b for a, b in zip(after, before)] == [sent + (s in last) for s in range(4)], (before, after)
+            before = after
+            node.stop(signal.SIGTERM)
+
+        many = 1000  # more than one read of the connection
+        (admin,) = free_ports(1)
+        node = Node([*args, "--admin-port", str(admin), "--debug-admin"])
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        kept, idle = Kept(admin), Kept(admin)
+        with socket.create_connection(("127.0.0.1", base), 10) as c, \
+                socket.create_connection(("127.0.0.1", admin), 10) as running, \
+                socket.create_connection(("127.0.0.1", admin), 10) as queued:
+            assert fc.ask(admin, "DEBUG STALL 0 1500") == "OK"
+            time.sleep(0.1)
+            running.sendall(b"STATUS\n")
+            time.sleep(0.1)
+            queued.sendall(b"AUDIT\n")
+            kept.s.sendall(b"K 5 RESOURCES\n")
+            c.sendall(b"".join(deposit(s, 0) for s in range(4)) * many)  # not read before the stop
+            time.sleep(0.1)
+            node.p.send_signal(signal.SIGTERM)
+            got = [s.makefile("rb").read() for s in (running, queued, kept.s, idle.s)]
+            assert got[0].startswith(b"role=n ") and got[0].endswith(b" reduced=0\n"), got
+            assert got[1:] == [b"NO stopping\n", b"5 NO stopping\n", b""], got
+            answers = c.makefile("rb").read()
+            at = done = 0
+            while at < len(answers):
+                length, _, _, status = struct.unpack_from("<IBBH", answers, at)
+                assert status == fc.OK and 48 <= length <= len(answers) - at, (status, length)
+                at, done = at + length, done + 1
+            assert done == 4 * many, done
+            assert node.p.wait(30) == 0, node.p.returncode
+        node = Node(args)
+        assert [fc.balance(base, i)[1] for i in ids] == [n + many for n in before]
+        node.stop(signal.SIGTERM)
+    finally:
+        node.kill()
+
+
 def main():
     work = tempfile.mkdtemp(prefix="snc-cli-")
     auth = witness_state.Authority(BUILD, work)
@@ -542,7 +618,7 @@ def main():
         args = ["--shards", "1", "--objects", "1000", "--data-dir", d, "--port", str(port), "--admin-port", str(admin),
                 *auth.args]
         se.refused(args + ["--space-uuid", "4e" * 16], "never supplied (N1)", code=1)
-        assert not os.path.exists(d) or not os.listdir(d), os.listdir(d)
+        assert not os.path.exists(d)
 
         log = f"{work}/first.log"
         with open(log, "w") as f:
@@ -653,6 +729,8 @@ def main():
         print("c10 answers of a lease authority that must not be used")
         c11(work, auth.args, port)
         print("c11 refused system calls")
+        c12(work, auth.args)
+        print("c12 a stop with work under way")
         print("test_server_cli: ok")
     finally:
         if node:
