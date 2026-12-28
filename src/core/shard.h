@@ -280,11 +280,12 @@ class Shard {
     // If set, the timeout lets a shard continue without its standby only
     // while this is true (a witness granted it; docs/REPLICATION.md).
     const std::atomic<bool>* degrade_gate = nullptr;
-    // Set with degrade_gate: the term at which the witnesses hold NOT READY
-    // for this node (0: none). With it, a sync primary answers clients and
-    // runs follow-ups only under its primary lease or while this is its term
-    // (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.1).
-    const std::atomic<u64>* alone = nullptr;
+    // Set with degrade_gate: what the witnesses hold for this node
+    // (Engine::set_recorded, set_alone). A sync primary answers clients and
+    // runs follow-ups only once they have recorded it at its term, and then
+    // only under its primary lease or while they hold NOT READY
+    // (docs/AFR_PRIMARY_LEASE_DESIGN.md 5.1, docs/AFR_EMPTY_PRIMARY.md 6.1).
+    const WitnessRecord* record = nullptr;
     // Shards of this node whose standby has not been proven since it began
     // serving. Only all of them show that a standby holds the state recovered here.
     std::atomic<u16>* unproven = nullptr;

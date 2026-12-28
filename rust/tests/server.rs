@@ -1,22 +1,30 @@
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use snc_core::account::{self, OP_DEPOSIT, OP_GET_BALANCE, OP_WITHDRAW, TYPE_ID};
-use snc_core::testdir::TestDir;
-use snc_core::{ObjectId, Status};
+use snc_core::testdir::{TestDir, free_ports, lease_flags};
+use snc_core::{ObjectId, Status, allowed_cpus};
 
 struct Server(Child, u16);
 
 impl Server {
     fn start(dir: &TestDir) -> Server {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        let child = Command::new(env!("CARGO_BIN_EXE_snc_rs_server"))
-            .args(["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1"])
+        Server::start_with(dir, "unlimited", &["--shards", "1"])
+    }
+
+    /// `fds`: how many descriptors it may have open.
+    fn start_with(dir: &TestDir, fds: &str, flags: &[&str]) -> Server {
+        let port = free_ports(1);
+        let limit = if fds == "unlimited" { String::new() } else { format!("ulimit -n {fds}; ") };
+        let child = Command::new("sh")
+            .args(["-c", &format!("{limit}exec \"$0\" \"$@\""), env!("CARGO_BIN_EXE_snc_rs_server")])
+            .args(flags)
             .args(["--port", &port.to_string(), "--data-dir"])
             .arg(dir.path().join("data"))
+            .args(lease_flags())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
@@ -32,6 +40,24 @@ impl Server {
 
     fn connect(&self) -> TcpStream {
         TcpStream::connect(("127.0.0.1", self.1)).unwrap()
+    }
+
+    /// The share of one CPU it uses over half a second.
+    fn busy(&self) -> f64 {
+        let ticks = || {
+            let stat = std::fs::read_to_string(format!("/proc/{}/stat", self.0.id())).unwrap();
+            let f: Vec<&str> = stat.rsplit(')').next().unwrap().split_whitespace().collect();
+            f[11].parse::<f64>().unwrap() + f[12].parse::<f64>().unwrap()
+        };
+        let (t, was) = (Instant::now(), ticks());
+        sleep(Duration::from_millis(500));
+        (ticks() - was) / 100.0 / t.elapsed().as_secs_f64()
+    }
+
+    /// The CPUs its shard thread may run on.
+    fn cpus(&self) -> String {
+        let status = std::fs::read_to_string(format!("/proc/{}/status", self.0.id())).unwrap();
+        status.lines().find_map(|l| l.strip_prefix("Cpus_allowed_list:")).unwrap().trim().to_string()
     }
 }
 
@@ -179,4 +205,120 @@ fn a_half_closed_client_still_gets_every_reply() {
         assert_eq!((r.status, r.req_id, r.flags & 1), (0, i, 1));
     }
     assert_eq!(s.read(&mut [0u8; 1]).unwrap(), 0);
+}
+
+#[test]
+fn a_client_that_does_not_read_delays_nobody() {
+    let dir = TestDir::new("stalled");
+    let srv = Server::start(&dir);
+    let mut slow = srv.connect();
+    slow.set_write_timeout(Some(Duration::from_millis(300))).unwrap();
+    let ask: Vec<u8> = (0..4096).flat_map(|i| frame(4, 0, 0, i, ObjectId::NULL, 0, &[])).collect();
+    while slow.write_all(&ask).is_ok() {}
+    let mut s = srv.connect();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let r = call(&mut s, frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(1, 1, b"a@b", b"n")));
+    assert_eq!((r.status, r.flags & 1), (0, 1));
+    // The answers it left unread are still there.
+    for i in 0..4096 {
+        assert_eq!(read_resp(&mut slow).req_id, i);
+    }
+}
+
+#[test]
+fn the_shard_is_pinned_and_sleeps_when_idle_unless_told_to_spin() {
+    let last = allowed_cpus().unwrap().pop().unwrap().to_string();
+    let first = allowed_cpus().unwrap()[0].to_string();
+    for (flags, cpu, spins) in [
+        (&["--shards", "1"][..], &first, false),
+        (&["--cpus", &last], &last, false), // one listed CPU is one shard
+        (&["--cpus", &last, "--spin"], &last, true),
+    ] {
+        let dir = TestDir::new("pinned");
+        let srv = Server::start_with(&dir, "unlimited", flags);
+        let mut s = srv.connect();
+        call(&mut s, frame(4, 0, 0, 7, ObjectId::NULL, 0, &[]));
+        assert_eq!(&srv.cpus(), cpu, "{flags:?}");
+        let busy = srv.busy();
+        assert!(if spins { busy > 0.3 } else { busy < 0.1 }, "{flags:?}: {busy}");
+        call(&mut s, frame(4, 0, 0, 8, ObjectId::NULL, 0, &[]));
+    }
+}
+
+#[test]
+fn out_of_descriptors_it_neither_spins_nor_stops_serving() {
+    let dir = TestDir::new("fds");
+    let srv = Server::start_with(&dir, "24", &["--shards", "1"]);
+    let mut first = srv.connect();
+    call(&mut first, frame(4, 0, 0, 1, ObjectId::NULL, 0, &[]));
+    let more: Vec<TcpStream> = (0..40).map(|_| srv.connect()).collect();
+    sleep(Duration::from_millis(200));
+    let busy = srv.busy();
+    assert!(busy < 0.1, "{busy}");
+    call(&mut first, frame(4, 0, 0, 2, ObjectId::NULL, 0, &[]));
+    drop(more);
+    let mut late = srv.connect();
+    late.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    call(&mut late, frame(4, 0, 0, 3, ObjectId::NULL, 0, &[]));
+}
+
+#[test]
+fn requests_held_back_are_committed_without_another_event() {
+    let dir = TestDir::new("held");
+    let srv = Server::start(&dir);
+    let mut s = srv.connect();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    // Every group's answers pass the soft bound, so its create runs in a flush.
+    let mut out = Vec::new();
+    for i in 0..9 {
+        out.extend((0..140).flat_map(|_| frame(4, 0, 0, 0, ObjectId::NULL, 0, &[])));
+        out.extend(frame(2, 0, TYPE_ID, i, ObjectId::NULL, 0, &account::create_args(1, i, b"a@b", b"n")));
+    }
+    for _ in 0..20 {
+        s.write_all(&out).unwrap();
+        // A map answer passes a create still waiting for its commit, as in C++.
+        let created = (0..9 * 141).filter(|_| read_resp(&mut s).body.is_empty()).count();
+        assert_eq!(created, 9);
+    }
+}
+
+#[test]
+fn a_write_waits_for_the_group_commit_time() {
+    for (us, waits) in [("300000", true), ("0", false)] {
+        let dir = TestDir::new("groupflag");
+        let srv = Server::start_with(&dir, "unlimited", &["--shards", "1", "--group-commit-us", us]);
+        let mut s = srv.connect();
+        let t = Instant::now();
+        call(&mut s, frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(1, 1, b"a@b", b"n")));
+        assert_eq!(t.elapsed() >= Duration::from_millis(300), waits, "{us}: {:?}", t.elapsed());
+    }
+}
+
+#[test]
+fn the_waiter_budget_flag_reaches_the_shard() {
+    let dir = TestDir::new("budget");
+    let srv = Server::start_with(&dir, "unlimited", &["--shards", "1", "--waiter-budget-bytes", "1"]);
+    let mut s = srv.connect();
+    let create = frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"));
+    // Two in one write are run in one turn, before the first is durable.
+    s.write_all(&[create.clone(), create].concat()).unwrap();
+    assert_eq!([read_resp(&mut s).status, read_resp(&mut s).status], [9, 0]);
+}
+
+/// Reads behind a slow commit log nothing, so only the budget keeps their answers from piling up without end.
+#[test]
+fn reads_behind_a_slow_commit_are_refused_past_the_waiter_budget() {
+    const READS: usize = 200_000;
+    let dir = TestDir::new("pile");
+    let srv = Server::start_with(&dir, "unlimited", &["--shards", "1", "--group-commit-us", "2000000"]);
+    let mut s = srv.connect();
+    let id = call(&mut s, frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(0, 1, b"a@b", b"n"))).id;
+    let mut all = frame(1, 0, OP_DEPOSIT, 1, id, 0, &account::amount_args(1, 1));
+    all.extend(frame(1, 0, OP_GET_BALANCE, 2, id, 0, &[]).repeat(READS));
+    let mut out = s.try_clone().unwrap();
+    let writer = std::thread::spawn(move || out.write_all(&all).unwrap());
+    let refused = (0..=READS).filter(|_| read_resp(&mut s).status == 9).count();
+    writer.join().unwrap();
+    // One answer with a balance counts for 272 bytes, in C++ too.
+    assert_eq!(READS + 1 - refused, (32 << 20) / 272);
 }

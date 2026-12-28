@@ -6,13 +6,13 @@ use std::fs;
 use std::path::Path;
 
 use snc_core::account::*;
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, leases, seg};
 use snc_core::{ObjectId, Shard, Status, init};
 
 const SEG: u64 = 4 << 20;
 
 fn open(d: &TestDir) -> Shard {
-    Shard::open_with(d.path(), SEG).unwrap()
+    Shard::open_with(d.path(), &leases(), &seg(SEG)).unwrap()
 }
 
 fn refused_create(s: &mut Shard) {
@@ -46,7 +46,7 @@ fn damage_newest(dir: &Path) {
 #[test]
 fn every_refused_create_answers_the_null_id() {
     let d = TestDir::new("lr-null");
-    init(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
     let mut s = open(&d);
     refused_create(&mut s);
     for (type_id, args) in
@@ -66,7 +66,7 @@ fn every_refused_create_answers_the_null_id() {
 #[test]
 fn no_answered_id_is_minted_again_after_the_newest_superblock_is_damaged() {
     let d = TestDir::new("lr-damage");
-    init(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
     let mut s = open(&d);
     refused_create(&mut s);
     let x = good_create(&mut s);
@@ -80,7 +80,7 @@ fn no_answered_id_is_minted_again_after_the_newest_superblock_is_damaged() {
 #[test]
 fn no_answered_id_is_minted_again_after_a_lost_superblock_write() {
     let d = TestDir::new("lr-lost");
-    init(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
     drop(open(&d));
     let before = ["superblock.a", "superblock.b"].map(|n| (d.path().join(n), fs::read(d.path().join(n)).unwrap()));
     let mut s = open(&d);

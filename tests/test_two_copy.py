@@ -24,6 +24,7 @@ t11  a primary cut off with more than 1,024 follow-ups on a shard answers every 
      (docs/AFR_STALE_REFUSAL.md).
 Usage: test_two_copy.py BUILD_DIR [TEST ...]"""
 import os
+import re
 import shutil
 import signal
 import socket
@@ -130,8 +131,12 @@ def accounts(port):
 
 
 def recorded(pr, i=0, since=0):
-    """The primary has processed the witnesses' answer to NOT READY, and it is on record."""
-    assert pr.nodes[i].wait_for(r"witness: NOT READY recorded", 20, since), pr.nodes[i].text()
+    """The primary has processed the witnesses' answer to NOT READY, and it is on record. A pair whose standby was
+    slow to come up has an older one in its log, followed by a READY."""
+    def newest():
+        told = [x for x in list(pr.nodes[i].lines)[since:] if re.search("NOT READY recorded|standby back in sync", x)]
+        return told and "NOT READY recorded" in told[-1]
+    fc.wait(newest, "NOT READY recorded")
     assert pr.state()[3], pr.state()
 
 
