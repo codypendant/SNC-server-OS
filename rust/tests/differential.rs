@@ -835,6 +835,34 @@ fn exec(op: u32, target: ObjectId, args: &[u8]) -> Vec<u8> {
     f
 }
 
+/// Answers that wait leave in log order: a read of an object goes with its last write, ahead of a later write.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn waiting_answers_leave_in_log_order_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("order");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for (bin, name) in [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")] {
+        let mut e = Client::start_with(bin, &w.path().join(name), &auth, 2, &["--group-commit-us", "200000"]);
+        for (home, entry) in [(0, 0), (1, 0)] {
+            e.entry = home;
+            let [a, b] =
+                [0, 1].map(|_| e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"a@b", b"n")).id);
+            let write = |id| exec(OP_DEPOSIT, id, &amount_args(1, 1));
+            let mut all = [write(b), write(a), exec(OP_GET_BALANCE, b, &[]), write(b), exec(OP_GET_BALANCE, a, &[])];
+            (1..).zip(&mut all).for_each(|(i, f)| f[16] = i);
+            let conn = &mut e.conns[entry];
+            conn.write_all(&all.concat()).unwrap();
+            let mut got = vec![0; 5 * 64];
+            conn.read_exact(&mut got).unwrap();
+            let order: Vec<u8> = got.chunks(64).map(|f| f[16]).collect();
+            assert_eq!(order, [1, 3, 2, 5, 4], "{name}, home {home}");
+        }
+    }
+}
+
 /// A client that reads late gets every answer, one with more than 8 MiB of answers waiting is closed, one that goes
 /// away is forgotten, and a stalled shard's full queue refuses what it cannot hold.
 #[test]

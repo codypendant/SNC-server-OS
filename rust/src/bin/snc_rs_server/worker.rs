@@ -1,5 +1,6 @@
 //! One shard's thread: its clients, its objects, and the requests that belong to other shards.
 
+use std::collections::VecDeque;
 use std::io;
 use std::mem::{replace, take};
 use std::sync::Arc;
@@ -137,8 +138,8 @@ pub struct State {
     refused_pending: u64,
     refused_ring: u64,
     requests: Requests<Request, Msg>,
-    /// Answers waiting for the WAL; admission bounds them.
-    waiting: Vec<(Asker, Pending)>,
+    /// Answers waiting for the WAL, in log order; admission bounds them.
+    waiting: VecDeque<(Asker, Pending)>,
     /// Answers to send to each shard at the end of the turn.
     answers: Vec<Answers>,
     spare: Vec<Answers>,
@@ -165,7 +166,7 @@ pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> (Vec<Worker<'_
                 refused_pending: 0,
                 refused_ring: 0,
                 requests: Requests::new(port.outbox),
-                waiting: Vec::new(),
+                waiting: VecDeque::new(),
                 answers: (0..n).map(|_| Answers::default()).collect(),
                 spare: Vec::new(),
             },
@@ -235,7 +236,8 @@ impl Worker<'_> {
             if s.shard.durable_lsn() != answered {
                 answered = s.shard.durable_lsn();
                 did = true;
-                for (to, p) in take(&mut s.waiting) {
+                while s.waiting.front().is_some_and(|(_, p)| p.wait_lsn() <= answered) {
+                    let (to, p) = s.waiting.pop_front().unwrap();
                     s.collect(to, |s, out| s.settle(to, p, out));
                 }
                 take(&mut s.answers[usize::from(s.id)]).each().for_each(|(c, f)| conns.respond(c, f));
@@ -366,7 +368,8 @@ impl State {
                 self.answer(to, flags, r.status, r.app_code, r.id, r.version, &r.result, out)
             }
             Err(p) => {
-                self.waiting.push((to, p));
+                let at = self.waiting.partition_point(|(_, w)| w.wait_lsn() <= p.wait_lsn());
+                self.waiting.insert(at, (to, p));
                 false
             }
         }

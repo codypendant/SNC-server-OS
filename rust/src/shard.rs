@@ -51,6 +51,13 @@ pub struct Pending {
     held: bool,
 }
 
+impl Pending {
+    /// The record whose commit it waits for; 0 for none.
+    pub fn wait_lsn(&self) -> u64 {
+        self.wait_lsn
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Object {
     pub type_id: u32,
