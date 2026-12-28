@@ -367,10 +367,6 @@ fn recover_shards(
         )));
     }
     for &s in found.iter().filter(|&&s| s >= shards) {
-        // Every start with that many shards leaves a segment in it: without one, its log was lost.
-        if wal::segments(dir, s)?.is_empty() {
-            return Err(OpenError::Storage("WAL stream without a shard under an unchanged slot map".into()));
-        }
         if recover_stream(dir, uuid, s, None)?.1.next_lsn > 1 {
             return Err(other_shards(s, shards));
         }
