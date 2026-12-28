@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/tmp/duet783/w783/tests/test_two_copy.py", line 890, in <module>
+    globals()[name]()
+    ~~~~~~~~~~~~~~~^^
+  File "/tmp/duet783/w783/tests/test_two_copy.py", line 330, in t6b
+    waiting(pr.cli[0], pr.adm[0], oid, writes, other, 6)
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet783/w783/tests/test_two_copy.py", line 117, in waiting
+    assert reads > 10 * seconds // 2, f"{reads} reads in {seconds} s"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 3 reads in 6 s

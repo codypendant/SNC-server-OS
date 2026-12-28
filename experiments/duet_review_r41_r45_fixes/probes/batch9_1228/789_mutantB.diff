@@ -1,0 +1,12 @@
+diff --git a/src/core/replication.cpp b/src/core/replication.cpp
+index 9e4f012f..660acd86 100644
+--- a/src/core/replication.cpp
++++ b/src/core/replication.cpp
+@@ -229,6 +229,7 @@ void Sender::start_disk(u64 from, u64 to, u32 verify_crc) {
+         checking = false;
+         return !bad;
+       }
++      { u64 l; std::memcpy(&l, rec + offsetof(WalRecord, lsn), 8); if (l + 1 == to) return true; }  // MUTANT B: newest record read from disk skipped
+       if (f.empty()) {
+         f.resize(sizeof(RecordsHeader));
+         std::memcpy(&first, rec + offsetof(WalRecord, lsn), 8);

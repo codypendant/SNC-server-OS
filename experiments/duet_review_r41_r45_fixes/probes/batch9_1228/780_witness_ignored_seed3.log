@@ -1,0 +1,16 @@
+    Finished `release` profile [optimized] target(s) in 0.00s
+     Running tests/witness.rs (/tmp/duet783/t780/release/deps/witness-aa5cbfa2b9b2cb75)
+
+running 9 tests
+test lease_blocks_continue_any_state_alike ... ok
+test acceptors_answer_one_random_schedule_alike ... ok
+test mixed_witnesses_grant_no_lease_twice ... ok
+test placement_requests_answer_alike ... ok
+test promotion_refuses_the_highest_term_and_a_contradiction ... ok
+test mixed_witnesses_choose_one_value_per_version ... ok
+test readiness_is_decided_alike ... ok
+test the_same_starts_are_refused ... ok
+test proposers_decide_alike ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 38.16s
+

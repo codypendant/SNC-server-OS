@@ -1,0 +1,2 @@
+t6b: standby lost, NOT READY recorded and heard, then the majority lost: reads go on, no OK; both back: OK
+test_two_copy: OK

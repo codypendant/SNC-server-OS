@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/tmp/duet783/w789/tests/test_two_copy.py", line 888, in <module>
+    globals()[name]()
+    ~~~~~~~~~~~~~~~^^
+  File "/tmp/duet783/w789/tests/test_two_copy.py", line 583, in t9
+    answered(writes + late, pr.cli[0], oid, START + 5)
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet783/w789/tests/test_two_copy.py", line 124, in answered
+    assert d.status == fc.OK, d.status
+           ^^^^^^^^^^^^^^^^^
+AssertionError: None

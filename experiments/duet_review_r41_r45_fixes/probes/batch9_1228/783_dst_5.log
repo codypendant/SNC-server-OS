@@ -1,0 +1,2 @@
+PASS dst_promote (2.3 s): {'slot': 1632, 'source': 1, 'dest': 3, 'writer': '593 deposits tried, 5 created', 'promoted_before_retry': {'phase': 0, 'serving': 0, 'live_count': 65}, 'probe': '215 samples, served 0', 'balances': '65 exact at node 4'}
+test_s1: OK

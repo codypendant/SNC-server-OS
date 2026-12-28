@@ -1,0 +1,9 @@
+   Compiling snc-core v0.1.0 (/tmp/duet783/w780/rust)
+    Finished `release` profile [optimized] target(s) in 1.27s
+     Running unittests src/lib.rs (/tmp/duet783/t780/release/deps/snc_core-cedd01da5b76439f)
+
+running 1 test
+test witness::trace::tests::a_verb_is_cut_as_in_cxx ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+

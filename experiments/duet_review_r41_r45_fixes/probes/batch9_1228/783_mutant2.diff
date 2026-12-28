@@ -1,0 +1,13 @@
+diff --git a/src/core/shard.cpp b/src/core/shard.cpp
+index 4344d729..02c4aa89 100644
+--- a/src/core/shard.cpp
++++ b/src/core/shard.cpp
+@@ -3255,7 +3255,7 @@ void Shard::queue_emits(u64 lsn) {
+ bool Shard::authorized() const {
+   if (!repl_cfg_.record || !repl_cfg_.sync || !sender_) return true;
+   if (repl_cfg_.record->term.load(std::memory_order_acquire) != repl_cfg_.sender.term + 1) return false;
+-  return repl_cfg_.record->alone.load(std::memory_order_acquire) || repl::lease_now() < sender_->auth_until_ns();
++  return /* MUTANT2: NOT READY ignored */ repl::lease_now() < sender_->auth_until_ns();
+ }
+ 
+ bool Shard::followup_gate_open() const {

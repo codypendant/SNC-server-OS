@@ -1,0 +1,2 @@
+t9: while a write waits: 5 checkpoints and a seed finish; the writes after the seed wait for catch-up (the first was answered from the seed); all are on the standby once promoted
+test_two_copy: OK

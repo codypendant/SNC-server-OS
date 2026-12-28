@@ -1,0 +1,149 @@
+SAME | PLACEMENT INIT body0
+   C++: OK
+   Rust: OK
+SAME | PLACEMENT CAS 000000000000000000001 body1
+   C++: OK
+   Rust: OK
+SAME | PLACEMENT CAS 0000000000000000000000000000002 body2
+   C++: OK
+   Rust: OK
+SAME | PLACEMENT CAS 18446744073709551616 bodyX
+   C++: NO bad request
+   Rust: NO bad request
+SAME | PLACEMENT CAS 99999999999999999999999 bodyX
+   C++: NO bad request
+   Rust: NO bad request
+SAME | PLACEMENT CAS 18446744073709551615 bodyX
+   C++: NO version 3
+   Rust: NO version 3
+DIFF | PLACEMENT CAS -1 bodyX
+   C++: NO version 3
+   Rust: NO bad request
+DIFF | PLACEMENT CAS +3 bodyX
+   C++: OK
+   Rust: NO bad request
+SAME | PLACEMENT CAS 0000000000000000000000 bodyX
+   C++: NO bad request
+   Rust: NO bad request
+DIFF | PLACEMENT CAS 3 body3
+   C++: NO version 4
+   Rust: OK
+DIFF | PLACEMENT GET
+   C++: MAP bodyX
+   Rust: MAP body3
+SAME | PREPARE m 000000000000000000001 0000000000000000000005 000000000000000000000 -
+   C++: PROMISE 0 0 -
+   Rust: PROMISE 0 0 -
+SAME | ACCEPT m 1 00000000000000000000007 000000000000000000001 v1
+   C++: ACCEPTED
+   Rust: ACCEPTED
+SAME | PREPARE m 2 0000000000000000000000000009 1 v1
+   C++: PROMISE 0 0 -
+   Rust: PROMISE 0 0 -
+SAME | ACCEPT m 2 18446744073709551616 2 x
+   C++: NO bad request
+   Rust: NO bad request
+SAME | ACCEPT m 2 99999999999999999999999 2 x
+   C++: NO bad request
+   Rust: NO bad request
+SAME | PREPARE m 2 18446744073709551616 1 v1
+   C++: NO bad request
+   Rust: NO bad request
+DIFF | PREPARE m 2 -1 1 v1
+   C++: PROMISE 0 0 -
+   Rust: NO bad request
+DIFF | ACCEPT m 2 0000000000000000000000009 2 v2
+   C++: NACK 18446744073709551615
+   Rust: ACCEPTED
+SAME | COMMIT m 0000000000000000000002 v2
+   C++: OK
+   Rust: OK
+SAME | READ m
+   C++: STATE 2 v2
+   Rust: STATE 2 v2
+SAME | COMMIT m 18446744073709551616 v3
+   C++: NO bad request
+   Rust: NO bad request
+SAME | COMMIT m 99999999999999999999999 v3
+   C++: NO bad request
+   Rust: NO bad request
+SAME | READ m
+   C++: STATE 2 v2
+   Rust: STATE 2 v2
+DIFF | LEASES TAKE 0000000000000000000000001
+   C++: BLOCK 4294967296 4294967297 a608739faff8c295
+   Rust: BLOCK 4294967296 4294967297 16784eaa6b0593d3
+SAME | LEASES TAKE 18446744073709551617
+   C++: NO bad request
+   Rust: NO bad request
+SAME | DEBUG SET-COUNTER 000000000000000000000000042
+   C++: OK
+   Rust: OK
+SAME | DEBUG NEXT-BALLOT
+   C++: BALLOT 115098960420352
+   Rust: BALLOT 115098960424640
+state files equal: False
+C++ state:
+chosen leases 1 next 4294967297 id a608739faff8c295 by 14723187182166375259
+open leases 2
+promised leases 0
+accepted leases 0 0 -
+chosen m 2 v2
+open m 3
+promised m 0
+accepted m 0 0 -
+chosen placement 4 bodyX
+open placement 5
+promised placement 0
+accepted placement 0 0 -
+
+Rust state:
+chosen leases 1 next 4294967297 id 16784eaa6b0593d3 by 4947419880011945159
+open leases 2
+promised leases 0
+accepted leases 0 0 -
+chosen m 2 v2
+open m 3
+promised m 0
+accepted m 0 0 -
+chosen placement 4 body3
+open placement 5
+promised placement 0
+accepted placement 0 0 -
+
+SAME | state baseline
+   C++: started READ m -> STATE 1 v1
+   Rust: started READ m -> STATE 1 v1
+SAME | state open_21_zero_padded
+   C++: exit 2: paxos: state file /tmp/duet783/probework/st-c-open_21_zero_padded/state: cannot read line: open m 000000000000000000002; not starting (docs/PAXOS_BALLOTS.md 9)
+   Rust: exit 2: paxos: state file /tmp/duet783/probework/st-r-open_21_zero_padded/state: cannot read line: open m 000000000000000000002; not starting (docs/PAXOS_BALLOTS.md 9)
+SAME | state promised_21_zero_padded
+   C++: exit 2: paxos: state file /tmp/duet783/probework/st-c-promised_21_zero_padded/state: cannot read line: promised m 000000000000000000005; not starting (docs/PAXOS_BALLOTS.md 9)
+   Rust: exit 2: paxos: state file /tmp/duet783/probework/st-r-promised_21_zero_padded/state: cannot read line: promised m 000000000000000000005; not starting (docs/PAXOS_BALLOTS.md 9)
+SAME | state chosen_ver_21_zero_padded
+   C++: exit 2: paxos: state file /tmp/duet783/probework/st-c-chosen_ver_21_zero_padded/state: cannot read line: chosen m 000000000000000000001 v1; not starting (docs/PAXOS_BALLOTS.md 9)
+   Rust: exit 2: paxos: state file /tmp/duet783/probework/st-r-chosen_ver_21_zero_padded/state: cannot read line: chosen m 000000000000000000001 v1; not starting (docs/PAXOS_BALLOTS.md 9)
+SAME | state accepted_ballot_21_zero_padded
+   C++: exit 2: paxos: state file /tmp/duet783/probework/st-c-accepted_ballot_21_zero_padded/state: cannot read line: accepted m 000000000000000000005 1 v1; not starting (docs/PAXOS_BALLOTS.md 9)
+   Rust: exit 2: paxos: state file /tmp/duet783/probework/st-r-accepted_ballot_21_zero_padded/state: cannot read line: accepted m 000000000000000000005 1 v1; not starting (docs/PAXOS_BALLOTS.md 9)
+SAME | state accepted_ver_21_zero_padded
+   C++: exit 2: paxos: state file /tmp/duet783/probework/st-c-accepted_ver_21_zero_padded/state: cannot read line: accepted m 5 000000000000000000001 v1; not starting (docs/PAXOS_BALLOTS.md 9)
+   Rust: exit 2: paxos: state file /tmp/duet783/probework/st-r-accepted_ver_21_zero_padded/state: cannot read line: accepted m 5 000000000000000000001 v1; not starting (docs/PAXOS_BALLOTS.md 9)
+SAME | state open_20_zero_padded
+   C++: started READ m -> STATE 1 v1
+   Rust: started READ m -> STATE 1 v1
+SAME | state open_21_nonzero
+   C++: exit 2: paxos: state file /tmp/duet783/probework/st-c-open_21_nonzero/state: cannot read line: open m 100000000000000000002; not starting (docs/PAXOS_BALLOTS.md 9)
+   Rust: exit 2: paxos: state file /tmp/duet783/probework/st-r-open_21_nonzero/state: cannot read line: open m 100000000000000000002; not starting (docs/PAXOS_BALLOTS.md 9)
+SAME | state promised_2^64
+   C++: exit 2: paxos: state file /tmp/duet783/probework/st-c-promised_2^64/state: cannot read line: promised m 18446744073709551616; not starting (docs/PAXOS_BALLOTS.md 9)
+   Rust: exit 2: paxos: state file /tmp/duet783/probework/st-r-promised_2^64/state: cannot read line: promised m 18446744073709551616; not starting (docs/PAXOS_BALLOTS.md 9)
+SAME | state chosen_ver_23_nonzero
+   C++: exit 2: paxos: state file /tmp/duet783/probework/st-c-chosen_ver_23_nonzero/state: cannot read line: chosen m 99999999999999999999999 v1; not starting (docs/PAXOS_BALLOTS.md 9)
+   Rust: exit 2: paxos: state file /tmp/duet783/probework/st-r-chosen_ver_23_nonzero/state: cannot read line: chosen m 99999999999999999999999 v1; not starting (docs/PAXOS_BALLOTS.md 9)
+SAME | state accepted_ballot_21_nonzero
+   C++: exit 2: paxos: state file /tmp/duet783/probework/st-c-accepted_ballot_21_nonzero/state: cannot read line: accepted m 100000000000000000005 1 v1; not starting (docs/PAXOS_BALLOTS.md 9)
+   Rust: exit 2: paxos: state file /tmp/duet783/probework/st-r-accepted_ballot_21_nonzero/state: cannot read line: accepted m 100000000000000000005 1 v1; not starting (docs/PAXOS_BALLOTS.md 9)
+SAME | state chosen_body_21_padded_number
+   C++: started READ m -> STATE 1 000000000000000000007
+   Rust: started READ m -> STATE 1 000000000000000000007

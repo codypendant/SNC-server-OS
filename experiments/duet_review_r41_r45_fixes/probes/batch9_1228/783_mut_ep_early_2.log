@@ -1,0 +1,40 @@
+-- n1.log
+control: node 1, group 0 member 0, placement epoch 1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc: superblock placement PASS: slot 0 at 118382141440 and 127710273536, slot 1 at 118386343936 and 127714476032
+snc: lease authority verified with a peer
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 28144-28145 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+cluster: group 0 of 1 (member 0), slots 0-4095, node links on ports 28128-28129 while primary (map crc e77a6f73, placement epoch 1)
+space uuid d599dc7f26a2a946bd253efbef31edb1  replicating to 127.0.0.1:28224 (sync)
+witness: this primary is not on record yet (NO not learned yet); no client is answered until it is
+
+-- n2.log
+control: node 2, group 0 member 1, placement epoch 1
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc: superblock placement PASS: slot 0 at 117442617344 and 127777382400, slot 1 at 117446819840 and 127781584896
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 28208-28209 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+cluster: group 0 of 1 (member 1), slots 0-4095, node links on ports 28192-28193 while primary (map crc e77a6f73, placement epoch 1)
+space uuid d599dc7f26a2a946bd253efbef31edb1  standby, listening on 28224-28225
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: standby shard 0: replication link from 127.0.0.1
+snc: standby shard 1: replication link from 127.0.0.1
+
+Traceback (most recent call last):
+  File "/tmp/duet783/w783/tests/test_empty_primary.py", line 279, in <module>
+    CASES[name](c)
+    ~~~~~~~~~~~^^^
+  File "/tmp/duet783/w783/tests/test_empty_primary.py", line 226, in early
+    silent(c, 1)
+    ~~~~~~^^^^^^
+  File "/tmp/duet783/w783/tests/test_empty_primary.py", line 213, in silent
+    refuses(c, k, seconds)
+    ~~~~~~~^^^^^^^^^^^^^^^
+  File "/tmp/duet783/w783/tests/test_empty_primary.py", line 220, in refuses
+    assert got == {"E_STALE"}, got
+           ^^^^^^^^^^^^^^^^^^
+AssertionError: {'E_NOT_FOUND', 'OK'}

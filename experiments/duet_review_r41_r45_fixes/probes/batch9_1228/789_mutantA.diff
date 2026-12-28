@@ -1,0 +1,12 @@
+diff --git a/src/core/replication.cpp b/src/core/replication.cpp
+index 9e4f012f..809fb856 100644
+--- a/src/core/replication.cpp
++++ b/src/core/replication.cpp
+@@ -169,6 +169,7 @@ void Sender::start_disk(u64 from, u64 to, u32 verify_crc) {
+   auto d = std::make_shared<DiskRead>();
+   disk_ = d;
+   disk_to_ = to;
++  if (to > acked_) acked_ = to;  // MUTANT A: catch-up range counted as acked when it starts
+   // A ping waits for the frame ahead of it: at the catch-up rate, at most one ping interval.
+   const u64 rate = cfg_.catchup_bytes_per_s;
+   const u64 frame = rate ? std::min<u64>(kDiskFrame, rate / (1'000'000'000 / kPingNs)) : kDiskFrame;

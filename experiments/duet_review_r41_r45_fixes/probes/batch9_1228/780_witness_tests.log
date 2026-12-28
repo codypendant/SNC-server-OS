@@ -1,0 +1,17 @@
+   Compiling snc-core v0.1.0 (/tmp/duet783/w780/rust)
+    Finished `release` profile [optimized] target(s) in 2.80s
+     Running tests/witness.rs (/tmp/duet783/t780/release/deps/witness-aa5cbfa2b9b2cb75)
+
+running 9 tests
+test acceptors_answer_one_random_schedule_alike ... ignored
+test lease_blocks_continue_any_state_alike ... ignored
+test mixed_witnesses_choose_one_value_per_version ... ignored
+test mixed_witnesses_grant_no_lease_twice ... ignored
+test placement_requests_answer_alike ... ignored
+test promotion_refuses_the_highest_term_and_a_contradiction ... ignored
+test proposers_decide_alike ... ignored
+test readiness_is_decided_alike ... ignored
+test the_same_starts_are_refused ... ignored
+
+test result: ok. 0 passed; 0 failed; 9 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
