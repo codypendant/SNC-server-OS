@@ -22,8 +22,8 @@ pub mod testdir;
 
 pub use id::ObjectId;
 pub use shard::{
-    Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, init, init_with,
-    recover, replay,
+    Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, Stats,
+    init, init_with, recover, replay,
 };
 #[cfg(feature = "faults")]
 #[doc(hidden)]

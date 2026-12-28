@@ -2,12 +2,14 @@
 //! F3, F5a; src/net/conn_set.cpp). A client that does not read what it asked for gets no more of its requests run past
 //! `OUT_SOFT` of unread answers, and is closed past `OUT_HARD`. One that shuts its side still gets every answer.
 
+use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::sys::{EPOLLERR, EPOLLHUP, EPOLLIN, EPOLLOUT, Epoll, set_backlog};
+use crate::sys::{EPOLLERR, EPOLLHUP, EPOLLIN, EPOLLOUT, Epoll, event, set_backlog};
 
 pub const OUT_SOFT: usize = 1 << 20;
 pub const OUT_HARD: usize = 8 << 20;
@@ -20,6 +22,7 @@ const ACCEPTS: usize = 16;
 /// How long the listener rests after an accept failed for want of descriptors or memory.
 const ACCEPT_REST: Duration = Duration::from_millis(100);
 const LISTENER: u64 = u64::MAX;
+const WAKE: u64 = u64::MAX - 1;
 
 /// One connection, for an answer that comes later. It names nothing once the connection is closed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,8 +60,23 @@ impl Conn {
     }
 }
 
+/// Ends the wait of `Conns::poll` from another thread.
+#[derive(Clone)]
+pub struct Waker(Arc<File>);
+
+impl Waker {
+    pub fn new() -> io::Result<Waker> {
+        Ok(Waker(Arc::new(event()?)))
+    }
+
+    pub fn wake(&self) {
+        let _ = (&*self.0).write(&1u64.to_ne_bytes());
+    }
+}
+
 pub struct Conns {
     listener: TcpListener,
+    waker: Waker,
     /// Set while the listener is out of the poll.
     resting: Option<Instant>,
     epoll: Epoll,
@@ -70,13 +88,15 @@ pub struct Conns {
 }
 
 impl Conns {
-    pub fn new(listener: TcpListener) -> io::Result<Conns> {
+    pub fn new(listener: TcpListener, waker: Waker) -> io::Result<Conns> {
         listener.set_nonblocking(true)?;
         set_backlog(&listener, BACKLOG)?;
         let epoll = Epoll::new()?;
         epoll.add(listener.as_raw_fd(), EPOLLIN, LISTENER)?;
+        epoll.add(waker.0.as_raw_fd(), EPOLLIN, WAKE)?;
         Ok(Conns {
             listener,
+            waker,
             resting: None,
             epoll,
             slots: Vec::new(),
@@ -102,6 +122,10 @@ impl Conns {
         for &(token, ready) in &events {
             if token == LISTENER {
                 self.accept()?;
+                continue;
+            }
+            if token == WAKE {
+                let _ = (&*self.waker.0).read(&mut [0; 8]);
                 continue;
             }
             let id = ConnId(token);
@@ -205,7 +229,7 @@ impl Conns {
             self.slots.push(None);
             self.slots.len() - 1
         });
-        self.generation = self.generation.wrapping_add(1) & (u32::MAX >> 1); // never LISTENER
+        self.generation = self.generation.wrapping_add(1) & (u32::MAX >> 1); // never LISTENER or WAKE
         let id = ConnId::new(slot, self.generation);
         self.epoll.add(s.as_raw_fd(), EPOLLIN, id.0)?;
         self.slots[slot] = Some(Conn {

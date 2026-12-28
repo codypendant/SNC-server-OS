@@ -5,7 +5,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::thread::sleep;
 use std::time::Duration;
 
-use snc_core::conn::{ConnId, Conns, HEADER, OUT_HARD};
+use snc_core::conn::{ConnId, Conns, HEADER, OUT_HARD, Waker};
 
 const ANSWER: usize = HEADER + 8192;
 
@@ -42,7 +42,7 @@ impl Server {
     fn new(defer: bool) -> Server {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let at = l.local_addr().unwrap();
-        Server { conns: Conns::new(l).unwrap(), at, run: 0, defer, owed: Vec::new() }
+        Server { conns: Conns::new(l, Waker::new().unwrap()).unwrap(), at, run: 0, defer, owed: Vec::new() }
     }
 
     fn turn(&mut self) -> bool {

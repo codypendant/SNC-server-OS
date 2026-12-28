@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, TryLockError};
 use std::io;
 use std::path::Path;
@@ -8,8 +8,8 @@ use crate::id::{Minter, ObjectId};
 use crate::lease::{Block, Leases};
 use crate::node;
 use crate::space::{self, Superblock};
-use crate::types::{Apply, Reject, Status, op_desc, type_desc};
-use crate::wal::{self, RecType, Record, Writer};
+use crate::types::{Apply, OpDesc, Reject, Status, TypeDesc, op_desc, type_desc};
+use crate::wal::{self, Notify, RecType, Record, Writer};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Durability {
@@ -44,6 +44,8 @@ pub struct Reply {
 pub struct Pending {
     reply: Reply,
     wait_lsn: u64,
+    /// Counted among the shard's waiters.
+    held: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -81,13 +83,16 @@ pub const DEFAULT_SEGMENT_BYTES: u64 = 64 << 20;
 
 /// One shard: the single owner of its objects, its WAL stream and its mint lease.
 pub struct Shard {
-    _lock: fs::File,
     objects: HashMap<ObjectId, Object>,
-    tombstones: Vec<(ObjectId, u64)>,
+    tombstones: VecDeque<(ObjectId, u64)>,
     minter: Minter,
     block: Block,
     wal: Writer,
+    admission: Admission,
+    stats: Stats,
     torn_tails: u64,
+    /// After `wal`: dropping that waits for the write in flight.
+    _lock: fs::File,
 }
 
 /// How a directory is opened, beyond the authority it mints from.
@@ -97,11 +102,41 @@ pub struct Config {
     pub allow_unchecked: bool,
     /// How long a start waits for an earlier process's I/O on the WAL.
     pub io_fence_wait: Duration,
+    pub admission: Admission,
+}
+
+/// What a shard lets wait for the disk before it answers `Overloaded` (docs/S1_ADMISSION.md). Whatever finds nothing
+/// waiting is admitted, so one request may pass a budget.
+#[derive(Clone, Copy)]
+pub struct Admission {
+    /// Answers and tombstones waiting for their record.
+    pub waiter_bytes: u64,
+}
+
+impl Default for Admission {
+    fn default() -> Admission {
+        Admission { waiter_bytes: 32 << 20 }
+    }
+}
+
+/// What one waiter counts for besides its result: C++'s sizeof(Waiter), so both refuse at the same load.
+const WAITER: u64 = 256;
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Stats {
+    pub refused_waiter: u64,
+    pub waiters: u64,
+    pub waiter_bytes: u64,
 }
 
 impl Default for Config {
     fn default() -> Config {
-        Config { segment_bytes: DEFAULT_SEGMENT_BYTES, allow_unchecked: false, io_fence_wait: Duration::from_secs(120) }
+        Config {
+            segment_bytes: DEFAULT_SEGMENT_BYTES,
+            allow_unchecked: false,
+            io_fence_wait: Duration::from_secs(120),
+            admission: Admission::default(),
+        }
     }
 }
 
@@ -264,18 +299,19 @@ impl Shard {
     }
 
     pub fn open_with(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
-        Self::recovered(lock(dir)?, dir, leases, cfg, None)
+        Self::recovered(lock(dir)?, dir, leases, cfg, None, None)
     }
 
     /// A server's start: opens the space in `dir`, creating it first if there is none. Either way it takes one block.
-    pub fn start(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
+    /// `notify` is called, on another thread, whenever a commit made progress that `poll_commit` can take in.
+    pub fn start(dir: &Path, leases: &Leases, cfg: &Config, notify: Notify) -> Result<Shard, OpenError> {
         wal::make_dirs(dir)?;
         let lock = lock(dir)?;
         let block = match create(dir, leases, cfg.allow_unchecked) {
             Err(OpenError::AlreadyInitialized) => None,
             r => Some(r?),
         };
-        Self::recovered(lock, dir, leases, cfg, block)
+        Self::recovered(lock, dir, leases, cfg, block, Some(notify))
     }
 
     /// `block`: the one a space just created holds, else a fresh one is taken.
@@ -285,6 +321,7 @@ impl Shard {
         leases: &Leases,
         cfg: &Config,
         block: Option<Block>,
+        notify: Option<Notify>,
     ) -> Result<Shard, OpenError> {
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
@@ -316,15 +353,17 @@ impl Shard {
         sb.hold(block);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;
-        let wal = Writer::open(dir, sb.uuid, end.next_lsn, cfg.segment_bytes)?;
+        let wal = Writer::open(dir, sb.uuid, end.next_lsn, cfg.segment_bytes, notify)?;
         Ok(Shard {
-            _lock: lock,
             objects,
-            tombstones: Vec::new(),
+            tombstones: VecDeque::new(),
             minter: Minter::new(block.lo),
             block,
             wal,
+            admission: cfg.admission,
+            stats: Stats::default(),
             torn_tails: end.torn_tails,
+            _lock: lock,
         })
     }
 
@@ -355,27 +394,48 @@ impl Shard {
         self.objects.iter().filter(|(_, o)| !o.deleted)
     }
 
-    /// Group commit: every record logged so far becomes durable; tombstones whose delete is
-    /// durable are dropped.
+    /// Every record logged so far becomes durable before this returns.
     pub fn commit(&mut self) -> u64 {
         self.wal.flush();
-        let durable = self.wal.durable_lsn();
-        let objects = &mut self.objects;
-        self.tombstones.retain(|&(id, lsn)| {
-            if lsn > durable {
-                return true;
-            }
-            if objects.get(&id).is_some_and(|o| o.deleted && o.last_lsn == lsn) {
-                objects.remove(&id);
-            }
-            false
-        });
-        durable
+        self.drop_tombstones();
+        self.wal.durable_lsn()
     }
 
-    pub fn ready(&self, p: Pending) -> Result<Reply, Pending> {
+    /// Group commit without waiting: takes in the flush that finished and starts the next when it is due, once the
+    /// oldest record is `group` old.
+    pub fn poll_commit(&mut self, group: Duration) {
+        self.wal.poll(group);
+        self.drop_tombstones();
+    }
+
+    /// `poll_commit` has a flush to start, and `notify` will not say when.
+    pub fn gathering(&self) -> bool {
+        self.wal.gathering()
+    }
+
+    /// Drops the tombstones whose delete is durable.
+    fn drop_tombstones(&mut self) {
+        while let Some(&(id, lsn)) = self.tombstones.front()
+            && lsn <= self.wal.durable_lsn()
+        {
+            self.objects.remove(&id);
+            self.tombstones.pop_front();
+            self.unhold(WAITER);
+        }
+    }
+
+    /// The reply, once it may be sent. Until then it counts as waiting, so keep what comes back.
+    pub fn ready(&mut self, mut p: Pending) -> Result<Reply, Pending> {
+        let cost = WAITER + p.reply.result.len() as u64;
         if p.wait_lsn > self.wal.durable_lsn() {
+            if !p.held {
+                p.held = true;
+                self.hold(cost);
+            }
             return Err(p);
+        }
+        if p.held {
+            self.unhold(cost);
         }
         let mut r = p.reply;
         r.durable |= p.wait_lsn != 0;
@@ -389,8 +449,36 @@ impl Shard {
         self.ready(p).unwrap_or_else(|_| unreachable!("commit makes every logged record durable"))
     }
 
+    pub fn stats(&self) -> Stats {
+        self.stats
+    }
+
+    fn hold(&mut self, bytes: u64) {
+        self.stats.waiters += 1;
+        self.stats.waiter_bytes += bytes;
+    }
+
+    fn unhold(&mut self, bytes: u64) {
+        self.stats.waiters -= 1;
+        self.stats.waiter_bytes -= bytes;
+    }
+
+    /// Whether a request that may hold back `waiter` bytes may run. Asked before it changes anything, and before the
+    /// lookup, so a refusal tells nothing about the object (M-U7).
+    fn admit(&mut self, waiter: u64) -> bool {
+        if waiter != 0 && self.stats.waiters != 0 && self.stats.waiter_bytes + waiter > self.admission.waiter_bytes {
+            self.stats.refused_waiter += 1;
+            return false;
+        }
+        true
+    }
+
     fn reply(&self, status: Status, id: ObjectId, version: u64, wait_lsn: u64) -> Pending {
-        Pending { reply: Reply { status, app_code: 0, version, durable: false, id, result: Vec::new() }, wait_lsn }
+        Pending {
+            reply: Reply { status, app_code: 0, version, durable: false, id, result: Vec::new() },
+            wait_lsn,
+            held: false,
+        }
     }
 
     /// `p` carries `BadArgs`; an application rejection turns it into `App`.
@@ -436,6 +524,9 @@ impl Shard {
         if args.len() > op.max_args {
             return self.reply(Status::BadArgs, ObjectId::NULL, 0, 0);
         }
+        if !self.admit(WAITER + op.max_result as u64) {
+            return self.reply(Status::Overloaded, ObjectId::NULL, 0, 0);
+        }
         let mut payload = vec![0u8; t.initial_size];
         if let Err(rej) = (op.validate)(&payload, args) {
             return Self::rejected(rej, self.reply(Status::BadArgs, ObjectId::NULL, 0, 0));
@@ -449,8 +540,36 @@ impl Shard {
 
     pub fn execute(&mut self, id: ObjectId, op_id: u32, args: &[u8], opts: ExecOptions) -> Pending {
         let desc = op_desc(op_id);
-        let mutates = desc.is_some_and(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
-        let lazy = opts.allow_undurable || (mutates && opts.durability == Durability::Applied);
+        if let Some((_, OpDesc { apply: Apply::Read(_), .. })) = desc {
+            let p = self.run(id, desc, args, opts, opts.allow_undurable);
+            // It changed nothing, so it can still be refused.
+            let waits = p.wait_lsn > self.wal.durable_lsn();
+            if waits && !self.admit(WAITER + p.reply.result.len() as u64) {
+                return self.reply(Status::Overloaded, id, 0, 0);
+            }
+            return p;
+        }
+        let mutation = desc.filter(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
+        let lazy = opts.allow_undurable || (mutation.is_some() && opts.durability == Durability::Applied);
+        let waiter = match mutation {
+            Some((_, op)) if opts.durability == Durability::Durable => WAITER + op.max_result as u64,
+            None if !lazy => WAITER,
+            _ => 0,
+        };
+        if !self.admit(waiter) {
+            return self.reply(Status::Overloaded, id, 0, 0);
+        }
+        self.run(id, desc, args, opts, lazy)
+    }
+
+    fn run(
+        &mut self,
+        id: ObjectId,
+        desc: Option<(&'static TypeDesc, &'static OpDesc)>,
+        args: &[u8],
+        opts: ExecOptions,
+        lazy: bool,
+    ) -> Pending {
         let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {
             return self.not_found(id, lazy);
         };
@@ -488,6 +607,7 @@ impl Shard {
             Apply::Create(_) | Apply::Delete => unreachable!(),
         };
         let o = &self.objects[&id];
+        debug_assert!(result.len() <= op.max_result);
         let mut p = self.reply(Status::Ok, id, o.version, wait);
         p.reply.durable = o.last_lsn <= self.wal.durable_lsn();
         p.reply.result = result;
@@ -496,6 +616,11 @@ impl Shard {
 
     pub fn delete(&mut self, id: ObjectId, opts: ExecOptions) -> Pending {
         let lazy = opts.allow_undurable || opts.durability == Durability::Applied;
+        // The tombstone waits, and the answer unless it is to come at once.
+        let waiters = if opts.durability == Durability::Durable { 2 } else { 1 };
+        if !self.admit(waiters * WAITER) {
+            return self.reply(Status::Overloaded, id, 0, 0);
+        }
         let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {
             return self.not_found(id, lazy);
         };
@@ -514,7 +639,8 @@ impl Shard {
         obj.payload = Vec::new();
         let version = obj.version;
         let lsn = self.log(RecType::Delete, id);
-        self.tombstones.push((id, lsn));
+        self.tombstones.push_back((id, lsn));
+        self.hold(WAITER);
         let wait = if opts.durability == Durability::Durable { lsn } else { 0 };
         self.reply(Status::Ok, id, version, wait)
     }
