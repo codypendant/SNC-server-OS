@@ -408,12 +408,12 @@ struct HaRecord {
   std::string endpoints[2];
 };
 std::optional<HaRecord> read_record(const std::vector<std::pair<std::string, unsigned>>& ws, const std::string& req,
-                                    std::string& why) {
+                                    std::string& why, int timeout_ms = 4000) {
   std::optional<HaRecord> best;
   std::size_t n = 0;
   for (const auto& [h, p] : ws) {
     std::string r;
-    if (!ha::ask(h, p, req, r, 4000)) continue;
+    if (!ha::ask(h, p, req, r, timeout_ms)) continue;
     if (r == "NO ambiguous identity") {
       why = "ambiguous identity: witness " + h + ":" + std::to_string(p) +
             " dials neither or both of its nodes at this node's admin endpoint (--admin-endpoint)";
@@ -2255,6 +2255,8 @@ int main(int argc, char** argv) {
     not_ready_on_record.store(true);
     eng.set_alone(eng.term());
   }
+  // The witnesses' record names this node primary at its term (AFR-R-59, ED-7).
+  bool recorded = y1_v != 0, unrecorded_logged = false;
   const u64 start_term = eng.term();  // promoted later: a higher term
   bool too_old_logged = false;
   u64 refused_term = ~0ull;  // the PROMOTE term whose refusal was last logged
@@ -2302,6 +2304,18 @@ int main(int argc, char** argv) {
       std::printf("witness: NOTREADY answered with v=%llu, not above v=%llu; asking again\n",
                   (unsigned long long)v, (unsigned long long)max_not_ready);
       return false;
+    }
+    if (!recorded) {
+      // NOT READY names the space and the term, not the node.
+      std::string why;
+      const std::optional<HaRecord> rec =
+          read_record(witnesses, "SLOT " + uuid_hex + " " + admin_endpoint +
+                                     (cfg.cluster.empty() ? "" : " " + std::to_string(cfg.group_id)), why, 1500);
+      recorded = rec && rec->uuid == uuid_hex && rec->term == eng.term() && rec->primary == rec->slot;
+      if (!recorded) {
+        reply = rec ? "the record names another primary" : why;
+        return false;
+      }
     }
     max_not_ready = ready_base = v;
     eng.set_alone(eng.term());
@@ -2395,6 +2409,8 @@ int main(int argc, char** argv) {
             continue;
           }
           cfg.standby = false;
+          recorded = true;  // checked above
+          eng.set_recorded(eng.term());
           owe_synced = true;  // the promotion recorded NOT READY for the new term
           ready_base = 0;     // at a version this process does not know: NOTREADY first
           not_ready_on_record.store(true);
@@ -2461,6 +2477,10 @@ int main(int argc, char** argv) {
           } else if (reply.rfind("NO term", 0) == 0 && !eng.fenced()) {
             eng.withdraw();
             std::printf("witness: this primary's term was replaced; withdrawn\n");
+          } else if (!recorded && !unrecorded_logged) {
+            unrecorded_logged = true;
+            std::printf("witness: this primary is not on record yet (%s); no client is answered until it is\n",
+                        reply.empty() ? "no answer" : reply.c_str());
           }
         } else if (seed_wanted.load() && not_ready_on_record.load()) {
           seed_wanted.store(false);

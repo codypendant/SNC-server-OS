@@ -1,12 +1,15 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, TryLockError};
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use crate::id::{Minter, ObjectId};
+use crate::lease::{Block, Leases};
+use crate::node;
 use crate::space::{self, Superblock};
-use crate::types::{Apply, Reject, Status, op_desc, type_desc};
-use crate::wal::{self, RecType, Record, Writer};
+use crate::types::{Apply, OpDesc, Reject, Status, TypeDesc, op_desc, type_desc};
+use crate::wal::{self, Notify, RecType, Record, Writer};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Durability {
@@ -41,6 +44,8 @@ pub struct Reply {
 pub struct Pending {
     reply: Reply,
     wait_lsn: u64,
+    /// Counted among the shard's waiters.
+    held: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -62,6 +67,8 @@ pub enum OpenError {
     InUse,
     Unsupported(String),
     Corrupt(String),
+    /// No usable mint lease block, so nothing could be created.
+    Lease(String),
     /// The superblock slots' device placement fails, or cannot be read and was not accepted.
     Placement(String),
 }
@@ -76,44 +83,104 @@ pub const DEFAULT_SEGMENT_BYTES: u64 = 64 << 20;
 
 /// One shard: the single owner of its objects, its WAL stream and its mint lease.
 pub struct Shard {
-    _lock: fs::File,
     objects: HashMap<ObjectId, Object>,
-    tombstones: Vec<(ObjectId, u64)>,
+    tombstones: VecDeque<(ObjectId, u64)>,
     minter: Minter,
+    block: Block,
     wal: Writer,
+    admission: Admission,
+    stats: Stats,
     torn_tails: u64,
+    /// After `wal`: dropping that waits for the write in flight.
+    _lock: fs::File,
+}
+
+/// How a directory is opened, beyond the authority it mints from.
+pub struct Config {
+    pub segment_bytes: u64,
+    /// Accept superblock placement that cannot be read (--sb-placement unchecked).
+    pub allow_unchecked: bool,
+    /// How long a start waits for an earlier process's I/O on the WAL.
+    pub io_fence_wait: Duration,
+    pub admission: Admission,
+}
+
+/// What a shard lets wait for the disk before it answers `Overloaded` (docs/S1_ADMISSION.md). Whatever finds nothing
+/// waiting is admitted, so one request may pass a budget.
+#[derive(Clone, Copy)]
+pub struct Admission {
+    /// Answers and tombstones waiting for their record.
+    pub waiter_bytes: u64,
+}
+
+impl Default for Admission {
+    fn default() -> Admission {
+        Admission { waiter_bytes: 32 << 20 }
+    }
+}
+
+/// What one waiter counts for besides its result: C++'s sizeof(Waiter), so both refuse at the same load.
+const WAITER: u64 = 256;
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct Stats {
+    pub refused_waiter: u64,
+    pub waiters: u64,
+    pub waiter_bytes: u64,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config {
+            segment_bytes: DEFAULT_SEGMENT_BYTES,
+            allow_unchecked: false,
+            io_fence_wait: Duration::from_secs(120),
+            admission: Admission::default(),
+        }
+    }
 }
 
 /// Creates an empty object space in `dir`, which must be missing or empty (C13).
-pub fn init(dir: &Path) -> Result<(), OpenError> {
-    init_with(dir, false)
+pub fn init(dir: &Path, leases: &Leases) -> Result<(), OpenError> {
+    init_with(dir, leases, false)
 }
 
-/// `init`; `allow_unchecked` accepts superblock placement that cannot be read (--sb-placement unchecked).
-pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
-    fs::create_dir_all(dir)?;
+/// `init`; `allow_unchecked` as in `Config`.
+pub fn init_with(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<(), OpenError> {
+    wal::make_dirs(dir)?;
     let _lock = lock(dir)?;
-    if fs::read_dir(dir)?.next().is_some() {
-        if !matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)? {
-            return Err(OpenError::AlreadyInitialized);
-        }
+    create(dir, leases, allow_unchecked).map(drop)
+}
+
+/// The new space holds the block returned. The caller holds the directory's lock.
+fn create(dir: &Path, leases: &Leases, allow_unchecked: bool) -> Result<Block, OpenError> {
+    let leftover = fs::read_dir(dir)?.next().is_some();
+    if leftover && (!matches!(space::read(dir), Ok(None)) || !unfinished_init(dir)?) {
+        return Err(OpenError::AlreadyInitialized);
+    }
+    let mut sb = Superblock::new(space::random_uuid()?);
+    let block = leases.take(1, &sb)?;
+    sb.hold(block);
+    if leftover {
         space::remove_files(dir);
         let _ = fs::remove_dir(wal::stream_dir(dir));
         let _ = fs::remove_dir(dir.join("wal"));
     }
+    node::write_fence(dir)?;
+    node::write_primary(dir)?;
     fs::create_dir(dir.join("wal"))?;
     fs::create_dir(wal::stream_dir(dir))?;
     wal::sync_dir(&dir.join("wal"))?;
     wal::sync_dir(dir)?;
     if let Some(parent) = dir.parent() {
-        wal::sync_dir(if parent.as_os_str().is_empty() { Path::new(".") } else { parent })?;
+        wal::sync_dir(parent)?;
     }
-    let mut sb = Superblock { generation: 0, uuid: space::random_uuid()?, next_lease: 1, active_ckpt: 0 };
     let made = space::create_files(dir).map_err(OpenError::Io);
     if let Err(e) = made.and_then(|_| space::require_placement(dir, allow_unchecked).map_err(OpenError::Placement)) {
         // Undo only what this attempt made; anything else stays, and a retry then refuses.
         if !matches!(e, OpenError::Io(_)) {
             space::remove_files(dir);
+            node::remove(dir);
         }
         let _ = fs::remove_dir(wal::stream_dir(dir));
         let _ = fs::remove_dir(dir.join("wal"));
@@ -121,7 +188,7 @@ pub fn init_with(dir: &Path, allow_unchecked: bool) -> Result<(), OpenError> {
     }
     space::write(dir, &mut sb)?;
     space::write(dir, &mut sb)?; // all four slots hold a copy from init on
-    Ok(())
+    Ok(block)
 }
 
 /// One engine per data directory: the C++ engine locks the directory itself too, so they exclude each other.
@@ -164,14 +231,15 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
     let made_by_init =
         stream.is_some() || ["superblock.a", "superblock.b"].iter().all(|n| fs::symlink_metadata(dir.join(n)).is_err());
     Ok(made_by_init
-        && only(dir, &["wal", "superblock.a", "superblock.b"])?
+        && node::may_become_primary(dir)?
+        && only(dir, &["wal", "superblock.a", "superblock.b", "io_fence", "io_fence.tmp", "role", "role.tmp"])?
         && only(&dir.join("wal"), &["s000"])?
         && only(&wal::stream_dir(dir), &[])?)
 }
 
 /// Recovery, read only: the objects the space's WAL holds, by the version rule (section 12).
 pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, Superblock), OpenError> {
-    let mut sb = match space::read(dir).map_err(OpenError::Corrupt)? {
+    let sb = match space::read(dir).map_err(OpenError::Corrupt)? {
         Some(sb) => sb,
         None if !unfinished_init(dir)? => return Err(OpenError::Corrupt("no valid superblock copy".into())),
         None => return Err(OpenError::NotInitialized),
@@ -181,9 +249,7 @@ pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, S
     }
     let mut objects = HashMap::new();
     let mut bad = None;
-    let mut max_lease = 0;
     let end = wal::scan(dir, &sb.uuid, |r| {
-        max_lease = max_lease.max(r.id.lease());
         if bad.is_none() {
             bad = replay(&mut objects, r).err();
         }
@@ -191,8 +257,6 @@ pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, wal::ScanEnd, S
     if let Some(b) = bad {
         return Err(OpenError::Corrupt(b));
     }
-    // A superblock that fell back to an older copy must not hand out a lease the log already used.
-    sb.next_lease = sb.next_lease.max(max_lease + 1);
     Ok((objects, end, sb))
 }
 
@@ -228,45 +292,88 @@ pub fn replay(objects: &mut HashMap<ObjectId, Object>, r: &Record) -> Result<(),
 }
 
 impl Shard {
-    /// Recovers the space in `dir`, reserves a fresh mint lease (C12), and starts a new WAL
+    /// Recovers the space in `dir`, takes a fresh mint lease block (C12), and starts a new WAL
     /// segment. Nothing is served before this returns.
-    pub fn open(dir: &Path) -> Result<Shard, OpenError> {
-        Self::open_with(dir, DEFAULT_SEGMENT_BYTES)
+    pub fn open(dir: &Path, leases: &Leases) -> Result<Shard, OpenError> {
+        Self::open_with(dir, leases, &Config::default())
     }
 
-    pub fn open_with(dir: &Path, segment_bytes: u64) -> Result<Shard, OpenError> {
-        Self::open_checked(dir, segment_bytes, false)
+    pub fn open_with(dir: &Path, leases: &Leases, cfg: &Config) -> Result<Shard, OpenError> {
+        Self::recovered(lock(dir)?, dir, leases, cfg, None, None)
     }
 
-    /// `open_with`; `allow_unchecked` as for `init_with`.
-    pub fn open_checked(dir: &Path, segment_bytes: u64, allow_unchecked: bool) -> Result<Shard, OpenError> {
+    /// A server's start: opens the space in `dir`, creating it first if there is none. Either way it takes one block.
+    /// `notify` is called, on another thread, whenever a commit made progress that `poll_commit` can take in.
+    pub fn start(dir: &Path, leases: &Leases, cfg: &Config, notify: Notify) -> Result<Shard, OpenError> {
+        wal::make_dirs(dir)?;
         let lock = lock(dir)?;
+        let block = match create(dir, leases, cfg.allow_unchecked) {
+            Err(OpenError::AlreadyInitialized) => None,
+            r => Some(r?),
+        };
+        Self::recovered(lock, dir, leases, cfg, block, Some(notify))
+    }
+
+    /// `block`: the one a space just created holds, else a fresh one is taken.
+    fn recovered(
+        lock: fs::File,
+        dir: &Path,
+        leases: &Leases,
+        cfg: &Config,
+        block: Option<Block>,
+        notify: Option<Notify>,
+    ) -> Result<Shard, OpenError> {
         if let Some(what) = space::foreign_state(dir).map_err(OpenError::Corrupt)? {
             return Err(OpenError::Unsupported(format!("{what} written by another engine or a later build")));
         }
-        let (objects, end, mut sb) = recover(dir)?;
-        space::require_placement(dir, allow_unchecked).map_err(OpenError::Placement)?;
-        wal::sync_segments(dir);
-        let lease = sb.next_lease;
-        if lease >= 1 << 56 {
-            return Err(OpenError::Unsupported("mint leases exhausted".into()));
+        let mut fenced = true;
+        if let Some(sb) = space::read(dir).map_err(OpenError::Corrupt)? {
+            if sb.lease_hi == 0 || sb.lease_authority == 0 {
+                return Err(OpenError::Lease(
+                    "this directory holds no lease block of a known authority, so its IDs may repeat another's \
+                     (AD-1, N2): start a new directory"
+                        .into(),
+                ));
+            }
+            if !node::is_primary(dir)? {
+                return Err(OpenError::Unsupported("role is not \"primary\": the records may be incomplete".into()));
+            }
+            fenced = node::fence_wait(dir, cfg.io_fence_wait)?;
         }
-        sb.next_lease += 1;
+        let (objects, end, mut sb) = recover(dir)?;
+        space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?;
+        let block = block.map_or_else(|| leases.take(1, &sb), Ok)?;
+        if end.max_lease >= block.lo {
+            return Err(OpenError::Lease("an ID in this directory is in the fresh lease block".into()));
+        }
+        if !fenced {
+            node::write_fence(dir)?;
+        }
+        wal::sync_segments(dir);
+        sb.hold(block);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;
-        let wal = Writer::open(dir, sb.uuid, end.next_lsn, segment_bytes)?;
+        let wal = Writer::open(dir, sb.uuid, end.next_lsn, cfg.segment_bytes, notify)?;
         Ok(Shard {
-            _lock: lock,
             objects,
-            tombstones: Vec::new(),
-            minter: Minter::new(lease),
+            tombstones: VecDeque::new(),
+            minter: Minter::new(block.lo),
+            block,
             wal,
+            admission: cfg.admission,
+            stats: Stats::default(),
             torn_tails: end.torn_tails,
+            _lock: lock,
         })
     }
 
     pub fn durable_lsn(&self) -> u64 {
         self.wal.durable_lsn()
+    }
+
+    /// The leases this shard mints from, [lo, hi).
+    pub fn lease_block(&self) -> (u64, u64) {
+        (self.block.lo, self.block.hi)
     }
 
     pub fn space_uuid(&self) -> [u8; 16] {
@@ -287,27 +394,48 @@ impl Shard {
         self.objects.iter().filter(|(_, o)| !o.deleted)
     }
 
-    /// Group commit: every record logged so far becomes durable; tombstones whose delete is
-    /// durable are dropped.
+    /// Every record logged so far becomes durable before this returns.
     pub fn commit(&mut self) -> u64 {
         self.wal.flush();
-        let durable = self.wal.durable_lsn();
-        let objects = &mut self.objects;
-        self.tombstones.retain(|&(id, lsn)| {
-            if lsn > durable {
-                return true;
-            }
-            if objects.get(&id).is_some_and(|o| o.deleted && o.last_lsn == lsn) {
-                objects.remove(&id);
-            }
-            false
-        });
-        durable
+        self.drop_tombstones();
+        self.wal.durable_lsn()
     }
 
-    pub fn ready(&self, p: Pending) -> Result<Reply, Pending> {
+    /// Group commit without waiting: takes in the flush that finished and starts the next when it is due, once the
+    /// oldest record is `group` old.
+    pub fn poll_commit(&mut self, group: Duration) {
+        self.wal.poll(group);
+        self.drop_tombstones();
+    }
+
+    /// `poll_commit` has a flush to start, and `notify` will not say when.
+    pub fn gathering(&self) -> bool {
+        self.wal.gathering()
+    }
+
+    /// Drops the tombstones whose delete is durable.
+    fn drop_tombstones(&mut self) {
+        while let Some(&(id, lsn)) = self.tombstones.front()
+            && lsn <= self.wal.durable_lsn()
+        {
+            self.objects.remove(&id);
+            self.tombstones.pop_front();
+            self.unhold(WAITER);
+        }
+    }
+
+    /// The reply, once it may be sent. Until then it counts as waiting, so keep what comes back.
+    pub fn ready(&mut self, mut p: Pending) -> Result<Reply, Pending> {
+        let cost = WAITER + p.reply.result.len() as u64;
         if p.wait_lsn > self.wal.durable_lsn() {
+            if !p.held {
+                p.held = true;
+                self.hold(cost);
+            }
             return Err(p);
+        }
+        if p.held {
+            self.unhold(cost);
         }
         let mut r = p.reply;
         r.durable |= p.wait_lsn != 0;
@@ -321,8 +449,36 @@ impl Shard {
         self.ready(p).unwrap_or_else(|_| unreachable!("commit makes every logged record durable"))
     }
 
+    pub fn stats(&self) -> Stats {
+        self.stats
+    }
+
+    fn hold(&mut self, bytes: u64) {
+        self.stats.waiters += 1;
+        self.stats.waiter_bytes += bytes;
+    }
+
+    fn unhold(&mut self, bytes: u64) {
+        self.stats.waiters -= 1;
+        self.stats.waiter_bytes -= bytes;
+    }
+
+    /// Whether a request that may hold back `waiter` bytes may run. Asked before it changes anything, and before the
+    /// lookup, so a refusal tells nothing about the object (M-U7).
+    fn admit(&mut self, waiter: u64) -> bool {
+        if waiter != 0 && self.stats.waiters != 0 && self.stats.waiter_bytes + waiter > self.admission.waiter_bytes {
+            self.stats.refused_waiter += 1;
+            return false;
+        }
+        true
+    }
+
     fn reply(&self, status: Status, id: ObjectId, version: u64, wait_lsn: u64) -> Pending {
-        Pending { reply: Reply { status, app_code: 0, version, durable: false, id, result: Vec::new() }, wait_lsn }
+        Pending {
+            reply: Reply { status, app_code: 0, version, durable: false, id, result: Vec::new() },
+            wait_lsn,
+            held: false,
+        }
     }
 
     /// `p` carries `BadArgs`; an application rejection turns it into `App`.
@@ -368,6 +524,9 @@ impl Shard {
         if args.len() > op.max_args {
             return self.reply(Status::BadArgs, ObjectId::NULL, 0, 0);
         }
+        if !self.admit(WAITER + op.max_result as u64) {
+            return self.reply(Status::Overloaded, ObjectId::NULL, 0, 0);
+        }
         let mut payload = vec![0u8; t.initial_size];
         if let Err(rej) = (op.validate)(&payload, args) {
             return Self::rejected(rej, self.reply(Status::BadArgs, ObjectId::NULL, 0, 0));
@@ -381,8 +540,36 @@ impl Shard {
 
     pub fn execute(&mut self, id: ObjectId, op_id: u32, args: &[u8], opts: ExecOptions) -> Pending {
         let desc = op_desc(op_id);
-        let mutates = desc.is_some_and(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
-        let lazy = opts.allow_undurable || (mutates && opts.durability == Durability::Applied);
+        if let Some((_, OpDesc { apply: Apply::Read(_), .. })) = desc {
+            let p = self.run(id, desc, args, opts, opts.allow_undurable);
+            // It changed nothing, so it can still be refused.
+            let waits = p.wait_lsn > self.wal.durable_lsn();
+            if waits && !self.admit(WAITER + p.reply.result.len() as u64) {
+                return self.reply(Status::Overloaded, id, 0, 0);
+            }
+            return p;
+        }
+        let mutation = desc.filter(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
+        let lazy = opts.allow_undurable || (mutation.is_some() && opts.durability == Durability::Applied);
+        let waiter = match mutation {
+            Some((_, op)) if opts.durability == Durability::Durable => WAITER + op.max_result as u64,
+            None if !lazy => WAITER,
+            _ => 0,
+        };
+        if !self.admit(waiter) {
+            return self.reply(Status::Overloaded, id, 0, 0);
+        }
+        self.run(id, desc, args, opts, lazy)
+    }
+
+    fn run(
+        &mut self,
+        id: ObjectId,
+        desc: Option<(&'static TypeDesc, &'static OpDesc)>,
+        args: &[u8],
+        opts: ExecOptions,
+        lazy: bool,
+    ) -> Pending {
         let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {
             return self.not_found(id, lazy);
         };
@@ -420,6 +607,7 @@ impl Shard {
             Apply::Create(_) | Apply::Delete => unreachable!(),
         };
         let o = &self.objects[&id];
+        debug_assert!(result.len() <= op.max_result);
         let mut p = self.reply(Status::Ok, id, o.version, wait);
         p.reply.durable = o.last_lsn <= self.wal.durable_lsn();
         p.reply.result = result;
@@ -428,6 +616,11 @@ impl Shard {
 
     pub fn delete(&mut self, id: ObjectId, opts: ExecOptions) -> Pending {
         let lazy = opts.allow_undurable || opts.durability == Durability::Applied;
+        // The tombstone waits, and the answer unless it is to come at once.
+        let waiters = if opts.durability == Durability::Durable { 2 } else { 1 };
+        if !self.admit(waiters * WAITER) {
+            return self.reply(Status::Overloaded, id, 0, 0);
+        }
         let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {
             return self.not_found(id, lazy);
         };
@@ -446,8 +639,29 @@ impl Shard {
         obj.payload = Vec::new();
         let version = obj.version;
         let lsn = self.log(RecType::Delete, id);
-        self.tombstones.push((id, lsn));
+        self.tombstones.push_back((id, lsn));
+        self.hold(WAITER);
         let wait = if opts.durability == Durability::Durable { lsn } else { 0 };
         self.reply(Status::Ok, id, version, wait)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testdir::{TestDir, leases};
+
+    /// AD-1 and N2: IDs from a local counter, or from a block of an unknown authority, end the directory's use.
+    #[test]
+    fn a_directory_without_a_known_authority_is_refused_untouched() {
+        for (next_lease, lease_hi) in [(1, 0), (2, 0), (1 << 32, 0), (1 << 33, 1 << 34)] {
+            let d = TestDir::new("counter");
+            init(d.path(), &leases()).unwrap();
+            let mut sb = space::read(d.path()).unwrap().unwrap();
+            (sb.next_lease, sb.lease_lo, sb.lease_hi, sb.lease_authority) = (next_lease, 0, lease_hi, 0);
+            space::write(d.path(), &mut sb).unwrap();
+            assert!(matches!(Shard::open(d.path(), &leases()), Err(OpenError::Lease(_))));
+            assert_eq!(space::read(d.path()), Ok(Some(sb)));
+        }
     }
 }

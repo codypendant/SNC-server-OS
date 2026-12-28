@@ -51,6 +51,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -278,9 +279,11 @@ def scenario_dst_promote(c, ev):
     assert c.ask(s.b, "DEBUG MOVE-STOP put 5 hold:4000") == "OK"
     p, out = s.move()
     held(c, s.b)
+    p.send_signal(signal.SIGSTOP)  # no retry before the promoted node is read
     c.kill(s.b)
     c.failover(s.b, s.qb)
     d = c.info(s.qb, s.S)
+    p.send_signal(signal.SIGCONT)
     ev["promoted_before_retry"] = {k: d[k] for k in ("phase", "serving", "live_count")}
     assert d["serving"] == 0 and d["phase"] != 3, d
     r, err = ctl_result(p, out)

@@ -4,18 +4,18 @@ use std::fs;
 
 use common::{Rng, seed, state};
 use snc_core::account::*;
-use snc_core::testdir::{TestDir, snapshot};
+use snc_core::testdir::{TestDir, lease_flags, leases, seg, snapshot};
 use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Shard, Status, init, recover};
 
 const SEG: u64 = 4 << 20;
 
 fn open(dir: &TestDir) -> Shard {
-    Shard::open_with(dir.path(), SEG).unwrap()
+    Shard::open_with(dir.path(), &leases(), &seg(SEG)).unwrap()
 }
 
 fn fresh(tag: &str) -> (TestDir, Shard) {
     let d = TestDir::new(tag);
-    init(d.path()).unwrap();
+    init(d.path(), &leases()).unwrap();
     let s = open(&d);
     (d, s)
 }
@@ -182,10 +182,10 @@ fn unacknowledged_tail_is_lost_and_acknowledged_state_is_kept() {
 fn init_refuses_an_existing_directory_and_open_refuses_an_empty_one() {
     let (d, s) = fresh("init");
     drop(s);
-    assert!(matches!(init(d.path()), Err(OpenError::AlreadyInitialized)));
+    assert!(matches!(init(d.path(), &leases()), Err(OpenError::AlreadyInitialized)));
     let e = TestDir::new("empty");
     fs::create_dir_all(e.path()).unwrap();
-    assert!(matches!(Shard::open(e.path()), Err(OpenError::NotInitialized)));
+    assert!(matches!(Shard::open(e.path(), &leases()), Err(OpenError::NotInitialized)));
 }
 
 #[test]
@@ -233,9 +233,9 @@ fn reports_whether_the_wal_uses_direct_io() {
 #[test]
 fn a_directory_has_one_owner_at_a_time() {
     let (d, s) = fresh("lock");
-    assert!(matches!(Shard::open_with(d.path(), SEG), Err(OpenError::InUse)));
+    assert!(matches!(Shard::open_with(d.path(), &leases(), &seg(SEG)), Err(OpenError::InUse)));
     drop(s);
-    assert!(Shard::open_with(d.path(), SEG).is_ok());
+    assert!(Shard::open_with(d.path(), &leases(), &seg(SEG)).is_ok());
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn a_space_with_both_superblocks_damaged_is_corrupt_not_new() {
     for n in ["superblock.a", "superblock.b"] {
         fs::write(d.path().join(n), vec![0u8; 4096]).unwrap();
     }
-    assert!(matches!(Shard::open_with(d.path(), SEG), Err(OpenError::Corrupt(_))));
+    assert!(matches!(Shard::open_with(d.path(), &leases(), &seg(SEG)), Err(OpenError::Corrupt(_))));
 }
 
 /// Opening restores a newest generation that one file lost (design rule 4) before its own write,
@@ -294,13 +294,11 @@ fn a_damaged_newest_superblock_never_mints_a_used_lease_again() {
 fn state_this_engine_would_ignore_is_refused_and_left_alone() {
     let (d, s) = fresh("foreign");
     drop(s);
-    for n in
-        ["ckpt", "ha-hold", "history", "io_fence", "lease_authority", "links_generation", "node", "placement", "role"]
-    {
+    for n in ["ckpt", "ha-hold", "history", "lease_authority", "links_generation", "node", "placement"] {
         let p = d.path().join(n);
         std::fs::write(&p, b"standby").unwrap();
         let before = snapshot(d.path());
-        let opened = Shard::open_with(d.path(), SEG);
+        let opened = Shard::open_with(d.path(), &leases(), &seg(SEG));
         assert!(before == snapshot(d.path()), "{n}: the refusal changed the directory");
         match opened {
             Err(OpenError::Unsupported(m)) => assert!(m.starts_with(n), "{m}"),
@@ -308,10 +306,10 @@ fn state_this_engine_would_ignore_is_refused_and_left_alone() {
         }
         std::fs::remove_file(&p).unwrap();
     }
-    assert!(Shard::open_with(d.path(), SEG).is_ok());
+    assert!(Shard::open_with(d.path(), &leases(), &seg(SEG)).is_ok());
 }
 
-/// Fields a later build or C++ wrote, in every copy: byte 60 is C++'s HA term.
+/// Fields a later build wrote, in every copy.
 #[test]
 fn superblock_fields_this_engine_would_ignore_are_refused_and_left_alone() {
     let (d, s) = fresh("fields");
@@ -324,7 +322,7 @@ fn superblock_fields_this_engine_would_ignore_are_refused_and_left_alone() {
     for n in ["superblock.a", "superblock.b"] {
         let mut b = fs::read(d.path().join(n)).unwrap();
         for slot in b.chunks_mut(8192 + (4 << 20)) {
-            slot[60] = 1;
+            slot[100] = 1;
             slot[12..16].fill(0);
             let crc = crc32c(&slot[..8192]);
             slot[12..16].copy_from_slice(&crc.to_le_bytes());
@@ -332,7 +330,7 @@ fn superblock_fields_this_engine_would_ignore_are_refused_and_left_alone() {
         fs::write(d.path().join(n), b).unwrap();
     }
     let before = snapshot(d.path());
-    match Shard::open_with(d.path(), SEG) {
+    match Shard::open_with(d.path(), &leases(), &seg(SEG)) {
         Err(OpenError::Unsupported(m)) => assert!(m.starts_with("superblock fields"), "{m}"),
         r => panic!("{:?}", r.map(|_| ())),
     }
@@ -347,7 +345,7 @@ fn the_lock_is_on_the_directory_itself() {
     assert!(dir.try_lock().is_err());
     drop(s);
     dir.try_lock().unwrap();
-    assert!(matches!(Shard::open_with(d.path(), SEG), Err(OpenError::InUse)));
+    assert!(matches!(Shard::open_with(d.path(), &leases(), &seg(SEG)), Err(OpenError::InUse)));
 }
 
 #[test]
@@ -358,8 +356,7 @@ fn a_relative_name_without_a_parent_is_a_directory_too() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port().to_string();
     let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
-    server.current_dir(d.path()).args(["--shards", "1", "--leases", "127.0.0.1:1", "--lease-authority", "1"]);
-    server.args(["--port", &port, "--data-dir", "space"]);
+    server.current_dir(d.path()).args(["--shards", "1", "--port", &port, "--data-dir", "space"]).args(lease_flags());
     assert!(!server.status().unwrap().success());
     assert!(recover(&d.path().join("space")).is_ok());
 }

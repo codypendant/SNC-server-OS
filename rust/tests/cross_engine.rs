@@ -13,7 +13,7 @@ use std::sync::{Mutex, PoisonError};
 
 use common::crc32c;
 use snc_core::account::*;
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, leases};
 use snc_core::wal::{self, BLOCK};
 use snc_core::{ExecOptions, Shard, init, init_with, recover};
 
@@ -91,8 +91,8 @@ fn lose_flush_at(dir: &Path, lsn: u64) {
 #[ignore]
 fn cxx_reads_a_rust_space_and_refuses_its_lost_middle_flush() {
     let d = TestDir::new("xe-rust");
-    init(d.path()).unwrap();
-    let mut s = unforked(|| Shard::open(d.path())).unwrap();
+    init(d.path(), &leases()).unwrap();
+    let mut s = unforked(|| Shard::open(d.path(), &leases())).unwrap();
     let ids: Vec<_> = (0..20)
         .map(|i| {
             let p = s.create(TYPE_ID, &create_args(1000 + i, 1, b"a@b", b"n"));
@@ -123,8 +123,8 @@ fn cxx_reads_a_rust_space_and_refuses_its_lost_middle_flush() {
 #[ignore]
 fn cxx_reads_what_rust_logs_after_a_group_cut_off() {
     let d = TestDir::new("xe-group");
-    init(d.path()).unwrap();
-    let mut s = unforked(|| Shard::open(d.path())).unwrap();
+    init(d.path(), &leases()).unwrap();
+    let mut s = unforked(|| Shard::open(d.path(), &leases())).unwrap();
     let create = |s: &mut Shard, n| {
         for i in 0..n {
             let _ = s.create(TYPE_ID, &create_args(i, 1, b"a@b", b"n"));
@@ -151,7 +151,7 @@ fn cxx_reads_what_rust_logs_after_a_group_cut_off() {
         let (objects, end, _) = recover(d.path()).unwrap();
         assert_eq!((objects.len(), end.next_lsn), (live, lsn));
         assert_eq!(xengine("read", d.path()), (true, rust_view(d.path())));
-        create(&mut unforked(|| Shard::open(d.path())).unwrap(), 1);
+        create(&mut unforked(|| Shard::open(d.path(), &leases())).unwrap(), 1);
     }
 }
 
@@ -167,11 +167,7 @@ fn rust_recovers_a_cxx_space_and_refuses_its_lost_middle_flush() {
     let (first, rest) = rust.split_once('\n').unwrap();
     let (cfirst, crest) = cxx.split_once('\n').unwrap();
     assert_eq!(rest, crest);
-    // Rust raises next_lease above the log's leases (1 here); the rest of the superblock must match.
-    let f: Vec<_> = first.split(' ').collect();
-    let c: Vec<_> = cfirst.split(' ').collect();
-    assert_eq!((f[1], f[3], f[4]), (c[1], c[3], c[4]));
-    assert_eq!((c[2], f[2]), ("1", "2"));
+    assert_eq!(first, cfirst);
 
     let (objects, end, _) = recover(d.path()).unwrap();
     assert_eq!(end.next_lsn, 241);
@@ -210,8 +206,8 @@ fn superblock_damage_refused_by_both(dir: &Path) {
 #[ignore]
 fn both_refuse_a_rust_space_with_a_damaged_superblock_file() {
     let d = TestDir::new("xe-sb-rust");
-    init(d.path()).unwrap();
-    drop(unforked(|| Shard::open(d.path())).unwrap());
+    init(d.path(), &leases()).unwrap();
+    drop(unforked(|| Shard::open(d.path(), &leases())).unwrap());
     superblock_damage_refused_by_both(d.path());
 }
 
@@ -247,7 +243,7 @@ fn judged_alike(dir: &Path) -> String {
 #[ignore]
 fn placement_judged_alike() {
     let d = TestDir::new("xe-place-rs");
-    init_with(d.path(), true).unwrap();
+    init_with(d.path(), &leases(), true).unwrap();
     let v = judged_alike(d.path());
     // SNC_PLACEMENT_EXPECT says what this file system must give: pass (ext4, XFS) or unchecked (any other,
     // even one with an extent map such as btrfs).

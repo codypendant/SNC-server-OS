@@ -7,6 +7,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use snc_core::account::{self, OP_DEPOSIT, OP_GET_BALANCE, TYPE_ID};
+use snc_core::testdir::leases;
 use snc_core::{ExecOptions, ObjectId, Shard, Status, init};
 
 fn main() {
@@ -15,8 +16,8 @@ fn main() {
     let arg = |i: usize, d: u64| a.get(i).map_or(d, |s| s.parse().unwrap());
     let (objects, seconds, depth, reads, reopen) =
         (arg(2, 100_000), arg(3, 10), arg(4, 32) as usize, arg(5, 0), arg(6, 1));
-    init(dir).unwrap();
-    let mut s = Shard::open(dir).unwrap();
+    init(dir, &leases()).unwrap();
+    let mut s = Shard::open(dir, &leases()).unwrap();
 
     let t = Instant::now();
     let mut ids: Vec<ObjectId> = Vec::with_capacity(objects as usize);
@@ -73,7 +74,7 @@ fn main() {
     let (mut recover_s, mut records) = (0.0, 0);
     if reopen == 1 {
         let t = Instant::now();
-        let s = Shard::open(dir).unwrap();
+        let s = Shard::open(dir, &leases()).unwrap();
         recover_s = t.elapsed().as_secs_f64();
         records = s.durable_lsn();
         assert_eq!(s.objects().count() as u64, objects);

@@ -20,6 +20,7 @@ pub const PAYLOAD_LEN: usize = 200;
 pub const CREATE_ARGS_LEN: usize = 184;
 pub const AMOUNT_ARGS_LEN: usize = 16;
 pub const SET_EMAIL_ARGS_LEN: usize = 80;
+const BALANCE_RESULT_LEN: usize = 16;
 const EMAIL_CAP: usize = 64;
 const NAME_CAP: usize = 96;
 
@@ -46,30 +47,46 @@ pub static TYPE: TypeDesc = TypeDesc {
         OpDesc {
             op_id: OP_CREATE,
             max_args: CREATE_ARGS_LEN,
+            max_result: 0,
             validate: create_validate,
             apply: Apply::Create(create_apply),
         },
-        OpDesc { op_id: OP_GET, max_args: 0, validate: no_args, apply: Apply::Read(get_apply) },
+        OpDesc {
+            op_id: OP_GET,
+            max_args: 0,
+            max_result: PAYLOAD_LEN,
+            validate: no_args,
+            apply: Apply::Read(get_apply),
+        },
         OpDesc {
             op_id: OP_DEPOSIT,
             max_args: AMOUNT_ARGS_LEN,
+            max_result: BALANCE_RESULT_LEN,
             validate: deposit_validate,
             apply: Apply::Mutate(deposit_apply),
         },
         OpDesc {
             op_id: OP_WITHDRAW,
             max_args: AMOUNT_ARGS_LEN,
+            max_result: BALANCE_RESULT_LEN,
             validate: withdraw_validate,
             apply: Apply::Mutate(withdraw_apply),
         },
         OpDesc {
             op_id: OP_SET_EMAIL,
             max_args: SET_EMAIL_ARGS_LEN,
+            max_result: 0,
             validate: set_email_validate,
             apply: Apply::Mutate(set_email_apply),
         },
-        OpDesc { op_id: OP_GET_BALANCE, max_args: 0, validate: no_args, apply: Apply::Read(get_balance_apply) },
-        OpDesc { op_id: OP_DELETE, max_args: 0, validate: delete_validate, apply: Apply::Delete },
+        OpDesc {
+            op_id: OP_GET_BALANCE,
+            max_args: 0,
+            max_result: BALANCE_RESULT_LEN,
+            validate: no_args,
+            apply: Apply::Read(get_balance_apply),
+        },
+        OpDesc { op_id: OP_DELETE, max_args: 0, max_result: 0, validate: delete_validate, apply: Apply::Delete },
     ],
 };
 
