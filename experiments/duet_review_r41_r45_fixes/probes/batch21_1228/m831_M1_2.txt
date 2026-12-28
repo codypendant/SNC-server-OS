@@ -1,0 +1,11 @@
+t11: cut off with 1092 follow-ups: only E_STALE; the deposit and the create applied once on the new primary
+Traceback (most recent call last):
+  File "/tmp/duet829/w831/tests/test_two_copy.py", line 901, in <module>
+    globals()[name]()
+    ~~~~~~~~~~~~~~~^^
+  File "/tmp/duet829/w831/tests/test_two_copy.py", line 882, in t12
+    assert second.ask(1, fc.OP_DEPOSIT, at, cents, who, 1) == E_OVERLOADED
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet829/w831/tests/test_two_copy.py", line 858, in ask
+    d = self.c.recv(4096)
+TimeoutError: timed out

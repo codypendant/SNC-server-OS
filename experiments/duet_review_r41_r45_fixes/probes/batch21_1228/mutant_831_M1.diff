@@ -1,0 +1,13 @@
+diff --git a/src/core/shard.cpp b/src/core/shard.cpp
+index 4344d729..ffa1ae75 100644
+--- a/src/core/shard.cpp
++++ b/src/core/shard.cpp
+@@ -193,7 +193,7 @@ void Shard::execute(ObjectID target, OpID op, ByteView args, const ExecOptions&
+   const OpDescriptor* desc = registry().op(op);
+   const bool local_read =
+       !adm_.legacy && desc != nullptr && desc->kind == OpKind::READ && slots_.owner[h >> 52] == id_;
+-  if (in_flight > kEmitBacklog && !local_read && authorized()) {
++  if (in_flight > kEmitBacklog * 8 && !local_read && authorized()) {
+     // A resent sequenced mutation already applied here gets its answer,
+     // not the follow-up refusal: a client told plain E_OVERLOADED sends it
+     // again as a new request, which would apply it twice. Promotion leaves

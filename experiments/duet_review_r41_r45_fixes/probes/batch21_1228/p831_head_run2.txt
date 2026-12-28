@@ -1,0 +1,7 @@
+t11: cut off with 1174 follow-ups: only E_STALE; the deposit and the create applied once on the new primary
+t12: refused for load, then its late first copy: not run, connection closed; standby shards say E_STANDBY to the probe
+test_two_copy: OK
+
+real	0m14.560s
+user	0m1.869s
+sys	0m2.562s

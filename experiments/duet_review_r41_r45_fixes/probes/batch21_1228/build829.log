@@ -1,0 +1,250 @@
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE  
+-- Found OpenSSL: /home/user/openssl-3.5.10/lib/libcrypto.a (found suitable version "3.5.10", minimum required is "3.5")  
+-- Configuring done (0.4s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/duet829/w829/build
+[  1%] Building CXX object CMakeFiles/resp_bench.dir/bench/resp_bench.cpp.o
+[  2%] Building CXX object CMakeFiles/snc_tls.dir/src/net/tls.cpp.o
+[  2%] Linking CXX executable resp_bench
+[  3%] Linking CXX static library libsnc_tls.a
+[  3%] Built target resp_bench
+[  4%] Building CXX object CMakeFiles/ckpt_writeback_char.dir/bench/ckpt_writeback_char.cpp.o
+[  4%] Built target snc_tls
+[  5%] Building CXX object CMakeFiles/snc_core.dir/src/core/object_id.cpp.o
+[  6%] Building CXX object CMakeFiles/snc_core.dir/src/core/allocator.cpp.o
+[  6%] Building CXX object CMakeFiles/snc_core.dir/src/core/pages.cpp.o
+[  7%] Building CXX object CMakeFiles/snc_core.dir/src/core/registry.cpp.o
+[  8%] Building CXX object CMakeFiles/snc_core.dir/src/core/shard.cpp.o
+[  9%] Linking CXX executable ckpt_writeback_char
+[  9%] Built target ckpt_writeback_char
+[  9%] Building CXX object CMakeFiles/snc_witness.dir/tools/snc_witness.cpp.o
+In file included from /usr/include/string.h:548,
+                 from /usr/include/c++/13/cstring:42,
+                 from /tmp/duet829/w829/include/snc/types.h:6,
+                 from /tmp/duet829/w829/src/core/ckpt_pacer.h:14,
+                 from /tmp/duet829/w829/src/core/shard.h:18,
+                 from /tmp/duet829/w829/src/core/shard.cpp:1:
+In function 'void* memcpy(void*, const void*, size_t)',
+    inlined from 'snc::ObjectHeader* snc::Shard::record_session(const snc::ExecOptions&, const snc::ObjectID&, snc::u64)' at /tmp/duet829/w829/src/core/shard.cpp:1285:14:
+/usr/include/x86_64-linux-gnu/bits/string_fortified.h:29:33: warning: 'void* __builtin_memcpy(void*, const void*, long unsigned int)' offset [0, 47] is out of the bounds [0, 0] [-Warray-bounds=]
+   29 |   return __builtin___memcpy_chk (__dest, __src, __len,
+      |          ~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~
+   30 |                                  __glibc_objsize0 (__dest));
+      |                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 10%] Linking CXX executable snc_witness
+[ 10%] Built target snc_witness
+[ 10%] Building CXX object CMakeFiles/test_ha_caller.dir/tests/test_ha_caller.cpp.o
+[ 10%] Building CXX object CMakeFiles/snc_core.dir/src/core/engine.cpp.o
+[ 11%] Linking CXX executable test_ha_caller
+[ 11%] Built target test_ha_caller
+[ 12%] Building CXX object CMakeFiles/test_tls_keep.dir/tests/test_tls_keep.cpp.o
+[ 12%] Linking CXX executable test_tls_keep
+[ 12%] Built target test_tls_keep
+[ 13%] Building CXX object CMakeFiles/snc_core.dir/src/core/storage.cpp.o
+[ 13%] Building CXX object CMakeFiles/snc_core.dir/src/core/replication.cpp.o
+[ 14%] Building CXX object CMakeFiles/snc_core.dir/src/core/seed.cpp.o
+[ 15%] Building CXX object CMakeFiles/snc_core.dir/src/core/session.cpp.o
+[ 15%] Building CXX object CMakeFiles/snc_core.dir/src/core/slot_state.cpp.o
+[ 16%] Building CXX object CMakeFiles/snc_core.dir/src/core/cluster.cpp.o
+[ 17%] Building CXX object CMakeFiles/snc_core.dir/src/core/placement.cpp.o
+[ 17%] Building CXX object CMakeFiles/snc_core.dir/src/core/links_generation.cpp.o
+[ 18%] Building CXX object CMakeFiles/snc_core.dir/src/core/node_link.cpp.o
+[ 19%] Building CXX object CMakeFiles/snc_core.dir/src/core/wal_format.cpp.o
+[ 19%] Building CXX object CMakeFiles/snc_core.dir/src/net/conn_set.cpp.o
+[ 20%] Building CXX object CMakeFiles/snc_core.dir/src/net/server.cpp.o
+[ 21%] Building CXX object CMakeFiles/snc_core.dir/src/net/client.cpp.o
+[ 21%] Building CXX object CMakeFiles/snc_core.dir/src/net/cluster_client.cpp.o
+[ 22%] Building CXX object CMakeFiles/snc_core.dir/src/types/account.cpp.o
+[ 23%] Building CXX object CMakeFiles/snc_core.dir/src/native/runtime.cpp.o
+[ 23%] Linking CXX static library libsnc_core.a
+[ 23%] Built target snc_core
+[ 24%] Building CXX object CMakeFiles/test_object_id.dir/tests/test_object_id.cpp.o
+[ 24%] Building CXX object CMakeFiles/test_rate_schedule.dir/tests/test_rate_schedule.cpp.o
+[ 25%] Linking CXX executable test_rate_schedule
+[ 25%] Built target test_rate_schedule
+[ 26%] Building CXX object CMakeFiles/test_local_map.dir/tests/test_local_map.cpp.o
+[ 27%] Linking CXX executable test_object_id
+[ 27%] Built target test_object_id
+[ 27%] Building CXX object CMakeFiles/test_pages.dir/tests/test_pages.cpp.o
+[ 28%] Linking CXX executable test_pages
+[ 28%] Built target test_pages
+[ 29%] Building CXX object CMakeFiles/test_runtime.dir/tests/test_runtime.cpp.o
+[ 30%] Linking CXX executable test_local_map
+[ 30%] Built target test_local_map
+[ 30%] Building CXX object CMakeFiles/test_execute.dir/tests/test_execute.cpp.o
+[ 31%] Linking CXX executable test_runtime
+[ 31%] Built target test_runtime
+[ 31%] Building CXX object CMakeFiles/test_persistence.dir/tests/test_persistence.cpp.o
+[ 32%] Linking CXX executable test_execute
+[ 32%] Built target test_execute
+[ 33%] Building CXX object CMakeFiles/test_crash.dir/tests/test_crash.cpp.o
+[ 34%] Linking CXX executable test_persistence
+[ 34%] Built target test_persistence
+[ 35%] Building CXX object CMakeFiles/test_net.dir/tests/test_net.cpp.o
+[ 35%] Linking CXX executable test_crash
+[ 35%] Built target test_crash
+[ 35%] Building CXX object CMakeFiles/test_transfer.dir/tests/test_transfer.cpp.o
+[ 35%] Linking CXX executable test_net
+[ 35%] Built target test_net
+[ 36%] Building CXX object CMakeFiles/test_replication.dir/tests/test_replication.cpp.o
+[ 37%] Linking CXX executable test_transfer
+[ 37%] Built target test_transfer
+[ 38%] Building CXX object CMakeFiles/test_cluster.dir/tests/test_cluster.cpp.o
+[ 38%] Linking CXX executable test_replication
+[ 38%] Built target test_replication
+[ 38%] Building CXX object CMakeFiles/test_migrate.dir/tests/test_migrate.cpp.o
+[ 39%] Linking CXX executable test_cluster
+[ 39%] Built target test_cluster
+[ 39%] Building CXX object CMakeFiles/test_resend_refusals.dir/tests/test_resend_refusals.cpp.o
+[ 40%] Linking CXX executable test_resend_refusals
+[ 40%] Built target test_resend_refusals
+[ 41%] Building CXX object CMakeFiles/test_late_copy.dir/tests/test_late_copy.cpp.o
+[ 41%] Linking CXX executable test_late_copy
+[ 41%] Built target test_late_copy
+[ 42%] Building CXX object CMakeFiles/test_proof.dir/tests/test_proof.cpp.o
+/tmp/duet829/w829/tests/test_proof.cpp: In function 'int main()':
+/tmp/duet829/w829/tests/test_proof.cpp:278:14: warning: ignoring return value of 'int system(const char*)' declared with attribute 'warn_unused_result' [-Wunused-result]
+  278 |   std::system(("rm -rf " + dir).c_str());
+      |   ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~
+[ 43%] Linking CXX executable test_migrate
+[ 43%] Built target test_migrate
+[ 44%] Building CXX object CMakeFiles/test_placement.dir/tests/test_placement.cpp.o
+[ 45%] Linking CXX executable test_proof
+[ 45%] Built target test_proof
+[ 46%] Building CXX object CMakeFiles/test_stage_chain.dir/tests/test_stage_chain.cpp.o
+[ 46%] Linking CXX executable test_placement
+[ 46%] Linking CXX executable test_stage_chain
+[ 46%] Built target test_placement
+[ 46%] Built target test_stage_chain
+[ 47%] Building CXX object CMakeFiles/test_gauges.dir/tests/test_gauges.cpp.o
+[ 47%] Building CXX object CMakeFiles/test_s1_admission.dir/tests/test_s1_admission.cpp.o
+[ 48%] Linking CXX executable test_gauges
+[ 48%] Built target test_gauges
+[ 49%] Building CXX object CMakeFiles/test_s2_pacing.dir/tests/test_s2_pacing.cpp.o
+[ 50%] Linking CXX executable test_s1_admission
+[ 50%] Built target test_s1_admission
+[ 51%] Building CXX object CMakeFiles/test_s3_writeback.dir/tests/test_s3_writeback.cpp.o
+[ 51%] Linking CXX executable test_s2_pacing
+[ 51%] Built target test_s2_pacing
+[ 52%] Building CXX object CMakeFiles/test_lifecycle.dir/tests/test_lifecycle.cpp.o
+[ 53%] Linking CXX executable test_s3_writeback
+[ 53%] Built target test_s3_writeback
+[ 53%] Building CXX object CMakeFiles/test_s4_sync_tokens.dir/tests/test_s4_sync_tokens.cpp.o
+[ 53%] Linking CXX executable test_lifecycle
+[ 53%] Built target test_lifecycle
+[ 54%] Building CXX object CMakeFiles/test_admin_loop.dir/tests/test_admin_loop.cpp.o
+[ 55%] Linking CXX executable test_s4_sync_tokens
+[ 55%] Built target test_s4_sync_tokens
+[ 56%] Building CXX object CMakeFiles/test_wal_capacity.dir/tests/test_wal_capacity.cpp.o
+[ 57%] Linking CXX executable test_wal_capacity
+[ 57%] Built target test_wal_capacity
+[ 58%] Building CXX object CMakeFiles/test_intake.dir/tests/test_intake.cpp.o
+[ 58%] Linking CXX executable test_admin_loop
+[ 58%] Built target test_admin_loop
+[ 59%] Building CXX object CMakeFiles/test_xnode.dir/tests/test_xnode.cpp.o
+[ 59%] Linking CXX executable test_intake
+[ 59%] Built target test_intake
+[ 59%] Building CXX object CMakeFiles/test_io_yield.dir/tests/test_io_yield.cpp.o
+[ 60%] Linking CXX executable test_io_yield
+[ 60%] Built target test_io_yield
+[ 61%] Building CXX object CMakeFiles/test_create_ids.dir/tests/test_create_ids.cpp.o
+[ 62%] Linking CXX executable test_create_ids
+[ 62%] Built target test_create_ids
+[ 63%] Building CXX object CMakeFiles/snc_ctl.dir/tools/snc_ctl.cpp.o
+[ 63%] Linking CXX executable test_xnode
+[ 63%] Built target test_xnode
+[ 64%] Building CXX object CMakeFiles/test_afr_r33.dir/tests/test_afr_r33.cpp.o
+[ 65%] Linking CXX executable snc_ctl
+[ 65%] Built target snc_ctl
+[ 65%] Building CXX object CMakeFiles/test_spare_take.dir/tests/test_spare_take.cpp.o
+[ 66%] Linking CXX executable test_spare_take
+[ 66%] Built target test_spare_take
+[ 66%] Building CXX object CMakeFiles/test_wal_write_cap.dir/tests/test_wal_write_cap.cpp.o
+[ 67%] Linking CXX executable test_wal_write_cap
+[ 67%] Built target test_wal_write_cap
+[ 68%] Building CXX object CMakeFiles/test_u7.dir/tests/test_u7.cpp.o
+[ 69%] Linking CXX executable test_afr_r33
+[ 69%] Built target test_afr_r33
+[ 69%] Building CXX object CMakeFiles/test_index_crash.dir/tests/test_index_crash.cpp.o
+[ 69%] Linking CXX executable test_u7
+[ 69%] Built target test_u7
+[ 69%] Building CXX object CMakeFiles/test_conn_set.dir/tests/test_conn_set.cpp.o
+[ 70%] Linking CXX executable test_index_crash
+[ 70%] Built target test_index_crash
+[ 70%] Building CXX object CMakeFiles/test_afr_r42.dir/tests/test_afr_r42.cpp.o
+[ 71%] Linking CXX executable test_conn_set
+[ 71%] Built target test_conn_set
+[ 71%] Building CXX object CMakeFiles/test_lease_wire.dir/tests/test_lease_wire.cpp.o
+[ 72%] Linking CXX executable test_afr_r42
+[ 72%] Built target test_afr_r42
+[ 72%] Building CXX object CMakeFiles/test_tls.dir/tests/test_tls.cpp.o
+[ 73%] Linking CXX executable test_lease_wire
+[ 73%] Built target test_lease_wire
+[ 74%] Building CXX object CMakeFiles/test_ckpt_stale.dir/tests/test_ckpt_stale.cpp.o
+[ 75%] Linking CXX executable test_tls
+[ 75%] Built target test_tls
+[ 76%] Building CXX object CMakeFiles/test_restart_classify.dir/tests/test_restart_classify.cpp.o
+[ 76%] Linking CXX executable test_ckpt_stale
+[ 76%] Linking CXX executable test_restart_classify
+[ 76%] Built target test_ckpt_stale
+[ 77%] Building CXX object CMakeFiles/test_request_order.dir/tests/test_request_order.cpp.o
+[ 77%] Built target test_restart_classify
+[ 78%] Building CXX object CMakeFiles/test_standby_term.dir/tests/test_standby_term.cpp.o
+[ 79%] Linking CXX executable test_standby_term
+[ 79%] Built target test_standby_term
+[ 80%] Building CXX object CMakeFiles/test_io_fence.dir/tests/test_io_fence.cpp.o
+[ 81%] Linking CXX executable test_request_order
+[ 81%] Built target test_request_order
+[ 82%] Building CXX object CMakeFiles/snc_server.dir/tools/snc_server.cpp.o
+[ 83%] Linking CXX executable test_io_fence
+[ 83%] Built target test_io_fence
+[ 84%] Building CXX object CMakeFiles/test_tls_write.dir/tests/test_tls_write.cpp.o
+[ 85%] Linking CXX executable test_tls_write
+[ 85%] Built target test_tls_write
+[ 86%] Building CXX object CMakeFiles/snc_bench.dir/bench/snc_bench.cpp.o
+[ 86%] Linking CXX executable snc_bench
+[ 86%] Built target snc_bench
+[ 86%] Building CXX object CMakeFiles/baseline_bench.dir/bench/baseline_bench.cpp.o
+[ 86%] Linking CXX executable snc_server
+[ 86%] Built target snc_server
+[ 86%] Building CXX object CMakeFiles/baseline_server.dir/bench/baseline_server.cpp.o
+[ 87%] Linking CXX executable baseline_bench
+[ 87%] Built target baseline_bench
+[ 87%] Building CXX object CMakeFiles/role_power_loss.dir/bench/durability/role_power_loss.cpp.o
+[ 88%] Linking CXX executable baseline_server
+[ 88%] Built target baseline_server
+[ 88%] Building CXX object CMakeFiles/net_bench.dir/bench/net_bench.cpp.o
+[ 89%] Linking CXX executable role_power_loss
+[ 89%] Built target role_power_loss
+[ 89%] Building CXX object CMakeFiles/stage_stall.dir/bench/stage_stall.cpp.o
+[ 90%] Linking CXX executable stage_stall
+[ 90%] Built target stage_stall
+[ 90%] Building CXX object CMakeFiles/snc_load.dir/bench/snc_load.cpp.o
+[ 91%] Linking CXX executable net_bench
+[ 91%] Built target net_bench
+[ 92%] Building CXX object CMakeFiles/ckpt_walk_cost.dir/bench/ckpt_walk_cost.cpp.o
+[ 92%] Linking CXX executable ckpt_walk_cost
+[ 92%] Built target ckpt_walk_cost
+[ 93%] Building CXX object CMakeFiles/xengine.dir/tests/xengine.cpp.o
+[ 94%] Linking CXX executable xengine
+[ 94%] Built target xengine
+[ 95%] Building CXX object CMakeFiles/ring_script.dir/tests/ring_script.cpp.o
+[ 96%] Linking CXX executable snc_load
+[ 96%] Built target snc_load
+[ 97%] Building CXX object CMakeFiles/test_lease_authority.dir/tests/test_lease_authority.cpp.o
+[ 98%] Linking CXX executable ring_script
+[ 98%] Built target ring_script
+[ 99%] Building CXX object CMakeFiles/test_format_vectors.dir/tests/test_format_vectors.cpp.o
+[100%] Linking CXX executable test_lease_authority
+[100%] Built target test_lease_authority
+[100%] Linking CXX executable test_format_vectors
+[100%] Built target test_format_vectors
+BUILD_EXIT 0
