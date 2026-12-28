@@ -1,7 +1,7 @@
 # C++ behaviors the Rust engine must match
 
 The list is [`rust/parity/behaviors.tsv`](../rust/parity/behaviors.tsv): one row per C++ behavior, brought
-up to date at main `9b4c3d96`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
+up to date at main `7b1c0b8e`. It decides when Rust matches C++. A stage of [RUST_BUILD_PLAN.md](RUST_BUILD_PLAN.md) can close when each of
 its rows runs on both engines with the same result, or cody has exempted it by name.
 
 ## Reading a row
@@ -72,20 +72,17 @@ For all of these the list depends on step 3, the author and the reviewer.
 
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
-| 0 | 134 | 44 | 70 | 20 |
-| 1 | 252 | 122 | 63 | 67 |
+| 0 | 134 | 59 | 55 | 20 |
+| 1 | 251 | 173 | 45 | 33 |
 | 2 | 139 | 0 | 13 | 126 |
-| 3 | 462 | 6 | 21 | 435 |
-| 4 | 788 | 163 | 85 | 540 |
+| 3 | 462 | 14 | 21 | 427 |
+| 4 | 789 | 163 | 85 | 541 |
 | 5 | 480 | 0 | 2 | 478 |
-| No slice in the plan | 436 | 19 | 10 | 407 |
+| No slice in the plan | 436 | 22 | 10 | 404 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,707** | **354** | **264** | **2,089** |
+| **Total** | **2,707** | **431** | **231** | **2,045** |
 
 The stage of each row was assigned by rule and by eye.
-
-One `partial` to close in Stage 1: `contract.shard.waiters.lsn-order`. C++ releases waiting answers in log order and Rust
-in arrival order, so a read of an older write is answered later in Rust than in C++.
 
 ## What the plan does not place
 
