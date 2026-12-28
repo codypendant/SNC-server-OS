@@ -8,7 +8,7 @@ The production engine in progress, under `docs/adr/SNC-ADR-RUST-001.md`, authori
 What it is: one shard that owns objects by 128-bit ObjectID; `create`, `execute(id, op)`, `delete` with the spec's
 two-phase handlers; a WAL whose acknowledgements follow durability; crash recovery; the Account type without
 transfers. No outside libraries; `unsafe` only in `src/sys.rs` (statfs, fallocate, FIEMAP for the superblock
-placement check; the stop signals) and `src/ring/spsc.rs` (the queue between two shards), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
+placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs` (the queue between two shards), denied elsewhere. cody's principle (2026-12-24): "We just said we were going to have minimal unsafe code and external libraries. Minimal required. If we can get by with none, yes, we're going to. But that was not a hard rule."
 
 ## Design
 
@@ -74,7 +74,8 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-5 | No transfers, index, checkpoints, sessions, multiple shards | accepted behavioral difference | later slices |
 | D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies leave with their batch, after its commit | accepted behavioral difference | costs latency only |
-| D-8 | Replies are written by the shard thread with blocking writes, so a client that stops reading stalls the shard | Rust defect, open | before any network throughput comparison |
+| D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
+| D-9 | A listener that cannot accept for want of descriptors rests 100 ms; C++ polls it without pause | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
@@ -82,9 +83,11 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 
 `snc_rs_server` (`src/bin/snc_rs_server.rs`) serves one shard on wire protocol
 v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY` (map epoch 1, one shard), `CLUSTER`. An empty or
-missing directory is initialized first. A thread per connection reads frames; the shard thread takes up to 4,096
-requests, executes them, commits once, then answers each connection in request order. Only `Shard::wait` turns a
-`Pending` into a reply, so nothing is answered before its commit.
+missing directory is initialized first. One thread does everything: it reads what is ready, executes
+it, commits once, then answers. Only `Shard::wait` turns a `Pending` into a reply, so nothing is answered before its
+commit. No client can block it (`src/conn.rs`): past 1 MiB of unread answers it runs no more of that client's
+requests, past 8 MiB it closes the client. It is pinned to the first CPU it may use, or to `--cpus`, and sleeps after
+50 µs with nothing to do unless `--spin` is given.
 
 It takes `snc_server`'s command line (`src/bin/snc_rs_server/flags.rs`), for one durable shard:
 
@@ -266,7 +269,7 @@ lost nothing acknowledged.
   so this is within C7, but a client cannot tell them from lost ones.
 - U-8 (fixed, PR 654). A crash in the middle of `init` leaves init to run again (`tests/init_crash.rs`).
   Builds before PR 743 made a `lock` file first; a directory with only that is now refused. Delete it.
-- U-9. `snc_rs_server`'s accept loop retries at once on a persistent accept error (EMFILE), spinning a core.
+- U-9 (fixed). `snc_rs_server`'s accept loop retried at once on a persistent accept error (EMFILE), spinning a core.
 - U-7 (fixed in Rust). Refusals and request errors were answered at once from state that may not be durable yet.
   Example: balance 100 durable, `withdraw 100` logged but not durable, `withdraw 50` refused for insufficient
   funds, crash loses the first withdraw: the client saw a refusal no durable history explains. Now `execute` and

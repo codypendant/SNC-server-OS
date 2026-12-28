@@ -1,0 +1,313 @@
+//! A listening socket and its connections on one thread, never blocking on a client (docs/AFR_R41_R45_DUET_FINDINGS.md
+//! F3, F5a; src/net/conn_set.cpp). A client that does not read what it asked for gets no more of its requests run past
+//! `OUT_SOFT` of unread answers, and is closed past `OUT_HARD`. One that shuts its side still gets every answer.
+
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::fd::AsRawFd;
+use std::time::{Duration, Instant};
+
+use crate::sys::{EPOLLERR, EPOLLHUP, EPOLLIN, EPOLLOUT, Epoll, set_backlog};
+
+pub const OUT_SOFT: usize = 1 << 20;
+pub const OUT_HARD: usize = 8 << 20;
+pub const HEADER: usize = 48;
+const MAX_FRAME: usize = HEADER + (64 << 10);
+const READ_CHUNK: usize = 64 << 10;
+const BACKLOG: i32 = 1024;
+/// Accepts per poll, so a flood of connections leaves the shard its other work.
+const ACCEPTS: usize = 16;
+/// How long the listener rests after an accept failed for want of descriptors or memory.
+const ACCEPT_REST: Duration = Duration::from_millis(100);
+const LISTENER: u64 = u64::MAX;
+
+/// One connection, for an answer that comes later. It names nothing once the connection is closed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ConnId(u64);
+
+impl ConnId {
+    fn new(slot: usize, generation: u32) -> ConnId {
+        ConnId(u64::from(generation) << 32 | slot as u64)
+    }
+
+    fn slot(self) -> usize {
+        self.0 as u32 as usize
+    }
+}
+
+struct Conn {
+    s: TcpStream,
+    id: ConnId,
+    /// Received and not yet run.
+    input: Vec<u8>,
+    out: Vec<u8>,
+    sent: usize,
+    /// Answers `respond` still has to bring.
+    owed: usize,
+    events: u32,
+    dirty: bool,
+    /// The socket is full.
+    blocked: bool,
+    eof: bool,
+}
+
+impl Conn {
+    fn unread(&self) -> usize {
+        self.out.len() - self.sent
+    }
+}
+
+pub struct Conns {
+    listener: TcpListener,
+    /// Set while the listener is out of the poll.
+    resting: Option<Instant>,
+    epoll: Epoll,
+    slots: Vec<Option<Conn>>,
+    free: Vec<usize>,
+    generation: u32,
+    dirty: Vec<ConnId>,
+    scratch: Vec<u8>,
+}
+
+impl Conns {
+    pub fn new(listener: TcpListener) -> io::Result<Conns> {
+        listener.set_nonblocking(true)?;
+        set_backlog(&listener, BACKLOG)?;
+        let epoll = Epoll::new()?;
+        epoll.add(listener.as_raw_fd(), EPOLLIN, LISTENER)?;
+        Ok(Conns {
+            listener,
+            resting: None,
+            epoll,
+            slots: Vec::new(),
+            free: Vec::new(),
+            generation: 0,
+            dirty: Vec::new(),
+            scratch: vec![0; READ_CHUNK],
+        })
+    }
+
+    /// Accepts, reads and runs whole frames, waiting up to `wait` for something to do (None: until there is). `run`
+    /// gets a frame and returns its answer, or None when `respond` will bring it. False if nothing was ready.
+    pub fn poll(
+        &mut self,
+        wait: Option<Duration>,
+        mut run: impl FnMut(ConnId, &[u8]) -> Option<Vec<u8>>,
+    ) -> io::Result<bool> {
+        if self.resting.is_some_and(|t| t.elapsed() >= ACCEPT_REST) {
+            self.listen_again()?;
+        }
+        let wait = if self.resting.is_some() { Some(wait.map_or(ACCEPT_REST, |w| w.min(ACCEPT_REST))) } else { wait };
+        let events = self.epoll.wait(wait)?;
+        for &(token, ready) in &events {
+            if token == LISTENER {
+                self.accept()?;
+                continue;
+            }
+            let id = ConnId(token);
+            if self.get(id).is_none() {
+                continue; // closed by an earlier event of this poll
+            }
+            if ready & (EPOLLERR | EPOLLHUP) != 0 {
+                self.close(id);
+                continue;
+            }
+            if ready & EPOLLOUT != 0 {
+                self.get(id).unwrap().blocked = false;
+                self.mark_dirty(id);
+            }
+            if ready & EPOLLIN != 0 {
+                self.read(id, &mut run);
+            }
+        }
+        Ok(!events.is_empty())
+    }
+
+    /// The answer to a request `run` returned None for. Dropped if the client is gone.
+    pub fn respond(&mut self, id: ConnId, answer: &[u8]) {
+        if let Some(c) = self.get(id) {
+            c.owed -= 1;
+            self.push(id, answer);
+        }
+    }
+
+    /// One send per connection with answers waiting; what a socket will not take waits until it has room. A connection
+    /// that drained under `OUT_SOFT` runs the requests it held back.
+    pub fn flush(&mut self, mut run: impl FnMut(ConnId, &[u8]) -> Option<Vec<u8>>) {
+        let mut at = 0;
+        while at < self.dirty.len() {
+            let id = self.dirty[at];
+            at += 1;
+            let Some(c) = self.get(id) else { continue };
+            c.dirty = false;
+            if c.unread() > 0 {
+                match (&c.s).write(&c.out[c.sent..]) {
+                    Ok(n) => c.sent += n,
+                    Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {}
+                    Err(_) => {
+                        self.close(id);
+                        continue;
+                    }
+                }
+                c.blocked = c.unread() > 0;
+                if !c.blocked || c.sent > OUT_SOFT {
+                    c.out.drain(..c.sent);
+                    c.sent = 0;
+                }
+            }
+            if !c.input.is_empty() {
+                let input = std::mem::take(&mut c.input);
+                self.run_frames(id, input, &mut run);
+            }
+            self.settle(id);
+        }
+        self.dirty.clear();
+    }
+
+    pub fn len(&self) -> usize {
+        self.slots.len() - self.free.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn get(&mut self, id: ConnId) -> Option<&mut Conn> {
+        self.slots[id.slot()].as_mut().filter(|c| c.id == id)
+    }
+
+    fn accept(&mut self) -> io::Result<()> {
+        for _ in 0..ACCEPTS {
+            match self.listener.accept() {
+                Ok((s, _)) => self.add(s)?,
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock) => break,
+                Err(e) if matches!(e.kind(), ErrorKind::ConnectionAborted | ErrorKind::Interrupted) => {}
+                Err(_) => {
+                    // The listener stays readable, so the loop would wake for it without end.
+                    self.epoll.delete(self.listener.as_raw_fd())?;
+                    self.resting = Some(Instant::now());
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn listen_again(&mut self) -> io::Result<()> {
+        self.resting = None;
+        self.epoll.add(self.listener.as_raw_fd(), EPOLLIN, LISTENER)
+    }
+
+    fn add(&mut self, s: TcpStream) -> io::Result<()> {
+        s.set_nonblocking(true)?;
+        let _ = s.set_nodelay(true);
+        let slot = self.free.pop().unwrap_or_else(|| {
+            self.slots.push(None);
+            self.slots.len() - 1
+        });
+        self.generation = self.generation.wrapping_add(1) & (u32::MAX >> 1); // never LISTENER
+        let id = ConnId::new(slot, self.generation);
+        self.epoll.add(s.as_raw_fd(), EPOLLIN, id.0)?;
+        self.slots[slot] = Some(Conn {
+            s,
+            id,
+            input: Vec::new(),
+            out: Vec::new(),
+            sent: 0,
+            owed: 0,
+            events: EPOLLIN,
+            dirty: false,
+            blocked: false,
+            eof: false,
+        });
+        Ok(())
+    }
+
+    /// Closing the only descriptor of the socket also takes it out of the poll.
+    fn close(&mut self, id: ConnId) {
+        self.slots[id.slot()] = None;
+        self.free.push(id.slot());
+    }
+
+    fn read(&mut self, id: ConnId, run: &mut impl FnMut(ConnId, &[u8]) -> Option<Vec<u8>>) {
+        let mut scratch = std::mem::take(&mut self.scratch);
+        let c = self.get(id).unwrap();
+        match (&c.s).read(&mut scratch) {
+            Ok(0) => c.eof = true,
+            Ok(n) => {
+                let mut input = std::mem::take(&mut c.input);
+                input.extend_from_slice(&scratch[..n]);
+                self.run_frames(id, input, run);
+            }
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => {}
+            Err(_) => self.close(id),
+        }
+        self.scratch = scratch;
+        self.settle(id);
+    }
+
+    /// Runs whole frames until the client owes `OUT_SOFT` of unread answers; the rest wait in `input`.
+    fn run_frames(&mut self, id: ConnId, mut input: Vec<u8>, run: &mut impl FnMut(ConnId, &[u8]) -> Option<Vec<u8>>) {
+        let mut at = 0;
+        while input.len() - at >= 4 {
+            let Some(c) = self.get(id) else { return };
+            if c.unread() > OUT_SOFT {
+                break;
+            }
+            let len = u32::from_le_bytes(input[at..at + 4].try_into().unwrap()) as usize;
+            if !(HEADER..=MAX_FRAME).contains(&len) {
+                self.close(id);
+                return;
+            }
+            if input.len() - at < len {
+                break;
+            }
+            match run(id, &input[at..at + len]) {
+                Some(answer) => self.push(id, &answer),
+                None => c.owed += 1,
+            }
+            at += len;
+        }
+        if let Some(c) = self.get(id) {
+            input.drain(..at);
+            c.input = input;
+        }
+    }
+
+    fn push(&mut self, id: ConnId, answer: &[u8]) {
+        let c = self.get(id).unwrap();
+        if c.unread() + answer.len() > OUT_HARD {
+            self.close(id);
+            return;
+        }
+        c.out.extend_from_slice(answer);
+        if !c.blocked {
+            self.mark_dirty(id);
+        }
+    }
+
+    fn mark_dirty(&mut self, id: ConnId) {
+        let c = self.get(id).unwrap();
+        if !c.dirty {
+            c.dirty = true;
+            self.dirty.push(id);
+        }
+    }
+
+    /// Closes a finished connection, or watches it for what it can do next: the poll is level-triggered, so a readable
+    /// socket that will not be read must leave it.
+    fn settle(&mut self, id: ConnId) {
+        let Some(c) = self.get(id) else { return };
+        if c.eof && c.owed == 0 && c.unread() == 0 {
+            self.close(id);
+            return;
+        }
+        let read = if !c.eof && c.unread() <= OUT_SOFT { EPOLLIN } else { 0 };
+        let want = read | if c.blocked { EPOLLOUT } else { 0 };
+        if want != c.events {
+            c.events = want;
+            let fd = c.s.as_raw_fd();
+            self.epoll.modify(fd, want, id.0).expect("epoll_ctl");
+        }
+    }
+}

@@ -52,6 +52,20 @@ impl Drop for TestDir {
     }
 }
 
+/// The first of `n` consecutive free ports. Below the ephemeral range, where a client's own port could take one before
+/// the server binds it, and never the same one twice.
+pub fn free_ports(n: u16) -> u16 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    const BLOCK: u16 = 16;
+    const BLOCKS: u64 = 750;
+    assert!(n <= BLOCK);
+    let start = u64::from(std::process::id()) * 7919;
+    (0..BLOCKS)
+        .map(|_| 20_000 + BLOCK * ((start + NEXT.fetch_add(1, Ordering::Relaxed)) % BLOCKS) as u16)
+        .find(|&p| (p..p + n).all(|p| TcpListener::bind(("127.0.0.1", p)).is_ok()))
+        .expect("no free ports")
+}
+
 const ID: u64 = 0x7e57_a07e;
 
 /// A stand-in lease authority. Blocks follow the clock, so they also rise across the processes of one test.
