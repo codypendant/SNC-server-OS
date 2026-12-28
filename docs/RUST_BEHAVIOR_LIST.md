@@ -20,7 +20,7 @@ its rows runs on both engines with the same result, or cody has exempted it by n
 
 Two kinds of row:
 
-- **Script rows** (2,344) come from the source: flags and what each program starts with, the engine's settings with their
+- **Script rows** (2,347) come from the source: flags and what each program starts with, the engine's settings with their
   defaults, each exit with its status and the text before it, the status codes and the waits in each function in order,
   wire and status values, limits, the fields of records and messages, signals, environment variables, files, requests,
   refusals, fatal errors, replies, STATUS and GAUGES fields, the rows of [SNC_GUARANTEES.md](SNC_GUARANTEES.md), and
@@ -74,15 +74,15 @@ For all of these the list depends on step 3, the author and the reviewer.
 
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
-| 0 | 134 | 56 | 58 | 20 |
-| 1 | 252 | 161 | 63 | 28 |
-| 2 | 138 | 0 | 13 | 125 |
+| 0 | 134 | 55 | 59 | 20 |
+| 1 | 252 | 154 | 70 | 28 |
+| 2 | 139 | 0 | 13 | 126 |
 | 3 | 462 | 13 | 22 | 427 |
 | 4 | 789 | 193 | 60 | 536 |
-| 5 | 480 | 0 | 2 | 478 |
+| 5 | 482 | 0 | 2 | 480 |
 | No slice in the plan | 436 | 26 | 6 | 404 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,707** | **449** | **224** | **2,034** |
+| **Total** | **2,710** | **441** | **232** | **2,037** |
 
 The stage of each row was assigned by rule and by eye.
 

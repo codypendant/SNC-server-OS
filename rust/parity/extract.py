@@ -265,7 +265,12 @@ def messages(text, path, base, put):
         elif m[2]:
             kind = "fatal"
         else:
-            after = re.match(r"\);\s*(?:std::fflush\(\w+\);\s*)?(return\b|std::_?exit|::_?exit|std::abort|throw|usage)", text[end:])
+            # An if and its else can print one text each and share the return after them.
+            tail, shared = end, re.search(r"\belse\s*\{?\s*$", text[:m.start()])
+            while other := re.compile(r"\);\s*\}?\s*else\s*(?:if [^\n]*\s*)?\{?\s*std::fprintf\(stderr,").match(text, tail):
+                tail, shared = end_of(text, other.end(), ")"), True
+            leaves = r"\}?\s*(return [1-9]|" if shared else r"(return\b|"
+            after = re.compile(r"\);\s*(?:std::fflush\(\w+\);\s*)?" + leaves + r"std::_?exit|::_?exit|std::abort|throw|usage)").match(text, tail)
             kind = "refuse" if after else "log" if "stderr" in m[0] else "print"
         if kind == "log" or "debug:" in said:  # log wording may differ
             continue

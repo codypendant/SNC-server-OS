@@ -204,7 +204,7 @@ const.types.kMaxPayload	kMaxPayload = 1u << 20	include/snc/types.h:21	ROUTING	te
 const.types.kMaxResult	kMaxResult = 64u << 10	include/snc/types.h:23	ROUTING	none	no	1		
 const.types.kMaxShards	kMaxShards = 256	include/snc/types.h:20	ROUTING	none	yes	1		
 const.wal_format.kBlock	kBlock = 4096	include/snc/wal_format.h:9	WAL_FORMAT_V1	test_afr_r33.cpp test_ckpt_stale.cpp +3	yes	0		
-const.wal_format.kFirstBlockLease	kFirstBlockLease = u64{1} << 32	include/snc/wal_format.h:42	WAL_FORMAT_V1	test_lease_authority.cpp test_lifecycle.cpp	yes	1		
+const.wal_format.kFirstBlockLease	kFirstBlockLease = u64{1} << 32	include/snc/wal_format.h:42	WAL_FORMAT_V1	test_lease_authority.cpp test_lifecycle.cpp	partial	1		
 const.wal_format.kFormatVersion	kFormatVersion = 3	include/snc/wal_format.h:10	WAL_FORMAT_V1	test_afr_r33.cpp	yes	0		
 const.wal_format.kFrameSize	kFrameSize = 72	include/snc/wal_format.h:102	WAL_FORMAT_V1	test_afr_r33.cpp test_transfer.cpp	yes	0		
 const.wal_format.kMaxTerm	kMaxTerm = ~u64{0} - 1	include/snc/wal_format.h:40	AFR_R60_Owner_Decision	test_lifecycle.cpp	yes	1		
@@ -296,7 +296,7 @@ contract.engine.start.fresh-both-copies	A new directory gets both superblock cop
 contract.engine.start.fresh-lease-block	A primary takes a fresh block of ID leases from its authority at every start and mints nothing from the old one	src/core/engine.cpp:1341	AFR_LEASE_BLOCKS_FIRST_START	test_lease_blocks.py	yes	1		sb_.lease_authority = take_lease_block(n, lo, hi);
 contract.engine.start.history-fork	A primary whose recovery dropped an unfinished group starts a new history, so an old standby must be reseeded	src/core/engine.cpp:1523	AFR_R33_DISPOSITION	test_afr_r33.cpp	no	4		open_history(dir, history_read, history, standby_(), recovery_.fresh, recovery_.remapped, top_hole, next_lsn,
 contract.engine.start.id-in-fresh-block	A start that finds an ID inside its fresh block is refused	src/core/engine.cpp:1584	AFR_LEASE_BLOCKS_FIRST_START	test_lease_blocks.py	yes	1		if (max_seen.load() >= state_->hooks.lease_base && !standby_()) {
-contract.engine.start.io-fence-before-read	Start waits for the file locks of an earlier process's unfinished I/O before it reads the log	src/core/engine.cpp:1086	AFR_R49_FIX_DESIGN	test_io_fence.cpp	yes	1		io_fence_start(dir, cfg_.io_fence_adopt, cfg_.io_fence_wait_ms);
+contract.engine.start.io-fence-before-read	Start waits for the file locks of an earlier process's unfinished I/O before it reads the log	src/core/engine.cpp:1086	AFR_R49_FIX_DESIGN	test_io_fence.cpp	partial	1		io_fence_start(dir, cfg_.io_fence_adopt, cfg_.io_fence_wait_ms);
 contract.engine.start.lock-first	One engine per data directory: a start takes an exclusive lock on the directory itself, before the I/O fence, the role and the log, and is refused while another engine holds it. Earlier, without the lock, C++ may read the superblock, makes missing directories, writes the node and placement files (--control) and moves the directory aside (--rejoin)	src/core/engine.cpp:1080	CORE_CONTRACTS	test_persistence.cpp	yes	0		if (lfd < 0 || ::flock(lfd, LOCK_EX | LOCK_NB) != 0) {
 contract.engine.start.probe-standby	A restarting primary compares its log with its standby's before it serves	src/core/engine.cpp:1560	AFR_RESTART_YIELD_DESIGN	test_restart_yield.py	no	4		cfg_.restart_check(seen);
 contract.engine.start.refuse-before-write	A clustered node with another shard count is refused before its directory is changed	src/core/engine.cpp:1116	CLUSTER	test_cluster_shards.py	no	5		if (pm && pm->n_shards != cfg_.runtime.n_shards) refuse_cluster_remap(dir, pm->n_shards, cfg_.runtime.n_shards);
@@ -859,7 +859,7 @@ exit.server.2.snc-server-cpus-would-give-shards-d9be	server exits 2 after: snc_s
 exit.server.2.snc-server-group-but-the-has-dd44	server exits 2 after: snc_server: --group %u, but the %s has %zu groups …--cluster list…placement map	tools/snc_server.cpp:1019	CONTROL_PLANE	none	no	5		
 exit.server.2.snc-server-group-has-shards-in-d9fc	server exits 2 after: snc_server: group %u has %u shards in %s, but --cpus gives %u; list %u CPUs or add --shards %u	tools/snc_server.cpp:1041	CLUSTER	none	no	5		
 exit.server.2.snc-server-host-0-0-0-7788	server exits 2 after: snc_server: --host 0.0.0.0 with --witness needs --admin-endpoint HOST:PORT, the address the witnesses dial this node's admin port at	tools/snc_server.cpp:1088	CONTROL_PLANE	none	no	4		
-exit.server.2.snc-server-host-is-not-an-6a62	server exits 2 after: snc_server: --host %s is not an IPv4 address (0.0.0.0 is every interface)	tools/snc_server.cpp:1083	LISTENER_EXPOSURE	none	yes	1		
+exit.server.2.snc-server-host-is-not-an-6a62	server exits 2 after: snc_server: --host %s is not an IPv4 address (0.0.0.0 is every interface)	tools/snc_server.cpp:1083	LISTENER_EXPOSURE	none	partial	1		
 exit.server.2.snc-server-in-tls-mode-every-3303	server exits 2 after: snc_server: in TLS mode every --cluster member is NAME@HOST:...	tools/snc_server.cpp:1109	PORT_AUTHENTICATION_DESIGN	none	no	4		
 exit.server.2.snc-server-in-tls-mode-replica-f901	server exits 2 after: snc_server: in TLS mode --replica-of, --seed-from and both --rejoin peers are NAME@HOST:PORT	tools/snc_server.cpp:876	PORT_AUTHENTICATION_DESIGN	none	no	4		
 exit.server.2.snc-server-member-but-group-has-f822	server exits 2 after: snc_server: --member %u, but group %u has %zu members	tools/snc_server.cpp:1024	none	none	no	5		
@@ -1647,7 +1647,7 @@ refuse.engine.legacy-data-directory-no-role-file-113f	legacy data directory …:
 refuse.engine.must-be-a-number-0-9712	must be a number 0..	src/core/engine.cpp:599	none	none	no	3		
 refuse.engine.no-mint-lease-block-from-the-1553	no mint lease block from the lease authority	src/core/engine.cpp:2455	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
 refuse.engine.no-named-lease-authority-an-snc-781e	no named lease authority: an SNC node mints only from lease blocks of the lease authority it names (--lease-authority)	src/core/engine.cpp:796	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
-refuse.engine.no-valid-snc-superblock-in-data-bcd0	no valid SNC superblock in … (data present: refusing to initialize, spec C13)… (start with init to create it)	src/core/engine.cpp:1158	WAL_FORMAT_V1	none	yes	0		
+refuse.engine.no-valid-snc-superblock-in-data-bcd0	no valid SNC superblock in … (data present: refusing to initialize, spec C13)… (start with init to create it)	src/core/engine.cpp:1158	WAL_FORMAT_V1	none	partial	0		
 refuse.engine.node-link-timers-need-0-t-ab1f	node-link timers: need 0 < T_hb < T_dead < T_release, T_dead >= 3 T_hb and T_block >= T_dead (xnode_hb_ms …, xnode_dead_ms …, xnode_release_ms …, xnode_block_ms …)	src/core/engine.cpp:676	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 refuse.engine.promote-a-replicated-id-is-in-a13f	promote: a replicated ID is in the fresh lease block	src/core/engine.cpp:1819	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
 refuse.engine.promote-no-linearizable-placement-read-start-3115	promote: no linearizable placement read (start barrier)	src/core/engine.cpp:1766	CONTROL_PLANE	none	no	4		
@@ -1679,9 +1679,9 @@ refuse.engine.the-lease-authority-is-not-the-2e1b	the lease authority is not the
 refuse.engine.the-lease-authority-is-not-the-3d43	the lease authority is not the one this directory took blocks from (3 places)	src/core/engine.cpp:1195	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 refuse.engine.the-shard-count-of-changed-too-4df4	the shard count of … changed too often	src/core/engine.cpp:1312	none	none	no	2		
 refuse.engine.the-superblock-s-term-is-not-1cd8	the superblock's term is not a valid one	src/core/engine.cpp:1168	AFR_R60_Owner_Decision	test_lifecycle.cpp	yes	1		
-refuse.engine.this-data-directory-has-no-lease-6d92	this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer	src/core/engine.cpp:301	LEGACY_ROLE	none	yes	1		
+refuse.engine.this-data-directory-has-no-lease-6d92	this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer	src/core/engine.cpp:301	LEGACY_ROLE	none	partial	1		
 refuse.engine.this-data-directory-may-hold-a-d38e	this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary	src/core/engine.cpp:1254	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
-refuse.engine.this-data-directory-minted-ids-from-4cb7	this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks	src/core/engine.cpp:281	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
+refuse.engine.this-data-directory-minted-ids-from-4cb7	this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks	src/core/engine.cpp:281	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 refuse.engine.type-catalog-mismatch-for-type-refusing-7a91	type catalog mismatch for type … (…): refusing to start	src/core/engine.cpp:1298	none	none	no	2		
 refuse.ha.snc-kept-connection-closed-e502	snc: kept connection %s closed: %s	tools/ha.h:421	PORT_AUTHENTICATION_DESIGN	none	no	4		
 refuse.links_generation.links-generation-cannot-create-40fc	links generation: cannot create	src/core/links_generation.cpp:111	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
@@ -1772,6 +1772,7 @@ refuse.snc_server.ckpt-io-takes-legacy-or-dsync-9f49	--ckpt-io takes legacy or d
 refuse.snc_server.ckpt-pacing-takes-on-or-off-09dc	--ckpt-pacing takes on or off	tools/snc_server.cpp:671	CORE_CONTRACTS 13A	none	no	2		
 refuse.snc_server.ckpt-sync-tokens-takes-0-unlimited-813a	--ckpt-sync-tokens takes 0 (unlimited) to 256	tools/snc_server.cpp:740	CORE_CONTRACTS 13A	none	no	2		
 refuse.snc_server.ckpt-target-ms-must-not-exceed-92ed	--ckpt-target-ms (%llu) must not exceed --ckpt-max-age-ms (%llu)	tools/snc_server.cpp:1631	CORE_CONTRACTS 13A	none	no	2		
+refuse.snc_server.ckpt-walk-batch-takes-1-to-fada	--ckpt-walk-batch takes 1 to %llu	tools/snc_server.cpp:702	CORE_CONTRACTS 13A	test_ckpt_cli.py	no	2		
 refuse.snc_server.ckpt-window-takes-1-to-64-ef85	--ckpt-window takes 1 to 64	tools/snc_server.cpp:728	CORE_CONTRACTS 13A	none	no	2		
 refuse.snc_server.control-3fbf	control: %s	tools/snc_server.cpp:963	CONTROL_PLANE	test_cluster.cpp test_control.py +9	no	5		
 refuse.snc_server.control-needs-node-id-and-data-9244	--control needs --node-id and --data-dir, and replaces --cluster	tools/snc_server.cpp:952	CONTROL_PLANE	none	no	5		
@@ -1821,8 +1822,10 @@ refuse.snc_server.snc-server-binding-needs-tls-dir-619a	snc_server: binding %s n
 refuse.snc_server.snc-server-cluster-refused-038d	snc_server: --cluster refused: %s	tools/snc_server.cpp:574	CLUSTER	test_startup_errors.py	no	5		
 refuse.snc_server.snc-server-cpus-would-give-shards-d9be	snc_server: %u CPUs would give %u shards; at most %u, so pass --shards	tools/snc_server.cpp:1067	CPU_PLACEMENT_R1	none	yes	1		
 refuse.snc_server.snc-server-group-but-the-has-dd44	snc_server: --group %u, but the %s has %zu groups …--cluster list…placement map	tools/snc_server.cpp:1017	CONTROL_PLANE	none	no	5		
+refuse.snc_server.snc-server-group-has-shards-in-a089	snc_server: group %u has %u shards in %s, but --shards gives %u; pass --shards %u or leave it out	tools/snc_server.cpp:1035	CLUSTER	test_cluster_shards.py	no	5		
+refuse.snc_server.snc-server-group-has-shards-in-d9fc	snc_server: group %u has %u shards in %s, but --cpus gives %u; list %u CPUs or add --shards %u	tools/snc_server.cpp:1038	CLUSTER	none	no	5		
 refuse.snc_server.snc-server-host-0-0-0-7788	snc_server: --host 0.0.0.0 with --witness needs --admin-endpoint HOST:PORT, the address the witnesses dial this node's admin port at	tools/snc_server.cpp:1086	CONTROL_PLANE	none	no	4		
-refuse.snc_server.snc-server-host-is-not-an-6a62	snc_server: --host %s is not an IPv4 address (0.0.0.0 is every interface)	tools/snc_server.cpp:1081	LISTENER_EXPOSURE	none	yes	1		
+refuse.snc_server.snc-server-host-is-not-an-6a62	snc_server: --host %s is not an IPv4 address (0.0.0.0 is every interface)	tools/snc_server.cpp:1081	LISTENER_EXPOSURE	none	partial	1		
 refuse.snc_server.snc-server-in-tls-mode-every-3303	snc_server: in TLS mode every --cluster member is NAME@HOST:...	tools/snc_server.cpp:1108	PORT_AUTHENTICATION_DESIGN	none	no	4		
 refuse.snc_server.snc-server-in-tls-mode-replica-f901	snc_server: in TLS mode --replica-of, --seed-from and both --rejoin peers are NAME@HOST:PORT	tools/snc_server.cpp:874	PORT_AUTHENTICATION_DESIGN	none	no	4		
 refuse.snc_server.snc-server-member-but-group-has-f822	snc_server: --member %u, but group %u has %zu members	tools/snc_server.cpp:1022	none	none	no	5		
@@ -1890,7 +1893,7 @@ refuse.storage.superblock-file-is-missing-or-has-4f4f	superblock file … is mis
 refuse.storage.superblock-names-a-checkpoint-with-no-ac0c	superblock names a checkpoint with no valid manifest in	src/core/storage.cpp:1526	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	partial	2		
 refuse.storage.superblock-placement-check-failed-in-this-1914	superblock placement check failed in …: …. This node does not start until the space is re-seeded or re-initialized (docs/AFR_D02_SB_PLACEMENT_DESIGN.md)	src/core/storage.cpp:712	WAL_FORMAT_V1	none	partial	0		
 refuse.storage.superblock-placement-in-cannot-be-checked-0086	superblock placement in … cannot be checked (…); --sb-placement unchecked accepts that, never in a qualified run	src/core/storage.cpp:705	WAL_FORMAT_V1	none	partial	0		
-refuse.storage.this-data-directory-was-last-written-9f3a	this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)	src/core/storage.cpp:268	WAL_FORMAT_V1	none	yes	1		
+refuse.storage.this-data-directory-was-last-written-9f3a	this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that binary last ran (docs/AFR_R49_FIX_DESIGN.md, Rule Q)	src/core/storage.cpp:268	WAL_FORMAT_V1	none	partial	1		
 refuse.storage.two-superblock-copies-in-hold-generation-4f07	two superblock copies in … hold generation … with different contents	src/core/storage.cpp:544	WAL_FORMAT_V1	none	partial	0		
 refuse.tls.eventfd-c25c	eventfd	src/net/tls.cpp:630	PORT_AUTHENTICATION_DESIGN	none	no	4		
 reply.control.-2e42	:…: (2 places)	tools/control.h:95	CONTROL_PLANE	none	no	5		
