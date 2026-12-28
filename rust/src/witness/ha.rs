@@ -152,9 +152,10 @@ impl Poller<'_> {
         let r = net::ask(self.at.addr, verb.as_bytes(), self.w.watching.poll).ok();
         let ms = asked.elapsed().as_secs_f64() * 1e3;
         if r.is_none() || ms >= 20.0 {
-            let reply = String::from_utf8_lossy(r.as_deref().unwrap_or_default());
+            let reply = r.as_deref().unwrap_or_default();
+            let reply = String::from_utf8_lossy(&reply[..reply.len().min(60)]);
             trace::emit(format_args!(
-                "witness_ask group={} node={} port={} verb={verb} ok={} ms={ms:.1} reply={reply:.60}",
+                "witness_ask group={} node={} port={} verb={verb} ok={} ms={ms:.1} reply={reply}",
                 self.group,
                 self.node,
                 self.at.addr.port(),

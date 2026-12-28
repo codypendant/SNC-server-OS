@@ -25,6 +25,10 @@ live, held for peers, END owed) with no underflow.
        off from everything), promoted past, then SIGCONTinued: an old
        primary alive next to the new one. Both entries coexist at node 1;
        no underflow; node 3 withdraws; settles.
+       A NOT READY chosen as node 3 is stopped rules out the promotion:
+       node 3 is resumed and stopped again once READY (3 tries).
+  x7b_reads  x7b's reading of the witnesses when some do not answer (no
+       processes).
   x9   mixed version: group 0 runs the v1 build (--old DIR, a build of the
        last D.1 commit), group 1 this one. Both sides refuse the links,
        with a message and a gauge on the new side; clients are served
@@ -222,6 +226,42 @@ def print_failover_evidence(c):
             print(f"-- {name}\n" + "".join(f.readlines()[-25:]), flush=True)
 
 
+GRANTED = "witness: NOT READY recorded; writes wait for the standby"
+SETUP_TRIES = 3
+
+
+def ready_state(c, after):
+    """Group 1's chosen state, once it is READY and newer than version `after`."""
+    st = fc.ha_state(c, 1)
+    return st if st and st[0] > after and st[2] is False else None
+
+
+def after_stop(c, ready):
+    """What came of stopping node 3 once `ready` was read: "promoted", the
+    NOT READY it had asked for before the stop and that was chosen since, or
+    None while neither shows. One read decides: the next may miss a witness."""
+    if c.role(4) in ("p", "n"):
+        return "promoted"
+    st = fc.ha_state(c, 1)
+    return st if st and st[0] > ready[0] and st[1:] == (ready[1], True, ready[3]) else None
+
+
+def after_stop_reads(work):
+    """after_stop with witnesses that do not answer, or answer with an older state."""
+    class Standby:
+        def role(self, k):
+            return "s"
+    ready, late = (5, 0, False, 0), (6, 0, True, 0)
+    reads = [None, ready, (4, 0, True, 0), late, None, ready]
+    real, fc.ha_state = fc.ha_state, lambda c, g: reads.pop(0)
+    try:
+        got = fc.wait(lambda: after_stop(Standby(), ready), "a result")
+        left = [after_stop(Standby(), ready) for _ in range(2)]
+    finally:
+        fc.ha_state = real
+    return {"pass": got == late and left == [None, None]}
+
+
 def x7(work, stop_not_kill=False):
     c = XCluster(work, ha=True)
     res = {}
@@ -235,16 +275,30 @@ def x7(work, stop_not_kill=False):
             fc.wait(lambda: (fc.ha_state(c, g) or (0, 0, True))[2] is False, f"group {g} READY", timeout=60)
         load = Load(c, ids, 15)
         time.sleep(3)
-        g1 = gauges(c, 1)
-        q0 = g_sum(g1, "xnode_quarantines")
-        # A standby that stalls under the load is granted away (NOT READY), and a primary
-        # lost while NOT READY is correctly not replaced: fail over a READY one.
-        fc.wait(lambda: (fc.ha_state(c, 1) or (0, 0, True))[2] is False, "group 1 READY", timeout=60)
-        if stop_not_kill:
+        late = []
+        for _ in range(SETUP_TRIES):
+            # A standby that stalls under the load is granted away (NOT READY), and a primary
+            # lost while NOT READY is correctly not replaced: fail over a READY one.
+            ready = fc.wait(lambda: ready_state(c, late[-1][0] if late else -1), "group 1 READY", timeout=60)
+            q0 = g_sum(gauges(c, 1), "xnode_quarantines")
+            if not stop_not_kill:
+                c.kill(3)
+                fc.wait(lambda: c.role(4) in ("p", "n"), "the witnesses promoted node 4", timeout=60)
+                break
             c.server[3].send_signal(signal.SIGSTOP)
+            got = fc.wait(lambda: after_stop(c, ready), "the witnesses promoted node 4", timeout=60)
+            if got == "promoted":
+                break
+            late.append(got)
+            c.server[3].send_signal(signal.SIGCONT)
+            fc.wait(lambda: ready_state(c, got[0]), "group 1 READY again", timeout=60)
+            said = [l.strip() for l in open(f"{c.work}/n3.log") if l.startswith("witness: ")]
+            synced = next(i for i, l in enumerate(said) if "back in sync" in l)
+            assert all(l == GRANTED or "back in sync" in l for l in said[synced:]), f"node 3 said {said}"
         else:
-            c.kill(3)
-        fc.wait(lambda: c.role(4) in ("p", "n"), "the witnesses promoted node 4", timeout=60)
+            raise AssertionError(f"node 3 NOT READY at each of {SETUP_TRIES} stops: {late}")
+        if late:
+            res["not_ready_at_stop"] = late
         if stop_not_kill:
             # Both entries at node 1 while node 3 is still frozen: node 4's
             # (bound) and node 3's (quarantined, its In side down).
@@ -393,7 +447,8 @@ def x33(work):
                 p.wait()
 
 
-SCEN = {"x6": x6, "x7": x7, "x7b": lambda w: x7(w, stop_not_kill=True), "x9": x9, "x33": x33}
+SCEN = {"x6": x6, "x7": x7, "x7b": lambda w: x7(w, stop_not_kill=True), "x7b_reads": after_stop_reads, "x9": x9,
+        "x33": x33}
 
 
 def main():
