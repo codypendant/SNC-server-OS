@@ -94,8 +94,8 @@ def alive(server, ids):
 
 def main():
     work = tempfile.mkdtemp(prefix="snc-missing-")
-    lib = f"{work}/unlink_exit.so"
-    subprocess.run(["cc", "-shared", "-fPIC", "-o", lib, f"{HERE}/unlink_exit.c", "-ldl"], check=True)
+    lib = f"{work}/cut_short.so"
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", lib, f"{HERE}/cut_short.c", "-ldl"], check=True)
     auth = witness_state.Authority(BUILD, work)
     try:
         d = f"{work}/d"
@@ -166,7 +166,7 @@ def main():
         time.sleep(2.5)
         server.end(signal.SIGTERM)
         before = os.path.basename(segments(d, 0)[-1])
-        crashed = Server(d, auth.args, 1, {"LD_PRELOAD": lib, "UNLINK_EXIT": "1"}, ckpt="0")
+        crashed = Server(d, auth.args, 1, {"LD_PRELOAD": lib, "CUT": "unlink"}, ckpt="0")
         crashed.p.wait()
         left, r = len(segments(d, 0)), rule(d)
         zero = f"{work}/zero"
@@ -184,26 +184,43 @@ def main():
               f"snc_server starts={server.up}, {len(ids) - alive(server, ids)} of {len(ids)} lost")
         server.end()
 
-        # A start with fewer shards, cut short after its checkpoint counts and before the old streams are gone.
-        cut = f"{work}/cut"
-        shutil.copytree(base, cut)
-        crashed = Server(cut, auth.args, 1, {"LD_PRELOAD": lib, "UNLINK_EXIT": "1"}, ckpt="0")
-        crashed.p.wait()
-        print(f"2 shards to 1, cut short in the clean-up (exit {crashed.p.returncode}): "
-              f"{[len(segments(cut, s)) for s in (0, 1)]} segments left, rule: {'refuses' if rule(cut) else 'starts'}")
-        for n in (1, 2, 4):
-            d = f"{work}/again"
-            shutil.copytree(cut, d)
-            server = Server(d, auth.args, n, ckpt="0")
-            got = f"starts, {len(ids_base) - alive(server, ids_base)} of {len(ids_base)} lost" if server.up else \
-                "refuses: " + server.out.strip().splitlines()[-1].replace(d, "DIR")
-            server.end()
-            print(f"  then with {n}: {got}")
-            shutil.rmtree(d)
+        # A start with another shard count, cut short: with fewer, after its checkpoint counts and before the old
+        # streams are gone; with more, before its checkpoint.
+        for new, at in ((4, "part"), (1, "unlink")):
+            cut = f"{work}/cut{new}"
+            shutil.copytree(base, cut)
+            crashed = Server(cut, auth.args, new, {"LD_PRELOAD": lib, "CUT": at}, ckpt="0")
+            crashed.p.wait()
+            print(f"2 shards to {new}, cut short at {at} (exit {crashed.p.returncode}): "
+                  f"{[len(segments(cut, s)) for s in range(4)]} segments, rule: {'refuses' if rule(cut) else 'starts'}")
+            for n in (1, 2, 4):
+                d = f"{work}/again"
+                shutil.copytree(cut, d)
+                server = Server(d, auth.args, n, ckpt="0")
+                got = f"starts, {len(ids_base) - alive(server, ids_base)} of {len(ids_base)} lost" if server.up else \
+                    "refuses: " + server.out.strip().splitlines()[-1].replace(d, "DIR")
+                server.end()
+                print(f"  then with {n}: {got}")
+                shutil.rmtree(d)
         shutil.rmtree(f"{cut}/wal/s001")
         server = Server(cut, auth.args, 1, ckpt="0")
         print(f"  the leftover s001 removed by hand, then with 1: starts={server.up}, "
               f"{len(ids_base) - alive(server, ids_base)} of {len(ids_base)} lost")
+        server.end()
+
+        # A first start cut short before its checkpoint; the next start serves.
+        d = f"{work}/first"
+        crashed = Server(d, auth.args, 2, {"LD_PRELOAD": lib, "CUT": "part"}, ckpt="0")
+        crashed.p.wait()
+        server = Server(d, auth.args, 2, ckpt="0")
+        ids = [fc.create_here(server.base + s) for s in (0, 1) for _ in range(20)]
+        server.end(signal.SIGTERM)
+        print(f"first start cut short before its checkpoint (exit {crashed.p.returncode}), next start: starts={server.up}, "
+              f"{len(ids)} accounts acknowledged, checkpoint on record: {rule(d) is not None}")
+        shutil.rmtree(f"{d}/wal/s001")
+        server = Server(d, auth.args, 1, ckpt="0")
+        print(f"  directory s001 gone, start with 1 shard: starts={server.up}, "
+              f"{len(ids) - alive(server, ids)} of {len(ids)} lost, checkpoint on record: {rule(d) is not None}")
         server.end()
     finally:
         auth.stop()

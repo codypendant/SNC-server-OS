@@ -61,5 +61,10 @@ APPROVE (`efa8c43d`). cody's answers:
 | S1-7 a test on Rust alone for the check against repeated IDs | yes | yes | Yes |
 | S1-8 exempt the 22 rows whose number is not shown exactly | yes | yes | Yes, the named 22 only |
 
+**S1-2.** Codex and the author recommended all 19 rows. Duet said yes to 18 and left out `config.mint_local` without a
+reason; that stands. The split was put to cody: by the coordinator's account (2026-12-28 20:47 UTC), its project-chat post
+with the three-way table said that Duet leaves one default setting out without a reason, that Codex checked that the
+server always overrides it, and that the coordinator would accept all 19. cody's message of 20:06:55 answers that post.
+
 **Not included:** RB-6 and RB-7 stay deferred. No R640 run, outside dependency, changed contract or format, C++ change,
 or later stage is covered.

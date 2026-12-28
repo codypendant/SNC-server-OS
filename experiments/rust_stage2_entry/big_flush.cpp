@@ -1,5 +1,6 @@
 // The C++ side of torn_flush.py.
 //   big_flush write DIR COUNT...  one WAL flush for each COUNT (balance updates of one account), 8 MiB segments
+//   big_flush write-forged ...    the same, each payload holds bytes that are a valid log record
 //   big_flush read < DIRs         one line for each directory: "ok LAST RECORDS HASH TORN" or "refused REASON"
 #include <sys/wait.h>
 #include <unistd.h>
@@ -24,7 +25,7 @@ using namespace snc;
 std::unique_ptr<WalStream> g_wal;
 std::atomic<u64> g_durable{0};
 
-int write_dir(const std::string& dir, char** counts, int n) {
+int write_dir(const std::string& dir, char** counts, int n, bool forged) {
   const Uuid uuid = random_uuid();
   make_dirs(dir);
   init_superblock_files(dir, true);
@@ -47,10 +48,14 @@ int write_dir(const std::string& dir, char** counts, int n) {
   u64 lsn = 0;
   for (int f = 0; f < n; ++f) {
     const u64 count = std::strtoull(counts[f], nullptr, 10);
-    rt.submit(0, [&, count, lsn] {
+    rt.submit(0, [&, count, lsn, forged] {
       for (u64 i = 1; i <= count; ++i) {
         account::AccountV1 a{};
         a.balance_cents = static_cast<i64>(lsn + i);
+        if (forged) {  // a client's e-mail address that is a valid log record with a far higher LSN
+          encode_record(reinterpret_cast<u8*>(a.email), RecType::DELETE, 1u << 30, 0, ObjectID{1, 2}, 1, 1, nullptr, 0, 0);
+          a.email_len = record_size(0);
+        }
         g_wal->append(lsn + i == 1 ? RecType::CREATE : RecType::UPDATE, account::kTypeId, ObjectID{1, 1}, lsn + i, 1,
                       reinterpret_cast<const u8*>(&a), sizeof(a));
       }
@@ -71,7 +76,8 @@ void mix(u64& h, const void* p, std::size_t n) {
 }
 
 int main(int argc, char** argv) {
-  if (argc > 3 && std::strcmp(argv[1], "write") == 0) return write_dir(argv[2], argv + 3, argc - 3);
+  if (argc > 3 && std::strcmp(argv[1], "write") == 0) return write_dir(argv[2], argv + 3, argc - 3, false);
+  if (argc > 3 && std::strcmp(argv[1], "write-forged") == 0) return write_dir(argv[2], argv + 3, argc - 3, true);
   for (std::string dir; std::getline(std::cin, dir);) {
     int err[2];
     if (::pipe(err) != 0) return 2;

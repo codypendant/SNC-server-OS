@@ -1,4 +1,4 @@
-20 kills, 19786 accounts acknowledged, of those looked up 0 lost; rule: {'healthy': 20, 'missing': 0, 'no checkpoint yet': 0}; after 18 of them the log no longer began at LSN 1
+20 kills, 17358 accounts acknowledged, of those looked up 0 lost; rule: {'healthy': 20, 'missing': 0, 'no checkpoint yet': 0}; after 19 of them the log no longer began at LSN 1
 base: {0: ['0015', '0029'], 1: ['0015', '0029']} accounts 120
   gone: nothing                                  snc_server: starts, 0 of 120 lost        rule: starts
   gone: nothing, start with 4 shards             snc_server: starts, 0 of 120 lost        rule: starts
@@ -12,8 +12,14 @@ base: {0: ['0015', '0029'], 1: ['0015', '0029']} accounts 120
   gone: s001's two newest                        snc_server: starts, 40 of 120 lost       rule: refuses, s001 from 21
 start cut short after unlink (exit 99): 0 segments left, rule: refuses; snc_server then starts=True, 0 of 20 lost
 the same with an empty successor of that name in place: rule: starts; snc_server starts=True, 0 of 20 lost
-2 shards to 1, cut short in the clean-up (exit 99): [2, 2] segments left, rule: starts
+2 shards to 4, cut short at part (exit 99): [3, 3, 1, 1] segments, rule: starts
+  then with 1: starts, 0 of 120 lost
+  then with 2: refuses: snc storage: WAL stream without a shard under an unchanged slot map (errno 2)
+  then with 4: starts, 0 of 120 lost
+2 shards to 1, cut short at unlink (exit 99): [2, 2, 0, 0] segments, rule: starts
   then with 1: refuses: snc storage: WAL stream without a shard under an unchanged slot map (errno 6)
   then with 2: refuses: snc storage: WAL missing records before DIR/wal/s001/0000000000000015.wal (errno 0)
   then with 4: refuses: snc storage: WAL missing records before DIR/wal/s001/0000000000000015.wal (errno 0)
   the leftover s001 removed by hand, then with 1: starts=True, 0 of 120 lost
+first start cut short before its checkpoint (exit 99), next start: starts=True, 40 accounts acknowledged, checkpoint on record: False
+  directory s001 gone, start with 1 shard: starts=True, 20 of 40 lost, checkpoint on record: False
