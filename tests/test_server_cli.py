@@ -7,7 +7,8 @@
   c3 a node starts, prints its startup and space lines, answers HEALTH and STATUS, and refuses what it is not;
      SIGINT and SIGTERM end it with status 0; its space and an acknowledged object outlive a restart
   c3 also: a bare relative --data-dir, both ports on --host alone, SIGUSR1 ignored
-  c4 a second node on the same directory, or on an admin port in use, exits 1
+  c4 a second node on the same directory, or on an admin port in use, exits 1; on a client port in use it
+     makes nothing
   c5 the admin port: no answer to half a line, which is closed after 500 ms; a line over 64 KiB is refused; bytes
      after the line are ignored; HEALTH answers while 300 connections send nothing
   c6 a frame with an impossible length closes its connection, the unsent answers before it included, and no other
@@ -281,6 +282,10 @@ def c9(work, args, port):
             (lambda: as_dir("role"), f"{refusal}this data directory may hold a standby's records"),
             (lambda: os.mkdir(at("wal/s256")), f"{fatal}unknown entry in WAL directory: s256"),
             (lambda: os.mkdir(at("wal/x")), f"{fatal}unknown entry in WAL directory: x"),
+            # Two at once: which one is named.
+            (lambda: (set_term(2**64 - 1), os.mkdir(at("wal/x"))), f"{refusal}the superblock's term is not a valid one"),
+            (lambda: (zero_superblocks(), os.mkdir(at("wal/x"))), f"{fatal}unknown entry in WAL directory: x"),
+            (lambda: (os.unlink(at("role")), os.mkdir(at("wal/x"))), f"{fatal}unknown entry in WAL directory: x"),
             (lambda: open(at("wal/x"), "w").close(), f"{fatal}not a directory: {d}/wal/x"),
             (lambda: os.rename(at(first), at("wal/s000/x")), f"{fatal}unknown entry in WAL stream directory "
                                                              f"{d}/wal/s000: x"),
@@ -302,7 +307,12 @@ def c9(work, args, port):
     shutil.copytree(base, d)
     set_term(2**64 - 2)
     link("role")
-    Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
+    (admin,) = free_ports(1)
+    node = Node([*args, "--data-dir", d, "--admin-port", str(admin)])
+    fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+    said = [fc.ask(admin, verb) for verb in ("HEALTH", "STATUS")]
+    node.stop(signal.SIGTERM)
+    assert all(x.startswith(f"role=n term={2**64 - 2} ") for x in said), said
     os.unlink(at("elsewhere"))
     shutil.rmtree(d)
     shutil.copytree(base, d)
@@ -416,7 +426,10 @@ def main():
         se.refused(args + ["--space-uuid", "4e" * 16], "never supplied (N1)", code=1)
         assert not os.path.exists(d) or not os.listdir(d), os.listdir(d)
 
-        node = Node(args)
+        log = f"{work}/first.log"
+        with open(log, "w") as f:
+            node = Node(args, stderr=f)
+        assert open(log).read().count("snc: superblock placement ") == 1, open(log).read()
         uuid = node.uuid
         assert re.search(rf"^snc_server shards=1 ports {port}-{port} durability=DURABLE .* mint_local=1$", node.out,
                          re.M), node.out
@@ -435,7 +448,12 @@ def main():
         assert se.run(args + ["--port", str(port2), "--admin-port", "0"], want_line=False)[0] == 1  # directory in use
         rc, said = se.run(args + ["--port", str(port2), "--data-dir", f"{work}/other"], want_line=False)
         assert rc == 1 and f"cannot listen on admin port 127.0.0.1:{admin}: Address already in use\n" in said, said
-        print("c4 a directory or an admin port in use: exit 1")
+        got = subprocess.run([se.SERVER, *args, "--admin-port", "0", "--data-dir", f"{work}/none"], capture_output=True,
+                             text=True, timeout=30)
+        assert got.returncode in (1, -signal.SIGABRT), got  # snc_server aborts, against D4 (docs/RUST_BUILD_PLAN.md 5)
+        assert got.stderr == f"bind 127.0.0.1:{port}: Address already in use\n", got
+        assert not os.path.exists(f"{work}/none")
+        print("c4 a directory or a port in use: refused; for a client port nothing is made")
 
         got, took = ask_raw(admin, b"HEALT")
         assert got == b"" and 0.4 < took < 3, (got, took)

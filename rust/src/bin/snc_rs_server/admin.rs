@@ -147,6 +147,7 @@ impl Kept {
 
 pub struct Node {
     uuid: String,
+    term: u64,
     leases: String,
     desks: Vec<Desk>,
     durable: bool,
@@ -168,7 +169,7 @@ pub struct Node {
 
 impl Node {
     pub fn new(
-        uuid: String,
+        (uuid, term): (String, u64),
         (lo, hi): (u64, u64),
         desks: Vec<Desk>,
         durable: bool,
@@ -179,6 +180,7 @@ impl Node {
         let zero = AtomicU64::default;
         Node {
             uuid,
+            term,
             leases: format!("{lo}-{hi}"),
             desks,
             durable,
@@ -425,12 +427,13 @@ impl Node {
         }
         let at = |a: &AtomicU64| a.load(Relaxed);
         format!(
-            "role=n term=0 uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
+            "role=n term={} uuid={} epoch=1 leases={} shards={} stall_ms={} stall_shard={} main_ms=0 adm_q={} adm_q_hw={} \
              adm_busy={} adm_half={} adm_half_hw={} adm_evicted={} adm_timeouts={} ckpt=idle ckpt_age_ms=0 \
              ckpt_last_ms=0 ckpt_done=0 ckpt_state=ok ckpt_past_target=0 ckpt_catchup=0 ckpt_io=dsync \
              ckpt_sync_writes=0 ckpt_sync_k=0 ckpt_sync_active=0 ckpt_sync_waiting=0 ckpt_slow_sync=none adm_out={} \
              adm_out_hw={} adm_write_timeouts={} adm_write_failed={} adm_write_evicted={} adm_accept_fail={} adm_kept={} \
              adm_keep_ok={} adm_keep_full={} adm_kept_idle_closed={} adm_kept_evicted={} adm_kept_proto={}",
+            self.term,
             self.uuid,
             self.leases,
             self.desks.len(),
@@ -488,8 +491,9 @@ impl Node {
         let waiting: u64 = self.desks.iter().map(|d| d.ask(|s| s.shard.stats().waiters)).sum();
         let (copies, achievable) = if self.durable { (1, "local") } else { (0, "none") };
         format!(
-            "role=n term=0 uuid={} shards={} live=0 degraded=0 blocked=0 epoch=1 leases={} unproven=0 proven=0 \
+            "role=n term={} uuid={} shards={} live=0 degraded=0 blocked=0 epoch=1 leases={} unproven=0 proven=0 \
              min_copies={copies} achievable={achievable} writes_waiting={waiting} reduced=0",
+            self.term,
             self.uuid,
             self.desks.len(),
             self.leases,

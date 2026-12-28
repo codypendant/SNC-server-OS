@@ -36,6 +36,13 @@ fn main() {
     say(format_args!("snc_server: listening on {host}, loopback only (--host)"));
     // Before any thread starts, so each inherits it.
     block_stop_signals();
+    // The ports come before the directory: a start that cannot have them makes nothing.
+    let wakers: Vec<Waker> = (0..flags.shards).map(|_| Waker::new().unwrap_or_else(|e| die("eventfd", e))).collect();
+    let ports: Vec<u16> = (0..flags.shards).map(|s| port.wrapping_add(s)).collect();
+    let listeners =
+        ports.iter().map(|&p| TcpListener::bind((host, p)).unwrap_or_else(|e| die(&format!("bind {host}:{p}"), e)));
+    let conns: Vec<Conns> =
+        listeners.zip(&wakers).map(|(l, w)| Conns::new(l, w.clone()).unwrap_or_else(|e| die("epoll", e))).collect();
     if flags.space_uuid && dir.is_some_and(|d| matches!(recover(d), Err(OpenError::NotInitialized))) {
         eprintln!(
             "snc_server: not started: a new primary's space UUID is generated, or comes from the --control \
@@ -53,7 +60,6 @@ fn main() {
             let _ = pin_to_cpu(cpu);
         }
     };
-    let wakers: Vec<Waker> = (0..flags.shards).map(|_| Waker::new().unwrap_or_else(|e| die("eventfd", e))).collect();
     let cfg = Config {
         allow_unchecked: flags.placement_unchecked,
         io_fence_adopt: flags.io_fence_adopt,
@@ -69,11 +75,6 @@ fn main() {
         None => Shard::in_memory(&leases, flags.shards),
     };
     let shards = shards.unwrap_or_else(|e| refuse(e, dir));
-    let ports: Vec<u16> = (0..flags.shards).map(|s| port.wrapping_add(s)).collect();
-    let listeners =
-        ports.iter().map(|&p| TcpListener::bind((host, p)).unwrap_or_else(|e| die(&format!("bind {host}:{p}"), e)));
-    let conns: Vec<Conns> =
-        listeners.zip(&wakers).map(|(l, w)| Conns::new(l, w.clone()).unwrap_or_else(|e| die("epoll", e))).collect();
     eprintln!(
         "snc_rs_server: port {port} objects {} durable_lsn {} torn_tails {} direct_io {}",
         shards.iter().map(|s| s.objects().count()).sum::<usize>(),
@@ -92,7 +93,7 @@ fn main() {
     if dir.is_some() {
         say(format_args!("space uuid {uuid}"));
     }
-    let leases = shards[0].lease_block();
+    let (leases, term) = (shards[0].lease_block(), shards[0].term());
     let cfg = worker::Config {
         mint_local: flags.mint_local,
         group_commit: flags.group_commit,
@@ -108,7 +109,7 @@ fn main() {
         });
         let durable = dir.is_some();
         let (audit, debug) = (flags.audit_dir, flags.debug_admin);
-        admin::start(listener, admin::Node::new(uuid, leases, desks, durable, audit, debug, flags.keep));
+        admin::start(listener, admin::Node::new((uuid, term), leases, desks, durable, audit, debug, flags.keep));
     }
     thread::scope(|t| {
         for ((s, w), conns) in (0..).zip(team).zip(conns) {
