@@ -1,0 +1,22 @@
+--- a/rust/src/wal.rs
++++ b/rust/src/wal.rs
+@@ -375,11 +375,14 @@
+                 path.display()
+             ));
+         }
+-        if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH) {
+-            return corrupt(format!(
+-                "{}: valid record at offset {at} after the log ended at {end} (LSN {expected})",
+-                path.display()
+-            ));
++        // The closing frame of the flush that covers the end: if anything was written behind it, a later flush began,
++        // so this one was complete and has lost records.
++        let closed = (end..buf.len().saturating_sub(FRAME - 1)).step_by(8).find(|&at| {
++            frame(&buf[at..]).is_some_and(|f| f.nonce == nonce && f.first <= expected && expected <= f.last)
++        });
++        let after = closed.map(|at| (at + FRAME).next_multiple_of(BLOCK));
++        if after.is_some_and(|at| buf[at..].iter().any(|&b| b != 0)) {
++            return corrupt(format!("acknowledged WAL records missing from LSN {expected}: {}", path.display()));
+         }
+         if buf[end..].iter().any(|&b| b != 0) {
+             torn_tails += 1;

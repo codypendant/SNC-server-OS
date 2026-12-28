@@ -41,3 +41,30 @@ all three reviewers recommend it:
 - This holds for the Rust stages only. C++ PRs keep their rules.
 
 **Not included:** R640 runs, a new outside dependency, a changed contract or format, Stage 2 and later.
+
+## Stage 1 accepted, Stage 2 started (2026-12-28)
+
+The result of Stage 1 is `docs/RUST_STAGE1_RESULT.md`, PR 804 at `82534e5e`: Codex APPROVE (comment 8162706031), Duet
+APPROVE (`efa8c43d`). cody's answers:
+
+- 20:06:45 UTC, on the card with the eight answers: chose "Accept all eight, start Stage 2".
+- 20:06:55 UTC, verbatim: "Yes, I'm going to go with your the team's recommendations on all 8 points."
+
+| # | Codex | Duet | Accepted |
+|---|---|---|---|
+| S1-1 exempt the 6 out-of-memory rows | yes, heap limit only | yes | Yes, for the heap limit only |
+| S1-2 exempt the 19 rows that cannot happen or are not offered | yes | yes for 18; `config.mint_local` not given | Yes, all 19 |
+| S1-3 a new status for "ran but could not report" | no | no | No |
+| S1-4 correct the listed C++ differences before Stage 2 | no | no | No; the stop that can hang stays recorded |
+| S1-5 go for Stage 2 | yes to planning | yes | Yes; both entry questions are settled before code |
+| S1-6 accept the nine broken builds no test catches | yes | yes | Yes |
+| S1-7 a test on Rust alone for the check against repeated IDs | yes | yes | Yes |
+| S1-8 exempt the 22 rows whose number is not shown exactly | yes | yes | Yes, the named 22 only |
+
+**S1-2.** Codex and the author recommended all 19 rows. Duet said yes to 18 and left out `config.mint_local` without a
+reason; that stands. The split was put to cody: by the coordinator's account (2026-12-28 20:47 UTC), its project-chat post
+with the three-way table said that Duet leaves one default setting out without a reason, that Codex checked that the
+server always overrides it, and that the coordinator would accept all 19. cody's message of 20:06:55 answers that post.
+
+**Not included:** RB-6 and RB-7 stay deferred. No R640 run, outside dependency, changed contract or format, C++ change,
+or later stage is covered.
