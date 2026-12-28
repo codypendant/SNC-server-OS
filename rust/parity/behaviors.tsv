@@ -181,7 +181,7 @@ const.snc_witness.kLeaseLimit	kLeaseLimit = (u64{1} << 56) - 1	tools/snc_witness
 const.storage.kAuthorityMagic	kAuthorityMagic = {'S', 'N', 'C', 'A', 'U', 'T', 'H', '1'}	src/core/storage.cpp:396	WAL_FORMAT_V1	none	no	4		
 const.storage.kCkptMagic	kCkptMagic = {'S', 'N', 'C', 'C', 'K', 'P', '0', '1'}	src/core/storage.cpp:35	CORE_CONTRACTS 13A	none	no	2		
 const.storage.kExtRefused	kExtRefused = kExtUnknown | kExtDelalloc | kExtEncoded | kExtNotAligned | kExtInline | kExtShared	src/core/storage.cpp:586	WAL_FORMAT_V1	none	yes	0		
-const.storage.kExtUnknown	kExtUnknown = 0x2, kExtDelalloc = 0x4, kExtEncoded = 0x8, kExtNotAligned = 0x100, kExtInline = 0x200, kExtShared = 0x2000, kExtLast = 0x1	src/core/storage.cpp:584	WAL_FORMAT_V1	none	yes	0		
+const.storage.kExtUnknown	kExtUnknown = 0x2, kExtDelalloc = 0x4, kExtEncoded = 0x8, kExtNotAligned = 0x100, kExtInline = 0x200, kExtShared = 0x2000, kExtLast = 0x1	src/core/storage.cpp:584	WAL_FORMAT_V1	none	partial	0		
 const.storage.kFenceMagic	kFenceMagic = {'S', 'N', 'C', 'I', 'O', 'F', '0', '1'}	src/core/storage.cpp:225	WAL_FORMAT_V1	none	yes	1		
 const.storage.kHistoryMagic	kHistoryMagic = {'S', 'N', 'C', 'H', 'I', 'S', 'T', '1'}	src/core/storage.cpp:352	WAL_FORMAT_V1	none	no	0		
 const.storage.kLargestDeviceWrite	kLargestDeviceWrite = 4ull << 20	include/snc/storage.h:66	WAL_FORMAT_V1	none	yes	0		
@@ -256,7 +256,7 @@ contract.conn_set.output-soft-limit	A connection with more than 1 MiB of unsent 
 contract.conn_set.pipelined-batch	Every whole request already read is run in one pass before the shard flushes, so the log flush covers a pipelined batch together	src/net/conn_set.cpp:181	ROUTING	test_conn_set.cpp	yes	1		if (!batch_.empty()) on_batch_(user_, batch_.data(), static_cast<u32>(batch_.size()));
 contract.control.fetch.newest-kept	A running node ignores a map of another cluster and stores only a newer map than the one on disk	tools/control.h:310	CONTROL_PLANE	test_control.py	no	5		if (get(ms, p, why) != Got::MAP || p.cluster_id != cluster) return false;
 contract.control.get.first-answer	Control members are asked in turn for 2 s each, and the first usable answer decides; a malformed map moves on to the next member	tools/control.h:84	CONTROL_PLANE	test_control.py	no	5		if (reply == "NONE") return Got::NONE;
-contract.control.leases.block-size	A node asks for at least 65,536 leases at a time, trying the members in turn for up to 5 s	tools/control.h:153	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	yes	1		const u64 count = std::max(want, kLeaseBlock);
+contract.control.leases.block-size	A node asks for at least 65,536 leases at a time, trying the members in turn for up to 5 s	tools/control.h:153	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	partial	1		const u64 count = std::max(want, kLeaseBlock);
 contract.control.leases.short-block	A block smaller than the caller needs, or an answer without an authority identity, is not used. A block smaller than the 65,536 asked for is used if it covers the need	tools/control.h:160	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	yes	1		if (std::sscanf(reply.c_str(), "BLOCK %llu %llu %llx", &a, &b, &id) == 3 && b >= a + want) {
 contract.control.members.name-once	In TLS mode a member name given twice is refused	tools/control.h:54	PORT_AUTHENTICATION_DESIGN	test_port_auth.py	no	5		if (names[j] == name) return "the member name " + name + " is given twice";
 contract.control.members.trailing-comma	A member list with a trailing comma, a bad port or a bad name is refused whole	tools/control.h:39	CONTROL_PLANE	test_control.py	no	5		if (!text.empty() && text.back() == ',') return false;
@@ -534,7 +534,7 @@ contract.snc_server.witness.recorded-first	A synchronous primary with witnesses 
 contract.snc_server.witness.replaced-withdraws	A primary whose term the witnesses replaced stops serving	tools/snc_server.cpp:2444	SYNC_READINESS	test_sync_readiness.py	no	4		std::printf("witness: refused (%s); durable writes wait\n", reply.c_str());
 contract.snc_server.witness.writes-wait-for-grant	When the standby is lost writes wait until a majority of witnesses recorded NOT READY	tools/snc_server.cpp:2436	SYNC_READINESS	test_sync_readiness.py	no	4		if (!granted && st.blocked > 0) {
 contract.snc_witness.health.busy-node-alive	A primary busy with a checkpoint or a slow shard still counts as alive	tools/snc_witness.cpp:1125	HEALTH_DECOUPLING	test_health.py	yes	4		if ((f["role"] == "p" || f["role"] == "n") && term == st.term) {
-contract.snc_witness.health.fallback	A node that does not know HEALTH is polled with STATUS and tried again every 10 s; silence is not a reason to fall back	tools/snc_witness.cpp:1072	HEALTH_DECOUPLING	test_health_baseline.py	yes	4		retry_health[node] = now + std::chrono::seconds(10);
+contract.snc_witness.health.fallback	A node that does not know HEALTH is polled with STATUS and tried again every 10 s; silence is not a reason to fall back	tools/snc_witness.cpp:1072	HEALTH_DECOUPLING	test_health_baseline.py	partial	4		retry_health[node] = now + std::chrono::seconds(10);
 contract.snc_witness.kept-per-peer	At most 8 kept connections per address, and none past its certificate's end	tools/snc_witness.cpp:602	PORT_AUTHENTICATION_DESIGN	test_port_auth.py	no	4		if (kept_from[addr] >= kKeptPerPeer || until <= std::chrono::system_clock::now()) {
 contract.snc_witness.learn.not-ready	Witnesses learn a group's space from its serving primary and record it NOT READY	tools/snc_witness.cpp:1094	CONTROL_PLANE	test_witness.py	yes	4		if (!status(n, f) || (f["role"] != "p" && f["role"] != "n")) continue;
 contract.snc_witness.leases.exhausted	When the lease space is used up no block is given	tools/snc_witness.cpp:283	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	yes	4		if (lo + count > kLeaseLimit) return "lease space exhausted";
@@ -576,7 +576,7 @@ contract.tls.role.per-port	Each port accepts only the roles it is for	src/net/tl
 contract.tls.server.name-checked	A dialer that expects a named member refuses any other	src/net/tls.cpp:169	PORT_AUTHENTICATION_DESIGN	test_port_auth.py	no	4		} else if (!c->server && !c->name.empty() && name != c->name) {
 contract.tls.tls13-only	Only TLS 1.3, without tickets, resumption or early data	src/net/tls.cpp:491	PORT_AUTHENTICATION_DESIGN	test_tls.cpp	no	4		SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
 default.admin_loop.timeout	timeout = 100	tools/admin_loop.h:521	HEALTH_DECOUPLING	none	no	3		
-default.control.wait_ms	wait_ms = 5000	tools/control.h:152	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
+default.control.wait_ms	wait_ms = 5000	tools/control.h:152	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 default.ctl.v2	snc_ctl starts with v2 = false	tools/snc_ctl.cpp:314	none	none	no	none		
 default.ha.backlog	backlog = 16	tools/ha.h:183	none	none	partial	4		
 default.local_map.cap	cap = 16	include/snc/local_map.h:117	none	none	no	none		
@@ -602,8 +602,8 @@ default.server.cfg.expected_objects	snc_server starts with cfg.expected_objects 
 default.server.cfg.init	snc_server starts with cfg.init = true	tools/snc_server.cpp:478	none	none	no	0		
 default.server.cfg.mint_local	snc_server starts with cfg.mint_local = true	tools/snc_server.cpp:477	none	none	yes	1		
 default.server.cfg.runtime.n_shards	snc_server starts with cfg.runtime.n_shards = 0	tools/snc_server.cpp:473	none	none	yes	1		
-default.server.cfg.runtime.overflow_limit	snc_server starts with cfg.runtime.overflow_limit = 1024	tools/snc_server.cpp:475	none	none	yes	1		
-default.server.cfg.runtime.ring_slots	snc_server starts with cfg.runtime.ring_slots = 1024	tools/snc_server.cpp:474	none	none	yes	1		
+default.server.cfg.runtime.overflow_limit	snc_server starts with cfg.runtime.overflow_limit = 1024	tools/snc_server.cpp:475	none	none	partial	1		
+default.server.cfg.runtime.ring_slots	snc_server starts with cfg.runtime.ring_slots = 1024	tools/snc_server.cpp:474	none	none	partial	1		
 default.server.checkpoint_s	snc_server starts with checkpoint_s = 0	tools/snc_server.cpp:489	none	none	no	2		
 default.server.client_port	snc_server starts with client_port = false	tools/snc_server.cpp:500	none	none	no	5		
 default.server.debug_admin	snc_server starts with debug_admin = false	tools/snc_server.cpp:497	none	none	yes	none		
@@ -631,7 +631,7 @@ default.witness.failover_ms	snc_witness starts with failover_ms = 1000	tools/snc
 default.witness.listen_host	snc_witness starts with listen_host = ha::kDefaultListenHost	tools/snc_witness.cpp:702	CONTROL_PLANE	none	yes	4		
 default.witness.new_state	snc_witness starts with new_state = false	tools/snc_witness.cpp:706	CONTROL_PLANE	none	yes	4		
 default.witness.poll_ms	snc_witness starts with poll_ms = 100	tools/snc_witness.cpp:705	CONTROL_PLANE	none	partial	4		
-default.witness.port	snc_witness starts with port = 0	tools/snc_witness.cpp:698	CONTROL_PLANE	none	yes	4		
+default.witness.port	snc_witness starts with port = 0	tools/snc_witness.cpp:698	CONTROL_PLANE	none	partial	4		
 default.witness.pport	snc_witness starts with pport = 0	tools/snc_witness.cpp:698	CONTROL_PLANE	none	partial	4		
 default.witness.self_id	snc_witness starts with self_id = 0	tools/snc_witness.cpp:704	CONTROL_PLANE	none	yes	4		
 default.witness.sport	snc_witness starts with sport = 0	tools/snc_witness.cpp:698	CONTROL_PLANE	none	partial	4		
