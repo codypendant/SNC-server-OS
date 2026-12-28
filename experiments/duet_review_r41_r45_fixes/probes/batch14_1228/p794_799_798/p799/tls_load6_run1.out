@@ -1,0 +1,12 @@
+witness race: 20 trials, 16 granted, 4 promoted, never both; with one witness down: granted
+Traceback (most recent call last):
+  File "/tmp/duet794b/w799/tests/test_witness.py", line 440, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet794b/w799/tests/test_witness.py", line 428, in main
+    multi_group(build, work)
+    ~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/tmp/duet794b/w799/tests/test_witness.py", line 186, in multi_group
+    assert pairs[0][1].promotes == 0 and pairs[2][1].promotes == 0, "another group's standby promoted"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: another group's standby promoted

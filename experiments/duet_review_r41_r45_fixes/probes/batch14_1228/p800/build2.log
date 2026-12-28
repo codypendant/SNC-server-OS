@@ -1,0 +1,5 @@
+[ 10%] Built target snc_tls
+[ 89%] Built target snc_core
+[ 94%] Building CXX object CMakeFiles/snc_ctl.dir/tools/snc_ctl.cpp.o
+[100%] Linking CXX executable snc_ctl
+[100%] Built target snc_ctl

@@ -1,0 +1,126 @@
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 34811-34811 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid c4710796364198cf6b2c6a931b98e3f3
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 35199-35199 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid c4710796364198cf6b2c6a931b98e3f3
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 36485-36485 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid c4710796364198cf6b2c6a931b98e3f3
+{"case": "header-write-open", "armed": false, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 3, "acked": 557703, "sent": 557958, "served": true, "exit": null, "files_unchanged": false, "restarted": true, "recovered": 557958, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 50977-50977 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid c9d932a3081440aee67c80aabb07669c
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 47091-47091 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid c9d932a3081440aee67c80aabb07669c
+{"case": "header-write-open", "armed": true, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 3, "acked": 553707, "sent": 553962, "served": false, "exit": -6, "files_unchanged": false, "restarted": true, "recovered": 553962, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: fault injected: header-write pass 1", "snc storage: segment header write: Input/output error (errno 5)"], "observed": ["snc: fault injected: header-write pass 1"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 60283-60283 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 1b5af90eed8dc5ac00466e33b4eba66e
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 51697-51697 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 1b5af90eed8dc5ac00466e33b4eba66e
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 49091-49091 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 1b5af90eed8dc5ac00466e33b4eba66e
+{"case": "header-sync-open", "armed": false, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 3, "acked": 589866, "sent": 590121, "served": true, "exit": null, "files_unchanged": false, "restarted": true, "recovered": 590081, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 44723-44723 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 7de4c4799b9f19ba4afb942df7961492
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 56309-56309 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 7de4c4799b9f19ba4afb942df7961492
+{"case": "header-sync-open", "armed": true, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 3, "acked": 491836, "sent": 492091, "served": false, "exit": -6, "files_unchanged": false, "restarted": true, "recovered": 491998, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: fault injected: header-sync pass 1", "snc storage: segment header sync: Input/output error (errno 5)"], "observed": ["snc: fault injected: header-sync pass 1"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 56205-56205 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 3817e692c3ba1490972bb21b1e993cb3
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 41733-41733 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 3817e692c3ba1490972bb21b1e993cb3
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 52031-52031 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 3817e692c3ba1490972bb21b1e993cb3
+{"case": "dir-sync-open", "armed": false, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 2, "acked": 438923, "sent": 439178, "served": true, "exit": null, "files_unchanged": false, "restarted": true, "recovered": 439092, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 60041-60041 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid d1658190e3f04a7dd85419c5868f9e1e
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 59263-59263 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid d1658190e3f04a7dd85419c5868f9e1e
+{"case": "dir-sync-open", "armed": true, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 2, "acked": 447329, "sent": 447584, "served": false, "exit": -6, "files_unchanged": false, "restarted": true, "recovered": 447489, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: fault injected: dir-sync pass 1", "snc storage: segment directory sync: Input/output error (errno 5)"], "observed": ["snc: fault injected: dir-sync pass 1"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 40467-40467 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 83ee63acf886b15023a155951fd6cff6
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 40139-40139 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 83ee63acf886b15023a155951fd6cff6
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 45657-45657 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 83ee63acf886b15023a155951fd6cff6
+{"case": "set-len-open", "armed": false, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 3, "acked": 564863, "sent": 565118, "served": true, "exit": null, "files_unchanged": false, "restarted": true, "recovered": 565118, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 49689-49689 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid ee6026475a610528a172462525a08c6a
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 48893-48893 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid ee6026475a610528a172462525a08c6a
+{"case": "set-len-open", "armed": true, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 3, "acked": 525116, "sent": 525371, "served": false, "exit": -6, "files_unchanged": false, "restarted": true, "recovered": 525298, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: fault injected: set-len pass 1", "snc storage: segment sizing: Input/output error (errno 5)"], "observed": ["snc: fault injected: set-len pass 1"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 56495-56495 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid d296cb948bf946697429edbb55501ecd
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 57219-57219 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid d296cb948bf946697429edbb55501ecd
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 33667-33667 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid d296cb948bf946697429edbb55501ecd
+{"case": "leftover-remove-open", "armed": false, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 2, "acked": 470418, "sent": 470673, "leftover": true, "served": true, "exit": null, "files_unchanged": false, "restarted": true, "recovered": 470583, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: fault injected: header-write pass 1", "snc storage: segment header write: Input/output error (errno 5)"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 43439-43439 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 56d66dc0ad5372a1e9014e7854c01d72
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 38141-38141 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 56d66dc0ad5372a1e9014e7854c01d72
+{"case": "leftover-remove-open", "armed": true, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 3, "acked": 496617, "sent": 496872, "leftover": true, "served": false, "exit": -6, "files_unchanged": false, "restarted": true, "recovered": 496783, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: fault injected: header-write pass 1", "snc storage: segment header write: Input/output error (errno 5)"], "observed": ["snc: fault injected: header-write pass 1", "snc: fault injected: leftover-remove pass 1"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 44463-44463 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 1984ac0466607da61c31e051df2d6736
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 39269-39269 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 1984ac0466607da61c31e051df2d6736
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 45721-45721 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 1984ac0466607da61c31e051df2d6736
+{"case": "leftover-sync-open", "armed": false, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 3, "acked": 473492, "sent": 473747, "leftover": true, "served": true, "exit": null, "files_unchanged": false, "restarted": true, "recovered": 473650, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: fault injected: header-write pass 1", "snc storage: segment header write: Input/output error (errno 5)"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 60025-60025 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid d9c17da31edd80fa37c5545975eba01e
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 49087-49087 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid d9c17da31edd80fa37c5545975eba01e
+{"case": "leftover-sync-open", "armed": true, "site": "open", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 2, "acked": 452468, "sent": 452723, "leftover": true, "served": false, "exit": -6, "files_unchanged": false, "restarted": true, "recovered": 452622, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: fault injected: header-write pass 1", "snc storage: segment header write: Input/output error (errno 5)"], "observed": ["snc: fault injected: header-write pass 1", "snc: fault injected: leftover-sync pass 1"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 54641-54641 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 0f9913938a2e26d293cf04bcf4d4e320
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 36499-36499 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid 0f9913938a2e26d293cf04bcf4d4e320
+{"case": "header-write-run", "armed": false, "site": "run", "storage": "/dev/loop0 ext4 noatime", "alive_after_load": true, "segments": 2, "acked": 236213, "sent": 236468, "restarted": true, "recovered": 236371, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744"], "verdict": "PASS"}
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 45099-45099 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid ec08009117fc171913c4cfce81b6c0e3
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc_server shards=1 ports 43755-43755 durability=DURABLE (WAL, fdatasync) mint_local=1
+space uuid ec08009117fc171913c4cfce81b6c0e3
+{"case": "header-write-run", "armed": true, "site": "run", "storage": "/dev/loop0 ext4 noatime", "exit": -6, "acked": 232905, "sent": 233161, "restarted": true, "recovered": 232905, "bad": [], "direct_io": ["true"], "log": ["snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744", "snc: fault injected: header-write pass 2", "snc storage: WAL segment rollover failed: segment header write: Input/output error (errno 5) (spec C7: fail-stop)", "snc: superblock placement PASS: slot 0 at 352256 and 8757248, slot 1 at 4554752 and 12959744"], "observed": ["snc: fault injected: header-write pass 2"], "verdict": "PASS"}

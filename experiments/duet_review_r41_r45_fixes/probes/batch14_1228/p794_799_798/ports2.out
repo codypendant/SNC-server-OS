@@ -1,0 +1,70 @@
+client_taken_new  DIFFER
+  C: ('exit', -6, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+  R: ('exit', 1, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+admin_taken_new  DIFFER
+  C: ('exit', 1, 'cannot listen on admin port 127.0.0.1:P: Address already in use')
+     files: ['ckpt', 'ckpt/0000000000000001', 'ckpt/0000000000000001/manifest', 'ckpt/0000000000000001/part-000.ckpt', 'history', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal', 'wal/s000/spare.tmp']
+  R: ('exit', 1, 'cannot listen on admin port 127.0.0.1:P: Address already in use')
+     files: ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal']
+both_taken_new  DIFFER
+  C: ('exit', -6, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+  R: ('exit', 1, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+second_shard_taken_new  DIFFER
+  C: ('exit', -6, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+  R: ('exit', 1, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+client_taken_termmax  DIFFER
+  C: ('exit', -6, 'bind 127.0.0.1:P: Address already in use')
+     files: ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal']
+  R: ('exit', 1, 'bind 127.0.0.1:P: Address already in use')
+     files: ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal']
+admin_taken_termmax  SAME
+  C: ('exit', 1, "X: not started: the superblock's term is not a valid one")
+     files: ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal']
+  R: ('exit', 1, "X: not started: the superblock's term is not a valid one")
+     files: ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal']
+client_taken_zero_sb  DIFFER
+  C: ('exit', -6, 'bind 127.0.0.1:P: Address already in use')
+     files: ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal']
+  R: ('exit', 1, 'bind 127.0.0.1:P: Address already in use')
+     files: ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal']
+client_taken_space_uuid_new  DIFFER
+  C: ('exit', -6, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+  R: ('exit', 1, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+client_taken_audit_in_dir  SAME
+  C: ('exit', 2, "X: --audit-dir W/d/aud is the data directory W/d or inside it: AUDIT NAME could replace the node's own files")
+     files: ['aud', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal']
+  R: ('exit', 2, "X: --audit-dir W/d/aud is the data directory W/d or inside it: AUDIT NAME could replace the node's own files")
+     files: ['aud', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal']
+client_taken_dir_is_file  DIFFER
+  C: ('exit', -6, 'bind 127.0.0.1:P: Address already in use')
+     files: a file
+  R: ('exit', 1, 'bind 127.0.0.1:P: Address already in use')
+     files: a file
+client_taken_cpus  DIFFER
+  C: ('exit', -6, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+  R: ('exit', 1, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+port_65535_two_shards  DIFFER
+  C: ('ran', 0, 'snc: superblock placement PASS: slot 0 at 11633950720 and 11551117312, slot 1 at 11638153216 and 11555319808')
+     files: ['ckpt', 'ckpt/0000000000000001', 'ckpt/0000000000000001/manifest', 'ckpt/0000000000000001/part-000.ckpt', 'ckpt/0000000000000001/part-001.ckpt', 'history', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal', 'wal/s000/spare.tmp', 'wal/s001', 'wal/s001/0000000000000001.wal', 'wal/s001/spare.tmp']
+  R: ('ran', 0, 'X: port 65535 objects 0 durable_lsn 0 torn_tails 0 direct_io true')
+     files: ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal', 'wal/s000', 'wal/s000/0000000000000001.wal', 'wal/s001', 'wal/s001/0000000000000001.wal']
+client_taken_parent_missing  DIFFER
+  C: ('exit', -6, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+  R: ('exit', 1, 'bind 127.0.0.1:P: Address already in use')
+     files: absent
+client_taken_in_memory  DIFFER
+  C: ('exit', -6, 'bind 127.0.0.1:P: Address already in use')
+     files: -
+  R: ('exit', 1, 'bind 127.0.0.1:P: Address already in use')
+     files: -

@@ -1,0 +1,674 @@
+﻿2026-12-28T02:52:55.7812763Z Current runner version: '2.338.2'
+2026-12-28T02:52:55.7832549Z ##[group]Runner Image Provisioner
+2026-12-28T02:52:55.7833152Z Hosted Compute Agent
+2026-12-28T02:52:55.7833531Z Version: 20261111.635
+2026-12-28T02:52:55.7833971Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-28T02:52:55.7834462Z Build Date: 2026-11-11T01:49:01Z
+2026-12-28T02:52:55.7834873Z Worker ID: {dcf54646-422a-4866-8031-fde7b3e6c190}
+2026-12-28T02:52:55.7835360Z Region: centralus
+2026-12-28T02:52:55.7836020Z Cloud: Azure
+2026-12-28T02:52:55.7836445Z ##[endgroup]
+2026-12-28T02:52:55.7837369Z ##[group]Operating System
+2026-12-28T02:52:55.7837743Z Ubuntu
+2026-12-28T02:52:55.7838153Z 24.04.5
+2026-12-28T02:52:55.7838478Z LTS
+2026-12-28T02:52:55.7838830Z ##[endgroup]
+2026-12-28T02:52:55.7839225Z ##[group]Runner Image
+2026-12-28T02:52:55.7839613Z Image: ubuntu-24.04
+2026-12-28T02:52:55.7840005Z Version: 20261129.29.1
+2026-12-28T02:52:55.7840808Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+2026-12-28T02:52:55.7841783Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+2026-12-28T02:52:55.7842362Z ##[endgroup]
+2026-12-28T02:52:55.7843108Z ##[group]GITHUB_TOKEN Permissions
+2026-12-28T02:52:55.7844386Z Contents: read
+2026-12-28T02:52:55.7844838Z Metadata: read
+2026-12-28T02:52:55.7845228Z ##[endgroup]
+2026-12-28T02:52:55.7847272Z Secret source: Actions
+2026-12-28T02:52:55.7847861Z Cache mode: write
+2026-12-28T02:52:55.7848304Z Prepare workflow directory
+2026-12-28T02:52:55.8097065Z Prepare all required actions
+2026-12-28T02:52:55.8144123Z Getting action download info
+2026-12-28T02:52:56.1452107Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-28T02:52:56.2594682Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-28T02:52:56.4823154Z Complete job name: build + process tests in TLS mode
+2026-12-28T02:52:56.5446702Z ##[group]Run actions/checkout@v4
+2026-12-28T02:52:56.5447196Z with:
+2026-12-28T02:52:56.5447462Z   repository: codypendant/SNC-server-OS
+2026-12-28T02:52:56.5450297Z   token: ***
+2026-12-28T02:52:56.5450552Z   ssh-strict: true
+2026-12-28T02:52:56.5450808Z   ssh-user: git
+2026-12-28T02:52:56.5451075Z   persist-credentials: true
+2026-12-28T02:52:56.5451365Z   clean: true
+2026-12-28T02:52:56.5451628Z   sparse-checkout-cone-mode: true
+2026-12-28T02:52:56.5451937Z   fetch-depth: 1
+2026-12-28T02:52:56.5452193Z   fetch-tags: false
+2026-12-28T02:52:56.5452463Z   show-progress: true
+2026-12-28T02:52:56.5452734Z   lfs: false
+2026-12-28T02:52:56.5452976Z   submodules: false
+2026-12-28T02:52:56.5453239Z   set-safe-directory: true
+2026-12-28T02:52:56.5453548Z   allow-unsafe-pr-checkout: false
+2026-12-28T02:52:56.5454224Z ##[endgroup]
+2026-12-28T02:52:56.7435051Z Syncing repository: codypendant/SNC-server-OS
+2026-12-28T02:52:56.7436628Z ##[group]Getting Git version info
+2026-12-28T02:52:56.7437358Z Working directory is '/home/runner/work/SNC-server-OS/SNC-server-OS'
+2026-12-28T02:52:56.7438350Z [command]/usr/bin/git version
+2026-12-28T02:52:56.7504725Z git version 2.56.1
+2026-12-28T02:52:56.7520771Z ##[endgroup]
+2026-12-28T02:52:56.7534143Z Temporarily overriding HOME='/home/runner/work/_temp/d3efdbe7-0ad6-4250-a138-0c6a1f751d49' before making global git config changes
+2026-12-28T02:52:56.7535417Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T02:52:56.7538920Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/SNC-server-OS/SNC-server-OS
+2026-12-28T02:52:56.7589608Z Deleting the contents of '/home/runner/work/SNC-server-OS/SNC-server-OS'
+2026-12-28T02:52:56.7599810Z ##[group]Initializing the repository
+2026-12-28T02:52:56.7605397Z [command]/usr/bin/git init /home/runner/work/SNC-server-OS/SNC-server-OS
+2026-12-28T02:52:56.7751037Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-28T02:52:56.7752139Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-28T02:52:56.7752908Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-28T02:52:56.7753414Z hint: call:
+2026-12-28T02:52:56.7753717Z hint:
+2026-12-28T02:52:56.7754063Z hint: 	git config --global init.defaultBranch <name>
+2026-12-28T02:52:56.7754432Z hint:
+2026-12-28T02:52:56.7754778Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-28T02:52:56.7755320Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-28T02:52:56.7756078Z hint:
+2026-12-28T02:52:56.7756371Z hint: 	git branch -m <name>
+2026-12-28T02:52:56.7756640Z hint:
+2026-12-28T02:52:56.7756990Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-28T02:52:56.7777069Z Initialized empty Git repository in /home/runner/work/SNC-server-OS/SNC-server-OS/.git/
+2026-12-28T02:52:56.7786554Z [command]/usr/bin/git remote add origin https://github.com/codypendant/SNC-server-OS
+2026-12-28T02:52:56.7867517Z ##[endgroup]
+2026-12-28T02:52:56.7868207Z ##[group]Disabling automatic garbage collection
+2026-12-28T02:52:56.7869028Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-28T02:52:56.7903549Z ##[endgroup]
+2026-12-28T02:52:56.7904011Z ##[group]Setting up auth
+2026-12-28T02:52:56.7910105Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T02:52:56.7949288Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-28T02:52:56.8317219Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T02:52:56.8353827Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-28T02:52:56.8570037Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T02:52:56.8611214Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-28T02:52:56.8812527Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-28T02:52:56.8858597Z ##[endgroup]
+2026-12-28T02:52:56.8859174Z ##[group]Fetching the repository
+2026-12-28T02:52:56.8868288Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +056fbc21d7a49d9af93127279a94e77c099723f9:refs/remotes/pull/780/merge
+2026-12-28T02:53:00.2186764Z From https://github.com/codypendant/SNC-server-OS
+2026-12-28T02:53:00.2188049Z  * [new ref]         056fbc21d7a49d9af93127279a94e77c099723f9 -> pull/780/merge
+2026-12-28T02:53:00.2191518Z ##[endgroup]
+2026-12-28T02:53:00.2192531Z ##[group]Determining the checkout info
+2026-12-28T02:53:00.2193470Z ##[endgroup]
+2026-12-28T02:53:00.2198545Z [command]/usr/bin/git sparse-checkout disable
+2026-12-28T02:53:00.2270796Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-28T02:53:00.2322132Z ##[group]Checking out the ref
+2026-12-28T02:53:00.2329293Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/780/merge
+2026-12-28T02:53:01.1629670Z Note: switching to 'refs/remotes/pull/780/merge'.
+2026-12-28T02:53:01.1630675Z 
+2026-12-28T02:53:01.1631228Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-28T02:53:01.1632525Z changes and commit them, and you can discard any commits you make in this
+2026-12-28T02:53:01.1633846Z state without impacting any branches by switching back to a branch.
+2026-12-28T02:53:01.1634614Z 
+2026-12-28T02:53:01.1635136Z If you want to create a new branch to retain commits you create, you may
+2026-12-28T02:53:01.1636601Z do so (now or later) by using -c with the switch command. Example:
+2026-12-28T02:53:01.1637602Z 
+2026-12-28T02:53:01.1637882Z   git switch -c <new-branch-name>
+2026-12-28T02:53:01.1638337Z 
+2026-12-28T02:53:01.1638622Z Or undo this operation with:
+2026-12-28T02:53:01.1639040Z 
+2026-12-28T02:53:01.1639274Z   git switch -
+2026-12-28T02:53:01.1639630Z 
+2026-12-28T02:53:01.1640182Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-28T02:53:01.1641019Z 
+2026-12-28T02:53:01.1641951Z HEAD is now at 056fbc2 Merge 778a449bd72d8514097aa6abd6094a4407a38b01 into fca0343db718a1bef16ffb467a98cc591f3e519e
+2026-12-28T02:53:01.1673370Z ##[endgroup]
+2026-12-28T02:53:01.1729109Z [command]/usr/bin/git log -1 --format=%H
+2026-12-28T02:53:01.1763558Z 056fbc21d7a49d9af93127279a94e77c099723f9
+2026-12-28T02:53:01.2048638Z Prepare all required actions
+2026-12-28T02:53:01.2050122Z Getting action download info
+2026-12-28T02:53:01.4150116Z Download action repository 'actions/cache@v4' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+2026-12-28T02:53:01.6103763Z ##[group]Run ./.github/actions/openssl
+2026-12-28T02:53:01.6104027Z ##[endgroup]
+2026-12-28T02:53:01.6150282Z ##[start-action display=Run v=$(sed -n 's/^VERSION=//p' tools/build_openssl.sh);id=__self.v]
+2026-12-28T02:53:01.6198670Z ##[group]Run v=$(sed -n 's/^VERSION=//p' tools/build_openssl.sh)
+2026-12-28T02:53:01.6199170Z [36;1mv=$(sed -n 's/^VERSION=//p' tools/build_openssl.sh)[0m
+2026-12-28T02:53:01.6199504Z [36;1msudo mkdir -p "/opt/openssl-$v" && sudo chown "$USER" "/opt/openssl-$v"[0m
+2026-12-28T02:53:01.6199818Z [36;1mecho "dir=/opt/openssl-$v" >> "$GITHUB_OUTPUT"[0m
+2026-12-28T02:53:01.6200178Z [36;1mecho "key=openssl-$v-$(sha256sum tools/build_openssl.sh | cut -c1-16)-$ImageOS" >> "$GITHUB_OUTPUT"[0m
+2026-12-28T02:53:01.6241909Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-28T02:53:01.6242203Z ##[endgroup]
+2026-12-28T02:53:01.6589869Z ##[end-action id=__self.v;outcome=success;conclusion=success;duration_ms=43]
+2026-12-28T02:53:01.6593731Z ##[start-action display=Run actions/cache@v4;id=__self.__actions_cache]
+2026-12-28T02:53:01.6688817Z ##[group]Run actions/cache@v4
+2026-12-28T02:53:01.6689068Z with:
+2026-12-28T02:53:01.6689250Z   path: /opt/openssl-3.5.10
+2026-12-28T02:53:01.6689448Z   key: openssl-3.5.10-de091a15a935558f-ubuntu24
+2026-12-28T02:53:01.6689663Z   enableCrossOsArchive: false
+2026-12-28T02:53:01.6689844Z   fail-on-cache-miss: false
+2026-12-28T02:53:01.6690017Z   lookup-only: false
+2026-12-28T02:53:01.6690172Z   save-always: false
+2026-12-28T02:53:01.6690329Z ##[endgroup]
+2026-12-28T02:53:01.7564258Z (node:2084) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T02:53:01.7564969Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T02:53:01.9244741Z Cache hit for: openssl-3.5.10-de091a15a935558f-ubuntu24
+2026-12-28T02:53:01.9344394Z (node:2084) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-28T02:53:02.6187155Z Received 9416871 of 9416871 (100.0%), 18.0 MBs/sec
+2026-12-28T02:53:02.6187700Z Cache Size: ~9 MB (9416871 B)
+2026-12-28T02:53:02.6206228Z [command]/usr/bin/tar -xf /home/runner/work/_temp/98205524-74eb-4577-b5db-6782583d1086/cache.tzst -P -C /home/runner/work/SNC-server-OS/SNC-server-OS --use-compress-program unzstd
+2026-12-28T02:53:02.6649457Z Cache restored successfully
+2026-12-28T02:53:02.6784779Z Cache restored from key: openssl-3.5.10-de091a15a935558f-ubuntu24
+2026-12-28T02:53:02.6899862Z ##[end-action id=__self.__actions_cache;outcome=success;conclusion=success;duration_ms=1030]
+2026-12-28T02:53:02.6936029Z ##[start-action display=Run tools/build_openssl.sh && "/opt/openssl-3.5.10/bin/openssl" version -a | head -3;id=__self.__run]
+2026-12-28T02:53:02.6963266Z ##[group]Run tools/build_openssl.sh && "/opt/openssl-3.5.10/bin/openssl" version -a | head -3
+2026-12-28T02:53:02.6963676Z [36;1mtools/build_openssl.sh && "/opt/openssl-3.5.10/bin/openssl" version -a | head -3[0m
+2026-12-28T02:53:02.7004146Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-28T02:53:02.7004429Z ##[endgroup]
+2026-12-28T02:53:03.8446736Z build_openssl: CVE-2026-95690 waived until 2027-02-09
+2026-12-28T02:53:03.8447523Z build_openssl: CVE-2026-120664 waived until 2027-02-09
+2026-12-28T02:53:03.8522716Z build_openssl: checked 2026-12-28T02:53:03Z: newest 3.5 tag 3.5.10; no unwaived advisory affects 3.5.10 (release-metadata a02f564 2026-12-22)
+2026-12-28T02:53:03.8734798Z OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+2026-12-28T02:53:03.8858787Z OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+2026-12-28T02:53:03.8859490Z built on: Tue Dec 22 17:27:12 2026 UTC
+2026-12-28T02:53:03.8859901Z platform: linux-x86_64
+2026-12-28T02:53:03.8870403Z ##[end-action id=__self.__run;outcome=success;conclusion=success;duration_ms=1193]
+2026-12-28T02:53:03.8903455Z ##[group]Run sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+2026-12-28T02:53:03.8903930Z [36;1msudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev[0m
+2026-12-28T02:53:03.8940814Z shell: /usr/bin/bash -e {0}
+2026-12-28T02:53:03.8940986Z ##[endgroup]
+2026-12-28T02:53:03.9636636Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-28T02:53:03.9994492Z Get:6 https://packages.microsoft.com/ubuntu/24.04/prod noble InRelease [3600 B]
+2026-12-28T02:53:04.0084529Z Hit:2 http://azure.archive.ubuntu.com/ubuntu noble InRelease
+2026-12-28T02:53:04.0112725Z Get:3 http://azure.archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]
+2026-12-28T02:53:04.0156968Z Get:4 http://azure.archive.ubuntu.com/ubuntu noble-backports InRelease [126 kB]
+2026-12-28T02:53:04.0186135Z Get:5 http://azure.archive.ubuntu.com/ubuntu noble-security InRelease [126 kB]
+2026-12-28T02:53:04.0687475Z Get:7 https://packages.microsoft.com/ubuntu/24.04/prod noble/main amd64 Packages [1025 kB]
+2026-12-28T02:53:04.0870082Z Get:8 https://packages.microsoft.com/ubuntu/24.04/prod noble/main arm64 Packages [947 kB]
+2026-12-28T02:53:04.1048105Z Get:9 https://packages.microsoft.com/ubuntu/24.04/prod noble/main armhf Packages [12.7 kB]
+2026-12-28T02:53:04.1617323Z Get:10 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages [1597 kB]
+2026-12-28T02:53:04.1702877Z Get:11 http://azure.archive.ubuntu.com/ubuntu noble-updates/main Translation-en [336 kB]
+2026-12-28T02:53:04.1710575Z Get:12 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 Packages [1760 kB]
+2026-12-28T02:53:04.1768249Z Get:13 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe Translation-en [365 kB]
+2026-12-28T02:53:04.1785799Z Get:14 http://azure.archive.ubuntu.com/ubuntu noble-updates/restricted amd64 Packages [2151 kB]
+2026-12-28T02:53:04.1858507Z Get:15 http://azure.archive.ubuntu.com/ubuntu noble-updates/restricted Translation-en [488 kB]
+2026-12-28T02:53:04.1890207Z Get:16 http://azure.archive.ubuntu.com/ubuntu noble-updates/multiverse amd64 Packages [50.7 kB]
+2026-12-28T02:53:04.1891273Z Get:17 http://azure.archive.ubuntu.com/ubuntu noble-updates/multiverse Translation-en [15.2 kB]
+2026-12-28T02:53:04.2176845Z Get:18 http://azure.archive.ubuntu.com/ubuntu noble-backports/main amd64 Packages [64.9 kB]
+2026-12-28T02:53:04.2188803Z Get:19 http://azure.archive.ubuntu.com/ubuntu noble-backports/universe amd64 Packages [34.8 kB]
+2026-12-28T02:53:04.3185143Z Get:20 http://azure.archive.ubuntu.com/ubuntu noble-security/main amd64 Packages [1318 kB]
+2026-12-28T02:53:04.3234723Z Get:21 http://azure.archive.ubuntu.com/ubuntu noble-security/main Translation-en [261 kB]
+2026-12-28T02:53:04.3249698Z Get:22 http://azure.archive.ubuntu.com/ubuntu noble-security/universe amd64 Packages [1292 kB]
+2026-12-28T02:53:04.3297302Z Get:23 http://azure.archive.ubuntu.com/ubuntu noble-security/universe Translation-en [275 kB]
+2026-12-28T02:53:04.3311344Z Get:24 http://azure.archive.ubuntu.com/ubuntu noble-security/restricted amd64 Packages [1983 kB]
+2026-12-28T02:53:04.3379585Z Get:25 http://azure.archive.ubuntu.com/ubuntu noble-security/restricted Translation-en [453 kB]
+2026-12-28T02:53:04.3398849Z Get:26 http://azure.archive.ubuntu.com/ubuntu noble-security/multiverse amd64 Packages [54.3 kB]
+2026-12-28T02:53:04.3405757Z Get:27 http://azure.archive.ubuntu.com/ubuntu noble-security/multiverse Translation-en [13.5 kB]
+2026-12-28T02:53:08.0805371Z Fetched 14.9 MB in 1s (12.7 MB/s)
+2026-12-28T02:53:09.1838034Z Reading package lists...
+2026-12-28T02:53:09.2208131Z Reading package lists...
+2026-12-28T02:53:09.5036224Z Building dependency tree...
+2026-12-28T02:53:09.5041934Z Reading state information...
+2026-12-28T02:53:09.6376378Z The following additional packages will be installed:
+2026-12-28T02:53:09.6381781Z   libmimalloc2.0 liburing2
+2026-12-28T02:53:09.6549272Z The following NEW packages will be installed:
+2026-12-28T02:53:09.6553955Z   libmimalloc-dev libmimalloc2.0 liburing-dev liburing2 libxxhash-dev
+2026-12-28T02:53:09.6734839Z 0 upgraded, 5 newly installed, 0 to remove and 253 not upgraded.
+2026-12-28T02:53:09.6735210Z Need to get 322 kB of archives.
+2026-12-28T02:53:09.6735676Z After this operation, 1111 kB of additional disk space will be used.
+2026-12-28T02:53:09.6736044Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+2026-12-28T02:53:09.8185448Z Get:2 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libmimalloc2.0 amd64 2.1.2+ds-2 [45.4 kB]
+2026-12-28T02:53:09.8209764Z Get:3 http://azure.archive.ubuntu.com/ubuntu noble/universe amd64 libmimalloc-dev amd64 2.1.2+ds-2 [11.6 kB]
+2026-12-28T02:53:09.8219316Z Get:4 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 liburing2 amd64 2.5-1build1 [21.1 kB]
+2026-12-28T02:53:09.8229608Z Get:5 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 liburing-dev amd64 2.5-1build1 [168 kB]
+2026-12-28T02:53:09.8259383Z Get:6 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libxxhash-dev amd64 0.8.2-2build1 [76.5 kB]
+2026-12-28T02:53:10.0573130Z Fetched 322 kB in 0s (1954 kB/s)
+2026-12-28T02:53:10.0752251Z Selecting previously unselected package libmimalloc2.0:amd64.
+2026-12-28T02:53:10.0954341Z (Reading database ... 
+2026-12-28T02:53:10.0954574Z (Reading database ... 5%
+2026-12-28T02:53:10.0954733Z (Reading database ... 10%
+2026-12-28T02:53:10.0954876Z (Reading database ... 15%
+2026-12-28T02:53:10.0955128Z (Reading database ... 20%
+2026-12-28T02:53:10.0955282Z (Reading database ... 25%
+2026-12-28T02:53:10.0955442Z (Reading database ... 30%
+2026-12-28T02:53:10.0955782Z (Reading database ... 35%
+2026-12-28T02:53:10.0955993Z (Reading database ... 40%
+2026-12-28T02:53:10.0956221Z (Reading database ... 45%
+2026-12-28T02:53:10.0956447Z (Reading database ... 50%
+2026-12-28T02:53:10.0996790Z (Reading database ... 55%
+2026-12-28T02:53:10.2047459Z (Reading database ... 60%
+2026-12-28T02:53:10.3201122Z (Reading database ... 65%
+2026-12-28T02:53:10.4649150Z (Reading database ... 70%
+2026-12-28T02:53:10.7109517Z (Reading database ... 75%
+2026-12-28T02:53:10.8520171Z (Reading database ... 80%
+2026-12-28T02:53:10.9424685Z (Reading database ... 85%
+2026-12-28T02:53:11.0595299Z (Reading database ... 90%
+2026-12-28T02:53:11.1440520Z (Reading database ... 95%
+2026-12-28T02:53:11.1440830Z (Reading database ... 100%
+2026-12-28T02:53:11.1441136Z (Reading database ... 217194 files and directories currently installed.)
+2026-12-28T02:53:11.1480590Z Preparing to unpack .../libmimalloc2.0_2.1.2+ds-2_amd64.deb ...
+2026-12-28T02:53:11.1685195Z Unpacking libmimalloc2.0:amd64 (2.1.2+ds-2) ...
+2026-12-28T02:53:11.1936293Z Selecting previously unselected package libmimalloc-dev:amd64.
+2026-12-28T02:53:11.2050505Z Preparing to unpack .../libmimalloc-dev_2.1.2+ds-2_amd64.deb ...
+2026-12-28T02:53:11.2058022Z Unpacking libmimalloc-dev:amd64 (2.1.2+ds-2) ...
+2026-12-28T02:53:11.2328440Z Selecting previously unselected package liburing2:amd64.
+2026-12-28T02:53:11.2467765Z Preparing to unpack .../liburing2_2.5-1build1_amd64.deb ...
+2026-12-28T02:53:11.2475311Z Unpacking liburing2:amd64 (2.5-1build1) ...
+2026-12-28T02:53:11.2804046Z Selecting previously unselected package liburing-dev:amd64.
+2026-12-28T02:53:11.3028348Z Preparing to unpack .../liburing-dev_2.5-1build1_amd64.deb ...
+2026-12-28T02:53:11.3044986Z Unpacking liburing-dev:amd64 (2.5-1build1) ...
+2026-12-28T02:53:11.3713675Z Selecting previously unselected package libxxhash-dev:amd64.
+2026-12-28T02:53:11.3837223Z Preparing to unpack .../libxxhash-dev_0.8.2-2build1_amd64.deb ...
+2026-12-28T02:53:11.3845153Z Unpacking libxxhash-dev:amd64 (0.8.2-2build1) ...
+2026-12-28T02:53:11.4223456Z Setting up libmimalloc2.0:amd64 (2.1.2+ds-2) ...
+2026-12-28T02:53:11.4244050Z Setting up libmimalloc-dev:amd64 (2.1.2+ds-2) ...
+2026-12-28T02:53:11.4261015Z Setting up libxxhash-dev:amd64 (0.8.2-2build1) ...
+2026-12-28T02:53:11.4277493Z Setting up liburing2:amd64 (2.5-1build1) ...
+2026-12-28T02:53:11.4294119Z Setting up liburing-dev:amd64 (2.5-1build1) ...
+2026-12-28T02:53:11.4313869Z Processing triggers for man-db (2.12.0-4build2) ...
+2026-12-28T02:53:11.4332416Z Not building database; man-db/auto-update is not 'true'.
+2026-12-28T02:53:11.4342661Z Processing triggers for libc-bin (2.39-0ubuntu8.12) ...
+2026-12-28T02:53:12.0883779Z 
+2026-12-28T02:53:12.0884398Z Running kernel seems to be up-to-date.
+2026-12-28T02:53:12.0884628Z 
+2026-12-28T02:53:12.0884698Z No services need to be restarted.
+2026-12-28T02:53:12.0884803Z 
+2026-12-28T02:53:12.0884866Z No containers need to be restarted.
+2026-12-28T02:53:12.0884973Z 
+2026-12-28T02:53:12.0885046Z No user sessions are running outdated binaries.
+2026-12-28T02:53:12.0885170Z 
+2026-12-28T02:53:12.0885283Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+2026-12-28T02:53:13.2119729Z ##[group]Run sudo sysctl -w kernel.core_pattern=core
+2026-12-28T02:53:13.2120468Z [36;1msudo sysctl -w kernel.core_pattern=core[0m
+2026-12-28T02:53:13.2167271Z shell: /usr/bin/bash -e {0}
+2026-12-28T02:53:13.2167512Z ##[endgroup]
+2026-12-28T02:53:13.2291139Z kernel.core_pattern = core
+2026-12-28T02:53:13.2333653Z ##[group]Run cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+2026-12-28T02:53:13.2333965Z [36;1mcmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo[0m
+2026-12-28T02:53:13.2369591Z shell: /usr/bin/bash -e {0}
+2026-12-28T02:53:13.2369745Z ##[endgroup]
+2026-12-28T02:53:14.2022445Z -- The CXX compiler identification is GNU 13.3.0
+2026-12-28T02:53:14.2138605Z -- Detecting CXX compiler ABI info
+2026-12-28T02:53:14.3141479Z -- Detecting CXX compiler ABI info - done
+2026-12-28T02:53:14.3286452Z -- Check for working CXX compiler: /usr/bin/c++ - skipped
+2026-12-28T02:53:14.3291162Z -- Detecting CXX compile features
+2026-12-28T02:53:14.3307272Z -- Detecting CXX compile features - done
+2026-12-28T02:53:14.3405405Z -- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+2026-12-28T02:53:14.5349922Z -- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+2026-12-28T02:53:14.5362248Z -- Found Threads: TRUE
+2026-12-28T02:53:14.6126792Z -- Found OpenSSL: /opt/openssl-3.5.10/lib/libcrypto.a (found suitable version "3.5.10", minimum required is "3.5")
+2026-12-28T02:53:14.6490827Z -- Configuring done (1.4s)
+2026-12-28T02:53:14.7396948Z -- Generating done (0.1s)
+2026-12-28T02:53:14.7401024Z -- Build files have been written to: /home/runner/work/SNC-server-OS/SNC-server-OS/build
+2026-12-28T02:53:14.7501654Z ##[group]Run cmake --build build -j "$(nproc)"
+2026-12-28T02:53:14.7502104Z [36;1mcmake --build build -j "$(nproc)"[0m
+2026-12-28T02:53:14.7538110Z shell: /usr/bin/bash -e {0}
+2026-12-28T02:53:14.7538278Z ##[endgroup]
+2026-12-28T02:53:14.7865070Z [  2%] Building CXX object CMakeFiles/ckpt_writeback_char.dir/bench/ckpt_writeback_char.cpp.o
+2026-12-28T02:53:14.7868994Z [  2%] Building CXX object CMakeFiles/resp_bench.dir/bench/resp_bench.cpp.o
+2026-12-28T02:53:14.7869507Z [  3%] Building CXX object CMakeFiles/snc_tls.dir/src/net/tls.cpp.o
+2026-12-28T02:53:17.1603121Z [  4%] Linking CXX executable ckpt_writeback_char
+2026-12-28T02:53:17.2484737Z [  4%] Built target ckpt_writeback_char
+2026-12-28T02:53:18.5280277Z [  4%] Linking CXX executable resp_bench
+2026-12-28T02:53:18.6189906Z [  4%] Built target resp_bench
+2026-12-28T02:53:19.1984059Z [  5%] Linking CXX static library libsnc_tls.a
+2026-12-28T02:53:19.7856706Z [  5%] Built target snc_tls
+2026-12-28T02:53:19.7938811Z [  5%] Building CXX object CMakeFiles/snc_witness.dir/tools/snc_witness.cpp.o
+2026-12-28T02:53:19.7966209Z [  5%] Building CXX object CMakeFiles/test_ha_caller.dir/tests/test_ha_caller.cpp.o
+2026-12-28T02:53:19.7996332Z [  7%] Building CXX object CMakeFiles/snc_core.dir/src/core/object_id.cpp.o
+2026-12-28T02:53:19.7997154Z [  7%] Building CXX object CMakeFiles/test_tls_keep.dir/tests/test_tls_keep.cpp.o
+2026-12-28T02:53:20.2536105Z [  8%] Building CXX object CMakeFiles/snc_core.dir/src/core/allocator.cpp.o
+2026-12-28T02:53:20.7165919Z [  8%] Building CXX object CMakeFiles/snc_core.dir/src/core/pages.cpp.o
+2026-12-28T02:53:20.7886873Z [  9%] Building CXX object CMakeFiles/snc_core.dir/src/core/registry.cpp.o
+2026-12-28T02:53:21.2826612Z [ 10%] Building CXX object CMakeFiles/snc_core.dir/src/core/shard.cpp.o
+2026-12-28T02:53:21.3354600Z [ 11%] Linking CXX executable test_ha_caller
+2026-12-28T02:53:21.4076794Z [ 11%] Built target test_ha_caller
+2026-12-28T02:53:21.4125750Z [ 11%] Building CXX object CMakeFiles/snc_core.dir/src/core/engine.cpp.o
+2026-12-28T02:53:23.9126852Z [ 11%] Linking CXX executable test_tls_keep
+2026-12-28T02:53:24.1946787Z [ 11%] Built target test_tls_keep
+2026-12-28T02:53:24.1976477Z [ 12%] Building CXX object CMakeFiles/snc_core.dir/src/core/storage.cpp.o
+2026-12-28T02:53:27.9286613Z [ 13%] Linking CXX executable snc_witness
+2026-12-28T02:53:28.2016820Z [ 13%] Built target snc_witness
+2026-12-28T02:53:28.2046655Z [ 13%] Building CXX object CMakeFiles/snc_core.dir/src/core/replication.cpp.o
+2026-12-28T02:53:29.3102898Z [ 14%] Building CXX object CMakeFiles/snc_core.dir/src/core/seed.cpp.o
+2026-12-28T02:53:30.4066966Z [ 15%] Building CXX object CMakeFiles/snc_core.dir/src/core/session.cpp.o
+2026-12-28T02:53:30.8426778Z [ 15%] Building CXX object CMakeFiles/snc_core.dir/src/core/slot_state.cpp.o
+2026-12-28T02:53:31.2404800Z [ 16%] Building CXX object CMakeFiles/snc_core.dir/src/core/cluster.cpp.o
+2026-12-28T02:53:31.2431324Z [ 17%] Building CXX object CMakeFiles/snc_core.dir/src/core/placement.cpp.o
+2026-12-28T02:53:31.7074681Z [ 17%] Building CXX object CMakeFiles/snc_core.dir/src/core/links_generation.cpp.o
+2026-12-28T02:53:31.7966915Z [ 18%] Building CXX object CMakeFiles/snc_core.dir/src/core/node_link.cpp.o
+2026-12-28T02:53:32.2416919Z [ 19%] Building CXX object CMakeFiles/snc_core.dir/src/core/wal_format.cpp.o
+2026-12-28T02:53:32.4973594Z [ 19%] Building CXX object CMakeFiles/snc_core.dir/src/net/conn_set.cpp.o
+2026-12-28T02:53:32.6006805Z [ 20%] Building CXX object CMakeFiles/snc_core.dir/src/net/server.cpp.o
+2026-12-28T02:53:33.8598471Z [ 21%] Building CXX object CMakeFiles/snc_core.dir/src/net/client.cpp.o
+2026-12-28T02:53:34.0137892Z [ 21%] Building CXX object CMakeFiles/snc_core.dir/src/net/cluster_client.cpp.o
+2026-12-28T02:53:34.1236711Z [ 22%] Building CXX object CMakeFiles/snc_core.dir/src/types/account.cpp.o
+2026-12-28T02:53:34.3954199Z [ 23%] Building CXX object CMakeFiles/snc_core.dir/src/native/runtime.cpp.o
+2026-12-28T02:53:37.0415240Z [ 23%] Linking CXX static library libsnc_core.a
+2026-12-28T02:53:37.4371886Z [ 23%] Built target snc_core
+2026-12-28T02:53:37.4446262Z [ 23%] Building CXX object CMakeFiles/test_rate_schedule.dir/tests/test_rate_schedule.cpp.o
+2026-12-28T02:53:37.4453850Z [ 24%] Building CXX object CMakeFiles/test_object_id.dir/tests/test_object_id.cpp.o
+2026-12-28T02:53:37.4454486Z [ 25%] Building CXX object CMakeFiles/test_local_map.dir/tests/test_local_map.cpp.o
+2026-12-28T02:53:37.4455173Z [ 25%] Building CXX object CMakeFiles/test_pages.dir/tests/test_pages.cpp.o
+2026-12-28T02:53:37.7527179Z [ 26%] Linking CXX executable test_rate_schedule
+2026-12-28T02:53:37.8266821Z [ 26%] Built target test_rate_schedule
+2026-12-28T02:53:37.8357057Z [ 27%] Building CXX object CMakeFiles/test_runtime.dir/tests/test_runtime.cpp.o
+2026-12-28T02:53:37.9416948Z [ 28%] Linking CXX executable test_object_id
+2026-12-28T02:53:38.0179527Z [ 28%] Built target test_object_id
+2026-12-28T02:53:38.0267908Z [ 28%] Building CXX object CMakeFiles/test_execute.dir/tests/test_execute.cpp.o
+2026-12-28T02:53:38.3997538Z [ 29%] Linking CXX executable test_pages
+2026-12-28T02:53:38.4856760Z [ 29%] Built target test_pages
+2026-12-28T02:53:38.4946922Z [ 29%] Building CXX object CMakeFiles/test_persistence.dir/tests/test_persistence.cpp.o
+2026-12-28T02:53:38.7511058Z [ 30%] Linking CXX executable test_local_map
+2026-12-28T02:53:38.8777215Z [ 30%] Built target test_local_map
+2026-12-28T02:53:38.8944377Z [ 31%] Building CXX object CMakeFiles/test_crash.dir/tests/test_crash.cpp.o
+2026-12-28T02:53:39.2276629Z [ 32%] Linking CXX executable test_runtime
+2026-12-28T02:53:39.3156921Z [ 32%] Built target test_runtime
+2026-12-28T02:53:39.3246790Z [ 33%] Building CXX object CMakeFiles/test_net.dir/tests/test_net.cpp.o
+2026-12-28T02:53:40.5398420Z [ 34%] Linking CXX executable test_execute
+2026-12-28T02:53:40.9937933Z [ 34%] Built target test_execute
+2026-12-28T02:53:41.0057071Z [ 34%] Building CXX object CMakeFiles/test_transfer.dir/tests/test_transfer.cpp.o
+2026-12-28T02:53:41.4707025Z [ 34%] Linking CXX executable test_crash
+2026-12-28T02:53:41.9316765Z [ 34%] Built target test_crash
+2026-12-28T02:53:41.9447147Z [ 35%] Building CXX object CMakeFiles/test_replication.dir/tests/test_replication.cpp.o
+2026-12-28T02:53:42.6991108Z [ 36%] Linking CXX executable test_persistence
+2026-12-28T02:53:42.9936799Z [ 36%] Linking CXX executable test_net
+2026-12-28T02:53:43.1536684Z [ 36%] Built target test_persistence
+2026-12-28T02:53:43.1667094Z [ 37%] Building CXX object CMakeFiles/test_cluster.dir/tests/test_cluster.cpp.o
+2026-12-28T02:53:43.4456594Z [ 37%] Built target test_net
+2026-12-28T02:53:43.4566838Z [ 37%] Building CXX object CMakeFiles/test_migrate.dir/tests/test_migrate.cpp.o
+2026-12-28T02:53:45.4572532Z [ 38%] Linking CXX executable test_transfer
+2026-12-28T02:53:45.8927051Z [ 38%] Built target test_transfer
+2026-12-28T02:53:45.9017162Z [ 38%] Building CXX object CMakeFiles/test_resend_refusals.dir/tests/test_resend_refusals.cpp.o
+2026-12-28T02:53:48.1326794Z [ 39%] Linking CXX executable test_resend_refusals
+2026-12-28T02:53:48.6139063Z [ 39%] Built target test_resend_refusals
+2026-12-28T02:53:48.6215284Z [ 40%] Building CXX object CMakeFiles/test_late_copy.dir/tests/test_late_copy.cpp.o
+2026-12-28T02:53:49.0015281Z [ 40%] Linking CXX executable test_replication
+2026-12-28T02:53:49.4256727Z [ 40%] Built target test_replication
+2026-12-28T02:53:49.4336406Z [ 41%] Building CXX object CMakeFiles/test_proof.dir/tests/test_proof.cpp.o
+2026-12-28T02:53:50.7497256Z /home/runner/work/SNC-server-OS/SNC-server-OS/tests/test_proof.cpp: In function ‘int main()’:
+2026-12-28T02:53:50.7537755Z /home/runner/work/SNC-server-OS/SNC-server-OS/tests/test_proof.cpp:278:14: warning: ignoring return value of ‘int system(const char*)’ declared with attribute ‘warn_unused_result’ [-Wunused-result]
+2026-12-28T02:53:50.7562666Z   278 |   std::system(("rm -rf " + dir).c_str());
+2026-12-28T02:53:50.7576312Z       |   ~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-12-28T02:53:51.5276923Z [ 41%] Linking CXX executable test_late_copy
+2026-12-28T02:53:51.9247144Z [ 42%] Linking CXX executable test_proof
+2026-12-28T02:53:51.9366796Z [ 42%] Built target test_late_copy
+2026-12-28T02:53:51.9456794Z [ 43%] Building CXX object CMakeFiles/test_placement.dir/tests/test_placement.cpp.o
+2026-12-28T02:53:52.3336816Z [ 43%] Built target test_proof
+2026-12-28T02:53:52.3426739Z [ 44%] Building CXX object CMakeFiles/test_stage_chain.dir/tests/test_stage_chain.cpp.o
+2026-12-28T02:53:53.7507222Z [ 45%] Linking CXX executable test_cluster
+2026-12-28T02:53:54.1866935Z [ 45%] Built target test_cluster
+2026-12-28T02:53:54.1957203Z [ 46%] Building CXX object CMakeFiles/test_gauges.dir/tests/test_gauges.cpp.o
+2026-12-28T02:53:55.9326775Z [ 47%] Linking CXX executable test_migrate
+2026-12-28T02:53:56.3707202Z [ 47%] Built target test_migrate
+2026-12-28T02:53:56.3806864Z [ 47%] Building CXX object CMakeFiles/test_s1_admission.dir/tests/test_s1_admission.cpp.o
+2026-12-28T02:53:56.4576664Z [ 47%] Linking CXX executable test_placement
+2026-12-28T02:53:56.7726927Z [ 47%] Built target test_placement
+2026-12-28T02:53:56.7816971Z [ 48%] Building CXX object CMakeFiles/test_s2_pacing.dir/tests/test_s2_pacing.cpp.o
+2026-12-28T02:53:56.9907694Z [ 48%] Linking CXX executable test_stage_chain
+2026-12-28T02:53:57.3307027Z [ 49%] Linking CXX executable test_gauges
+2026-12-28T02:53:57.5000970Z [ 49%] Built target test_stage_chain
+2026-12-28T02:53:57.5106994Z [ 50%] Building CXX object CMakeFiles/test_s3_writeback.dir/tests/test_s3_writeback.cpp.o
+2026-12-28T02:53:57.7467231Z [ 50%] Built target test_gauges
+2026-12-28T02:53:57.7546853Z [ 51%] Building CXX object CMakeFiles/test_lifecycle.dir/tests/test_lifecycle.cpp.o
+2026-12-28T02:54:01.3177500Z [ 51%] Linking CXX executable test_s2_pacing
+2026-12-28T02:54:01.7306682Z [ 51%] Built target test_s2_pacing
+2026-12-28T02:54:01.7396471Z [ 51%] Building CXX object CMakeFiles/test_s4_sync_tokens.dir/tests/test_s4_sync_tokens.cpp.o
+2026-12-28T02:54:02.1076674Z [ 52%] Linking CXX executable test_s1_admission
+2026-12-28T02:54:02.4846642Z [ 53%] Linking CXX executable test_s3_writeback
+2026-12-28T02:54:02.5629146Z [ 53%] Built target test_s1_admission
+2026-12-28T02:54:02.5752618Z [ 53%] Linking CXX executable test_lifecycle
+2026-12-28T02:54:02.5786685Z [ 54%] Building CXX object CMakeFiles/test_admin_loop.dir/tests/test_admin_loop.cpp.o
+2026-12-28T02:54:02.9577073Z [ 54%] Built target test_s3_writeback
+2026-12-28T02:54:02.9704602Z [ 55%] Building CXX object CMakeFiles/test_wal_capacity.dir/tests/test_wal_capacity.cpp.o
+2026-12-28T02:54:03.0482008Z [ 55%] Built target test_lifecycle
+2026-12-28T02:54:03.0597072Z [ 56%] Building CXX object CMakeFiles/test_intake.dir/tests/test_intake.cpp.o
+2026-12-28T02:54:04.7333910Z [ 57%] Linking CXX executable test_wal_capacity
+2026-12-28T02:54:04.8376717Z [ 57%] Built target test_wal_capacity
+2026-12-28T02:54:04.8466671Z [ 58%] Building CXX object CMakeFiles/test_xnode.dir/tests/test_xnode.cpp.o
+2026-12-28T02:54:06.1696919Z [ 59%] Linking CXX executable test_s4_sync_tokens
+2026-12-28T02:54:06.6126712Z [ 59%] Built target test_s4_sync_tokens
+2026-12-28T02:54:06.6216769Z [ 59%] Building CXX object CMakeFiles/test_io_yield.dir/tests/test_io_yield.cpp.o
+2026-12-28T02:54:08.0936995Z [ 60%] Linking CXX executable test_io_yield
+2026-12-28T02:54:08.1856872Z [ 60%] Built target test_io_yield
+2026-12-28T02:54:08.1967496Z [ 61%] Building CXX object CMakeFiles/test_create_ids.dir/tests/test_create_ids.cpp.o
+2026-12-28T02:54:08.5276862Z [ 61%] Linking CXX executable test_intake
+2026-12-28T02:54:08.9606659Z [ 61%] Built target test_intake
+2026-12-28T02:54:08.9706947Z [ 62%] Building CXX object CMakeFiles/snc_ctl.dir/tools/snc_ctl.cpp.o
+2026-12-28T02:54:09.9986973Z [ 62%] Linking CXX executable test_admin_loop
+2026-12-28T02:54:10.2986845Z [ 62%] Built target test_admin_loop
+2026-12-28T02:54:10.3076927Z [ 63%] Building CXX object CMakeFiles/test_afr_r33.dir/tests/test_afr_r33.cpp.o
+2026-12-28T02:54:10.6467823Z [ 64%] Linking CXX executable test_create_ids
+2026-12-28T02:54:11.0626913Z [ 64%] Built target test_create_ids
+2026-12-28T02:54:11.0707334Z [ 64%] Building CXX object CMakeFiles/test_spare_take.dir/tests/test_spare_take.cpp.o
+2026-12-28T02:54:12.5346686Z [ 65%] Linking CXX executable test_spare_take
+2026-12-28T02:54:12.6371417Z [ 65%] Built target test_spare_take
+2026-12-28T02:54:12.6486831Z [ 65%] Building CXX object CMakeFiles/test_wal_write_cap.dir/tests/test_wal_write_cap.cpp.o
+2026-12-28T02:54:14.3737346Z [ 66%] Linking CXX executable test_wal_write_cap
+2026-12-28T02:54:14.4716697Z [ 66%] Built target test_wal_write_cap
+2026-12-28T02:54:14.4806725Z [ 67%] Building CXX object CMakeFiles/test_u7.dir/tests/test_u7.cpp.o
+2026-12-28T02:54:16.8517218Z [ 68%] Linking CXX executable snc_ctl
+2026-12-28T02:54:17.3081542Z [ 68%] Built target snc_ctl
+2026-12-28T02:54:17.3203317Z [ 68%] Building CXX object CMakeFiles/test_index_crash.dir/tests/test_index_crash.cpp.o
+2026-12-28T02:54:18.4586870Z [ 68%] Linking CXX executable test_xnode
+2026-12-28T02:54:18.8756829Z [ 68%] Built target test_xnode
+2026-12-28T02:54:18.8826110Z [ 68%] Building CXX object CMakeFiles/test_conn_set.dir/tests/test_conn_set.cpp.o
+2026-12-28T02:54:18.8978329Z [ 69%] Linking CXX executable test_afr_r33
+2026-12-28T02:54:19.3366845Z [ 69%] Built target test_afr_r33
+2026-12-28T02:54:19.3434302Z [ 69%] Building CXX object CMakeFiles/test_afr_r42.dir/tests/test_afr_r42.cpp.o
+2026-12-28T02:54:19.4226728Z [ 69%] Linking CXX executable test_u7
+2026-12-28T02:54:19.9048160Z [ 69%] Built target test_u7
+2026-12-28T02:54:19.9164014Z [ 69%] Building CXX object CMakeFiles/test_lease_wire.dir/tests/test_lease_wire.cpp.o
+2026-12-28T02:54:20.7016746Z [ 70%] Linking CXX executable test_conn_set
+2026-12-28T02:54:21.0535726Z [ 70%] Built target test_conn_set
+2026-12-28T02:54:21.0673753Z [ 70%] Building CXX object CMakeFiles/test_tls.dir/tests/test_tls.cpp.o
+2026-12-28T02:54:21.1190247Z [ 71%] Linking CXX executable test_afr_r42
+2026-12-28T02:54:21.3056701Z [ 72%] Linking CXX executable test_index_crash
+2026-12-28T02:54:21.4557557Z [ 72%] Built target test_afr_r42
+2026-12-28T02:54:21.4697087Z [ 73%] Building CXX object CMakeFiles/test_ckpt_stale.dir/tests/test_ckpt_stale.cpp.o
+2026-12-28T02:54:21.7682385Z [ 73%] Built target test_index_crash
+2026-12-28T02:54:21.7817124Z [ 74%] Building CXX object CMakeFiles/test_restart_classify.dir/tests/test_restart_classify.cpp.o
+2026-12-28T02:54:21.9646772Z [ 75%] Linking CXX executable test_lease_wire
+2026-12-28T02:54:22.2766799Z [ 76%] Linking CXX executable test_tls
+2026-12-28T02:54:22.3127231Z [ 76%] Built target test_lease_wire
+2026-12-28T02:54:22.3257113Z [ 77%] Building CXX object CMakeFiles/test_request_order.dir/tests/test_request_order.cpp.o
+2026-12-28T02:54:22.5777573Z [ 77%] Built target test_tls
+2026-12-28T02:54:22.5866149Z [ 78%] Building CXX object CMakeFiles/test_standby_term.dir/tests/test_standby_term.cpp.o
+2026-12-28T02:54:23.6383460Z [ 78%] Linking CXX executable test_restart_classify
+2026-12-28T02:54:23.7212856Z [ 78%] Built target test_restart_classify
+2026-12-28T02:54:23.7296665Z [ 79%] Building CXX object CMakeFiles/test_io_fence.dir/tests/test_io_fence.cpp.o
+2026-12-28T02:54:23.8947014Z [ 79%] Linking CXX executable test_ckpt_stale
+2026-12-28T02:54:24.3496965Z [ 79%] Built target test_ckpt_stale
+2026-12-28T02:54:24.3606901Z [ 80%] Building CXX object CMakeFiles/snc_server.dir/tools/snc_server.cpp.o
+2026-12-28T02:54:25.2036993Z [ 81%] Linking CXX executable test_standby_term
+2026-12-28T02:54:25.2907001Z [ 82%] Linking CXX executable test_request_order
+2026-12-28T02:54:25.6236853Z [ 82%] Built target test_standby_term
+2026-12-28T02:54:25.6356994Z [ 83%] Building CXX object CMakeFiles/test_tls_write.dir/tests/test_tls_write.cpp.o
+2026-12-28T02:54:25.7107019Z [ 83%] Built target test_request_order
+2026-12-28T02:54:25.7196937Z [ 84%] Building CXX object CMakeFiles/snc_bench.dir/bench/snc_bench.cpp.o
+2026-12-28T02:54:27.1896785Z [ 85%] Linking CXX executable test_tls_write
+2026-12-28T02:54:27.4886762Z [ 85%] Built target test_tls_write
+2026-12-28T02:54:27.4966687Z [ 85%] Building CXX object CMakeFiles/baseline_bench.dir/bench/baseline_bench.cpp.o
+2026-12-28T02:54:27.7253354Z [ 86%] Linking CXX executable test_io_fence
+2026-12-28T02:54:28.1577026Z [ 86%] Built target test_io_fence
+2026-12-28T02:54:28.1696781Z [ 86%] Building CXX object CMakeFiles/baseline_server.dir/bench/baseline_server.cpp.o
+2026-12-28T02:54:30.2777530Z [ 86%] Linking CXX executable snc_bench
+2026-12-28T02:54:30.7092704Z [ 86%] Built target snc_bench
+2026-12-28T02:54:30.7206919Z [ 86%] Building CXX object CMakeFiles/role_power_loss.dir/bench/durability/role_power_loss.cpp.o
+2026-12-28T02:54:30.7416612Z [ 87%] Linking CXX executable baseline_server
+2026-12-28T02:54:30.7856918Z [ 88%] Linking CXX executable baseline_bench
+2026-12-28T02:54:30.8736655Z [ 88%] Built target baseline_bench
+2026-12-28T02:54:30.8826657Z [ 88%] Building CXX object CMakeFiles/net_bench.dir/bench/net_bench.cpp.o
+2026-12-28T02:54:31.0993976Z [ 88%] Built target baseline_server
+2026-12-28T02:54:31.1114765Z [ 88%] Building CXX object CMakeFiles/stage_stall.dir/bench/stage_stall.cpp.o
+2026-12-28T02:54:32.4056434Z [ 89%] Linking CXX executable role_power_loss
+2026-12-28T02:54:32.7906904Z [ 89%] Built target role_power_loss
+2026-12-28T02:54:32.8016804Z [ 89%] Building CXX object CMakeFiles/snc_load.dir/bench/snc_load.cpp.o
+2026-12-28T02:54:33.6676573Z [ 90%] Linking CXX executable stage_stall
+2026-12-28T02:54:34.0866838Z [ 90%] Built target stage_stall
+2026-12-28T02:54:34.0956970Z [ 91%] Building CXX object CMakeFiles/ckpt_walk_cost.dir/bench/ckpt_walk_cost.cpp.o
+2026-12-28T02:54:35.6967000Z [ 92%] Linking CXX executable net_bench
+2026-12-28T02:54:35.9861353Z [ 92%] Built target net_bench
+2026-12-28T02:54:35.9977001Z [ 93%] Building CXX object CMakeFiles/xengine.dir/tests/xengine.cpp.o
+2026-12-28T02:54:36.0157338Z [ 93%] Linking CXX executable ckpt_walk_cost
+2026-12-28T02:54:36.4006907Z [ 93%] Built target ckpt_walk_cost
+2026-12-28T02:54:36.4106712Z [ 94%] Building CXX object CMakeFiles/ring_script.dir/tests/ring_script.cpp.o
+2026-12-28T02:54:37.2786892Z [ 95%] Linking CXX executable xengine
+2026-12-28T02:54:37.3126884Z [ 95%] Linking CXX executable snc_server
+2026-12-28T02:54:37.3717242Z [ 95%] Built target xengine
+2026-12-28T02:54:37.3806927Z [ 96%] Building CXX object CMakeFiles/test_lease_authority.dir/tests/test_lease_authority.cpp.o
+2026-12-28T02:54:37.7586861Z [ 96%] Built target snc_server
+2026-12-28T02:54:37.7707266Z [ 97%] Building CXX object CMakeFiles/test_format_vectors.dir/tests/test_format_vectors.cpp.o
+2026-12-28T02:54:38.2859574Z [ 98%] Linking CXX executable snc_load
+2026-12-28T02:54:38.5906402Z [ 98%] Built target snc_load
+2026-12-28T02:54:38.9829155Z [ 99%] Linking CXX executable ring_script
+2026-12-28T02:54:39.0374269Z [ 99%] Built target ring_script
+2026-12-28T02:54:43.8984272Z [100%] Linking CXX executable test_lease_authority
+2026-12-28T02:54:44.1874719Z [100%] Built target test_lease_authority
+2026-12-28T02:54:44.4219657Z [100%] Linking CXX executable test_format_vectors
+2026-12-28T02:54:44.6768568Z [100%] Built target test_format_vectors
+2026-12-28T02:54:44.6973602Z ##[group]Run SNC_TEST_TLS=1 PYTHONPATH="$PWD/tests/tls_suite" \
+2026-12-28T02:54:44.6974075Z [36;1mSNC_TEST_TLS=1 PYTHONPATH="$PWD/tests/tls_suite" \[0m
+2026-12-28T02:54:44.6974610Z [36;1m  ctest --test-dir build -L tls_suite -j1 --output-on-failure --timeout 2400 --output-junit junit-tls.xml[0m
+2026-12-28T02:54:44.7020375Z shell: /usr/bin/bash -e {0}
+2026-12-28T02:54:44.7020631Z ##[endgroup]
+2026-12-28T02:54:44.7282833Z Internal ctest changing into directory: /home/runner/work/SNC-server-OS/SNC-server-OS/build
+2026-12-28T02:54:44.7318184Z Test project /home/runner/work/SNC-server-OS/SNC-server-OS/build
+2026-12-28T02:54:44.7367227Z       Start  60: test_witness
+2026-12-28T02:55:18.2636697Z  1/34 Test  #60: test_witness .....................***Failed   33.53 sec
+2026-12-28T02:55:18.2637236Z witness race: 20 trials, 14 granted, 6 promoted, never both; with one witness down: granted
+2026-12-28T02:55:18.2638117Z multi-group: 3 groups on one witness quorum; group 1 failed over to term 1, group 2 granted to run alone, group 0, placement (version 1) and leases unchanged
+2026-12-28T02:55:18.2638692Z Traceback (most recent call last):
+2026-12-28T02:55:18.2639133Z   File "/home/runner/work/SNC-server-OS/SNC-server-OS/tests/test_witness.py", line 437, in <module>
+2026-12-28T02:55:18.2639582Z     main()
+2026-12-28T02:55:18.2639903Z   File "/home/runner/work/SNC-server-OS/SNC-server-OS/tests/test_witness.py", line 430, in main
+2026-12-28T02:55:18.2640311Z     ready_order(build, work)
+2026-12-28T02:55:18.2640714Z   File "/home/runner/work/SNC-server-OS/SNC-server-OS/tests/test_witness.py", line 353, in ready_order
+2026-12-28T02:55:18.2641212Z     assert r and r.startswith("OK v=") and int(r[5:]) > na, res
+2026-12-28T02:55:18.2641532Z            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2026-12-28T02:55:18.2642179Z AssertionError: {'fresh_versions': (1, 2, 3), 'delayed_ready': 'NO not ready since v=4', 'stale_read_ready': (10, 'OK v=11'), 'adopted_not_ready': (12, 'NO no quorum')}
+2026-12-28T02:55:18.2643259Z 
+2026-12-28T02:55:18.2643449Z       Start  61: test_async_failover
+2026-12-28T02:55:57.0802265Z  2/34 Test  #61: test_async_failover ..............   Passed   38.82 sec
+2026-12-28T02:55:57.0802533Z       Start  62: test_lease_witness
+2026-12-28T02:57:12.8072115Z  3/34 Test  #62: test_lease_witness ...............   Passed   75.73 sec
+2026-12-28T02:57:12.8072387Z       Start  74: test_afr_r33_proc
+2026-12-28T02:57:56.0914348Z  4/34 Test  #74: test_afr_r33_proc ................   Passed   43.28 sec
+2026-12-28T02:57:56.0914623Z       Start  75: test_control
+2026-12-28T02:57:59.4611380Z  5/34 Test  #75: test_control .....................   Passed    3.37 sec
+2026-12-28T02:57:59.4611667Z       Start  76: test_health
+2026-12-28T03:00:22.6839258Z  6/34 Test  #76: test_health ......................   Passed  143.22 sec
+2026-12-28T03:00:22.6841686Z       Start  77: test_primary_lease
+2026-12-28T03:00:56.4504108Z  7/34 Test  #77: test_primary_lease ...............   Passed   33.77 sec
+2026-12-28T03:00:56.4504556Z       Start  79: test_standby_term_pair
+2026-12-28T03:01:36.7393232Z  8/34 Test  #79: test_standby_term_pair ...........   Passed   40.29 sec
+2026-12-28T03:01:36.7396247Z       Start  81: test_two_copy
+2026-12-28T03:05:33.2045655Z  9/34 Test  #81: test_two_copy ....................   Passed  236.47 sec
+2026-12-28T03:05:33.2045945Z       Start  82: test_empty_primary
+2026-12-28T03:07:17.6031075Z 10/34 Test  #82: test_empty_primary ...............   Passed  104.40 sec
+2026-12-28T03:07:17.6031478Z       Start  84: test_health_baseline
+2026-12-28T03:07:56.9511240Z 11/34 Test  #84: test_health_baseline .............   Passed   39.35 sec
+2026-12-28T03:07:56.9511621Z       Start  85: test_gauges_admin
+2026-12-28T03:08:01.0543178Z 12/34 Test  #85: test_gauges_admin ................   Passed    4.10 sec
+2026-12-28T03:08:01.0543568Z       Start  86: test_ckpt_cli
+2026-12-28T03:08:03.3329356Z 13/34 Test  #86: test_ckpt_cli ....................   Passed    2.28 sec
+2026-12-28T03:08:03.3331722Z       Start  87: test_default_shards
+2026-12-28T03:08:03.7475153Z 14/34 Test  #87: test_default_shards ..............   Passed    0.41 sec
+2026-12-28T03:08:03.7475426Z       Start  88: test_cluster_shards
+2026-12-28T03:08:06.0391174Z 15/34 Test  #88: test_cluster_shards ..............   Passed    2.29 sec
+2026-12-28T03:08:06.0391436Z       Start  89: test_listen_exposure
+2026-12-28T03:08:07.2624633Z 16/34 Test  #89: test_listen_exposure .............   Passed    1.22 sec
+2026-12-28T03:08:07.2624902Z       Start  90: test_startup_errors
+2026-12-28T03:08:08.3646884Z 17/34 Test  #90: test_startup_errors ..............   Passed    1.10 sec
+2026-12-28T03:08:08.3647274Z       Start  93: test_lease_blocks
+2026-12-28T03:08:12.4157284Z 18/34 Test  #93: test_lease_blocks ................   Passed    4.05 sec
+2026-12-28T03:08:12.4157675Z       Start  94: test_lease_growth
+2026-12-28T03:08:59.0999412Z 19/34 Test  #94: test_lease_growth ................   Passed   46.68 sec
+2026-12-28T03:08:59.0999858Z       Start  96: test_fail_closed
+2026-12-28T03:15:05.6189243Z 20/34 Test  #96: test_fail_closed .................   Passed  366.52 sec
+2026-12-28T03:15:05.6189635Z       Start  98: test_s1
+2026-12-28T03:16:56.1928282Z 21/34 Test  #98: test_s1 ..........................   Passed  110.57 sec
+2026-12-28T03:16:56.1928691Z       Start 100: test_baseline_retry
+2026-12-28T03:21:02.0856085Z 22/34 Test #100: test_baseline_retry ..............   Passed  245.89 sec
+2026-12-28T03:21:02.0856464Z       Start 101: test_sync_readiness
+2026-12-28T03:26:07.1448021Z 23/34 Test #101: test_sync_readiness ..............   Passed  305.06 sec
+2026-12-28T03:26:07.1448426Z       Start 102: test_baseline_move
+2026-12-28T03:28:06.9530684Z 24/34 Test #102: test_baseline_move ...............   Passed  119.81 sec
+2026-12-28T03:28:06.9531076Z       Start 103: test_xnode_proc
+2026-12-28T03:29:04.9251193Z 25/34 Test #103: test_xnode_proc ..................   Passed   57.97 sec
+2026-12-28T03:29:04.9252009Z       Start 104: test_baseline_ha
+2026-12-28T03:31:32.6626968Z 26/34 Test #104: test_baseline_ha .................   Passed  147.74 sec
+2026-12-28T03:31:32.6629092Z       Start 105: test_ready_order
+2026-12-28T03:33:57.1921673Z 27/34 Test #105: test_ready_order .................   Passed  144.53 sec
+2026-12-28T03:33:57.1922391Z       Start 106: test_ckpt_failover
+2026-12-28T03:34:16.2471406Z 28/34 Test #106: test_ckpt_failover ...............   Passed   19.05 sec
+2026-12-28T03:34:16.2471813Z       Start 107: test_paxos_ballots
+2026-12-28T03:34:19.4128101Z 29/34 Test #107: test_paxos_ballots ...............   Passed    3.17 sec
+2026-12-28T03:34:19.4128503Z       Start 108: test_witness_hardening
+2026-12-28T03:34:28.5993282Z 30/34 Test #108: test_witness_hardening ...........   Passed    9.19 sec
+2026-12-28T03:34:28.5993682Z       Start 110: test_index_wire
+2026-12-28T03:34:37.2942247Z 31/34 Test #110: test_index_wire ..................   Passed    8.69 sec
+2026-12-28T03:34:37.2942689Z       Start 111: test_system_objects
+2026-12-28T03:34:49.0084297Z 32/34 Test #111: test_system_objects ..............   Passed   11.71 sec
+2026-12-28T03:34:49.0084788Z       Start 114: test_net_bench_rate
+2026-12-28T03:35:05.2724604Z 33/34 Test #114: test_net_bench_rate ..............   Passed   16.26 sec
+2026-12-28T03:35:05.2725023Z       Start 116: test_net_bench_verify
+2026-12-28T03:35:47.3362660Z 34/34 Test #116: test_net_bench_verify ............   Passed   42.06 sec
+2026-12-28T03:35:47.3366277Z 
+2026-12-28T03:35:47.3366387Z 97% tests passed, 1 tests failed out of 34
+2026-12-28T03:35:47.3366592Z 
+2026-12-28T03:35:47.3366673Z Label Time Summary:
+2026-12-28T03:35:47.3366879Z slow         = 1622.69 sec*proc (9 tests)
+2026-12-28T03:35:47.3367129Z tls_suite    = 2462.59 sec*proc (34 tests)
+2026-12-28T03:35:47.3367296Z 
+2026-12-28T03:35:47.3367366Z Total Test time (real) = 2462.60 sec
+2026-12-28T03:35:47.3367471Z 
+2026-12-28T03:35:47.3367534Z The following tests FAILED:
+2026-12-28T03:35:47.3370809Z 	 60 - test_witness (Failed)                             tls_suite
+2026-12-28T03:35:47.3470084Z Errors while running CTest
+2026-12-28T03:35:47.3503664Z ##[error]Process completed with exit code 8.
+2026-12-28T03:35:47.3541450Z ##[group]Run grep -h "^health: " build/Testing/Temporary/LastTest.log || true
+2026-12-28T03:35:47.3541765Z [36;1mgrep -h "^health: " build/Testing/Temporary/LastTest.log || true[0m
+2026-12-28T03:35:47.3578042Z shell: /usr/bin/bash -e {0}
+2026-12-28T03:35:47.3578195Z ##[endgroup]
+2026-12-28T03:35:47.3637429Z health: copy ahead done at 18.59 s, driver at 18.832 s, deadline 60 s
+2026-12-28T03:35:47.3677875Z ##[group]Run actions/upload-artifact@v4
+2026-12-28T03:35:47.3678038Z with:
+2026-12-28T03:35:47.3678156Z   name: ctest-tls
+2026-12-28T03:35:47.3678334Z   path: build/junit-tls.xml
+build/Testing/Temporary/LastTest*.log
+
+2026-12-28T03:35:47.3678544Z   if-no-files-found: warn
+2026-12-28T03:35:47.3678684Z   compression-level: 6
+2026-12-28T03:35:47.3678828Z   overwrite: false
+2026-12-28T03:35:47.3678953Z   include-hidden-files: false
+2026-12-28T03:35:47.3679095Z ##[endgroup]
+2026-12-28T03:35:47.4840283Z (node:230496) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-28T03:35:47.4840851Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-28T03:35:47.4907164Z Multiple search paths detected. Calculating the least common ancestor of all paths
+2026-12-28T03:35:47.4909095Z The least common ancestor is /home/runner/work/SNC-server-OS/SNC-server-OS/build. This will be the root directory of the artifact
+2026-12-28T03:35:47.4909789Z With the provided path, there will be 3 files uploaded
+2026-12-28T03:35:47.4912724Z Artifact name is valid!
+2026-12-28T03:35:47.4913465Z Root directory input is valid!
+2026-12-28T03:35:47.7515855Z Beginning upload of artifact content to blob storage
+2026-12-28T03:35:47.7727887Z (node:230496) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-28T03:35:47.9304880Z Uploaded bytes 32242
+2026-12-28T03:35:47.9668742Z Finished uploading artifact content to blob storage!
+2026-12-28T03:35:47.9669270Z SHA256 digest of uploaded artifact zip is ff012f41a851ea60fb75845a68954431646c575b8d71aa8e1a6a6048c33ccc56
+2026-12-28T03:35:47.9670729Z Finalizing artifact upload
+2026-12-28T03:35:48.3045183Z Artifact ctest-tls.zip successfully finalized. Artifact ID 18019895005
+2026-12-28T03:35:48.3045953Z Artifact ctest-tls has been successfully uploaded! Final size is 32242 bytes. Artifact ID is 18019895005
+2026-12-28T03:35:48.3050572Z Artifact download URL: https://github.com/codypendant/SNC-server-OS/actions/runs/52204951156/artifacts/18019895005
+2026-12-28T03:35:48.3235851Z Post job cleanup.
+2026-12-28T03:35:48.3238440Z ##[start-action display=Run actions/cache@v4;id=__77b082b8-da9a-4193-84da-7e6e59cb9b16.__actions_cache]
+2026-12-28T03:35:48.3240671Z ##[end-action id=__77b082b8-da9a-4193-84da-7e6e59cb9b16.__actions_cache;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-28T03:35:48.3296553Z Post job cleanup.
+2026-12-28T03:35:48.3876276Z [command]/usr/bin/git version
+2026-12-28T03:35:48.3935375Z git version 2.56.1
+2026-12-28T03:35:48.3960920Z Temporarily overriding HOME='/home/runner/work/_temp/cfe6ff32-5b2a-4608-82bd-5c16e9b5d351' before making global git config changes
+2026-12-28T03:35:48.3961794Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-28T03:35:48.3965282Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/SNC-server-OS/SNC-server-OS
+2026-12-28T03:35:48.3999893Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-28T03:35:48.4035351Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-28T03:35:48.4270063Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-28T03:35:48.4300213Z http.https://github.com/.extraheader
+2026-12-28T03:35:48.4323537Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-28T03:35:48.4357306Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-28T03:35:48.4609002Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-28T03:35:48.4675179Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-28T03:35:48.5050400Z Cleaning up orphan processes
+2026-12-28T03:35:48.5487596Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache@v4, actions/checkout@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

@@ -1,0 +1,4 @@
+793 APPROVE 15263da 35c7fc9 commit on branch [('REVIEW_PR793_15263da1.md', 'in commit', "Verdict: APPROVE (test-only change; Codex's race is closed, proven in the real process tes")]
+794 HOLD ce6e25c da3800b commit on branch [('REVIEW_PR794_ce6e25c6.md', 'in commit', 'Verdict: **HOLD at ce6e25c6** (small asks; the term check itself is right and well tested)')]
+796 APPROVE f759846 da3800b commit on branch [('REVIEW_PR796_f7598461.md', 'in commit', 'Verdict: APPROVE f7598461')]
+797 APPROVE 3949bbf da3800b commit on branch [('REVIEW_PR797_3949bbf7.md', 'in commit', "Verdict: APPROVE 3949bbf7 (the t11 change; #793's merged content is left to its own review")]

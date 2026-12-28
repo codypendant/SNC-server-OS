@@ -1,0 +1,4 @@
+-- Found OpenSSL: /home/user/openssl-3.5.10/lib/libcrypto.a (found suitable version "3.5.10", minimum required is "3.5")  
+-- Configuring done (0.1s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/duet800/build

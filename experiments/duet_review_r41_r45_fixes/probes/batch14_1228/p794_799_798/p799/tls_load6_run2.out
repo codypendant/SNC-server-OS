@@ -1,0 +1,11 @@
+witness race: 20 trials, 15 granted, 5 promoted, never both; with one witness down: granted
+Traceback (most recent call last):
+  File "/tmp/duet794b/w799/tests/test_witness.py", line 440, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet794b/w799/tests/test_witness.py", line 428, in main
+    multi_group(build, work)
+    ~~~~~~~~~~~^^^^^^^^^^^^^
+  File "/tmp/duet794b/w799/tests/test_witness.py", line 156, in multi_group
+    raise AssertionError("the witnesses never learned every group's primary")
+AssertionError: the witnesses never learned every group's primary

@@ -1,0 +1,5 @@
+[ 11%] Built target snc_tls
+[ 94%] Built target snc_core
+[ 94%] Building CXX object CMakeFiles/net_bench.dir/bench/net_bench.cpp.o
+[100%] Linking CXX executable net_bench
+[100%] Built target net_bench

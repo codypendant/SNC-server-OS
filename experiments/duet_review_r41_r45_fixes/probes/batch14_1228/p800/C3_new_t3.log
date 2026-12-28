@@ -1,0 +1,4 @@
+T3 ...
+  {'name': 'T3', 'promoted': False, 'before': (3, 0, 0, False), 'after': (3, 0, 0, False), 'health_asked': 149, 'health_answered': 149, 'health_max_ms': 0.6, 'max_stall_ms': 5944, 'after_stall_ms': 0, 'max_main_ms': 5996, 'status_s': 5.7, 'status_reply': 'role=p term=0 uuid=7', 'resumed': True, 'acked_batches': 122, 'failed_batches': 0, 'missing': 0, 'total': 12200}
+T3 ok (10.6s)
+test_health: 1 scenarios ok

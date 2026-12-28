@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/tmp/duet794b/w799/tests/test_witness.py", line 440, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet794b/w799/tests/test_witness.py", line 416, in main
+    counts[trial(build, work, seed=k)] += 1
+           ~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet794b/w799/tests/test_witness.py", line 224, in trial
+    raise AssertionError(f"the witnesses never learned the primary: {st}")
+AssertionError: the witnesses never learned the primary: [['0', '-'], ['0', '-'], ['0', '-']]

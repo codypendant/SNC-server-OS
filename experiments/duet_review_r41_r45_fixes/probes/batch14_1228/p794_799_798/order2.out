@@ -1,0 +1,295 @@
+term_max  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+zero_sb  SAME
+  C: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+counter  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+n2  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer', 'changed=[]')
+role_gone  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+standby  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+wal_xdir  SAME
+  C: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+wal_xfile  SAME
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+stream_subdir  SAME
+  C: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+stream_xfile  DIFFER
+  C: ('refused', -6, 'snc storage: unknown entry in WAL stream directory /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000: x (errno 0)', "changed=['superblock.a', 'superblock.b']")
+  R: ('refused', -6, 'snc storage: unknown entry in WAL stream directory /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000: x (errno 0)', 'changed=[]')
+stream_fifo  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+wal_file  DIFFER
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+wal_link  DIFFER
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+s000_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+seg_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+seg_damage  DIFFER
+  C: ('refused', -6, 'snc storage: bad WAL segment header: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', "changed=['superblock.a', 'superblock.b']")
+  R: ('refused', -6, 'snc storage: bad WAL segment header: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+s001  DIFFER
+  C: ('started', 0, 'role=n term=0', "changed=['history', 'superblock.a', 'superblock.b', 'wal/s000/0000000000000001.wal', 'wal/s000/spare.tmp']")
+  R: ('started', 0, 'role=n term=0', "changed=['superblock.a', 'superblock.b', 'wal/s000/0000000000000001.wal']")
+term_max + wal_xdir  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+term_max + wal_xfile  SAME
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+term_max + stream_subdir  SAME
+  C: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+term_max + stream_xfile  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+term_max + stream_fifo  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+term_max + wal_file  DIFFER
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+term_max + wal_link  DIFFER
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+term_max + s000_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+term_max + seg_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+term_max + seg_damage  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+term_max + s001  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+term_max + role_gone  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+term_max + n2  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+term_max + counter  SAME
+  C: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: the superblock's term is not a valid one", 'changed=[]')
+zero_sb + wal_xdir  SAME
+  C: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+zero_sb + wal_xfile  SAME
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+zero_sb + stream_subdir  SAME
+  C: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+zero_sb + stream_xfile  SAME
+  C: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+zero_sb + stream_fifo  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+zero_sb + wal_file  DIFFER
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+zero_sb + wal_link  DIFFER
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+zero_sb + s000_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+zero_sb + seg_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+zero_sb + seg_damage  SAME
+  C: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+zero_sb + s001  SAME
+  C: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+zero_sb + role_gone  SAME
+  C: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+zero_sb + n2  SAME
+  C: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+zero_sb + counter  SAME
+  C: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: no valid SNC superblock in /tmp/duet794b/scratch/o2-mdmxaur9/d (data present: refusing to initialize, spec C13)', 'changed=[]')
+counter + wal_xdir  SAME
+  C: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+counter + wal_xfile  SAME
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+counter + stream_subdir  SAME
+  C: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+counter + stream_xfile  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+counter + stream_fifo  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+counter + wal_file  DIFFER
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+counter + wal_link  DIFFER
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+counter + s000_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+counter + seg_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+counter + seg_damage  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+counter + s001  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+counter + role_gone  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+counter + n2  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+n2 + wal_xdir  SAME
+  C: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+n2 + wal_xfile  SAME
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+n2 + stream_subdir  SAME
+  C: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+n2 + stream_xfile  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer', 'changed=[]')
+n2 + stream_fifo  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+n2 + wal_file  DIFFER
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+n2 + wal_link  DIFFER
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+n2 + s000_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+n2 + seg_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+n2 + seg_damage  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer', 'changed=[]')
+n2 + s001  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer', 'changed=[]')
+n2 + role_gone  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+n2 + counter  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+role_gone + wal_xdir  SAME
+  C: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+role_gone + wal_xfile  SAME
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+role_gone + stream_subdir  SAME
+  C: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+role_gone + stream_xfile  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+role_gone + stream_fifo  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+role_gone + wal_file  DIFFER
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+role_gone + wal_link  DIFFER
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+role_gone + s000_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+role_gone + seg_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+role_gone + seg_damage  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+role_gone + s001  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+role_gone + n2  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+role_gone + counter  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+standby + wal_xdir  SAME
+  C: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: unknown entry in WAL directory: x (errno 0)', 'changed=[]')
+standby + wal_xfile  SAME
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/x (errno 0)', 'changed=[]')
+standby + stream_subdir  SAME
+  C: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/sub (errno 0)', 'changed=[]')
+standby + stream_xfile  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+standby + stream_fifo  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/f (errno 0)', 'changed=[]')
+standby + wal_file  DIFFER
+  C: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+standby + wal_link  DIFFER
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 17)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal (errno 0)', 'changed=[]')
+standby + s000_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000 (errno 0)', 'changed=[]')
+standby + seg_link  SAME
+  C: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+  R: ('refused', -6, 'snc storage: not a regular file or directory: /tmp/duet794b/scratch/o2-mdmxaur9/d/wal/s000/0000000000000001.wal (errno 0)', 'changed=[]')
+standby + seg_damage  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+standby + s001  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+standby + role_gone  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+standby + n2  SAME
+  C: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+  R: ('refused', 1, "snc_server: not started: this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary", 'changed=[]')
+standby + counter  SAME
+  C: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+  R: ('refused', 1, 'snc_server: not started: this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks', 'changed=[]')
+cases 98, differ 17

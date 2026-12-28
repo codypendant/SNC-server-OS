@@ -1,0 +1,4 @@
+witness race: 3 trials, 1 granted, 2 promoted, never both; with one witness down: granted
+multi-group: 3 groups on one witness quorum; group 1 failed over to term 1, group 2 granted to run alone, group 0, placement (version 1) and leases unchanged
+ready order: fresh NOT READY versions (1, 2, 3); lost COMMIT: READY (10, 'OK v=11'), NOT READY (12, 'OK v=13'); delayed READY refused (NO not ready since v=4); idempotent retry; unrelated machines ignored; old SYNCED refused; old-term requests refused after promotion
+test_witness: ok

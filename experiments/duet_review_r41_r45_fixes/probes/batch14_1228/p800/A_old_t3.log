@@ -1,0 +1,65 @@
+T3 ...
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc: superblock placement PASS: slot 0 at 103215538176 and 107778940928, slot 1 at 103219740672 and 107783143424
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 20672-20673 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+space uuid f87222cde803d176bece248e4dd10f21  replicating to 127.0.0.1:20692 (sync)
+witness: this primary is not on record yet (NO not learned yet); no client is answered until it is
+snc: lease authority verified with a peer
+witness: recorded NOT READY (this primary started) at v=2
+witness: standby back in sync (READY after v=2)
+debug: stalling shard 0 for 6000 ms
+snc_server: listening on 127.0.0.1, loopback only (--host)
+snc: superblock placement PASS: slot 0 at 103223943168 and 106772307968, slot 1 at 103228145664 and 106776510464
+recovery: checkpoint before serving in 0.00s
+snc_server shards=2 ports 20682-20683 durability=DURABLE (WAL, RWF_DSYNC) mint_local=1
+ckpt_pacing: pacing=on batch=16 min_us=20 max_us=100 ceiling_us=250 step_us=10 update_us=1000 target_ms=30000 max_age_ms=300000
+space uuid f87222cde803d176bece248e4dd10f21  standby, listening on 20692-20693
+snc: standby with no WAL adopted its primary's history
+snc: lease authority verified with a peer
+snc: standby shard 0: replication link from 127.0.0.1
+snc: standby shard 1: replication link from 127.0.0.1
+snc_witness: port 20702, 3 witnesses
+snc_witness: listening on 127.0.0.1, loopback only (--host)
+snc_witness: group 0: state version 0, term 0, primary node 0
+snc_witness: liveness polled with HEALTH (STATUS for nodes without it)
+t=1.06 group 0 NOTREADY: primary term 0 NOT READY: NO not learned yet
+t=1.10 group 0 primary up: term 0
+t=1.12 group 0 NOTREADY: primary term 0 NOT READY: OK v=2
+t=1.13 group 0 READY: primary term 0 READY after=2: OK v=3
+snc_witness: port 20703, 3 witnesses
+snc_witness: listening on 127.0.0.1, loopback only (--host)
+snc_witness: group 0: state version 0, term 0, primary node 0
+snc_witness: liveness polled with HEALTH (STATUS for nodes without it)
+t=1.10 group 0 primary up: term 0
+snc_witness: port 20704, 3 witnesses
+snc_witness: listening on 127.0.0.1, loopback only (--host)
+snc_witness: group 0: state version 0, term 0, primary node 0
+snc_witness: liveness polled with HEALTH (STATUS for nodes without it)
+t=1.10 group 0 primary up: term 0
+Traceback (most recent call last):
+  File "/tmp/duet800/oldtests/tests/test_health.py", line 1002, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet800/oldtests/tests/test_health.py", line 996, in main
+    TESTS[n]()
+    ~~~~~~~~^^
+  File "/tmp/duet800/oldtests/tests/test_health.py", line 601, in t3
+    res, pr, samples = stall_scenario("T3", ("health",) * 3, 6000, False)
+                       ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet800/oldtests/tests/test_health.py", line 549, in stall_scenario
+    missing, total = pr.load.missing_on(pr.cli[serving])
+                     ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/tmp/duet800/oldtests/tests/test_health.py", line 241, in missing_on
+    return sum(count_missing(port, p) for p in self.acked), len(self.acked) * 100
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet800/oldtests/tests/test_health.py", line 241, in <genexpr>
+    return sum(count_missing(port, p) for p in self.acked), len(self.acked) * 100
+               ~~~~~~~~~~~~~^^^^^^^^^
+  File "/tmp/duet800/oldtests/tests/test_health.py", line 166, in count_missing
+    missing, stale = read_ids(port, ids)
+                     ~~~~~~~~^^^^^^^^^^^
+  File "/tmp/duet800/oldtests/tests/test_health.py", line 182, in read_ids
+    chunk = s.recv(65536)
+TimeoutError: timed out

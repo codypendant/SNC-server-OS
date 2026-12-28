@@ -1,0 +1,16 @@
+T3 ...
+  {'name': 'T3', 'promoted': False, 'before': (3, 0, 0, False), 'after': (3, 0, 0, False), 'health_asked': 149, 'health_answered': 149, 'health_max_ms': 0.7, 'max_stall_ms': 5993, 'after_stall_ms': 5993, 'max_main_ms': 6040, 'status_s': 5.7, 'status_reply': 'role=p term=0 uuid=7', 'resumed': True, 'acked_batches': 122, 'failed_batches': 0, 'missing': 0, 'total': 12200}
+Traceback (most recent call last):
+  File "/tmp/duet800/wt/tests/test_health.py", line 1002, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet800/wt/tests/test_health.py", line 996, in main
+    TESTS[n]()
+    ~~~~~~~~^^
+  File "/tmp/duet800/wt/tests/test_health.py", line 603, in t3
+    check_no_failover(res, 6000)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "/tmp/duet800/wt/tests/test_health.py", line 581, in check_no_failover
+    assert res["after_stall_ms"] < 100, ("progress did not resume", res)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('progress did not resume', {'name': 'T3', 'promoted': False, 'before': (3, 0, 0, False), 'after': (3, 0, 0, False), 'health_asked': 149, 'health_answered': 149, 'health_max_ms': 0.7, 'max_stall_ms': 5993, 'after_stall_ms': 5993, 'max_main_ms': 6040, 'status_s': 5.7, 'status_reply': 'role=p term=0 uuid=7', 'resumed': True, 'acked_batches': 122, 'failed_batches': 0, 'missing': 0, 'total': 12200})

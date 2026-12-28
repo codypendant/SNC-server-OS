@@ -1,0 +1,16 @@
+T3 ...
+  {'name': 'T3', 'promoted': False, 'before': (3, 0, 0, False), 'after': (3, 0, 0, False), 'health_asked': 149, 'health_answered': 149, 'health_max_ms': 3.4, 'max_stall_ms': 0, 'after_stall_ms': 0, 'max_main_ms': 5989, 'status_s': 5.7, 'status_reply': 'role=p term=0 uuid=c', 'resumed': True, 'acked_batches': 123, 'failed_batches': 0, 'missing': 0, 'total': 12300}
+Traceback (most recent call last):
+  File "/tmp/duet800/wt/tests/test_health.py", line 1002, in <module>
+    main()
+    ~~~~^^
+  File "/tmp/duet800/wt/tests/test_health.py", line 996, in main
+    TESTS[n]()
+    ~~~~~~~~^^
+  File "/tmp/duet800/wt/tests/test_health.py", line 603, in t3
+    check_no_failover(res, 6000)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^
+  File "/tmp/duet800/wt/tests/test_health.py", line 580, in check_no_failover
+    assert res["max_stall_ms"] >= stall_ms - 500, ("stall_ms did not report the stall", res)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('stall_ms did not report the stall', {'name': 'T3', 'promoted': False, 'before': (3, 0, 0, False), 'after': (3, 0, 0, False), 'health_asked': 149, 'health_answered': 149, 'health_max_ms': 3.4, 'max_stall_ms': 0, 'after_stall_ms': 0, 'max_main_ms': 5989, 'status_s': 5.7, 'status_reply': 'role=p term=0 uuid=c', 'resumed': True, 'acked_batches': 123, 'failed_batches': 0, 'missing': 0, 'total': 12300})

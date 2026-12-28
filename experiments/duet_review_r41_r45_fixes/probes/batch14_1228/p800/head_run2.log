@@ -1,0 +1,7 @@
+T1 ...
+  {'name': 'T1', 'promoted': False, 'before': (3, 0, 0, False), 'after': (3, 0, 0, False), 'health_asked': 90, 'health_answered': 90, 'health_max_ms': 3.4, 'max_stall_ms': 2974, 'after_stall_ms': 0, 'max_main_ms': 3027, 'status_s': 2.7, 'status_reply': 'role=p term=0 uuid=2', 'resumed': True, 'acked_batches': 121, 'failed_batches': 1, 'missing': 0, 'total': 12100}
+T1 ok (7.6s)
+T3 ...
+  {'name': 'T3', 'promoted': False, 'before': (3, 0, 0, False), 'after': (3, 0, 0, False), 'health_asked': 149, 'health_answered': 149, 'health_max_ms': 0.6, 'max_stall_ms': 5994, 'after_stall_ms': 0, 'max_main_ms': 6009, 'status_s': 5.7, 'status_reply': 'role=p term=0 uuid=2', 'resumed': True, 'acked_batches': 124, 'failed_batches': 0, 'missing': 0, 'total': 12400}
+T3 ok (10.6s)
+test_health: 2 scenarios ok
