@@ -194,7 +194,7 @@ def extract():
         text = f.read()
     for m in re.finditer(r"^\| (AFR-G-\d+) \| (.+?) \| ", text, re.M):
         plain = re.sub(r"[*`]|\[[^]]*\]", "", m[2])
-        add(f"guarantee.{m[1]}", " ".join(plain.split())[:200], GUARANTEES, text, m.start())
+        add(f"guarantee.{m[1]}", " ".join(plain.split()), GUARANTEES, text, m.start())
     out = {}
     for key, (said, cpp) in rows.items():
         many = places[key] > 1
@@ -363,7 +363,7 @@ def main():
         twin = exits_of.get(row["id"].split(".")[-1]) if row["id"].startswith("refuse.") else None
         if twin and twin["cpp"].split(":")[0] == row["cpp"].split(":")[0] and [twin["stage"], twin["rust"]] != [row["stage"], row["rust"]]:
             problems.append(f"{row['id']}: stage or Rust state differs from {twin['id']}")
-    for p in problems[:60]:
+    for p in problems:
         print(p)
     print(f"{len(table)} rows, {len(problems)} problems")
     if problems:
