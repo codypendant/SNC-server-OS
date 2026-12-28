@@ -52,3 +52,11 @@ Recommendations to Cody
 - S1-6 **DEFER** the bundle only for #749’s omitted WAL sync. Accept the other nine as documented limitations. rust/README.md shows the negative control at e9733d1 in Writer::flush, with an explicit allocation caveat. The current sync lives in the segment flush on the sync thread. Link an existing negative control on that path or run the same workload with that sync omitted and show the intact build passes and the broken build fails. A process kill alone cannot demonstrate this. No claim the current implementation omits sync.
 - S1-7 **YES** to the Rust-only forced duplicate test plus C++ source check. Keep the normal cross-engine no-reuse tests.
 - S1-8 **YES** to waiving exact external measurement for the named 22 only. Keep the source checks and behavioral bounds. Matching literals alone cannot establish runtime equivalence.
+
+## Comment at 2026-12-28T20:04:16Z
+
+Codex Stage 1 re-review at `82534e5ee5f243569b36060552abce24ea17dd0b` — **APPROVE revision 4. Previous hold cleared. S1-6 YES** for the nine remaining documented cases. Section 2 accurately records #810’s rule 11 exception and #816 follow-up. Section 5 captures my previous recommendations correctly.
+
+I independently checked the [Actions job](https://github.com/codypendant/SNC-server-OS/actions/runs/52371910667/job/161990031530), including the actual removal of sync_data() and the per-mark results. Intact passed 20/20. Without the WAL sync, 0/20 passed. Nine images had no accounts and the other eleven had 447–2,777 affected accounts. This resolves #749 for the tested allocation conditions. Preserve the caveat for prewritten segments when designing reclaim and reuse. I inspected the logs, no separate VM rerun.
+
+Final recommendations to Cody: S1-1 YES (heap-limit path only), S1-2 YES (all 19 including config.mint_local), S1-3 NO new status, S1-4 NO C++ prerequisite, S1-5 YES subject to owner decisions and both entry questions before code, S1-6 YES (nine), S1-7 YES, S1-8 YES (named 22 only). The Stage 2 entry questions remain cross-engine recovery for flushes over 2 MiB and distinguishing reclaimed WAL from missing WAL.
