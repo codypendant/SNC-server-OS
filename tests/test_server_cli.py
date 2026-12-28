@@ -82,6 +82,14 @@ def c1(work, lease):
     for some in ([], lease[:2], lease[2:]):
         se.refused(base + some, "needs a lease authority")
         assert not os.path.exists(d), some
+    os.makedirs(f"{work}/node/sub")
+    os.symlink(f"{work}/node/sub", f"{work}/link")
+    open(f"{work}/file", "w").close()
+    for audit, why in [("node", "is the data directory"), ("node/sub", "is the data directory"),
+                       ("link", "or inside it: AUDIT NAME could replace the node's own files"),
+                       ("none", "No such file or directory"), ("file", "Not a directory")]:
+        se.refused(["--shards", "1", "--data-dir", f"{work}/node", "--audit-dir", f"{work}/{audit}", *lease], why)
+    assert os.listdir(f"{work}/node") == ["sub"]
 
 
 def ask_raw(admin, data, host="127.0.0.1"):

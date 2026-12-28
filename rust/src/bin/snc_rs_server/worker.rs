@@ -1,11 +1,15 @@
 //! One shard's thread: its clients, its objects, and the requests that belong to other shards.
 
 use std::io;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use snc_core::conn::{ConnId, Conns, HEADER, Waker};
-use snc_core::ring::{Inbox, Requests, mesh};
+use snc_core::ring::{Inbox, Port, Requests, mesh};
 use snc_core::{Durability, ExecOptions, ObjectId, Pending, SLOTS, Shard, Status, owner};
+
+use crate::gauges::{self, Board, Live};
 
 /// `snc_server`'s: slots of a ring, and as many messages behind it. A turn takes `TURN` of each ring.
 const RING: usize = 1024;
@@ -74,21 +78,50 @@ pub struct Config {
     pub pending_budget: u64,
 }
 
+/// Runs on the shard's thread, between two turns.
+type Task = Box<dyn FnOnce(&State) + Send>;
+
+/// How another thread reaches a shard.
+pub struct Desk {
+    pub board: Arc<Board>,
+    tasks: Sender<Task>,
+    waker: Waker,
+}
+
+impl Desk {
+    pub fn post(&self, f: impl FnOnce(&State) + Send + 'static) {
+        self.tasks.send(Box::new(f)).expect("a shard thread");
+        self.waker.wake();
+    }
+
+    /// Waits for the shard to come to it.
+    pub fn ask<R: Send + 'static>(&self, f: impl FnOnce(&State) -> R + Send + 'static) -> R {
+        let (tx, rx) = channel();
+        self.post(move |s| drop(tx.send(f(s))));
+        rx.recv().expect("a shard thread")
+    }
+}
+
 pub struct Worker<'a> {
     inbox: Inbox<Msg>,
+    tasks: Receiver<Task>,
+    board: Arc<Board>,
     state: State,
     wakers: &'a [Waker],
     cfg: Config,
 }
 
-struct State {
+pub struct State {
     id: u16,
     shards: u16,
-    shard: Shard,
+    pub shard: Shard,
     mint_local: bool,
     pending_budget: u64,
     /// Requests at other shards.
     pending: u64,
+    pending_peak: u64,
+    refused_pending: u64,
+    refused_ring: u64,
     requests: Requests<Request, Msg>,
     /// Answers waiting for the WAL; admission bounds them.
     waiting: Vec<(Asker, Pending)>,
@@ -96,31 +129,45 @@ struct State {
     answers: Vec<Vec<(ConnId, Vec<u8>)>>,
 }
 
-pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> impl Iterator<Item = Worker<'_>> {
+pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> (Vec<Worker<'_>>, Vec<Desk>) {
     let n = shards.len();
-    mesh(n, RING, RING).into_iter().zip(shards).zip(0..).map(move |((port, shard), id)| Worker {
-        inbox: port.inbox,
-        state: State {
-            id,
-            shards: n as u16,
-            shard,
-            mint_local: cfg.mint_local,
-            pending_budget: cfg.pending_budget,
-            pending: 0,
-            requests: Requests::new(port.outbox),
-            waiting: Vec::new(),
-            answers: (0..n).map(|_| Vec::new()).collect(),
-        },
-        wakers,
-        cfg,
-    })
+    let one = |((port, shard), id): ((Port<Msg>, Shard), u16)| {
+        let (tx, tasks) = channel();
+        let board = Arc::new(Board::default());
+        let desk = Desk { board: board.clone(), tasks: tx, waker: wakers[usize::from(id)].clone() };
+        let worker = Worker {
+            inbox: port.inbox,
+            tasks,
+            board,
+            state: State {
+                id,
+                shards: n as u16,
+                shard,
+                mint_local: cfg.mint_local,
+                pending_budget: cfg.pending_budget,
+                pending: 0,
+                pending_peak: 0,
+                refused_pending: 0,
+                refused_ring: 0,
+                requests: Requests::new(port.outbox),
+                waiting: Vec::new(),
+                answers: (0..n).map(|_| Vec::new()).collect(),
+            },
+            wakers,
+            cfg,
+        };
+        (worker, desk)
+    };
+    mesh(n, RING, RING).into_iter().zip(shards).zip(0..).map(one).unzip()
 }
 
 impl Worker<'_> {
     /// Runs what arrived and answers what is durable; the WAL is synced on its own thread meanwhile. Idle, it polls
     /// for `IDLE_SPIN` before it sleeps.
     pub fn serve(self, mut conns: Conns) -> io::Result<()> {
-        let Worker { mut inbox, state: mut s, wakers, cfg } = self;
+        let Worker { mut inbox, tasks, board, state: mut s, wakers, cfg } = self;
+        let mut published = Instant::now();
+        board.publish(&s.live(published));
         let mut idle: Option<Instant> = None;
         let mut queued = false;
         let mut answered = s.shard.durable_lsn();
@@ -130,10 +177,25 @@ impl Worker<'_> {
                 && !s.shard.gathering()
                 && idle.is_some_and(|t| t.elapsed() >= IDLE_SPIN)
                 && inbox.going_to_sleep();
-            let wait = if sleep { None } else { Some(Duration::ZERO) };
+            let now = Instant::now();
+            if sleep || now - published >= gauges::PUBLISH {
+                published = now;
+                board.publish(&s.live(now));
+            }
+            let wait = if sleep {
+                board.asleep();
+                None
+            } else {
+                Some(Duration::ZERO)
+            };
             let mut did = conns.poll(wait, |c, f| s.frame(c, f))?;
             if sleep {
                 inbox.woke();
+                board.awake(gauges::now_ns());
+            }
+            while let Ok(task) = tasks.try_recv() {
+                task(&s);
+                did = true;
             }
             did |= inbox.drain(TURN, |m| match m {
                 Msg::Run(all) => {
@@ -163,6 +225,7 @@ impl Worker<'_> {
             did |= conns.flush(|c, f| s.frame(c, f));
             for (to, call) in s.requests.end_turn() {
                 s.pending -= 1;
+                s.refused_ring += 1;
                 conns.respond(to.conn, &s.overloaded(to, call.kind, call.id));
                 did = true;
             }
@@ -219,9 +282,11 @@ impl State {
             return self.run(to, &call);
         }
         if self.pending >= self.pending_budget {
+            self.refused_pending += 1;
             return Some(self.overloaded(to, kind, id));
         }
         self.pending += 1;
+        self.pending_peak = self.pending_peak.max(self.pending);
         let call = Call { kind, id, op: call.op, opts, args: call.args.to_vec() };
         self.requests.batch(self.shard.owner(id).into(), (to, call));
         None
@@ -252,6 +317,45 @@ impl State {
                 None
             }
         }
+    }
+
+    /// Messages that found the ring to their shard full and wait behind it.
+    pub fn overflow(&self) -> usize {
+        self.requests.outbox.overflow_queued()
+    }
+
+    fn live(&self, now: Instant) -> Live {
+        let s = self.shard.stats();
+        let mut live = Live {
+            refused_ring: self.refused_ring,
+            refused_waiter: s.refused_waiter,
+            refused_wal_buffer: s.refused_wal_buffer,
+            waiters_now: s.waiters,
+            waiters_peak: s.waiters_peak,
+            waiter_bytes_now: s.waiter_bytes,
+            waiter_bytes_peak: s.waiter_bytes_peak,
+            refused_pending: self.refused_pending,
+            pending_now: self.pending,
+            pending_peak: self.pending_peak,
+            published_ns: gauges::at_ns(now),
+            ..Live::default()
+        };
+        if let Some(w) = self.shard.wal() {
+            let s = w.stats();
+            live.wal_present = 1;
+            live.wal_direct = w.direct().into();
+            live.wal_active_bytes_now = w.active_bytes() as u64;
+            live.wal_active_bytes_peak = s.active_bytes_peak as u64;
+            live.wal_buffer_cap_bytes = s.capacity as u64;
+            live.wal_next_lsn = w.next_lsn();
+            live.wal_durable_lsn = w.durable_lsn();
+            live.wal_undurable = w.next_lsn() - 1 - w.durable_lsn();
+            live.wal_flushes = s.flushes;
+            live.wal_flush_ewma_us = s.flush_ewma_us as u64;
+            live.wal_flush_max_us = s.flush_max_us;
+            live.wal_flush_since_ns = w.flushing().map_or(0, gauges::at_ns);
+        }
+        live
     }
 
     fn topology(&self) -> Vec<u8> {
@@ -330,7 +434,7 @@ mod tests {
             let id = shards[0].wait(made).id;
             let wakers: &'static [Waker] = vec![Waker::new().unwrap(), Waker::new().unwrap()].leak();
             let cfg = Config { mint_local: true, group_commit: Duration::ZERO, spin: false, pending_budget };
-            let mut both: Vec<Worker> = team(shards, wakers, cfg).collect();
+            let (mut both, _desks) = team(shards, wakers, cfg);
             let other = both.pop().unwrap();
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();

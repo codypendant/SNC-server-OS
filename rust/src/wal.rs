@@ -479,6 +479,17 @@ impl Segments {
 /// Called on the sync thread after every flush.
 pub type Notify = Box<dyn Fn() + Send>;
 
+#[derive(Clone, Copy, Default)]
+pub struct Stats {
+    pub active_bytes_peak: usize,
+    /// Of every buffer.
+    pub capacity: usize,
+    pub flushes: u64,
+    /// From handing a flush over to taking it in, as in C++: the mean moves an eighth of the way each time.
+    pub flush_ewma_us: f64,
+    pub flush_max_us: u64,
+}
+
 /// One stream's appender. Records are buffered; a flush hands them to the sync thread, one flush at a time, so
 /// durability is a prefix (C2) and a crash tears at most one flush (C4).
 pub struct Writer {
@@ -493,9 +504,11 @@ pub struct Writer {
     since: Instant,
     /// An empty buffer for reuse.
     spare: Option<Batch>,
-    in_flight: bool,
     next_lsn: u64,
     durable_lsn: u64,
+    /// The start of the flush in flight.
+    flushing: Option<Instant>,
+    stats: Stats,
     /// None only while dropping.
     to_sync: Option<Sender<Batch>>,
     synced: Receiver<Batch>,
@@ -544,7 +557,8 @@ impl Writer {
             full_bytes: 0,
             since: Instant::now(),
             spare: None,
-            in_flight: false,
+            flushing: None,
+            stats: Stats::default(),
             next_lsn,
             durable_lsn: next_lsn - 1,
             to_sync: Some(to_sync),
@@ -555,6 +569,19 @@ impl Writer {
 
     pub fn durable_lsn(&self) -> u64 {
         self.durable_lsn
+    }
+
+    pub fn next_lsn(&self) -> u64 {
+        self.next_lsn
+    }
+
+    pub fn flushing(&self) -> Option<Instant> {
+        self.flushing
+    }
+
+    pub fn stats(&self) -> Stats {
+        let buffers = 1 + self.full.len() + usize::from(self.spare.is_some()) + usize::from(self.flushing.is_some());
+        Stats { capacity: buffers * MAX_FLUSH, ..self.stats }
     }
 
     pub fn uuid(&self) -> [u8; 16] {
@@ -596,6 +623,7 @@ impl Writer {
         let r = Record { lsn, rec_type, type_id, id, version, schema_ver, payload };
         b.len += encode(&r, &mut b.raw[b.start + FRAME + b.len..]);
         b.last = lsn;
+        self.stats.active_bytes_peak = self.stats.active_bytes_peak.max(self.full_bytes + b.len);
         self.next_lsn += 1;
         lsn
     }
@@ -608,22 +636,26 @@ impl Writer {
 
     /// Hands the oldest buffer to the sync thread. No flush may be in flight.
     fn start(&mut self) {
-        assert!(!self.in_flight, "one flush at a time");
+        assert!(self.flushing.is_none(), "one flush at a time");
         let b = self.full.pop_front().inspect(|b| self.full_bytes -= b.len).unwrap_or_else(|| self.fresh());
+        self.flushing = Some(Instant::now());
         self.to_sync.as_ref().unwrap().send(b).expect("the WAL sync thread");
-        self.in_flight = true;
     }
 
     fn finished(&mut self, mut b: Batch) {
         self.durable_lsn = b.last;
+        let us = self.flushing.take().map_or(0, |t| t.elapsed().as_micros() as u64);
+        let s = &mut self.stats;
+        s.flush_ewma_us += (us as f64 - s.flush_ewma_us) / if s.flushes == 0 { 1.0 } else { 8.0 };
+        s.flush_max_us = s.flush_max_us.max(us);
+        s.flushes += 1;
         b.len = 0;
         self.spare = Some(b);
-        self.in_flight = false;
     }
 
     /// Waits for the flush in flight, if there is one.
     fn finish(&mut self) {
-        if self.in_flight {
+        if self.flushing.is_some() {
             let b = self.synced.recv().expect("the WAL sync thread");
             self.finished(b);
         }
@@ -642,7 +674,7 @@ impl Writer {
 
     /// Records wait for `poll` to start their flush, not for one in flight to end.
     pub fn gathering(&self) -> bool {
-        self.active_bytes() > 0 && !self.in_flight
+        self.active_bytes() > 0 && self.flushing.is_none()
     }
 
     /// Makes every buffered record durable before it returns.
