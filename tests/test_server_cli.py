@@ -371,6 +371,10 @@ def c10(work, args, port):
                 sb[12:16] = struct.pack("<I", fc.crc32c(bytes(sb)))
                 overwrite(path, slot, sb)
         refused(block(4), why)
+    # One ID for two shards: asks again.
+    said[:] = ["BLOCK 4295032832 4295032833 abc\n", "BLOCK 4295032832 4295032834 abc\n"]
+    Node([*args, "abc", "--shards", "2", "--data-dir", f"{work}/two"]).kill()
+    assert len(said) == 1
     lone.close()
 
 

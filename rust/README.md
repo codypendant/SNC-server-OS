@@ -130,7 +130,7 @@ Where it still differs from `snc_server` started the same way:
   with exit 1, where C++ aborts. A `--data-dir` that is a file is said to be one; C++ says it is in use. A directory
   without `io_fence` and with an unknown entry in `wal/` is refused for the entry, in C++ for the record.
 - Rust starts what C++ refuses: a new directory with only an empty `wal/s000`, as a crash in its own init leaves it, and
-  one that has checkpoints in C++ and an empty stream more than it has shards.
+  its own directory with an empty stream more than it has shards. C++ refuses that in a directory of its own.
 - Only `DEBUG STALL` of the debug verbs is there.
 - Gauges of what is not built (`ckpt_*`, `intake_*`, `xnode_*`, `emits_*`) read 0, also those that show C++'s settings.
 - `main_ms` is always 0: the main thread only waits for the stop signal. `adm_half_hw` counts every connection, C++ only
