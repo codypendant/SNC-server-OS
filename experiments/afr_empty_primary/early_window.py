@@ -27,7 +27,9 @@ class Cluster(fc.Cluster):
             self.first = False
             self.oid = None
             # Printed after the founding check and every other start-up question to the witnesses.
+            end = time.time() + 20
             while "lease authority verified" not in open(f"{self.work}/n1.log").read():
+                assert time.time() < end, "node 1 never reached its standby"
                 time.sleep(0.001)
             self.control_down()
             end = time.time() + 6

@@ -248,11 +248,18 @@ void marks(Node& n) {
 
 Request probe() { return {.kind = wire::Kind::DELETE}; }
 
+bool accepted(const Node& n) {
+  net::Client c;
+  c.enable_session(1000, 1000);
+  return c.connect("127.0.0.1", n.port);
+}
+
 // The probe on each shard of a primary with and without the null target's slot, one without authority, and a standby.
 void probes() {
   int moved = 0;
   for (const u16 group : {0, 1}) {
     Node n(group);
+    CHECK(accepted(n));
     for (u16 s = 0; s < kShards; ++s) {
       const Status got = Conn(static_cast<u16>(n.port + s)).status(probe());
       CHECK(got == Status::E_NOT_FOUND || got == Status::E_MOVED);
@@ -262,6 +269,7 @@ void probes() {
   CHECK_EQ(moved, int(kShards));  // one of the two groups
   for (const u16 group : {0, 1}) {
     Node cut(group, false), sb(group, true, true);
+    CHECK(!accepted(sb));
     for (u16 s = 0; s < kShards; ++s) {
       Conn c(static_cast<u16>(cut.port + s));
       const Status got = c.status(probe());
@@ -272,7 +280,7 @@ void probes() {
       CHECK_EQ(Conn(static_cast<u16>(sb.port + s)).status(probe()), Status::E_STANDBY);
     }
   }
-  std::printf("probe: primaries E_NOT_FOUND or E_MOVED, standby shards E_STANDBY; without authority a deposit is E_STALE\n");
+  std::printf("probe: primaries E_NOT_FOUND or E_MOVED, standby shards E_STANDBY, and net::Client takes only the primaries; without authority a deposit is E_STALE\n");
 }
 
 // Answers TOPOLOGY as a node of two shards, and the probe on shard 1 as told; counts what it is sent beyond these, and

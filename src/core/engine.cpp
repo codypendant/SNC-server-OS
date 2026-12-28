@@ -1003,7 +1003,7 @@ void Engine::open_links_generation_(bool fresh) {
 // Shard s's replication settings, as standby or as primary.
 static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const SlotMap& slots,
                                            const Uuid& uuid_, u64 term, u16 s, bool standby,
-                                           const std::atomic<bool>* gate, const std::atomic<u64>* alone,
+                                           const std::atomic<bool>* gate, const WitnessRecord* record,
                                            const std::vector<int>& cpus,
                                            repl::NodeHistory* history, repl::NodeAuthority* authority) {
   const u16 n = cfg_.runtime.n_shards;
@@ -1042,7 +1042,7 @@ static Shard::ReplicaConfig replica_config(const Engine::Config& cfg_, const Slo
     rc.sender.ack_timeout_ns = rc.timeout_ns;
     if (cfg_.replica_degrade_gated) {
       rc.degrade_gate = gate;
-      rc.alone = alone;
+      rc.record = record;
     }
   }
   return rc;
@@ -1542,7 +1542,7 @@ void Engine::recover() {
       r.next_lsn = next_lsn[s];
       repl::HelloAck a{};
       const Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_,
-                                                     &alone_term_, process_cpus_, &state_->history,
+                                                     &record_, process_cpus_, &state_->history,
                                                      &state_->authority);
       r.answered = repl::probe_standby(rc.sender, static_cast<int>(cfg_.restart_probe_ms), a);
       if (!r.answered) continue;
@@ -1602,7 +1602,7 @@ void Engine::recover() {
   if (!cfg_.replica_host.empty() || standby_()) {
     state_->unproven = n;
     run_on_all_([&](u16 s) {
-      Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
+      Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, standby_(), &degrade_ok_, &record_, process_cpus_, &state_->history, &state_->authority);
       rc.unproven = &state_->unproven;
       rc.receiver.node_term = &state_->node_term;
       if (s < repl_fds.v.size()) rc.receiver.listen_fd = std::exchange(repl_fds.v[s], -1);
@@ -1844,7 +1844,7 @@ double Engine::promote(u64 term) {
     sh->pause_emits(true);
     sh->set_lease(base + s);
     if (barrier) reseal_from(*barrier);
-    Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, &alone_term_, process_cpus_, &state_->history, &state_->authority);
+    Shard::ReplicaConfig rc = replica_config(cfg_, slots_, uuid_, sb_.term, s, false, &degrade_ok_, &record_, process_cpus_, &state_->history, &state_->authority);
     rc.unproven = &state_->unproven;
     sh->promote(rc, cfg_.data_dir);
   });
@@ -2469,7 +2469,8 @@ u64 Engine::take_lease_block(u16 n, u64& lo, u64& hi) {
 }
 
 void Engine::withdraw() {
-  alone_term_.store(0, std::memory_order_release);
+  clear_alone();
+  record_.term.store(0, std::memory_order_release);
   if (state_ && running_) state_->fenced.store(true);
 }
 
