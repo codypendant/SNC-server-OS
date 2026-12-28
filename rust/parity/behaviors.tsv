@@ -48,14 +48,14 @@ config.expected_objects	Engine::Config u64 expected_objects = 0	include/snc/snc.
 config.followup_wal_cap_bytes	Engine::Config u64 followup_wal_cap_bytes = 0	include/snc/snc.h:635	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
 config.followup_wal_gate	Engine::Config bool followup_wal_gate = true	include/snc/snc.h:634	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	no	3		
 config.followup_window	Engine::Config u32 followup_window = 64	include/snc/snc.h:639	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	no	3		
-config.group_commit_us	Engine::Config u32 group_commit_us = 50	include/snc/snc.h:395	none	none	yes	1		
+config.group_commit_us	Engine::Config u32 group_commit_us = 50	include/snc/snc.h:395	none	none	partial	1		
 config.group_id	Engine::Config u16 group_id = 0	include/snc/snc.h:470	CLUSTER	test_cluster.cpp test_index_crash.cpp +7	no	5		
 config.hold_emits	Engine::Config bool hold_emits = false	include/snc/snc.h:575	FOLLOWUP_INTAKE_DESIGN	test_create_ids.cpp test_gauges.cpp +6	no	none		
 config.init	Engine::Config bool init = false	include/snc/snc.h:393	ENGINE_LIFECYCLE	test_afr_r33.cpp test_ckpt_stale.cpp +24	partial	0		
 config.init_uuid	Engine::Config Uuid init_uuid{}	include/snc/snc.h:403	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_cluster.cpp +4	yes	1		
 config.init_uuid_from_map	Engine::Config bool init_uuid_from_map = false	include/snc/snc.h:404	AFR_LEASE_BLOCKS_FIRST_START	test_lease_authority.cpp	no	5		
 config.io_fence_adopt	Engine::Config bool io_fence_adopt = false	include/snc/snc.h:510	none	test_io_fence.cpp test_lease_authority.cpp	yes	1		
-config.io_fence_wait_ms	Engine::Config u32 io_fence_wait_ms = 120'000	include/snc/snc.h:514	AFR_R49_FIX_DESIGN	test_io_fence.cpp	yes	1		
+config.io_fence_wait_ms	Engine::Config u32 io_fence_wait_ms = 120'000	include/snc/snc.h:514	AFR_R49_FIX_DESIGN	test_io_fence.cpp	partial	1		
 config.lease_authority	Engine::Config u64 lease_authority = 0	include/snc/snc.h:489	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_afr_r33.py +37	yes	1		
 config.link_hold_max	Engine::Config u32 link_hold_max = 1024	include/snc/snc.h:652	none	test_intake.cpp test_xnode.cpp	no	5		
 config.links_generation_file	Engine::Config std::string links_generation_file	include/snc/snc.h:675	CROSS_NODE_EXCHANGE_DESIGN	test_lease_authority.cpp	no	5		
@@ -69,7 +69,7 @@ config.move_unit_us	Engine::Config u32 move_unit_us = 1000	include/snc/snc.h:569
 config.move_units	Engine::Config bool move_units = true	include/snc/snc.h:568	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.move_window_bytes	Engine::Config u64 move_window_bytes = 8u << 20	include/snc/snc.h:571	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.owner_followup_gate	Engine::Config bool owner_followup_gate = true	include/snc/snc.h:648	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
-config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:586	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp	yes	1		
+config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:586	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp	partial	1		
 config.placement_poll_ms	Engine::Config u32 placement_poll_ms = 1000	include/snc/snc.h:542	CONTROL_PLANE	test_migrate.cpp	no	5		
 config.prefetch	Engine::Config bool prefetch = true	include/snc/snc.h:386	none	none	no	none		
 config.rebind_old	Engine::Config u64 rebind_old = 0, rebind_new = 0, rebind_floor = 0	include/snc/snc.h:493	AFR_AUTHORITY_REFOUND	test_lease_authority.cpp	no	3		
@@ -93,9 +93,9 @@ config.standby_host	Engine::Config std::string standby_host = "127.0.0.1"	includ
 config.standby_port	Engine::Config u16 standby_port = 0	include/snc/snc.h:429	REPLICATION	none	no	4		
 config.standby_read_lease_ms	Engine::Config u32 standby_read_lease_ms = 0	include/snc/snc.h:455	REPLICATION	test_replication.cpp	no	4		
 config.waiter_budget_bytes	Engine::Config u64 waiter_budget_bytes = 32ull << 20	include/snc/snc.h:584	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp +1	yes	1		
-config.wal_buffer_budget_bytes	Engine::Config u64 wal_buffer_budget_bytes = 30ull << 20	include/snc/snc.h:585	S1_ADMISSION	test_intake.cpp test_s1_admission.cpp +1	yes	1		
+config.wal_buffer_budget_bytes	Engine::Config u64 wal_buffer_budget_bytes = 30ull << 20	include/snc/snc.h:585	S1_ADMISSION	test_intake.cpp test_s1_admission.cpp +1	partial	1		
 config.wal_direct	Engine::Config bool wal_direct = true	include/snc/snc.h:397	none	test_gauges.cpp test_gauges_admin.py +1	yes	1	AFR-R-54	
-config.wal_segment_bytes	Engine::Config u64 wal_segment_bytes = 64ull << 20	include/snc/snc.h:394	none	test_afr_r33.cpp test_ckpt_stale.cpp +19	yes	1		
+config.wal_segment_bytes	Engine::Config u64 wal_segment_bytes = 64ull << 20	include/snc/snc.h:394	none	test_afr_r33.cpp test_ckpt_stale.cpp +19	partial	1		
 config.wal_sync	Engine::Config bool wal_sync = true	include/snc/snc.h:396	none	test_afr_r33.cpp	no	none		
 config.xnode_accounting	Engine::Config bool xnode_accounting = true	include/snc/snc.h:657	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode.cpp	no	5		
 config.xnode_block_ms	Engine::Config u32 xnode_block_ms = 2000	include/snc/snc.h:666	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
@@ -117,8 +117,8 @@ const.admin_loop.kReadMs	kReadMs = 500	tools/admin_loop.h:87	HEALTH_DECOUPLING	t
 const.admin_loop.kWriteMs	kWriteMs = 5000	tools/admin_loop.h:89	HEALTH_DECOUPLING	none	partial	3		
 const.ckpt_pacer.kMaxIntervalNs	kMaxIntervalNs = 60'000'000'000ull	src/core/ckpt_pacer.h:58	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
 const.cluster.kMaxGroups	kMaxGroups = 255	include/snc/cluster.h:19	CLUSTER	none	no	5		
-const.conn_set.kOutHard	kOutHard = 8u << 20	src/net/conn_set.cpp:24	none	test_conn_set.cpp conn.rs	yes	1		
-const.conn_set.kOutSoft	kOutSoft = 1u << 20	src/net/conn_set.cpp:23	none	test_conn_set.cpp conn.rs	yes	1		
+const.conn_set.kOutHard	kOutHard = 8u << 20	src/net/conn_set.cpp:24	none	test_conn_set.cpp conn.rs	partial	1		
+const.conn_set.kOutSoft	kOutSoft = 1u << 20	src/net/conn_set.cpp:23	none	test_conn_set.cpp conn.rs	partial	1		
 const.control.kLeaseBlock	kLeaseBlock = u64{1} << 16	tools/control.h:150	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
 const.engine.kMaxCkptWriteWindow	kMaxCkptWriteWindow = 64	src/core/engine.cpp:40	CORE_CONTRACTS 13A	none	no	2		
 const.gauges.kPublishNs	kPublishNs = 50'000	include/snc/gauges.h:396	none	none	no	3		
@@ -200,7 +200,7 @@ const.tls.kMaxStrangers	kMaxStrangers = 64	include/snc/tls.h:133	PORT_AUTHENTICA
 const.tls.kPerSource	kPerSource = 4	include/snc/tls.h:134	PORT_AUTHENTICATION_DESIGN	none	no	4		
 const.types.kMaxArgs	kMaxArgs = 64u << 10	include/snc/types.h:22	ROUTING	none	yes	1		
 const.types.kMaxIndexKey	kMaxIndexKey = 256	include/snc/types.h:24	AFR_R36_INDEX_DESIGN	test_net.cpp	no	3		
-const.types.kMaxPayload	kMaxPayload = 1u << 20	include/snc/types.h:21	ROUTING	test_s3_writeback.cpp test_wal_write_cap.cpp	yes	1		
+const.types.kMaxPayload	kMaxPayload = 1u << 20	include/snc/types.h:21	ROUTING	test_s3_writeback.cpp test_wal_write_cap.cpp	partial	1		
 const.types.kMaxResult	kMaxResult = 64u << 10	include/snc/types.h:23	ROUTING	none	no	1		
 const.types.kMaxShards	kMaxShards = 256	include/snc/types.h:20	ROUTING	none	yes	1		
 const.wal_format.kBlock	kBlock = 4096	include/snc/wal_format.h:9	WAL_FORMAT_V1	test_afr_r33.cpp test_ckpt_stale.cpp +3	yes	0		
@@ -251,8 +251,8 @@ contract.conn_set.answers-after-close-dropped	An operation whose connection clos
 contract.conn_set.bad-frame-closes	A frame shorter than the header or above the maximum closes the connection at once. The good frames read before it are run, but answers not yet sent are lost, so the caller cannot tell whether they ran	src/net/conn_set.cpp:189	ROUTING	test_conn_set.cpp	yes	0		if (len < sizeof(wire::ReqHeader) || len > wire::kMaxFrame) { close_conn(c);
 contract.conn_set.half-close	A client that shuts its sending side still gets every answer it is owed, then the connection closes	src/net/conn_set.cpp:212	ROUTING	test_conn_set.cpp	yes	0		if (c->eof && c->idle()) {
 contract.conn_set.nodelay	Accepted connections send small answers at once (TCP_NODELAY)	src/net/conn_set.cpp:104	ROUTING	test_conn_set.cpp	yes	0		::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-contract.conn_set.output-hard-limit	A connection whose unsent answers would pass 8 MiB is closed and counted	src/net/conn_set.cpp:255	ROUTING	test_conn_set.cpp conn.rs	yes	1		if (c->queued() + sizeof(h) + body.len > kOutHard) {
-contract.conn_set.output-soft-limit	A connection with more than 1 MiB of unsent answers is not read and its requests are not run until it drains	src/net/conn_set.cpp:136	ROUTING	test_conn_set.cpp conn.rs	yes	1		if (!c->eof && c->queued() <= kOutSoft) want |= EPOLLIN;
+contract.conn_set.output-hard-limit	A connection whose unsent answers would pass 8 MiB is closed and counted	src/net/conn_set.cpp:255	ROUTING	test_conn_set.cpp conn.rs	partial	1		if (c->queued() + sizeof(h) + body.len > kOutHard) {
+contract.conn_set.output-soft-limit	A connection with more than 1 MiB of unsent answers is not read and its requests are not run until it drains	src/net/conn_set.cpp:136	ROUTING	test_conn_set.cpp conn.rs	partial	1		if (!c->eof && c->queued() <= kOutSoft) want |= EPOLLIN;
 contract.conn_set.pipelined-batch	Every whole request already read is run in one pass before the shard flushes, so the log flush covers a pipelined batch together	src/net/conn_set.cpp:181	ROUTING	test_conn_set.cpp	yes	1		if (!batch_.empty()) on_batch_(user_, batch_.data(), static_cast<u32>(batch_.size()));
 contract.control.fetch.newest-kept	A running node ignores a map of another cluster and stores only a newer map than the one on disk	tools/control.h:310	CONTROL_PLANE	test_control.py	no	5		if (get(ms, p, why) != Got::MAP || p.cluster_id != cluster) return false;
 contract.control.get.first-answer	Control members are asked in turn for 2 s each, and the first usable answer decides; a malformed map moves on to the next member	tools/control.h:84	CONTROL_PLANE	test_control.py	no	5		if (reply == "NONE") return Got::NONE;
@@ -625,7 +625,7 @@ default.snc.timeout_s	timeout_s = 30 | timeout_s = 10 | timeout_s = 10 | timeout
 default.snc_ctl.deadline_ms	deadline_ms = 60000 (2 places)	tools/snc_ctl.cpp:389	MIGRATION_FAIL_CLOSED	none	no	none		
 default.snc_server.timeout_ms	timeout_ms = 4000	tools/snc_server.cpp:411	none	none	no	4		
 default.storage.flush_bytes	flush_bytes = 64u << 10	include/snc/storage.h:242	WAL_FORMAT_V1	none	yes	0		
-default.storage.segment_bytes	segment_bytes = 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	none	yes	0		
+default.storage.segment_bytes	segment_bytes = 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	none	partial	0		
 default.tls.timeout	timeout = 1000	src/net/tls.cpp:417	PORT_AUTHENTICATION_DESIGN	none	no	4		
 default.witness.failover_ms	snc_witness starts with failover_ms = 1000	tools/snc_witness.cpp:705	CONTROL_PLANE	none	partial	4		
 default.witness.listen_host	snc_witness starts with listen_host = ha::kDefaultListenHost	tools/snc_witness.cpp:702	CONTROL_PLANE	none	yes	4		
@@ -2608,7 +2608,7 @@ text.tls.uri-name-is-not-snc-f927	URI name … is not snc://	src/net/tls.cpp:136
 time.admin_loop.run	run waits or counts, in order: milliseconds(10), milliseconds(10)	tools/admin_loop.h:494	HEALTH_DECOUPLING	none	no	3		
 time.client.fail_over	fail_over waits or counts, in order: milliseconds(20)	src/net/client.cpp:273	RETRIES	none	no	none		
 time.control.resolve	resolve waits or counts, in order: milliseconds(100)	tools/control.h:225	CONTROL_PLANE	none	no	5		
-time.control.take_leases	take_leases waits or counts, in order: milliseconds(100)	tools/control.h:152	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
+time.control.take_leases	take_leases waits or counts, in order: milliseconds(100)	tools/control.h:152	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 time.engine.Op	Op waits or counts, in order: milliseconds(1)	src/core/engine.cpp:409	none	none	no	none		
 time.engine.checkpoint	checkpoint waits or counts, in order: milliseconds(1), milliseconds(1)	src/core/engine.cpp:1856	CORE_CONTRACTS 13A	none	no	2		
 time.engine.debug_hold_adoption_at	debug_hold_adoption_at waits or counts, in order: milliseconds(1)	src/core/engine.cpp:485	none	test_standby_term.cpp	no	none		
@@ -2628,7 +2628,7 @@ time.seed.serve_seed	serve_seed waits or counts, in order: hours(1)	src/core/see
 time.snc_server.main	main waits or counts, in order: milliseconds(10), milliseconds(100), milliseconds(20), milliseconds(50)	tools/snc_server.cpp:465	ENGINE_LIFECYCLE	none	no	2		
 time.snc_witness.main	main waits or counts, in order: hours(1)	tools/snc_witness.cpp:697	CONTROL_PLANE	none	no	4		
 time.snc_witness.watch	watch waits or counts, in order: seconds(10), seconds(1), milliseconds(50)	tools/snc_witness.cpp:1025	CONTROL_PLANE	none	partial	4		
-time.storage.io_fence_start	io_fence_start waits or counts, in order: milliseconds(10)	src/core/storage.cpp:253	none	none	yes	1		
+time.storage.io_fence_start	io_fence_start waits or counts, in order: milliseconds(10)	src/core/storage.cpp:253	none	none	partial	1		
 time.tls.init	init waits or counts, in order: hours(24)	src/net/tls.cpp:475	PORT_AUTHENTICATION_DESIGN	none	no	4		
 time.tls.log_refusal	log_refusal waits or counts, in order: minutes(1)	src/net/tls.cpp:768	PORT_AUTHENTICATION_DESIGN	none	no	4		
 verb.admin_loop.MOVE	admin_loop: request MOVE	tools/admin_loop.h:817	HEALTH_DECOUPLING	test_admin_loop.cpp test_fail_closed.py +6	no	3		
