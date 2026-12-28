@@ -1,13 +1,12 @@
 //! One shard's thread: its clients, its objects, and the requests that belong to other shards.
 
 use std::collections::VecDeque;
-use std::io;
 use std::mem::{replace, take};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use snc_core::conn::{ConnId, Conns, Frames, HEADER, Handler, Waker};
+use snc_core::conn::{ConnId, Conns, Failed, Frames, HEADER, Handler, Waker};
 use snc_core::ring::{Inbox, Port, Requests, mesh};
 use snc_core::{Durability, ExecOptions, ObjectId, Pending, SLOTS, Shard, Status, owner};
 
@@ -181,7 +180,7 @@ pub fn team(shards: Vec<Shard>, wakers: &[Waker], cfg: Config) -> (Vec<Worker<'_
 impl Worker<'_> {
     /// Runs what arrived and answers what is durable; the WAL is synced on its own thread meanwhile. Idle, it polls
     /// for `IDLE_SPIN` before it sleeps.
-    pub fn serve(self, mut conns: Conns) -> io::Result<()> {
+    pub fn serve(self, mut conns: Conns) -> Result<(), Failed> {
         let Worker { mut inbox, tasks, board, state: mut s, wakers, cfg } = self;
         let mut published = Instant::now();
         board.publish(&s.live(published));

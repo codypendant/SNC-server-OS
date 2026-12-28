@@ -101,7 +101,8 @@ def free_port():
 def launch(cmd, port, log, env=None):
     """Starts the server; returns it and whether it answered a request before exiting: it listens before it opens."""
     p = subprocess.Popen(cmd + ["--port", str(port)], stderr=log, env=env, start_new_session=True)
-    for _ in range(800):
+    end = time.time() + 40
+    while time.time() < end:
         try:
             with socket.create_connection(("127.0.0.1", port), 20) as s:
                 s.sendall(frame(EXEC, GET_BALANCE, 0))
