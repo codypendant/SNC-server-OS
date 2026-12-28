@@ -1,0 +1,6 @@
+"pass": true, "scenario": "x6"
+"pass": true, "scenario": "x7"
+"pass": true, "scenario": "x7b"
+"pass": true, "scenario": "x7b_reads"
+"pass": true, "scenario": "x33"
+test_xnode_proc: ok

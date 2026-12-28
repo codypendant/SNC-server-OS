@@ -1,0 +1,8 @@
+M1_reread_for_late_check: rc=1 CAUGHT {"pass": false, "error": "IndexError('pop from empty list')", "scenario": "x7b_reads", "s": 0.3}
+M1b_reread_returns_second_read_unchecked: rc=1 CAUGHT {"pass": false, "error": "IndexError('pop from empty list')", "scenario": "x7b_reads", "s": 0.3}
+M2_drop_version_newer: rc=1 CAUGHT {"pass": false, "scenario": "x7b_reads", "s": 0.1}
+M3_drop_state_match: rc=0 NOT CAUGHT {"pass": true, "scenario": "x7b_reads", "s": 0.2}
+M4_drop_degraded_only: rc=0 NOT CAUGHT {"pass": true, "scenario": "x7b_reads", "s": 0.2}
+M5_return_bool: rc=1 CAUGHT {"pass": false, "scenario": "x7b_reads", "s": 0.2}
+M6_promoted_on_any_role: rc=1 CAUGHT {"pass": false, "scenario": "x7b_reads", "s": 0.0}
+M7_ready_state_drop_newer: rc=0 NOT CAUGHT {"pass": true, "scenario": "x7b_reads", "s": 0.2}

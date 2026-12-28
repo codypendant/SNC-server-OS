@@ -1,0 +1,13 @@
+diff --git a/src/core/node_link.cpp b/src/core/node_link.cpp
+index faaf3436..eb703e90 100644
+--- a/src/core/node_link.cpp
++++ b/src/core/node_link.cpp
+@@ -488,7 +488,7 @@ void NodeLinks::quarantine(u32 l, u16 m, u64 now_ns, const char* why) {
+     ++ctr_.quarantine_out_resets;
+   }
+   e.state = EntryState::QUARANTINED;
+-  if (e.gates) {
++  if (false && e.gates) {  // DUET MUTANT: quarantined entry keeps counting toward live
+     e.gates = false;
+     xnode_live_ -= e.count;
+   }

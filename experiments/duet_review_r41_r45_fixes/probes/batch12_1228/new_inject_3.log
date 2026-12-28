@@ -1,0 +1,10 @@
+1798428004.783 stall node 4 for 1.0 s before stopping node 3
+1798428005.784 SIGSTOP node 3 (stop #1); role4=s
+1798428005.786 ha_state late NOT READY read (4, 0, True, 0) after READY (3, 0, False, 0); role4=s
+1798428005.786 arming injection: next reads -> None, (3, 0, False, 0)
+1798428005.786 SIGCONT node 3
+1798428005.787 ha_state INJECTED None (role4=s)
+1798428005.837 ha_state INJECTED (3, 0, False, 0) (role4=s)
+1798428006.959 SIGSTOP node 3 (stop #2); role4=s
+1798428010.860 SIGCONT node 3
+1798428019.853 RESULT {"not_ready_at_stop": [[4, 0, true, 0]], "entries_both": 8, "node3_role": "f", "pending_at_end": {"1": 0, "4": 0}, "check": ["OK: 64 accounts each served once; balances = acknowledged transfers + 12 of 12 in doubt"], "end_owed_frozen": true, "pass": true, "s": 20.7}

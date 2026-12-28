@@ -1,0 +1,12 @@
+x7b True 20.7 None 
+test_xnode_proc: ok
+x7b True 20.7 None 
+test_xnode_proc: ok
+x7b True 20.7 None 
+test_xnode_proc: ok
+x7b True 20.7 None 
+test_xnode_proc: ok
+x7b True 20.7 None 
+test_xnode_proc: ok
+x7b True 20.7 None 
+test_xnode_proc: ok
