@@ -1,0 +1,8 @@
+warning: unused import: `pin_to_cpu`
+  --> src/bin/snc_rs_server.rs:15:65
+   |
+15 |     Config, OpenError, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover, set_backlog, wait_stop_signal,
+   |                                                                 ^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+

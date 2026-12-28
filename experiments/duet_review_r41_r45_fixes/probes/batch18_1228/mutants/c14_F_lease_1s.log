@@ -1,0 +1,15 @@
+snc: superblock placement PASS: slot 0 at 35634806784 and 37717286912, slot 1 at 35639009280 and 37721489408
+snc_rs_server: port 22080 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 35584475136 and 37882953728, slot 1 at 35588677632 and 37887156224
+snc_rs_server: port 22082 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 35634806784 and 37717286912, slot 1 at 35639009280 and 37721489408
+snc_rs_server: port 22080 objects 1 durable_lsn 2 torn_tails 0 direct_io true
+Traceback (most recent call last):
+  File "/tmp/duet820/out/probes/c14only.py", line 10, in <module>
+    t.c14(work, auth.args)
+    ~~~~~^^^^^^^^^^^^^^^^^
+  File "/tmp/duet820/wt/tests/test_server_cli.py", line 745, in c14
+    assert got.returncode != 0 and 5 <= took < 10, (took, got)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: (1.0050842761993408, CompletedProcess(args=['/tmp/duet820/rsbuild/snc_server', '--shards', '1', '--data-dir', '/tmp/duet820/duet820-c14-47e7vovl/unleased', '--leases', '127.0.0.1:22128', '--lease-authority', '89687de4cf003567'], returncode=1, stdout=b'snc_server: listening on 127.0.0.1, loopback only (--host)\n', stderr=b'snc_server: not started: no mint lease block from the lease authority\n'))
+C14 FAIL AssertionError((1.0050842761993408, CompletedProcess(args=['/tmp/duet820/rsbuild/snc_server', '--shards', '1', '--data-dir', '/tmp/duet820/duet820-c14-47e7vovl/unleased', '--leases', '127.0.0.1:22128', '--lease-authority', '89687de4cf003567'], returncode=1, stdout=b'snc_server: listening on 127.0.0.

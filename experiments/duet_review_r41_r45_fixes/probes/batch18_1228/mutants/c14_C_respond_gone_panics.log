@@ -1,0 +1,24 @@
+snc: superblock placement PASS: slot 0 at 35634806784 and 37717286912, slot 1 at 35639009280 and 37721489408
+snc_rs_server: port 31776 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 37748736000 and 37916508160, slot 1 at 37752938496 and 37920710656
+snc_rs_server: port 31778 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+
+thread 'shard-0' (5742) panicked at src/conn.rs:190:18:
+client gone
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+Traceback (most recent call last):
+  File "/tmp/duet820/out/probes/c14only.py", line 10, in <module>
+    t.c14(work, auth.args)
+    ~~~~~^^^^^^^^^^^^^^^^^
+  File "/tmp/duet820/wt/tests/test_server_cli.py", line 719, in c14
+    assert fc.balance(base, acct) == (fc.OK, had + 5)
+           ~~~~~~~~~~^^^^^^^^^^^^
+  File "/tmp/duet820/wt/tests/test_fail_closed.py", line 148, in balance
+    st, _, _, body = request(port, 1, OP_GET_BALANCE, oid_bytes(oid))
+                     ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/duet820/wt/tests/test_fail_closed.py", line 126, in request
+    r = request_once(port, kind, op, target, args, timeout)
+  File "/tmp/duet820/wt/tests/test_fail_closed.py", line 140, in request_once
+    raise RuntimeError("connection closed")
+RuntimeError: connection closed
+C14 FAIL RuntimeError('connection closed')

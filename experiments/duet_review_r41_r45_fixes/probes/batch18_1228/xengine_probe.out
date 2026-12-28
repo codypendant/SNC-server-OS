@@ -1,0 +1,18 @@
+=== build
+refused(-1,1) st=6 oid=00000000000000000000000000000000 body=b''
+refused(0,65) st=4 oid=00000000000000000000000000000000 body=b''
+badtype st=2 oid=00000000000000000000000000000000
+bigargs st=4 oid=00000000000000000000000000000000
+A=01000001000000000000000000000001 B=01000001000000000000000000000006 AUDIT=AUDIT 2 2000000 0 1 0 0
+after restart C=01000001000100000000000000000001 AUDIT=AUDIT 3 3000000 0 1 0 0 balA=(0, 1000000) balB=(0, 1000000)
+silent authority: rc=1 took=8.22s connections=2 err=b'snc_server: not started: no mint lease block from the lease authority\n'
+two down members: rc=1 took=5.02s err=b'snc_server: not started: no mint lease block from the lease authority\n'
+=== rsbuild
+refused(-1,1) st=6 oid=00000000000000000000000000000000 body=b''
+refused(0,65) st=4 oid=00000000000000000000000000000000 body=b''
+badtype st=2 oid=00000000000000000000000000000000
+bigargs st=4 oid=00000000000000000000000000000000
+A=01000001000000000000000000000001 B=01000001000000000000000000000006 AUDIT=AUDIT 2 2000000 0 1 0 0
+after restart C=01000001000100000000000000000001 AUDIT=AUDIT 3 3000000 0 1 0 0 balA=(0, 1000000) balB=(0, 1000000)
+silent authority: rc=1 took=8.64s connections=2 err=b'snc_server: not started: no mint lease block from the lease authority\n'
+two down members: rc=1 took=5.02s err=b'snc_server: not started: no mint lease block from the lease authority\n'

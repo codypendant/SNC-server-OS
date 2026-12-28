@@ -13,3 +13,9 @@ rust/tests/numbers.rs says of itself "Limits, defaults and waits that no shared 
 - const.conn_set.kOutSoft: numbers.rs and Rust's own constant in conn.rs.
 Inferred: a test elsewhere could measure one of these; the PR names none. With these as partial, Stage 1 is about 168 yes.
 Codex: no verdict at f70afd1f. Verdict: HOLD, small: mark these partial or name the test that measures each.
+
+## At cfd0ddf0 (READ, 2026-12-28 ~17:30 UTC): still HOLD
+Since f70afd1f: cd210ae9, 94013b8b, 8c8e036e, cfd0ddf0 move rows back to partial after independent reviewers' holds; Stage 1 is
+now 157 yes, 67 partial, 25 no. None of F6's rows changed: config.pending_budget, config.wal_segment_bytes,
+default.storage.segment_bytes, config.wal_buffer_budget_bytes, config.io_fence_wait_ms, default.control.wait_ms,
+config.group_commit_us and const.conn_set.kOutSoft still read yes with only numbers.rs (or no test) behind them. Codex: none.

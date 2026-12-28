@@ -1,0 +1,13 @@
+snc: superblock placement PASS: slot 0 at 38019268608 and 35634806784, slot 1 at 38023471104 and 35639009280
+snc_rs_server: port 24288 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+snc: superblock placement PASS: slot 0 at 35572994048 and 37717286912, slot 1 at 35577196544 and 37721489408
+snc_rs_server: port 24290 objects 0 durable_lsn 0 torn_tails 0 direct_io true
+Traceback (most recent call last):
+  File "/tmp/duet820/out/probes/c14only.py", line 10, in <module>
+    t.c14(work, auth.args)
+    ~~~~~^^^^^^^^^^^^^^^^^
+  File "/tmp/duet820/wt/tests/test_server_cli.py", line 711, in c14
+    assert lsn() == before and fc.ask(admin, "AUDIT") == accounts
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+C14 FAIL AssertionError()
