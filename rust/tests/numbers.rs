@@ -2,7 +2,7 @@
 
 use std::fs;
 
-const SAME: [(&str, &str, &str, &str); 15] = [
+const SAME: [(&str, &str, &str, &str); 19] = [
     ("src/net/conn_set.cpp", "kOutSoft = 1u << 20;", "src/conn.rs", "OUT_SOFT: usize = 1 << 20;"),
     ("src/net/conn_set.cpp", "kOutHard = 8u << 20;", "src/conn.rs", "OUT_HARD: usize = 8 << 20;"),
     ("include/snc/types.h", "kMaxPayload = 1u << 20;", "src/wal.rs", "MAX_PAYLOAD: usize = 1 << 20;"),
@@ -38,6 +38,25 @@ const SAME: [(&str, &str, &str, &str); 15] = [
         "src/bin/snc_rs_server.rs",
         "set_backlog(&l, 256)",
     ),
+    (
+        "tools/snc_server.cpp",
+        "cfg.runtime.ring_slots = 1024;",
+        "src/bin/snc_rs_server/worker.rs",
+        "RING: usize = 1024;",
+    ),
+    (
+        "tools/snc_server.cpp",
+        "cfg.runtime.overflow_limit = 1024;",
+        "src/bin/snc_rs_server/worker.rs",
+        "RING: usize = 1024;",
+    ),
+    (
+        "include/snc/native_runtime.h",
+        "idle_spin_us = 50;",
+        "src/bin/snc_rs_server/worker.rs",
+        "IDLE_SPIN: Duration = Duration::from_micros(50);",
+    ),
+    ("include/snc/registry.h", "kFirstUserTypeId = 256;", "src/account.rs", "TYPE_ID: u32 = 256;"),
 ];
 
 #[test]

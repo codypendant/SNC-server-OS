@@ -20,7 +20,8 @@
   c10 a lease block that must not be used (not the named authority's, no identity, one used before) or a
      directory whose leases came from none: refused; members of a group asked in turn
   c11 a call the system refuses, at the start or on a live connection: the reason, and the server ends;
-      a file system without a placement check: only with --sb-placement unchecked
+      small answers are sent at once (TCP_NODELAY); a file system without a placement check: only with
+      --sb-placement unchecked
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -288,6 +289,7 @@ def c9(work, args, port):
             (lambda: (set_term(2**64 - 1), os.mkdir(at("wal/x"))), f"{refusal}the superblock's term is not a valid one"),
             (lambda: (zero_superblocks(), os.mkdir(at("wal/x"))), f"{fatal}unknown entry in WAL directory: x"),
             (lambda: (os.unlink(at("role")), os.mkdir(at("wal/x"))), f"{fatal}unknown entry in WAL directory: x"),
+            (lambda: (shutil.rmtree(at("wal")), open(at("wal"), "w").close()), f"{fatal}not a directory: {d}/wal"),
             (lambda: open(at("wal/x"), "w").close(), f"{fatal}not a directory: {d}/wal/x"),
             (lambda: os.rename(at(first), at("wal/s000/x")), f"{fatal}unknown entry in WAL stream directory "
                                                              f"{d}/wal/s000: x"),
@@ -464,6 +466,17 @@ def c11(work, lease, port):
     rust = "snc_rs" in os.path.realpath(se.SERVER)
     ended(f"add:{2 + rust}", "epoll.*: No space left on device", ask)
     ended("mod:1", "epoll_ctl", ask_and_not_read)
+
+    log = f"{work}/nodelay.log"
+    with open(log, "w") as f:
+        node = Node(memory, last="snc_server shards=", stderr=f,
+                    env=os.environ | {"LD_PRELOAD": lib, "FAIL": "nodelay"})
+    asked = lambda: open(log).read().count("TCP_NODELAY\n")  # noqa: E731  # also when asking for leases
+    before = asked()
+    with socket.create_connection(("127.0.0.1", port), 10) as c:
+        c.sendall(topology)
+        assert c.recv(48) and asked() == before + 1
+    node.stop(signal.SIGTERM)
 
     env = os.environ | {"LD_PRELOAD": lib, "FAIL": "statfs:1"}
     d = [*memory, "--data-dir", f"{work}/btrfs"]

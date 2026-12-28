@@ -1,9 +1,12 @@
 // Preloaded into a server by test_server_cli.py: FAIL=CALL:N fails the Nth CALL with a fixed errno.
 // socket counts IPv4 stream sockets, epoll_ctl counts ADD and MOD apart.
 #include <dlfcn.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/epoll.h>
 #include <sys/socket.h>
 #include <sys/vfs.h>
+#include <unistd.h>
 
 #include <atomic>
 #include <cerrno>
@@ -39,6 +42,13 @@ int epoll_create1(int flags) noexcept {
 int epoll_ctl(int ep, int op, int fd, struct epoll_event* ev) noexcept {
   if ((op == EPOLL_CTL_ADD && hit("add", ENOSPC)) || (op == EPOLL_CTL_MOD && hit("mod", ENOMEM))) return -1;
   return next(&epoll_ctl, "epoll_ctl")(ep, op, fd, ev);
+}
+// "nodelay" fails nothing: it says on stderr when a socket is told to send small answers at once.
+int setsockopt(int fd, int level, int name, const void* value, socklen_t size) noexcept {
+  const char* f = std::getenv("FAIL");
+  if (level == IPPROTO_TCP && name == TCP_NODELAY && *static_cast<const int*>(value) && f && !std::strcmp(f, "nodelay"))
+    (void)!write(2, "TCP_NODELAY\n", 12);
+  return next(&setsockopt, "setsockopt")(fd, level, name, value, size);
 }
 // "statfs:1" names a file system that is neither ext4 nor XFS, and does so for every call.
 int statfs(const char* path, struct statfs* st) noexcept {
