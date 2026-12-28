@@ -46,8 +46,8 @@ int epoll_ctl(int ep, int op, int fd, struct epoll_event* ev) noexcept {
 // "nodelay" fails nothing: it says on stderr when a socket is told to send small answers at once.
 int setsockopt(int fd, int level, int name, const void* value, socklen_t size) noexcept {
   const char* f = std::getenv("FAIL");
-  if (level == IPPROTO_TCP && name == TCP_NODELAY && *static_cast<const int*>(value) && f && !std::strcmp(f, "nodelay"))
-    (void)!write(2, "TCP_NODELAY\n", 12);
+  if (level == IPPROTO_TCP && name == TCP_NODELAY && f && !std::strcmp(f, "nodelay"))
+    (void)!write(2, *static_cast<const int*>(value) ? "TCP_NODELAY 1\n" : "TCP_NODELAY 0\n", 14);
   return next(&setsockopt, "setsockopt")(fd, level, name, value, size);
 }
 // "slowwrite": a disk that takes 50 ms for each positioned write, as snc_rs_server writes its log.
