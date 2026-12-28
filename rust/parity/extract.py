@@ -193,7 +193,7 @@ def extract():
     with open(os.path.join(ROOT, GUARANTEES)) as f:
         text = f.read()
     for m in re.finditer(r"^\| (AFR-G-\d+) \| (.+?) \| ", text, re.M):
-        plain = re.sub(r"[*`]|\[[^]]*\]", "", m[2])
+        plain = re.sub(r"[*`]", "", m[2])
         add(f"guarantee.{m[1]}", " ".join(plain.split()), GUARANTEES, text, m.start())
     out = {}
     for key, (said, cpp) in rows.items():
@@ -332,7 +332,8 @@ def main():
     if "--update" in sys.argv:
         for row in table:
             if row["id"] in found:
-                row["behavior"], row["cpp"] = found[row["id"]]
+                behavior, cpp = found[row["id"]]
+                row |= {"behavior": behavior, "cpp": cpp} | ({} if row["behavior"] == behavior else {"rust": ""})
             elif row["anchor"] and (lines := anchored(row, texts)):
                 row["cpp"] = f"{row['cpp'].split(':')[0]}:{lines[0]}"
         for key, (behavior, cpp) in found.items():

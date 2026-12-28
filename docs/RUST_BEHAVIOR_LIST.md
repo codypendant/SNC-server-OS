@@ -36,9 +36,10 @@ CI runs `python3 rust/parity/extract.py`, and the job "behavior list" fails when
 value or a text changes, when the anchor line of a hand row changes, or when a row has empty columns. The job prints
 each row that needs work. The PR that changes the C++ also changes the table:
 
-1. Run `rust/parity/extract.py --update`. It refreshes text and line numbers and adds new rows.
-2. Fill the empty columns of the new rows as [Reading a row](#reading-a-row) says, with `no` in `rust`, and remove rows
-   whose behavior is gone. If a row was reworded because its C++ text changed, set `rust` to `no` until Rust has the change.
+1. Run `rust/parity/extract.py --update`. It refreshes text and line numbers, adds new rows, and empties `rust` in each row
+   whose text changed. The job stays red until the empty columns are filled.
+2. Fill the empty columns as [Reading a row](#reading-a-row) says, with `no` in `rust` until Rust has the change, and
+   remove rows whose behavior is gone.
 3. If the change adds a rule that has no text of its own, add a `contract.*` row with an anchor. If it changes a rule,
    correct its row: the check sees only the anchor line.
 4. Run `extract.py` again. Correct the counts on this page with `extract.py --count`, or leave them to the next PR of the
@@ -62,6 +63,7 @@ it can still change behavior. The main things it does **not** see:
 - scripts: `tools/snc_certs.sh`, which makes the certificates, has no rows and works the same for either engine;
 - wording that only goes to the log, the trace or a `debug:` line, and the names in `INTERNAL` in the script, which
   never leave the process. These are left out on purpose;
+- spaces and line ends inside a text: any run of them counts as one space, and none at its end;
 - texts with fewer than three letters or digits, such as the separators in the placement map and in replies. The
   one-letter roles are held by hand rows where the server writes them, not where another program or `--adopt-role`
   reads them.
@@ -73,14 +75,14 @@ For all of these the list depends on step 3, the author and the reviewer.
 | Stage | Rows | Rust yes | Partial | No |
 |---|---|---|---|---|
 | 0 | 134 | 56 | 58 | 20 |
-| 1 | 251 | 161 | 62 | 28 |
+| 1 | 252 | 161 | 63 | 28 |
 | 2 | 138 | 0 | 13 | 125 |
 | 3 | 462 | 13 | 22 | 427 |
-| 4 | 790 | 194 | 59 | 537 |
+| 4 | 789 | 193 | 60 | 536 |
 | 5 | 480 | 0 | 2 | 478 |
 | No slice in the plan | 436 | 26 | 6 | 404 |
 | Exempt | 16 | 0 | 0 | 16 |
-| **Total** | **2,707** | **450** | **222** | **2,035** |
+| **Total** | **2,707** | **449** | **224** | **2,034** |
 
 The stage of each row was assigned by rule and by eye.
 
