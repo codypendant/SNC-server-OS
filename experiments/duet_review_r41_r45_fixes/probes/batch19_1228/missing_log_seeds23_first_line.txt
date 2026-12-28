@@ -1,0 +1,2 @@
+20 kills, 66802 accounts acknowledged, of those looked up 0 lost; rule: {'healthy': 20, 'missing': 0, 'no checkpoint yet': 0}; after 19 of them the log no longer began at LSN 1
+20 kills, 69274 accounts acknowledged, of those looked up 0 lost; rule: {'healthy': 20, 'missing': 0, 'no checkpoint yet': 0}; after 19 of them the log no longer began at LSN 1

@@ -1,0 +1,7 @@
+whole                                                          C++:ok-full 1  Rust:ok-full 1  Rust-nowin:ok-full 1
+none                                                           C++:ok-full 1  Rust:ok-full 1  Rust-nowin:ok-full 1
+cut at a 512-byte sector                                       C++:ok-full 30  Rust:ok-full 30  Rust-nowin:ok-full 30
+one sector missing                                             C++:ok-full 30  Rust:ok-full 5  Rust:refused 25  Rust-nowin:ok-full 30
+2 MiB write units, each none/prefix/all                        C++:ok-full 60  Rust:refused 60  Rust-nowin:ok-full 60
+CONTROL acked flush damaged + tear                             C++:ok-SHORT(last <acked) 8  C++:refused 22  Rust:refused 30  Rust-nowin:ok-SHORT(last <acked) 8  Rust-nowin:refused 22
+CONTROL acked damaged, last flush frames gone, records intact  C++:ok-SHORT(last <acked) 29  C++:ok-full 1  Rust:refused 30  Rust-nowin:ok-SHORT(last <acked) 29  Rust-nowin:ok-full 1

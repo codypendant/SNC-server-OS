@@ -1,0 +1,208 @@
+== 2 -> 1 shards, 60 accounts; steps of the start: 12
+    1 rename /history.tmp
+    2 unlink /wal/s000/spare.tmp
+    3 unlink /wal/s000/000000000000001f.wal
+    4 rename /ckpt/0000000000000004/manifest.tmp
+    5 unlink /ckpt/0000000000000003/manifest
+    6 unlink /ckpt/0000000000000003/part-001.ckpt
+    7 unlink /ckpt/0000000000000003/part-000.ckpt
+    8 rmdir /ckpt/0000000000000003
+    9 unlink /wal/s000/0000000000000010.wal
+   10 unlink /wal/s001/0000000000000010.wal
+   11 unlink /wal/s001/spare.tmp
+   12 rmdir /wal/s001
+  kill after  step  1 (rename /history.tmp): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  1 (rename /history.tmp): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  2 (unlink /wal/s000/spare.tmp): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  2 (unlink /wal/s000/spare.tmp): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  3 (unlink /wal/s000/000000000000001f.wal): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  3 (unlink /wal/s000/000000000000001f.wal): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  4 (rename /ckpt/0000000000000004/manifest.tmp): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  4 (rename /ckpt/0000000000000004/manifest.tmp): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  5 (unlink /ckpt/0000000000000003/manifest): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  5 (unlink /ckpt/0000000000000003/manifest): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  6 (unlink /ckpt/0000000000000003/part-001.ckpt): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  6 (unlink /ckpt/0000000000000003/part-001.ckpt): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  7 (unlink /ckpt/0000000000000003/part-000.ckpt): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  7 (unlink /ckpt/0000000000000003/part-000.ckpt): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  8 (rmdir /ckpt/0000000000000003): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  8 (rmdir /ckpt/0000000000000003): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  9 (unlink /wal/s000/0000000000000010.wal): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  9 (unlink /wal/s000/0000000000000010.wal): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 10 (unlink /wal/s001/0000000000000010.wal): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:ok/0lost 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 10 (unlink /wal/s001/0000000000000010.wal): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 11 (unlink /wal/s001/spare.tmp): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:ok/0lost 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 11 (unlink /wal/s001/spare.tmp): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:ok/0lost 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 12 (rmdir /wal/s001): exit=99 manifest lists 1 present [0] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step 12 (rmdir /wal/s001): exit=99 manifest lists 1 present [0, 1] ruleE=starts | C++ 1:REFUSE 2:ok/0lost 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+== 2 -> 4 shards, 60 accounts; steps of the start: 16
+    1 rename /history.tmp
+    2 unlink /wal/s000/spare.tmp
+    3 unlink /wal/s000/000000000000003d.wal
+    4 unlink /wal/s001/000000000000003d.wal
+    5 unlink /wal/s002/0000000000000001.wal
+    6 unlink /wal/s003/0000000000000001.wal
+    7 unlink /wal/s001/spare.tmp
+    8 rename /ckpt/0000000000000006/manifest.tmp
+    9 unlink /wal/s002/spare.tmp
+   10 unlink /wal/s003/spare.tmp
+   11 unlink /ckpt/0000000000000005/manifest
+   12 unlink /ckpt/0000000000000005/part-001.ckpt
+   13 unlink /ckpt/0000000000000005/part-000.ckpt
+   14 rmdir /ckpt/0000000000000005
+   15 unlink /wal/s000/000000000000002e.wal
+   16 unlink /wal/s001/000000000000002e.wal
+  kill after  step  1 (rename /history.tmp): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  1 (rename /history.tmp): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  2 (unlink /wal/s000/spare.tmp): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  2 (unlink /wal/s000/spare.tmp): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  3 (unlink /wal/s000/000000000000003d.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  3 (unlink /wal/s000/000000000000003d.wal): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  4 (unlink /wal/s001/000000000000003d.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  4 (unlink /wal/s001/000000000000003d.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  5 (unlink /wal/s002/0000000000000001.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  5 (unlink /wal/s002/0000000000000001.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  6 (unlink /wal/s003/0000000000000001.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  6 (unlink /wal/s003/0000000000000001.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  7 (unlink /wal/s001/spare.tmp): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  7 (unlink /wal/s001/spare.tmp): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  8 (rename /ckpt/0000000000000006/manifest.tmp): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  8 (rename /ckpt/0000000000000006/manifest.tmp): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  9 (unlink /wal/s002/spare.tmp): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  9 (unlink /wal/s002/spare.tmp): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 10 (unlink /wal/s003/spare.tmp): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 10 (unlink /wal/s003/spare.tmp): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 11 (unlink /ckpt/0000000000000005/manifest): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step 11 (unlink /ckpt/0000000000000005/manifest): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step 12 (unlink /ckpt/0000000000000005/part-001.ckpt): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step 12 (unlink /ckpt/0000000000000005/part-001.ckpt): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step 13 (unlink /ckpt/0000000000000005/part-000.ckpt): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step 13 (unlink /ckpt/0000000000000005/part-000.ckpt): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step 14 (rmdir /ckpt/0000000000000005): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step 14 (rmdir /ckpt/0000000000000005): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step 15 (unlink /wal/s000/000000000000002e.wal): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step 15 (unlink /wal/s000/000000000000002e.wal): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step 16 (unlink /wal/s001/000000000000002e.wal): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step 16 (unlink /wal/s001/000000000000002e.wal): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+== 4 -> 2 shards, 120 accounts; steps of the start: 20
+    1 rename /history.tmp
+    2 unlink /wal/s000/spare.tmp
+    3 unlink /wal/s001/000000000000001f.wal
+    4 unlink /wal/s000/000000000000001f.wal
+    5 unlink /wal/s001/spare.tmp
+    6 rename /ckpt/0000000000000004/manifest.tmp
+    7 unlink /ckpt/0000000000000003/manifest
+    8 unlink /ckpt/0000000000000003/part-002.ckpt
+    9 unlink /ckpt/0000000000000003/part-001.ckpt
+   10 unlink /ckpt/0000000000000003/part-000.ckpt
+   11 unlink /ckpt/0000000000000003/part-003.ckpt
+   12 rmdir /ckpt/0000000000000003
+   13 unlink /wal/s000/0000000000000010.wal
+   14 unlink /wal/s001/0000000000000010.wal
+   15 unlink /wal/s002/0000000000000010.wal
+   16 unlink /wal/s002/spare.tmp
+   17 rmdir /wal/s002
+   18 unlink /wal/s003/0000000000000010.wal
+   19 unlink /wal/s003/spare.tmp
+   20 rmdir /wal/s003
+  kill after  step  1 (rename /history.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  1 (rename /history.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  2 (unlink /wal/s000/spare.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  2 (unlink /wal/s000/spare.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  3 (unlink /wal/s001/000000000000001f.wal): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  3 (unlink /wal/s001/000000000000001f.wal): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  4 (unlink /wal/s000/000000000000001f.wal): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  4 (unlink /wal/s000/000000000000001f.wal): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  5 (unlink /wal/s001/spare.tmp): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  5 (unlink /wal/s001/spare.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  6 (rename /ckpt/0000000000000004/manifest.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  6 (rename /ckpt/0000000000000004/manifest.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  7 (unlink /ckpt/0000000000000003/manifest): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  7 (unlink /ckpt/0000000000000003/manifest): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  8 (unlink /ckpt/0000000000000003/part-002.ckpt): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  8 (unlink /ckpt/0000000000000003/part-002.ckpt): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  9 (unlink /ckpt/0000000000000003/part-001.ckpt): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  9 (unlink /ckpt/0000000000000003/part-001.ckpt): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 10 (unlink /ckpt/0000000000000003/part-000.ckpt): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 10 (unlink /ckpt/0000000000000003/part-000.ckpt): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 11 (unlink /ckpt/0000000000000003/part-003.ckpt): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 11 (unlink /ckpt/0000000000000003/part-003.ckpt): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 12 (rmdir /ckpt/0000000000000003): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 12 (rmdir /ckpt/0000000000000003): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 13 (unlink /wal/s000/0000000000000010.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 13 (unlink /wal/s000/0000000000000010.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 14 (unlink /wal/s001/0000000000000010.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 14 (unlink /wal/s001/0000000000000010.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 15 (unlink /wal/s002/0000000000000010.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 15 (unlink /wal/s002/0000000000000010.wal): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 16 (unlink /wal/s002/spare.tmp): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 16 (unlink /wal/s002/spare.tmp): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 17 (rmdir /wal/s002): exit=99 manifest lists 2 present [0, 1, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 17 (rmdir /wal/s002): exit=99 manifest lists 2 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 18 (unlink /wal/s003/0000000000000010.wal): exit=99 manifest lists 2 present [0, 1, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 18 (unlink /wal/s003/0000000000000010.wal): exit=99 manifest lists 2 present [0, 1, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 19 (unlink /wal/s003/spare.tmp): exit=99 manifest lists 2 present [0, 1, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 19 (unlink /wal/s003/spare.tmp): exit=99 manifest lists 2 present [0, 1, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 20 (rmdir /wal/s003): exit=99 manifest lists 2 present [0, 1] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step 20 (rmdir /wal/s003): exit=99 manifest lists 2 present [0, 1, 3] ruleE=starts | C++ 1:ok/0lost 2:REFUSE 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+== 4 -> 1 shards, 120 accounts; steps of the start: 20
+    1 rename /history.tmp
+    2 unlink /wal/s000/spare.tmp
+    3 unlink /wal/s000/000000000000003d.wal
+    4 rename /ckpt/0000000000000006/manifest.tmp
+    5 unlink /ckpt/0000000000000005/manifest
+    6 unlink /ckpt/0000000000000005/part-002.ckpt
+    7 unlink /ckpt/0000000000000005/part-001.ckpt
+    8 unlink /ckpt/0000000000000005/part-000.ckpt
+    9 unlink /ckpt/0000000000000005/part-003.ckpt
+   10 rmdir /ckpt/0000000000000005
+   11 unlink /wal/s000/000000000000002e.wal
+   12 unlink /wal/s001/000000000000002e.wal
+   13 unlink /wal/s001/spare.tmp
+   14 rmdir /wal/s001
+   15 unlink /wal/s002/000000000000002e.wal
+   16 unlink /wal/s002/spare.tmp
+   17 rmdir /wal/s002
+   18 unlink /wal/s003/000000000000002e.wal
+   19 unlink /wal/s003/spare.tmp
+   20 rmdir /wal/s003
+  kill after  step  1 (rename /history.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  1 (rename /history.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  2 (unlink /wal/s000/spare.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  2 (unlink /wal/s000/spare.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  3 (unlink /wal/s000/000000000000003d.wal): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  3 (unlink /wal/s000/000000000000003d.wal): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  4 (rename /ckpt/0000000000000006/manifest.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step  4 (rename /ckpt/0000000000000006/manifest.tmp): exit=99 manifest lists 4 present [0, 1, 2, 3] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill after  step  5 (unlink /ckpt/0000000000000005/manifest): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  5 (unlink /ckpt/0000000000000005/manifest): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  6 (unlink /ckpt/0000000000000005/part-002.ckpt): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  6 (unlink /ckpt/0000000000000005/part-002.ckpt): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  7 (unlink /ckpt/0000000000000005/part-001.ckpt): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  7 (unlink /ckpt/0000000000000005/part-001.ckpt): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  8 (unlink /ckpt/0000000000000005/part-000.ckpt): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  8 (unlink /ckpt/0000000000000005/part-000.ckpt): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step  9 (unlink /ckpt/0000000000000005/part-003.ckpt): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step  9 (unlink /ckpt/0000000000000005/part-003.ckpt): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 10 (rmdir /ckpt/0000000000000005): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 10 (rmdir /ckpt/0000000000000005): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 11 (unlink /wal/s000/000000000000002e.wal): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 11 (unlink /wal/s000/000000000000002e.wal): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 12 (unlink /wal/s001/000000000000002e.wal): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 12 (unlink /wal/s001/000000000000002e.wal): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 13 (unlink /wal/s001/spare.tmp): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 13 (unlink /wal/s001/spare.tmp): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 14 (rmdir /wal/s001): exit=99 manifest lists 1 present [0, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 14 (rmdir /wal/s001): exit=99 manifest lists 1 present [0, 1, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 15 (unlink /wal/s002/000000000000002e.wal): exit=99 manifest lists 1 present [0, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 15 (unlink /wal/s002/000000000000002e.wal): exit=99 manifest lists 1 present [0, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 16 (unlink /wal/s002/spare.tmp): exit=99 manifest lists 1 present [0, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 16 (unlink /wal/s002/spare.tmp): exit=99 manifest lists 1 present [0, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 17 (rmdir /wal/s002): exit=99 manifest lists 1 present [0, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 17 (rmdir /wal/s002): exit=99 manifest lists 1 present [0, 2, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 18 (unlink /wal/s003/000000000000002e.wal): exit=99 manifest lists 1 present [0, 3] ruleE=starts | C++ 1:REFUSE 2:ok/0lost 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 18 (unlink /wal/s003/000000000000002e.wal): exit=99 manifest lists 1 present [0, 3] ruleE=starts | C++ 1:REFUSE 2:REFUSE 4:REFUSE | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 19 (unlink /wal/s003/spare.tmp): exit=99 manifest lists 1 present [0, 3] ruleE=starts | C++ 1:REFUSE 2:ok/0lost 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill before step 19 (unlink /wal/s003/spare.tmp): exit=99 manifest lists 1 present [0, 3] ruleE=starts | C++ 1:REFUSE 2:ok/0lost 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost
+  kill after  step 20 (rmdir /wal/s003): exit=99 manifest lists 1 present [0] ruleE=starts | C++ 1:ok/0lost 2:ok/0lost 4:ok/0lost | unlisted removed -> -
+  kill before step 20 (rmdir /wal/s003): exit=99 manifest lists 1 present [0, 3] ruleE=starts | C++ 1:REFUSE 2:ok/0lost 4:ok/0lost | unlisted removed -> 1:ok/0lost 2:ok/0lost 4:ok/0lost

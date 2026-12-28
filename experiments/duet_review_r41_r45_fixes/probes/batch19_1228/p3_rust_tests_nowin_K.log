@@ -1,0 +1,72 @@
+   Compiling snc-core v0.1.0 (/tmp/duet827/src/rust)
+    Finished `release` profile [optimized] target(s) in 6.59s
+     Running unittests src/lib.rs (/tmp/duet827/target/release/deps/snc_core-cedd01da5b76439f)
+
+running 26 tests
+test id::tests::bytes_are_little_endian_hi_then_lo ... ok
+test crc32c::tests::known_vectors ... ok
+test id::tests::text_form_round_trips_and_rejects_other_forms ... ok
+test id::tests::the_hash_is_xxh3 ... ok
+test lease::tests::a_block_is_taken_only_from_the_named_authority_and_above_what_was_used ... ok
+test lease::tests::a_block_line_is_read_whole_or_not_at_all ... ok
+test shard::tests::an_id_given_out_twice_ends_the_shard - should panic ... ok
+test space::tests::a_copy_of_another_format_is_refused_by_name ... ok
+test shard::tests::a_directory_without_a_known_authority_is_refused_untouched ... ok
+test space::tests::a_generation_is_lost_only_with_both_copies ... ok
+test space::tests::a_misdirected_4_mib_write_touches_at_most_one_slot ... ok
+test space::tests::create_files_removes_only_what_it_made ... ok
+test space::tests::differing_copies_and_a_missing_file_are_refused ... ok
+test space::tests::files_cut_short_with_valid_slots_are_refused_not_reinitialized ... ok
+test space::tests::init_allocates_and_the_first_writes_move_no_slot ... ok
+test space::tests::init_fills_all_four_slots ... ok
+test space::tests::placement_is_judged_per_generation_pair ... ok
+test space::tests::a_write_refuses_a_file_missing_or_of_the_wrong_size ... ok
+test space::tests::restore_copies_a_one_file_generation_to_the_other ... ok
+test space::tests::the_interim_one_copy_layout_is_refused_by_name ... ok
+test wal::tests::a_buffer_on_its_way_to_the_disk_counts ... ok
+test wal::tests::header_layout_matches_the_cxx_struct ... ok
+test wal::tests::record_round_trips_and_every_single_bit_flip_is_rejected ... ok
+test wal::tests::truncated_records_are_rejected ... ok
+test witness::trace::tests::a_verb_is_cut_as_in_cxx ... ok
+test space::tests::superblock_fields_this_engine_does_not_read_are_foreign ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.42s
+
+     Running tests/recovery.rs (/tmp/duet827/target/release/deps/recovery-74a8215d701343a0)
+
+running 16 tests
+test a_frame_with_last_below_first_is_ignored ... ok
+test a_segment_of_another_format_is_refused_by_name ... ok
+test a_large_backlog_is_flushed_in_parts ... ok
+test a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused ... ok
+test a_whole_record_this_build_cannot_read_is_refused_not_dropped ... ok
+test an_opening_frame_the_walk_stepped_over_still_refuses ... ok
+test an_unfinished_init_never_reaches_through_a_link ... ok
+test an_unknown_name_in_the_wal_is_refused_not_skipped ... ok
+test damage_before_the_last_flush_is_refused ... ok
+test damage_before_the_last_flush_window_is_refused ... ok
+test damage_in_an_older_segment_is_refused_even_in_its_tail ... ok
+test damage_inside_the_last_flush_window_reads_as_a_torn_tail ... ok
+test frames_of_another_nonce_are_ignored ... ok
+test records_beyond_the_window_are_refused_without_a_frame ... FAILED
+test replay_is_idempotent ... ok
+test a_torn_last_flush_recovers_a_prefix_and_never_refuses ... ok
+
+failures:
+
+---- records_beyond_the_window_are_refused_without_a_frame stdout ----
+snc: superblock placement PASS: slot 0 at 141668917248 and 58356953088, slot 1 at 141673119744 and 58361155584
+snc: superblock placement PASS: slot 0 at 141668917248 and 58356953088, slot 1 at 141673119744 and 58361155584
+
+thread 'records_beyond_the_window_are_refused_without_a_frame' (11962) panicked at tests/recovery.rs:159:5:
+assertion failed: refuses(d.path())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    records_beyond_the_window_are_refused_without_a_frame
+
+test result: FAILED. 15 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.35s
+
+error: test failed, to rerun pass `--test recovery`
+EXIT 101

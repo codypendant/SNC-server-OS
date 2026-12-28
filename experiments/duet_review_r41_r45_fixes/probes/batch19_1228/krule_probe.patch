@@ -1,0 +1,24 @@
+diff --git a/rust/src/wal.rs b/rust/src/wal.rs
+index 4d9fbf7b..140703cd 100644
+--- a/rust/src/wal.rs
++++ b/rust/src/wal.rs
+@@ -375,7 +375,18 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
+                 path.display()
+             ));
+         }
+-        if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH) {
++        // DUET PROBE (not proposed code): the flush that holds the end has an intact frame; a valid record with a
++        // higher LSN than that frame's last was written by a later flush, so the end's flush was acknowledged.
++        if std::env::var_os("DUET_KRULE").is_some() {
++            let top = (BLOCK..buf.len().saturating_sub(FRAME - 1)).step_by(8).filter_map(|at| frame(&buf[at..]))
++                .filter(|f| f.nonce == nonce && f.first <= expected && expected <= f.last).map(|f| f.last).max();
++            if let Some(top) = top {
++                if let Some(at) = (end..buf.len()).step_by(8).find(|&at| decode(&buf[at..]).is_some_and(|(r, _)| r.lsn > top)) {
++                    return corrupt(format!("DUET K-rule: record above LSN {top} at {at} after end {end}"));
++                }
++            }
++        }
++        if let Some(at) = valid_record_after(&buf, end + MAX_FLUSH).filter(|_| std::env::var_os("DUET_NOWIN").is_none()) {
+             return corrupt(format!(
+                 "{}: valid record at offset {at} after the log ended at {end} (LSN {expected})",
+                 path.display()
