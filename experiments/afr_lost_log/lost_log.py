@@ -5,6 +5,7 @@ Usage: lost_log.py BUILD [ROUNDS]. Real processes, one node, 2 shards, durable w
 """
 import glob
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -82,6 +83,7 @@ try:
             stop(p, signal.SIGKILL)
         print(f"\n{name}: {len(ids)} accounts answered OK (DURABLE), then SIGKILL. s001 holds "
               f"{len(segments(base, 1))} segments")
+        usual = None
         for what, lose in CASES:
             seen = set()
             for _ in range(ROUNDS):
@@ -96,15 +98,18 @@ try:
                 lost = [(ph, s) for ph, s, i in ids if fc.balance(port + s, i)[0] == 1]
                 kept = sum(fc.balance(port + s, i) == (fc.OK, 1000000) for _, s, i in ids)
                 assert len(lost) + kept == len(ids)
-                health = fc.ask(admin, "HEALTH").split()[0]
+                health = fc.ask(admin, "HEALTH")
                 out += stop(p)
-                said = [x for x in out.splitlines() if any(w in x.lower() for w in ("lost", "missing", "gap", "torn"))]
+                # Beside the same start with nothing lost, numbers and the UUID aside.
+                lines = {re.sub(r"\d+(\.\d+)?|[0-9a-f]{32}", "#", x) for x in [*out.splitlines(), f"HEALTH {health}"]}
+                usual = usual or lines
+                said = sorted(lines ^ usual)
                 p, _ = start(args(d))  # the loss is permanent: nothing refuses later either
                 again = sum(fc.balance(port + s, i)[0] == 1 for _, s, i in ids)
                 stop(p)
-                seen.add(f"starts ({health}), {len(lost)} of {len(ids)} answer E_NOT_FOUND "
+                seen.add(f"starts ({health.split()[0]}), {len(lost)} of {len(ids)} answer E_NOT_FOUND "
                          f"(of the first half: {sum(ph == 0 for ph, _ in lost)}), after one more start "
-                         f"{again}; says about it: {said or 'nothing'}")
+                         f"{again}; printed or in HEALTH, beside the control: {said or 'nothing else'}")
             for r in sorted(seen):
                 print(f"  {what}: {r}")
 finally:
