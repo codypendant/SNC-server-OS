@@ -288,6 +288,7 @@ class NodeHandler {
                 final, objs.size(), (t1 - t0) / 1e6, trace::enabled() ? (trace::now_ns() - t1) / 1e6 : 0.0,
                 cur ? 1 : 0);
       if (!cur) return "NO " + why;
+      if (!eng_.recorded()) return "NO the witnesses have not recorded this group's primary yet";
       SlotReport r;
       const Status st =
           eng_.stage_slot(s, move, static_cast<u16>(from), epoch, peer, final != 0, objs, count, digest, r);
