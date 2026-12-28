@@ -585,7 +585,7 @@ def main():
         args = ["--shards", "1", "--objects", "1000", "--data-dir", d, "--port", str(port), "--admin-port", str(admin),
                 *auth.args]
         se.refused(args + ["--space-uuid", "4e" * 16], "never supplied (N1)", code=1)
-        assert not os.path.exists(d) or not os.listdir(d), os.listdir(d)
+        assert not os.path.exists(d)
 
         log = f"{work}/first.log"
         with open(log, "w") as f:
