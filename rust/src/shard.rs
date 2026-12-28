@@ -499,6 +499,7 @@ impl Shard {
             }
         }
         let mut sb = superblock(dir)?;
+        let history = node::read_history(dir)?;
         let recovered = recover_shards(dir, &sb.uuid, shards, enter)?;
         if block.is_none() {
             space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?; // else by create
@@ -513,7 +514,7 @@ impl Shard {
         }
         wal::streams(dir)?.into_iter().for_each(|s| wal::sync_segments(dir, s));
         let ends: Vec<_> = recovered.iter().map(|(_, end)| (end.hole, end.next_lsn)).collect();
-        node::open_history(dir, fresh, &ends)?;
+        node::open_history(dir, history, fresh, &ends)?;
         sb.hold(block, shards);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;

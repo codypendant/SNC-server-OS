@@ -389,18 +389,19 @@ pub fn scan(dir: &Path, stream: u16, uuid: &[u8; 16], mut f: impl FnMut(&Record)
                 path.display()
             ));
         }
-        // Nor can anything follow the flush the log ended in (docs/RUST_STAGE2_DESIGN.md, rule C). Only its closing
-        // frame tells where that is: a client's bytes can look like a record, but do not know the nonce.
-        let closing = frames(off).find(|(_, f)| f.first <= expected && expected <= f.last);
-        if let Some((at, _)) = closing
-            && let after = (at + FRAME).next_multiple_of(BLOCK).min(buf.len())
-            && let Some(more) = buf[after..].iter().position(|&b| b != 0)
-        {
-            return corrupt(format!(
-                "acknowledged WAL records missing from LSN {expected} (data at offset {} after its flush): {}",
-                after + more,
-                path.display()
-            ));
+        // Rule C (docs/RUST_STAGE2_DESIGN.md): nothing follows the flush the log ended in, and only its closing frame
+        // is left to find. Both frames there: the walk stopped in the flush before, which was acknowledged. Only
+        // frames count: a client's bytes can look like a record, but do not know the nonce.
+        let mut ours = frames(off).filter(|(_, f)| f.first <= expected && expected <= f.last);
+        if let Some((at, _)) = ours.next() {
+            let after = (at + FRAME).next_multiple_of(BLOCK).min(buf.len());
+            let more = ours.next().map(|(at, _)| at);
+            if let Some(more) = more.or_else(|| Some(after + buf[after..].iter().position(|&b| b != 0)?)) {
+                return corrupt(format!(
+                    "acknowledged WAL records missing from LSN {expected} (a later flush at offset {more}): {}",
+                    path.display()
+                ));
+            }
         }
     }
     Ok(ScanEnd { next_lsn: expected, torn_tails, max_lease, hole })

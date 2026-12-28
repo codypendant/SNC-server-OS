@@ -87,8 +87,8 @@ after everything before it was durable, so records are missing: refuse the start
 
 **Data behind the last flush** (rule C, [RUST_STAGE2_DESIGN.md](../RUST_STAGE2_DESIGN.md) section 2; Rust, and C++ once
 S2-3 is built). From where reading stopped, search in steps of 8 for the first valid frame with this segment's nonce and
-first LSN ≤ `e` ≤ last LSN: the closing frame of the flush the log ended in. If a byte after the block in which it ends
-is not zero, a later flush had begun: refuse the start. `e` counts the records of a dropped group.
+first LSN ≤ `e` ≤ last LSN: the closing frame of the flush the log ended in. If there is a second such frame, or a byte
+after the block in which the first one ends is not zero, a later flush had begun: refuse the start. `e` counts the records of a dropped group.
 
 ## Reading a stream
 

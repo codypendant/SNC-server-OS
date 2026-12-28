@@ -2,7 +2,7 @@
 //! (docs/MIGRATION_FAIL_CLOSED.md 4.3) and `history` (AFR-R-33).
 
 use std::fs::{self, File, TryLockError};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -16,6 +16,7 @@ use crate::wal::{not_a, sync_dir};
 const FENCE_MAGIC: &[u8; 8] = b"SNCIOF01";
 const HISTORY_MAGIC: &[u8; 8] = b"SNCHIST1";
 const HISTORY_HEAD: usize = 32;
+const HISTORY_STREAMS: usize = 65536;
 const PRIMARY: &[u8] = b"primary\n";
 
 fn damaged(path: &Path) -> io::Error {
@@ -32,13 +33,22 @@ fn fence(dir: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
+/// `e` as C++ reports it: what failed, and the number alone.
+fn failed(what: &str, path: &Path) -> impl Fn(io::Error) -> io::Error {
+    let what = format!("{what} {}", path.display());
+    move |e| io::Error::new(e.kind(), format!("{what} (os error {})", e.raw_os_error().unwrap_or(0)))
+}
+
 /// Written whole and synced, then renamed into place.
 fn put(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     let tmp = dir.join(format!("{name}.tmp"));
-    let mut f = File::create(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    fs::rename(&tmp, dir.join(name))?;
+    let write = || -> io::Result<()> {
+        let mut f = File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()
+    };
+    write().map_err(failed("cannot write", &tmp))?;
+    fs::rename(&tmp, dir.join(name)).map_err(failed("cannot rename", &tmp))?;
     sync_dir(dir)
 }
 
@@ -151,19 +161,30 @@ pub fn remove(dir: &Path) {
 /// ID already answers for (docs/formats/SMALL_FILES.md).
 type History = ([u8; 16], Vec<u64>);
 
-fn read_history(dir: &Path) -> Result<History, &'static str> {
-    let b =
-        fs::read(dir.join("history")).map_err(|e| if e.kind() == ErrorKind::NotFound { "no" } else { "a damaged" })?;
-    let (body, crc) = b.split_last_chunk::<4>().ok_or("a damaged")?;
-    let n = body.get(24..28).map_or(0, |n| u32::from_le_bytes(n.try_into().unwrap()) as usize);
+/// The file, or what is wrong with it. One that opens and cannot be read is an error: it may well be good.
+pub fn read_history(dir: &Path) -> io::Result<Result<History, &'static str>> {
+    let path = dir.join("history");
+    let file = match File::open(&path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Err("no")),
+        Err(_) => return Ok(Err("a damaged")),
+        Ok(f) => f,
+    };
+    let mut b = Vec::new();
+    let most = HISTORY_HEAD + 8 * HISTORY_STREAMS + 4;
+    file.take(most as u64 + 1).read_to_end(&mut b).map_err(failed("read failed:", &path))?;
+    Ok(parse_history(&b).ok_or("a damaged"))
+}
+
+fn parse_history(b: &[u8]) -> Option<History> {
+    let (body, crc) = b.split_last_chunk::<4>()?;
+    let n = u32::from_le_bytes(body.get(24..28)?.try_into().unwrap()) as usize;
     let ok = body.len() == HISTORY_HEAD + 8 * n
-        && n <= 65536
+        && n <= HISTORY_STREAMS
         && &body[..8] == HISTORY_MAGIC
         && *crc == crc32c(body).to_le_bytes();
-    if !ok {
-        return Err("a damaged");
-    }
-    Ok((body[8..24].try_into().unwrap(), body[HISTORY_HEAD..].as_chunks::<8>().0.iter().map(|l| le64(l)).collect()))
+    ok.then(|| {
+        (body[8..24].try_into().unwrap(), body[HISTORY_HEAD..].as_chunks::<8>().0.iter().map(|l| le64(l)).collect())
+    })
 }
 
 fn write_history(dir: &Path, (id, forked): &History) -> io::Result<()> {
@@ -174,10 +195,14 @@ fn write_history(dir: &Path, (id, forked): &History) -> io::Result<()> {
 }
 
 /// A primary's history, durable before its first WAL write. A standby may hold what recovery dropped here, so a group
-/// dropped and not yet answered for takes a new ID, as does a missing or damaged file. `ends`: each stream's last hole
-/// and next LSN.
-pub fn open_history(dir: &Path, fresh: bool, ends: &[(u64, u64)]) -> io::Result<()> {
-    let found = read_history(dir);
+/// dropped and not yet answered for takes a new ID, as does a missing or damaged file. `found`: from
+/// `read_history`, before the start changed anything. `ends`: each stream's last hole and next LSN.
+pub fn open_history(
+    dir: &Path,
+    found: Result<History, &'static str>,
+    fresh: bool,
+    ends: &[(u64, u64)],
+) -> io::Result<()> {
     let lost = found.as_ref().err().copied();
     let (mut id, mut forked) = found.unwrap_or_default();
     // A stream that starts over gives these LSNs out again.

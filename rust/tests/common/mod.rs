@@ -187,6 +187,17 @@ pub fn images(head: &[u8], rng: &mut Rng) -> Vec<(String, Vec<u8>, Expect)> {
     }
     let first = account_records(1..FIRST + 1, false, |_| false);
     let start = log(head, &[&first]).len() - (1 << 20);
+    // Damage at the very end of an acknowledged flush: its closing frame, or the padding behind it.
+    for n in [1, 5, 14, 15, 40] {
+        let second = account_records(FIRST + 1..FIRST + n + 1, true, |_| false);
+        let whole = log(head, &[&first, &second]);
+        let close = BLOCK + FRAME + first.len() * RECORD;
+        for at in [close + 3, close + FRAME, start - 1] {
+            let mut b = whole.clone();
+            b[at] ^= 1;
+            out.push((format!("byte {at} of an acknowledged flush, then one of {n}"), b, Refuse));
+        }
+    }
     // The closing frame of the second lies in two blocks.
     let mut second = account_records(FIRST + 1..FIRST + 16, false, |_| false);
     for lsn in FIRST + 16..FIRST + 19 {

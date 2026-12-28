@@ -26,8 +26,8 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
 - **WAL format** 3, the same bytes as C++, written down in `docs/formats/WAL.md`, behind `src/wal.rs`. The Rust
   reader decodes the C++ engine's WAL (tested).
 - **C4 is enforced.** One flush is in flight, so nothing can follow the flush in which the log ends. Recovery refuses a
-  frame of a later flush, as C++ does, and any byte that is not zero behind the block of the closing frame (rule C of
-  `docs/RUST_STAGE2_DESIGN.md`; C++ does not check this yet). A damaged older segment or a gap between segments refuses too.
+  frame of a later flush, as C++ does, both frames of the flush that begins where the log ends, and any byte that is not
+  zero behind the block of the closing frame (rule C of `docs/RUST_STAGE2_DESIGN.md`; C++ does not check these two yet). A damaged older segment or a gap between segments refuses too.
 - **Atomic groups** are flushed and read whole. One cut off at the end of the log is dropped, its LSNs stay unused, and
   the directory takes a new history (`history`, AFR-R-33), as in C++. No operation logs a group yet.
 - **Recovered bytes are synced at open** before they count as acknowledged state: after a process crash they may sit

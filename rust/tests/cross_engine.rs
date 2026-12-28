@@ -193,7 +193,7 @@ fn torn_logs_are_read_alike() {
             }
             Err(e) => {
                 let e = format!("{e:?}");
-                assert_eq!(ok, e.contains("after its flush"), "{name}: {e}");
+                assert_eq!(ok, e.contains("a later flush at"), "{name}: {e}");
                 refused += 1;
             }
         }

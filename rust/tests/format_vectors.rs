@@ -14,7 +14,7 @@ use std::time::Duration;
 use common::crc32c;
 use snc_core::testdir::{TestDir, lease_flags, leases};
 use snc_core::wal::{self, BLOCK, RecType};
-use snc_core::{ObjectId, OpenError, init_with, open_history, recover};
+use snc_core::{ObjectId, OpenError, init_with, open_history, read_history, recover};
 
 const SLOT_1: u64 = 4_202_496;
 const FILE: u64 = 2 * SLOT_1;
@@ -135,17 +135,20 @@ fn history() {
     let (dir, bytes) = (TestDir::new("vec-history"), vector("small_files", "history"));
     fs::create_dir(dir.path()).unwrap();
     let file = dir.path().join("history");
+    let open = |ends: &[_]| open_history(dir.path(), read_history(dir.path()).unwrap(), false, ends).unwrap();
     fs::write(&file, &bytes).unwrap();
-    open_history(dir.path(), false, &[(4, 5), (0, 1)]).unwrap();
+    open(&[(4, 5), (0, 1)]);
     assert_eq!(fs::read(&file).unwrap(), bytes);
     let forked =
         || fs::read(&file).unwrap()[32..48].as_chunks().0.iter().map(|l| u64::from_le_bytes(*l)).collect::<Vec<_>>();
-    open_history(dir.path(), false, &[(0, 9), (7, 8)]).unwrap(); // the first log no longer goes back to LSN 4
+    open(&[(0, 9), (7, 8)]); // the first log no longer goes back to LSN 4
     assert_eq!(forked(), [4, 7]);
-    open_history(dir.path(), false, &[(0, 4), (7, 8)]).unwrap(); // or gives it out again
+    open(&[(0, 4), (7, 8)]); // or gives it out again
     assert_eq!(forked(), [0, 7]);
+    open(&[(0, 4)]); // or is gone
+    assert_eq!(forked(), [0, 0]);
     fs::write(&file, &bytes).unwrap();
-    open_history(dir.path(), false, &[(5, 6), (0, 1)]).unwrap();
+    open(&[(5, 6), (0, 1)]);
     let mut new = fs::read(&file).unwrap();
     assert_ne!(new[8..24], bytes[8..24]);
     let crc = crc32c(&new[..new.len() - 4]).to_le_bytes();

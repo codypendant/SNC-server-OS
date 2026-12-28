@@ -7,7 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use common::{Expect, FRAME, RECORD, Rng, account_records, images, log, seed};
-use snc_core::testdir::{TestDir, leases};
+use snc_core::testdir::{TestDir, leases, snapshot};
 use snc_core::wal::{self, BLOCK};
 use snc_core::{ObjectId, OpenError, Shard, init, recover};
 
@@ -108,4 +108,28 @@ fn a_dropped_group_takes_a_new_history_once() {
     fs::write(&file, &whole).unwrap();
     open();
     assert_eq!(history(&d), (third, vec![0]));
+}
+
+/// A start that cannot read the file, or write the new one, has not changed anything a later start goes by.
+#[test]
+fn a_history_that_cannot_be_read_or_written_stops_the_start() {
+    let (d, seg, head) = space("no-history");
+    fs::write(&seg, log(&head, &[&account_records(1..6, false, |lsn| lsn > 2)])).unwrap();
+    let before = snapshot(d.path());
+    for name in ["history", "history.tmp"] {
+        let path = d.path().join(name);
+        let kept = fs::read(&path).ok();
+        let _ = fs::remove_file(&path);
+        fs::create_dir(&path).unwrap();
+        let what = if name == "history" { "read failed:" } else { "cannot write" };
+        match Shard::open(d.path(), &leases()) {
+            Err(OpenError::Io(e)) => assert_eq!(wal::errno(&e), format!("{what} {} (errno 21)", path.display())),
+            r => panic!("{:?}", r.map(|_| ())),
+        }
+        fs::remove_dir(&path).unwrap();
+        if let Some(b) = kept {
+            fs::write(&path, b).unwrap();
+        }
+        assert!(before == snapshot(d.path()), "{name}");
+    }
 }

@@ -1,0 +1,13 @@
+Both engines today:
+forged record, known type; the log ends before LSN 48
+  Rust starts, next LSN 49, the victim is there: false
+  C++: end 48 1 0
+forged record, unknown type; the log ends before LSN 48
+  Rust refuses: the record for LSN 48 at offset 131072 has a type or flags this build does not read")
+  C++: end 47 1 0
+
+Rust with the rule of S2-7:
+forged record, known type; the log ends before LSN 48
+  Rust starts, next LSN 48, the victim is there: true
+forged record, unknown type; the log ends before LSN 48
+  Rust starts, next LSN 48, the victim is there: true
