@@ -14,6 +14,9 @@ Checked in every trial:
   - every witness ends with the same chosen state.
 And once, with one witness killed first: the other two still decide.
 
+The state files are in memory: a witness whose save takes 300 ms misses the
+round (docs/REPLICATION.md, "Limits of this version"), and a CI disk can be that slow.
+
 Usage: test_witness.py BUILD_DIR [TRIALS]
 """
 import os
@@ -408,24 +411,24 @@ def main():
     trials = int(sys.argv[2]) if len(sys.argv) > 2 else 20
     counts = {"granted": 0, "promoted": 0}
     for k in range(trials):
-        work = tempfile.mkdtemp(prefix="snc-witness-")
+        work = tempfile.mkdtemp(prefix="snc-witness-", dir="/dev/shm")
         try:
             counts[trial(build, work, seed=k)] += 1
         finally:
             shutil.rmtree(work, ignore_errors=True)
-    work = tempfile.mkdtemp(prefix="snc-witness-")
+    work = tempfile.mkdtemp(prefix="snc-witness-", dir="/dev/shm")
     try:
         down = trial(build, work, n_down=1, seed=12345)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print(f"witness race: {trials} trials, {counts['granted']} granted, {counts['promoted']} "
           f"promoted, never both; with one witness down: {down}")
-    work = tempfile.mkdtemp(prefix="snc-witness-")
+    work = tempfile.mkdtemp(prefix="snc-witness-", dir="/dev/shm")
     try:
         multi_group(build, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    work = tempfile.mkdtemp(prefix="snc-witness-")
+    work = tempfile.mkdtemp(prefix="snc-witness-", dir="/dev/shm")
     try:
         ready_order(build, work)
     finally:
