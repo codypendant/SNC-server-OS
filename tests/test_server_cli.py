@@ -301,6 +301,11 @@ def c9(work, args, port):
     overwrite(at("io_fence"), 3, b"\xff")  # the flag adopts a missing record, not a damaged one
     stops(f"{fatal}damaged {d}/io_fence", "--io-fence-adopt")
     shutil.rmtree(d)
+    os.makedirs(d)
+    open(at("io_fence"), "w").close()
+    stops(f"{fatal}damaged {d}/io_fence")
+    assert os.listdir(d) == ["io_fence"]
+    shutil.rmtree(d)
     os.makedirs(f"{d}/lost+found")  # the root of a new file system
     Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
     for size in 0, 1 << 20:  # a crash while the newest segment was created

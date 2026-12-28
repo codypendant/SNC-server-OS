@@ -435,6 +435,7 @@ impl Shard {
     ) -> Result<Vec<Shard>, OpenError> {
         wal::make_dirs(dir)?;
         let lock = lock(dir)?;
+        node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // a damaged record stops a new directory too
         let block = match create(dir, leases, shards, cfg) {
             Err(OpenError::AlreadyInitialized) => None,
             r => Some(r?),
