@@ -5,6 +5,9 @@ use std::ffi::OsString;
 use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::exit;
+use std::time::Duration;
+
+use snc_core::{Admission, allowed_cpus};
 
 /// No snc_server exit status, so a missing capability never passes for one of its refusals.
 pub const NOT_BUILT: i32 = 3;
@@ -13,12 +16,10 @@ const MAX_SHARDS: u64 = 256;
 /// Every other snc_server flag: whether it takes a value, and what has to be built first.
 #[rustfmt::skip]
 const WAITING: &[(&str, bool, &str)] = &[
-    ("--cpus", true, "pinned loop"), ("--spin", false, "pinned loop"), ("--pages", true, "huge pages"),
-    ("--group-commit-us", true, "pipelined commit"),
-    ("--admission", true, "admission"), ("--waiter-budget-bytes", true, "admission"),
-    ("--wal-buffer-budget-bytes", true, "admission"), ("--pending-budget", true, "admission"),
-    ("--rebind-authority", true, "lease blocks"), ("--adopt-role", true, "role record"),
-    ("--io-fence-adopt", false, "io_fence record"),
+    ("--pages", true, "huge pages"),
+    ("--admission", true, "admission"), ("--wal-buffer-budget-bytes", true, "admission"), ("--pending-budget", true, "admission"),
+    ("--rebind-authority", true, "authority rebind"), ("--adopt-role", true, "legacy directories"),
+    ("--io-fence-adopt", false, "legacy directories"),
     ("--checkpoint-s", true, "checkpoints"), ("--ckpt-pacing", true, "checkpoints"),
     ("--ckpt-target-ms", true, "checkpoints"), ("--ckpt-max-age-ms", true, "checkpoints"),
     ("--ckpt-walk-batch", true, "checkpoints"), ("--ckpt-walk-min-us", true, "checkpoints"),
@@ -66,6 +67,15 @@ pub struct Flags {
     pub mint_local: bool,
     pub placement_unchecked: bool,
     pub space_uuid: bool,
+    /// One CPU per shard, reused when there are more shards. Empty or negative: the allowed CPUs in turn.
+    pub cpus: Vec<i64>,
+    /// How long a record waits for others before its flush.
+    pub group_commit: Duration,
+    /// Never sleep.
+    pub spin: bool,
+    pub admission: Admission,
+    pub leases: Vec<SocketAddr>,
+    pub lease_authority: u64,
 }
 
 fn refuse(why: &str) -> ! {
@@ -88,10 +98,15 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         mint_local: true,
         placement_unchecked: false,
         space_uuid: false,
+        cpus: Vec::new(),
+        group_commit: Duration::from_micros(50),
+        spin: false,
+        admission: Admission::default(),
+        leases: Vec::new(),
+        lease_authority: 0,
     };
     let mut shards = 0;
     let mut leases = Vec::new();
-    let mut authority = 0;
     let mut waiting = None;
     let mut args = args;
     while let Some(k) = args.next() {
@@ -105,6 +120,10 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
                     refuse(&format!("--shards takes 1 to {MAX_SHARDS}"));
                 }
             }
+            "--cpus" => f.cpus = val().split_terminator(',').map(leading_number).collect(),
+            "--group-commit-us" => f.group_commit = Duration::from_micros((leading_number(&val()) as u32).into()),
+            "--spin" => f.spin = true,
+            "--waiter-budget-bytes" => f.admission.waiter_bytes = positive(&k, &val()),
             "--host" => host = val(),
             "--port" => f.port = leading_number(&val()) as u16,
             "--admin-port" => f.admin_port = leading_number(&val()) as u32,
@@ -133,8 +152,8 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
             "--lease-authority" => {
                 let v = val();
                 let hex = v.len() <= 16 && v.bytes().all(|c| c.is_ascii_hexdigit());
-                authority = u64::from_str_radix(&v, 16).ok().filter(|_| hex).unwrap_or(0);
-                if authority == 0 {
+                f.lease_authority = u64::from_str_radix(&v, 16).ok().filter(|_| hex).unwrap_or(0);
+                if f.lease_authority == 0 {
                     refuse("--lease-authority takes the authority's ID (hex)");
                 }
             }
@@ -153,19 +172,24 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         not_built(flag, needs);
     }
     for (host, port) in &leases {
-        check_dial(host, *port);
+        f.leases.push(dialed(host, *port));
     }
-    if leases.is_empty() || authority == 0 {
+    if f.leases.is_empty() || f.lease_authority == 0 {
         refuse(
             "snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and \
              --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)",
         );
     }
     if shards == 0 {
-        shards = allowed_cpus();
+        shards = if f.cpus.is_empty() { default_shards() } else { f.cpus.len() as i64 };
+        if shards > MAX_SHARDS as i64 {
+            refuse(&format!(
+                "snc_server: {shards} CPUs would give {shards} shards; at most {MAX_SHARDS}, so pass --shards"
+            ));
+        }
     }
     if shards != 1 {
-        not_built(&format!("a server of {shards} shards (--shards, by default one per CPU)"), "several shards");
+        not_built(&format!("a server of {shards} shards (--shards, --cpus, by default one per CPU)"), "several shards");
     }
     f.host = host.parse().unwrap_or_else(|_| {
         refuse(&format!("snc_server: --host {host} is not an IPv4 address (0.0.0.0 is every interface)"))
@@ -202,6 +226,12 @@ fn leading_number(v: &str) -> i64 {
     if neg { -n } else { n }
 }
 
+fn positive(flag: &str, v: &str) -> u64 {
+    let digits = v.starts_with(|c: char| c.is_ascii_digit());
+    let n = v.parse().ok().filter(|&n| digits && n != 0);
+    n.unwrap_or_else(|| refuse(&format!("{flag} takes a positive number")))
+}
+
 fn valid_uuid(v: &str) -> bool {
     let h: Vec<u8> = v.bytes().filter(|&c| c != b'-').collect();
     h.len() == 32 && h.iter().all(u8::is_ascii_hexdigit) && h.iter().any(|&c| c != b'0')
@@ -219,7 +249,7 @@ fn members(list: &str) -> Option<Vec<(String, u16)>> {
         .collect()
 }
 
-fn check_dial(host: &str, port: u16) {
+fn dialed(host: &str, port: u16) -> SocketAddr {
     let ip = (host, port).to_socket_addrs().ok().and_then(|mut a| {
         a.find_map(|a| match a {
             SocketAddr::V4(a) => Some(*a.ip()),
@@ -229,16 +259,18 @@ fn check_dial(host: &str, port: u16) {
     let why = match ip {
         None => "does not resolve to an IPv4 address",
         Some(ip) if !ip.is_loopback() => "not loopback, and without --tls-dir every channel is loopback only",
-        Some(_) => return,
+        Some(ip) => return (ip, port).into(),
     };
     refuse(&format!("snc_server: {host}:{port}: {why}"));
 }
 
 /// The CPUs this process may run on. Not `available_parallelism`, which a CPU quota also narrows.
-fn allowed_cpus() -> i64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let mask = status.lines().find_map(|l| l.strip_prefix("Cpus_allowed:")).unwrap_or("");
-    mask.chars().filter_map(|c| c.to_digit(16)).map(|d| i64::from(d.count_ones())).sum()
+fn default_shards() -> i64 {
+    allowed_cpus().map(|c| c.len() as i64).unwrap_or_else(|e| {
+        let n = std::thread::available_parallelism().map_or(1, |n| n.get());
+        eprintln!("snc_server: cannot read this process's CPUs ({e}); {n} shards, one per online CPU");
+        n as i64
+    })
 }
 
 fn valid_name(n: &str) -> bool {

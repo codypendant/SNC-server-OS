@@ -1367,6 +1367,10 @@ void test_primary_lease() {
     // A grant given before a restart may still be live (5.3).
     if (std::chrono::steady_clock::now() - ts < std::chrono::milliseconds(950)) _exit(49);
     wait_lease(eng);
+    if (read_balance(eng, ObjectID{1, 1}).r.status != Status::E_STALE) _exit(61);  // a lease, but not on record
+    eng.set_recorded(eng.term() + 1);
+    if (read_balance(eng, ObjectID{1, 1}).r.status != Status::E_STALE) _exit(62);  // on record at another term
+    eng.set_recorded(eng.term());
     auto ids = create_accounts(eng, 16);
     wait_replicated(eng);
     std::this_thread::sleep_for(std::chrono::milliseconds(600));  // idle: only pings renew
@@ -1486,6 +1490,7 @@ void test_promotion_wait() {
     Engine eng(c);
     eng.start();
     wait_lease(eng);
+    eng.set_recorded(eng.term());
     auto ids = create_accounts(eng, 4);
     wait_replicated(eng);
     const ObjectID x = ids[0];
