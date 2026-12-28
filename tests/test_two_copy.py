@@ -744,7 +744,7 @@ def sent(port, kind, op, oid, args=b"", s=None, seq=0, timeout=1.0):
 
 
 def backlog(pr):
-    return int(th.fields(th.ask(pr.adm[0], "GAUGES 0", 3)[0])["s0.emits_now"])
+    return int(fc.wait(lambda: th.fields(th.ask(pr.adm[0], "GAUGES 0", 3)[0]).get("s0.emits_now"), "GAUGES of shard 0", 10))
 
 
 def cut_with_backlog(pr, links=None):
@@ -772,15 +772,17 @@ def cut_with_backlog(pr, links=None):
                                                              (ports[1], mine[1], mine[0][0]))]
     for x in loads:
         x.start()
-    time.sleep(0.5)
-    pr.proxies[3].cut()
-    fc.wait(lambda: backlog(pr) > 1024, "1,024 follow-ups")
-    for p in links or pr.proxies:
-        p.cut()
-    time.sleep(1.5)
-    stop.set()
-    for x in loads:
-        x.join()
+    try:
+        time.sleep(0.5)
+        pr.proxies[3].cut()
+        fc.wait(lambda: backlog(pr) > 1024, "1,024 follow-ups")
+        for p in links or pr.proxies:
+            p.cut()
+        time.sleep(1.5)
+    finally:
+        stop.set()
+        for x in loads:
+            x.join()
 
 
 def t11():
