@@ -1,0 +1,10 @@
+--- cargo test --release
+test lease::tests::a_block_is_taken_only_from_the_named_authority_and_above_what_was_used ... FAILED
+thread 'lease::tests::a_block_is_taken_only_from_the_named_authority_and_above_what_was_used' (28868) panicked at src/lease.rs:151:80:
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+rc=101
+--- faults server
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.07s
+--- test_server_cli on mutant
+test_server_cli.py: pass
+run_on_engine rsm: 1 pass

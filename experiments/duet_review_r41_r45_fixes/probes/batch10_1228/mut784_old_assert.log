@@ -1,0 +1,4 @@
+test a_broken_operation_ends_the_server ... FAILED
+thread 'a_broken_operation_ends_the_server' (11293) panicked at tests/server.rs:556:9:
+thread 'shard-0' (11324) panicked at src/shard.rs:836:9:
+test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.50s

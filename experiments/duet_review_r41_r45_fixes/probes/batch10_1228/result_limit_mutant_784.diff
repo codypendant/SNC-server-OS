@@ -1,0 +1,26 @@
+diff --git a/rust/src/account.rs b/rust/src/account.rs
+index 37dbdd58..7de42396 100644
+--- a/rust/src/account.rs
++++ b/rust/src/account.rs
+@@ -72,7 +72,7 @@ pub static TYPE: TypeDesc = TypeDesc {
+             op_id: OP_DEPOSIT,
+             name: "Account.deposit",
+             max_args: AMOUNT_ARGS_LEN,
+-            max_result: BALANCE_RESULT_LEN,
++            max_result: 0,
+             validate: deposit_validate,
+             apply: Apply::Mutate(deposit_apply),
+         },
+diff --git a/src/types/account.cpp b/src/types/account.cpp
+index 4eea2e42..93901fa1 100644
+--- a/src/types/account.cpp
++++ b/src/types/account.cpp
+@@ -382,7 +382,7 @@ void register_type() {
+   op(kOpCreate, "Account.create", OpKind::CREATE, sizeof(CreateArgs), 0, create_validate,
+      create_apply);
+   op(kOpGet, "Account.get", OpKind::READ, 0, sizeof(AccountV1), read_validate, get_apply);
+-  op(kOpDeposit, "Account.deposit", OpKind::MUTATE, sizeof(AmountArgs), sizeof(BalanceResult),
++  op(kOpDeposit, "Account.deposit", OpKind::MUTATE, sizeof(AmountArgs), 0,
+      deposit_validate, deposit_apply, /*keeps_index_key=*/true);
+   op(kOpWithdraw, "Account.withdraw", OpKind::MUTATE, sizeof(AmountArgs), sizeof(BalanceResult),
+      withdraw_validate, withdraw_apply, /*keeps_index_key=*/true);

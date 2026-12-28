@@ -1,0 +1,14 @@
+diff --git a/rust/src/shard.rs b/rust/src/shard.rs
+index ef0d2a38..3321c429 100644
+--- a/rust/src/shard.rs
++++ b/rust/src/shard.rs
+@@ -352,6 +352,9 @@ fn recover_shards(
+         )));
+     }
+     for &s in found.iter().filter(|&&s| s >= shards) {
++        if wal::segments(dir, s)?.is_empty() {
++            return Err(OpenError::Storage("WAL stream without a shard under an unchanged slot map".into()));
++        }
+         if recover_stream(dir, uuid, s, None)?.1.next_lsn > 1 {
+             return Err(other_shards(s, shards));
+         }

@@ -1,0 +1,16 @@
+diff --git a/rust/src/shard.rs b/rust/src/shard.rs
+index f4db9a50..717786e1 100644
+--- a/rust/src/shard.rs
++++ b/rust/src/shard.rs
+@@ -833,10 +833,7 @@ impl Shard {
+             }
+             Apply::Create(_) | Apply::Delete => unreachable!(),
+         };
+-        if result.len() > op.max_result {
+-            eprintln!("snc: handler contract violated: result larger than max_result (op {})", op.name);
+-            std::process::abort();
+-        }
++        assert!(result.len() <= op.max_result, "result larger than max_result");
+         let (version, lsn) = (obj.version, obj.last_lsn);
+         let mut p = self.reply(Status::Ok, id, version, wait);
+         p.reply.durable = self.durable(lsn);

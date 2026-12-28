@@ -1,0 +1,9 @@
+--- cargo test --release
+rc=0
+--- faults server
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.54s
+--- test_server_cli on mutant
+    raise AssertionError(f"{args}: exited {self.p.wait()}\n{self.out}")
+AssertionError: ['--shards', '1', '--port', '21472', '--data-dir', '/tmp/duet775c/tmp/snc-cli-cqmros3h/leases', '--leases', '127.0.0.1:39315', '--lease-authority', 'abc']: exited 1
+test_server_cli.py: fail
+run_on_engine rsm: 1 fail

@@ -1,0 +1,3 @@
+test cxx_serves_a_rust_directory_and_repeats_no_id ... FAILED
+thread 'cxx_serves_a_rust_directory_and_repeats_no_id' (14366) panicked at tests/differential.rs:509:59:
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.80s

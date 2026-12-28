@@ -1,0 +1,21 @@
+rs2 intact (shards 2)
+  C++ : START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+rs2 intact, started --shards 1
+  C++ : START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: WAL stream s001 holds objects that belong elsewhere with 1 shards: start with the number that wrote them (changing it needs checkpoints, a later slice)
+rs2 wal/s001 emptied (shards 2)
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+rs2 wal/s001 removed (shards 2)
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: WAL stream s001 is missing: lost, or this space was written with fewer than 2 shards (changing that needs checkpoints, a later slice)
+rs2 wal/s001 emptied, started --shards 1
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED -6: snc storage: WAL stream without a shard under an unchanged slot map (errno 0)
+rs2 wal/s001 removed, started --shards 1
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+rs2 wal/s000 emptied (shards 2)
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {0: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {0: 12}) of 24; new ok=True; stop 0; restart starts

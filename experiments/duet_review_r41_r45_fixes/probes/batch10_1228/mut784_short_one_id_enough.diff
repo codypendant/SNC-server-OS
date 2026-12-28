@@ -1,0 +1,22 @@
+diff --git a/rust/src/lease.rs b/rust/src/lease.rs
+index 3ea7e6c8..5eab6c43 100644
+--- a/rust/src/lease.rs
++++ b/rust/src/lease.rs
+@@ -57,7 +57,7 @@ impl Leases {
+         let Some(b) = self.ask(want) else {
+             return refuse("no mint lease block from the lease authority");
+         };
+-        if b.lo < FIRST_BLOCK_LEASE || b.hi > LEASE_END || b.hi < b.lo || b.hi - b.lo < want {
++        if b.lo < FIRST_BLOCK_LEASE || b.hi > LEASE_END || b.hi < b.lo || b.hi - b.lo < 1 {
+             return refuse("no mint lease block from the lease authority");
+         }
+         if b.authority == 0 {
+@@ -81,7 +81,7 @@ fn ask_members(members: &[SocketAddr], want: u64) -> Option<Block> {
+     loop {
+         for m in members {
+             let reply = ask(m, &format!("LEASES TAKE {}\n", want.max(BLOCK_LEASES)), Duration::from_secs(4));
+-            if let Some(b) = reply.ok().and_then(|r| parse_block(&r)).filter(|b| b.hi.saturating_sub(b.lo) >= want) {
++            if let Some(b) = reply.ok().and_then(|r| parse_block(&r)).filter(|b| b.hi.saturating_sub(b.lo) >= 1) {
+                 return Some(b);
+             }
+         }

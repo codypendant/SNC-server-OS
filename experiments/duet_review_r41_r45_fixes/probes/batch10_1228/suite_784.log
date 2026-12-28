@@ -1,0 +1,97 @@
+=== cargo fmt --check
+=== rc=0
+=== cargo clippy --all-targets --release -- -D warnings
+=== rc=0
+=== cargo clippy --all-targets --release --features faults -- -D warnings
+=== rc=0
+=== env SNC_REQUIRE_DIRECT=1 cargo test --release
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.98s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.28s
+test result: ok. 0 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 8 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.73s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.14s
+test result: ok. 16 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.56s
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.16s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.49s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 0 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+=== rc=0
+cargo test --release --features faults --test placement --test init_crash --test server
+=== cargo test --release --features faults --test placement --test init_crash --test server
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.67s
+=== rc=0
+=== cargo build --release
+=== rc=0
+=== python3 ../tests/run_on_engine.py /tmp/duet775c/build /tmp/duet775c/t784/release/snc_rs_server
+test_system_objects.py slot: not yet: needs clusters
+test_system_objects.py failover: not yet: needs clusters, failover
+test_system_objects.py sealed: not yet: needs clusters
+test_gauges_admin.py: not yet: needs checkpoints, debug hooks, transfers
+test_net_bench_rate.py: not yet: needs transfers, index
+test_net_bench_verify.py: not yet: needs transfers
+test_index_wire.py: not yet: needs index, replication, debug hooks
+test_snc_bench_cli.py: not yet: needs replication
+test_lease_witness.py: not yet: needs replication, clusters
+test_lease_growth.py: not yet: needs replication, witnesses, failover
+test_refound_state.py: not yet: needs replication, clusters
+test_backup_restore.py: not yet: needs replication, witnesses, failover
+test_afr_r33.py: not yet: needs transfers, checkpoints, replication, debug hooks
+test_async_failover.py: not yet: needs replication, witnesses, failover
+test_two_copy.py: not yet: needs replication, witnesses, failover, debug hooks
+test_primary_lease.py: not yet: needs replication, witnesses, failover, debug hooks
+test_proven.py: not yet: needs replication, witnesses, failover, debug hooks
+test_standby_term_pair.py: not yet: needs replication, witnesses, failover, checkpoints, debug hooks
+test_empty_primary.py: not yet: needs clusters, replication, witnesses, failover, debug hooks
+test_promote_guard.py: not yet: needs replication, witnesses, failover, debug hooks
+test_restart_yield.py: not yet: needs replication, witnesses, failover, debug hooks
+test_ready_order.py: not yet: needs replication, witnesses, failover, sessions, debug hooks
+test_sync_readiness.py: not yet: needs replication, witnesses, failover, sessions, checkpoints, debug hooks
+test_health.py: not yet: needs replication, witnesses, failover, debug hooks
+test_ckpt_failover.py: not yet: needs replication, witnesses, failover, checkpoints, debug hooks
+test_baseline_ha.py: not yet: needs replication, witnesses, failover, checkpoints
+test_baseline_retry.py: not yet: needs replication, witnesses, failover, sessions, debug hooks
+test_cluster_shards.py: not yet: needs clusters, replication
+test_control.py: not yet: needs clusters, replication, witnesses, failover
+test_health_baseline.py: not yet: needs clusters, replication, witnesses, failover, debug hooks, trace lines
+test_fail_closed.py: not yet: needs clusters, replication, transfers, debug hooks
+test_lineage_move.py: not yet: needs clusters, replication, transfers, debug hooks
+test_s1.py: not yet: needs clusters, replication, transfers, debug hooks
+test_xnode_proc.py: not yet: needs clusters, replication, transfers, debug hooks
+test_port_auth.py: not yet: needs TLS, replication, witnesses
+test_port_auth_admin.py: not yet: needs TLS, replication, witnesses, failover
+test_port_auth_client.py: not yet: needs TLS, replication, witnesses
+test_baseline_move.py: not yet: needs clusters, replication, witnesses, failover, several shards, sessions, checkpoints
+test_lab_witness_guard.py: not yet: needs clusters, replication, witnesses, several shards
+run_on_engine snc_rs_server: 47 not yet, 8 pass, 7 starts no server
+=== rc=0
+=== env SNC_CXX_XENGINE=/tmp/duet775c/build/xengine cargo test --release --test cross_engine -- --ignored
+cp: failed to clone '/tmp/duet775c/tmp/snc-rs-xe-place-rs-6970-4/copy.a' from '/tmp/duet775c/tmp/snc-rs-xe-place-rs-6970-4/superblock.a': Operation not supported
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.21s
+=== rc=0
+=== env SNC_CXX_RING=/tmp/duet775c/build/ring_script cargo test --release --test ring -- --ignored
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 1.75s
+=== rc=0
+=== env SNC_SEED=1 SNC_CXX_SERVER=/tmp/duet775c/build/snc_server cargo test --release --test differential -- --ignored --nocapture
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.56s
+=== rc=0
+=== env SNC_SEED=2 SNC_CXX_SERVER=/tmp/duet775c/build/snc_server cargo test --release --test differential -- --ignored --nocapture
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.58s
+=== rc=0
+=== env SNC_SEED=3 SNC_CXX_SERVER=/tmp/duet775c/build/snc_server cargo test --release --test differential -- --ignored --nocapture
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.35s
+=== rc=0

@@ -1,0 +1,16 @@
+--- cargo test --release
+test lease::tests::a_block_is_taken_only_from_the_named_authority_and_above_what_was_used ... FAILED
+test shard::tests::a_directory_without_a_known_authority_is_refused_untouched ... FAILED
+test space::tests::init_fills_all_four_slots ... FAILED
+thread 'lease::tests::a_block_is_taken_only_from_the_named_authority_and_above_what_was_used' (20618) panicked at src/lease.rs:152:9:
+thread 'shard::tests::a_directory_without_a_known_authority_is_refused_untouched' (20620) panicked at src/shard.rs:895:39:
+thread 'space::tests::init_fills_all_four_slots' (20629) panicked at src/space.rs:502:60:
+test result: FAILED. 20 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+rc=101
+--- faults server
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.58s
+--- test_server_cli on mutant
+    raise AssertionError(f"{args}: exited {self.p.wait()}\n{self.out}")
+AssertionError: ['--shards', '1', '--port', '26816', '--data-dir', '/tmp/duet775c/tmp/snc-cli-phunv6lz/leases', '--leases', '127.0.0.1:40081', '--lease-authority', 'abc']: exited 1
+test_server_cli.py: fail
+run_on_engine rsm: 1 fail

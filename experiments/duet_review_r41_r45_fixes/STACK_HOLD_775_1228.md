@@ -10,3 +10,12 @@ held check into main.
   784 d0a46275.
 - 775's new commit c43335d3 removes the check (4 lines in rust/src/shard.rs) and documents the remaining one-engine refusals.
   READ only so far; not yet run. The hold is lifted only once Duet has run it.
+
+## Update 2026-12-28 ~02:15 UTC: hold lifted
+
+- #775 at c43335d3: APPROVE, by run (REVIEW_PR775_c43335d3.md). N1 fixed. One README line ("checkpoints in C++ and an empty stream
+  more than it has shards") is true only of each engine's own directory; low.
+- #776 at ba88705f: carries (tree equals a clean merge of c677a773 + c43335d3).
+- #777 at 7d4e081a: carries (only difference from a clean merge is a README conflict resolved keeping both sides' text; read).
+- #784 at d0a46275: APPROVE, by run (REVIEW_PR784_d0a46275.md). Note: no test catches a retry check that accepts a 1-ID block.
+- So 775, 776, 777, 784 may merge on Duet's side.

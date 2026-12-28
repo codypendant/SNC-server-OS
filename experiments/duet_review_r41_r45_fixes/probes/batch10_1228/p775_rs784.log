@@ -1,0 +1,105 @@
+/tmp/duet775c/pw784/base_rs1 ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal'] {'s000': ['0000000000000001.wal']}
+/tmp/duet775c/pw784/base_rs2 ['io_fence', 'role', 'superblock.a', 'superblock.b', 'wal'] {'s000': ['0000000000000001.wal'], 's001': ['0000000000000001.wal']}
+/tmp/duet775c/pw784/base_cxx1 ['ckpt', 'history', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal'] {'s000': ['spare.tmp', '0000000000000001.wal']}
+/tmp/duet775c/pw784/base_cxx2 ['ckpt', 'history', 'io_fence', 'role', 'superblock.a', 'superblock.b', 'wal'] {'s000': ['spare.tmp', '0000000000000001.wal'], 's001': ['spare.tmp', '0000000000000001.wal']}
+== N1 cases (Rust-written, no checkpoint, same dir to both)
+rs1 + empty wal/s001
+  C++ : START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+rs1 + empty wal/s003
+  C++ : START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+rs1 + wal/s001 with only spare.tmp (zeros)
+  C++ : START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+rs1 + empty s001 and s003
+  C++ : START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+rs2 + empty wal/s002 (shards 2)
+  C++ : START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+rs1 + s001 spare.tmp nonzero
+  C++ : START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED -6: snc storage: D/wal/s001/spare.tmp holds data (errno 0)
+== log lost: stream of an existing shard missing or emptied
+rs1 wal/s000 emptied (shards 1)
+  C++ : START+SERVE read 0 right, 0 wrong, 24 not-ok (by first shard {0: 24}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 0 right, 0 wrong, 24 not-ok (by first shard {0: 24}) of 24; new ok=True; stop 0; restart starts
+rs1 wal/s000 removed (shards 1)
+  C++ : START+SERVE read 0 right, 0 wrong, 24 not-ok (by first shard {0: 24}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED -6: snc storage: WAL stream s000 is missing: init makes it before the first superblock (errno 0)
+rs2 wal/s001 emptied (shards 2)
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+rs2 wal/s001 removed (shards 2)
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: WAL stream s001 is missing: lost, or this space was written with fewer than 2 shards (changing that needs checkpoints, a later slice)
+rs2 wal/s000 emptied (shards 2)
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {0: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {0: 12}) of 24; new ok=True; stop 0; restart starts
+rs2 wal/s001 emptied, started --shards 1
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+rs2 wal/s001 removed, started --shards 1
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+rs2 intact, started --shards 1
+  C++ : START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: WAL stream s001 holds objects that belong elsewhere with 1 shards: start with the number that wrote them (changing it needs checkpoints, a later slice)
+cxx1 wal/s000 emptied (shards 1)
+  C++ : START+SERVE read 0 right, 0 wrong, 24 not-ok (by first shard {0: 24}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: ckpt written by another engine or a later build
+cxx1 wal/s000 removed (shards 1)
+  C++ : START+SERVE read 0 right, 0 wrong, 24 not-ok (by first shard {0: 24}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: ckpt written by another engine or a later build
+cxx2 wal/s001 emptied (shards 2)
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: ckpt written by another engine or a later build
+cxx2 wal/s001 removed (shards 2)
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: ckpt written by another engine or a later build
+cxx2 wal/s000 emptied (shards 2)
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {0: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: ckpt written by another engine or a later build
+cxx2 wal/s001 emptied, started --shards 1
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: ckpt written by another engine or a later build
+cxx2 wal/s001 removed, started --shards 1
+  C++ : START+SERVE read 12 right, 0 wrong, 12 not-ok (by first shard {1: 12}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: ckpt written by another engine or a later build
+cxx2 intact, started --shards 1
+  C++ : START+SERVE read 24 right, 0 wrong, 0 not-ok (by first shard {}) of 24; new ok=True; stop 0; restart starts
+  Rust: REFUSED 1: snc_server: not started: ckpt written by another engine or a later build
+== README lines
+new dir with only empty wal/s000
+  C++ : REFUSED 1: snc_server: not started: no valid SNC superblock in D (data present: refusing to initialize, spec C13)
+  Rust: START+SERVE read 0 right, 0 wrong, 0 not-ok (by first shard {}) of 0; new ok=True; stop 0; restart starts
+new dir with only a damaged io_fence
+  C++ : REFUSED -6: snc storage: damaged D/io_fence (errno 2)
+  Rust: START+SERVE read 0 right, 0 wrong, 0 not-ok (by first shard {}) of 0; new ok=True; stop 0; restart starts
+new dir with only a bit-flipped real io_fence (rs)
+  C++ : REFUSED -6: snc storage: damaged D/io_fence (errno 2)
+  Rust: START+SERVE read 0 right, 0 wrong, 0 not-ok (by first shard {}) of 0; new ok=True; stop 0; restart starts
+new dir with only a bit-flipped real io_fence (cxx)
+  C++ : REFUSED -6: snc storage: damaged D/io_fence (errno 2)
+  Rust: START+SERVE read 0 right, 0 wrong, 0 not-ok (by first shard {}) of 0; new ok=True; stop 0; restart starts
+rs1 no io_fence + wal/x
+  C++ : REFUSED 1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that b
+  Rust: REFUSED -6: snc storage: unknown entry in WAL directory: x (errno 0)
+cxx1 no io_fence + wal/x
+  C++ : REFUSED 1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that b
+  Rust: REFUSED 1: snc_server: not started: ckpt written by another engine or a later build
+rs1 no io_fence + wal/s001 (empty)
+  C++ : REFUSED 1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that b
+  Rust: REFUSED 1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that b
+rs1 no io_fence + wal/s256
+  C++ : REFUSED 1: snc_server: not started: this data directory was last written by a binary without I/O fencing (AFR-R-49): start it once with --io-fence-adopt, only after the machine's kernel has rebooted since that b
+  Rust: REFUSED -6: snc storage: unknown entry in WAL directory: s256 (errno 0)
+rs1 no io_fence + file wal/x
+  C++ : REFUSED -6: snc storage: not a directory: D/wal/x (errno 0)
+  Rust: REFUSED -6: snc storage: not a directory: D/wal/x (errno 0)
+== checkpoint dir + extra empty stream (README: Rust starts, C++ refuses)
+C++ bases with ckpt/: ['/tmp/duet775c/pw784/base_cxx1', '/tmp/duet775c/pw784/base_cxx2']
+cxx1 + empty wal/s001
+  C++ : REFUSED -6: snc storage: WAL stream without a shard under an unchanged slot map (errno 2)
+  Rust: REFUSED 1: snc_server: not started: ckpt written by another engine or a later build
