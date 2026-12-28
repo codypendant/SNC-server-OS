@@ -240,49 +240,62 @@ STEPS_DIR = ["dir-open", "dir-fsync"]
 STEPS_FILE = ["tmp-open", "tmp-write", "tmp-fsync", "rename"]
 
 
+def persist_failure(step, kind):
+    c = Cluster()
+    try:
+        m, b = "debug/h", (int(time.time() * 1000) << 6) | 2
+        w = 0 if kind == "PROPOSER" else 1
+        r = {"step": step, "request": kind}
+        if kind == "PROPOSER":
+            # Saves on witness 0 for its own proposal: its PROMISE, its
+            # ACCEPTED, then (COMMIT dropped) its learning the value.
+            assert ask(c.ports[0], "DEBUG SKIP-COMMIT 1") == "OK"
+            assert ask(c.ports[0], f"DEBUG FAIL-PERSIST {step} 2") == "OK"
+            t0 = time.monotonic()
+            r["reply"] = ask(c.ports[0], f"DEBUG PROPOSE {m} X", 15)
+            r["propose_ms"] = round((time.monotonic() - t0) * 1000)
+        else:
+            assert ask(c.ports[w], f"DEBUG FAIL-PERSIST {step}") == "OK"
+            line = {"PREPARE": f"PREPARE {m} 1 {b} 0 -", "ACCEPT": f"ACCEPT {m} 1 {b} 1 X",
+                    "COMMIT": f"COMMIT {m} 1 X"}[kind]
+            r["reply"] = ask(c.ports[w], line)
+        r["exit"] = c.exited(w)
+        r["said"] = [l for l in c.log(w).splitlines() if "cannot save state" in l][-1:]
+        r["ok"] = r["reply"] == "" and r["exit"] == 3 and bool(r["said"])
+        if kind == "PROPOSER":
+            # Proof that the failing save was the learning one: the
+            # others accepted X (its PROMISE and ACCEPTED saves passed).
+            acc = []
+            for o in (1, 2):
+                with open(c.state(o)) as f:
+                    acc.append(any(re.fullmatch(rf"accepted {m} \d+ 1 X", l) for l in f.read().splitlines()))
+            r["others_accepted"] = all(acc)
+        # Then the witness restarts on what is on disk, whatever made it.
+        c.start(w)
+        r["restarted"] = True
+        return r
+    finally:
+        c.close()
+
+
 def persist_failures(steps):
     """For each step: an acceptor whose save fails at it, for PREPARE,
     ACCEPT and COMMIT; and a proposer whose learning save fails."""
     out = []
     for step in steps:
         for kind in ("PREPARE", "ACCEPT", "COMMIT", "PROPOSER"):
-            c = Cluster()
-            try:
-                m, b = "debug/h", (int(time.time() * 1000) << 6) | 2
-                w = 0 if kind == "PROPOSER" else 1
-                if kind == "PROPOSER":
-                    # Saves on witness 0 for its own proposal: its PROMISE, its
-                    # ACCEPTED, then (COMMIT dropped) its learning the value.
-                    assert ask(c.ports[0], "DEBUG SKIP-COMMIT 1") == "OK"
-                    assert ask(c.ports[0], f"DEBUG FAIL-PERSIST {step} 2") == "OK"
-                    reply = ask(c.ports[0], f"DEBUG PROPOSE {m} X", 15)
-                else:
-                    assert ask(c.ports[w], f"DEBUG FAIL-PERSIST {step}") == "OK"
-                    line = {"PREPARE": f"PREPARE {m} 1 {b} 0 -", "ACCEPT": f"ACCEPT {m} 1 {b} 1 X",
-                            "COMMIT": f"COMMIT {m} 1 X"}[kind]
-                    reply = ask(c.ports[w], line)
-                code = c.exited(w)
-                log = c.log(w)
-                if kind == "PROPOSER":
-                    # Proof that the failing save was the learning one: the
-                    # others accepted X (its PROMISE and ACCEPTED saves passed).
-                    acc = []
-                    for o in (1, 2):
-                        with open(c.state(o)) as f:
-                            acc.append(any(re.fullmatch(rf"accepted {m} \d+ 1 X", l) for l in f.read().splitlines()))
-                    r_acc = all(acc)
-                else:
-                    r_acc = True
-                r = {"step": step, "request": kind, "reply": reply, "exit": code,
-                     "said": [l for l in log.splitlines() if "cannot save state" in l][-1:]}
-                # Then the witness restarts on what is on disk, whatever made it.
-                c.start(w)
-                r["restarted"] = True
-                r["others_accepted"] = r_acc
-                r["ok"] = reply == "" and code == 3 and bool(r["said"]) and r_acc
-                out.append(r)
-            finally:
-                c.close()
+            r = persist_failure(step, kind)
+            if kind == "PROPOSER":
+                # A proposer goes on after 300 ms without a witness's reply, or
+                # tries again with more saves: then the third save need not be
+                # the learning one, nor both others have accepted.
+                slow = []
+                while r["ok"] and r["propose_ms"] >= 250 and len(slow) < 5:
+                    slow.append(r["propose_ms"])
+                    r = persist_failure(step, kind)
+                r["slow_runs_ms"] = slow
+                r["ok"] = r["ok"] and r["propose_ms"] < 250 and r["others_accepted"]
+            out.append(r)
     return {"cases": out, "pass": all(r["ok"] for r in out)}
 
 
