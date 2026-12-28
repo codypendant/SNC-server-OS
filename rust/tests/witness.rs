@@ -1,8 +1,8 @@
 //! The witness's ballot code against the C++ witness's: `SNC_CXX_WITNESS=.../snc_witness cargo test
 //! --release --test witness -- --ignored`. Seeds: SNC_SEED.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use snc_core::testdir::TestDir;
+use snc_core::testdir::{TestDir, free_ports};
 use snc_core::witness::net::{ask, read_line, write_line};
 
 #[path = "common/mod.rs"]
@@ -92,8 +92,9 @@ fn group_with(dir: &TestDir, binaries: &[String], flags: &[&str]) -> Vec<Proc> {
     static GROUPS: AtomicU64 = AtomicU64::new(0);
     let pid = std::process::id();
     let ip = Ipv4Addr::new(127, 1 + (pid >> 8) as u8 % 200, pid as u8, 1 + GROUPS.fetch_add(1, SeqCst) as u8 % 200);
-    let free: Vec<_> = binaries.iter().map(|_| TcpListener::bind((ip, 0)).unwrap()).collect();
-    let ports: Vec<_> = free.iter().map(|l| l.local_addr().unwrap().port()).collect();
+    let n = binaries.len() as u16;
+    let first = free_ports(n);
+    let ports: Vec<_> = (first..first + n).collect();
     let peers = ports.iter().map(|p| format!("{ip}:{p}")).collect::<Vec<_>>().join(",");
     let one = |(i, b): (usize, &String)| {
         let state = dir.path().join(format!("w{i}"));
@@ -110,7 +111,6 @@ fn group_with(dir: &TestDir, binaries: &[String], flags: &[&str]) -> Vec<Proc> {
         Proc { binary: b.clone(), args, state, at: SocketAddrV4::new(ip, ports[i]), child: None }
     };
     let mut group: Vec<_> = binaries.iter().enumerate().map(one).collect();
-    drop(free);
     group.iter_mut().for_each(Proc::start);
     group
 }
@@ -563,6 +563,7 @@ fn the_same_starts_are_refused() {
         "--host localhost".into(),
         "--host 192.0.2.1".into(),
         "--host 127.0.0.2".into(),
+        "--host 0.0.0.0".into(),
         "--debug-clock-offset-ms 5".into(),
         "--group 3=192.0.2.1:5,127.0.0.1:6".into(),
         format!("--peers {peer},"),
@@ -596,6 +597,8 @@ fn the_same_starts_are_refused() {
         "--state DIR/negative".into(),
         "--state DIR/unknown".into(),
         "--state DIR/empty".into(),
+        "--state /proc/self/mem".into(),
+        "--state /proc/sys/vm/compact_memory".into(), // nobody may read it
         "--state DIR/good".into(),
     ];
     let mut wrong = Vec::new();
@@ -609,6 +612,7 @@ fn the_same_starts_are_refused() {
             args.extend(line.split(' ').map(|a| a.replace("''", "")));
             let mut child =
                 Command::new(binary).args(&args).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
+            let pid = child.id();
             let end = Instant::now() + Duration::from_secs(10);
             while child.try_wait().unwrap().is_none() {
                 if Instant::now() > end {
@@ -617,11 +621,7 @@ fn the_same_starts_are_refused() {
                 thread::sleep(Duration::from_millis(2));
             }
             let out = child.wait_with_output().unwrap();
-            let said = String::from_utf8(out.stderr).unwrap();
-            // Rust adds the number of a system error, and does not say which step of a save failed.
-            let said = said.trim_end().split(" (os error").next().unwrap();
-            let save = "paxos: cannot save state: ";
-            (out.status.code(), if said.starts_with(save) { save.to_string() } else { said.to_string() })
+            (out.status.code(), String::from_utf8(out.stderr).unwrap().replace(&format!(".new.{pid}"), ".new.PID"))
         });
         println!("{line}: {:?} {}", c.0, c.1);
         if c != r || c.0.is_none() || c.0 == Some(0) {
@@ -629,6 +629,115 @@ fn the_same_starts_are_refused() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A save that fails at any step ends the witness before its reply, with the same words and exit status.
+#[test]
+#[ignore]
+fn a_failed_save_stops_alike() {
+    for step in ["tmp-open", "tmp-write", "tmp-fsync", "rename", "dir-open", "dir-fsync"] {
+        let [c, r] = [cxx(), RUST.to_string()].map(|binary| {
+            let dir = TestDir::new("wit-fail");
+            let mut w = group(&dir, &[binary]).remove(0);
+            w.kill();
+            w.child = Some(Command::new(&w.binary).args(&w.args).stderr(Stdio::piped()).spawn().unwrap());
+            let end = Instant::now() + Duration::from_secs(10);
+            while w.ask(b"READ up").is_none() {
+                assert!(Instant::now() < end, "{} did not start", w.binary);
+                thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(w.ask(format!("DEBUG FAIL-PERSIST {step} 1").as_bytes()).unwrap(), b"OK");
+            assert_eq!(w.ask(b"COMMIT debug/a 1 a").unwrap(), b"OK");
+            assert_eq!(w.ask(b"COMMIT debug/a 2 b").filter(|r| !r.is_empty()), None);
+            let out = w.child.take().unwrap().wait_with_output().unwrap();
+            let said = String::from_utf8(out.stderr).unwrap().replace(dir.path().to_str().unwrap(), "DIR");
+            (out.status.code(), said)
+        });
+        println!("{step}: {:?} {}", c.0, c.1);
+        assert_eq!(c, r, "{step}");
+        assert!(c.0 == Some(3) && c.1.contains("Input/output error; stopping before any reply"), "{c:?}");
+    }
+}
+
+/// Each fsync of a first start and of a save is made, and an error of it, of closing the file or of the link
+/// ends the witness with the same words.
+#[test]
+#[ignore]
+fn a_failed_call_of_a_save_stops_alike() {
+    let lib = TestDir::new("wit-lib");
+    std::fs::create_dir_all(lib.path()).unwrap();
+    let so = lib.path().join("fail_saves.so");
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fail_saves.c");
+    assert!(Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&so).arg(source).status().unwrap().success());
+    let appeared = "create DIR//w0 (it appeared after this witness looked: refusing to replace it): File exists";
+    for (fail, said) in [
+        ("fsync:1", "fsync DIR//w0.new.PID: Input/output error"),
+        ("fsync:2", "fsync directory DIR/: Input/output error"),
+        ("fsync:3", "fsync DIR//w0.tmp: Input/output error"),
+        ("fsync:4", "fsync directory DIR/: Input/output error"),
+        ("close:1", "close DIR//w0.new.PID: Input/output error"),
+        ("close:3", "close DIR//w0.tmp: Input/output error"),
+        ("link:1", "link to DIR//w0: Operation not permitted"),
+        ("link:17", appeared),
+    ] {
+        let [c, r] = [cxx(), RUST.to_string()].map(|binary| {
+            let dir = TestDir::new("wit-calls");
+            let mut w = group(&dir, &[binary]).remove(0);
+            w.kill();
+            std::fs::remove_file(&w.state).unwrap();
+            let state = format!("{}//w0", dir.path().display()); // named as given, not tidied
+            let args = w.args.iter().map(|a| if *a == w.state.display().to_string() { &state } else { a });
+            let mut start = Command::new(&w.binary);
+            start.args(args).args(["--new-state", "1"]).env("LD_PRELOAD", &so).env("FAIL", fail);
+            w.child = Some(start.stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap());
+            let pid = w.child.as_ref().unwrap().id();
+            let end = Instant::now() + Duration::from_secs(10);
+            while w.child.as_mut().unwrap().try_wait().unwrap().is_none() {
+                assert!(Instant::now() < end, "{} goes on after {fail}", w.binary);
+                assert_eq!(w.ask(b"COMMIT debug/a 1 a").filter(|r| !r.is_empty()), None, "{fail}");
+                thread::sleep(Duration::from_millis(5));
+            }
+            let out = w.child.take().unwrap().wait_with_output().unwrap();
+            let plain =
+                |s: String| s.replace(dir.path().to_str().unwrap(), "DIR").replace(&format!(".new.{pid}"), ".new.PID");
+            let files = std::fs::read_dir(dir.path()).unwrap();
+            let left: BTreeSet<_> = files.map(|f| plain(f.unwrap().file_name().into_string().unwrap())).collect();
+            (out.status.code(), plain(String::from_utf8(out.stderr).unwrap()), left)
+        });
+        assert_eq!(c, r, "{fail}");
+        let said = format!("paxos: cannot save state: {said}; stopping before any reply that depends on it\n");
+        assert_eq!((c.0, c.1), (Some(3), said), "{fail}");
+    }
+}
+
+/// Every request that needs the others is refused alike by one witness of three.
+#[test]
+#[ignore]
+fn no_quorum_is_answered_alike() {
+    thread::scope(|s| {
+        for binary in [cxx(), RUST.to_string()] {
+            s.spawn(move || {
+                let dir = TestDir::new("wit-alone");
+                let flags = ["--group", "0=127.0.0.1:1,127.0.0.1:2"];
+                let mut w = group_with(&dir, &[binary.clone(), binary.clone(), binary], &flags);
+                w.truncate(1);
+                for line in [
+                    "PLACEMENT GET",
+                    "PLACEMENT SYNC",
+                    "PLACEMENT INIT a",
+                    "PLACEMENT CAS 1 a",
+                    "LEASES TAKE 1",
+                    "LEASES ID",
+                    "NOTREADY aa 0 after=1",
+                    "READY aa 0 after=1",
+                    "SLOT aa 127.0.0.1:1",
+                ] {
+                    let reply = String::from_utf8(w[0].ask(line.as_bytes()).unwrap()).unwrap();
+                    assert_eq!(reply, "NO no quorum", "{}: {line}", w[0].binary);
+                }
+            });
+        }
+    });
 }
 
 /// The placement map's requests, and those no other test here sends.
@@ -662,6 +771,37 @@ fn placement_requests_answer_alike() {
         ("DEBUG CLOCK-OFFSET-MS", "NO bad request"),
         ("DEBUG STALL-PROMISE 5 1", "OK"),
         ("DEBUG NONSENSE", "NO bad request"),
+        ("DEBUG", "NO bad request"),
+        ("DEBUG STALL-PROMISE", "NO bad request"),
+        ("DEBUG STALL-PROMISE 5", "NO bad request"),
+        ("DEBUG STALL-PROMISE 0 0", "OK"),
+        ("DEBUG PROMOTE-GATE", "NO bad request"),
+        ("DEBUG PROMOTE-GATE 1", "OK"),
+        ("DEBUG PROMOTE-GATE 0", "OK"),
+        ("DEBUG HOLD", "OK"),
+        ("DEBUG HELD", "HELD 0 0"),
+        ("DEBUG RELEASE", "OK released 0"),
+        ("DEBUG SKIP-COMMIT 0", "OK"),
+        ("DEBUG SET-COUNTER", "NO bad request"),
+        ("DEBUG SET-COUNTER 5", "OK"),
+        ("DEBUG FAIL-PERSIST", "NO bad request"),
+        ("DEBUG FAIL-PERSIST nonsense", "NO bad request"),
+        ("DEBUG PROPOSE", "NO bad request"),
+        ("DEBUG PROPOSE debug/a", "NO bad request"),
+        ("DEBUG PROPOSE placement a", "NO bad request"),
+        ("LEASES", "NO bad request"),
+        ("LEASES TAKE", "NO bad request"),
+        ("LEASES TAKE 0", "NO bad request"),
+        ("LEASES TAKE 4294967297", "NO bad request"),
+        ("LEASES PUT", "NO bad request"),
+        ("READY", "NO bad request"),
+        ("SLOT", "NO bad request"),
+        ("SLOT aa", "NO bad request"),
+        ("SLOT aa nohost", "NO bad request"),
+        ("READ", "NO bad request"),
+        ("COMMIT debug/a", "NO bad request"),
+        ("PREPARE debug/a 2 5 0 -", "NO bad request"),
+        ("ACCEPT debug/a 1 5 2 a", "NO bad request"),
     ];
     let got = expected.map(|(line, _)| {
         let [c, r] = both.each_ref().map(|w| String::from_utf8(w.ask(line.as_bytes()).unwrap()).unwrap());
@@ -669,4 +809,8 @@ fn placement_requests_answer_alike() {
         (line, c)
     });
     assert_eq!(got.each_ref().map(|(l, c)| (*l, c.as_str())), expected);
+    for w in &both {
+        let mut silent = TcpStream::connect(w.at).unwrap();
+        assert_eq!(read_line(&mut silent, TIMEOUT).unwrap(), b"NO bad request", "a request that never comes");
+    }
 }
