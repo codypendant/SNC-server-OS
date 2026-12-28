@@ -467,6 +467,9 @@ impl Shard {
         }
         let fenced = node::fence_wait(dir, cfg.io_fence_wait, cfg.io_fence_adopt)?; // before anything else is judged, as in C++
         if let Some(sb) = space::read(dir).map_err(OpenError::Corrupt)? {
+            if sb.term == u64::MAX {
+                return Err(OpenError::Corrupt("the superblock's term is not a valid one".into()));
+            }
             if sb.lease_hi == 0 || sb.lease_authority == 0 {
                 let counted = sb.lease_hi == 0 && (2..=FIRST_BLOCK_LEASE).contains(&sb.next_lease);
                 return Err(OpenError::Lease(
@@ -491,7 +494,9 @@ impl Shard {
         }
         let mut sb = superblock(dir)?;
         let recovered = recover_shards(dir, &sb.uuid, shards, enter)?;
-        space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?;
+        if block.is_none() {
+            space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?; // else by create
+        }
         let block = block.map_or_else(|| leases.take(shards.into(), &sb), Ok)?;
         if recovered.iter().any(|(_, end)| end.max_lease >= block.lo) {
             return Err(OpenError::Lease("an ID in this directory is in the fresh lease block".into()));

@@ -5,12 +5,12 @@
 use std::io::{self, Write};
 use std::net::TcpListener;
 use std::path::Path;
-use std::process::exit;
+use std::process::{abort, exit};
 use std::thread;
 
 use snc_core::conn::{Conns, Waker};
 use snc_core::lease::Leases;
-use snc_core::wal::errno;
+use snc_core::wal::{errno, strerror};
 use snc_core::{Config, OpenError, Shard, allowed_cpus, block_stop_signals, pin_to_cpu, recover, wait_stop_signal};
 
 #[path = "snc_rs_server/admin.rs"]
@@ -29,7 +29,7 @@ fn main() {
     let report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
         report(p);
-        std::process::abort()
+        abort()
     }));
     let flags = flags::parse(std::env::args_os().skip(1));
     let (host, port, dir) = (flags.host, flags.port, flags.data_dir.as_deref());
@@ -70,12 +70,8 @@ fn main() {
     };
     let shards = shards.unwrap_or_else(|e| refuse(e, dir));
     let ports: Vec<u16> = (0..flags.shards).map(|s| port.wrapping_add(s)).collect();
-    let listeners = ports.iter().map(|&p| {
-        TcpListener::bind((host, p)).unwrap_or_else(|e| {
-            eprintln!("bind {host}:{p}: {}", e.to_string().split(" (os error").next().unwrap());
-            exit(1)
-        })
-    });
+    let listeners =
+        ports.iter().map(|&p| TcpListener::bind((host, p)).unwrap_or_else(|e| die(&format!("bind {host}:{p}"), e)));
     let conns: Vec<Conns> =
         listeners.zip(&wakers).map(|(l, w)| Conns::new(l, w.clone()).unwrap_or_else(|e| die("epoll", e))).collect();
     eprintln!(
@@ -107,7 +103,7 @@ fn main() {
     if flags.admin_port != 0 {
         let at = flags.admin_port as u16;
         let listener = TcpListener::bind((host, at)).unwrap_or_else(|e| {
-            eprintln!("cannot listen on admin port {host}:{at}: {e}");
+            eprintln!("cannot listen on admin port {host}:{at}: {}", strerror(&e));
             exit(1)
         });
         let durable = dir.is_some();
@@ -151,10 +147,10 @@ fn refuse(e: OpenError, dir: Option<&Path>) -> ! {
 
 fn storage(m: &str) -> ! {
     eprintln!("snc storage: {m}");
-    std::process::abort()
+    abort()
 }
 
-fn die(what: &str, e: impl std::fmt::Debug) -> ! {
-    eprintln!("snc_rs_server: {what}: {e:?}");
+fn die(what: &str, e: io::Error) -> ! {
+    eprintln!("{what}: {}", strerror(&e));
     exit(1)
 }

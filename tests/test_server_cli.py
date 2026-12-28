@@ -90,6 +90,8 @@ def c1(work, lease):
     for some in ([], lease[:2], lease[2:]):
         se.refused(base + some, "needs a lease authority")
         assert not os.path.exists(d), some
+    se.refused(["--data-dir", d, "--cpus", ",".join(["0"] * 257), *lease],
+               "snc_server: 257 CPUs would give 257 shards; at most 256, so pass --shards")
     os.makedirs(f"{work}/node/sub")
     os.symlink(f"{work}/node/sub", f"{work}/link")
     open(f"{work}/file", "w").close()
@@ -231,6 +233,17 @@ def c9(work, args, port):
         for c in "ab":
             overwrite(at(f"superblock.{c}"), 0, bytes(os.path.getsize(at(f"superblock.{c}"))))
 
+    def set_term(term):
+        for path in at("superblock.a"), at("superblock.b"):
+            for slot in 0, fc.SB_SPACING:
+                with open(path, "rb") as f:
+                    f.seek(slot)
+                    b = bytearray(f.read(fc.SB_SLOT))
+                b[56:64] = struct.pack("<Q", term)
+                b[12:16] = bytes(4)
+                b[12:16] = struct.pack("<I", fc.crc32c(b))
+                overwrite(path, slot, b)
+
     def link(name):
         os.rename(at(name), at("elsewhere"))
         os.symlink(at("elsewhere"), at(name))
@@ -255,6 +268,7 @@ def c9(work, args, port):
             (lambda: as_dir("superblock.a"), f"{refusal}cannot read superblock copy {d}/superblock.a: Is a directory"),
             (zero_superblocks, f"{refusal}no valid SNC superblock in {d} (data present: refusing to initialize, spec "
                                "C13)"),
+            (lambda: set_term(2**64 - 1), f"{refusal}the superblock's term is not a valid one"),
             (lambda: os.unlink(at("io_fence")), f"{refusal}this data directory was last written by a binary without "
                                                 "I/O fencing (AFR-R-49)"),
             (lambda: (zero_superblocks(), os.unlink(at("io_fence"))), f"{refusal}this data directory was last written "
@@ -286,6 +300,7 @@ def c9(work, args, port):
         assert others() == before, want
         shutil.rmtree(d)
     shutil.copytree(base, d)
+    set_term(2**64 - 2)
     link("role")
     Node([*args, "--data-dir", d]).stop(signal.SIGTERM)
     os.unlink(at("elsewhere"))
@@ -418,7 +433,8 @@ def main():
         acct = fc.create_here(port)
 
         assert se.run(args + ["--port", str(port2), "--admin-port", "0"], want_line=False)[0] == 1  # directory in use
-        assert se.run(args + ["--port", str(port2), "--data-dir", f"{work}/other"], want_line=False)[0] == 1
+        rc, said = se.run(args + ["--port", str(port2), "--data-dir", f"{work}/other"], want_line=False)
+        assert rc == 1 and f"cannot listen on admin port 127.0.0.1:{admin}: Address already in use\n" in said, said
         print("c4 a directory or an admin port in use: exit 1")
 
         got, took = ask_raw(admin, b"HEALT")
