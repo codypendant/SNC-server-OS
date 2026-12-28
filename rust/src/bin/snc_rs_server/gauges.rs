@@ -166,6 +166,8 @@ impl Board {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering::Relaxed;
+
     use super::*;
 
     #[test]
@@ -181,19 +183,25 @@ mod tests {
             b.publish(&Live { waiters_now, wal_next_lsn, pending_peak: n, published_ns: n, ..Live::default() });
         };
         publish(1);
+        // Two million, and more where the reader had few turns.
+        let (start, whole) = (Instant::now(), AtomicU64::new(0));
+        let more = |n: &u64| {
+            *n < 2_000_000
+                || !n.is_multiple_of(1024)
+                || (whole.load(Relaxed) <= 100 && start.elapsed() < Duration::from_secs(30))
+        };
         thread::scope(|t| {
-            let writer = t.spawn(|| (1..2_000_000).for_each(publish));
-            let mut whole = 0;
+            let writer = t.spawn(|| (1..).take_while(more).for_each(publish));
             while !writer.is_finished() {
                 let (v, ok) = b.read();
                 if ok {
                     let mut set = v.iter().filter(|v| **v != 0);
                     let first = set.next().unwrap();
                     assert!(set.clone().count() == 3 && set.all(|v| v == first), "{v:?}");
-                    whole += 1;
+                    whole.fetch_add(1, Relaxed);
                 }
             }
-            assert!(whole > 100, "{whole}");
+            assert!(whole.load(Relaxed) > 100, "{whole:?}");
         });
     }
 }
