@@ -26,6 +26,8 @@
       the running admin request is answered, those behind it are refused
   c13 limits as they act: 16 admin requests wait behind the running one, 2,048 requests on their way to a stalled shard,
       one flush for requests sent together, and an idle shard that soon sleeps
+  c14 a refused create leaves nothing; a write completes though its client has gone; --cpus pins each shard to its own;
+      two spaces have two UUIDs; an authority that does not answer is asked for 5 s
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -683,6 +685,66 @@ def c13(work, lease):
         node.kill()
 
 
+def c14(work, lease):
+    base, (admin,) = free_ports(2)[0], free_ports(1)
+    cpus = sorted(os.sched_getaffinity(0))[1::-1]  # the higher one first
+    args = ["--port", str(base), "--data-dir", f"{work}/pinned", "--admin-port", str(admin), "--debug-admin",
+            "--cpus", ",".join(map(str, cpus)), *lease]
+    if len(cpus) < 2:
+        args += ["--shards", "2"]
+    node = Node([*args, "--group-commit-us", "1000000"])
+    try:
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        other = Node(["--shards", "1", "--port", str(base + 2), "--data-dir", f"{work}/second", *lease])
+        other.stop(signal.SIGTERM)
+        assert node.uuid != other.uuid
+
+        acct = fc.create_here(base)
+        accounts = fc.ask(admin, "AUDIT")
+        lsn = lambda: re.search(r" s0\.wal_next_lsn=(\d+)", fc.ask(admin, "GAUGES 0"))[1]  # noqa: E731
+        before = lsn()
+        for balance, email_len in (-1, 1), (0, 65):
+            st, _, oid, body = fc.request(base, 2, fc.ACCOUNT, bytes(16), struct.pack(
+                "<qQBB6s64s96s", balance, 1, email_len, 1, b"", b"e", b"n"))
+            assert st != fc.OK and oid == bytes(16) and body == b"", (st, oid, body)
+        time.sleep(0.05)
+        assert lsn() == before and fc.ask(admin, "AUDIT") == accounts
+
+        had = fc.balance(base, acct)[1]
+        with socket.create_connection(("127.0.0.1", base), 10) as c:
+            c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            c.sendall(struct.pack("<IBBHIIQ16sQqQ", 64, 1, 0, 0, fc.OP_DEPOSIT, 0, 1, fc.oid_bytes(acct), 0, 5, 1))
+            fc.wait(lambda: lsn() != before, "the write")
+        assert " s0.wal_undurable=1 " in fc.ask(admin, "GAUGES 0")  # its answer still waits
+        assert fc.balance(base, acct) == (fc.OK, had + 5)
+
+        def used():
+            tasks = f"/proc/{node.p.pid}/task"
+            return {t: int(open(f"{tasks}/{t}/schedstat").read().split()[0]) for t in os.listdir(tasks)}
+
+        for shard in range(2):
+            start = used()
+            assert fc.ask(admin, f"DEBUG STALL {shard} 400") == "OK"
+            time.sleep(0.3)
+            end = used()
+            busy = max(end, key=lambda t: end[t] - start.get(t, 0))
+            assert os.sched_getaffinity(int(busy)) == {cpus[shard % len(cpus)]}, (shard, cpus)
+        node.stop(signal.SIGTERM)
+        node = Node(args)
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        assert fc.ask(admin, "AUDIT").split()[1] == accounts.split()[1], accounts
+        assert fc.balance(base, acct) == (fc.OK, had + 5)
+    finally:
+        node.kill()
+
+    (nobody,) = free_ports(1)
+    t = time.time()
+    got = subprocess.run([se.SERVER, "--shards", "1", "--data-dir", f"{work}/unleased", "--leases", f"127.0.0.1:{nobody}",
+                          *lease[2:]], capture_output=True, timeout=60)
+    took = time.time() - t
+    assert got.returncode != 0 and 5 <= took < 10, (took, got)
+
+
 def main():
     work = tempfile.mkdtemp(prefix="snc-cli-")
     auth = witness_state.Authority(BUILD, work)
@@ -812,6 +874,8 @@ def main():
         print("c12 a stop with work under way")
         c13(work, auth.args)
         print("c13 limits")
+        c14(work, auth.args)
+        print("c14 a refused create, a client gone, CPUs, waiting for a block")
         print("test_server_cli: ok")
     finally:
         if node:
