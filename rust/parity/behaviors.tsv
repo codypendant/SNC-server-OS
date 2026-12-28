@@ -1,6 +1,6 @@
 id	behavior	cpp	contract	test	rust	stage	gap	anchor
 config.NetServer.base_port	NetServer::Config u16 base_port = 7400	include/snc/net.h:105	ROUTING	test_cluster.cpp test_migrate.cpp +3	no	1		
-config.NetServer.host	NetServer::Config std::string host = "127.0.0.1"	include/snc/net.h:104	ROUTING	b1_rehearse.py test_b1.py +4	partial	1		
+config.NetServer.host	NetServer::Config std::string host = "127.0.0.1"	include/snc/net.h:104	ROUTING	b1_rehearse.py test_b1.py +4	yes	1		
 config.Runtime.batch_in	Runtime::Config u32 batch_in = 32	include/snc/native_runtime.h:20	none	none	no	none		
 config.Runtime.cpus	Runtime::Config std::vector<int> cpus	include/snc/native_runtime.h:17	none	test_migrate.cpp	partial	1		
 config.Runtime.heap_limit_bytes	Runtime::Config u64 heap_limit_bytes = 0	include/snc/native_runtime.h:23	none	none	no	none		
@@ -52,8 +52,8 @@ config.group_commit_us	Engine::Config u32 group_commit_us = 50	include/snc/snc.h
 config.group_id	Engine::Config u16 group_id = 0	include/snc/snc.h:470	CLUSTER	test_cluster.cpp test_index_crash.cpp +7	no	5		
 config.hold_emits	Engine::Config bool hold_emits = false	include/snc/snc.h:575	FOLLOWUP_INTAKE_DESIGN	test_create_ids.cpp test_gauges.cpp +6	no	none		
 config.init	Engine::Config bool init = false	include/snc/snc.h:393	ENGINE_LIFECYCLE	test_afr_r33.cpp test_ckpt_stale.cpp +24	partial	0		
-config.init_uuid	Engine::Config Uuid init_uuid{}	include/snc/snc.h:403	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_cluster.cpp +4	no	1		
-config.init_uuid_from_map	Engine::Config bool init_uuid_from_map = false	include/snc/snc.h:404	AFR_LEASE_BLOCKS_FIRST_START	test_lease_authority.cpp	no	1		
+config.init_uuid	Engine::Config Uuid init_uuid{}	include/snc/snc.h:403	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_cluster.cpp +4	yes	1		
+config.init_uuid_from_map	Engine::Config bool init_uuid_from_map = false	include/snc/snc.h:404	AFR_LEASE_BLOCKS_FIRST_START	test_lease_authority.cpp	no	5		
 config.io_fence_adopt	Engine::Config bool io_fence_adopt = false	include/snc/snc.h:510	none	test_io_fence.cpp test_lease_authority.cpp	no	1		
 config.io_fence_wait_ms	Engine::Config u32 io_fence_wait_ms = 120'000	include/snc/snc.h:514	AFR_R49_FIX_DESIGN	test_io_fence.cpp	yes	1		
 config.lease_authority	Engine::Config u64 lease_authority = 0	include/snc/snc.h:489	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_afr_r33.py +37	yes	1		
@@ -63,7 +63,7 @@ config.links_generation_min	Engine::Config u64 links_generation_min = 0	include/
 config.links_generation_test	Engine::Config bool links_generation_test = false	include/snc/snc.h:677	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
 config.listen_host	Engine::Config std::string listen_host = "127.0.0.1"	include/snc/snc.h:439	REPLICATION	none	no	4		
 config.member	Engine::Config u16 member = 0	include/snc/snc.h:471	CLUSTER	link_proxy.h test_cluster.cpp +2	no	5		
-config.mint_local	Engine::Config bool mint_local = false	include/snc/snc.h:384	none	test_net.cpp test_request_order.cpp +2	no	1		
+config.mint_local	Engine::Config bool mint_local = false	include/snc/snc.h:384	none	test_net.cpp test_request_order.cpp +2	yes	1		
 config.move_unit_bytes	Engine::Config u64 move_unit_bytes = 1u << 20	include/snc/snc.h:570	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.move_unit_us	Engine::Config u32 move_unit_us = 1000	include/snc/snc.h:569	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.move_units	Engine::Config bool move_units = true	include/snc/snc.h:568	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
@@ -178,7 +178,7 @@ const.snc_ctl.kTakeMax	kTakeMax = u64{1} << 32	tools/snc_ctl.cpp:116	none	none	n
 const.snc_witness.kKeepIdleMs	kKeepIdleMs = 30000	tools/snc_witness.cpp:593	CONTROL_PLANE	none	no	4		
 const.snc_witness.kKeptPerPeer	kKeptPerPeer = 8	tools/snc_witness.cpp:594	CONTROL_PLANE	none	no	4		
 const.snc_witness.kLeaseLimit	kLeaseLimit = (u64{1} << 56) - 1	tools/snc_witness.cpp:263	AFR_LEASE_BLOCKS_FIRST_START	none	yes	4		
-const.storage.kAuthorityMagic	kAuthorityMagic = {'S', 'N', 'C', 'A', 'U', 'T', 'H', '1'}	src/core/storage.cpp:396	WAL_FORMAT_V1	none	no	1		
+const.storage.kAuthorityMagic	kAuthorityMagic = {'S', 'N', 'C', 'A', 'U', 'T', 'H', '1'}	src/core/storage.cpp:396	WAL_FORMAT_V1	none	no	4		
 const.storage.kCkptMagic	kCkptMagic = {'S', 'N', 'C', 'C', 'K', 'P', '0', '1'}	src/core/storage.cpp:35	CORE_CONTRACTS 13A	none	no	2		
 const.storage.kExtRefused	kExtRefused = kExtUnknown | kExtDelalloc | kExtEncoded | kExtNotAligned | kExtInline | kExtShared	src/core/storage.cpp:586	WAL_FORMAT_V1	none	yes	0		
 const.storage.kExtUnknown	kExtUnknown = 0x2, kExtDelalloc = 0x4, kExtEncoded = 0x8, kExtNotAligned = 0x100, kExtInline = 0x200, kExtShared = 0x2000, kExtLast = 0x1	src/core/storage.cpp:584	WAL_FORMAT_V1	none	yes	0		
@@ -292,7 +292,7 @@ contract.engine.stage.ok-after-durable	A stage answers OK only after everything 
 contract.engine.stage.window	A stage waits while more than move_window_bytes of its records are not yet durable	src/core/engine.cpp:2295	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (st == Status::OK && c.pending_bytes > c.window_bytes && !c.pending.empty()) {
 contract.engine.start.barrier-role-last	A directory that was a standby's becomes a primary's only after an open move away from this group is sealed durably. With a control plane, a start reads the placement a second time for this; a promotion reads it once, before it begins	src/core/engine.cpp:1721	MIGRATION	test_control.py	no	5		write_role(cfg_.data_dir, DirRole::PRIMARY); std::fprintf(stderr, "snc: start barrier done: serving as a primary\n");
 contract.engine.start.checkpoint-before-serving	New, redistributed and repaired directories are checkpointed before the node serves	src/core/engine.cpp:1633	CORE_CONTRACTS 13A	test_persistence.cpp	no	2		if (recovery_.remapped || orphans || recovery_.fresh || hole_above_ckpt) {
-contract.engine.start.fresh-both-copies	A new directory gets both superblock copies before it serves	src/core/engine.cpp:1375	AFR_LEASE_BLOCKS_FIRST_START	test_lease_authority.cpp	partial	1		--first.generation;
+contract.engine.start.fresh-both-copies	A new directory gets both superblock copies before it serves	src/core/engine.cpp:1375	AFR_LEASE_BLOCKS_FIRST_START	test_lease_authority.cpp	yes	1		--first.generation;
 contract.engine.start.fresh-lease-block	A primary takes a fresh block of ID leases from its authority at every start and mints nothing from the old one	src/core/engine.cpp:1341	AFR_LEASE_BLOCKS_FIRST_START	test_lease_blocks.py	yes	1		sb_.lease_authority = take_lease_block(n, lo, hi);
 contract.engine.start.history-fork	A primary whose recovery dropped an unfinished group starts a new history, so an old standby must be reseeded	src/core/engine.cpp:1523	AFR_R33_DISPOSITION	test_afr_r33.cpp	no	4		open_history(dir, history_read, history, standby_(), recovery_.fresh, recovery_.remapped, top_hole, next_lsn,
 contract.engine.start.id-in-fresh-block	A start that finds an ID inside its fresh block is refused	src/core/engine.cpp:1584	AFR_LEASE_BLOCKS_FIRST_START	test_lease_blocks.py	yes	1		if (max_seen.load() >= state_->hooks.lease_base && !standby_()) {
@@ -600,7 +600,7 @@ default.server.admin_keep	snc_server starts with admin_keep = true	tools/snc_ser
 default.server.admin_port	snc_server starts with admin_port = 0	tools/snc_server.cpp:481	none	none	partial	3		
 default.server.cfg.expected_objects	snc_server starts with cfg.expected_objects = 1000000	tools/snc_server.cpp:476	none	none	no	none		
 default.server.cfg.init	snc_server starts with cfg.init = true	tools/snc_server.cpp:478	none	none	no	0		
-default.server.cfg.mint_local	snc_server starts with cfg.mint_local = true	tools/snc_server.cpp:477	none	none	partial	1		
+default.server.cfg.mint_local	snc_server starts with cfg.mint_local = true	tools/snc_server.cpp:477	none	none	yes	1		
 default.server.cfg.runtime.n_shards	snc_server starts with cfg.runtime.n_shards = 0	tools/snc_server.cpp:473	none	none	no	1		
 default.server.cfg.runtime.overflow_limit	snc_server starts with cfg.runtime.overflow_limit = 1024	tools/snc_server.cpp:475	none	none	no	1		
 default.server.cfg.runtime.ring_slots	snc_server starts with cfg.runtime.ring_slots = 1024	tools/snc_server.cpp:474	none	none	no	1		
@@ -728,10 +728,10 @@ enum.types.Status.E_NO_MEMORY	Status value E_NO_MEMORY = 8	include/snc/types.h:3
 enum.types.Status.E_OVERLOADED	Status value E_OVERLOADED = 9	include/snc/types.h:36	ROUTING	test_cluster.cpp test_create_ids.cpp +14	yes	1		
 enum.types.Status.E_REPLAYED_OLD	Status value E_REPLAYED_OLD = 13	include/snc/types.h:40	RETRIES	test_migrate.cpp test_replication.cpp +1	no	3		
 enum.types.Status.E_SESSION_EXPIRED	Status value E_SESSION_EXPIRED = 20	include/snc/types.h:50	ROUTING	test_net.cpp test_replication.cpp	no	3		
-enum.types.Status.E_SHUTTING_DOWN	Status value E_SHUTTING_DOWN = 10	include/snc/types.h:37	ROUTING	test_lifecycle.cpp	no	1		
+enum.types.Status.E_SHUTTING_DOWN	Status value E_SHUTTING_DOWN = 10	include/snc/types.h:37	ROUTING	test_lifecycle.cpp	no	5		
 enum.types.Status.E_STALE	Status value E_STALE = 12	include/snc/types.h:39	ROUTING	test_baseline_ha.py test_fail_closed.py +4	no	4		
 enum.types.Status.E_STANDBY	Status value E_STANDBY = 11	include/snc/types.h:38	ROUTING	test_cluster.cpp test_fail_closed.py +4	no	4		
-enum.types.Status.E_TOO_LARGE	Status value E_TOO_LARGE = 7	include/snc/types.h:34	ROUTING	test_s1_admission.cpp	no	1		
+enum.types.Status.E_TOO_LARGE	Status value E_TOO_LARGE = 7	include/snc/types.h:34	ROUTING	test_s1_admission.cpp	no	3		
 enum.types.Status.E_TYPE_MISMATCH	Status value E_TYPE_MISMATCH = 2	include/snc/types.h:29	ROUTING	test_create_ids.cpp test_system_objects.py +1	yes	1		
 enum.types.Status.E_UNKNOWN_OP	Status value E_UNKNOWN_OP = 3	include/snc/types.h:30	ROUTING	test_execute.cpp test_net.cpp +2	yes	1		
 enum.types.Status.E_VERSION_CONFLICT	Status value E_VERSION_CONFLICT = 5	include/snc/types.h:32	ROUTING	test_execute.cpp test_u7.cpp	yes	1		
@@ -866,7 +866,7 @@ exit.server.2.snc-server-member-but-group-has-f822	server exits 2 after: snc_ser
 exit.server.2.snc-server-names-this-node-group-8fa3	server exits 2 after: snc_server: %s names this node (group %u member %u) at %s%s, but its listeners bind %s: nothing would answer there. Pass --host %s (or --host 0.0.0.0 for every interface), with --tls-dir off loopback (docs/LISTENER_EXPOSURE.md) …--cluster…the placement map… = …	tools/snc_server.cpp:1127	PORT_AUTHENTICATION_DESIGN	none	no	5		
 exit.server.2.snc-server-needs-a-lease-authority-0ccf	server exits 2 after: snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)	tools/snc_server.cpp:910	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 exit.server.2.snc-server-on-another-machine-but-d0eb	server exits 2 after: snc_server: %s on another machine, but every listener binds %s: it could not reach this node. Pass --host with this machine's address (or --host 0.0.0.0) and --tls-dir (docs/LISTENER_EXPOSURE.md)	tools/snc_server.cpp:1157	PORT_AUTHENTICATION_DESIGN	none	no	4		
-exit.server.2.snc-server-refused-5a89	server exits 2 after: snc_server: refused: %s	tools/snc_server.cpp:1657	none	test_startup_errors.py	no	1		
+exit.server.2.snc-server-refused-5a89	server exits 2 after: snc_server: refused: %s	tools/snc_server.cpp:1657	none	test_startup_errors.py	no	2		
 exit.server.2.snc-server-rejoin-2cae	server exits 2 after: snc_server: --rejoin: %s	tools/snc_server.cpp:890	none	none	no	4		
 exit.server.2.snc-server-replica-of-without-witness-2e9f	server exits 2 after: snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or --accept-acked-write-loss	tools/snc_server.cpp:931	AFR_TWO_COPY_DEFAULT	none	no	4		
 exit.server.2.snc-server-standby-host-is-not-7c97	server exits 2 after: snc_server: --standby-host %s is not an IPv4 address	tools/snc_server.cpp:1093	REPLICATION	none	no	4		
@@ -980,12 +980,12 @@ fatal.shard.emit-outside-apply-24b6	emit outside apply (3 places)	src/core/shard
 fatal.shard.local-from-a-non-mutate-op-e8fb	local() from a non-MUTATE op	src/core/shard.cpp:3143	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 fatal.shard.local-of-a-system-type-44f7	local() of a system type	src/core/shard.cpp:3144	FOLLOWUP_INTAKE_DESIGN	test_transfer.cpp	no	3		
 fatal.shard.local-on-a-second-object-7f02	local() on a second object	src/core/shard.cpp:3148	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.op-changed-the-length-or-index-545d	op changed the length or index key of its local() object	src/core/shard.cpp:710	none	none	no	1		
+fatal.shard.op-changed-the-length-or-index-545d	op changed the length or index key of its local() object	src/core/shard.cpp:710	none	none	no	3		
 fatal.shard.op-declared-keeps-index-key-changed-dafb	op declared keeps_index_key changed the key	src/core/shard.cpp:727	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 fatal.shard.reserve-emits-above-the-op-s-2490	reserve_emits above the op's max_emits	src/core/shard.cpp:3173	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
 fatal.shard.reserve-emits-outside-the-validate-of-2875	reserve_emits outside the validate of a logged MUTATE op	src/core/shard.cpp:3171	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 fatal.shard.reserved-memory-unavailable-at-apply-25c4	reserved memory unavailable at apply	src/core/shard.cpp:3129	none	none	no	1		
-fatal.shard.resize-beyond-reserved-length-ce20	resize beyond reserved length	src/core/shard.cpp:3123	none	test_s1_admission.cpp	no	1		
+fatal.shard.resize-beyond-reserved-length-ce20	resize beyond reserved length	src/core/shard.cpp:3123	none	test_s1_admission.cpp	no	3		
 fatal.shard.result-larger-than-max-result-4cb9	result larger than max_result	src/core/shard.cpp:540	none	none	no	1		
 fatal.shard.unlogged-op-emitted-or-used-local-a4e2	unlogged op emitted or used local()	src/core/shard.cpp:695	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 fatal.shard.validate-modified-the-object-69d4	validate modified the object	src/core/shard.cpp:531	none	none	no	1		
@@ -1165,7 +1165,7 @@ file./ha-hold	file or directory /ha-hold	tools/snc_server.cpp:1206	AFR_RESTART_Y
 file./history	file or directory /history (2 places)	src/core/storage.cpp:358	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +5	no	4		
 file./io_fence	file or directory /io_fence	src/core/storage.cpp:257	WAL_FORMAT_V1	test_io_fence.cpp test_lease_authority.cpp	yes	1		
 file./key.pem	file or directory /key.pem	src/net/tls.cpp:478	PORT_AUTHENTICATION_DESIGN	test_port_auth.py test_port_auth_admin.py +2	no	4		
-file./lease_authority	file or directory /lease_authority (4 places)	src/core/engine.cpp:1186	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_afr_r33.py +40	no	1		
+file./lease_authority	file or directory /lease_authority (4 places)	src/core/engine.cpp:1186	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_afr_r33.py +40	no	4		
 file./links_generation	file or directory /links_generation	src/core/engine.cpp:990	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp test_xnode_proc.py	no	5		
 file./manifest	file or directory /manifest (2 places)	src/core/storage.cpp:854	CORE_CONTRACTS 13A	test_ckpt_stale.cpp test_lease_authority.cpp +6	no	2		
 file./manifest.tmp	file or directory /manifest.tmp	src/core/storage.cpp:854	CORE_CONTRACTS 13A	none	no	2		
@@ -1232,7 +1232,7 @@ flag.server.--move-unit-us	snc_server --move-unit-us (3 places)	tools/snc_server
 flag.server.--move-units	snc_server --move-units	tools/snc_server.cpp:624	MIGRATION_FAIL_CLOSED	test_profile_check.py test_s1.py	no	5		
 flag.server.--move-window-bytes	snc_server --move-window-bytes	tools/snc_server.cpp:632	MIGRATION_FAIL_CLOSED	none	no	5		
 flag.server.--no-keep	snc_server --no-keep	tools/snc_server.cpp:623	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp test_health_baseline.py	partial	3		
-flag.server.--no-mint-local	snc_server --no-mint-local	tools/snc_server.cpp:537	none	none	partial	1		
+flag.server.--no-mint-local	snc_server --no-mint-local	tools/snc_server.cpp:537	none	none	yes	1		
 flag.server.--node-id	snc_server --node-id	tools/snc_server.cpp:604	none	test_cluster_shards.py test_control.py +6	no	5		
 flag.server.--objects	snc_server --objects	tools/snc_server.cpp:534	none	test_afr_r33.py test_async_failover.py +32	no	none		
 flag.server.--pages	snc_server --pages	tools/snc_server.cpp:842	none	none	no	none		
@@ -1250,7 +1250,7 @@ flag.server.--seed-from	snc_server --seed-from	tools/snc_server.cpp:563	REPLICAT
 flag.server.--seed-port	snc_server --seed-port	tools/snc_server.cpp:562	REPLICATION	test_afr_r33.py test_baseline_ha.py +8	no	4		
 flag.server.--session-ttl-s	snc_server --session-ttl-s	tools/snc_server.cpp:833	RETRIES	none	no	3		
 flag.server.--shards	snc_server --shards	tools/snc_server.cpp:511	CPU_PLACEMENT_R1	test_afr_r33.py test_async_failover.py +30	partial	1		
-flag.server.--space-uuid	snc_server --space-uuid	tools/snc_server.cpp:836	none	test_afr_r33.py test_async_failover.py +12	partial	1		
+flag.server.--space-uuid	snc_server --space-uuid	tools/snc_server.cpp:836	none	test_afr_r33.py test_async_failover.py +12	yes	1		
 flag.server.--spin	snc_server --spin	tools/snc_server.cpp:538	none	test_profile_check.py	yes	none		
 flag.server.--standby	snc_server --standby	tools/snc_server.cpp:553	REPLICATION	test_afr_r33.py test_async_failover.py +25	no	4		
 flag.server.--standby-host	snc_server --standby-host	tools/snc_server.cpp:557	REPLICATION	test_listen_exposure.py	no	4		
@@ -1623,7 +1623,7 @@ refuse.control.control-no-linearizable-placement-read-fff3	control: no lineariza
 refuse.control.control-the-control-plane-serves-another-21a9	control: the control plane serves another cluster	tools/control.h:328	CONTROL_PLANE	none	no	5		
 refuse.engine.a-new-primary-s-space-uuid-4bfd	a new primary's space UUID is generated, or comes from the --control placement map, never supplied (N1): start it without one, then start its standby with the UUID it reports	src/core/engine.cpp:1065	CONTROL_PLANE	test_lease_authority.cpp	no	5		
 refuse.engine.a-superblock-appeared-after-the-restart-7ebf	a superblock appeared after the restart checks found none; not checked against the standby	src/core/engine.cpp:1138	WAL_FORMAT_V1	test_restart_yield.py	no	4		
-refuse.engine.a-superblock-copy-in-is-missing-4091	a superblock copy in … is missing or damaged, and a first lease block needs both (AD-2): if it is a standby whose role file reads 'standby', restart it once as one to rewrite it; otherwise reseed it	src/core/engine.cpp:289	WAL_FORMAT_V1	none	no	1		
+refuse.engine.a-superblock-copy-in-is-missing-4091	a superblock copy in … is missing or damaged, and a first lease block needs both (AD-2): if it is a standby whose role file reads 'standby', restart it once as one to rewrite it; otherwise reseed it	src/core/engine.cpp:289	WAL_FORMAT_V1	none	no	4		
 refuse.engine.adopt-role-data-directory-already-has-98c2	--adopt-role …: data directory … already has role … (a recorded role is never overridden)	src/core/engine.cpp:1104	LEGACY_ROLE	none	no	4		
 refuse.engine.adopt-role-has-no-superblock-nothing-3bd3	--adopt-role: … has no superblock (nothing to adopt)	src/core/engine.cpp:1101	WAL_FORMAT_V1	none	no	4		
 refuse.engine.adopt-role-primary-contradicts-standby-0ae4	--adopt-role primary contradicts --standby	src/core/engine.cpp:1095	LEGACY_ROLE	none	no	4		
@@ -1637,14 +1637,14 @@ refuse.engine.cluster-cluster-arrived-needs-every-slot-f4ab	cluster: cluster_arr
 refuse.engine.cluster-cluster-slots-needs-every-slot-5f02	cluster: cluster_slots needs every slot	src/core/engine.cpp:693	MIGRATION_FAIL_CLOSED	none	no	5		
 refuse.engine.cluster-data-directory-holds-shards-but-cb1b	cluster: data directory … holds … shards, but its group has …; refusing to remap a cluster member's state (docs/SHARD_COUNT_D3.md)	src/core/engine.cpp:1052	CLUSTER	none	no	5		
 refuse.engine.cluster-group-id-or-member-out-48f5	cluster: group_id or member out of range, or the group's shard count is not runtime.n_shards	src/core/engine.cpp:686	CLUSTER	none	no	5		
-refuse.engine.damaged-lease-authority-file-in-reseed-d213	damaged lease_authority file in …: reseed this directory (2 places)	src/core/engine.cpp:1190	AFR_LEASE_BLOCKS_FIRST_START	none	no	1		
+refuse.engine.damaged-lease-authority-file-in-reseed-d213	damaged lease_authority file in …: reseed this directory (2 places)	src/core/engine.cpp:1190	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
 refuse.engine.data-directory-is-in-use-by-a0b3	data directory … is in use by another engine (its lock is held)	src/core/engine.cpp:1082	none	none	partial	0		
 refuse.engine.debug-mint-from-not-running-9643	debug_mint_from: not running	src/core/engine.cpp:2392	none	none	no	none		
 refuse.engine.engine-start-restart-is-not-supported-f704	Engine::start: restart is not supported (state …); construct a new Engine	src/core/engine.cpp:749	AFR_RESTART_YIELD_DESIGN	none	no	none		
 refuse.engine.follow-up-intake-exchange-budget-must-87ed	follow-up intake: exchange_budget must be at least 1 (exchange_gate false disables it)	src/core/engine.cpp:625	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 refuse.engine.follow-up-intake-followup-wal-cap-23ed	follow-up intake: followup_wal_cap_bytes must be at least wal_buffer_budget_bytes + R	src/core/engine.cpp:631	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 refuse.engine.legacy-data-directory-no-role-file-113f	legacy data directory …: no role file and no role tracking (written by a binary from before role files), so it may hold a standby's prefix and does not start as a primary. Start it once with --standby [--adopt-role standby] if it is a standby's, or with --adopt-role primary if it is its group's primary's own disk (checked against the group's other members, then started through the start barrier)	src/core/engine.cpp:1233	LEGACY_ROLE	none	no	4		
-refuse.engine.must-be-a-number-0-9712	must be a number 0..	src/core/engine.cpp:599	none	none	no	1		
+refuse.engine.must-be-a-number-0-9712	must be a number 0..	src/core/engine.cpp:599	none	none	no	3		
 refuse.engine.no-mint-lease-block-from-the-1553	no mint lease block from the lease authority	src/core/engine.cpp:2455	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 refuse.engine.no-named-lease-authority-an-snc-781e	no named lease authority: an SNC node mints only from lease blocks of the lease authority it names (--lease-authority)	src/core/engine.cpp:796	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 refuse.engine.no-valid-snc-superblock-in-data-bcd0	no valid SNC superblock in … (data present: refusing to initialize, spec C13)… (start with init to create it)	src/core/engine.cpp:1158	WAL_FORMAT_V1	none	partial	0		
@@ -1723,7 +1723,7 @@ refuse.shard.snc-handler-contract-violated-op-5022	snc: handler contract violate
 refuse.shard.snc-index-part-for-unknown-request-5c27	snc: index part for unknown request on shard %u	src/core/shard.cpp:1566	AFR_R36_INDEX_DESIGN	none	no	3		
 refuse.shard.snc-index-response-for-unknown-request-ee4e	snc: index response for unknown request on shard %u	src/core/shard.cpp:1647	AFR_R36_INDEX_DESIGN	none	no	3		
 refuse.shard.snc-objectid-minted-twice-dcef	snc: ObjectID minted twice: %s	src/core/shard.cpp:761	none	none	no	1		
-refuse.shard.snc-out-of-memory-for-a-dab2	snc: out of memory for a slot state on shard %u	src/core/shard.cpp:3904	MIGRATION_FAIL_CLOSED	none	no	1		
+refuse.shard.snc-out-of-memory-for-a-dab2	snc: out of memory for a slot state on shard %u	src/core/shard.cpp:3904	MIGRATION_FAIL_CLOSED	none	no	5		
 refuse.shard.snc-recovery-invalid-object-image-for-c3ce	snc recovery: invalid object image for %s (type %u)	src/core/shard.cpp:2023	none	none	no	2		
 refuse.shard.snc-recovery-out-of-memory-on-6555	snc recovery: out of memory on shard %u	src/core/shard.cpp:2032	none	none	no	1		
 refuse.shard.snc-response-for-unknown-request-on-c286	snc: response for unknown request on shard %u	src/core/shard.cpp:1979	none	none	no	1		
@@ -1830,7 +1830,7 @@ refuse.snc_server.snc-server-names-this-node-group-8fa3	snc_server: %s names thi
 refuse.snc_server.snc-server-needs-a-lease-authority-0ccf	snc_server: needs a lease authority: --leases HOST:PORT (or --witness, or --control) and --lease-authority ID (from snc_ctl --control HOST:PORT lease-authority)	tools/snc_server.cpp:908	AFR_LEASE_BLOCKS_FIRST_START	none	partial	1		
 refuse.snc_server.snc-server-not-started-7b38	snc_server: not started: %s (3 places)	tools/snc_server.cpp:1234	none	none	partial	1		
 refuse.snc_server.snc-server-on-another-machine-but-d0eb	snc_server: %s on another machine, but every listener binds %s: it could not reach this node. Pass --host with this machine's address (or --host 0.0.0.0) and --tls-dir (docs/LISTENER_EXPOSURE.md)	tools/snc_server.cpp:1153	PORT_AUTHENTICATION_DESIGN	none	no	4		
-refuse.snc_server.snc-server-refused-5a89	snc_server: refused: %s	tools/snc_server.cpp:1656	none	test_startup_errors.py	no	1		
+refuse.snc_server.snc-server-refused-5a89	snc_server: refused: %s	tools/snc_server.cpp:1656	none	test_startup_errors.py	no	2		
 refuse.snc_server.snc-server-rejoin-2cae	snc_server: --rejoin: %s	tools/snc_server.cpp:889	none	none	no	4		
 refuse.snc_server.snc-server-replica-of-without-witness-2e9f	snc_server: --replica-of without --witness can lose acknowledged writes on failover (AFR-R-10, R-11); add --witness, --replica-timeout-ms 0 (sync: never continue alone), or --accept-acked-write-loss	tools/snc_server.cpp:928	AFR_TWO_COPY_DEFAULT	none	no	4		
 refuse.snc_server.snc-server-standby-host-is-not-7c97	snc_server: --standby-host %s is not an IPv4 address	tools/snc_server.cpp:1092	REPLICATION	none	no	4		
@@ -2071,8 +2071,8 @@ reply.snc_witness.the-primary-runs-without-its-standby-de4c	the primary runs wit
 reply.snc_witness.the-standby-is-not-the-primary-d577	the standby is not the primary's	tools/snc_witness.cpp:1193	CONTROL_PLANE	none	partial	4		
 reply.snc_witness.v-775c	v=	tools/snc_witness.cpp:561	CONTROL_PLANE	none	yes	4		
 reply.snc_witness.version-c692	version	tools/snc_witness.cpp:230	CONTROL_PLANE	none	yes	4		
-signal.server.SIGINT	snc_server handles or sends SIGINT	tools/snc_server.cpp:1600	ENGINE_LIFECYCLE	none	partial	1		
-signal.server.SIGTERM	snc_server handles or sends SIGTERM	tools/snc_server.cpp:1601	ENGINE_LIFECYCLE	none	partial	1		
+signal.server.SIGINT	snc_server handles or sends SIGINT	tools/snc_server.cpp:1600	ENGINE_LIFECYCLE	none	yes	1		
+signal.server.SIGTERM	snc_server handles or sends SIGTERM	tools/snc_server.cpp:1601	ENGINE_LIFECYCLE	none	yes	1		
 signal.server.SIGUSR1	snc_server handles or sends SIGUSR1 (5 places)	tools/snc_server.cpp:1602	none	none	no	4		
 signal.witness.SIGPIPE	snc_witness handles or sends SIGPIPE	tools/snc_witness.cpp:972	none	none	partial	4		
 status.account.create_validate	create_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppOverflow OK	src/types/account.cpp:39	ROUTING	none	yes	1		
@@ -2094,11 +2094,11 @@ status.engine.unseal_slot	unseal_slot uses, in order: E_SHUTTING_DOWN OK	src/cor
 status.engine.wait_lsn	wait_lsn uses, in order: OK E_FENCED E_OVERLOADED	src/core/engine.cpp:2106	ENGINE_LIFECYCLE	none	no	1		
 status.migrate.handle	handle uses, in order: OK OK OK	tools/migrate.h:217	MIGRATION_FAIL_CLOSED	none	no	5		
 status.migrate.unseal	unseal uses, in order: OK	tools/migrate.h:332	MIGRATION_FAIL_CLOSED	none	no	none		
-status.object_id.status_name	status_name uses, in order: OK E_NOT_FOUND E_TYPE_MISMATCH E_UNKNOWN_OP E_BAD_ARGS E_VERSION_CONFLICT E_APP E_TOO_LARGE E_NO_MEMORY E_OVERLOADED E_SHUTTING_DOWN E_STANDBY E_STALE E_REPLAYED_OLD E_NOT_OWNER E_WRONG_NODE E_MOVED E_FENCED E_MIGRATING E_LINEAGE E_SESSION_EXPIRED	src/core/object_id.cpp:48	ROUTING	none	no	1		
+status.object_id.status_name	status_name uses, in order: OK E_NOT_FOUND E_TYPE_MISMATCH E_UNKNOWN_OP E_BAD_ARGS E_VERSION_CONFLICT E_APP E_TOO_LARGE E_NO_MEMORY E_OVERLOADED E_SHUTTING_DOWN E_STANDBY E_STALE E_REPLAYED_OLD E_NOT_OWNER E_WRONG_NODE E_MOVED E_FENCED E_MIGRATING E_LINEAGE E_SESSION_EXPIRED	src/core/object_id.cpp:48	ROUTING	none	no	5		
 status.replication.admit	admit uses, in order: kRefusedSpace kRefusedTerm kRefusedSpace kRefusedSpace kRefusedAuthority kRefusedHistory	src/core/replication.cpp:857	REPLICATION	none	no	4		
 status.replication.read_acks	read_acks uses, in order: kRefusedTerm kRefusedHistory kRefusedAuthority kRefusedTerm	src/core/replication.cpp:552	REPLICATION	none	no	4		
 status.replication.serve_pending	serve_pending uses, in order: kRefusedSpace	src/core/replication.cpp:889	REPLICATION	none	no	4		
-status.server.on_index	on_index uses, in order: OK	src/net/server.cpp:196	ROUTING	none	no	1		
+status.server.on_index	on_index uses, in order: OK	src/net/server.cpp:196	ROUTING	none	no	3		
 status.server.on_request	on_request uses, in order: OK OK E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS	src/net/server.cpp:65	ROUTING	none	partial	1		
 status.session.refuse	refuse uses, in order: E_UNKNOWN_OP	src/core/session.cpp:10	RETRIES	none	no	3		
 status.shard.admit	admit uses, in order: OK E_OVERLOADED E_OVERLOADED OK	src/core/shard.cpp:282	S1_ADMISSION	none	partial	1		
@@ -2144,17 +2144,17 @@ status.shard.unseal_slot	unseal_slot uses, in order: E_STANDBY OK E_MIGRATING OK
 status.shard.withdraw	withdraw uses, in order: E_FENCED E_FENCED E_FENCED	src/core/shard.cpp:2384	REPLICATION	none	no	4		
 status.slot_state.refuse	refuse uses, in order: E_UNKNOWN_OP	src/core/slot_state.cpp:10	MIGRATION_FAIL_CLOSED	none	no	5		
 status.snc.declarations	declarations uses, in order: OK	include/snc/snc.h:1	ROUTING	none	no	1		
-status.snc.reject	reject uses, in order: E_APP	include/snc/snc.h:103	ROUTING	none	no	1		
-text.account.account-85df	Account	src/types/account.cpp:352	none	none	no	1		
-text.account.account-create-5f7a	Account.create	src/types/account.cpp:382	none	none	no	1		
-text.account.account-delete-c0e0	Account.delete	src/types/account.cpp:393	none	none	no	1		
-text.account.account-deposit-f4fd	Account.deposit	src/types/account.cpp:385	none	none	no	1		
+status.snc.reject	reject uses, in order: E_APP	include/snc/snc.h:103	ROUTING	none	yes	1		
+text.account.account-85df	Account	src/types/account.cpp:352	none	none	no	2		
+text.account.account-create-5f7a	Account.create	src/types/account.cpp:382	none	none	no	3		
+text.account.account-delete-c0e0	Account.delete	src/types/account.cpp:393	none	none	no	3		
+text.account.account-deposit-f4fd	Account.deposit	src/types/account.cpp:385	none	none	no	3		
 text.account.account-email-7c99	Account.email	src/types/account.cpp:416	AFR_R36_INDEX_DESIGN	none	no	3		
-text.account.account-get-960d	Account.get	src/types/account.cpp:384	none	none	no	1		
-text.account.account-get-balance-dd7d	Account.get_balance	src/types/account.cpp:391	none	none	no	1		
-text.account.account-set-email-c2a1	Account.set_email	src/types/account.cpp:389	none	none	no	1		
+text.account.account-get-960d	Account.get	src/types/account.cpp:384	none	none	no	3		
+text.account.account-get-balance-dd7d	Account.get_balance	src/types/account.cpp:391	none	none	no	3		
+text.account.account-set-email-c2a1	Account.set_email	src/types/account.cpp:389	none	none	no	3		
 text.account.account-transfer-bca1	Account.transfer	src/types/account.cpp:394	TRANSFERS	none	no	3		
-text.account.account-withdraw-0567	Account.withdraw	src/types/account.cpp:387	none	none	no	1		
+text.account.account-withdraw-0567	Account.withdraw	src/types/account.cpp:387	none	none	no	3		
 text.account.account-xfer-bounced-3ae9	Account.xfer_bounced	src/types/account.cpp:409	TRANSFERS	none	no	3		
 text.account.account-xfer-credit-6e6a	Account.xfer_credit	src/types/account.cpp:398	TRANSFERS	none	no	3		
 text.account.account-xfer-forget-ba9d	Account.xfer_forget	src/types/account.cpp:403	TRANSFERS	none	no	3		
@@ -2199,7 +2199,7 @@ text.cluster_client.group-no-members-881b	group …: no members	src/net/cluster_
 text.conn_set.client-d2a0	client	src/net/conn_set.cpp:73	PORT_AUTHENTICATION_DESIGN	none	no	4		
 text.control.and-no-map-is-stored-6f5a	, and no map is stored	tools/control.h:254	CONTROL_PLANE	none	no	5		
 text.control.block-97d7	BLOCK %llu %llu %llx	tools/control.h:160	AFR_LEASE_BLOCKS_FIRST_START	ports.py test_port_auth.py +2	yes	1		
-text.control.leases-id-349c	LEASES ID	tools/control.h:177	AFR_LEASE_BLOCKS_FIRST_START	test_refound_state.py	no	1		
+text.control.leases-id-349c	LEASES ID	tools/control.h:177	AFR_LEASE_BLOCKS_FIRST_START	test_refound_state.py	no	4		
 text.control.leases-take-bd9b	LEASES TAKE	tools/control.h:158	AFR_LEASE_BLOCKS_FIRST_START	test_health_baseline.py test_port_auth.py +3	yes	1		
 text.control.map-c2aa	MAP	tools/control.h:85	CONTROL_PLANE	none	no	5		
 text.control.none-0654	NONE	tools/control.h:84	CONTROL_PLANE	test_port_auth.py	no	5		
@@ -2300,7 +2300,7 @@ text.migrate.stuck-d731	STUCK	tools/migrate.h:566	MIGRATION_FAIL_CLOSED	test_fai
 text.migrate.unresolved-e588	; UNRESOLVED	tools/migrate.h:698	MIGRATION_FAIL_CLOSED	test_fail_closed.py	no	none		
 text.migrate.unseal-at-the-owner-4911	unseal at the owner:	tools/migrate.h:1080	MIGRATION_FAIL_CLOSED	none	no	none		
 text.migrate.waiting-9b9b	(waiting)	tools/migrate.h:1010	MIGRATION_FAIL_CLOSED	none	no	none		
-text.net.127-0-0-1-4b84	127.0.0.1	include/snc/net.h:104	ROUTING	none	no	1		
+text.net.127-0-0-1-4b84	127.0.0.1	include/snc/net.h:104	ROUTING	none	yes	1		
 text.node_link.127-0-0-1-4b84	127.0.0.1	src/core/node_link.h:82	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 text.node_link.another-cluster-66ba	another cluster	src/core/node_link.cpp:999	CROSS_NODE_EXCHANGE_DESIGN	test_port_auth.py test_port_auth_admin.py +1	no	5		
 text.node_link.another-wire-version-f160	another wire version	src/core/node_link.cpp:998	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
@@ -2315,27 +2315,27 @@ text.node_link.node-link-ea9d	node link (3 places)	src/core/node_link.cpp:259	CR
 text.node_link.not-a-node-link-d83a	not a node link	src/core/node_link.cpp:997	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 text.node_link.not-bound-dadc	not bound	src/core/node_link.cpp:469	CROSS_NODE_EXCHANGE_DESIGN	test_baseline_retry.py test_xnode.cpp	no	5		
 text.node_link.plaintext-mode-dials-loopback-only-5864	plaintext mode dials loopback only	src/core/node_link.cpp:259	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
-text.object_id.e-app-f6b8	E_APP	src/core/object_id.cpp:56	ROUTING	test_afr_r33.cpp test_cluster.cpp +8	no	1		
-text.object_id.e-bad-args-ea17	E_BAD_ARGS	src/core/object_id.cpp:54	ROUTING	test_create_ids.cpp test_execute.cpp +7	no	1		
-text.object_id.e-fenced-ad97	E_FENCED	src/core/object_id.cpp:67	ROUTING	test_cluster.cpp test_create_ids.cpp +6	no	1		
-text.object_id.e-lineage-f8b6	E_LINEAGE	src/core/object_id.cpp:69	ROUTING	test_lease_authority.cpp test_lineage_move.py +1	no	1		
-text.object_id.e-migrating-e3ba	E_MIGRATING	src/core/object_id.cpp:68	ROUTING	test_fail_closed.py test_migrate.cpp +5	no	1		
-text.object_id.e-moved-e020	E_MOVED	src/core/object_id.cpp:66	ROUTING	test_baseline_move.py test_cluster.cpp +3	no	1		
-text.object_id.e-no-memory-2f17	E_NO_MEMORY	src/core/object_id.cpp:58	ROUTING	none	no	1		
-text.object_id.e-not-found-0eee	E_NOT_FOUND	src/core/object_id.cpp:51	ROUTING	test_execute.cpp test_fail_closed.py +9	no	1		
-text.object_id.e-not-owner-eb34	E_NOT_OWNER	src/core/object_id.cpp:64	ROUTING	test_replication.cpp test_s1_admission.cpp	no	1		
-text.object_id.e-overloaded-4ffa	E_OVERLOADED	src/core/object_id.cpp:59	ROUTING	test_cluster.cpp test_create_ids.cpp +14	no	1		
-text.object_id.e-replayed-old-b77e	E_REPLAYED_OLD	src/core/object_id.cpp:63	ROUTING	test_migrate.cpp test_replication.cpp +1	no	1		
-text.object_id.e-session-expired-bd7a	E_SESSION_EXPIRED	src/core/object_id.cpp:70	ROUTING	test_net.cpp test_replication.cpp	no	1		
-text.object_id.e-shutting-down-435d	E_SHUTTING_DOWN	src/core/object_id.cpp:60	ROUTING	test_lifecycle.cpp	no	1		
-text.object_id.e-stale-0513	E_STALE	src/core/object_id.cpp:62	ROUTING	test_baseline_ha.py test_fail_closed.py +4	no	1		
-text.object_id.e-standby-6e72	E_STANDBY	src/core/object_id.cpp:61	ROUTING	test_cluster.cpp test_fail_closed.py +4	no	1		
-text.object_id.e-too-large-c282	E_TOO_LARGE	src/core/object_id.cpp:57	ROUTING	test_s1_admission.cpp	no	1		
-text.object_id.e-type-mismatch-0256	E_TYPE_MISMATCH	src/core/object_id.cpp:52	ROUTING	test_create_ids.cpp test_system_objects.py +1	no	1		
-text.object_id.e-unknown-op-2005	E_UNKNOWN_OP	src/core/object_id.cpp:53	ROUTING	test_execute.cpp test_net.cpp +2	no	1		
-text.object_id.e-unknown-status-2ac4	E_UNKNOWN_STATUS	src/core/object_id.cpp:72	ROUTING	none	no	1		
-text.object_id.e-version-conflict-7d54	E_VERSION_CONFLICT	src/core/object_id.cpp:55	ROUTING	test_execute.cpp test_u7.cpp	no	1		
-text.object_id.e-wrong-node-0d93	E_WRONG_NODE	src/core/object_id.cpp:65	ROUTING	none	no	1		
+text.object_id.e-app-f6b8	E_APP	src/core/object_id.cpp:56	ROUTING	test_afr_r33.cpp test_cluster.cpp +8	no	5		
+text.object_id.e-bad-args-ea17	E_BAD_ARGS	src/core/object_id.cpp:54	ROUTING	test_create_ids.cpp test_execute.cpp +7	no	5		
+text.object_id.e-fenced-ad97	E_FENCED	src/core/object_id.cpp:67	ROUTING	test_cluster.cpp test_create_ids.cpp +6	no	5		
+text.object_id.e-lineage-f8b6	E_LINEAGE	src/core/object_id.cpp:69	ROUTING	test_lease_authority.cpp test_lineage_move.py +1	no	5		
+text.object_id.e-migrating-e3ba	E_MIGRATING	src/core/object_id.cpp:68	ROUTING	test_fail_closed.py test_migrate.cpp +5	no	5		
+text.object_id.e-moved-e020	E_MOVED	src/core/object_id.cpp:66	ROUTING	test_baseline_move.py test_cluster.cpp +3	no	5		
+text.object_id.e-no-memory-2f17	E_NO_MEMORY	src/core/object_id.cpp:58	ROUTING	none	no	5		
+text.object_id.e-not-found-0eee	E_NOT_FOUND	src/core/object_id.cpp:51	ROUTING	test_execute.cpp test_fail_closed.py +9	no	5		
+text.object_id.e-not-owner-eb34	E_NOT_OWNER	src/core/object_id.cpp:64	ROUTING	test_replication.cpp test_s1_admission.cpp	no	5		
+text.object_id.e-overloaded-4ffa	E_OVERLOADED	src/core/object_id.cpp:59	ROUTING	test_cluster.cpp test_create_ids.cpp +14	no	5		
+text.object_id.e-replayed-old-b77e	E_REPLAYED_OLD	src/core/object_id.cpp:63	ROUTING	test_migrate.cpp test_replication.cpp +1	no	5		
+text.object_id.e-session-expired-bd7a	E_SESSION_EXPIRED	src/core/object_id.cpp:70	ROUTING	test_net.cpp test_replication.cpp	no	5		
+text.object_id.e-shutting-down-435d	E_SHUTTING_DOWN	src/core/object_id.cpp:60	ROUTING	test_lifecycle.cpp	no	5		
+text.object_id.e-stale-0513	E_STALE	src/core/object_id.cpp:62	ROUTING	test_baseline_ha.py test_fail_closed.py +4	no	5		
+text.object_id.e-standby-6e72	E_STANDBY	src/core/object_id.cpp:61	ROUTING	test_cluster.cpp test_fail_closed.py +4	no	5		
+text.object_id.e-too-large-c282	E_TOO_LARGE	src/core/object_id.cpp:57	ROUTING	test_s1_admission.cpp	no	5		
+text.object_id.e-type-mismatch-0256	E_TYPE_MISMATCH	src/core/object_id.cpp:52	ROUTING	test_create_ids.cpp test_system_objects.py +1	no	5		
+text.object_id.e-unknown-op-2005	E_UNKNOWN_OP	src/core/object_id.cpp:53	ROUTING	test_execute.cpp test_net.cpp +2	no	5		
+text.object_id.e-unknown-status-2ac4	E_UNKNOWN_STATUS	src/core/object_id.cpp:72	ROUTING	none	no	5		
+text.object_id.e-version-conflict-7d54	E_VERSION_CONFLICT	src/core/object_id.cpp:55	ROUTING	test_execute.cpp test_u7.cpp	no	5		
+text.object_id.e-wrong-node-0d93	E_WRONG_NODE	src/core/object_id.cpp:65	ROUTING	none	no	5		
 text.pages.hugetlb-0162	hugetlb	src/core/pages.cpp:18	none	none	no	none		
 text.pages.thp-d329	thp	src/core/pages.cpp:17	none	none	no	none		
 text.paxos.accept-5141	ACCEPT (2 places)	tools/paxos.h:306	PAXOS_BALLOTS	test_paxos_ballots.py test_port_auth.py +2	yes	4		
@@ -2625,7 +2625,7 @@ time.ha.keep_until	keep_until waits or counts, in order: hours(1)	tools/ha.h:404
 time.migrate.pause	pause waits or counts, in order: milliseconds(50)	tools/migrate.h:739	MIGRATION_FAIL_CLOSED	none	no	none		
 time.replication.start_disk	start_disk waits or counts, in order: milliseconds(1)	src/core/replication.cpp:168	REPLICATION	none	no	4		
 time.seed.serve_seed	serve_seed waits or counts, in order: hours(1)	src/core/seed.cpp:110	REPLICATION	none	no	4		
-time.snc_server.main	main waits or counts, in order: milliseconds(10), milliseconds(100), milliseconds(20), milliseconds(50)	tools/snc_server.cpp:465	ENGINE_LIFECYCLE	none	no	1		
+time.snc_server.main	main waits or counts, in order: milliseconds(10), milliseconds(100), milliseconds(20), milliseconds(50)	tools/snc_server.cpp:465	ENGINE_LIFECYCLE	none	no	2		
 time.snc_witness.main	main waits or counts, in order: hours(1)	tools/snc_witness.cpp:697	CONTROL_PLANE	none	no	4		
 time.snc_witness.watch	watch waits or counts, in order: seconds(10), seconds(1), milliseconds(50)	tools/snc_witness.cpp:1025	CONTROL_PLANE	none	partial	4		
 time.storage.io_fence_start	io_fence_start waits or counts, in order: milliseconds(10)	src/core/storage.cpp:253	none	none	yes	1		
