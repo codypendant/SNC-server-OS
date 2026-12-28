@@ -31,7 +31,10 @@ impl Server {
             .unwrap();
         let s = Server(child, port);
         for _ in 0..200 {
-            if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            // The port is open before the directory is, so only an answer says that the server has started.
+            if let Ok(mut c) = TcpStream::connect(("127.0.0.1", port)) {
+                c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+                call(&mut c, frame(4, 0, 0, 0, ObjectId::NULL, 0, &[]));
                 return s;
             }
             sleep(Duration::from_millis(25));
