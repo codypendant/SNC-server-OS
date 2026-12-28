@@ -214,7 +214,7 @@ fn segments_roll_over_and_recover_across_them() {
     }
     s.commit();
     drop(s);
-    let n = fs::read_dir(snc_core::wal::stream_dir(d.path())).unwrap().count();
+    let n = fs::read_dir(snc_core::wal::stream_dir(d.path(), 0)).unwrap().count();
     assert!(n >= 3, "{n} segments");
     let s = open(&d);
     let o = &state(&s)[&id];
@@ -352,11 +352,14 @@ fn the_lock_is_on_the_directory_itself() {
 fn a_relative_name_without_a_parent_is_a_directory_too() {
     let d = TestDir::new("relative");
     fs::create_dir(d.path()).unwrap();
-    // The port is taken, so the server ends once it has opened the directory.
+    // The admin port is taken, so the server ends once it has opened the directory.
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port().to_string();
     let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_snc_rs_server"));
-    server.current_dir(d.path()).args(["--shards", "1", "--port", &port, "--data-dir", "space"]).args(lease_flags());
+    server
+        .current_dir(d.path())
+        .args(["--shards", "1", "--port", "0", "--admin-port", &port, "--data-dir", "space"])
+        .args(lease_flags());
     assert!(!server.status().unwrap().success());
     assert!(recover(&d.path().join("space")).is_ok());
 }

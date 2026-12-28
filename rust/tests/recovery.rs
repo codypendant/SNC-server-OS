@@ -3,7 +3,6 @@
 
 mod common;
 
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,13 +10,13 @@ use common::{Rng, crc32c, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases, seg, snapshot};
 use snc_core::wal::{self, BLOCK, MAX_FLUSH, Record};
-use snc_core::{ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, replay};
+use snc_core::{Durability, ExecOptions, IdMap, Object, ObjectId, OpenError, Shard, init, recover, replay};
 
-type State = HashMap<ObjectId, Object>;
+type State = IdMap<Object>;
 
 fn last_segment(dir: &Path) -> PathBuf {
-    let first = *wal::segments(dir).unwrap().last().unwrap();
-    wal::stream_dir(dir).join(format!("{first:016x}.wal"))
+    let first = *wal::segments(dir, 0).unwrap().last().unwrap();
+    wal::stream_dir(dir, 0).join(format!("{first:016x}.wal"))
 }
 
 fn owned(r: &Record) -> (Record<'static>, Vec<u8>) {
@@ -29,12 +28,12 @@ fn owned(r: &Record) -> (Record<'static>, Vec<u8>) {
 fn records(dir: &Path) -> Vec<(Record<'static>, Vec<u8>)> {
     let uuid = recover(dir).unwrap().2.uuid;
     let mut v = Vec::new();
-    wal::scan(dir, &uuid, |r| v.push(owned(r))).unwrap();
+    wal::scan(dir, 0, &uuid, |r| v.push(owned(r))).unwrap();
     v
 }
 
 fn replay_prefix(recs: &[(Record<'static>, Vec<u8>)]) -> State {
-    let mut s = State::new();
+    let mut s = State::default();
     for (r, p) in recs {
         replay(&mut s, &Record { payload: p, ..*r }).unwrap();
     }
@@ -97,7 +96,7 @@ fn a_torn_last_flush_recovers_a_prefix_and_never_refuses() {
             }
             fs::write(&seg, &img).unwrap();
             let (got, end, _) = recover(d.path()).unwrap_or_else(|e| panic!("commit {k}: refused a torn tail: {e:?}"));
-            let n = (end.next_lsn - 1) as usize;
+            let n = (end[0].next_lsn - 1) as usize;
             assert!(counts[k] <= n && n <= counts[k + 1], "commit {k}: recovered {n} records, acked {}", counts[k]);
             assert_eq!(got, replay_prefix(&all[..n]), "commit {k}: state is not the prefix of {n} records");
             trials += 1;
@@ -106,8 +105,71 @@ fn a_torn_last_flush_recovers_a_prefix_and_never_refuses() {
     assert!(trials > 400);
 }
 
+/// 5.9 MiB of records that wait for one commit; the object and how many.
+fn backlog(dir: &Path) -> (ObjectId, u64) {
+    init(dir, &leases()).unwrap();
+    let mut s = Shard::open_with(dir, &leases(), &seg(16 << 20)).unwrap();
+    let made = s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n"));
+    let id = s.wait(made).id;
+    let applied = ExecOptions { durability: Durability::Applied, ..Default::default() };
+    let n = 24_000;
+    for i in 0..n {
+        let p = s.execute(id, OP_DEPOSIT, &amount_args(1, 1), applied);
+        assert_eq!(s.ready(p).unwrap().version, i + 2);
+    }
+    s.commit();
+    (id, n)
+}
+
+/// Requests that do not wait can pile up more than one flush may hold: it takes several, each within the window.
+#[test]
+fn a_large_backlog_is_flushed_in_parts() {
+    let d = TestDir::new("backlog");
+    let (id, n) = backlog(d.path());
+    assert_eq!(recover(d.path()).unwrap().0[&id].version, n + 1);
+
+    let path = last_segment(d.path());
+    let whole = fs::read(&path).unwrap();
+    let used = whole.iter().rposition(|&b| b != 0).unwrap();
+    let last = frame_before(&whole, frame_before(&whole, used) - 8) / BLOCK * BLOCK;
+    assert!(last > 4 << 20 && used - last < MAX_FLUSH, "the last flush: {last} to {used}");
+    for torn in [last, last + BLOCK, used / BLOCK * BLOCK] {
+        let mut b = whole.clone();
+        b[torn..torn + BLOCK].fill(0);
+        fs::write(&path, &b).unwrap();
+        let (got, end, _) = recover(d.path()).unwrap_or_else(|e| panic!("torn at {torn}: {e:?}"));
+        assert_eq!(got[&id].version, end[0].next_lsn - 1);
+    }
+}
+
+/// With every frame damaged no frame says that records are missing. The records themselves do,
+/// further on than one flush reaches.
+#[test]
+fn records_beyond_the_window_are_refused_without_a_frame() {
+    let d = TestDir::new("window");
+    backlog(d.path());
+    let path = last_segment(d.path());
+    let mut b = fs::read(&path).unwrap();
+    let frames: Vec<_> = (0..b.len() - 72).step_by(8).filter(|&at| is_frame(&b, at)).collect();
+    assert!(frames.len() > 4, "several flushes: {frames:?}");
+    for at in frames {
+        b[at + 40] ^= 1;
+    }
+    fs::write(&path, &b).unwrap();
+    assert!(refuses(d.path()));
+    // Nothing but one record: past the window it refuses, within it, it may be what is left of a torn flush.
+    let (_, len) = wal::decode(&b[BLOCK + 72..]).unwrap();
+    let record = b[BLOCK + 72..][..len].to_vec();
+    for (at, refused) in [(BLOCK + MAX_FLUSH - 8, false), (BLOCK + MAX_FLUSH, true)] {
+        b[BLOCK..].fill(0);
+        b[at..at + len].copy_from_slice(&record);
+        fs::write(&path, &b).unwrap();
+        assert_eq!(refuses(d.path()), refused, "{at}");
+    }
+}
+
 fn refuses(dir: &Path) -> bool {
-    matches!(recover(dir), Err(OpenError::Corrupt(_)))
+    matches!(recover(dir), Err(OpenError::Storage(_)))
 }
 
 #[test]
@@ -138,13 +200,44 @@ fn damage_before_the_last_flush_window_is_refused() {
     assert!(recover(d.path()).is_ok());
 }
 
-/// Offset of the last flush frame (type 6, 72 bytes) at or before `before`.
+#[test]
+fn damage_before_the_last_flush_is_refused() {
+    let d = TestDir::new("c4");
+    let mut rng = Rng(seed());
+    let snaps = run(d.path(), &mut rng, 140, 8 << 20);
+    let img = snaps.last().unwrap();
+    let used = img.iter().rposition(|&b| b != 0).unwrap();
+    // The last flush proves what came before it, up to the closing frame of the flush before.
+    let last = (0..2).fold(frame_before(img, used), |at, _| frame_before(img, at - 8));
+    assert!(last > 64 * BLOCK, "log too short for the test: {used}");
+    let seg = last_segment(d.path());
+    for _ in 0..30 {
+        let mut bad = img.clone();
+        let at = BLOCK + rng.below((last - BLOCK) as u64) as usize;
+        if rng.chance(50) {
+            bad[at] ^= 1 << rng.below(8);
+        } else {
+            let b = at / BLOCK * BLOCK;
+            bad[b..b + BLOCK].fill(0); // a latent sector error read back as zeros
+        }
+        if bad == *img {
+            continue;
+        }
+        fs::write(&seg, &bad).unwrap();
+        assert!(refuses(d.path()), "damage at {at} not refused");
+    }
+    fs::write(&seg, img).unwrap();
+    assert!(recover(d.path()).is_ok());
+}
+
+/// A flush frame: type 6, 72 bytes.
+fn is_frame(b: &[u8], at: usize) -> bool {
+    b[at + 4..at + 8] == 72u32.to_le_bytes() && b[at + 16..at + 18] == 6u16.to_le_bytes()
+}
+
+/// Offset of the last flush frame at or before `before`.
 fn frame_before(b: &[u8], before: usize) -> usize {
-    (0..=before & !7)
-        .rev()
-        .step_by(8)
-        .find(|&at| b[at + 4..at + 8] == 72u32.to_le_bytes() && b[at + 16..at + 18] == 6u16.to_le_bytes())
-        .unwrap()
+    (0..=before & !7).rev().step_by(8).find(|&at| is_frame(b, at)).unwrap()
 }
 
 /// Damage inside an earlier flush of the window is refused: a later flush's frames show its
@@ -157,7 +250,7 @@ fn damage_inside_the_last_flush_window_reads_as_a_torn_tail() {
     let mut rng = Rng(seed());
     let snaps = run(d.path(), &mut rng, 20, 8 << 20);
     let img = snaps.last().unwrap().clone();
-    let full = recover(d.path()).unwrap().1.next_lsn;
+    let full = recover(d.path()).unwrap().1[0].next_lsn;
     let mut bad = img.clone();
     bad[BLOCK + 100] ^= 1;
     fs::write(last_segment(d.path()), &bad).unwrap();
@@ -168,7 +261,7 @@ fn damage_inside_the_last_flush_window_reads_as_a_torn_tail() {
     bad[opening + 72 + 9] ^= 1;
     fs::write(last_segment(d.path()), &bad).unwrap();
     let (_, end, _) = recover(d.path()).unwrap();
-    assert!(end.next_lsn < full);
+    assert!(end[0].next_lsn < full);
 }
 
 /// Sets bytes of the segment header and reseals its CRC.
@@ -204,7 +297,7 @@ fn a_frame_with_last_below_first_is_ignored() {
     let mut img = run(d.path(), &mut rng, 20, 8 << 20).pop().unwrap();
     let used = img.iter().rposition(|&b| b != 0).unwrap();
     let at = (used + BLOCK) / BLOCK * BLOCK + BLOCK;
-    let first = recover(d.path()).unwrap().1.next_lsn + 5;
+    let first = recover(d.path()).unwrap().1[0].next_lsn + 5;
     let f = &mut img[at..at + 72];
     f[4..8].copy_from_slice(&72u32.to_le_bytes());
     f[8..16].copy_from_slice(&first.to_le_bytes());
@@ -227,7 +320,7 @@ fn a_segment_of_another_format_is_refused_by_name() {
     reseal_header(&mut img, 8, &1u16.to_le_bytes());
     fs::write(last_segment(d.path()), &img).unwrap();
     match recover(d.path()) {
-        Err(OpenError::Corrupt(m)) => assert!(m.contains("format 1, this build reads only 3"), "{m}"),
+        Err(OpenError::Storage(m)) => assert!(m.contains("format 1, this build reads only 3"), "{m}"),
         r => panic!("{:?}", r.map(|_| ())),
     }
 }
@@ -237,9 +330,9 @@ fn damage_in_an_older_segment_is_refused_even_in_its_tail() {
     let d = TestDir::new("oldseg");
     let mut rng = Rng(seed());
     run(d.path(), &mut rng, 300, (MAX_FLUSH + BLOCK) as u64);
-    let segs = wal::segments(d.path()).unwrap();
+    let segs = wal::segments(d.path(), 0).unwrap();
     assert!(segs.len() >= 3, "{} segments", segs.len());
-    let path = |i: usize| wal::stream_dir(d.path()).join(format!("{:016x}.wal", segs[i]));
+    let path = |i: usize| wal::stream_dir(d.path(), 0).join(format!("{:016x}.wal", segs[i]));
     let good = fs::read(path(0)).unwrap();
     let used = good.iter().rposition(|&b| b != 0).unwrap();
 
@@ -327,7 +420,7 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
     s.commit();
     drop(s);
     let seg = last_segment(d.path());
-    let stream = wal::stream_dir(d.path());
+    let stream = wal::stream_dir(d.path(), 0);
     for name in [
         "junk.wal",
         "+000000000000001.wal",
@@ -367,10 +460,10 @@ fn an_unknown_name_in_the_wal_is_refused_not_skipped() {
     fs::write(stream.join("spare.tmp"), taken).unwrap();
     assert!(refuses(d.path()));
     fs::remove_file(stream.join("spare.tmp")).unwrap();
-    for name in ["s001", "s-01", "x"] {
+    for name in ["s01", "s-01", "s0001", "s70000", "x"] {
         let other = d.path().join("wal").join(name);
         fs::create_dir(&other).unwrap();
-        assert!(matches!(recover(d.path()), Err(OpenError::Unsupported(_))), "{name}");
+        assert!(refuses(d.path()), "{name}");
         fs::remove_dir(&other).unwrap();
     }
     assert_eq!(Shard::open(d.path(), &leases()).unwrap().objects().count(), 1);
@@ -386,7 +479,7 @@ fn a_wal_entry_that_is_not_a_plain_file_or_directory_is_refused() {
     s.commit();
     drop(s);
     let (seg, away) = (last_segment(d.path()), TestDir::new("links-away"));
-    let stream = wal::stream_dir(d.path());
+    let stream = wal::stream_dir(d.path(), 0);
     for p in [&seg, &stream, &d.path().join("wal")] {
         fs::rename(p, away.path()).unwrap();
         std::os::unix::fs::symlink(away.path(), p).unwrap();
@@ -441,7 +534,7 @@ fn a_whole_record_this_build_cannot_read_is_refused_not_dropped() {
     set(&mut cut, at, 18, 1);
     set(&mut cut, at + len, 18, 1);
     fs::write(&seg, cut).unwrap();
-    assert_eq!(recover(d.path()).unwrap().1.next_lsn, 3);
+    assert_eq!(recover(d.path()).unwrap().1[0].next_lsn, 3);
     for (field, v, both) in [(18, 1u8, false), (18, 3, false), (18, 3, true), (16, 9, false)] {
         let mut b = img.clone();
         set(&mut b, at, field, v);

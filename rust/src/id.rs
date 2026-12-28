@@ -1,11 +1,27 @@
+use std::collections::HashMap;
 use std::fmt;
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::str::FromStr;
 
 const FORMAT: u64 = 0x01;
 const LEASE_MASK: u64 = (1 << 56) - 1;
 
+pub const SLOTS: usize = 4096;
+
+/// XXH3-64 of 16 bytes, seed 0: part of the format (include/snc/object_id.h snc_hash64). The constants are the
+/// published algorithm's (its secret at 24 to 56, and its final mix).
+fn hash16(first: u64, last: u64) -> u64 {
+    let lo = first ^ 0x6782_737b_ea42_39b9;
+    let hi = last ^ 0xaf56_bc3b_0996_523a;
+    let product = u128::from(lo) * u128::from(hi);
+    let sum =
+        16u64.wrapping_add(lo.swap_bytes()).wrapping_add(hi).wrapping_add(product as u64 ^ (product >> 64) as u64);
+    let h = (sum ^ (sum >> 37)).wrapping_mul(0x1656_6791_9e37_79f9);
+    h ^ (h >> 32)
+}
+
 /// Spec section 1: format byte, 56-bit mint lease, 64-bit sequence. Carries no location.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Debug)]
 pub struct ObjectId {
     pub hi: u64,
     pub lo: u64,
@@ -20,6 +36,11 @@ impl ObjectId {
 
     pub fn lease(&self) -> u64 {
         self.hi & LEASE_MASK
+    }
+
+    /// Where an object lives: the top 12 bits of its hash, one of `SLOTS`.
+    pub fn slot(&self) -> u16 {
+        (hash16(self.hi, self.lo) >> 52) as u16
     }
 
     pub fn is_null(&self) -> bool {
@@ -41,6 +62,32 @@ impl ObjectId {
 pub(crate) fn le64(b: &[u8]) -> u64 {
     u64::from_le_bytes(b[..8].try_into().unwrap())
 }
+
+impl Hash for ObjectId {
+    fn hash<H: Hasher>(&self, to: &mut H) {
+        to.write_u64(hash16(self.hi, self.lo));
+    }
+}
+
+/// Takes an `ObjectId`'s own hash as it is. Nobody can choose IDs that collide: the server mints them.
+#[derive(Default)]
+pub struct IdHasher(u64);
+
+impl Hasher for IdHasher {
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("only for ObjectId");
+    }
+
+    fn write_u64(&mut self, hash: u64) {
+        self.0 = hash;
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+pub type IdMap<V> = HashMap<ObjectId, V, BuildHasherDefault<IdHasher>>;
 
 impl fmt::Display for ObjectId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -84,6 +131,21 @@ impl Minter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hash_is_xxh3() {
+        // From xxHash 0.8's XXH3_64bits over the same bytes.
+        for (hi, lo, hash) in [
+            (0, 0, 0xd0a66a65c7528968),
+            (0x0100000000000001, 1, 0x6a08cdd7bbbf771e),
+            (0x01ffffffffffffff, u64::MAX, 0x14002167107dc1c0),
+            (0x0100000000010000, 123456789, 0x8d6a2df67dd8c11d),
+            (0x0123456789abcdef, 0xfedcba9876543210, 0xb5fd91feb4c92044),
+        ] {
+            assert_eq!(hash16(hi, lo), hash);
+            assert_eq!(u64::from(ObjectId { hi, lo }.slot()), hash >> 52);
+        }
+    }
 
     #[test]
     fn text_form_round_trips_and_rejects_other_forms() {

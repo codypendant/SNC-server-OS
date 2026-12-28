@@ -11,6 +11,11 @@ pub const OP_WITHDRAW: u32 = 1004;
 pub const OP_SET_EMAIL: u32 = 1005;
 pub const OP_GET_BALANCE: u32 = 1006;
 pub const OP_DELETE: u32 = 1007;
+/// Broken on purpose, in test builds only (`--features faults`): an answer over its limit, and a panic.
+#[cfg(feature = "faults")]
+pub const OP_TOO_LONG: u32 = 9001;
+#[cfg(feature = "faults")]
+pub const OP_PANIC: u32 = 9002;
 
 pub const APP_INSUFFICIENT_FUNDS: u16 = 1;
 pub const APP_OVERFLOW: u16 = 2;
@@ -21,6 +26,8 @@ pub const CREATE_ARGS_LEN: usize = 184;
 pub const AMOUNT_ARGS_LEN: usize = 16;
 pub const SET_EMAIL_ARGS_LEN: usize = 80;
 const BALANCE_RESULT_LEN: usize = 16;
+/// Transfers under way that an account can hold (they are not built yet).
+const MAX_ENTRIES: usize = 1024;
 const EMAIL_CAP: usize = 64;
 const NAME_CAP: usize = 96;
 
@@ -40,12 +47,14 @@ pub static TYPE: TypeDesc = TypeDesc {
     type_id: TYPE_ID,
     schema_ver: 1,
     initial_size: PAYLOAD_LEN,
+    max_size: PAYLOAD_LEN + MAX_ENTRIES * 32,
     check,
     create_op: OP_CREATE,
     delete_op: Some(OP_DELETE),
     ops: &[
         OpDesc {
             op_id: OP_CREATE,
+            name: "Account.create",
             max_args: CREATE_ARGS_LEN,
             max_result: 0,
             validate: create_validate,
@@ -53,6 +62,7 @@ pub static TYPE: TypeDesc = TypeDesc {
         },
         OpDesc {
             op_id: OP_GET,
+            name: "Account.get",
             max_args: 0,
             max_result: PAYLOAD_LEN,
             validate: no_args,
@@ -60,6 +70,7 @@ pub static TYPE: TypeDesc = TypeDesc {
         },
         OpDesc {
             op_id: OP_DEPOSIT,
+            name: "Account.deposit",
             max_args: AMOUNT_ARGS_LEN,
             max_result: BALANCE_RESULT_LEN,
             validate: deposit_validate,
@@ -67,6 +78,7 @@ pub static TYPE: TypeDesc = TypeDesc {
         },
         OpDesc {
             op_id: OP_WITHDRAW,
+            name: "Account.withdraw",
             max_args: AMOUNT_ARGS_LEN,
             max_result: BALANCE_RESULT_LEN,
             validate: withdraw_validate,
@@ -74,6 +86,7 @@ pub static TYPE: TypeDesc = TypeDesc {
         },
         OpDesc {
             op_id: OP_SET_EMAIL,
+            name: "Account.set_email",
             max_args: SET_EMAIL_ARGS_LEN,
             max_result: 0,
             validate: set_email_validate,
@@ -81,12 +94,38 @@ pub static TYPE: TypeDesc = TypeDesc {
         },
         OpDesc {
             op_id: OP_GET_BALANCE,
+            name: "Account.get_balance",
             max_args: 0,
             max_result: BALANCE_RESULT_LEN,
             validate: no_args,
             apply: Apply::Read(get_balance_apply),
         },
-        OpDesc { op_id: OP_DELETE, max_args: 0, max_result: 0, validate: delete_validate, apply: Apply::Delete },
+        OpDesc {
+            op_id: OP_DELETE,
+            name: "Account.delete",
+            max_args: 0,
+            max_result: 0,
+            validate: delete_validate,
+            apply: Apply::Delete,
+        },
+        #[cfg(feature = "faults")]
+        OpDesc {
+            op_id: OP_TOO_LONG,
+            name: "Account.too_long",
+            max_args: 0,
+            max_result: BALANCE_RESULT_LEN - 1,
+            validate: no_args,
+            apply: Apply::Read(get_balance_apply),
+        },
+        #[cfg(feature = "faults")]
+        OpDesc {
+            op_id: OP_PANIC,
+            name: "Account.panic",
+            max_args: 0,
+            max_result: 0,
+            validate: no_args,
+            apply: Apply::Read(|_, _, _| panic!("asked to")),
+        },
     ],
 };
 

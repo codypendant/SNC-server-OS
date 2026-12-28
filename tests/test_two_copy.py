@@ -743,6 +743,10 @@ def sent(port, kind, op, oid, args=b"", s=None, seq=0, timeout=1.0):
     return status, bool(flags & 4), h[24:40]
 
 
+def backlog(pr):
+    return int(fc.wait(lambda: th.fields(th.ask(pr.adm[0], "GAUGES 0", 3)[0]).get("s0.emits_now"), "GAUGES of shard 0", 10))
+
+
 def cut_with_backlog(pr, links=None):
     """Cuts node 0 off (or only `links`) with over 1,024 follow-ups on shard 0. A shard starts at most 1,024 exchanges,
     so it takes the other shard's too: transfers both ways, and shard 0's standby link lost just before the rest."""
@@ -768,19 +772,21 @@ def cut_with_backlog(pr, links=None):
                                                              (ports[1], mine[1], mine[0][0]))]
     for x in loads:
         x.start()
-    time.sleep(0.5)
-    pr.proxies[3].cut()
-    time.sleep(0.2)
-    for p in links or pr.proxies:
-        p.cut()
-    time.sleep(1.5)
-    stop.set()
-    for x in loads:
-        x.join()
+    try:
+        time.sleep(0.5)
+        pr.proxies[3].cut()
+        fc.wait(lambda: backlog(pr) > 1024, "1,024 follow-ups")
+        for p in links or pr.proxies:
+            p.cut()
+        time.sleep(1.5)
+    finally:
+        stop.set()
+        for x in loads:
+            x.join()
 
 
 def t11():
-    pr = th.Pair(proxied=True)
+    pr = th.Pair(proxied=True, extra=("--replica-timeout-ms", "5000"))  # no NOT READY while the backlog grows
     try:
         a, n = pr.cli
         oid, victim = accounts(a)
@@ -796,8 +802,8 @@ def t11():
         cut_with_backlog(pr)
 
         def refused():
-            backlog = int(th.fields(th.ask(pr.adm[0], "GAUGES 0", 3)[0])["s0.emits_now"])
-            assert backlog > 1024, backlog
+            held = backlog(pr)
+            assert held > 1024, held
             got = {"probe": sent(a, 1, 0, bytes(16)),  # net::Client: is this the primary?
                    "read": sent(a, 1, fc.OP_GET_BALANCE, at),
                    "resend": deposit(a, 1), "new deposit": deposit(a, 2),
@@ -808,8 +814,8 @@ def t11():
                    "delete": sent(a, 3, 0, fc.oid_bytes(victim))}
             wrong = {k: v for k, v in got.items() if v is None or v[0] != fc.E_STALE}
             assert not wrong, wrong
-            return backlog
-        backlog = refused()
+            return held
+        held = refused()
         assert pr.wait_promoted(20), pr.nodes[1].text()
         deposit(n, 2), near(n, 2)
         refused()
@@ -830,7 +836,7 @@ def t11():
         assert answer(lambda: near(n, 2)) == (fc.OK, True, made[2])
         assert fc.balance(n, oid) == (fc.OK, START + 2)
         assert fc.balance(n, victim) == (fc.OK, START)
-        print(f"t11: cut off with {backlog} follow-ups: only E_STALE; the deposit and the create applied once on the new primary")
+        print(f"t11: cut off with {held} follow-ups: only E_STALE; the deposit and the create applied once on the new primary")
     finally:
         pr.stop()
 
@@ -875,7 +881,7 @@ def t12():
         assert second.ask(1, fc.OP_DEPOSIT, at, cents, who, 1) == E_OVERLOADED
         for p in pr.proxies[3:5]:
             p.heal()
-        fc.wait(lambda: int(th.fields(th.ask(pr.adm[0], "GAUGES 0", 3)[0])["s0.emits_now"]) < 1024, "drained", 60)
+        fc.wait(lambda: backlog(pr) < 1024, "drained", 60)
         assert first.ask(1, fc.OP_DEPOSIT, at, cents, who, 1) is None
         assert fc.balance(a, oid) == (fc.OK, START)
         assert second.ask(1, fc.OP_DEPOSIT, at, cents, who, 2) == fc.OK

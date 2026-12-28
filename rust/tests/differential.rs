@@ -20,21 +20,27 @@ use snc_core::account::*;
 use snc_core::lease::Leases;
 use snc_core::testdir::{TestDir, free_ports, snapshot};
 use snc_core::wal::{self, Record};
-use snc_core::{Durability, ExecOptions, ObjectId, OpenError, Reply, Shard, Status, init, replay};
+use snc_core::{Durability, ExecOptions, IdMap, ObjectId, OpenError, Reply, Shard, Status, init, owner, replay};
 
 const EXEC: u8 = 1;
 const CREATE: u8 = 2;
 const DELETE: u8 = 3;
+const TOPOLOGY: u8 = 4;
+const CLUSTER: u8 = 5;
 const ALLOW_UNDURABLE: u8 = 1;
 const APPLIED: u8 = 2;
 const RESP_DURABLE: u8 = 1;
+const RESP_FORWARDED: u8 = 2;
 
 /// A server being started briefly holds copies of this process's descriptors, a shard's lock included.
 static ONE: Mutex<()> = Mutex::new(());
 
-struct Cxx {
+/// A server of either engine, and one connection to each of its shards.
+struct Client {
     child: Child,
-    conn: TcpStream,
+    conns: Vec<TcpStream>,
+    /// The shard asked.
+    entry: usize,
     next_req: u64,
 }
 
@@ -86,27 +92,46 @@ impl Drop for Authority {
     }
 }
 
-impl Cxx {
-    fn start(bin: &Path, dir: &Path, auth: &Authority) -> Cxx {
-        let port = free_ports(1);
+impl Client {
+    fn start(bin: &Path, dir: &Path, auth: &Authority, shards: u16) -> Client {
+        Self::start_with(bin, dir, auth, shards, &[])
+    }
+
+    /// The admin port follows the shards'.
+    fn start_with(bin: &Path, dir: &Path, auth: &Authority, shards: u16, flags: &[&str]) -> Client {
+        let port = free_ports(shards + 1);
         let child = Command::new(bin)
-            .args(["--shards", "1", "--port", &port.to_string(), "--leases", &format!("127.0.0.1:{}", auth.port)])
+            .args([
+                "--shards",
+                &shards.to_string(),
+                "--port",
+                &port.to_string(),
+                "--leases",
+                &format!("127.0.0.1:{}", auth.port),
+            ])
             .args(["--lease-authority", &auth.id, "--data-dir"])
             .arg(dir)
+            .args(["--admin-port", &(port + shards).to_string()])
+            .args(flags)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
         let start = Instant::now();
-        let conn = loop {
+        let connect = |port| loop {
             match TcpStream::connect(("127.0.0.1", port)) {
-                Ok(c) => break c,
+                Ok(c) => {
+                    c.set_nodelay(true).unwrap();
+                    c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+                    break c;
+                }
                 Err(_) if start.elapsed() < Duration::from_secs(20) => std::thread::sleep(Duration::from_millis(50)),
-                Err(e) => panic!("snc_server did not listen on {port}: {e}"),
+                Err(e) => panic!("{} did not listen on {port}: {e}", bin.display()),
             }
         };
-        conn.set_nodelay(true).unwrap();
-        Cxx { child, conn, next_req: 1 }
+        let conns = (port..port + shards).map(connect).collect();
+        connect(port + shards);
+        Client { child, conns, entry: 0, next_req: 1 }
     }
 
     fn call(&mut self, kind: u8, flags: u8, op: u32, target: ObjectId, expected_version: u64, args: &[u8]) -> Reply {
@@ -119,14 +144,21 @@ impl Cxx {
         f.extend_from_slice(&target.to_bytes());
         f.extend_from_slice(&expected_version.to_le_bytes());
         f.extend_from_slice(args);
-        self.conn.write_all(&f).unwrap();
+        let conn = &mut self.conns[self.entry];
+        conn.write_all(&f).unwrap();
         let mut h = [0u8; 48];
-        self.conn.read_exact(&mut h).unwrap();
+        conn.read_exact(&mut h).unwrap();
         let len = u32::from_le_bytes(h[0..4].try_into().unwrap()) as usize;
         assert_eq!(u64::from_le_bytes(h[16..24].try_into().unwrap()), self.next_req);
         self.next_req += 1;
         let mut result = vec![0u8; len - 48];
-        self.conn.read_exact(&mut result).unwrap();
+        conn.read_exact(&mut result).unwrap();
+        let (id, shards) = (ObjectId::from_bytes(&h[24..40]), self.conns.len() as u16);
+        assert_eq!(u16::from_le_bytes(h[10..12].try_into().unwrap()), owner(id, shards));
+        let foreign = !matches!(kind, TOPOLOGY | CLUSTER)
+            && (kind != CREATE || !target.is_null())
+            && usize::from(owner(target, shards)) != self.entry;
+        assert_eq!(h[5] & RESP_FORWARDED != 0, foreign, "kind {kind} for {target} at shard {}", self.entry);
         let status = match u16::from_le_bytes(h[6..8].try_into().unwrap()) {
             0 => Status::Ok,
             1 => Status::NotFound,
@@ -142,15 +174,65 @@ impl Cxx {
             app_code: u16::from_le_bytes(h[8..10].try_into().unwrap()),
             version: u64::from_le_bytes(h[40..48].try_into().unwrap()),
             durable: h[5] & RESP_DURABLE != 0,
-            id: ObjectId::from_bytes(&h[24..40]),
+            id,
             result,
         }
+    }
+
+    /// One deposit to each target in one write; each request's number and status, in order.
+    fn burst(&mut self, targets: &[ObjectId]) -> Vec<(u64, u16)> {
+        let args = amount_args(1, 1);
+        let mut f = Vec::new();
+        for (i, id) in (0u64..).zip(targets) {
+            f.extend_from_slice(&((48 + args.len()) as u32).to_le_bytes());
+            f.extend_from_slice(&[EXEC, 0, 0, 0]);
+            f.extend_from_slice(&OP_DEPOSIT.to_le_bytes());
+            f.extend_from_slice(&0u32.to_le_bytes());
+            f.extend_from_slice(&i.to_le_bytes());
+            f.extend_from_slice(&id.to_bytes());
+            f.extend_from_slice(&0u64.to_le_bytes());
+            f.extend_from_slice(&args);
+        }
+        let conn = &mut self.conns[self.entry];
+        conn.write_all(&f).unwrap();
+        let mut answers: Vec<_> = targets
+            .iter()
+            .map(|_| {
+                let mut h = [0u8; 48];
+                conn.read_exact(&mut h).unwrap();
+                let len = u32::from_le_bytes(h[0..4].try_into().unwrap()) as usize;
+                conn.read_exact(&mut vec![0u8; len - 48]).unwrap();
+                (u64::from_le_bytes(h[16..24].try_into().unwrap()), u16::from_le_bytes([h[6], h[7]]))
+            })
+            .collect();
+        answers.sort();
+        answers
+    }
+
+    fn admin(&self, line: &str) -> String {
+        let port = self.conns[0].peer_addr().unwrap().port() + self.conns.len() as u16;
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(format!("{line}\n").as_bytes()).unwrap();
+        let mut reply = String::new();
+        s.read_to_string(&mut reply).unwrap();
+        assert!(reply.ends_with('\n'), "{line}: {reply:?}");
+        reply.trim_end().into()
+    }
+
+    fn facts(&self, line: &str) -> Vec<(String, String)> {
+        let reply = self.admin(line);
+        let all = reply.split(' ').map(|t| t.split_once('=').unwrap_or_else(|| panic!("{line}: {t}")));
+        all.map(|(k, v)| (k.into(), v.into())).collect()
+    }
+
+    fn fact(&self, line: &str, key: &str) -> u64 {
+        self.facts(line).into_iter().find(|f| f.0 == key).unwrap().1.parse().unwrap()
     }
 
     fn kill(self) {}
 }
 
-impl Drop for Cxx {
+impl Drop for Client {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -268,7 +350,9 @@ fn mutates(r: &Req) -> bool {
     r.kind == DELETE || (r.kind == EXEC && matches!(r.op, OP_DEPOSIT | OP_WITHDRAW | OP_SET_EMAIL))
 }
 
-fn norm(mut r: Reply, waited: bool) -> (Status, u16, u64, Option<bool>, Vec<u8>, bool) {
+type Answer = (Status, u16, u64, Option<bool>, Vec<u8>, bool);
+
+fn norm(mut r: Reply, waited: bool) -> Answer {
     if r.status != Status::Ok {
         r.result.clear();
     }
@@ -279,7 +363,7 @@ fn cxx_bin() -> PathBuf {
     std::env::var_os("SNC_CXX_SERVER").expect("set SNC_CXX_SERVER to a built snc_server").into()
 }
 
-fn get_all(cxx: &mut Cxx, rs: &mut Shard, handles: &[(ObjectId, ObjectId)]) -> Vec<(Reply, Reply)> {
+fn get_all(cxx: &mut Client, rs: &mut Shard, handles: &[(ObjectId, ObjectId)]) -> Vec<(Reply, Reply)> {
     handles
         .iter()
         .map(|&(c, r)| {
@@ -302,7 +386,7 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     std::fs::create_dir_all(wd.path()).unwrap();
     let auth = Authority::start(&bin, &wd.path().join("state"));
     init(rd.path(), &auth.leases()).unwrap();
-    let mut cxx = Cxx::start(&bin, cd.path(), &auth);
+    let mut cxx = Client::start(&bin, cd.path(), &auth, 1);
     let mut rs = Shard::open(rd.path(), &auth.leases()).unwrap();
     let mut rng = Rng(seed());
     let mut handles: Vec<(ObjectId, ObjectId)> = Vec::new();
@@ -367,7 +451,7 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     drop(rs);
     let copy = TestDir::new("diff-cxx-copy");
     assert!(Command::new("cp").arg("-a").arg(cd.path()).arg(copy.path()).status().unwrap().success());
-    let mut cxx = Cxx::start(&bin, cd.path(), &auth);
+    let mut cxx = Client::start(&bin, cd.path(), &auth, 1);
     let mut rs = Shard::open(rd.path(), &auth.leases()).unwrap();
     let after = get_all(&mut cxx, &mut rs, &handles);
     for (i, ((a0, b0), (a1, b1))) in before.into_iter().zip(after).enumerate() {
@@ -383,9 +467,9 @@ fn same_operations_same_answers_as_the_cxx_engine() {
     assert_eq!(std::fs::metadata(&part).unwrap().len(), 4096, "init checkpoint is not empty");
     let sb = std::fs::read(copy.path().join("superblock.a")).unwrap();
     let uuid: [u8; 16] = sb[24..40].try_into().unwrap();
-    let mut objects = HashMap::new();
+    let mut objects = IdMap::default();
     let mut bad = None;
-    wal::scan(copy.path(), &uuid, |r: &Record| {
+    wal::scan(copy.path(), 0, &uuid, |r: &Record| {
         if let Err(e) = replay(&mut objects, r) {
             bad.get_or_insert(e);
         }
@@ -419,12 +503,22 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
     let auth = Authority::start(&bin, &w.path().join("state"));
     init(d.path(), &auth.leases()).unwrap();
     let mut ids = HashSet::new();
+    let mut large = std::collections::HashMap::new();
+    let applied = ExecOptions { durability: Durability::Applied, ..Default::default() };
     for _ in 0..2 {
         let mut s = Shard::open(d.path(), &auth.leases()).unwrap();
         for i in 0..50 {
             let p = s.create(TYPE_ID, &create_args(i, 1, b"a@b", b"n"));
             assert!(ids.insert(s.wait(p).id));
         }
+        // 5.9 MiB that wait together.
+        let id = *ids.iter().next().unwrap();
+        for _ in 0..24_000 {
+            let _ = s.execute(id, OP_DEPOSIT, &amount_args(1, 1), applied);
+        }
+        s.commit();
+        *large.entry(id).or_insert(0) += 24_000;
+        std::fs::create_dir_all(d.path().join("wal/s001")).unwrap(); // stops neither engine from starting
     }
     // Another authority, as after a witness lost its state: refused, and by name.
     let other = Authority::start(&bin, &w.path().join("other"));
@@ -434,14 +528,529 @@ fn cxx_serves_a_rust_directory_and_repeats_no_id() {
     }
     let rust_ids = ids.clone();
     for _ in 0..2 {
-        let mut c = Cxx::start(&bin, d.path(), &auth);
+        let mut c = Client::start(&bin, d.path(), &auth, 1);
         for &id in &rust_ids {
-            assert_eq!(c.call(EXEC, 0, OP_GET, id, 0, &[]).status, Status::Ok, "{id} is gone");
+            let r = c.call(EXEC, 0, OP_GET, id, 0, &[]);
+            assert_eq!((r.status, r.version), (Status::Ok, 1 + large.get(&id).unwrap_or(&0)), "{id}");
         }
         for i in 0..50 {
             let r = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i, 1, b"a@b", b"n"));
             assert_eq!(r.status, Status::Ok);
             assert!(ids.insert(r.id), "{} was minted twice", r.id);
+        }
+    }
+}
+
+/// The same requests to both, each through any shard's port, and then every object. In `memory` the durable flag never
+/// depends on timing. Returns the IDs C++ and Rust gave the objects, and what a read of each answers.
+fn compare(
+    c: &mut Client,
+    r: &mut Client,
+    shards: u16,
+    memory: bool,
+    rng: &mut Rng,
+) -> (Vec<ObjectId>, Vec<ObjectId>, Vec<Answer>) {
+    for s in 0..shards.into() {
+        (c.entry, r.entry) = (s, s);
+        for kind in [TOPOLOGY, CLUSTER] {
+            let ask = |e: &mut Client| e.call(kind, 0, 0, ObjectId::NULL, 0, &[]).result;
+            assert!(ask(c) == ask(r), "kind {kind} at shard {s} of {shards}");
+        }
+    }
+    let mut handles: Vec<(ObjectId, ObjectId)> = Vec::new();
+    let mut versions: Vec<u64> = Vec::new();
+    let missing = (ObjectId::new(0xdead, 1), ObjectId::new(0xdead, 1));
+    for step in 0..3000 {
+        let q = generate(rng, handles.len(), &versions);
+        let near = q.kind == CREATE && !handles.is_empty() && rng.chance(20);
+        let (ct, rt) = match q.handle {
+            Some(h) => handles[h],
+            None if near => handles[rng.below(handles.len() as u64) as usize],
+            None if q.kind == CREATE => (ObjectId::NULL, ObjectId::NULL),
+            None => missing,
+        };
+        (c.entry, r.entry) = (rng.below(shards.into()) as usize, rng.below(shards.into()) as usize);
+        let a = c.call(q.kind, flags(&q.opts), q.op, ct, q.expected_version, &q.args);
+        let b = r.call(q.kind, flags(&q.opts), q.op, rt, q.expected_version, &q.args);
+        let ids = (a.id, b.id);
+        let created = q.kind == CREATE && a.status == Status::Ok;
+        let wait = memory || a.status == Status::Ok && waited(&q);
+        let (a, b) = (norm(a, wait), norm(b, wait));
+        assert_eq!(a, b, "{shards} shards, step {step}: kind {} op {}, {:?}", q.kind, q.op, q.opts);
+        if created {
+            if near {
+                assert_eq!((ids.0.slot(), ids.1.slot()), (ct.slot(), rt.slot()));
+            } else {
+                assert_eq!(usize::from(owner(ids.1, shards)), r.entry); // minted where it was asked for
+            }
+            handles.push(ids);
+            versions.push(1);
+        } else if let Some(h) = q.handle
+            && (a.0 == Status::Ok || a.0 == Status::VersionConflict)
+        {
+            versions[h] = a.2;
+        }
+    }
+    // Every shard writes once more, so nothing applied-only remains that one engine could keep (C2).
+    for s in 0..shards.into() {
+        (c.entry, r.entry) = (s, s);
+        let new = |e: &mut Client| e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b"")).id;
+        handles.push((new(c), new(r)));
+    }
+    let (cids, rids): (Vec<_>, Vec<_>) = handles.into_iter().unzip();
+    let want = all(c, &cids);
+    assert_eq!(all(r, &rids), want);
+    (cids, rids, want)
+}
+
+fn all(e: &mut Client, ids: &[ObjectId]) -> Vec<Answer> {
+    ids.iter().map(|&id| norm(e.call(EXEC, 0, OP_GET, id, 0, &[]), true)).collect()
+}
+
+/// Both servers with several shards, asked through any shard's port. Then each engine restarts on its own directory,
+/// and C++ goes on from Rust's, also with another number of shards.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn several_shards_answer_as_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let rust = Path::new(env!("CARGO_BIN_EXE_snc_rs_server"));
+    let mut rng = Rng(seed());
+    for shards in [2, 3, 4] {
+        let (w, cd, rd) = (TestDir::new("shards-w"), TestDir::new("shards-cxx"), TestDir::new("shards-rs"));
+        std::fs::create_dir_all(w.path()).unwrap();
+        let auth = Authority::start(&cxx, &w.path().join("state"));
+        let mut c = Client::start(&cxx, cd.path(), &auth, shards);
+        let mut r = Client::start(rust, rd.path(), &auth, shards);
+        let (cids, rids, want) = compare(&mut c, &mut r, shards, false, &mut rng);
+        drop((c, r));
+        assert_eq!(all(&mut Client::start(&cxx, cd.path(), &auth, shards), &cids), want);
+        assert_eq!(all(&mut Client::start(rust, rd.path(), &auth, shards), &rids), want);
+        let mut seen: HashSet<ObjectId> = rids.iter().copied().collect();
+        for shards in [shards, 1, 4, 2] {
+            let mut c = Client::start(&cxx, rd.path(), &auth, shards);
+            assert_eq!(all(&mut c, &rids), want, "C++ with {shards} shards on Rust's directory");
+            for i in 0..50 {
+                c.entry = i % usize::from(shards);
+                let id = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b"")).id;
+                assert!(seen.insert(id), "{id} was minted twice");
+            }
+        }
+    }
+}
+
+/// Without --data-dir: also the durable flag of every answer, refusals included.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn in_memory_it_answers_as_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let rust = Path::new(env!("CARGO_BIN_EXE_snc_rs_server"));
+    let w = TestDir::new("memory-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let none = Path::new("");
+    let mut seen = HashSet::new();
+    for shards in [1, 3] {
+        let mut c = Client::start(&cxx, none, &auth, shards);
+        let mut r = Client::start(rust, none, &auth, shards);
+        let (cids, rids, _) = compare(&mut c, &mut r, shards, true, &mut Rng(seed()));
+        assert!(cids.iter().chain(&rids).all(|id| seen.insert(*id)), "an ID was minted twice");
+        drop((c, r));
+        for (bin, ids) in [(&*cxx, cids), (rust, rids)] {
+            let mut e = Client::start(bin, none, &auth, shards);
+            assert!(all(&mut e, &ids).iter().all(|a| a.0 == Status::NotFound));
+        }
+    }
+}
+
+/// The raw answer to one frame on a connection of its own, the ID given as what it is; empty once closed.
+fn raw(e: &Client, entry: usize, frame: &[u8]) -> Vec<u8> {
+    let mut c = TcpStream::connect(e.conns[entry].peer_addr().unwrap()).unwrap();
+    c.write_all(frame).unwrap();
+    c.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut got = Vec::new();
+    let _ = c.read_to_end(&mut got);
+    if got.len() >= 48 {
+        let id = &got[24..40];
+        let what = if id == [0; 16] { b'0' } else { 1 + u8::from(id == &frame[24..40]) };
+        got[24..40].fill(what);
+    }
+    got
+}
+
+/// Every kind, flag and operation in turn, for an object of the shard asked, one of another shard, one that is not
+/// there and the null ID, with arguments that fit, too few and too many: the same bytes come back, 2,800 times.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn every_frame_is_answered_as_by_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let (w, none) = (TestDir::new("frames-w"), Path::new(""));
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let engines = [&*cxx, Path::new(env!("CARGO_BIN_EXE_snc_rs_server"))].map(|bin| {
+        let mut e = Client::start(bin, none, &auth, 2);
+        let ids = [0, 1].map(|s| {
+            e.entry = s;
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1000, 1, b"", b"")).id
+        });
+        (e, [ids[0], ids[1], ObjectId::new(5, 5), ObjectId::NULL])
+    });
+    let create = create_args(9, 9, b"a", b"b");
+    let amount = amount_args(3, 3);
+    let args: [&[u8]; 5] = [&[], &[7], &amount, &create, &[7; 65536]];
+    // Not compared: transfers (1008 to 1013), OPEN (7), sequenced requests (flag 4) and the types 1 and 2 of sessions and slots.
+    let ops = [0, 1, 255, 256, 257, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1099];
+    let same = |entry: usize, target: usize, kind: u8, flags: u8, op: u32, expected: u64, args: &[u8]| {
+        let answers = engines.each_ref().map(|(e, ids)| {
+            let mut f = ((48 + args.len()) as u32).to_le_bytes().to_vec();
+            f.extend_from_slice(&[kind, flags, 9, 9]); // the reserved fields are not looked at
+            f.extend_from_slice(&op.to_le_bytes());
+            f.extend_from_slice(&[9; 4]);
+            f.extend_from_slice(&77u64.to_le_bytes());
+            f.extend_from_slice(&ids[target].to_bytes());
+            f.extend_from_slice(&expected.to_le_bytes());
+            f.extend_from_slice(args);
+            raw(e, entry, &f)
+        });
+        assert_eq!(
+            answers[0],
+            answers[1],
+            "kind {kind} flags {flags} op {op} expected {expected} at shard {entry}, \
+                                            target {target}, {} bytes",
+            args.len()
+        );
+    };
+    for entry in [0, 1] {
+        for target in 0..4 {
+            for a in args {
+                for op in ops {
+                    if op != 1 {
+                        same(entry, target, CREATE, 0, op, 0, a);
+                    }
+                    same(entry, target, EXEC, 0, op, 0, a);
+                }
+                for flag in [0, 1, 3, 4, 5, 6, 7] {
+                    same(entry, target, EXEC, 1 << flag, OP_DEPOSIT, 0, a);
+                    same(entry, target, EXEC, 1 << flag, OP_GET, 0, a);
+                    same(entry, target, CREATE, 1 << flag, TYPE_ID, 0, a);
+                    same(entry, target, DELETE, 1 << flag, 0, 0, a);
+                }
+                for expected in [1, 1 << 40, u64::MAX] {
+                    same(entry, target, EXEC, 0, OP_GET_BALANCE, expected, a);
+                    same(entry, target, DELETE, 0, 0, expected, a);
+                }
+                for kind in [0, 4, 5, 6, 8, 9, 16, 17, 127, 128, 255] {
+                    same(entry, target, kind, 0, 3, 0, a);
+                }
+            }
+        }
+    }
+}
+
+/// What of `GAUGES` both engines count, and so has one right value.
+const COUNTED: &[&str] = &[
+    "refused_waiter",
+    "refused_wal_buffer",
+    "refused_ring",
+    "refused_pending",
+    "waiters_now",
+    "waiters_peak",
+    "waiter_bytes_now",
+    "waiter_bytes_peak",
+    "wal_present",
+    "wal_direct",
+    "wal_active_bytes_now",
+    "wal_active_bytes_peak",
+    "wal_buffer_cap_bytes",
+    "wal_next_lsn",
+    "wal_durable_lsn",
+    "wal_undurable",
+    "wal_flush_since_ns",
+    "pending_now",
+    "pending_peak",
+    "wal_flush_age_ms",
+    "consistent",
+];
+
+fn same_gauges<T>(both: &[(Client, T); 2], line: &str, but: &str) {
+    let [c, r] = both.each_ref().map(|(e, _)| e.facts(line));
+    assert!(c.iter().map(|f| &f.0).eq(r.iter().map(|f| &f.0)), "{line}");
+    for (c, r) in c.iter().zip(&r) {
+        if c.0.split_once('.').is_some_and(|(_, name)| COUNTED.contains(&name) && name != but) {
+            assert_eq!(c, r, "{line}");
+        }
+    }
+}
+
+/// One burst over each budget: the same requests are refused, and the gauges count the same.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn refusals_are_counted_as_the_cxx_engine_counts_them() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("refused");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let new = [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")]
+        .map(|(bin, name)| (Client::start(bin, &w.path().join(name), &auth, 2), ()));
+    std::thread::sleep(Duration::from_millis(20)); // the first values are published
+    same_gauges(&new, "GAUGES", "");
+    for (budget, bytes, counter) in [
+        ("--waiter-budget-bytes", "1000", "refused_waiter"),
+        ("--wal-buffer-budget-bytes", "1000", "refused_wal_buffer"),
+        ("--pending-budget", "3", "refused_pending"),
+    ] {
+        let both = [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")].map(|(bin, name)| {
+            let dir = w.path().join(format!("{name}{budget}"));
+            // The commit waits long enough for the whole burst to be behind it.
+            let mut e = Client::start_with(bin, &dir, &auth, 2, &[budget, bytes, "--group-commit-us", "100000"]);
+            let ids = [0, 1].map(|s| {
+                e.entry = s;
+                e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"a@b", b"n")).id
+            });
+            e.entry = 0;
+            let answers = e.burst(&[ids[0], ids[0], ids[1], ids[1], ids[1], ids[1], ids[0], ids[1], ids[0], ids[0]]);
+            (e, answers)
+        });
+        assert_eq!(both[0].1, both[1].1, "{budget}");
+        assert!(both[0].1.iter().any(|a| a.1 == 9) && both[0].1.iter().any(|a| a.1 == 0), "{budget}: {:?}", both[0].1);
+        std::thread::sleep(Duration::from_millis(20)); // the last values are published
+        let facts = both[0].0.facts("GAUGES");
+        assert!(facts.iter().any(|(k, v)| k.ends_with(counter) && v != "0"), "{counter}");
+        // C++ does not count the small result of a forwarded answer.
+        same_gauges(&both, "GAUGES", "waiter_bytes_peak");
+    }
+}
+
+fn exec(op: u32, target: ObjectId, args: &[u8]) -> Vec<u8> {
+    let mut f = ((48 + args.len()) as u32).to_le_bytes().to_vec();
+    f.extend_from_slice(&[EXEC, 0, 0, 0]);
+    f.extend_from_slice(&op.to_le_bytes());
+    f.resize(24, 0);
+    f.extend_from_slice(&target.to_bytes());
+    f.resize(48, 0);
+    f.extend_from_slice(args);
+    f
+}
+
+/// Answers that wait leave in log order: a read of an object goes with its last write, ahead of a later write.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn waiting_answers_leave_in_log_order_as_in_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("order");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for (bin, name) in [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")] {
+        let mut e = Client::start_with(bin, &w.path().join(name), &auth, 2, &["--group-commit-us", "200000"]);
+        for (home, entry) in [(0, 0), (1, 0)] {
+            e.entry = home;
+            let [a, b] =
+                [0, 1].map(|_| e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"a@b", b"n")).id);
+            let write = |id| exec(OP_DEPOSIT, id, &amount_args(1, 1));
+            let mut all = [write(b), write(a), exec(OP_GET_BALANCE, b, &[]), write(b), exec(OP_GET_BALANCE, a, &[])];
+            (1..).zip(&mut all).for_each(|(i, f)| f[16] = i);
+            let conn = &mut e.conns[entry];
+            conn.write_all(&all.concat()).unwrap();
+            let mut got = vec![0; 5 * 64];
+            conn.read_exact(&mut got).unwrap();
+            let order: Vec<u8> = got.chunks(64).map(|f| f[16]).collect();
+            assert_eq!(order, [1, 3, 2, 5, 4], "{name}, home {home}");
+        }
+    }
+}
+
+/// A client that reads late gets every answer, one with more than 8 MiB of answers waiting is closed, one that goes
+/// away is forgotten, and a stalled shard's full queue refuses what it cannot hold.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn clients_that_misbehave_are_treated_as_by_the_cxx_engine() {
+    const READS: usize = 50_000;
+    const WRITES: usize = 90_000;
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("clients");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    for (bin, name) in [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")] {
+        let mut e =
+            Client::start_with(bin, &w.path().join(name), &auth, 2, &["--group-commit-us", "1000000", "--debug-admin"]);
+        let ids = [0, 1].map(|s| {
+            e.entry = s;
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(0, 1, b"a@b", b"n")).id
+        });
+        let answer = 48 + e.call(EXEC, 0, OP_GET, ids[1], 0, &[]).result.len();
+        let reads = exec(OP_GET, ids[0], &[]).repeat(READS);
+        // The bytes that come back for `first` and the reads, asked for after `wait` ms.
+        let late = |first: &[u8], wait: u64| {
+            let mut c = TcpStream::connect(e.conns[0].peer_addr().unwrap()).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            let mut out = c.try_clone().unwrap();
+            let all = [first, &reads].concat();
+            let writer = std::thread::spawn(move || out.write_all(&all).is_ok());
+            std::thread::sleep(Duration::from_millis(wait));
+            let (mut got, mut buf) = (0, vec![0; 1 << 20]);
+            while got < READS * answer {
+                match c.read(&mut buf) {
+                    Ok(n @ 1..) => got += n,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        panic!("{name}: neither answers nor closes")
+                    }
+                    _ => break,
+                }
+            }
+            drop(c);
+            writer.join().unwrap();
+            got
+        };
+        assert_eq!(late(&[], 500), READS * answer, "{name}");
+        // Behind a deposit the reads wait for its commit, which releases them all.
+        let released = late(&exec(OP_DEPOSIT, ids[0], &amount_args(1, 1)), 1500);
+        assert!(released < READS * answer, "{name}: {released}");
+        for _ in 0..20 {
+            let mut c = TcpStream::connect(e.conns[0].peer_addr().unwrap()).unwrap();
+            c.write_all(&reads[..48 * 5000]).unwrap();
+            c.read_exact(&mut [0]).unwrap();
+        }
+        e.entry = 0;
+        assert_eq!(e.call(EXEC, 0, OP_GET, ids[0], 0, &[]).status, Status::Ok, "{name}");
+        assert!(e.admin("DEBUG STALL 1 300").starts_with("OK"));
+        let burst = e.burst(&vec![ids[1]; WRITES]);
+        assert!(burst.iter().map(|a| a.0).eq(0..WRITES as u64), "{name}");
+        let refused = burst.iter().filter(|a| a.1 == 9).count() as u64;
+        assert!(refused > 0 && refused < WRITES as u64, "{name}: {refused}");
+        assert_eq!(e.fact("GAUGES", "s0.refused_ring"), refused, "{name}");
+    }
+}
+
+/// Every reply of the admin port: the same keys in the same order, the same refusals, and the same values where both
+/// engines have what is counted.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn the_admin_port_answers_as_the_cxx_engine() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let rust = Path::new(env!("CARGO_BIN_EXE_snc_rs_server"));
+    let w = TestDir::new("admin");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    // `stall_shard` says which of two shards that are not stuck was seen last; a stuck one is asked for below.
+    let own = [
+        "uuid",
+        "leases",
+        "rss_kb",
+        "hwm_kb",
+        "heap_live",
+        "main_ms",
+        "stall_shard",
+        "adm_q_hw",
+        "adm_half_hw",
+        "adm_out_hw",
+    ];
+    for data in [true, false] {
+        let both = [(&*cxx, "c"), (rust, "r")].map(|(bin, name)| {
+            let (dir, out) = (w.path().join(format!("{name}{data}")), w.path().join(format!("{name}{data}-out")));
+            std::fs::create_dir(&out).unwrap();
+            let flags = ["--debug-admin", "--audit-dir", out.to_str().unwrap()];
+            let mut e = Client::start_with(bin, if data { &dir } else { Path::new("") }, &auth, 2, &flags);
+            let mut ids = Vec::new();
+            for i in 0..40 {
+                e.entry = i % 2;
+                ids.push(e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i as i64, 1, b"a@b", b"n")).id);
+            }
+            for (i, id) in ids.iter().enumerate() {
+                // At the owner: C++ does not count the small result of a forwarded answer.
+                e.entry = i % 2;
+                assert_eq!(e.call(EXEC, 0, OP_DEPOSIT, *id, 0, &amount_args(100, 1)).status, Status::Ok);
+            }
+            assert_eq!(e.call(EXEC, 0, OP_WITHDRAW, ids[3], 0, &amount_args(103, 1)).status, Status::Ok);
+            assert_eq!(e.call(DELETE, 0, 0, ids[3], 0, &[]).status, Status::Ok);
+            std::thread::sleep(Duration::from_millis(20)); // the last values are published
+            (e, out)
+        });
+        let same = |line: &str| {
+            let [c, r] = both.each_ref().map(|(e, _)| e.admin(line));
+            assert_eq!(c, r, "{line}");
+            c
+        };
+        assert_eq!(same("AUDIT"), format!("AUDIT 39 {} 0 1 0 0", 39 * 100 + 780 - 3));
+        for refused in [
+            "NOPE",
+            "health",
+            "HEALTH ",
+            "STATUS x",
+            "RESOURCES ",
+            "PROMOTE",
+            "GAUGES 2",
+            "GAUGES x",
+            "GAUGES 1x",
+            "GAUGES -1",
+            "AUDIT ../x",
+            "AUDIT .x",
+            "AUDIT a/b",
+            "AUDIT a b",
+            "DEBUG STALL 2 1",
+            "DEBUG STALL 0",
+            "DEBUG STALL 0 600001",
+            "DEBUG STALL",
+            "DEBUG STALL ",
+            "DEBUG X",
+            "DEBUG ",
+            "DEBUG",
+        ] {
+            assert!(same(refused).starts_with("NO "), "{refused}");
+        }
+        same("AUDIT all");
+        let [c, r] = both.each_ref().map(|(_, out)| {
+            let text = std::fs::read_to_string(out.join("all")).unwrap();
+            let mut all: Vec<_> = text.lines().map(|l| l.split_once(' ').unwrap().1.to_string()).collect();
+            assert!(text.lines().all(|l| l.split_once(' ').unwrap().0.parse::<ObjectId>().is_ok()));
+            all.sort();
+            all
+        });
+        assert_eq!(c, r);
+
+        for line in ["HEALTH", "STATUS", "RESOURCES"] {
+            // A connection leaves `adm_half` a moment after its line is read.
+            let start = Instant::now();
+            loop {
+                let [c, r] = both.each_ref().map(|(e, _)| e.facts(line));
+                assert!(c.iter().map(|f| &f.0).eq(r.iter().map(|f| &f.0)), "{line}");
+                let other = c.iter().zip(&r).find(|(c, r)| c != r && !own.contains(&&*c.0) && !c.0.starts_with("ckpt"));
+                match other {
+                    None => break,
+                    Some(f) => assert!(start.elapsed() < Duration::from_secs(1), "{line}: {f:?}"),
+                }
+            }
+        }
+        for line in ["GAUGES", "GAUGES 1", "GAUGES  0"] {
+            same_gauges(&both, line, "");
+        }
+
+        // A stuck shard: what is published still answers, and says so. What asks the shards waits.
+        for (e, _) in &both {
+            let start = Instant::now();
+            assert_eq!(e.admin("DEBUG STALL 1 1000"), "OK");
+            std::thread::sleep(Duration::from_millis(300));
+            let (ms, shard) = (e.fact("HEALTH", "stall_ms"), e.fact("HEALTH", "stall_shard"));
+            assert!((200..600).contains(&ms) && shard == 1, "stall_ms {ms} stall_shard {shard}");
+            e.admin("GAUGES");
+            assert!(start.elapsed() < Duration::from_millis(700), "{:?}", start.elapsed());
+            // One asks the shards, 16 wait for it, and more are turned away.
+            let replies: Vec<String> = std::thread::scope(|t| {
+                let mut all = vec![t.spawn(|| e.admin("STATUS"))];
+                std::thread::sleep(Duration::from_millis(50));
+                all.extend((1..20).map(|_| t.spawn(|| e.admin("STATUS"))));
+                all.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            assert_eq!(replies.iter().filter(|r| *r == "NO busy").count(), 3);
+            assert_eq!(e.fact("HEALTH", "adm_busy"), 3);
+            assert!(start.elapsed() >= Duration::from_secs(1));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(e.fact("HEALTH", "stall_ms") < 30);
         }
     }
 }
@@ -456,9 +1065,10 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
     std::fs::create_dir_all(w.path()).unwrap();
     let auth = Authority::start(&cxx, &w.path().join("state"));
     init(d.path(), &auth.leases()).unwrap();
-    for (first, second, why) in [(&rust, &cxx, "is in use by another engine"), (&cxx, &rust, "InUse")] {
-        let mut running = Cxx::start(first, d.path(), &auth);
-        let before = snapshot(d.path());
+    for (first, second) in [(&rust, &cxx), (&cxx, &rust)] {
+        let mut running = Client::start(first, d.path(), &auth, 1);
+        // A running C++ server checkpoints on its own, so only the Rust one's directory stands still.
+        let before = (first == &rust).then(|| snapshot(d.path()));
         let log = std::fs::File::create(w.path().join("log")).unwrap();
         let port = free_ports(1);
         let mut c = Command::new(second);
@@ -475,9 +1085,12 @@ fn a_rust_and_a_cxx_server_never_share_a_directory() {
         let _ = c.kill();
         let _ = c.wait();
         let said = std::fs::read_to_string(w.path().join("log")).unwrap();
-        assert!(ended.is_some_and(|e| !e.success()) && said.contains(why), "{}: {ended:?} {said}", second.display());
-        // A running C++ server checkpoints on its own, so only the Rust one's directory stands still.
-        assert!(first == &cxx || before == snapshot(d.path()), "a refused C++ start changed the directory");
+        assert!(
+            ended.is_some_and(|e| !e.success()) && said.contains("is in use by another engine"),
+            "{}: {ended:?} {said}",
+            second.display()
+        );
+        assert!(before.is_none_or(|b| b == snapshot(d.path())), "a refused C++ start changed the directory");
         let r = running.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(5, 1, b"a@b", b"n"));
         assert_eq!(r.status, Status::Ok);
     }
