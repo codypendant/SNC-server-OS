@@ -1,12 +1,13 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::fs::{self, TryLockError};
+use std::hint::black_box;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use crate::id::{Minter, ObjectId};
+use crate::id::{IdMap, Minter, ObjectId};
 use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::node;
 use crate::space::{self, Superblock};
@@ -60,6 +61,16 @@ pub struct Object {
     deleted: bool,
 }
 
+impl Object {
+    /// The record's LSN; 1 in memory.
+    fn log(&mut self, wal: &mut Option<Writer>, rec_type: RecType, id: ObjectId) -> u64 {
+        let append =
+            |w: &mut Writer| w.append(rec_type, self.type_id, id, self.version, self.schema_ver, &self.payload);
+        self.last_lsn = wal.as_mut().map_or(1, append);
+        self.last_lsn
+    }
+}
+
 #[derive(Debug)]
 pub enum OpenError {
     Io(io::Error),
@@ -91,7 +102,7 @@ pub struct Shard {
     id: u16,
     /// How many the space has.
     shards: u16,
-    objects: HashMap<ObjectId, Object>,
+    objects: IdMap<Object>,
     tombstones: VecDeque<(ObjectId, u64)>,
     minter: Minter,
     block: Block,
@@ -260,11 +271,11 @@ fn unfinished_init(dir: &Path) -> io::Result<bool> {
 }
 
 /// What a stream's log says: its objects by the version rule (section 12), and where it ends.
-type Recovered = (HashMap<ObjectId, Object>, wal::ScanEnd);
+type Recovered = (IdMap<Object>, wal::ScanEnd);
 
 /// `shards`: how many this space is opened with; every object must be in its owner's stream.
 fn recover_stream(dir: &Path, uuid: &[u8; 16], stream: u16, shards: Option<u16>) -> Result<Recovered, OpenError> {
-    let mut objects = HashMap::new();
+    let mut objects = IdMap::default();
     let mut bad = None;
     let end = wal::scan(dir, stream, uuid, |r| {
         if bad.is_none() {
@@ -303,9 +314,9 @@ fn superblock(dir: &Path) -> Result<Superblock, OpenError> {
 
 /// Recovery of the whole space, read only: its objects, and the end of each stream.
 #[allow(clippy::type_complexity)]
-pub fn recover(dir: &Path) -> Result<(HashMap<ObjectId, Object>, Vec<wal::ScanEnd>, Superblock), OpenError> {
+pub fn recover(dir: &Path) -> Result<(IdMap<Object>, Vec<wal::ScanEnd>, Superblock), OpenError> {
     let sb = superblock(dir)?;
-    let mut objects = HashMap::new();
+    let mut objects = IdMap::default();
     let mut ends = Vec::new();
     for s in wal::streams(dir)? {
         let (o, end) = recover_stream(dir, &sb.uuid, s, None)?;
@@ -334,7 +345,7 @@ fn recover_shards(
                 t.spawn(move || {
                     enter(s);
                     if !found.contains(&s) {
-                        return Ok((HashMap::new(), wal::ScanEnd::empty()));
+                        return Ok((IdMap::default(), wal::ScanEnd::empty()));
                     }
                     recover_stream(dir, uuid, s, Some(shards))
                 })
@@ -366,7 +377,7 @@ pub fn owner(id: ObjectId, shards: u16) -> u16 {
 
 /// Version-gated redo (C11), idempotent in LSN order. A delete forgets the object, so an older
 /// record replayed after it would bring it back: out-of-order install (checkpoints) needs more.
-pub fn replay(objects: &mut HashMap<ObjectId, Object>, r: &Record) -> Result<(), String> {
+pub fn replay(objects: &mut IdMap<Object>, r: &Record) -> Result<(), String> {
     let newer = objects.get(&r.id).is_none_or(|o| o.version < r.version);
     match r.rec_type {
         RecType::Delete => {
@@ -510,7 +521,7 @@ impl Shard {
         let shard = |id: u16| Shard {
             id,
             shards,
-            objects: HashMap::new(),
+            objects: IdMap::default(),
             tombstones: VecDeque::new(),
             minter: Minter::new(block.lo + u64::from(id)),
             block,
@@ -682,20 +693,20 @@ impl Shard {
         p
     }
 
+    /// Loads the objects into the cache: together, as each is a miss of its own when it is run.
+    pub fn prefetch(&self, ids: impl Iterator<Item = ObjectId> + Clone) {
+        for id in ids.clone() {
+            black_box(self.objects.contains_key(&id));
+        }
+        for id in ids {
+            black_box(self.objects.get(&id).and_then(|o| o.payload.first().copied()));
+        }
+    }
+
     /// Missing, or a tombstone: E_NOT_FOUND, by default only once the delete is durable.
     fn not_found(&self, id: ObjectId, lazy: bool) -> Pending {
         let lsn = self.objects.get(&id).map_or(0, |o| o.last_lsn);
         self.observed(Status::NotFound, id, 0, lsn, lazy)
-    }
-
-    /// The record's LSN; 1 in memory.
-    fn log(&mut self, rec_type: RecType, id: ObjectId) -> u64 {
-        let o = &self.objects[&id];
-        let payload: &[u8] = if rec_type == RecType::Delete { &[] } else { &o.payload };
-        let append = |w: &mut Writer| w.append(rec_type, o.type_id, id, o.version, o.schema_ver, payload);
-        let lsn = self.wal.as_mut().map_or(1, append);
-        self.objects.get_mut(&id).unwrap().last_lsn = lsn;
-        lsn
     }
 
     pub fn owner(&self, id: ObjectId) -> u16 {
@@ -741,9 +752,9 @@ impl Shard {
         }
         apply(&mut payload, args);
         self.stats.payload_bytes += payload.len() as u64;
-        let o = Object { type_id, schema_ver: t.schema_ver, version: 1, payload, last_lsn: 0, deleted: false };
+        let mut o = Object { type_id, schema_ver: t.schema_ver, version: 1, payload, last_lsn: 0, deleted: false };
+        let lsn = o.log(&mut self.wal, RecType::Create, id);
         assert!(self.objects.insert(id, o).is_none(), "ObjectID minted twice: {id}");
-        let lsn = self.log(RecType::Create, id);
         self.reply(Status::Ok, id, 1, lsn)
     }
 
@@ -783,10 +794,10 @@ impl Shard {
         opts: ExecOptions,
         lazy: bool,
     ) -> Pending {
-        let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {
+        let Some(obj) = self.objects.get_mut(&id).filter(|o| !o.deleted) else {
             return self.not_found(id, lazy);
         };
-        let lsn = obj.last_lsn;
+        let (lsn, version) = (obj.last_lsn, obj.version);
         let (t, op) = match desc {
             Some((t, op)) if matches!(op.apply, Apply::Read(_) | Apply::Mutate(_)) => (t, op),
             _ => return self.observed(Status::UnknownOp, id, 0, lsn, lazy),
@@ -797,32 +808,31 @@ impl Shard {
         if args.len() > op.max_args {
             return self.observed(Status::BadArgs, id, 0, lsn, lazy);
         }
-        if opts.expected_version != 0 && opts.expected_version != obj.version {
-            return self.observed(Status::VersionConflict, id, obj.version, lsn, lazy);
+        if opts.expected_version != 0 && opts.expected_version != version {
+            return self.observed(Status::VersionConflict, id, version, lsn, lazy);
         }
         if let Err(rej) = (op.validate)(&obj.payload, args) {
-            return Self::rejected(rej, self.observed(Status::BadArgs, id, obj.version, lsn, lazy));
+            return Self::rejected(rej, self.observed(Status::BadArgs, id, version, lsn, lazy));
         }
         let mut result = Vec::new();
-        let obj = self.objects.get_mut(&id).unwrap();
         let wait = match op.apply {
             Apply::Read(read) => {
                 read(&obj.payload, args, &mut result);
-                if opts.allow_undurable { 0 } else { obj.last_lsn }
+                if opts.allow_undurable { 0 } else { lsn }
             }
             Apply::Mutate(apply) => {
                 apply(&mut obj.payload, args, &mut result);
                 debug_assert!((t.check)(&obj.payload));
                 obj.version += 1;
-                let lsn = self.log(RecType::Update, id);
+                let lsn = obj.log(&mut self.wal, RecType::Update, id);
                 if opts.durability == Durability::Durable { lsn } else { 0 }
             }
             Apply::Create(_) | Apply::Delete => unreachable!(),
         };
-        let o = &self.objects[&id];
         debug_assert!(result.len() <= op.max_result);
-        let mut p = self.reply(Status::Ok, id, o.version, wait);
-        p.reply.durable = self.durable(o.last_lsn);
+        let (version, lsn) = (obj.version, obj.last_lsn);
+        let mut p = self.reply(Status::Ok, id, version, wait);
+        p.reply.durable = self.durable(lsn);
         p.reply.result = result;
         p
     }
@@ -851,7 +861,7 @@ impl Shard {
         obj.deleted = true;
         self.stats.payload_bytes -= std::mem::take(&mut obj.payload).len() as u64;
         let version = obj.version;
-        let lsn = self.log(RecType::Delete, id);
+        let lsn = obj.log(&mut self.wal, RecType::Delete, id);
         if self.durable(lsn) {
             self.objects.remove(&id); // in memory
         } else {

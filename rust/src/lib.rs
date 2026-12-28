@@ -20,7 +20,7 @@ pub mod witness;
 #[doc(hidden)]
 pub mod testdir;
 
-pub use id::{ObjectId, SLOTS};
+pub use id::{IdMap, ObjectId, SLOTS};
 pub use shard::{
     Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, Stats,
     init, init_with, owner, recover, replay,

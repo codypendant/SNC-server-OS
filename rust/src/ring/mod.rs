@@ -212,12 +212,13 @@ pub struct Requests<R, M> {
     batches: Vec<Vec<R>>,
     open: Vec<usize>,
     refused: Vec<R>,
+    spare: Vec<Vec<R>>,
 }
 
 impl<R, M: From<R> + From<Vec<R>>> Requests<R, M> {
     pub fn new(outbox: Outbox<M>) -> Self {
         let batches = outbox.lanes.iter().map(|_| Vec::new()).collect();
-        Self { outbox, batches, open: Vec::new(), refused: Vec::new() }
+        Self { outbox, batches, open: Vec::new(), refused: Vec::new(), spare: Vec::new() }
     }
 
     /// Sent when `BATCH_MAX` wait for `dst`, before a `direct` one to `dst`, or by `end_turn`.
@@ -225,12 +226,22 @@ impl<R, M: From<R> + From<Vec<R>>> Requests<R, M> {
         let b = &mut self.batches[dst];
         if b.is_empty() {
             lane(&mut self.outbox.lanes, dst);
-            b.reserve(BATCH_MAX);
+            if b.capacity() == 0 {
+                *b = self.spare.pop().unwrap_or_else(|| Vec::with_capacity(BATCH_MAX));
+            }
             self.open.push(dst);
         }
         b.push(r);
         if b.len() == BATCH_MAX {
             self.send_batch(dst);
+        }
+    }
+
+    /// Takes the buffer of a received batch for a later one, so that no shard frees what another allocated.
+    pub fn reuse(&mut self, mut batch: Vec<R>) {
+        if batch.capacity() >= BATCH_MAX && self.spare.len() < self.batches.len() {
+            batch.clear();
+            self.spare.push(batch);
         }
     }
 

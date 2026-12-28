@@ -60,6 +60,30 @@ impl Conn {
     }
 }
 
+/// Runs what clients send.
+pub trait Handler {
+    /// Bytes that arrived, with whole frames first, before the frames are run one by one.
+    fn ahead(&self, _input: &[u8]) {}
+
+    /// Appends the answer to `frame`, or returns false when `Conns::respond` will bring it.
+    fn run(&mut self, from: ConnId, frame: &[u8], out: &mut Vec<u8>) -> bool;
+}
+
+/// The whole frames at the start of `input`.
+#[derive(Clone)]
+pub struct Frames<'a>(pub &'a [u8]);
+
+impl<'a> Iterator for Frames<'a> {
+    type Item = &'a [u8];
+
+    fn next(&mut self) -> Option<&'a [u8]> {
+        let len = u32::from_le_bytes(self.0.get(..4)?.try_into().unwrap()) as usize;
+        let (f, rest) = self.0.split_at_checked(len).filter(|_| len >= HEADER)?;
+        self.0 = rest;
+        Some(f)
+    }
+}
+
 /// Ends the wait of `Conns::poll` from another thread.
 #[derive(Clone)]
 pub struct Waker(Arc<File>);
@@ -108,12 +132,8 @@ impl Conns {
     }
 
     /// Accepts, reads and runs whole frames, waiting up to `wait` for something to do (None: until there is). `run`
-    /// gets a frame and returns its answer, or None when `respond` will bring it. False if nothing was ready.
-    pub fn poll(
-        &mut self,
-        wait: Option<Duration>,
-        mut run: impl FnMut(ConnId, &[u8]) -> Option<Vec<u8>>,
-    ) -> io::Result<bool> {
+    /// gets a frame and appends its answer, or returns false when `respond` will bring it. False if nothing was ready.
+    pub fn poll(&mut self, wait: Option<Duration>, run: &mut impl Handler) -> io::Result<bool> {
         if self.resting.is_some_and(|t| t.elapsed() >= ACCEPT_REST) {
             self.listen_again()?;
         }
@@ -141,23 +161,24 @@ impl Conns {
                 self.mark_dirty(id);
             }
             if ready & EPOLLIN != 0 {
-                self.read(id, &mut run);
+                self.read(id, run);
             }
         }
         Ok(!events.is_empty())
     }
 
-    /// The answer to a request `run` returned None for. Dropped if the client is gone.
+    /// The answer to a request `run` returned false for. Dropped if the client is gone.
     pub fn respond(&mut self, id: ConnId, answer: &[u8]) {
         if let Some(c) = self.get(id) {
             c.owed -= 1;
-            self.push(id, answer);
+            c.out.extend_from_slice(answer);
+            self.answered(id);
         }
     }
 
     /// One send per connection with answers waiting; what a socket will not take waits until it has room. A connection
     /// that drained under `OUT_SOFT` runs the requests it held back. False if there was nothing to do.
-    pub fn flush(&mut self, mut run: impl FnMut(ConnId, &[u8]) -> Option<Vec<u8>>) -> bool {
+    pub fn flush(&mut self, run: &mut impl Handler) -> bool {
         let mut at = 0;
         while at < self.dirty.len() {
             let id = self.dirty[at];
@@ -181,7 +202,7 @@ impl Conns {
             }
             if !c.input.is_empty() {
                 let input = std::mem::take(&mut c.input);
-                self.run_frames(id, input, &mut run);
+                self.run_frames(id, input, run);
             }
             self.settle(id);
         }
@@ -254,7 +275,7 @@ impl Conns {
         self.free.push(id.slot());
     }
 
-    fn read(&mut self, id: ConnId, run: &mut impl FnMut(ConnId, &[u8]) -> Option<Vec<u8>>) {
+    fn read(&mut self, id: ConnId, run: &mut impl Handler) {
         let mut scratch = std::mem::take(&mut self.scratch);
         let c = self.get(id).unwrap();
         match (&c.s).read(&mut scratch) {
@@ -272,7 +293,8 @@ impl Conns {
     }
 
     /// Runs whole frames until the client owes `OUT_SOFT` of unread answers; the rest wait in `input`.
-    fn run_frames(&mut self, id: ConnId, mut input: Vec<u8>, run: &mut impl FnMut(ConnId, &[u8]) -> Option<Vec<u8>>) {
+    fn run_frames(&mut self, id: ConnId, mut input: Vec<u8>, run: &mut impl Handler) {
+        run.ahead(&input);
         let mut at = 0;
         while input.len() - at >= 4 {
             let Some(c) = self.get(id) else { return };
@@ -287,9 +309,10 @@ impl Conns {
             if input.len() - at < len {
                 break;
             }
-            match run(id, &input[at..at + len]) {
-                Some(answer) => self.push(id, &answer),
-                None => c.owed += 1,
+            if run.run(id, &input[at..at + len], &mut c.out) {
+                self.answered(id);
+            } else {
+                c.owed += 1;
             }
             at += len;
         }
@@ -299,14 +322,11 @@ impl Conns {
         }
     }
 
-    fn push(&mut self, id: ConnId, answer: &[u8]) {
+    fn answered(&mut self, id: ConnId) {
         let c = self.get(id).unwrap();
-        if c.unread() + answer.len() > OUT_HARD {
+        if c.unread() > OUT_HARD {
             self.close(id);
-            return;
-        }
-        c.out.extend_from_slice(answer);
-        if !c.blocked {
+        } else if !c.blocked {
             self.mark_dirty(id);
         }
     }

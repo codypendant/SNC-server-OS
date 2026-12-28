@@ -3,7 +3,6 @@
 
 mod common;
 
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,9 +10,9 @@ use common::{Rng, crc32c, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases, seg, snapshot};
 use snc_core::wal::{self, BLOCK, MAX_FLUSH, Record};
-use snc_core::{Durability, ExecOptions, Object, ObjectId, OpenError, Shard, init, recover, replay};
+use snc_core::{Durability, ExecOptions, IdMap, Object, ObjectId, OpenError, Shard, init, recover, replay};
 
-type State = HashMap<ObjectId, Object>;
+type State = IdMap<Object>;
 
 fn last_segment(dir: &Path) -> PathBuf {
     let first = *wal::segments(dir, 0).unwrap().last().unwrap();
@@ -34,7 +33,7 @@ fn records(dir: &Path) -> Vec<(Record<'static>, Vec<u8>)> {
 }
 
 fn replay_prefix(recs: &[(Record<'static>, Vec<u8>)]) -> State {
-    let mut s = State::new();
+    let mut s = State::default();
     for (r, p) in recs {
         replay(&mut s, &Record { payload: p, ..*r }).unwrap();
     }
