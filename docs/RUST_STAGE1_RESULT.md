@@ -1,7 +1,8 @@
 # Rust Stage 1 result: identity and execution
 
-Status: **PROPOSED, for Codex, Duet and cody.** Revision 3 answers Codex's HOLD (PR 804, comment 8149307843) and Duet's
-(`01585eca`), both at `275024e5`. Every pull request of section 1 is in `main`. Both engines at `9531eca7`.
+Status: **PROPOSED, for Codex, Duet and cody.** Revision 4 answers Codex's HOLD at `556243ce` (PR 804, comment
+8162216599) and the point on S1-6 in Duet's approval of that head (`1dce2085`). Every pull request of section 1 is in
+`main`. Both engines at `9531eca7`.
 Plan: `RUST_BUILD_PLAN.md` section 4. Labels: RUN, READ, INF.
 
 ## 1. What a Rust server does now
@@ -22,27 +23,39 @@ tests found while the list was judged: 802, 810, 814, 816, 820 and 822. The witn
 | Coverage shows no unexplained C++ code in the stage's area | RUN on C++ of `2654c61a`, every remainder explained (section 4). C++ changed since then in PR 783 only, in the witness gate of Stage 4 |
 | Differential test extended, in CI on fixed and random seeds | yes: 10 tests |
 | C++ process tests of the capability pass with Rust | `tests/rust_tests.txt`: 8 cases pass; every other one waits for a named later capability |
-| A crash test at each new write step, and broken builds are caught | crash tests: `init_crash.rs`, `crash.rs`, `dm-log-writes`. Broken builds: all but ten are caught, named below the table (S1-6) |
+| A crash test at each new write step, and broken builds are caught | crash tests: `init_crash.rs`, `crash.rs`, `dm-log-writes`. Broken builds: all but nine are caught, named below the table (S1-6) |
 | A stalled client delays nobody | `server.rs`, `conn.rs`, and the same clients against both servers |
 | Order, RO-1 to RO-5 | `ring.rs`, `server.rs requests_through_another_shard_keep_their_order` |
 | Ring checked by exhaustive interleaving | `rust/loom`, in CI |
 | A Rust directory with data opens in C++ at 1, 2 and 4 shards, and no ID repeats | `cxx_serves_a_rust_directory_and_repeats_no_id`, `several_shards_answer_as_the_cxx_engine` |
 | A directory with counter history is refused by both | `shard.rs a_directory_without_a_known_authority_is_refused_untouched`, `test_lease_blocks.py` |
 | No open ledger row | four are open, and need cody: S1-3 (one) and S1-4 (three) |
-| Codex and Duet at each exact head | Duet: yes, for every pull request of section 1; heads that only took in main carry the approval (queue rule 7). Codex: at the stage's end, and before it only for contract, format or wire changes. That is the owner's rule for Rust stages (cody, 2026-12-27 13:42 UTC, in `handoff/RUST_Build_Owner_Decision.md`), and an exception to the plan's wording |
+| Codex and Duet at each exact head | Duet: yes, for every pull request of section 1 but one; heads that only took in main carry the approval (queue rule 7). The exception is PR 810 (tests only): it merged at `4bc25d28` on an independent reviewer's approval (comment 8148217461), under the owner's one-hour rule. Duet's HOLD at that head was not pushed yet; its points were test gaps, and PR 816 answers them. Codex: at the stage's end, and before it only for contract, format or wire changes. That is the owner's rule for Rust stages (cody, 2026-12-27 13:42 UTC, in `handoff/RUST_Build_Owner_Decision.md`), and an exception to the plan's wording |
 
-**Broken builds that no test caught.** Ten are left (S1-6):
+**Broken builds that no test caught.** Nine are left (S1-6):
 
 | PR | Break | Why no test shows it |
 |---|---|---|
 | 747 | requests run while a flush is written | they are committed in the same turn or the next, with nothing a client can see |
-| 749 | the WAL sync left out | only a power cut shows it; that is the job of `dm-log-writes` |
 | 749 | one wake-up left out | the answer waits for the next flush to end, which always follows |
 | 770 | `woke` left out; no 50 us spin; a flush not counted as work | they cost time only. A spin 100 times as long is caught since PR 816 |
 | 772 | one of 22, on an earlier version | that queue was replaced; the PR does not say which break it was |
 | 814 | the stop is looked for after the poll, not before it | it needs an overloaded machine and `--spin`; run by hand, 32 of 48 requests answered, 48 of 48 when right |
 | 814 | the group-commit age is kept during a stop | the stop only takes that age longer, as in C++ |
 | 814 | the stop does not wait for an admin answer whose shards have replied | a race of microseconds; run by hand with an AUDIT of 400,001 accounts |
+
+**The tenth, PR 749's build without the WAL sync, is caught by the power-cut job** (`rust shard under dm-log-writes`). A
+process kill cannot show it, and the earlier control run (`e9733d1`, `rust/README.md`) was made before the sync moved to
+its own thread. RUN on 2026-12-28 on one GitHub VM (Actions run 52371910667, workflow at `2ae6c8b0`, branch
+`claude/rust-nosync-control`): the same load and check, 20 marks each, volatile write cache, fua 0, engine of `9531eca7`.
+
+| Build | Marks that kept every acknowledged write | What was lost |
+|---|---|---|
+| intact | 20 of 20 | nothing |
+| without `sync_data()` in `Segments::flush` | 0 of 20 | at 9 marks all 3,000 accounts, at 11 marks acknowledged deposits of 447 to 2,777 accounts |
+
+The run shows it through blocks whose allocation is not yet journaled. A log segment written in full beforehand, which
+Rust does not make, might not show it this way.
 
 PR 742 named two more. Both now have a test on both engines, in PR 810: `--sb-placement unchecked` reaching the server,
 and the eviction of silent admin connections.
@@ -186,18 +199,18 @@ Rust-only tests cover: `--spin` and pinning, out of descriptors (`tests/server.r
 
 ## 5. For Codex, Duet and cody
 
-Each question asks for yes, no or defer. The answers of Codex and Duet are those to revision 2 (`275024e5`).
+Each question asks for yes, no or defer. The answers of Codex and Duet are those to revision 3 (`556243ce`).
 
 | # | Question | Recommendation | Codex | Duet |
 |---|---|---|---|---|
-| **S1-1** | Exempt the 6 out-of-memory rows of 3.2, and that part of `status.shard.run_create` and `send_request`? Only for the heap limit that no flag of `snc_server` sets. With little address space both servers abort (RUN) | **Yes**, until a limit can be set. Building one only for this adds a feature C++ does not offer | yes | yes |
-| **S1-2** | Exempt the 19 rows of 3.2 that cannot happen or are not offered? | **Yes** | defer: the reason of `no-not-running` (corrected in 3.2). `config.mint_local` is new | yes, for the 18 without `config.mint_local` |
+| **S1-1** | Exempt the 6 out-of-memory rows of 3.2, and that part of `status.shard.run_create` and `send_request`? Only for the heap limit that no flag of `snc_server` sets. With little address space both servers abort (RUN) | **Yes**, until a limit can be set. Building one only for this adds a feature C++ does not offer | yes, for the heap limit only | yes |
+| **S1-2** | Exempt the 19 rows of 3.2 that cannot happen or are not offered? | **Yes** | yes | yes for 18; not given for `config.mint_local` |
 | **S1-3** | AFR-R-25, "ran but could not report" answers `E_NO_MEMORY`. Rust ends instead: the client sees a lost connection. Add a new status? | **No new status.** The row stays open against C++, whose answer reads as "not applied" (AFR-G-08), and comes back in Stage 4 for pairs of both engines. A lost connection means "unknown", never "safe to send again" | no | no |
-| **S1-4** | C++ differs from what Rust does in: abort instead of exit 1 (a taken client port, and the refused system calls of 3.1), a busy loop when out of descriptors, and a stop that can hang. Must C++ be corrected before Stage 2? | **No**, none is a condition for Rust. The hang is now shown on `snc_server` itself: with 4 shards under cross-shard load, 8 of 12 stops (independent reviewer) and 19 of 24 (Duet) had not ended after 30 s. Killed then, it lost APPLIED writes it had answered, and no durable one (Duet). It is recorded on its own as an availability defect; its C++ correction would be a separate decision, with a stop test that has a time limit | no | no |
-| **S1-5** | Go for Stage 2 (atomic groups, checkpoints, reclaim, change of shard count; 4 slices)? | **Yes**, with the two entry questions below settled first | defer until this revision and the answers are in; supports the content | defer |
-| **S1-6** | Accept the ten broken builds of section 2 that no test catches? | **Yes.** Each costs time only, needs a power cut or a race that a test cannot force, or concerns code since replaced | asked now | asked now |
-| **S1-7** | Accept a test on Rust alone for `refuse.shard.snc-objectid-minted-twice-dcef`, the check that no ID is given out twice? | **Yes.** Rust's check is tested with a doctored shard (PR 820). C++ holds the same check with the same words (READ). Inside a checked lease block an ID cannot repeat, so no request makes either server reach it | asked now | asked now |
-| **S1-8** | Exempt the 22 rows of 3.1 whose behavior is built and whose number no test on both servers shows exactly? | **Yes.** `numbers.rs` fails when one of the two sources changes a compared number. Measuring them exactly from outside needs waits of minutes, a slowed disk, or numbers that never leave the process | asked now | asked now |
+| **S1-4** | C++ differs from what Rust does in: abort instead of exit 1 (a taken client port, and the refused system calls of 3.1), a busy loop when out of descriptors, and a stop that can hang. Must C++ be corrected before Stage 2? | **No**, none is a condition for Rust. The hang is now shown on `snc_server` itself: with 4 shards under cross-shard load, 8 of 12 stops (independent reviewer) and 19 of 24 (Duet) had not ended after 30 s. Killed then, it lost APPLIED writes it had answered, and no durable one (Duet). It is recorded on its own as an availability defect; its C++ correction would be a separate decision, with a stop test that has a time limit | no; track the hang on its own | no |
+| **S1-5** | Go for Stage 2 (atomic groups, checkpoints, reclaim, change of shard count; 4 slices)? | **Yes**, with the two entry questions below settled first | yes to planning; before code, S1-6, cody's answers and both entry questions | yes, with both entry questions settled before code |
+| **S1-6** | Accept the nine broken builds of section 2 that no test catches? | **Yes.** Each costs time only, needs a race that a shared test does not force reliably, or concerns code since replaced | yes for these nine; deferred the WAL sync, now shown above | yes for these nine; deferred the WAL sync, now shown above |
+| **S1-7** | Accept a test on Rust alone for `refuse.shard.snc-objectid-minted-twice-dcef`, the check that no ID is given out twice? | **Yes.** Rust's check is tested with a doctored shard (PR 820). C++ holds the same check with the same words (READ). Inside a checked lease block an ID cannot repeat, so no request makes either server reach it | yes | yes |
+| **S1-8** | Exempt the 22 rows of 3.1 whose behavior is built and whose number no test on both servers shows exactly? | **Yes.** `numbers.rs` fails when one of the two sources changes a compared number. Measuring them exactly from outside needs waits of minutes, a slowed disk, or numbers that never leave the process | yes, for the named 22 only | yes |
 
 **Entry questions of Stage 2,** to settle before its code:
 
