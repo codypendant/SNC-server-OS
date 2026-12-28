@@ -1,6 +1,6 @@
 id	behavior	cpp	contract	test	rust	stage	gap	anchor
-config.NetServer.base_port	NetServer::Config u16 base_port = 7400	include/snc/net.h:103	ROUTING	test_cluster.cpp test_migrate.cpp +3	no	1		
-config.NetServer.host	NetServer::Config std::string host = "127.0.0.1"	include/snc/net.h:102	ROUTING	b1_rehearse.py test_b1.py +4	partial	1		
+config.NetServer.base_port	NetServer::Config u16 base_port = 7400	include/snc/net.h:105	ROUTING	test_cluster.cpp test_migrate.cpp +3	no	1		
+config.NetServer.host	NetServer::Config std::string host = "127.0.0.1"	include/snc/net.h:104	ROUTING	b1_rehearse.py test_b1.py +4	partial	1		
 config.Runtime.batch_in	Runtime::Config u32 batch_in = 32	include/snc/native_runtime.h:20	none	none	no	none		
 config.Runtime.cpus	Runtime::Config std::vector<int> cpus	include/snc/native_runtime.h:17	none	test_migrate.cpp	no	1		
 config.Runtime.heap_limit_bytes	Runtime::Config u64 heap_limit_bytes = 0	include/snc/native_runtime.h:23	none	none	no	none		
@@ -15,93 +15,93 @@ config.Runtime.pages	Runtime::Config PageMode pages = PageMode::SMALL	include/sn
 config.Runtime.pin	Runtime::Config bool pin = true	include/snc/native_runtime.h:16	none	test_index_crash.cpp test_lease_authority.cpp +11	no	1		
 config.Runtime.ring_slots	Runtime::Config u32 ring_slots = 256	include/snc/native_runtime.h:18	none	test_crash.cpp test_create_ids.cpp +7	no	1		
 config.Runtime.spin_forever	Runtime::Config bool spin_forever = false	include/snc/native_runtime.h:22	none	none	no	none		
-config.admission_legacy	Engine::Config bool admission_legacy = false	include/snc/snc.h:573	none	test_s1_admission.cpp	no	exempt		
-config.adopt_role	Engine::Config AdoptRole adopt_role = AdoptRole::NONE	include/snc/snc.h:498	LEGACY_ROLE	test_lease_authority.cpp	no	4		
-config.batch_remote	Engine::Config bool batch_remote = true	include/snc/snc.h:379	none	test_gauges.cpp	no	none		
-config.ckpt_backlog_high_pct	Engine::Config u32 ckpt_backlog_high_pct = 50, ckpt_backlog_low_pct = 25	include/snc/snc.h:591	CORE_CONTRACTS 13A	none	no	2		
-config.ckpt_io_dsync	Engine::Config bool ckpt_io_dsync = true	include/snc/snc.h:603	none	test_s3_writeback.cpp	no	exempt		
-config.ckpt_max_age_ms	Engine::Config u64 ckpt_max_age_ms = 300'000	include/snc/snc.h:593	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
-config.ckpt_pace_update_ns	Engine::Config u64 ckpt_pace_update_ns = 1'000'000	include/snc/snc.h:589	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
-config.ckpt_pacing	Engine::Config bool ckpt_pacing = true	include/snc/snc.h:583	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
-config.ckpt_sync_tokens	Engine::Config u32 ckpt_sync_tokens = 0	include/snc/snc.h:613	CORE_CONTRACTS 13A	test_s4_sync_tokens.cpp	no	2		
-config.ckpt_target_ms	Engine::Config u64 ckpt_target_ms = 30'000	include/snc/snc.h:592	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
-config.ckpt_wal_high_pct	Engine::Config u32 ckpt_wal_high_pct = 200, ckpt_wal_low_pct = 125	include/snc/snc.h:590	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
-config.ckpt_walk_batch	Engine::Config u32 ckpt_walk_batch = 16	include/snc/snc.h:584	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
-config.ckpt_walk_ceiling_ns	Engine::Config u64 ckpt_walk_ceiling_ns = 250'000	include/snc/snc.h:587	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
-config.ckpt_walk_max_ns	Engine::Config u64 ckpt_walk_max_ns = 100'000	include/snc/snc.h:586	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
-config.ckpt_walk_min_ns	Engine::Config u64 ckpt_walk_min_ns = 20'000	include/snc/snc.h:585	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
-config.ckpt_walk_step_ns	Engine::Config u64 ckpt_walk_step_ns = 10'000	include/snc/snc.h:588	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
-config.ckpt_warn_pct	Engine::Config u32 ckpt_warn_pct = 80	include/snc/snc.h:594	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
-config.ckpt_write_window	Engine::Config u32 ckpt_write_window = 4	include/snc/snc.h:604	CORE_CONTRACTS 13A	test_s3_writeback.cpp	no	2		
-config.cluster	Engine::Config std::vector<ClusterGroup> cluster	include/snc/snc.h:459	CLUSTER	test_cluster.cpp test_index_crash.cpp +9	no	5		
-config.cluster_arrived	Engine::Config std::vector<SlotArrival> cluster_arrived	include/snc/snc.h:487	CLUSTER	test_proof.cpp test_xnode.cpp	no	5		
-config.cluster_epoch	Engine::Config u64 cluster_epoch = 1	include/snc/snc.h:466	CLUSTER	test_proof.cpp test_xnode.cpp	no	5		
-config.cluster_slots	Engine::Config std::vector<u8> cluster_slots	include/snc/snc.h:465	MIGRATION_FAIL_CLOSED	test_proof.cpp test_xnode.cpp	no	5		
-config.data_dir	Engine::Config std::string data_dir	include/snc/snc.h:382	ENGINE_LIFECYCLE	test_afr_r33.cpp test_ckpt_stale.cpp +26	partial	0		
-config.debug_barrier_crash	Engine::Config bool debug_barrier_crash = false	include/snc/snc.h:546	none	none	no	none		
-config.debug_barrier_hold_ms	Engine::Config u32 debug_barrier_hold_ms = 0	include/snc/snc.h:545	none	none	no	none		
-config.debug_role_crash	Engine::Config u8 debug_role_crash = 0	include/snc/snc.h:550	none	test_lease_authority.cpp	no	none		
-config.exchange_budget	Engine::Config u32 exchange_budget = 1024	include/snc/snc.h:635	CROSS_NODE_EXCHANGE_DESIGN	test_intake.cpp test_u7.cpp +1	no	5		
-config.exchange_gate	Engine::Config bool exchange_gate = true	include/snc/snc.h:634	CROSS_NODE_EXCHANGE_DESIGN	test_create_ids.cpp test_gauges.cpp +2	no	5		
-config.expect_fresh	Engine::Config bool expect_fresh = false	include/snc/snc.h:525	none	none	no	4		
-config.expected_objects	Engine::Config u64 expected_objects = 0	include/snc/snc.h:367	none	test_afr_r33.cpp test_ckpt_stale.cpp +24	no	none		
-config.followup_wal_cap_bytes	Engine::Config u64 followup_wal_cap_bytes = 0	include/snc/snc.h:625	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
-config.followup_wal_gate	Engine::Config bool followup_wal_gate = true	include/snc/snc.h:624	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	no	3		
-config.followup_window	Engine::Config u32 followup_window = 64	include/snc/snc.h:629	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	no	3		
-config.group_commit_us	Engine::Config u32 group_commit_us = 50	include/snc/snc.h:385	none	none	no	1		
-config.group_id	Engine::Config u16 group_id = 0	include/snc/snc.h:460	CLUSTER	test_cluster.cpp test_index_crash.cpp +7	no	5		
-config.hold_emits	Engine::Config bool hold_emits = false	include/snc/snc.h:565	FOLLOWUP_INTAKE_DESIGN	test_create_ids.cpp test_gauges.cpp +6	no	none		
-config.init	Engine::Config bool init = false	include/snc/snc.h:383	ENGINE_LIFECYCLE	test_afr_r33.cpp test_ckpt_stale.cpp +24	partial	0		
-config.init_uuid	Engine::Config Uuid init_uuid{}	include/snc/snc.h:393	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_cluster.cpp +4	no	1		
-config.init_uuid_from_map	Engine::Config bool init_uuid_from_map = false	include/snc/snc.h:394	AFR_LEASE_BLOCKS_FIRST_START	test_lease_authority.cpp	no	1		
-config.io_fence_adopt	Engine::Config bool io_fence_adopt = false	include/snc/snc.h:500	none	test_io_fence.cpp test_lease_authority.cpp	no	1		
-config.io_fence_wait_ms	Engine::Config u32 io_fence_wait_ms = 120'000	include/snc/snc.h:504	AFR_R49_FIX_DESIGN	test_io_fence.cpp	no	1		
-config.lease_authority	Engine::Config u64 lease_authority = 0	include/snc/snc.h:479	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_afr_r33.py +37	no	1		
-config.link_hold_max	Engine::Config u32 link_hold_max = 1024	include/snc/snc.h:642	none	test_intake.cpp test_xnode.cpp	no	5		
-config.links_generation_file	Engine::Config std::string links_generation_file	include/snc/snc.h:665	CROSS_NODE_EXCHANGE_DESIGN	test_lease_authority.cpp	no	5		
-config.links_generation_min	Engine::Config u64 links_generation_min = 0	include/snc/snc.h:666	CROSS_NODE_EXCHANGE_DESIGN	test_lease_authority.cpp test_xnode.cpp	no	5		
-config.links_generation_test	Engine::Config bool links_generation_test = false	include/snc/snc.h:667	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
-config.listen_host	Engine::Config std::string listen_host = "127.0.0.1"	include/snc/snc.h:429	REPLICATION	none	no	4		
-config.member	Engine::Config u16 member = 0	include/snc/snc.h:461	CLUSTER	link_proxy.h test_cluster.cpp +2	no	5		
-config.mint_local	Engine::Config bool mint_local = false	include/snc/snc.h:374	none	test_net.cpp test_request_order.cpp +2	no	1		
-config.move_unit_bytes	Engine::Config u64 move_unit_bytes = 1u << 20	include/snc/snc.h:560	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
-config.move_unit_us	Engine::Config u32 move_unit_us = 1000	include/snc/snc.h:559	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
-config.move_units	Engine::Config bool move_units = true	include/snc/snc.h:558	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
-config.move_window_bytes	Engine::Config u64 move_window_bytes = 8u << 20	include/snc/snc.h:561	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
-config.owner_followup_gate	Engine::Config bool owner_followup_gate = true	include/snc/snc.h:638	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
-config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:576	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp	no	1		
-config.placement_poll_ms	Engine::Config u32 placement_poll_ms = 1000	include/snc/snc.h:532	CONTROL_PLANE	test_migrate.cpp	no	5		
-config.prefetch	Engine::Config bool prefetch = true	include/snc/snc.h:376	none	none	no	none		
-config.rebind_old	Engine::Config u64 rebind_old = 0, rebind_new = 0, rebind_floor = 0	include/snc/snc.h:483	AFR_AUTHORITY_REFOUND	test_lease_authority.cpp	no	3		
-config.replica_catchup_bytes_per_s	Engine::Config u64 replica_catchup_bytes_per_s = 0	include/snc/snc.h:408	REPLICATION	test_replication.cpp	no	4		
-config.replica_degrade_gated	Engine::Config bool replica_degrade_gated = false	include/snc/snc.h:441	REPLICATION	test_replication.cpp	no	4		
-config.replica_host	Engine::Config std::string replica_host	include/snc/snc.h:400	REPLICATION	test_afr_r33.cpp test_cluster.cpp +5	no	4		
-config.replica_port	Engine::Config u16 replica_port = 0	include/snc/snc.h:401	REPLICATION	test_afr_r33.cpp test_cluster.cpp +6	no	4		
-config.replica_retain_bytes	Engine::Config u64 replica_retain_bytes = 1ull << 30	include/snc/snc.h:407	REPLICATION	test_replication.cpp	no	4		
-config.replica_retain_disk_bytes	Engine::Config u64 replica_retain_disk_bytes = 16ull << 30	include/snc/snc.h:422	REPLICATION	test_replication.cpp	no	4		
-config.replica_sync	Engine::Config bool replica_sync = true	include/snc/snc.h:405	REPLICATION	test_afr_r33.cpp test_cluster.cpp +5	no	4		
-config.replica_timeout_ms	Engine::Config u32 replica_timeout_ms = 2000	include/snc/snc.h:406	REPLICATION	test_cluster.cpp test_migrate.cpp +2	no	4		
-config.restart_probe_ms	Engine::Config u32 restart_probe_ms = 2000	include/snc/snc.h:526	AFR_RESTART_YIELD_DESIGN	none	no	4		
-config.runtime	Engine::Config RuntimeConfig runtime	include/snc/snc.h:366	none	test_afr_r33.cpp test_ckpt_stale.cpp +25	no	1		
-config.sb_placement_unchecked	Engine::Config bool sb_placement_unchecked = false	include/snc/snc.h:503	none	test_afr_r33.cpp	yes	0		
-config.seed_from	Engine::Config std::string seed_from	include/snc/snc.h:437	REPLICATION	test_afr_r33.cpp test_lease_authority.cpp +1	no	4		
-config.seed_from_name	Engine::Config std::string replica_name, seed_from_name	include/snc/snc.h:404	REPLICATION	none	no	4		
-config.seed_port	Engine::Config u16 seed_port = 0	include/snc/snc.h:425	REPLICATION	test_afr_r33.cpp test_lease_authority.cpp +2	no	4		
-config.session_ttl_s	Engine::Config u32 session_ttl_s = 3600	include/snc/snc.h:450	RETRIES	test_net.cpp test_replication.cpp +1	no	3		
-config.standby	Engine::Config bool standby = false	include/snc/snc.h:412	REPLICATION	test_afr_r33.cpp test_cluster.cpp +6	no	4		
-config.standby_host	Engine::Config std::string standby_host = "127.0.0.1"	include/snc/snc.h:415	REPLICATION	test_afr_r33.cpp test_cluster.cpp +6	no	4		
-config.standby_port	Engine::Config u16 standby_port = 0	include/snc/snc.h:419	REPLICATION	none	no	4		
-config.standby_read_lease_ms	Engine::Config u32 standby_read_lease_ms = 0	include/snc/snc.h:445	REPLICATION	test_replication.cpp	no	4		
-config.waiter_budget_bytes	Engine::Config u64 waiter_budget_bytes = 32ull << 20	include/snc/snc.h:574	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp +1	no	1		
-config.wal_buffer_budget_bytes	Engine::Config u64 wal_buffer_budget_bytes = 30ull << 20	include/snc/snc.h:575	S1_ADMISSION	test_intake.cpp test_s1_admission.cpp +1	no	1		
-config.wal_direct	Engine::Config bool wal_direct = true	include/snc/snc.h:387	none	test_gauges.cpp test_gauges_admin.py +1	no	1	AFR-R-54	
-config.wal_segment_bytes	Engine::Config u64 wal_segment_bytes = 64ull << 20	include/snc/snc.h:384	none	test_afr_r33.cpp test_ckpt_stale.cpp +19	yes	1		
-config.wal_sync	Engine::Config bool wal_sync = true	include/snc/snc.h:386	none	test_afr_r33.cpp	no	none		
-config.xnode_accounting	Engine::Config bool xnode_accounting = true	include/snc/snc.h:647	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode.cpp	no	5		
-config.xnode_block_ms	Engine::Config u32 xnode_block_ms = 2000	include/snc/snc.h:656	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
-config.xnode_dead_ms	Engine::Config u32 xnode_dead_ms = 1000	include/snc/snc.h:654	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
-config.xnode_hb_ms	Engine::Config u32 xnode_hb_ms = 100	include/snc/snc.h:653	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
-config.xnode_release_ms	Engine::Config u32 xnode_release_ms = 3000	include/snc/snc.h:655	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
+config.admission_legacy	Engine::Config bool admission_legacy = false	include/snc/snc.h:577	none	test_s1_admission.cpp	no	exempt		
+config.adopt_role	Engine::Config AdoptRole adopt_role = AdoptRole::NONE	include/snc/snc.h:502	LEGACY_ROLE	test_lease_authority.cpp	no	4		
+config.batch_remote	Engine::Config bool batch_remote = true	include/snc/snc.h:383	none	test_gauges.cpp	no	none		
+config.ckpt_backlog_high_pct	Engine::Config u32 ckpt_backlog_high_pct = 50, ckpt_backlog_low_pct = 25	include/snc/snc.h:595	CORE_CONTRACTS 13A	none	no	2		
+config.ckpt_io_dsync	Engine::Config bool ckpt_io_dsync = true	include/snc/snc.h:607	none	test_s3_writeback.cpp	no	exempt		
+config.ckpt_max_age_ms	Engine::Config u64 ckpt_max_age_ms = 300'000	include/snc/snc.h:597	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
+config.ckpt_pace_update_ns	Engine::Config u64 ckpt_pace_update_ns = 1'000'000	include/snc/snc.h:593	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
+config.ckpt_pacing	Engine::Config bool ckpt_pacing = true	include/snc/snc.h:587	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
+config.ckpt_sync_tokens	Engine::Config u32 ckpt_sync_tokens = 0	include/snc/snc.h:617	CORE_CONTRACTS 13A	test_s4_sync_tokens.cpp	no	2		
+config.ckpt_target_ms	Engine::Config u64 ckpt_target_ms = 30'000	include/snc/snc.h:596	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
+config.ckpt_wal_high_pct	Engine::Config u32 ckpt_wal_high_pct = 200, ckpt_wal_low_pct = 125	include/snc/snc.h:594	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
+config.ckpt_walk_batch	Engine::Config u32 ckpt_walk_batch = 16	include/snc/snc.h:588	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
+config.ckpt_walk_ceiling_ns	Engine::Config u64 ckpt_walk_ceiling_ns = 250'000	include/snc/snc.h:591	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
+config.ckpt_walk_max_ns	Engine::Config u64 ckpt_walk_max_ns = 100'000	include/snc/snc.h:590	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
+config.ckpt_walk_min_ns	Engine::Config u64 ckpt_walk_min_ns = 20'000	include/snc/snc.h:589	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
+config.ckpt_walk_step_ns	Engine::Config u64 ckpt_walk_step_ns = 10'000	include/snc/snc.h:592	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
+config.ckpt_warn_pct	Engine::Config u32 ckpt_warn_pct = 80	include/snc/snc.h:598	CORE_CONTRACTS 13A	test_s2_pacing.cpp	no	2		
+config.ckpt_write_window	Engine::Config u32 ckpt_write_window = 4	include/snc/snc.h:608	CORE_CONTRACTS 13A	test_s3_writeback.cpp	no	2		
+config.cluster	Engine::Config std::vector<ClusterGroup> cluster	include/snc/snc.h:463	CLUSTER	test_cluster.cpp test_index_crash.cpp +9	no	5		
+config.cluster_arrived	Engine::Config std::vector<SlotArrival> cluster_arrived	include/snc/snc.h:491	CLUSTER	test_proof.cpp test_xnode.cpp	no	5		
+config.cluster_epoch	Engine::Config u64 cluster_epoch = 1	include/snc/snc.h:470	CLUSTER	test_proof.cpp test_xnode.cpp	no	5		
+config.cluster_slots	Engine::Config std::vector<u8> cluster_slots	include/snc/snc.h:469	MIGRATION_FAIL_CLOSED	test_proof.cpp test_xnode.cpp	no	5		
+config.data_dir	Engine::Config std::string data_dir	include/snc/snc.h:386	ENGINE_LIFECYCLE	test_afr_r33.cpp test_ckpt_stale.cpp +26	partial	0		
+config.debug_barrier_crash	Engine::Config bool debug_barrier_crash = false	include/snc/snc.h:550	none	none	no	none		
+config.debug_barrier_hold_ms	Engine::Config u32 debug_barrier_hold_ms = 0	include/snc/snc.h:549	none	none	no	none		
+config.debug_role_crash	Engine::Config u8 debug_role_crash = 0	include/snc/snc.h:554	none	test_lease_authority.cpp	no	none		
+config.exchange_budget	Engine::Config u32 exchange_budget = 1024	include/snc/snc.h:639	CROSS_NODE_EXCHANGE_DESIGN	test_intake.cpp test_u7.cpp +1	no	5		
+config.exchange_gate	Engine::Config bool exchange_gate = true	include/snc/snc.h:638	CROSS_NODE_EXCHANGE_DESIGN	test_create_ids.cpp test_gauges.cpp +2	no	5		
+config.expect_fresh	Engine::Config bool expect_fresh = false	include/snc/snc.h:529	none	none	no	4		
+config.expected_objects	Engine::Config u64 expected_objects = 0	include/snc/snc.h:371	none	test_afr_r33.cpp test_ckpt_stale.cpp +24	no	none		
+config.followup_wal_cap_bytes	Engine::Config u64 followup_wal_cap_bytes = 0	include/snc/snc.h:629	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
+config.followup_wal_gate	Engine::Config bool followup_wal_gate = true	include/snc/snc.h:628	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	no	3		
+config.followup_window	Engine::Config u32 followup_window = 64	include/snc/snc.h:633	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp test_s1_admission.cpp	no	3		
+config.group_commit_us	Engine::Config u32 group_commit_us = 50	include/snc/snc.h:389	none	none	no	1		
+config.group_id	Engine::Config u16 group_id = 0	include/snc/snc.h:464	CLUSTER	test_cluster.cpp test_index_crash.cpp +7	no	5		
+config.hold_emits	Engine::Config bool hold_emits = false	include/snc/snc.h:569	FOLLOWUP_INTAKE_DESIGN	test_create_ids.cpp test_gauges.cpp +6	no	none		
+config.init	Engine::Config bool init = false	include/snc/snc.h:387	ENGINE_LIFECYCLE	test_afr_r33.cpp test_ckpt_stale.cpp +24	partial	0		
+config.init_uuid	Engine::Config Uuid init_uuid{}	include/snc/snc.h:397	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_cluster.cpp +4	no	1		
+config.init_uuid_from_map	Engine::Config bool init_uuid_from_map = false	include/snc/snc.h:398	AFR_LEASE_BLOCKS_FIRST_START	test_lease_authority.cpp	no	1		
+config.io_fence_adopt	Engine::Config bool io_fence_adopt = false	include/snc/snc.h:504	none	test_io_fence.cpp test_lease_authority.cpp	no	1		
+config.io_fence_wait_ms	Engine::Config u32 io_fence_wait_ms = 120'000	include/snc/snc.h:508	AFR_R49_FIX_DESIGN	test_io_fence.cpp	no	1		
+config.lease_authority	Engine::Config u64 lease_authority = 0	include/snc/snc.h:483	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_afr_r33.py +37	no	1		
+config.link_hold_max	Engine::Config u32 link_hold_max = 1024	include/snc/snc.h:646	none	test_intake.cpp test_xnode.cpp	no	5		
+config.links_generation_file	Engine::Config std::string links_generation_file	include/snc/snc.h:669	CROSS_NODE_EXCHANGE_DESIGN	test_lease_authority.cpp	no	5		
+config.links_generation_min	Engine::Config u64 links_generation_min = 0	include/snc/snc.h:670	CROSS_NODE_EXCHANGE_DESIGN	test_lease_authority.cpp test_xnode.cpp	no	5		
+config.links_generation_test	Engine::Config bool links_generation_test = false	include/snc/snc.h:671	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
+config.listen_host	Engine::Config std::string listen_host = "127.0.0.1"	include/snc/snc.h:433	REPLICATION	none	no	4		
+config.member	Engine::Config u16 member = 0	include/snc/snc.h:465	CLUSTER	link_proxy.h test_cluster.cpp +2	no	5		
+config.mint_local	Engine::Config bool mint_local = false	include/snc/snc.h:378	none	test_net.cpp test_request_order.cpp +2	no	1		
+config.move_unit_bytes	Engine::Config u64 move_unit_bytes = 1u << 20	include/snc/snc.h:564	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
+config.move_unit_us	Engine::Config u32 move_unit_us = 1000	include/snc/snc.h:563	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
+config.move_units	Engine::Config bool move_units = true	include/snc/snc.h:562	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
+config.move_window_bytes	Engine::Config u64 move_window_bytes = 8u << 20	include/snc/snc.h:565	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
+config.owner_followup_gate	Engine::Config bool owner_followup_gate = true	include/snc/snc.h:642	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
+config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:580	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp	no	1		
+config.placement_poll_ms	Engine::Config u32 placement_poll_ms = 1000	include/snc/snc.h:536	CONTROL_PLANE	test_migrate.cpp	no	5		
+config.prefetch	Engine::Config bool prefetch = true	include/snc/snc.h:380	none	none	no	none		
+config.rebind_old	Engine::Config u64 rebind_old = 0, rebind_new = 0, rebind_floor = 0	include/snc/snc.h:487	AFR_AUTHORITY_REFOUND	test_lease_authority.cpp	no	3		
+config.replica_catchup_bytes_per_s	Engine::Config u64 replica_catchup_bytes_per_s = 0	include/snc/snc.h:412	REPLICATION	test_replication.cpp	no	4		
+config.replica_degrade_gated	Engine::Config bool replica_degrade_gated = false	include/snc/snc.h:445	REPLICATION	test_replication.cpp	no	4		
+config.replica_host	Engine::Config std::string replica_host	include/snc/snc.h:404	REPLICATION	test_afr_r33.cpp test_cluster.cpp +5	no	4		
+config.replica_port	Engine::Config u16 replica_port = 0	include/snc/snc.h:405	REPLICATION	test_afr_r33.cpp test_cluster.cpp +6	no	4		
+config.replica_retain_bytes	Engine::Config u64 replica_retain_bytes = 1ull << 30	include/snc/snc.h:411	REPLICATION	test_replication.cpp	no	4		
+config.replica_retain_disk_bytes	Engine::Config u64 replica_retain_disk_bytes = 16ull << 30	include/snc/snc.h:426	REPLICATION	test_replication.cpp	no	4		
+config.replica_sync	Engine::Config bool replica_sync = true	include/snc/snc.h:409	REPLICATION	test_afr_r33.cpp test_cluster.cpp +5	no	4		
+config.replica_timeout_ms	Engine::Config u32 replica_timeout_ms = 2000	include/snc/snc.h:410	REPLICATION	test_cluster.cpp test_migrate.cpp +2	no	4		
+config.restart_probe_ms	Engine::Config u32 restart_probe_ms = 2000	include/snc/snc.h:530	AFR_RESTART_YIELD_DESIGN	none	no	4		
+config.runtime	Engine::Config RuntimeConfig runtime	include/snc/snc.h:370	none	test_afr_r33.cpp test_ckpt_stale.cpp +25	no	1		
+config.sb_placement_unchecked	Engine::Config bool sb_placement_unchecked = false	include/snc/snc.h:507	none	test_afr_r33.cpp	yes	0		
+config.seed_from	Engine::Config std::string seed_from	include/snc/snc.h:441	REPLICATION	test_afr_r33.cpp test_lease_authority.cpp +1	no	4		
+config.seed_from_name	Engine::Config std::string replica_name, seed_from_name	include/snc/snc.h:408	REPLICATION	none	no	4		
+config.seed_port	Engine::Config u16 seed_port = 0	include/snc/snc.h:429	REPLICATION	test_afr_r33.cpp test_lease_authority.cpp +2	no	4		
+config.session_ttl_s	Engine::Config u32 session_ttl_s = 3600	include/snc/snc.h:454	RETRIES	test_net.cpp test_replication.cpp +1	no	3		
+config.standby	Engine::Config bool standby = false	include/snc/snc.h:416	REPLICATION	test_afr_r33.cpp test_cluster.cpp +6	no	4		
+config.standby_host	Engine::Config std::string standby_host = "127.0.0.1"	include/snc/snc.h:419	REPLICATION	test_afr_r33.cpp test_cluster.cpp +6	no	4		
+config.standby_port	Engine::Config u16 standby_port = 0	include/snc/snc.h:423	REPLICATION	none	no	4		
+config.standby_read_lease_ms	Engine::Config u32 standby_read_lease_ms = 0	include/snc/snc.h:449	REPLICATION	test_replication.cpp	no	4		
+config.waiter_budget_bytes	Engine::Config u64 waiter_budget_bytes = 32ull << 20	include/snc/snc.h:578	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp +1	no	1		
+config.wal_buffer_budget_bytes	Engine::Config u64 wal_buffer_budget_bytes = 30ull << 20	include/snc/snc.h:579	S1_ADMISSION	test_intake.cpp test_s1_admission.cpp +1	no	1		
+config.wal_direct	Engine::Config bool wal_direct = true	include/snc/snc.h:391	none	test_gauges.cpp test_gauges_admin.py +1	no	1	AFR-R-54	
+config.wal_segment_bytes	Engine::Config u64 wal_segment_bytes = 64ull << 20	include/snc/snc.h:388	none	test_afr_r33.cpp test_ckpt_stale.cpp +19	yes	1		
+config.wal_sync	Engine::Config bool wal_sync = true	include/snc/snc.h:390	none	test_afr_r33.cpp	no	none		
+config.xnode_accounting	Engine::Config bool xnode_accounting = true	include/snc/snc.h:651	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode.cpp	no	5		
+config.xnode_block_ms	Engine::Config u32 xnode_block_ms = 2000	include/snc/snc.h:660	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
+config.xnode_dead_ms	Engine::Config u32 xnode_dead_ms = 1000	include/snc/snc.h:658	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
+config.xnode_hb_ms	Engine::Config u32 xnode_hb_ms = 100	include/snc/snc.h:657	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
+config.xnode_release_ms	Engine::Config u32 xnode_release_ms = 3000	include/snc/snc.h:659	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
 const.account.kEmailIndex	kEmailIndex = 1	include/snc/types/account.h:9	AFR_R36_INDEX_DESIGN	test_index_crash.cpp test_net.cpp +4	no	3		
 const.account.kMaxEntries	kMaxEntries = 1024	include/snc/types/account.h:87	TRANSFERS	test_s1_admission.cpp test_xnode.cpp	no	3		
 const.account.kMaxOutbox	kMaxOutbox = 64	include/snc/types/account.h:86	TRANSFERS	test_s1_admission.cpp	no	3		
@@ -128,8 +128,8 @@ const.ha.kIdleMs	kIdleMs = 20000	tools/ha.h:469	none	none	no	4
 const.ha.kRetryMs	kRetryMs = 60000	tools/ha.h:470	none	none	no	4		
 const.links_generation.kMagic	kMagic = 0x47434e53	src/core/links_generation.cpp:20	CROSS_NODE_EXCHANGE_DESIGN	test_afr_r42.cpp test_lease_authority.cpp +1	no	5		
 const.links_generation.kVersion	kVersion = 1	src/core/links_generation.cpp:21	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
-const.net.kReplayRetryMaxNs	kReplayRetryMaxNs = 64000000	include/snc/net.h:232	RETRIES	none	no	none		
-const.net.kReplayRetryNs	kReplayRetryNs = 2000000	include/snc/net.h:231	RETRIES	none	no	none		
+const.net.kReplayRetryMaxNs	kReplayRetryMaxNs = 64000000	include/snc/net.h:234	RETRIES	none	no	none		
+const.net.kReplayRetryNs	kReplayRetryNs = 2000000	include/snc/net.h:233	RETRIES	none	no	none		
 const.node_link.kAckMagic	kAckMagic = 0x41434e53	src/core/node_link.cpp:50	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 const.node_link.kConnectTimeoutNs	kConnectTimeoutNs = 1'000'000'000	src/core/node_link.cpp:54	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 const.node_link.kFlagAccounting	kFlagAccounting = 1	src/core/node_link.cpp:52	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
@@ -163,8 +163,8 @@ const.seed.kSeedMagic	kSeedMagic = {'S', 'N', 'C', 'S', 'E', 'E', 'D', '4'}	src/
 const.session.kSessionCreateOp	kSessionCreateOp = 1	src/core/session.h:14	RETRIES	none	no	3		
 const.session.kSessionIndexId	kSessionIndexId = 0x80000001	src/core/session.h:15	RETRIES	none	no	3		
 const.session.kSessionTypeId	kSessionTypeId = 1	src/core/session.h:13	RETRIES	none	no	3		
-const.shard.kCheckpointChunk	kCheckpointChunk = 1u << 20	src/core/shard.h:963	none	none	no	2		
-const.shard.kCheckpointChunkMax	kCheckpointChunkMax = kCheckpointChunk + kMaxPayload + 4096	src/core/shard.h:965	none	test_s3_writeback.cpp	no	2		
+const.shard.kCheckpointChunk	kCheckpointChunk = 1u << 20	src/core/shard.h:967	none	none	no	2		
+const.shard.kCheckpointChunkMax	kCheckpointChunkMax = kCheckpointChunk + kMaxPayload + 4096	src/core/shard.h:969	none	test_s3_writeback.cpp	no	2		
 const.shard.kCheckpointSlice	kCheckpointSlice = 256	src/core/shard.cpp:24	none	none	no	2		
 const.shard.kEmitBacklog	kEmitBacklog = 1024	src/core/shard.h:472	none	test_intake.cpp test_s1_admission.cpp	no	3		
 const.slot_map.kSlots	kSlots = 4096	include/snc/slot_map.h:12	MIGRATION_FAIL_CLOSED	test_cluster.cpp test_intake.cpp +9	yes	1		
@@ -172,7 +172,7 @@ const.slot_state.kSlotStateCreateOp	kSlotStateCreateOp = 2	src/core/slot_state.h
 const.slot_state.kSlotStateIndexId	kSlotStateIndexId = 0x80000002	src/core/slot_state.h:16	MIGRATION_FAIL_CLOSED	none	no	5		
 const.slot_state.kSlotStateTypeId	kSlotStateTypeId = 2	src/core/slot_state.h:14	MIGRATION_FAIL_CLOSED	none	no	5		
 const.slot_state.kSlotUnsealed	kSlotUnsealed = 1	src/core/slot_state.h:37	MIGRATION_FAIL_CLOSED	none	no	5		
-const.snc.kMaxEmitArgs	kMaxEmitArgs = 16	include/snc/snc.h:113	none	test_intake.cpp	no	3		
+const.snc.kMaxEmitArgs	kMaxEmitArgs = 16	include/snc/snc.h:116	none	test_intake.cpp	no	3		
 const.snc_ctl.kLeaseLimit	kLeaseLimit = (u64{1} << 56) - 1	tools/snc_ctl.cpp:117	AFR_LEASE_BLOCKS_FIRST_START	none	no	none		
 const.snc_ctl.kTakeMax	kTakeMax = u64{1} << 32	tools/snc_ctl.cpp:116	none	none	no	none		
 const.snc_witness.kKeepIdleMs	kKeepIdleMs = 30000	tools/snc_witness.cpp:593	CONTROL_PLANE	none	no	4		
@@ -235,25 +235,25 @@ contract.admin_loop.health-while-busy	HEALTH, GAUGES and the like are answered w
 contract.admin_loop.reply-not-truncated	At most 64 answers wait for slow readers; the oldest is closed first	tools/admin_loop.h:338	HEALTH_DECOUPLING	test_admin_loop.cpp	no	3		if (out_.size() >= out_max_) {
 contract.admin_loop.request-size-bound	A MOVE request of 256 MiB or more is refused. Any other line over 64 KiB answers NO line too long on a one-shot connection, and closes a kept connection without an answer	tools/admin_loop.h:148	MIGRATION	test_admin_loop.cpp	partial	5		if (got.size() >= (std::size_t{1} << 28)) return false;
 contract.admin_loop.strict-kept-lines	On a kept connection bytes after the request line close it	tools/admin_loop.h:161	PORT_AUTHENTICATION_DESIGN	test_admin_loop.cpp	no	4		if (strict && nl + 1 != got.size()) return false;
-contract.client.expired-session-in-doubt	An expired session is reported to the caller as in doubt, and new requests use a new session	src/net/client.cpp:400	RETRIES	test_net.cpp	no	none		l.session = ObjectID{}; l.next_seq = 1;
-contract.client.failover-resends	After a failover the client resends every unanswered request in order with its first sequence number	src/net/client.cpp:277	RETRIES	test_net.cpp	no	none		for (std::size_t i = 0; i < l.unanswered.size() - l.held; ++i) {
-contract.client.held-behind-open	Requests wait in order behind the OPEN of their shard's session	src/net/client.cpp:226	RETRIES	test_net.cpp	no	none		const bool hold = sessions_ && (l.held > 0 || (seq && l.session.is_null()));
-contract.client.refused-replay	An overload answer marked REPLAYED is retried by the client library and not shown to the caller	src/net/client.cpp:371	RETRIES	test_net.cpp	no	none		if (static_cast<Status>(h.status) == Status::E_OVERLOADED && (h.flags & wire::kRespReplayed)) {
-contract.client.shard-count-fixed	A failover to a node with another shard count is refused	src/net/client.cpp:172	RETRIES	test_net.cpp	no	none		return fail("another shard count");
-contract.client.standby-skipped	The client probes each address and skips a standby or a primary without authority	src/net/client.cpp:166	RETRIES	test_net.cpp	no	none		return fail("a standby");
-contract.client.timeout-fails-over	No answer for the request timeout is treated as a failed node	src/net/client.cpp:488	RETRIES	test_net.cpp	no	none		error_ = "no answer in " + std::to_string(request_timeout_ms_) + " ms";
+contract.client.expired-session-in-doubt	An expired session is reported to the caller as in doubt, and new requests use a new session	src/net/client.cpp:410	RETRIES	test_net.cpp	no	none		l.session = ObjectID{}; l.next_seq = 1;
+contract.client.failover-resends	After a failover the client resends every unanswered request in order with its first sequence number	src/net/client.cpp:287	RETRIES	test_net.cpp	no	none		for (std::size_t i = 0; i < l.unanswered.size() - l.held; ++i) {
+contract.client.held-behind-open	Requests wait in order behind the OPEN of their shard's session	src/net/client.cpp:236	RETRIES	test_net.cpp	no	none		const bool hold = sessions_ && (l.held > 0 || (seq && l.session.is_null()));
+contract.client.refused-replay	An overload answer marked REPLAYED is retried by the client library and not shown to the caller	src/net/client.cpp:381	RETRIES	test_net.cpp	no	none		if (static_cast<Status>(h.status) == Status::E_OVERLOADED && (h.flags & wire::kRespReplayed)) {
+contract.client.shard-count-fixed	A failover to a node with another shard count is refused	src/net/client.cpp:176	RETRIES	test_net.cpp	no	none		return fail("another shard count");
+contract.client.standby-skipped	A client that enabled sessions before it connects asks every shard's connection of a node with a DELETE without a target, and uses the node only if each answers E_NOT_FOUND, E_MOVED, E_MIGRATING or E_OVERLOADED. So a standby and a withdrawn node are skipped. A primary without authority is skipped where it answers E_STALE; where it answers E_MOVED or E_OVERLOADED it is used, and its sequenced requests then get E_STALE	src/net/client.cpp:109	RETRIES	test_late_copy.cpp	no	none		return st == Status::E_NOT_FOUND || st == Status::E_MOVED || st == Status::E_MIGRATING || st == Status::E_OVERLOADED;
+contract.client.timeout-fails-over	No answer for the request timeout is treated as a failed node	src/net/client.cpp:498	RETRIES	test_net.cpp	no	none		error_ = "no answer in " + std::to_string(request_timeout_ms_) + " ms";
 contract.cluster_client.map-refresh	On E_MOVED with a newer epoch the client asks the members for a newer map and never takes an older one	src/net/cluster_client.cpp:147	CLUSTER	test_cluster.cpp	no	none		if (b.n_groups != groups_.size() || b.epoch <= epoch_) continue;
 contract.cluster_client.primary-search	The client finds each group's primary among its members by asking them in turn	src/net/cluster_client.cpp:122	CLUSTER	test_cluster.cpp	no	none		if (c->connect(m[first].first, m[first].second)) groups_.push_back(std::move(c));
 contract.cluster_client.unclustered	The cluster client also works with a node without a cluster map	src/net/cluster_client.cpp:86	CLUSTER	test_cluster.cpp	no	none		if (b.n_groups == 0) {
-contract.conn_set.accept-bound	At most 16 connections are accepted per poll, so a connect flood does not stall a shard	src/net/conn_set.cpp:96	ROUTING	test_conn_set.cpp	no	1		for (int i = 0; i < 16; ++i) {
-contract.conn_set.answer-order-by-completion	Answers go out in completion order, matched by req_id; a slow request does not hold back others on its connection	src/net/conn_set.cpp:262	ROUTING	test_conn_set.cpp	no	1		if (!c->blocked) mark_dirty(c);
-contract.conn_set.answers-after-close-dropped	An operation whose connection closed still completes; its answer is dropped	src/net/conn_set.cpp:252	ROUTING	test_conn_set.cpp	partial	1		if (c->closed) return; if (c->queued() + sizeof(h) + body.len > kOutHard) {
-contract.conn_set.bad-frame-closes	A frame shorter than the header or above the maximum closes the connection at once. The good frames read before it are run, but answers not yet sent are lost, so the caller cannot tell whether they ran	src/net/conn_set.cpp:187	ROUTING	test_conn_set.cpp	partial	0		if (len < sizeof(wire::ReqHeader) || len > wire::kMaxFrame) { close_conn(c);
-contract.conn_set.half-close	A client that shuts its sending side still gets every answer it is owed, then the connection closes	src/net/conn_set.cpp:210	ROUTING	test_conn_set.cpp	yes	0		if (c->eof && c->idle()) {
-contract.conn_set.nodelay	Accepted connections send small answers at once (TCP_NODELAY)	src/net/conn_set.cpp:102	ROUTING	test_conn_set.cpp	partial	0		::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-contract.conn_set.output-hard-limit	A connection whose unsent answers would pass 8 MiB is closed and counted	src/net/conn_set.cpp:253	ROUTING	test_conn_set.cpp	no	1		if (c->queued() + sizeof(h) + body.len > kOutHard) {
-contract.conn_set.output-soft-limit	A connection with more than 1 MiB of unsent answers is not read and its requests are not run until it drains	src/net/conn_set.cpp:134	ROUTING	test_conn_set.cpp	no	1		if (!c->eof && c->queued() <= kOutSoft) want |= EPOLLIN;
-contract.conn_set.pipelined-batch	Every whole request already read is run in one pass before the shard flushes, so the log flush covers a pipelined batch together	src/net/conn_set.cpp:179	ROUTING	test_conn_set.cpp	partial	1		if (!batch_.empty()) on_batch_(user_, batch_.data(), static_cast<u32>(batch_.size()));
+contract.conn_set.accept-bound	At most 16 connections are accepted per poll, so a connect flood does not stall a shard	src/net/conn_set.cpp:98	ROUTING	test_conn_set.cpp	no	1		for (int i = 0; i < 16; ++i) {
+contract.conn_set.answer-order-by-completion	Answers go out in completion order, matched by req_id; a slow request does not hold back others on its connection	src/net/conn_set.cpp:264	ROUTING	test_conn_set.cpp	no	1		if (!c->blocked) mark_dirty(c);
+contract.conn_set.answers-after-close-dropped	An operation whose connection closed still completes; its answer is dropped	src/net/conn_set.cpp:254	ROUTING	test_conn_set.cpp	partial	1		if (c->closed) return; if (c->queued() + sizeof(h) + body.len > kOutHard) {
+contract.conn_set.bad-frame-closes	A frame shorter than the header or above the maximum closes the connection at once. The good frames read before it are run, but answers not yet sent are lost, so the caller cannot tell whether they ran	src/net/conn_set.cpp:189	ROUTING	test_conn_set.cpp	partial	0		if (len < sizeof(wire::ReqHeader) || len > wire::kMaxFrame) { close_conn(c);
+contract.conn_set.half-close	A client that shuts its sending side still gets every answer it is owed, then the connection closes	src/net/conn_set.cpp:212	ROUTING	test_conn_set.cpp	yes	0		if (c->eof && c->idle()) {
+contract.conn_set.nodelay	Accepted connections send small answers at once (TCP_NODELAY)	src/net/conn_set.cpp:104	ROUTING	test_conn_set.cpp	partial	0		::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+contract.conn_set.output-hard-limit	A connection whose unsent answers would pass 8 MiB is closed and counted	src/net/conn_set.cpp:255	ROUTING	test_conn_set.cpp	no	1		if (c->queued() + sizeof(h) + body.len > kOutHard) {
+contract.conn_set.output-soft-limit	A connection with more than 1 MiB of unsent answers is not read and its requests are not run until it drains	src/net/conn_set.cpp:136	ROUTING	test_conn_set.cpp	no	1		if (!c->eof && c->queued() <= kOutSoft) want |= EPOLLIN;
+contract.conn_set.pipelined-batch	Every whole request already read is run in one pass before the shard flushes, so the log flush covers a pipelined batch together	src/net/conn_set.cpp:181	ROUTING	test_conn_set.cpp	partial	1		if (!batch_.empty()) on_batch_(user_, batch_.data(), static_cast<u32>(batch_.size()));
 contract.control.fetch.newest-kept	A running node ignores a map of another cluster and stores only a newer map than the one on disk	tools/control.h:310	CONTROL_PLANE	test_control.py	no	5		if (get(ms, p, why) != Got::MAP || p.cluster_id != cluster) return false;
 contract.control.get.first-answer	Control members are asked in turn for 2 s each, and the first usable answer decides; a malformed map moves on to the next member	tools/control.h:84	CONTROL_PLANE	test_control.py	no	5		if (reply == "NONE") return Got::NONE;
 contract.control.leases.block-size	A node asks for at least 65,536 leases at a time, trying the members in turn for up to 5 s	tools/control.h:153	AFR_LEASE_BLOCKS_FIRST_START	test_lease_witness.py	no	1		const u64 count = std::max(want, kLeaseBlock);
@@ -400,35 +400,36 @@ contract.seed.serve.not-ready-first	A primary serves a seed only after the witne
 contract.seed.serve.pins	The seeded checkpoint is kept until the transfer ends, and the log from its start until the standby caught up, for at most an hour	src/core/seed.cpp:166	REPLICATION	test_replication.cpp	no	4		++sd.ckpt_pins[seq];
 contract.seed.serve.space	A seed is refused to a node that asks for another space	src/core/seed.cpp:152	REPLICATION	test_replication.cpp	no	4		h.status = 1;
 contract.server.cluster.unclustered-empty	CLUSTER on a node without a cluster map answers OK with zero groups and zero members, whatever flags the request carries. Rust answers E_BAD_ARGS when it carries the flag of a sequenced request	src/net/server.cpp:79	ROUTING	test_net.cpp	partial	0		const ClusterMap* m = cluster_map();
-contract.server.create-near	CREATE with a target makes the object in the target's slot; without one the node chooses	src/net/server.cpp:163	ROUTING	test_net.cpp	no	1		create_near(h.target, h.op, args, opts, on_done, r);
-contract.server.forwarded-flag	An answer carries FORWARDED when the target's owner is another shard than the connection's; never for OPEN or for a create without a target	src/net/server.cpp:154	ROUTING	test_net.cpp	no	1		owner_of(h.target) != sri_shard_id();
+contract.server.create-near	CREATE with a target makes the object in the target's slot; without one the node chooses	src/net/server.cpp:164	ROUTING	test_net.cpp	no	1		create_near(h.target, h.op, args, opts, on_done, r);
+contract.server.forwarded-flag	An answer carries FORWARDED when the target's owner is another shard than the connection's; never for OPEN or for a create without a target	src/net/server.cpp:155	ROUTING	test_net.cpp	no	1		owner_of(h.target) != sri_shard_id();
 contract.server.index.argument-rules	INDEX that is sequenced, short, asks for 0 or more than the maximum results, or sets the reserved field answers E_BAD_ARGS	src/net/server.cpp:113	ROUTING	test_net.cpp	no	3		q.max_results > wire::kMaxIndexResults || q.reserved != 0) {
-contract.server.index.no-partial-answer	An INDEX whose gather failed on any shard answers that error with no IDs, never a shorter list	src/net/server.cpp:200	ROUTING	test_net.cpp	no	3		const u32 len = s == Status::OK ? n * static_cast<u32>(sizeof(ObjectID)) : 0;
+contract.server.index.no-partial-answer	An INDEX whose gather failed on any shard answers that error with no IDs, never a shorter list	src/net/server.cpp:201	ROUTING	test_net.cpp	no	3		const u32 len = s == Status::OK ? n * static_cast<u32>(sizeof(ObjectID)) : 0;
 contract.server.open.takes-nothing	OPEN with flags or a body answers E_BAD_ARGS and makes no session	src/net/server.cpp:128	ROUTING	test_net.cpp	no	3		if (h.kind == wire::Kind::OPEN && (h.flags != 0 || args.len != 0)) {
-contract.server.port-per-shard	Shard s serves clients on the base port plus s	src/net/server.cpp:208	ROUTING	test_net.cpp	partial	1		shards_.push_back(std::make_unique<PerShard>(cfg.host, static_cast<u16>(cfg.base_port + s)));
+contract.server.port-per-shard	Shard s serves clients on the base port plus s	src/net/server.cpp:209	ROUTING	test_net.cpp	partial	1		shards_.push_back(std::make_unique<PerShard>(cfg.host, static_cast<u16>(cfg.base_port + s)));
 contract.server.response-names-owner	Every answer names the owner shard of its ID and the slot map epoch, so a client can follow a change	src/net/server.cpp:59	ROUTING	test_net.cpp	partial	1		h.owner = owner_of(id);
+contract.server.sequenced.newest-connection	A shard of a primary runs a session's sequenced requests only from the newest of its connections that has used the session. An older one that sends another is closed without an answer and the request does not run. After a restart the first connection that uses the session counts as the newest. Only sessions the shard holds count: a standby remembers no connection, and a sequenced read in a session the shard does not hold runs from any connection	src/net/server.cpp:143	RETRIES	test_late_copy.cpp test_two_copy.py	no	3		if (!newest_connection(sp.session, ConnSet::number(c))) return ps->cs.close(c);
 contract.server.sequenced.prefix-required	A sequenced request with a short prefix or a null session answers E_BAD_ARGS and is not run	src/net/server.cpp:139	ROUTING	test_net.cpp	no	3		if (sp.session.is_null()) {
 contract.server.topology.any-connection	TOPOLOGY is answered at once by any shard, also on a standby or a fenced node, with the slot map, its epoch and the shard count	src/net/server.cpp:69	ROUTING	test_net.cpp	partial	1		if (h.kind == wire::Kind::TOPOLOGY) {
-contract.server.unknown-kind	A well-framed request of an unknown kind answers E_BAD_ARGS and keeps the connection	src/net/server.cpp:170	ROUTING	test_net.cpp	partial	0		bad.status = Status::E_BAD_ARGS;
+contract.server.unknown-kind	A well-framed request of an unknown kind answers E_BAD_ARGS and keeps the connection	src/net/server.cpp:171	ROUTING	test_net.cpp	partial	0		bad.status = Status::E_BAD_ARGS;
 contract.session.session-create-refused	A client create of a session type is refused; only OPEN makes sessions	src/core/session.cpp:10	RETRIES	test_system_objects.py	no	3		Status refuse(OpCtx&, const ObjectHeader&, ByteView) { return Status::E_UNKNOWN_OP; }
 contract.shard.admission.empty-always-admits	An empty log buffer or an empty waiting list always admits, so an operation larger than a budget still runs alone	src/core/shard.cpp:285	S1_ADMISSION	test_s1_admission.cpp	no	1		if (wal_need != 0 && wal_->active_bytes() != 0 &&
 contract.shard.admission.pending-budget	Requests waiting for another shard are bounded; beyond the budget E_OVERLOADED	src/core/shard.cpp:346	S1_ADMISSION	test_s1_admission.cpp	no	1		if (adm_.legacy || pending_live() < adm_.pending_budget) return false;
 contract.shard.admission.refused-replay-flag	A resend of an applied change refused for lack of waiting room keeps REPLAYED set, so the client resends with the same sequence	src/core/shard.cpp:336	S1_ADMISSION	test_resend_refusals.cpp	no	3		if (out.r.replayed) ++stats_.refused_replay;
 contract.shard.admit-before-lookup	A change is admitted from worst-case sizes before the object is looked up, so an overload answer says nothing about the object	src/core/shard.cpp:599	U7_REFUSAL_DURABILITY	test_u7.cpp	no	1		if (!admit(wal_need, waiter_need, out)) return;
 contract.shard.args-too-long	Arguments longer than the operation allows answer E_BAD_ARGS before validation	src/core/shard.cpp:644	U7_REFUSAL_DURABILITY	test_u7.cpp	partial	1		out.r.status = Status::E_BAD_ARGS; seen(obj->last_lsn); return; } out.r.version = obj->version;
-contract.shard.authority.alone	With witnesses, a synchronous primary without a current grant serves only if the witnesses recorded that this term runs alone. Without witnesses it always counts as having authority	src/core/shard.cpp:3243	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		return repl_cfg_.alone->load(std::memory_order_acquire) == repl_cfg_.sender.term + 1;
-contract.shard.authority.before-load	A shard of a primary without authority answers a sequenced request E_STALE, or E_NOT_OWNER for an operation on another shard's object, whatever its backlog, sessions and map say: never E_OVERLOADED, E_MOVED or a recorded answer. A request without a session for a slot of another group can still get E_MOVED	src/core/shard.cpp:432	RA_Stale_Refusal_Owner_Decision	test_two_copy.py	no	4		if (in_flight <= kEmitBacklog || !authorized()) return false;
-contract.shard.check-order.authority-first	A primary without authority answers E_STALE before it looks up the object, also for reads. For a sequenced request only E_NOT_OWNER for an operation on another shard's object comes first. For a request without a session E_MOVED for a slot of another group, also for a create placed near one, comes first, and so does E_OVERLOADED for a full pending budget or for a change forwarded to an owner shard with a long backlog of follow-ups	src/core/shard.cpp:558	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		if (client && !authorized()) {
-contract.shard.ckpt.final-sync-token	Final checkpoint syncs are limited node-wide and granted in arrival order	src/core/shard.cpp:2984	CHECKPOINT_BACKPRESSURE_DESIGN	test_s4_sync_tokens.cpp	no	2		if (!sync_tokens_->try_acquire(c.ticket)) return;
-contract.shard.ckpt.no-fuzzy-lsn	A checkpoint's start position is taken before its walk, so replay from it repeats rather than misses changes	src/core/shard.cpp:2563	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	no	2		c.start_lsn = wal_ ? wal_->next_lsn() : 0;
-contract.shard.ckpt.paced-walk	The checkpoint walk works in time-bounded steps between requests, slower under pressure and faster when late	src/core/shard.cpp:2919	CHECKPOINT_BACKPRESSURE_DESIGN	test_s2_pacing.cpp	no	2		} while (c.cursor < end && !c.blocked && t1 < deadline);
-contract.shard.ckpt.waits-for-log	A checkpoint part is synced only once the log holds every change its images contain	src/core/shard.cpp:2974	CORE_CONTRACTS 13A	test_s3_writeback.cpp	no	2		if (c.writes_inflight == 0 && lsn_local_durable(c.max_lsn)) {
-contract.shard.ckpt.window	At most the configured number of checkpoint writes are in flight per shard	src/core/shard.cpp:2640	CHECKPOINT_BACKPRESSURE_DESIGN	test_s3_writeback.cpp	no	2		if (ckpt_io_.dsync && c.writes_inflight >= ckpt_io_.window) return false;
+contract.shard.authority.alone	With witnesses, a synchronous primary without a current grant serves only if the witnesses recorded that this term runs alone. Without witnesses it always counts as having authority	src/core/shard.cpp:3256	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		return repl_cfg_.alone->load(std::memory_order_acquire) == repl_cfg_.sender.term + 1;
+contract.shard.authority.before-load	A shard of a primary without authority answers a sequenced operation or create E_STALE, or E_NOT_OWNER for an operation on another shard's object, whatever its backlog, sessions and map say: never E_OVERLOADED, E_MOVED or a recorded answer. A delete, or a request without a session, for a slot of another group can still get E_MOVED	src/core/shard.cpp:432	RA_Stale_Refusal_Owner_Decision	test_two_copy.py	no	4		if (in_flight <= kEmitBacklog || !authorized()) return false;
+contract.shard.check-order.authority-first	A primary without authority answers E_STALE before it looks up the object, also for reads. For a sequenced operation or create only E_NOT_OWNER for an operation on another shard's object comes first. For any other request E_MOVED for a slot of another group, also for a create placed near one, comes first, and so does E_OVERLOADED for a full pending budget or ring, E_NO_MEMORY without the memory to send it to its owner shard, and E_OVERLOADED for a change forwarded to an owner shard with a long backlog of follow-ups	src/core/shard.cpp:558	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		if (client && !authorized()) {
+contract.shard.ckpt.final-sync-token	Final checkpoint syncs are limited node-wide and granted in arrival order	src/core/shard.cpp:2996	CHECKPOINT_BACKPRESSURE_DESIGN	test_s4_sync_tokens.cpp	no	2		if (!sync_tokens_->try_acquire(c.ticket)) return;
+contract.shard.ckpt.no-fuzzy-lsn	A checkpoint's start position is taken before its walk, so replay from it repeats rather than misses changes	src/core/shard.cpp:2575	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	no	2		c.start_lsn = wal_ ? wal_->next_lsn() : 0;
+contract.shard.ckpt.paced-walk	The checkpoint walk works in time-bounded steps between requests, slower under pressure and faster when late	src/core/shard.cpp:2931	CHECKPOINT_BACKPRESSURE_DESIGN	test_s2_pacing.cpp	no	2		} while (c.cursor < end && !c.blocked && t1 < deadline);
+contract.shard.ckpt.waits-for-log	A checkpoint part is synced only once the log holds every change its images contain	src/core/shard.cpp:2986	CORE_CONTRACTS 13A	test_s3_writeback.cpp	no	2		if (c.writes_inflight == 0 && lsn_local_durable(c.max_lsn)) {
+contract.shard.ckpt.window	At most the configured number of checkpoint writes are in flight per shard	src/core/shard.cpp:2652	CHECKPOINT_BACKPRESSURE_DESIGN	test_s3_writeback.cpp	no	2		if (ckpt_io_.dsync && c.writes_inflight >= ckpt_io_.window) return false;
 contract.shard.create.always-durable	A create is answered only once durable, whatever durability the request asked for	src/core/shard.cpp:809	ROUTING	test_execute.cpp	yes	1		++stats_.creates;
 contract.shard.create.failed-validate-leaves-nothing	A refused create leaves no object, no index entry and no record	src/core/shard.cpp:791	ROUTING	test_execute.cpp	yes	1		map_.erase(id); alloc_.free(obj); out.r.status = s;
 contract.shard.create.id-collision-aborts	A minted ID that already exists stops the process	src/core/shard.cpp:760	AFR_LEASE_REUSE	test_create_ids.cpp	yes	1		if (map_.find(id) != nullptr) {
 contract.shard.create.minted-to-served-slot	A create without a place gets an ID in a slot this node serves; a sequenced one gets a slot of the connection's shard	src/core/shard.cpp:383	CLUSTER	test_cluster.cpp	no	5		while (((mint_local_ || !opts.session.is_null()) && owner_of(id) != id_) || !serving(slot_of(id))) id = minter_.next();
-contract.shard.create.near-remote-sequenced	A sequenced create near an object of another shard answers E_NOT_OWNER	src/core/shard.cpp:388	RETRIES	test_net.cpp	no	3		r.status = Status::E_NOT_OWNER; done(ctx, r);
+contract.shard.create.near-remote-sequenced	A sequenced create near an object of another shard answers E_NOT_OWNER. E_STALE without authority, E_OVERLOADED for a long backlog of follow-ups and E_MOVED for a slot of another group come first	src/core/shard.cpp:388	RETRIES	test_net.cpp	no	3		r.status = Status::E_NOT_OWNER; done(ctx, r);
 contract.shard.create.refused-null-id	Every create that is not OK carries the null ID, so a client cannot learn an ID that may be used again	src/core/shard.cpp:467	AFR_LEASE_REUSE	test_create_ids.cpp	yes	1		if (out.create && out.r.status != Status::OK) out.r.id = ObjectID{};
 contract.shard.create.type-then-args	A create of an unknown type answers E_TYPE_MISMATCH; arguments are checked after the type	src/core/shard.cpp:752	ROUTING	test_execute.cpp	yes	1		out.r.status = Status::E_TYPE_MISMATCH; return; } const OpDescriptor* op = registry().op(t->create_op);
 contract.shard.create.version-one	A new object has version 1	src/core/shard.cpp:799	ROUTING	test_execute.cpp	yes	1		o->version = 1; if (t->index_id) {
@@ -441,65 +442,65 @@ contract.shard.exec.local-read-not-gated	With a long follow-up backlog a primary
 contract.shard.exec.sequenced-not-moved-first	A sequenced request for a slot that moved away is checked against its session before E_MOVED	src/core/shard.cpp:181	RETRIES	test_migrate.cpp	no	5		if (cluster_ && opts.session.is_null() && foreign_slot(static_cast<u16>(h >> 52))) {
 contract.shard.exec.sequenced-remote	A sequenced request sent to a shard that does not own its target answers E_NOT_OWNER; it is not forwarded	src/core/shard.cpp:225	RETRIES	test_net.cpp	no	3		r.status = Status::E_NOT_OWNER; r.id = target;
 contract.shard.followup-op-by-client	A client that calls a follow-up-only operation gets E_BAD_ARGS	src/core/shard.cpp:627	TRANSFERS	test_intake.cpp	no	3		if (client && op->followup) {
-contract.shard.followup.gate	Follow-ups wait, in order, while the log buffer has no room for their largest record; they are never dropped for it	src/core/shard.cpp:3250	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		return a == 0 || a + followup_need_ <= wal_cap_;
-contract.shard.followup.missing-target	A follow-up to an object that is missing or of another type runs the named failure operation on its source	src/core/shard.cpp:3812	TRANSFERS	test_transfer.cpp	no	3		f.op = e.fail_op;
-contract.shard.followup.never-relayed	A follow-up from another node for a slot this node does not own is dropped, never passed on	src/core/shard.cpp:3479	CLUSTER	test_cluster.cpp	no	5		if (group != group_ && e.remote) {
-contract.shard.followup.newer-epoch-held	A follow-up from a newer map than this node's is held until the map arrives	src/core/shard.cpp:3462	MIGRATION	test_migrate.cpp	no	5		if (e.epoch > static_cast<u32>(cluster_->epoch)) {
-contract.shard.followup.order-per-source	Follow-ups from one shard to another run in the order they were sent, also when some had to wait	src/core/shard.cpp:3765	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		if (!emit_local_.empty() || gated) {
-contract.shard.followup.resume-paged	After a restart or promotion unsettled work is sent again in bounded steps between requests	src/core/shard.cpp:3404	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		constexpr u32 kObjectsPerStep = 256;
-contract.shard.followup.stale-epoch	A follow-up sent under a map from before its source or target moved is dropped; the resumed one replaces it	src/core/shard.cpp:3784	MIGRATION	test_migrate.cpp	no	5		if (e.epoch < moved_at_[slot_of(e.target)]) return true;
-contract.shard.followup.window	Follow-ups sent to another shard and not yet taken are bounded per pair of shards	src/core/shard.cpp:3262	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		if (sent_to_[dst] - taken_cache_[dst] < w) return true; board_->wait(id_, dst).store(1, std::memory_order_relaxed);
+contract.shard.followup.gate	Follow-ups wait, in order, while the log buffer has no room for their largest record; they are never dropped for it	src/core/shard.cpp:3263	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		return a == 0 || a + followup_need_ <= wal_cap_;
+contract.shard.followup.missing-target	A follow-up to an object that is missing or of another type runs the named failure operation on its source	src/core/shard.cpp:3825	TRANSFERS	test_transfer.cpp	no	3		f.op = e.fail_op;
+contract.shard.followup.never-relayed	A follow-up from another node for a slot this node does not own is dropped, never passed on	src/core/shard.cpp:3492	CLUSTER	test_cluster.cpp	no	5		if (group != group_ && e.remote) {
+contract.shard.followup.newer-epoch-held	A follow-up from a newer map than this node's is held until the map arrives	src/core/shard.cpp:3475	MIGRATION	test_migrate.cpp	no	5		if (e.epoch > static_cast<u32>(cluster_->epoch)) {
+contract.shard.followup.order-per-source	Follow-ups from one shard to another run in the order they were sent, also when some had to wait	src/core/shard.cpp:3778	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		if (!emit_local_.empty() || gated) {
+contract.shard.followup.resume-paged	After a restart or promotion unsettled work is sent again in bounded steps between requests	src/core/shard.cpp:3417	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		constexpr u32 kObjectsPerStep = 256;
+contract.shard.followup.stale-epoch	A follow-up sent under a map from before its source or target moved is dropped; the resumed one replaces it	src/core/shard.cpp:3797	MIGRATION	test_migrate.cpp	no	5		if (e.epoch < moved_at_[slot_of(e.target)]) return true;
+contract.shard.followup.window	Follow-ups sent to another shard and not yet taken are bounded per pair of shards	src/core/shard.cpp:3275	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		if (sent_to_[dst] - taken_cache_[dst] < w) return true; board_->wait(id_, dst).store(1, std::memory_order_relaxed);
 contract.shard.followups-after-durable	A follow-up leaves its shard only after the change that made it is durable	src/core/shard.cpp:931	TRANSFERS	test_transfer.cpp	no	3		while (!emit_wait_.empty() && durable(emit_wait_.front().lsn)) {
 contract.shard.gauges.publish-interval	Gauges are published at most every 50 us and use at most a fifth of the loop	src/core/shard.cpp:997	none	test_gauges.cpp	no	3		const u64 gap = std::max<u64>(ShardGauges::kPublishNs, 4 * gauges_cost_ns_);
-contract.shard.index.gather-budget	Lookups in progress are bounded by a budget; beyond it E_OVERLOADED	src/core/shard.cpp:1458	S1_ADMISSION	test_s1_admission.cpp	no	3		if (slots_.n_shards > 1 && !gather_charge(g, sizeof(Gather))) {
-contract.shard.index.rebuilt-at-start	Indexes are not stored: they are rebuilt from the objects before the node serves	src/core/shard.cpp:1422	AFR_R36_INDEX_DESIGN	test_persistence.cpp	no	3		if (len) index_insert(t->index_id, key, len, o->id); });
-contract.shard.index.served-slots-only	An index answer lists only objects in slots this node serves	src/core/shard.cpp:1407	AFR_R36_INDEX_DESIGN	test_migrate.cpp	no	5		out.push_back(id); wait = std::max(wait, o->last_lsn);
-contract.shard.index.standby-refused	Index lookups are never served by a standby or a fenced node	src/core/shard.cpp:1429	AFR_R36_INDEX_DESIGN	test_index_wire.py	no	4		done(ctx, Status::E_STANDBY, nullptr, 0);
-contract.shard.index.system-index-refused	A lookup on an unknown or system index, or with a key that is too long, answers E_BAD_ARGS	src/core/shard.cpp:1437	AFR_R36_INDEX_DESIGN	test_index_wire.py	no	3		if (idx == nullptr || idx->type_id < kFirstUserTypeId || key.len > kMaxIndexKey) {
-contract.shard.index.waits-for-pending	An index answer, also an empty one, waits until every change of that key it reflects is durable	src/core/shard.cpp:1394	AFR_R36_INDEX_DESIGN	test_index_crash.cpp	no	3		u64 wait = index_pending_lsn(index_id, kb, key.len);
-contract.shard.links.blocked-primary-leaves	A primary whose standby stops acknowledging leaves the node links after T_block, so peers do not wait for it, and comes back as a new instance	src/core/shard.cpp:2254	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		if (now - xnode_blocked_since_ >= xnode_.block_ns && !NodeLinks::debug_hold_leave.load(std::memory_order_relaxed)) {
-contract.shard.links.pause-reads	Reading from other nodes pauses while the held follow-ups are at the limit and resumes at half	src/core/shard.cpp:2296	FOLLOWUP_INTAKE_DESIGN	test_xnode.cpp	no	5		if (!links_paused_ && link_held_ >= lmax) {
-contract.shard.links.resume-on-connect	When a node link comes up, every unsettled follow-up is sent again	src/core/shard.cpp:2307	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		if (links_->take_connected()) {
+contract.shard.index.gather-budget	Lookups in progress are bounded by a budget; beyond it E_OVERLOADED	src/core/shard.cpp:1470	S1_ADMISSION	test_s1_admission.cpp	no	3		if (slots_.n_shards > 1 && !gather_charge(g, sizeof(Gather))) {
+contract.shard.index.rebuilt-at-start	Indexes are not stored: they are rebuilt from the objects before the node serves	src/core/shard.cpp:1434	AFR_R36_INDEX_DESIGN	test_persistence.cpp	no	3		if (len) index_insert(t->index_id, key, len, o->id); });
+contract.shard.index.served-slots-only	An index answer lists only objects in slots this node serves	src/core/shard.cpp:1419	AFR_R36_INDEX_DESIGN	test_migrate.cpp	no	5		out.push_back(id); wait = std::max(wait, o->last_lsn);
+contract.shard.index.standby-refused	Index lookups are never served by a standby or a fenced node	src/core/shard.cpp:1441	AFR_R36_INDEX_DESIGN	test_index_wire.py	no	4		done(ctx, Status::E_STANDBY, nullptr, 0);
+contract.shard.index.system-index-refused	A lookup on an unknown or system index, or with a key that is too long, answers E_BAD_ARGS	src/core/shard.cpp:1449	AFR_R36_INDEX_DESIGN	test_index_wire.py	no	3		if (idx == nullptr || idx->type_id < kFirstUserTypeId || key.len > kMaxIndexKey) {
+contract.shard.index.waits-for-pending	An index answer, also an empty one, waits until every change of that key it reflects is durable	src/core/shard.cpp:1406	AFR_R36_INDEX_DESIGN	test_index_crash.cpp	no	3		u64 wait = index_pending_lsn(index_id, kb, key.len);
+contract.shard.links.blocked-primary-leaves	A primary whose standby stops acknowledging leaves the node links after T_block, so peers do not wait for it, and comes back as a new instance	src/core/shard.cpp:2266	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		if (now - xnode_blocked_since_ >= xnode_.block_ns && !NodeLinks::debug_hold_leave.load(std::memory_order_relaxed)) {
+contract.shard.links.pause-reads	Reading from other nodes pauses while the held follow-ups are at the limit and resumes at half	src/core/shard.cpp:2308	FOLLOWUP_INTAKE_DESIGN	test_xnode.cpp	no	5		if (!links_paused_ && link_held_ >= lmax) {
+contract.shard.links.resume-on-connect	When a node link comes up, every unsettled follow-up is sent again	src/core/shard.cpp:2319	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		if (links_->take_connected()) {
 contract.shard.moved-result	E_MOVED and E_MIGRATING carry the placement epoch and the group to ask; a sealed slot names its destination	src/core/shard.cpp:164	CLUSTER	test_migrate.cpp	no	5		moved_buf_ = MovedResult{cluster_->epoch, group, {}};
-contract.shard.no-memory	Without memory for it, a create, a session open, a request sent to another shard, an index query or a growing operation answers E_NO_MEMORY and changes nothing. Two cases differ: an answer over 16 bytes to another shard answers E_NO_MEMORY after the change was applied and logged, and a slot stage keeps the objects it already stored	src/core/shard.cpp:3103	ROUTING	none	no	1	AFR-R-25	if (!tl_shard->alloc().can_reserve(extra)) return Status::E_NO_MEMORY;
+contract.shard.no-memory	Without memory for it, a create, a session open, a request sent to another shard, an index query or a growing operation answers E_NO_MEMORY and changes nothing. Two cases differ: an answer over 16 bytes to another shard answers E_NO_MEMORY after the change was applied and logged, and a slot stage keeps the objects it already stored	src/core/shard.cpp:3116	ROUTING	none	no	1	AFR-R-25	if (!tl_shard->alloc().can_reserve(extra)) return Status::E_NO_MEMORY;
 contract.shard.non-followup-from-peer	A follow-up frame that names an ordinary operation is dropped with one log line; the node keeps running	src/core/shard.cpp:632	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	5		if (!client && !op->followup) {
 contract.shard.not-found-waits-for-delete	E_NOT_FOUND for an object whose delete is not yet durable waits for that delete	src/core/shard.cpp:612	U7_REFUSAL_DURABILITY	test_u7.cpp	partial	1		if (obj) seen(obj->last_lsn); return; } if (op == nullptr || (op->kind != OpKind::READ && op->kind != OpKind::MUTATE)) {
-contract.shard.op.reserve-too-large	An operation that would grow its object past the type's maximum is refused before it changes anything	src/core/shard.cpp:3100	CORE_CONTRACTS	test_execute.cpp	no	3		if (new_len > type_->max_size) return Status::E_TOO_LARGE;
+contract.shard.op.reserve-too-large	An operation that would grow its object past the type's maximum is refused before it changes anything	src/core/shard.cpp:3113	CORE_CONTRACTS	test_execute.cpp	no	3		if (new_len > type_->max_size) return Status::E_TOO_LARGE;
 contract.shard.open.session-durable	OPEN answers its session ID only once the session is durable; the ID is in a slot of the connection's shard	src/core/shard.cpp:1318	RETRIES	test_net.cpp	no	3		v.touched_s = static_cast<u32>(::time(nullptr)); std::memcpy(s->payload(), &v, sizeof(v)); map_.upsert(s);
-contract.shard.owner-gate	The owner shard refuses forwarded changes with E_OVERLOADED while its own follow-up backlog is long	src/core/shard.cpp:3355	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		if (!intake_.owner_gate || adm_.legacy || emits_in_flight() <= kEmitBacklog) return false;
+contract.shard.owner-gate	The owner shard refuses forwarded changes with E_OVERLOADED while its own follow-up backlog is long	src/core/shard.cpp:3368	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		if (!intake_.owner_gate || adm_.legacy || emits_in_flight() <= kEmitBacklog) return false;
 contract.shard.peer-record-group	An operation that changes a second object on the same shard logs both as one group: recovery keeps both or neither	src/core/shard.cpp:718	AFR_R33_DISPOSITION	test_transfer.cpp	no	2		log(RecType::UPDATE, *peer, kRecGroupNext);
-contract.shard.promote.old-term-refused	A promoted node keeps listening on its replication port and refuses the old primary's term	src/core/shard.cpp:2341	REPLICATION	test_replication.cpp	no	4		fence_listener_ = std::move(receiver_);
+contract.shard.promote.old-term-refused	A promoted node keeps listening on its replication port and refuses the old primary's term	src/core/shard.cpp:2353	REPLICATION	test_replication.cpp	no	4		fence_listener_ = std::move(receiver_);
 contract.shard.read-waits	A read waits until the state it returns is durable, unless the request allows undurable	src/core/shard.cpp:668	U7_REFUSAL_DURABILITY	test_u7.cpp	partial	1		if (!opts.allow_undurable) out.wait_lsn = c.obj_->last_lsn;
 contract.shard.replay-before-refusal	A resend of a change already applied gets its recorded status and version before the answers E_MOVED, E_MIGRATING and E_OVERLOADED for load. E_STANDBY on a standby or withdrawn node and E_STALE without authority come first, and a resend that finds no waiter room gets E_OVERLOADED marked replayed. Reads are never deduplicated	src/core/shard.cpp:578	RETRIES	test_resend_refusals.cpp	no	3		if (op != nullptr && op->kind == OpKind::MUTATE && replay_if_seen(opts, out)) return;
 contract.shard.session-in-group	The session's sequence record is in the same atomic group as the change it stands for	src/core/shard.cpp:721	RETRIES	test_crash.cpp	no	3		? record_session(opts, o->id, o->version)
 contract.shard.session.expiry	A session unused for the time to live is deleted at a checkpoint; its next request answers E_SESSION_EXPIRED	src/core/shard.cpp:1335	AFR_SESSION_EXPIRY	test_net.cpp	no	3		if (v.touched_s + static_cast<u64>(ttl_s) < now_s) old.push_back(o->id);
 contract.shard.session.replayed-old	A sequenced request older than the last one its session recorded answers E_REPLAYED_OLD, marked as a replay, and is not run	src/core/shard.cpp:1260	RETRIES	none	no	3		out.r.status = Status::E_REPLAYED_OLD;
-contract.shard.slot.exact-activation	Staged objects start serving when the map is at their epoch or later and names the very move that staged them. A map that records no arrival for the slot, as placement v1 (the default) never does, activates them on the epoch alone	src/core/shard.cpp:4069	MIGRATION_FAIL_CLOSED	test_proof.cpp	no	5		cluster_->epoch >= st.epoch && (a.move == 0 || a.move == st.move_id)) {
-contract.shard.slot.export-durable-only	A copy taken before the seal holds only durable object versions	src/core/shard.cpp:4312	MIGRATION	test_migrate.cpp	no	5		if (!final && !durable(x->last_lsn)) return;
-contract.shard.slot.export-final-needs-durable-seal	The final copy is given only once the seal is durable	src/core/shard.cpp:4297	MIGRATION	test_migrate.cpp	no	5		if (!sealed_here || !durable(o->last_lsn)) return Status::E_MIGRATING;
-contract.shard.slot.export-lineage	A slot that holds an object with an ID minted from a local counter is not exported	src/core/shard.cpp:4329	AFR_CLUSTER_ADMISSION	test_lineage_move.py	no	5		return Status::E_LINEAGE;
-contract.shard.slot.map-change-order	On a new map each shard first rechecks which slots it may serve, then activates staged slots, then runs what was held	src/core/shard.cpp:4036	MIGRATION	test_migrate.cpp	no	5		if (links_) links_->set_epoch(map->epoch);
-contract.shard.slot.proof-rule	A slot that the map says arrived by a move is served only if its local state proves exactly that move, or a later move sealed and undone here. With no arrival on record, as in placement v1 (the default), it is served without proof	src/core/shard.cpp:3937	MIGRATION_FAIL_CLOSED	test_proof.cpp	no	5		if (ph == SlotPhase::ACTIVE && !unsealed && st->move_id == a.move) return true;
-contract.shard.slot.reseal-at-barrier	A promoted standby, or a start from a directory that may hold a standby's records, seals a slot again before serving when the placement shows a move of it away from this group that is not finished. A slot this node holds no proof for is not sealed. An ordinary restart of a primary does not do this	src/core/shard.cpp:4262	MIGRATION	test_migrate.cpp	no	5		if (reseal_slot(reseal_.slot, reseal_.move, reseal_.to, reseal_.epoch, lsn) == Status::OK) reseal_lsn_ = lsn;
-contract.shard.slot.seal-digest	A seal records the count and digest of the slot's objects	src/core/shard.cpp:4225	MIGRATION	test_migrate.cpp	no	5		st.digest += slot_object_digest(x->id, x->version, image_crc(*x)); }); lsn = write_slot_state(slot, st);
-contract.shard.slot.seal-late-move	A seal request of an older or an aborted move answers E_MIGRATING	src/core/shard.cpp:4200	MIGRATION	test_migrate.cpp	no	5		if (o && (cur.move_id > move || (cur.move_id == move && (cur.flags & kSlotUnsealed)))) {
-contract.shard.slot.seal-needs-proof	A slot without proof is never sealed	src/core/shard.cpp:4212	MIGRATION_FAIL_CLOSED	test_fail_closed.py	no	5		if (phases_[slot].load(std::memory_order_relaxed) == kCacheUnproven) return Status::E_MIGRATING; SlotStateV1 st{};
-contract.shard.slot.seal-repeat	Sealing again for the same move is the same seal; for another move E_MIGRATING	src/core/shard.cpp:4204	MIGRATION	test_migrate.cpp	no	5		if (cur.move_id != move) return Status::E_MIGRATING; lsn = o->last_lsn;
-contract.shard.slot.sessions-stay	Sessions and slot states do not move with a slot	src/core/shard.cpp:3855	MIGRATION	test_migrate.cpp	no	5	AFR-R-20	bool moves_with_slot(u32 type_id) { return type_id >= 256; }
-contract.shard.slot.stage-checks-all-first	Every object of a staging request is checked before any is stored	src/core/shard.cpp:4485	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (slot_of(x.id) != slot || !moves_with_slot(x.type_id)) return Status::E_BAD_ARGS;
-contract.shard.slot.stage-exact-set	A slot counts as staged only if its objects match the source's count and digest; extra objects are removed first	src/core/shard.cpp:4553	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (c.n != c.count || c.d != c.digest) return Status::E_VERSION_CONFLICT;
-contract.shard.slot.stage-in-units	Staging runs in bounded steps between requests; the staged mark is written in a step of its own, last	src/core/shard.cpp:4573	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (c.unit_ns != ~u64{0}) break;
-contract.shard.slot.stage-late-copy	A copy that arrives after the final one does not change the staged state	src/core/shard.cpp:4407	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (!c.final) return Status::E_MIGRATING;
-contract.shard.slot.stage-one-at-a-time	One staging runs per slot; a newer move replaces an older one	src/core/shard.cpp:4422	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (it != stage_chain_.end() && it->second.second >= c.move) return Status::E_OVERLOADED;
-contract.shard.slot.stage-over-served	A slot the map gives this group is never staged over	src/core/shard.cpp:4416	MIGRATION	test_migrate.cpp	no	5		if (!foreign_slot(slot)) return Status::E_MOVED; auto it = stage_chain_.find(slot);
-contract.shard.slot.unseal	An aborted move's seal is undone to the state before it, and the slot's unsettled follow-ups are sent again	src/core/shard.cpp:4277	MIGRATION	test_migrate.cpp	no	5		st.phase = st.prior;
-contract.shard.standby.apply-in-order	A standby accepts only the next log position and logs the primary's bytes unchanged	src/core/shard.cpp:2423	REPLICATION	test_replication.cpp	no	4		if (!s->wal_->append_raw(rec)) return false;
+contract.shard.slot.exact-activation	Staged objects start serving when the map is at their epoch or later and names the very move that staged them. A map that records no arrival for the slot, as placement v1 (the default) never does, activates them on the epoch alone	src/core/shard.cpp:4082	MIGRATION_FAIL_CLOSED	test_proof.cpp	no	5		cluster_->epoch >= st.epoch && (a.move == 0 || a.move == st.move_id)) {
+contract.shard.slot.export-durable-only	A copy taken before the seal holds only durable object versions	src/core/shard.cpp:4325	MIGRATION	test_migrate.cpp	no	5		if (!final && !durable(x->last_lsn)) return;
+contract.shard.slot.export-final-needs-durable-seal	The final copy is given only once the seal is durable	src/core/shard.cpp:4310	MIGRATION	test_migrate.cpp	no	5		if (!sealed_here || !durable(o->last_lsn)) return Status::E_MIGRATING;
+contract.shard.slot.export-lineage	A slot that holds an object with an ID minted from a local counter is not exported	src/core/shard.cpp:4342	AFR_CLUSTER_ADMISSION	test_lineage_move.py	no	5		return Status::E_LINEAGE;
+contract.shard.slot.map-change-order	On a new map each shard first rechecks which slots it may serve, then activates staged slots, then runs what was held	src/core/shard.cpp:4049	MIGRATION	test_migrate.cpp	no	5		if (links_) links_->set_epoch(map->epoch);
+contract.shard.slot.proof-rule	A slot that the map says arrived by a move is served only if its local state proves exactly that move, or a later move sealed and undone here. With no arrival on record, as in placement v1 (the default), it is served without proof	src/core/shard.cpp:3950	MIGRATION_FAIL_CLOSED	test_proof.cpp	no	5		if (ph == SlotPhase::ACTIVE && !unsealed && st->move_id == a.move) return true;
+contract.shard.slot.reseal-at-barrier	A promoted standby, or a start from a directory that may hold a standby's records, seals a slot again before serving when the placement shows a move of it away from this group that is not finished. A slot this node holds no proof for is not sealed. An ordinary restart of a primary does not do this	src/core/shard.cpp:4275	MIGRATION	test_migrate.cpp	no	5		if (reseal_slot(reseal_.slot, reseal_.move, reseal_.to, reseal_.epoch, lsn) == Status::OK) reseal_lsn_ = lsn;
+contract.shard.slot.seal-digest	A seal records the count and digest of the slot's objects	src/core/shard.cpp:4238	MIGRATION	test_migrate.cpp	no	5		st.digest += slot_object_digest(x->id, x->version, image_crc(*x)); }); lsn = write_slot_state(slot, st);
+contract.shard.slot.seal-late-move	A seal request of an older or an aborted move answers E_MIGRATING	src/core/shard.cpp:4213	MIGRATION	test_migrate.cpp	no	5		if (o && (cur.move_id > move || (cur.move_id == move && (cur.flags & kSlotUnsealed)))) {
+contract.shard.slot.seal-needs-proof	A slot without proof is never sealed	src/core/shard.cpp:4225	MIGRATION_FAIL_CLOSED	test_fail_closed.py	no	5		if (phases_[slot].load(std::memory_order_relaxed) == kCacheUnproven) return Status::E_MIGRATING; SlotStateV1 st{};
+contract.shard.slot.seal-repeat	Sealing again for the same move is the same seal; for another move E_MIGRATING	src/core/shard.cpp:4217	MIGRATION	test_migrate.cpp	no	5		if (cur.move_id != move) return Status::E_MIGRATING; lsn = o->last_lsn;
+contract.shard.slot.sessions-stay	Sessions and slot states do not move with a slot	src/core/shard.cpp:3868	MIGRATION	test_migrate.cpp	no	5	AFR-R-20	bool moves_with_slot(u32 type_id) { return type_id >= 256; }
+contract.shard.slot.stage-checks-all-first	Every object of a staging request is checked before any is stored	src/core/shard.cpp:4498	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (slot_of(x.id) != slot || !moves_with_slot(x.type_id)) return Status::E_BAD_ARGS;
+contract.shard.slot.stage-exact-set	A slot counts as staged only if its objects match the source's count and digest; extra objects are removed first	src/core/shard.cpp:4566	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (c.n != c.count || c.d != c.digest) return Status::E_VERSION_CONFLICT;
+contract.shard.slot.stage-in-units	Staging runs in bounded steps between requests; the staged mark is written in a step of its own, last	src/core/shard.cpp:4586	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (c.unit_ns != ~u64{0}) break;
+contract.shard.slot.stage-late-copy	A copy that arrives after the final one does not change the staged state	src/core/shard.cpp:4420	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (!c.final) return Status::E_MIGRATING;
+contract.shard.slot.stage-one-at-a-time	One staging runs per slot; a newer move replaces an older one	src/core/shard.cpp:4435	MIGRATION_STAGING	test_stage_chain.cpp	no	5		if (it != stage_chain_.end() && it->second.second >= c.move) return Status::E_OVERLOADED;
+contract.shard.slot.stage-over-served	A slot the map gives this group is never staged over	src/core/shard.cpp:4429	MIGRATION	test_migrate.cpp	no	5		if (!foreign_slot(slot)) return Status::E_MOVED; auto it = stage_chain_.find(slot);
+contract.shard.slot.unseal	An aborted move's seal is undone to the state before it, and the slot's unsettled follow-ups are sent again	src/core/shard.cpp:4290	MIGRATION	test_migrate.cpp	no	5		st.phase = st.prior;
+contract.shard.standby.apply-in-order	A standby accepts only the next log position and logs the primary's bytes unchanged	src/core/shard.cpp:2435	REPLICATION	test_replication.cpp	no	4		if (!s->wal_->append_raw(rec)) return false;
 contract.shard.standby.lease-expired-stale	A standby read outside a valid read lease answers E_STALE	src/core/shard.cpp:570	REPLICATION	test_replication.cpp	no	4		if (!receiver_ || !receiver_->lease_valid(repl::lease_now())) {
 contract.shard.standby.reads-only-under-lease	A standby serves only READ operations and only when standby reads are on; anything else is E_STANDBY	src/core/shard.cpp:566	REPLICATION	test_replication.cpp	no	4		if (op == nullptr || op->kind != OpKind::READ || repl_cfg_.receiver.lease_ns == 0) {
-contract.shard.sync.back-when-caught-up	Replication is synchronous again only when the standby holds every durable record	src/core/shard.cpp:2514	REPLICATION	test_replication.cpp	no	4		repl_hold_ = true; repl_degraded_ = false;
-contract.shard.sync.degrade-after-timeout	A synchronous primary goes on alone only after the timeout, after the witnesses allowed it where they are used, and after the standby's read lease ran out	src/core/shard.cpp:2503	REPLICATION	test_replication.cpp	no	4		if (overdue && !repl_blocked_) {
-contract.shard.sync.lost-records-latch	A standby that came back without records it had acknowledged is not ready until it holds every durable record again	src/core/shard.cpp:2493	SYNC_READINESS	test_sync_readiness.py	no	4		sender_->clear_regressed();
-contract.shard.sync.ready-rule	READY needs a live link, no catch-up, every durable record acknowledged on this link and a current lease	src/core/shard.cpp:3004	SYNC_READINESS	test_ready_order.py	no	4		repl::lease_now() < sender_->auth_until_ns();
+contract.shard.sync.back-when-caught-up	Replication is synchronous again only when the standby holds every durable record	src/core/shard.cpp:2526	REPLICATION	test_replication.cpp	no	4		repl_hold_ = true; repl_degraded_ = false;
+contract.shard.sync.degrade-after-timeout	A synchronous primary goes on alone only after the timeout, after the witnesses allowed it where they are used, and after the standby's read lease ran out	src/core/shard.cpp:2515	REPLICATION	test_replication.cpp	no	4		if (overdue && !repl_blocked_) {
+contract.shard.sync.lost-records-latch	A standby that came back without records it had acknowledged is not ready until it holds every durable record again	src/core/shard.cpp:2505	SYNC_READINESS	test_sync_readiness.py	no	4		sender_->clear_regressed();
+contract.shard.sync.ready-rule	READY needs a live link, no catch-up, every durable record acknowledged on this link and a current lease	src/core/shard.cpp:3016	SYNC_READINESS	test_ready_order.py	no	4		repl::lease_now() < sender_->auth_until_ns();
 contract.shard.type-mismatch-after-op	E_TYPE_MISMATCH comes after the unknown-operation check and waits for the state it saw	src/core/shard.cpp:620	U7_REFUSAL_DURABILITY	test_u7.cpp	partial	1		if (op->type_id != obj->type_id) {
 contract.shard.unknown-op-after-lookup	An unknown operation is reported only for an object that exists, after what it saw is durable	src/core/shard.cpp:615	U7_REFUSAL_DURABILITY	test_u7.cpp	partial	1		if (op == nullptr || (op->kind != OpKind::READ && op->kind != OpKind::MUTATE)) {
 contract.shard.unlogged-op	An unlogged operation changes no version and writes no record	src/core/shard.cpp:694	TRANSFERS	test_transfer.cpp	no	3		if (op->unlogged) {
@@ -507,8 +508,8 @@ contract.shard.validate-refusal-waits	A refusal by the type's own rules waits fo
 contract.shard.version-conflict-reports-version	E_VERSION_CONFLICT carries the object's current version; expected version 0 means no check	src/core/shard.cpp:649	U7_REFUSAL_DURABILITY	test_u7.cpp	yes	1		if (opts.expected_version != 0 && opts.expected_version != obj->version) { out.r.status = Status::E_VERSION_CONFLICT; seen(obj->last_lsn); return; } const TypeDescriptor* t = registry().type(obj->type_id); OpCtx c;
 contract.shard.version-plus-one	Each logged change raises the version by exactly one	src/core/shard.cpp:701	CORE_CONTRACTS	test_execute.cpp	yes	1		++o->version; ObjectHeader* peer = c.peer_;
 contract.shard.waiters.lsn-order	Waiting answers are released in log order, equal positions in arrival order	src/core/shard.cpp:919	AFR_REQUEST_ORDER_DESIGN	test_request_order.cpp	partial	1		while (it != waiters_.begin() && std::prev(it)->lsn > w.lsn) --it;
-contract.shard.withdraw.answers-fenced	A fenced primary answers every waiting request E_FENCED with no result, version 0 and the null ID for creates	src/core/shard.cpp:2389	REPLICATION	test_replication.cpp	no	4		w.r.status = Status::E_FENCED;
-contract.shard.withdraw.links-closed	A fenced primary closes its node links and stops running follow-ups; the new primary takes them over	src/core/shard.cpp:2380	CLUSTER	test_cluster.cpp	no	5		emits_paused_ = true;
+contract.shard.withdraw.answers-fenced	A fenced primary answers every waiting request E_FENCED with no result, version 0 and the null ID for creates	src/core/shard.cpp:2401	REPLICATION	test_replication.cpp	no	4		w.r.status = Status::E_FENCED;
+contract.shard.withdraw.links-closed	A fenced primary closes its node links and stops running follow-ups; the new primary takes them over	src/core/shard.cpp:2392	CLUSTER	test_cluster.cpp	no	5		emits_paused_ = true;
 contract.snc_server.audit.file	AUDIT NAME writes a temporary file with a random name in --audit-dir and renames it to NAME, so NAME holds the old or the whole new list. It is not synced	tools/snc_server.cpp:352	none	none	no	3		if (ok && ::renameat(audit_dir, tmp.c_str(), audit_dir, name.c_str()) != 0) ok = false;
 contract.snc_server.ckpt.own-thread	Periodic checkpoints run beside the witness work, so a failover during one is not delayed; the interval counts from the end of the last	tools/snc_server.cpp:2515	CHECKPOINT_FAILOVER	test_ckpt_failover.py	no	4		ckpt_thread = std::thread([&] {
 contract.snc_server.default-shards	Without --shards a node runs one shard per CPU in --cpus, else one per CPU the process may use. In a cluster it runs its group's number, and another number is refused	tools/snc_server.cpp:1057	CPU_PLACEMENT_R1	none	no	1		if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0) n = static_cast<unsigned>(CPU_COUNT(&allowed));
@@ -524,7 +525,7 @@ contract.snc_server.restart.classify	A primary that restarts with a standby unde
 contract.snc_server.restart.hold	A restart that finds a conflict makes the ha-hold file durable first and then records NOT READY; every later start with witnesses is refused until an operator removes the file. A start without --witness does not look at the file	tools/snc_server.cpp:1451	AFR_RESTART_YIELD_DESIGN	test_restart_yield.py	no	4		if (hold_fails || !write_durable(dir, hold_path, "conflict with the standby: " + conflict + "\n")) {
 contract.snc_server.role-letter	role= in STATUS and HEALTH is s for a standby, also while it is being promoted, f for a fenced node, p for a primary with a standby configured and n for one without. p does not say that the standby is connected or in sync	tools/snc_server.cpp:1755	CONTROL_PLANE	test_health.py	partial	3		if (is_standby.load()) return 's'; if (eng.fenced()) return 'f'; if (p_from_status) return status_role == 1 ? 'p' : 'n'; return eng.replicating() ? 'p' : 'n';
 contract.snc_server.seed.not-ready-recorded	A seed request makes the primary record NOT READY first	tools/snc_server.cpp:2447	SYNC_READINESS	test_sync_readiness.py	no	4		const bool seed = seed_wanted.load() && !not_ready_on_record.load();
-contract.snc_server.start.empty-primary	With --control and witnesses, a primary whose data directory has no superblock asks the witnesses before it writes a superblock, a role or a log. No answer from a majority exits 5; a record that names this node primary exits 12, also with --rejoin; one that names the other node exits 6, and with --rejoin it is followed. Only when they have no primary on record does the node found the group. Without --control they are asked only with --rejoin	tools/snc_server.cpp:1384	AFR_R59_Owner_Decision	test_empty_primary.py	no	4		if (!own && rec->uuid != "-" && rec->primary == rec->slot) return emptied(*rec);
+contract.snc_server.start.empty-primary	With --control and witnesses, a primary whose data directory has no superblock asks the witnesses before it writes a superblock, a role or a log. No answer from a majority exits 5; a record that names this node primary exits 12, also with --rejoin; one that names the other node exits 6, and with --rejoin it is followed if it serves at the recorded term. Only when they have no primary on record does the node found the group. Without --control they are asked only with --rejoin	tools/snc_server.cpp:1384	AFR_R59_Owner_Decision	test_empty_primary.py	no	4		if (!own && rec->uuid != "-" && rec->primary == rec->slot) return emptied(*rec);
 contract.snc_server.stop.order	On a stop signal a running checkpoint ends, the admin port closes and moves finish before the engine stops	tools/snc_server.cpp:2557	ENGINE_LIFECYCLE	test_ckpt_cli.py	no	3		if (admin_owner) admin_owner->stop();
 contract.snc_server.witness.next-on-unknown	A witness too old to know a request is skipped and the next one asked	tools/snc_server.cpp:2272	SYNC_READINESS	test_witness.py	no	4		if (ok && reply.rfind("NO unknown request", 0) == 0) {
 contract.snc_server.witness.not-ready-at-start	A primary records NOT READY at its start and after a promotion before it can become ready	tools/snc_server.cpp:2448	SYNC_READINESS	test_sync_readiness.py	no	4		const bool no_base = owe_synced && ready_base == 0;
@@ -584,10 +585,10 @@ default.migrate.deadline_ms	deadline_ms = 30000	tools/migrate.h:485	MIGRATION_FA
 default.migrate.gate_serving_limit	gate_serving_limit = 3	tools/migrate.h:494	MIGRATION_FAIL_CLOSED	none	no	none		
 default.migrate.stage_resends	stage_resends = 6	tools/migrate.h:498	MIGRATION_FAIL_CLOSED	none	no	none		
 default.migrate.version_conflict_limit	version_conflict_limit = 3	tools/migrate.h:496	MIGRATION_FAIL_CLOSED	none	no	none		
-default.net.failover_ms	failover_ms = 30000 (2 places)	include/snc/net.h:162	RETRIES	none	no	none		
-default.net.failover_ms_	failover_ms_ = 30000 (2 places)	include/snc/net.h:248	RETRIES	none	no	none		
-default.net.request_timeout_ms	request_timeout_ms = 5000 (2 places)	include/snc/net.h:162	RETRIES	none	no	none		
-default.net.request_timeout_ms_	request_timeout_ms_ = 5000	include/snc/net.h:314	RETRIES	none	no	none		
+default.net.failover_ms	failover_ms = 30000 (2 places)	include/snc/net.h:164	RETRIES	none	no	none		
+default.net.failover_ms_	failover_ms_ = 30000 (2 places)	include/snc/net.h:250	RETRIES	none	no	none		
+default.net.request_timeout_ms	request_timeout_ms = 5000 (2 places)	include/snc/net.h:164	RETRIES	none	no	none		
+default.net.request_timeout_ms_	request_timeout_ms_ = 5000	include/snc/net.h:316	RETRIES	none	no	none		
 default.node_link.dead_ns	dead_ns = 1'000'000'000	src/core/node_link.h:86	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 default.node_link.hb_ns	hb_ns = 100'000'000	src/core/node_link.h:85	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 default.node_link.release_ns	release_ns = 3'000'000'000	src/core/node_link.h:87	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
@@ -617,9 +618,9 @@ default.shard.dead_ns	dead_ns = 1'000'000'000	src/core/shard.h:221	CROSS_NODE_EX
 default.shard.hb_ns	hb_ns = 100'000'000	src/core/shard.h:221	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 default.shard.release_ns	release_ns = 3'000'000'000	src/core/shard.h:221	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 default.shard.window	window = 4 | window = 64 (2 places)	src/core/shard.h:195	CORE_CONTRACTS 13A	none	no	2		
-default.snc.ckpt_backlog_low_pct	ckpt_backlog_low_pct = 25	include/snc/snc.h:591	CORE_CONTRACTS 13A	none	no	2		
-default.snc.ckpt_wal_low_pct	ckpt_wal_low_pct = 125	include/snc/snc.h:590	CORE_CONTRACTS 13A	none	no	2		
-default.snc.timeout_s	timeout_s = 30 | timeout_s = 10 | timeout_s = 10 | timeout_s = 10 (4 places)	include/snc/snc.h:696	MIGRATION_FAIL_CLOSED	none	no	5		
+default.snc.ckpt_backlog_low_pct	ckpt_backlog_low_pct = 25	include/snc/snc.h:595	CORE_CONTRACTS 13A	none	no	2		
+default.snc.ckpt_wal_low_pct	ckpt_wal_low_pct = 125	include/snc/snc.h:594	CORE_CONTRACTS 13A	none	no	2		
+default.snc.timeout_s	timeout_s = 30 | timeout_s = 10 | timeout_s = 10 | timeout_s = 10 (4 places)	include/snc/snc.h:700	MIGRATION_FAIL_CLOSED	none	no	5		
 default.snc_ctl.deadline_ms	deadline_ms = 60000 (2 places)	tools/snc_ctl.cpp:389	MIGRATION_FAIL_CLOSED	none	no	none		
 default.storage.flush_bytes	flush_bytes = 64u << 10	include/snc/storage.h:242	WAL_FORMAT_V1	none	no	0		
 default.storage.segment_bytes	segment_bytes = 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	none	yes	0		
@@ -692,18 +693,18 @@ enum.slot_state.SlotPhase.SEALED	SlotPhase value SEALED = 2	src/core/slot_state.
 enum.slot_state.SlotPhase.STAGED	SlotPhase value STAGED = 3	src/core/slot_state.h:22	MIGRATION_FAIL_CLOSED	test_fail_closed.py test_migrate.cpp +4	no	5		
 enum.snc.Durability.APPLIED	Durability value APPLIED = 1	include/snc/snc.h:24	none	test_create_ids.cpp test_intake.cpp +6	yes	1		
 enum.snc.Durability.DURABLE	Durability value DURABLE = 0	include/snc/snc.h:24	none	test_crash.cpp test_create_ids.cpp +6	yes	1		
-enum.snc.Lifecycle.CONSTRUCTED	Lifecycle value CONSTRUCTED = 0	include/snc/snc.h:359	ENGINE_LIFECYCLE	test_lifecycle.cpp	no	none		
-enum.snc.Lifecycle.FAILED	Lifecycle value FAILED = 5	include/snc/snc.h:359	ENGINE_LIFECYCLE	test_b2.py test_baseline_ha.py +15	no	none		
-enum.snc.Lifecycle.RUNNING	Lifecycle value RUNNING = 2	include/snc/snc.h:359	ENGINE_LIFECYCLE	test_lifecycle.cpp test_tls.cpp	no	none		
-enum.snc.Lifecycle.STARTING	Lifecycle value STARTING = 1	include/snc/snc.h:359	ENGINE_LIFECYCLE	test_lifecycle.cpp	no	none		
-enum.snc.Lifecycle.STOPPED	Lifecycle value STOPPED = 4	include/snc/snc.h:359	ENGINE_LIFECYCLE	test_b2.py test_baseline_move.py +6	no	none		
-enum.snc.Lifecycle.STOPPING	Lifecycle value STOPPING = 3	include/snc/snc.h:359	ENGINE_LIFECYCLE	test_lifecycle.cpp	no	none		
-enum.snc.SlotProof.FOREIGN	SlotProof value FOREIGN = 1	include/snc/snc.h:305	MIGRATION_FAIL_CLOSED	test_proof.cpp	no	5		
-enum.snc.SlotProof.MISSING	SlotProof value MISSING = 4	include/snc/snc.h:308	MIGRATION_FAIL_CLOSED	test_afr_r33.cpp test_proof.cpp	no	5		
-enum.snc.SlotProof.OK	SlotProof value OK = 0	include/snc/snc.h:304	MIGRATION_FAIL_CLOSED	test_admin_loop.cpp test_afr_r33.cpp +66	no	5		
-enum.snc.SlotProof.SEALED	SlotProof value SEALED = 2	include/snc/snc.h:306	MIGRATION_FAIL_CLOSED	test_fail_closed.py test_lineage_move.py +2	no	5		
-enum.snc.SlotProof.STAGED	SlotProof value STAGED = 3	include/snc/snc.h:307	MIGRATION_FAIL_CLOSED	test_fail_closed.py test_migrate.cpp +4	no	5		
-enum.snc.SlotProof.STALE_MAP	SlotProof value STALE_MAP = 5	include/snc/snc.h:309	MIGRATION_FAIL_CLOSED	test_proof.cpp	no	5		
+enum.snc.Lifecycle.CONSTRUCTED	Lifecycle value CONSTRUCTED = 0	include/snc/snc.h:363	ENGINE_LIFECYCLE	test_lifecycle.cpp	no	none		
+enum.snc.Lifecycle.FAILED	Lifecycle value FAILED = 5	include/snc/snc.h:363	ENGINE_LIFECYCLE	test_b2.py test_baseline_ha.py +15	no	none		
+enum.snc.Lifecycle.RUNNING	Lifecycle value RUNNING = 2	include/snc/snc.h:363	ENGINE_LIFECYCLE	test_lifecycle.cpp test_tls.cpp	no	none		
+enum.snc.Lifecycle.STARTING	Lifecycle value STARTING = 1	include/snc/snc.h:363	ENGINE_LIFECYCLE	test_lifecycle.cpp	no	none		
+enum.snc.Lifecycle.STOPPED	Lifecycle value STOPPED = 4	include/snc/snc.h:363	ENGINE_LIFECYCLE	test_b2.py test_baseline_move.py +6	no	none		
+enum.snc.Lifecycle.STOPPING	Lifecycle value STOPPING = 3	include/snc/snc.h:363	ENGINE_LIFECYCLE	test_lifecycle.cpp	no	none		
+enum.snc.SlotProof.FOREIGN	SlotProof value FOREIGN = 1	include/snc/snc.h:309	MIGRATION_FAIL_CLOSED	test_proof.cpp	no	5		
+enum.snc.SlotProof.MISSING	SlotProof value MISSING = 4	include/snc/snc.h:312	MIGRATION_FAIL_CLOSED	test_afr_r33.cpp test_proof.cpp	no	5		
+enum.snc.SlotProof.OK	SlotProof value OK = 0	include/snc/snc.h:308	MIGRATION_FAIL_CLOSED	test_admin_loop.cpp test_afr_r33.cpp +66	no	5		
+enum.snc.SlotProof.SEALED	SlotProof value SEALED = 2	include/snc/snc.h:310	MIGRATION_FAIL_CLOSED	test_fail_closed.py test_lineage_move.py +2	no	5		
+enum.snc.SlotProof.STAGED	SlotProof value STAGED = 3	include/snc/snc.h:311	MIGRATION_FAIL_CLOSED	test_fail_closed.py test_migrate.cpp +4	no	5		
+enum.snc.SlotProof.STALE_MAP	SlotProof value STALE_MAP = 5	include/snc/snc.h:313	MIGRATION_FAIL_CLOSED	test_proof.cpp	no	5		
 enum.tls.Chan.ADMIN	Chan value ADMIN = 4	include/snc/tls.h:21	PORT_AUTHENTICATION_DESIGN	test_port_auth_admin.py test_restate_settle.py	no	4		
 enum.tls.Chan.CLIENT	Chan value CLIENT = 5	include/snc/tls.h:21	PORT_AUTHENTICATION_DESIGN	test_port_auth_client.py test_tls_write.cpp	no	4		
 enum.tls.Chan.LINK	Chan value LINK = 2	include/snc/tls.h:21	PORT_AUTHENTICATION_DESIGN	test_tls.cpp	no	4		
@@ -917,12 +918,12 @@ exit.witness.2.snc-witness-tls-38d1	witness exits 2 after: snc_witness: TLS: %s	
 exit.witness.2.snc-witness-tls-dir-and-cluster-3a97	witness exits 2 after: snc_witness: --tls-dir and --cluster-name go together	tools/snc_witness.cpp:783	PORT_AUTHENTICATION_DESIGN	none	no	4		
 exit.witness.2.takes-name-host-admin-af4a	witness exits 2 after: %s takes [NAME@]HOST:ADMIN	tools/snc_witness.cpp:721	CONTROL_PLANE	none	yes	4		
 exit.witness.2.usage-snc-witness-port-p-primary-dbe2	witness exits 2 after: usage: snc_witness --port P [--primary [NAME@]HOST:ADMIN --standby [NAME@]HOST:ADMIN] [--group G=[NAME@]PHOST:ADMIN,[NAME@]SHOST:ADMIN ...] --state FILE [--failover-ms N] [--health-verb health|status] [--poll-ms N] [--id I --peers H:P,...] [--new-state 1] [--host ADDR]	tools/snc_witness.cpp:769	CONTROL_PLANE	none	partial	4		
-fatal.conn_set.bind-6bdd	bind	src/net/conn_set.cpp:63	none	none	no	1		
-fatal.conn_set.epoll-create1-56e0	epoll_create1	src/net/conn_set.cpp:66	none	none	no	1		
-fatal.conn_set.epoll-ctl-835d	epoll_ctl (4 places)	src/net/conn_set.cpp:70	none	none	no	1		
-fatal.conn_set.inet-pton-c895	inet_pton	src/net/conn_set.cpp:62	none	test_afr_r42.cpp test_lease_wire.cpp +1	no	1		
-fatal.conn_set.listen-2147	listen	src/net/conn_set.cpp:64	none	none	no	1		
-fatal.conn_set.socket-897d	socket	src/net/conn_set.cpp:53	none	none	no	1		
+fatal.conn_set.bind-6bdd	bind	src/net/conn_set.cpp:64	none	none	no	1		
+fatal.conn_set.epoll-create1-56e0	epoll_create1	src/net/conn_set.cpp:67	none	none	no	1		
+fatal.conn_set.epoll-ctl-835d	epoll_ctl (4 places)	src/net/conn_set.cpp:71	none	none	no	1		
+fatal.conn_set.inet-pton-c895	inet_pton	src/net/conn_set.cpp:63	none	test_afr_r42.cpp test_lease_wire.cpp +1	no	1		
+fatal.conn_set.listen-2147	listen	src/net/conn_set.cpp:65	none	none	no	1		
+fatal.conn_set.socket-897d	socket	src/net/conn_set.cpp:54	none	none	no	1		
 fatal.engine.cannot-rename-03b1	cannot rename	src/core/engine.cpp:212	none	none	no	4		
 fatal.engine.cannot-write-24a9	cannot write	src/core/engine.cpp:209	none	none	no	4		
 fatal.engine.checkpoint-part-differs-from-its-manifest-64be	checkpoint part differs from its manifest (2 places)	src/core/engine.cpp:1431	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	no	2		
@@ -960,29 +961,29 @@ fatal.seed.seed-cannot-create-29c9	seed: cannot create	src/core/seed.cpp:293	REP
 fatal.seed.seed-fsync-failed-fc4f	seed: fsync failed	src/core/seed.cpp:301	REPLICATION	none	no	4		
 fatal.seed.seed-the-primary-sent-no-history-254a	seed: the primary sent no history (AFR-R-33)	src/core/seed.cpp:309	REPLICATION	none	no	4		
 fatal.seed.seed-write-failed-c690	seed: write failed	src/core/seed.cpp:298	REPLICATION	none	no	4		
-fatal.shard.a-follow-up-emitted-more-than-ef0f	a follow-up emitted more than once	src/core/shard.cpp:3180	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.a-follow-up-emitted-to-a-3341	a follow-up emitted to a target other than its source	src/core/shard.cpp:3179	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.a-follow-up-was-emitted-to-546e	a follow-up was emitted to an op not declared followup	src/core/shard.cpp:3191	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.a-resume-hook-emitted-more-than-2a9b	a resume hook emitted more than max_resume_emits	src/core/shard.cpp:3173	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+fatal.shard.a-follow-up-emitted-more-than-ef0f	a follow-up emitted more than once	src/core/shard.cpp:3193	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+fatal.shard.a-follow-up-emitted-to-a-3341	a follow-up emitted to a target other than its source	src/core/shard.cpp:3192	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+fatal.shard.a-follow-up-was-emitted-to-546e	a follow-up was emitted to an op not declared followup	src/core/shard.cpp:3204	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+fatal.shard.a-resume-hook-emitted-more-than-2a9b	a resume hook emitted more than max_resume_emits	src/core/shard.cpp:3186	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 fatal.shard.an-admitted-op-appended-more-wal-344f	an admitted op appended more WAL bytes than reserved, or a flush ran inside it	src/core/shard.cpp:314	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.an-op-emitted-more-than-it-e565	an op emitted more than it reserved (reserve_emits)	src/core/shard.cpp:3182	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.an-op-emitted-more-than-its-53ee	an op emitted more than its max_emits	src/core/shard.cpp:3177	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.checkpoint-fdatasync-failed-019f	checkpoint fdatasync failed:	src/core/shard.cpp:2802	CORE_CONTRACTS 13A	none	no	2		
-fatal.shard.checkpoint-short-write-of-bytes-chunk-ac98	checkpoint short write: … of … bytes, chunk …:	src/core/shard.cpp:2710	CORE_CONTRACTS 13A	none	no	2		
-fatal.shard.checkpoint-write-failed-c5bf	checkpoint write failed:	src/core/shard.cpp:2706	CORE_CONTRACTS 13A	none	no	2		
-fatal.shard.create-checkpoint-part-failed-6ca0	create checkpoint part failed:	src/core/shard.cpp:2572	CORE_CONTRACTS 13A	none	no	2		
-fatal.shard.emit-args-too-large-9d15	emit args too large	src/core/shard.cpp:3185	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.emit-from-a-non-mutate-op-4cdf	emit from a non-MUTATE op	src/core/shard.cpp:3175	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+fatal.shard.an-op-emitted-more-than-it-e565	an op emitted more than it reserved (reserve_emits)	src/core/shard.cpp:3195	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+fatal.shard.an-op-emitted-more-than-its-53ee	an op emitted more than its max_emits	src/core/shard.cpp:3190	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+fatal.shard.checkpoint-fdatasync-failed-019f	checkpoint fdatasync failed:	src/core/shard.cpp:2814	CORE_CONTRACTS 13A	none	no	2		
+fatal.shard.checkpoint-short-write-of-bytes-chunk-ac98	checkpoint short write: … of … bytes, chunk …:	src/core/shard.cpp:2722	CORE_CONTRACTS 13A	none	no	2		
+fatal.shard.checkpoint-write-failed-c5bf	checkpoint write failed:	src/core/shard.cpp:2718	CORE_CONTRACTS 13A	none	no	2		
+fatal.shard.create-checkpoint-part-failed-6ca0	create checkpoint part failed:	src/core/shard.cpp:2584	CORE_CONTRACTS 13A	none	no	2		
+fatal.shard.emit-args-too-large-9d15	emit args too large	src/core/shard.cpp:3198	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+fatal.shard.emit-from-a-non-mutate-op-4cdf	emit from a non-MUTATE op	src/core/shard.cpp:3188	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 fatal.shard.emit-outside-apply-24b6	emit outside apply (3 places)	src/core/shard.cpp:659	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.local-from-a-non-mutate-op-e8fb	local() from a non-MUTATE op	src/core/shard.cpp:3130	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.local-of-a-system-type-44f7	local() of a system type	src/core/shard.cpp:3131	FOLLOWUP_INTAKE_DESIGN	test_transfer.cpp	no	3		
-fatal.shard.local-on-a-second-object-7f02	local() on a second object	src/core/shard.cpp:3135	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+fatal.shard.local-from-a-non-mutate-op-e8fb	local() from a non-MUTATE op	src/core/shard.cpp:3143	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+fatal.shard.local-of-a-system-type-44f7	local() of a system type	src/core/shard.cpp:3144	FOLLOWUP_INTAKE_DESIGN	test_transfer.cpp	no	3		
+fatal.shard.local-on-a-second-object-7f02	local() on a second object	src/core/shard.cpp:3148	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 fatal.shard.op-changed-the-length-or-index-545d	op changed the length or index key of its local() object	src/core/shard.cpp:710	none	none	no	1		
 fatal.shard.op-declared-keeps-index-key-changed-dafb	op declared keeps_index_key changed the key	src/core/shard.cpp:727	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.reserve-emits-above-the-op-s-2490	reserve_emits above the op's max_emits	src/core/shard.cpp:3160	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
-fatal.shard.reserve-emits-outside-the-validate-of-2875	reserve_emits outside the validate of a logged MUTATE op	src/core/shard.cpp:3158	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-fatal.shard.reserved-memory-unavailable-at-apply-25c4	reserved memory unavailable at apply	src/core/shard.cpp:3116	none	none	no	1		
-fatal.shard.resize-beyond-reserved-length-ce20	resize beyond reserved length	src/core/shard.cpp:3110	none	test_s1_admission.cpp	no	1		
+fatal.shard.reserve-emits-above-the-op-s-2490	reserve_emits above the op's max_emits	src/core/shard.cpp:3173	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
+fatal.shard.reserve-emits-outside-the-validate-of-2875	reserve_emits outside the validate of a logged MUTATE op	src/core/shard.cpp:3171	FOLLOWUP_INTAKE_DESIGN	none	no	3		
+fatal.shard.reserved-memory-unavailable-at-apply-25c4	reserved memory unavailable at apply	src/core/shard.cpp:3129	none	none	no	1		
+fatal.shard.resize-beyond-reserved-length-ce20	resize beyond reserved length	src/core/shard.cpp:3123	none	test_s1_admission.cpp	no	1		
 fatal.shard.result-larger-than-max-result-4cb9	result larger than max_result	src/core/shard.cpp:540	none	none	no	1		
 fatal.shard.unlogged-op-emitted-or-used-local-a4e2	unlogged op emitted or used local()	src/core/shard.cpp:695	FOLLOWUP_INTAKE_DESIGN	none	no	3		
 fatal.shard.validate-modified-the-object-69d4	validate modified the object	src/core/shard.cpp:531	none	none	no	1		
@@ -1713,24 +1714,24 @@ refuse.seed.seed-the-primary-names-another-lease-2360	seed: the primary names an
 refuse.seed.seed-the-primary-s-term-is-3eed	seed: the primary's term is not a valid one	src/core/seed.cpp:272	AFR_R60_Owner_Decision	test_lease_authority.cpp	no	4		
 refuse.seed.seed-tls-to-9d5f	seed: TLS to …:	src/core/seed.cpp:243	PORT_AUTHENTICATION_DESIGN	none	no	4		
 refuse.seed.seed-transfer-failed-9950	seed: transfer failed (3 places)	src/core/seed.cpp:285	REPLICATION	none	no	4		
-refuse.shard.snc-batched-response-for-unknown-request-4067	snc: batched response for unknown request on shard %u	src/core/shard.cpp:1866	none	none	no	1		
-refuse.shard.snc-checkpoint-write-completed-twice-chunk-239a	snc: checkpoint write completed twice (chunk %llu)	src/core/shard.cpp:2697	CORE_CONTRACTS 13A	none	no	2		
+refuse.shard.snc-batched-response-for-unknown-request-4067	snc: batched response for unknown request on shard %u	src/core/shard.cpp:1878	none	none	no	1		
+refuse.shard.snc-checkpoint-write-completed-twice-chunk-239a	snc: checkpoint write completed twice (chunk %llu)	src/core/shard.cpp:2709	CORE_CONTRACTS 13A	none	no	2		
 refuse.shard.snc-handler-contract-violated-op-5022	snc: handler contract violated: %s (op %s) …?	src/core/shard.cpp:58	none	none	no	1		
-refuse.shard.snc-index-part-for-unknown-request-5c27	snc: index part for unknown request on shard %u	src/core/shard.cpp:1554	AFR_R36_INDEX_DESIGN	none	no	3		
-refuse.shard.snc-index-response-for-unknown-request-ee4e	snc: index response for unknown request on shard %u	src/core/shard.cpp:1635	AFR_R36_INDEX_DESIGN	none	no	3		
+refuse.shard.snc-index-part-for-unknown-request-5c27	snc: index part for unknown request on shard %u	src/core/shard.cpp:1566	AFR_R36_INDEX_DESIGN	none	no	3		
+refuse.shard.snc-index-response-for-unknown-request-ee4e	snc: index response for unknown request on shard %u	src/core/shard.cpp:1647	AFR_R36_INDEX_DESIGN	none	no	3		
 refuse.shard.snc-objectid-minted-twice-dcef	snc: ObjectID minted twice: %s	src/core/shard.cpp:761	none	none	no	1		
-refuse.shard.snc-out-of-memory-for-a-dab2	snc: out of memory for a slot state on shard %u	src/core/shard.cpp:3889	MIGRATION_FAIL_CLOSED	none	no	1		
-refuse.shard.snc-recovery-invalid-object-image-for-c3ce	snc recovery: invalid object image for %s (type %u)	src/core/shard.cpp:2011	none	none	no	2		
-refuse.shard.snc-recovery-out-of-memory-on-6555	snc recovery: out of memory on shard %u	src/core/shard.cpp:2020	none	none	no	1		
-refuse.shard.snc-response-for-unknown-request-on-c286	snc: response for unknown request on shard %u	src/core/shard.cpp:1967	none	none	no	1		
-refuse.shard.snc-shard-a-counted-reply-returned-db9f	snc: shard %u: a counted reply returned with no exchange ended	src/core/shard.cpp:2147	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
+refuse.shard.snc-out-of-memory-for-a-dab2	snc: out of memory for a slot state on shard %u	src/core/shard.cpp:3902	MIGRATION_FAIL_CLOSED	none	no	1		
+refuse.shard.snc-recovery-invalid-object-image-for-c3ce	snc recovery: invalid object image for %s (type %u)	src/core/shard.cpp:2023	none	none	no	2		
+refuse.shard.snc-recovery-out-of-memory-on-6555	snc recovery: out of memory on shard %u	src/core/shard.cpp:2032	none	none	no	1		
+refuse.shard.snc-response-for-unknown-request-on-c286	snc: response for unknown request on shard %u	src/core/shard.cpp:1979	none	none	no	1		
+refuse.shard.snc-shard-a-counted-reply-returned-db9f	snc: shard %u: a counted reply returned with no exchange ended	src/core/shard.cpp:2159	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 refuse.shard.snc-shard-exchange-budget-must-be-46ae	snc: shard %u: exchange_budget must be at least 1	src/core/shard.cpp:274	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
-refuse.shard.snc-shard-exchanges-ended-exceed-started-02d1	snc: shard %u: exchanges ended (%llu) exceed started (%llu)	src/core/shard.cpp:3304	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
-refuse.shard.snc-shard-follow-up-exchange-of-bf2b	snc: shard %u: follow-up exchange of shard %u sent to a third shard %u	src/core/shard.cpp:3715	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
+refuse.shard.snc-shard-exchanges-ended-exceed-started-02d1	snc: shard %u: exchanges ended (%llu) exceed started (%llu)	src/core/shard.cpp:3317	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
+refuse.shard.snc-shard-follow-up-exchange-of-bf2b	snc: shard %u: follow-up exchange of shard %u sent to a third shard %u	src/core/shard.cpp:3728	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 refuse.shard.snc-shard-followup-wal-cap-bytes-d9c3	snc: shard %u: followup_wal_cap_bytes %llu is below B + R = %llu	src/core/shard.cpp:269	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-refuse.shard.snc-shard-got-unexpected-message-kind-85c3	snc: shard %u got unexpected message kind %u	src/core/shard.cpp:1659	none	none	no	1		
-refuse.shard.snc-shard-slot-not-re-sealed-363f	snc: shard %u: slot %u not re-sealed for move %llx: unproven here, so not served	src/core/shard.cpp:4245	MIGRATION_FAIL_CLOSED	none	no	5		
-refuse.shard.snc-shard-slot-sealed-for-move-5342	snc: shard %u: slot %u sealed for move %llx (%llu objects)	src/core/shard.cpp:4228	MIGRATION_FAIL_CLOSED	none	no	5		
+refuse.shard.snc-shard-got-unexpected-message-kind-85c3	snc: shard %u got unexpected message kind %u	src/core/shard.cpp:1671	none	none	no	1		
+refuse.shard.snc-shard-slot-not-re-sealed-363f	snc: shard %u: slot %u not re-sealed for move %llx: unproven here, so not served	src/core/shard.cpp:4258	MIGRATION_FAIL_CLOSED	none	no	5		
+refuse.shard.snc-shard-slot-sealed-for-move-5342	snc: shard %u: slot %u sealed for move %llx (%llu objects)	src/core/shard.cpp:4241	MIGRATION_FAIL_CLOSED	none	no	5		
 refuse.snc_ctl.authority-superblock-file-lease-lo-lease-49fc	authority superblock=%s file=%s lease_lo=%llu lease_hi=%llu next_lease=%llu high_water=%llu …missing	tools/snc_ctl.cpp:236	WAL_FORMAT_V1	none	no	none		
 refuse.snc_ctl.leases-chosen-version-next-id-accepted-19ae	leases chosen_version=%llu next=%llu id=%s accepted_version=%s accepted_next=%s open=%llu sha256=%s …-…-	tools/snc_ctl.cpp:199	AFR_LEASE_BLOCKS_FIRST_START	none	no	none		
 refuse.snc_ctl.none-71f8	none	tools/snc_ctl.cpp:368	none	none	no	none		
@@ -2078,8 +2079,8 @@ status.account.read_validate	read_validate uses, in order: OK E_BAD_ARGS	src/typ
 status.account.set_email_validate	set_email_validate uses, in order: E_BAD_ARGS OK E_BAD_ARGS	src/types/account.cpp:106	ROUTING	none	yes	1		
 status.account.transfer_validate	transfer_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds kAppOverflow OK kAppBusy OK	src/types/account.cpp:220	TRANSFERS	none	no	3		
 status.account.withdraw_validate	withdraw_validate uses, in order: E_BAD_ARGS E_BAD_ARGS kAppInsufficientFunds OK	src/types/account.cpp:88	ROUTING	none	yes	1		
-status.client.open	open uses, in order: E_STANDBY E_STALE	src/net/client.cpp:121	RETRIES	none	no	none		
-status.client.read_link	read_link uses, in order: OK E_OVERLOADED E_OVERLOADED E_STANDBY E_FENCED E_STALE E_SESSION_EXPIRED	src/net/client.cpp:326	RETRIES	none	no	none		
+status.client.is_primary	is_primary uses, in order: E_NOT_FOUND E_MOVED E_MIGRATING E_OVERLOADED	src/net/client.cpp:100	RETRIES	test_late_copy.cpp	no	none		
+status.client.read_link	read_link uses, in order: OK E_OVERLOADED E_OVERLOADED E_STANDBY E_FENCED E_STALE E_SESSION_EXPIRED	src/net/client.cpp:336	RETRIES	none	no	none		
 status.engine.export_slot	export_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK	src/core/engine.cpp:2185	MIGRATION_FAIL_CLOSED	none	no	5		
 status.engine.seal_slot	seal_slot uses, in order: E_SHUTTING_DOWN E_LINEAGE OK	src/core/engine.cpp:2155	MIGRATION_FAIL_CLOSED	none	no	5		
 status.engine.slot_objects	slot_objects uses, in order: E_SHUTTING_DOWN OK	src/core/engine.cpp:2209	MIGRATION_FAIL_CLOSED	none	no	5		
@@ -2092,27 +2093,27 @@ status.object_id.status_name	status_name uses, in order: OK E_NOT_FOUND E_TYPE_M
 status.replication.admit	admit uses, in order: kRefusedSpace kRefusedTerm kRefusedSpace kRefusedSpace kRefusedAuthority kRefusedHistory	src/core/replication.cpp:857	REPLICATION	none	no	4		
 status.replication.read_acks	read_acks uses, in order: kRefusedTerm kRefusedHistory kRefusedAuthority kRefusedTerm	src/core/replication.cpp:552	REPLICATION	none	no	4		
 status.replication.serve_pending	serve_pending uses, in order: kRefusedSpace	src/core/replication.cpp:889	REPLICATION	none	no	4		
-status.server.on_index	on_index uses, in order: OK	src/net/server.cpp:195	ROUTING	none	no	1		
+status.server.on_index	on_index uses, in order: OK	src/net/server.cpp:196	ROUTING	none	no	1		
 status.server.on_request	on_request uses, in order: OK OK E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS	src/net/server.cpp:65	ROUTING	none	partial	1		
 status.session.refuse	refuse uses, in order: E_UNKNOWN_OP	src/core/session.cpp:10	RETRIES	none	no	3		
 status.shard.admit	admit uses, in order: OK E_OVERLOADED E_OVERLOADED OK	src/core/shard.cpp:282	S1_ADMISSION	none	no	1		
 status.shard.alloc	alloc uses, in order: OK	src/core/shard.h:357	none	none	no	1		
-status.shard.apply_reseal	apply_reseal uses, in order: OK	src/core/shard.cpp:4256	MIGRATION_FAIL_CLOSED	none	no	5		
-status.shard.complete	complete uses, in order: OK	src/core/shard.cpp:1963	ROUTING	none	no	1		
+status.shard.apply_reseal	apply_reseal uses, in order: OK	src/core/shard.cpp:4269	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.complete	complete uses, in order: OK	src/core/shard.cpp:1975	ROUTING	none	no	1		
 status.shard.complete_local	complete_local uses, in order: OK	src/core/shard.cpp:466	ROUTING	none	partial	1		
 status.shard.create	create uses, in order: E_STALE E_NOT_OWNER	src/core/shard.cpp:356	ROUTING	none	no	1		
-status.shard.emit_result	emit_result uses, in order: E_NOT_FOUND E_TYPE_MISMATCH E_UNKNOWN_OP	src/core/shard.cpp:3802	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.emit_result	emit_result uses, in order: E_NOT_FOUND E_TYPE_MISMATCH E_UNKNOWN_OP	src/core/shard.cpp:3815	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.execute	execute uses, in order: E_OVERLOADED E_NOT_OWNER	src/core/shard.cpp:170	ROUTING	none	no	1		
 status.shard.expire_sessions	expire_sessions uses, in order: OK	src/core/shard.cpp:1329	RETRIES	none	no	3		
-status.shard.export_slot	export_slot uses, in order: E_STANDBY E_MIGRATING E_MIGRATING E_MOVED E_MIGRATING E_LINEAGE OK	src/core/shard.cpp:4286	MIGRATION_FAIL_CLOSED	none	no	5		
-status.shard.fill_resp	fill_resp uses, in order: E_NO_MEMORY	src/core/shard.cpp:1899	ROUTING	none	no	1		
-status.shard.finish_gather	finish_gather uses, in order: OK	src/core/shard.cpp:1561	AFR_R36_INDEX_DESIGN	none	no	3		
-status.shard.flush_batches	flush_batches uses, in order: E_OVERLOADED	src/core/shard.cpp:1747	ROUTING	none	no	1		
+status.shard.export_slot	export_slot uses, in order: E_STANDBY E_MIGRATING E_MIGRATING E_MOVED E_MIGRATING E_LINEAGE OK	src/core/shard.cpp:4299	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.fill_resp	fill_resp uses, in order: E_NO_MEMORY	src/core/shard.cpp:1911	ROUTING	none	no	1		
+status.shard.finish_gather	finish_gather uses, in order: OK	src/core/shard.cpp:1573	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.flush_batches	flush_batches uses, in order: E_OVERLOADED	src/core/shard.cpp:1759	ROUTING	none	no	1		
 status.shard.followups_refuse	followups_refuse uses, in order: E_OVERLOADED	src/core/shard.cpp:428	FOLLOWUP_INTAKE_DESIGN	none	no	3		
-status.shard.gather_charge	gather_charge uses, in order: E_OVERLOADED	src/core/shard.cpp:1525	AFR_R36_INDEX_DESIGN	none	no	3		
-status.shard.gather_keep	gather_keep uses, in order: OK	src/core/shard.cpp:1541	AFR_R36_INDEX_DESIGN	none	no	3		
-status.shard.gather_part_done	gather_part_done uses, in order: OK	src/core/shard.cpp:1550	AFR_R36_INDEX_DESIGN	none	no	3		
-status.shard.index_lookup	index_lookup uses, in order: E_STANDBY E_STALE E_BAD_ARGS OK E_OVERLOADED E_NO_MEMORY E_OVERLOADED OK	src/core/shard.cpp:1426	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.gather_charge	gather_charge uses, in order: E_OVERLOADED	src/core/shard.cpp:1537	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.gather_keep	gather_keep uses, in order: OK	src/core/shard.cpp:1553	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.gather_part_done	gather_part_done uses, in order: OK	src/core/shard.cpp:1562	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.index_lookup	index_lookup uses, in order: E_STANDBY E_STALE E_BAD_ARGS OK E_OVERLOADED E_NO_MEMORY E_OVERLOADED OK	src/core/shard.cpp:1438	AFR_R36_INDEX_DESIGN	none	no	3		
 status.shard.open_session	open_session uses, in order: E_STALE E_NO_MEMORY	src/core/shard.cpp:1291	RETRIES	none	no	3		
 status.shard.pending_refuse	pending_refuse uses, in order: E_OVERLOADED	src/core/shard.cpp:345	S1_ADMISSION	none	no	1		
 status.shard.record_session	record_session uses, in order: OK	src/core/shard.cpp:1282	RETRIES	none	no	3		
@@ -2121,24 +2122,24 @@ status.shard.refuse_standby	refuse_standby uses, in order: E_STANDBY	src/core/sh
 status.shard.refuse_unserved	refuse_unserved uses, in order: E_MOVED E_MIGRATING	src/core/shard.cpp:154	MIGRATION_FAIL_CLOSED	none	no	5		
 status.shard.release_waiters	release_waiters uses, in order: OK	src/core/shard.cpp:925	ROUTING	none	partial	1		
 status.shard.replay_if_seen	replay_if_seen uses, in order: E_BAD_ARGS E_SESSION_EXPIRED E_REPLAYED_OLD E_OVERLOADED	src/core/shard.cpp:1240	RETRIES	none	no	3		
-status.shard.reseal_slot	reseal_slot uses, in order: E_STANDBY OK OK	src/core/shard.cpp:4233	MIGRATION_FAIL_CLOSED	none	no	5		
-status.shard.reserve	reserve uses, in order: E_TOO_LARGE E_NO_MEMORY OK	src/core/shard.cpp:3099	S1_ADMISSION	none	no	1		
+status.shard.reseal_slot	reseal_slot uses, in order: E_STANDBY OK OK	src/core/shard.cpp:4246	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.reserve	reserve uses, in order: E_TOO_LARGE E_NO_MEMORY OK	src/core/shard.cpp:3112	S1_ADMISSION	none	no	1		
 status.shard.run	run uses, in order: E_STALE	src/core/shard.cpp:486	REPLICATION	none	no	4		
 status.shard.run_create	run_create uses, in order: E_TYPE_MISMATCH E_BAD_ARGS E_NO_MEMORY OK	src/core/shard.cpp:743	ROUTING	none	partial	1		
 status.shard.run_delete	run_delete uses, in order: E_NOT_FOUND E_UNKNOWN_OP E_VERSION_CONFLICT OK	src/core/shard.cpp:816	ROUTING	none	partial	1		
 status.shard.run_exec	run_exec uses, in order: E_STANDBY E_STALE E_STANDBY E_STALE E_NOT_FOUND E_UNKNOWN_OP E_TYPE_MISMATCH E_BAD_ARGS E_BAD_ARGS E_BAD_ARGS E_VERSION_CONFLICT OK E_OVERLOADED	src/core/shard.cpp:551	ROUTING	none	partial	1		
-status.shard.seal_slot	seal_slot uses, in order: E_STANDBY E_MIGRATING E_MIGRATING OK E_MIGRATING E_MOVED E_MIGRATING OK	src/core/shard.cpp:4191	MIGRATION_FAIL_CLOSED	none	no	5		
-status.shard.send_request	send_request uses, in order: E_NO_MEMORY E_OVERLOADED	src/core/shard.cpp:1665	ROUTING	none	no	1		
-status.shard.serve	serve uses, in order: E_OVERLOADED	src/core/shard.cpp:1927	ROUTING	none	no	1		
-status.shard.serve_index	serve_index uses, in order: E_FENCED E_STALE E_NO_MEMORY OK	src/core/shard.cpp:1577	AFR_R36_INDEX_DESIGN	none	no	3		
-status.shard.serve_multi	serve_multi uses, in order: E_OVERLOADED	src/core/shard.cpp:1793	ROUTING	none	no	1		
-status.shard.stage_admit	stage_admit uses, in order: E_STANDBY E_MIGRATING E_MIGRATING E_VERSION_CONFLICT OK E_MOVED E_OVERLOADED OK	src/core/shard.cpp:4392	MIGRATION_FAIL_CLOSED	none	no	5		
-status.shard.stage_unit	stage_unit uses, in order: E_STANDBY E_FENCED E_MIGRATING E_MOVED E_VERSION_CONFLICT OK OK E_BAD_ARGS E_VERSION_CONFLICT E_BAD_ARGS E_VERSION_CONFLICT E_NO_MEMORY E_VERSION_CONFLICT	src/core/shard.cpp:4437	MIGRATION_FAIL_CLOSED	none	no	5		
-status.shard.unseal_slot	unseal_slot uses, in order: E_STANDBY OK E_MIGRATING OK	src/core/shard.cpp:4265	MIGRATION_FAIL_CLOSED	none	no	5		
-status.shard.withdraw	withdraw uses, in order: E_FENCED E_FENCED E_FENCED	src/core/shard.cpp:2372	REPLICATION	none	no	4		
+status.shard.seal_slot	seal_slot uses, in order: E_STANDBY E_MIGRATING E_MIGRATING OK E_MIGRATING E_MOVED E_MIGRATING OK	src/core/shard.cpp:4204	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.send_request	send_request uses, in order: E_NO_MEMORY E_OVERLOADED	src/core/shard.cpp:1677	ROUTING	none	no	1		
+status.shard.serve	serve uses, in order: E_OVERLOADED	src/core/shard.cpp:1939	ROUTING	none	no	1		
+status.shard.serve_index	serve_index uses, in order: E_FENCED E_STALE E_NO_MEMORY OK	src/core/shard.cpp:1589	AFR_R36_INDEX_DESIGN	none	no	3		
+status.shard.serve_multi	serve_multi uses, in order: E_OVERLOADED	src/core/shard.cpp:1805	ROUTING	none	no	1		
+status.shard.stage_admit	stage_admit uses, in order: E_STANDBY E_MIGRATING E_MIGRATING E_VERSION_CONFLICT OK E_MOVED E_OVERLOADED OK	src/core/shard.cpp:4405	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.stage_unit	stage_unit uses, in order: E_STANDBY E_FENCED E_MIGRATING E_MOVED E_VERSION_CONFLICT OK OK E_BAD_ARGS E_VERSION_CONFLICT E_BAD_ARGS E_VERSION_CONFLICT E_NO_MEMORY E_VERSION_CONFLICT	src/core/shard.cpp:4450	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.unseal_slot	unseal_slot uses, in order: E_STANDBY OK E_MIGRATING OK	src/core/shard.cpp:4278	MIGRATION_FAIL_CLOSED	none	no	5		
+status.shard.withdraw	withdraw uses, in order: E_FENCED E_FENCED E_FENCED	src/core/shard.cpp:2384	REPLICATION	none	no	4		
 status.slot_state.refuse	refuse uses, in order: E_UNKNOWN_OP	src/core/slot_state.cpp:10	MIGRATION_FAIL_CLOSED	none	no	5		
 status.snc.declarations	declarations uses, in order: OK	include/snc/snc.h:1	ROUTING	none	no	1		
-status.snc.reject	reject uses, in order: E_APP	include/snc/snc.h:100	ROUTING	none	no	1		
+status.snc.reject	reject uses, in order: E_APP	include/snc/snc.h:103	ROUTING	none	no	1		
 text.account.account-85df	Account	src/types/account.cpp:352	none	none	no	1		
 text.account.account-create-5f7a	Account.create	src/types/account.cpp:382	none	none	no	1		
 text.account.account-delete-c0e0	Account.delete	src/types/account.cpp:393	none	none	no	1		
@@ -2163,26 +2164,25 @@ text.admin_loop.no-line-too-long-41b6	NO line too long	tools/admin_loop.h:840	HE
 text.admin_loop.no-stopping-52f0	NO stopping (2 places)	tools/admin_loop.h:931	HEALTH_DECOUPLING	none	no	3		
 text.admin_loop.ok-keep-5577	OK keep	tools/admin_loop.h:874	HEALTH_DECOUPLING	test_admin_loop.cpp test_health_baseline.py +2	no	3		
 text.admin_loop.on-the-admin-port-d582	on the admin port	tools/admin_loop.h:741	HEALTH_DECOUPLING	test_health.py test_port_auth_admin.py	no	3		
-text.client.a-replay-refused-for-ms-1764	a replay refused for … ms	src/net/client.cpp:452	RETRIES	none	no	none		
-text.client.a-standby-240c	a standby	src/net/client.cpp:166	RETRIES	probe_x7_not_ready.py test_afr_r33.cpp +25	no	none		
-text.client.another-shard-count-fea2	another shard count	src/net/client.cpp:172	RETRIES	test_baseline_ha.py test_two_copy.py +1	no	none		
-text.client.bad-response-frame-ab42	bad response frame	src/net/client.cpp:345	RETRIES	none	no	none		
-text.client.connect-shard-0-6f56	connect shard 0:	src/net/client.cpp:130	RETRIES	none	no	none		
-text.client.connect-shard-97e9	connect shard:	src/net/client.cpp:185	RETRIES	none	no	none		
-text.client.epoll-create1-56e0	epoll_create1	src/net/client.cpp:179	RETRIES	none	no	none		
-text.client.epoll-ctl-6818	epoll_ctl:	src/net/client.cpp:317	RETRIES	none	no	none		
-text.client.epoll-ctl-835d	epoll_ctl	src/net/client.cpp:201	RETRIES	none	no	none		
-text.client.failover-no-primary-answered-f36c	failover: no primary answered:	src/net/client.cpp:290	RETRIES	none	no	none		
-text.client.no-answer-in-ms-9645	no answer in … ms	src/net/client.cpp:488	RETRIES	none	no	none		
-text.client.open-session-4e4e	open session:	src/net/client.cpp:356	RETRIES	none	no	none		
+text.client.a-replay-refused-for-ms-1764	a replay refused for … ms	src/net/client.cpp:462	RETRIES	none	no	none		
+text.client.another-shard-count-fea2	another shard count	src/net/client.cpp:176	RETRIES	test_baseline_ha.py test_two_copy.py +1	no	none		
+text.client.bad-response-frame-ab42	bad response frame	src/net/client.cpp:355	RETRIES	none	no	none		
+text.client.connect-shard-0-6f56	connect shard 0:	src/net/client.cpp:151	RETRIES	none	no	none		
+text.client.connect-shard-97e9	connect shard:	src/net/client.cpp:189	RETRIES	none	no	none		
+text.client.epoll-create1-56e0	epoll_create1	src/net/client.cpp:183	RETRIES	none	no	none		
+text.client.epoll-ctl-6818	epoll_ctl:	src/net/client.cpp:327	RETRIES	none	no	none		
+text.client.epoll-ctl-835d	epoll_ctl	src/net/client.cpp:211	RETRIES	none	no	none		
+text.client.failover-no-primary-answered-f36c	failover: no primary answered:	src/net/client.cpp:300	RETRIES	none	no	none		
+text.client.no-answer-in-ms-9645	no answer in … ms	src/net/client.cpp:498	RETRIES	none	no	none		
+text.client.no-primary-04c6	no primary (3 places)	src/net/client.cpp:171	RETRIES	test_late_copy.cpp	no	none		
+text.client.open-session-4e4e	open session:	src/net/client.cpp:366	RETRIES	none	no	none		
 text.client.plaintext-mode-dials-loopback-only-33db	: plaintext mode dials loopback only	src/net/client.cpp:47	RETRIES	none	no	none		
-text.client.probe-a949	probe (2 places)	src/net/client.cpp:156	RETRIES	none	no	none		
-text.client.recv-d6ff	recv:	src/net/client.cpp:335	RETRIES	none	no	none		
-text.client.send-e371	send:	src/net/client.cpp:301	RETRIES	test_transfer.cpp	no	none		
-text.client.server-closed-the-connection-abf5	server closed the connection	src/net/client.cpp:330	RETRIES	none	no	none		
-text.client.the-node-is-no-longer-the-ac21	the node is no longer the primary	src/net/client.cpp:389	RETRIES	none	no	none		
+text.client.recv-d6ff	recv:	src/net/client.cpp:345	RETRIES	none	no	none		
+text.client.send-e371	send:	src/net/client.cpp:311	RETRIES	test_transfer.cpp	no	none		
+text.client.server-closed-the-connection-abf5	server closed the connection	src/net/client.cpp:340	RETRIES	none	no	none		
+text.client.the-node-is-no-longer-the-ac21	the node is no longer the primary	src/net/client.cpp:399	RETRIES	none	no	none		
 text.client.tls-fd37	TLS:	src/net/client.cpp:61	RETRIES	none	no	none		
-text.client.topology-9157	topology (2 places)	src/net/client.cpp:141	RETRIES	none	no	none		
+text.client.topology-9157	topology (2 places)	src/net/client.cpp:162	RETRIES	none	no	none		
 text.cluster_client.cluster-map-a-member-of-no-aa2c	cluster map: a member of no group	src/net/cluster_client.cpp:102	CLUSTER	none	no	none		
 text.cluster_client.cluster-map-bad-length-6861	cluster map: bad length	src/net/cluster_client.cpp:61	CLUSTER	none	no	none		
 text.cluster_client.cluster-map-no-valid-answer-8593	cluster map: no valid answer	src/net/cluster_client.cpp:56	CLUSTER	none	no	none		
@@ -2191,7 +2191,7 @@ text.cluster_client.group-0-0b69	group 0:	src/net/cluster_client.cpp:92	CLUSTER	
 text.cluster_client.group-a-member-with-no-client-8592	group …: a member with no client port in the cluster map	src/net/cluster_client.cpp:104	CLUSTER	none	no	none		
 text.cluster_client.group-f693	group …:	src/net/cluster_client.cpp:125	CLUSTER	none	no	none		
 text.cluster_client.group-no-members-881b	group …: no members	src/net/cluster_client.cpp:114	CLUSTER	none	no	none		
-text.conn_set.client-d2a0	client	src/net/conn_set.cpp:72	PORT_AUTHENTICATION_DESIGN	none	no	4		
+text.conn_set.client-d2a0	client	src/net/conn_set.cpp:73	PORT_AUTHENTICATION_DESIGN	none	no	4		
 text.control.and-no-map-is-stored-6f5a	, and no map is stored	tools/control.h:254	CONTROL_PLANE	none	no	5		
 text.control.block-97d7	BLOCK %llu %llu %llx	tools/control.h:160	AFR_LEASE_BLOCKS_FIRST_START	ports.py test_port_auth.py +2	no	1		
 text.control.leases-id-349c	LEASES ID	tools/control.h:177	AFR_LEASE_BLOCKS_FIRST_START	test_refound_state.py	no	1		
@@ -2295,7 +2295,7 @@ text.migrate.stuck-d731	STUCK	tools/migrate.h:565	MIGRATION_FAIL_CLOSED	test_fai
 text.migrate.unresolved-e588	; UNRESOLVED	tools/migrate.h:697	MIGRATION_FAIL_CLOSED	test_fail_closed.py	no	none		
 text.migrate.unseal-at-the-owner-4911	unseal at the owner:	tools/migrate.h:1079	MIGRATION_FAIL_CLOSED	none	no	none		
 text.migrate.waiting-9b9b	(waiting)	tools/migrate.h:1009	MIGRATION_FAIL_CLOSED	none	no	none		
-text.net.127-0-0-1-4b84	127.0.0.1	include/snc/net.h:102	ROUTING	none	no	1		
+text.net.127-0-0-1-4b84	127.0.0.1	include/snc/net.h:104	ROUTING	none	no	1		
 text.node_link.127-0-0-1-4b84	127.0.0.1	src/core/node_link.h:82	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 text.node_link.another-cluster-66ba	another cluster	src/core/node_link.cpp:999	CROSS_NODE_EXCHANGE_DESIGN	test_port_auth.py test_port_auth_admin.py +1	no	5		
 text.node_link.another-wire-version-f160	another wire version	src/core/node_link.cpp:998	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
@@ -2390,32 +2390,32 @@ text.session.system-session-5d88	System.Session	src/core/session.cpp:31	RETRIES	
 text.session.system-session-client-id-40be	System.Session.client_id	src/core/session.cpp:47	RETRIES	none	no	3		
 text.session.system-session-create-ff31	System.Session.create	src/core/session.cpp:40	RETRIES	none	no	3		
 text.shard.127-0-0-1-4b84	127.0.0.1	src/core/shard.h:217	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
-text.shard.admit-4a4f	admit	src/core/shard.cpp:4388	none	none	no	none		
-text.shard.check-d56d	check	src/core/shard.cpp:4388	none	none	no	none		
-text.shard.commit-4015	commit	src/core/shard.cpp:2531	CORE_CONTRACTS 13A	none	no	3		
-text.shard.done-e5fd	done	src/core/shard.cpp:4388	none	none	no	none		
-text.shard.drain-2780	drain	src/core/shard.cpp:2526	CORE_CONTRACTS 13A	none	no	3		
-text.shard.drop-aa20	drop	src/core/shard.cpp:4388	none	none	no	none		
-text.shard.durable-wait-bbe8	durable_wait	src/core/shard.cpp:2526	CORE_CONTRACTS 13A	test_gauges.cpp test_gauges_admin.py +1	no	3		
-text.shard.foreign-44d1	foreign	src/core/shard.cpp:3833	MIGRATION_FAIL_CLOSED	none	no	5		
-text.shard.idle-1adb	idle (2 places)	src/core/shard.cpp:2526	CORE_CONTRACTS 13A	none	no	3		
-text.shard.missing-5a01	missing	src/core/shard.cpp:3836	MIGRATION_FAIL_CLOSED	none	no	5		
-text.shard.put-132a	put	src/core/shard.cpp:4388	none	none	no	none		
-text.shard.reclaim-0ad2	reclaim	src/core/shard.cpp:2531	CORE_CONTRACTS 13A	none	no	3		
-text.shard.scan-ffa9	scan	src/core/shard.cpp:4388	none	none	no	none		
-text.shard.sealed-5d2b	sealed	src/core/shard.cpp:3834	MIGRATION_FAIL_CLOSED	none	no	5		
-text.shard.shards-c9fa	shards	src/core/shard.cpp:2531	CORE_CONTRACTS 13A	none	no	3		
-text.shard.snapshot-e940	snapshot	src/core/shard.cpp:2526	CORE_CONTRACTS 13A	none	no	3		
-text.shard.sncckp01-cfe4	SNCCKP01	src/core/shard.cpp:2575	none	none	no	2		
-text.shard.stage-ac5d	stage	src/core/shard.cpp:4388	none	none	no	none		
-text.shard.staged-17e2	staged	src/core/shard.cpp:3835	MIGRATION_FAIL_CLOSED	none	no	5		
-text.shard.stale-map-9e01	stale-map	src/core/shard.cpp:3837	MIGRATION_FAIL_CLOSED	none	no	5		
-text.shard.sync-6b38	sync	src/core/shard.cpp:2526	CORE_CONTRACTS 13A	none	no	3		
-text.shard.walk-df06	walk	src/core/shard.cpp:2526	CORE_CONTRACTS 13A	none	no	3		
+text.shard.admit-4a4f	admit	src/core/shard.cpp:4401	none	none	no	none		
+text.shard.check-d56d	check	src/core/shard.cpp:4401	none	none	no	none		
+text.shard.commit-4015	commit	src/core/shard.cpp:2543	CORE_CONTRACTS 13A	none	no	3		
+text.shard.done-e5fd	done	src/core/shard.cpp:4401	none	none	no	none		
+text.shard.drain-2780	drain	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	no	3		
+text.shard.drop-aa20	drop	src/core/shard.cpp:4401	none	none	no	none		
+text.shard.durable-wait-bbe8	durable_wait	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	test_gauges.cpp test_gauges_admin.py +1	no	3		
+text.shard.foreign-44d1	foreign	src/core/shard.cpp:3846	MIGRATION_FAIL_CLOSED	none	no	5		
+text.shard.idle-1adb	idle (2 places)	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	no	3		
+text.shard.missing-5a01	missing	src/core/shard.cpp:3849	MIGRATION_FAIL_CLOSED	none	no	5		
+text.shard.put-132a	put	src/core/shard.cpp:4401	none	none	no	none		
+text.shard.reclaim-0ad2	reclaim	src/core/shard.cpp:2543	CORE_CONTRACTS 13A	none	no	3		
+text.shard.scan-ffa9	scan	src/core/shard.cpp:4401	none	none	no	none		
+text.shard.sealed-5d2b	sealed	src/core/shard.cpp:3847	MIGRATION_FAIL_CLOSED	none	no	5		
+text.shard.shards-c9fa	shards	src/core/shard.cpp:2543	CORE_CONTRACTS 13A	none	no	3		
+text.shard.snapshot-e940	snapshot	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	no	3		
+text.shard.sncckp01-cfe4	SNCCKP01	src/core/shard.cpp:2587	none	none	no	2		
+text.shard.stage-ac5d	stage	src/core/shard.cpp:4401	none	none	no	none		
+text.shard.staged-17e2	staged	src/core/shard.cpp:3848	MIGRATION_FAIL_CLOSED	none	no	5		
+text.shard.stale-map-9e01	stale-map	src/core/shard.cpp:3850	MIGRATION_FAIL_CLOSED	none	no	5		
+text.shard.sync-6b38	sync	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	no	3		
+text.shard.walk-df06	walk	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	no	3		
 text.slot_state.system-slotstate-create-80ec	System.SlotState.create	src/core/slot_state.cpp:42	MIGRATION_FAIL_CLOSED	none	no	5		
 text.slot_state.system-slotstate-d6d4	System.SlotState	src/core/slot_state.cpp:33	MIGRATION_FAIL_CLOSED	none	no	5		
 text.slot_state.system-slotstate-slot-2a01	System.SlotState.slot	src/core/slot_state.cpp:49	MIGRATION_FAIL_CLOSED	none	no	5		
-text.snc.127-0-0-1-4b84	127.0.0.1 (2 places)	include/snc/snc.h:415	REPLICATION	none	no	4		
+text.snc.127-0-0-1-4b84	127.0.0.1 (2 places)	include/snc/snc.h:419	REPLICATION	none	no	4		
 text.snc_ctl.backfill-89f7	backfill	tools/snc_ctl.cpp:322	none	none	no	none		
 text.snc_ctl.e-lineage-f8b6	E_LINEAGE	tools/snc_ctl.cpp:419	none	test_lease_authority.cpp test_lineage_move.py +1	no	none		
 text.snc_ctl.get-init-lease-authority-8dba	get…init…lease-authority	tools/snc_ctl.cpp:326	none	test_afr_r33.py test_async_failover.py +25	no	none		
@@ -2601,7 +2601,7 @@ text.tls.the-server-is-not-27c5	the server is …, not	src/net/tls.cpp:170	PORT_
 text.tls.the-server-is-not-a-member-a9cb	the server is … …, not a member	src/net/tls.cpp:168	PORT_AUTHENTICATION_DESIGN	none	no	4		
 text.tls.uri-name-is-not-snc-f927	URI name … is not snc://	src/net/tls.cpp:136	PORT_AUTHENTICATION_DESIGN	none	no	4		
 time.admin_loop.run	run waits or counts, in order: milliseconds(10), milliseconds(10)	tools/admin_loop.h:494	HEALTH_DECOUPLING	none	no	3		
-time.client.fail_over	fail_over waits or counts, in order: milliseconds(20)	src/net/client.cpp:263	RETRIES	none	no	none		
+time.client.fail_over	fail_over waits or counts, in order: milliseconds(20)	src/net/client.cpp:273	RETRIES	none	no	none		
 time.control.resolve	resolve waits or counts, in order: milliseconds(100)	tools/control.h:225	CONTROL_PLANE	none	no	5		
 time.control.take_leases	take_leases waits or counts, in order: milliseconds(100)	tools/control.h:152	AFR_LEASE_BLOCKS_FIRST_START	none	no	1		
 time.engine.Op	Op waits or counts, in order: milliseconds(1)	src/core/engine.cpp:409	none	none	no	none		

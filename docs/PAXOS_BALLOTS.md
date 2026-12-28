@@ -284,6 +284,26 @@ Other limits:
   only after a successful phase 1. C2x shows acceptors accept conflicting
   ACCEPTs at one ballot from a proposer that skips phase 1. The proof of
   section 4 and every baseline claim rest on this assumption.
+- **Slow saves stop decisions (availability, not safety).** PREPARE and
+  ACCEPT are answered after a save of two fsyncs, and `broadcast` waits
+  300 ms. A slower save counts as a missing reply, and the retry starts
+  with a higher ballot, so a disk that stays slow never catches up.
+  Measured on 2026-12-28 with three witnesses on one machine, each fsync
+  of the slow ones delayed; the Rust witness gives the same results at
+  170 ms:
+
+  | Slow witnesses | Others | 130 ms per fsync | 170 ms per fsync |
+  | --- | --- | --- | --- |
+  | all three | none | decided; promoted in 2.4 s | `NO no quorum` after 3 s; no promotion in 20 s |
+  | one | two fast | decided; 2.1 s | decided; 1.7 s |
+  | two | one stopped | decided; 2.5 s | `NO no quorum`; no promotion in 20 s |
+  | one | one fast, one stopped | decided; 2.9 s | `NO no quorum`; no promotion in 20 s |
+
+  Five `NOTREADY` and three `LEASES TAKE` per cell, all decided or all
+  refused, and one promotion (`--failover-ms 1000`). In the three
+  cells without a promotion it came within 1 s of the disk being fast again.
+  A longer round would move the limit and also lengthen every round with a
+  stopped witness (`SYNC_READINESS.md`, F7); not changed here.
 - **Duplicate `--id` values:** covered by section 4 (safe). They do cost
   extra refused rounds.
 - **Wall-clock jumps forward:** they only raise ballots, which is

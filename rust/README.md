@@ -19,9 +19,10 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   so neither can change the object; the C++ engine checks this with a debug-build checksum.
 - **The shard works while the WAL syncs.** One sync thread owns the segment files. The shard hands it a batch once the
   oldest record is `--group-commit-us` (50) old or 64 KiB wait, as in C++, one flush at a time, and logs into the
-  other buffer meanwhile. A full buffer (2 MiB) waits for the flush in flight. `commit()` waits for everything.
-- **What waits for durability has C++'s budget** (S1, `docs/S1_ADMISSION.md`): 32 MiB of answers and tombstones
-  (`--waiter-budget-bytes`). Beyond it a request answers `E_OVERLOADED`, with nothing done (M-U7, C16).
+  other buffer meanwhile. Logging never waits: full buffers (2 MiB) queue, and admission bounds them. `commit()` waits for everything.
+- **Work that may pile up has C++'s budgets** (S1, `docs/S1_ADMISSION.md`), with its defaults, flags and units: 30 MiB
+  of unflushed records, 32 MiB of answers waiting for durability, 131,072 requests at other shards. Beyond one, the
+  request answers `E_OVERLOADED`, before the lookup, with nothing done (M-U7, C16).
 - **WAL format** 3, the same bytes as C++, written down in `docs/formats/WAL.md`, behind `src/wal.rs`. The Rust
   reader decodes the C++ engine's WAL (tested).
 - **C4 is enforced.** A flush writes at most 2 MiB (`MAX_FLUSH`) and every open starts a new segment, so a torn flush
@@ -74,48 +75,70 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-2 | Rust first refused a create without minting; C++ mints first | Rust defect, fixed | spec section 1: the entry shard mints, "a failed create leaves a gap". A refused create answers the null ID (M1, accepted as design direction 2026-12-11, `docs/handoff/PR260_Owner_Decision.md`); C++ answers the null ID too since its M1 fix; the differential test compares both |
 | D-3 | `durable` in a reply means "this reply waited for durability" (refusals say false) | specification gap, partly settled | R-U7-5/6: a refusal that waited says true, an opted-out one says whether what it observed was durable; C++ now agrees (U-7 row). Visible on the wire: `snc_rs_server` refusals now carry DURABLE in default mode |
 | D-4 | Refusal of a valid record past the last flush window, and the sync of recovered segments at open | unresolved | both engines refuse a lost older flush by its frames (AFR-D-02); these two checks are Rust only. The behavior list of Stage 0 decides them |
-| D-5 | No transfers, index, checkpoints, sessions, multiple shards | accepted behavioral difference | later slices |
+| D-5 | No transfers, index, checkpoints, sessions | accepted behavioral difference | later slices |
 | D-6 | `snc_rs_server` refuses sequenced requests and `INDEX` with `E_BAD_ARGS`; `CLUSTER` answers an empty map | accepted behavioral difference | later slices |
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
 | D-9 | A listener that cannot accept for want of descriptors rests 100 ms; C++ polls it without pause | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
+| D-10 | A directory with records is refused with another number of shards; C++ moves the records at start | accepted behavioral difference | the move needs checkpoints (Stage 2) |
+| D-11 | Stopping never waits for requests between shards; C++ `Engine::stop` can, for ever | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
 | U-7 | State-dependent refusals answered from state that may not be durable | C++ defect (fixed in both) | rules accepted as design direction (docs/handoff/U7_Owner_Decision.md). Rust: every reply after the lookup waits for the object's last write unless `allow_undurable` or APPLIED on a mutation (`tests/u7.rs`). C++ fix in PR #268 (merged); the differential test compares both flags on refusals that are not opted out |
 | - | The durable flag on `E_NOT_FOUND` depends on timing in C++ | unresolved | not compared by the differential test |
 
 ## Server
 
-`snc_rs_server` (`src/bin/snc_rs_server.rs`) serves one shard on wire protocol
-v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY` (map epoch 1, one shard), `CLUSTER`. An empty or
-missing directory is initialized first. One thread reads what is ready, executes it and answers what is durable;
-another syncs the WAL. Only `Shard::ready` turns a `Pending` into a reply, so nothing is answered before its commit.
+`snc_rs_server` (`src/bin/snc_rs_server.rs`) serves wire protocol
+v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY` (map epoch 1), `CLUSTER`. An empty or missing
+directory is initialized first. Shard `s` has port `P + s`, WAL stream `s`, a mint lease and the objects whose hash slot
+is `s` modulo the number of shards. One thread per shard reads what is ready, executes it or sends it to the owner
+(`snc_rs_server/worker.rs`, over the rings below) and answers what is durable; another syncs the shard's WAL. Only `Shard::ready` turns a `Pending` into a reply, so nothing is answered before its commit.
 No client can block the shard (`src/conn.rs`): past 1 MiB of unread answers it runs no more of that client's requests,
-past 8 MiB it closes the client. The shard thread is pinned to the first CPU it may use, or to `--cpus`, and sleeps
-after 50 µs with nothing to do unless `--spin` is given.
+past 8 MiB it closes the client. Shard threads are pinned to the CPUs the server may use, or to `--cpus`, in turn, and
+sleep after 50 µs with nothing to do unless `--spin` is given.
 
-It takes `snc_server`'s command line (`src/bin/snc_rs_server/flags.rs`), for one durable shard:
+It takes `snc_server`'s command line (`src/bin/snc_rs_server/flags.rs`), for durable shards:
 
 ```sh
-snc_rs_server --shards 1 --data-dir DIR --leases HOST:PORT --lease-authority ID [--port P] [--host H] [--admin-port P]
+snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID [--port P] [--host H] [--admin-port P]
 ```
 
 - What both servers have is checked alike: same messages, exit 2, nothing written. `--objects`, `--no-mint-local`,
   `--no-keep`, `--sb-placement` and `--space-uuid` are taken too.
 - Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
-  status): `snc_rs_server: --witness is not built yet: needs witnesses`. So are the defaults that need more than is
-  built: no `--data-dir` (in-memory mode) and no `--shards` on a machine with several CPUs.
-- `--leases` and `--lease-authority` are required, as in C++. Every start takes one block and `leases=` shows it.
-- Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH` and `STATUS` in C++'s format as far as they go, `PROMOTE`
-  answers `NO not a standby`, a verb C++ does not know answers `NO unknown request`. SIGINT and SIGTERM stop it with
-  exit 0.
+  status): `snc_rs_server: --witness is not built yet: needs witnesses`.
+- Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
+- A directory with records opens only with the number of shards that wrote them, and with every stream present.
+- `--admission legacy` (exit 3) is not offered (RB-4); `s1` is the only mode.
+- `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
+- Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH`, `STATUS`, `RESOURCES`, `GAUGES` and `AUDIT` with C++'s keys
+  in C++'s order, and its refusals. `HEALTH` and `GAUGES` read what each shard publishes (`gauges.rs`), so a stuck shard
+  does not hold them up; the others ask the shards, one request at a time. `AUDIT NAME` writes only inside `--audit-dir`.
+  `--debug-admin` adds `DEBUG STALL`. After `KEEP 1` a
+  connection takes one numbered request after another, with C++'s limits (`--no-keep` refuses that). SIGINT and SIGTERM stop the server with exit 0.
 
-Where it still differs from `snc_server` started the same way: `HEALTH` ends at `shards=`, without C++'s loop timing,
-admin-port and checkpoint fields; `STATUS` has no `writes_waiting`; `RESOURCES`, `GAUGES` and `AUDIT`
-answer `NO ... is not built yet`; `KEEP` is refused, as `snc_server --no-keep` does. A new directory must be empty
-(C13); C++ also starts in one that holds other files.
+- A refused start says what C++ says, with its exit status: 1 after `snc_server: not started:`, an abort after
+  `snc storage:` (a damaged log or node file, an I/O error). `test_server_cli.py` c9 checks
+  22 damaged directories on both. The `(errno N)` that ends an abort is whatever each engine's last call left there.
+
+Where it still differs from `snc_server` started the same way:
+
+- A refused start: Rust reads the log before it takes a lease block, so it leaves the superblock as it was; C++ records a
+  fresh block first. Rust also refuses what C++ starts with: a missing `wal/` or `wal/s000` (C++ starts empty), a new
+  directory that holds anything but `lost+found`, `ha-hold`, another number of shards, and a `spare.tmp` that holds
+  data, which may be a renamed segment. With `--io-fence-adopt`, C++ writes `io_fence` before it looks at the rest, so after a
+  start that it refuses the flag is not needed again; Rust writes it once nothing stands in the way. A taken client port ends it
+  with exit 1, where C++ aborts. A `--data-dir` that is a file is said to be one; C++ says it is in use. A directory
+  without `io_fence` and with an unknown entry in `wal/` is refused for the entry, in C++ for the record.
+- Rust starts what C++ refuses: a new directory with only an empty `wal/s000`, as a crash in its own init leaves it, and
+  its own directory with an empty stream more than it has shards. C++ refuses that in a directory of its own.
+- Only `DEBUG STALL` of the debug verbs is there.
+- Gauges of what is not built (`ckpt_*`, `intake_*`, `xnode_*`, `emits_*`) read 0, also those that show C++'s settings.
+- `main_ms` is always 0: the main thread only waits for the stop signal. `adm_half_hw` counts every connection, C++ only
+  one whose line did not come at once. `waiter_bytes` includes a forwarded answer's small result.
 
 ## Rings between shards
 
-`src/ring` is Stage 1's cross-shard queue, a module of its own that no shard uses yet. `mesh` gives each shard a port:
+`src/ring` is Stage 1's cross-shard queue. `mesh` gives each shard a port:
 one bounded ring to every other shard, a bounded overflow behind each, and the wake-up of a sleeping shard. `Requests`
 sits on top and holds the order rules of `docs/AFR_REQUEST_ORDER_DESIGN.md`.
 
@@ -200,7 +223,8 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
   refusal, so the rest of a row's capabilities come from reading the test. A slice that builds a capability moves its
   rows.
 - `../tests/test_server_cli.py`: the command line, start, `HEALTH`, `STATUS`, admin port limits and stop, on both
-  engines. `tests/cli.rs`: every flag and variable in the C++ source is taken or refused by name.
+  engines. `the_admin_port_answers_as_the_cxx_engine` in `tests/differential.rs` compares every admin reply.
+  `tests/cli.rs`: every flag and variable in the C++ source is taken or refused by name.
 
 - `tests/shard.rs`: acknowledgement rules, every refusal against the C++ engine's statuses, delete and tombstones,
   restart, leases, segment rollover, directory lock.

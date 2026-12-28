@@ -32,6 +32,7 @@ pub enum Apply {
 /// `validate` accepted.
 pub struct OpDesc {
     pub op_id: u32,
+    pub name: &'static str,
     pub max_args: usize,
     pub max_result: usize,
     pub validate: fn(payload: &[u8], args: &[u8]) -> Result<(), Reject>,
@@ -42,6 +43,8 @@ pub struct TypeDesc {
     pub type_id: u32,
     pub schema_ver: u16,
     pub initial_size: usize,
+    /// Largest payload.
+    pub max_size: usize,
     pub check: fn(payload: &[u8]) -> bool,
     pub create_op: u32,
     pub delete_op: Option<u32>,
@@ -55,6 +58,11 @@ impl TypeDesc {
 }
 
 static TYPES: &[&TypeDesc] = &[&account::TYPE];
+
+/// The largest record any type can have.
+pub fn largest_record() -> usize {
+    TYPES.iter().map(|t| crate::wal::record_size(t.max_size)).max().unwrap()
+}
 
 pub fn type_desc(type_id: u32) -> Option<&'static TypeDesc> {
     TYPES.iter().copied().find(|t| t.type_id == type_id)

@@ -51,7 +51,7 @@ fn hex(b: &[u8]) -> String {
 fn rust_view(dir: &Path) -> String {
     let (_, _, sb) = recover(dir).unwrap();
     let mut s = format!("sb {} {} {} {}\n", sb.generation, sb.next_lease, sb.active_ckpt, hex(&sb.uuid));
-    wal::scan(dir, &sb.uuid, |r| {
+    wal::scan(dir, 0, &sb.uuid, |r| {
         let id = r.id.to_bytes();
         let (hi, lo) =
             (u64::from_le_bytes(id[..8].try_into().unwrap()), u64::from_le_bytes(id[8..].try_into().unwrap()));
@@ -70,9 +70,9 @@ fn rust_view(dir: &Path) -> String {
 }
 
 fn segment(dir: &Path) -> PathBuf {
-    let segs = wal::segments(dir).unwrap();
+    let segs = wal::segments(dir, 0).unwrap();
     assert_eq!(segs.len(), 1);
-    wal::stream_dir(dir).join(format!("{:016x}.wal", segs[0]))
+    wal::stream_dir(dir, 0).join(format!("{:016x}.wal", segs[0]))
 }
 
 /// Zeroes the first block of the flush holding `lsn`: a lost middle flush once later flushes follow.
@@ -149,7 +149,7 @@ fn cxx_reads_what_rust_logs_after_a_group_cut_off() {
 
     for (live, lsn) in [(2, 6), (3, 7), (4, 8)] {
         let (objects, end, _) = recover(d.path()).unwrap();
-        assert_eq!((objects.len(), end.next_lsn), (live, lsn));
+        assert_eq!((objects.len(), end[0].next_lsn), (live, lsn));
         assert_eq!(xengine("read", d.path()), (true, rust_view(d.path())));
         create(&mut unforked(|| Shard::open(d.path(), &leases())).unwrap(), 1);
     }
@@ -170,7 +170,7 @@ fn rust_recovers_a_cxx_space_and_refuses_its_lost_middle_flush() {
     assert_eq!(first, cfirst);
 
     let (objects, end, _) = recover(d.path()).unwrap();
-    assert_eq!(end.next_lsn, 241);
+    assert_eq!(end[0].next_lsn, 241);
     assert_eq!(objects.len(), 20);
     assert!(objects.values().all(|o| o.version == 12 && balance(&o.payload).0 >= 1110));
 
