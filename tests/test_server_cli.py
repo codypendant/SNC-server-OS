@@ -24,6 +24,8 @@
       --sb-placement unchecked
   c12 a stop with records not yet flushed: requests that arrived are answered, and a restart has every one answered;
       the running admin request is answered, those behind it are refused
+  c13 limits as they act: 16 admin requests wait behind the running one, 2,048 requests on their way to a stalled shard,
+      one flush for requests sent together, and an idle shard that soon sleeps
 
 Usage: test_server_cli.py BUILD_DIR
 """
@@ -458,12 +460,15 @@ def c11(work, lease, port):
     with open(log, "w") as f:
         node = Node(memory, last="snc_server shards=", stderr=f,
                     env=os.environ | {"LD_PRELOAD": lib, "FAIL": "nodelay"})
-    asked = lambda: open(log).read().count("TCP_NODELAY\n")  # noqa: E731  # also when asking for leases
-    before = asked()
-    with socket.create_connection(("127.0.0.1", port), 10) as c:
-        c.sendall(topology)
-        assert c.recv(48) and asked() == before + 1
-    node.stop(signal.SIGTERM)
+    asked = lambda: open(log).read().count("TCP_NODELAY 1\n")  # noqa: E731  # also when asking for leases
+    try:
+        before = asked()
+        with socket.create_connection(("127.0.0.1", port), 10) as c:
+            c.sendall(topology)
+            assert c.recv(48) and asked() == before + 1 and "TCP_NODELAY 0" not in open(log).read()
+        node.stop(signal.SIGTERM)
+    finally:
+        node.kill()
     rust = "snc_rs_server: " in open(log).read()
 
     # snc_server aborts, against D4 (docs/RUST_BUILD_PLAN.md 5).
@@ -605,6 +610,79 @@ def c12(work, lease):
         node.kill()
 
 
+def c13(work, lease):
+    base, (admin,) = free_ports(2)[0], free_ports(1)
+    node = Node(["--shards", "2", "--port", str(base), "--data-dir", f"{work}/limits", "--admin-port", str(admin),
+                 "--debug-admin", *lease])
+
+    def frame(kind, op, req_id, target=bytes(16), args=b""):
+        return struct.pack("<IBBHIIQ16sQ", 48 + len(args), kind, 0, 0, op, 0, req_id, target, 0) + args
+
+    try:
+        fc.wait(lambda: fc.ask(admin, "HEALTH", 1), "admin port")
+        assert fc.ask(admin, "DEBUG STALL 0 1500") == "OK"
+        asked = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(20)]
+        for i, s in enumerate(asked):
+            s.sendall(b"RESOURCES\n")
+            time.sleep(0.1 if i == 0 else 0.005)
+        health = fc.ask(admin, "HEALTH")
+        assert " adm_q=16 adm_q_hw=16 adm_busy=3 " in health, health
+        got = sorted(s.makefile().read().split("=")[0] for s in asked)
+        assert got == ["NO busy\n"] * 3 + ["rss_kb"] * 17, got
+
+        own, other = (fc.oid_bytes(fc.create_here(base + s)) for s in range(2))
+        with socket.create_connection(("127.0.0.1", base), 10) as c, c.makefile("rb") as answers:
+            c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+
+            def answer():
+                head = answers.read(48)
+                length, _, _, status, _, _, req_id = struct.unpack_from("<IBBHIIQ", head)
+                answers.read(length - 48)
+                return req_id, status
+
+            def gauge(name):
+                return int(re.search(rf" s0\.{name}=(\d+)", fc.ask(admin, "GAUGES 0"))[1])
+
+            settled = lambda: gauge("wal_durable_lsn") + 1 == gauge("wal_next_lsn")  # noqa: E731
+            fc.wait(settled, "a flush")
+            flushes = gauge("wal_flushes")
+            c.sendall(b"".join(frame(1, fc.OP_DEPOSIT, i, own, struct.pack("<qQ", 1, 1)) for i in range(64)))
+            assert sorted(answer() for _ in range(64)) == [(i, fc.OK) for i in range(64)]
+            fc.wait(lambda: gauge("wal_flushes") > flushes, "the count")
+            assert gauge("wal_flushes") == flushes + 1
+
+            topology = frame(4, 0, 0)
+
+            def cpu():  # of the busiest thread, in ns
+                tasks = f"/proc/{node.p.pid}/task"
+                return {t: int(open(f"{tasks}/{t}/schedstat").read().split()[0]) for t in os.listdir(tasks)}
+
+            for _ in range(50):
+                before = cpu()
+                for _ in range(20):
+                    c.sendall(topology)
+                    answer()
+                    time.sleep(0.005)
+                after = cpu()
+                wake = max(after[t] - before[t] for t in after) // 20
+                if wake < 1_000_000:  # 50 us of them awake for nothing; snc_server does more in between
+                    break
+            else:
+                raise AssertionError(f"{wake} ns for each request")
+
+            assert fc.ask(admin, "DEBUG STALL 1 3000") == "OK"
+            time.sleep(0.05)
+            sent, answered = 0, None
+            while not answered:  # each in a message of its own, as the topology is answered in between
+                sent += 1
+                c.sendall(frame(1, fc.OP_GET_BALANCE, sent, other) + topology)
+                answered, status = answer()
+                assert sent <= 4096, sent
+            assert (answered, status) == (2049, 9), (sent, answered, status)  # E_OVERLOADED
+    finally:
+        node.kill()
+
+
 def main():
     work = tempfile.mkdtemp(prefix="snc-cli-")
     auth = witness_state.Authority(BUILD, work)
@@ -659,10 +737,11 @@ def main():
             idle = [socket.create_connection(("127.0.0.1", admin), 10) for _ in range(300)]
             health = fc.ask(admin, "HEALTH")
             assert health.startswith("role=n "), health
-            enough = time.time() - t < 0.4 and int(re.search(r" adm_evicted=(\d+)", health)[1]) - evicted >= 300 - 256
-            if enough:  # the oldest went, and no other
+            enough = time.time() - t < 0.4
+            if enough:  # with HEALTH's own, 301 connections for 256 places: the 45 oldest went, and no other
                 gone, _, _ = select.select(idle, [], [], 0)
-                assert gone == idle[:len(gone)] and len(gone) >= 300 - 256, [idle.index(s) for s in gone]
+                assert gone == idle[:45], [idle.index(s) for s in gone]
+                assert int(re.search(r" adm_evicted=(\d+)", health)[1]) - evicted == 45, health
             for s in idle:
                 s.close()
             if enough:
@@ -731,6 +810,8 @@ def main():
         print("c11 refused system calls")
         c12(work, auth.args)
         print("c12 a stop with work under way")
+        c13(work, auth.args)
+        print("c13 limits")
         print("test_server_cli: ok")
     finally:
         if node:

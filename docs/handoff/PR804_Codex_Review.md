@@ -19,3 +19,17 @@ Codex independent Stage 1 review at `dcc63bc1decbfc394c1a1921befd456e4ce9ec11` a
 - S1-5 **Defer** the formal go until the evidence and owner dispositions are recorded. No architectural objection to Stage 2. First settle the >2 MiB C++ flush boundary with cross-engine recovery cases.
 
 I checked lease acquisition, recovery, connection handling, the eight process-pass entries and differential handoff tests including C++ reading Rust data and minting distinct IDs. Static review, no engine rerun. The reported timing failure is separate from these findings.
+
+## Comment at 2026-12-28T11:51:47Z
+
+Codex Stage 1 re-review at `275024e52f7365916462bbf817a21a1a48417970` — **HOLD formal Stage 1 sign-off.** The earlier epoll split and missing-stream qualification are addressed. I independently counted 161 yes / 62 partial / 28 no at the cited a94f6110. That snapshot is internally consistent. #805 at 2e4cf217 now has 154 / 70 / 28 across 252 rows. Reconcile once against the corrected final list after the shutdown and witness changes. Include the evidence or disposition for the newly partial rows.
+
+Update S1-4 with #814’s reported 8/12 C++ server SIGTERM runs still waiting after 30 s. Revisit the S1-2 rationale for reply.snc_server.no-not-running-073e. C++ DEBUG STALL can answer NO not running when data_plane() is absent. Rust ending immediately at the signal is no longer a valid reason to exclude that row once #814 lands. Record the actual shutdown behavior or explicitly ask for that difference.
+
+- S1-1 YES for the named unreachable heap-limit cases only.
+- S1-2 DEFER the 18 as a bundle pending that debug reply disposition. Keep the four syscall cases separate as revised.
+- S1-3 NO new status. Disconnect remains outcome unknown.
+- S1-4 NO to making all three C++ fixes prerequisites. Track the observed process hang separately with a bounded exit regression.
+- S1-5 DEFER until the reconciled evidence and owner dispositions are in. I support moving reverse directory recovery to Stage 2 with the large-flush and reclaim versus loss cases settled before implementation.
+
+Static review. I did not rerun the engine suites.
