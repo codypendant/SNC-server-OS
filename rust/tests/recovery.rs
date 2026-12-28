@@ -157,6 +157,15 @@ fn records_beyond_the_window_are_refused_without_a_frame() {
     }
     fs::write(&path, &b).unwrap();
     assert!(refuses(d.path()));
+    // Nothing but one record: past the window it refuses, within it, it may be what is left of a torn flush.
+    let (_, len) = wal::decode(&b[BLOCK + 72..]).unwrap();
+    let record = b[BLOCK + 72..][..len].to_vec();
+    for (at, refused) in [(BLOCK + MAX_FLUSH - 8, false), (BLOCK + MAX_FLUSH, true)] {
+        b[BLOCK..].fill(0);
+        b[at..at + len].copy_from_slice(&record);
+        fs::write(&path, &b).unwrap();
+        assert_eq!(refuses(d.path()), refused, "{at}");
+    }
 }
 
 fn refuses(dir: &Path) -> bool {

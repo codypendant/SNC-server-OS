@@ -792,6 +792,10 @@ fn refusals_are_counted_as_the_cxx_engine_counts_them() {
     let w = TestDir::new("refused");
     std::fs::create_dir_all(w.path()).unwrap();
     let auth = Authority::start(&cxx, &w.path().join("state"));
+    let new = [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")]
+        .map(|(bin, name)| (Client::start(bin, &w.path().join(name), &auth, 2), ()));
+    std::thread::sleep(Duration::from_millis(20)); // the first values are published
+    same_gauges(&new, "GAUGES", "");
     for (budget, bytes, counter) in [
         ("--waiter-budget-bytes", "1000", "refused_waiter"),
         ("--wal-buffer-budget-bytes", "1000", "refused_wal_buffer"),

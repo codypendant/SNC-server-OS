@@ -574,7 +574,7 @@ impl Writer {
             full: VecDeque::new(),
             full_bytes: 0,
             since: Instant::now(),
-            spare: None,
+            spare: Some(Batch::new()),
             flushing: None,
             stats: Stats::default(),
             next_lsn,
@@ -848,6 +848,20 @@ mod tests {
         encode(&rec(&payload), &mut buf);
         for n in 0..buf.len() {
             assert!(decode(&buf[..n]).is_none(), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_buffer_on_its_way_to_the_disk_counts() {
+        let d = crate::testdir::TestDir::new("buffers");
+        std::fs::create_dir_all(stream_dir(d.path(), 0)).unwrap();
+        let mut w = Writer::open(d.path(), 0, [1; 16], 1, 4 << 20, None).unwrap();
+        for _ in 0..3 {
+            assert_eq!(w.stats().capacity, 2 * MAX_FLUSH);
+            w.append(RecType::Update, 256, ObjectId::new(1, 2), 1, 1, &[0; 8]);
+            w.start();
+            assert_eq!(w.stats().capacity, 2 * MAX_FLUSH);
+            w.finish();
         }
     }
 }
