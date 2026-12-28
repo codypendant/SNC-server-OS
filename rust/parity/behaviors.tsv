@@ -1,5 +1,5 @@
 id	behavior	cpp	contract	test	rust	stage	gap	anchor
-config.NetServer.base_port	NetServer::Config u16 base_port = 7400	include/snc/net.h:105	ROUTING	test_cluster.cpp test_migrate.cpp +3	no	1		
+config.NetServer.base_port	NetServer::Config u16 base_port = 7400	include/snc/net.h:105	ROUTING	test_cluster.cpp test_migrate.cpp +3	yes	1		
 config.NetServer.host	NetServer::Config std::string host = "127.0.0.1"	include/snc/net.h:104	ROUTING	b1_rehearse.py test_b1.py +4	yes	1		
 config.Runtime.batch_in	Runtime::Config u32 batch_in = 32	include/snc/native_runtime.h:20	none	none	no	none		
 config.Runtime.cpus	Runtime::Config std::vector<int> cpus	include/snc/native_runtime.h:17	none	test_migrate.cpp	yes	1		
@@ -207,7 +207,7 @@ const.wal_format.kBlock	kBlock = 4096	include/snc/wal_format.h:9	WAL_FORMAT_V1	t
 const.wal_format.kFirstBlockLease	kFirstBlockLease = u64{1} << 32	include/snc/wal_format.h:42	WAL_FORMAT_V1	test_lease_authority.cpp test_lifecycle.cpp	yes	1		
 const.wal_format.kFormatVersion	kFormatVersion = 3	include/snc/wal_format.h:10	WAL_FORMAT_V1	test_afr_r33.cpp	yes	0		
 const.wal_format.kFrameSize	kFrameSize = 72	include/snc/wal_format.h:102	WAL_FORMAT_V1	test_afr_r33.cpp test_transfer.cpp	yes	0		
-const.wal_format.kMaxTerm	kMaxTerm = ~u64{0} - 1	include/snc/wal_format.h:40	AFR_R60_Owner_Decision	test_lifecycle.cpp	no	1		
+const.wal_format.kMaxTerm	kMaxTerm = ~u64{0} - 1	include/snc/wal_format.h:40	AFR_R60_Owner_Decision	test_lifecycle.cpp	yes	1		
 const.wal_format.kRecGroupNext	kRecGroupNext = 1	include/snc/wal_format.h:67	WAL_FORMAT_V1	test_afr_r33.cpp test_transfer.cpp	no	2		
 const.wal_format.kSbRoleTracked	kSbRoleTracked = 1	include/snc/wal_format.h:48	WAL_FORMAT_V1	test_fail_closed.py test_lease_authority.cpp	no	4		
 const.wire.kMaxFrame	kMaxFrame = sizeof(ReqHeader) + kMaxArgs	include/snc/wire.h:118	ROUTING	none	yes	1		
@@ -855,7 +855,7 @@ exit.server.2.snc-server-audit-dir-holds-links-ee63	server exits 2 after: snc_se
 exit.server.2.snc-server-audit-dir-is-the-89c7	server exits 2 after: snc_server: --audit-dir %s is the data directory %s or inside it: AUDIT NAME could replace the node's own files	tools/snc_server.cpp:1177	none	none	no	3		
 exit.server.2.snc-server-binding-needs-tls-dir-619a	server exits 2 after: snc_server: binding %s needs --tls-dir: without it every listener is loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)	tools/snc_server.cpp:1101	PORT_AUTHENTICATION_DESIGN	none	partial	4		
 exit.server.2.snc-server-cluster-refused-038d	server exits 2 after: snc_server: --cluster refused: %s	tools/snc_server.cpp:575	CLUSTER	test_startup_errors.py	no	5		
-exit.server.2.snc-server-cpus-would-give-shards-d9be	server exits 2 after: snc_server: %u CPUs would give %u shards; at most %u, so pass --shards	tools/snc_server.cpp:1069	CPU_PLACEMENT_R1	none	no	1		
+exit.server.2.snc-server-cpus-would-give-shards-d9be	server exits 2 after: snc_server: %u CPUs would give %u shards; at most %u, so pass --shards	tools/snc_server.cpp:1069	CPU_PLACEMENT_R1	none	yes	1		
 exit.server.2.snc-server-group-but-the-has-dd44	server exits 2 after: snc_server: --group %u, but the %s has %zu groups …--cluster list…placement map	tools/snc_server.cpp:1019	CONTROL_PLANE	none	no	5		
 exit.server.2.snc-server-group-has-shards-in-d9fc	server exits 2 after: snc_server: group %u has %u shards in %s, but --cpus gives %u; list %u CPUs or add --shards %u	tools/snc_server.cpp:1041	CLUSTER	none	no	5		
 exit.server.2.snc-server-host-0-0-0-7788	server exits 2 after: snc_server: --host 0.0.0.0 with --witness needs --admin-endpoint HOST:PORT, the address the witnesses dial this node's admin port at	tools/snc_server.cpp:1088	CONTROL_PLANE	none	no	4		
@@ -1678,7 +1678,7 @@ refuse.engine.the-lease-authority-has-no-identity-6b52	the lease authority has n
 refuse.engine.the-lease-authority-is-not-the-2e1b	the lease authority is not the one this cluster names	src/core/engine.cpp:2459	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
 refuse.engine.the-lease-authority-is-not-the-3d43	the lease authority is not the one this directory took blocks from (3 places)	src/core/engine.cpp:1195	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
 refuse.engine.the-shard-count-of-changed-too-4df4	the shard count of … changed too often	src/core/engine.cpp:1312	none	none	no	2		
-refuse.engine.the-superblock-s-term-is-not-1cd8	the superblock's term is not a valid one	src/core/engine.cpp:1168	AFR_R60_Owner_Decision	test_lifecycle.cpp	no	1		
+refuse.engine.the-superblock-s-term-is-not-1cd8	the superblock's term is not a valid one	src/core/engine.cpp:1168	AFR_R60_Owner_Decision	test_lifecycle.cpp	yes	1		
 refuse.engine.this-data-directory-has-no-lease-6d92	this data directory has no lease authority on record but held a lease block (N2): it never adopts one; reseed it from a verified peer	src/core/engine.cpp:301	LEGACY_ROLE	none	yes	1		
 refuse.engine.this-data-directory-may-hold-a-d38e	this data directory may hold a standby's records and never verified its lease authority with a primary: it does not start as a primary	src/core/engine.cpp:1254	AFR_LEASE_BLOCKS_FIRST_START	none	no	4		
 refuse.engine.this-data-directory-minted-ids-from-4cb7	this data directory minted IDs from its own counter (no lease blocks), so it never joins a lease authority, a replicated pair or a cluster (AD-1): start a new directory with lease blocks	src/core/engine.cpp:281	AFR_LEASE_BLOCKS_FIRST_START	none	yes	1		
@@ -1819,7 +1819,7 @@ refuse.snc_server.snc-server-audit-dir-holds-links-ee63	snc_server: --audit-dir 
 refuse.snc_server.snc-server-audit-dir-is-the-89c7	snc_server: --audit-dir %s is the data directory %s or inside it: AUDIT NAME could replace the node's own files	tools/snc_server.cpp:1175	none	none	no	3		
 refuse.snc_server.snc-server-binding-needs-tls-dir-619a	snc_server: binding %s needs --tls-dir: without it every listener is loopback only (docs/PORT_AUTHENTICATION_DESIGN.md 5.1)	tools/snc_server.cpp:1099	PORT_AUTHENTICATION_DESIGN	none	partial	4		
 refuse.snc_server.snc-server-cluster-refused-038d	snc_server: --cluster refused: %s	tools/snc_server.cpp:574	CLUSTER	test_startup_errors.py	no	5		
-refuse.snc_server.snc-server-cpus-would-give-shards-d9be	snc_server: %u CPUs would give %u shards; at most %u, so pass --shards	tools/snc_server.cpp:1067	CPU_PLACEMENT_R1	none	no	1		
+refuse.snc_server.snc-server-cpus-would-give-shards-d9be	snc_server: %u CPUs would give %u shards; at most %u, so pass --shards	tools/snc_server.cpp:1067	CPU_PLACEMENT_R1	none	yes	1		
 refuse.snc_server.snc-server-group-but-the-has-dd44	snc_server: --group %u, but the %s has %zu groups …--cluster list…placement map	tools/snc_server.cpp:1017	CONTROL_PLANE	none	no	5		
 refuse.snc_server.snc-server-host-0-0-0-7788	snc_server: --host 0.0.0.0 with --witness needs --admin-endpoint HOST:PORT, the address the witnesses dial this node's admin port at	tools/snc_server.cpp:1086	CONTROL_PLANE	none	no	4		
 refuse.snc_server.snc-server-host-is-not-an-6a62	snc_server: --host %s is not an IPv4 address (0.0.0.0 is every interface)	tools/snc_server.cpp:1081	LISTENER_EXPOSURE	none	yes	1		
