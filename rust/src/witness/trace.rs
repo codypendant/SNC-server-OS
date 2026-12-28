@@ -51,12 +51,10 @@ impl Drop for Caller {
 
 /// A request's first word, and its second when that is short: a sub-verb or a machine, never a payload.
 pub fn verb(line: &[u8]) -> String {
-    let mut words = line.splitn(3, |b| *b == b' ').map(String::from_utf8_lossy);
-    let first = words.next().unwrap_or_default();
-    match words.next().filter(|w| w.len() <= 12) {
-        Some(second) => format!("{first} {second}"),
-        None => first.into_owned(),
-    }
+    let mut words = line.splitn(3, |b| *b == b' ');
+    let first = words.next().unwrap_or_default().len();
+    let second = words.next().map(|w| w.len()).filter(|n| *n <= 12).map_or(0, |n| 1 + n);
+    String::from_utf8_lossy(&line[..(first + second).min(40)]).replace(['\r', '\n'], " ")
 }
 
 pub fn asked(line: &[u8], port: u16, ok: bool) {
@@ -65,5 +63,27 @@ pub fn asked(line: &[u8], port: u16, ok: bool) {
         let caller = if caller.is_empty() { "-" } else { &caller };
         let (verb, ok) = (verb(line), u8::from(ok));
         emit(format_args!("ha_ask caller={caller} verb={verb} port={port} conn=oneshot ok={ok}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::verb;
+
+    #[test]
+    fn a_verb_is_cut_as_in_cxx() {
+        let long = "A".repeat(41);
+        for (line, expect) in [
+            ("", ""),
+            ("READ ha/0", "READ ha/0"),
+            ("READ 123456789012 x", "READ 123456789012"),
+            ("READ 1234567890123 x", "READ"),
+            ("A  b", "A "),
+            ("A\rB", "A B"),
+            (&long, &long[..40]),
+            (&format!("{} b", &long[..39]), &format!("{} ", &long[..39])),
+        ] {
+            assert_eq!(verb(line.as_bytes()), expect, "{line}");
+        }
     }
 }

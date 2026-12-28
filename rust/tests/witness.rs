@@ -43,7 +43,8 @@ impl Proc {
         self.child = Some(c.spawn().unwrap());
         let end = Instant::now() + Duration::from_secs(10);
         while self.ask(b"READ up").is_none() {
-            assert!(Instant::now() < end, "{} did not start", self.binary);
+            let exited = self.child.as_mut().unwrap().try_wait().unwrap();
+            assert!(exited.is_none() && Instant::now() < end, "{} did not start: {exited:?}", self.binary);
             thread::sleep(Duration::from_millis(5));
         }
     }
@@ -82,14 +83,15 @@ impl Drop for Proc {
 }
 
 /// One group with a witness per binary, on loopback addresses no other test uses.
-fn group(dir: &TestDir, rng: &mut Rng, binaries: &[String]) -> Vec<Proc> {
-    group_with(dir, rng, binaries, &[])
+fn group(dir: &TestDir, binaries: &[String]) -> Vec<Proc> {
+    group_with(dir, binaries, &[])
 }
 
-fn group_with(dir: &TestDir, rng: &mut Rng, binaries: &[String], flags: &[&str]) -> Vec<Proc> {
+fn group_with(dir: &TestDir, binaries: &[String], flags: &[&str]) -> Vec<Proc> {
     std::fs::create_dir_all(dir.path()).unwrap();
-    let r = rng.next() ^ u64::from(std::process::id());
-    let ip = Ipv4Addr::new(127, 1 + (r >> 8) as u8 % 200, (r >> 16) as u8, 1 + (r >> 24) as u8 % 200);
+    static GROUPS: AtomicU64 = AtomicU64::new(0);
+    let pid = std::process::id();
+    let ip = Ipv4Addr::new(127, 1 + (pid >> 8) as u8 % 200, pid as u8, 1 + GROUPS.fetch_add(1, SeqCst) as u8 % 200);
     let free: Vec<_> = binaries.iter().map(|_| TcpListener::bind((ip, 0)).unwrap()).collect();
     let ports: Vec<_> = free.iter().map(|l| l.local_addr().unwrap().port()).collect();
     let peers = ports.iter().map(|p| format!("{ip}:{p}")).collect::<Vec<_>>().join(",");
@@ -120,8 +122,8 @@ fn group_with(dir: &TestDir, rng: &mut Rng, binaries: &[String], flags: &[&str])
 fn acceptors_answer_one_random_schedule_alike() {
     let mut rng = Rng(seed());
     let (dc, dr) = (TestDir::new("wit-c"), TestDir::new("wit-r"));
-    let mut cxx = group(&dc, &mut rng, &[cxx()]).remove(0);
-    let mut rust = group(&dr, &mut rng, &[RUST.into()]).remove(0);
+    let mut cxx = group(&dc, &[cxx()]).remove(0);
+    let mut rust = group(&dr, &[RUST.into()]).remove(0);
     const MACHINES: [&str; 5] = ["ha/0", "placement", "leases", "debug/x", "5"];
     const BODIES: [&[u8]; 7] = [b"-", b"a", b"b c", b"trailing  ", b"\ttab", b"", b"\xff\xfe\x00"];
     let mut top = [0u64; MACHINES.len()];
@@ -175,7 +177,7 @@ fn acceptors_answer_one_random_schedule_alike() {
 fn proposers_decide_alike() {
     let mut rng = Rng(seed());
     let (dc, dr) = (TestDir::new("wit-pc"), TestDir::new("wit-pr"));
-    let mut groups = [group(&dc, &mut rng, &[cxx(), cxx(), cxx()]), group(&dr, &mut rng, &[RUST.into(), cxx(), cxx()])];
+    let mut groups = [group(&dc, &[cxx(), cxx(), cxx()]), group(&dr, &[RUST.into(), cxx(), cxx()])];
     let mut adopted = 0;
     let mut newest = 0;
     for case in 0..122 {
@@ -248,7 +250,7 @@ fn under_kills(group: Vec<Proc>, rng: &mut Rng, client: impl Fn(u64, Rng, &Atomi
 /// and announcements are lost: no version ever has two values, and a read never misses an answered change.
 fn one_value_per_version(binaries: [String; 3], rng: &mut Rng) {
     let dir = TestDir::new("wit-mix");
-    let group = group(&dir, rng, &binaries);
+    let group = group(&dir, &binaries);
     let at: Vec<_> = group.iter().map(|p| p.at).collect();
     let values = Mutex::new(BTreeMap::<u64, Vec<u8>>::new());
     let (newest_ok, changes) = (AtomicU64::new(0), AtomicU64::new(0));
@@ -302,7 +304,7 @@ fn one_value_per_version(binaries: [String; 3], rng: &mut Rng) {
 /// The same with lease blocks: no lease is granted twice, and the authority keeps one identity.
 fn blocks_disjoint(binaries: [String; 3], rng: &mut Rng) {
     let dir = TestDir::new("wit-lease");
-    let group = group(&dir, rng, &binaries);
+    let group = group(&dir, &binaries);
     let at: Vec<_> = group.iter().map(|p| p.at).collect();
     let grants = Mutex::new(Vec::new());
     under_kills(group, rng, |_, mut rng, stop| {
@@ -349,9 +351,8 @@ fn mixed_witnesses_grant_no_lease_twice() {
 #[test]
 #[ignore]
 fn lease_blocks_continue_any_state_alike() {
-    let mut rng = Rng(seed());
     let (dc, dr) = (TestDir::new("wit-lc"), TestDir::new("wit-lr"));
-    let both = [group(&dc, &mut rng, &[cxx()]).remove(0), group(&dr, &mut rng, &[RUST.into()]).remove(0)];
+    let both = [group(&dc, &[cxx()]).remove(0), group(&dr, &[RUST.into()]).remove(0)];
     let limit = (1u64 << 56) - 1;
     let known = "id 00000000000000ab";
     let states = [
@@ -411,7 +412,7 @@ fn readiness_is_decided_alike() {
     // Nodes that do not exist, and no failover: only the requests decide.
     let flags =
         ["--group", "0=127.0.0.1:1,127.0.0.1:2", "--group", "3=127.0.0.1:3,127.0.0.1:4", "--failover-ms", "9999999"];
-    let both = [(&dc, cxx()), (&dr, RUST.to_string())].map(|(d, b)| group_with(d, &mut rng, &[b], &flags).remove(0));
+    let both = [(&dc, cxx()), (&dr, RUST.to_string())].map(|(d, b)| group_with(d, &[b], &flags).remove(0));
     let mut seen = HashMap::<String, u32>::new();
     let mut versions = [0u64; 2];
     for step in 0..4000 {
@@ -448,11 +449,16 @@ fn readiness_is_decided_alike() {
             }
             verb => format!("{verb} {s} {t}{at}{after}"),
         };
+        let mut took = Vec::new();
         let [c, r] = both.each_ref().map(|w| {
             let text = |line: &str| String::from_utf8(w.ask(line.as_bytes()).unwrap()).unwrap();
-            [text(&line), text("READ ha/0"), text("READ ha/3")]
+            let asked = Instant::now();
+            let reply = text(&line);
+            took.push(asked.elapsed());
+            [reply, text("READ ha/0"), text("READ ha/3")]
         });
-        assert_eq!(c, r, "seed {:#x} step {step}: {line}", seed());
+        // After a save slower than a round's 300 ms, a proposer adopts its own value and takes one more version.
+        assert_eq!(c, r, "seed {:#x} step {step}: {line}, answered in {took:?}", seed());
         versions = [1, 2].map(|i: usize| c[i].split(' ').nth(1).unwrap().parse().unwrap());
         let kind = c[0].split(|ch: char| ch.is_ascii_digit() || ch == '=').next().unwrap().trim();
         *seen.entry(kind.to_string()).or_default() += 1;
@@ -480,7 +486,6 @@ fn readiness_is_decided_alike() {
 #[test]
 #[ignore]
 fn promotion_refuses_the_highest_term_and_a_contradiction() {
-    let mut rng = Rng(seed());
     let cases = [
         (u64::MAX - 2, "proven=1", true),
         (u64::MAX - 1, "proven=1", false),
@@ -505,7 +510,7 @@ fn promotion_refuses_the_highest_term_and_a_contradiction() {
         let dir = TestDir::new("wit-t");
         let pair = format!("0={p},{s}");
         let flags = ["--group", &pair, "--failover-ms", "100", "--poll-ms", "20"];
-        let w = group_with(&dir, &mut rng, &[binary], &flags).remove(0);
+        let w = group_with(&dir, &[binary], &flags).remove(0);
         w.ask(format!("COMMIT ha/0 7 aa {term} 0 0").as_bytes()).unwrap();
         let end = Instant::now() + Duration::from_secs(20);
         while asked.load(SeqCst) < 5 {
@@ -515,4 +520,153 @@ fn promotion_refuses_the_highest_term_and_a_contradiction() {
         let expect = if promoted { format!("STATE 8 aa {} 1 1", term + 1) } else { format!("STATE 7 aa {term} 0 0") };
         assert_eq!(String::from_utf8(w.ask(b"READ ha/0").unwrap()).unwrap(), expect);
     }
+}
+
+/// Both stop before listening, with the same text and exit status. The usage text and TLS differ (rust/README.md).
+#[test]
+#[ignore]
+fn the_same_starts_are_refused() {
+    let dir = TestDir::new("wit-args");
+    std::fs::create_dir_all(dir.path().join("directory")).unwrap();
+    let held = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    let (peer, other) = (format!("127.0.0.1:{port}"), port ^ 1);
+    let long = format!("{}@{peer}", "n".repeat(64));
+    let files = [
+        ("damaged", "what is this\n"),
+        ("both", "open 5\npromised ha/0 0\n"),
+        ("open-only", "open ha/0 5\n"),
+        ("extra-open", "open ha/0 4 5\n"),
+        ("extra-promised", "promised ha/0 4 5\n"),
+        ("long-promised", "promised ha/0 000000000000000000005\n"),
+        ("long-chosen", "chosen ha/0 000000000000000000005 a\n"),
+        ("long-accepted", "accepted ha/0 5 000000000000000000005 a\n"),
+        ("glued", "chosen ha/0 7x\n"),
+        ("negative", "promised ha/0 -1\n"),
+        ("unknown", "frobnicate ha/0 1\n"),
+        ("good", "chosen ha/0 3 aa 1 0 0\nopen ha/0 4\npromised ha/0 0\naccepted ha/0 0 0 -\n"),
+        ("empty", ""),
+    ];
+    for (name, text) in files {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    let lines = [
+        "--port".to_string(),
+        "--nonsense 1".into(),
+        "--new-state 2".into(),
+        "--health-verb maybe".into(),
+        "--peers ''".into(),
+        "--primary 127.0.0.1".into(),
+        "--standby :5".into(),
+        "--group 0=127.0.0.1:5".into(),
+        "--group x".into(),
+        "--host localhost".into(),
+        "--host 192.0.2.1".into(),
+        "--host 127.0.0.2".into(),
+        "--debug-clock-offset-ms 5".into(),
+        "--group 3=192.0.2.1:5,127.0.0.1:6".into(),
+        format!("--peers {peer},"),
+        format!("--peers {peer},nohost"),
+        format!("--peers {peer},127.0.0.1:0"),
+        format!("--peers {long}"),
+        format!("--peers a@{peer},a@127.0.0.1:{other}"),
+        format!("--peers {peer} --id 1"),
+        format!("--peers 127.0.0.1:{other}"),
+        format!("--peers {peer},no-such-host.invalid:{other}"),
+        format!("--peers {peer},{peer}"),
+        format!("--peers {peer},127.0.0.2:{port}"),
+        format!("--peers {peer},192.0.2.1:5,192.0.2.1:5"),
+        format!("--peers 192.0.2.1:{port}"),
+        format!("--peers {peer},192.0.2.1:5"),
+        format!("--peers 127.0.0.2:{port}"),
+        "--state DIR/absent".into(),
+        "--state DIR/directory".into(),
+        "--state DIR/good/below".into(),
+        "--state DIR/good --new-state 1".into(),
+        "--state DIR/absent/below --new-state 1".into(),
+        "--state DIR/damaged".into(),
+        "--state DIR/both".into(),
+        "--state DIR/open-only".into(),
+        "--state DIR/extra-open".into(),
+        "--state DIR/extra-promised".into(),
+        "--state DIR/long-promised".into(),
+        "--state DIR/long-chosen".into(),
+        "--state DIR/long-accepted".into(),
+        "--state DIR/glued".into(),
+        "--state DIR/negative".into(),
+        "--state DIR/unknown".into(),
+        "--state DIR/empty".into(),
+        "--state DIR/good".into(),
+    ];
+    let mut wrong = Vec::new();
+    for line in &lines {
+        let [c, r] = [cxx(), RUST.to_string()].map(|binary| {
+            let line = line.replace("DIR", dir.path().to_str().unwrap());
+            let mut args = vec!["--port".to_string(), port.to_string()];
+            if !line.contains("--state") {
+                args.extend(["--state".into(), dir.path().join("good").to_str().unwrap().into()]);
+            }
+            args.extend(line.split(' ').map(|a| a.replace("''", "")));
+            let mut child =
+                Command::new(binary).args(&args).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
+            let end = Instant::now() + Duration::from_secs(10);
+            while child.try_wait().unwrap().is_none() {
+                if Instant::now() > end {
+                    child.kill().unwrap();
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+            let out = child.wait_with_output().unwrap();
+            let said = String::from_utf8(out.stderr).unwrap();
+            // Rust adds the number of a system error, and does not say which step of a save failed.
+            let said = said.trim_end().split(" (os error").next().unwrap();
+            let save = "paxos: cannot save state: ";
+            (out.status.code(), if said.starts_with(save) { save.to_string() } else { said.to_string() })
+        });
+        println!("{line}: {:?} {}", c.0, c.1);
+        if c != r || c.0.is_none() || c.0 == Some(0) {
+            wrong.push(format!("{line}\n  C++  {c:?}\n  Rust {r:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The placement map's requests, and those no other test here sends.
+#[test]
+#[ignore]
+fn placement_requests_answer_alike() {
+    let (dc, dr) = (TestDir::new("wit-plc"), TestDir::new("wit-plr"));
+    let flags = ["--debug", "1"];
+    let both = [(&dc, cxx()), (&dr, RUST.to_string())].map(|(d, b)| group_with(d, &[b], &flags).remove(0));
+    let expected = [
+        ("PLACEMENT GET", "NONE"),
+        ("PLACEMENT SYNC", "STATE 0 -"),
+        ("PLACEMENT CAS 0 a", "NO bad request"),
+        ("PLACEMENT CAS 1 a", "NO version 0"),
+        ("PLACEMENT INIT", "NO bad request"),
+        ("PLACEMENT INIT a b", "OK"),
+        ("PLACEMENT INIT a b", "OK"),
+        ("PLACEMENT INIT c", "NO already initialised"),
+        ("PLACEMENT GET", "MAP a b"),
+        ("PLACEMENT CAS 1", "NO bad request"),
+        ("PLACEMENT CAS 000000000000000000001 c", "OK"),
+        ("PLACEMENT CAS 1 d", "NO version 2"),
+        ("PLACEMENT SYNC MOVE", "STATE 2 c"),
+        ("PLACEMENT", "NO bad request"),
+        ("PLACEMENT PUT x", "NO bad request"),
+        ("HEALTH", "OK cert_days=-1"),
+        ("STATUS", "NO unknown request"),
+        ("KEEP 1", "NO unknown request"),
+        ("", "NO unknown request"),
+        ("DEBUG CLOCK-OFFSET-MS -5", "OK"),
+        ("DEBUG CLOCK-OFFSET-MS", "NO bad request"),
+        ("DEBUG STALL-PROMISE 5 1", "OK"),
+        ("DEBUG NONSENSE", "NO bad request"),
+    ];
+    let got = expected.map(|(line, _)| {
+        let [c, r] = both.each_ref().map(|w| String::from_utf8(w.ask(line.as_bytes()).unwrap()).unwrap());
+        assert_eq!(c, r, "{line}");
+        (line, c)
+    });
+    assert_eq!(got.each_ref().map(|(l, c)| (*l, c.as_str())), expected);
 }

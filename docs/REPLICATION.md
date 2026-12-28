@@ -308,6 +308,15 @@ Limits of this version:
   not. With three, one may be down. A single witness (no `--peers`) runs
   the same protocol with itself as the majority. Their state files survive
   restarts.
+- **A majority of witnesses must also save within 300 ms.** A witness saves
+  its state file (two fsyncs) before it answers a round, and a round waits
+  300 ms. While a majority's saves take longer, every decision ends in
+  `NO no quorum`: no NOT READY, no READY, no lease block and **no
+  failover**. Nothing wrong is decided, and the pending promotion goes
+  through once the disk is fast again. With three witnesses and one down,
+  one slow disk among the other two is enough. So keep a witness's
+  `--state` off a disk that stalls, such as the data disk under a
+  checkpoint. Measured with delayed fsyncs: `PAXOS_BALLOTS.md`, section 8.
 - **Membership is fixed** by the command line; changing it needs all
   witnesses restarted with the new list and the same state.
 - **Failure detection is the witness's view.** A primary the witness
