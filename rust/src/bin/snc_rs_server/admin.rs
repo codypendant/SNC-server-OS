@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -166,7 +166,7 @@ pub struct Node {
     kept: Kept,
     /// Held by the request that asks the shards.
     turn: Mutex<()>,
-    /// Read-held from a request to the end of its answer.
+    /// Read-held by a request for the shards until its answer is sent.
     serving: RwLock<()>,
     stopping: AtomicBool,
     queue: AtomicU64,
@@ -213,7 +213,7 @@ impl Node {
         }
     }
 
-    /// Returns once the running request is answered and the waiting ones are refused, as are later ones.
+    /// Returns once the running request is answered and the waiting ones are refused, as are later ones for the shards.
     pub fn stop(&self) {
         self.stopping.store(true, Relaxed);
         std::mem::forget(self.serving.write());
@@ -339,8 +339,9 @@ impl Node {
                 "NO keep full".into()
             }
             Line::Whole(line, _) => {
-                _serving = self.serving.try_read();
-                if _serving.is_ok() { self.answer(&String::from_utf8_lossy(&line)) } else { STOPPING.into() }
+                let (reply, serving) = self.answer(&String::from_utf8_lossy(&line));
+                _serving = serving;
+                reply
             }
             Line::TooLong => "NO line too long".into(),
             Line::Late => {
@@ -412,8 +413,9 @@ impl Node {
                     }
                 }
             };
-            serving = self.serving.try_read().ok();
-            reply = format!("{seq} {}", if serving.is_some() { self.answer(&line) } else { STOPPING.into() });
+            let answer;
+            (answer, serving) = self.answer(&line);
+            reply = format!("{seq} {answer}");
             if stray(s) {
                 self.kept.proto.fetch_add(1, Relaxed);
                 return;
@@ -421,14 +423,15 @@ impl Node {
         }
     }
 
-    fn answer(&self, line: &str) -> String {
+    fn answer(&self, line: &str) -> (String, Option<RwLockReadGuard<'_, ()>>) {
         let (verb, arg) = line.split_once(' ').map_or((line, None), |(v, a)| (v, Some(a)));
         match (verb, arg) {
-            ("HEALTH", None) => return self.health(),
-            ("GAUGES", _) => return self.gauges(arg.unwrap_or_default()),
-            ("DEBUG", Some(a)) if self.debug => return self.debug(a),
+            ("HEALTH", None) => return (self.health(), None),
+            ("GAUGES", _) => return (self.gauges(arg.unwrap_or_default()), None),
+            ("DEBUG", Some(a)) if self.debug => return (self.debug(a), None),
             _ => {}
         }
+        let Ok(serving) = self.serving.try_read() else { return (STOPPING.into(), None) };
         // One place is kept for the request that has its turn.
         let before = self.queue.fetch_add(1, Relaxed);
         let reply = if before > QUEUE_MAX {
@@ -447,7 +450,7 @@ impl Node {
             }
         };
         self.queue.fetch_sub(1, Relaxed);
-        reply
+        (reply, Some(serving))
     }
 
     /// What belongs to checkpoints reads as in a C++ node that never had one.

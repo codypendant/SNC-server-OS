@@ -594,7 +594,7 @@ def c12(work, lease):
             at = done = 0
             while at < len(answers):
                 length, _, _, status = struct.unpack_from("<IBBH", answers, at)
-                assert status == fc.OK, status
+                assert status == fc.OK and 48 <= length <= len(answers) - at, (status, length)
                 at, done = at + length, done + 1
             assert done == 4 * many, done
             assert node.p.wait(30) == 0, node.p.returncode
