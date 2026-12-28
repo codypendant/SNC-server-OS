@@ -71,9 +71,9 @@ def main():
             first = said[next(iter(readers))].split()
             for name, r in said.items():
                 word, *numbers = r.split()
-                log = word != first[0] or word == "ok" and numbers[:2] != first[1:3]
+                log = word != first[0] or word == "ok" and numbers[:3] != first[1:4]
                 differ[name, "log"] += log
-                differ[name, "count of torn tails only"] += not log and word == "ok" and numbers[2] != first[3]
+                differ[name, "count of torn tails only"] += not log and word == "ok" and numbers[3] != first[4]
         for kind, counts in table.items():
             print(f"{kind:28}", *(f"{n}: {v} {c}" for (n, v), c in sorted(counts.items())), sep="  ")
         print("different from", next(iter(readers)))

@@ -1,6 +1,6 @@
 // The C++ side of torn_flush.py.
 //   big_flush write DIR COUNT...  one WAL flush for each COUNT (balance updates of one account), 8 MiB segments
-//   big_flush read < DIRs         one line for each directory: "ok LAST RECORDS TORN" or "refused REASON"
+//   big_flush read < DIRs         one line for each directory: "ok LAST RECORDS HASH TORN" or "refused REASON"
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -65,6 +65,11 @@ int write_dir(const std::string& dir, char** counts, int n) {
   return 0;
 }
 
+// FNV-1a over what recovery gets of each record, in the order it gets it.
+void mix(u64& h, const void* p, std::size_t n) {
+  for (std::size_t i = 0; i < n; ++i) h = (h ^ static_cast<const u8*>(p)[i]) * 0x100000001b3ull;
+}
+
 int main(int argc, char** argv) {
   if (argc > 3 && std::strcmp(argv[1], "write") == 0) return write_dir(argv[2], argv + 3, argc - 3);
   for (std::string dir; std::getline(std::cin, dir);) {
@@ -75,9 +80,13 @@ int main(int argc, char** argv) {
       ::dup2(err[1], 2);
       Uuid uuid;
       std::memcpy(uuid.data(), read_superblock(dir)->space_uuid, 16);
-      const StreamScan s = scan_stream(dir, 0, 1, uuid, [](const WalRecord&, const u8*) {});
-      std::printf("ok %llu %llu %llu\n", (unsigned long long)s.last_lsn, (unsigned long long)s.records,
-                  (unsigned long long)s.torn_tails);
+      u64 h = 0xcbf29ce484222325ull;
+      const StreamScan s = scan_stream(dir, 0, 1, uuid, [&h](const WalRecord& r, const u8* payload) {
+        mix(h, &r.lsn, 8), mix(h, &r.rec_type, 2), mix(h, &r.type_id, 4), mix(h, &r.id, 16), mix(h, &r.version, 8);
+        mix(h, &r.schema_ver, 2), mix(h, payload, r.payload_len);
+      });
+      std::printf("ok %llu %llu %016llx %llu\n", (unsigned long long)s.last_lsn, (unsigned long long)s.records,
+                  (unsigned long long)h, (unsigned long long)s.torn_tails);
       std::fflush(stdout);
       ::_exit(0);
     }
