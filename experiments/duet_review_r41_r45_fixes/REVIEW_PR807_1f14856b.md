@@ -11,3 +11,5 @@ Wrong Rust versions, seed 1:
 - a path directly under / parsed as "." instead of "/": not caught (12/12) - low, only a state file at the root
 Verdict: APPROVE 1f14856b.
 #818 (queue) merged; its #807/#814 entries match Duet's record.
+
+Added ~15:25 UTC (READ): `git diff a9641c74 1f14856b -- rust/tests/witness.rs` removes no assertion; the removed lines are imports and the old free-port picking. No comparison was loosened. Head unchanged at 1f14856b.
