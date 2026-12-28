@@ -16,4 +16,5 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - run: python3 rust/parity/test_extract.py
       - run: python3 rust/parity/extract.py

@@ -266,7 +266,7 @@ def messages(text, path, base, put):
             kind = "fatal"
         else:
             # An if and its else can print one text each and share the return after them.
-            tail, shared = end, re.search(r"\belse\s*\{?\s*$", text[:m.start()])
+            tail, shared = end, re.search(r"\belse\s*(?:if [^;{}]*\)\s*)?\{?\s*$", text[:m.start()])
             while other := re.compile(r"\);\s*\}?\s*else\s*(?:if [^;{}]*?\)\s*)?\{?\s*std::fprintf\(stderr,").match(text, tail):
                 tail, shared = end_of(text, other.end(), ")"), True
             leaves = r"(return\b|" + (r"\}\s*return (?:[1-9]|false|nullptr)|" if shared else "")
