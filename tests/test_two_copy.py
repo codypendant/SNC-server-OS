@@ -542,7 +542,7 @@ def t8():
 
 
 def t9():
-    pr = th.Pair(extra=("--replica-retain-mib", "0", "--checkpoint-s", "1"))
+    pr = th.Pair(proxied=True, extra=("--replica-retain-mib", "0", "--checkpoint-s", "1"))
     try:
         oid, other = accounts(pr.cli[0])
         until(pr.adm[0], ("2", "ha", "0", "0"), "pair up")
@@ -558,17 +558,20 @@ def t9():
         assert n1 > n0, (n0, n1)
         shutil.rmtree(f"{pr.work}/n1")
         assert th.ask(pr.adm[0], "DEBUG CATCHUP-STALL 1")[0] == "OK"
+        for p in pr.proxies[3:5]:  # the replication links: the standby is seeded but cannot link
+            p.cut()
         pr.nodes[1] = th.Proc([f"{th.BUILD}/snc_server", "--standby", str(pr.b + 20)] + pr.args[1] +
                               ["--seed-from", f"pair-0@127.0.0.1:{pr.b + 70}"])
         assert pr.nodes[0].wait_for(r"seed of checkpoint \d+ sent", 30), pr.nodes[0].text()
-        pr.nodes[1].signal(signal.SIGSTOP)
+        assert th.wait_port(pr.adm[1], 30, pr.nodes[1]), pr.nodes[1].text()
         assert live(pr) == "0", "linked before the write after the seed"
         late = []  # in no seed file, and all but the newest dropped from memory: catch-up must read them from disk
         for n in range(2, 6):
             late.append(Deposit(pr.cli[0], oid))
             fc.wait(lambda: int(shown(pr.adm[0])[2]) >= n, "the writes held")
             time.sleep(0.05)
-        pr.nodes[1].signal(signal.SIGCONT)
+        for p in pr.proxies[3:5]:
+            p.heal()
         fc.wait(lambda: live(pr) == "2" or pr.nodes[1].p.poll() is not None, "the seeded standby links")
         assert pr.nodes[1].p.poll() is None, pr.nodes[1].text()
         end = time.time() + 3
