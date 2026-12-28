@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,7 @@ impl Server {
     /// `fds`: how many descriptors it may have open.
     fn start_with(dir: &TestDir, fds: &str, flags: &[&str]) -> Server {
         let port = free_ports(4);
+        std::fs::create_dir_all(dir.path()).unwrap();
         let limit = if fds == "unlimited" { String::new() } else { format!("ulimit -n {fds}; ") };
         let child = Command::new("sh")
             .args(["-c", &format!("{limit}exec \"$0\" \"$@\""), env!("CARGO_BIN_EXE_snc_rs_server")])
@@ -25,7 +26,7 @@ impl Server {
             .args(["--port", &port.to_string(), "--data-dir"])
             .arg(dir.path().join("data"))
             .args(lease_flags())
-            .stderr(Stdio::null())
+            .stderr(std::fs::File::create(dir.path().join("stderr")).unwrap())
             .spawn()
             .unwrap();
         let s = Server(child, port);
@@ -519,4 +520,41 @@ fn reads_behind_a_slow_commit_are_refused_past_the_waiter_budget() {
     writer.join().unwrap();
     // One answer with a balance counts for 272 bytes, in C++ too.
     assert_eq!(READS + 1 - refused, (32 << 20) / 272);
+}
+
+/// A shard that breaks takes the whole server with it, as in C++, and nothing acknowledged is lost.
+#[cfg(feature = "faults")]
+#[test]
+fn a_broken_operation_ends_the_server() {
+    use std::os::unix::process::ExitStatusExt;
+    let dir = TestDir::new("broken");
+    let start = || Server::start_with(&dir, "unlimited", &["--shards", "3"]);
+    let mut srv = start();
+    let id =
+        call(&mut srv.connect(), frame(2, 0, TYPE_ID, 1, ObjectId::NULL, 0, &account::create_args(7, 1, b"a@b", b"n")))
+            .id;
+    for (op, says) in [
+        (
+            account::OP_TOO_LONG,
+            "\nsnc: handler contract violated: result larger than max_result (op Account.too_long)\n",
+        ),
+        (account::OP_PANIC, ":\nasked to\n"),
+    ] {
+        let mut s = srv.connect_to((owner(id, 3) + 1) % 3);
+        s.write_all(&frame(1, 0, op, 1, id, 0, &[])).unwrap();
+        let asked = Instant::now();
+        let end = loop {
+            match srv.0.try_wait().unwrap() {
+                None => assert!(asked.elapsed() < Duration::from_secs(5), "it runs on"),
+                Some(st) => break st.signal(),
+            }
+            sleep(Duration::from_millis(1));
+        };
+        assert_eq!(end, Some(6));
+        assert!(!matches!(s.read(&mut [0]), Ok(1..)), "it was answered");
+        let log = std::fs::read_to_string(dir.path().join("stderr")).unwrap();
+        assert!(log.contains(says), "{log}");
+        srv = start();
+        assert_eq!(balance(&mut srv.connect(), id), Some(7));
+    }
 }

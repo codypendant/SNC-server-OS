@@ -32,6 +32,7 @@ pub enum Apply {
 /// `validate` accepted.
 pub struct OpDesc {
     pub op_id: u32,
+    pub name: &'static str,
     pub max_args: usize,
     pub max_result: usize,
     pub validate: fn(payload: &[u8], args: &[u8]) -> Result<(), Reject>,

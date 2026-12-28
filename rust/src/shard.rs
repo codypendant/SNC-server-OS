@@ -837,7 +837,10 @@ impl Shard {
             }
             Apply::Create(_) | Apply::Delete => unreachable!(),
         };
-        assert!(result.len() <= op.max_result, "result larger than max_result");
+        if result.len() > op.max_result {
+            eprintln!("snc: handler contract violated: result larger than max_result (op {})", op.name);
+            std::process::abort();
+        }
         let (version, lsn) = (obj.version, obj.last_lsn);
         let mut p = self.reply(Status::Ok, id, version, wait);
         p.reply.durable = self.durable(lsn);
