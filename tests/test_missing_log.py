@@ -44,9 +44,11 @@ def segments(d, s):
 
 def copy(d, to):
     """The log as a sparse file, as it is mostly zeros; not the superblock, whose blocks must exist."""
-    subprocess.run(["cp", "-a", "--sparse=always", d, to], check=True)
-    for n in "ab":
-        subprocess.run(["cp", "--sparse=never", "--reflink=never", f"{d}/superblock.{n}", to], check=True)
+    whole = ["--sparse=never", "--reflink=never", f"{d}/superblock.a", f"{d}/superblock.b"]
+    for args in ["-a", "--sparse=always", d], whole:
+        with Server.ports:
+            p = subprocess.Popen(["cp", *args, to])
+        assert p.wait() == 0
 
 
 def fork(path, ids):
@@ -86,7 +88,7 @@ class Server:
     started = []
 
     def __init__(self, d, lease, shards, *flags, env=None):
-        with self.ports:  # a program started meanwhile would hold the probing sockets for a moment
+        with self.ports:  # any program started meanwhile would hold the probing sockets for a moment
             self.base, (self.admin,) = free_ports(1, shards)[0], free_ports(1)
             self.p = subprocess.Popen(
                 [f"{BUILD}/snc_server", "--shards", str(shards), "--port", str(self.base), "--admin-port",
