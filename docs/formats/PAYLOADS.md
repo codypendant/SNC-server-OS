@@ -27,13 +27,17 @@ Outbox entry: u64 sequence, i64 amount, ObjectID destination. Inbox entry: Objec
 
 | Offset | Type | Field |
 |---|---|---|
-| 0 | u64 | client ID; 0 in a session opened by `OPEN` |
+| 0 | u64 | app code 1: hash of that operation's request, never 0. App code 0: 0 in a session opened by `OPEN`, else a client ID from before `OPEN` |
 | 8 | u64 | last sequence applied, 0 = none |
 | 16 | 16 | ObjectID of that operation's result |
 | 32 | u64 | version of that result |
 | 40 | u16 | its status |
-| 42 | u16 | its app code |
+| 42 | u16 | 1 if offset 0 holds a request hash, else 0. Not an app code: a stored operation has none |
 | 44 | u32 | last used, seconds since 1970 |
+
+The hash is XXH3-64 over 40 bytes: u32 1 for CREATE and 0 for EXEC, u32 type or op, ObjectID target (of a create: the
+object it is placed near, or null), u64 expected version, u64 XXH3-64 of the arguments without the sequence prefix. A
+result of 0 is stored as 1: builds from before this rule take 0 for a session without a hash and answer it unchecked.
 
 ## SlotState: type 2, schema 1, 40 bytes
 

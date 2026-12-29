@@ -173,6 +173,7 @@ void Shard::execute(ObjectID target, OpID op, ByteView args, const ExecOptions& 
   if (repl_cfg_.standby && repl_cfg_.receiver.lease_ns == 0) return refuse_standby(target, done, ctx);
   if (withdrawn_) return refuse_standby(target, done, ctx);
   u64 h = snc_hash64(target);  // once: slot (top bits) and map index (low bits)
+  if (!opts.session.is_null()) hash_request(MsgKind::EXEC_REQ, op, target, opts, args);
   // Not ours whatever the load: the client must go elsewhere either way.
   // Except a sequenced request: it may be a resend of one applied here
   // before the slot moved, and must get that answer, not E_MOVED (a client
@@ -356,6 +357,7 @@ bool Shard::pending_refuse(ObjectID target, Completion done, void* ctx) {
 void Shard::create(u32 type_id, ByteView args, const ExecOptions& opts, Completion done,
                    void* ctx, const ObjectID* near) {
   if (repl_cfg_.standby || withdrawn_) return refuse_standby(ObjectID{}, done, ctx);
+  if (!opts.session.is_null()) hash_request(MsgKind::CREATE_REQ, type_id, near != nullptr ? *near : ObjectID{}, opts, args);
   if (!adm_.legacy && followups_refuse(opts, ObjectID{}, true, done, ctx)) return;
   ObjectID id = minter_.next();
   // Skipping sequence numbers keeps IDs unique and never reused (C12); with
@@ -1228,9 +1230,14 @@ bool Shard::quiesced() const {
 ObjectHeader* Shard::find_session(const ObjectID& session) {
   ObjectHeader* o = map_.find(session);
   if (o == nullptr || o->deleted() || o->type_id != kSessionTypeId) return nullptr;
-  u64 client_id;
-  std::memcpy(&client_id, o->payload(), sizeof(client_id));
-  return client_id == 0 ? o : nullptr;
+  SessionV1 v;
+  std::memcpy(&v, o->payload(), sizeof(v));
+  return v.client_id == 0 || v.last_app_code == kRequestHashed ? o : nullptr;
+}
+
+void Shard::hash_request(MsgKind kind, u32 what, const ObjectID& target, const ExecOptions& opts, ByteView args) {
+  request_hash_ = request_hash(
+      {kind == MsgKind::CREATE_REQ, what, target, opts.expected_version, XXH3_64bits(args.data, args.len)});
 }
 
 // A sequenced op this shard already applied (seq <= the session's last) is
@@ -1250,10 +1257,12 @@ bool Shard::replay_if_seen(const ExecOptions& opts, RunOut& out) {
   SessionV1 v;
   std::memcpy(&v, s->payload(), sizeof(v));
   if (opts.seq > v.last_seq) return false;
-  out.r.replayed = true;
-  if (opts.seq == v.last_seq) {
+  const bool other = opts.seq == v.last_seq && v.last_app_code == kRequestHashed && v.client_id != request_hash_;
+  out.r.replayed = !other;
+  if (other) {
+    out.r.status = Status::E_BAD_ARGS;  // this number was another request's: this one never ran
+  } else if (opts.seq == v.last_seq) {
     out.r.status = static_cast<Status>(v.last_status);
-    out.r.app_code = v.last_app_code;
     out.r.id = v.last_id;
     out.r.version = v.last_version;
   } else {
@@ -1264,8 +1273,8 @@ bool Shard::replay_if_seen(const ExecOptions& opts, RunOut& out) {
     // Recovered from another shard's log (a changed shard count): no position here to wait for.
     out.r = ExecResult{};
     out.r.status = Status::E_OVERLOADED;
-    out.r.replayed = true;
-    ++stats_.refused_replay;
+    out.r.replayed = !other;
+    if (!other) ++stats_.refused_replay;
     return true;
   }
   out.r.durable = durable(out.wait_lsn);
@@ -1274,14 +1283,15 @@ bool Shard::replay_if_seen(const ExecOptions& opts, RunOut& out) {
   // waiter budget if the session record is not yet durable, or refuses
   // with E_OVERLOADED and replayed kept set. Nothing here changes state,
   // so a refused replay leaves object, session and WAL as they were.
-  ++stats_.replayed;
+  if (!other) ++stats_.replayed;
   return true;
 }
 
 // Called only after replay_if_seen found the session held, in the same turn.
 ObjectHeader* Shard::record_session(const ExecOptions& opts, const ObjectID& id, u64 version) {
   ObjectHeader* s = find_session(opts.session);
-  SessionV1 v{0, opts.seq, id, version, static_cast<u16>(Status::OK), 0, static_cast<u32>(::time(nullptr))};
+  SessionV1 v{request_hash_, opts.seq, id, version, static_cast<u16>(Status::OK), kRequestHashed,
+              static_cast<u32>(::time(nullptr))};
   std::memcpy(s->payload(), &v, sizeof(v));
   ++s->version;
   log(RecType::UPDATE, *s, kRecGroupNext);
@@ -3838,6 +3848,15 @@ bool Shard::emit_result(const Emit& e, Status s) {
         f.lsn = 0;
         f.remote = false;  // from here, on behalf of the missing target (a slot of ours)
         f.epoch = cluster_ ? static_cast<u32>(cluster_->epoch) : 0;
+        // X-21: it waits for the state it reports, as every follow-up does
+        // (queue_emits), or a crash could bring the target back after it.
+        const ObjectHeader* t = map_.find(e.target);
+        const u64 seen = t == nullptr ? 0 : t->last_lsn != 0 ? t->last_lsn : recovered_lsn_;
+        if (!durable(seen) && !(owner_of(f.target) == id_ && !foreign(f.target))) {
+          f.lsn = emit_wait_.empty() ? seen : std::max(seen, emit_wait_.back().lsn);
+          emit_wait_.push_back(f);
+          return true;
+        }
         route_emit(f);
         return true;
       }

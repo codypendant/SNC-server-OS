@@ -36,7 +36,9 @@ the target's owner; inside it, `ctx.source()` names the object that
 emitted it (null for a client call, which is how follow-up ops refuse
 clients). Results go nowhere. If the target is missing, the wrong type,
 or lacks the op, the engine runs `fail_op` on the source object instead,
-with the same args and `source()` set to the target.
+with the same args and `source()` set to the target. `fail_op` leaves for
+another shard only once the state it reports is durable, or a crash could
+bring a deleted target back after its sender was refunded (X-21).
 
 When it is sent:
 

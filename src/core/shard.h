@@ -598,6 +598,7 @@ class Shard {
   void run_create(ObjectID id, u32 type_id, ByteView args, const ExecOptions& opts, RunOut& out);
   // Client sessions (docs/RETRIES.md).
   ObjectHeader* find_session(const ObjectID& session);
+  void hash_request(MsgKind kind, u32 what, const ObjectID& target, const ExecOptions& opts, ByteView args);
  public:
   // Deletes sessions untouched for ttl_s (primary, before a checkpoint).
   u64 expire_sessions(u32 now_s, u32 ttl_s);
@@ -734,6 +735,7 @@ class Shard {
     bool empty() const { return head_ == buf_.size(); }
     std::size_t size() const { return buf_.size() - head_; }
     T& front() { return buf_[head_]; }
+    T& back() { return buf_.back(); }
     void push_back(const T& v) { buf_.push_back(v); }
     // Removes, in order, what `drop` returns true for (calling it once per item).
     template <typename P>
@@ -776,6 +778,7 @@ class Shard {
   std::vector<Fifo<Emit>> emit_remote_;  // per destination shard
   std::vector<Fifo<Emit>> emit_node_;    // per node link (another group's shard)
   u64 emit_ready_count_ = 0;
+  u64 request_hash_ = 0;  // of the sequenced request now running
   ObjectID cur_source_;  // source of the follow-up now running (OpCtx::source)
   Fifo<Emit> emit_wait_;  // sorted by lsn
   bool emits_paused_ = false;

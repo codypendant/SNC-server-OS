@@ -54,7 +54,8 @@ test would fail; the order was checked with `strace`.
 
 ## 3. The behavior list, 140 rows
 
-`rust/parity/behaviors.tsv` as judged in PR 855, which is **open** and waits for 849: 78 `yes`, 49 `partial`, 13 `no`.
+`rust/parity/behaviors.tsv` as judged in PR 855, at the time of this result: 78 `yes`, 49 `partial`, 13 `no`. PR 855
+merged later (e6d81888) with PRs 849 and 857 judged too: 96, 40 and 12 of now 148 rows. The table has the current list.
 
 ### 3.1 The 49 `partial` rows
 

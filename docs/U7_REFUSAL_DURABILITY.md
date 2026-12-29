@@ -378,7 +378,8 @@ Adjacent findings:
   `allow_undurable = true` (`shard.cpp:3413-3416`). A credit to an account whose delete is applied but not durable
   gets `E_NOT_FOUND` and routes the fail op (refund) at once (`shard.cpp:3526-3535`). If a crash loses the delete,
   the account exists, the source has a durable refund, and the transfer reads as refused against an account that was
-  never deleted. Money is conserved. Owner: transfers/follow-up contract; needs its own ruling.
+  never deleted. Money is conserved. Owner: transfers/follow-up contract; needs its own ruling. **Ruled and corrected**
+  (cody, 2026-12-29, S3-2 in `RUST_STAGE3_DESIGN.md`): the fail op waits for the state it reports.
 - **A-2, non-outcomes carry object data (C++).** Post-lookup `E_OVERLOADED` and `E_NO_MEMORY` carry the version set at
   `shard.cpp:608` (FACT for `E_OVERLOADED`, overload repro); `E_FENCED` keeps the waiter's `r.version`
   (`shard.cpp:2164-2166`, INF from code). Fixed by M-U7 and R-U7-4's no-data rule when C++ implements them.
