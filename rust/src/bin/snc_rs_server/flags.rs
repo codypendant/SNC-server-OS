@@ -8,7 +8,7 @@ use std::process::exit;
 use std::time::Duration;
 
 use snc_core::wal::MAX_SHARDS;
-use snc_core::{Admission, CkptConfig, allowed_cpus};
+use snc_core::{Admission, CkptConfig, Intake, allowed_cpus};
 
 use crate::audit::AuditDir;
 
@@ -42,14 +42,8 @@ const WAITING: &[(&str, bool, &str)] = &[
 const WALK_US_MAX: u64 = 60_000_000;
 
 /// The environment snc_server reads outside debug mode.
-const WAITING_ENV: &[(&str, &str)] = &[
-    ("SNC_FOLLOWUP_INTAKE", "transfers"),
-    ("SNC_FOLLOWUP_WINDOW", "transfers"),
-    ("SNC_EXCHANGE_BUDGET", "transfers"),
-    ("SNC_LINK_HOLD_MAX", "clusters"),
-    ("SNC_XNODE_ACCOUNTING", "clusters"),
-    ("SNC_HA_KEEP", "clusters"),
-];
+const WAITING_ENV: &[(&str, &str)] =
+    &[("SNC_LINK_HOLD_MAX", "clusters"), ("SNC_XNODE_ACCOUNTING", "clusters"), ("SNC_HA_KEEP", "clusters")];
 
 pub struct Flags {
     pub shards: u16,
@@ -81,6 +75,7 @@ pub struct Flags {
     pub session_ttl_s: u32,
     pub ckpt: CkptConfig,
     pub admission: Admission,
+    pub intake: Intake,
     /// How many requests a shard may have at other shards.
     pub pending_budget: u64,
     pub leases: Vec<SocketAddr>,
@@ -119,6 +114,7 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         session_ttl_s: 3600,
         ckpt: CkptConfig::default(),
         admission: Admission::default(),
+        intake: Intake::default(),
         pending_budget: 131_072,
         leases: Vec::new(),
         lease_authority: 0,
@@ -298,6 +294,31 @@ pub fn parse(args: impl Iterator<Item = OsString>) -> Flags {
         let n = n.unwrap_or_else(|| refuse("snc_server: refused: SNC_CKPT_SYNC_TOKENS must be 0..256"));
         eprintln!("snc: SNC_CKPT_SYNC_TOKENS={n} overrides ckpt_sync_tokens");
         f.ckpt.sync_tokens = n as u32;
+    }
+    if let Some(v) = env("SNC_FOLLOWUP_INTAKE") {
+        f.intake.on = match v.as_str() {
+            "on" => true,
+            "off" => false,
+            _ => refuse("snc_server: refused: SNC_FOLLOWUP_INTAKE must be on or off"),
+        };
+        if !f.intake.on {
+            f.intake.window = 0;
+        }
+        eprintln!("snc: SNC_FOLLOWUP_INTAKE={v} overrides the follow-up intake gates");
+    }
+    for (var, max, to) in
+        [("SNC_FOLLOWUP_WINDOW", 1 << 20, &mut f.intake.window), ("SNC_EXCHANGE_BUDGET", 1 << 24, &mut f.intake.budget)]
+    {
+        if let Some(v) = env(var) {
+            let n = number(&v).filter(|&n| n <= max);
+            *to = n.unwrap_or_else(|| refuse(&format!("snc_server: refused: {var} must be a number 0..{max}")));
+            eprintln!("snc: {var}={to} overrides the configured value");
+        }
+    }
+    if f.intake.on && f.intake.budget == 0 {
+        refuse(
+            "snc_server: refused: follow-up intake: exchange_budget must be at least 1 (exchange_gate false disables it)",
+        );
     }
     for (var, needs) in WAITING_ENV {
         if std::env::var_os(var).is_some_and(|v| !v.is_empty()) {

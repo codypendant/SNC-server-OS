@@ -586,16 +586,17 @@ impl Node {
     }
 
     fn resources(&self) -> String {
-        let (mut heap, mut waiters, mut overflow, mut undurable) = (0, 0, 0, 0);
+        let (mut heap, mut waiters, mut overflow, mut undurable, mut emits) = (0, 0, 0, 0, 0);
         for d in self.desks.iter() {
             let one = d.ask(|s| {
                 let log = s.shard.wal().map_or(0, |w| w.next_lsn() - 1 - w.durable_lsn());
-                (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log)
+                (s.shard.heap_live(), s.shard.stats().waiters, s.overflow(), log, s.shard.intake_gauges().emits_now)
             });
             heap += one.0;
             waiters += one.1;
             overflow += one.2;
             undurable += one.3;
+            emits += one.4;
         }
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         let kb = |key| -> i64 {
@@ -603,7 +604,7 @@ impl Node {
             line.and_then(|l| l.split_whitespace().next()?.parse().ok()).unwrap_or(-1)
         };
         format!(
-            "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight=0 emits_held=0 \
+            "rss_kb={} hwm_kb={} heap_live={heap} waiters={waiters} overflow={overflow} emits_in_flight={emits} emits_held=0 \
              repl_retained=0 wal_unacked=0 wal_undurable={undurable} blocked=0 degraded=0 disk_readers=0 disk_queued=0 \
              disk_queued_hwm=0 disk_started=0 disk_stopped_on_cancel=0 ckpt_running={} ckpts={}",
             kb("VmRSS:"),

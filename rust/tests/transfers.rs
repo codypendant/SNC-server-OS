@@ -11,7 +11,7 @@ use common::{Rng, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, leases};
 use snc_core::wal::{self, BLOCK};
-use snc_core::{Config, Durability, ExecOptions, Item, ObjectId, Reply, Seq, Shard, Status, owner, recover};
+use snc_core::{Config, Durability, ExecOptions, ObjectId, Parcel, Reply, Seq, Shard, Status, owner, recover};
 
 const APPLIED: ExecOptions =
     ExecOptions { expected_version: 0, durability: Durability::Applied, allow_undurable: true, session: None };
@@ -20,7 +20,7 @@ struct Node<'a> {
     dir: &'a TestDir,
     shards: Vec<Shard>,
     /// Under way from one shard to another.
-    rings: BTreeMap<(usize, usize), Vec<Item>>,
+    rings: BTreeMap<(usize, usize), Vec<Parcel>>,
 }
 
 impl<'a> Node<'a> {
@@ -63,16 +63,26 @@ impl<'a> Node<'a> {
 
     fn send(&mut self, from: usize) {
         for to in (0..self.shards.len()).filter(|&to| to != from) {
-            self.rings.entry((from, to)).or_default().extend(self.shards[from].follow_ups_for(to as u16));
+            let p = self.shards[from].parcel(to as u16);
+            self.rings.entry((from, to)).or_default().extend((!p.is_empty()).then_some(p));
         }
     }
 
-    /// At most `n` of those from one shard arrive at another.
+    /// At most `n` parcels from one shard arrive at another. How many follow-ups were in them.
     fn arrive(&mut self, from: usize, to: usize, n: usize) -> usize {
         let ring = self.rings.entry((from, to)).or_default();
-        let n = n.min(ring.len());
-        ring.drain(..n).for_each(|i| self.shards[to].follow_up(i));
-        n
+        let all: Vec<_> = ring.drain(..n.min(ring.len())).collect();
+        let items = all.iter().map(|p| p.items.len()).sum();
+        all.into_iter().for_each(|p| self.shards[to].arrive(from as u16, p));
+        items
+    }
+
+    /// What `from` has for `to` arrives and runs.
+    fn deliver(&mut self, from: usize, to: usize) -> usize {
+        self.send(from);
+        let items = self.arrive(from, to, usize::MAX);
+        self.shards[to].run_follow_ups();
+        items
     }
 
     fn settle(&mut self) {
@@ -82,8 +92,9 @@ impl<'a> Node<'a> {
                 did |= self.shards[s].run_follow_ups();
                 self.shards[s].commit();
                 self.send(s);
+                did |= self.rings.values().any(|r| !r.is_empty());
                 for to in 0..self.shards.len() {
-                    did |= self.arrive(s, to, usize::MAX) != 0;
+                    self.arrive(s, to, usize::MAX);
                 }
             }
             if !did {
@@ -258,10 +269,8 @@ fn a_refund_waits_until_the_delete_is_durable() {
         assert_eq!(n.shards[1].ready(p).unwrap().status, Status::Ok);
         assert_eq!(n.transfer(a, b, 100), Status::Ok);
         n.shards[0].commit();
-        n.send(0);
-        assert_eq!(n.arrive(0, 1, 9), 1);
-        n.send(1);
-        assert_eq!(n.arrive(1, 0, 9), 0, "the refund left before the delete was durable");
+        assert_eq!(n.deliver(0, 1), 1);
+        assert_eq!(n.deliver(1, 0), 0, "the refund left before the delete was durable");
         if crash {
             n.crash(2);
         }
@@ -283,8 +292,7 @@ fn what_is_sent_again_waits_for_newer_transfers() {
     n.crash(2);
     assert_eq!(n.transfer(a, b, 10), Status::Ok);
     assert!(n.shards[0].run_follow_ups());
-    n.send(0);
-    assert_eq!(n.arrive(0, 1, 9), 0, "a transfer left before it was durable");
+    assert_eq!(n.deliver(0, 1), 0, "a transfer left before it was durable");
     n.crash(2);
     n.settle();
     assert_eq!((n.balance(a), n.balance(b)), (Some(900), Some(100)));
@@ -309,8 +317,7 @@ fn a_full_account_refuses_or_asks_again() {
         assert_eq!(n.shards[0].ready(p).unwrap().app_code, APP_NOT_EMPTY);
         // Each sender's credits arrive, and no answer leaves.
         n.shards[0].commit();
-        n.send(0);
-        assert_eq!(n.arrive(0, 1, 99), 64);
+        assert_eq!(n.deliver(0, 1), 64);
         assert_eq!(n.open(), 64 * (i + 1) + 64 * (i + 1).min(16));
     }
     assert_eq!(n.transfer(to, from[0], 1), Status::TooLarge);
@@ -352,8 +359,7 @@ fn an_entry_ends_with_its_source() {
     assert_eq!(n.transfer(a, b, 5), Status::Ok);
     for (from, to) in [(0, 1), (1, 0)] {
         n.shards[from].commit();
-        n.send(from);
-        assert_eq!(n.arrive(from, to, 9), 1);
+        assert_eq!(n.deliver(from, to), 1);
     }
     let p = n.shards[0].delete(a, APPLIED);
     assert_eq!(n.shards[0].ready(p).unwrap().status, Status::Ok);
