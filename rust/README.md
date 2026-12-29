@@ -30,11 +30,15 @@ placement check; the stop signals; epoll and CPU pinning) and `src/ring/spsc.rs`
   zero behind the block of the closing frame (rule C of `docs/RUST_STAGE2_DESIGN.md`; C++ does not check these two yet). A damaged older segment or a gap between segments refuses too.
 - **Atomic groups** are flushed and read whole. One cut off at the end of the log is dropped, its LSNs stay unused, and
   the directory takes a new history (`history`, AFR-R-33), as in C++. No operation logs a group yet.
-- **Checkpoints** (`src/ckpt.rs`, `docs/formats/CHECKPOINT.md`): `--checkpoint-s` takes one every so often. Each shard
-  walks its objects 256 at a time between requests, and a thread per part writes, digests (our own XXH3-64, `src/xxh3.rs`)
-  and syncs them. Order: the log durable up to all a part holds, parts, directory, manifest, `ckpt/`, superblock, and
-  only then the older checkpoint goes. An error on the way ends the process, with the older one still in force.
-  With it go the log segments below the new start, oldest first, each only if a real segment follows it (AFR-R-48).
+- **Checkpoints** (`src/ckpt.rs`, `src/part.rs`, `docs/formats/CHECKPOINT.md`): `--checkpoint-s` takes one every so
+  often. Each shard walks its objects between requests, and a thread per part writes, digests (our own XXH3-64,
+  `src/xxh3.rs`) and syncs them. As in C++, the walk has a time budget in each turn, 20 to 100 microseconds by the
+  pressure on the log and up to 250 when it is late (`src/pacer.rs`, `docs/S2_PACING.md`); a shard has at most
+  `--ckpt-window` chunks of 1 MiB on their way, each synced as it is written; and `--ckpt-sync-tokens` bounds how many
+  parts do their last sync at once. All `--ckpt-*` flags are there except `--ckpt-io legacy`, which is not offered.
+  Order: the log durable up to all a part holds, parts, directory, manifest, `ckpt/`, superblock, and only then the
+  older checkpoint goes. An error on the way ends the process, with the older one still in force. With it go the log
+  segments below the new start, oldest first, each only if a real segment follows it (AFR-R-48).
 - **The next log segment is ready before it is needed**, as in C++: a thread allocates and syncs `spare.tmp`, and the
   sync thread renames it when the segment in use is full. If it is not ready, the sync thread waits for it.
 - **A start needs a checkpoint** (rules E, L and N of `docs/RUST_STAGE2_DESIGN.md`). A new space gets its first, empty
@@ -94,7 +98,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 | D-7 | `APPLIED` and `allow_undurable` replies left with their batch, after its commit | closed | they leave at once, as in C++ |
 | D-8 | Replies were written with blocking writes, so a client that stopped reading stalled the shard | Rust defect, fixed | `src/conn.rs`, with C++'s bounds (AFR-R-41, AFR-R-43) |
 | D-9 | A listener that cannot accept for want of descriptors rests 100 ms; C++ polls it without pause | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
-| D-10 | A directory is refused with another number of shards; C++ moves the records at start | accepted behavioral difference | Stage 2, slice D |
+| D-10 | A directory was refused with another number of shards | closed | Rust moves the objects at start, as C++ does (`tests/checkpoint.rs`, `tests/ckpt_kill.rs`) |
 | D-12 | C++ starts without a listed stream, and with a directory that has no checkpoint; Rust refuses both (rules E, N). C++ refuses an unlisted stream; Rust checks and removes it (rule L) | C++ defect, open | S2-3 and S2-4: the same rules E and L come to C++ in a pull request of its own |
 | D-13 | C++ does not go on with a directory whose first start Rust did not finish, nor Rust with C++'s | accepted behavioral difference | nobody was served from it; the engine that began it finishes it |
 | D-11 | Stopping never waits for requests between shards; C++ `Engine::stop` can, for ever | C++ defect, open | ledger, `docs/RUST_BUILD_PLAN.md` section 5 |
@@ -104,7 +108,7 @@ difference, specification gap, unresolved. Known C++ defects are not copied into
 ## Server
 
 `snc_rs_server` (`src/bin/snc_rs_server.rs`) serves wire protocol
-v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY` (map epoch 1), `CLUSTER`. An empty or missing
+v0 (`include/snc/wire.h`): `EXEC`, `CREATE`, `DELETE`, `TOPOLOGY`, `CLUSTER`. An empty or missing
 directory is initialized first. Shard `s` has port `P + s`, WAL stream `s`, a mint lease and the objects whose hash slot
 is `s` modulo the number of shards. One thread per shard reads what is ready, executes it or sends it to the owner
 (`snc_rs_server/worker.rs`, over the rings below) and answers what is durable; another syncs the shard's WAL. Only `Shard::ready` turns a `Pending` into a reply, so nothing is answered before its commit.
@@ -123,7 +127,9 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
 - Every other `snc_server` flag, and every `SNC_` variable it reads, is refused by name with exit 3 (no `snc_server`
   status): `snc_rs_server: --witness is not built yet: needs witnesses`.
 - Without `--data-dir` nothing is written: what is applied counts as durable, and a restart starts empty.
-- A directory with records opens only with the number of shards that wrote them, and with every stream present.
+- A directory opens with any number of shards, and only with every stream present. Another number than before gives each
+  object to its new owner and takes a checkpoint under the next map epoch before anything is served, as in C++. Then the
+  streams without a shard go.
 - `--admission legacy` (exit 3) is not offered (RB-4); `s1` is the only mode.
 - `--leases` and `--lease-authority` are required, as in C++. Every start takes one block, a lease for each shard, and `leases=` shows it.
 - Admin port (`src/bin/snc_rs_server/admin.rs`): `HEALTH`, `STATUS`, `RESOURCES`, `GAUGES` and `AUDIT` with C++'s keys
@@ -140,7 +146,7 @@ Where it still differs from `snc_server` started the same way:
 
 - A refused start: Rust reads the log before it takes a lease block, so it leaves the superblock as it was; C++ records a
   fresh block first. Rust also refuses what C++ starts with: a missing `wal/` or `wal/s000` (C++ starts empty), a new
-  directory that holds anything but `lost+found`, `ha-hold`, another number of shards, and a `spare.tmp` that holds
+  directory that holds anything but `lost+found`, `ha-hold`, and a `spare.tmp` that holds
   data, which may be a renamed segment. With `--io-fence-adopt`, C++ writes `io_fence` before it looks at the rest, so after a
   start that it refuses the flag is not needed again; Rust writes it once nothing stands in the way. A taken client port ends it
   with exit 1, where C++ aborts. A `--data-dir` that is a file is said to be one; C++ says it is in use. A directory
@@ -148,7 +154,10 @@ Where it still differs from `snc_server` started the same way:
 - Rust starts what C++ refuses: a new directory with only an empty `wal/s000`, as a crash in its own init leaves it, and
   its own directory with an empty stream more than it has shards. C++ refuses that in a directory of its own.
 - Only `DEBUG STALL` of the debug verbs is there.
-- Gauges of what is not built (`ckpt_*`, `intake_*`, `xnode_*`, `emits_*`) read 0, also those that show C++'s settings.
+- Of the first checkpoint of a new space, `GAUGES` says only that there was one: it is taken before there are shards.
+- One thread writes a part, one chunk after another: `--ckpt-window` bounds what waits for it, where C++ has that many
+  writes at the disk at once.
+- Gauges of what is not built (`intake_*`, `xnode_*`, `emits_*`) read 0, also those that show C++'s settings.
 - `main_ms` is always 0: the main thread only waits for the stop signal. `adm_half_hw` counts every connection, C++ only
   one whose line did not come at once. `waiter_bytes` includes a forwarded answer's small result.
 
@@ -256,6 +265,9 @@ python3 ../tests/run_on_engine.py ../build target/release/snc_rs_server   # the 
 - `tests/checkpoint.rs`: checkpoints taken under writes against the state in memory, with the log before them removed; the
   table of design section 3 (what is gone, what must happen); leftover streams, good and bad, with their removal begun;
   which segments a checkpoint deletes, also when the log goes on in new ones meanwhile; spares that C++ had taken.
+- `tests/pacing.rs`: how much a step of the walk visits at three budgets and without one; the window and its memory;
+  tokens for 6 shards; clients served during a walk, with a copy of the directory taken in its middle; a late checkpoint.
+  `src/pacer.rs` runs the traces of `tests/test_s2_pacing.cpp` P1.
 - `tests/format_vectors.rs`: one bit flipped at every byte of a checkpoint refuses.
 - `tests/differential.rs`: one random sequence (default 3,000 steps: creates with good and bad arguments, reads,
   deposits and withdrawals including overflow and insufficient funds, email changes, deletes, unknown and wrong-kind

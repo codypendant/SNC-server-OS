@@ -1,14 +1,16 @@
 //! What each shard publishes for HEALTH and GAUGES (include/snc/gauges.h), read without waiting for it.
 
 use std::fmt::Write;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use snc_core::clock::now_ns;
+use snc_core::{PartGauges, Progress};
 
 pub const PUBLISH: Duration = Duration::from_micros(50);
 
-/// Every gauge of the C++ engine, in its order. One that is not in `Live` belongs to what is not built yet and reads 0.
+/// Every gauge of the C++ engine, in its order. One that no shard publishes belongs to what is not built yet and reads 0.
 const NAMES: &str = "
     refused_followup refused_ring refused_waiter refused_wal_buffer gather_overloaded waiters_now waiters_peak
     waiter_bytes_now waiter_bytes_peak emits_now emits_peak wal_present wal_direct wal_active_bytes_now
@@ -44,57 +46,53 @@ const NAMES: &str = "
     published_ns
 ";
 
-macro_rules! live {
-    ($($name:ident)*) => {
-        #[derive(Default)]
-        pub struct Live {
-            $(pub $name: u64,)*
-        }
-
-        const LIVE: &[&str] = &[$(stringify!($name)),*];
-
-        impl Live {
-            fn values(&self) -> [u64; LIVE.len()] {
-                [$(self.$name),*]
-            }
-        }
-    };
-}
-
-live! {
-    refused_ring refused_waiter refused_wal_buffer waiters_now waiters_peak waiter_bytes_now waiter_bytes_peak
+snc_core::gauges! {
+    Live: refused_ring refused_waiter refused_wal_buffer waiters_now waiters_peak waiter_bytes_now waiter_bytes_peak
     wal_present wal_direct wal_active_bytes_now wal_active_bytes_peak wal_buffer_cap_bytes wal_next_lsn wal_durable_lsn
     wal_undurable wal_flushes wal_flush_ewma_us wal_flush_max_us wal_flush_since_ns refused_pending pending_now
     pending_peak published_ns
 }
 
-/// Nanoseconds since the first call, never 0.
-pub fn now_ns() -> u64 {
-    at_ns(Instant::now())
-}
-
-pub fn at_ns(t: Instant) -> u64 {
-    static START: OnceLock<Instant> = OnceLock::new();
-    t.saturating_duration_since(*START.get_or_init(Instant::now)).as_nanos() as u64 + 1
+fn all(live: &Live, part: &PartGauges) -> impl Iterator<Item = (&'static str, u64)> {
+    live.each().chain(part.each())
 }
 
 /// One shard's published values: a seqlock with one writer. The orders and why they suffice are those of C++'s
 /// `ShardGauges`.
-#[derive(Default)]
 #[repr(align(64))]
 pub struct Board {
     seq: AtomicU64,
-    values: [AtomicU64; LIVE.len()],
+    values: Vec<(&'static str, AtomicU64)>,
     /// When the shard last published or woke; 0 while it sleeps.
     seen: AtomicU64,
 }
 
+impl Default for Board {
+    fn default() -> Board {
+        let values = all(&Live::default(), &PartGauges::default()).map(|(name, v)| (name, v.into())).collect();
+        Board { seq: AtomicU64::new(0), values, seen: AtomicU64::new(0) }
+    }
+}
+
+/// One generation of a board, and whether it is whole: the shard may have published during every try.
+pub struct Snapshot {
+    values: Vec<(&'static str, u64)>,
+    pub whole: bool,
+}
+
+impl Snapshot {
+    /// 0 for what is not built yet.
+    pub fn of(&self, name: &str) -> u64 {
+        self.values.iter().find(|v| v.0 == name).map_or(0, |v| v.1)
+    }
+}
+
 impl Board {
     /// By its shard only.
-    pub fn publish(&self, live: &Live) {
+    pub fn publish(&self, live: &Live, part: &PartGauges) {
         let s = self.seq.load(Ordering::Relaxed);
         self.seq.store(s + 1, Ordering::Release);
-        for (to, v) in self.values.iter().zip(live.values()) {
+        for ((_, to), (_, v)) in self.values.iter().zip(all(live, part)) {
             to.store(v, Ordering::Release);
         }
         self.seq.store(s + 2, Ordering::Release);
@@ -117,9 +115,8 @@ impl Board {
         }
     }
 
-    /// One generation of the values, and whether it is whole: the shard may publish during every try.
-    fn read(&self) -> ([u64; LIVE.len()], bool) {
-        let mut out = [0; LIVE.len()];
+    pub fn read(&self) -> Snapshot {
+        let mut values = Vec::with_capacity(self.values.len());
         for attempt in 0..128 {
             match attempt {
                 0 => {}
@@ -130,49 +127,66 @@ impl Board {
             if !s.is_multiple_of(2) {
                 continue;
             }
-            for (to, v) in out.iter_mut().zip(&self.values) {
-                *to = v.load(Ordering::Acquire);
-            }
+            values.clear();
+            values.extend(self.values.iter().map(|(name, v)| (*name, v.load(Ordering::Acquire))));
             if self.seq.load(Ordering::Acquire) == s {
-                return (out, true);
+                return Snapshot { values, whole: true };
             }
         }
-        (out, false)
+        Snapshot { values, whole: false }
     }
 
-    /// Appends ` s<shard>.<name>=<value>` for every gauge, and what C++ works out from them.
-    pub fn print(&self, shard: usize, out: &mut String) {
-        let (v, whole) = self.read();
-        let of = |name| LIVE.iter().position(|l| *l == name).map_or(0, |i| v[i]);
+    /// Appends ` s<shard>.<name>=<value>` for every gauge, and what C++ works out from them. `start`: where a start now
+    /// would begin to read the shard's log.
+    pub fn print(&self, shard: usize, start: u64, out: &mut String) {
+        let v = self.read();
         for name in NAMES.split_whitespace() {
-            let _ = write!(out, " s{shard}.{name}={}", of(name));
+            let _ = write!(out, " s{shard}.{name}={}", v.of(name));
         }
-        let flush_ms = match of("wal_flush_since_ns") {
-            0 => 0,
-            t => now_ns().saturating_sub(t),
-        };
-        // Without checkpoints a start replays the log from its first record.
-        let start = of("wal_present");
-        let replay = of("wal_next_lsn").saturating_sub(1);
+        let replay = if start == 0 { 0 } else { v.of("wal_next_lsn").saturating_sub(start) };
         let _ = write!(
             out,
-            " s{shard}.ckpt_phase_name=idle s{shard}.ckpt_age_ms=0 s{shard}.ckpt_phase_age_ms=0 \
-             s{shard}.wal_flush_age_ms={flush_ms} s{shard}.committed_start_lsn={start} \
-             s{shard}.wal_replay_records={replay} s{shard}.consistent={}",
-            u8::from(whole)
+            " s{shard}.ckpt_phase_name={} s{shard}.ckpt_age_ms={} s{shard}.ckpt_phase_age_ms={} \
+             s{shard}.wal_flush_age_ms={} s{shard}.committed_start_lsn={start} s{shard}.wal_replay_records={replay} \
+             s{shard}.consistent={}",
+            phase_name(v.of("ckpt_phase")),
+            age_ms(v.of("ckpt_started_ns")),
+            age_ms(v.of("ckpt_phase_since_ns")),
+            age_ms(v.of("wal_flush_since_ns")),
+            u8::from(v.whole)
         );
     }
+}
+
+pub fn phase_name(phase: u64) -> &'static str {
+    ["idle", "snapshot", "walk", "drain", "durable_wait", "sync"][phase as usize]
+}
+
+pub fn node_phase(p: &Progress) -> &'static str {
+    ["idle", "shards", "commit", "reclaim"][p.phase.load(Ordering::Relaxed) as usize]
+}
+
+/// 0 for a `since` of 0.
+pub fn age_ms(since: u64) -> u64 {
+    if since == 0 { 0 } else { now_ns().saturating_sub(since) / 1_000_000 }
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::Ordering::Relaxed;
+    use std::time::Instant;
 
     use super::*;
 
     #[test]
     fn the_live_gauges_are_among_the_names() {
-        assert!(LIVE.iter().all(|l| NAMES.split_whitespace().filter(|n| n == l).count() == 1));
+        assert!(
+            all(&Live::default(), &PartGauges::default()).all(|(l, _)| NAMES
+                .split_whitespace()
+                .filter(|n| *n == l)
+                .count()
+                == 1)
+        );
     }
 
     #[test]
@@ -180,7 +194,8 @@ mod tests {
         let b = Board::default();
         let publish = |n| {
             let (waiters_now, wal_next_lsn) = (n, n);
-            b.publish(&Live { waiters_now, wal_next_lsn, pending_peak: n, published_ns: n, ..Live::default() });
+            let live = Live { waiters_now, wal_next_lsn, pending_peak: n, published_ns: n, ..Live::default() };
+            b.publish(&live, &PartGauges::default());
         };
         publish(1);
         // Two million, and more where the reader had few turns.
@@ -193,11 +208,11 @@ mod tests {
         thread::scope(|t| {
             let writer = t.spawn(|| (1..).take_while(more).for_each(publish));
             while !writer.is_finished() {
-                let (v, ok) = b.read();
-                if ok {
-                    let mut set = v.iter().filter(|v| **v != 0);
+                let v = b.read();
+                if v.whole {
+                    let mut set = v.values.iter().map(|v| v.1).filter(|v| *v != 0);
                     let first = set.next().unwrap();
-                    assert!(set.clone().count() == 3 && set.all(|v| v == first), "{v:?}");
+                    assert!(set.clone().count() == 3 && set.all(|v| v == first), "{:?}", v.values);
                     whole.fetch_add(1, Relaxed);
                 }
             }

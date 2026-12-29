@@ -8,10 +8,12 @@ use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::ckpt::{self, CHUNK, Checkpointer, Done, Manifest, PartFile, Place};
+use crate::ckpt::{self, Checkpointer, Done, Manifest, Place, Progress};
+use crate::clock::now_ns;
 use crate::id::{IdMap, Minter, ObjectId};
 use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::node;
+use crate::part::{CkptConfig, PartGauges, PartWriter};
 use crate::space::{self, Superblock};
 use crate::types::{Apply, CATALOG, OpDesc, Reject, Status, TypeDesc, largest_record, op_desc, type_desc};
 use crate::wal::{self, Notify, RecType, Record, Writer};
@@ -91,6 +93,20 @@ impl Object {
         self.last_lsn = wal.as_mut().map_or(1, append);
         self.last_lsn
     }
+
+    /// As a checkpoint holds it. None: deleted.
+    pub(crate) fn image(&self, id: ObjectId) -> Option<Record<'_>> {
+        (!self.deleted).then_some(Record {
+            lsn: self.last_lsn,
+            rec_type: RecType::Image,
+            type_id: self.type_id,
+            id,
+            version: self.version,
+            schema_ver: self.schema_ver,
+            group_next: false,
+            payload: &self.payload,
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -137,25 +153,12 @@ pub struct Shard {
     admission: Admission,
     stats: Stats,
     torn_tails: u64,
-    walk: Option<Walk>,
+    ckpt: CkptConfig,
+    part: Option<PartWriter>,
+    parts: PartGauges,
+    progress: Arc<Progress>,
     /// Shared by all the space's shards. After `wal`: dropping that waits for the write in flight.
     _lock: Option<Arc<fs::File>>,
-}
-
-/// Objects a shard puts into its part before it does other work (C++'s kCheckpointSlice).
-const WALK: usize = 256;
-
-/// A shard's part of a checkpoint on its way to the file: the objects there were when it began, each as it is when the
-/// walk comes to it. What changed since is in the log from the part's start LSN on (CC-1).
-struct Walk {
-    ids: Vec<ObjectId>,
-    at: usize,
-    chunk: Vec<u8>,
-    /// In `chunk`.
-    objects: u64,
-    file: PartFile,
-    /// Once all is written: the log must be durable up to here.
-    wait: Option<u64>,
 }
 
 /// How a directory is opened, beyond the authority it mints from.
@@ -168,6 +171,7 @@ pub struct Config {
     /// Accept WAL files without an `io_fence` record: the kernel rebooted since they were written.
     pub io_fence_adopt: bool,
     pub admission: Admission,
+    pub ckpt: CkptConfig,
 }
 
 /// What a shard lets wait for the disk before it answers `Overloaded` (docs/S1_ADMISSION.md). Whatever finds nothing
@@ -209,6 +213,7 @@ impl Default for Config {
             io_fence_wait: Duration::from_secs(120),
             io_fence_adopt: false,
             admission: Admission::default(),
+            ckpt: CkptConfig::default(),
         }
     }
 }
@@ -519,6 +524,22 @@ fn leftovers(dir: &Path, uuid: &[u8; 16], recovered: &[Recovered]) -> Result<Vec
     Ok(left)
 }
 
+/// Gives each object to its owner among `shards`. A stream that goes on keeps its end, a new one begins at LSN 1, and an
+/// object may leave the stream that logged it: its LSN there means nothing any more, and all of them are durable.
+fn redistribute(recovered: Vec<Recovered>, shards: u16) -> Vec<Recovered> {
+    let mut to: Vec<Recovered> = (0..shards).map(|_| (IdMap::default(), wal::ScanEnd::empty())).collect();
+    for (s, (objects, end)) in recovered.into_iter().enumerate() {
+        match to.get_mut(s) {
+            Some(t) => t.1 = end,
+            None => to[0].1.torn_tails += end.torn_tails,
+        }
+        for (id, o) in objects {
+            to[usize::from(owner(id, shards))].0.insert(id, Object { last_lsn: 0, ..o });
+        }
+    }
+    to
+}
+
 /// The shard that owns `id` in a space of `shards` (include/snc/slot_map.h's default assignment).
 pub fn owner(id: ObjectId, shards: u16) -> u16 {
     id.slot() % shards
@@ -643,21 +664,23 @@ impl Shard {
             space::require_placement(dir, cfg.allow_unchecked).map_err(OpenError::Placement)?; // else by create
         }
         let mut before_serving = None;
-        if sb.active_ckpt == 0 {
+        let first = sb.active_ckpt == 0;
+        if first {
             let from = Instant::now();
             first_checkpoint(dir, &mut sb, shards, cfg, &lock)?;
             before_serving = Some(from.elapsed());
         }
         let m = Manifest::read(dir, sb.active_ckpt, &sb.uuid)?;
-        if m.shards() != shards {
-            return Err(OpenError::Unsupported(format!(
-                "{} was written with {} shards: start with that number (changing it is a later slice)",
-                dir.display(),
-                m.shards()
-            )));
-        }
+        let (was, remapped) = (m.shards(), m.shards() != shards);
+        let Some(epoch) = m.epoch.checked_add(remapped.into()) else {
+            return Err(OpenError::Unsupported(format!("the shard count of {} changed too often", dir.display())));
+        };
         wal::adopt_spares(dir, &sb.uuid)?;
-        let recovered = recover_shards(dir, &sb.uuid, &m, enter)?;
+        let mut recovered = recover_shards(dir, &sb.uuid, &m, |s| {
+            if s < shards {
+                enter(s);
+            }
+        })?;
         let left = leftovers(dir, &sb.uuid, &recovered)?;
         let block = block.map_or_else(|| leases.take(shards.into(), &sb), Ok)?;
         if recovered.iter().any(|(_, end)| end.max_lease >= block.lo) {
@@ -666,9 +689,12 @@ impl Shard {
         if !fenced {
             node::write_fence(dir, cfg.io_fence_adopt)?;
         }
-        (0..shards).for_each(|s| wal::sync_segments(dir, s));
-        let ends: Vec<_> = recovered.iter().map(|(_, end)| (end.hole, end.next_lsn)).collect();
-        node::open_history(dir, history, fresh, &ends)?;
+        (0..was).for_each(|s| wal::sync_segments(dir, s));
+        let ends: Vec<_> = (0..)
+            .zip(&recovered)
+            .map(|(s, (_, end))| (end.hole, if s < shards { end.next_lsn } else { 1 })) // that stream goes
+            .collect();
+        node::open_history(dir, history, fresh, remapped, &ends)?;
         sb.hold(block, shards);
         space::restore(dir)?;
         space::write(dir, &mut sb)?;
@@ -676,6 +702,21 @@ impl Shard {
         left.iter().try_for_each(|&s| wal::remove_stream(dir, s))?;
         // A dropped group above the checkpoint: no copy made from here may need the log across it (AFR-R-33).
         let hole = ends.iter().zip(&m.start_lsn).any(|(end, start)| end.0 >= *start);
+        let mut start_lsn = m.start_lsn;
+        if remapped {
+            // An object may have come from a stream that goes, and its later records are elsewhere: rule L could not
+            // tell a record from before that, should the removal be cut short.
+            (shards..was)
+                .try_for_each(|s| wal::reclaim(dir, s, &sb.uuid, start_lsn[usize::from(s)], true).map(drop))?;
+            recovered = redistribute(recovered, shards);
+            start_lsn.resize(shards.into(), 1);
+            (was..shards).try_for_each(|s| fs::create_dir(wal::stream_dir(dir, s)))?;
+            wal::sync_dir(&dir.join("wal"))?;
+        }
+        let progress = Arc::new(Progress::new(&start_lsn, cfg.ckpt.sync_tokens));
+        if let Some(took) = before_serving {
+            progress.count_first(took);
+        }
         let shard = |(s, (objects, end)): (u16, Recovered)| {
             let payload_bytes = objects.values().map(|o: &Object| o.payload.len() as u64).sum();
             Ok(Shard {
@@ -686,28 +727,35 @@ impl Shard {
                 minter: Minter::new(block.lo + u64::from(s)),
                 block,
                 term: sb.term,
-                map_epoch: m.epoch,
+                map_epoch: epoch,
                 wal: Some(Writer::open(dir, s, sb.uuid, end.next_lsn, cfg.segment_bytes, notify(s))?),
                 admission: cfg.admission,
                 stats: Stats { payload_bytes, ..Stats::default() },
                 torn_tails: end.torn_tails,
-                walk: None,
+                ckpt: cfg.ckpt,
+                part: None,
+                parts: PartGauges::new(&cfg.ckpt, first),
+                progress: progress.clone(),
                 _lock: Some(lock.clone()),
             })
         };
         let mut all = (0..).zip(recovered).map(shard).collect::<Result<Vec<_>, OpenError>>()?;
-        let mut checkpointer = Checkpointer::new(dir, sb, shards, m.epoch, lock);
-        if hole {
+        let mut checkpointer = Checkpointer::new(dir, sb, (shards, epoch), lock, progress);
+        if hole || remapped {
             let from = Instant::now();
             checkpointer.take_from(&mut all);
             before_serving = Some(from.elapsed());
         }
+        // Only now does nothing need them.
+        (shards..was).try_for_each(|s| wal::remove_stream(dir, s))?;
         checkpointer.first = before_serving;
+        checkpointer.remapped = remapped;
         Ok((checkpointer, all))
     }
 
     /// Shards that keep nothing on disk. Each start takes a fresh block, so an ID from an earlier one is not found.
-    pub fn in_memory(leases: &Leases, shards: u16) -> Result<Vec<Shard>, OpenError> {
+    pub fn in_memory(leases: &Leases, shards: u16, ckpt: CkptConfig) -> Result<Vec<Shard>, OpenError> {
+        let progress = Arc::new(Progress::new(&vec![0; shards.into()], ckpt.sync_tokens));
         let block = leases.take(shards.into(), &Superblock::new([0; 16]))?;
         let shard = |id: u16| Shard {
             id,
@@ -722,7 +770,10 @@ impl Shard {
             admission: Admission::default(), // nothing ever waits
             stats: Stats::default(),
             torn_tails: 0,
-            walk: None,
+            ckpt,
+            part: None,
+            parts: PartGauges::new(&ckpt, false),
+            progress: progress.clone(),
             _lock: None,
         };
         Ok((0..shards).map(shard).collect())
@@ -789,49 +840,34 @@ impl Shard {
 
     /// Begins this shard's part of a checkpoint; `step_checkpoint` writes it, and `done` gets it once it is on disk.
     pub fn begin_checkpoint(&mut self, at: &Place, done: Sender<Done>) {
-        let start = self.wal.as_ref().expect("a space on disk").next_lsn();
+        let began = now_ns();
+        let log = self.wal.as_ref().expect("a space on disk");
         let ids = self.objects.iter().filter(|(_, o)| !o.deleted).map(|(id, _)| *id).collect();
-        let file = PartFile::new(at, self.id, start, done);
-        self.walk = Some(Walk { ids, at: 0, chunk: Vec::new(), objects: 0, file, wait: None });
+        let about = (&self.ckpt, &mut self.parts, log.stats().flush_ewma_us as u64);
+        self.part = Some(PartWriter::new(at, (self.id, log.next_lsn()), ids, began, about, done));
     }
 
     pub fn checkpointing(&self) -> bool {
-        self.walk.is_some()
+        self.part.is_some()
     }
 
     /// Does a little of the checkpoint under way, never waiting for the disk. Whether there was anything to do.
     pub fn step_checkpoint(&mut self) -> bool {
-        let Some(mut w) = self.walk.take() else { return false };
-        let from = w.at;
-        while w.at < w.ids.len() && w.at - from < WALK && w.chunk.len() < CHUNK {
-            let id = w.ids[w.at];
-            w.at += 1;
-            // Deleted since: the log from the start LSN on says so too.
-            if let Some(o) = self.objects.get(&id).filter(|o| !o.deleted) {
-                let (lsn, version, payload) = (o.last_lsn, o.version, &o.payload[..]);
-                let (rec_type, type_id, schema_ver) = (RecType::Image, o.type_id, o.schema_ver);
-                let r = Record { lsn, rec_type, type_id, id, version, schema_ver, group_next: false, payload };
-                ckpt::image(&mut w.chunk, &r);
-                w.objects += 1;
-            }
+        let (Some(p), Some(log)) = (&mut self.part, &self.wal) else { return false };
+        let (did, over) = p.step(&self.objects, log, &self.ckpt, &mut self.parts, &self.progress.tokens);
+        if over {
+            self.part = None;
         }
-        let walked = w.at == w.ids.len();
-        let mut did = w.at > from;
-        if !w.chunk.is_empty() && (walked || w.chunk.len() >= CHUNK) {
-            match w.file.write(w.chunk, w.objects) {
-                Ok(empty) => (w.chunk, w.objects, did) = (empty, 0, true),
-                Err(full) => w.chunk = full,
-            }
-        }
-        if walked && w.chunk.is_empty() {
-            let last = self.wal.as_ref().map_or(0, |l| l.next_lsn() - 1);
-            if self.durable(*w.wait.get_or_insert(last)) {
-                w.file.finish();
-                return true;
-            }
-        }
-        self.walk = Some(w);
         did
+    }
+
+    pub fn part_gauges(&self) -> &PartGauges {
+        &self.parts
+    }
+
+    /// Of the whole node.
+    pub fn progress(&self) -> &Arc<Progress> {
+        &self.progress
     }
 
     /// `poll_commit` has a flush to start, and `notify` will not say when.
@@ -938,7 +974,8 @@ impl Shard {
     /// object's last write whatever its status (R-U7-1); `lazy` requests answer at once (R-U7-5).
     fn observed(&self, status: Status, id: ObjectId, version: u64, lsn: u64, lazy: bool) -> Pending {
         let mut p = self.reply(status, id, version, if lazy { 0 } else { lsn });
-        p.reply.durable = lsn != 0 && self.durable(lsn);
+        // LSN 0: recovered, or never there.
+        p.reply.durable = (lsn != 0 || status != Status::NotFound) && self.durable(lsn);
         p
     }
 

@@ -10,9 +10,9 @@ test_lease_blocks.py t3 : pass
 test_lease_blocks.py t2b : pass
 test_lease_blocks.py t2b_dir : pass
 test_lease_blocks.py t6 : pass
-test_startup_errors.py : needs clusters, checkpoints, transfers, replication, witnesses
+test_startup_errors.py : needs clusters, transfers, replication, witnesses
 test_default_shards.py : pass
-test_ckpt_cli.py : needs checkpoints
+test_ckpt_cli.py : pass
 test_listen_exposure.py l1_defaults : needs replication, clusters
 test_listen_exposure.py l2_explicit : needs TLS, replication
 test_listen_exposure.py l3_audit : pass
@@ -23,7 +23,7 @@ test_system_objects.py session : needs sessions; seen AssertionError: 4
 test_system_objects.py slot : needs clusters
 test_system_objects.py failover : needs clusters, failover
 test_system_objects.py sealed : needs clusters
-test_gauges_admin.py : needs checkpoints, debug hooks, transfers
+test_gauges_admin.py : needs debug hooks, transfers
 test_net_bench_rate.py : needs transfers, index
 test_net_bench_verify.py : needs transfers
 test_index_wire.py : needs index, replication, debug hooks
@@ -33,20 +33,20 @@ test_lease_witness.py : needs replication, clusters
 test_lease_growth.py : needs replication, witnesses, failover
 test_refound_state.py : needs replication, clusters
 test_backup_restore.py : needs replication, witnesses, failover
-test_afr_r33.py : needs transfers, checkpoints, replication, debug hooks
+test_afr_r33.py : needs transfers, replication, debug hooks
 test_async_failover.py : needs replication, witnesses, failover
 test_two_copy.py : needs replication, witnesses, failover, debug hooks
 test_primary_lease.py : needs replication, witnesses, failover, debug hooks
 test_proven.py : needs replication, witnesses, failover, debug hooks
-test_standby_term_pair.py : needs replication, witnesses, failover, checkpoints, debug hooks
+test_standby_term_pair.py : needs replication, witnesses, failover, debug hooks
 test_empty_primary.py : needs clusters, replication, witnesses, failover, debug hooks
 test_promote_guard.py : needs replication, witnesses, failover, debug hooks
 test_restart_yield.py : needs replication, witnesses, failover, debug hooks
 test_ready_order.py : needs replication, witnesses, failover, sessions, debug hooks
-test_sync_readiness.py : needs replication, witnesses, failover, sessions, checkpoints, debug hooks
+test_sync_readiness.py : needs replication, witnesses, failover, sessions, debug hooks
 test_health.py : needs replication, witnesses, failover, debug hooks
-test_ckpt_failover.py : needs replication, witnesses, failover, checkpoints, debug hooks
-test_baseline_ha.py : needs replication, witnesses, failover, checkpoints
+test_ckpt_failover.py : needs replication, witnesses, failover, debug hooks
+test_baseline_ha.py : needs replication, witnesses, failover
 test_baseline_retry.py : needs replication, witnesses, failover, sessions, debug hooks
 
 test_cluster_shards.py : needs clusters, replication
@@ -60,7 +60,7 @@ test_xnode_proc.py : needs clusters, replication, transfers, debug hooks
 test_port_auth.py : needs TLS, replication, witnesses
 test_port_auth_admin.py : needs TLS, replication, witnesses, failover
 test_port_auth_client.py : needs TLS, replication, witnesses
-test_baseline_move.py : needs clusters, replication, witnesses, failover, several shards, sessions, checkpoints
+test_baseline_move.py : needs clusters, replication, witnesses, failover, several shards, sessions
 test_lab_witness_guard.py : needs clusters, replication, witnesses, several shards
 
 test_kept_move.py : starts no server

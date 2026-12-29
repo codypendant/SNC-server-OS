@@ -560,7 +560,7 @@ fn all(e: &mut Client, ids: &[ObjectId]) -> Vec<Answer> {
 }
 
 /// Both servers with several shards, asked through any shard's port. Then each engine restarts on its own directory,
-/// and C++ goes on from Rust's, also with another number of shards.
+/// and both in turn go on from Rust's, also with another number of shards.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
 fn several_shards_answer_as_the_cxx_engine() {
@@ -579,9 +579,22 @@ fn several_shards_answer_as_the_cxx_engine() {
         assert_eq!(all(&mut Client::start(&cxx, cd.path(), &auth, shards), &cids), want);
         assert_eq!(all(&mut Client::start(rust, rd.path(), &auth, shards), &rids), want);
         let mut seen: HashSet<ObjectId> = rids.iter().copied().collect();
-        for shards in [shards, 1, 4, 2] {
-            let mut c = Client::start(&cxx, rd.path(), &auth, shards);
-            assert_eq!(all(&mut c, &rids), want, "C++ with {shards} shards on Rust's directory");
+        let mut refusals = None;
+        for (bin, shards) in
+            [(&*cxx, shards), (rust, 1), (&cxx, 4), (rust, 2), (rust, 4), (&cxx, 1), (&cxx, 3), (rust, 3)]
+        {
+            let mut c = Client::start(bin, rd.path(), &auth, shards);
+            assert_eq!(all(&mut c, &rids), want, "{} with {shards} shards on Rust's directory", bin.display());
+            let refused: Vec<Answer> = rids
+                .iter()
+                .take(40)
+                .flat_map(|&id| {
+                    [(EXEC, OP_GET, 99), (EXEC, 9999, 0), (EXEC, OP_DEPOSIT, 0), (DELETE, 0, 99)].map(|r| (id, r))
+                })
+                .map(|(id, (kind, op, version))| norm(c.call(kind, 0, op, id, version, &[]), true))
+                .collect();
+            let as_before = refusals.get_or_insert_with(|| refused.clone());
+            assert!(refused == *as_before, "{} with {shards} shards", bin.display());
             for i in 0..50 {
                 c.entry = i % usize::from(shards);
                 let id = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b"")).id;
@@ -734,6 +747,56 @@ fn same_gauges<T>(both: &[(Client, T); 2], line: &str, but: &str) {
             assert_eq!(c, r, "{line}");
         }
     }
+}
+
+/// What a checkpoint of the same objects says on both, once it is over: everything but times and how often it was taken.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_checkpoint_is_reported_as_the_cxx_engine_reports_it() {
+    const SAME: &str = "objects bytes_issued bytes_written walk_total walk_done chunks writes_inflight \
+        writes_inflight_peak buf_bytes buf_bytes_peak last_result phase phase_name mode pressure age_state past_target \
+        past_target_count degraded_count pacing walk_budget_ns target_ms max_age_ms io_dsync window window_full \
+        window_full_steps final_pending sync_writes sync_writes_total sync_tokens sync_state";
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("ckpt-said");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let flags =
+        "--checkpoint-s 0.5 --ckpt-window 3 --ckpt-sync-tokens 1 --ckpt-target-ms 40000 --ckpt-max-age-ms 50000";
+    let flags: Vec<&str> = flags.split(' ').collect();
+    let [c, r] = [(&*cxx, "c"), (Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), "r")].map(|(bin, name)| {
+        let mut e = Client::start_with(bin, &w.path().join(name), &auth, 2, &flags);
+        for i in 0..40 {
+            e.entry = i % 2;
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i as i64, 1, b"a@b", b"n"));
+        }
+        let begun = e.fact("GAUGES", "ckpt_seq");
+        while e.fact("HEALTH", "ckpt_done") < begun + 2 || e.fact("GAUGES", "s0.ckpt_age_ms") != 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(20)); // the last values are published
+        let of = |line: &str, name: &str| {
+            let mut all = e.facts(line).into_iter();
+            all.find(|f| f.0 == name).unwrap_or_else(|| panic!("{name}")).1
+        };
+        let mut said: Vec<(String, String)> = Vec::new();
+        for s in 0..2 {
+            let mine = SAME.split_whitespace().map(|n| format!("s{s}.ckpt_{n}"));
+            let more = ["committed_start_lsn", "wal_replay_records", "wal_next_lsn"].map(|n| format!("s{s}.{n}"));
+            said.extend(mine.chain(more).map(|n| (of("GAUGES", &n), n)));
+        }
+        let whole = ["ckpt", "sync_tokens_k", "sync_tokens_active", "sync_tokens_waiting", "syncs_inflight_peak"];
+        said.extend(whole.map(|n| (of("GAUGES", n), n.into())));
+        let health = "ckpt ckpt_age_ms ckpt_state ckpt_past_target ckpt_catchup ckpt_io ckpt_sync_writes ckpt_sync_k \
+            ckpt_sync_active ckpt_sync_waiting ckpt_slow_sync";
+        said.extend(health.split_whitespace().map(|n| (of("HEALTH", n), n.into())));
+        for (a, b) in [("requests", "grants"), ("grants", "releases")] {
+            assert_eq!(of("GAUGES", &format!("sync_tokens_{a}")), of("GAUGES", &format!("sync_tokens_{b}")), "{name}");
+        }
+        said
+    });
+    assert_eq!(c, r);
 }
 
 /// One burst over each budget: the same requests are refused, and the gauges count the same.
@@ -971,7 +1034,7 @@ fn the_admin_port_answers_as_the_cxx_engine() {
             loop {
                 let [c, r] = both.each_ref().map(|(e, _)| e.facts(line));
                 assert!(c.iter().map(|f| &f.0).eq(r.iter().map(|f| &f.0)), "{line}");
-                let other = c.iter().zip(&r).find(|(c, r)| c != r && !own.contains(&&*c.0) && !c.0.starts_with("ckpt"));
+                let other = c.iter().zip(&r).find(|(c, r)| c != r && !own.contains(&&*c.0) && c.0 != "ckpt_last_ms");
                 match other {
                     None => break,
                     Some(f) => assert!(start.elapsed() < Duration::from_secs(1), "{line}: {f:?}"),
@@ -1089,15 +1152,18 @@ fn either_engine_goes_on_from_the_others_checkpoint() {
     // The slot map's epoch counts how often the number of shards changed.
     drop(Client::start(&cxx, d.path(), &auth, 1));
     let map = |c: &mut Client| c.call(TOPOLOGY, 0, 0, ObjectId::NULL, 0, &[]).result;
-    let maps = map(&mut Client::start(&cxx, d.path(), &auth, 2));
-    assert_eq!(maps[..4], [2, 0, 0, 0]);
-    for bin in [&rust, &cxx, &rust, &rust, &cxx, &cxx, &rust] {
-        let mut c = Client::start_with(bin, d.path(), &auth, 2, &["--checkpoint-s", "0.3"]);
+    let (mut was, mut epoch) = (1, 1u32);
+    let turns =
+        [(&rust, 2), (&cxx, 2), (&rust, 4), (&rust, 4), (&cxx, 2), (&cxx, 2), (&rust, 2), (&cxx, 4), (&rust, 1)];
+    for (bin, shards) in turns {
+        let mut c = Client::start_with(bin, d.path(), &auth, shards, &["--checkpoint-s", "0.3"]);
         assert_eq!(all(&mut c, &ids), want, "{}", bin.display());
-        assert!(map(&mut c) == maps, "{}", bin.display());
+        epoch += u32::from(shards != was);
+        was = shards;
+        assert_eq!(map(&mut c)[..4], epoch.to_le_bytes(), "{}", bin.display());
         let mut work = |c: &mut Client, ids: &mut Vec<ObjectId>| {
             for _ in 0..200 {
-                c.entry = rng.below(2) as usize;
+                c.entry = rng.below(shards.into()) as usize;
                 let id = ids.get(rng.below(ids.len().max(1) as u64) as usize).copied();
                 match (rng.below(4), id) {
                     (0, Some(id)) => c.call(DELETE, 0, 0, id, 0, &[]),

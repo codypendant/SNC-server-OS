@@ -31,13 +31,23 @@ fn child() {
             Leases::from_witnesses(u64::from_str_radix(id, 16).unwrap(), vec![at.parse().unwrap()])
         },
     );
-    let started = Shard::start(dir.as_ref(), &leases, &seg(4 << 20), SHARDS, |_| {}, |_| Box::new(|| {}));
+    let shards = std::env::var("SNC_KILL_SHARDS").map_or(SHARDS, |s| s.parse().unwrap());
+    let started = Shard::start(dir.as_ref(), &leases, &seg(4 << 20), shards, |_| {}, |_| Box::new(|| {}));
     let (mut ckpt, mut all) = started.unwrap_or_else(|e| panic!("refused: {e:?}"));
     println!(); // the test harness began the line
     for (id, o) in all.iter().flat_map(|s| s.objects()) {
         println!("O {id} {} {}", o.version, balance(&o.payload).0);
     }
     println!("S");
+    if std::env::var("SNC_KILL_OPS").is_ok_and(|s| s == "delete") {
+        for (_, s) in all.iter_mut().enumerate().filter(|(i, _)| *i != 2) {
+            let ids: Vec<_> = s.objects().map(|(id, _)| *id).collect();
+            let gone: Vec<_> = ids.iter().map(|id| s.delete(*id, ExecOptions::default())).collect();
+            s.commit();
+            gone.into_iter().for_each(|p| assert_eq!(s.wait(p).status, Status::Ok));
+        }
+        return;
+    }
     let Some(ops) = std::env::var("SNC_KILL_OPS").ok().and_then(|s| s.parse::<u64>().ok()) else { return };
     if ops == 0 {
         // Enough objects that a walk takes several turns.
@@ -78,7 +88,10 @@ fn child() {
         }
     };
     for _ in 0..2 {
-        (0..6).for_each(|i| op(&mut all[i % 2]));
+        (0..6).for_each(|i| {
+            let n = all.len();
+            op(&mut all[i % n])
+        });
         ckpt.take(|at, done| {
             all.iter_mut().for_each(|s| s.begin_checkpoint(at, done.clone()));
             drop(done);
@@ -105,6 +118,13 @@ fn child_on(dir: &Path, fault: &str) -> Command {
     let mut c = Command::new(std::env::current_exe().unwrap());
     c.args(["child", "--exact", "--nocapture", "--test-threads=1"]).env(DIR, dir).env("SNC_FAULT", fault);
     c
+}
+
+/// `run` with another number of shards; `ops` "": none.
+fn on(dir: &Path, shards: u16, fault: &str, ops: &str) -> (String, Option<String>) {
+    let mut c = child_on(dir, fault);
+    c.env("SNC_KILL_SHARDS", shards.to_string()).env("SNC_KILL_OPS", ops);
+    ended(c)
 }
 
 fn ended(mut c: Command) -> (String, Option<String>) {
@@ -216,6 +236,77 @@ fn a_kill_while_leftover_streams_are_removed_does_not_stop_the_next_start() {
             break;
         }
     }
+}
+
+/// Killed at each step of a change of the number of shards, and at a step of the start after it, which wants the old
+/// number or the new one: every start that ends has everything.
+#[test]
+fn a_change_of_the_shard_count_killed_at_any_step_loses_nothing() {
+    let objects = |said: &str| said.lines().filter(|l| l.starts_with("O ")).map(object).collect::<State>();
+    let change = |from: u16, to: u16| {
+        let (base, d) = (TestDir::new("reshardkill-base"), TestDir::new("reshardkill"));
+        on(base.path(), from, "", "0");
+        on(base.path(), from, "", "1");
+        let want = objects(&on(base.path(), from, "", "").0);
+        let mut points = BTreeSet::new();
+        for n in 1.. {
+            copy(base.path(), d.path());
+            let Some(point) = on(d.path(), to, &format!("any:{n}:kill"), "").1 else { break };
+            points.insert(point);
+            let then = if n % 2 == 0 { from } else { to };
+            on(d.path(), then, &format!("any:{}:kill", 1 + n * 7 % 40), "");
+            for shards in [then, from + to - then] {
+                assert_eq!(objects(&on(d.path(), shards, "", "").0), want, "{from} to {to}, {n}, then {shards}");
+                assert_eq!(std::fs::read_dir(d.path().join("wal")).unwrap().count(), shards.into());
+            }
+        }
+        assert!(points.contains("sb-write") && points.contains("stream-remove") == (to < from), "{points:?}");
+    };
+    std::thread::scope(|t| {
+        for (from, to) in [(1, 2), (2, 1), (2, 4), (4, 2)] {
+            t.spawn(move || change(from, to));
+        }
+    });
+}
+
+/// Objects that left stream 2 are deleted in others, while a cut has kept that stream's old segments. A start cut short
+/// may put an all-zero file in place of its newest segment. Then it goes, cut short as well: nothing comes back.
+#[test]
+fn what_was_deleted_after_a_cut_change_does_not_stop_a_later_one() {
+    let objects = |said: &str| said.lines().filter(|l| l.starts_with("O ")).map(object).collect::<State>();
+    let (base, d, then) = (TestDir::new("movedel-base"), TestDir::new("movedel"), TestDir::new("movedel-then"));
+    let (d, then) = (d.path(), then.path());
+    on(base.path(), 3, "", "0");
+    assert!(on(base.path(), 4, "reclaim:3:kill", "").1.is_some());
+    on(base.path(), 4, "", "delete");
+    copy(base.path(), then);
+    let want = objects(&on(then, 4, "", "").0);
+    assert!(!want.is_empty());
+    let cut = |plain: &str, to: u16, fault: &str| {
+        copy(base.path(), d);
+        if !plain.is_empty() {
+            assert!(on(d, 4, plain, "").1.is_some(), "{plain}");
+        }
+        let (said, point) = on(d, to, fault, "");
+        for shards in point.iter().flat_map(|_| [1 + to % 4, 4, to]) {
+            copy(d, then);
+            assert_eq!(objects(&on(then, shards, "", "").0), want, "{plain}, {to}, {fault}, then {shards}");
+        }
+        (said, point)
+    };
+    let mut points = BTreeSet::new();
+    for n in 1.. {
+        let Some(point) = cut("", 1, &format!("any:{n}:kill")).1 else { break };
+        points.insert(point);
+    }
+    assert!(points.contains("reclaim") && points.contains("stream-remove"), "{points:?}");
+    for plain in ["rename:3:kill", "dir-sync:3:kill", "header-write:3:kill", "header-write:3", "header-sync:3:kill"] {
+        for to in [1, 2] {
+            cut(plain, to, "stream-remove:1:kill");
+        }
+    }
+    // Nothing of it may stay unseen.
+    assert!(!cut("", 1, "reclaim:1").0.lines().any(|l| l == "S"));
 }
 
 /// All steps of the second start for one of the first in `SNC_KILL_STRIDE` (default 5).
