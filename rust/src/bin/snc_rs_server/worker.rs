@@ -449,6 +449,9 @@ impl State {
         to.forwarded = kind != OPEN && (kind != CREATE || near) && !self.shard.owns(target);
         if session.is_some() && to.forwarded && matches!(kind, EXEC | CREATE) {
             // Numbers are per shard and connection: on the way to another shard they could change places.
+            if near {
+                self.shard.mint(|_, id| id.slot() == target.slot()); // a refused create leaves a gap
+            }
             return Some(self.refusal(to, Status::NotOwner, if near { ObjectId::NULL } else { target }, out));
         }
         if kind == CREATE

@@ -1183,10 +1183,15 @@ impl Shard {
     /// that names another is another request.
     pub fn create_in(&mut self, seq: Seq, near: ObjectId, type_id: u32, expected_version: u64, args: &[u8]) -> Pending {
         let request = request_hash(true, type_id, near, expected_version, args);
+        let fits = |s: &Shard, id: ObjectId| if near.is_null() { s.owns(id) } else { id.slot() == near.slot() };
+        // Also a create that is refused or a repeat leaves a gap.
+        let mut id = self.mint(|s, id| !near.is_null() || fits(s, id));
         if let Some(p) = self.replay(seq, request, ObjectId::NULL) {
             return p;
         }
-        let id = self.mint(|s, id| if near.is_null() { s.owns(id) } else { id.slot() == near.slot() });
+        if !fits(self, id) {
+            id = self.mint(fits);
+        }
         self.make(id, type_id, args, Some((seq, request)))
     }
 

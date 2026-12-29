@@ -2256,6 +2256,55 @@ fn a_clock_step_ends_no_session_early_as_in_the_cxx_engine() {
     }
 }
 
+/// A numbered create that is refused, or a repeat, uses up an ID in both engines: the next one shows it.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn numbered_creates_leave_the_same_gaps() {
+    let _one = ONE.lock();
+    let cxx = cxx_bin();
+    let w = TestDir::new("gaps-w");
+    std::fs::create_dir_all(w.path()).unwrap();
+    let auth = Authority::start(&cxx, &w.path().join("state"));
+    let args = create_args(5, 1, b"", b"");
+    let both = [&*cxx, Path::new(RUST)].map(|bin| {
+        let mut e = Client::start(bin, Path::new(""), &auth, 1);
+        let session = e.call(OPEN, 0, 0, ObjectId::NULL, 0, &[]).id;
+        let first = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &args).id;
+        let mut seen = Vec::new();
+        let mut last = first.lo;
+        for near in [ObjectId::NULL, first] {
+            // The first of them runs only the first time.
+            for (session, n, near, args) in [
+                (session, 1, ObjectId::NULL, &args[..]),
+                (ObjectId::new(9, 9), 1, near, &args),
+                (session, 0, near, &args),
+                (session, 1, near, &args),
+                (session, 2, ObjectId::NULL, &args),
+                (session, 1, near, &args),
+                (session, 2, near, &args[1..]),
+                (session, 3, ObjectId::NULL, &[]),
+            ] {
+                let r = e.call(CREATE, SEQUENCED, TYPE_ID, near, 0, &numbered(session, n, args));
+                let next = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(5, 1, b"", b"")).id.lo;
+                seen.push((r.status, r.replayed, r.id.is_null(), next - last));
+                last = next;
+            }
+        }
+        // Refused because the object it should be near is another shard's: as many as it takes to find a place there.
+        let mut e = Client::start(bin, Path::new(""), &auth, 2);
+        let ids = [0, 1].map(|s| {
+            e.entry = s;
+            e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &args).id
+        });
+        let r = e.call(CREATE, SEQUENCED, TYPE_ID, ids[0], 0, &numbered(ids[0], 1, &args));
+        let next = e.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &args).id.lo;
+        assert_eq!((r.status, next - ids[1].lo > 20), (Status::NotOwner, true));
+        seen
+    });
+    assert_eq!(both[0], both[1]);
+    assert!(both[0].iter().all(|s| s.3 == 2), "{both:?}");
+}
+
 /// Clients pipeline numbered deposits while the server is killed over and over, and at times replaced with the other
 /// engine. Each sends again, with the same numbers, what it has no answer to. Every deposit is made once.
 #[test]
