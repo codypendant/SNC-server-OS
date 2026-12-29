@@ -401,13 +401,16 @@ fn is_segment(dir: &Path, stream: u16, uuid: &[u8; 16], first: u64) -> io::Resul
 
 /// Deletes the segments whose records are all below `start`, where the replay begins, and counts them. Only a real
 /// segment ends the one before it (AFR-R-48). Each removal is durable before the next, so what a power cut leaves has
-/// no gap that rule L would refuse; only a stray does, as in C++. One that cannot be removed waits for the next checkpoint, with those behind it.
-pub(crate) fn reclaim(dir: &Path, stream: u16, uuid: &[u8; 16], start: u64) -> io::Result<u64> {
+/// no gap that rule L would refuse; only a stray does, as in C++. One that cannot be removed waits for the next checkpoint,
+/// with those behind it. `all`: that is an error, and recovery has read the stream, so any file after it will do: the last
+/// may be all zero, which a start cut short leaves in place of the real one.
+pub(crate) fn reclaim(dir: &Path, stream: u16, uuid: &[u8; 16], start: u64, all: bool) -> io::Result<u64> {
     let mut deleted = 0;
     for pair in segments(dir, stream)?.windows(2).filter(|p| p[1] <= start) {
-        if is_segment(dir, stream, uuid, pair[1])? {
-            if fault("reclaim").and_then(|_| fs::remove_file(segment_path(dir, stream, pair[0]))).is_err() {
-                break;
+        if all || is_segment(dir, stream, uuid, pair[1])? {
+            match fault("reclaim").and_then(|_| fs::remove_file(segment_path(dir, stream, pair[0]))) {
+                Err(_) if !all => break,
+                r => r?,
             }
             sync_dir(&stream_dir(dir, stream))?;
             deleted += 1;
@@ -1010,6 +1013,19 @@ mod tests {
             schema_ver: 1,
             group_next: false,
             payload,
+        }
+    }
+
+    #[test]
+    fn a_segment_goes_once_the_next_one_begins_at_or_before_the_start() {
+        let d = crate::testdir::TestDir::new("reclaim-edge");
+        fs::create_dir_all(stream_dir(d.path(), 0)).unwrap();
+        for (start, left) in [(10, &[1, 11, 21][..]), (11, &[11, 21]), (20, &[11, 21]), (21, &[21]), (90, &[21])] {
+            for first in [1, 11, 21] {
+                fs::write(segment_path(d.path(), 0, first), file_header(MAGIC, 0, first, &[7; 16], 1)).unwrap();
+            }
+            let gone = reclaim(d.path(), 0, &[7; 16], start, false).unwrap();
+            assert_eq!((segments(d.path(), 0).unwrap(), gone), (left.to_vec(), 3 - left.len() as u64), "{start}");
         }
     }
 

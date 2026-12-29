@@ -32,10 +32,10 @@ const O_DSYNC: i32 = 0o10_000;
 #[derive(Clone, Copy, Debug)]
 pub struct CkptConfig {
     pub pacing: bool,
-    /// Objects between two looks at the clock.
+    /// Objects between two looks at the clock, at least 1.
     pub batch: u32,
     pub pacer: pacer::Config,
-    /// Chunks a shard may have on their way to the disk.
+    /// Chunks a shard may have on their way to the disk, at least 1.
     pub window: u32,
     /// How many parts may do their last sync at once; 0: all.
     pub sync_tokens: u32,
@@ -98,8 +98,9 @@ pub struct PartGauges {
 }
 
 impl PartGauges {
-    /// `first`: this start took the space's first checkpoint, before there was a shard to count it.
-    pub(crate) fn new(c: &CkptConfig, first: bool) -> PartGauges {
+    /// `first`: this start took the space's first checkpoint, before there was a shard to count it. 1 to N for the shards.
+    pub(crate) fn new(c: &CkptConfig, first: Option<u64>) -> PartGauges {
+        let (ticket, first) = (first.unwrap_or(0), first.is_some());
         let always = Always {
             ckpt_pacing: c.pacing.into(),
             ckpt_target_ms: c.pacer.target / 1_000_000,
@@ -109,6 +110,8 @@ impl PartGauges {
             ckpt_sync_tokens: c.sync_tokens.into(),
             ckpt_completed: first.into(),
             ckpt_last_result: first.into(),
+            ckpt_token_acquired: first.into(),
+            ckpt_token_ticket: ticket,
             ..Always::default()
         };
         PartGauges { always, latest: Latest { ckpt_seq: first.into(), ..Latest::default() }, ..PartGauges::default() }
@@ -131,7 +134,7 @@ enum Phase {
 
 /// At most `limit` parts of a node do their last sync at once. A part takes a ticket when it could begin, and may once
 /// so many before it are done that fewer than `limit` can be left: nobody waits for a lock, and nobody is passed over.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct SyncTokens {
     /// 0: no limit.
     pub limit: u64,
@@ -172,6 +175,15 @@ impl SyncTokens {
 
     fn sync_begins(&self) {
         self.inflight_peak.fetch_max(self.inflight.fetch_add(1, Ordering::AcqRel) + 1, Ordering::Relaxed);
+    }
+
+    /// A part that was written before there was anyone to wait for.
+    pub(crate) fn count_one(&self) {
+        let t = self.ticket();
+        self.acquire(t);
+        self.sync_begins();
+        self.inflight.fetch_sub(1, Ordering::AcqRel);
+        self.release();
     }
 
     /// How many hold a token and how many wait for one.
@@ -279,7 +291,6 @@ pub(crate) struct PartWriter {
     /// When each write under way was handed over, and the size of its buffer.
     writes: VecDeque<(u64, usize)>,
     /// To use again.
-    spare: Vec<u8>,
     /// Once all is visited: how far the log must be durable (CC-3).
     log_to: u64,
     ticket: Option<u64>,
@@ -316,7 +327,6 @@ impl PartWriter {
             blocked: false,
             file: PartFile::new(at, stream),
             writes: VecDeque::new(),
-            spare: Vec::new(),
             log_to: 0,
             ticket: None,
             phase: Phase::Snapshot,
@@ -339,7 +349,7 @@ impl PartWriter {
 
     fn count_buffers(&self, g: &mut PartGauges) {
         let writing: usize = self.writes.iter().map(|w| w.1).sum();
-        g.active.ckpt_buf_bytes = (self.chunk.capacity() + self.spare.capacity() + writing) as u64;
+        g.active.ckpt_buf_bytes = (self.chunk.capacity() + writing) as u64;
         g.latest.ckpt_buf_bytes_peak = g.latest.ckpt_buf_bytes_peak.max(g.active.ckpt_buf_bytes);
         g.active.ckpt_writes_inflight = self.writes.len() as u64;
         g.latest.ckpt_writes_inflight_peak = g.latest.ckpt_writes_inflight_peak.max(self.writes.len() as u64);
@@ -469,12 +479,12 @@ impl PartWriter {
         self.writes.push_back((now_ns(), self.chunk.capacity()));
         g.latest.ckpt_chunks += 1;
         g.latest.ckpt_bytes_issued += self.chunk.len() as u64;
-        self.file.give(Job::Write(std::mem::replace(&mut self.chunk, std::mem::take(&mut self.spare))));
+        self.file.give(Job::Write(std::mem::take(&mut self.chunk)));
         self.count_buffers(g);
         true
     }
 
-    fn written(&mut self, mut b: Vec<u8>, g: &mut PartGauges) {
+    fn written(&mut self, b: Vec<u8>, g: &mut PartGauges) {
         let (since, _) = self.writes.pop_front().expect("a write under way");
         let us = (now_ns() - since) / 1000;
         let l = &mut g.latest;
@@ -488,10 +498,6 @@ impl PartWriter {
             10_000..100_000 => &mut l.ckpt_write_lat_lt100ms,
             _ => &mut l.ckpt_write_lat_ge100ms,
         } += 1;
-        if self.phase == Phase::Walk && b.capacity() == CHUNK_RESERVE {
-            b.clear();
-            self.spare = b;
-        }
         self.count_buffers(g);
     }
 

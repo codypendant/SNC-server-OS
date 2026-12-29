@@ -10,17 +10,21 @@ mod common;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use common::cxx::{Authority, cxx_bin};
-use common::{Rng, account_records, log, seed};
+use common::{Rng, account_records, crc32c, log, seed};
 use snc_core::account::*;
 use snc_core::testdir::{TestDir, free_ports, snapshot};
-use snc_core::wal::{self, Record};
-use snc_core::{Durability, ExecOptions, IdMap, ObjectId, OpenError, Reply, Shard, Status, init, owner, replay};
+use snc_core::wal::{self, BLOCK, RecType, Record};
+use snc_core::{
+    Durability, ExecOptions, IdMap, Manifest, ObjectId, OpenError, Reply, Shard, Status, hash, init, owner, recover,
+    replay,
+};
 
 const EXEC: u8 = 1;
 const CREATE: u8 = 2;
@@ -560,7 +564,7 @@ fn all(e: &mut Client, ids: &[ObjectId]) -> Vec<Answer> {
 }
 
 /// Both servers with several shards, asked through any shard's port. Then each engine restarts on its own directory,
-/// and C++ goes on from Rust's, also with another number of shards.
+/// and both in turn go on from Rust's, also with another number of shards.
 #[test]
 #[ignore = "needs SNC_CXX_SERVER"]
 fn several_shards_answer_as_the_cxx_engine() {
@@ -579,9 +583,22 @@ fn several_shards_answer_as_the_cxx_engine() {
         assert_eq!(all(&mut Client::start(&cxx, cd.path(), &auth, shards), &cids), want);
         assert_eq!(all(&mut Client::start(rust, rd.path(), &auth, shards), &rids), want);
         let mut seen: HashSet<ObjectId> = rids.iter().copied().collect();
-        for shards in [shards, 1, 4, 2] {
-            let mut c = Client::start(&cxx, rd.path(), &auth, shards);
-            assert_eq!(all(&mut c, &rids), want, "C++ with {shards} shards on Rust's directory");
+        let mut refusals = None;
+        for (bin, shards) in
+            [(&*cxx, shards), (rust, 1), (&cxx, 4), (rust, 2), (rust, 4), (&cxx, 1), (&cxx, 3), (rust, 3)]
+        {
+            let mut c = Client::start(bin, rd.path(), &auth, shards);
+            assert_eq!(all(&mut c, &rids), want, "{} with {shards} shards on Rust's directory", bin.display());
+            let refused: Vec<Answer> = rids
+                .iter()
+                .take(40)
+                .flat_map(|&id| {
+                    [(EXEC, OP_GET, 99), (EXEC, 9999, 0), (EXEC, OP_DEPOSIT, 0), (DELETE, 0, 99)].map(|r| (id, r))
+                })
+                .map(|(id, (kind, op, version))| norm(c.call(kind, 0, op, id, version, &[]), true))
+                .collect();
+            let as_before = refusals.get_or_insert_with(|| refused.clone());
+            assert!(refused == *as_before, "{} with {shards} shards", bin.display());
             for i in 0..50 {
                 c.entry = i % usize::from(shards);
                 let id = c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(1, 1, b"", b"")).id;
@@ -1139,15 +1156,18 @@ fn either_engine_goes_on_from_the_others_checkpoint() {
     // The slot map's epoch counts how often the number of shards changed.
     drop(Client::start(&cxx, d.path(), &auth, 1));
     let map = |c: &mut Client| c.call(TOPOLOGY, 0, 0, ObjectId::NULL, 0, &[]).result;
-    let maps = map(&mut Client::start(&cxx, d.path(), &auth, 2));
-    assert_eq!(maps[..4], [2, 0, 0, 0]);
-    for bin in [&rust, &cxx, &rust, &rust, &cxx, &cxx, &rust] {
-        let mut c = Client::start_with(bin, d.path(), &auth, 2, &["--checkpoint-s", "0.3"]);
+    let (mut was, mut epoch) = (1, 1u32);
+    let turns =
+        [(&rust, 2), (&cxx, 2), (&rust, 4), (&rust, 4), (&cxx, 2), (&cxx, 2), (&rust, 2), (&cxx, 4), (&rust, 1)];
+    for (bin, shards) in turns {
+        let mut c = Client::start_with(bin, d.path(), &auth, shards, &["--checkpoint-s", "0.3"]);
         assert_eq!(all(&mut c, &ids), want, "{}", bin.display());
-        assert!(map(&mut c) == maps, "{}", bin.display());
+        epoch += u32::from(shards != was);
+        was = shards;
+        assert_eq!(map(&mut c)[..4], epoch.to_le_bytes(), "{}", bin.display());
         let mut work = |c: &mut Client, ids: &mut Vec<ObjectId>| {
             for _ in 0..200 {
-                c.entry = rng.below(2) as usize;
+                c.entry = rng.below(shards.into()) as usize;
                 let id = ids.get(rng.below(ids.len().max(1) as u64) as usize).copied();
                 match (rng.below(4), id) {
                     (0, Some(id)) => c.call(DELETE, 0, 0, id, 0, &[]),
@@ -1168,4 +1188,163 @@ fn either_engine_goes_on_from_the_others_checkpoint() {
         want = all(&mut c, &ids);
     }
     assert!(want.iter().any(|a| a.0 == Status::NotFound) && want.iter().any(|a| a.0 == Status::Ok));
+}
+
+/// One damage at a time to the files of a checkpoint that each engine took: both refuse the start, and say what is wrong
+/// with the same words.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn a_damaged_checkpoint_is_refused_by_both() {
+    const MANIFEST: &str = "superblock names a checkpoint with no valid manifest";
+    const DIFFERS: &str = "checkpoint part differs from its manifest";
+    let _one = ONE.lock();
+    let (cxx, rust) = (cxx_bin(), PathBuf::from(env!("CARGO_BIN_EXE_snc_rs_server")));
+    for (by, name) in [(&cxx, "cxx"), (&rust, "rust")] {
+        let (w, d) = (TestDir::new("damage-w"), TestDir::new(&format!("damage-{name}")));
+        std::fs::create_dir_all(w.path()).unwrap();
+        let auth = Authority::start(&cxx, &w.path().join("state"));
+        let mut c = Client::start_with(by, d.path(), &auth, 2, &["--checkpoint-s", "0.3"]);
+        for i in 0..20 {
+            c.entry = i % 2;
+            c.call(CREATE, 0, TYPE_ID, ObjectId::NULL, 0, &create_args(i as i64, 1, b"a@b", b"n"));
+        }
+        let taken = c.fact("RESOURCES", "ckpts");
+        while c.fact("RESOURCES", "ckpts") < taken + 2 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(c);
+
+        let sb = recover(d.path()).unwrap().2;
+        let (uuid, seq) = (sb.uuid, sb.active_ckpt);
+        let m = Manifest::read(d.path(), seq, &uuid).unwrap();
+        let at = d.path().join(format!("ckpt/{seq:016x}"));
+        let (manifest, part) = (at.join("manifest"), at.join("part-001.ckpt"));
+        let [wm, wp] = [&manifest, &part].map(|p| std::fs::read(p).unwrap());
+        let changed = |b: &[u8], at: usize| {
+            let mut b = b.to_vec();
+            b[at] ^= 1;
+            b
+        };
+        // The first record written anew, and all sums right.
+        let first = |change: &dyn Fn(&mut Record)| {
+            let (mut r, len) = wal::decode(&wp[BLOCK..]).unwrap();
+            change(&mut r);
+            let mut out = vec![0; wal::record_size(r.payload.len())];
+            wal::encode(&r, &mut out);
+            [&wp[..BLOCK], &out, &wp[BLOCK + len..]].concat()
+        };
+        let summed = |b: Vec<u8>| {
+            let mut m = m.clone();
+            (m.parts[1].bytes, m.parts[1].digest) = ((b.len() - BLOCK) as u64, hash(&b[BLOCK..]));
+            (Some(m.encode(&uuid)), Some(b))
+        };
+        let own = |b: Vec<u8>| (Some(wm.clone()), Some(b));
+        let mut more = m.clone();
+        more.parts[1].objects += 1;
+        let mut renamed = wm[..wm.len() - 4].to_vec();
+        let of = renamed.windows(7).position(|w| w == b"Account").unwrap();
+        renamed[of] = b'a';
+        renamed.extend(crc32c(&renamed).to_le_bytes());
+        let len = wal::decode(&wp[BLOCK..]).unwrap().1;
+        let elsewhere = (1..).map(|n| ObjectId::new(n, 1)).find(|&id| owner(id, 2) == 0).unwrap();
+        let whole = Some(wp.clone());
+        let damages = [
+            ((None, whole.clone()), MANIFEST),
+            ((Some(Vec::new()), whole.clone()), MANIFEST),
+            ((Some(changed(&wm, 40)), whole.clone()), MANIFEST),
+            ((Some(wm[..wm.len() - 1].to_vec()), whole.clone()), MANIFEST),
+            ((Some(renamed), whole.clone()), "type catalog mismatch for type 256 (account): refusing to start"),
+            ((Some(more.encode(&uuid)), whole.clone()), DIFFERS),
+            ((Some(wm.clone()), None), "missing checkpoint part"),
+            (own(wp[..BLOCK - 1].to_vec()), "short checkpoint part"),
+            (own(changed(&wp, 0)), "bad checkpoint part header"),
+            (own(std::fs::read(at.join("part-000.ckpt")).unwrap()), "bad checkpoint part header"),
+            (own(changed(&wp, wp.len() - 20)), DIFFERS),
+            (own(wp[..wp.len() - len].to_vec()), DIFFERS),
+            (summed(changed(&wp, BLOCK + 60)), "corrupt checkpoint part"),
+            (summed(first(&|r| r.rec_type = RecType::Update)), "non-image in part"),
+            (summed(first(&|r| r.id = elsewhere)), "record in the wrong shard's stream"),
+            (summed(first(&|r| r.payload = &r.payload[..8])), "type 256"),
+        ];
+        for (i, ((m, p), why)) in damages.into_iter().enumerate() {
+            for (path, b) in [(&manifest, m), (&part, p)] {
+                match b {
+                    Some(b) => std::fs::write(path, b).unwrap(),
+                    None => std::fs::remove_file(path).unwrap(),
+                }
+            }
+            for bin in [&rust, &cxx] {
+                // C++ has put a new lease block in the superblock by then.
+                let files = || {
+                    let mut all = snapshot(d.path());
+                    all.retain(|p, _| {
+                        bin == &rust || !p.file_name().unwrap().to_str().unwrap().starts_with("superblock.")
+                    });
+                    all
+                };
+                let before = files();
+                let port = free_ports(2).to_string();
+                let mut e = Command::new(bin)
+                    .args(["--shards", "2", "--port", &port, "--leases", &format!("127.0.0.1:{}", auth.port)])
+                    .args(["--lease-authority", &auth.id, "--data-dir"])
+                    .arg(d.path())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let begun = Instant::now();
+                while e.try_wait().unwrap().is_none() && begun.elapsed() < Duration::from_secs(10) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let _ = e.kill(); // one that started
+                let out = e.wait_with_output().unwrap();
+                let said = String::from_utf8_lossy(&out.stderr);
+                assert!(
+                    matches!(out.status.signal(), None | Some(6)) && !out.status.success() && said.contains(why),
+                    "{name}'s, {i}, {why}, {}: {said}",
+                    bin.display()
+                );
+                assert!(before == files(), "{i}, {why}: {} changed something", bin.display());
+            }
+        }
+        std::fs::write(&manifest, &wm).unwrap();
+        std::fs::write(&part, &wp).unwrap();
+        for bin in [&rust, &cxx] {
+            drop(Client::start(bin, d.path(), &auth, 2));
+        }
+    }
+}
+
+/// Every refused value of a checkpoint flag: the same words and the same exit status.
+#[test]
+#[ignore = "needs SNC_CXX_SERVER"]
+fn checkpoint_flags_are_refused_with_the_same_words() {
+    let cxx = cxx_bin();
+    let refused = |bin: &Path, args: &[&str], tokens: &str| {
+        let out = Command::new(bin).args(args).env("SNC_CKPT_SYNC_TOKENS", tokens).output().unwrap();
+        (out.status.code(), String::from_utf8(out.stderr).unwrap())
+    };
+    let alike = |args: &[&str], tokens: &str| {
+        let r = refused(Path::new(env!("CARGO_BIN_EXE_snc_rs_server")), args, tokens);
+        assert!(matches!(r.0, Some(1 | 2)), "{args:?} {tokens}: {r:?}");
+        assert_eq!(r, refused(&cxx, args, tokens), "{args:?} {tokens}");
+    };
+    let times = ["--ckpt-walk-min-us", "--ckpt-walk-max-us", "--ckpt-walk-ceiling-us", "--ckpt-walk-step-us"];
+    let bad = [
+        ("--checkpoint-s", &["-1", "x", ""][..]),
+        ("--ckpt-pacing", &["", "yes", "ON"]),
+        ("--ckpt-target-ms", &["", "x", "-1", "300001"]),
+        ("--ckpt-max-age-ms", &["", "x", "-1", "29999"]),
+        ("--ckpt-walk-batch", &["0", "x", "4294967296"]),
+        ("--ckpt-io", &["", "sync"]),
+        ("--ckpt-window", &["0", "65", "x"]),
+        ("--ckpt-sync-tokens", &["257", "-1", "x"]),
+    ];
+    for (flag, values) in bad.into_iter().chain(times.map(|t| (t, &["0", "x", "60000001"][..]))) {
+        values.iter().for_each(|v| alike(&[flag, v], "0"));
+        alike(&[flag], "0");
+    }
+    alike(&["--ckpt-walk-min-us", "70", "--ckpt-walk-max-us", "65"], "0");
+    alike(&["--ckpt-walk-max-us", "160", "--ckpt-walk-ceiling-us", "155"], "0");
+    ["257", "x", "-1"].iter().for_each(|t| alike(&["--port", "1"], t));
 }

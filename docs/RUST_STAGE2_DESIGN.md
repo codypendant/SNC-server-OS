@@ -135,18 +135,23 @@ again, and only from a source confirmed to be the group's authority. Both cases 
 **Mixed use.** If C++ itself dies in the gap above and the directory is then started with Rust, Rust refuses it.
 Starting it once with C++ cures that, and S2-3 removes the case.
 
-**Added with slice B: the log must also reach the checkpoint's start.** The rule above looks at names, and while an older
-segment is still there it accepts a log whose records end before `start_lsn`: the two newest gone, or one damaged bit in
-the flush that crosses the start. The independent review of slice B started such a directory with 80 of 140 acknowledged
-objects. A checkpoint counts only once the log before its start is durable, so an earlier end proves a loss: refuse. In
-C++ the wait covers only the records that images hold, not a delete that nobody was told of yet. S2-3 therefore has to
+**Added with slice B: the log must also reach what the checkpoint holds**, which is everything before its start and the
+newest change in any of its images. The rule above looks at names, and while an older segment is still there it accepts
+a log whose records end before `start_lsn`: the two newest gone, or one damaged bit in the flush that crosses the start.
+The independent review of slice B started such a directory with 80 of 140 acknowledged objects. With a log that ends
+just before `start_lsn`, Duet's review found images newer than the log: they answered nobody until enough new writes had
+come, kept the server from stopping, and new records took their LSNs (F2). A checkpoint counts only once the log is
+durable up to all of that, so an earlier end proves a loss: refuse. For the images this costs a healthy C++ directory
+nothing: C++ syncs a part only once its log holds every change in it, and its restart clears the LSNs it recovered. Only
+a standby promoted before it had caught up with its seed could differ (Stage 4). For what was before the start, in C++
+the wait covers only the records that images hold, not a delete that nobody was told of yet. S2-3 therefore has to
 extend that wait along with the rule. Until then Rust refuses a healthy C++ directory after a crash in which such a
 delete was still unwritten when the whole checkpoint was already done. RUN by the second reviewer, with deletes sent
-just before a kill: 5 of 5 with `--group-commit-us 3000000`, 19 of 25 at 30 ms with a trickle of deletes, 0 of 49 at
-10 ms, and 0 of 85 at the default of 50 µs. A log disk slower than the checkpoint could do the same (INF). In the 24
-cases followed up, starting once with C++ cured it and lost nothing acknowledged. But C++ also starts, silently, when
-the records are really lost. So use that cure only if C++ was killed during or just after a checkpoint and no log file
-is missing or was touched; otherwise restore or reseed.
+just before a kill: 5 of 5 with `--group-commit-us 3000000`, 19 of 25 at 30 ms with a trickle of deletes, 0 of 49 at 10
+ms, and 0 of 85 at the default of 50 µs. A log disk slower than the checkpoint could do the same (INF). In the 24 cases
+followed up, starting once with C++ cured it and lost nothing acknowledged. But C++ also starts, silently, when the
+records are really lost. So use that cure only if C++ was killed during or just after a checkpoint and no log file is
+missing or was touched; otherwise restore or reseed.
 
 **Limits.** Only the newest segments gone, while an older one still covers `start_lsn`: one copy holds nothing that
 shows it. This stays open under D02-2 and D02-3, and a test states it (S2-5). Damage inside a preallocated segment that
@@ -259,6 +264,18 @@ Rule L then refuses and keeps the files, and an operator decides.
 The removal by hand above shows that such a directory can be recovered. It does not test this algorithm. The tests of
 slices B and D do.
 
+**As built in slice D.** Between the superblock with the new lease and the new checkpoint, a change makes only the new
+streams' directories and empty segments, and a new history ID, as C++ does. The objects' LSNs are cleared, as C++ clears
+them at every start: an object may leave the stream that logged it, and a checkpoint that kept such a number would look
+newer than its own log. Before the new checkpoint, the streams that will go lose the segments the old one covers, and an
+error there ends the start. An object may have left such a stream in an earlier change and been deleted since; its
+delete is then in another stream, and rule L could not tell that the old record means nothing. An independent review
+found this: with the removal of covered segments cut short once, a delete, and a decrease cut short, Rust refused every
+number of shards. The old streams go only once the new checkpoint is in force, in the order of rule L. So a start cut
+short at any step leaves the old checkpoint with new streams that hold nothing, or the new checkpoint with leftovers it
+covers, and Rust then starts with any number. C++ can still refuse such a directory, as in the table above, until it
+gets rule L (S2-4); one start with Rust cures that, except in the case above, so S2-4 also has to bring C++ this order.
+
 Rules E and L together say one thing: **the manifest decides which streams exist and where each begins.** Without a
 manifest, rule N accepts only a first start that provably never finished.
 
@@ -275,8 +292,9 @@ Each slice is one pull request. All four touch reading or writing of the disk fo
 
 **Slice C is two pull requests:** the segments first (deletion, spares), then pacing with its flags and gauges. As
 built, Rust renames a spare before it writes its header, as it does for every new segment. The name is durable before
-the header, and the header before any record, so a crash leaves at worst an all-zero newest segment, which both engines
-accept. C++ writes the header first, and Rust gives such a spare its name at the next start. Rust syncs the directory
+the header, and the header before any record. A crash before the header write leaves an all-zero newest segment, which
+both engines accept. A crash during it leaves that or the whole header: its 48 bytes lie in one sector, which a disk is
+taken to write whole (a torn one would be refused). C++ writes the header first, and Rust gives such a spare its name at the next start. Rust syncs the directory
 after each deleted segment: a power cut then leaves no gap, which rule L would refuse if the stream is ever a leftover.
 The walk, its pacing and the tokens are C++'s; one thread writes a shard's part, so the window bounds what waits for it
 and not how many writes the disk has at once. Latency on both engines: `experiments/rust_ckpt_latency/`.

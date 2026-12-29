@@ -197,12 +197,14 @@ def run(name, body, **pair_args):
         return res
     finally:
         bench = pr.bench
-        if bench:
-            bench.stop()
-        if res is None or not res.get("pass"):
-            keep_logs(name, pr, bench)
-            print_failure_evidence(name, pr)
-        pr.stop()
+        try:
+            if bench:
+                bench.stop()
+            if res is None or not res.get("pass"):
+                keep_logs(name, pr, bench)
+                print_failure_evidence(name, pr)
+        finally:
+            pr.stop()
 
 
 def started(bench, settle=3.0):

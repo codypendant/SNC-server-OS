@@ -78,10 +78,14 @@ fn the_window_bounds_the_writes_and_the_memory() {
         create(&mut shards[0], 24_000);
         let want = state(&shards[0]);
         let mut most = 0;
-        c.take(|at, done| {
+        let (objects, _) = c.take(|at, done| {
             shards[0].begin_checkpoint(at, done);
+            let part = at.part(0);
             finish(&mut shards, |s| {
                 let g = s.part_gauges();
+                // A chunk counts, and its room is free again, only once it is written.
+                let file = std::fs::metadata(&part).map_or(0, |m| m.len());
+                assert!(file >= g.active.ckpt_phase.min(1) * g.latest.ckpt_bytes_written, "{file}: {g:?}");
                 most = most.max(g.active.ckpt_writes_inflight);
                 assert_eq!(
                     g.active.ckpt_writes_inflight == 0,
@@ -89,6 +93,7 @@ fn the_window_bounds_the_writes_and_the_memory() {
                 );
             });
         });
+        assert_eq!(objects, 24_000, "each once");
         let PartGauges { latest: l, always: a, .. } = *shards[0].part_gauges();
         assert!(most == l.ckpt_writes_inflight_peak && most == u64::from(window), "{most} of {window}: {l:?}");
         assert!(l.ckpt_chunks >= 6 && l.ckpt_window_full_steps > 0, "{l:?}");
@@ -110,9 +115,20 @@ fn no_more_parts_sync_at_once_than_there_are_tokens() {
         let (mut c, mut shards) = start(&d, SHARDS, CkptConfig { sync_tokens: tokens, ..CkptConfig::default() });
         for round in 1..=3 {
             shards.iter_mut().for_each(|s| drop(create(s, 500)));
-            c.take_from(&mut shards);
-            let t = &shards[0].progress().tokens;
-            let all = round * u64::from(SHARDS);
+            let t = shards[0].progress().tokens.clone();
+            c.take(|at, done| {
+                shards.iter_mut().for_each(|s| s.begin_checkpoint(at, done.clone()));
+                drop(done);
+                while shards.iter().any(Shard::checkpointing) {
+                    shards.iter_mut().for_each(|s| {
+                        s.step_checkpoint();
+                    });
+                    // Whoever syncs holds one until it is done.
+                    let syncing = shards.iter().filter(|s| s.part_gauges().active.ckpt_sync_state == 2).count() as u64;
+                    assert!(t.now().0 == syncing && (tokens == 0 || syncing <= tokens.into()), "{t:?}");
+                }
+            });
+            let all = (round + 1) * u64::from(SHARDS); // the first was the start's
             assert_eq!([&t.requests, &t.grants, &t.releases].map(|n| n.load(Relaxed)), [all; 3]);
             assert_eq!((t.now(), t.inflight.load(Relaxed)), ((0, 0), 0));
             let peak = t.inflight_peak.load(Relaxed);
@@ -174,25 +190,25 @@ fn a_late_checkpoint_says_so_and_still_ends() {
     let mut seen = Vec::new();
     c.take(|at, done| {
         let s = &mut shards[0];
-        let _ = s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n"));
         let from = Instant::now();
         s.begin_checkpoint(at, done);
-        while seen.last() != Some(&(1, 2)) {
+        let _ = s.create(TYPE_ID, &create_args(0, 1, b"a@b", b"n")); // behind its start, before the end of its walk
+        while seen.last() != Some(&(1, 2)) || s.part_gauges().active.ckpt_phase != 4 {
+            assert!(s.checkpointing() && from.elapsed() < Duration::from_secs(30), "{seen:?}");
             s.step_checkpoint();
             let a = &s.part_gauges().active;
             let now = (a.ckpt_past_target, a.ckpt_age_state);
             if seen.last() != Some(&now) {
+                assert!(seen.last().is_none_or(|last| *last < now), "{seen:?}, then {now:?}");
                 seen.push(now);
-                let since = [ms(0), ms(20), ms(40), ms(80)][seen.len() - 1];
+                let since = [ms(0), ms(20), ms(40), ms(80)][(now.0 + now.1) as usize];
                 assert!(from.elapsed() >= Duration::from_nanos(since));
             }
             thread::yield_now();
         }
-        assert_eq!(s.part_gauges().active.ckpt_phase, 4);
         s.commit();
         finish(&mut shards, |_| {});
     });
-    assert_eq!(seen, [(0, 0), (1, 0), (1, 1), (1, 2)]);
     let g = shards[0].part_gauges();
     let a = &g.always;
     assert_eq!((a.ckpt_past_target_count, a.ckpt_degraded_count, a.ckpt_completed), (1, 1, 2));

@@ -69,7 +69,7 @@ config.move_unit_us	Engine::Config u32 move_unit_us = 1000	include/snc/snc.h:569
 config.move_units	Engine::Config bool move_units = true	include/snc/snc.h:568	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.move_window_bytes	Engine::Config u64 move_window_bytes = 8u << 20	include/snc/snc.h:571	MIGRATION	test_lifecycle.cpp test_stage_chain.cpp	no	5		
 config.owner_followup_gate	Engine::Config bool owner_followup_gate = true	include/snc/snc.h:648	FOLLOWUP_INTAKE_DESIGN	test_intake.cpp	no	3		
-config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:586	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp	yes	1		
+config.pending_budget	Engine::Config u64 pending_budget = 131072	include/snc/snc.h:586	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp test_server_cli.py	yes	1		
 config.placement_poll_ms	Engine::Config u32 placement_poll_ms = 1000	include/snc/snc.h:542	CONTROL_PLANE	test_migrate.cpp	no	5		
 config.prefetch	Engine::Config bool prefetch = true	include/snc/snc.h:386	none	none	no	none		
 config.rebind_old	Engine::Config u64 rebind_old = 0, rebind_new = 0, rebind_floor = 0	include/snc/snc.h:493	AFR_AUTHORITY_REFOUND	test_lease_authority.cpp	no	3		
@@ -95,7 +95,7 @@ config.standby_read_lease_ms	Engine::Config u32 standby_read_lease_ms = 0	includ
 config.waiter_budget_bytes	Engine::Config u64 waiter_budget_bytes = 32ull << 20	include/snc/snc.h:584	S1_ADMISSION	test_create_ids.cpp test_s1_admission.cpp +1	yes	1		
 config.wal_buffer_budget_bytes	Engine::Config u64 wal_buffer_budget_bytes = 30ull << 20	include/snc/snc.h:585	S1_ADMISSION	test_intake.cpp test_s1_admission.cpp +1	partial	1		
 config.wal_direct	Engine::Config bool wal_direct = true	include/snc/snc.h:397	none	test_gauges.cpp test_gauges_admin.py +1	yes	1	AFR-R-54	
-config.wal_segment_bytes	Engine::Config u64 wal_segment_bytes = 64ull << 20	include/snc/snc.h:394	none	test_afr_r33.cpp test_ckpt_stale.cpp +19	yes	1		
+config.wal_segment_bytes	Engine::Config u64 wal_segment_bytes = 64ull << 20	include/snc/snc.h:394	none	test_afr_r33.cpp test_ckpt_stale.cpp +19 test_server_cli.py	yes	1		
 config.wal_sync	Engine::Config bool wal_sync = true	include/snc/snc.h:396	none	test_afr_r33.cpp	no	none		
 config.xnode_accounting	Engine::Config bool xnode_accounting = true	include/snc/snc.h:657	CROSS_NODE_EXCHANGE_DESIGN	test_gauges_admin.py test_xnode.cpp	no	5		
 config.xnode_block_ms	Engine::Config u32 xnode_block_ms = 2000	include/snc/snc.h:666	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
@@ -183,7 +183,7 @@ const.storage.kCkptMagic	kCkptMagic = {'S', 'N', 'C', 'C', 'K', 'P', '0', '1'}	s
 const.storage.kExtRefused	kExtRefused = kExtUnknown | kExtDelalloc | kExtEncoded | kExtNotAligned | kExtInline | kExtShared	src/core/storage.cpp:586	WAL_FORMAT_V1	none	yes	0		
 const.storage.kExtUnknown	kExtUnknown = 0x2, kExtDelalloc = 0x4, kExtEncoded = 0x8, kExtNotAligned = 0x100, kExtInline = 0x200, kExtShared = 0x2000, kExtLast = 0x1	src/core/storage.cpp:584	WAL_FORMAT_V1	none	partial	0		
 const.storage.kFenceMagic	kFenceMagic = {'S', 'N', 'C', 'I', 'O', 'F', '0', '1'}	src/core/storage.cpp:225	WAL_FORMAT_V1	none	yes	1		
-const.storage.kHistoryMagic	kHistoryMagic = {'S', 'N', 'C', 'H', 'I', 'S', 'T', '1'}	src/core/storage.cpp:352	WAL_FORMAT_V1	none	no	0		
+const.storage.kHistoryMagic	kHistoryMagic = {'S', 'N', 'C', 'H', 'I', 'S', 'T', '1'}	src/core/storage.cpp:352	WAL_FORMAT_V1	format_vectors.rs	yes	0		
 const.storage.kLargestDeviceWrite	kLargestDeviceWrite = 4ull << 20	include/snc/storage.h:66	WAL_FORMAT_V1	none	yes	0		
 const.storage.kManifestMagic	kManifestMagic = {'S', 'N', 'C', 'M', 'A', 'N', 'I', '1'}	src/core/storage.cpp:36	WAL_FORMAT_V1	none	no	0		
 const.storage.kMaxWalWrite	kMaxWalWrite = 2u << 20	include/snc/storage.h:234	WAL_FORMAT_V1	test_wal_write_cap.cpp	partial	0		
@@ -208,7 +208,7 @@ const.wal_format.kFirstBlockLease	kFirstBlockLease = u64{1} << 32	include/snc/wa
 const.wal_format.kFormatVersion	kFormatVersion = 3	include/snc/wal_format.h:10	WAL_FORMAT_V1	test_afr_r33.cpp	yes	0		
 const.wal_format.kFrameSize	kFrameSize = 72	include/snc/wal_format.h:102	WAL_FORMAT_V1	test_afr_r33.cpp test_transfer.cpp	yes	0		
 const.wal_format.kMaxTerm	kMaxTerm = ~u64{0} - 1	include/snc/wal_format.h:40	AFR_R60_Owner_Decision	test_lifecycle.cpp	yes	1		
-const.wal_format.kRecGroupNext	kRecGroupNext = 1	include/snc/wal_format.h:67	WAL_FORMAT_V1	test_afr_r33.cpp test_transfer.cpp	no	2		
+const.wal_format.kRecGroupNext	kRecGroupNext = 1	include/snc/wal_format.h:67	WAL_FORMAT_V1	test_afr_r33.cpp test_transfer.cpp format_vectors.rs	yes	2		
 const.wal_format.kSbRoleTracked	kSbRoleTracked = 1	include/snc/wal_format.h:48	WAL_FORMAT_V1	test_fail_closed.py test_lease_authority.cpp	no	4		
 const.wire.kMaxFrame	kMaxFrame = sizeof(ReqHeader) + kMaxArgs	include/snc/wire.h:118	ROUTING	none	yes	1		
 const.wire.kMaxIndexResults	kMaxIndexResults = 4096	include/snc/wire.h:87	AFR_R36_INDEX_DESIGN	test_net.cpp	no	3		
@@ -248,7 +248,7 @@ contract.cluster_client.unclustered	The cluster client also works with a node wi
 contract.conn_set.accept-bound	At most 16 connections are accepted per poll, so a connect flood does not stall a shard	src/net/conn_set.cpp:98	ROUTING	test_conn_set.cpp	yes	1		for (int i = 0; i < 16; ++i) {
 contract.conn_set.answer-order-by-completion	Answers go out in completion order, matched by req_id; a slow request does not hold back others on its connection	src/net/conn_set.cpp:264	ROUTING	test_conn_set.cpp	yes	1		if (!c->blocked) mark_dirty(c);
 contract.conn_set.answers-after-close-dropped	An operation whose connection closed still completes; its answer is dropped	src/net/conn_set.cpp:254	ROUTING	test_conn_set.cpp	yes	1		if (c->closed) return; if (c->queued() + sizeof(h) + body.len > kOutHard) {
-contract.conn_set.bad-frame-closes	A frame shorter than the header or above the maximum closes the connection at once. The good frames read before it are run, but answers not yet sent are lost, so the caller cannot tell whether they ran	src/net/conn_set.cpp:189	ROUTING	test_conn_set.cpp	yes	0		if (len < sizeof(wire::ReqHeader) || len > wire::kMaxFrame) { close_conn(c);
+contract.conn_set.bad-frame-closes	A frame shorter than the header or above the maximum closes the connection at once. The good frames read before it are run, but answers not yet sent are lost, so the caller cannot tell whether they ran	src/net/conn_set.cpp:189	ROUTING	test_conn_set.cpp test_server_cli.py	yes	0		if (len < sizeof(wire::ReqHeader) || len > wire::kMaxFrame) { close_conn(c);
 contract.conn_set.half-close	A client that shuts its sending side still gets every answer it is owed, then the connection closes	src/net/conn_set.cpp:212	ROUTING	test_conn_set.cpp	yes	0		if (c->eof && c->idle()) {
 contract.conn_set.nodelay	Accepted connections send small answers at once (TCP_NODELAY)	src/net/conn_set.cpp:104	ROUTING	test_conn_set.cpp	yes	0		::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 contract.conn_set.output-hard-limit	A connection whose unsent answers would pass 8 MiB is closed and counted	src/net/conn_set.cpp:255	ROUTING	test_conn_set.cpp conn.rs	partial	1		if (c->queued() + sizeof(h) + body.len > kOutHard) {
@@ -294,7 +294,7 @@ contract.engine.start.barrier-role-last	A directory that was a standby's becomes
 contract.engine.start.checkpoint-before-serving	New, redistributed and repaired directories are checkpointed before the node serves	src/core/engine.cpp:1633	CORE_CONTRACTS 13A	test_persistence.cpp	no	2		if (recovery_.remapped || orphans || recovery_.fresh || hole_above_ckpt) {
 contract.engine.start.fresh-both-copies	A new directory gets both superblock copies before it serves	src/core/engine.cpp:1375	AFR_LEASE_BLOCKS_FIRST_START	test_lease_authority.cpp	yes	1		--first.generation;
 contract.engine.start.fresh-lease-block	A primary takes a fresh block of ID leases from its authority at every start and mints nothing from the old one	src/core/engine.cpp:1341	AFR_LEASE_BLOCKS_FIRST_START	test_lease_blocks.py	yes	1		sb_.lease_authority = take_lease_block(n, lo, hi);
-contract.engine.start.history-fork	A primary whose recovery dropped an unfinished group starts a new history, so an old standby must be reseeded	src/core/engine.cpp:1523	AFR_R33_DISPOSITION	test_afr_r33.cpp	no	4		open_history(dir, history_read, history, standby_(), recovery_.fresh, recovery_.remapped, top_hole, next_lsn,
+contract.engine.start.history-fork	A primary whose recovery dropped an unfinished group starts a new history, so an old standby must be reseeded	src/core/engine.cpp:1523	AFR_R33_DISPOSITION	test_afr_r33.cpp end_of_log.rs	partial	4		open_history(dir, history_read, history, standby_(), recovery_.fresh, recovery_.remapped, top_hole, next_lsn,
 contract.engine.start.id-in-fresh-block	A start that finds an ID inside its fresh block is refused	src/core/engine.cpp:1584	AFR_LEASE_BLOCKS_FIRST_START	test_lease_blocks.py	yes	1		if (max_seen.load() >= state_->hooks.lease_base && !standby_()) {
 contract.engine.start.io-fence-before-read	Start waits for the file locks of an earlier process's unfinished I/O before it reads the log	src/core/engine.cpp:1086	AFR_R49_FIX_DESIGN	test_io_fence.cpp	yes	1		io_fence_start(dir, cfg_.io_fence_adopt, cfg_.io_fence_wait_ms);
 contract.engine.start.lock-first	One engine per data directory: a start takes an exclusive lock on the directory itself, before the I/O fence, the role and the log, and is refused while another engine holds it. Earlier, without the lock, C++ may read the superblock, makes missing directories, writes the node and placement files (--control) and moves the directory aside (--rejoin)	src/core/engine.cpp:1080	CORE_CONTRACTS	test_persistence.cpp	yes	0		if (lfd < 0 || ::flock(lfd, LOCK_EX | LOCK_NB) != 0) {
@@ -556,9 +556,9 @@ contract.storage.io-error-stops	A failed write or sync stops the process at once
 contract.storage.log.catchup-skips-hole	Catch-up never sends a standby a group that recovery would drop	src/core/storage.cpp:1081	AFR_R33_DISPOSITION	test_afr_r33.cpp	no	4		if (!whole || r.lsn != next) return false;
 contract.storage.log.covered-not-read	Segments wholly before the checkpoint are not read	src/core/storage.cpp:1002	AFR_D02_END_OF_LOG_DESIGN	test_persistence.cpp	no	2		if (covered(si)) continue;
 contract.storage.log.empty-newest-segment	An empty or zero newest segment is a crash during its creation and is accepted; elsewhere it stops the start	src/core/storage.cpp:1009	AFR_D02_END_OF_LOG_DESIGN	test_persistence.cpp	yes	0		if (si + 1 == segs.size() && all_zero(buf.data(), buf.size())) break;
-contract.storage.log.incomplete-group	An unfinished atomic group at the end of the log is dropped as a whole and its positions are remembered	src/core/storage.cpp:1032	AFR_R33_DISPOSITION	test_afr_r33.cpp	partial	2		for (std::size_t at : group) out.holes.push_back(record_at(buf, at).lsn);
+contract.storage.log.incomplete-group	An unfinished atomic group at the end of the log is dropped as a whole and its positions are remembered	src/core/storage.cpp:1032	AFR_R33_DISPOSITION	test_afr_r33.cpp end_of_log.rs	yes	2		for (std::size_t at : group) out.holes.push_back(record_at(buf, at).lsn);
 contract.storage.log.lost-flush-fatal	A flush frame above the end of the log proves acknowledged records are missing: the start stops	src/core/storage.cpp:977	AFR_D02_END_OF_LOG_DESIGN	test_persistence.cpp	yes	0		if (f.nonce == nonce && f.last_lsn >= f.first_lsn && f.first_lsn > e) {
-contract.storage.log.torn-tail	Damaged bytes with no later flush evidence are a torn tail: recovery keeps everything before them. Rust also refuses to start when a valid record lies more than 2 MiB past the end of the log; C++ starts	src/core/storage.cpp:935	AFR_D02_END_OF_LOG_DESIGN	test_persistence.cpp	partial	0		if (!all_zero(buf_.data() + off_, std::min(block_end, buf_.size()) - off_)) {
+contract.storage.log.torn-tail	Damaged bytes with no later flush evidence are a torn tail: recovery keeps everything before them. Rust also refuses to start when both frames of the flush the log ended in lie behind that end, or anything but zeros follows the block of its closing frame; C++ starts	src/core/storage.cpp:935	AFR_D02_END_OF_LOG_DESIGN	test_persistence.cpp end_of_log.rs	partial	0		if (!all_zero(buf_.data() + off_, std::min(block_end, buf_.size()) - off_)) {
 contract.storage.log.zero-block-ends	A zero block ends a segment	src/core/storage.cpp:932	AFR_D02_END_OF_LOG_DESIGN	test_persistence.cpp	yes	0		if (off_ % kBlock == 0 && all_zero(buf_.data() + off_, std::min(off_ + kBlock, buf_.size()) - off_)) break;
 contract.storage.manifest.damaged-is-none	A manifest with a wrong checksum is treated as missing, which stops the start	src/core/storage.cpp:868	CORE_CONTRACTS 13A	test_persistence.cpp	no	2		if (crc32c(b.data(), b.size() - 4) != stored) return std::nullopt;
 contract.storage.new-dirs-synced	Each directory made is synced into its parent before it is used	src/core/storage.cpp:176	CORE_CONTRACTS	none	partial	0		if (::mkdir(cur.c_str(), 0755) == 0) {
@@ -625,7 +625,7 @@ default.snc.timeout_s	timeout_s = 30 | timeout_s = 10 | timeout_s = 10 | timeout
 default.snc_ctl.deadline_ms	deadline_ms = 60000 (2 places)	tools/snc_ctl.cpp:389	MIGRATION_FAIL_CLOSED	none	no	none		
 default.snc_server.timeout_ms	timeout_ms = 4000	tools/snc_server.cpp:411	none	none	no	4		
 default.storage.flush_bytes	flush_bytes = 64u << 10	include/snc/storage.h:242	WAL_FORMAT_V1	none	yes	0		
-default.storage.segment_bytes	segment_bytes = 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	none	yes	0		
+default.storage.segment_bytes	segment_bytes = 64ull << 20	include/snc/storage.h:241	WAL_FORMAT_V1	test_server_cli.py	yes	0		
 default.tls.timeout	timeout = 1000	src/net/tls.cpp:417	PORT_AUTHENTICATION_DESIGN	none	no	4		
 default.witness.failover_ms	snc_witness starts with failover_ms = 1000	tools/snc_witness.cpp:705	CONTROL_PLANE	none	partial	4		
 default.witness.listen_host	snc_witness starts with listen_host = ha::kDefaultListenHost	tools/snc_witness.cpp:702	CONTROL_PLANE	none	yes	4		
@@ -1003,10 +1003,10 @@ fatal.storage.cannot-open-wal-spare-dfa1	cannot open WAL spare	src/core/storage.
 fatal.storage.cannot-read-wal-segment-b3df	cannot read WAL segment	src/core/storage.cpp:1004	WAL_FORMAT_V1	test_afr_r33.cpp	partial	0		
 fatal.storage.cannot-read-wal-spare-cdac	cannot read WAL spare	src/core/storage.cpp:1450	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.cannot-remove-927b	cannot remove	src/core/storage.cpp:427	WAL_FORMAT_V1	none	no	0		
-fatal.storage.cannot-rename-03b1	cannot rename (2 places)	src/core/storage.cpp:392	WAL_FORMAT_V1	none	no	0		
+fatal.storage.cannot-rename-03b1	cannot rename (2 places)	src/core/storage.cpp:392	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.cannot-stat-3d5a	cannot stat	src/core/storage.cpp:232	WAL_FORMAT_V1	none	no	0		
 fatal.storage.cannot-stat-wal-directory-entry-263e	cannot stat WAL directory entry	src/core/storage.cpp:208	WAL_FORMAT_V1	none	partial	0		
-fatal.storage.cannot-write-24a9	cannot write (3 places)	src/core/storage.cpp:282	WAL_FORMAT_V1	none	no	0		
+fatal.storage.cannot-write-24a9	cannot write (3 places)	src/core/storage.cpp:282	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.corrupt-checkpoint-part-8a30	corrupt checkpoint part:	src/core/storage.cpp:1107	CORE_CONTRACTS 13A	none	no	2		
 fatal.storage.create-wal-segment-failed-29d1	create WAL segment failed:	src/core/storage.cpp:1161	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.create-wal-spare-failed-d8ef	create WAL spare failed:	src/core/storage.cpp:1424	WAL_FORMAT_V1	none	no	2		
@@ -1045,7 +1045,7 @@ fatal.storage.wal-spare-has-a-header-for-28fa	WAL spare has a header for another
 fatal.storage.wal-spare-holds-data-but-no-74a3	WAL spare holds data but no valid header:	src/core/storage.cpp:1483	WAL_FORMAT_V1	test_afr_r33.cpp	partial	2		
 fatal.storage.wal-spare-names-an-existing-segment-d653	WAL spare names an existing segment:	src/core/storage.cpp:1462	WAL_FORMAT_V1	test_afr_r33.cpp	partial	2		
 fatal.storage.wal-stream-active-buffer-would-exceed-ba5e	WAL stream …: active buffer would exceed its supported maximum (… buffered + … + padding > … bytes)	src/core/storage.cpp:1202	WAL_FORMAT_V1	none	no	0		
-fatal.storage.wal-stream-flush-inside-an-atomic-a78e	WAL stream …: flush inside an atomic group (LSN … continues)	src/core/storage.cpp:1261	WAL_FORMAT_V1	none	no	2		
+fatal.storage.wal-stream-flush-inside-an-atomic-a78e	WAL stream …: flush inside an atomic group (LSN … continues)	src/core/storage.cpp:1261	WAL_FORMAT_V1	none	partial	2		
 fatal.storage.wal-write-failed-spec-c7-fail-66bd	WAL write failed (spec C7: fail-stop)	src/core/storage.cpp:1504	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.write-failed-7037	write failed:	src/core/storage.cpp:90	WAL_FORMAT_V1	none	partial	0		
 field.migrate.TEXT.authority	TEXT field authority=%llx	tools/migrate.h:139	MIGRATION_FAIL_CLOSED	test_afr_r33.cpp test_afr_r33.py +29	no	5		
@@ -1162,7 +1162,7 @@ file./ca.pem	file or directory /ca.pem	src/net/tls.cpp:478	PORT_AUTHENTICATION_D
 file./cert.pem	file or directory /cert.pem	src/net/tls.cpp:478	PORT_AUTHENTICATION_DESIGN	test_port_auth.py test_port_auth_admin.py +2	no	4		
 file./ckpt	file or directory /ckpt (5 places)	src/core/engine.cpp:1144	CORE_CONTRACTS 13A	test_afr_r33.cpp test_baseline_move.py +10	no	2		
 file./ha-hold	file or directory /ha-hold	tools/snc_server.cpp:1206	AFR_RESTART_YIELD_DESIGN	test_restart_yield.py	no	4		
-file./history	file or directory /history (2 places)	src/core/storage.cpp:358	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +5	no	4		
+file./history	file or directory /history (2 places)	src/core/storage.cpp:358	WAL_FORMAT_V1	test_afr_r33.cpp test_afr_r33.py +5	yes	4		
 file./io_fence	file or directory /io_fence	src/core/storage.cpp:257	WAL_FORMAT_V1	test_io_fence.cpp test_lease_authority.cpp	yes	1		
 file./key.pem	file or directory /key.pem	src/net/tls.cpp:478	PORT_AUTHENTICATION_DESIGN	test_port_auth.py test_port_auth_admin.py +2	no	4		
 file./lease_authority	file or directory /lease_authority (4 places)	src/core/engine.cpp:1186	AFR_LEASE_BLOCKS_FIRST_START	test_afr_r33.cpp test_afr_r33.py +40	no	4		
