@@ -280,6 +280,14 @@ def case(server, work, name, armed):
         port = free_port()
         proc, up = launch(run_cmd, port, log, env if site == "run" else None)
         assert up, "server did not start"
+        def space(what):
+            import glob
+            st = os.statvfs(mnt)
+            res = "".join(open(f).read().strip() for f in glob.glob(f"/sys/fs/ext4/{os.path.basename(dev)}/reserved_clusters"))
+            print("SPACE", what, st.f_bfree * 4, st.f_bavail * 4, "reserved", res, [(os.path.relpath(f, data), os.stat(f).st_blocks // 2)
+                  for f in glob.glob(data + "/**", recursive=True) if os.path.isfile(f)], flush=True)
+        if name == "enospc":
+            space("start")
         fill = os.path.join(mnt, "fill")
         if name == "rollover":
             os.mkdir(fill)
@@ -304,7 +312,15 @@ def case(server, work, name, armed):
             until = lambda: len(segments(data)) >= 2  # noqa: E731
         else:
             until = lambda: time.time() - t0 > 3  # noqa: E731
-        ids, sent, acked, conn = load(port, threading.Thread(target=fail), until)
+        try:
+            ids, sent, acked, conn = load(port, threading.Thread(target=fail), until)
+        except StopIteration:
+            time.sleep(1)
+            space("EARLY END")
+            print("EXIT", proc.poll(), flush=True)
+            log.seek(0)
+            print(log.read(), flush=True)
+            raise
         if armed and site == "run":
             try:
                 proc.wait(30)

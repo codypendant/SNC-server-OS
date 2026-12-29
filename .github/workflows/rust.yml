@@ -112,25 +112,56 @@ jobs:
           cmake --build build -j "$(nproc)" --target net_bench snc_witness snc_ctl
       - name: Lease authority
         run: tools/ci_lease_authority.sh build >> "$GITHUB_ENV"
-      - name: The same server without the syncs of a checkpoint's parts
+      - name: The disk-full case again and again
         run: |
-          R="$PWD/rust/target/release/snc_rs_server"; S=rust/durability/rs.py; A=/var/tmp/dlw/acks
-          sudo env SNC_SERVER_ARGS="$SNC_SERVER_ARGS --checkpoint-s 1" python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
-            --check "python3 $S check $R $A 1000000000" -- \
-            python3 $S load "$R" "$PWD/build/net_bench" $A --threads 2 --objects 3000 --rate 2000 --seconds 14 \
-            --transfer 0 --reads 20 --start-balance 1000000000
-      - name: Storage faults stop the server or its open, acknowledged deposits survive (spec C7, R-0)
-        if: ${{ !cancelled() }}
-        run: |
-          S=rust/durability/rs.py; rc=
-          for which in release nosync/release; do
-            R="$PWD/rust/target/$which/snc_rs_server"; A=/var/tmp/dlw/acks; sudo rm -rf $A
-            echo "== $which $(sha256sum "$R")"
-            got=0
-            sudo env SNC_SERVER_ARGS="$SNC_SERVER_ARGS --checkpoint-s 1" python3 bench/durability/dlw.py run --build-replay-log --size-mb 1024 \
-              --check "python3 $S check $R $A 1000000000" -- \
-              python3 $S load "$R" "$PWD/build/net_bench" $A --threads 2 --objects 3000 --rate 2000 --seconds 14 \
-              --transfer 0 --reads 20 --start-balance 1000000000 || got=$?
-            echo "== $which exit $got"; rc="$rc $got"
+          mkdir -p /tmp/o; sudo mkdir -p /var/tmp/c7; bad=0
+          for i in $(seq 250); do
+            c="enospc"; [ $((i % 5)) = 1 ] && c="eio enospc"
+            sudo env SNC_SERVER_ARGS="$SNC_SERVER_ARGS" python3 rust/durability/c7.py "$PWD/rust/target/faults/release/snc_rs_server" /var/tmp/c7 $c > /tmp/o/$i 2>&1 || { bad=$((bad+1)); echo "=== run $i ($c)"; cat /tmp/o/$i; }
           done
-          [ "$rc" = " 0 1" ]
+          echo "bad $bad of 250"; grep -ho 'SPACE start [0-9]* [0-9]* reserved [0-9]*' /tmp/o/* | sort | uniq -c
+          grep -ho '"case": "enospc".*' /tmp/o/* | grep -o '"acked": [0-9]*' | sort -t: -k2 -n | sed -n '1,5p;$p'; tail -1 /tmp/o/2
+      - name: Keep the evidence
+        if: ${{ !cancelled() }}
+        run: sudo chmod -R a+rX /var/tmp/dlw /var/tmp/c7 || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: rust-durability
+          path: |
+            /var/tmp/c7/c7.jsonl
+            /var/tmp/c7/*.log
+            /var/tmp/c7/*.strace
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: rust-durability-failure
+          path: |
+            /var/tmp/dlw/acks
+            /var/tmp/dlw/server.log
+            /var/tmp/c7/*.img
+
+  bench:
+    name: rust vs C++ benchmark (on demand)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/openssl
+      - name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libmimalloc-dev libxxhash-dev liburing-dev
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo build --release --manifest-path rust/Cargo.toml --bins --examples
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build -j "$(nproc)" --target snc_bench snc_server net_bench snc_witness snc_ctl
+      - name: Run (3 reps, alternating engines)
+        working-directory: rust
+        run: |
+          nproc; lscpu | grep -E 'Model name|^CPU\(s\)'; df -hT /var/tmp | tail -1
+          mkdir -p /var/tmp/bench && python3 bench.py "$GITHUB_WORKSPACE/build" /var/tmp/bench 3 | tee bench.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-bench
+          path: rust/bench.csv

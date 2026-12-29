@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use snc_core::account::{TYPE_ID, create_args};
 use snc_core::lease::{Block, FIRST_BLOCK_LEASE, Leases};
-use snc_core::testdir::{TestDir, leases, snapshot};
+use snc_core::testdir::{TestDir, leases};
 use snc_core::{Config, ObjectId, OpenError, SLOTS, Shard, Status, owner, recover, wal};
 
 fn start(dir: &Path, shards: u16) -> Result<Vec<Shard>, OpenError> {
