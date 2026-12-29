@@ -304,6 +304,7 @@ fn a_full_account_refuses_or_asks_again() {
         }
         let r = n.exec(a, OP_TRANSFER, &transfer_args(to, 1, 7)).0;
         assert_eq!((r.status, r.app_code), (Status::App, APP_BUSY));
+        assert_eq!(n.exec(a, OP_WITHDRAW, &amount_args(936, 7)).0.status, Status::Ok);
         let p = n.shards[0].delete(a, APPLIED);
         assert_eq!(n.shards[0].ready(p).unwrap().app_code, APP_NOT_EMPTY);
         // Each sender's credits arrive, and no answer leaves.
@@ -321,7 +322,7 @@ fn a_full_account_refuses_or_asks_again() {
     assert_eq!(n.open(), 64 * 17 + 1024);
     n.settle();
     assert_eq!(n.balance(to), Some(1000 + 64 * 17));
-    assert!(from.iter().all(|&a| n.balance(a) == Some(1000 - 64)));
+    assert!(from.iter().all(|&a| n.balance(a) == Some(0)));
 }
 
 /// A balance that a refund may still raise takes no more than leaves room for it.
