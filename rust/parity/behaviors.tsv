@@ -305,7 +305,7 @@ contract.engine.start.role-written-late	When a start writes the standby role: a 
 contract.engine.start.seed-only-empty	A standby is seeded only into a directory without data; one with a superblock is not seeded again	src/core/engine.cpp:1146	REPLICATION	test_replication.cpp	no	4		throw std::runtime_error("seed_from: " + dir + " has data but no superblock; clear it first");
 contract.engine.start.standby-needs-history	A standby with data but no valid history file is refused	src/core/engine.cpp:1320	AFR_R33_DISPOSITION	test_afr_r33.py	no	4		if (standby_() && history_read != HistoryRead::OK) {
 contract.engine.start.standby-ports-before-write	A standby that is not being seeded takes its replication ports before it writes its superblock, so a port in use changes nothing on disk. A seed writes the role and the superblock before the ports are taken	src/core/engine.cpp:1359	REPLICATION	test_startup_errors.py	no	4		const int fd = repl::listen_on(cfg_.standby_host, static_cast<u16>(base + s));
-contract.engine.start.type-catalog	A checkpoint whose types this program does not know exactly refuses the start	src/core/engine.cpp:1297	CORE_CONTRACTS 13A	test_persistence.cpp	partial	2		if (reg == nullptr || reg->schema_ver != t.schema_ver || t.name != reg->name) {
+contract.engine.start.type-catalog	A checkpoint whose types this program does not know exactly refuses the start	src/core/engine.cpp:1297	CORE_CONTRACTS 13A	test_persistence.cpp	yes	2		if (reg == nullptr || reg->schema_ver != t.schema_ver || t.name != reg->name) {
 contract.engine.start.uuid-not-supplied	A new primary makes its own space UUID; one given on the command line is refused before the directory is made	src/core/engine.cpp:1069	AFR_SPACE_LINEAGE	test_space_n1.py	yes	1		if (supplied && !read_superblock(dir)) refuse_supplied();
 contract.engine.start.wait-old-grant	A restarted member of a pair waits out the longest grant it may have given or held before it serves	src/core/engine.cpp:1600	AFR_PRIMARY_LEASE_DESIGN	test_primary_lease.py	no	4		if (!standby_()) wait_for_lease(start_ns_ + repl::kLeaseNs);
 contract.engine.start.wrong-shard-record	A record in another shard's log stops the start	src/core/engine.cpp:1421	CORE_CONTRACTS 13A	test_persistence.cpp	yes	1		if (slots_.owner_of(r.id) != s) storage_fatal("record in the wrong shard's stream");
@@ -554,7 +554,7 @@ contract.snc_witness.suspect.only-synced	Nothing is promoted while the primary i
 contract.storage.extent-map-each-start	A superblock file that shares blocks with a copy is refused	src/core/storage.cpp:638	WAL_FORMAT_V1	test_d02_sb_q3.py	yes	0		if (e->flags & kExtShared)
 contract.storage.io-error-stops	A failed write or sync stops the process at once; it is never retried	src/core/storage.cpp:95	CORE_CONTRACTS	test_wal_write_cap.cpp	yes	0		if (::fdatasync(fd) != 0) storage_fatal("fdatasync failed: " + what);
 contract.storage.log.catchup-skips-hole	Catch-up never sends a standby a group that recovery would drop	src/core/storage.cpp:1081	AFR_R33_DISPOSITION	test_afr_r33.cpp	no	4		if (!whole || r.lsn != next) return false;
-contract.storage.log.covered-not-read	Segments wholly before the checkpoint are not read	src/core/storage.cpp:1002	AFR_D02_END_OF_LOG_DESIGN	test_persistence.cpp	partial	2		if (covered(si)) continue;
+contract.storage.log.covered-not-read	Segments wholly before the checkpoint are not read	src/core/storage.cpp:1002	AFR_D02_END_OF_LOG_DESIGN	test_persistence.cpp	yes	2		if (covered(si)) continue;
 contract.storage.log.empty-newest-segment	An empty or zero newest segment is a crash during its creation and is accepted; elsewhere it stops the start	src/core/storage.cpp:1009	AFR_D02_END_OF_LOG_DESIGN	test_persistence.cpp	yes	0		if (si + 1 == segs.size() && all_zero(buf.data(), buf.size())) break;
 contract.storage.log.incomplete-group	An unfinished atomic group at the end of the log is dropped as a whole and its positions are remembered	src/core/storage.cpp:1032	AFR_R33_DISPOSITION	test_afr_r33.cpp end_of_log.rs	yes	2	a group over two segments is applied in part by both engines; no writer makes one	for (std::size_t at : group) out.holes.push_back(record_at(buf, at).lsn);
 contract.storage.log.lost-flush-fatal	A flush frame above the end of the log proves acknowledged records are missing: the start stops	src/core/storage.cpp:977	AFR_D02_END_OF_LOG_DESIGN	test_persistence.cpp	yes	0		if (f.nonce == nonce && f.last_lsn >= f.first_lsn && f.first_lsn > e) {
@@ -604,7 +604,7 @@ default.server.cfg.mint_local	snc_server starts with cfg.mint_local = true	tools
 default.server.cfg.runtime.n_shards	snc_server starts with cfg.runtime.n_shards = 0	tools/snc_server.cpp:473	none	none	yes	1		
 default.server.cfg.runtime.overflow_limit	snc_server starts with cfg.runtime.overflow_limit = 1024	tools/snc_server.cpp:475	none	none	partial	1		
 default.server.cfg.runtime.ring_slots	snc_server starts with cfg.runtime.ring_slots = 1024	tools/snc_server.cpp:474	none	none	partial	1		
-default.server.checkpoint_s	snc_server starts with checkpoint_s = 0	tools/snc_server.cpp:489	none	none	partial	2		
+default.server.checkpoint_s	snc_server starts with checkpoint_s = 0	tools/snc_server.cpp:489	none	none	yes	2		
 default.server.client_port	snc_server starts with client_port = false	tools/snc_server.cpp:500	none	none	no	5		
 default.server.debug_admin	snc_server starts with debug_admin = false	tools/snc_server.cpp:497	none	none	yes	none		
 default.server.node_id	snc_server starts with node_id = -1	tools/snc_server.cpp:496	none	none	no	5		
@@ -658,18 +658,18 @@ enum.account.codes.kSettleRetry	codes value kSettleRetry = 2	include/snc/types/a
 enum.ckpt_pacer.AgeState.DEGRADED	AgeState value DEGRADED = 2	src/core/ckpt_pacer.h:36	CORE_CONTRACTS 13A	test_s2_pacing.cpp	yes	2		
 enum.ckpt_pacer.AgeState.OK	AgeState value OK = 0	src/core/ckpt_pacer.h:36	CORE_CONTRACTS 13A	test_admin_loop.cpp test_afr_r33.cpp +66	yes	2		
 enum.ckpt_pacer.AgeState.WARN	AgeState value WARN = 1	src/core/ckpt_pacer.h:36	CORE_CONTRACTS 13A	test_s2_pacing.cpp	yes	2		
-enum.ckpt_pacer.Mode.CATCH_UP	Mode value CATCH_UP = 1	src/core/ckpt_pacer.h:35	CORE_CONTRACTS 13A	test_s2_pacing.cpp	partial	2		
+enum.ckpt_pacer.Mode.CATCH_UP	Mode value CATCH_UP = 1	src/core/ckpt_pacer.h:35	CORE_CONTRACTS 13A	test_s2_pacing.cpp	yes	2		
 enum.ckpt_pacer.Mode.NORMAL	Mode value NORMAL = 0	src/core/ckpt_pacer.h:35	CORE_CONTRACTS 13A	test_admin_loop.cpp test_s2_pacing.cpp	yes	2		
-enum.gauges.CkptPhase.DRAIN	CkptPhase value DRAIN = 3	include/snc/gauges.h:32	CORE_CONTRACTS 13A	test_s3_writeback.cpp	partial	2		
+enum.gauges.CkptPhase.DRAIN	CkptPhase value DRAIN = 3	include/snc/gauges.h:32	CORE_CONTRACTS 13A	test_s3_writeback.cpp	yes	2		
 enum.gauges.CkptPhase.DURABLE_WAIT	CkptPhase value DURABLE_WAIT = 4	include/snc/gauges.h:33	CORE_CONTRACTS 13A	test_s2_pacing.cpp test_s3_writeback.cpp +1	yes	2		
 enum.gauges.CkptPhase.IDLE	CkptPhase value IDLE = 0	include/snc/gauges.h:29	CORE_CONTRACTS 13A	test_gauges.cpp test_health_baseline.py +2	yes	2		
 enum.gauges.CkptPhase.SNAPSHOT	CkptPhase value SNAPSHOT = 1	include/snc/gauges.h:30	CORE_CONTRACTS 13A	none	partial	2		
-enum.gauges.CkptPhase.SYNC	CkptPhase value SYNC = 5	include/snc/gauges.h:34	CORE_CONTRACTS 13A	test_baseline_ha.py test_baseline_retry.py +9	partial	2		
-enum.gauges.CkptPhase.WALK	CkptPhase value WALK = 2	include/snc/gauges.h:31	CORE_CONTRACTS 13A	test_s2_pacing.cpp test_s3_writeback.cpp	partial	2		
-enum.gauges.NodeCkptPhase.COMMIT	NodeCkptPhase value COMMIT = 2	include/snc/gauges.h:42	CORE_CONTRACTS 13A	test_health.py test_health_baseline.py +7	partial	2		
+enum.gauges.CkptPhase.SYNC	CkptPhase value SYNC = 5	include/snc/gauges.h:34	CORE_CONTRACTS 13A	test_baseline_ha.py test_baseline_retry.py +9	yes	2		
+enum.gauges.CkptPhase.WALK	CkptPhase value WALK = 2	include/snc/gauges.h:31	CORE_CONTRACTS 13A	test_s2_pacing.cpp test_s3_writeback.cpp	yes	2		
+enum.gauges.NodeCkptPhase.COMMIT	NodeCkptPhase value COMMIT = 2	include/snc/gauges.h:42	CORE_CONTRACTS 13A	test_health.py test_health_baseline.py +7	yes	2		
 enum.gauges.NodeCkptPhase.IDLE	NodeCkptPhase value IDLE = 0	include/snc/gauges.h:40	CORE_CONTRACTS 13A	test_gauges.cpp test_health_baseline.py +2	yes	2		
-enum.gauges.NodeCkptPhase.RECLAIM	NodeCkptPhase value RECLAIM = 3	include/snc/gauges.h:43	CORE_CONTRACTS 13A	test_gauges.cpp	partial	2		
-enum.gauges.NodeCkptPhase.SHARDS	NodeCkptPhase value SHARDS = 1	include/snc/gauges.h:41	CORE_CONTRACTS 13A	none	partial	2		
+enum.gauges.NodeCkptPhase.RECLAIM	NodeCkptPhase value RECLAIM = 3	include/snc/gauges.h:43	CORE_CONTRACTS 13A	test_gauges.cpp	yes	2		
+enum.gauges.NodeCkptPhase.SHARDS	NodeCkptPhase value SHARDS = 1	include/snc/gauges.h:41	CORE_CONTRACTS 13A	none	yes	2		
 enum.node_link.Kind.DATA	Kind value DATA = 0	src/core/node_link.h:44	CROSS_NODE_EXCHANGE_DESIGN	test_s6.py test_xnode.cpp	no	5		
 enum.node_link.Kind.END	Kind value END = 1	src/core/node_link.h:44	CROSS_NODE_EXCHANGE_DESIGN	test_garnet_torn_commit.py test_xnode.cpp +1	no	5		
 enum.node_link.Kind.HEARTBEAT	Kind value HEARTBEAT = 3	src/core/node_link.h:44	CROSS_NODE_EXCHANGE_DESIGN	test_xnode.cpp	no	5		
@@ -757,7 +757,7 @@ enum.wire.RespFlags.kRespDurable	RespFlags value kRespDurable = 1u << 0	include/
 enum.wire.RespFlags.kRespForwarded	RespFlags value kRespForwarded = 1u << 1	include/snc/wire.h:37	ROUTING	test_cluster.cpp test_net.cpp	yes	1		
 enum.wire.RespFlags.kRespReplayed	RespFlags value kRespReplayed = 1u << 2	include/snc/wire.h:38	RETRIES	test_baseline_move.py test_net.cpp +1	no	3		
 env.SNC_CKPT_IO	environment variable SNC_CKPT_IO	src/core/engine.cpp:572	none	test_s3_writeback.cpp test_startup_errors.py	no	exempt		
-env.SNC_CKPT_SYNC_TOKENS	environment variable SNC_CKPT_SYNC_TOKENS	src/core/engine.cpp:581	S4_SYNC_TOKENS	test_s4_sync_tokens.cpp test_startup_errors.py	partial	2		
+env.SNC_CKPT_SYNC_TOKENS	environment variable SNC_CKPT_SYNC_TOKENS	src/core/engine.cpp:581	S4_SYNC_TOKENS	test_s4_sync_tokens.cpp test_startup_errors.py	yes	2		
 env.SNC_DEBUG_HOLD_CRASH	environment variable SNC_DEBUG_HOLD_CRASH	tools/snc_server.cpp:1444	none	test_restart_yield.py	no	none		
 env.SNC_DEBUG_HOLD_WRITE_FAIL	environment variable SNC_DEBUG_HOLD_WRITE_FAIL	tools/snc_server.cpp:1442	none	test_restart_yield.py	no	none		
 env.SNC_DEBUG_SB_FIRST_READ	environment variable SNC_DEBUG_SB_FIRST_READ	tools/snc_server.cpp:1358	none	test_restart_yield.py	no	none		
@@ -928,8 +928,8 @@ fatal.conn_set.listen-2147	listen	src/net/conn_set.cpp:65	none	none	partial	1
 fatal.conn_set.socket-897d	socket	src/net/conn_set.cpp:54	none	none	partial	1		
 fatal.engine.cannot-rename-03b1	cannot rename	src/core/engine.cpp:212	none	none	no	4		
 fatal.engine.cannot-write-24a9	cannot write	src/core/engine.cpp:209	none	none	no	4		
-fatal.engine.checkpoint-part-differs-from-its-manifest-64be	checkpoint part differs from its manifest (2 places)	src/core/engine.cpp:1431	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	partial	2		
-fatal.engine.record-in-the-wrong-shard-s-e404	record in the wrong shard's stream	src/core/engine.cpp:1421	none	none	partial	1		
+fatal.engine.checkpoint-part-differs-from-its-manifest-64be	checkpoint part differs from its manifest (2 places)	src/core/engine.cpp:1431	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	yes	2		
+fatal.engine.record-in-the-wrong-shard-s-e404	record in the wrong shard's stream	src/core/engine.cpp:1421	none	none	yes	1	at a start with another shard count C++ moves the object to its owner, Rust refuses	
 fatal.engine.seed-superblock-not-readable-after-seeding-f612	seed: superblock not readable after seeding	src/core/engine.cpp:1152	WAL_FORMAT_V1	none	no	4		
 fatal.engine.superblock-names-a-checkpoint-with-no-aad5	superblock names a checkpoint with no valid manifest	src/core/engine.cpp:1293	CORE_CONTRACTS 13A	test_ckpt_stale.cpp	yes	2		
 fatal.engine.wal-stream-without-a-shard-under-312e	WAL stream without a shard under an unchanged slot map	src/core/engine.cpp:1450	WAL_FORMAT_V1	none	no	2		
@@ -1049,7 +1049,7 @@ fatal.storage.wal-stream-flush-inside-an-atomic-a78e	WAL stream …: flush insid
 fatal.storage.wal-write-failed-spec-c7-fail-66bd	WAL write failed (spec C7: fail-stop)	src/core/storage.cpp:1504	WAL_FORMAT_V1	none	partial	0		
 fatal.storage.write-failed-7037	write failed:	src/core/storage.cpp:90	WAL_FORMAT_V1	none	partial	0		
 field.migrate.TEXT.authority	TEXT field authority=%llx	tools/migrate.h:139	MIGRATION_FAIL_CLOSED	test_afr_r33.cpp test_afr_r33.py +29	no	5		
-field.snc_server.GAUGES.ckpt	GAUGES field ckpt=%s	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_afr_r33.cpp test_baseline_move.py +10	partial	3		
+field.snc_server.GAUGES.ckpt	GAUGES field ckpt=%s	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_afr_r33.cpp test_baseline_move.py +10	yes	3		
 field.snc_server.GAUGES.ckpt_age_ms	GAUGES field ckpt_age_ms=%llu (2 places)	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_ckpt_failover.py test_gauges_admin.py	partial	3		
 field.snc_server.GAUGES.ckpt_done	GAUGES field ckpt_done=%llu	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_gauges_admin.py test_two_copy.py	partial	3		
 field.snc_server.GAUGES.ckpt_last_commit_ms	GAUGES field ckpt_last_commit_ms=%llu	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	none	partial	3		
@@ -1058,7 +1058,7 @@ field.snc_server.GAUGES.ckpt_last_reclaim_ms	GAUGES field ckpt_last_reclaim_ms=%
 field.snc_server.GAUGES.ckpt_last_shards_ms	GAUGES field ckpt_last_shards_ms=%llu	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	none	partial	3		
 field.snc_server.GAUGES.ckpt_phase_age_ms	GAUGES field ckpt_phase_age_ms=%llu	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	partial	3		
 field.snc_server.GAUGES.ckpt_phase_name	GAUGES field ckpt_phase_name=%s	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	partial	3		
-field.snc_server.GAUGES.ckpt_seq	GAUGES field ckpt_seq=%llu	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_gauges_admin.py test_s6.py	partial	3		
+field.snc_server.GAUGES.ckpt_seq	GAUGES field ckpt_seq=%llu	tools/snc_server.cpp:211	CORE_CONTRACTS 13A	test_gauges_admin.py test_s6.py	yes	3		
 field.snc_server.GAUGES.committed_start_lsn	GAUGES field committed_start_lsn=%llu	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	none	yes	3		
 field.snc_server.GAUGES.consistent	GAUGES field consistent=%d	tools/snc_server.cpp:240	CORE_CONTRACTS 13A	test_baseline_ha.py test_gauges_admin.py	no	3		
 field.snc_server.GAUGES.shards	GAUGES field shards=%u	tools/snc_server.cpp:211	none	test_afr_r33.cpp test_baseline_ha.py +43	no	3		
@@ -1202,7 +1202,7 @@ flag.server.--catchup-mib-s	snc_server --catchup-mib-s	tools/snc_server.cpp:834	
 flag.server.--checkpoint-s	snc_server --checkpoint-s	tools/snc_server.cpp:832	CORE_CONTRACTS 13A	test_afr_r33.py test_baseline_ha.py +9	yes	2		
 flag.server.--ckpt-io	snc_server --ckpt-io	tools/snc_server.cpp:712	CORE_CONTRACTS 13A	test_pilot.py test_profile_check.py +1	no	exempt		
 flag.server.--ckpt-max-age-ms	snc_server --ckpt-max-age-ms	tools/snc_server.cpp:676	CORE_CONTRACTS 13A	test_ckpt_cli.py test_pilot.py +1	yes	2		
-flag.server.--ckpt-pacing	snc_server --ckpt-pacing	tools/snc_server.cpp:667	CORE_CONTRACTS 13A	test_pilot.py test_profile_check.py	partial	2		
+flag.server.--ckpt-pacing	snc_server --ckpt-pacing	tools/snc_server.cpp:667	CORE_CONTRACTS 13A	test_pilot.py test_profile_check.py	yes	2		
 flag.server.--ckpt-sync-tokens	snc_server --ckpt-sync-tokens	tools/snc_server.cpp:733	CORE_CONTRACTS 13A	test_pilot.py test_profile_check.py	yes	2		
 flag.server.--ckpt-target-ms	snc_server --ckpt-target-ms (2 places)	tools/snc_server.cpp:676	CORE_CONTRACTS 13A	test_ckpt_cli.py test_pilot.py +1	yes	2		
 flag.server.--ckpt-walk-batch	snc_server --ckpt-walk-batch (2 places)	tools/snc_server.cpp:689	CORE_CONTRACTS 13A	test_ckpt_cli.py test_pilot.py +1	yes	2		
@@ -1299,7 +1299,7 @@ gauge.ckpt_last_sync_us	GAUGES field ckpt_last_sync_us	include/snc/gauges.h:291	
 gauge.ckpt_last_total_us	GAUGES field ckpt_last_total_us	include/snc/gauges.h:291	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
 gauge.ckpt_last_walk_us	GAUGES field ckpt_last_walk_us	include/snc/gauges.h:290	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
 gauge.ckpt_max_age_ms	GAUGES field ckpt_max_age_ms	include/snc/gauges.h:295	CORE_CONTRACTS 13A	test_gauges_admin.py test_pilot.py +1	yes	3		
-gauge.ckpt_mode	GAUGES field ckpt_mode	include/snc/gauges.h:293	CORE_CONTRACTS 13A	test_gauges_admin.py	partial	3		
+gauge.ckpt_mode	GAUGES field ckpt_mode	include/snc/gauges.h:293	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.ckpt_objects	GAUGES field ckpt_objects	include/snc/gauges.h:288	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
 gauge.ckpt_pacing	GAUGES field ckpt_pacing	include/snc/gauges.h:293	CORE_CONTRACTS 13A	test_ckpt_cli.py test_gauges_admin.py +2	yes	3		
 gauge.ckpt_past_target	GAUGES field ckpt_past_target	include/snc/gauges.h:294	CORE_CONTRACTS 13A	test_gauges_admin.py	yes	3		
@@ -1563,8 +1563,8 @@ layout.wire.RespHeader	RespHeader is 48 bytes: u32 len; Kind kind; u8 flags; u16
 layout.wire.SeqPrefix	SeqPrefix: ObjectID session; u64 seq	include/snc/wire.h:30	RETRIES	none	no	3		
 layout.wire.TopologyBody	TopologyBody: u32 map_epoch; u16 n_shards; u16 reserved; u16 owner[kSlots]	include/snc/wire.h:90	ROUTING	none	yes	1		
 print.snc_server.adopt-group-member-is-role-at-3c3d	adopt: group member %s is role %s at term %llu (not newer)	tools/snc_server.cpp:1591	LEGACY_ROLE	none	no	4		
-print.snc_server.checkpoint-objects-in-wal-segments-deleted-18e2	checkpoint: %llu objects in %.2fs, %llu WAL segments deleted	tools/snc_server.cpp:2340	CORE_CONTRACTS 13A	test_s6.py	partial	2		
-print.snc_server.ckpt-pacing-pacing-batch-min-us-35d4	ckpt_pacing: pacing=%s batch=%u min_us=%llu max_us=%llu ceiling_us=%llu step_us=%llu update_us=%llu target_ms=%llu max_age_ms=%llu …on…off	tools/snc_server.cpp:1693	CORE_CONTRACTS 13A	none	partial	2		
+print.snc_server.checkpoint-objects-in-wal-segments-deleted-18e2	checkpoint: %llu objects in %.2fs, %llu WAL segments deleted	tools/snc_server.cpp:2340	CORE_CONTRACTS 13A	test_s6.py	yes	2		
+print.snc_server.ckpt-pacing-pacing-batch-min-us-35d4	ckpt_pacing: pacing=%s batch=%u min_us=%llu max_us=%llu ceiling_us=%llu step_us=%llu update_us=%llu target_ms=%llu max_age_ms=%llu …on…off	tools/snc_server.cpp:1693	CORE_CONTRACTS 13A	none	yes	2		
 print.snc_server.cluster-group-of-member-slots-node-e760	cluster: group %u of %zu (member %u), slots %u-%u, node links on ports %u-%u while primary (map crc %08x, placement epoch %llu)	tools/snc_server.cpp:1708	MIGRATION_FAIL_CLOSED	none	no	5		
 print.snc_server.control-node-group-member-placement-epoch-d703	control: node %lld, group %u member %u, placement epoch %llu%s … (stored map: the control plane did not answer; provisional)…	tools/snc_server.cpp:993	CONTROL_PLANE	none	no	5		
 print.snc_server.promote-force-promoting-to-term-without-bcc7	PROMOTE FORCE: promoting to term %llu without proof; acknowledged writes may be lost	tools/snc_server.cpp:2392	REPLICATION	none	no	4		
@@ -2400,26 +2400,26 @@ text.session.system-session-create-ff31	System.Session.create	src/core/session.c
 text.shard.127-0-0-1-4b84	127.0.0.1	src/core/shard.h:217	CROSS_NODE_EXCHANGE_DESIGN	none	no	5		
 text.shard.admit-4a4f	admit	src/core/shard.cpp:4403	none	none	no	none		
 text.shard.check-d56d	check	src/core/shard.cpp:4403	none	none	no	none		
-text.shard.commit-4015	commit	src/core/shard.cpp:2543	CORE_CONTRACTS 13A	none	partial	3		
+text.shard.commit-4015	commit	src/core/shard.cpp:2543	CORE_CONTRACTS 13A	none	yes	3		
 text.shard.done-e5fd	done	src/core/shard.cpp:4403	none	none	no	none		
-text.shard.drain-2780	drain	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	partial	3		
+text.shard.drain-2780	drain	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	yes	3		
 text.shard.drop-aa20	drop	src/core/shard.cpp:4403	none	none	no	none		
 text.shard.durable-wait-bbe8	durable_wait	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	test_gauges.cpp test_gauges_admin.py +1	partial	3		
 text.shard.foreign-44d1	foreign	src/core/shard.cpp:3848	MIGRATION_FAIL_CLOSED	none	no	5		
 text.shard.idle-1adb	idle (2 places)	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	yes	3		
 text.shard.missing-5a01	missing	src/core/shard.cpp:3851	MIGRATION_FAIL_CLOSED	none	no	5		
 text.shard.put-132a	put	src/core/shard.cpp:4403	none	none	no	none		
-text.shard.reclaim-0ad2	reclaim	src/core/shard.cpp:2543	CORE_CONTRACTS 13A	none	partial	3		
+text.shard.reclaim-0ad2	reclaim	src/core/shard.cpp:2543	CORE_CONTRACTS 13A	none	yes	3		
 text.shard.scan-ffa9	scan	src/core/shard.cpp:4403	none	none	no	none		
 text.shard.sealed-5d2b	sealed	src/core/shard.cpp:3849	MIGRATION_FAIL_CLOSED	none	no	5		
-text.shard.shards-c9fa	shards	src/core/shard.cpp:2543	CORE_CONTRACTS 13A	none	partial	3		
+text.shard.shards-c9fa	shards	src/core/shard.cpp:2543	CORE_CONTRACTS 13A	none	yes	3		
 text.shard.snapshot-e940	snapshot	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	partial	3		
 text.shard.sncckp01-cfe4	SNCCKP01	src/core/shard.cpp:2587	none	none	yes	2		
 text.shard.stage-ac5d	stage	src/core/shard.cpp:4403	none	none	no	none		
 text.shard.staged-17e2	staged	src/core/shard.cpp:3850	MIGRATION_FAIL_CLOSED	none	no	5		
 text.shard.stale-map-9e01	stale-map	src/core/shard.cpp:3852	MIGRATION_FAIL_CLOSED	none	no	5		
-text.shard.sync-6b38	sync	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	partial	3		
-text.shard.walk-df06	walk	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	partial	3		
+text.shard.sync-6b38	sync	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	yes	3		
+text.shard.walk-df06	walk	src/core/shard.cpp:2538	CORE_CONTRACTS 13A	none	yes	3		
 text.slot_state.system-slotstate-create-80ec	System.SlotState.create	src/core/slot_state.cpp:42	MIGRATION_FAIL_CLOSED	none	no	5		
 text.slot_state.system-slotstate-d6d4	System.SlotState	src/core/slot_state.cpp:33	MIGRATION_FAIL_CLOSED	none	no	5		
 text.slot_state.system-slotstate-slot-2a01	System.SlotState.slot	src/core/slot_state.cpp:49	MIGRATION_FAIL_CLOSED	none	no	5		
