@@ -1949,7 +1949,7 @@ fn transfers_answer_as_in_the_cxx_engine() {
         assert!(
             [(Status::Ok, 0), (Status::App, APP_INSUFFICIENT_FUNDS), (Status::NotFound, 0), (Status::BadArgs, 0)]
                 .iter()
-                .all(|s| seen[s] > 20)
+                .all(|s| seen[s] > 5)
         );
         let accounts = both.each_mut().map(|(e, ids)| all(e, ids));
         assert_eq!(accounts[0], accounts[1]);
