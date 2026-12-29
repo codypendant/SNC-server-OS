@@ -1,0 +1,10 @@
+dir-sync:1:kill ConnectionResetError: [Errno 104] Connection reset by peer
+dir-sync:2:kill STATS {"rounds": 4, "refused": 0, "bad_rounds": 0, "accounts_checked": 10000, "lost_or_wrong": 0, "deleted": 14, "engines": {"rust": 4, "cxx": 5}, "fault_in_check": 4}
+rename:1:kill STATS {"rounds": 4, "refused": 0, "bad_rounds": 0, "accounts_checked": 10000, "lost_or_wrong": 0, "deleted": 14, "engines": {"rust": 4, "cxx": 5}, "fault_in_check": 4}
+rename:2:kill STATS {"rounds": 4, "refused": 0, "bad_rounds": 0, "accounts_checked": 10000, "lost_or_wrong": 0, "deleted": 18, "engines": {"rust": 4, "cxx": 5}, "fault_in_check": 4}
+reclaim:1:kill STATS {"rounds": 6, "refused": 0, "bad_rounds": 0, "accounts_checked": 25000, "lost_or_wrong": 0, "deleted": 26, "engines": {"rust": 4, "cxx": 5}, "fault_fired": 2, "fault_in_check": 2}
+reclaim:2:kill STATS {"rounds": 6, "refused": 0, "bad_rounds": 0, "accounts_checked": 25000, "lost_or_wrong": 0, "deleted": 20, "engines": {"rust": 4, "cxx": 5}, "fault_fired": 2, "fault_in_check": 2}
+reclaim:3:kill STATS {"rounds": 7, "refused": 0, "bad_rounds": 0, "accounts_checked": 30000, "lost_or_wrong": 0, "deleted": 24, "engines": {"rust": 4, "cxx": 5}, "fault_fired": 1, "fault_in_check": 1}
+spare-sync:1:kill STATS {"rounds": 4, "refused": 0, "bad_rounds": 0, "accounts_checked": 10000, "lost_or_wrong": 0, "deleted": 15, "engines": {"rust": 4, "cxx": 5}, "fault_in_check": 4}
+spare-sync:3:kill STATS {"rounds": 4, "refused": 0, "bad_rounds": 0, "accounts_checked": 10000, "lost_or_wrong": 0, "deleted": 14, "engines": {"rust": 4, "cxx": 5}, "fault_in_check": 4}
+set-len:3:kill STATS {"rounds": 4, "refused": 0, "bad_rounds": 0, "accounts_checked": 10000, "lost_or_wrong": 0, "deleted": 18, "engines": {"rust": 4, "cxx": 5}, "fault_in_check": 4}
