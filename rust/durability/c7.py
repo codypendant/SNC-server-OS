@@ -267,7 +267,7 @@ def case(server, work, name, armed):
         filler = os.path.join(mnt, "filler")
         if name == "enospc":
             st = os.statvfs(mnt)
-            # 6 MiB left for the WAL once init has allocated both superblock files in full.
+            # 6 MiB left once init has allocated both superblock files in full; ext4 holds 5 of them back.
             sh("fallocate", "-l", str(st.f_bfree * st.f_frsize - (6 << 20) - 2 * 8404992), filler)
         cmd = [server, *rs.ARGS, "--data-dir", data]
         traced = ["strace", "-f", "-qq", "-yy", "-s", "0", "--seccomp-bpf", "-o", trace,
@@ -297,6 +297,13 @@ def case(server, work, name, armed):
             elif armed and name == "sync":
                 time.sleep(1)  # no freeze: its thaw writes the superblock, which would abort the journal first
                 table([f"0 {sh('blockdev', '--getsz', loop)} error"])
+        if name == "enospc":
+            # Preparing the spare takes all the space that is left, until its allocation fails and gives it back.
+            spare = os.path.join(data, "wal", "s000", "spare.tmp")
+            end = time.time() + 10
+            while not (os.path.exists(spare) and (st := os.stat(spare)).st_size and not st.st_blocks):
+                assert time.time() < end, "no spare without blocks"
+                time.sleep(0.01)
         t0 = time.time()
         if armed and site == "run":
             until = lambda: False  # noqa: E731
@@ -304,7 +311,11 @@ def case(server, work, name, armed):
             until = lambda: len(segments(data)) >= 2  # noqa: E731
         else:
             until = lambda: time.time() - t0 > 3  # noqa: E731
-        ids, sent, acked, conn = load(port, threading.Thread(target=fail), until)
+        try:
+            ids, sent, acked, conn = load(port, threading.Thread(target=fail), until)
+        except (OSError, StopIteration):
+            log.seek(0)
+            sys.exit(f"{tag}: the server ended before the fault, exit {proc.wait(30)}\n{log.read()}")
         if armed and site == "run":
             try:
                 proc.wait(30)
