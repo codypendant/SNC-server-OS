@@ -1059,7 +1059,8 @@ impl Shard {
         Some(p)
     }
 
-    /// Logs that the session's last request is this one, in one atomic group with the `rest` bytes that follow.
+    /// Logs that the session's last request is this one, in one atomic group with the `rest` bytes that follow. A
+    /// flush takes a group whole, so once this record is durable all of it is.
     fn remember(&mut self, seq: Seq, request: u64, id: ObjectId, version: u64, rest: usize) {
         let o = self.objects.get_mut(&seq.session).expect("found by replay");
         o.version += 1;
@@ -1151,11 +1152,7 @@ impl Shard {
         if let Some((seq, request)) = seq {
             self.remember(seq, request, id, 1, wal::record_size(payload.len()));
         }
-        let p = self.insert(id, type_id, t.schema_ver, payload);
-        if let Some((seq, _)) = seq {
-            self.objects.get_mut(&seq.session).unwrap().last_lsn = p.wait_lsn; // durable with the group
-        }
-        p
+        self.insert(id, type_id, t.schema_ver, payload)
     }
 
     fn insert(&mut self, id: ObjectId, type_id: u32, schema_ver: u16, payload: Vec<u8>) -> Pending {
@@ -1250,9 +1247,6 @@ impl Shard {
                     obj
                 };
                 lsn = obj.log(&mut self.wal, RecType::Update, id, 0);
-                if let Some((seq, _)) = seq {
-                    self.objects.get_mut(&seq.session).unwrap().last_lsn = lsn; // durable with the group
-                }
                 if opts.durability == Durability::Durable { lsn } else { 0 }
             }
             Apply::Create(_) | Apply::Delete => unreachable!(),
