@@ -485,6 +485,11 @@ pub fn set_email_args(now_ns: u64, email: &[u8]) -> Vec<u8> {
     a
 }
 
+/// Transfers not settled yet, sent and received ones.
+pub fn open_transfers(p: &[u8]) -> u64 {
+    (count(p, N_OUT) + count(p, N_IN)) as u64
+}
+
 /// (balance, op_count) of a payload or of a deposit/withdraw/get_balance result.
 pub fn balance(b: &[u8]) -> (i64, u64) {
     (i64_at(b, BALANCE), u64_at(b, OP_COUNT))
