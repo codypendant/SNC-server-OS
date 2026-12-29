@@ -135,18 +135,23 @@ again, and only from a source confirmed to be the group's authority. Both cases 
 **Mixed use.** If C++ itself dies in the gap above and the directory is then started with Rust, Rust refuses it.
 Starting it once with C++ cures that, and S2-3 removes the case.
 
-**Added with slice B: the log must also reach the checkpoint's start.** The rule above looks at names, and while an older
-segment is still there it accepts a log whose records end before `start_lsn`: the two newest gone, or one damaged bit in
-the flush that crosses the start. The independent review of slice B started such a directory with 80 of 140 acknowledged
-objects. A checkpoint counts only once the log before its start is durable, so an earlier end proves a loss: refuse. In
-C++ the wait covers only the records that images hold, not a delete that nobody was told of yet. S2-3 therefore has to
+**Added with slice B: the log must also reach what the checkpoint holds**, which is everything before its start and the
+newest change in any of its images. The rule above looks at names, and while an older segment is still there it accepts
+a log whose records end before `start_lsn`: the two newest gone, or one damaged bit in the flush that crosses the start.
+The independent review of slice B started such a directory with 80 of 140 acknowledged objects. With a log that ends
+just before `start_lsn`, Duet's review found images newer than the log: they answered nobody until enough new writes had
+come, kept the server from stopping, and new records took their LSNs (F2). A checkpoint counts only once the log is
+durable up to all of that, so an earlier end proves a loss: refuse. For the images this costs a healthy C++ directory
+nothing: C++ syncs a part only once its log holds every change in it, and its restart clears the LSNs it recovered. Only
+a standby promoted before it had caught up with its seed could differ (Stage 4). For what was before the start, in C++
+the wait covers only the records that images hold, not a delete that nobody was told of yet. S2-3 therefore has to
 extend that wait along with the rule. Until then Rust refuses a healthy C++ directory after a crash in which such a
 delete was still unwritten when the whole checkpoint was already done. RUN by the second reviewer, with deletes sent
-just before a kill: 5 of 5 with `--group-commit-us 3000000`, 19 of 25 at 30 ms with a trickle of deletes, 0 of 49 at
-10 ms, and 0 of 85 at the default of 50 µs. A log disk slower than the checkpoint could do the same (INF). In the 24
-cases followed up, starting once with C++ cured it and lost nothing acknowledged. But C++ also starts, silently, when
-the records are really lost. So use that cure only if C++ was killed during or just after a checkpoint and no log file
-is missing or was touched; otherwise restore or reseed.
+just before a kill: 5 of 5 with `--group-commit-us 3000000`, 19 of 25 at 30 ms with a trickle of deletes, 0 of 49 at 10
+ms, and 0 of 85 at the default of 50 µs. A log disk slower than the checkpoint could do the same (INF). In the 24 cases
+followed up, starting once with C++ cured it and lost nothing acknowledged. But C++ also starts, silently, when the
+records are really lost. So use that cure only if C++ was killed during or just after a checkpoint and no log file is
+missing or was touched; otherwise restore or reseed.
 
 **Limits.** Only the newest segments gone, while an older one still covers `start_lsn`: one copy holds nothing that
 shows it. This stays open under D02-2 and D02-3, and a test states it (S2-5). Damage inside a preallocated segment that
