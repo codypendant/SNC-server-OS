@@ -155,6 +155,11 @@ snc_rs_server --shards N --data-dir DIR --leases HOST:PORT --lease-authority ID 
   does not hold them up; the others ask the shards, one request at a time. `AUDIT NAME` writes only inside `--audit-dir`.
   `--debug-admin` adds `DEBUG STALL`. After `KEEP 1` a
   connection takes one numbered request after another, with C++'s limits (`--no-keep` refuses that). SIGINT and SIGTERM stop the server with exit 0.
+- `--rebind-authority OLD:NEW@F` as in C++ (`docs/AFR_AUTHORITY_REFOUND.md` 4.2): only a directory of OLD, only when F is above every
+  ObjectID in it (superblock, checkpoint and log), and once done the same flag changes nothing. A directory with C++'s
+  `lease_authority` file is refused until the authority itself is built.
+- `SNC_TRACE=1` writes C++'s lines for long turns and slow admin answers (`docs/TRACING.md`).
+- Backup and restore: a copy of a stopped directory starts on either engine, and `docs/BACKUP_RESTORE.md` applies as it stands.
 
 - A refused start says what C++ says, with its exit status: 1 after `snc_server: not started:`, an abort after
   `snc storage:` (a damaged log or node file, an I/O error). `test_server_cli.py` c9 checks

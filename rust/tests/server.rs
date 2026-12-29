@@ -29,6 +29,7 @@ impl Server {
             .args(["--port", &port.to_string(), "--data-dir"])
             .arg(dir.path().join("data"))
             .args(lease_flags())
+            .env("SNC_TRACE", if flags.contains(&"--debug-admin") { "1" } else { "" })
             .stderr(std::fs::File::create(dir.path().join("stderr")).unwrap())
             .spawn()
             .unwrap();
@@ -619,4 +620,50 @@ fn a_new_history_is_announced() {
     }
     assert_eq!(says(), [format!("snc: recovery dropped an incomplete atomic group (stream 1, LSN 3): {new}")]);
     assert!(says().is_empty());
+}
+
+/// SNC_TRACE=1: a long turn and the answers it delayed, in the C++ server's words (docs/TRACING.md).
+#[test]
+fn a_stalled_shard_leaves_trace_lines() {
+    let dir = TestDir::new("server-trace");
+    let admin = free_ports(1);
+    let s =
+        Server::start_with(&dir, "unlimited", &["--shards", "2", "--debug-admin", "--admin-port", &admin.to_string()]);
+    let ask = |line: &str| {
+        let mut c = TcpStream::connect(("127.0.0.1", admin)).unwrap();
+        c.write_all(format!("{line}\n").as_bytes()).unwrap();
+        let mut said = String::new();
+        c.read_to_string(&mut said).unwrap();
+        said
+    };
+    ask("STATUS");
+    let shows = |event: &str| -> Vec<Vec<(String, String)>> {
+        let log = std::fs::read_to_string(dir.path().join("stderr")).unwrap();
+        let of = |l: &str| {
+            let mut words = l.strip_prefix("T ")?.split(' ');
+            assert!(words.next()?.parse::<u64>().is_ok() && words.next()? == s.0.id().to_string(), "{l}");
+            (words.next()? == event).then(|| {
+                words.map(|w| w.split_once('=').map(|(k, v)| (k.into(), v.into())).expect(l)).collect::<Vec<_>>()
+            })
+        };
+        log.lines().filter_map(of).collect()
+    };
+    let slow = shows("admin_heavy_slow").len();
+    assert_eq!(ask("DEBUG STALL 1 150"), "OK\n");
+    ask("STATUS");
+    sleep(Duration::from_millis(50));
+    let long = shows("shard_long_iter").pop().unwrap();
+    let names: Vec<_> = long.iter().map(|(k, _)| &**k).collect();
+    assert_eq!(
+        names,
+        "shard total_ms drain_ms inject_ms injected io_ms poll_ms publish_ms".split(' ').collect::<Vec<_>>()
+    );
+    let of = |line: &[(String, String)], k: &str| line.iter().find(|f| f.0 == k).unwrap().1.parse::<f64>().unwrap();
+    assert!(of(&long, "shard") == 1.0 && of(&long, "inject_ms") >= 150.0 && of(&long, "injected") >= 1.0, "{long:?}");
+    assert!((of(&long, "total_ms") - of(&long, "inject_ms")).abs() < 20.0, "{long:?}");
+    let answers = shows("admin_heavy_slow");
+    let last = answers.last().unwrap();
+    assert!(answers.len() == slow + 1 && last[0] == ("verb".into(), "STATUS".into()), "{answers:?}");
+    let [total, queue, run] = ["total_ms", "queue_ms", "run_ms"].map(|k| of(last, k));
+    assert!(run > 100.0 && queue < 20.0 && total >= run, "{last:?}");
 }
