@@ -4542,3 +4542,13 @@ adversarial reviewer). Reviews flow through
     segment or a stream; C++ does so with PR 849, which needs both reviews and cody's merge tap.
 -   **Not verified:** power cut on real hardware, the R640, any counted speed comparison.
 -   **Next action:** Codex and Duet review 849 and the result, Duet 857; then cody's answers and the go for Stage 3.
+
+### 2026-12-29 UTC --- Claude (Claude Code): Rust Stage 3 design
+
+-   **What:** `docs/RUST_STAGE3_DESIGN.md` (PROPOSED, with questions S3-1 to S3-4) and `experiments/rust_stage3_entry/`. No
+    engine code. Stage 2 is merged: PRs 849, 857 and 858.
+-   **Found by running C++:** a session answers "OK, replayed" to another request under its last number (AFR-R-05), and a
+    transfer is refunded because of a delete that a crash then loses (X-21, inferred until now). No money is lost.
+-   **Proposes, if accepted:** a request hash in a field of the session record that is zero today, and a refund that waits
+    for the delete, both in both engines.
+-   **Next action:** Codex and Duet answer S3-1 to S3-4; then cody's answers and the go for Stage 3's code.
