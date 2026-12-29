@@ -8,7 +8,7 @@ use snc_core::testdir::{TestDir, leases};
 use snc_core::{Durability, ExecOptions, ObjectId, Pending, Reply, Shard, Status, init};
 
 const DEFAULT: ExecOptions =
-    ExecOptions { expected_version: 0, durability: Durability::Durable, allow_undurable: false };
+    ExecOptions { expected_version: 0, durability: Durability::Durable, allow_undurable: false, session: None };
 const UNDURABLE: ExecOptions = ExecOptions { allow_undurable: true, ..DEFAULT };
 const APPLIED: ExecOptions = ExecOptions { durability: Durability::Applied, ..DEFAULT };
 

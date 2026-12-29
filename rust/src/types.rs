@@ -1,4 +1,4 @@
-use crate::account;
+use crate::{account, session};
 
 /// Wire values match the C++ engine's `snc::Status` (include/snc/types.h).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -12,6 +12,9 @@ pub enum Status {
     VersionConflict = 5,
     App = 6,
     Overloaded = 9,
+    ReplayedOld = 13,
+    NotOwner = 14,
+    SessionExpired = 20,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,12 +60,15 @@ impl TypeDesc {
     }
 }
 
-static TYPES: &[&TypeDesc] = &[&account::TYPE];
+static TYPES: &[&TypeDesc] = &[&account::TYPE, &session::TYPE];
+
+/// Types below it are the runtime's own: no client makes, changes or deletes one.
+pub const FIRST_USER_TYPE: u32 = 256;
 
 /// The type list of every checkpoint: ID, schema version and name. C++ refuses one that names a type otherwise.
-/// This build keeps no object of the last two yet.
+/// This build keeps no object of the last one yet.
 pub const CATALOG: [(u32, u16, &str); 3] =
-    [(account::TYPE_ID, 1, "Account"), (1, 1, "System.Session"), (2, 1, "System.SlotState")];
+    [(account::TYPE_ID, 1, "Account"), (session::TYPE_ID, 1, "System.Session"), (2, 1, "System.SlotState")];
 
 /// The largest record any type can have.
 pub fn largest_record() -> usize {

@@ -10,9 +10,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use snc_core::clock;
-use snc_core::conn::{ConnId, Conns, Failed, Frames, HEADER, Handler, Waker};
+use snc_core::conn::{ConnId, Conns, Failed, Frames, HEADER, Handler, Ran, Waker};
 use snc_core::ring::{Inbox, Port, Requests, mesh};
-use snc_core::{Durability, ExecOptions, ObjectId, Pending, SLOTS, Shard, Status, owner};
+use snc_core::{Durability, ExecOptions, ObjectId, Pending, SLOTS, Seq, Shard, Status, owner};
 
 use crate::gauges::{self, Board, Live};
 
@@ -30,12 +30,16 @@ const DELETE: u8 = 3;
 const TOPOLOGY: u8 = 4;
 const CLUSTER: u8 = 5;
 const INDEX: u8 = 6;
+const OPEN: u8 = 7;
 const RESP: u8 = 16;
 const ALLOW_UNDURABLE: u8 = 1;
 const APPLIED: u8 = 2;
 const SEQUENCED: u8 = 4;
 const DURABLE: u8 = 1;
 const FORWARDED: u8 = 2;
+const REPLAYED: u8 = 4;
+/// Before the arguments of a sequenced request: the session and the number.
+const SEQ_PREFIX: usize = 24;
 
 /// Where an answer goes.
 #[derive(Clone, Copy)]
@@ -330,8 +334,12 @@ impl Handler for State {
         self.shard.prefetch(ids.filter(|&id| self.shard.owns(id)));
     }
 
-    fn run(&mut self, conn: ConnId, frame: &[u8], out: &mut Vec<u8>) -> bool {
-        self.frame(conn, frame, out)
+    fn run(&mut self, conn: ConnId, frame: &[u8], out: &mut Vec<u8>) -> Ran {
+        match self.frame(conn, frame, out) {
+            None => Ran::Close,
+            Some(true) => Ran::Answered,
+            Some(false) => Ran::Later,
+        }
     }
 }
 
@@ -361,44 +369,76 @@ impl State {
         self.answers[usize::from(to.shard)] = a;
     }
 
-    /// A client's request: appends its answer, or false when that comes later.
-    fn frame(&mut self, conn: ConnId, f: &[u8], out: &mut Vec<u8>) -> bool {
+    /// A client's request: appends its answer, or false when that comes later. None: the connection has to go.
+    fn frame(&mut self, conn: ConnId, f: &[u8], out: &mut Vec<u8>) -> Option<bool> {
         let (kind, flags, target) = (f[4], f[5], ObjectId::from_bytes(&f[24..40]));
         let mut to = Asker { shard: self.id, conn, req_id: u64_at(f, 16), forwarded: false };
-        match kind {
-            TOPOLOGY => return self.frame_of(to, Status::Ok, &self.topology(), out),
-            CLUSTER => return self.frame_of(to, Status::Ok, &[0; 24 + SLOTS], out),
-            INDEX => return self.refusal(to, Status::BadArgs, ObjectId::NULL, out),
-            _ if flags & SEQUENCED != 0 => return self.refusal(to, Status::BadArgs, ObjectId::NULL, out),
-            _ => {}
+        let mut args = &f[HEADER..];
+        let mut session = None;
+        let whole = match kind {
+            TOPOLOGY => return Some(self.frame_of(to, Status::Ok, &self.topology(), out)),
+            CLUSTER => return Some(self.frame_of(to, Status::Ok, &[0; 24 + SLOTS], out)),
+            INDEX => false,
+            OPEN => flags == 0 && args.is_empty(),
+            _ => true,
+        };
+        if whole && flags & SEQUENCED != 0 {
+            let prefix = args.split_at_checked(SEQ_PREFIX);
+            session = prefix.map(|(p, _)| Seq { session: ObjectId::from_bytes(&p[..16]), n: u64_at(p, 16) });
+            session = session.filter(|s| !s.session.is_null());
+            args = prefix.map_or(args, |(_, rest)| rest);
+        }
+        if !whole || (flags & SEQUENCED != 0 && session.is_none()) {
+            return Some(self.refusal(to, Status::BadArgs, ObjectId::NULL, out));
+        }
+        if session.is_some_and(|s| !self.shard.newest_connection(s.session, conn.0)) {
+            return None;
         }
         let near = kind == CREATE && !target.is_null();
-        to.forwarded = (kind != CREATE || near) && !self.shard.owns(target);
+        to.forwarded = kind != OPEN && (kind != CREATE || near) && !self.shard.owns(target);
+        if session.is_some() && to.forwarded && matches!(kind, EXEC | CREATE) {
+            // Numbers are per shard and connection: on the way to another shard they could change places.
+            if near {
+                self.shard.mint(|_, id| id.slot() == target.slot()); // a refused create leaves a gap
+            }
+            return Some(self.refusal(to, Status::NotOwner, if near { ObjectId::NULL } else { target }, out));
+        }
+        if kind == CREATE
+            && let Some(seq) = session
+        {
+            let p = self.shard.create_in(seq, target, u32_at(f, 8), u64_at(f, 40), args);
+            return Some(self.settle(to, p, out));
+        }
         let id = match kind {
             EXEC | DELETE => target,
+            OPEN => {
+                let p = self.shard.open_session();
+                return Some(self.settle(to, p, out));
+            }
             CREATE if near => self.shard.mint(|_, id| id.slot() == target.slot()),
             CREATE if self.mint_local => self.shard.mint(Shard::owns),
             CREATE => self.shard.mint(|_, _| true),
-            _ => return self.refusal(to, Status::BadArgs, target, out),
+            _ => return Some(self.refusal(to, Status::BadArgs, target, out)),
         };
         let opts = ExecOptions {
             expected_version: u64_at(f, 40),
             durability: if flags & APPLIED != 0 { Durability::Applied } else { Durability::Durable },
             allow_undurable: flags & ALLOW_UNDURABLE != 0,
+            session,
         };
-        let call = Call { kind, id, op: u32_at(f, 8), opts, args: &f[HEADER..] };
+        let call = Call { kind, id, op: u32_at(f, 8), opts, args };
         if self.shard.owns(id) {
-            return self.call(to, &call, out);
+            return Some(self.call(to, &call, out));
         }
         if self.pending >= self.pending_budget {
             self.refused_pending += 1;
-            return self.overloaded(to, kind, id, out);
+            return Some(self.overloaded(to, kind, id, out));
         }
         self.pending += 1;
         self.pending_peak = self.pending_peak.max(self.pending);
         let call = Call { kind, id, op: call.op, opts, args: call.args.to_vec() };
         self.requests.batch(self.shard.owner(id).into(), (to, call));
-        false
+        Some(false)
     }
 
     /// Runs a call on an object of this shard and appends its answer, or false if it waits for the WAL.
@@ -416,7 +456,7 @@ impl State {
     fn settle(&mut self, to: Asker, p: Pending, out: &mut Vec<u8>) -> bool {
         match self.shard.ready(p) {
             Ok(r) => {
-                let flags = if r.durable { DURABLE } else { 0 };
+                let flags = if r.durable { DURABLE } else { 0 } | if r.replayed { REPLAYED } else { 0 };
                 self.answer(to, flags, r.status, r.app_code, r.id, r.version, &r.result, out)
             }
             Err(p) => {
@@ -437,6 +477,7 @@ impl State {
         let mut live = Live {
             refused_ring: self.refused_ring,
             refused_waiter: s.refused_waiter,
+            refused_replay: s.refused_replay,
             refused_wal_buffer: s.refused_wal_buffer,
             waiters_now: s.waiters,
             waiters_peak: s.waiters_peak,

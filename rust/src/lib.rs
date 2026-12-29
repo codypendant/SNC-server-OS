@@ -15,6 +15,7 @@ mod node;
 pub mod pacer;
 mod part;
 pub mod ring;
+mod session;
 mod shard;
 mod space;
 mod sys;
@@ -33,6 +34,9 @@ pub use id::{IdMap, ObjectId, SLOTS};
 #[doc(hidden)]
 pub use node::{open_history, read_history};
 pub use part::{CkptConfig, PartGauges, SyncTokens};
+#[doc(hidden)]
+pub use session::request_hash;
+pub use session::{Seq, now_s};
 pub use shard::{
     Admission, Config, DEFAULT_SEGMENT_BYTES, Durability, ExecOptions, Object, OpenError, Pending, Reply, Shard, Stats,
     init, init_with, owner, recover, replay,
@@ -43,7 +47,7 @@ pub use space::PLACEMENT_HOOK;
 #[doc(hidden)]
 pub use space::{Placement, check_placement};
 #[doc(hidden)]
-pub use sys::{allowed_cpus, block_stop_signals, pin_to_cpu, set_backlog, wait_stop_signal};
+pub use sys::{allowed_cpus, block_stop_signals, boot_ns, pin_to_cpu, set_backlog, wait_stop_signal};
 pub use types::Status;
 #[doc(hidden)]
 pub use xxh3::hash;

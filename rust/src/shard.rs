@@ -14,8 +14,11 @@ use crate::id::{IdMap, Minter, ObjectId};
 use crate::lease::{Block, FIRST_BLOCK_LEASE, Leases};
 use crate::node;
 use crate::part::{CkptConfig, PartGauges, PartWriter};
+use crate::session::{self, Seq, Session, request_hash};
 use crate::space::{self, Superblock};
-use crate::types::{Apply, CATALOG, OpDesc, Reject, Status, TypeDesc, largest_record, op_desc, type_desc};
+use crate::types::{
+    Apply, CATALOG, FIRST_USER_TYPE, OpDesc, Reject, Status, TypeDesc, largest_record, op_desc, type_desc,
+};
 use crate::wal::{self, Notify, RecType, Record, Writer};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -32,6 +35,8 @@ pub struct ExecOptions {
     pub durability: Durability,
     /// Answer a read, or any refusal, without waiting for the object's last write to be durable.
     pub allow_undurable: bool,
+    /// A mutation in a session runs once, however often it is sent (docs/RETRIES.md). Nothing else looks at it.
+    pub session: Option<Seq>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -40,6 +45,8 @@ pub struct Reply {
     pub app_code: u16,
     pub version: u64,
     pub durable: bool,
+    /// Answered from the session: it ran before. With `Overloaded`: ask again, under the same number.
+    pub replayed: bool,
     pub id: ObjectId,
     pub result: Vec<u8>,
 }
@@ -86,10 +93,10 @@ impl From<&Record<'_>> for Object {
 }
 
 impl Object {
-    /// The record's LSN; 1 in memory.
-    fn log(&mut self, wal: &mut Option<Writer>, rec_type: RecType, id: ObjectId) -> u64 {
+    /// The record's LSN; 1 in memory. `rest`: of its atomic group, the bytes still to come.
+    fn log(&mut self, wal: &mut Option<Writer>, rec_type: RecType, id: ObjectId, rest: usize) -> u64 {
         let append =
-            |w: &mut Writer| w.append(rec_type, self.type_id, id, self.version, self.schema_ver, &self.payload, 0);
+            |w: &mut Writer| w.append(rec_type, self.type_id, id, self.version, self.schema_ver, &self.payload, rest);
         self.last_lsn = wal.as_mut().map_or(1, append);
         self.last_lsn
     }
@@ -142,6 +149,8 @@ pub struct Shard {
     shards: u16,
     objects: IdMap<Object>,
     tombstones: VecDeque<(ObjectId, u64)>,
+    /// The newest connection that used each session held here (AFR-R-62).
+    newest: IdMap<u64>,
     minter: Minter,
     block: Block,
     /// The superblock's; 0 in memory.
@@ -197,6 +206,8 @@ const WAITER: u64 = 256;
 pub struct Stats {
     pub refused_wal_buffer: u64,
     pub refused_waiter: u64,
+    /// Answers from a session among them.
+    pub refused_replay: u64,
     pub waiters: u64,
     pub waiters_peak: u64,
     pub waiter_bytes: u64,
@@ -720,6 +731,7 @@ impl Shard {
                 shards,
                 objects,
                 tombstones: VecDeque::new(),
+                newest: IdMap::default(),
                 minter: Minter::new(block.lo + u64::from(s)),
                 block,
                 term: sb.term,
@@ -758,6 +770,7 @@ impl Shard {
             shards,
             objects: IdMap::default(),
             tombstones: VecDeque::new(),
+            newest: IdMap::default(),
             minter: Minter::new(block.lo + u64::from(id)),
             block,
             term: 0,
@@ -951,7 +964,7 @@ impl Shard {
 
     fn reply(&self, status: Status, id: ObjectId, version: u64, wait_lsn: u64) -> Pending {
         Pending {
-            reply: Reply { status, app_code: 0, version, durable: false, id, result: Vec::new() },
+            reply: Reply { status, app_code: 0, version, durable: false, replayed: false, id, result: Vec::new() },
             wait_lsn,
             held: false,
         }
@@ -1009,6 +1022,105 @@ impl Shard {
         }
     }
 
+    fn session(&self, id: ObjectId) -> Option<Session> {
+        self.objects
+            .get(&id)
+            .filter(|o| !o.deleted && o.type_id == session::TYPE_ID)
+            .and_then(|o| Session::decode(&o.payload))
+    }
+
+    /// The answer to a request whose number the session is past, or that no session here can number; None: it is new.
+    /// `id`: what a refusal names.
+    fn replay(&mut self, seq: Seq, request: u64, id: ObjectId) -> Option<Pending> {
+        if seq.n == 0 {
+            return Some(self.reply(Status::BadArgs, id, 0, 0));
+        }
+        let Some(s) = self.session(seq.session) else {
+            return Some(self.reply(Status::SessionExpired, id, 0, 0));
+        };
+        if seq.n > s.last {
+            return None;
+        }
+        let lsn = self.objects[&seq.session].last_lsn;
+        let mut p = if seq.n < s.last {
+            self.reply(Status::ReplayedOld, id, 0, lsn)
+        } else if s.request.is_some_and(|r| r != request) {
+            self.reply(Status::BadArgs, id, 0, lsn) // the number was another request's: this one never ran
+        } else {
+            self.reply(Status::Ok, s.id, s.version, lsn)
+        };
+        p.reply.replayed = seq.n < s.last || p.reply.status == Status::Ok;
+        p.reply.durable = self.durable(lsn);
+        if !p.reply.durable && !self.admit(0, WAITER) {
+            self.stats.refused_replay += u64::from(p.reply.replayed);
+            p.reply.status = Status::Overloaded;
+            (p.reply.id, p.reply.version, p.wait_lsn) = (id, 0, 0);
+        }
+        Some(p)
+    }
+
+    /// Logs that the session's last request is this one, in one atomic group with the `rest` bytes that follow. A
+    /// flush takes a group whole, so once this record is durable all of it is.
+    fn remember(&mut self, seq: Seq, request: u64, id: ObjectId, version: u64, rest: usize) {
+        let o = self.objects.get_mut(&seq.session).expect("found by replay");
+        o.version += 1;
+        o.payload.copy_from_slice(
+            &Session { request: Some(request), last: seq.n, id, version, touched: session::now_s() }.encode(),
+        );
+        o.log(&mut self.wal, RecType::Update, seq.session, rest);
+    }
+
+    /// OPEN: a new session, whose ID the answer names.
+    pub fn open_session(&mut self) -> Pending {
+        if !self.admit(wal::record_size(session::SIZE), WAITER) {
+            return self.reply(Status::Overloaded, ObjectId::NULL, 0, 0);
+        }
+        let id = self.mint(Shard::owns);
+        let payload = Session { touched: session::now_s(), ..Session::default() }.encode().to_vec();
+        self.insert(id, session::TYPE_ID, session::TYPE.schema_ver, payload)
+    }
+
+    /// Before a checkpoint: lets go of the sessions nobody used for `ttl_s`.
+    pub fn expire_sessions(&mut self, now_s: u32, ttl_s: u32) {
+        let old = |o: &Object| {
+            let p = o.payload.last_chunk().filter(|_| !o.deleted && o.type_id == session::TYPE_ID);
+            p.is_some_and(|&t| u64::from(u32::from_le_bytes(t)) + u64::from(ttl_s) < now_s.into())
+        };
+        let gone: Vec<_> = self.objects.iter().filter(|(_, o)| old(o)).map(|(id, _)| *id).collect();
+        for id in gone {
+            self.bury(id);
+        }
+        let mut newest = std::mem::take(&mut self.newest);
+        newest.retain(|&id, _| self.session(id).is_some());
+        self.newest = newest;
+    }
+
+    /// False: a newer connection than `conn` has used the session, so what this one sends is a late copy.
+    pub fn newest_connection(&mut self, session: ObjectId, conn: u64) -> bool {
+        if self.session(session).is_none() {
+            return true;
+        }
+        let newest = self.newest.entry(session).or_insert(conn);
+        *newest = conn.max(*newest);
+        *newest == conn
+    }
+
+    /// A create in a session, near an object of this shard unless that is null. A create expects no version, but one
+    /// that names another is another request.
+    pub fn create_in(&mut self, seq: Seq, near: ObjectId, type_id: u32, expected_version: u64, args: &[u8]) -> Pending {
+        let request = request_hash(true, type_id, near, expected_version, args);
+        let fits = |s: &Shard, id: ObjectId| if near.is_null() { s.owns(id) } else { id.slot() == near.slot() };
+        // Also a create that is refused or a repeat leaves a gap.
+        let mut id = self.mint(|s, id| !near.is_null() || fits(s, id));
+        if let Some(p) = self.replay(seq, request, ObjectId::NULL) {
+            return p;
+        }
+        if !fits(self, id) {
+            id = self.mint(fits);
+        }
+        self.make(id, type_id, args, Some((seq, request)))
+    }
+
     pub fn create(&mut self, type_id: u32, args: &[u8]) -> Pending {
         let id = self.mint(Shard::owns);
         self.create_as(id, type_id, args)
@@ -1017,6 +1129,14 @@ impl Shard {
     /// `id`: fresh from a shard's `mint`, and owned by this one. A refused create uses it up but answers the null
     /// ID: an ID no client saw need not be remembered (AFR-R-34, M1).
     pub fn create_as(&mut self, id: ObjectId, type_id: u32, args: &[u8]) -> Pending {
+        self.make(id, type_id, args, None)
+    }
+
+    fn make(&mut self, id: ObjectId, type_id: u32, args: &[u8], seq: Option<(Seq, u64)>) -> Pending {
+        if type_id < FIRST_USER_TYPE && CATALOG.iter().any(|t| t.0 == type_id) {
+            let why = if args.is_empty() { Status::UnknownOp } else { Status::BadArgs };
+            return self.reply(why, ObjectId::NULL, 0, 0);
+        }
         let Some(t) = type_desc(type_id) else {
             return self.reply(Status::TypeMismatch, ObjectId::NULL, 0, 0);
         };
@@ -1025,7 +1145,8 @@ impl Shard {
         if args.len() > op.max_args {
             return self.reply(Status::BadArgs, ObjectId::NULL, 0, 0);
         }
-        if !self.admit(wal::record_size(t.max_size), WAITER + op.max_result as u64) {
+        let session = seq.map_or(0, |_| wal::record_size(session::SIZE));
+        if !self.admit(wal::record_size(t.max_size) + session, WAITER + op.max_result as u64) {
             return self.reply(Status::Overloaded, ObjectId::NULL, 0, 0);
         }
         let mut payload = vec![0u8; t.initial_size];
@@ -1033,9 +1154,16 @@ impl Shard {
             return Self::rejected(rej, self.reply(Status::BadArgs, ObjectId::NULL, 0, 0));
         }
         apply(&mut payload, args);
+        if let Some((seq, request)) = seq {
+            self.remember(seq, request, id, 1, wal::record_size(payload.len()));
+        }
+        self.insert(id, type_id, t.schema_ver, payload)
+    }
+
+    fn insert(&mut self, id: ObjectId, type_id: u32, schema_ver: u16, payload: Vec<u8>) -> Pending {
         self.stats.payload_bytes += payload.len() as u64;
-        let mut o = Object { type_id, schema_ver: t.schema_ver, version: 1, payload, last_lsn: 0, deleted: false };
-        let lsn = o.log(&mut self.wal, RecType::Create, id);
+        let mut o = Object { type_id, schema_ver, version: 1, payload, last_lsn: 0, deleted: false };
+        let lsn = o.log(&mut self.wal, RecType::Create, id, 0);
         assert!(self.objects.insert(id, o).is_none(), "ObjectID minted twice: {id}");
         self.reply(Status::Ok, id, 1, lsn)
     }
@@ -1043,7 +1171,7 @@ impl Shard {
     pub fn execute(&mut self, id: ObjectId, op_id: u32, args: &[u8], opts: ExecOptions) -> Pending {
         let desc = op_desc(op_id);
         if let Some((_, OpDesc { apply: Apply::Read(_), .. })) = desc {
-            let p = self.run(id, desc, args, opts, opts.allow_undurable);
+            let p = self.run(id, desc, args, opts, opts.allow_undurable, None);
             // It changed nothing, so it can still be refused.
             let waits = !self.durable(p.wait_lsn);
             if waits && !self.admit(0, WAITER + p.reply.result.len() as u64) {
@@ -1052,20 +1180,28 @@ impl Shard {
             return p;
         }
         let mutation = desc.filter(|(_, op)| matches!(op.apply, Apply::Mutate(_)));
+        let seq = opts.session.filter(|_| mutation.is_some());
+        let seq = seq.map(|s| (s, request_hash(false, op_id, id, opts.expected_version, args)));
+        if let Some((s, request)) = seq
+            && let Some(p) = self.replay(s, request, id)
+        {
+            return p;
+        }
         let lazy = opts.allow_undurable || (mutation.is_some() && opts.durability == Durability::Applied);
         let (wal, waiter) = match mutation {
             // Its own record and that of a second object of this shard, which a transfer writes too.
             Some((t, op)) => {
                 let waits = opts.durability == Durability::Durable;
                 let waiter = if waits { WAITER + op.max_result as u64 } else { 0 };
-                (wal::record_size(t.max_size) + largest_record(), waiter)
+                let session = seq.map_or(0, |_| wal::record_size(session::SIZE));
+                (wal::record_size(t.max_size) + largest_record() + session, waiter)
             }
             None => (0, if lazy { 0 } else { WAITER }),
         };
         if !self.admit(wal, waiter) {
             return self.reply(Status::Overloaded, id, 0, 0);
         }
-        self.run(id, desc, args, opts, lazy)
+        self.run(id, desc, args, opts, lazy, seq)
     }
 
     fn run(
@@ -1075,11 +1211,12 @@ impl Shard {
         args: &[u8],
         opts: ExecOptions,
         lazy: bool,
+        seq: Option<(Seq, u64)>,
     ) -> Pending {
         let Some(obj) = self.objects.get_mut(&id).filter(|o| !o.deleted) else {
             return self.not_found(id, lazy);
         };
-        let (lsn, version) = (obj.last_lsn, obj.version);
+        let (mut lsn, mut version) = (obj.last_lsn, obj.version);
         let (t, op) = match desc {
             Some((t, op)) if matches!(op.apply, Apply::Read(_) | Apply::Mutate(_)) => (t, op),
             _ => return self.observed(Status::UnknownOp, id, 0, lsn, lazy),
@@ -1105,8 +1242,16 @@ impl Shard {
             Apply::Mutate(apply) => {
                 apply(&mut obj.payload, args, &mut result);
                 debug_assert!((t.check)(&obj.payload));
-                obj.version += 1;
-                let lsn = obj.log(&mut self.wal, RecType::Update, id);
+                version += 1;
+                obj.version = version;
+                let obj = if let Some((seq, request)) = seq {
+                    let size = wal::record_size(obj.payload.len());
+                    self.remember(seq, request, id, version, size);
+                    self.objects.get_mut(&id).unwrap()
+                } else {
+                    obj
+                };
+                lsn = obj.log(&mut self.wal, RecType::Update, id, 0);
                 if opts.durability == Durability::Durable { lsn } else { 0 }
             }
             Apply::Create(_) | Apply::Delete => unreachable!(),
@@ -1115,7 +1260,6 @@ impl Shard {
             eprintln!("snc: handler contract violated: result larger than max_result (op {})", op.name);
             std::process::abort();
         }
-        let (version, lsn) = (obj.version, obj.last_lsn);
         let mut p = self.reply(Status::Ok, id, version, wait);
         p.reply.durable = self.durable(lsn);
         p.reply.result = result;
@@ -1132,6 +1276,9 @@ impl Shard {
         let Some(obj) = self.objects.get(&id).filter(|o| !o.deleted) else {
             return self.not_found(id, lazy);
         };
+        if obj.type_id < FIRST_USER_TYPE {
+            return self.observed(Status::UnknownOp, id, 0, obj.last_lsn, lazy); // the runtime's own (AFR-R-40)
+        }
         if opts.expected_version != 0 && opts.expected_version != obj.version {
             return self.observed(Status::VersionConflict, id, obj.version, obj.last_lsn, lazy);
         }
@@ -1141,22 +1288,28 @@ impl Shard {
         {
             return Self::rejected(rej, self.observed(Status::BadArgs, id, obj.version, obj.last_lsn, lazy));
         }
+        let (version, lsn) = self.bury(id);
+        let wait = if opts.durability == Durability::Durable { lsn } else { 0 };
+        let mut p = self.reply(Status::Ok, id, version, wait);
+        p.reply.durable = self.durable(lsn);
+        p
+    }
+
+    /// Deletes a live object; its new version, and the record's LSN.
+    fn bury(&mut self, id: ObjectId) -> (u64, u64) {
         let obj = self.objects.get_mut(&id).unwrap();
         obj.version += 1;
         obj.deleted = true;
         self.stats.payload_bytes -= std::mem::take(&mut obj.payload).len() as u64;
         let version = obj.version;
-        let lsn = obj.log(&mut self.wal, RecType::Delete, id);
+        let lsn = obj.log(&mut self.wal, RecType::Delete, id, 0);
         if self.durable(lsn) {
             self.objects.remove(&id); // in memory
         } else {
             self.tombstones.push_back((id, lsn));
             self.hold(WAITER);
         }
-        let wait = if opts.durability == Durability::Durable { lsn } else { 0 };
-        let mut p = self.reply(Status::Ok, id, version, wait);
-        p.reply.durable = self.durable(lsn);
-        p
+        (version, lsn)
     }
 }
 
