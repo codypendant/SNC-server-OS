@@ -6,6 +6,7 @@
 test_server_cli.py : pass
 test_missing_log.py : pass
 test_retry_refund.py : needs sessions, transfers
+test_transfer_room.py : needs transfers
 
 test_lease_blocks.py t2 : pass
 test_lease_blocks.py t3 : pass

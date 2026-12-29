@@ -3088,6 +3088,29 @@ void p2_bench() {
   }
 }
 
+// X38 an entry ends with its source (S3-5): B took a transfer from A and lost
+// the unlogged forget in a restart, and the source is deleted since.
+void x38_source_gone() {
+  Net net;
+  net.build({{0, 0}, {1, 0}});
+  net.start_all();
+  Engine& A = *net.nodes[0].eng;
+  const ObjectID from = make_account(A), to = make_account(*net.nodes[1].eng);
+  TransferArgs t{to, kBalance, 1};
+  auto ask = [](Engine& eng, const std::function<void(Completion, void*)>& f) { return one(eng, 0, f).r.status; };
+  CHECK_EQ(ask(A, [&](Completion d, void* c) { execute(from, kOpTransfer, ByteView(&t, sizeof(t)), {}, d, c); }),
+           Status::OK);
+  auto state = [&](u16 node, const ObjectID& id) { return read_account(*net.nodes[node].eng, id); };
+  wait_until([&] { return state(0, from).n_out == 0 && state(1, to).n_in == 0; }, "X38 settled");
+  CHECK_EQ(ask(A, [&](Completion d, void* c) { remove(from, {}, d, c); }), Status::OK);
+  net.restart(1);
+  wait_until([&] { return bound_to(*net.nodes[1].eng, 0, 0); }, "X38 bound");
+  wait_until([&] { return state(1, to).n_in == 0; }, "X38 the entry gone");
+  CHECK_EQ(state(1, to).balance, 2 * kBalance);
+  CHECK(!state(0, from).found);
+  std::printf("X38 source gone: the recipient's entry ended over the node link\n");
+}
+
 const Test kTests[] = {
     {"X3", x3_forward_drop}, {"X4", x4_return_drop}, {"X5", x5_blackhole}, {"X10", x10_rollback},
     {"X18", x18_timers},     {"X22", x22_unbound},   {"X23", x23_mismatch},
@@ -3100,7 +3123,7 @@ const Test kTests[] = {
     {"X30", x30_forged},     {"X31", x31_retire_purge}, {"X32", x32_stale_heartbeat},
     {"X33", x33_generation_file_lock}, {"X34", x34_blocked_clear_full}, {"X35", x35_end_wire},
     {"X36", x36_reply_before_identify}, {"X37", x37_reply_while_blocked},
-    {"X17", x17_churn},
+    {"X38", x38_source_gone}, {"X17", x17_churn},
 };
 
 }  // namespace

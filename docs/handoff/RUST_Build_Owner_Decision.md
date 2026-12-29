@@ -143,3 +143,12 @@ one C++ start cures it. It recommended yes. cody, 04:09:42 UTC, verbatim: "Yes."
 corrections, and start building it?". The card said: "I merge PR 865 and build the 5 Rust parts under Stage 2's merge
 rule. Both corrections go into Rust and C++. The C++ PR comes back to you to merge." S3-1, S3-2 and S3-3 of
 `docs/RUST_STAGE3_DESIGN.md` are therefore accepted as recommended.
+
+## The C++ corrections of Stage 3 (2026-12-29)
+
+- 22:08:20 UTC: cody chose "Merge PR 868" on a card that asked "Merge PR 868, the C++ corrections for retries and refunds,
+  once green?".
+- 22:37:02 UTC: cody chose "Yes, correct both in C++" on a card that asked "Correct two more C++ transfer defects the way
+  Rust already does?". The card said: "I open one C++ PR. Codex and Duet review it, and it merges only after your
+  separate merge tap." The two are S3-5, a received transfer that stays on record once its source is deleted, and S3-6,
+  a refund that turns a full balance negative (PR 871).
